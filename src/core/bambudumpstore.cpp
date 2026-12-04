@@ -26,6 +26,19 @@ bool writeJson(const QString &path, const QJsonObject &object)
     return f.write(QJsonDocument(object).toJson(QJsonDocument::Compact)) >= 0;
 }
 
+// Printable ASCII up to the first zero byte
+QString printable(const QByteArray &bytes)
+{
+    QString out;
+    for (const char c : bytes) {
+        if (c == 0)
+            break;
+        if (c >= 32 && c < 127)
+            out += QLatin1Char(c);
+    }
+    return out.trimmed();
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -38,14 +51,12 @@ bool BambuDump::isValid() const
 
 QString BambuDump::text(int block) const
 {
-    QString out;
-    for (const char c : data.mid(block * BlockSize, BlockSize)) {
-        if (c == 0)
-            break;
-        if (c >= 32 && c < 127)
-            out += QLatin1Char(c);
-    }
-    return out.trimmed();
+    return printable(data.mid(block * BlockSize, BlockSize));
+}
+
+QString BambuDump::variantId() const
+{
+    return printable(data.mid(BlockSize, 8));
 }
 
 QString BambuDump::colorRgba() const
@@ -183,12 +194,21 @@ bool BambuDumpStore::saveScan(const BambuDump &dump, QString *path)
 bool BambuDumpStore::registerScan(const BambuDump &dump)
 {
     // Schluessel: Name (Block 4) / RGBA (Block 5)
-    const QString material = dump.material();
+    QString material = dump.material();
     QJsonObject meta = m_index.value(u"meta").toObject();
     if (material.isEmpty() || meta.contains(dump.uid))
         return false;
-    const QString name = dump.filamentName();
-    const QString key = (name.isEmpty() ? u"(unknown)"_s : name) + u" / "_s + dump.colorRgba();
+    QString name = dump.filamentName();
+    QString color = dump.colorRgba();
+    QString key = (name.isEmpty() ? u"(unknown)"_s : name) + u" / "_s + color;
+    // Collection entry found: use its color name
+    const QJsonObject match = meta.value(matchingDump(dump)).toObject();
+    if (!match.isEmpty()) {
+        material = match.value(u"material").toString();
+        name = match.value(u"name").toString();
+        color = match.value(u"color").toString();
+        key = name + u" / "_s + color;
+    }
 
     QJsonObject materials = m_index.value(u"materials").toObject();
     QJsonObject variants = materials.value(material).toObject();
@@ -198,9 +218,44 @@ bool BambuDumpStore::registerScan(const BambuDump &dump)
     materials[material] = variants;
     m_index[u"materials"] = materials;
     meta[dump.uid] = QJsonObject{{u"material"_s, material}, {u"name"_s, name},
-                                 {u"color"_s, dump.colorRgba()}, {u"source"_s, u"scan"_s}};
+                                 {u"color"_s, color}, {u"source"_s, u"scan"_s}};
     m_index[u"meta"] = meta;
     return writeIndex();
+}
+
+// First dump of the best matching index entry
+QString BambuDumpStore::matchingDump(const BambuDump &dump) const
+{
+    const QString variant = dump.variantId();
+    const QString name = dump.filamentName();
+    QString best;
+    int bestScore = 0;
+    qsizetype bestCount = 0;
+    const QJsonObject materials = m_index.value(u"materials").toObject();
+    for (auto m = materials.begin(); m != materials.end(); ++m) {
+        const QJsonObject variants = m.value().toObject();
+        for (auto v = variants.begin(); v != variants.end(); ++v) {
+            const QJsonArray uids = v.value().toArray();
+            if (uids.isEmpty())
+                continue;
+            const BambuDump first = readDump(uids.first().toString());
+            if (!first.isValid())
+                continue;
+            // Variant ID first, else name and color
+            int score = 0;
+            if (!variant.isEmpty() && first.variantId() == variant)
+                score = 2;
+            else if (!name.isEmpty() && first.filamentName() == name
+                     && first.colorRgba() == dump.colorRgba())
+                score = 1;
+            if (score > bestScore || (score > 0 && score == bestScore && uids.size() > bestCount)) {
+                best = uids.first().toString();
+                bestScore = score;
+                bestCount = uids.size();
+            }
+        }
+    }
+    return best;
 }
 
 bool BambuDumpStore::writeIndex() const

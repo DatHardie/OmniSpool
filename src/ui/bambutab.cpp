@@ -149,9 +149,9 @@ void BambuTab::showDump()
         m_dumpInfo->setText(tr("No dump loaded"));
         return;
     }
-    m_dumpInfo->setText(tr("UID %1 | %2 | %3 | color %4 | SN %5 | %6")
+    m_dumpInfo->setText(tr("UID %1 | %2 | %3 | color %4 | variant %5 | %6")
                             .arg(m_dump.uid, m_dump.filamentName(), m_dump.material(),
-                                 m_dump.colorRgba(), m_dump.serialNumber(),
+                                 m_dump.colorRgba(), m_dump.variantId(),
                                  m_dump.productionDate()));
 }
 

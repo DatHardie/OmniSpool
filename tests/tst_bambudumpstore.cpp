@@ -20,23 +20,29 @@ private slots:
     void readsValidDump();
     void rejectsInvalidDumps();
     void dumpFieldsFromBlocks();
-    void savesScanWithColorKey();
+    void savesScanUnderCollectionKey();
+    void scanFallsBackToColorCode();
+    void variantIdBeatsNameAndColor();
+    void brokenCollectionEntriesIgnored();
     void doesNotRegisterTwice();
     void scanWithoutMaterialIsNotIndexed();
     void scanWithoutNameUsesPlaceholder();
     void rejectsInvalidScan();
 
 private:
-    static QJsonArray blocks(const char *material, const char *name, const char *rgba);
+    static QJsonArray blocks(const char *material, const char *name, const char *rgba,
+                             const QByteArray &block1 = {});
     void writeJson(const QString &file, const QJsonObject &o);
 
     QTemporaryDir m_tmp;
     QString m_dir;
 };
 
-QJsonArray TestBambuDumpStore::blocks(const char *material, const char *name, const char *rgba)
+QJsonArray TestBambuDumpStore::blocks(const char *material, const char *name, const char *rgba,
+                                      const QByteArray &block1)
 {
     QByteArray data(64 * 16, 0);
+    data.replace(16, block1.size(), block1);
     data.replace(2 * 16, qstrlen(material), material);
     data.replace(4 * 16, qstrlen(name), name);
     const QByteArray color = QByteArray::fromHex(rgba);
@@ -141,9 +147,19 @@ void TestBambuDumpStore::dumpFieldsFromBlocks()
     QCOMPARE(dump.filamentName(), u"PETG HF"_s);
     QCOMPARE(dump.colorRgba(), u"#11223344"_s);
     QCOMPARE(dump.toJsonBlocks(), blocks("PETG", "PETG HF", "11223344"));
+    QVERIFY(dump.variantId().isEmpty());
+    // Variant ID: bytes 0-7, material ID: bytes 8-15
+    QByteArray block1("G02-K0\0\0GFG02", 13);
+    QCOMPARE(BambuDump::fromJsonBlocks(u"AB"_s, blocks("PETG", "PETG HF", "11223344", block1))
+                 .variantId(),
+             u"G02-K0"_s);
+    block1 = "ABCDEFGHGFA00";
+    QCOMPARE(BambuDump::fromJsonBlocks(u"AB"_s, blocks("PLA", "PLA Basic", "11223344", block1))
+                 .variantId(),
+             u"ABCDEFGH"_s);
 }
 
-void TestBambuDumpStore::savesScanWithColorKey()
+void TestBambuDumpStore::savesScanUnderCollectionKey()
 {
     BambuDumpStore store(m_dir);
     store.load();
@@ -152,12 +168,70 @@ void TestBambuDumpStore::savesScanWithColorKey()
     QString path;
     QVERIFY(store.saveScan(scan, &path));
     QVERIFY(QFile::exists(path));
-    QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / #000000FF"_s), QStringList{u"C0FFEE01"_s});
+    QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / Black"_s),
+             (QStringList{u"U1"_s, u"U2"_s, u"C0FFEE01"_s}));
+    QCOMPARE(store.variants(u"PLA"_s), (QStringList{u"PLA Basic / Black"_s, u"PLA-CF / Black"_s}));
 
     BambuDumpStore reloaded(m_dir);
     QVERIFY(reloaded.load());
     QCOMPARE(reloaded.totalDumps(), 4);
+    QCOMPARE(reloaded.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);
     QCOMPARE(reloaded.readDump(u"C0FFEE01"_s).data, scan.data);
+}
+
+void TestBambuDumpStore::scanFallsBackToColorCode()
+{
+    BambuDumpStore store(m_dir);
+    store.load();
+    // Same name, other color: no entry
+    QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(u"C0FFEE05"_s,
+                                                     blocks("PLA", "PLA Basic", "11223344"))));
+    QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / #11223344"_s), QStringList{u"C0FFEE05"_s});
+    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 2);
+}
+
+void TestBambuDumpStore::variantIdBeatsNameAndColor()
+{
+    const QByteArray variant("A00-K1\0\0GFA00", 13);
+    writeJson(QDir(m_dir).filePath(u"U6.json"_s),
+              {{u"uid"_s, u"U6"_s},
+               {u"blocks"_s, blocks("PLA", "PLA Basic", "000000FF", variant)}});
+    const QJsonObject basic{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
+                            {u"color"_s, u"Black"_s}};
+    const QJsonObject charcoal{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
+                               {u"color"_s, u"Charcoal"_s}};
+    writeJson(QDir(m_dir).filePath(u"index.json"_s),
+              {{u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{
+                                    {u"PLA Basic / Black"_s, QJsonArray{u"U1"_s, u"U2"_s}},
+                                    {u"PLA Basic / Charcoal"_s, QJsonArray{u"U6"_s}}}}}},
+               {u"meta"_s, QJsonObject{{u"U1"_s, basic}, {u"U2"_s, basic}, {u"U6"_s, charcoal}}}});
+    BambuDumpStore store(m_dir);
+    QVERIFY(store.load());
+    // Black has more dumps, Charcoal the variant ID
+    QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(
+        u"C0FFEE06"_s, blocks("PLA", "PLA Basic", "000000FF", variant))));
+    QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(
+        u"C0FFEE07"_s, blocks("PLA", "PLA Matte", "FFFFFFFF", variant))));
+    QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / Charcoal"_s),
+             (QStringList{u"U6"_s, u"C0FFEE06"_s, u"C0FFEE07"_s}));
+    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 2);
+}
+
+void TestBambuDumpStore::brokenCollectionEntriesIgnored()
+{
+    const QJsonObject basic{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
+                            {u"color"_s, u"Black"_s}};
+    writeJson(QDir(m_dir).filePath(u"index.json"_s),
+              {{u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{
+                                    {u"PLA Basic / Black"_s, QJsonArray{u"MISSING"_s}},
+                                    {u"PLA Basic / Gray"_s, QJsonArray{u"U4"_s}},
+                                    {u"PLA Basic / Empty"_s, QJsonArray{}}}}}},
+               {u"meta"_s, QJsonObject{{u"MISSING"_s, basic}, {u"U4"_s, basic}}}});
+    BambuDumpStore store(m_dir);
+    QVERIFY(store.load());
+    QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(u"C0FFEE08"_s,
+                                                     blocks("PLA", "PLA Basic", "000000FF"))));
+    QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / #000000FF"_s), QStringList{u"C0FFEE08"_s});
 }
 
 void TestBambuDumpStore::doesNotRegisterTwice()
@@ -168,12 +242,12 @@ void TestBambuDumpStore::doesNotRegisterTwice()
                                                      blocks("PLA", "PLA Basic", "000000FF"));
     QVERIFY(store.saveScan(scan));
     QVERIFY(store.saveScan(scan));
-    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / #000000FF"_s), 1);
+    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);
     // Bereits bekannte UID aus der Sammlung
     QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(u"U1"_s,
                                                      blocks("PLA", "PLA Basic", "000000FF"))));
-    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / #000000FF"_s), 1);
-    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 2);
+    QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);
+    QCOMPARE(store.totalDumps(), 4);
 }
 
 void TestBambuDumpStore::scanWithoutMaterialIsNotIndexed()

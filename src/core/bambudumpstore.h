@@ -20,7 +20,7 @@ struct BambuDump
     QString text(int block) const;
     QString material() const { return text(2); }
     QString filamentName() const { return text(4); }
-    QString serialNumber() const { return text(1); }
+    QString variantId() const; // block 1 bytes 0-7, RFID Tag Guide
     QString productionDate() const { return text(12); }
     QString colorRgba() const;
     QJsonArray toJsonBlocks() const;
@@ -51,6 +51,7 @@ public:
 
 private:
     bool registerScan(const BambuDump &dump);
+    QString matchingDump(const BambuDump &dump) const;
     bool writeIndex() const;
 
     QString m_dir;

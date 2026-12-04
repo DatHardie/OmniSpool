@@ -67,8 +67,8 @@
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="152"/>
-        <source>UID %1 | %2 | %3 | color %4 | SN %5 | %6</source>
-        <translation>UID %1 | %2 | %3 | Farbe %4 | SN %5 | %6</translation>
+        <source>UID %1 | %2 | %3 | color %4 | variant %5 | %6</source>
+        <translation>UID %1 | %2 | %3 | Farbe %4 | Variante %5 | %6</translation>
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="162"/>
@@ -811,11 +811,11 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/core/mfcndefjob.cpp" line="64"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="137"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="270"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="279"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="332"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="358"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="139"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="272"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="281"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="334"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="360"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
@@ -835,100 +835,100 @@ Schreiben und versiegeln?</translation>
         <translation>MIFARE-Classic-Schutz ändern</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="116"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="118"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="142"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="144"/>
         <source>No MAD found, checking for a blank tag.</source>
         <translation>Keine MAD gefunden, prüfe auf einen leeren Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="148"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="150"/>
         <source>The tag is not NDEF formatted (the MAD key was not accepted).</source>
         <translation>Der Tag ist nicht NDEF-formatiert (der MAD-Schlüssel wurde nicht angenommen).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="155"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="157"/>
         <source>MAD2 (sector 16) does not accept the MAD key.</source>
         <translation>MAD2 (Sektor 16) nimmt den MAD-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="165"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="167"/>
         <source>The tag is neither blank nor NDEF formatted: sector %1 does not accept the transport key.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Der Tag ist weder leer noch NDEF-formatiert: Sektor %1 nimmt den Transportschlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="177"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="179"/>
         <source>An NDEF sector does not accept the NDEF key.</source>
         <translation>Ein NDEF-Sektor nimmt den NDEF-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="195"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="197"/>
         <source>No NDEF message on the tag.</source>
         <translation>Keine NDEF-Nachricht auf dem Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="201"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="203"/>
         <source>The NDEF sectors do not accept the NDEF key A.</source>
         <translation>Die NDEF-Sektoren nehmen den NDEF-Schlüssel A nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="208"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="210"/>
         <source>Key B found.</source>
         <translation>Schlüssel B gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="261"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="263"/>
         <source>The MAD lists other applications. OmniSpool does not overwrite them.</source>
         <translation>Die MAD führt andere Anwendungen. OmniSpool überschreibt sie nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="265"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="267"/>
         <source>The tag uses a different NDEF sector layout. OmniSpool needs every sector for NDEF.</source>
         <translation>Der Tag nutzt eine andere NDEF-Sektoraufteilung. OmniSpool braucht jeden Sektor für NDEF.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="288"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="290"/>
         <source>Sector %1 is not in transport configuration; OmniSpool cannot format it.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 ist nicht im Auslieferungszustand; OmniSpool kann ihn nicht formatieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="298"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="300"/>
         <source>Blank tag, formatting it for NDEF.</source>
         <translation>Leerer Tag, formatiere ihn für NDEF.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="307"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="309"/>
         <source>The tag is locked (read-only) for good.</source>
         <translation>Der Tag ist dauerhaft gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="311"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="313"/>
         <source>The access bits of the NDEF sectors do not allow writing with key B.</source>
         <translation>Die Zugriffsbits der NDEF-Sektoren erlauben kein Schreiben mit Schlüssel B.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="326"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="328"/>
         <source>The tag is protected with a password that is not known. Enter the tag password.</source>
         <translation>Der Tag ist mit einem unbekannten Passwort geschützt. Bitte das Tag-Passwort angeben.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="367"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="369"/>
         <source>The reader reported an unexpected block.</source>
         <translation>Der Reader hat einen unerwarteten Block gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="379"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="381"/>
         <source>MAD sector %1 is already correct; it keeps its keys and access bits (its key B is not known).</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>MAD-Sektor %1 ist schon richtig; er behält seine Schlüssel und Zugriffsbits (sein Schlüssel B ist unbekannt).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="389"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="391"/>
         <source>Sector %1 does not accept the key. The tag may be partly written; write it again.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 nimmt den Schlüssel nicht an. Der Tag ist eventuell teilweise beschrieben; bitte erneut schreiben.</translation>
@@ -1521,48 +1521,48 @@ Quelle: %3</translation>
     <name>ReaderConnection</name>
     <message>
         <location filename="../src/core/readerconnection.cpp" line="119"/>
-        <location filename="../src/core/readerconnection.cpp" line="243"/>
+        <location filename="../src/core/readerconnection.cpp" line="247"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="127"/>
-        <location filename="../src/core/readerconnection.cpp" line="158"/>
+        <location filename="../src/core/readerconnection.cpp" line="128"/>
+        <location filename="../src/core/readerconnection.cpp" line="160"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="131"/>
+        <location filename="../src/core/readerconnection.cpp" line="132"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="140"/>
+        <location filename="../src/core/readerconnection.cpp" line="141"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="188"/>
+        <location filename="../src/core/readerconnection.cpp" line="190"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="199"/>
+        <location filename="../src/core/readerconnection.cpp" line="201"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="213"/>
+        <location filename="../src/core/readerconnection.cpp" line="217"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="277"/>
+        <location filename="../src/core/readerconnection.cpp" line="282"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="287"/>
+        <location filename="../src/core/readerconnection.cpp" line="292"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>

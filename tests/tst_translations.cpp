@@ -45,7 +45,7 @@ void TestTranslations::translatesKeyTexts()
 
 void TestTranslations::keepsPlaceholders()
 {
-    const QString de = m_de.translate("BambuTab", "UID %1 | %2 | %3 | color %4 | SN %5 | %6");
+    const QString de = m_de.translate("BambuTab", "UID %1 | %2 | %3 | color %4 | variant %5 | %6");
     for (int i = 1; i <= 6; ++i)
         QVERIFY(de.contains(u"%%1"_s.arg(i)));
     QVERIFY(m_de.translate("MainWindow", "unknown text").isEmpty());

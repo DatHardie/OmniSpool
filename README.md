@@ -256,7 +256,10 @@ all 64 blocks read. The Bambu tab itself is **not tested** on hardware.
 
 - **Read Bambu tag** reads all 64 blocks, shows material and name and saves
   the dump to `data/bambu_dumps/<UID>.json` next to the program. Own dumps
-  are added to the dump index and kept when the database is updated.
+  are added to the dump index and kept when the database is updated. They
+  join the collection's entry with the same variant ID (block 1), else the
+  one with the same name and color; without a match the entry is named
+  after the color code (e.g. *PETG HF / #000000FF*).
 - **Write clone to magic card** takes one random dump of the selected
   filament/color (e.g. one of 446 for *PLA Basic / Black*) and writes it
   completely, including UID and keys, onto a magic card. With firmware 12
