@@ -858,8 +858,13 @@ static bool readBambuBlocks(byte keys[16][6], byte dump[64][16], String &err) {
   for (byte s = 0; s < 16; s++) {
     MFRC522::MIFARE_Key k;
     memcpy(k.keyByte, keys[s], 6);
-    if (!authWithKey(s * 4, k)) {
-      if (reselectCard()) authWithKey(s * 4, k);
+    bool authed = authWithKey(s * 4, k);
+    if (!authed && reselectCard()) authed = authWithKey(s * 4, k);
+    if (!authed) {
+      // Code stays read_failed, PROTOCOL.md compatibility
+      resetAuth();
+      err = String("Bambu key not accepted at sector ") + s + " (not an original Bambu tag?)";
+      return false;
     }
     for (byte b = 0; b < 4; b++) {
       byte addr = s * 4 + b;
