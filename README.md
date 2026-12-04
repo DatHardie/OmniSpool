@@ -342,8 +342,10 @@ The build copies `data/` next to the program. On Windows, run
 `windeployqt build\OmniSpool.exe` once so the Qt DLLs are found.
 
 Platforms: OmniSpool targets Windows, Linux and macOS, including ARM. This
-version was built and tested on Linux x86_64 (Qt 6.12.1, GCC 16). Windows,
-macOS and ARM: **not tested** with this version.
+version was built and tested on Linux x86_64 (Qt 6.12.1, GCC 16). Windows:
+reading an original tag in the Bambu tab tested with an earlier build
+(without the color boxes); everything else **not tested**. macOS and ARM:
+**not tested** with this version.
 
 ## Tests
 
