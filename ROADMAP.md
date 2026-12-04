@@ -1,0 +1,133 @@
+# OmniSpool roadmap
+
+What is done and what comes next. The order of the open items is the
+agreed order; it can change. Every item follows [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Done (0.0.1)
+
+"Tested" means run by us on a D1 mini with an RC522; everything else is
+covered by automated tests against a simulated reader or server only.
+
+- **Tab-based GUI**: sidebar with the reader configuration, tabs Spoolman,
+  OpenSpool, OpenPrintTag, Bambu Lab, Diagnostics, shared log. English UI
+  with German translation. Parts that do not work yet are shown as
+  "(planned)".
+- **Reader check** after connecting (ping if the reader does not announce
+  itself), warning for old firmware. Tested (firmware 11, 2026-12-03).
+- **Reader protocol 3** (firmware 11): request ids, error codes, capability
+  lists (commands, RF front ends, line length, encodings, events),
+  progress events after `subscribe`, and reserved names and draft shapes
+  for every planned command, so the items below can be added without
+  breaking older apps or firmware ([PROTOCOL.md](firmware/PROTOCOL.md)).
+  Tested (firmware 11, 2026-12-03).
+- **Reader protocol 4** (firmware 12): `select` identifies the tag (UID,
+  ATQA, SAK, ATS, GET_VERSION) and probes for magic card features;
+  `mfcread`/`mfcwrite` for MIFARE Classic blocks; `raw` ISO 14443-A frames
+  (short frames, without CRC) and `field`; `readers[].raw` capability.
+  NTAG21x of other vendors are accepted. Not tested on hardware.
+- **Tag detection and tag matrix**: the app shows the chip, the magic card
+  features and which modes fit, with the reason when one does not; the
+  README has the matrix per mode. Not tested on real tags.
+- **Spoolman connector**: native tag links (Spoolman 0.27.0 or newer),
+  spool list with archived spools on request, link (move after confirmation
+  if the tag belongs elsewhere), unlink, find by tag; server address with
+  base path, optional HTTP basic authentication with the password in the
+  keychain. Not tested with a real server.
+- **OpenSpool on NTAG213/215/216** (firmware 10, protocol 2): OpenSpool NDEF
+  records, filament data from SpoolmanDB including temperatures, weights and
+  diameters, optional NTAG password or permanent lock. The old MIFARE Classic
+  format (FTG1) was removed. Not tested on a real tag.
+- **OpenSpool on MIFARE Classic 1K/4K** (NXP AN1304: MAD and NDEF sectors,
+  blank tags are formatted), with the same protection choices: key B
+  `FFFFFFFFFFFF`, secret key B from the password store, or permanently
+  read-only. 7-byte UIDs with a warning. Not tested on a real tag or with
+  OpenSpool's ESPHome firmware.
+- **Password store**: named NTAG passwords in the system keychain
+  (QtKeychain), UID mapping, encrypted export/import (libsodium).
+- **Bambu Lab**: read original tags (UID-derived keys), dump database with
+  9536 original dumps; clone onto magic cards by card type: Gen 4 GTU
+  (backdoor write), UFUID (backdoor write, then sealing), FUID, Gen 2/CUID
+  (with a warning that the AMS can make them unusable); Gen 1 refused. Each
+  clone is read back with the Bambu keys. Not tested on an original tag or a
+  magic card.
+- **Diagnostics**: tag info with magic card detection (not tested on real
+  tags), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
+  details, ping (tested), Bambu key derivation, raw console.
+- **Documentation**: README with automatically rendered screenshots,
+  CONTRIBUTING.md and AGENTS.md.
+
+## 1. Every suitable tag in every mode: what is left
+
+Goal: a mode accepts every tag that technically meets its requirements.
+Every other tag gets a clear error that names the tag and what the mode
+needs, instead of a generic failure.
+
+- **Hardware tests** of everything marked "not tested" above: NTAG215/216,
+  plain MIFARE Classic 1K/4K, magic cards (Gen 2/CUID, FUID, UFUID, Gen 4
+  GTU), an original Bambu Lab tag, OpenSpool's ESPHome reader, a real
+  Spoolman server.
+- **OpenSpool on other NFC Forum Type 2 tags** with enough memory (MIFARE
+  Ultralight EV1 and others; capacity check as for NTAG).
+- **OpenSpool on MIFARE Classic tags formatted by other tools** with a
+  different NDEF sector layout (today refused with a message).
+- **Bambu Lab clone onto Gen 3 (APDU commands) and GDM cards** (magic
+  authentication); today refused with a message.
+- **Spoolman**: find tags linked to a filament (`GET /filament?tag=`), today
+  only spools are searched.
+
+## 2. English code comments
+
+All comments in `src/`, `tests/`, `firmware/`, `tools/` and the CMake files
+are translated to English (new code is already written with English
+comments, see CONTRIBUTING.md). No functional changes in the same change.
+
+## 3. Configurable firmware and flashing
+
+- One prebuilt firmware per microcontroller with all reader drivers; reader
+  type and pins are stored on the device and set by the app.
+- Firmware built by a GitHub Action; esptool shipped with the app ("Flash
+  firmware" in the sidebar); optional own build with arduino-cli.
+
+## 4. More diagnostics
+
+Access bits in plain text, format detection, key test, saving and comparing
+dumps, antenna and range test, reader chip version and self-test.
+
+## 5. More reader platforms
+
+The firmware tree is already split per platform with a shared protocol
+library ([firmware/README.md](firmware/README.md)).
+
+- Microcontrollers: ESP32, ESP32-C3, ESP32-S3, Raspberry Pi Pico / Pico W /
+  Pico 2 W, Arduino Uno/Nano (reduced build: 2 KB RAM, no Bambu functions).
+- Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
+  OpenPrintTag).
+- Readers the app talks to directly, without OmniSpool firmware: ACR122U
+  (PC/SC), Proxmark3 Easy and Chameleon Ultra (their own firmware and
+  protocols). They are app-side backends, not firmware targets; the RC522's
+  limits (e.g. for magic card commands) do not apply to them.
+- A ping-based smoke test that works on every platform.
+
+## 6. OpenPrintTag
+
+Read and write [OpenPrintTag](https://openprinttag.org) tags (ISO/IEC 15693,
+NFC-V) once a PN5180 or PN7150 reader is supported (commands `i15inv` and
+`i15xfer`, reserved in protocol 3).
+
+## 7. Builds and releases for all platforms
+
+Continuous integration that builds and tests the app on Windows, Linux and
+macOS, each on x86_64 and ARM64 where runners exist, and publishes release
+packages. Until then, untested platforms are marked "not tested" in the
+README.
+
+## 8. More connectors
+
+Filament database and Bambu dump updates from within the app, write-back to
+Spoolman, a connector framework for further targets (e.g. Home Assistant).
+
+## 9. Touch display and hardware buttons
+
+A touch profile of the app for small displays next to the printer, and
+optional hardware buttons on the reader ("Write", "Read", "Next preset")
+reported over the serial protocol (event `button`, reserved in protocol 3).

@@ -1,0 +1,60 @@
+#ifndef BAMBUDUMPSTORE_H
+#define BAMBUDUMPSTORE_H
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+
+// Ein Bambu-Tag-Dump: 64 Bloecke zu 16 Bytes
+struct BambuDump
+{
+    static constexpr int BlockCount = 64;
+    static constexpr int BlockSize = 16;
+
+    QString uid;
+    QByteArray data;
+
+    bool isValid() const;
+    QString text(int block) const;
+    QString material() const { return text(2); }
+    QString filamentName() const { return text(4); }
+    QString serialNumber() const { return text(1); }
+    QString productionDate() const { return text(12); }
+    QString colorRgba() const;
+    QJsonArray toJsonBlocks() const;
+    QString toHex() const;
+
+    static BambuDump fromJsonBlocks(const QString &uid, const QJsonArray &blocks);
+};
+
+// Dump-Ordner mit index.json (Format siehe tools/parsers/bambu.py)
+class BambuDumpStore
+{
+public:
+    explicit BambuDumpStore(const QString &dir = defaultDir());
+
+    static QString defaultDir();
+    QString dir() const;
+    bool load();
+
+    QStringList materials() const;
+    QStringList variants(const QString &material) const;
+    QStringList uids(const QString &material, const QString &variant) const;
+    int dumpCount(const QString &material, const QString &variant = QString()) const;
+    int totalDumps() const;
+    QString collectionDate() const;
+
+    BambuDump readDump(const QString &uid) const;
+    bool saveScan(const BambuDump &dump, QString *path = nullptr);
+
+private:
+    bool registerScan(const BambuDump &dump);
+    bool writeIndex() const;
+
+    QString m_dir;
+    QJsonObject m_index;
+};
+
+#endif // BAMBUDUMPSTORE_H

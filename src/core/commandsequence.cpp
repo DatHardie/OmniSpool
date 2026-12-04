@@ -1,0 +1,91 @@
+#include "commandsequence.h"
+
+#include "protocol.h"
+#include "readerconnection.h"
+
+#include <QTimer>
+
+namespace {
+const QString ActionId = QStringLiteral("sequence");
+}
+
+CommandSequence::CommandSequence(ReaderConnection *connection, QObject *parent)
+    : QObject(parent)
+    , m_connection(connection)
+{
+    connect(m_connection, &ReaderConnection::actionFinished, this,
+            &CommandSequence::onActionFinished);
+    connect(m_connection, &ReaderConnection::busyChanged, this, &CommandSequence::onBusyChanged);
+}
+
+bool CommandSequence::start(const QString &description, const QList<Step> &steps)
+{
+    if (isRunning() || steps.isEmpty())
+        return false;
+    m_description = description;
+    m_steps = steps;
+    m_index = 0;
+    if (!m_connection->startAction(ActionId, m_description, m_steps.first().command,
+                                   m_steps.first().timeoutMs)) {
+        m_index = -1;
+        return false;
+    }
+    ++m_sent;
+    m_answered = false;
+    return true;
+}
+
+void CommandSequence::sendCurrent()
+{
+    const Step &step = m_steps.at(m_index);
+    ++m_sent;
+    m_answered = false;
+    if (!m_connection->startAction(ActionId, m_description, step.command, step.timeoutMs))
+        finish(false, tr("The reader did not accept the command."));
+}
+
+void CommandSequence::onBusyChanged(bool busy)
+{
+    if (busy || !isRunning())
+        return;
+    // Timeout or close: no reply follows
+    const int sent = m_sent;
+    QTimer::singleShot(0, this, [this, sent] {
+        if (isRunning() && m_sent == sent && !m_answered)
+            finish(false, tr("The reader did not answer."));
+    });
+}
+
+void CommandSequence::onActionFinished(const QString &actionId, const QJsonObject &response)
+{
+    if (actionId != ActionId || !isRunning())
+        return;
+    m_answered = true;
+    const Step &step = m_steps.at(m_index);
+    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
+        const QString text = response.value(proto::str(SP_KEY_ERROR)).toString();
+        //: %1 = step number, %2 = reader error
+        finish(false, tr("Step %1 failed: %2").arg(m_index + 1).arg(text));
+        return;
+    }
+    const QString data = response.value(proto::str(SP_KEY_DATA)).toString().toUpper();
+    if (!step.expect.isEmpty() && data != step.expect) {
+        //: %1 = step number, %2 = expected answer, %3 = received answer
+        finish(false, tr("Step %1: the tag answered \"%3\" instead of \"%2\".")
+                          .arg(m_index + 1)
+                          .arg(step.expect, data.isEmpty() ? tr("nothing") : data));
+        return;
+    }
+    ++m_index;
+    emit progress(m_index, int(m_steps.size()));
+    if (m_index >= m_steps.size())
+        finish(true, {});
+    else
+        sendCurrent();
+}
+
+void CommandSequence::finish(bool ok, const QString &error)
+{
+    m_index = -1;
+    emit finished(ok, error);
+}

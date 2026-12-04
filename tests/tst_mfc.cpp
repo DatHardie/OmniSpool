@@ -1,0 +1,647 @@
+#include "core/mfc.h"
+#include "core/mfcndefjob.h"
+#include "core/protocol.h"
+#include "core/readerconnection.h"
+#include "fakeclassic.h"
+#include "loopbackdevice.h"
+
+#include <QJsonDocument>
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+QByteArray h(const char *hex)
+{
+    return QByteArray::fromHex(hex);
+}
+
+} // namespace
+
+class TestMfc : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+
+    void accessBytesKnownValues();
+    void accessBytesRoundTrip();
+    void accessBytesInvalid();
+    void accessHelpers();
+    void madCrcMatchesReferenceTags();
+    void geometry();
+    void layout();
+    void tlvBoundaries();
+    void parseMad();
+    void dataArea();
+    void planNdefMatchesEsphomeFormat();
+    void planNdef4k();
+    void planNdefProtection();
+    void planNdefInvalid();
+    void planTrailers();
+
+    void jobWritesBlankTagAndReadsBack();
+    void jobWritesBlank4k();
+    void jobPasswordNeedsKey();
+    void jobLockIsFinal();
+    void jobRemovesPassword();
+    void jobRecoversPartlyWrittenTag();
+    void jobKeepsForeignMadKey();
+    void jobRefusesForeignTags();
+    void jobRefusesOtherApplications();
+    void jobInvalidRequests();
+    void jobReportsLostReader();
+
+private:
+    // Lets the fake answer until the job stops
+    void run(FakeClassic &tag);
+    QList<QVariant> start(const MfcNdefJob::Request &request, FakeClassic &tag);
+    MfcNdefJob::Request request(MfcNdefJob::Kind kind, const FakeClassic &tag) const;
+
+    ReaderConnection *m_conn = nullptr;
+    LoopbackDevice *m_device = nullptr;
+    MfcNdefJob *m_job = nullptr;
+    QSignalSpy *m_finished = nullptr;
+    QSignalSpy *m_log = nullptr;
+};
+
+void TestMfc::init()
+{
+    m_conn = new ReaderConnection;
+    m_device = new LoopbackDevice(m_conn);
+    m_conn->attachDevice(m_device);
+    m_device->feed(R"({"status":"ready","device":"D","fw":12,"proto":4,)"
+                   R"("cmds":["ping","select","mfcread","mfcwrite"],"maxline":8192})" "\n");
+    m_job = new MfcNdefJob(m_conn, m_conn);
+    m_finished = new QSignalSpy(m_job, &MfcNdefJob::finished);
+    m_log = new QSignalSpy(m_job, &MfcNdefJob::logMessage);
+}
+
+void TestMfc::cleanup()
+{
+    delete m_finished;
+    delete m_log;
+    delete m_conn;
+}
+
+void TestMfc::run(FakeClassic &tag)
+{
+    for (int guard = 0; guard < 200 && m_job->isRunning(); ++guard) {
+        const QByteArray line = m_device->takeWritten();
+        QVERIFY2(!line.isEmpty(), "job waits without a command");
+        const QJsonObject cmd = QJsonDocument::fromJson(line).object();
+        const QJsonObject reply = tag.handle(cmd);
+        m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    }
+    QVERIFY(!m_job->isRunning());
+}
+
+QList<QVariant> TestMfc::start(const MfcNdefJob::Request &req, FakeClassic &tag)
+{
+    m_finished->clear();
+    QString error;
+    if (!m_job->start(req, &error))
+        return {false, error, QByteArray()};
+    run(tag);
+    if (m_finished->size() != 1)
+        return {false, u"finished %1 times"_s.arg(m_finished->size()), QByteArray()};
+    return m_finished->takeFirst();
+}
+
+MfcNdefJob::Request TestMfc::request(MfcNdefJob::Kind kind, const FakeClassic &tag) const
+{
+    MfcNdefJob::Request r;
+    r.kind = kind;
+    r.uid = tag.uid;
+    r.tagBlocks = tag.blocks();
+    return r;
+}
+
+void TestMfc::accessBytesKnownValues()
+{
+    // Transport, AN1304 read/write, MAD, AN1304 read-only
+    QCOMPARE(mfc::accessBytes({0, 0, 0, 1}), h("FF0780"));
+    QCOMPARE(mfc::accessBytes({0, 0, 0, 3}), h("7F0788"));
+    QCOMPARE(mfc::accessBytes({4, 4, 4, 3}), h("787788"));
+    QCOMPARE(mfc::accessBytes({2, 2, 2, 6}), h("078F0F"));
+}
+
+void TestMfc::accessBytesRoundTrip()
+{
+    for (int v = 0; v < 8 * 8 * 8 * 8; ++v) {
+        const mfc::Conditions c{quint8(v & 7), quint8((v >> 3) & 7), quint8((v >> 6) & 7),
+                                quint8((v >> 9) & 7)};
+        const QByteArray bytes = mfc::accessBytes(c);
+        QVERIFY(mfc::accessBytesValid(bytes));
+        mfc::Conditions back{};
+        QVERIFY(mfc::decodeAccess(bytes, &back));
+        QCOMPARE(back, c);
+    }
+}
+
+void TestMfc::accessBytesInvalid()
+{
+    mfc::Conditions c{};
+    for (const QByteArray &bad : {QByteArray(), h("FF07"), h("FF078000"), h("FF0781"), h("FE0780"),
+                                  h("FF0F80"), h("000000"), h("FFFFFF")}) {
+        QVERIFY2(!mfc::accessBytesValid(bad), bad.toHex().constData());
+        QVERIFY(!mfc::decodeAccess(bad, &c));
+    }
+}
+
+void TestMfc::accessHelpers()
+{
+    mfc::Protection p = mfc::Protection::Lock;
+    QVERIFY(mfc::protectionOf(h("7F0788"), &p));
+    QCOMPARE(p, mfc::Protection::None);
+    QVERIFY(mfc::protectionOf(h("787788"), &p));
+    QCOMPARE(p, mfc::Protection::Password);
+    QVERIFY(mfc::protectionOf(h("078F0F"), &p));
+    QCOMPARE(p, mfc::Protection::Lock);
+    QVERIFY(!mfc::protectionOf(h("FF0780"), &p));
+    QVERIFY(!mfc::protectionOf(h("FF0781"), &p));
+
+    QVERIFY(mfc::writableWithKeyA(h("FF0780")));
+    QVERIFY(!mfc::writableWithKeyA(h("7F0788")));
+    QVERIFY(!mfc::writableWithKeyA(h("FF0781")));
+    QVERIFY(mfc::writableWithKeyB(h("7F0788")));
+    QVERIFY(mfc::writableWithKeyB(h("787788")));
+    QVERIFY(!mfc::writableWithKeyB(h("078F0F")));
+    QVERIFY(!mfc::writableWithKeyB(h("FF0780")));
+    QVERIFY(!mfc::writableWithKeyB(mfc::accessBytes({2, 0, 0, 3}))); // data block read-only
+    QVERIFY(!mfc::writableWithKeyB(h("7F0789")));
+}
+
+void TestMfc::madCrcMatchesReferenceTags()
+{
+    // MAD blocks of ESPHome pn532_mifare_classic.cpp and AOSP rw_mfc.cc
+    QByteArray mad1(1, char(0x01));
+    for (int i = 0; i < 15; ++i)
+        mad1 += h("03E1");
+    QCOMPARE(mfc::madCrc(mad1), quint8(0x14));
+    QByteArray mad2(1, char(0x01));
+    for (int i = 0; i < 23; ++i)
+        mad2 += h("03E1");
+    QCOMPARE(mfc::madCrc(mad2), quint8(0xE8));
+    QVERIFY(mfc::madCrc(h("00")) != mfc::madCrc(h("01")));
+}
+
+void TestMfc::geometry()
+{
+    QCOMPARE(mfc::sectorCount(20), 5);
+    QCOMPARE(mfc::sectorCount(64), 16);
+    QCOMPARE(mfc::sectorCount(256), 40);
+    QCOMPARE(mfc::firstBlock(31), 124);
+    QCOMPARE(mfc::firstBlock(32), 128);
+    QCOMPARE(mfc::firstBlock(39), 240);
+    QCOMPARE(mfc::blocksInSector(31), 4);
+    QCOMPARE(mfc::blocksInSector(32), 16);
+    QCOMPARE(mfc::trailerBlock(0), 3);
+    QCOMPARE(mfc::trailerBlock(32), 143);
+    QCOMPARE(mfc::trailerBlock(39), 255);
+    QCOMPARE(mfc::sectorOf(127), 31);
+    QCOMPARE(mfc::sectorOf(128), 32);
+    QCOMPARE(mfc::sectorOf(255), 39);
+    QVERIFY(mfc::isTrailer(3));
+    QVERIFY(mfc::isTrailer(143));
+    QVERIFY(!mfc::isTrailer(131));
+    QVERIFY(!mfc::isTrailer(0));
+}
+
+void TestMfc::layout()
+{
+    const mfc::Layout k1 = mfc::ndefLayout(64);
+    QVERIFY(k1.isValid());
+    QCOMPARE(k1.sectors.size(), 15);
+    QCOMPARE(k1.sectors.first(), 1);
+    QCOMPARE(k1.capacity, 720);
+    const mfc::Layout k4 = mfc::ndefLayout(256);
+    QCOMPARE(k4.sectors.size(), 38);
+    QVERIFY(!k4.sectors.contains(16));
+    QVERIFY(!k4.sectors.contains(0));
+    QCOMPARE(k4.capacity, 3360);
+    for (int bad : {0, 20, 63, 128, 255, 257})
+        QVERIFY(!mfc::ndefLayout(bad).isValid());
+}
+
+void TestMfc::tlvBoundaries()
+{
+    QString error;
+    QCOMPARE(mfc::tlv(h("D1"), 720, &error), h("0301D1FE"));
+    QCOMPARE(mfc::tlv(QByteArray(254, 'x'), 720, &error).left(2), h("03FE"));
+    QCOMPARE(mfc::tlv(QByteArray(255, 'x'), 720, &error).left(4), h("03FF00FF"));
+    // 716 bytes fill 1K, no terminator
+    QByteArray full = mfc::tlv(QByteArray(716, 'x'), 720, &error);
+    QCOMPARE(full.size(), 720);
+    QVERIFY(full.at(719) == 'x');
+    full = mfc::tlv(QByteArray(715, 'x'), 720, &error);
+    QCOMPARE(full.size(), 720);
+    QCOMPARE(quint8(full.at(719)), quint8(0xFE));
+    error.clear();
+    QVERIFY(mfc::tlv(QByteArray(717, 'x'), 720, &error).isEmpty());
+    QVERIFY(error.contains(u"721 bytes needed, 720 available"_s));
+    QCOMPARE(mfc::tlv(QByteArray(3356, 'x'), 3360, &error).size(), 3360);
+    QVERIFY(mfc::tlv(QByteArray(3357, 'x'), 3360, nullptr).isEmpty());
+}
+
+void TestMfc::parseMad()
+{
+    const QByteArray esphome = h("140103E103E103E103E103E103E103E1") + h("03E103E103E103E103E103E103E103E1");
+    mfc::Mad mad = mfc::parseMad(esphome);
+    QVERIFY2(mad.ok, qPrintable(mad.error));
+    QCOMPARE(mad.ndefSectors, mfc::ndefLayout(64).sectors);
+    QVERIFY(!mad.otherApplications);
+
+    QByteArray broken = esphome;
+    broken[0] = char(0x15);
+    mad = mfc::parseMad(broken);
+    QVERIFY(!mad.ok);
+    QVERIFY(mad.error.contains(u"checksum"_s));
+    QVERIFY(!mfc::parseMad(esphome.left(31)).ok);
+    QVERIFY(!mfc::parseMad(QByteArray(32, '\0')).ok); // erased sector 0
+
+    // Sectors: NDEF 1-3, free, NDEF, other app
+    QByteArray dir = h("01") + h("03E103E103E1") + h("0000") + h("03E1") + h("1048");
+    dir = dir.leftJustified(31, '\0');
+    mad = mfc::parseMad(QByteArray(1, char(mfc::madCrc(dir))) + dir);
+    QVERIFY(mad.ok);
+    QCOMPARE(mad.ndefSectors, (QList<int>{1, 2, 3}));
+    QVERIFY(mad.otherApplications);
+
+    // Administration codes are no applications
+    dir = h("01") + h("0100") + h("03E1");
+    dir += QByteArray(31 - dir.size(), '\0');
+    mad = mfc::parseMad(QByteArray(1, char(mfc::madCrc(dir))) + dir);
+    QCOMPARE(mad.ndefSectors, (QList<int>{2}));
+    QVERIFY(!mad.otherApplications);
+
+    dir = h("01") + QByteArray(30, '\0');
+    mad = mfc::parseMad(QByteArray(1, char(mfc::madCrc(dir))) + dir);
+    QVERIFY(!mad.ok);
+    QVERIFY(mad.error.contains(u"no NDEF"_s));
+
+    // MAD2 (AOSP rw_mfc.cc MAD_B64)
+    QByteArray mad2 = h("E801");
+    for (int i = 0; i < 23; ++i)
+        mad2 += h("03E1");
+    mad = mfc::parseMad(esphome, mad2);
+    QVERIFY(mad.ok);
+    QCOMPARE(mad.ndefSectors, mfc::ndefLayout(256).sectors);
+    mad2[0] = char(0xE9);
+    QVERIFY(!mfc::parseMad(esphome, mad2).ok);
+    QVERIFY(!mfc::parseMad(esphome, mad2.left(47)).ok);
+}
+
+void TestMfc::dataArea()
+{
+    QByteArray blocks;
+    for (int i = 0; i < 4; ++i)
+        blocks += QByteArray(16, char('a' + i));
+    QCOMPARE(mfc::dataArea(blocks, 4), QByteArray(16, 'a') + QByteArray(16, 'b') + QByteArray(16, 'c'));
+    QCOMPARE(mfc::dataArea(QByteArray(16 * 16, 'x'), 128).size(), 15 * 16);
+    QCOMPARE(mfc::dataArea(QByteArray(20, 'x'), 4).size(), 16); // partial block ignored
+}
+
+void TestMfc::planNdefMatchesEsphomeFormat()
+{
+    QString error;
+    const QList<mfc::Write> writes = mfc::planNdef(64, h("D00000"), mfc::Protection::None, {}, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(writes.size(), 2);
+    QCOMPARE(writes.at(0).block, 4);
+    QCOMPARE(writes.at(0).data.size(), 60 * 16);
+    QCOMPARE(writes.at(0).data.left(6), h("0303D00000FE"));
+    // Same blocks as ESPHome format_mifare_classic_ndef_
+    const QByteArray ndefTrailer = h("D3F7D3F7D3F77F078840FFFFFFFFFFFF");
+    for (int s = 1; s < 16; ++s)
+        QCOMPARE(writes.at(0).data.mid((s * 4 - 1) * 16, 16), ndefTrailer);
+    QCOMPARE(writes.at(1).block, 1);
+    QCOMPARE(writes.at(1).data, h("140103E103E103E103E103E103E103E1") + h("03E103E103E103E103E103E103E103E1")
+                                    + h("A0A1A2A3A4A5787788C1FFFFFFFFFFFF"));
+}
+
+void TestMfc::planNdef4k()
+{
+    QString error;
+    const QList<mfc::Write> writes = mfc::planNdef(256, QByteArray(3356, 'x'), mfc::Protection::None, {}, &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QList<int> starts;
+    for (const mfc::Write &w : writes) {
+        starts << w.block;
+        QVERIFY(w.data.size() / 16 <= 64);
+        QCOMPARE(w.data.size() % 16, 0);
+    }
+    QCOMPARE(starts, (QList<int>{4, 68, 128, 192, 64, 1}));
+    QCOMPARE(writes.at(4).data.left(16), h("E80103E103E103E103E103E103E103E1"));
+    QCOMPARE(writes.at(4).data.mid(48, 16), h("A0A1A2A3A4A5787788") + h("00") + h("FFFFFFFFFFFF"));
+    QCOMPARE(quint8(writes.at(5).data.at(32 + 9)), quint8(0xC2));
+    QVERIFY(mfc::planNdef(256, QByteArray(3357, 'x'), mfc::Protection::None, {}, &error).isEmpty());
+}
+
+void TestMfc::planNdefProtection()
+{
+    QString error;
+    const QByteArray key = h("A1B2C3D4E5F6");
+    QList<mfc::Write> writes = mfc::planNdef(64, h("D00000"), mfc::Protection::Password, key, &error);
+    QCOMPARE(writes.at(0).data.mid(3 * 16, 16), h("D3F7D3F7D3F7787788") + h("40") + key);
+    QCOMPARE(writes.at(1).data.mid(32, 16), h("A0A1A2A3A4A5787788C1") + key);
+    writes = mfc::planNdef(64, h("D00000"), mfc::Protection::Lock, key, &error);
+    QCOMPARE(writes.at(0).data.mid(3 * 16, 16), h("D3F7D3F7D3F7078F0F43FFFFFFFFFFFF"));
+    QCOMPARE(writes.at(1).data.mid(32, 16), h("A0A1A2A3A4A5078F0FC1FFFFFFFFFFFF"));
+}
+
+void TestMfc::planNdefInvalid()
+{
+    QString error;
+    QVERIFY(mfc::planNdef(20, h("D00000"), mfc::Protection::None, {}, &error).isEmpty());
+    QVERIFY(error.contains(u"1K or 4K"_s));
+    error.clear();
+    QVERIFY(mfc::planNdef(64, h("D00000"), mfc::Protection::Password, h("A1B2C3D4E5"), &error).isEmpty());
+    QVERIFY(error.contains(u"6 bytes"_s));
+    error.clear();
+    QVERIFY(mfc::planNdef(64, QByteArray(717, 'x'), mfc::Protection::None, {}, &error).isEmpty());
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!mfc::planNdef(64, QByteArray(716, 'x'), mfc::Protection::None, {}, &error).isEmpty());
+}
+
+void TestMfc::planTrailers()
+{
+    const QByteArray key = h("A1B2C3D4E5F6");
+    QList<mfc::Write> writes = mfc::planTrailers(64, mfc::Protection::Password, key);
+    QCOMPARE(writes.size(), 16);
+    QCOMPARE(writes.first().block, 7);
+    QCOMPARE(writes.last().block, 3);
+    for (const mfc::Write &w : writes) {
+        QVERIFY(mfc::isTrailer(w.block));
+        QCOMPARE(w.data.size(), 16);
+        QCOMPARE(w.data.right(6), key);
+    }
+    writes = mfc::planTrailers(256, mfc::Protection::None, {});
+    QCOMPARE(writes.size(), 40);
+    QCOMPARE(writes.at(38).block, 67);
+    QCOMPARE(quint8(writes.at(38).data.at(9)), quint8(0x00));
+    QVERIFY(mfc::planTrailers(64, mfc::Protection::Password, {}).isEmpty());
+    QVERIFY(mfc::planTrailers(20, mfc::Protection::None, {}).isEmpty());
+}
+
+void TestMfc::jobWritesBlankTagAndReadsBack()
+{
+    FakeClassic tag(64);
+    const QByteArray block0 = tag.block(0);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = QByteArray(700, 'm');
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.block(0), block0);
+    QCOMPARE(tag.block(1), h("140103E103E103E103E103E103E103E1"));
+    QCOMPARE(tag.block(7), h("D3F7D3F7D3F77F078840FFFFFFFFFFFF"));
+    QCOMPARE(tag.writes, 2);
+
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(result.at(2).toByteArray(), w.message);
+    QVERIFY(m_job->protectionKnown());
+    QCOMPARE(m_job->protection(), mfc::Protection::None);
+
+    // Formatted tag: second write with key B FF
+    w.message = h("D00000");
+    result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QCOMPARE(result.at(2).toByteArray(), h("D00000"));
+}
+
+void TestMfc::jobWritesBlank4k()
+{
+    FakeClassic tag(256);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    for (int i = 0; i < 3356; ++i)
+        w.message += char(i % 251);
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.block(64), h("E80103E103E103E103E103E103E103E1"));
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(result.at(2).toByteArray(), w.message);
+}
+
+void TestMfc::jobPasswordNeedsKey()
+{
+    FakeClassic tag(64);
+    const QByteArray key = h("A1B2C3D4E5F6");
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    w.protection = mfc::Protection::Password;
+    w.newKeyB = key;
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.keyB(1), key);
+    QCOMPARE(tag.keyB(0), key);
+    QCOMPARE(tag.access(15), h("787788"));
+
+    // Readable with key A, as ESPHome does
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY(result.at(0).toBool());
+    QCOMPARE(m_job->protection(), mfc::Protection::Password);
+
+    MfcNdefJob::Request plain = request(MfcNdefJob::Kind::Write, tag);
+    plain.message = h("D00001");
+    result = start(plain, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"password that is not known"_s));
+    QCOMPARE(tag.block(4).left(6), h("0303D00000FE"));
+
+    plain.keyBCandidates = {h("000000000000"), key};
+    result = start(plain, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.keyB(1), h("FFFFFFFFFFFF"));
+    QCOMPARE(tag.access(1), h("7F0788"));
+}
+
+void TestMfc::jobLockIsFinal()
+{
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    w.protection = mfc::Protection::Lock;
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.access(3), h("078F0F"));
+    QCOMPARE(quint8(tag.block(7).at(9)), quint8(0x43));
+
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY(result.at(0).toBool());
+    QCOMPARE(m_job->protection(), mfc::Protection::Lock);
+
+    w.protection = mfc::Protection::None;
+    result = start(w, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"locked"_s));
+    MfcNdefJob::Request p = request(MfcNdefJob::Kind::Protect, tag);
+    result = start(p, tag);
+    QVERIFY(!result.at(0).toBool());
+}
+
+void TestMfc::jobRemovesPassword()
+{
+    FakeClassic tag(64);
+    const QByteArray key = h("0102030405A0");
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    w.protection = mfc::Protection::Password;
+    w.newKeyB = key;
+    QVERIFY(start(w, tag).at(0).toBool());
+    const QByteArray data = tag.block(4);
+
+    MfcNdefJob::Request p = request(MfcNdefJob::Kind::Protect, tag);
+    p.protection = mfc::Protection::None;
+    QList<QVariant> result = start(p, tag);
+    QVERIFY(!result.at(0).toBool());
+    p.keyBCandidates = {key};
+    result = start(p, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.block(4), data);
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.keyB(s), h("FFFFFFFFFFFF"));
+    QCOMPARE(tag.access(5), h("7F0788"));
+    QCOMPARE(tag.access(0), h("787788"));
+}
+
+void TestMfc::jobRecoversPartlyWrittenTag()
+{
+    FakeClassic tag(64);
+    const QByteArray oldKey = h("111111111111");
+    const QByteArray newKey = h("222222222222");
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    w.protection = mfc::Protection::Password;
+    w.newKeyB = oldKey;
+    QVERIFY(start(w, tag).at(0).toBool());
+    // Earlier run stopped after sector 4
+    for (int s = 1; s <= 4; ++s)
+        tag.setTrailer(s, mfc::ndefKeyA(), h("787788"), 0x40, newKey);
+
+    w.newKeyB = newKey;
+    w.keyBCandidates = {oldKey, newKey};
+    const QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.keyB(s), newKey);
+}
+
+void TestMfc::jobKeepsForeignMadKey()
+{
+    // Proxmark3 "hf mf ndefformat" MAD trailer (cmdhfmf.c)
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QVERIFY(start(w, tag).at(0).toBool());
+    tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("89ECA97F8C2A"));
+
+    w.message = h("D00001");
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.keyB(0), h("89ECA97F8C2A"));
+    bool logged = false;
+    for (const QList<QVariant> &l : std::as_const(*m_log))
+        logged |= l.at(0).toString().contains(u"MAD sector 0 is already correct"_s);
+    QVERIFY(logged);
+
+    // A different MAD directory is not skipped
+    QByteArray dir = tag.memory.mid(17, 31);
+    dir[0] = '\0'; // info byte
+    tag.memory.replace(16, 32, QByteArray(1, char(mfc::madCrc(dir))) + dir);
+    result = start(w, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"Sector 0 does not accept the key"_s));
+}
+
+void TestMfc::jobRefusesForeignTags()
+{
+    FakeClassic tag(64);
+    QList<QVariant> result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"not NDEF formatted"_s));
+
+    // Bambu-like: other keys in sector 5
+    tag.setTrailer(5, h("0123456789AB"), h("FF0780"), 0x69, h("0123456789AB"));
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    result = start(w, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"sector 5"_s));
+    QCOMPARE(tag.writes, 0);
+
+    FakeClassic locked(64);
+    locked.setTrailer(9, h("FFFFFFFFFFFF"), h("7F0788"), 0x69, h("FFFFFFFFFFFF"));
+    result = start(w, locked);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"Sector 9"_s));
+    QCOMPARE(locked.writes, 0);
+
+    FakeClassic other(64);
+    other.uid = u"04AABBCC"_s;
+    result = start(w, other);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"tag_mismatch"_s));
+}
+
+void TestMfc::jobRefusesOtherApplications()
+{
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QVERIFY(start(w, tag).at(0).toBool());
+    QByteArray dir = tag.memory.mid(17, 31);
+    dir.replace(29, 2, h("1048")); // sector 15: other application
+    tag.memory.replace(16, 32, QByteArray(1, char(mfc::madCrc(dir))) + dir);
+    QList<QVariant> result = start(w, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"other applications"_s));
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(result.at(2).toByteArray(), h("D00000"));
+}
+
+void TestMfc::jobInvalidRequests()
+{
+    FakeClassic tag(64);
+    QString error;
+    MfcNdefJob::Request r = request(MfcNdefJob::Kind::Read, tag);
+    r.tagBlocks = 20;
+    QVERIFY(!m_job->start(r, &error));
+    QVERIFY(error.contains(u"1K or 4K"_s));
+    r = request(MfcNdefJob::Kind::Protect, tag);
+    r.protection = mfc::Protection::Password;
+    QVERIFY(!m_job->start(r, &error));
+    QVERIFY(error.contains(u"6 bytes"_s));
+    r = request(MfcNdefJob::Kind::Write, tag);
+    r.message = QByteArray(717, 'x');
+    QVERIFY(!m_job->start(r, &error));
+    QVERIFY(error.contains(u"does not fit"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    QVERIFY(m_job->start(request(MfcNdefJob::Kind::Read, tag), &error));
+    QVERIFY(!m_job->start(request(MfcNdefJob::Kind::Read, tag), &error));
+    QVERIFY(error.contains(u"still running"_s));
+}
+
+void TestMfc::jobReportsLostReader()
+{
+    FakeClassic tag(64);
+    QString error;
+    QVERIFY(m_job->start(request(MfcNdefJob::Kind::Read, tag), &error));
+    QVERIFY(!m_device->takeWritten().isEmpty());
+    m_conn->close();
+    QTRY_COMPARE(m_finished->size(), 1);
+    QCOMPARE(m_finished->at(0).at(0).toBool(), false);
+    QVERIFY(m_finished->at(0).at(1).toString().contains(u"did not answer"_s));
+    QVERIFY(!m_job->isRunning());
+}
+
+QTEST_MAIN(TestMfc)
+#include "tst_mfc.moc"

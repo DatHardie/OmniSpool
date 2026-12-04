@@ -1,0 +1,467 @@
+# Serial JSON protocol (OmniSpool)
+
+Connection: USB serial, **115200 baud**, 8N1. Line-based: one line = one
+JSON object, terminated by `\n` (CR optional). The same framing is used on
+every future transport (Bluetooth LE UART, TCP).
+
+The single source of truth for all names is
+[`libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`](libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h)
+(`SP_CMD_*`, `SP_ST_*`, `SP_KEY_*`, `SP_ERR_*`, `SP_EV_*`, `SP_RF_*`,
+`SP_ENC_*`). Neither the app nor the firmware may use raw string literals
+anymore.
+
+Current feature level: **protocol 4** (firmware 12). Parts marked
+*planned* are reserved and specified as drafts; no reader implements them
+yet.
+
+## Contents
+
+- [Message format](#message-format)
+- [Identification and capabilities](#identification-and-capabilities)
+- [Errors](#errors)
+- [Events](#events)
+- [Commands](#commands)
+- [Tag identification and raw access](#tag-identification-and-raw-access)
+- [Planned commands](#planned-commands)
+- [Versioning](#versioning)
+- [Adding new commands](#adding-new-commands)
+
+## Message format
+
+### Requests (app → reader)
+
+| Key | Type | Meaning |
+|-----|------|---------|
+| `cmd` | string | Command name, required |
+| `id` | integer 1–2147483647 | Optional request number. Protocol 3 readers echo it in the reply and in events of this command; older readers ignore it |
+| `reader` | integer | Index into `readers` (default 0). Send a value other than 0 only to readers that list more than one entry |
+| `timeout` | integer, ms | How long to wait for a tag (default 10000, range 100–60000). Send only if `opts` contains `timeout` |
+| `enc` | string | Encoding of bulk fields, see below. Send only values the reader lists in `enc` |
+
+### Replies (reader → app)
+
+Every request gets exactly one reply. Protocol 3 readers echo `cmd` and,
+if the request had one, `id`. The reply status is:
+
+- the command-specific status of the existing commands (`ntag`, `bambu`,
+  `scan`, `bambukdf`, or `ok`), unchanged since protocol 2;
+- `ok` for every command added from protocol 3 on;
+- `error` for every failure (see [Errors](#errors)).
+
+Unsolicited messages are `ready` (after boot) and `event` (only after
+`subscribe`). No other unsolicited status will be added.
+
+### Data types
+
+- Numbers are integers only (signed 32 bit). 8-bit readers have no
+  floating point in their JSON library.
+- Booleans are `true`/`false`.
+- Strings: keys, names and codes are lowercase ASCII. `message` texts are
+  English. String values on 8-bit readers are limited to 255 characters,
+  except bulk fields.
+- Times are milliseconds; sizes are bytes; pages and blocks are numbers
+  as defined by the tag.
+
+### Binary data
+
+- **Hex** is the default: even length, no separators, upper or lower case
+  accepted. Readers should send upper case.
+- Identifiers and short values are always hex: `uid`, `key`, `keys`,
+  `pwd`, `newpwd`, `pack`, `cc`, `lock`, `atqa`, `sak`, `getver`, `ats`,
+  `ver`.
+- **Bulk fields** (`data`, `blocks` elements) may use base64 (RFC 4648,
+  standard alphabet, with padding) if the reader lists `b64` in `enc`. The
+  app then adds `"enc":"b64"` to the request; bulk fields of the request
+  and the reply are base64, and the reply repeats `"enc":"b64"`. A reply
+  without `enc` is hex.
+- Never send base64 to a reader that does not list it: an older reader
+  would read a base64 string such as `AAAA` as hex.
+
+### Line length and flow
+
+- The reader accepts request lines up to `maxline` characters (without
+  `\n`). Protocol 2 readers accept 8192. A longer line is discarded up to
+  the next `\n` and answered with error `line_too_long` (protocol 3).
+- The app accepts reply lines up to 1 MiB.
+- The app sends one command at a time and waits for its reply or its
+  timeout. Exceptions are reserved: `cancel` (planned) and readers that
+  announce `queue` greater than 1 (planned).
+- Replies arriving after a timeout are recognized by their `id` and
+  ignored.
+
+## Identification and capabilities
+
+`ready` (after boot) and the reply to `ping` carry the same fields:
+
+```json
+{"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,
+ "mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",
+ "bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect","ntaglock",
+ "select","mfcread","mfcwrite","raw","field"],
+ "readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],
+ "maxline":8192,"enc":["hex"],"events":["progress"],"opts":["reader","timeout"]}
+```
+
+(One line on the wire; wrapped here.)
+
+| Key | Since | Meaning |
+|-----|-------|---------|
+| `device` | 1 | Free text naming firmware and platform |
+| `fw` | 1 | Firmware version of this platform |
+| `proto` | 1 | Feature level of the protocol (missing = 1) |
+| `mcu` | 3 | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `ATMEGA328P` |
+| `cmds` | 3 | All commands the reader understands, including `ping` |
+| `readers` | 3 | One object per RF front end: `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), optional `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), from protocol 4 optional `raw` (see below) |
+| `maxline` | 3 | Longest accepted request line |
+| `enc` | 3 | Bulk encodings, always contains `hex` |
+| `events` | 3 | Events the reader can send (may be empty) |
+| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, later more |
+| `queue` | planned | Commands the reader accepts before replying (missing = 1) |
+
+`readers[].raw` (protocol 4) says which frames the [`raw`](#raw-frames)
+command can send on this front end: `bits` (last byte with 1–7 bits) and
+`nocrc` (frames without CRC_A). A front end without `raw` sends only whole
+bytes with CRC_A. Magic card probes and writes need both
+([readers-and-controllers.md](../docs/research/readers-and-controllers.md#what-this-means-for-the-reader-protocol)).
+
+The app decides what a reader can do from `cmds`, `readers[].rf`,
+`readers[].raw`, `events`, `enc` and `opts`, not from the `proto` number. For a reader
+without these lists (protocol 1 or 2) the app assumes the protocol 2
+command set, one MFRC522 with `14a`, `maxline` 8192, `enc` `hex`, no
+events and no `opts`, and suggests a firmware update.
+
+## Errors
+
+```json
+{"status":"error","cmd":"ntagread","id":7,"code":"wrong_tag","type":"MIFARE_1K",
+ "message":"Not an NTAG213/215/216 tag"}
+```
+
+- `message` (all protocol versions): human-readable English text, shown
+  verbatim in the protocol log.
+- `code` (protocol 3): stable, machine-readable. Codes are never renamed
+  or redefined; new codes may be added. The app treats an unknown or
+  missing code like a generic error and shows `message`.
+- Optional detail keys: `type` and `uid` of the tag found, `page`, `block`
+  or `s` (sector) where it failed.
+
+| Code | Meaning |
+|------|---------|
+| `invalid_json` | Line is not a JSON object |
+| `line_too_long` | Line longer than `maxline` |
+| `unknown_command` | `cmd` missing or not known (also from protocol 1/2 readers, without code) |
+| `invalid_argument` | A key has a wrong type, range or format |
+| `missing_argument` | A required key is missing |
+| `not_supported` | Known command or option, but not on this reader, front end or tag |
+| `no_tag` | No tag found within the timeout |
+| `wrong_tag` | Tag found, but the command needs another kind (`type` names it) |
+| `tag_mismatch` | Another tag than the requested `uid` is on the reader |
+| `tag_lost` | The tag left the field during the command |
+| `auth_failed` | Password or key not accepted |
+| `read_failed` | Reading failed |
+| `write_failed` | Writing failed |
+| `verify_failed` | Read-back after writing differs |
+| `locked` | Tag or configuration is locked |
+| `busy` | Reserved: reader cannot take the command now |
+| `cancelled` | Reserved: stopped by `cancel` |
+| `internal` | Firmware error |
+
+## Events
+
+Events are unsolicited messages with status `event`. A reader sends them
+only after the app has subscribed, so an older app never receives one.
+Subscriptions end with a reset of the reader; the app subscribes again
+after every `ready`.
+
+| Request | Reply |
+|---------|-------|
+| `{"cmd":"subscribe","events":["progress"]}` | `ok` + `events` = the events now active |
+
+Names the reader does not know are left out of the reply, not an error.
+An empty list ends all subscriptions.
+
+| Event | Keys | Status |
+|-------|------|--------|
+| `progress` | `cmd`, `id` of the running command, `done`, `total` (steps, e.g. sectors) | firmware 11: `scan`, `bamburead`, `bambuwrite`; firmware 12: also `mfcread`, `mfcwrite` |
+| `tag` | `present` (bool), `uid`, `type`, `reader` | planned |
+| `button` | `button` (index), `pressed` (bool) | planned (ROADMAP: hardware buttons) |
+| `log` | `text` | planned |
+
+Events are never replies: they do not end the running command. The app
+ignores events and keys it does not know.
+
+## Commands
+
+### General
+
+| Command | Request | Reply |
+|---------|---------|-------|
+| Ping | `{"cmd":"ping"}` | `ok` + identification (see above) |
+| Subscribe (3) | `{"cmd":"subscribe","events":[...]}` | `ok` + `events` |
+
+### Diagnostics and Bambu Lab
+
+| Command          | Request                                                    | Response status |
+|------------------|------------------------------------------------------------|-----------------|
+| Sector diagnostic | `{"cmd":"scan"}`                                          | `scan` (+ `uid`, `type`, `sectors` = list of `{"s","key","slot","read","write"}`) |
+| Bambu KDF test   | `{"cmd":"bambukdf","uid":"<hex>"}`                         | `bambukdf` (+ `uid`, `keys` = 16 derived keys, no tag needed) |
+| Read Bambu tag   | `{"cmd":"bamburead"}`                                      | `bambu` (+ `uid`, `blocks` = 64 × 32 hex chars) |
+| Write Bambu clone | `{"cmd":"bambuwrite","blocks":"<2048 hex>","keepuid":bool}` | `ok` (+ `uid`, `mode` = `clone` or `data`) or `error` |
+
+`type` values: `NTAG213`, `NTAG215`, `NTAG216`, `MIFARE_MINI`,
+`MIFARE_1K`, `MIFARE_4K`, `ULTRALIGHT_NTAG`, `UNKNOWN`. New values may be
+added; existing ones keep their meaning. The app treats unknown values as
+unknown tags.
+
+### NTAG213/215/216 (OpenSpool)
+
+| Command          | Request                                                    | Response status |
+|------------------|------------------------------------------------------------|-----------------|
+| Read NTAG        | `{"cmd":"ntagread"}`                                       | `ntag` (see below) |
+| Write pages      | `{"cmd":"ntagwrite","page":<n>,"data":"<hex>"}`            | `ok` (+ `uid`, `type`, `bytes`) |
+| Set password     | `{"cmd":"ntagprotect","newpwd":"<8 hex>","pack":"<4 hex>","auth0":<n>}` | `ok` (+ `uid`, `type`) |
+| Remove password  | `{"cmd":"ntagunprotect","pwd":"<8 hex>"}`                  | `ok` (+ `uid`, `type`) |
+| Lock permanently | `{"cmd":"ntaglock","uid":"<hex>"}`                         | `ok` (+ `uid`, `type`) |
+
+All NTAG commands also accept `pwd` (8 hex characters, authenticates with
+PWD_AUTH before the command) and `uid` (aborts if another tag is on the
+reader). `ntagunprotect` requires `pwd`, `ntaglock` requires `uid`.
+
+The `ntag` response contains:
+
+- `uid`, `type` (`NTAG213`, `NTAG215`, `NTAG216`, from the storage size in
+  the GET_VERSION answer), `pages` (total page count). Firmware 12 and newer
+  accept every vendor whose product type is NTAG (low nibble of byte 2 is
+  4, NXP AN10833 Table 1); earlier firmware only NXP.
+- `cc`: capability container (page 3) as 8 hex characters
+- `lock`: static lock bytes (page 2, bytes 2–3) and dynamic lock bytes,
+  10 hex characters
+- `auth0`, `access`: configuration bytes (AUTH0 255 = no password)
+- `data`: user memory from page 4 to the last user page as hex
+
+Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
+
+- `ntagwrite` writes from `page` ≥ 3 (page 3 = CC) up to the last user page
+  and verifies by reading back. CC bits are one-time programmable, so page 3
+  is compared bit by bit (written bits must be set).
+- `ntagprotect` writes PWD, PACK, CFG1 (PROT cleared: reading stays open)
+  and finally CFG0 with AUTH0. It then reselects the tag and checks
+  PWD_AUTH and PACK. The app uses `auth0` = 2, so pages from 2 on (lock
+  bytes, CC, data, configuration) need the password for writing.
+- `ntagunprotect` sets AUTH0 to 255; PWD and PACK stay on the tag.
+- `ntaglock` makes the tag read-only for good: CC byte 3 = `0F`, dynamic
+  lock bits, CFGLCK and the static lock bytes. It cannot be undone.
+
+### MIFARE Classic (Bambu Lab)
+
+`keepuid=false` writes a full clone including block 0 (UID) onto a blank
+Magic-CUID Gen 2 card. `keepuid=true` writes only the data blocks and keeps
+UID and sector trailers. On Bambu tags (originals and finished clones) this
+always fails: their sector trailers carry the access bytes `87 87 87`, which
+set every data block to "read A/B, write never". The app therefore only
+sends `keepuid=false`.
+
+### Boot message
+
+After boot the reader sends `ready` with the identification fields,
+regardless of commands. Opening the serial port resets the board only on
+some systems (not on Linux with the D1 mini's CH340, measured). The app
+therefore sends a `ping` 1.5 s after connecting unless `ready` arrived,
+and treats the `ok` answer like `ready`.
+
+## Tag identification and raw access
+
+Added in protocol 4 (firmware 12). All replies are `ok` or `error`. The
+firmware moves bytes; the app knows the formats, keys and magic card
+sequences.
+
+| Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
+|---------|------------------------------------------|------------|
+| `select` | – (option `timeout`) | `uid`, `atqa`, `sak`, `type`, optional `getver`, `ats`, `magic` |
+| `mfcread` | `block`, `count`, `key`, optional `keyb`, `uid` | `uid`, `type`, `block`, `data` (bulk) |
+| `mfcwrite` | `block`, `data` (bulk), `key`, optional `keyb`, `uid` | `uid`, `type`, `bytes` |
+| `raw` | `data`, optional `bits`, `crc`, `wupa` (option `timeout`) | `data`, `bits`, `uid` (with `wupa`) |
+| `field` | `on` | `on` |
+
+### select
+
+Waits for a tag (`timeout`, default 10000 ms), identifies it and probes
+for magic card features.
+
+```json
+{"status":"ok","cmd":"select","id":3,"uid":"3A1C6DAE","atqa":"0004","sak":"08",
+ "type":"MIFARE_1K","magic":["gen2"]}
+```
+
+- `atqa`: 4 hex digits, most significant byte first (as in NXP AN10833);
+  `sak`: 2 hex digits; `type`: as for the other commands.
+- `getver`: GET_VERSION answer (8 bytes) of tags with SAK `00`, if the tag
+  answers.
+- `ats`: answer to RATS without CRC, if the tag answers.
+- `magic`: features found by the probes below; an empty list means none
+  was found. Missing `magic` means the front end did not probe (it cannot
+  send the frames). The list is open: the app ignores unknown values.
+
+Probes, in this order. Each starts with a field reset (field off 10 ms,
+on 10 ms) and, except the backdoor probe, a new select. They follow
+Proxmark3 `MifareCIdent()` (RfidResearchGroup/proxmark3 @b1dbc19a,
+`armsrc/mifarecmd.c:3488-3712`) and its magic card notes
+(`doc/magic_cards_notes.md`), with the changes noted.
+
+| Value | Probe | Result |
+|-------|-------|--------|
+| `gen1a`, `gen1b` | `40` (7 bits), then `43`, both without CRC | `0A` to both: `gen1a`; to `40` only: `gen1b` |
+| `uscuid` | after a `0A` to `40`: `E0 00`+CRC (read configuration) | more than 1 byte back |
+| `gen4gtu` | `CF 00000000 CC`+CRC (version with the default password) | reply with valid CRC. Proxmark3 sends `C6`, which can change the configuration of some cards (`magic_cards_notes.md`, UMC section), so OmniSpool uses `CC` |
+| `fuid` | RATS `E0 50`+CRC | UID `AA55C396` (write-once card, UID not written yet) |
+| `gen2` | RATS `E0 50`+CRC | ATS is one of the known Gen 2 answers (`mifarecmd.c:3571-3599`) |
+| `ntag21x` | SAK `00` only: `30 F0`+CRC (READ page F0h) | 16 data bytes back (a genuine NTAG21x has no page F0h) |
+| `gen3` | MIFARE Classic only: `30 00`+CRC (READ block 0 without authentication) | 16 data bytes back |
+| `gdm` | MIFARE Classic only: `80 00`+CRC (magic authentication) | 4-byte nonce back; the authentication is not completed |
+| `gen2` | MIFARE Classic only, if not already found: authenticate block 0 with key A `FFFFFFFFFFFF`, else key B `FFFFFFFFFFFF`, then the first part of WRITE (`A0 00`) | ACK `0A`: `gen2`. The field is switched off at once, so no data is sent and nothing is written. Skipped if neither key works |
+
+The probes never send a write command with data. **Not tested** on real
+tags.
+
+### mfcread
+
+Reads `count` blocks (1–64) from `block` on. Every sector touched is
+authenticated with `key` (12 hex digits) as key A, or as key B with
+`"keyb":true`. `uid` aborts with `tag_mismatch` if another tag is on the
+reader. The range must lie inside the tag (Mini 20, 1K 64, 4K 256
+blocks).
+
+```json
+{"cmd":"mfcread","block":4,"count":4,"key":"D3F7D3F7D3F7"}
+{"status":"ok","cmd":"mfcread","uid":"3A1C6DAE","type":"MIFARE_1K","block":4,"data":"<128 hex>"}
+```
+
+`data` has 32 hex digits per block. Sector trailers come back as the tag
+sends them: key A always and key B when not readable are `00`. Errors:
+`wrong_tag`, `auth_failed` and `read_failed` with `block`.
+
+### mfcwrite
+
+Writes the blocks in `data` (32 hex digits per block, 1–64 blocks) from
+`block` on, with the same authentication as `mfcread`. Per sector the
+data blocks are written first and read back, then the sector trailer, if
+it is in the range.
+
+- Block 0 is refused (`invalid_argument`); magic card clones write it
+  with `bambuwrite` or `raw`.
+- Every sector trailer in `data` is checked before anything is written:
+  the access bytes 6–8 must be consistent (inverted copies match, MIFARE
+  Classic EV1 data sheet MF1S50YYX_V1 Rev. 3.2, §8.7.1). A format
+  violation blocks the sector for good, so it is refused with
+  `invalid_argument`.
+
+Reply `ok` with `bytes`. Errors: `auth_failed`, `write_failed`,
+`verify_failed` with `block`.
+
+### raw frames
+
+Sends one ISO 14443-A frame and returns what came back. The RF field stays
+on and the tag keeps its state for the next command, so the app can send
+sequences (e.g. magic card backdoor writes).
+
+- `data`: 1–62 bytes. `bits`: valid bits in the last byte, 1–7, or 0 for
+  8 (default). `crc`: `true` appends CRC_A (default `false`); it needs
+  `bits` 0, otherwise `invalid_argument`.
+- `wupa`: `true` first sends HLTA, WUPA, anticollision and select; the
+  reply then contains `uid`. Without a tag: `no_tag`.
+- The reply `data` contains every received byte including a CRC_A, `bits`
+  the valid bits of the last byte (0 = 8). No answer is not an error:
+  `data` is empty. A 4-bit ACK is `"data":"0A","bits":4`.
+- Wait time for the answer: `timeout` if sent, else 100 ms. The MFRC522
+  firmware limits it to 1600 ms (16-bit timer at 25 µs).
+- `bits` other than 0 or `crc` false on a front end without `bits` or
+  `nocrc` in `readers[].raw`: `not_supported`.
+
+### field
+
+`{"cmd":"field","on":false}` switches the RF field off, `true` on (with
+10 ms for the tag to power up). Switching off resets every tag in the
+field. Commands that need a tag switch the field on themselves.
+
+## Planned commands
+
+Reserved names with draft request and reply shapes. They follow the
+generic reader operations in
+[docs/research/tag-formats.md](../docs/research/tag-formats.md#what-a-reader-must-be-able-to-do):
+the firmware moves bytes, the app knows the formats and derives keys. A
+draft may still change until the first reader lists the command in
+`cmds`; from then on the rules of [Versioning](#versioning) apply. All
+replies are `ok` or `error`.
+
+| Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
+|---------|------------------------------------------|------------|
+| `cancel` | – | ends the running command with `cancelled` |
+| `t2read` | `page`, `count`, optional `pwd`, `uid` | `page`, `data` (bulk) |
+| `t2write` | `page`, `data` (bulk), optional `pwd`, `uid` | `bytes` |
+| `i15inv` | optional `flags` | `tags` (list of UIDs) |
+| `i15xfer` | `data` (bulk, request without CRC), optional `uid`, `flags` | `data` (bulk) |
+| `selftest` | – | `chip`, `ver`, result in `ok`/`error` |
+| `cfgget` | `name` | `name`, `value` |
+| `cfgset` | `name`, `value` | `name`, `value` |
+
+Reserved prefixes for further commands: `t2`, `mfc`, `i15`, `raw`, `cfg`,
+`diag`. Names starting with `x_` are experimental and never appear in a
+release.
+
+## Versioning
+
+- `fw`: firmware version of the respective platform, increment by 1 on every
+  behavior change (the app shows it in the log).
+- `SP_PROTOCOL_VERSION` (`proto`): feature level of the protocol. Increment
+  it when commands, keys or status values are added. The app suggests a
+  firmware update if the reader reports an older protocol.
+
+| Protocol | Changes |
+|----------|---------|
+| 1 | FTG1 `read`/`write`, `scan`, Bambu commands |
+| 2 | removed `read`/`write` (last incompatible change, before the first release); NTAG commands |
+| 3 | `id`/`cmd` echo, error `code`, capability fields, `subscribe` and events, `line_too_long`, `reader`/`timeout`/`enc` options |
+| 4 | `select` (identification and magic card probes), `mfcread`, `mfcwrite`, `raw`, `field`; `readers[].raw` |
+
+### Compatibility rule
+
+The protocol may only change in ways that stay compatible in both
+directions: an older app works with a newer firmware and a newer app with
+an older firmware (it may then offer fewer functions).
+
+- Allowed: new commands, new optional keys in requests and responses, new
+  error codes, new event names, new values in open lists (`type`, `chip`,
+  `mcu`, `rf`).
+- Not allowed: removing or renaming commands, keys, status values, error
+  codes or event names, changing their meaning, type or unit, making an
+  optional key required, or giving an existing command a different
+  response status.
+- Both sides ignore unknown keys. The firmware answers unknown commands with
+  `{"status":"error","code":"unknown_command","message":"Unknown command"}`;
+  the app treats a missing new key as "not supported".
+- An optional request key that changes what a command does is sent only
+  to readers that announce it (`opts`, `enc`, more than one entry in
+  `readers`). Older readers ignore unknown keys and would silently do
+  something else.
+- New unsolicited messages are always events and are sent only after
+  `subscribe`.
+
+What each combination does:
+
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 |
+|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function |
+
+## Adding new commands
+
+1. Add a constant to `OmniSpoolProtocol.h` (`SP_CMD_*`, keys `SP_KEY_*`).
+   Use a reserved name if one fits.
+2. Document it in `PROTOCOL.md` (request, reply, error codes) and increase
+   `SP_PROTOCOL_VERSION`.
+3. Firmware: add a `handle*()` function, the dispatch in `loop()` and the
+   name in `cmds`. Reply with `ok` or `error`; `sendJson()` adds `cmd`
+   and `id`.
+4. App: check `ReaderInfo::supports()` before sending; the tab sends the
+   command with `startAction()` and evaluates `actionFinished`.

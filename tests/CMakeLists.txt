@@ -1,0 +1,40 @@
+find_package(Qt6 REQUIRED COMPONENTS Test)
+
+function(omnispool_add_test name)
+    qt_add_executable(${name} ${name}.cpp loopbackdevice.h)
+    target_link_libraries(${name} PRIVATE omnispool_lib Qt6::Test)
+    target_compile_definitions(${name} PRIVATE
+        OMNISPOOL_QM_DIR="${PROJECT_BINARY_DIR}"
+    )
+    add_test(NAME ${name} COMMAND ${name})
+    # Tests nie gegen den echten System-Passwortspeicher
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;OMNISPOOL_NO_KEYCHAIN=1")
+endfunction()
+
+omnispool_add_test(tst_readerconnection)
+omnispool_add_test(tst_readerinfo)
+omnispool_add_test(tst_bambudumpstore)
+omnispool_add_test(tst_openspool)
+omnispool_add_test(tst_passwordstore)
+omnispool_add_test(tst_keychain)
+omnispool_add_test(tst_spoolman)
+omnispool_add_test(tst_mfc)
+omnispool_add_test(tst_tagidentity)
+omnispool_add_test(tst_hardware)
+omnispool_add_test(tst_mainwindow)
+omnispool_add_test(tst_translations)
+add_dependencies(tst_translations release_translations)
+
+# README screenshots: needs data/ next to the program
+omnispool_add_test(tst_screenshots)
+set_target_properties(tst_screenshots PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
+add_dependencies(tst_screenshots OmniSpool)
+add_custom_target(update_screenshots
+    COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen OMNISPOOL_UPDATE_SCREENSHOTS=1
+            "OMNISPOOL_SCREENSHOT_DIR=${PROJECT_SOURCE_DIR}/docs/screenshots"
+            $<TARGET_FILE:tst_screenshots>
+    DEPENDS tst_screenshots
+    COMMENT "Rendering docs/screenshots/*.png"
+    VERBATIM
+)

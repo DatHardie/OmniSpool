@@ -1,0 +1,59 @@
+#ifndef BAMBUTAB_H
+#define BAMBUTAB_H
+
+#include "core/bambudumpstore.h"
+#include "core/tagidentity.h"
+
+#include <QWidget>
+
+class CommandSequence;
+class QComboBox;
+class QLabel;
+class QPushButton;
+class ReaderConnection;
+
+// Original-Bambu-Tags lesen und als Vollklon schreiben
+class BambuTab : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit BambuTab(ReaderConnection *connection, QWidget *parent = nullptr);
+
+    const BambuDumpStore &store() const { return m_store; }
+    bool pickRandomDump();
+
+signals:
+    void logMessage(const QString &text);
+
+private:
+    void reloadStore();
+    void refreshMaterials();
+    void refreshVariants();
+    void updateCount();
+    void updateDatabaseInfo();
+    void showDump();
+    void readTag();
+    void writeClone();
+    void writeCuid();
+    void onSelected(const QJsonObject &response);
+    void onVerified(const QJsonObject &response);
+    void onSequenceFinished(bool ok, const QString &error);
+    void onActionFinished(const QString &actionId, const QJsonObject &response);
+
+    ReaderConnection *m_connection;
+    BambuDumpStore m_store;
+    BambuDump m_dump;
+    QComboBox *m_material;
+    QComboBox *m_variant;
+    QLabel *m_count;
+    QLabel *m_dumpInfo;
+    QLabel *m_dbInfo;
+    QPushButton *m_read;
+    QPushButton *m_clone;
+    CommandSequence *m_sequence;
+    tagid::ClonePath m_path = tagid::ClonePath::None;
+    bool m_sealing = false;
+};
+
+#endif // BAMBUTAB_H

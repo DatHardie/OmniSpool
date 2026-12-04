@@ -1,0 +1,197 @@
+// Renders the README screenshots (docs/screenshots).
+// Saves only with OMNISPOOL_UPDATE_SCREENSHOTS=1, see CONTRIBUTING.md.
+#include "core/ndef.h"
+#include "core/ntag.h"
+#include "core/openspool.h"
+#include "core/readerconnection.h"
+#include "loopbackdevice.h"
+#include "mainwindow.h"
+#include "ui/ntagprotectionbox.h"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QDir>
+#include <QImage>
+#include <QJsonDocument>
+#include <QPlainTextEdit>
+#include <QScrollBar>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
+#include <QStyleFactory>
+#include <QTabWidget>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class TestScreenshots : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+    void mainWindow();
+    void openSpool();
+    void bambu();
+    void diagnostics();
+
+private:
+    template<typename T>
+    T *child(const QString &name) const
+    {
+        T *w = m_window->findChild<T *>(name);
+        if (!w)
+            qFatal("Widget %s not found", qPrintable(name));
+        return w;
+    }
+    void selectTab(int index);
+    void fillOpenSpool();
+    void save(QWidget *widget, const QString &name);
+    static QByteArray ntagLine();
+
+    QTemporaryDir m_settingsDir;
+    MainWindow *m_window = nullptr;
+    LoopbackDevice *m_device = nullptr;
+};
+
+void TestScreenshots::initTestCase()
+{
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
+    QCoreApplication::setOrganizationName(u"OmniSpoolScreenshots"_s);
+    QCoreApplication::setApplicationVersion(u"0.0.1"_s);
+    // Same look on every platform
+    QApplication::setStyle(QStyleFactory::create(u"Fusion"_s));
+    QApplication::setPalette(QApplication::style()->standardPalette());
+    if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s))
+        QSKIP("data/ is missing next to the test (build the OmniSpool target)");
+}
+
+void TestScreenshots::init()
+{
+    QSettings().clear();
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    // No real ports in the pictures
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    port->clear();
+    port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
+    m_window->connection()->attachDevice(m_device);
+    // Same identification as firmware 12
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,)"
+                   R"("mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",)"
+                   R"("bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
+                   R"("ntaglock","select","mfcread","mfcwrite","raw","field"],)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
+                   R"("maxline":8192,"enc":["hex"],"events":["progress"],)"
+                   R"("opts":["reader","timeout"]})" "\n");
+    QVERIFY(m_window->connection()->isBusy()); // automatic subscription
+    m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
+    QVERIFY(!m_window->connection()->isBusy());
+    m_window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(m_window));
+}
+
+void TestScreenshots::cleanup()
+{
+    delete m_window;
+    m_window = nullptr;
+}
+
+void TestScreenshots::selectTab(int index)
+{
+    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(index);
+}
+
+void TestScreenshots::fillOpenSpool()
+{
+    selectTab(1);
+    auto *brand = child<QComboBox>(u"brandCombo"_s);
+    brand->setCurrentIndex(brand->findText(u"Prusament"_s));
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    material->setCurrentIndex(material->findText(u"PETG"_s));
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    color->setCurrentIndex(qMax(0, color->findText(u"Prusa Galaxy Black"_s)));
+    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)
+        ->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));
+}
+
+void TestScreenshots::save(QWidget *widget, const QString &name)
+{
+    QApplication::processEvents();
+    const QImage image = widget->grab().toImage();
+    QVERIFY(!image.isNull());
+    QCOMPARE(image.size(), widget->size() * widget->devicePixelRatio());
+    // Rendered content, not one flat color
+    QVERIFY(image.pixel(5, 5) != image.pixel(image.width() / 2, image.height() / 2)
+            || image.pixel(5, 5) != image.pixel(image.width() - 5, image.height() - 5));
+    if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_SCREENSHOTS") != 1)
+        return;
+    const QString dir = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_DIR");
+    QVERIFY2(!dir.isEmpty(), "OMNISPOOL_SCREENSHOT_DIR not set");
+    QVERIFY(QDir().mkpath(dir));
+    QVERIFY(image.save(QDir(dir).filePath(name + u".png"_s)));
+    qInfo("Saved %s.png", qPrintable(name));
+}
+
+QByteArray TestScreenshots::ntagLine()
+{
+    OpenSpoolData d;
+    d.type = u"PETG"_s;
+    d.brand = u"Prusament"_s;
+    d.colorHex = u"2B2B2E"_s;
+    d.minTemp = 240;
+    d.maxTemp = 260;
+    d.colorName = u"Prusa Galaxy Black"_s;
+    d.weight = u"1000"_s;
+    d.diameter = u"1.75"_s;
+    QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
+    data.append(QByteArray(496 - data.size(), '\0'));
+    const QJsonObject o{{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s},
+                        {u"type"_s, u"NTAG215"_s}, {u"pages"_s, 135},
+                        {u"cc"_s, QString::fromLatin1(ntag::defaultCc(u"NTAG215"_s).toHex().toUpper())},
+                        {u"lock"_s, u"0000000000"_s}, {u"auth0"_s, 2}, {u"access"_s, 0},
+                        {u"data"_s, QString::fromLatin1(data.toHex().toUpper())}};
+    return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
+}
+
+void TestScreenshots::mainWindow()
+{
+    fillOpenSpool();
+    save(m_window, u"main-window"_s);
+}
+
+void TestScreenshots::openSpool()
+{
+    fillOpenSpool();
+    save(child<QTabWidget>(u"formatTabs"_s), u"openspool"_s);
+}
+
+void TestScreenshots::bambu()
+{
+    selectTab(3);
+    auto *material = child<QComboBox>(u"bambuMaterial"_s);
+    material->setCurrentIndex(qMax(0, material->findText(u"PLA"_s)));
+    auto *variant = child<QComboBox>(u"bambuVariant"_s);
+    variant->setCurrentIndex(qMax(0, variant->findText(u"PLA Basic / Black"_s, Qt::MatchStartsWith)));
+    save(child<QTabWidget>(u"formatTabs"_s), u"bambu"_s);
+}
+
+void TestScreenshots::diagnostics()
+{
+    selectTab(4);
+    m_device->takeWritten();
+    child<QPushButton>(u"ntagButton"_s)->click();
+    QVERIFY(m_device->takeWritten().contains("ntagread"));
+    m_device->feed(ntagLine());
+    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    out->verticalScrollBar()->setValue(0);
+    save(child<QTabWidget>(u"formatTabs"_s), u"diagnostics"_s);
+}
+
+QTEST_MAIN(TestScreenshots)
+#include "tst_screenshots.moc"

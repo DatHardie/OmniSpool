@@ -1,0 +1,20 @@
+{
+  "spoolmandb": {
+    "repo": "Donkie/SpoolmanDB",
+    "ref": "main",
+    "commit": "8e391c16be4bfde29dfc184e2f0b9a8d154ab550",
+    "date": "2026-11-18",
+    "license": "MIT",
+    "parser": "spoolmandb",
+    "output": "data/filament_db.json"
+  },
+  "bambu": {
+    "repo": "queengooborg/Bambu-Lab-RFID-Library",
+    "ref": "main",
+    "commit": "43c0e4b16f6c20d3faa9bb5a38fa8b1202969309",
+    "date": "2026-12-02",
+    "license": "GPL-3.0",
+    "parser": "bambu",
+    "output": "data/bambu_dumps"
+  }
+}

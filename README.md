@@ -29,11 +29,15 @@ Each tag system has its own tab:
 
 | Tab | What it does | State |
 |-----|--------------|-------|
-| **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record). Optional write protection by password or permanent lock. | works |
-| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a Magic CUID Gen 2 card. | works |
-| **Diagnostics** | Sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | works, more planned |
-| **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server. | planned |
+| **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
+| **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | implemented, not tested on hardware |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
+| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | implemented, not tested on hardware |
+| **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | sector scan and ping work (tested); the rest implemented, not tested; more planned |
+
+"Tested" means: run by us on a D1 mini with an RC522 (firmware 11,
+2026-12-03). Everything else is covered by automated tests against a
+simulated reader or server only (see [Tests](#tests)).
 
 The filament choices come from the open
 [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (87 manufacturers, with
@@ -46,22 +50,40 @@ restart). By default the system language is used.
 
 ## Supported tags
 
-The RC522 reads ISO/IEC 14443-A tags. What a tag can be used for depends on
-the mode:
+The RC522 reads ISO/IEC 14443-A tags. OmniSpool supports every mode that is
+technically possible for a chip; a tag that does not fit a mode is rejected
+with a message that says why. **Diagnostics → Tag info** shows which modes fit
+the tag on the reader.
 
-| Tag | OpenSpool | Bambu Lab | Diagnostics |
-|-----|-----------|-----------|-------------|
-| NTAG215, NTAG216 | ✅ read, write, protect | – | ✅ NTAG details |
-| NTAG213 | ✅ if the data fits (144 bytes) | – | ✅ NTAG details |
-| Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | – | ✅ read (write never, see below) | ✅ sector scan |
-| Magic CUID Gen 2 (MIFARE Classic 1K, UID writable) | – | ✅ clone target | ✅ sector scan |
-| Plain MIFARE Classic 1K/4K (UID fixed) | – | – | ✅ sector scan |
-| NFC-V / ISO 15693 (OpenPrintTag) | – | – | needs PN5180 or PN7150 (planned) |
+✅ works (tested by us on hardware) · ☑️ implemented, not tested ·
+❌ not possible (reason given) · ⏳ planned
 
-Tags that do not suit a mode are rejected with an error message, for example
-"Not an NTAG213/215/216 tag". Supporting every tag that technically fits a
-mode (for example OpenSpool on MIFARE Classic) is planned, see
-[ROADMAP.md](ROADMAP.md).
+| Tag | Spoolman | OpenSpool | Bambu Lab | Diagnostics |
+|-----|----------|-----------|-----------|-------------|
+| NTAG215, NTAG216 | ☑️ UID | ☑️ read, write, protect | ❌ not MIFARE Classic | ☑️ tag info, NTAG details |
+| NTAG213 | ☑️ UID | ☑️ if the data fits (144 bytes) | ❌ | ☑️ tag info, NTAG details |
+| NTAG21x of other vendors (e.g. Feiju) | ☑️ UID | ☑️ as NTAG21x | ❌ | ☑️ tag info, NTAG details |
+| MIFARE Classic 1K/4K, UID fixed | ☑️ UID | ☑️ read, write, protect (NXP AN1304)¹ | ❌ UID cannot be changed | ✅ sector scan (1K), ☑️ tag info |
+| MIFARE Mini | ☑️ UID | ❌ OmniSpool writes NDEF only on 1K/4K | ❌ | ☑️ sector scan, tag info |
+| Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ UID | ❌ sectors are read-only | ☑️ read (write never, see below) | ☑️ sector scan, tag info |
+| Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target | ☑️ tag info |
+| Magic UFUID / USCUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, sealed after writing | ☑️ tag info |
+| Magic FUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, UID only once | ☑️ tag info |
+| Magic Gen 2 / CUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target with warning² | ☑️ tag info |
+| Magic Gen 1a/1b (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ❌ the AMS rejects them³ | ☑️ tag info |
+| Magic Gen 3, GDM | ☑️ UID | ☑️ as MIFARE Classic¹ | ⏳ not implemented | ☑️ tag info |
+| MIFARE Ultralight, other Type 2 tags | ☑️ UID | ⏳ | ❌ | ☑️ tag info |
+| NFC-V / ISO 15693 (OpenPrintTag) | ⏳ | ❌ | ❌ | ⏳ needs PN5180 or PN7150 |
+
+¹ Of the known OpenSpool readers, only OpenSpool's ESPHome firmware reads
+MIFARE Classic tags; with a 7-byte UID only from ESPHome 2026.10.0 on.
+² The AMS can write to block 0 of Gen 2 cards and make them unusable
+([RFID Tag Guide issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
+³ The AMS checks whether a tag answers the Gen 1 backdoor command 0x40
+([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
+
+Tag info, MIFARE Classic NDEF, magic clones other than Gen 2 and reading the
+UID for Spoolman need reader firmware 12 (protocol 4).
 
 ## Hardware
 
@@ -69,7 +91,9 @@ Working today: **ESP8266 (Wemos/LOLIN D1 mini)** with an **RC522
 (MFRC522, SPI)** module, connected over USB. The sidebar already lists
 further microcontrollers (ESP32, ESP32-C3/S3, Raspberry Pi Pico, Arduino
 Uno/Nano) and readers (PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy,
-Chameleon Ultra) as *planned*.
+Chameleon Ultra) as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
+Ultra have their own firmware; OmniSpool will talk to them directly from the
+program, without OmniSpool firmware.
 
 Wiring D1 mini ↔ RC522:
 
@@ -113,8 +137,10 @@ Pick the serial port in the sidebar and click **Connect**. About 1.5 s later
 OmniSpool checks the reader with a ping and logs *Reader ready (device,
 firmware version)*; if the reader announces itself first, the ping is
 skipped. An older firmware is reported in the log with a request to flash
-the current one; it keeps working with the functions it has. With firmware
-11 (protocol 3) long actions show their progress in the status bar.
+the current one; it keeps working with the functions it has. From firmware
+11 (protocol 3) on, long actions show their progress in the status bar.
+Firmware 12 (protocol 4) adds tag identification and raw access, which tag
+info, MIFARE Classic NDEF, magic clones and Spoolman need.
 
 Linux: serial ports belong to the group `uucp` (Arch) or `dialout`
 (Debian/Ubuntu). Either join that group or give the logged-in user access
@@ -127,6 +153,31 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uacce
 
 ## Using OmniSpool
 
+### Spoolman
+
+Spoolman identifies a tag only by its UID; nothing is written onto the tag.
+OmniSpool uses Spoolman's native tag links, which exist from Spoolman 0.27.0
+on; with an older server it says so and links nothing.
+
+- **Spoolman server**: `http://` or `https://` address, with a base path if
+  Spoolman runs behind a reverse proxy (e.g. `https://example.org/spoolman`).
+  **User name** and **password** are only for HTTP basic authentication, e.g.
+  of a reverse proxy; Spoolman itself has none. The password is stored in the
+  system keychain (or kept only until OmniSpool closes) and never shown.
+  OmniSpool does not follow redirects, so the password is never sent to
+  another address.
+- The spool list loads when the tab is opened and with **Refresh**. Archived
+  spools are hidden unless **Show archived spools** is ticked.
+- **Read tag UID** reads the UID of the tag on the reader (firmware 12).
+- **Link tag to selected spool** links it. If the tag already belongs to
+  another spool or filament, OmniSpool names it and asks whether to move the
+  tag there.
+- **Unlink tag** removes all tag links of the selected spool after asking;
+  **Find spool by tag** selects the spool that has the tag.
+
+State: implemented and tested against a simulated server; **not tested** with
+a real Spoolman server, a reverse proxy or HTTPS.
+
 ### OpenSpool
 
 ![OpenSpool tab](docs/screenshots/openspool.png)
@@ -134,7 +185,7 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uacce
 1. Pick **brand**, **material** and **color** from SpoolmanDB or type them.
    OmniSpool fills in the Bambu filament **type** (e.g. `PETG`, `PA-CF`), the
    color code and the **nozzle temperatures**; all fields can be changed.
-2. The preview shows the exact JSON and its size, and which NTAG types it
+2. The preview shows the exact JSON and its size, and which tag types it
    fits on.
 3. Choose the **write protection** and click **Write tag**.
 
@@ -155,13 +206,25 @@ lists only NTAG215/216 as supported.
 **Read tag** fills the form from a tag. Tags with other content are
 rejected.
 
+With firmware 12, OmniSpool first identifies the tag and then uses the NTAG
+or the MIFARE Classic path. On **MIFARE Classic 1K/4K** it stores the same
+NDEF message as described in NXP AN1304: a MIFARE Application Directory (MAD,
+key A `A0A1A2A3A4A5`) and NDEF sectors (key A `D3F7D3F7D3F7`). A 1K holds an
+NDEF message of up to 716 bytes, a 4K up to 3356 bytes. A blank tag (all
+sectors with the transport key `FFFFFFFFFFFF`) is formatted first; a tag that
+is already NDEF formatted is rewritten. Tags with other applications in the
+MAD and tags with other keys are left alone. Of the known OpenSpool readers
+only OpenSpool's ESPHome firmware reads MIFARE Classic tags, with a 7-byte
+UID only from ESPHome 2026.10.0 on; OmniSpool warns about that. **Not tested**
+on a real tag or with ESPHome.
+
 #### Write protection and passwords
 
-| Choice | Effect | Reversible |
-|--------|--------|------------|
-| None | Tag stays writable. Removes an existing password (the password is needed for that). | – |
-| Password | 4-byte NTAG password (`PWD_AUTH`). Reading stays open, writing needs the password. | yes |
-| Lock permanently | Sets the lock bits. The tag can never be written again. OmniSpool asks for confirmation. | **no** |
+| Choice | Effect on NTAG | Effect on MIFARE Classic | Reversible |
+|--------|----------------|--------------------------|------------|
+| None | Tag stays writable. Removes an existing password (the password is needed for that). | Key B `FFFFFFFFFFFF`, access bytes `7F 07 88` (as AN1304 and ESPHome) | – |
+| Password | 4-byte NTAG password (`PWD_AUTH`). Reading stays open, writing needs the password. | The password's 4 bytes plus its 2-byte PACK become key B; access bytes `78 77 88` allow writing only with key B. Reading with key A stays open. | yes |
+| Lock permanently | Sets the lock bits. The tag can never be written again. OmniSpool asks for confirmation. | Access bytes `07 8F 0F` (AN1304 read-only): no key can write again. OmniSpool asks for confirmation. | **no** |
 
 Passwords have a name and are generated randomly or entered as 8 hex
 characters. With **Remember**, a password is stored in the system keychain
@@ -188,12 +251,26 @@ and implemented in the firmware, so the RC522 can read original tags.
 - **Read Bambu tag** reads all 64 blocks, shows material and name and saves
   the dump to `data/bambu_dumps/<UID>.json` next to the program. Own dumps
   are added to the dump index and kept when the database is updated.
-- **Write clone to Magic CUID Gen2 card** takes one random dump of the
-  selected filament/color (e.g. one of 446 for *PLA Basic / Black*) and
-  writes it completely, including UID and keys, onto a blank Magic CUID
-  Gen 2 card. The card then behaves like the original. Gen 1a cards do not
-  work (the AMS detects them via command 0x40). Writing onto a real Magic
-  CUID card is **not tested** yet.
+- **Write clone to magic card** takes one random dump of the selected
+  filament/color (e.g. one of 446 for *PLA Basic / Black*) and writes it
+  completely, including UID and keys, onto a magic card. With firmware 12
+  OmniSpool first detects the card and picks the way to write it:
+
+  | Card | How OmniSpool writes it |
+  |------|-------------------------|
+  | Gen 4 GTU | Backdoor write (`CF … CD`) with the default password, then reads the clone back with the Bambu keys. |
+  | UFUID / USCUID | Gen 1 backdoor write, reads the clone back, then seals the card (asks first; sealing is permanent) and checks that it no longer answers magic commands. The AMS ignores unsealed cards. |
+  | FUID | Normal write including block 0; asks first, because the UID can be written only once. |
+  | Gen 2 / CUID | Normal write including block 0; warns first that the AMS can make these cards unusable (issue #41). |
+  | Gen 1a/1b | Refused: the AMS rejects cards that answer command 0x40. |
+  | Gen 3, GDM | Not implemented. |
+
+  Without firmware 12 the card type is unknown and OmniSpool writes as on a
+  Gen 2 card. The cloning guide in queengooborg's fork of the RFID Tag Guide
+  ([docs/WriteTags.md](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide/blob/ea8c0b86669a6b8b7bc0dded7e39db94e91e8ea5/docs/WriteTags.md))
+  reports Gen 4, FUID and UFUID as working with the AMS; that is their
+  report, and OmniSpool's UFUID sealing follows it. Writing onto a real magic
+  card is **not tested** by us.
 
 **Original tags and finished clones cannot be written.** Their sector
 trailers carry the access bytes `87 87 87` ("read with key A/B, write
@@ -204,9 +281,17 @@ genuine dumps stay valid.
 
 ![Diagnostics tab](docs/screenshots/diagnostics.png)
 
+- **Tag info and magic card detection** (firmware 12) shows chip, UID,
+  ATQA, SAK, ATS and GET_VERSION, the magic card features found (Gen 1a/1b,
+  USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM, magic NTAG) and
+  which OmniSpool modes fit the tag, with the reason when one does not. The
+  probes follow Proxmark3 and never send write data; see
+  [firmware/PROTOCOL.md](firmware/PROTOCOL.md#select). **Not tested** on
+  real tags.
 - **Sector scan** shows for every MIFARE Classic sector which key works and
   whether it can be read and written. A factory-new tag shows key
-  `FFFFFFFFFFFF` (A), read and write for all sectors.
+  `FFFFFFFFFFFF` (A), read and write for all sectors. Tested on a blank
+  MIFARE Classic 1K.
 - **NTAG details** shows type, UID, capability container, lock bytes,
   password configuration (AUTH0, ACCESS), the NDEF records and a hex dump.
 - **Device** pings the reader or derives the Bambu keys for a UID;
@@ -246,8 +331,10 @@ macOS and ARM: **not tested** with this version.
 ## Tests
 
 `ctest` runs all Qt Test programs. They never touch the system keychain
-(`OMNISPOOL_NO_KEYCHAIN=1`; the program honors it too) and never a real
-reader. Two programs run only on request:
+(`OMNISPOOL_NO_KEYCHAIN=1`; the program honors it too), a real reader or a
+real server. The reader is simulated; `tst_mfc` includes a MIFARE Classic
+model that applies the access conditions of the data sheet, and
+`tst_spoolman` a Spoolman server. Two programs run only on request:
 
 ```bash
 OMNISPOOL_TEST_KEYCHAIN=1 build/tests/tst_keychain
@@ -256,12 +343,15 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 11. It checks the protocol 3 frame
-  (capabilities, `id` echo, options, error codes) with any tag or none. The
-  NTAG tests need a free NTAG215/216 on the reader for about a minute. They
-  write OpenSpool data, set and remove the password `11223344` and restore
-  the original content; they never lock the tag. They skip locked,
-  password-protected, NTAG213 and non-NTAG tags.
+- `tst_hardware` needs firmware 11 or newer. It checks the protocol 3 frame
+  (capabilities, `id` echo, options, error codes) with any tag or none. With
+  firmware 12 it also checks the argument checks of `mfcread`, `mfcwrite`,
+  `raw` and `field`, switches the field and identifies the tag on the reader
+  twice with `select` (nothing is written). The NTAG tests need a free
+  NTAG215/216 on the reader for about a minute. They write OpenSpool data,
+  set and remove the password `11223344` and restore the original content;
+  they never lock the tag. They skip locked, password-protected, NTAG213 and
+  non-NTAG tags.
 
 The screenshots in this README are rendered by `tst_screenshots`. After UI
 changes, update them with:
@@ -303,6 +393,10 @@ OmniSpool/
 │   │   ├── readerconnection.*  Line-based JSON protocol, any QIODevice
 │   │   ├── protocol.h          Access to the shared protocol constants
 │   │   ├── ndef.*, ntag.*      NDEF messages, NTAG memory layout
+│   │   ├── mfc.*, mfcndefjob.* MIFARE Classic access bits, MAD, NDEF
+│   │   ├── tagidentity.*       Tag identification, fitting modes
+│   │   ├── commandsequence.*, magicclone.*  Magic card clone steps
+│   │   ├── spoolmanclient.*    Spoolman REST API
 │   │   ├── openspool.*         OpenSpool format
 │   │   ├── passwordstore.*     NTAG passwords, UID mapping, export/import
 │   │   ├── secretbackend.*     System keychain (QtKeychain) or memory

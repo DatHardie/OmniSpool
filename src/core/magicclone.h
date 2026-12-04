@@ -1,0 +1,24 @@
+#ifndef MAGICCLONE_H
+#define MAGICCLONE_H
+
+#include "commandsequence.h"
+
+#include <QByteArray>
+#include <QList>
+
+// Reader steps for magic card clones
+namespace magicclone {
+
+inline constexpr int GtuTimeoutMs = 1000; // Proxmark3 MifareG4WriteBlk
+
+// Gen 1 backdoor write, as Proxmark3 cload
+QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks);
+// Seal UFUID for good (RFID Tag Guide WriteTags.md)
+QList<CommandSequence::Step> ufuidSeal();
+// Gen 4 GTU write with password
+QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks,
+                                      const QByteArray &password = QByteArray(4, '\0'));
+
+} // namespace magicclone
+
+#endif // MAGICCLONE_H

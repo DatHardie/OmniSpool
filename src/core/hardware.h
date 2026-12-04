@@ -1,0 +1,50 @@
+#ifndef HARDWARE_H
+#define HARDWARE_H
+
+#include <QList>
+#include <QString>
+
+// Bekannte Controller, Reader und Board-Pins
+namespace hw {
+
+struct Mcu
+{
+    QString id;
+    QString name;
+    bool supported;  // Firmware vorhanden
+    bool wifi;
+    bool bluetooth;
+    bool limited;    // nur abgespeckte Firmware moeglich
+};
+
+struct Reader
+{
+    QString id;
+    QString name;
+    bool supported;
+    bool pcDevice;   // direkt am PC, ohne Controller
+};
+
+struct BoardPin
+{
+    QString label;   // Board-Beschriftung, z. B. "D8"
+    int gpio;
+    char strap;      // Startpegel 'L'/'H', 0 = frei
+};
+
+struct PinRole
+{
+    QString role;    // z. B. "SDA / SS"
+    int defaultGpio;
+    bool fixed;      // Hardware-SPI, nicht waehlbar
+};
+
+const QList<Mcu> &mcus();
+const QList<Reader> &readers();
+QList<BoardPin> boardPins(const QString &mcuId);
+QList<PinRole> readerPins(const QString &mcuId, const QString &readerId);
+QString pinLabel(const QString &mcuId, int gpio);
+
+} // namespace hw
+
+#endif // HARDWARE_H

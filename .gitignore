@@ -1,0 +1,12 @@
+# Build-Ausgaben (vorgebaute EXE gehoert in GitHub-Releases)
+build/
+build-*/
+cmake-build-*/
+CMakeLists.txt.user*
+
+# Python
+__pycache__/
+*.pyc
+
+# Zwischenablage von tools/update_sources.py
+.cache/

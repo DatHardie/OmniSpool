@@ -1,0 +1,350 @@
+#include "readerpanel.h"
+
+#include "core/hardware.h"
+#include "core/protocol.h"
+#include "core/readerconnection.h"
+#include "uihelpers.h"
+
+#include <QComboBox>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QJsonObject>
+#include <QLabel>
+#include <QPushButton>
+#include <QSerialPortInfo>
+#include <QSettings>
+#include <QVBoxLayout>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+const hw::Mcu *findMcu(const QString &id)
+{
+    for (const hw::Mcu &m : hw::mcus()) {
+        if (m.id == id)
+            return &m;
+    }
+    return nullptr;
+}
+
+const hw::Reader *findReader(const QString &id)
+{
+    for (const hw::Reader &r : hw::readers()) {
+        if (r.id == id)
+            return &r;
+    }
+    return nullptr;
+}
+
+// Gespeicherten Eintrag waehlen, sonst ersten waehlbaren
+void selectItem(QComboBox *combo, const QVariant &wanted)
+{
+    const int idx = combo->findData(wanted);
+    if (idx >= 0 && combo->model()->flags(combo->model()->index(idx, 0)) & Qt::ItemIsEnabled) {
+        combo->setCurrentIndex(idx);
+        return;
+    }
+    for (int i = 0; i < combo->count(); ++i) {
+        if (combo->model()->flags(combo->model()->index(i, 0)) & Qt::ItemIsEnabled) {
+            combo->setCurrentIndex(i);
+            return;
+        }
+    }
+}
+
+} // namespace
+
+ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
+    : QWidget(parent)
+    , m_connection(connection)
+{
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+
+    auto *readerBox = new QGroupBox(tr("Reader"), this);
+    auto *form = new QFormLayout(readerBox);
+    m_mcu = new QComboBox(readerBox);
+    m_mcu->setObjectName(u"mcuCombo"_s);
+    m_transport = new QComboBox(readerBox);
+    m_transport->setObjectName(u"transportCombo"_s);
+    m_port = new QComboBox(readerBox);
+    m_port->setObjectName(u"portCombo"_s);
+    m_refreshPorts = new QPushButton(tr("Refresh"), readerBox);
+    m_refreshPorts->setToolTip(tr("Search for serial ports again"));
+    auto *portRow = new QHBoxLayout;
+    portRow->addWidget(m_port, 1);
+    portRow->addWidget(m_refreshPorts);
+    m_reader = new QComboBox(readerBox);
+    m_reader->setObjectName(u"readerCombo"_s);
+    // Lange Eintraege duerfen die Seitenleiste nicht verbreitern
+    for (QComboBox *combo : {m_mcu, m_transport, m_port, m_reader}) {
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(12);
+    }
+    form->addRow(tr("Microcontroller:"), m_mcu);
+    form->addRow(tr("Connection:"), m_transport);
+    form->addRow(tr("Port:"), portRow);
+    form->addRow(tr("RFID reader:"), m_reader);
+    root->addWidget(readerBox);
+
+    m_pinsBox = new QGroupBox(tr("Reader wiring"), this);
+    m_pinsBox->setObjectName(u"pinsBox"_s);
+    auto *pinsRoot = new QVBoxLayout(m_pinsBox);
+    m_pinsLayout = new QFormLayout;
+    pinsRoot->addLayout(m_pinsLayout);
+    m_pinNote = new QLabel(m_pinsBox);
+    m_pinNote->setObjectName(u"pinNote"_s);
+    m_pinNote->setWordWrap(true);
+    pinsRoot->addWidget(m_pinNote);
+    root->addWidget(m_pinsBox);
+
+    m_flash = ui::plannedButton(tr("Flash firmware"), this);
+    m_flash->setObjectName(u"flashButton"_s);
+    m_connect = new QPushButton(tr("Connect"), this);
+    m_connect->setObjectName(u"connectButton"_s);
+    m_status = new QLabel(tr("Not connected"), this);
+    m_status->setObjectName(u"statusLabel"_s);
+    m_status->setWordWrap(true);
+    m_device = new QLabel(tr("Device: -"), this);
+    m_device->setObjectName(u"deviceLabel"_s);
+    m_device->setWordWrap(true);
+    root->addWidget(m_flash);
+    root->addWidget(m_connect);
+    root->addWidget(m_status);
+    root->addWidget(m_device);
+    root->addStretch(1);
+
+    fillMcus();
+    fillReaders();
+    fillConnections();
+    rebuildPins();
+    refreshPorts();
+
+    connect(m_mcu, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue(u"reader/mcu"_s, selectedMcu());
+        fillConnections();
+        rebuildPins();
+    });
+    connect(m_reader, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue(u"reader/device"_s, selectedReader());
+        const hw::Reader *reader = findReader(selectedReader());
+        const bool pc = reader && reader->pcDevice;
+        m_mcu->setEnabled(!pc);
+        m_pinsBox->setVisible(!pc);
+        rebuildPins();
+    });
+    connect(m_transport, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue(u"reader/connection"_s, m_transport->currentData());
+    });
+    connect(m_refreshPorts, &QPushButton::clicked, this, &ReaderPanel::refreshPorts);
+    connect(m_connect, &QPushButton::clicked, this, &ReaderPanel::toggleConnect);
+    connect(m_connection, &ReaderConnection::connectionChanged,
+            this, &ReaderPanel::onConnectionChanged);
+    connect(m_connection, &ReaderConnection::messageReceived, this, &ReaderPanel::onMessage);
+}
+
+QString ReaderPanel::selectedMcu() const
+{
+    return m_mcu->currentData().toString();
+}
+
+QString ReaderPanel::selectedReader() const
+{
+    return m_reader->currentData().toString();
+}
+
+int ReaderPanel::pinGpio(const QString &role) const
+{
+    if (const QComboBox *combo = m_pinCombos.value(role))
+        return combo->currentData().toInt();
+    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader())) {
+        if (r.role == role)
+            return r.defaultGpio;
+    }
+    return -1;
+}
+
+QString ReaderPanel::pinNote() const
+{
+    return m_pinNote->text();
+}
+
+void ReaderPanel::fillMcus()
+{
+    for (const hw::Mcu &m : hw::mcus()) {
+        const QString name = m.limited ? tr("%1 (limited)").arg(m.name) : m.name;
+        ui::addComboItem(m_mcu, name, m.id, m.supported);
+    }
+    selectItem(m_mcu, QSettings().value(u"reader/mcu"_s));
+}
+
+void ReaderPanel::fillReaders()
+{
+    for (const hw::Reader &r : hw::readers())
+        ui::addComboItem(m_reader, r.name, r.id, r.supported);
+    selectItem(m_reader, QSettings().value(u"reader/device"_s));
+}
+
+void ReaderPanel::fillConnections()
+{
+    const hw::Mcu *mcu = findMcu(selectedMcu());
+    const QSignalBlocker blocker(m_transport);
+    m_transport->clear();
+    ui::addComboItem(m_transport, tr("USB serial"), u"usb"_s, true);
+    if (mcu && mcu->wifi)
+        ui::addComboItem(m_transport, tr("Wi-Fi"), u"wifi"_s, false);
+    if (mcu && mcu->bluetooth)
+        ui::addComboItem(m_transport, tr("Bluetooth"), u"bluetooth"_s, false);
+    selectItem(m_transport, QSettings().value(u"reader/connection"_s));
+}
+
+QString ReaderPanel::pinSettingsKey(const QString &role) const
+{
+    return u"reader/pins/%1/%2/%3"_s.arg(selectedMcu(), selectedReader(), role);
+}
+
+void ReaderPanel::rebuildPins()
+{
+    while (m_pinsLayout->rowCount() > 0)
+        m_pinsLayout->removeRow(0);
+    m_pinCombos.clear();
+
+    const QString mcu = selectedMcu();
+    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader());
+    if (roles.isEmpty()) {
+        auto *info = new QLabel(tr("The pin layout follows with firmware support "
+                                   "for this combination."), m_pinsBox);
+        info->setWordWrap(true);
+        m_pinsLayout->addRow(info);
+        m_pinNote->clear();
+        return;
+    }
+
+    QList<int> fixedPins;
+    for (const hw::PinRole &r : roles) {
+        if (r.fixed)
+            fixedPins << r.defaultGpio;
+    }
+    for (const hw::PinRole &r : roles) {
+        if (r.fixed) {
+            //: %1 = board pin, e.g. "D5 (GPIO14)"
+            auto *label = new QLabel(tr("%1 (hardware SPI, fixed)")
+                                         .arg(hw::pinLabel(mcu, r.defaultGpio)), m_pinsBox);
+            m_pinsLayout->addRow(r.role + u':', label);
+            continue;
+        }
+        auto *combo = new QComboBox(m_pinsBox);
+        combo->setObjectName(u"pin_"_s + r.role);
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(10);
+        for (const hw::BoardPin &p : hw::boardPins(mcu)) {
+            if (!fixedPins.contains(p.gpio))
+                combo->addItem(hw::pinLabel(mcu, p.gpio), p.gpio);
+        }
+        const int saved = QSettings().value(pinSettingsKey(r.role), r.defaultGpio).toInt();
+        const int idx = combo->findData(saved);
+        combo->setCurrentIndex(idx >= 0 ? idx : combo->findData(r.defaultGpio));
+        const QString role = r.role;
+        connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, role] {
+            savePin(role, combo->currentData().toInt());
+            updatePinNote();
+        });
+        m_pinCombos.insert(r.role, combo);
+        m_pinsLayout->addRow(r.role + u':', combo);
+    }
+    updatePinNote();
+}
+
+void ReaderPanel::savePin(const QString &role, int gpio)
+{
+    QSettings().setValue(pinSettingsKey(role), gpio);
+}
+
+void ReaderPanel::updatePinNote()
+{
+    const QString mcu = selectedMcu();
+    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader());
+    QStringList lines;
+    QMap<int, QString> used;
+    QStringList defaults;
+    for (const hw::PinRole &r : roles) {
+        const int gpio = pinGpio(r.role);
+        if (used.contains(gpio))
+            lines << tr("%1 and %2 use the same pin.").arg(used.value(gpio), r.role);
+        used.insert(gpio, r.role);
+        if (!r.fixed)
+            defaults << u"%1 = %2"_s.arg(r.role, hw::pinLabel(mcu, r.defaultGpio));
+        for (const hw::BoardPin &p : hw::boardPins(mcu)) {
+            if (p.gpio != gpio || r.fixed)
+                continue;
+            if (p.strap == 'L')
+                lines << tr("%1 is a boot pin and must be LOW at power-up.")
+                             .arg(hw::pinLabel(mcu, gpio));
+            else if (p.strap == 'H')
+                lines << tr("%1 is a boot pin and must be HIGH at power-up.")
+                             .arg(hw::pinLabel(mcu, gpio));
+        }
+    }
+    lines << tr("Pin changes take effect with the configurable firmware (planned). "
+                "The current firmware uses %1.").arg(defaults.join(u", "_s));
+    m_pinNote->setText(lines.join(u'\n'));
+}
+
+void ReaderPanel::refreshPorts()
+{
+    const QVariant wanted = m_port->count() > 0 ? m_port->currentData()
+                                                : QSettings().value(u"reader/port"_s);
+    m_port->clear();
+    for (const QSerialPortInfo &info : QSerialPortInfo::availablePorts()) {
+        QString label = info.portName();
+        if (!info.description().isEmpty())
+            label = u"%1 - %2"_s.arg(info.portName(), info.description());
+        m_port->addItem(label, info.portName());
+    }
+    const int idx = m_port->findData(wanted);
+    if (idx >= 0)
+        m_port->setCurrentIndex(idx);
+}
+
+void ReaderPanel::toggleConnect()
+{
+    if (m_connection->isOpen()) {
+        m_connection->close();
+        return;
+    }
+    const QString port = m_port->currentData().toString();
+    if (port.isEmpty()) {
+        m_status->setText(tr("No serial port selected."));
+        return;
+    }
+    QString error;
+    if (!m_connection->openSerial(port, &error)) {
+        m_status->setText(tr("Could not open %1: %2").arg(port, error));
+        return;
+    }
+    QSettings().setValue(u"reader/port"_s, port);
+}
+
+void ReaderPanel::onConnectionChanged(bool open)
+{
+    m_connect->setText(open ? tr("Disconnect") : tr("Connect"));
+    m_status->setText(open ? tr("Connected to %1").arg(m_port->currentData().toString())
+                           : tr("Not connected"));
+    if (!open)
+        m_device->setText(tr("Device: -"));
+    for (QWidget *w : {static_cast<QWidget *>(m_mcu), static_cast<QWidget *>(m_transport),
+                       static_cast<QWidget *>(m_port), static_cast<QWidget *>(m_refreshPorts),
+                       static_cast<QWidget *>(m_reader)})
+        w->setEnabled(!open);
+}
+
+void ReaderPanel::onMessage(const QJsonObject &message)
+{
+    if (!message.contains(proto::str(SP_KEY_DEVICE)))
+        return;
+    m_device->setText(tr("Device: %1\nFirmware: v%2")
+                          .arg(message.value(proto::str(SP_KEY_DEVICE)).toString(),
+                               message.value(proto::str(SP_KEY_FW)).toVariant().toString()));
+}

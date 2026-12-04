@@ -1,0 +1,1123 @@
+#include "core/exportcrypto.h"
+#include "core/ndef.h"
+#include "core/openspool.h"
+#include "core/passwordstore.h"
+#include "core/readerconnection.h"
+#include "fakeclassic.h"
+#include "loopbackdevice.h"
+#include "mainwindow.h"
+#include "ui/bambutab.h"
+#include "ui/ntagprotectionbox.h"
+#include "ui/openspooltab.h"
+#include "ui/readerpanel.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStandardItemModel>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QRegularExpression>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+#include <QTranslator>
+
+using namespace Qt::StringLiterals;
+
+class TestMainWindow : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+    void cleanupTestCase();
+    void tabOrder();
+    void configurationOutsideTabs();
+    void plannedEntriesDisabled();
+    void defaultPinsAndBootPinNotes();
+    void duplicatePinWarningAndPersistence();
+    void plannedButtonsDisabled();
+    void connectAndDeviceLabel();
+    void busyDisablesActions();
+    void sectorScanOutput();
+    void pingOutput();
+    void kdfValidatesUid();
+    void consoleSendsAndShowsLines();
+    void bambuCloneFlow();
+    void bambuReadSavesDump();
+    void bambuCloneGen4();
+    void bambuCloneVerifyFails();
+    void bambuCloneRefusesGen1();
+    void bambuCloneCuidAsksFirst();
+    void bambuCloneUfuidSeals();
+    void openSpoolMfcWriteAndRead();
+    void openSpoolMfcPasswordAndRemove();
+    void openSpoolMfcSevenByteUid();
+    void openSpoolSelectRoutesTags();
+    void tagInfoDiagnostics();
+    void openSpoolFormFromDatabase();
+    void openSpoolWriteBlankTag();
+    void openSpoolWriteWithSessionPassword();
+    void openSpoolWriteWithSavedPassword();
+    void openSpoolProtectedTagUsesSavedPassword();
+    void openSpoolProtectedTagWithoutPassword();
+    void openSpoolLockNeedsConfirmation();
+    void openSpoolTooLargeForTag();
+    void openSpoolReadFillsForm();
+    void openSpoolReadRejectsOtherContent();
+    void removeProtectionFromUnprotectedTag();
+    void ntagDiagnostics();
+    void oldFirmwareWarning();
+    void progressInStatusBar();
+    void passwordMenu();
+    void screenshots();
+
+private:
+    template<typename T> T *child(const QString &name) const
+    {
+        T *w = m_window->findChild<T *>(name);
+        if (!w)
+            qFatal("Widget %s not found", qPrintable(name));
+        return w;
+    }
+    static QJsonArray blocks(const char *material, const char *name);
+    QString logText() const { return child<QPlainTextEdit>(u"log"_s)->toPlainText(); }
+    void connectLoopback();
+    void fillOpenSpoolForm();
+    QJsonObject sent();
+    void feedFirmware12();
+    void reply(const QJsonObject &cmd, QJsonObject answer);
+    void answerSelect(const char *uid, const char *type, const char *sak, const char *magic);
+    QJsonObject answerMagicSteps(int *answered);
+    QJsonObject answerFake(FakeClassic &tag);
+    QString clonedUid() const;
+    void selectBambuVariant();
+    static QByteArray ntagLine(const char *type, const char *cc, int auth0,
+                               const QByteArray &data, const char *lock = "0000000000");
+    static void answerNextMessageBox(QMessageBox::StandardButton button);
+
+    QTemporaryDir m_settingsDir;
+    QString m_dumpDir;
+    MainWindow *m_window = nullptr;
+    LoopbackDevice *m_device = nullptr;
+};
+
+QJsonArray TestMainWindow::blocks(const char *material, const char *name)
+{
+    QByteArray data(64 * 16, 0);
+    data.replace(2 * 16, qstrlen(material), material);
+    data.replace(4 * 16, qstrlen(name), name);
+    data.replace(5 * 16, 4, QByteArray::fromHex("000000FF"));
+    QJsonArray out;
+    for (int i = 0; i < 64; ++i)
+        out.append(QString::fromLatin1(data.mid(i * 16, 16).toHex().toUpper()));
+    return out;
+}
+
+void TestMainWindow::initTestCase()
+{
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
+    QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
+    QCoreApplication::setApplicationName(u"OmniSpoolTest"_s);
+    QCoreApplication::setApplicationVersion(u"0.0.1"_s);
+}
+
+void TestMainWindow::init()
+{
+    QSettings().clear();
+    m_dumpDir = QCoreApplication::applicationDirPath() + u"/data/bambu_dumps"_s;
+    QDir(m_dumpDir).removeRecursively();
+    QDir().mkpath(m_dumpDir);
+    for (const char *uid : {"U1", "U2"}) {
+        QFile f(QDir(m_dumpDir).filePath(QString::fromLatin1(uid) + u".json"_s));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{u"uid"_s, QString::fromLatin1(uid)},
+                                          {u"blocks"_s, blocks("PLA", "PLA Basic")}})
+                    .toJson());
+    }
+    const QJsonObject meta{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
+                           {u"color"_s, u"Black"_s}};
+    QFile index(QDir(m_dumpDir).filePath(u"index.json"_s));
+    QVERIFY(index.open(QIODevice::WriteOnly));
+    index.write(QJsonDocument(QJsonObject{
+        {u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{
+                             {u"PLA Basic / Black"_s, QJsonArray{u"U1"_s, u"U2"_s}}}}}},
+        {u"meta"_s, QJsonObject{{u"U1"_s, meta}, {u"U2"_s, meta}}}}).toJson());
+    index.close();
+
+    QFile db(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s);
+    QVERIFY(db.open(QIODevice::WriteOnly));
+    db.write(R"({"source":"Test","updated":"2026-12-03","manufacturers":[{"name":"Acme",)"
+             R"("materials":["PLA+","PETG","PEEK"],"colors":[)"
+             R"({"name":"Basic Black","material":"PLA+","hex":"000000","temp":[200,220],)"
+             R"("weights":[1000],"diameters":[1.75]},)"
+             R"({"name":"Basic White","material":"PLA+","hex":"FFFFFF","temp":[210,210],)"
+             R"("weights":[250,1000],"diameters":[1.75,2.85]},)"
+             R"({"name":"Plain Red","material":"PETG","hex":"FF0000"},)"
+             R"({"name":"Hot","material":"PEEK","hex":"AA5500","temp":[370,410]}]}]})");
+    db.close();
+
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+}
+
+void TestMainWindow::cleanup()
+{
+    delete m_window;
+    m_window = nullptr;
+}
+
+void TestMainWindow::cleanupTestCase()
+{
+    QDir(QCoreApplication::applicationDirPath() + u"/data"_s).removeRecursively();
+}
+
+void TestMainWindow::connectLoopback()
+{
+    m_window->connection()->attachDevice(m_device);
+}
+
+void TestMainWindow::fillOpenSpoolForm()
+{
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    child<QComboBox>(u"typeCombo"_s)->setEditText(u"PLA"_s);
+    child<QLineEdit>(u"colorHex"_s)->setText(u"112233"_s);
+}
+
+QJsonObject TestMainWindow::sent()
+{
+    return QJsonDocument::fromJson(m_device->takeWritten()).object();
+}
+
+void TestMainWindow::feedFirmware12()
+{
+    const qsizetype warnings = logText().count(u"older than this program"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,)"
+                   R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
+                   R"("select","mfcread","mfcwrite","raw","field"],"maxline":8192,)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), warnings);
+}
+
+void TestMainWindow::reply(const QJsonObject &cmd, QJsonObject answer)
+{
+    answer.insert(u"id"_s, cmd.value(u"id"_s));
+    m_device->feed(QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void TestMainWindow::answerSelect(const char *uid, const char *type, const char *sak, const char *magic)
+{
+    const QJsonObject cmd = sent();
+    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
+    QJsonObject a{{u"status"_s, u"ok"_s}, {u"cmd"_s, u"select"_s}, {u"uid"_s, QLatin1StringView(uid)},
+                  {u"atqa"_s, u"0004"_s}, {u"sak"_s, QLatin1StringView(sak)}, {u"type"_s, QLatin1StringView(type)}};
+    if (magic)
+        a.insert(u"magic"_s, QJsonDocument::fromJson(magic).array());
+    reply(cmd, a);
+}
+
+// Magic card answers; returns next other command
+QJsonObject TestMainWindow::answerMagicSteps(int *answered)
+{
+    *answered = 0;
+    for (;;) {
+        const QJsonObject cmd = sent();
+        const QString name = cmd.value(u"cmd"_s).toString();
+        if (name == u"field"_s) {
+            reply(cmd, {{u"status"_s, u"ok"_s}, {u"on"_s, cmd.value(u"on"_s)}});
+        } else if (name == u"raw"_s) {
+            const bool gtu = cmd.value(u"data"_s).toString().startsWith(u"CF"_s);
+            reply(cmd, {{u"status"_s, u"ok"_s}, {u"data"_s, gtu ? u"9000FD07"_s : u"0A"_s},
+                        {u"bits"_s, gtu ? 0 : 4}});
+        } else {
+            return cmd;
+        }
+        ++*answered;
+    }
+}
+
+// Fake tag answers; returns next other command
+QJsonObject TestMainWindow::answerFake(FakeClassic &tag)
+{
+    for (;;) {
+        const QJsonObject cmd = sent();
+        const QString name = cmd.value(u"cmd"_s).toString();
+        if (name != u"mfcread"_s && name != u"mfcwrite"_s)
+            return cmd;
+        m_device->feed(QJsonDocument(tag.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    }
+}
+
+QString TestMainWindow::clonedUid() const
+{
+    // Last clone in the log
+    static const QRegularExpression re(u"full clone of UID (U[12])"_s);
+    QString uid;
+    for (QRegularExpressionMatchIterator it = re.globalMatch(logText()); it.hasNext();)
+        uid = it.next().captured(1);
+    return uid;
+}
+
+void TestMainWindow::selectBambuVariant()
+{
+    auto *material = child<QComboBox>(u"bambuMaterial"_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    auto *variant = child<QComboBox>(u"bambuVariant"_s);
+    variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
+}
+
+QByteArray TestMainWindow::ntagLine(const char *type, const char *cc, int auth0,
+                                    const QByteArray &data, const char *lock)
+{
+    const QString t = QString::fromLatin1(type);
+    const int pages = t == "NTAG213"_L1 ? 45 : t == "NTAG215"_L1 ? 135 : 231;
+    const QJsonObject o{{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04AABBCCDDEEFF"_s},
+                        {u"type"_s, t}, {u"pages"_s, pages},
+                        {u"cc"_s, QString::fromLatin1(cc)}, {u"lock"_s, QString::fromLatin1(lock)},
+                        {u"auth0"_s, auth0}, {u"access"_s, 0},
+                        {u"data"_s, QString::fromLatin1(data.toHex().toUpper())}};
+    return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
+}
+
+void TestMainWindow::answerNextMessageBox(QMessageBox::StandardButton button)
+{
+    // Modalen Dialog aus der inneren Ereignisschleife beantworten
+    QTimer::singleShot(0, [button] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (box)
+            box->button(button)->click();
+        else
+            answerNextMessageBox(button);
+    });
+}
+
+void TestMainWindow::tabOrder()
+{
+    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
+    const QStringList expected{u"Spoolman"_s, u"OpenSpool"_s, u"OpenPrintTag"_s,
+                               u"Bambu Lab"_s, u"Diagnostics"_s};
+    QStringList actual;
+    for (int i = 0; i < tabs->count(); ++i)
+        actual << tabs->tabText(i);
+    QCOMPARE(actual, expected);
+    QVERIFY(m_window->windowTitle().contains(u"0.0.1"_s));
+}
+
+void TestMainWindow::configurationOutsideTabs()
+{
+    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    for (const QString &name : {u"mcuCombo"_s, u"transportCombo"_s, u"portCombo"_s,
+                                u"readerCombo"_s, u"pinsBox"_s, u"flashButton"_s,
+                                u"connectButton"_s}) {
+        QWidget *w = child<QWidget>(name);
+        QVERIFY2(panel->isAncestorOf(w), qPrintable(name));
+        QVERIFY2(!tabs->isAncestorOf(w), qPrintable(name));
+    }
+    QVERIFY(tabs->widget(4)->isAncestorOf(child<QPushButton>(u"scanButton"_s)));
+}
+
+void TestMainWindow::plannedEntriesDisabled()
+{
+    const auto enabled = [](QComboBox *combo, const QString &id) {
+        const int idx = combo->findData(id);
+        return idx >= 0 && (combo->model()->flags(combo->model()->index(idx, 0))
+                            & Qt::ItemIsEnabled);
+    };
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
+    QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
+    for (const QString &id : {u"esp32"_s, u"esp32c3"_s, u"esp32s3"_s, u"rp2040"_s,
+                              u"picow"_s, u"avr"_s})
+        QVERIFY2(!enabled(mcu, id), qPrintable(id));
+    QVERIFY(mcu->itemText(mcu->findData(u"esp32"_s)).endsWith(u"(planned)"_s));
+    QVERIFY(mcu->itemText(mcu->findData(u"avr"_s)).contains(u"(limited)"_s));
+
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    QVERIFY(enabled(reader, u"rc522"_s));
+    for (const QString &id : {u"pn532"_s, u"pn5180"_s, u"pn7150"_s, u"acr122u"_s,
+                              u"proxmark3"_s, u"chameleon"_s})
+        QVERIFY2(!enabled(reader, id), qPrintable(id));
+
+    auto *transport = child<QComboBox>(u"transportCombo"_s);
+    QVERIFY(enabled(transport, u"usb"_s));
+    QVERIFY(!enabled(transport, u"wifi"_s));
+    QCOMPARE(transport->findData(u"bluetooth"_s), -1); // ESP8266 ohne Bluetooth
+}
+
+void TestMainWindow::defaultPinsAndBootPinNotes()
+{
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 15);
+    QCOMPARE(panel->pinGpio(u"RST"_s), 0);
+    QCOMPARE(panel->pinGpio(u"SCK"_s), 14);
+    QCOMPARE(child<QComboBox>(u"pin_SDA / SS"_s)->currentText(), u"D8 (GPIO15)"_s);
+    const QString note = panel->pinNote();
+    QVERIFY(note.contains(u"D8 (GPIO15) is a boot pin and must be LOW at power-up."_s));
+    QVERIFY(note.contains(u"D3 (GPIO0) is a boot pin and must be HIGH at power-up."_s));
+    QVERIFY(note.contains(u"SDA / SS = D8 (GPIO15), RST = D3 (GPIO0)"_s));
+    // Fest verdrahtete SPI-Pins stehen nicht zur Wahl
+    QCOMPARE(child<QComboBox>(u"pin_RST"_s)->findData(14), -1);
+}
+
+void TestMainWindow::duplicatePinWarningAndPersistence()
+{
+    auto *rst = child<QComboBox>(u"pin_RST"_s);
+    rst->setCurrentIndex(rst->findData(15));
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    QVERIFY(panel->pinNote().contains(u"SDA / SS and RST use the same pin."_s));
+    rst->setCurrentIndex(rst->findData(5));
+    QVERIFY(!panel->pinNote().contains(u"same pin"_s));
+    ReaderPanel second(m_window->connection());
+    QCOMPARE(second.pinGpio(u"RST"_s), 5);
+}
+
+void TestMainWindow::plannedButtonsDisabled()
+{
+    QVERIFY(!child<QPushButton>(u"flashButton"_s)->isEnabled());
+    QVERIFY(child<QPushButton>(u"openSpoolWrite"_s)->isEnabled());
+    QVERIFY(child<QPushButton>(u"openSpoolRead"_s)->isEnabled());
+}
+
+void TestMainWindow::connectAndDeviceLabel()
+{
+    auto *device = child<QLabel>(u"deviceLabel"_s);
+    auto *connectButton = child<QPushButton>(u"connectButton"_s);
+    connectLoopback();
+    QCOMPARE(connectButton->text(), u"Disconnect"_s);
+    QVERIFY(!child<QComboBox>(u"mcuCombo"_s)->isEnabled());
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
+    QCOMPARE(device->text(), u"Device: OmniSpool-ESP8266\nFirmware: v9"_s);
+    QVERIFY(logText().contains(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s));
+    m_window->connection()->close();
+    QCOMPARE(connectButton->text(), u"Connect"_s);
+    QCOMPARE(device->text(), u"Device: -"_s);
+    QVERIFY(child<QComboBox>(u"mcuCombo"_s)->isEnabled());
+}
+
+void TestMainWindow::busyDisablesActions()
+{
+    connectLoopback();
+    QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
+    for (const QString &name : {u"scanButton"_s, u"pingButton"_s, u"kdfButton"_s,
+                                u"bambuRead"_s, u"bambuClone"_s})
+        QVERIFY2(!child<QPushButton>(name)->isEnabled(), qPrintable(name));
+    m_device->feed(R"({"status":"ok","device":"D","fw":9})" "\n");
+    for (const QString &name : {u"scanButton"_s, u"pingButton"_s, u"kdfButton"_s,
+                                u"bambuRead"_s, u"bambuClone"_s})
+        QVERIFY2(child<QPushButton>(name)->isEnabled(), qPrintable(name));
+}
+
+void TestMainWindow::sectorScanOutput()
+{
+    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
+    QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    connectLoopback();
+    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"scan","id":1})" "\n"));
+    m_device->feed(R"({"status":"scan","uid":"AA","type":"MIFARE_1K","sectors":[)"
+                   R"({"s":1,"key":"FFFFFFFFFFFF","slot":"A","read":true,"write":true},)"
+                   R"({"s":2,"key":"-","slot":"-","read":false,"write":false}]})" "\n");
+    const QString out = child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText();
+    QVERIFY(out.contains(u"Scan of tag UID AA, type MIFARE_1K:"_s));
+    QVERIFY(out.contains(u"Sector  1: key FFFFFFFFFFFF (A), read: yes, write: yes"_s));
+    QVERIFY(out.contains(u"Sector  2: key            - (-), read: NO, write: NO"_s));
+    QVERIFY(out.contains(u"1 of 2 sectors writable."_s));
+}
+
+void TestMainWindow::pingOutput()
+{
+    connectLoopback();
+    QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
+    m_device->feed(R"({"status":"ok","device":"D","fw":9})" "\n");
+    QVERIFY(child<QPlainTextEdit>(u"deviceOutput"_s)->toPlainText()
+                .contains(u"Ping OK: D, firmware v9"_s));
+}
+
+void TestMainWindow::kdfValidatesUid()
+{
+    connectLoopback();
+    auto *uid = child<QLineEdit>(u"kdfUid"_s);
+    auto *out = child<QPlainTextEdit>(u"deviceOutput"_s);
+    uid->setText(u"12345"_s);
+    QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
+    QVERIFY(out->toPlainText().contains(u"Invalid UID"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    uid->setText(u"4d:d3:64:f4"_s);
+    QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(),
+             QByteArray(R"({"cmd":"bambukdf","id":1,"uid":"4DD364F4"})" "\n"));
+    m_device->feed(R"({"status":"bambukdf","uid":"4DD364F4",)"
+                   R"("keys":["AAAAAAAAAAAA","BBBBBBBBBBBB"]})" "\n");
+    QVERIFY(out->toPlainText().contains(u"Sector  1: BBBBBBBBBBBB"_s));
+}
+
+void TestMainWindow::consoleSendsAndShowsLines()
+{
+    connectLoopback();
+    auto *input = child<QLineEdit>(u"consoleInput"_s);
+    auto *out = child<QPlainTextEdit>(u"consoleOutput"_s);
+    input->setText(u"not json"_s);
+    QTest::mouseClick(child<QPushButton>(u"consoleSend"_s), Qt::LeftButton);
+    QVERIFY(out->toPlainText().contains(u"Not a JSON object"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    input->setText(u"{\"cmd\":\"ping\"}"_s);
+    QTest::mouseClick(child<QPushButton>(u"consoleSend"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping"})" "\n"));
+    QVERIFY(input->text().isEmpty());
+    m_device->feed("hello\n");
+    QVERIFY(out->toPlainText().contains(u"> {\"cmd\":\"ping\"}"_s));
+    QVERIFY(out->toPlainText().contains(u"< hello"_s));
+}
+
+void TestMainWindow::bambuCloneFlow()
+{
+    auto *material = child<QComboBox>(u"bambuMaterial"_s);
+    auto *variant = child<QComboBox>(u"bambuVariant"_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    QCOMPARE(child<QLabel>(u"bambuCount"_s)->text(), u"2 dumps"_s);
+    variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
+    QCOMPARE(child<QLabel>(u"bambuCount"_s)->text(), u"2 dumps"_s);
+
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    connectLoopback();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    const QByteArray sent = m_device->takeWritten();
+    QVERIFY(sent.startsWith(R"({"blocks":")"));
+    QVERIFY(sent.contains(R"("cmd":"bambuwrite")"));
+    QVERIFY(sent.contains(R"("keepuid":false)"));
+    m_device->feed(R"({"status":"ok","uid":"U1","mode":"clone"})" "\n");
+    QVERIFY(logText().contains(u"OK: Bambu clone written (UID U1)."_s));
+}
+
+void TestMainWindow::bambuCloneGen4()
+{
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware12();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    int steps = 0;
+    const QJsonObject verify = answerMagicSteps(&steps);
+    QCOMPARE(steps, 65);
+    QCOMPARE(verify.value(u"cmd"_s).toString(), u"bamburead"_s);
+    const QString uid = clonedUid();
+    QVERIFY(!uid.isEmpty());
+    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    QVERIFY(logText().contains(u"OK: Bambu clone written and verified (UID %1)."_s.arg(uid)));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::bambuCloneVerifyFails()
+{
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware12();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    int steps = 0;
+    QJsonObject verify = answerMagicSteps(&steps);
+    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, clonedUid()}, {u"blocks"_s, blocks("PETG", "PLA Basic")}});
+    QVERIFY(logText().contains(u"Verification failed"_s));
+
+    // Writing stops at the first wrong answer
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    const QJsonObject first = sent();
+    reply(first, {{u"status"_s, u"ok"_s}, {u"data"_s, u""_s}, {u"bits"_s, 0}});
+    QVERIFY(logText().contains(u"Writing the clone failed: Step 1"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::bambuCloneRefusesGen1()
+{
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware12();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a"])");
+    QVERIFY(logText().contains(u"No Bambu clone possible: Gen 1 cards"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("04AABBCCDDEEFF", "MIFARE_1K", "08", R"(["gen2"])");
+    QVERIFY(logText().contains(u"4-byte UID"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::bambuCloneCuidAsksFirst()
+{
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware12();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::No);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    QVERIFY(logText().contains(u"Cancelled."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    const QJsonObject write = sent();
+    QCOMPARE(write.value(u"cmd"_s).toString(), u"bambuwrite"_s);
+    QCOMPARE(write.value(u"keepuid"_s).toBool(true), false);
+
+    // No "magic": unprobed, old behavior
+    reply(write, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"U1"_s}});
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"bambuwrite"_s);
+    QVERIFY(logText().contains(u"did not check for magic features"_s));
+}
+
+void TestMainWindow::bambuCloneUfuidSeals()
+{
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware12();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a","uscuid"])");
+    int steps = 0;
+    const QJsonObject verify = answerMagicSteps(&steps);
+    QCOMPARE(steps, 4 + 128 + 1);
+    QCOMPARE(verify.value(u"cmd"_s).toString(), u"bamburead"_s);
+    const QString uid = clonedUid();
+    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    QVERIFY(logText().contains(u"sealing the UFUID card"_s));
+    const QJsonObject check = answerMagicSteps(&steps);
+    QCOMPARE(steps, 7);
+    reply(check, {{u"status"_s, u"ok"_s}, {u"uid"_s, uid}, {u"type"_s, u"MIFARE_1K"_s},
+                  {u"magic"_s, QJsonArray{u"gen1a"_s}}});
+    QVERIFY(logText().contains(u"sealing is not confirmed"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Second card: seal confirmed
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["uscuid"])");
+    const QJsonObject verify2 = answerMagicSteps(&steps);
+    reply(verify2, {{u"status"_s, u"bambu"_s}, {u"uid"_s, clonedUid()}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    const QJsonObject check2 = answerMagicSteps(&steps);
+    reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0A0B0C0D"_s}, {u"type"_s, u"MIFARE_1K"_s},
+                   {u"magic"_s, QJsonArray{}}});
+    QVERIFY(logText().contains(u"verified and sealed (UID 0A0B0C0D)"_s));
+}
+
+void TestMainWindow::openSpoolMfcWriteAndRead()
+{
+    connectLoopback();
+    feedFirmware12();
+    fillOpenSpoolForm();
+    FakeClassic tag(64);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(logText().contains(u"OpenSpool data written to the MIFARE Classic tag (UID 3A1C6DAE)."_s));
+    QVERIFY(logText().contains(u"Blank tag, formatting it for NDEF."_s));
+    QCOMPARE(tag.block(7), QByteArray::fromHex("D3F7D3F7D3F77F078840FFFFFFFFFFFF"));
+
+    child<QLineEdit>(u"colorHex"_s)->setText(u"445566"_s);
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"112233"_s);
+    QVERIFY(logText().contains(u"Protection: none."_s));
+    QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"MIFARE Classic 1K, MIFARE Classic 4K"_s));
+}
+
+void TestMainWindow::openSpoolMfcPasswordAndRemove()
+{
+    connectLoopback();
+    feedFirmware12();
+    fillOpenSpoolForm();
+    FakeClassic tag(64);
+    auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
+    box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
+    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(tag.keyB(1), QByteArray::fromHex("11223344AABB"));
+    QCOMPARE(tag.access(1), QByteArray::fromHex("787788"));
+    QVERIFY(logText().contains(u"Tag protected with password \"Temp\". It is not saved"_s));
+
+    child<QPushButton>(u"removeProtection"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(logText().contains(u"Password protection removed from the tag."_s));
+    QCOMPARE(tag.keyB(1), mfc::transportKey());
+    QCOMPARE(tag.access(1), QByteArray::fromHex("7F0788"));
+}
+
+void TestMainWindow::openSpoolMfcSevenByteUid()
+{
+    connectLoopback();
+    feedFirmware12();
+    fillOpenSpoolForm();
+    FakeClassic tag(64);
+    tag.uid = u"04AABBCCDDEEFF"_s;
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(logText().contains(u"7-byte UID"_s));
+    QVERIFY(logText().contains(u"OpenSpool data written to the MIFARE Classic tag (UID 04AABBCCDDEEFF)."_s));
+}
+
+void TestMainWindow::openSpoolSelectRoutesTags()
+{
+    connectLoopback();
+    feedFirmware12();
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
+    QVERIFY(logText().contains(u"only on MIFARE Classic 1K and 4K"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "UNKNOWN", "20", "[]");
+    QVERIFY(logText().contains(u"needs an NTAG21x or a MIFARE Classic 1K/4K tag"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Blank tag: nothing to read
+    FakeClassic tag(64);
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(logText().contains(u"not NDEF formatted"_s));
+}
+
+void TestMainWindow::tagInfoDiagnostics()
+{
+    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
+    QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
+    QVERIFY(out->toPlainText().contains(u"firmware 12 and newer"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    feedFirmware12();
+    QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    const QString text = out->toPlainText();
+    QVERIFY2(text.contains(u"MIFARE Classic 1K, UID 3A1C6DAE, ATQA 0004, SAK 08"_s), qPrintable(text));
+    QVERIFY(text.contains(u"  Gen 2 (CUID)"_s));
+    QVERIFY(text.contains(u"Modes:"_s));
+    QVERIFY(text.contains(u"  OpenSpool: possible"_s));
+    QVERIFY(text.contains(u"  OpenPrintTag: not possible"_s));
+    QVERIFY(logText().contains(u"Tag info: MIFARE Classic 1K"_s));
+
+    QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected (timeout)"_s}});
+    QVERIFY(out->toPlainText().contains(u"Error: No tag detected (timeout)"_s));
+}
+
+void TestMainWindow::bambuReadSavesDump()
+{
+    connectLoopback();
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":1})" "\n"));
+    const QJsonObject response{{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE01"_s},
+                               {u"blocks"_s, blocks("PETG", "PETG HF")}};
+    m_device->feed(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(QFile::exists(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s)));
+    QVERIFY(logText().contains(u"Dump saved:"_s));
+    auto *material = child<QComboBox>(u"bambuMaterial"_s);
+    QVERIFY(material->findText(u"PETG"_s) >= 0);
+    QVERIFY(child<QLabel>(u"bambuDbInfo"_s)->text().contains(u"3 dumps"_s));
+}
+
+void TestMainWindow::openSpoolFormFromDatabase()
+{
+    auto *brand = child<QComboBox>(u"brandCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *type = child<QComboBox>(u"typeCombo"_s);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *minTemp = child<QSpinBox>(u"minTemp"_s);
+    auto *maxTemp = child<QSpinBox>(u"maxTemp"_s);
+    auto *weight = child<QComboBox>(u"weightCombo"_s);
+    brand->setCurrentIndex(brand->findText(u"Acme"_s));
+    QCOMPARE(material->count(), 3);
+    material->setCurrentIndex(material->findText(u"PLA+"_s));
+    QCOMPARE(type->currentText(), u"PLA"_s);
+    color->setCurrentIndex(color->findText(u"Basic Black"_s));
+    QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"000000"_s);
+    QCOMPARE(minTemp->value(), 200);
+    QCOMPARE(maxTemp->value(), 220);
+    QCOMPARE(weight->currentText(), u"1000"_s);
+    QCOMPARE(child<QComboBox>(u"diameterCombo"_s)->currentText(), u"1.75"_s);
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    QVERIFY(tab->payload().contains(u"\"min_temp\":\"200\""_s));
+    QVERIFY(tab->payload().contains(u"\"color_name\":\"Basic Black\""_s));
+    QVERIFY2(child<QLabel>(u"payloadSize"_s)->text().contains(u"NTAG215"_s),
+             qPrintable(child<QLabel>(u"payloadSize"_s)->text()));
+
+    // Mehrere Gewichte: Auswahl, nicht vorbelegt; Einzelwert -> min = max
+    color->setCurrentIndex(color->findText(u"Basic White"_s));
+    QVERIFY(weight->currentText().isEmpty());
+    QCOMPARE(weight->count(), 2);
+    QCOMPARE(minTemp->value(), 210);
+    QCOMPARE(maxTemp->value(), 210);
+
+    // Ohne Temperatur in der Datenbank: Standard des Bambu-Profils
+    material->setCurrentIndex(material->findText(u"PETG"_s));
+    color->setCurrentIndex(color->findText(u"Plain Red"_s));
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QCOMPARE(minTemp->value(), 220);
+    QCOMPARE(maxTemp->value(), 260);
+
+    // Kein Bambu-Typ bekannt
+    material->setCurrentIndex(material->findText(u"PEEK"_s));
+    QVERIFY(type->currentText().isEmpty());
+    QVERIFY(logText().contains(u"No filament type known for \"PEEK\""_s));
+    QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"Filament type is missing"_s));
+}
+
+void TestMainWindow::openSpoolWriteBlankTag()
+{
+    connectLoopback();
+    fillOpenSpoolForm();
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "00000000", 255, QByteArray(504, '\0')));
+    const QJsonObject w = sent();
+    QCOMPARE(w.value(u"cmd").toString(), u"ntagwrite"_s);
+    QCOMPARE(w.value(u"page").toInt(), 3);
+    QCOMPARE(w.value(u"uid").toString(), u"04AABBCCDDEEFF"_s);
+    QVERIFY(!w.contains(u"pwd"_s));
+    const QByteArray bytes = QByteArray::fromHex(w.value(u"data").toString().toLatin1());
+    QCOMPARE(bytes.left(4), QByteArray::fromHex("E1103E00"));
+    bool found = false;
+    OpenSpoolData d;
+    QString error;
+    QVERIFY(openspool::fromNdefMessage(ndef::findTlvMessage(bytes.mid(4), &found), &d, &error));
+    QCOMPARE(d.colorHex, u"112233"_s);
+    QCOMPARE(d.minTemp, 190);
+    QCOMPARE(d.maxTemp, 240);
+    QVERIFY(logText().contains(u"capability container"_s));
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    QVERIFY(logText().contains(u"OpenSpool data written (140 bytes"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(!m_window->connection()->isBusy());
+}
+
+void TestMainWindow::openSpoolWriteWithSessionPassword()
+{
+    connectLoopback();
+    fillOpenSpoolForm();
+    auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
+    box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
+    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+    const QJsonObject w = sent();
+    QCOMPARE(w.value(u"page").toInt(), 4);
+    QVERIFY(!w.contains(u"pwd"_s));
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    const QJsonObject p = sent();
+    QCOMPARE(p.value(u"cmd").toString(), u"ntagprotect"_s);
+    QCOMPARE(p.value(u"newpwd").toString(), u"11223344"_s);
+    QCOMPARE(p.value(u"pack").toString(), u"AABB"_s);
+    QCOMPARE(p.value(u"auth0").toInt(), 2);
+    QVERIFY(!p.contains(u"pwd"_s));
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
+    QVERIFY(logText().contains(u"It is not saved: write it down"_s));
+    QVERIFY(m_window->passwordStore()->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
+}
+
+void TestMainWindow::openSpoolWriteWithSavedPassword()
+{
+    PasswordStore *store = m_window->passwordStore();
+    bool added = false;
+    store->add({u"Werkstatt"_s, QByteArray::fromHex("55667788"), QByteArray::fromHex("CCDD")},
+               [&added](bool ok, const QString &) { added = ok; });
+    QTRY_VERIFY(added);
+    connectLoopback();
+    fillOpenSpoolForm();
+    QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Werkstatt"_s));
+    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG216", "E1106D00", 255, QByteArray(888, '\0')));
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG216","bytes":140})" "\n");
+    const QJsonObject p = sent();
+    QCOMPARE(p.value(u"newpwd").toString(), u"55667788"_s);
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG216"})" "\n");
+    QVERIFY(logText().contains(u"Tag protected with password \"Werkstatt\" (saved)"_s));
+    QCOMPARE(store->passwordForUid(u"04AABBCCDDEEFF"_s), u"Werkstatt"_s);
+}
+
+void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
+{
+    PasswordStore *store = m_window->passwordStore();
+    bool added = false;
+    store->add({u"Regal"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")},
+               [&added](bool ok, const QString &) { added = ok; });
+    QTRY_VERIFY(added);
+    store->setPasswordForUid(u"04AABBCCDDEEFF"_s, u"Regal"_s);
+    connectLoopback();
+    fillOpenSpoolForm(); // Schutz "keiner": vorhandener Schutz wird entfernt
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
+    const QJsonObject w = sent();
+    QCOMPARE(w.value(u"cmd").toString(), u"ntagwrite"_s);
+    QCOMPARE(w.value(u"pwd").toString(), u"11223344"_s);
+    QVERIFY(logText().contains(u"using password \"Regal\""_s));
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    const QJsonObject u = sent();
+    QCOMPARE(u.value(u"cmd").toString(), u"ntagunprotect"_s);
+    QCOMPARE(u.value(u"pwd").toString(), u"11223344"_s);
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
+    QVERIFY(logText().contains(u"Password protection removed"_s));
+    QVERIFY(store->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
+}
+
+void TestMainWindow::openSpoolProtectedTagWithoutPassword()
+{
+    connectLoopback();
+    fillOpenSpoolForm();
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
+    QVERIFY(logText().contains(u"Choose its password"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::openSpoolLockNeedsConfirmation()
+{
+    connectLoopback();
+    fillOpenSpoolForm();
+    child<QRadioButton>(u"protectLock"_s)->setChecked(true);
+    answerNextMessageBox(QMessageBox::No);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    answerNextMessageBox(QMessageBox::Yes);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    const QJsonObject l = sent();
+    QCOMPARE(l.value(u"cmd").toString(), u"ntaglock"_s);
+    QCOMPARE(l.value(u"uid").toString(), u"04AABBCCDDEEFF"_s);
+    m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
+    QVERIFY(logText().contains(u"Tag locked permanently."_s));
+}
+
+void TestMainWindow::openSpoolTooLargeForTag()
+{
+    connectLoopback();
+    fillOpenSpoolForm();
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG213", "E1101200", 255, QByteArray(144, '\0')));
+    QVERIFY2(logText().contains(u"does not fit on the NTAG213"_s), qPrintable(logText()));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Gesperrter Tag
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'), "FFFF000000"));
+    QVERIFY(logText().contains(u"locked (read-only)"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Ungueltige Formulardaten: gar kein Kommando
+    child<QLineEdit>(u"colorHex"_s)->setText(u"12"_s);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(logText().contains(u"Color code must have 6 hex digits"_s));
+}
+
+void TestMainWindow::openSpoolReadFillsForm()
+{
+    connectLoopback();
+    OpenSpoolData d;
+    d.brand = u"Prusament"_s;
+    d.type = u"PETG"_s;
+    d.colorHex = u"AABBCC"_s;
+    d.minTemp = 230;
+    d.maxTemp = 250;
+    d.note = u"Regal 3"_s;
+    QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
+    data.resize(504, '\0');
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, data));
+    QCOMPARE(child<QComboBox>(u"brandCombo"_s)->currentText(), u"Prusament"_s);
+    QCOMPARE(child<QComboBox>(u"typeCombo"_s)->currentText(), u"PETG"_s);
+    QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"AABBCC"_s);
+    QCOMPARE(child<QSpinBox>(u"minTemp"_s)->value(), 230);
+    QCOMPARE(child<QSpinBox>(u"maxTemp"_s)->value(), 250);
+    QCOMPARE(child<QLineEdit>(u"noteEdit"_s)->text(), u"Regal 3"_s);
+    QVERIFY(logText().contains(u"OpenSpool data read: Prusament PETG"_s));
+    QVERIFY(logText().contains(u"protection: none"_s));
+}
+
+void TestMainWindow::openSpoolReadRejectsOtherContent()
+{
+    connectLoopback();
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    m_device->takeWritten();
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray::fromHex("0300FE") + QByteArray(501, '\0')));
+    QVERIFY(logText().contains(u"No NDEF data on the tag"_s));
+
+    QByteArray text = ndef::wrapTlv(ndef::encodeMessage({{0x01, "T"_ba, "\x02" "enHallo"_ba}}));
+    text.resize(504, '\0');
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    m_device->takeWritten();
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, text));
+    QVERIFY(logText().contains(u"not an OpenSpool tag"_s));
+    QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), QString());
+}
+
+void TestMainWindow::removeProtectionFromUnprotectedTag()
+{
+    connectLoopback();
+    child<QPushButton>(u"removeProtection"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+    QVERIFY(logText().contains(u"has no password protection"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::ntagDiagnostics()
+{
+    connectLoopback();
+    OpenSpoolData d;
+    d.brand = u"X"_s;
+    d.type = u"PLA"_s;
+    d.colorHex = u"000000"_s;
+    d.minTemp = d.maxTemp = 200;
+    QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
+    data.resize(504, '\0');
+    child<QPushButton>(u"ntagButton"_s)->click();
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 2, data));
+    const QString out = child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText();
+    QVERIFY2(out.contains(u"NTAG215, UID 04AABBCCDDEEFF"_s), qPrintable(out));
+    QVERIFY(out.contains(u"password for writing (from page 2)"_s));
+    QVERIFY(out.contains(u"type \"application/json\""_s));
+    QVERIFY(out.contains(u"    4: "_s));
+    QVERIFY(out.contains(u"  128: "_s));
+}
+
+void TestMainWindow::oldFirmwareWarning()
+{
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
+    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 4)"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})" "\n");
+    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 4)"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
+    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 4)"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 3);
+    // Same check via the automatic ping
+    m_window->connection()->scheduleGreeting(0);
+    QTRY_VERIFY(m_window->connection()->isBusy());
+    m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 4);
+    QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
+}
+
+void TestMainWindow::progressInStatusBar()
+{
+    auto *bar = m_window->findChild<QStatusBar *>(u"statusBar"_s);
+    QVERIFY(bar);
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3,)"
+                   R"("cmds":["ping","subscribe","scan"],"events":["progress"]})" "\n");
+    QCOMPARE(m_device->takeWritten(),
+             QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":1})" "\n"));
+    m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
+    QVERIFY(!m_window->connection()->isBusy());
+
+    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"scan","id":2})" "\n"));
+    // Invalid progress values are ignored
+    for (const char *bad : {R"({"status":"event","event":"progress","done":5,"total":3})",
+                            R"({"status":"event","event":"progress","done":-1,"total":3})",
+                            R"({"status":"event","event":"progress","done":1,"total":0})",
+                            R"({"status":"event","event":"progress","done":"1","total":15})",
+                            R"({"status":"event","event":"progress","done":1.5,"total":15})",
+                            R"({"status":"event","event":"progress"})",
+                            R"({"status":"event","event":"other","done":1,"total":15})"}) {
+        m_device->feed(QByteArray(bad) + '\n');
+        QVERIFY2(bar->currentMessage().isEmpty(), bad);
+    }
+    m_device->feed(R"({"status":"event","event":"progress","cmd":"scan","id":2,)"
+                   R"("done":3,"total":15})" "\n");
+    QVERIFY(m_window->connection()->isBusy());
+    QCOMPARE(bar->currentMessage(), u"Sector scan: step 3 of 15"_s);
+    m_device->feed(R"({"status":"scan","cmd":"scan","id":2,"uid":"AA","type":"MIFARE_1K",)"
+                   R"("sectors":[]})" "\n");
+    QVERIFY(!m_window->connection()->isBusy());
+    QVERIFY(bar->currentMessage().isEmpty());
+    // Progress without a running action is ignored
+    m_device->feed(R"({"status":"event","event":"progress","done":1,"total":15})" "\n");
+    QVERIFY(bar->currentMessage().isEmpty());
+}
+
+void TestMainWindow::passwordMenu()
+{
+    auto *exportAction = m_window->findChild<QAction *>(u"exportPasswords"_s);
+    auto *importAction = m_window->findChild<QAction *>(u"importPasswords"_s);
+    QVERIFY(exportAction && importAction);
+    QCOMPARE(exportAction->isEnabled(), exportcrypto::available());
+    QCOMPARE(importAction->isEnabled(), exportcrypto::available());
+}
+
+void TestMainWindow::screenshots()
+{
+    const QString dir = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_DIR");
+    if (dir.isEmpty())
+        QSKIP("OMNISPOOL_SCREENSHOT_DIR not set");
+    // Optional deutsch: OMNISPOOL_SCREENSHOT_LANG=de
+    QTranslator german;
+    const bool de = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_LANG") == u"de";
+    if (de) {
+        QVERIFY(german.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR))
+                                .filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&german);
+    }
+    MainWindow window;
+    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    window.resize(1150, 720);
+    window.show();
+    for (int i = 0; i < tabs->count(); ++i) {
+        tabs->setCurrentIndex(i);
+        QCoreApplication::processEvents();
+        const QString name = u"%1tab%2.png"_s.arg(de ? u"de_"_s : QString()).arg(i + 1);
+        QVERIFY(window.grab().save(QDir(dir).filePath(name)));
+    }
+    QCoreApplication::removeTranslator(&german);
+}
+
+QTEST_MAIN(TestMainWindow)
+#include "tst_mainwindow.moc"

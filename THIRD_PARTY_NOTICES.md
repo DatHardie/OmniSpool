@@ -1,0 +1,170 @@
+# Third-party notices
+
+OmniSpool is licensed under the GNU Affero General Public License v3.0 or
+later (see [LICENSE](LICENSE)). It uses or ships the following third-party
+components and data.
+
+| Component | Used in | License |
+|---|---|---|
+| [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`) | GPL-3.0 |
+| [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`) | MIT |
+| [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |
+| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional, dynamically linked | BSD-3-Clause |
+| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional, dynamically linked | ISC |
+| [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `src/core/openspool.cpp` | AGPL-3.0 |
+| [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | reader firmware binary | LGPL-2.1 |
+| [MFRC522 / rfid](https://github.com/miguelbalboa/rfid) | reader firmware binary | Unlicense |
+| [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | reader firmware binary | MIT |
+
+## Bambu-Lab-RFID-Library
+
+The Bambu Lab tag dumps in `data/bambu_dumps/` are converted from the collection
+by queengooborg and contributors, published under the GNU General Public
+License v3.0. The conversion keeps only the UID and the 64 data blocks of
+each dump (`hf-mf-<UID>-dump.json` → `<UID>.json`) and adds `index.json`.
+Source: https://github.com/queengooborg/Bambu-Lab-RFID-Library
+
+## SpoolmanDB
+
+`data/filament_db.json` is compiled from the SpoolmanDB manufacturer files
+(`filaments/*.json`). The pinned commits of both sources are listed in
+`data/sources.json`.
+
+```
+MIT License
+
+Copyright (c) 2024 Donkie
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Qt 6
+
+The Qt app links dynamically against Qt 6, used under the GNU Lesser General
+Public License v3.0. Binary releases that bundle the Qt libraries must ship
+the LGPL-3.0 text and point to the Qt source code
+(https://download.qt.io/official_releases/qt/). The Qt libraries can be
+replaced by the user.
+
+## QtKeychain
+
+Optional: stores the NTAG passwords in the system keychain.
+Copyright (C) 2011-2015 Frank Osterfeld and contributors.
+Source: https://github.com/frankosterfeld/qtkeychain
+
+```
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. The name of the author may not be used to
+   endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## libsodium
+
+Optional: encrypted export of the NTAG passwords (Argon2id,
+XChaCha20-Poly1305).
+Source: https://github.com/jedisct1/libsodium
+
+```
+ISC License
+
+Copyright (c) 2013-2026
+Frank Denis <j at pureftpd dot org>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+## Bambu Studio
+
+The list of filament types offered in the OpenSpool tab follows the
+`filament_type` option in Bambu Studio's `src/libslic3r/PrintConfig.cpp`, the
+default nozzle temperature ranges follow the Bambu base filament profiles
+(`resources/profiles/BBL/filament`), both as of 2026-12-03. Only these
+names and numbers are used, no code was copied. Bambu Studio is licensed
+under the GNU Affero General Public License v3.0.
+
+## ESP8266 Arduino core
+
+The reader firmware is built with the ESP8266 Arduino core, licensed under
+the GNU Lesser General Public License v2.1.
+Source: https://github.com/esp8266/Arduino
+
+## MFRC522 (miguelbalboa/rfid)
+
+Released into the public domain under The Unlicense.
+Source: https://github.com/miguelbalboa/rfid
+
+## ArduinoJson
+
+```
+The MIT License (MIT)
+---------------------
+
+Copyright © 2014-2026, Benoit BLANCHON
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## Bambu key derivation
+
+The firmware derives Bambu Lab tag keys with HKDF-SHA256 as documented by the
+[Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)
+(`deriveKeys.py`). OmniSpool contains its own SHA-256/HMAC/HKDF
+implementation; only the publicly documented parameters (master key, info
+string) are used, no code was copied. That repository has no license.
+
+## NXP NTAG213/215/216
+
+The NTAG memory layout, commands and lock/password configuration follow the
+NXP data sheet "NTAG213/215/216 – NFC Forum Type 2 Tag compliant IC with
+144/504/888 bytes user memory", Rev. 3.2. No content of the data sheet is
+included.

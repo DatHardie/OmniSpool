@@ -1,0 +1,82 @@
+#include "magicclone.h"
+
+#include "protocol.h"
+
+#include <QJsonObject>
+
+namespace magicclone {
+
+namespace {
+
+const QString Ack = QStringLiteral("0A"); // 4-bit ACK, ISO 14443-3 / MF1S50
+
+QString hex(const QByteArray &bytes)
+{
+    return QString::fromLatin1(bytes.toHex().toUpper());
+}
+
+CommandSequence::Step field(bool on)
+{
+    return {{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_FIELD)}, {proto::str(SP_KEY_ON), on}},
+            {},
+            0};
+}
+
+CommandSequence::Step raw(const QByteArray &data, int bits, bool crc, const QString &expect)
+{
+    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_RAW)},
+                    {proto::str(SP_KEY_DATA), hex(data)}};
+    if (bits)
+        cmd.insert(proto::str(SP_KEY_BITS), bits);
+    if (crc)
+        cmd.insert(proto::str(SP_KEY_CRC), true);
+    return {cmd, expect, 0};
+}
+
+// Field reset, Gen 1 unlock 40/43
+QList<CommandSequence::Step> unlock()
+{
+    return {field(false), field(true), raw(QByteArray(1, char(0x40)), 7, false, Ack),
+            raw(QByteArray(1, char(0x43)), 0, false, Ack)};
+}
+
+} // namespace
+
+QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks)
+{
+    QList<CommandSequence::Step> steps = unlock();
+    for (int b = 0; b * 16 < blocks.size(); ++b) {
+        steps.append(raw(QByteArray::fromHex("A0") + char(b), 0, true, Ack));
+        steps.append(raw(blocks.mid(b * 16, 16), 0, true, Ack));
+    }
+    steps.append(field(false));
+    return steps;
+}
+
+QList<CommandSequence::Step> ufuidSeal()
+{
+    QList<CommandSequence::Step> steps = unlock();
+    steps.append(raw(QByteArray::fromHex("E100"), 0, true, {}));
+    steps.append(raw(QByteArray::fromHex("85000000000000000000000000000008"), 0, true, {}));
+    steps.append(field(false));
+    return steps;
+}
+
+QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks, const QByteArray &password)
+{
+    QList<CommandSequence::Step> steps;
+    for (int b = 0; b * 16 < blocks.size(); ++b) {
+        // CF pwd CD block data, answer 9000+CRC
+        const QByteArray frame = QByteArray::fromHex("CF") + password + QByteArray::fromHex("CD")
+                               + char(b) + blocks.mid(b * 16, 16);
+        CommandSequence::Step step = raw(frame, 0, true, QStringLiteral("9000FD07"));
+        step.command.insert(proto::str(SP_KEY_WUPA), true);
+        step.command.insert(proto::str(SP_KEY_TIMEOUT), GtuTimeoutMs);
+        step.timeoutMs = 5000;
+        steps.append(step);
+    }
+    steps.append(field(false));
+    return steps;
+}
+
+} // namespace magicclone

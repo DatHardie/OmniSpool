@@ -1,0 +1,453 @@
+#include "core/ndef.h"
+#include "core/ntag.h"
+#include "core/openspool.h"
+#include "core/protocol.h"
+#include "core/readerconnection.h"
+#include "core/tagidentity.h"
+#include "mainwindow.h"
+#include "ui/ntagprotectionbox.h"
+
+#include <QComboBox>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+/*
+ * Test mit echtem Reader und NTAG215/216 auf dem Reader.
+ * Nur mit OMNISPOOL_TEST_PORT=/dev/ttyUSB0 (o. ae.); stellt den
+ * Tag-Inhalt am Ende wieder her. Dauerhaftes Sperren wird nicht getestet.
+ */
+class TestHardware : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void cleanupTestCase();
+    void appWriteProtectReadUnprotect();
+    void firmwareNtagCommands();
+    void firmwareRejectsInvalidInput();
+    void firmwareProtocol3();
+    void firmwareProtocol4();
+
+private:
+    bool open(ReaderConnection &conn);
+    QJsonObject call(ReaderConnection &conn, const QJsonObject &cmd, int waitMs = 20000);
+    QJsonObject rawCall(ReaderConnection &conn, const QByteArray &line);
+    static QString error(const QJsonObject &r) { return r.value(u"message").toString(); }
+    static QString status(const QJsonObject &r) { return r.value(u"status").toString(); }
+    static QString code(const QJsonObject &r) { return r.value(u"code").toString(); }
+    static QString compact(const QJsonObject &o)
+    {
+        return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    }
+
+    QString m_port;
+    QTemporaryDir m_settings;
+    ntag::TagInfo m_original;
+    QString m_ntagSkip; // why the NTAG tests are skipped
+};
+
+namespace {
+const auto TestPwd = "11223344"_L1;
+const auto TestPack = "AABB"_L1;
+}
+
+bool TestHardware::open(ReaderConnection &conn)
+{
+    QSignalSpy ready(&conn, &ReaderConnection::readerReady);
+    QSignalSpy sent(&conn, &ReaderConnection::lineSent);
+    QSignalSpy received(&conn, &ReaderConnection::lineReceived);
+    QSignalSpy log(&conn, &ReaderConnection::logMessage);
+    QString err;
+    if (!conn.openSerial(m_port, &err)) {
+        qWarning("Port %s: %s", qPrintable(m_port), qPrintable(err));
+        return false;
+    }
+    // App's greeting: "ready" line or automatic ping
+    if (!ready.wait(ReaderConnection::GreetingDelayMs + ReaderConnection::GreetingTimeoutMs + 2000)) {
+        // Show what happened on the line
+        for (const QList<QVariant> &s : sent)
+            qWarning() << "Sent:" << s.at(0).toByteArray();
+        for (const QList<QVariant> &r : received)
+            qWarning() << "Received:" << r.at(0).toByteArray(); // escapes control bytes
+        for (const QList<QVariant> &l : log)
+            qWarning("Log: %s", qPrintable(l.at(0).toString()));
+        return false;
+    }
+    const QString via = ready.at(0).at(0).toJsonObject().value(u"status").toString();
+    qInfo("Reader answered with \"%s\"", qPrintable(via));
+    if (!QTest::qWaitFor([&conn] { return !conn.isBusy(); }, 1000))
+        return false;
+    conn.setTimeout(30000);
+    return true;
+}
+
+QJsonObject TestHardware::call(ReaderConnection &conn, const QJsonObject &cmd, int waitMs)
+{
+    QSignalSpy finished(&conn, &ReaderConnection::actionFinished);
+    if (!conn.startAction(u"hw"_s, u"Hardware test"_s, cmd))
+        return {};
+    if (!finished.wait(waitMs))
+        return {};
+    return finished.at(0).at(1).toJsonObject();
+}
+
+// Line without action; waits for the next reply
+QJsonObject TestHardware::rawCall(ReaderConnection &conn, const QByteArray &line)
+{
+    QSignalSpy messages(&conn, &ReaderConnection::messageReceived);
+    if (!conn.sendRaw(line) || !messages.wait(5000))
+        return {};
+    return messages.at(0).at(0).toJsonObject();
+}
+
+void TestHardware::initTestCase()
+{
+    m_port = qEnvironmentVariable("OMNISPOOL_TEST_PORT");
+    if (m_port.isEmpty())
+        QSKIP("OMNISPOOL_TEST_PORT not set");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+    QCoreApplication::setOrganizationName(u"OmniSpoolHardwareTest"_s);
+
+    ReaderConnection conn;
+    QVERIFY2(open(conn), "Reader not ready");
+    const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
+    QCOMPARE(ping.value(u"fw").toInt(), 11);
+    QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
+    // Reste eines abgebrochenen Laufs entfernen
+    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
+    const QJsonObject r = call(conn, {{u"cmd"_s, u"ntagread"_s}});
+    if (code(r) == proto::str(SP_ERR_NO_TAG) || code(r) == proto::str(SP_ERR_WRONG_TAG)) {
+        m_ntagSkip = u"No NTAG on the reader: use a free NTAG215/216"_s;
+        return;
+    }
+    const ntag::TagInfo tag = ntag::fromResponse(r);
+    QVERIFY2(tag.isValid(), qPrintable(QString::fromUtf8(QJsonDocument(r).toJson())));
+    qInfo("%s", qPrintable(ntag::describe(tag)));
+    if (tag.isReadOnly() || tag.isPasswordProtected())
+        m_ntagSkip = u"Tag is locked or protected by another password: use a free NTAG215/216"_s;
+    else if (tag.type == "NTAG213"_L1)
+        m_ntagSkip = u"NTAG213 is too small for the test data: use an NTAG215/216"_s;
+    if (!m_ntagSkip.isEmpty())
+        return;
+    QVERIFY(tag.isFormatted());
+    m_original = tag; // cleanupTestCase restores only this
+}
+
+void TestHardware::cleanupTestCase()
+{
+    if (!m_original.isValid())
+        return;
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
+    const QJsonObject w = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4},
+                                      {u"data"_s, QString::fromLatin1(m_original.data.toHex())}});
+    QVERIFY2(status(w) == "ok"_L1, qPrintable(error(w)));
+    const ntag::TagInfo back = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
+    QCOMPARE(back.data, m_original.data);
+    QCOMPARE(back.auth0, 255);
+    qInfo("Original tag content restored.");
+}
+
+void TestHardware::appWriteProtectReadUnprotect()
+{
+    if (!m_ntagSkip.isEmpty())
+        QSKIP(qPrintable(m_ntagSkip));
+    MainWindow window;
+    QVERIFY(open(*window.connection()));
+    auto *log = window.findChild<QPlainTextEdit *>(u"log"_s);
+    const auto waitLog = [log](const QString &text) {
+        return QTest::qWaitFor([&] { return log->toPlainText().contains(text); }, 30000);
+    };
+    window.findChild<QComboBox *>(u"brandCombo"_s)->setEditText(u"OmniSpool Test"_s);
+    window.findChild<QComboBox *>(u"typeCombo"_s)->setEditText(u"PETG"_s);
+    window.findChild<QLineEdit *>(u"colorHex"_s)->setText(u"12AB34"_s);
+    window.findChild<QLineEdit *>(u"noteEdit"_s)->setText(u"Hardware test"_s);
+    auto *box = window.findChild<NtagProtectionBox *>(u"protectionBox"_s);
+    box->addSessionPassword({u"HW"_s, QByteArray::fromHex(TestPwd.data()),
+                             QByteArray::fromHex(TestPack.data())});
+    window.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
+
+    window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
+    QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s), qPrintable(log->toPlainText()));
+
+    // Formular leeren, vom Tag lesen
+    window.findChild<QLineEdit *>(u"colorHex"_s)->clear();
+    window.findChild<QLineEdit *>(u"noteEdit"_s)->clear();
+    window.findChild<QPushButton *>(u"openSpoolRead"_s)->click();
+    QVERIFY2(waitLog(u"OpenSpool data read: OmniSpool Test PETG"_s), qPrintable(log->toPlainText()));
+    QVERIFY(log->toPlainText().contains(u"password for writing (from page 2)"_s));
+    QCOMPARE(window.findChild<QLineEdit *>(u"colorHex"_s)->text(), u"12AB34"_s);
+    QCOMPARE(window.findChild<QLineEdit *>(u"noteEdit"_s)->text(), u"Hardware test"_s);
+    QCOMPARE(window.findChild<QSpinBox *>(u"minTemp"_s)->value(), 220);
+    QCOMPARE(window.findChild<QSpinBox *>(u"maxTemp"_s)->value(), 260);
+
+    // Schutz "keiner": Tag mit gewaehltem Passwort schreiben, Schutz entfernen
+    window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
+    QVERIFY2(waitLog(u"Password protection removed from the tag."_s), qPrintable(log->toPlainText()));
+    qInfo("%s", qPrintable(log->toPlainText()));
+}
+
+void TestHardware::firmwareNtagCommands()
+{
+    if (!m_ntagSkip.isEmpty())
+        QSKIP(qPrintable(m_ntagSkip));
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    OpenSpoolData d;
+    d.brand = u"Generic"_s;
+    d.type = u"PLA"_s;
+    d.colorHex = u"FFAABB"_s;
+    d.minTemp = 220;
+    d.maxTemp = 240;
+    QByteArray image = ndef::wrapTlv(openspool::toNdefMessage(d));
+    while (image.size() % 4)
+        image.append('\0');
+    const QString hex = QString::fromLatin1(image.toHex());
+    const QJsonObject write{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, hex}};
+
+    QJsonObject r = call(conn, write);
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+    QCOMPARE(r.value(u"bytes").toInt(), image.size());
+    ntag::TagInfo t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
+    QCOMPARE(t.data.left(image.size()), image);
+
+    // Passwort setzen: Lesen bleibt frei, Schreiben nur mit Passwort
+    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, TestPwd},
+                    {u"pack"_s, TestPack}, {u"auth0"_s, 2}});
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+    t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
+    QCOMPARE(t.auth0, 2);
+    QCOMPARE(t.access & 0x80, 0);
+    r = call(conn, write);
+    QVERIFY2(error(r).contains(u"Write failed at page 4"_s), qPrintable(error(r)));
+    // Seite 3 (CC) mit Nullen: aendert nichts, muss aber abgelehnt werden
+    r = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 3}, {u"data"_s, u"00000000"_s}});
+    QVERIFY2(error(r).contains(u"Write failed at page 3"_s), qPrintable(error(r)));
+    QJsonObject withPwd = write;
+    withPwd.insert(u"pwd"_s, u"99999999"_s);
+    r = call(conn, withPwd);
+    QVERIFY2(error(r).contains(u"Password authentication failed"_s), qPrintable(error(r)));
+    withPwd.insert(u"pwd"_s, TestPwd);
+    r = call(conn, withPwd);
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+
+    // Passwort wechseln, dann Schutz entfernen
+    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"pwd"_s, TestPwd}, {u"newpwd"_s, u"55667788"_s},
+                    {u"pack"_s, u"CCDD"_s}, {u"auth0"_s, 2}});
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
+    QVERIFY2(error(r).contains(u"Password authentication failed"_s), qPrintable(error(r)));
+    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, u"55667788"_s}});
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+    t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
+    QCOMPARE(t.auth0, 255);
+    r = call(conn, write);
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+}
+
+void TestHardware::firmwareRejectsInvalidInput()
+{
+    if (!m_ntagSkip.isEmpty())
+        QSKIP(qPrintable(m_ntagSkip));
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    const int last = m_original.type == "NTAG215"_L1 ? 0x81 : 0xE1;
+    const struct
+    {
+        QJsonObject cmd;
+        QString part;
+        QLatin1StringView code;
+    } cases[] = {
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, u"Page range"_s,
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, last}, {u"data"_s, u"0000000000000000"_s}},
+         u"Page range"_s, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"XYZ0"_s}}, u"Invalid data"_s,
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"AABBCC"_s}}, u"Invalid data"_s,
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s},
+          {u"uid"_s, u"00000000000000"_s}}, u"Another tag"_s, "tag_mismatch"_L1},
+        {{{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, u"123"_s}, {u"pack"_s, TestPack},
+          {u"auth0"_s, 2}}, u"Invalid newpwd"_s, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, TestPwd}, {u"pack"_s, TestPack},
+          {u"auth0"_s, 300}}, u"Invalid newpwd"_s, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagunprotect"_s}}, u"Password required"_s, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntaglock"_s}}, u"UID required"_s, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagread"_s}, {u"pwd"_s, u"XYZ"_s}}, u"Invalid password"_s,
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"scan"_s}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
+        {{{u"cmd"_s, u"bamburead"_s}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
+        {{{u"cmd"_s, u"gibtsnicht"_s}}, u"Unknown command"_s, "unknown_command"_L1},
+    };
+    for (const auto &c : cases) {
+        const QJsonObject r = call(conn, c.cmd);
+        QVERIFY2(status(r) == "error"_L1 && error(r).contains(c.part) && code(r) == c.code,
+                 qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
+    }
+    // Tag unveraendert, ungeschuetzt
+    const ntag::TagInfo t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
+    QCOMPARE(t.auth0, 255);
+    QVERIFY(!t.isReadOnly());
+}
+
+// Envelope, options and errors of protocol 3; no tag writes
+void TestHardware::firmwareProtocol3()
+{
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    const ReaderInfo info = conn.readerInfo();
+    QCOMPARE(info.protocol(), SP_PROTOCOL_VERSION);
+    QCOMPARE(info.mcu(), u"ESP8266"_s);
+    QVERIFY(info.supports(proto::str(SP_CMD_SUBSCRIBE)));
+    QVERIFY(info.supports(proto::str(SP_CMD_NTAG_LOCK)));
+    QCOMPARE(info.readers().size(), 1);
+    QCOMPARE(info.readers().at(0).chip, u"MFRC522"_s);
+    qInfo("MFRC522 version register: %s", qPrintable(info.readers().at(0).version));
+    QVERIFY(info.hasRf(proto::str(SP_RF_14A)));
+    QCOMPARE(info.maxLine(), 8192);
+    QCOMPARE(info.encodings(), QStringList{u"hex"_s});
+    QCOMPARE(info.events(), QStringList{u"progress"_s});
+
+    // Replies echo "cmd" and "id"
+    const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
+    QCOMPARE(ping.value(u"cmd").toString(), u"ping"_s);
+    QVERIFY(ping.value(u"id").toInt() > 0);
+
+    // Valid options
+    QJsonObject r = call(conn, {{u"cmd"_s, u"ping"_s}, {u"reader"_s, 0}, {u"timeout"_s, 100},
+                                {u"enc"_s, u"hex"_s}});
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(compact(r)));
+    r = call(conn, {{u"cmd"_s, u"subscribe"_s},
+                    {u"events"_s, QJsonArray{u"progress"_s, u"nonsense"_s}}});
+    QCOMPARE(r.value(u"events").toArray(), QJsonArray{u"progress"_s});
+    r = call(conn, {{u"cmd"_s, u"subscribe"_s}, {u"events"_s, QJsonArray()}});
+    QCOMPARE(r.value(u"events").toArray(), QJsonArray());
+
+    // Invalid options and arguments
+    const struct
+    {
+        QJsonObject cmd;
+        QLatin1StringView code;
+    } cases[] = {
+        {{{u"cmd"_s, u"ping"_s}, {u"reader"_s, 1}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ping"_s}, {u"reader"_s, u"0"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ping"_s}, {u"timeout"_s, 99}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ping"_s}, {u"timeout"_s, 60001}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ping"_s}, {u"timeout"_s, 1.5}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ping"_s}, {u"enc"_s, u"b64"_s}}, "not_supported"_L1},
+        {{{u"cmd"_s, u"ping"_s}, {u"enc"_s, 1}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"subscribe"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"subscribe"_s}, {u"events"_s, u"progress"_s}}, "invalid_argument"_L1},
+    };
+    for (const auto &c : cases) {
+        r = call(conn, c.cmd);
+        QVERIFY2(status(r) == "error"_L1 && code(r) == c.code,
+                 qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
+    }
+
+    // Raw lines: invalid id, no JSON object, too long
+    r = rawCall(conn, R"({"cmd":"ping","id":0})");
+    QCOMPARE(code(r), u"invalid_argument"_s);
+    QVERIFY(!r.contains(u"id"));
+    r = rawCall(conn, R"({"cmd":"ping","id":"7"})");
+    QCOMPARE(code(r), u"invalid_argument"_s);
+    r = rawCall(conn, R"([1,2])");
+    QCOMPARE(code(r), u"invalid_json"_s);
+    r = rawCall(conn, R"({"cmd":"ping","x":")" + QByteArray(8200, 'a') + R"("})");
+    QCOMPARE(code(r), u"line_too_long"_s);
+    r = rawCall(conn, R"({"cmd":"ping","id":12345})");
+    QCOMPARE(status(r), u"ok"_s);
+    QCOMPARE(r.value(u"id").toInt(), 12345);
+}
+
+void TestHardware::firmwareProtocol4()
+{
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    const ReaderInfo info = conn.readerInfo();
+    if (info.protocol() < 4)
+        QSKIP("Firmware 12 or newer needed");
+    for (const char *cmd : {SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD})
+        QVERIFY2(info.supports(proto::str(cmd)), cmd);
+    QVERIFY(info.hasRaw(proto::str(SP_RAW_BITS)));
+    QVERIFY(info.hasRaw(proto::str(SP_RAW_NOCRC)));
+
+    // Rejected before any tag access
+    const QString key = u"FFFFFFFFFFFF"_s;
+    const QString block = u"00"_s.repeated(16);
+    const QString badTrailer = u"FFFFFFFFFFFFFF078169FFFFFFFFFFFF"_s;
+    const struct
+    {
+        QJsonObject cmd;
+        QLatin1StringView code;
+    } cases[] = {
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"key"_s, key}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 0}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 65}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, u"FFFF"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 256}, {u"count"_s, 1}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, key}, {u"keyb"_s, u"yes"_s}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, u"00"_s}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)}, {u"key"_s, key}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, block}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 7}, {u"data"_s, badTrailer}, {u"key"_s, key}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"raw"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"ABC"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"00"_s.repeated(63)}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"26"_s}, {u"bits"_s, 8}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"26"_s}, {u"bits"_s, 7}, {u"crc"_s, true}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"26"_s}, {u"wupa"_s, u"x"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"field"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"field"_s}, {u"on"_s, 1}}, "invalid_argument"_L1},
+    };
+    for (const auto &c : cases) {
+        const QJsonObject r = call(conn, c.cmd);
+        QVERIFY2(status(r) == "error"_L1 && code(r) == c.code,
+                 qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
+    }
+
+    QJsonObject r = call(conn, {{u"cmd"_s, u"field"_s}, {u"on"_s, false}});
+    QVERIFY2(status(r) == "ok"_L1 && !r.value(u"on").toBool(true), qPrintable(compact(r)));
+    r = call(conn, {{u"cmd"_s, u"field"_s}, {u"on"_s, true}});
+    QVERIFY2(status(r) == "ok"_L1 && r.value(u"on").toBool(), qPrintable(compact(r)));
+
+    // Read-only: identification and magic probes
+    r = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
+    if (code(r) == "no_tag"_L1)
+        QSKIP("No tag on the reader for select");
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(compact(r)));
+    const tagid::Identity id = tagid::fromResponse(r);
+    QVERIFY(id.isValid());
+    QVERIFY(id.magicChecked);
+    qInfo("select: %s", qPrintable(tagid::describe(id)));
+    for (const QString &line : tagid::magicDescriptions(id))
+        qInfo("  %s", qPrintable(line));
+    // Same answer twice: the probes change nothing
+    const QJsonObject again = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
+    QCOMPARE(tagid::fromResponse(again).uid, id.uid);
+    QCOMPARE(tagid::fromResponse(again).magic, id.magic);
+    QCOMPARE(tagid::fromResponse(again).sak, id.sak);
+}
+
+QTEST_MAIN(TestHardware)
+#include "tst_hardware.moc"

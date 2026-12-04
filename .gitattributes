@@ -1,0 +1,9 @@
+# Textdateien im Repo einheitlich mit LF
+* text=auto
+
+# Binaerdateien nie umwandeln
+*.exe binary
+*.dll binary
+*.bin binary
+*.png binary
+*.jpg binary

@@ -1,0 +1,241 @@
+#include "filamentdb.h"
+
+#include <QCoreApplication>
+#include <QDate>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSet>
+#include <QUrl>
+
+#include <algorithm>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+const auto SpoolmanDbUrl = "https://donkie.github.io/SpoolmanDB/filaments.json"_L1;
+
+// Zusatzfelder aus filament_db.json lesen
+void readExtras(const QJsonObject &c, ColorEntry *entry)
+{
+    const QJsonArray temp = c.value(u"temp").toArray();
+    if (temp.size() == 2) {
+        entry->minTemp = temp.at(0).toInt();
+        entry->maxTemp = temp.at(1).toInt();
+    }
+    for (const QJsonValue &w : c.value(u"weights").toArray())
+        entry->weights << w.toInt();
+    for (const QJsonValue &d : c.value(u"diameters").toArray())
+        entry->diameters << d.toDouble();
+}
+
+QJsonObject writeEntry(const ColorEntry &c)
+{
+    QJsonObject o{{u"name"_s, c.name}, {u"material"_s, c.material}, {u"hex"_s, c.hex}};
+    if (c.minTemp > 0)
+        o.insert(u"temp"_s, QJsonArray{c.minTemp, c.maxTemp});
+    QJsonArray weights;
+    for (int w : c.weights)
+        weights.append(w);
+    if (!weights.isEmpty())
+        o.insert(u"weights"_s, weights);
+    QJsonArray diameters;
+    for (double d : c.diameters)
+        diameters.append(d);
+    if (!diameters.isEmpty())
+        o.insert(u"diameters"_s, diameters);
+    return o;
+}
+
+template<typename T> void addSorted(QList<T> *list, T value)
+{
+    if (value > 0 && !list->contains(value)) {
+        list->append(value);
+        std::sort(list->begin(), list->end());
+    }
+}
+
+} // namespace
+
+FilamentDb::FilamentDb(QObject *parent)
+    : QObject(parent)
+{
+}
+
+QString FilamentDb::dbPath() const
+{
+    return QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s;
+}
+
+bool FilamentDb::load()
+{
+    QFile f(dbPath());
+    if (!f.open(QIODevice::ReadOnly)) {
+        // Fallback fuer Start aus der Entwicklungsumgebung
+        f.setFileName(u"data/filament_db.json"_s);
+        if (!f.open(QIODevice::ReadOnly))
+            return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject())
+        return false;
+
+    const QJsonObject root = doc.object();
+    m_updated = root.value(u"updated").toString();
+    m_source = root.value(u"source").toString();
+    m_manufacturers.clear();
+    for (const QJsonValue &v : root.value(u"manufacturers").toArray()) {
+        const QJsonObject o = v.toObject();
+        Manufacturer m;
+        m.name = o.value(u"name").toString();
+        for (const QJsonValue &mv : o.value(u"materials").toArray())
+            m.materials << mv.toString();
+        for (const QJsonValue &cv : o.value(u"colors").toArray()) {
+            const QJsonObject c = cv.toObject();
+            ColorEntry entry;
+            entry.name = c.value(u"name").toString();
+            entry.material = c.value(u"material").toString();
+            entry.hex = c.value(u"hex").toString();
+            readExtras(c, &entry);
+            m.colors.append(entry);
+        }
+        m_manufacturers.append(m);
+    }
+    return !m_manufacturers.isEmpty();
+}
+
+bool FilamentDb::save()
+{
+    QJsonArray makers;
+    for (const Manufacturer &m : std::as_const(m_manufacturers)) {
+        QJsonArray colors;
+        for (const ColorEntry &c : m.colors)
+            colors.append(writeEntry(c));
+        makers.append(QJsonObject{{u"name"_s, m.name},
+                                  {u"materials"_s, QJsonArray::fromStringList(m.materials)},
+                                  {u"colors"_s, colors}});
+    }
+    const QJsonObject root{{u"source"_s, m_source}, {u"updated"_s, m_updated},
+                           {u"manufacturers"_s, makers}};
+
+    QDir().mkpath(QFileInfo(dbPath()).absolutePath());
+    QFile f(dbPath());
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    return f.write(QJsonDocument(root).toJson(QJsonDocument::Compact)) >= 0;
+}
+
+void FilamentDb::refreshFromInternet()
+{
+    if (!m_network)
+        m_network = new QNetworkAccessManager(this);
+    QNetworkReply *reply = m_network->get(QNetworkRequest(QUrl(SpoolmanDbUrl)));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit refreshed(false, tr("Download failed: %1").arg(reply->errorString()));
+            return;
+        }
+        if (!compileAndApply(reply->readAll())) {
+            emit refreshed(false, tr("Invalid response from SpoolmanDB."));
+            return;
+        }
+        if (!save()) {
+            emit refreshed(false, tr("The filament database could not be saved."));
+            return;
+        }
+        emit refreshed(true, tr("Filament database updated: %1 manufacturers, as of %2.")
+                                 .arg(m_manufacturers.size())
+                                 .arg(m_updated));
+    });
+}
+
+bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
+{
+    QJsonParseError perr{};
+    const QJsonDocument doc = QJsonDocument::fromJson(rawSpoolmanJson, &perr);
+    if (perr.error != QJsonParseError::NoError || !doc.isArray())
+        return false;
+
+    QHash<QString, QSet<QString>> materialsByMaker;
+    QHash<QString, QHash<QString, ColorEntry>> colorsByMaker; // Schluessel name|material|hex
+    for (const QJsonValue &v : doc.array()) {
+        const QJsonObject e = v.toObject();
+        QString maker = e.value(u"manufacturer").toString().trimmed();
+        if (maker.isEmpty())
+            maker = u"Unknown"_s;
+        QString material = e.value(u"material").toString().trimmed();
+        if (material.isEmpty())
+            material = u"Unknown"_s;
+        const QString name = e.value(u"name").toString().trimmed();
+        QString hex = e.value(u"color_hex").toString().trimmed();
+        if (hex.isEmpty()) {
+            const QJsonArray hexes = e.value(u"color_hexes").toArray();
+            if (!hexes.isEmpty())
+                hex = hexes.first().toString().trimmed();
+        }
+        if (name.isEmpty())
+            continue;
+        materialsByMaker[maker].insert(material);
+        // Ein Eintrag je Gewicht x Durchmesser x Farbe
+        ColorEntry &entry = colorsByMaker[maker][name + u'|' + material + u'|' + hex];
+        entry.name = name;
+        entry.material = material;
+        entry.hex = hex;
+        const QJsonArray range = e.value(u"extruder_temp_range").toArray();
+        const int single = e.value(u"extruder_temp").toInt();
+        if (range.size() == 2 && range.at(0).toInt() > 0 && range.at(1).toInt() > 0) {
+            entry.minTemp = qMin(range.at(0).toInt(), range.at(1).toInt());
+            entry.maxTemp = qMax(range.at(0).toInt(), range.at(1).toInt());
+        } else if (single > 0) {
+            entry.minTemp = entry.maxTemp = single;
+        }
+        addSorted(&entry.weights, qRound(e.value(u"weight").toDouble()));
+        addSorted(&entry.diameters, e.value(u"diameter").toDouble());
+    }
+
+    QList<Manufacturer> result;
+    QStringList makerNames = materialsByMaker.keys();
+    makerNames.sort(Qt::CaseInsensitive);
+    for (const QString &maker : std::as_const(makerNames)) {
+        Manufacturer m;
+        m.name = maker;
+        m.materials = materialsByMaker.value(maker).values();
+        m.materials.sort(Qt::CaseInsensitive);
+        m.colors = colorsByMaker.value(maker).values();
+        std::sort(m.colors.begin(), m.colors.end(), [](const ColorEntry &a, const ColorEntry &b) {
+            if (a.material != b.material)
+                return a.material.compare(b.material, Qt::CaseInsensitive) < 0;
+            return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+        });
+        result.append(m);
+    }
+
+    m_manufacturers = result;
+    m_source = u"SpoolmanDB (https://donkie.github.io/SpoolmanDB/)"_s;
+    m_updated = QDate::currentDate().toString(Qt::ISODate);
+    return true;
+}
+
+QList<ColorEntry> FilamentDb::colorsFor(const QString &manufacturer,
+                                        const QString &material) const
+{
+    QList<ColorEntry> out;
+    for (const Manufacturer &m : m_manufacturers) {
+        if (m.name.compare(manufacturer, Qt::CaseInsensitive) != 0)
+            continue;
+        for (const ColorEntry &c : m.colors) {
+            if (material.isEmpty() || c.material.compare(material, Qt::CaseInsensitive) == 0)
+                out.append(c);
+        }
+        break;
+    }
+    return out;
+}

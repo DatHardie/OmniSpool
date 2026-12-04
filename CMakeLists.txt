@@ -1,0 +1,127 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(OmniSpool VERSION 0.0.1 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network SerialPort LinguistTools)
+
+qt_standard_project_setup(REQUIRES 6.7
+    I18N_SOURCE_LANGUAGE en
+    I18N_TRANSLATED_LANGUAGES de
+)
+
+# Optional: System-Passwortspeicher und verschluesselter Passwort-Export
+option(OMNISPOOL_WITH_KEYCHAIN "Use QtKeychain for the NTAG passwords if found" ON)
+option(OMNISPOOL_WITH_SODIUM "Use libsodium for the encrypted password export if found" ON)
+if(OMNISPOOL_WITH_KEYCHAIN)
+    find_package(Qt6Keychain CONFIG QUIET)
+endif()
+if(OMNISPOOL_WITH_SODIUM)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(SODIUM QUIET IMPORTED_TARGET libsodium>=1.0.13)
+    endif()
+    if(NOT SODIUM_FOUND)
+        # z. B. Windows: CMAKE_PREFIX_PATH auf das libsodium-Paket setzen
+        find_path(SODIUM_INCLUDE_DIR sodium.h)
+        find_library(SODIUM_LIBRARY NAMES sodium libsodium)
+    endif()
+endif()
+
+# Kern und Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
+qt_add_library(omnispool_lib STATIC
+    src/core/bambudumpstore.cpp src/core/bambudumpstore.h
+    src/core/commandsequence.cpp src/core/commandsequence.h
+    src/core/exportcrypto.cpp src/core/exportcrypto.h
+    src/core/filamentdb.cpp src/core/filamentdb.h
+    src/core/hardware.cpp src/core/hardware.h
+    src/core/language.cpp src/core/language.h
+    src/core/magicclone.cpp src/core/magicclone.h
+    src/core/mfc.cpp src/core/mfc.h
+    src/core/mfcndefjob.cpp src/core/mfcndefjob.h
+    src/core/ndef.cpp src/core/ndef.h
+    src/core/ntag.cpp src/core/ntag.h
+    src/core/openspool.cpp src/core/openspool.h
+    src/core/passwordstore.cpp src/core/passwordstore.h
+    src/core/protocol.h
+    src/core/readerconnection.cpp src/core/readerconnection.h
+    src/core/readerinfo.cpp src/core/readerinfo.h
+    src/core/secretbackend.cpp src/core/secretbackend.h
+    src/core/spoolmanclient.cpp src/core/spoolmanclient.h
+    src/core/tagidentity.cpp src/core/tagidentity.h
+    src/ui/bambutab.cpp src/ui/bambutab.h
+    src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
+    src/ui/ntagprotectionbox.cpp src/ui/ntagprotectionbox.h
+    src/ui/openprinttagtab.cpp src/ui/openprinttagtab.h
+    src/ui/openspooltab.cpp src/ui/openspooltab.h
+    src/ui/passworddialogs.cpp src/ui/passworddialogs.h
+    src/ui/readerpanel.cpp src/ui/readerpanel.h
+    src/ui/spoolmantab.cpp src/ui/spoolmantab.h
+    src/ui/uihelpers.cpp src/ui/uihelpers.h
+    src/mainwindow.cpp src/mainwindow.h
+)
+target_include_directories(omnispool_lib PUBLIC
+    src
+    firmware/libraries/OmniSpoolProtocol/src
+)
+target_compile_definitions(omnispool_lib PUBLIC QT_NO_CAST_FROM_ASCII)
+target_link_libraries(omnispool_lib PUBLIC
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Qt6::Network
+    Qt6::SerialPort
+)
+if(Qt6Keychain_FOUND)
+    target_link_libraries(omnispool_lib PUBLIC ${QTKEYCHAIN_LIBRARIES})
+    target_compile_definitions(omnispool_lib PUBLIC OMNISPOOL_HAVE_KEYCHAIN)
+    message(STATUS "OmniSpool: QtKeychain ${Qt6Keychain_VERSION} - passwords in the system store")
+else()
+    message(STATUS "OmniSpool: no QtKeychain - NTAG passwords only for the running session")
+endif()
+if(SODIUM_FOUND)
+    target_link_libraries(omnispool_lib PUBLIC PkgConfig::SODIUM)
+    target_compile_definitions(omnispool_lib PUBLIC OMNISPOOL_HAVE_SODIUM)
+    message(STATUS "OmniSpool: libsodium ${SODIUM_VERSION} - encrypted password export")
+elseif(SODIUM_INCLUDE_DIR AND SODIUM_LIBRARY)
+    target_include_directories(omnispool_lib PUBLIC ${SODIUM_INCLUDE_DIR})
+    target_link_libraries(omnispool_lib PUBLIC ${SODIUM_LIBRARY})
+    target_compile_definitions(omnispool_lib PUBLIC OMNISPOOL_HAVE_SODIUM)
+    message(STATUS "OmniSpool: libsodium ${SODIUM_LIBRARY} - encrypted password export")
+else()
+    message(STATUS "OmniSpool: no libsodium - password export disabled")
+endif()
+
+qt_add_executable(OmniSpool src/main.cpp)
+target_link_libraries(OmniSpool PRIVATE omnispool_lib)
+# Versionsnummer nur hier pflegen (project VERSION)
+target_compile_definitions(OmniSpool PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}")
+set_target_properties(OmniSpool PROPERTIES
+    WIN32_EXECUTABLE ON
+    MACOSX_BUNDLE ON
+)
+
+# Uebersetzungen: translations/OmniSpool_de.ts (+ _en.ts fuer Pluralformen)
+qt_add_translations(TARGETS OmniSpool
+    SOURCE_TARGETS OmniSpool omnispool_lib
+    TS_FILE_DIR translations
+    LUPDATE_OPTIONS -no-obsolete
+)
+
+# Datenbanken neben das Programm kopieren
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+    set(OMNISPOOL_COPY_DIR copy_directory_if_different)
+else()
+    set(OMNISPOOL_COPY_DIR copy_directory)
+endif()
+add_custom_command(TARGET OmniSpool POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}/data $<TARGET_FILE_DIR:OmniSpool>/data
+)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
