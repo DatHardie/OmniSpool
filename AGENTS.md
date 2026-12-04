@@ -20,8 +20,10 @@ for, given for that specific action:
 - install software, change system settings or use root rights;
 - add a dependency.
 
-Never sign off (`Signed-off-by`) or set yourself as author. Suggest the
-`Assisted-by: <tool>:<model>` trailer to the human (CONTRIBUTING.md §8).
+Never sign off (`Signed-off-by`) or set yourself as commit author. Suggest the
+`Assisted-by: <tool>:<model>` trailer and, if your tool has a commit address
+GitHub links to an account, a `Co-authored-by:` trailer to the human
+(CONTRIBUTING.md §8).
 
 ## Rules of the origin repositories
 

@@ -113,8 +113,16 @@ the pull request on which platforms you built and tested; the rest is
   Assisted-by: <tool>:<model>
   ```
 
+  If the tool has a commit address that GitHub links to an account, it is
+  added as co-author too, so GitHub shows it on the commit (Claude:
+  `Co-authored-by: Claude <noreply@anthropic.com>`):
+
+  ```
+  Co-authored-by: <tool> <address>
+  ```
+
   The person submitting stays the author and is responsible. AI tools never
-  sign off or appear as author.
+  sign off and are never the commit author, only co-author.
 - No secrets or personal data in code, tests, logs, screenshots or commits
   (passwords, keys, tokens, keychain contents, personal paths or names).
 
