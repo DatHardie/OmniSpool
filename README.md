@@ -9,6 +9,10 @@ an ESP8266 with an RC522 module).
 > **Status:** early development, version 0.0.1. Formats, protocol and UI can
 > still change. Planned work is listed in [ROADMAP.md](ROADMAP.md).
 
+> **AI assistance:** OmniSpool is developed with AI assistance (Claude Code).
+> Commits with AI help carry an `Assisted-by:` trailer and, from 2026-12-04
+> on, `Co-authored-by:` ([CONTRIBUTING.md §8](CONTRIBUTING.md#8-commits-and-pull-requests)).
+
 ## Contents
 
 - [What it does](#what-it-does)
