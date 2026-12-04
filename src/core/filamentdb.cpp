@@ -71,8 +71,7 @@ FilamentDb::FilamentDb(QObject *parent)
 
 QString FilamentDb::dbPath() const
 {
-    // Overridable for tests so they do not overwrite the database
-    // in the build directory
+    // Tests keep the real database untouched
     const QString overridePath = qEnvironmentVariable("OMNISPOOL_FILAMENT_DB");
     if (!overridePath.isEmpty())
         return overridePath;
@@ -83,6 +82,9 @@ bool FilamentDb::load()
 {
     QFile f(dbPath());
     if (!f.open(QIODevice::ReadOnly)) {
+        // Override set: no working directory fallback
+        if (!qEnvironmentVariable("OMNISPOOL_FILAMENT_DB").isEmpty())
+            return false;
         // Fallback fuer Start aus der Entwicklungsumgebung
         f.setFileName(u"data/filament_db.json"_s);
         if (!f.open(QIODevice::ReadOnly))

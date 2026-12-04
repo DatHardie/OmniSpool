@@ -5,6 +5,8 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 
+#include <QBuffer>
+#include <QColor>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -12,6 +14,8 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QVBoxLayout>
@@ -24,6 +28,32 @@ const auto ActionClone = "bambu_clone"_L1;
 const auto ActionSelect = "bambu_select"_L1;
 const auto ActionVerify = "bambu_verify"_L1;
 const auto ActionSealCheck = "bambu_sealcheck"_L1;
+
+// "#RRGGBBAA" from block 5, else invalid
+QColor rgbaColor(const QString &rgba)
+{
+    bool ok = false;
+    const uint v = rgba.mid(1).toUInt(&ok, 16);
+    if (rgba.size() != 9 || !rgba.startsWith(u'#') || !ok)
+        return {};
+    return QColor(int(v >> 24), int((v >> 16) & 0xFF), int((v >> 8) & 0xFF), int(v & 0xFF));
+}
+
+// Framed color box as inline rich text image
+QString swatchHtml(const QColor &color, int size)
+{
+    QPixmap box(size, size);
+    box.fill(Qt::white);
+    QPainter painter(&box);
+    painter.fillRect(box.rect(), color);
+    painter.setPen(Qt::gray);
+    painter.drawRect(box.rect().adjusted(0, 0, -1, -1));
+    painter.end();
+    QByteArray png;
+    QBuffer buffer(&png);
+    box.save(&buffer, "PNG");
+    return u"<img src=\"data:image/png;base64,%1\">"_s.arg(QString::fromLatin1(png.toBase64()));
+}
 
 // Trailers: compare access bits, keys read 00
 bool sameClone(const BambuDump &a, const BambuDump &b)
@@ -58,6 +88,8 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     m_count = new QLabel(box);
     m_count->setObjectName(u"bambuCount"_s);
     m_dumpInfo = new QLabel(tr("No dump loaded"), box);
+    m_dumpInfo->setObjectName(u"bambuDumpInfo"_s);
+    m_dumpInfo->setTextFormat(Qt::RichText);
     m_dumpInfo->setWordWrap(true);
     form->addRow(tr("Material:"), m_material);
     form->addRow(tr("Filament / color:"), m_variant);
@@ -121,7 +153,16 @@ void BambuTab::refreshVariants()
     const QSignalBlocker blocker(m_variant);
     m_variant->clear();
     m_variant->addItem(QString());
-    m_variant->addItems(m_store.variants(m_material->currentText()));
+    const QString material = m_material->currentText();
+    for (const QString &variant : m_store.variants(material)) {
+        m_variant->addItem(variant);
+        // Color box from the first dump
+        const QStringList uids = m_store.uids(material, variant);
+        const QColor color = uids.isEmpty() ? QColor()
+                                            : rgbaColor(m_store.readDump(uids.first()).colorRgba());
+        if (color.isValid())
+            m_variant->setItemData(m_variant->count() - 1, color, Qt::DecorationRole);
+    }
     updateCount();
 }
 
@@ -149,10 +190,15 @@ void BambuTab::showDump()
         m_dumpInfo->setText(tr("No dump loaded"));
         return;
     }
+    const QString hex = m_dump.colorRgba().toHtmlEscaped();
+    const QColor color = rgbaColor(m_dump.colorRgba());
+    const int box = m_dumpInfo->fontMetrics().ascent();
+    const QString colorText = color.isValid() ? swatchHtml(color, box) + u' ' + hex : hex;
     m_dumpInfo->setText(tr("UID %1 | %2 | %3 | color %4 | variant %5 | %6")
-                            .arg(m_dump.uid, m_dump.filamentName(), m_dump.material(),
-                                 m_dump.colorRgba(), m_dump.variantId(),
-                                 m_dump.productionDate()));
+                            .arg(m_dump.uid.toHtmlEscaped(), m_dump.filamentName().toHtmlEscaped(),
+                                 m_dump.material().toHtmlEscaped(), colorText,
+                                 m_dump.variantId().toHtmlEscaped(),
+                                 m_dump.productionDate().toHtmlEscaped()));
 }
 
 bool BambuTab::pickRandomDump()

@@ -36,7 +36,7 @@ Each tag system has its own tab:
 | **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
-| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag with the firmware works (tested, one tag); the tab and cloning implemented, not tested |
+| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning implemented, not tested |
 | **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
@@ -69,7 +69,7 @@ the tag on the reader.
 | NTAG21x of other vendors (e.g. Feiju) | ☑️ UID | ☑️ as NTAG21x | ❌ | ☑️ tag info, NTAG details |
 | MIFARE Classic 1K/4K, UID fixed | ☑️ UID | ✅ read, write, password (1K); ☑️ 4K, permanent lock (NXP AN1304)¹ | ❌ UID cannot be changed | ✅ sector scan, tag info (1K) |
 | MIFARE Mini | ☑️ UID | ❌ OmniSpool writes NDEF only on 1K/4K | ❌ | ☑️ sector scan, tag info |
-| Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ UID | ❌ sectors are read-only | ✅ read (firmware, one tag); write never, see below | ☑️ sector scan, tag info |
+| Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ UID | ❌ sectors are read-only | ✅ read (one tag); write never, see below | ☑️ sector scan, tag info |
 | Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target | ☑️ tag info |
 | Magic UFUID / USCUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, sealed after writing | ☑️ tag info |
 | Magic FUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, UID only once | ☑️ tag info |
@@ -256,11 +256,14 @@ derivation (HKDF-SHA256) is public
 ([Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide))
 and implemented in the firmware, so the RC522 can read original tags.
 Tested with the firmware command `bamburead` on one original tag (PETG HF):
-all 64 blocks read. The Bambu tab itself is **not tested** on hardware.
+all 64 blocks read. Tested in the Bambu tab with one original tag: read,
+dump saved to the dump database and still there after a restart. Writing
+a clone onto a magic card is **not tested**.
 
-- **Read Bambu tag** reads all 64 blocks, shows material and name and saves
-  the dump to `data/bambu_dumps/<UID>.json` next to the program. Own dumps
-  are added to the dump index and kept when the database is updated. They
+- **Read Bambu tag** reads all 64 blocks, shows material, name and color
+  (with a color box, as in the filament/color list) and saves the dump to
+  `data/bambu_dumps/<UID>.json` next to the program. Own dumps are added to
+  the dump index and kept when the database is updated. They
   join the collection's entry with the same variant ID (block 1), else the
   one with the same name and color; without a match the entry is named
   after the color code (e.g. *PETG HF / #000000FF*).
@@ -346,7 +349,10 @@ macOS and ARM: **not tested** with this version.
 
 `ctest` runs all Qt Test programs. They never touch the system keychain
 (`OMNISPOOL_NO_KEYCHAIN=1`; the program honors it too), a real reader or a
-real server. The reader is simulated; `tst_mfc` includes a MIFARE Classic
+real server. `tst_mainwindow` points the program at a temporary dump folder
+and filament database (`OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_FILAMENT_DB`;
+the program honors them too), so the copies next to the program stay
+untouched. The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and
 `tst_spoolman` a Spoolman server. Two programs run only on request:
 

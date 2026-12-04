@@ -55,7 +55,9 @@ covered by automated tests against a simulated reader or server only.
   (backdoor write), UFUID (backdoor write, then sealing), FUID, Gen 2/CUID
   (with a warning that the AMS can make them unusable); Gen 1 refused. Each
   clone is read back with the Bambu keys. Tested (firmware 12, 2026-12-04):
-  `bamburead` on one original tag. Not tested: the Bambu tab, magic cards.
+  `bamburead` on one original tag. Tested in the Bambu tab: one original
+  tag read, dump saved and kept after a restart. Not tested: cloning onto
+  magic cards.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.
@@ -70,8 +72,7 @@ needs, instead of a generic failure.
 
 - **Hardware tests** of everything marked "not tested" above: NTAG215/216,
   MIFARE Classic 4K and permanent lock, magic cards (Gen 2/CUID, FUID,
-  UFUID, Gen 4 GTU), the Bambu tab with an original Bambu Lab tag,
-  OpenSpool's ESPHome reader, a real Spoolman server.
+  UFUID, Gen 4 GTU), OpenSpool's ESPHome reader, a real Spoolman server.
 - **OpenSpool on other NFC Forum Type 2 tags** with enough memory (MIFARE
   Ultralight EV1 and others; capacity check as for NTAG).
 - **OpenSpool on MIFARE Classic tags formatted by other tools** with a

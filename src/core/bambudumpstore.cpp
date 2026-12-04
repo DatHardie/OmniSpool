@@ -4,7 +4,6 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
-#include <QtGlobal>
 
 using namespace Qt::StringLiterals;
 
@@ -106,8 +105,7 @@ BambuDumpStore::BambuDumpStore(const QString &dir)
 
 QString BambuDumpStore::defaultDir()
 {
-    // Overridable for tests so they do not delete or modify the collection
-    // in the build directory
+    // Tests keep the real collection untouched
     const QString overrideDir = qEnvironmentVariable("OMNISPOOL_BAMBU_DUMPS_DIR");
     if (!overrideDir.isEmpty())
         return overrideDir;

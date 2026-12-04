@@ -1,4 +1,6 @@
+#include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
+#include "core/filamentdb.h"
 #include "core/ndef.h"
 #include "core/openspool.h"
 #include "core/passwordstore.h"
@@ -24,6 +26,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -60,6 +63,9 @@ private slots:
     void consoleSendsAndShowsLines();
     void bambuCloneFlow();
     void bambuReadSavesDump();
+    void bambuVariantShowsColor();
+    void bambuDumpInfoShowsColor();
+    void dataPathOverrides();
     void bambuCloneGen4();
     void bambuCloneVerifyFails();
     void bambuCloneRefusesGen1();
@@ -95,7 +101,8 @@ private:
             qFatal("Widget %s not found", qPrintable(name));
         return w;
     }
-    static QJsonArray blocks(const char *material, const char *name);
+    static QJsonArray blocks(const char *material, const char *name,
+                             const char *rgba = "000000FF");
     QString logText() const { return child<QPlainTextEdit>(u"log"_s)->toPlainText(); }
     void connectLoopback();
     void fillOpenSpoolForm();
@@ -119,12 +126,12 @@ private:
     LoopbackDevice *m_device = nullptr;
 };
 
-QJsonArray TestMainWindow::blocks(const char *material, const char *name)
+QJsonArray TestMainWindow::blocks(const char *material, const char *name, const char *rgba)
 {
     QByteArray data(64 * 16, 0);
     data.replace(2 * 16, qstrlen(material), material);
     data.replace(4 * 16, qstrlen(name), name);
-    data.replace(5 * 16, 4, QByteArray::fromHex("000000FF"));
+    data.replace(5 * 16, 4, QByteArray::fromHex(rgba));
     QJsonArray out;
     for (int i = 0; i < 64; ++i)
         out.append(QString::fromLatin1(data.mid(i * 16, 16).toHex().toUpper()));
@@ -138,8 +145,8 @@ void TestMainWindow::initTestCase()
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
-    // Point the data locations at a temporary directory so the real
-    // collection folder in the build directory stays untouched
+    // Temporary data keeps the real collection untouched
+    QVERIFY(m_dataDir.isValid());
     m_dumpDir = m_dataDir.filePath(u"bambu_dumps"_s);
     m_dbPath = m_dataDir.filePath(u"filament_db.json"_s);
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
@@ -192,7 +199,7 @@ void TestMainWindow::cleanup()
 
 void TestMainWindow::cleanupTestCase()
 {
-    // The temporary data location is cleaned up by QTemporaryDir itself
+    // QTemporaryDir removes the test data
 }
 
 void TestMainWindow::connectLoopback()
@@ -754,6 +761,121 @@ void TestMainWindow::bambuReadSavesDump()
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     QVERIFY(material->findText(u"PETG"_s) >= 0);
     QVERIFY(child<QLabel>(u"bambuDbInfo"_s)->text().contains(u"3 dumps"_s));
+}
+
+void TestMainWindow::bambuVariantShowsColor()
+{
+    // Translucent entry and one without a readable dump
+    QFile f(QDir(m_dumpDir).filePath(u"U3.json"_s));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(QJsonObject{{u"uid"_s, u"U3"_s},
+                                      {u"blocks"_s, blocks("PLA", "PLA Basic", "FFFFFF80")}})
+                .toJson());
+    f.close();
+    const auto meta = [](const char *color) {
+        return QJsonObject{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
+                           {u"color"_s, QString::fromLatin1(color)}};
+    };
+    QFile index(QDir(m_dumpDir).filePath(u"index.json"_s));
+    QVERIFY(index.open(QIODevice::WriteOnly));
+    index.write(QJsonDocument(QJsonObject{
+        {u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{
+                             {u"PLA Basic / Black"_s, QJsonArray{u"U1"_s, u"U2"_s}},
+                             {u"PLA Basic / Clear"_s, QJsonArray{u"U3"_s}},
+                             {u"PLA Basic / Gray"_s, QJsonArray{u"MISSING"_s}}}}}},
+        {u"meta"_s, QJsonObject{{u"U1"_s, meta("Black")}, {u"U2"_s, meta("Black")},
+                                {u"U3"_s, meta("Clear")}, {u"MISSING"_s, meta("Gray")}}}})
+                    .toJson());
+    index.close();
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+
+    auto *material = child<QComboBox>(u"bambuMaterial"_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    auto *variant = child<QComboBox>(u"bambuVariant"_s);
+    const auto colorOf = [variant](const QString &name) {
+        return variant->itemData(variant->findText(name), Qt::DecorationRole);
+    };
+    QCOMPARE(colorOf(u"PLA Basic / Black"_s).value<QColor>(), QColor(0, 0, 0, 255));
+    QCOMPARE(colorOf(u"PLA Basic / Clear"_s).value<QColor>(), QColor(255, 255, 255, 128));
+    QVERIFY(!colorOf(u"PLA Basic / Gray"_s).isValid());
+    QVERIFY(!variant->itemData(0, Qt::DecorationRole).isValid());
+}
+
+void TestMainWindow::bambuDumpInfoShowsColor()
+{
+    connectLoopback();
+    auto *info = child<QLabel>(u"bambuDumpInfo"_s);
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":1})" "\n"));
+    QJsonObject response{{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE02"_s},
+                         {u"blocks"_s, blocks("PETG", "PETG HF", "12AB34FF")}};
+    m_device->feed(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(info->text().contains(u"<img src=\"data:image/png;base64,"_s));
+    QVERIFY(info->text().contains(u"#12AB34FF"_s));
+    // The rich text really draws the box
+    QLabel probe;
+    probe.setTextFormat(Qt::RichText);
+    probe.setText(info->text());
+    probe.adjustSize();
+    const QImage image = probe.grab().toImage();
+    int boxPixels = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x)
+            boxPixels += image.pixelColor(x, y) == QColor(0x12, 0xAB, 0x34) ? 1 : 0;
+    }
+    QVERIFY2(boxPixels >= 16, qPrintable(QString::number(boxPixels)));
+
+    // Markup in tag text is shown, not interpreted
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":2})" "\n"));
+    response[u"uid"_s] = u"C0FFEE03"_s;
+    response[u"blocks"_s] = blocks("PETG", "A<b>&", "12AB34FF");
+    m_device->feed(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(info->text().contains(u"A&lt;b&gt;&amp;"_s));
+}
+
+void TestMainWindow::dataPathOverrides()
+{
+    const auto restore = qScopeGuard([this] {
+        qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
+        qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
+    });
+    // Set: the test locations are used
+    QCOMPARE(BambuDumpStore::defaultDir(), QDir::toNativeSeparators(m_dumpDir));
+    FilamentDb db;
+    QVERIFY(db.load());
+    QCOMPARE(db.source(), u"Test"_s);
+    // Broken file and empty value
+    const QString broken = m_dataDir.filePath(u"broken.json"_s);
+    QFile f(broken);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("{not json");
+    f.close();
+    qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(broken).toUtf8());
+    QVERIFY(!FilamentDb().load());
+    // Missing override file: no working directory fallback
+    QTemporaryDir cwd;
+    QVERIFY(cwd.isValid());
+    QVERIFY(QDir(cwd.path()).mkpath(u"data"_s));
+    QVERIFY(QFile::copy(m_dbPath, cwd.filePath(u"data/filament_db.json"_s)));
+    const QString oldCwd = QDir::currentPath();
+    QVERIFY(QDir::setCurrent(cwd.path()));
+    const auto back = qScopeGuard([oldCwd] { QDir::setCurrent(oldCwd); });
+    const QString missing = m_dataDir.filePath(u"missing.json"_s);
+    qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(missing).toUtf8());
+    QVERIFY(!FilamentDb().load());
+    // Empty value: working directory fallback still works
+    qputenv("OMNISPOOL_FILAMENT_DB", QByteArray());
+    if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s)) {
+        FilamentDb fallback;
+        QVERIFY(fallback.load());
+        QCOMPARE(fallback.source(), u"Test"_s);
+    }
+    qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QByteArray());
+    QCOMPARE(BambuDumpStore::defaultDir(),
+             QCoreApplication::applicationDirPath() + u"/data/bambu_dumps"_s);
 }
 
 void TestMainWindow::openSpoolFormFromDatabase()
