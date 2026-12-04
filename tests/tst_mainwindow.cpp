@@ -112,7 +112,9 @@ private:
     static void answerNextMessageBox(QMessageBox::StandardButton button);
 
     QTemporaryDir m_settingsDir;
+    QTemporaryDir m_dataDir;
     QString m_dumpDir;
+    QString m_dbPath;
     MainWindow *m_window = nullptr;
     LoopbackDevice *m_device = nullptr;
 };
@@ -136,12 +138,17 @@ void TestMainWindow::initTestCase()
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
+    // Point the data locations at a temporary directory so the real
+    // collection folder in the build directory stays untouched
+    m_dumpDir = m_dataDir.filePath(u"bambu_dumps"_s);
+    m_dbPath = m_dataDir.filePath(u"filament_db.json"_s);
+    qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
+    qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
 }
 
 void TestMainWindow::init()
 {
     QSettings().clear();
-    m_dumpDir = QCoreApplication::applicationDirPath() + u"/data/bambu_dumps"_s;
     QDir(m_dumpDir).removeRecursively();
     QDir().mkpath(m_dumpDir);
     for (const char *uid : {"U1", "U2"}) {
@@ -161,7 +168,7 @@ void TestMainWindow::init()
         {u"meta"_s, QJsonObject{{u"U1"_s, meta}, {u"U2"_s, meta}}}}).toJson());
     index.close();
 
-    QFile db(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s);
+    QFile db(m_dbPath);
     QVERIFY(db.open(QIODevice::WriteOnly));
     db.write(R"({"source":"Test","updated":"2026-12-03","manufacturers":[{"name":"Acme",)"
              R"("materials":["PLA+","PETG","PEEK"],"colors":[)"
@@ -185,7 +192,7 @@ void TestMainWindow::cleanup()
 
 void TestMainWindow::cleanupTestCase()
 {
-    QDir(QCoreApplication::applicationDirPath() + u"/data"_s).removeRecursively();
+    // The temporary data location is cleaned up by QTemporaryDir itself
 }
 
 void TestMainWindow::connectLoopback()

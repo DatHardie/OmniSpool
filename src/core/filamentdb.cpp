@@ -71,6 +71,11 @@ FilamentDb::FilamentDb(QObject *parent)
 
 QString FilamentDb::dbPath() const
 {
+    // Overridable for tests so they do not overwrite the database
+    // in the build directory
+    const QString overridePath = qEnvironmentVariable("OMNISPOOL_FILAMENT_DB");
+    if (!overridePath.isEmpty())
+        return overridePath;
     return QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s;
 }
 
