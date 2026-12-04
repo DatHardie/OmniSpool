@@ -320,8 +320,9 @@ Proxmark3 `MifareCIdent()` (RfidResearchGroup/proxmark3 @b1dbc19a,
 | `gdm` | MIFARE Classic only: `80 00`+CRC (magic authentication) | 4-byte nonce back; the authentication is not completed |
 | `gen2` | MIFARE Classic only, if not already found: authenticate block 0 with key A `FFFFFFFFFFFF`, else key B `FFFFFFFFFFFF`, then the first part of WRITE (`A0 00`) | ACK `0A`: `gen2`. The field is switched off at once, so no data is sent and nothing is written. Skipped if neither key works |
 
-The probes never send a write command with data. **Not tested** on real
-tags.
+The probes never send a write command with data. Tested on a plain MIFARE
+Classic 1K (firmware 12, 2026-12-04: no feature found, same answer twice);
+**not tested** on magic cards or NTAG.
 
 ### mfcread
 

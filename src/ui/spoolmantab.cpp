@@ -213,6 +213,36 @@ void SpoolmanTab::run(std::function<void()> request)
         return;
     }
     setNetBusy(true);
+    const QUrl server = m_client->server();
+    if (m_user->text().trimmed().isEmpty() || server.scheme() != "http"_L1
+        || m_plainHttpAllowed.contains(server.toString())) {
+        withCredentials(std::move(request));
+        return;
+    }
+    // Ask outside button and network callbacks
+    QPointer<SpoolmanTab> self(this);
+    QMetaObject::invokeMethod(this, [self, server, request] {
+        if (self)
+            self->askPlainHttp(server.toString(), request);
+    }, Qt::QueuedConnection);
+}
+
+void SpoolmanTab::askPlainHttp(const QString &server, std::function<void()> request)
+{
+    if (QMessageBox::warning(this, tr("Unencrypted connection"),
+                             tr("%1 uses http:// without encryption. The user name and "
+                                "password can be read on the way to the server.\n\n"
+                                "Send them anyway? An https:// address (e.g. through a "
+                                "reverse proxy) avoids this.")
+                                 .arg(server),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+        != QMessageBox::Yes) {
+        setNetBusy(false);
+        emit logMessage(tr("Nothing sent: the password goes over http:// only after you "
+                           "confirm the warning."));
+        return;
+    }
+    m_plainHttpAllowed.append(server);
     withCredentials(std::move(request));
 }
 
@@ -503,13 +533,14 @@ void SpoolmanTab::findSpool(const QString &uid)
                                                    const QList<SpoolmanSpool> &spools) {
             if (!self)
                 return;
+            if (r.ok() && spools.isEmpty()) {
+                // A tag can also identify a filament
+                self->findFilament(uid);
+                return;
+            }
             self->setNetBusy(false);
             if (!r.ok()) {
                 emit self->logMessage(r.message);
-                return;
-            }
-            if (spools.isEmpty()) {
-                emit self->logMessage(tr("No spool is linked to tag %1.").arg(uid));
                 return;
             }
             const SpoolmanSpool spool = spools.first();
@@ -528,5 +559,32 @@ void SpoolmanTab::findSpool(const QString &uid)
                     self->selectSpool(id);
             });
         });
+    });
+}
+
+void SpoolmanTab::findFilament(const QString &uid)
+{
+    QPointer<SpoolmanTab> self(this);
+    m_client->findFilamentsByTag(uid, [self, uid](const SpoolmanClient::Result &r,
+                                                  const QList<SpoolmanFilament> &filaments) {
+        if (!self)
+            return;
+        self->setNetBusy(false);
+        if (!r.ok()) {
+            emit self->logMessage(r.message);
+            return;
+        }
+        if (filaments.isEmpty()) {
+            emit self->logMessage(tr("No spool or filament is linked to tag %1.").arg(uid));
+            return;
+        }
+        const SpoolmanFilament &filament = filaments.first();
+        QStringList name{filament.vendor, filament.name};
+        name.removeAll(QString());
+        const QString id = QString::number(filament.id);
+        emit self->logMessage(name.isEmpty()
+                                  ? tr("Tag %1 belongs to filament %2.").arg(uid, id)
+                                  : tr("Tag %1 belongs to filament %2 (%3).")
+                                        .arg(uid, id, name.join(" - "_L1)));
     });
 }

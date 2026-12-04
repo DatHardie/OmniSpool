@@ -1722,132 +1722,134 @@ Firmware: v%2</translation>
 <context>
     <name>SpoolmanClient</name>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="126"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="259"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="157"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="307"/>
         <source>Enter the address of the Spoolman server.</source>
         <translation>Bitte die Adresse des Spoolman-Servers eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="130"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="161"/>
         <source>The server address must start with http:// or https:// and name a host.</source>
         <translation>Die Serveradresse muss mit http:// oder https:// beginnen und einen Host nennen.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="132"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="163"/>
         <source>Enter the user name and password in their own fields, not in the server address.</source>
         <translation>Benutzername und Passwort bitte in ihre eigenen Felder eingeben, nicht in die Serveradresse.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="135"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="166"/>
         <source>The server address must not contain &quot;?&quot; or &quot;#&quot;.</source>
         <translation>Die Serveradresse darf kein „?“ oder „#“ enthalten.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="292"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="340"/>
         <source>The Spoolman server did not answer within %1 s.</source>
         <translation>Der Spoolman-Server hat nicht innerhalb von %1 s geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="298"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="346"/>
         <source>The Spoolman server cannot be reached: %1</source>
         <translation>Der Spoolman-Server ist nicht erreichbar: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="308"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="356"/>
         <source>The Spoolman server redirects to %1. Check the server address (http or https, base path).</source>
         <translation>Der Spoolman-Server leitet auf %1 um. Bitte die Serveradresse prüfen (http oder https, Basispfad).</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="318"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="366"/>
         <source>The Spoolman server answered with HTTP %1.</source>
         <translation>Der Spoolman-Server antwortete mit HTTP %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="319"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="367"/>
         <source>The Spoolman server answered with HTTP %1: %2</source>
         <translation>Der Spoolman-Server antwortete mit HTTP %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="332"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="371"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="402"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="380"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="419"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="450"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="487"/>
         <source>Unexpected reply from the Spoolman server.</source>
         <translation>Unerwartete Antwort vom Spoolman-Server.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="350"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="398"/>
         <source>Spoolman %1 or newer is needed (this server: %2).</source>
         <translation>Spoolman %1 oder neuer wird benötigt (dieser Server: %2).</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="351"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="399"/>
         <source>unknown</source>
         <translation>unbekannt</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="384"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="432"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="470"/>
         <source>Invalid tag UID: %1</source>
         <translation>Ungültige Tag-UID: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="426"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="474"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="511"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="506"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="554"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="591"/>
         <source>Invalid tag UID or spool: %1, %2</source>
         <translation>Ungültige Tag-UID oder Spule: %1, %2</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="450"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="530"/>
         <source>Tag %1 is already linked to spool %2.</source>
         <translation>Tag %1 ist schon mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="453"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="533"/>
         <source>Tag %1 is already linked to filament %2.</source>
         <translation>Tag %1 ist schon mit Filament %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="478"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="558"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="479"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="559"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="485"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="565"/>
         <source>Unlinking tag %1 from %2 failed: %3</source>
         <translation>Lösen von Tag %1 von %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="490"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="570"/>
         <source>Step 1 of 2: tag %1 unlinked from %2.</source>
         <translation>Schritt 1 von 2: Tag %1 von %2 gelöst.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="494"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="574"/>
         <source>Step 2 of 2: tag %1 linked to spool %2.</source>
         <translation>Schritt 2 von 2: Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="497"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="577"/>
         <source>Step 2 of 2 failed, tag %1 is now not linked to anything: %2</source>
         <translation>Schritt 2 von 2 fehlgeschlagen, Tag %1 ist jetzt mit nichts verknüpft: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="518"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="598"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="537"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="617"/>
         <source>Unlinking tag %1 from spool %2 failed: %3</source>
         <translation>Lösen von Tag %1 von Spule %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="542"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="622"/>
         <source>Tag %1 unlinked from spool %2.</source>
         <translation>Tag %1 von Spule %2 gelöst.</translation>
     </message>
@@ -1956,7 +1958,7 @@ Firmware: v%2</translation>
     </message>
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="109"/>
-        <location filename="../src/ui/spoolmantab.cpp" line="370"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="400"/>
         <source>Read tag UID</source>
         <translation>Tag-UID lesen</translation>
     </message>
@@ -1967,7 +1969,7 @@ Firmware: v%2</translation>
     </message>
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="113"/>
-        <location filename="../src/ui/spoolmantab.cpp" line="476"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="506"/>
         <source>Unlink tag</source>
         <translation>Tag lösen</translation>
     </message>
@@ -2002,93 +2004,112 @@ Firmware: v%2</translation>
         <translation>Das Spoolman-Passwort wird nur bis zum Beenden von OmniSpool behalten (kein System-Schlüsselbund).</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="269"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="232"/>
+        <source>Unencrypted connection</source>
+        <translation>Unverschlüsselte Verbindung</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/spoolmantab.cpp" line="233"/>
+        <source>%1 uses http:// without encryption. The user name and password can be read on the way to the server.
+
+Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this.</source>
+        <translation>%1 nutzt http:// ohne Verschlüsselung. Benutzername und Passwort können auf dem Weg zum Server mitgelesen werden.
+
+Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeidet das.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/spoolmantab.cpp" line="241"/>
+        <source>Nothing sent: the password goes over http:// only after you confirm the warning.</source>
+        <translation>Nichts gesendet: Über http:// geht das Passwort erst nach Bestätigung der Warnung raus.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/spoolmantab.cpp" line="299"/>
         <source>Connected to Spoolman %1.</source>
         <translation>Mit Spoolman %1 verbunden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="271"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="301"/>
         <source>Connected to Spoolman %1. Linking tags needs Spoolman %2 or newer.</source>
         <translation>Mit Spoolman %1 verbunden. Zum Verknüpfen von Tags wird Spoolman %2 oder neuer benötigt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="316"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="346"/>
         <source>%1 g</source>
         <translation>%1 g</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="324"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="354"/>
         <source>Archived</source>
         <translation>Archiviert</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="362"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="392"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="366"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="396"/>
         <source>This needs reader firmware 12 or newer.</source>
         <translation>Dafür wird Reader-Firmware 12 oder neuer benötigt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="371"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="401"/>
         <source>Reading the tag UID ... (place the tag on the reader)</source>
         <translation>Lese die Tag-UID … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="384"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="414"/>
         <source>Unexpected answer from the reader (UID).</source>
         <translation>Unerwartete Antwort vom Reader (UID).</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="389"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="419"/>
         <source>Tag UID read: %1</source>
         <translation>Tag-UID gelesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="398"/>
-        <location filename="../src/ui/spoolmantab.cpp" line="468"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="428"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="498"/>
         <source>Select a spool in the list first.</source>
         <translation>Erst eine Spule in der Liste auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="402"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="432"/>
         <source>Read the tag UID first.</source>
         <translation>Erst die Tag-UID lesen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="414"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="444"/>
         <source>Tag %1 linked to spool %2.</source>
         <translation>Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="437"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="467"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="438"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="468"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="439"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="469"/>
         <source>Move tag</source>
         <translation>Tag umhängen</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="440"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="470"/>
         <source>Tag %1 is linked to %2. Unlink it there and link it to spool %3?</source>
         <translation>Tag %1 ist mit %2 verknüpft. Dort lösen und mit Spule %3 verknüpfen?</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="473"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="503"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/spoolmantab.cpp" line="477"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="507"/>
         <source>Unlink %n tag(s) from spool %1?</source>
         <translation>
             <numerusform>%n Tag von Spule %1 lösen?</numerusform>
@@ -2096,17 +2117,27 @@ Firmware: v%2</translation>
         </translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="512"/>
-        <source>No spool is linked to tag %1.</source>
-        <translation>Mit Tag %1 ist keine Spule verknüpft.</translation>
+        <location filename="../src/ui/spoolmantab.cpp" line="578"/>
+        <source>No spool or filament is linked to tag %1.</source>
+        <translation>Mit Tag %1 ist keine Spule und kein Filament verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="516"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="586"/>
+        <source>Tag %1 belongs to filament %2.</source>
+        <translation>Tag %1 gehört zu Filament %2.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/spoolmantab.cpp" line="587"/>
+        <source>Tag %1 belongs to filament %2 (%3).</source>
+        <translation>Tag %1 gehört zu Filament %2 (%3).</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/spoolmantab.cpp" line="547"/>
         <source>Tag %1 belongs to spool %2.</source>
         <translation>Tag %1 gehört zu Spule %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="521"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="552"/>
         <source>Spool %1 is archived. Tick &quot;Show archived spools&quot; to see it.</source>
         <translation>Spule %1 ist archiviert. Zum Anzeigen „Archivierte Spulen anzeigen“ ankreuzen.</translation>
     </message>

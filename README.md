@@ -29,14 +29,14 @@ Each tag system has its own tab:
 
 | Tab | What it does | State |
 |-----|--------------|-------|
-| **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
+| **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | implemented, not tested on hardware |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | implemented, not tested on hardware |
-| **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | sector scan and ping work (tested); the rest implemented, not tested; more planned |
+| **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
 
-"Tested" means: run by us on a D1 mini with an RC522 (firmware 11,
-2026-12-03). Everything else is covered by automated tests against a
+"Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
+2026-12-03, firmware 12 on 2026-12-04). Everything else is covered by automated tests against a
 simulated reader or server only (see [Tests](#tests)).
 
 The filament choices come from the open
@@ -63,7 +63,7 @@ the tag on the reader.
 | NTAG215, NTAG216 | ☑️ UID | ☑️ read, write, protect | ❌ not MIFARE Classic | ☑️ tag info, NTAG details |
 | NTAG213 | ☑️ UID | ☑️ if the data fits (144 bytes) | ❌ | ☑️ tag info, NTAG details |
 | NTAG21x of other vendors (e.g. Feiju) | ☑️ UID | ☑️ as NTAG21x | ❌ | ☑️ tag info, NTAG details |
-| MIFARE Classic 1K/4K, UID fixed | ☑️ UID | ☑️ read, write, protect (NXP AN1304)¹ | ❌ UID cannot be changed | ✅ sector scan (1K), ☑️ tag info |
+| MIFARE Classic 1K/4K, UID fixed | ☑️ UID | ☑️ read, write, protect (NXP AN1304)¹ | ❌ UID cannot be changed | ✅ sector scan, tag info (1K) |
 | MIFARE Mini | ☑️ UID | ❌ OmniSpool writes NDEF only on 1K/4K | ❌ | ☑️ sector scan, tag info |
 | Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ UID | ❌ sectors are read-only | ☑️ read (write never, see below) | ☑️ sector scan, tag info |
 | Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target | ☑️ tag info |
@@ -117,8 +117,7 @@ ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):
 ```bash
 arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
 arduino-cli lib install MFRC522 ArduinoJson
-arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/esp8266/OmniSpool
-arduino-cli upload -p /dev/ttyUSB0 --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/esp8266/OmniSpool
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/esp8266/OmniSpool
 ```
 
 On Windows use the COM port (e.g. `-p COM3`). In the Arduino IDE, install the
@@ -165,7 +164,9 @@ on; with an older server it says so and links nothing.
   of a reverse proxy; Spoolman itself has none. The password is stored in the
   system keychain (or kept only until OmniSpool closes) and never shown.
   OmniSpool does not follow redirects, so the password is never sent to
-  another address.
+  another address. Before the password goes to an `http://` address for the
+  first time, OmniSpool warns that it travels unencrypted and sends nothing
+  without confirmation (asked again after a restart or for another address).
 - The spool list loads when the tab is opened and with **Refresh**. Archived
   spools are hidden unless **Show archived spools** is ticked.
 - **Read tag UID** reads the UID of the tag on the reader (firmware 12).
@@ -173,7 +174,8 @@ on; with an older server it says so and links nothing.
   another spool or filament, OmniSpool names it and asks whether to move the
   tag there.
 - **Unlink tag** removes all tag links of the selected spool after asking;
-  **Find spool by tag** selects the spool that has the tag.
+  **Find spool by tag** selects the spool that has the tag. If no spool has
+  it, OmniSpool looks for a filament the tag is linked to and names it.
 
 State: implemented and tested against a simulated server; **not tested** with
 a real Spoolman server, a reverse proxy or HTTPS.
@@ -286,8 +288,9 @@ genuine dumps stay valid.
   USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM, magic NTAG) and
   which OmniSpool modes fit the tag, with the reason when one does not. The
   probes follow Proxmark3 and never send write data; see
-  [firmware/PROTOCOL.md](firmware/PROTOCOL.md#select). **Not tested** on
-  real tags.
+  [firmware/PROTOCOL.md](firmware/PROTOCOL.md#select). Tested on a plain
+  MIFARE Classic 1K (identified as such, no magic card features found);
+  **not tested** on magic cards or NTAG.
 - **Sector scan** shows for every MIFARE Classic sector which key works and
   whether it can be read and written. A factory-new tag shows key
   `FFFFFFFFFFFF` (A), read and write for all sectors. Tested on a blank

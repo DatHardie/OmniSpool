@@ -42,6 +42,14 @@ const QByteArray SpoolList = R"([
   "archived":true,"extra":{},"tags":[]}
 ])"_ba;
 
+// Linked filament first, unrelated one second
+const QByteArray FilamentList = R"([
+ {"id":7,"registered":"2026-01-01T00:00:00Z","name":"Test Silk","material":"PLA",
+  "vendor":{"id":1,"name":"Vendor A"},"density":1.24,"diameter":1.75,"extra":{},
+  "tags":[{"uid":"04:a1:b2:c3:d4:e5:f6","added":"2026-01-02T00:00:00Z"}]},
+ {"id":8,"density":1.24,"diameter":1.75,"extra":{},"tags":[{"uid":"AABB"}]}
+])"_ba;
+
 QByteArray reasonPhrase(int status)
 {
     switch (status) {
@@ -49,6 +57,7 @@ QByteArray reasonPhrase(int status)
     case 201: return "Created"_ba;
     case 204: return "No Content"_ba;
     case 302: return "Found"_ba;
+    case 400: return "Bad Request"_ba;
     case 401: return "Unauthorized"_ba;
     case 404: return "Not Found"_ba;
     case 409: return "Conflict"_ba;
@@ -181,6 +190,9 @@ private slots:
     void parseSpools();
     void parseSpoolsInvalid_data();
     void parseSpoolsInvalid();
+    void parseFilaments();
+    void parseFilamentsInvalid_data();
+    void parseFilamentsInvalid();
 
     void checkServer();
     void basePath();
@@ -202,6 +214,8 @@ private slots:
     void unlinkNotFound();
     void findByTag();
     void findInvalidUid();
+    void findFilamentByTag();
+    void findFilamentInvalid();
     void basicAuth_data();
     void basicAuth();
     void noAuthWithoutUser();
@@ -225,6 +239,10 @@ private slots:
     void tabMoveDeclined();
     void tabUnlink();
     void tabFindSpool();
+    void tabFindFilament();
+    void tabFindNothing();
+    void tabPlainHttpWarning();
+    void tabHttpsWithoutWarning();
     void tabRejectsUrlWithPassword();
 
 private:
@@ -234,6 +252,7 @@ private:
     void attachReader(const QByteArray &readyLine);
     void readUidInTab(SpoolmanTab *tab);
     void loadListInTab(SpoolmanTab *tab);
+    void findInTab(SpoolmanTab *tab);
 
     QTemporaryDir m_settingsDir;
     FakeSpoolman *m_fake = nullptr;
@@ -266,6 +285,28 @@ void TestSpoolman::answerNextDialog(QMessageBox::StandardButton button)
     });
     timer->start();
 }
+
+// Answers every message box, counts them
+class DialogGuard
+{
+public:
+    explicit DialogGuard(QMessageBox::StandardButton button)
+    {
+        m_timer.setInterval(20);
+        QObject::connect(&m_timer, &QTimer::timeout, &m_timer, [this, button] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box || !box->isVisible())
+                return;
+            ++count;
+            box->button(button)->click();
+        });
+        m_timer.start();
+    }
+    int count = 0;
+
+private:
+    QTimer m_timer;
+};
 
 SpoolmanClient::Result TestSpoolman::linkAndWait(int spoolId, const QString &uid,
                                                   const QString &format)
@@ -488,6 +529,60 @@ void TestSpoolman::parseSpoolsInvalid()
     QFETCH(QByteArray, json);
     bool ok = true;
     QVERIFY(SpoolmanClient::parseSpools(json, &ok).isEmpty());
+    QVERIFY(!ok);
+}
+
+void TestSpoolman::parseFilaments()
+{
+    bool ok = false;
+    const QList<SpoolmanFilament> filaments = SpoolmanClient::parseFilaments(FilamentList, &ok);
+    QVERIFY(ok);
+    QCOMPARE(filaments.size(), 2);
+    const SpoolmanFilament &a = filaments.at(0);
+    QCOMPARE(a.id, 7);
+    QCOMPARE(a.name, u"Test Silk"_s);
+    QCOMPARE(a.vendor, u"Vendor A"_s);
+    QCOMPARE(a.material, u"PLA"_s);
+    QCOMPARE(a.tags, QStringList{u"04:a1:b2:c3:d4:e5:f6"_s});
+    const SpoolmanFilament &b = filaments.at(1);
+    QCOMPARE(b.id, 8);
+    QVERIFY(b.name.isEmpty());
+    QVERIFY(b.vendor.isEmpty());
+    QCOMPARE(b.tags, QStringList{u"AABB"_s});
+
+    // Nulls count as missing
+    const QList<SpoolmanFilament> nulls = SpoolmanClient::parseFilaments(
+        R"([{"id":1,"name":null,"material":null,"vendor":null,"tags":null}])"_ba, &ok);
+    QVERIFY(ok);
+    QCOMPARE(nulls.size(), 1);
+    QVERIFY(nulls.first().tags.isEmpty());
+
+    QVERIFY(SpoolmanClient::parseFilaments("[]"_ba, &ok).isEmpty());
+    QVERIFY(ok);
+}
+
+void TestSpoolman::parseFilamentsInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::newRow("not json") << "filaments"_ba;
+    QTest::newRow("object") << R"({"id":1})"_ba;
+    QTest::newRow("entry not object") << "[1]"_ba;
+    QTest::newRow("no id") << R"([{"name":"PLA"}])"_ba;
+    QTest::newRow("id string") << R"([{"id":"1"}])"_ba;
+    QTest::newRow("id zero") << R"([{"id":0}])"_ba;
+    QTest::newRow("name number") << R"([{"id":1,"name":7}])"_ba;
+    QTest::newRow("material array") << R"([{"id":1,"material":["PLA"]}])"_ba;
+    QTest::newRow("vendor string") << R"([{"id":1,"vendor":"A"}])"_ba;
+    QTest::newRow("vendor name number") << R"([{"id":1,"vendor":{"name":1}}])"_ba;
+    QTest::newRow("tags object") << R"([{"id":1,"tags":{}}])"_ba;
+    QTest::newRow("tag uid number") << R"([{"id":1,"tags":[{"uid":4}]}])"_ba;
+}
+
+void TestSpoolman::parseFilamentsInvalid()
+{
+    QFETCH(QByteArray, json);
+    bool ok = true;
+    QVERIFY(SpoolmanClient::parseFilaments(json, &ok).isEmpty());
     QVERIFY(!ok);
 }
 
@@ -849,6 +944,80 @@ void TestSpoolman::findInvalidUid()
     QVERIFY(m_fake->requests.isEmpty());
 }
 
+void TestSpoolman::findFilamentByTag()
+{
+    // Old servers ignore "tag": filter on tags[].uid
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, FilamentList);
+    SpoolmanClient::Result result;
+    QList<SpoolmanFilament> filaments;
+    bool done = false;
+    const auto store = [&](const SpoolmanClient::Result &r, const QList<SpoolmanFilament> &f) {
+        result = r;
+        filaments = f;
+        done = true;
+    };
+    m_client->findFilamentsByTag(u"04-a1-b2-c3-d4-e5-f6"_s, store);
+    QTRY_VERIFY(done);
+    QVERIFY2(result.ok(), qPrintable(result.message));
+    QCOMPARE(filaments.size(), 1);
+    QCOMPARE(filaments.first().id, 7);
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba,
+                                              "GET /api/v1/filament?tag=04A1B2C3D4E5F6"_ba}));
+
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    done = false;
+    m_client->findFilamentsByTag(Uid, store);
+    QTRY_VERIFY(done);
+    QVERIFY(result.ok());
+    QVERIFY(filaments.isEmpty());
+}
+
+void TestSpoolman::findFilamentInvalid()
+{
+    SpoolmanClient::Result result;
+    QList<SpoolmanFilament> filaments;
+    bool done = false;
+    const auto store = [&](const SpoolmanClient::Result &r, const QList<SpoolmanFilament> &f) {
+        result = r;
+        filaments = f;
+        done = true;
+    };
+    m_client->findFilamentsByTag(u"XYZ"_s, store);
+    QVERIFY(done);
+    QCOMPARE(result.error, SpoolmanClient::Error::Input);
+    QVERIFY(m_fake->requests.isEmpty());
+
+    // Old server: no request with the tag
+    m_fake->reply(200, R"({"version":"0.26.1"})"_ba);
+    done = false;
+    m_client->findFilamentsByTag(Uid, store);
+    QTRY_VERIFY(done);
+    QCOMPARE(result.error, SpoolmanClient::Error::TooOld);
+    QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/info"_ba});
+
+    // Spoolman rejects the UID
+    m_fake->reply(200, Info027);
+    m_fake->reply(400, R"({"message":"Tag UID must be hexadecimal."})"_ba);
+    done = false;
+    m_client->findFilamentsByTag(Uid, store);
+    QTRY_VERIFY(done);
+    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.httpStatus, 400);
+    QCOMPARE(result.message,
+             u"The Spoolman server answered with HTTP 400: Tag UID must be hexadecimal."_s);
+
+    // Broken body
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, R"([{"id":7,"tags":{}}])"_ba);
+    done = false;
+    m_client->findFilamentsByTag(Uid, store);
+    QTRY_VERIFY(done);
+    QCOMPARE(result.error, SpoolmanClient::Error::BadReply);
+    QVERIFY(filaments.isEmpty());
+}
+
 void TestSpoolman::basicAuth_data()
 {
     QTest::addColumn<QString>("user");
@@ -1077,6 +1246,16 @@ void TestSpoolman::loadListInTab(SpoolmanTab *tab)
     QTRY_VERIFY(tab->findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
 }
 
+void TestSpoolman::findInTab(SpoolmanTab *tab)
+{
+    tab->findChild<QPushButton *>(u"spoolmanFind"_s)->click();
+    const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
+    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
+    m_device->feed(R"({"status":"ok","cmd":"select","id":)"
+                   + QByteArray::number(cmd.value(u"id"_s).toInt())
+                   + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
+}
+
 void TestSpoolman::tabReadUidWithoutReader()
 {
     SpoolmanTab tab(m_reader);
@@ -1256,6 +1435,142 @@ void TestSpoolman::tabFindSpool()
     QCOMPARE(table->selectionModel()->selectedRows().value(0).row(), 0);
     QCOMPARE(m_fake->lines().last(),
              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba);
+}
+
+void TestSpoolman::tabFindFilament()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, FilamentList);
+    findInTab(&tab);
+    QTRY_VERIFY(logContains(
+        log, u"Tag 04A1B2C3D4E5F6 belongs to filament 7 (Vendor A - Test Silk)."_s));
+    QCOMPARE(m_fake->lines(),
+             (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+                             "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba,
+                             "GET /api/v1/info"_ba,
+                             "GET /api/v1/filament?tag=04A1B2C3D4E5F6"_ba}));
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
+
+    // Filament without vendor and name
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, R"([{"id":9,"tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba);
+    findInTab(&tab);
+    QTRY_VERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 belongs to filament 9."_s));
+}
+
+void TestSpoolman::tabFindNothing()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, R"([{"id":8,"tags":[{"uid":"AABB"}]}])"_ba);
+    findInTab(&tab);
+    QTRY_VERIFY(logContains(log, u"No spool or filament is linked to tag 04A1B2C3D4E5F6."_s));
+    QCOMPARE(m_fake->requests.size(), 5);
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
+
+    // Failing filament lookup is reported
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    m_fake->reply(200, Info027);
+    m_fake->reply(500, R"({"message":"boom"})"_ba);
+    findInTab(&tab);
+    QTRY_VERIFY(logContains(log, u"The Spoolman server answered with HTTP 500: boom"_s));
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
+}
+
+void TestSpoolman::tabPlainHttpWarning()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url());
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"alice"_s);
+    tab.findChild<QLineEdit *>(u"spoolmanPassword"_s)->setText(u"s3cret"_s);
+
+    // Declined: nothing is sent
+    {
+        DialogGuard no(QMessageBox::No);
+        refresh->click();
+        QTRY_VERIFY(logContains(log, u"Nothing sent: the password goes over http://"_s));
+        QCOMPARE(no.count, 1);
+    }
+    QVERIFY(m_fake->requests.isEmpty());
+    QVERIFY(refresh->isEnabled());
+
+    // Asked again, confirmed
+    m_fake->reply(200, "[]"_ba);
+    {
+        DialogGuard yes(QMessageBox::Yes);
+        refresh->click();
+        QTRY_COMPARE(m_fake->requests.size(), 1);
+        QCOMPARE(yes.count, 1);
+    }
+    QCOMPARE(m_fake->requests.first().headers.value("authorization"_ba),
+             "Basic YWxpY2U6czNjcmV0"_ba);
+    QTRY_VERIFY(refresh->isEnabled());
+
+    // Same server: no second question
+    m_fake->reply(200, "[]"_ba);
+    {
+        DialogGuard no(QMessageBox::No);
+        refresh->click();
+        QTRY_COMPARE(m_fake->requests.size(), 2);
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(no.count, 0);
+    }
+
+    // Other server address: asked again
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url(u"/spoolman"_s));
+    {
+        DialogGuard no(QMessageBox::No);
+        refresh->click();
+        QTRY_COMPARE(no.count, 1);
+        QTRY_VERIFY(refresh->isEnabled());
+    }
+    QCOMPARE(m_fake->requests.size(), 2);
+
+    // Without user name no password, no question
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"  "_s);
+    m_fake->reply(200, "[]"_ba);
+    {
+        DialogGuard no(QMessageBox::No);
+        refresh->click();
+        QTRY_COMPARE(m_fake->requests.size(), 3);
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(no.count, 0);
+    }
+    QVERIFY(!m_fake->requests.last().headers.contains("authorization"_ba));
+}
+
+void TestSpoolman::tabHttpsWithoutWarning()
+{
+    // Free a port: fails fast, TLS or not
+    QTcpServer probe;
+    QVERIFY(probe.listen(QHostAddress::LocalHost, 0));
+    const quint16 port = probe.serverPort();
+    probe.close();
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(u"https://127.0.0.1:%1"_s.arg(port));
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"alice"_s);
+    DialogGuard no(QMessageBox::No);
+    tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
+    QTRY_VERIFY(logContains(log, u"The Spoolman server cannot be reached: "_s));
+    QCOMPARE(no.count, 0);
+    QVERIFY(!logContains(log, u"Nothing sent"_s));
 }
 
 void TestSpoolman::tabRejectsUrlWithPassword()

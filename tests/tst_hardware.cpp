@@ -124,7 +124,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 11);
+    QCOMPARE(ping.value(u"fw").toInt(), 12);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     // Reste eines abgebrochenen Laufs entfernen
     call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});

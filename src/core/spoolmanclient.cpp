@@ -48,6 +48,43 @@ bool isAbsent(const QJsonValue &value)
     return value.isUndefined() || value.isNull();
 }
 
+bool parseVendor(const QJsonObject &filament, QString *out)
+{
+    const QJsonValue vendor = filament.value("vendor"_L1);
+    if (isAbsent(vendor)) {
+        out->clear();
+        return true;
+    }
+    return vendor.isObject() && optionalString(vendor.toObject(), "name"_L1, out);
+}
+
+bool parseTags(const QJsonValue &tags, QStringList *out)
+{
+    out->clear();
+    if (isAbsent(tags))
+        return true;
+    if (!tags.isArray())
+        return false;
+    for (const QJsonValue &tag : tags.toArray()) {
+        const QJsonValue uid = tag.toObject().value("uid"_L1);
+        if (!uid.isString())
+            return false;
+        out->append(uid.toString());
+    }
+    return true;
+}
+
+bool parseFilament(const QJsonValue &value, SpoolmanFilament *filament)
+{
+    if (!value.isObject())
+        return false;
+    const QJsonObject o = value.toObject();
+    filament->id = positiveId(o.value("id"_L1));
+    return filament->id != 0 && optionalString(o, "name"_L1, &filament->name)
+        && optionalString(o, "material"_L1, &filament->material)
+        && parseVendor(o, &filament->vendor) && parseTags(o.value("tags"_L1), &filament->tags);
+}
+
 bool parseSpool(const QJsonValue &value, SpoolmanSpool *spool)
 {
     if (!value.isObject())
@@ -71,12 +108,8 @@ bool parseSpool(const QJsonValue &value, SpoolmanSpool *spool)
         }
         if (spool->colorHex.isEmpty())
             spool->colorHex = multiColor;
-        const QJsonValue vendor = f.value("vendor"_L1);
-        if (!isAbsent(vendor)
-            && (!vendor.isObject()
-                || !optionalString(vendor.toObject(), "name"_L1, &spool->vendor))) {
+        if (!parseVendor(f, &spool->vendor))
             return false;
-        }
     }
 
     const QJsonValue remaining = o.value("remaining_weight"_L1);
@@ -91,18 +124,16 @@ bool parseSpool(const QJsonValue &value, SpoolmanSpool *spool)
     else if (!isAbsent(archived))
         return false;
 
-    const QJsonValue tags = o.value("tags"_L1);
-    if (tags.isArray()) {
-        for (const QJsonValue &tag : tags.toArray()) {
-            const QJsonValue uid = tag.toObject().value("uid"_L1);
-            if (!uid.isString())
-                return false;
-            spool->tags.append(uid.toString());
-        }
-    } else if (!isAbsent(tags)) {
-        return false;
+    return parseTags(o.value("tags"_L1), &spool->tags);
+}
+
+bool hasTag(const QStringList &tags, const QString &normalized)
+{
+    for (const QString &tag : tags) {
+        if (SpoolmanClient::normalizeUid(tag) == normalized)
+            return true;
     }
-    return true;
+    return false;
 }
 
 } // namespace
@@ -214,6 +245,23 @@ QList<SpoolmanSpool> SpoolmanClient::parseSpools(const QByteArray &json, bool *o
     }
     *ok = true;
     return spools;
+}
+
+QList<SpoolmanFilament> SpoolmanClient::parseFilaments(const QByteArray &json, bool *ok)
+{
+    *ok = false;
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    if (!doc.isArray())
+        return {};
+    QList<SpoolmanFilament> filaments;
+    for (const QJsonValue &value : doc.array()) {
+        SpoolmanFilament filament;
+        if (!parseFilament(value, &filament))
+            return {};
+        filaments.append(filament);
+    }
+    *ok = true;
+    return filaments;
 }
 
 bool SpoolmanClient::setServer(const QString &text, QString *error)
@@ -407,12 +455,44 @@ void SpoolmanClient::findSpoolsByTag(const QString &uid, SpoolsDone done)
                  // Do not trust the filter alone
                  QList<SpoolmanSpool> matches;
                  for (const SpoolmanSpool &spool : spools) {
-                     for (const QString &tag : spool.tags) {
-                         if (normalizeUid(tag) == normalized) {
-                             matches.append(spool);
-                             break;
-                         }
-                     }
+                     if (hasTag(spool.tags, normalized))
+                         matches.append(spool);
+                 }
+                 done(r, matches);
+             });
+    }, fail);
+}
+
+void SpoolmanClient::findFilamentsByTag(const QString &uid, FilamentsDone done)
+{
+    const QString normalized = normalizeUid(uid);
+    if (normalized.isEmpty()) {
+        done(failure(Error::Input, tr("Invalid tag UID: %1").arg(uid)), {});
+        return;
+    }
+    const auto fail = [done](const Result &r) { done(r, {}); };
+    requireTags([this, normalized, done] {
+        QUrlQuery query;
+        query.addQueryItem(u"tag"_s, normalized);
+        send("GET"_ba, u"/filament"_s, query, {},
+             [normalized, done](const Result &r, const QByteArray &body) {
+                 if (!r.ok()) {
+                     done(r, {});
+                     return;
+                 }
+                 bool ok = false;
+                 const QList<SpoolmanFilament> filaments = parseFilaments(body, &ok);
+                 if (!ok) {
+                     done(failure(Error::BadReply,
+                                  tr("Unexpected reply from the Spoolman server."),
+                                  r.httpStatus),
+                          {});
+                     return;
+                 }
+                 QList<SpoolmanFilament> matches;
+                 for (const SpoolmanFilament &filament : filaments) {
+                     if (hasTag(filament.tags, normalized))
+                         matches.append(filament);
                  }
                  done(r, matches);
              });

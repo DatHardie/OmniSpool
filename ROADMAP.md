@@ -24,15 +24,19 @@ covered by automated tests against a simulated reader or server only.
   ATQA, SAK, ATS, GET_VERSION) and probes for magic card features;
   `mfcread`/`mfcwrite` for MIFARE Classic blocks; `raw` ISO 14443-A frames
   (short frames, without CRC) and `field`; `readers[].raw` capability.
-  NTAG21x of other vendors are accepted. Not tested on hardware.
+  NTAG21x of other vendors are accepted. Tested (firmware 12, 2026-12-04):
+  capability lists, argument checks of all four new commands, `field` and
+  `select` on a plain MIFARE Classic 1K. Not tested: block reads and
+  writes, `raw` frames, magic cards, NTAG.
 - **Tag detection and tag matrix**: the app shows the chip, the magic card
   features and which modes fit, with the reason when one does not; the
-  README has the matrix per mode. Not tested on real tags.
+  README has the matrix per mode. Tested on a plain MIFARE Classic 1K only.
 - **Spoolman connector**: native tag links (Spoolman 0.27.0 or newer),
   spool list with archived spools on request, link (move after confirmation
-  if the tag belongs elsewhere), unlink, find by tag; server address with
-  base path, optional HTTP basic authentication with the password in the
-  keychain. Not tested with a real server.
+  if the tag belongs elsewhere), unlink, find by tag (spool, else
+  filament); server address with base path, optional HTTP basic
+  authentication with the password in the keychain and a warning before it
+  is sent over `http://`. Not tested with a real server.
 - **OpenSpool on NTAG213/215/216** (firmware 10, protocol 2): OpenSpool NDEF
   records, filament data from SpoolmanDB including temperatures, weights and
   diameters, optional NTAG password or permanent lock. The old MIFARE Classic
@@ -50,8 +54,8 @@ covered by automated tests against a simulated reader or server only.
   (with a warning that the AMS can make them unusable); Gen 1 refused. Each
   clone is read back with the Bambu keys. Not tested on an original tag or a
   magic card.
-- **Diagnostics**: tag info with magic card detection (not tested on real
-  tags), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
+- **Diagnostics**: tag info with magic card detection (tested on a plain
+  MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
@@ -72,8 +76,6 @@ needs, instead of a generic failure.
   different NDEF sector layout (today refused with a message).
 - **Bambu Lab clone onto Gen 3 (APDU commands) and GDM cards** (magic
   authentication); today refused with a message.
-- **Spoolman**: find tags linked to a filament (`GET /filament?tag=`), today
-  only spools are searched.
 
 ## 2. English code comments
 

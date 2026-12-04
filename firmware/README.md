@@ -43,8 +43,9 @@ firmware/
    # ESP8266 (existing)
    arduino-cli compile --fqbn esp8266:esp8266:d1_mini \
        --libraries firmware/libraries firmware/esp8266/OmniSpool
-   arduino-cli upload  -p COM28 --fqbn esp8266:esp8266:d1_mini \
-       --libraries firmware/libraries firmware/esp8266/OmniSpool
+   # compile and upload
+   arduino-cli compile --fqbn esp8266:esp8266:d1_mini \
+       --libraries firmware/libraries --upload -p COM28 firmware/esp8266/OmniSpool
 
    # ESP32 (example)
    arduino-cli compile --fqbn esp32:esp32:esp32 \

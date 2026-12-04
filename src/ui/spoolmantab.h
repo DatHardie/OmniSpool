@@ -37,6 +37,7 @@ private:
     void onUserEdited();
     void savePassword();
     void run(std::function<void()> request);
+    void askPlainHttp(const QString &server, std::function<void()> request);
     void withCredentials(std::function<void()> next);
     void setNetBusy(bool busy);
     void updateButtons();
@@ -50,6 +51,7 @@ private:
     void offerMove(const SpoolmanClient::Holder &holder, int spoolId, const QString &uid);
     void unlinkTag();
     void findSpool(const QString &uid);
+    void findFilament(const QString &uid);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
 
     ReaderConnection *m_connection;
@@ -58,6 +60,7 @@ private:
     bool m_passwordKnown = false;
     bool m_netBusy = false;
     QString m_uid;
+    QStringList m_plainHttpAllowed;
     QList<SpoolmanSpool> m_spoolList;
     QLineEdit *m_serverUrl;
     QLineEdit *m_user;

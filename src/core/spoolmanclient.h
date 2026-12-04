@@ -28,6 +28,16 @@ struct SpoolmanSpool
     QStringList tags;
 };
 
+// One filament from GET /api/v1/filament
+struct SpoolmanFilament
+{
+    int id = 0;
+    QString name;
+    QString vendor;
+    QString material;
+    QStringList tags;
+};
+
 // Spoolman API v1: spools and native tag links
 class SpoolmanClient : public QObject
 {
@@ -57,6 +67,8 @@ public:
     using InfoDone = std::function<void(const Result &result, const QString &version)>;
     using SpoolsDone =
         std::function<void(const Result &result, const QList<SpoolmanSpool> &spools)>;
+    using FilamentsDone =
+        std::function<void(const Result &result, const QList<SpoolmanFilament> &filaments)>;
 
     static constexpr int DefaultTimeoutMs = 10000;
     // Native tags exist since Spoolman 0.27.0
@@ -72,6 +84,7 @@ public:
     static QString minimumVersion();
     static QString normalizeUid(const QString &uid);
     static QList<SpoolmanSpool> parseSpools(const QByteArray &json, bool *ok);
+    static QList<SpoolmanFilament> parseFilaments(const QByteArray &json, bool *ok);
 
     bool setServer(const QString &text, QString *error = nullptr);
     QUrl server() const { return m_server; }
@@ -82,6 +95,7 @@ public:
     void checkServer(InfoDone done);
     void fetchSpools(bool withArchived, SpoolsDone done);
     void findSpoolsByTag(const QString &uid, SpoolsDone done);
+    void findFilamentsByTag(const QString &uid, FilamentsDone done);
     void linkTag(int spoolId, const QString &uid, const QString &format, Done done);
     void moveTag(const Holder &from, int spoolId, const QString &uid, const QString &format,
                  Done done);
