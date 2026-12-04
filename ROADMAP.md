@@ -25,9 +25,9 @@ covered by automated tests against a simulated reader or server only.
   `mfcread`/`mfcwrite` for MIFARE Classic blocks; `raw` ISO 14443-A frames
   (short frames, without CRC) and `field`; `readers[].raw` capability.
   NTAG21x of other vendors are accepted. Tested (firmware 12, 2026-12-04):
-  capability lists, argument checks of all four new commands, `field` and
-  `select` on a plain MIFARE Classic 1K. Not tested: block reads and
-  writes, `raw` frames, magic cards, NTAG.
+  capability lists, argument checks of all four new commands, `field`,
+  `select`, and `mfcread`/`mfcwrite` through OpenSpool on a blank MIFARE
+  Classic 1K. Not tested: `raw` frames, magic cards, NTAG.
 - **Tag detection and tag matrix**: the app shows the chip, the magic card
   features and which modes fit, with the reason when one does not; the
   README has the matrix per mode. Tested on a plain MIFARE Classic 1K only.
@@ -44,8 +44,10 @@ covered by automated tests against a simulated reader or server only.
 - **OpenSpool on MIFARE Classic 1K/4K** (NXP AN1304: MAD and NDEF sectors,
   blank tags are formatted), with the same protection choices: key B
   `FFFFFFFFFFFF`, secret key B from the password store, or permanently
-  read-only. 7-byte UIDs with a warning. Not tested on a real tag or with
-  OpenSpool's ESPHome firmware.
+  read-only. 7-byte UIDs with a warning. Tested (firmware 12, 2026-12-04)
+  on a blank MIFARE Classic 1K with a 4-byte UID: formatting, writing,
+  reading, password and its removal. Not tested: 4K, 7-byte UIDs, permanent
+  lock, OpenSpool's ESPHome firmware.
 - **Password store**: named NTAG passwords in the system keychain
   (QtKeychain), UID mapping, encrypted export/import (libsodium).
 - **Bambu Lab**: read original tags (UID-derived keys), dump database with
@@ -67,7 +69,7 @@ Every other tag gets a clear error that names the tag and what the mode
 needs, instead of a generic failure.
 
 - **Hardware tests** of everything marked "not tested" above: NTAG215/216,
-  plain MIFARE Classic 1K/4K, magic cards (Gen 2/CUID, FUID, UFUID, Gen 4
+  MIFARE Classic 4K and permanent lock, magic cards (Gen 2/CUID, FUID, UFUID, Gen 4
   GTU), an original Bambu Lab tag, OpenSpool's ESPHome reader, a real
   Spoolman server.
 - **OpenSpool on other NFC Forum Type 2 tags** with enough memory (MIFARE

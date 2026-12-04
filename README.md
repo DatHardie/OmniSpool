@@ -30,7 +30,7 @@ Each tag system has its own tab:
 | Tab | What it does | State |
 |-----|--------------|-------|
 | **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
-| **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | implemented, not tested on hardware |
+| **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | implemented, not tested on hardware |
 | **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
@@ -63,7 +63,7 @@ the tag on the reader.
 | NTAG215, NTAG216 | ☑️ UID | ☑️ read, write, protect | ❌ not MIFARE Classic | ☑️ tag info, NTAG details |
 | NTAG213 | ☑️ UID | ☑️ if the data fits (144 bytes) | ❌ | ☑️ tag info, NTAG details |
 | NTAG21x of other vendors (e.g. Feiju) | ☑️ UID | ☑️ as NTAG21x | ❌ | ☑️ tag info, NTAG details |
-| MIFARE Classic 1K/4K, UID fixed | ☑️ UID | ☑️ read, write, protect (NXP AN1304)¹ | ❌ UID cannot be changed | ✅ sector scan, tag info (1K) |
+| MIFARE Classic 1K/4K, UID fixed | ☑️ UID | ✅ read, write, password (1K); ☑️ 4K, permanent lock (NXP AN1304)¹ | ❌ UID cannot be changed | ✅ sector scan, tag info (1K) |
 | MIFARE Mini | ☑️ UID | ❌ OmniSpool writes NDEF only on 1K/4K | ❌ | ☑️ sector scan, tag info |
 | Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ UID | ❌ sectors are read-only | ☑️ read (write never, see below) | ☑️ sector scan, tag info |
 | Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target | ☑️ tag info |
@@ -217,8 +217,10 @@ sectors with the transport key `FFFFFFFFFFFF`) is formatted first; a tag that
 is already NDEF formatted is rewritten. Tags with other applications in the
 MAD and tags with other keys are left alone. Of the known OpenSpool readers
 only OpenSpool's ESPHome firmware reads MIFARE Classic tags, with a 7-byte
-UID only from ESPHome 2026.10.0 on; OmniSpool warns about that. **Not tested**
-on a real tag or with ESPHome.
+UID only from ESPHome 2026.10.0 on; OmniSpool warns about that. Tested on a
+blank MIFARE Classic 1K with a 4-byte UID: formatting, writing, reading,
+password protection and its removal. **Not tested**: 4K, 7-byte UIDs,
+permanent lock, reading with ESPHome.
 
 #### Write protection and passwords
 
@@ -346,7 +348,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 11 or newer. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 12. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. With
   firmware 12 it also checks the argument checks of `mfcread`, `mfcwrite`,
   `raw` and `field`, switches the field and identifies the tag on the reader
@@ -354,7 +356,10 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
   NTAG215/216 on the reader for about a minute. They write OpenSpool data,
   set and remove the password `11223344` and restore the original content;
   they never lock the tag. They skip locked, password-protected, NTAG213 and
-  non-NTAG tags.
+  non-NTAG tags. The MIFARE Classic test needs a blank 1K/4K or one written
+  by OmniSpool. It writes OpenSpool data, sets and removes key B
+  `11223344AABB` and never locks the tag; the tag stays NDEF formatted with
+  key B `FFFFFFFFFFFF`.
 
 The screenshots in this README are rendered by `tst_screenshots`. After UI
 changes, update them with:

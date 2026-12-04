@@ -26,6 +26,7 @@ using namespace Qt::StringLiterals;
  * Test mit echtem Reader und NTAG215/216 auf dem Reader.
  * Nur mit OMNISPOOL_TEST_PORT=/dev/ttyUSB0 (o. ae.); stellt den
  * Tag-Inhalt am Ende wieder her. Dauerhaftes Sperren wird nicht getestet.
+ * MIFARE Classic 1K/4K: stays NDEF formatted, key B FFFFFFFFFFFF.
  */
 class TestHardware : public QObject
 {
@@ -35,6 +36,7 @@ private slots:
     void initTestCase();
     void cleanupTestCase();
     void appWriteProtectReadUnprotect();
+    void appMfcWriteProtectRead();
     void firmwareNtagCommands();
     void firmwareRejectsInvalidInput();
     void firmwareProtocol3();
@@ -56,6 +58,7 @@ private:
     QTemporaryDir m_settings;
     ntag::TagInfo m_original;
     QString m_ntagSkip; // why the NTAG tests are skipped
+    QString m_mfcSkip;  // why the MIFARE Classic test is skipped
 };
 
 namespace {
@@ -126,6 +129,10 @@ void TestHardware::initTestCase()
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
     QCOMPARE(ping.value(u"fw").toInt(), 12);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
+    const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
+    const int blocks = tagid::fromResponse(sel).classicBlocks();
+    if (blocks != 64 && blocks != 256)
+        m_mfcSkip = u"No MIFARE Classic 1K/4K on the reader: use a blank one"_s;
     // Reste eines abgebrochenen Laufs entfernen
     call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
     const QJsonObject r = call(conn, {{u"cmd"_s, u"ntagread"_s}});
@@ -199,6 +206,64 @@ void TestHardware::appWriteProtectReadUnprotect()
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
     window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
     QVERIFY2(waitLog(u"Password protection removed from the tag."_s), qPrintable(log->toPlainText()));
+    qInfo("%s", qPrintable(log->toPlainText()));
+}
+
+void TestHardware::appMfcWriteProtectRead()
+{
+    if (!m_mfcSkip.isEmpty())
+        QSKIP(qPrintable(m_mfcSkip));
+    MainWindow window;
+    QVERIFY(open(*window.connection()));
+    auto *log = window.findChild<QPlainTextEdit *>(u"log"_s);
+    // n-th occurrence; the log only grows
+    const auto waitLog = [log](const QString &text, int n) {
+        return QTest::qWaitFor([&] { return log->toPlainText().count(text) >= n; }, 30000);
+    };
+    auto *hex = window.findChild<QLineEdit *>(u"colorHex"_s);
+    auto *note = window.findChild<QLineEdit *>(u"noteEdit"_s);
+    auto *write = window.findChild<QPushButton *>(u"openSpoolWrite"_s);
+    auto *read = window.findChild<QPushButton *>(u"openSpoolRead"_s);
+    window.findChild<QComboBox *>(u"brandCombo"_s)->setEditText(u"OmniSpool Test"_s);
+    window.findChild<QComboBox *>(u"typeCombo"_s)->setEditText(u"PETG"_s);
+    hex->setText(u"12AB34"_s);
+    note->setText(u"Hardware test"_s);
+    auto *box = window.findChild<NtagProtectionBox *>(u"protectionBox"_s);
+    box->addSessionPassword({u"HW"_s, QByteArray::fromHex(TestPwd.data()),
+                             QByteArray::fromHex(TestPack.data())});
+    const QString written = u"OpenSpool data written to the MIFARE Classic tag"_s;
+    const QString dataRead = u"OpenSpool data read: OmniSpool Test PETG"_s;
+    const QString none = u"Protection: none."_s;
+
+    // Blank or NDEF tag, no protection
+    window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    write->click();
+    QVERIFY2(waitLog(written, 1), qPrintable(log->toPlainText()));
+    hex->clear();
+    note->clear();
+    read->click();
+    QVERIFY2(waitLog(dataRead, 1), qPrintable(log->toPlainText()));
+    QCOMPARE(log->toPlainText().count(none), 1);
+    QCOMPARE(hex->text(), u"12AB34"_s);
+    QCOMPARE(note->text(), u"Hardware test"_s);
+    QCOMPARE(window.findChild<QSpinBox *>(u"minTemp"_s)->value(), 220);
+    QCOMPARE(window.findChild<QSpinBox *>(u"maxTemp"_s)->value(), 260);
+
+    // Password: key B is PWD plus PACK
+    window.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
+    write->click();
+    QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s, 1), qPrintable(log->toPlainText()));
+    read->click();
+    QVERIFY2(waitLog(dataRead, 2), qPrintable(log->toPlainText()));
+    QCOMPARE(log->toPlainText().count(u"Protection: password (key B)."_s), 1);
+
+    // None again: key B back to FFFFFFFFFFFF
+    window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    write->click();
+    QVERIFY2(waitLog(written, 3), qPrintable(log->toPlainText()));
+    read->click();
+    QVERIFY2(waitLog(dataRead, 3), qPrintable(log->toPlainText()));
+    QCOMPARE(log->toPlainText().count(none), 2);
     qInfo("%s", qPrintable(log->toPlainText()));
 }
 
