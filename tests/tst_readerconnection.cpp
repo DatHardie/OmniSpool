@@ -22,6 +22,9 @@ private slots:
     void statusFinishesAction();
     void responseSplitAcrossReads();
     void errorResponseIsLogged();
+    void quietErrors_data();
+    void quietErrors();
+    void quietErrorsEndWithAction();
     void refusesSecondActionWhileBusy();
     void timeoutReleasesBusyState();
     void unknownLineIsLogged();
@@ -171,6 +174,53 @@ void TestReaderConnection::errorResponseIsLogged()
     m_device->feed(R"({"status":"error","message":"No tag"})" "\n");
     QCOMPARE(finished.count(), 1);
     QVERIFY(logContains(u"Reader error: No tag"_s));
+}
+
+void TestReaderConnection::quietErrors_data()
+{
+    QTest::addColumn<QStringList>("quiet");
+    QTest::addColumn<QByteArray>("reply");
+    QTest::addColumn<bool>("logged");
+    QTest::addColumn<int>("finished");
+    const QStringList auth{u"auth_failed"_s};
+    const QByteArray authReply(
+        R"({"status":"error","id":1,"code":"auth_failed","message":"Auth"})");
+    QTest::newRow("quiet code") << auth << authReply << false << 1;
+    QTest::newRow("other code")
+        << auth << QByteArray(R"({"status":"error","id":1,"code":"no_tag","message":"No tag"})")
+        << true << 1;
+    QTest::newRow("no code") << auth << QByteArray(R"({"status":"error","id":1,"message":"Auth"})")
+                             << true << 1;
+    QTest::newRow("no quiet list") << QStringList{} << authReply << true << 1;
+    QTest::newRow("other id")
+        << auth << QByteArray(R"({"status":"error","id":7,"code":"auth_failed","message":"Auth"})")
+        << true << 0;
+}
+
+void TestReaderConnection::quietErrors()
+{
+    QFETCH(QStringList, quiet);
+    QFETCH(QByteArray, reply);
+    QFETCH(bool, logged);
+    QFETCH(int, finished);
+    m_conn->attachDevice(m_device);
+    QSignalSpy done(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"mfcread"})"), 0, quiet));
+    m_device->feed(reply + '\n');
+    QCOMPARE(logContains(u"Reader error:"_s), logged);
+    QCOMPARE(done.count(), finished);
+}
+
+void TestReaderConnection::quietErrorsEndWithAction()
+{
+    m_conn->attachDevice(m_device);
+    QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"mfcread"})"), 0,
+                                {u"auth_failed"_s}));
+    m_device->feed(R"({"status":"error","id":1,"code":"auth_failed","message":"Auth"})" "\n");
+    QVERIFY(!logContains(u"Reader error:"_s));
+    QVERIFY(m_conn->startAction(u"b"_s, u"Test"_s, json(R"({"cmd":"mfcread"})")));
+    m_device->feed(R"({"status":"error","id":2,"code":"auth_failed","message":"Auth"})" "\n");
+    QVERIFY(logContains(u"Reader error: Auth"_s));
 }
 
 void TestReaderConnection::refusesSecondActionWhileBusy()

@@ -88,7 +88,9 @@ bool MfcNdefJob::send(State state, const QJsonObject &command)
     m_state = state;
     ++m_step;
     m_answered = false;
-    if (m_connection->startAction(ActionId, description(), cmd))
+    // Every state reports auth_failed itself
+    if (m_connection->startAction(ActionId, description(), cmd, 0,
+                                  {proto::str(SP_ERR_AUTH_FAILED)}))
         return true;
     m_state = State::Idle;
     return false;

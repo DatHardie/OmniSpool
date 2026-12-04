@@ -121,7 +121,8 @@ void ReaderConnection::sendGreeting()
 }
 
 bool ReaderConnection::startAction(const QString &actionId, const QString &description,
-                                   const QJsonObject &command, int timeoutMs)
+                                   const QJsonObject &command, int timeoutMs,
+                                   const QStringList &quietErrors)
 {
     if (!isOpen()) {
         emit logMessage(tr("Connect to the reader first."));
@@ -145,6 +146,7 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
     m_nextRequestId = requestId == std::numeric_limits<int>::max() ? 1 : requestId + 1;
     m_actionId = actionId;
     m_actionDescription = description;
+    m_actionQuietErrors = quietErrors;
     m_actionRequestId = requestId;
     emit busyChanged(true);
     writeLine(line);
@@ -209,11 +211,13 @@ void ReaderConnection::processLine(const QByteArray &line)
         m_greetingTimer.stop();
         onReaderIdentified(message);
     }
-    if (status == proto::str(SP_ST_ERROR))
+    const bool reply = isBusy() && isReplyToAction(message);
+    if (status == proto::str(SP_ST_ERROR)
+        && !(reply && m_actionQuietErrors.contains(errorCode(message))))
         emit logMessage(tr("Reader error: %1")
                             .arg(message.value(proto::str(SP_KEY_ERROR)).toString()));
     emit messageReceived(message);
-    if (isBusy() && isReplyToAction(message)) {
+    if (reply) {
         const QString id = m_actionId;
         finishAction();
         emit actionFinished(id, message);
@@ -266,6 +270,7 @@ void ReaderConnection::finishAction()
     m_timer.stop();
     m_actionId.clear();
     m_actionDescription.clear();
+    m_actionQuietErrors.clear();
     m_actionRequestId = 0;
     emit busyChanged(false);
 }

@@ -61,12 +61,14 @@ private:
     void run(FakeClassic &tag);
     QList<QVariant> start(const MfcNdefJob::Request &request, FakeClassic &tag);
     MfcNdefJob::Request request(MfcNdefJob::Kind kind, const FakeClassic &tag) const;
+    int readerErrors() const;
 
     ReaderConnection *m_conn = nullptr;
     LoopbackDevice *m_device = nullptr;
     MfcNdefJob *m_job = nullptr;
     QSignalSpy *m_finished = nullptr;
     QSignalSpy *m_log = nullptr;
+    QSignalSpy *m_connLog = nullptr;
 };
 
 void TestMfc::init()
@@ -79,13 +81,23 @@ void TestMfc::init()
     m_job = new MfcNdefJob(m_conn, m_conn);
     m_finished = new QSignalSpy(m_job, &MfcNdefJob::finished);
     m_log = new QSignalSpy(m_job, &MfcNdefJob::logMessage);
+    m_connLog = new QSignalSpy(m_conn, &ReaderConnection::logMessage);
 }
 
 void TestMfc::cleanup()
 {
     delete m_finished;
     delete m_log;
+    delete m_connLog;
     delete m_conn;
+}
+
+int TestMfc::readerErrors() const
+{
+    int n = 0;
+    for (const QList<QVariant> &args : *m_connLog)
+        n += args.at(0).toString().startsWith(u"Reader error:"_s) ? 1 : 0;
+    return n;
 }
 
 void TestMfc::run(FakeClassic &tag)
@@ -400,6 +412,9 @@ void TestMfc::jobWritesBlankTagAndReadsBack()
     QCOMPARE(tag.block(1), h("140103E103E103E103E103E103E103E1"));
     QCOMPARE(tag.block(7), h("D3F7D3F7D3F77F078840FFFFFFFFFFFF"));
     QCOMPARE(tag.writes, 2);
+    // MAD key refused: job reports it, not the connection
+    QVERIFY(m_log->first().at(0).toString().contains(u"No MAD found"_s));
+    QCOMPARE(readerErrors(), 0);
 
     result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
@@ -460,6 +475,14 @@ void TestMfc::jobPasswordNeedsKey()
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
     QCOMPARE(tag.keyB(1), h("FFFFFFFFFFFF"));
     QCOMPARE(tag.access(1), h("7F0788"));
+    QCOMPARE(readerErrors(), 0); // key B probes are expected
+
+    // Other errors are still logged
+    plain.uid = u"00000000"_s;
+    result = start(plain, tag);
+    QVERIFY(!result.at(0).toBool());
+    QCOMPARE(result.at(1).toString(), u"tag_mismatch"_s);
+    QCOMPARE(readerErrors(), 1);
 }
 
 void TestMfc::jobLockIsFinal()

@@ -40,8 +40,10 @@ public:
     // Ping unless "ready" arrives within delayMs
     void scheduleGreeting(int delayMs = GreetingDelayMs, int timeoutMs = GreetingTimeoutMs);
 
+    // quietErrors: codes the caller reports itself
     bool startAction(const QString &actionId, const QString &description,
-                     const QJsonObject &command, int timeoutMs = 0);
+                     const QJsonObject &command, int timeoutMs = 0,
+                     const QStringList &quietErrors = {});
     bool sendRaw(const QByteArray &line);
 
 signals:
@@ -79,6 +81,7 @@ private:
     int m_greetingTimeoutMs = GreetingTimeoutMs;
     QString m_actionId;
     QString m_actionDescription;
+    QStringList m_actionQuietErrors;
     qint64 m_actionRequestId = 0;
     int m_nextRequestId = 1;
     ReaderInfo m_info;
