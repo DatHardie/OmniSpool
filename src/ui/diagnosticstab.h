@@ -1,14 +1,19 @@
 #ifndef DIAGNOSTICSTAB_H
 #define DIAGNOSTICSTAB_H
 
+#include "core/tagreset.h"
+
 #include <QJsonObject>
 #include <QWidget>
 
+class PasswordStore;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
 class ReaderConnection;
+class TagAnalyzer;
+class TagResetJob;
 
 // Diagnose: Tag-Analyse, Werkzeuge, Geraet, Rohkonsole
 class DiagnosticsTab : public QWidget
@@ -16,7 +21,9 @@ class DiagnosticsTab : public QWidget
     Q_OBJECT
 
 public:
-    explicit DiagnosticsTab(ReaderConnection *connection, QWidget *parent = nullptr);
+    // passwords may be null
+    DiagnosticsTab(ReaderConnection *connection, PasswordStore *passwords,
+                   QWidget *parent = nullptr);
 
 signals:
     void logMessage(const QString &text);
@@ -32,6 +39,12 @@ private:
     void ping();
     void deriveBambuKeys();
     void sendConsoleLine();
+    void analyseTag();
+    void resetTag();
+    bool startAnalysis(bool forReset);
+    void onAnalysisFinished(bool ok, const QString &error);
+    bool confirmReset(const tagreset::Plan &plan);
+    void onResetFinished(bool ok, const QString &error);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void showScan(const QJsonObject &response);
     void showNtag(const QJsonObject &response);
@@ -45,11 +58,18 @@ private:
     QPushButton *m_ping;
     QPushButton *m_kdf;
     QPushButton *m_consoleSend;
+    QPushButton *m_analyse;
+    QPushButton *m_reset;
     QLineEdit *m_kdfUid;
     QLineEdit *m_consoleInput;
     QPlainTextEdit *m_analysisOut;
     QPlainTextEdit *m_deviceOut;
     QPlainTextEdit *m_consoleOut;
+    QPlainTextEdit *m_toolsOut;
+    TagAnalyzer *m_analyzer;
+    TagResetJob *m_resetJob;
+    bool m_analysisForReset = false;
+    QString m_resetUid;
 };
 
 #endif // DIAGNOSTICSTAB_H

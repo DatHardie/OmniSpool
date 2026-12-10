@@ -1,0 +1,579 @@
+#include "core/bambudumpstore.h"
+#include "core/mfc.h"
+#include "core/openspool.h"
+#include "core/passwordstore.h"
+#include "core/readerconnection.h"
+#include "core/secretbackend.h"
+#include "core/taganalyzer.h"
+#include "core/tagreset.h"
+#include "fakeclassic.h"
+#include "fakentag.h"
+#include "loopbackdevice.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <functional>
+
+using namespace Qt::StringLiterals;
+using namespace taganalysis;
+
+namespace {
+
+QByteArray h(const char *hex)
+{
+    return QByteArray::fromHex(hex);
+}
+
+const QByteArray Password = h("11223344AABB"); // PWD + PACK
+
+QByteArray openSpoolMessage()
+{
+    OpenSpoolData d;
+    d.type = u"PLA"_s;
+    d.brand = u"Acme"_s;
+    d.colorHex = u"112233"_s;
+    d.minTemp = 190;
+    d.maxTemp = 220;
+    return openspool::toNdefMessage(d);
+}
+
+// Formats a blank card as OmniSpool does
+void writeOpenSpool(FakeClassic &tag, mfc::Protection protection)
+{
+    QString error;
+    const QList<mfc::Write> writes = mfc::planNdef(tag.blocks(), openSpoolMessage(), protection,
+                                                   Password, &error);
+    QVERIFY2(!writes.isEmpty(), qPrintable(error));
+    for (const mfc::Write &w : writes) {
+        const QJsonObject r = tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, w.block},
+                                          {u"data"_s, QString::fromLatin1(w.data.toHex())},
+                                          {u"key"_s, u"FFFFFFFFFFFF"_s}});
+        QCOMPARE(r.value(u"status"_s).toString(), u"ok"_s);
+    }
+}
+
+// Clone as written by bambuwrite
+void makeBambuClone(FakeClassic &tag)
+{
+    tag.uid = u"C0FFEE01"_s;
+    tag.memory.replace(0, 4, h("C0FFEE01"));
+    const QList<QByteArray> keys = BambuDump::deriveKeysA(h("C0FFEE01"));
+    for (int s = 0; s < 16; ++s) {
+        tag.setTrailer(s, keys.at(s), h("878787"), 0x69, QByteArray(6, char(0xB0 + s)));
+        for (int b = qMax(1, s * 4); b < s * 4 + 3; ++b)
+            tag.memory.replace(b * 16, 16, QByteArray(16, char(0x11)));
+    }
+}
+
+bool isTransport(const FakeClassic &tag)
+{
+    const QByteArray ff = mfc::transportKey();
+    for (int b = 1; b < tag.blocks(); ++b) {
+        const QByteArray want = mfc::isTrailer(b) ? mfc::trailer(ff, h("FF0780"), 0x69, ff)
+                                                  : QByteArray(16, '\0');
+        if (tag.block(b) != want)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+class TestTagReset : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+
+    void trailerRightsKnownValues();
+    void keyCandidates();
+    void ntagDeliveryValues();
+    void sectorLists();
+
+    void blankClassic();
+    void openSpoolClassic();
+    void passwordClassic();
+    void lockedClassic();
+    void bambuClone();
+    void bambuOriginal();
+    void unknownSectorKey();
+    void gen1aBackdoor();
+    void gen4Backdoor();
+
+    void ntagDelivered();
+    void ntagOpenSpoolWithPassword();
+    void ntagLockedOrReadOnly();
+    void otherTag();
+    void analyzerErrors();
+
+private:
+    // Fake answers until done() is true
+    bool serve(const std::function<QJsonObject(const QJsonObject &)> &tag,
+               const std::function<bool()> &running);
+    bool analyze(const std::function<QJsonObject(const QJsonObject &)> &tag);
+    bool reset(const tagreset::Plan &plan, const std::function<QJsonObject(const QJsonObject &)> &tag,
+               QString *error = nullptr);
+    void saveDump(const FakeClassic &tag);
+
+    QTemporaryDir m_dir;
+    ReaderConnection *m_conn = nullptr;
+    LoopbackDevice *m_device = nullptr;
+    PasswordStore *m_store = nullptr;
+    TagAnalyzer *m_analyzer = nullptr;
+    TagResetJob *m_reset = nullptr;
+};
+
+void TestTagReset::initTestCase()
+{
+    QVERIFY(m_dir.isValid());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dir.path());
+    QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
+    QCoreApplication::setApplicationName(u"TagResetTest"_s);
+    qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dir.filePath(u"dumps"_s)).toUtf8());
+}
+
+void TestTagReset::init()
+{
+    QSettings().clear();
+    QDir(m_dir.filePath(u"dumps"_s)).removeRecursively();
+    QVERIFY(QDir().mkpath(m_dir.filePath(u"dumps"_s)));
+    m_conn = new ReaderConnection;
+    m_device = new LoopbackDevice(m_conn);
+    m_conn->attachDevice(m_device);
+    m_device->feed(R"({"status":"ready","device":"D","fw":14,"proto":5,)"
+                   R"("cmds":["ping","select","mfcread","mfcwrite","mfcwprobe","raw","field",)"
+                   R"("ntagread","ntagwrite","ntagprotect","ntagunprotect"],"maxline":8192})" "\n");
+    m_store = new PasswordStore(std::make_unique<MemorySecretBackend>(), m_conn);
+    m_analyzer = new TagAnalyzer(m_conn, m_store, m_conn);
+    m_reset = new TagResetJob(m_conn, m_conn);
+}
+
+void TestTagReset::cleanup()
+{
+    delete m_conn;
+}
+
+bool TestTagReset::serve(const std::function<QJsonObject(const QJsonObject &)> &tag,
+                         const std::function<bool()> &running)
+{
+    for (int guard = 0; guard < 3000 && running(); ++guard) {
+        const QByteArray line = m_device->takeWritten();
+        if (line.isEmpty()) {
+            QTest::qWait(1); // keychain answers later
+            continue;
+        }
+        const QJsonObject reply = tag(QJsonDocument::fromJson(line).object());
+        m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    }
+    return !running();
+}
+
+bool TestTagReset::analyze(const std::function<QJsonObject(const QJsonObject &)> &tag)
+{
+    QSignalSpy done(m_analyzer, &TagAnalyzer::finished);
+    QString error;
+    if (!m_analyzer->start(&error)) {
+        qWarning() << error;
+        return false;
+    }
+    if (!serve(tag, [this] { return m_analyzer->isRunning(); }) || done.size() != 1)
+        return false;
+    if (!done.at(0).at(0).toBool())
+        qWarning() << done.at(0).at(1).toString();
+    return done.at(0).at(0).toBool();
+}
+
+bool TestTagReset::reset(const tagreset::Plan &plan,
+                         const std::function<QJsonObject(const QJsonObject &)> &tag, QString *error)
+{
+    QSignalSpy done(m_reset, &TagResetJob::finished);
+    QString startError;
+    if (!m_reset->start(plan, &startError)) {
+        if (error)
+            *error = startError;
+        return false;
+    }
+    if (!serve(tag, [this] { return m_reset->isRunning(); }) || done.size() != 1)
+        return false;
+    if (error)
+        *error = done.at(0).at(1).toString();
+    return done.at(0).at(0).toBool();
+}
+
+void TestTagReset::saveDump(const FakeClassic &tag)
+{
+    QJsonArray blocks;
+    for (int b = 0; b < 64; ++b)
+        blocks.append(QString::fromLatin1(tag.block(b).toHex().toUpper()));
+    QFile f(QDir(m_dir.filePath(u"dumps"_s)).filePath(tag.uid + u".json"_s));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(QJsonObject{{u"uid"_s, tag.uid}, {u"blocks"_s, blocks}}).toJson());
+}
+
+void TestTagReset::trailerRightsKnownValues()
+{
+    // MF1S50YYX_V1 Table 7
+    const auto rights = [](quint8 t, bool b) {
+        const mfc::TrailerRights r = mfc::trailerRights(t, b);
+        return QList<bool>{r.keyA, r.access, r.keyB};
+    };
+    QCOMPARE(rights(1, false), (QList<bool>{true, true, true}));
+    QCOMPARE(rights(1, true), (QList<bool>{false, false, false}));
+    QCOMPARE(rights(3, true), (QList<bool>{true, true, true}));
+    QCOMPARE(rights(5, true), (QList<bool>{false, true, false}));
+    QCOMPARE(rights(5, false), (QList<bool>{false, false, false}));
+    QCOMPARE(rights(0, false), (QList<bool>{true, false, true}));
+    QCOMPARE(rights(4, true), (QList<bool>{true, false, true}));
+    for (quint8 t : {2, 6, 7})
+        QVERIFY(!mfc::trailerRights(t, false).any() && !mfc::trailerRights(t, true).any());
+    QVERIFY(!mfc::trailerRights(9, true).any());
+    for (quint8 t = 0; t < 8; ++t)
+        QCOMPARE(mfc::keyBReadable(t), t <= 2);
+    QVERIFY(mfc::dataAccessText(2).contains(u"write never"_s));
+    QVERIFY(mfc::trailerAccessText(6).contains(u"locked for good"_s));
+    QVERIFY(mfc::trailerAccessText(8).isEmpty());
+}
+
+void TestTagReset::keyCandidates()
+{
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    BambuDump dump;
+    dump.uid = tag.uid;
+    dump.data = tag.memory;
+    tagkeys::Keys keys = tagkeys::forUid(tag.uid, 16, dump);
+    QCOMPARE(keys.classicA.size(), 16);
+    QList<tagkeys::Source> a;
+    for (const tagkeys::Key &k : keys.classicA.at(3))
+        a << k.source;
+    // Dump key A equals the Bambu key
+    QCOMPARE(a, (QList<tagkeys::Source>{tagkeys::Source::Transport, tagkeys::Source::Mad,
+                                        tagkeys::Source::Ndef, tagkeys::Source::Bambu,
+                                        tagkeys::Source::Zero}));
+    QCOMPARE(keys.classicB.at(3).at(1).key, QByteArray(6, char(0xB3)));
+    QCOMPARE(keys.classicB.at(3).at(1).source, tagkeys::Source::Dump);
+
+    // 4K and an invalid UID: no Bambu keys
+    for (const tagkeys::Keys &k : {tagkeys::forUid(tag.uid, 40, dump), tagkeys::forUid(u""_s, 16, {})}) {
+        for (const QList<tagkeys::Key> &list : k.classicA) {
+            for (const tagkeys::Key &key : list)
+                QVERIFY(key.source != tagkeys::Source::Bambu && key.source != tagkeys::Source::Dump);
+        }
+    }
+    tagkeys::addPassword(&keys, Password);
+    tagkeys::addPassword(&keys, Password);
+    tagkeys::addPassword(&keys, h("1122"));
+    QCOMPARE(keys.ntagPasswords, QList<QByteArray>{Password});
+    QCOMPARE(keys.classicB.at(0).last().source, tagkeys::Source::Password);
+}
+
+void TestTagReset::sectorLists()
+{
+    QCOMPARE(sectorList({}), QString());
+    QCOMPARE(sectorList({5}), u"5"_s);
+    QCOMPARE(sectorList({0, 1, 2, 3, 5, 7, 8}), u"0–3, 5, 7–8"_s);
+}
+
+void TestTagReset::ntagDeliveryValues()
+{
+    // NXP data sheet Rev. 3.2, Tables 5-7
+    QCOMPARE(ntagDeliveryData(u"NTAG213"_s, 144).left(8), h("0103A00C340300FE"));
+    QCOMPARE(ntagDeliveryData(u"NTAG215"_s, 504).left(8), h("0300FE0000000000"));
+    QCOMPARE(ntagDeliveryData(u"NTAG216"_s, 888).size(), 888);
+    QCOMPARE(ntagDeliveryData(u"NTAG216"_s, 888).mid(4).count('\0'), 884);
+    QVERIFY(ntagDeliveryData(u"NTAG210"_s, 48).isEmpty());
+    QVERIFY(ntagDeliveryData(u"NTAG213"_s, 4).isEmpty());
+}
+
+void TestTagReset::blankClassic()
+{
+    FakeClassic tag(64);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const Report &r = m_analyzer->report();
+    QCOMPARE(r.family, Family::Classic);
+    QCOMPARE(r.content, Content::Empty);
+    QCOMPARE(r.sectors.size(), 16);
+    QCOMPARE(r.sectors.at(7).kind, SectorKind::Transport);
+    QVERIFY(r.sectors.at(7).keyBReadable);
+    QCOMPARE(r.sectors.at(7).keyB.source, tagkeys::Source::Read);
+    QCOMPARE(r.block0Writable, 0);
+    QVERIFY(describe(r).join(u'\n').contains(u"read A|B, write A|B (transport)"_s));
+    const tagreset::Plan p = tagreset::plan(r);
+    QVERIFY(p.possible());
+    QCOMPARE(p.strategy, tagreset::Strategy::Classic);
+    QVERIFY(!p.strongConfirm);
+    QVERIFY(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }));
+    QVERIFY(isTransport(tag));
+}
+
+void TestTagReset::openSpoolClassic()
+{
+    FakeClassic tag(64);
+    writeOpenSpool(tag, mfc::Protection::None);
+    const QByteArray block0 = tag.block(0);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const Report &r = m_analyzer->report();
+    QCOMPARE(r.content, Content::OpenSpool);
+    QCOMPARE(r.contentDetail, u"PLA, Acme, #112233"_s);
+    QCOMPARE(r.sectors.at(0).kind, SectorKind::Mad);
+    QCOMPARE(r.sectors.at(1).kind, SectorKind::Ndef);
+    QCOMPARE(r.sectors.at(1).keyB.key, mfc::transportKey());
+    QVERIFY(!r.sectors.at(1).keyBReadable);
+    const tagreset::Plan p = tagreset::plan(r);
+    QVERIFY2(p.possible(), qPrintable(p.blockers.join(u' ')));
+    QString error;
+    QVERIFY2(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error), qPrintable(error));
+    QVERIFY(isTransport(tag));
+    QCOMPARE(tag.block(0), block0);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(m_analyzer->report().content, Content::Empty);
+}
+
+void TestTagReset::passwordClassic()
+{
+    FakeClassic tag(64);
+    writeOpenSpool(tag, mfc::Protection::Password);
+    // Without the password: key B unknown
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(m_analyzer->report().content, Content::OpenSpool);
+    tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QVERIFY(!p.possible());
+    QVERIFY(p.blockers.first().contains(u"key B is needed and not known"_s));
+    QString error;
+    QVERIFY(!m_reset->start(p, &error));
+
+    // Stored password of this UID
+    bool added = false;
+    m_store->add({u"Shelf"_s, Password.left(4), Password.mid(4)}, [&](bool ok, const QString &) { added = ok; });
+    QTRY_VERIFY(added);
+    m_store->setPasswordForUid(tag.uid, u"Shelf"_s);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(m_analyzer->report().sectors.at(2).keyB.source, tagkeys::Source::Password);
+    p = tagreset::plan(m_analyzer->report());
+    QVERIFY(p.possible());
+    QVERIFY(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error));
+    QVERIFY(isTransport(tag));
+}
+
+void TestTagReset::lockedClassic()
+{
+    FakeClassic tag(64);
+    writeOpenSpool(tag, mfc::Protection::Lock);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QVERIFY(!p.possible());
+    QVERIFY(p.blockers.join(u' ').contains(u"can never be changed again"_s));
+    const Field reset = tagreset::summary(p);
+    QCOMPARE(reset.label, u"Reset:"_s);
+    QCOMPARE(reset.lines.first(), u"not possible"_s);
+    QCOMPARE(reset.lines.size(), 1 + int(p.blockers.size()));
+}
+
+void TestTagReset::bambuClone()
+{
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    tag.block0Writable = true;
+    saveDump(tag);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const Report &r = m_analyzer->report();
+    QCOMPARE(r.content, Content::Bambu);
+    QCOMPARE(r.block0Writable, 1);
+    QCOMPARE(r.sectors.at(9).kind, SectorKind::Bambu);
+    QCOMPARE(r.sectors.at(9).keyB.source, tagkeys::Source::Dump);
+    QVERIFY(details(r).contains(u"0–15    per sector (Bambu)  per sector (dump)  878787"_s));
+    const tagreset::Plan p = tagreset::plan(r);
+    QVERIFY(p.possible());
+    QVERIFY(!p.strongConfirm);
+    QVERIFY(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }));
+    QVERIFY(isTransport(tag));
+}
+
+void TestTagReset::bambuOriginal()
+{
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    // No dump: key B unknown
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(m_analyzer->report().block0Writable, 0);
+    tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    const QStringList text = describe(m_analyzer->report(), {tagreset::summary(p)});
+    QVERIFY(text.contains(u"Content:  Bambu Lab"_s));
+    QVERIFY(text.contains(u"0–15    per sector (Bambu)  unknown  878787"_s));
+    QVERIFY(!p.possible());
+    QCOMPARE(p.blockers, QStringList{u"Sectors 0–15: key B is needed and not known (a tag never "
+                                     "returns it)."_s});
+    // Key B from the collection
+    saveDump(tag);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    p = tagreset::plan(m_analyzer->report());
+    QVERIFY(p.possible());
+    QVERIFY(p.strongConfirm);
+}
+
+void TestTagReset::unknownSectorKey()
+{
+    FakeClassic tag(64);
+    tag.setTrailer(5, h("123456789ABC"), h("FF0780"), 0x69, mfc::transportKey());
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const Report &r = m_analyzer->report();
+    QCOMPARE(r.sectors.at(5).kind, SectorKind::Unread);
+    QCOMPARE(r.content, Content::Partial);
+    QVERIFY(describe(r).contains(u"5       no known key fits"_s));
+    const tagreset::Plan p = tagreset::plan(r);
+    QCOMPARE(p.blockers, QStringList{u"Sector 5: no known key fits."_s});
+}
+
+void TestTagReset::gen1aBackdoor()
+{
+    FakeClassic tag(64);
+    tag.gen1a = true;
+    for (int s = 0; s < 16; ++s)
+        tag.setTrailer(s, h("123456789ABC"), h("878787"), 0x69, h("CBA987654321"));
+    tag.memory.replace(32, 16, QByteArray(16, char(0x55)));
+    const QByteArray block0 = tag.block(0);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QCOMPARE(p.strategy, tagreset::Strategy::Gen1Backdoor);
+    QVERIFY(p.possible());
+    QString error;
+    QVERIFY2(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error), qPrintable(error));
+    QVERIFY(isTransport(tag));
+    QCOMPARE(tag.block(0), block0);
+    QCOMPARE(tagreset::transportImage(64).size(), 63 * 16);
+}
+
+void TestTagReset::gen4Backdoor()
+{
+    FakeClassic tag(64);
+    tag.gen4 = true;
+    for (int s = 0; s < 16; ++s)
+        tag.setTrailer(s, h("123456789ABC"), h("078F0F"), 0x69, h("CBA987654321"));
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QCOMPARE(p.strategy, tagreset::Strategy::Gen4Gtu);
+    QString error;
+    QVERIFY2(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error), qPrintable(error));
+    QVERIFY(isTransport(tag));
+}
+
+void TestTagReset::ntagDelivered()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const Report &r = m_analyzer->report();
+    QCOMPARE(r.family, Family::Ntag);
+    QCOMPARE(r.content, Content::Empty);
+    const tagreset::Plan p = tagreset::plan(r);
+    QVERIFY(p.possible());
+    QCOMPARE(p.sequence.size(), 2);
+    QVERIFY(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(tag.data, ntagDeliveryData(u"NTAG215"_s, 504));
+}
+
+void TestTagReset::ntagOpenSpoolWithPassword()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    const ntag::TagInfo info = ntag::fromResponse(tag.handle({{u"cmd"_s, u"ntagread"_s}}));
+    const ntag::WritePlan w = ntag::planWrite(info, openSpoolMessage());
+    QVERIFY2(w.error.isEmpty(), qPrintable(w.error));
+    tag.data.replace((w.startPage - 4) * 4, w.bytes.size(), w.bytes);
+    tag.pwd = Password.left(4);
+    tag.pack = Password.mid(4);
+    tag.auth0 = ntag::ProtectFromPage;
+
+    // Unknown password blocks the reset
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(m_analyzer->report().content, Content::OpenSpool);
+    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"does not know it"_s));
+
+    bool added = false;
+    m_store->add({u"Shelf"_s, Password.left(4), Password.mid(4)}, [&](bool ok, const QString &) { added = ok; });
+    QTRY_VERIFY(added);
+    m_store->setPasswordForUid(tag.uid, u"Shelf"_s);
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QCOMPARE(m_analyzer->report().ntagPassword, Password);
+    const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QVERIFY(p.possible());
+    QString error;
+    QVERIFY2(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error), qPrintable(error));
+    QCOMPARE(tag.data, ntagDeliveryData(u"NTAG215"_s, 504));
+    QCOMPARE(tag.pwd, h("FFFFFFFF"));
+    QCOMPARE(tag.pack, h("0000"));
+    QCOMPARE(tag.auth0, 255);
+}
+
+void TestTagReset::ntagLockedOrReadOnly()
+{
+    FakeNtag locked(u"NTAG216"_s);
+    locked.lock = h("0000010000");
+    QVERIFY(analyze([&](const QJsonObject &c) { return locked.handle(c); }));
+    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"Lock bits 0000010000"_s));
+
+    FakeNtag readOnly(u"NTAG216"_s);
+    readOnly.cc = h("E1106D0F");
+    QVERIFY(analyze([&](const QJsonObject &c) { return readOnly.handle(c); }));
+    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"read-only for good"_s));
+
+    // CFGLCK without password: data only
+    FakeNtag cfg(u"NTAG215"_s);
+    cfg.access = 0x40;
+    cfg.data.fill('\x7E');
+    QVERIFY(analyze([&](const QJsonObject &c) { return cfg.handle(c); }));
+    const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QVERIFY(p.possible());
+    QCOMPARE(p.sequence.size(), 1);
+    QVERIFY(p.keeps.join(u' ').contains(u"CFGLCK"_s));
+    QVERIFY(reset(p, [&](const QJsonObject &c) { return cfg.handle(c); }));
+    QCOMPARE(cfg.data, ntagDeliveryData(u"NTAG215"_s, 504));
+}
+
+void TestTagReset::otherTag()
+{
+    const auto ultralight = [](const QJsonObject &c) {
+        return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"ok"_s},
+                           {u"uid"_s, u"04112233445566"_s}, {u"atqa"_s, u"0044"_s},
+                           {u"sak"_s, u"00"_s}, {u"type"_s, u"MIFARE_UL"_s}};
+    };
+    QVERIFY(analyze(ultralight));
+    QCOMPARE(m_analyzer->report().family, Family::Other);
+    QCOMPARE(tagreset::plan(m_analyzer->report()).blockers,
+             QStringList{u"Resetting is implemented for MIFARE Classic and NTAG213/215/216."_s});
+    QCOMPARE(tagreset::plan(Report()).blockers, QStringList{u"No tag identified."_s});
+}
+
+void TestTagReset::analyzerErrors()
+{
+    const auto noTag = [](const QJsonObject &c) {
+        return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s},
+                           {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected (timeout)"_s}};
+    };
+    QSignalSpy done(m_analyzer, &TagAnalyzer::finished);
+    QString error;
+    QVERIFY(m_analyzer->start(&error));
+    QVERIFY(!m_analyzer->start(&error));
+    QCOMPARE(error, u"Another tag analysis is still running."_s);
+    QVERIFY(serve(noTag, [this] { return m_analyzer->isRunning(); }));
+    QCOMPARE(done.size(), 1);
+    QCOMPARE(done.at(0).at(1).toString(), u"No tag detected (timeout)"_s);
+
+    // Reader lost during the analysis
+    QVERIFY(m_analyzer->start(&error));
+    QVERIFY(!m_device->takeWritten().isEmpty());
+    m_conn->close();
+    QTRY_COMPARE(done.size(), 2);
+    QVERIFY(done.at(1).at(1).toString().contains(u"did not answer"_s));
+}
+
+QTEST_MAIN(TestTagReset)
+#include "tst_tagreset.moc"

@@ -1,0 +1,117 @@
+#ifndef FAKENTAG_H
+#define FAKENTAG_H
+
+#include "core/ntag.h"
+#include "core/taganalysis.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QString>
+
+// NTAG21x test double, NXP data sheet Rev. 3.2
+class FakeNtag
+{
+public:
+    explicit FakeNtag(const QString &tagType)
+        : type(tagType)
+    {
+        const int user = type == QStringLiteral("NTAG213") ? 36 : type == QStringLiteral("NTAG215") ? 126 : 222;
+        pages = user + 9; // 4 header, 5 lock/config
+        cc = ntag::defaultCc(type);
+        data = taganalysis::ntagDeliveryData(type, user * 4);
+    }
+
+    QJsonObject handle(const QJsonObject &cmd)
+    {
+        const QString name = cmd.value(QStringLiteral("cmd")).toString();
+        QJsonObject reply{{QStringLiteral("id"), cmd.value(QStringLiteral("id"))}};
+        if (cmd.contains(QStringLiteral("uid")) && cmd.value(QStringLiteral("uid")).toString() != uid)
+            return error(reply, "tag_mismatch");
+        if (name == QStringLiteral("select")) {
+            const char storage = type == QStringLiteral("NTAG213") ? 0x0F : type == QStringLiteral("NTAG215") ? 0x11 : 0x13;
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            reply.insert(QStringLiteral("uid"), uid);
+            reply.insert(QStringLiteral("atqa"), QStringLiteral("0044"));
+            reply.insert(QStringLiteral("sak"), QStringLiteral("00"));
+            reply.insert(QStringLiteral("type"), QStringLiteral("MIFARE_UL"));
+            reply.insert(QStringLiteral("getver"),
+                         QString::fromLatin1((QByteArray::fromHex("000404020100") + storage
+                                              + QByteArray(1, char(0x03))).toHex().toUpper()));
+            reply.insert(QStringLiteral("magic"), QJsonArray());
+            return reply;
+        }
+        // PWD_AUTH before the command
+        bool authed = false;
+        if (cmd.contains(QStringLiteral("pwd"))) {
+            if (QByteArray::fromHex(cmd.value(QStringLiteral("pwd")).toString().toLatin1()) != pwd)
+                return error(reply, "auth_failed");
+            authed = true;
+        }
+        const bool locked = lock.count('\0') != lock.size();
+        if (name == QStringLiteral("ntagread")) {
+            if ((access & 0x80) && auth0 < pages && !authed)
+                return error(reply, "read_failed");
+            reply.insert(QStringLiteral("status"), QStringLiteral("ntag"));
+            reply.insert(QStringLiteral("uid"), uid);
+            reply.insert(QStringLiteral("type"), type);
+            reply.insert(QStringLiteral("pages"), pages);
+            reply.insert(QStringLiteral("cc"), hex(cc));
+            reply.insert(QStringLiteral("lock"), hex(lock));
+            reply.insert(QStringLiteral("auth0"), auth0);
+            reply.insert(QStringLiteral("access"), access);
+            reply.insert(QStringLiteral("data"), hex(data));
+            return reply;
+        }
+        if (name == QStringLiteral("ntagwrite")) {
+            ++writes;
+            const int page = cmd.value(QStringLiteral("page")).toInt();
+            const QByteArray in = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
+            if (page < 4 || (page - 4) * 4 + in.size() > data.size())
+                return error(reply, "invalid_argument");
+            if (locked || (auth0 <= page && !authed))
+                return error(reply, "write_failed");
+            data.replace((page - 4) * 4, in.size(), in);
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            reply.insert(QStringLiteral("bytes"), int(in.size()));
+            return reply;
+        }
+        if (name == QStringLiteral("ntagprotect")) {
+            ++writes;
+            if (access & 0x40)
+                return error(reply, "locked");
+            if (auth0 < pages && !authed)
+                return error(reply, "write_failed");
+            pwd = QByteArray::fromHex(cmd.value(QStringLiteral("newpwd")).toString().toLatin1());
+            pack = QByteArray::fromHex(cmd.value(QStringLiteral("pack")).toString().toLatin1());
+            access &= ~0x80;
+            auth0 = cmd.value(QStringLiteral("auth0")).toInt();
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            return reply;
+        }
+        return error(reply, "unknown_command");
+    }
+
+    QString type;
+    QString uid = QStringLiteral("04A1B2C3D4E5F6");
+    int pages = 0;
+    QByteArray cc;
+    QByteArray lock = QByteArray(5, '\0');
+    int auth0 = 0xFF;
+    int access = 0;
+    QByteArray pwd = QByteArray::fromHex("FFFFFFFF");
+    QByteArray pack = QByteArray::fromHex("0000");
+    QByteArray data;
+    int writes = 0;
+
+private:
+    static QString hex(const QByteArray &b) { return QString::fromLatin1(b.toHex().toUpper()); }
+    static QJsonObject error(QJsonObject reply, const char *code)
+    {
+        reply.insert(QStringLiteral("status"), QStringLiteral("error"));
+        reply.insert(QStringLiteral("code"), QLatin1StringView(code));
+        reply.insert(QStringLiteral("message"), QLatin1StringView(code));
+        return reply;
+    }
+};
+
+#endif // FAKENTAG_H

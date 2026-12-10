@@ -42,6 +42,11 @@ qt_add_library(omnispool_lib STATIC
     src/core/magicclone.cpp src/core/magicclone.h
     src/core/mfc.cpp src/core/mfc.h
     src/core/mfcndefjob.cpp src/core/mfcndefjob.h
+    src/core/mfcresetjob.cpp src/core/mfcresetjob.h
+    src/core/tagkeys.cpp src/core/tagkeys.h
+    src/core/taganalysis.cpp src/core/taganalysis.h
+    src/core/taganalyzer.cpp src/core/taganalyzer.h
+    src/core/tagreset.cpp src/core/tagreset.h
     src/core/ndef.cpp src/core/ndef.h
     src/core/ntag.cpp src/core/ntag.h
     src/core/openspool.cpp src/core/openspool.h

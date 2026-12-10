@@ -37,7 +37,7 @@ Each tag system has its own tab:
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
-| **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
+| **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards, tag analysis, reset and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
 2026-12-03, firmware 12 on 2026-12-04, firmware 14 on 2026-12-10). Everything else is covered by automated tests against a
@@ -73,7 +73,7 @@ the tag on the reader.
 | Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target | ☑️ tag info |
 | Magic UFUID / USCUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, sealed after writing | ☑️ tag info |
 | Magic FUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, UID only once | ☑️ tag info |
-| Magic Gen 2 / CUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ✅ clone target with warning² (one card) | ☑️ tag info |
+| Magic Gen 2 / CUID (1K) | ☑️ UID | ✅ as MIFARE Classic¹ (one card) | ✅ clone target with warning² (one card) | ☑️ tag info |
 | Magic Gen 1a/1b (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ❌ the AMS rejects them³ | ☑️ tag info |
 | Magic Gen 3, GDM | ☑️ UID | ☑️ as MIFARE Classic¹ | ⏳ not implemented | ☑️ tag info |
 | MIFARE Ultralight, other Type 2 tags | ☑️ UID | ⏳ | ❌ | ☑️ tag info |
@@ -320,7 +320,8 @@ a clone onto a magic card is **not tested**.
   cards (issue #41). Errors and unreadable answers never count as safe.
   Tested on that CUID card after cloning: block 0 accepted writes with key
   A, the warning was shown, and block 0 was unchanged afterwards. The result
-  "refuses writes" is **not tested** on hardware.
+  "refuses writes" is **not tested** on hardware. Such a card can be reused
+  after *Diagnostics → Tools → Reset tag*.
 
 **Original tags and finished clones cannot be written.** Their sector
 trailers carry the access bytes `87 87 87` ("read with key A/B, write
@@ -345,6 +346,50 @@ genuine dumps stay valid.
   MIFARE Classic 1K.
 - **NTAG details** shows type, UID, capability container, lock bytes,
   password configuration (AUTH0, ACCESS), the NDEF records and a hex dump.
+- **Analyse tag** (firmware 12; block 0 check with firmware 14) reads the
+  tag with the keys OmniSpool knows and writes nothing. A summary comes
+  first: chip and magic card features, content (empty, OpenSpool, other
+  NDEF, Bambu Lab, partly reset), how many sectors open, whether block 0
+  is writable (MIFARE Classic) or type, protection and capability container
+  (NTAG), and whether a reset is possible, with what it writes and what
+  stays or why not. Below, a table lists the MIFARE Classic sectors with
+  the key A and key B that open them; sectors with the same keys and access
+  bits share one row, and each access bits value is explained once in plain
+  text (NXP MF1S50YYX_V1 Tables 7 and 8). The view jumps to the summary.
+  Known keys: transport `FFFFFFFFFFFF`, MAD `A0A1A2A3A4A5` and NDEF
+  `D3F7D3F7D3F7` (NXP AN1304), the Bambu keys of the UID, the keys of a
+  stored Bambu dump, `000000000000` and the OmniSpool password linked to
+  the UID. Tested (firmware 14, 2026-12-10) on one Gen 2/CUID card with
+  OpenSpool data.
+- **Tools → Reset tag** runs the same analysis, shows the plan, asks for
+  confirmation and then uses the procedure for the tag on the reader:
+  - MIFARE Classic with known keys (plain cards, Gen 2/CUID, FUID, sealed
+    UFUID, OpenSpool cards with or without password): every sector gets
+    keys `FFFFFFFFFFFF`, access bits `FF0780`, data `00`. Where the access
+    bits only let key B change them (Bambu `87 87 87`, AN1304), key B is
+    used. Sectors locked for good (e.g. OpenSpool's permanent lock), an
+    unknown key A or a needed but unknown key B prevent the reset. A tag
+    never returns key B; for Bambu tags it comes from a stored dump, so an
+    original that is not in the collection cannot be reset. Originals and
+    sealed clones (Bambu content, block 0 not writable) need a ticked "I
+    know what I am doing".
+  - Gen 1a and unsealed UFUID: blocks 1 to the end through the backdoor
+    commands 40/43, no key needed; Gen 4 GTU: through the CF commands with
+    the default password `00000000`. Same content as Proxmark3 `hf mf
+    cwipe` and the Gen 4 wipe script; block 0 stays.
+  - NTAG213/215/216: user memory gets the delivery content of the NXP data
+    sheet (Rev. 3.2, 8.5.6 Tables 5–7: an empty NDEF message, on the NTAG213
+    after a Lock Control TLV), the rest `00`; PWD `FFFFFFFF`, PACK `0000`,
+    AUTH0 `FF` (Table 11). Needs the stored password if the tag is
+    protected. Lock bits, a read-only capability container and CFGLCK can
+    never be undone (8.5.2–8.5.4) and prevent or limit the reset.
+
+  The UID, block 0 and one-time programmable parts always stay. A stopped
+  MIFARE Classic reset continues when started again. Whenever a tag cannot
+  be written, the OpenSpool and Bambu Lab tabs point to this tool in the
+  log. The MIFARE Classic write steps reset one Gen 2/CUID Bambu clone on
+  hardware (firmware 14, 2026-12-10, before the analysis was added); the
+  other procedures are **not tested** on hardware.
 - **Device** pings the reader or derives the Bambu keys for a UID;
   **Raw console** sends protocol lines by hand
   ([firmware/PROTOCOL.md](firmware/PROTOCOL.md)).
@@ -467,6 +512,9 @@ OmniSpool/
 │   │   ├── protocol.h          Access to the shared protocol constants
 │   │   ├── ndef.*, ntag.*      NDEF messages, NTAG memory layout
 │   │   ├── mfc.*, mfcndefjob.* MIFARE Classic access bits, MAD, NDEF
+│   │   ├── mfcresetjob.*       MIFARE Classic reset to transport state
+│   │   ├── tagkeys.*, taganalysis.*, taganalyzer.*  Tag analysis
+│   │   ├── tagreset.*          Reset plan and procedure per tag family
 │   │   ├── tagidentity.*       Tag identification, fitting modes
 │   │   ├── commandsequence.*, magicclone.*  Magic card clone steps
 │   │   ├── spoolmanclient.*    Spoolman REST API

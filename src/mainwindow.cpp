@@ -46,7 +46,6 @@ MainWindow::MainWindow(QWidget *parent)
     auto *root = new QHBoxLayout(central);
     m_readerPanel = new ReaderPanel(m_connection, central);
     m_readerPanel->setObjectName(u"readerPanel"_s);
-    m_readerPanel->setMaximumWidth(330);
     root->addWidget(m_readerPanel);
 
     auto *splitter = new QSplitter(Qt::Vertical, central);
@@ -56,7 +55,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto *openSpool = new OpenSpoolTab(m_filamentDb, m_connection, m_passwords, m_tabs);
     auto *openPrintTag = new OpenPrintTagTab(m_tabs);
     auto *bambu = new BambuTab(m_connection, m_tabs);
-    auto *diagnostics = new DiagnosticsTab(m_connection, m_tabs);
+    auto *diagnostics = new DiagnosticsTab(m_connection, m_passwords, m_tabs);
     m_tabs->addTab(spoolman, u"Spoolman"_s);
     m_tabs->addTab(openSpool, u"OpenSpool"_s);
     m_tabs->addTab(openPrintTag, u"OpenPrintTag"_s);

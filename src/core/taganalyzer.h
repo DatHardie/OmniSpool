@@ -1,0 +1,66 @@
+#ifndef TAGANALYZER_H
+#define TAGANALYZER_H
+
+#include "taganalysis.h"
+
+#include <QJsonObject>
+#include <QObject>
+
+class PasswordStore;
+class ReaderConnection;
+
+// Reads a tag with known keys, never writes
+class TagAnalyzer : public QObject
+{
+    Q_OBJECT
+
+public:
+    // passwords may be null
+    TagAnalyzer(ReaderConnection *connection, PasswordStore *passwords, QObject *parent = nullptr);
+
+    // false: not started, see error
+    bool start(QString *error);
+    bool isRunning() const { return m_state != State::Idle; }
+    const taganalysis::Report &report() const { return m_report; }
+    const tagkeys::Keys &keys() const { return m_keys; }
+
+signals:
+    void finished(bool ok, const QString &error);
+
+private:
+    enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead };
+
+    void onActionFinished(const QString &actionId, const QJsonObject &response);
+    void onBusyChanged(bool busy);
+    bool send(State state, QJsonObject command);
+    void onSelected(const QJsonObject &response);
+    void startMemory();
+    void readSector();
+    void readTrailer();
+    void takeTrailer(const QByteArray &trailer);
+    void checkKeyB();
+    void nextSector();
+    void readNtag();
+    void onNtag(bool ok, const QJsonObject &response);
+    QList<tagkeys::Key> ordered(const QList<tagkeys::Key> &keys, tagkeys::Source preferred) const;
+    void proceed(bool sent);
+    void finish();
+    void fail(const QString &error);
+
+    ReaderConnection *m_connection;
+    PasswordStore *m_passwords;
+    State m_state = State::Idle;
+    taganalysis::Report m_report;
+    tagkeys::Keys m_keys;
+    QList<tagkeys::Key> m_candidates;
+    int m_sector = 0;
+    int m_candidate = 0;
+    int m_password = -1; // NTAG: -1 without password
+    tagkeys::Source m_preferA = tagkeys::Source::Transport;
+    tagkeys::Source m_preferB = tagkeys::Source::Transport;
+    int m_step = 0;
+    int m_run = 0;
+    bool m_answered = false;
+};
+
+#endif // TAGANALYZER_H

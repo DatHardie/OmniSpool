@@ -37,6 +37,7 @@ private:
     void fillConnections();
     void fillReaders();
     void rebuildPins();
+    void fitWidth();
     void updatePinNote();
     void savePin(const QString &role, int gpio);
     void toggleConnect();

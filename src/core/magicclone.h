@@ -12,12 +12,13 @@ namespace magicclone {
 inline constexpr int GtuTimeoutMs = 1000; // Proxmark3 MifareG4WriteBlk
 
 // Gen 1 backdoor write, as Proxmark3 cload
-QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks);
+QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks, int firstBlock = 0);
 // Seal UFUID for good (RFID Tag Guide WriteTags.md)
 QList<CommandSequence::Step> ufuidSeal();
 // Gen 4 GTU write with password
 QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks,
-                                      const QByteArray &password = QByteArray(4, '\0'));
+                                      const QByteArray &password = QByteArray(4, '\0'),
+                                      int firstBlock = 0);
 
 } // namespace magicclone
 

@@ -5,6 +5,7 @@
 #include "core/ndef.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "uihelpers.h"
 
 #include <QColor>
 #include <QComboBox>
@@ -486,6 +487,8 @@ void OpenSpoolTab::onSelected(const QJsonObject &response)
         emit logMessage(tr("OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."));
     else
         emit logMessage(tr("OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
+    if (m_flow != Flow::Read)
+        emit logMessage(ui::resetHint());
 }
 
 void OpenSpoolTab::startMfc()
@@ -560,6 +563,8 @@ void OpenSpoolTab::onMfcFinished(bool ok, const QString &error, const QByteArray
 {
     if (!ok) {
         emit logMessage(error);
+        if (m_flow != Flow::Read)
+            emit logMessage(ui::resetHint());
         return;
     }
     const QString uid = m_identity.uid;
@@ -637,6 +642,7 @@ void OpenSpoolTab::onActionFinished(const QString &actionId, const QJsonObject &
         sendProtectionStep();
     } else if (actionId == ActionWrite) {
         emit logMessage(tr("Writing failed. The tag may be partly written; write it again."));
+        emit logMessage(ui::resetHint());
     } else if (actionId == ActionProtect && ok) {
         const QString name = m_pending.protectName;
         if (m_protection->isRemembered(name)) {
@@ -653,6 +659,8 @@ void OpenSpoolTab::onActionFinished(const QString &actionId, const QJsonObject &
     } else if (actionId == ActionLock && ok) {
         m_store->clearUid(m_pending.tag.uid);
         emit logMessage(tr("Tag locked permanently."));
+    } else if (actionId == ActionProtect || actionId == ActionUnprotect || actionId == ActionLock) {
+        emit logMessage(ui::resetHint());
     }
 }
 
@@ -676,6 +684,7 @@ void OpenSpoolTab::onInspected(const ntag::TagInfo &tag)
     const ntag::WritePlan plan = ntag::planWrite(tag, m_pending.message);
     if (!plan.error.isEmpty()) {
         emit logMessage(plan.error);
+        emit logMessage(ui::resetHint());
         return;
     }
     if (plan.startPage == 3) {

@@ -21,6 +21,21 @@ QByteArray accessBytes(const Conditions &conditions);
 bool accessBytesValid(const QByteArray &bytes);
 bool decodeAccess(const QByteArray &bytes, Conditions *conditions);
 
+// Trailer parts a key may write, MF1S50YYX_V1 Table 7
+struct TrailerRights
+{
+    bool keyA = false;
+    bool access = false; // with the GPB byte
+    bool keyB = false;
+    bool any() const { return keyA || access || keyB; }
+};
+TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB);
+// Readable key B cannot authenticate
+bool keyBReadable(quint8 trailerCondition);
+// Plain text, Tables 7 and 8
+QString dataAccessText(quint8 condition);
+QString trailerAccessText(quint8 condition);
+
 int sectorCount(int tagBlocks);
 int firstBlock(int sector);
 int blocksInSector(int sector);

@@ -3,6 +3,7 @@
 
 #include "core/mfc.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 
@@ -39,6 +40,45 @@ public:
         QJsonObject reply{{QStringLiteral("id"), cmd.value(QStringLiteral("id"))}};
         if (cmd.contains(QStringLiteral("uid")) && cmd.value(QStringLiteral("uid")).toString() != uid)
             return error(reply, "tag_mismatch", -1);
+        if (name == QStringLiteral("select")) {
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            reply.insert(QStringLiteral("uid"), uid);
+            reply.insert(QStringLiteral("type"), blocks() == 64    ? QStringLiteral("MIFARE_1K")
+                                                 : blocks() == 256 ? QStringLiteral("MIFARE_4K")
+                                                                   : QStringLiteral("MIFARE_MINI"));
+            reply.insert(QStringLiteral("sak"), QStringLiteral("08"));
+            reply.insert(QStringLiteral("atqa"), QStringLiteral("0004"));
+            // Gen 2 shows only with key FF
+            QJsonArray magic;
+            if (gen1a)
+                magic.append(QStringLiteral("gen1a"));
+            if (gen4)
+                magic.append(QStringLiteral("gen4gtu"));
+            if (block0Writable && keyA(0) == mfc::transportKey())
+                magic.append(QStringLiteral("gen2"));
+            reply.insert(QStringLiteral("magic"), magic);
+            return reply;
+        }
+        if (name == QStringLiteral("field")) {
+            unlock = 0;
+            pending = -1;
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            return reply;
+        }
+        if (name == QStringLiteral("raw"))
+            return backdoor(reply, QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1()));
+        if (name == QStringLiteral("mfcwprobe")) {
+            if (!auth(mfc::sectorOf(first), key, useB))
+                return error(reply, "auth_failed", first);
+            const TrailerAccess t = trailerAccess(mfc::sectorOf(first), useB);
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            reply.insert(QStringLiteral("block"), first);
+            reply.insert(QStringLiteral("writable"),
+                         first == 0                ? block0Writable
+                         : mfc::isTrailer(first) ? (t.keyA || t.bits || t.keyB)
+                                                 : dataAllowed(first, useB, true));
+            return reply;
+        }
         if (name == QStringLiteral("mfcread")) {
             ++reads;
             const int count = cmd.value(QStringLiteral("count")).toInt();
@@ -89,9 +129,18 @@ public:
                     memory.replace(b * 16, 16, data.mid(i * 16, 16));
                 }
                 if (trailer >= 0) {
-                    if (!trailerWritable(s, useB))
+                    // Only the writable parts change
+                    const TrailerAccess t = trailerAccess(s, useB);
+                    if (!t.keyA && !t.bits && !t.keyB)
                         return error(reply, "write_failed", first + trailer);
-                    memory.replace((first + trailer) * 16, 16, data.mid(trailer * 16, 16));
+                    const int at = (first + trailer) * 16;
+                    const QByteArray in = data.mid(trailer * 16, 16);
+                    if (t.keyA)
+                        memory.replace(at, 6, in.left(6));
+                    if (t.bits)
+                        memory.replace(at + 6, 4, in.mid(6, 4));
+                    if (t.keyB)
+                        memory.replace(at + 10, 6, in.mid(10, 6));
                 }
             }
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
@@ -103,10 +152,44 @@ public:
 
     QByteArray memory;
     QString uid = QStringLiteral("3A1C6DAE");
+    bool block0Writable = false; // magic Gen 2/CUID
+    bool gen1a = false;          // backdoor 40/43
+    bool gen4 = false;           // CF commands, password 00000000
     int reads = 0;
     int writes = 0;
 
 private:
+    // Backdoor writes ignore keys and access bits
+    QJsonObject backdoor(QJsonObject reply, const QByteArray &frame)
+    {
+        QString answer;
+        if (gen1a && frame == QByteArray(1, char(0x40))) {
+            unlock = 1;
+            answer = QStringLiteral("0A");
+        } else if (gen1a && unlock >= 1 && frame == QByteArray(1, char(0x43))) {
+            unlock = 2;
+            answer = QStringLiteral("0A");
+        } else if (unlock == 2 && frame.size() == 2 && quint8(frame.at(0)) == 0xA0) {
+            pending = quint8(frame.at(1));
+            answer = QStringLiteral("0A");
+        } else if (unlock == 2 && pending >= 0 && frame.size() == 16) {
+            memory.replace(pending * 16, 16, frame);
+            pending = -1;
+            answer = QStringLiteral("0A");
+        } else if (gen4 && frame.size() == 23 && quint8(frame.at(0)) == 0xCF
+                   && frame.mid(1, 4) == QByteArray(4, '\0') && quint8(frame.at(5)) == 0xCD) {
+            memory.replace(quint8(frame.at(6)) * 16, 16, frame.mid(7, 16));
+            answer = QStringLiteral("9000FD07");
+        }
+        ++writes;
+        reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+        reply.insert(QStringLiteral("data"), answer);
+        return reply;
+    }
+
+    int unlock = 0;
+    int pending = -1;
+
     mfc::Conditions conditions(int s) const
     {
         mfc::Conditions c{};
@@ -135,10 +218,29 @@ private:
             return true;
         return (c == 3 || c == 4 || c == 6) && useB;
     }
-    bool trailerWritable(int s, bool useB) const
+    // Writable trailer parts, Table 7
+    struct TrailerAccess
     {
-        const quint8 t = conditions(s)[3];
-        return (t == 1 && !useB) || (t == 3 && useB);
+        bool keyA = false;
+        bool bits = false; // with GPB
+        bool keyB = false;
+    };
+    TrailerAccess trailerAccess(int s, bool useB) const
+    {
+        switch (conditions(s)[3]) {
+        case 0:
+            return {!useB, false, !useB};
+        case 1:
+            return {!useB, !useB, !useB};
+        case 3:
+            return {useB, useB, useB};
+        case 4:
+            return {useB, false, useB};
+        case 5:
+            return {false, useB, false};
+        default:
+            return {};
+        }
     }
     static QJsonObject error(QJsonObject reply, const char *code, int block)
     {

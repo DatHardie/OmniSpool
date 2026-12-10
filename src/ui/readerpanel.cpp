@@ -237,6 +237,7 @@ void ReaderPanel::rebuildPins()
         info->setWordWrap(true);
         m_pinsLayout->addRow(info);
         m_pinNote->clear();
+        fitWidth();
         return;
     }
 
@@ -273,6 +274,13 @@ void ReaderPanel::rebuildPins()
         m_pinsLayout->addRow(r.role + u':', combo);
     }
     updatePinNote();
+    fitWidth();
+}
+
+// Narrow, but never cut text
+void ReaderPanel::fitWidth()
+{
+    setMaximumWidth(qMax(330, minimumSizeHint().width()));
 }
 
 void ReaderPanel::savePin(const QString &role, int gpio)

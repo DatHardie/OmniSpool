@@ -41,4 +41,16 @@ QPlainTextEdit *outputView(QWidget *parent)
     return view;
 }
 
+QString resetHint()
+{
+    return QCoreApplication::translate("Hints", "Hint: Diagnostics → Tools → Reset tag shows what "
+                                                "is on the tag and resets it where possible.");
+}
+
+QString analysisHint()
+{
+    return QCoreApplication::translate("Hints", "Hint: Diagnostics → Tag analysis → Analyse tag "
+                                                "shows what is on the tag.");
+}
+
 } // namespace ui

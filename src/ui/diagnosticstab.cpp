@@ -4,9 +4,11 @@
 #include "core/ntag.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/taganalyzer.h"
 #include "core/tagidentity.h"
 #include "uihelpers.h"
 
+#include <QCheckBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -14,10 +16,13 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QTabWidget>
+#include <QTextBlock>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -30,7 +35,8 @@ const auto ActionPing = "diag_ping"_L1;
 const auto ActionKdf = "diag_kdf"_L1;
 }
 
-DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, QWidget *parent)
+DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *passwords,
+                               QWidget *parent)
     : QWidget(parent)
     , m_connection(connection)
 {
@@ -42,9 +48,14 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, QWidget *parent)
     m_pages->addTab(buildDevicePage(), tr("Device"));
     m_pages->addTab(buildConsolePage(), tr("Raw console"));
     root->addWidget(m_pages);
+    m_analyzer = new TagAnalyzer(m_connection, passwords, this);
+    connect(m_analyzer, &TagAnalyzer::finished, this, &DiagnosticsTab::onAnalysisFinished);
+    m_resetJob = new TagResetJob(m_connection, this);
+    connect(m_resetJob, &TagResetJob::finished, this, &DiagnosticsTab::onResetFinished);
 
     connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend})
+        for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
+                               m_reset})
             b->setEnabled(!busy);
     });
     connect(m_connection, &ReaderConnection::actionFinished,
@@ -68,14 +79,17 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     m_tagInfo = new QPushButton(tr("Tag info and magic card detection"), page);
     m_tagInfo->setObjectName(u"tagInfoButton"_s);
     m_tagInfo->setToolTip(tr("Chip, UID, magic card features and the modes that fit the tag."));
+    m_analyse = new QPushButton(tr("Analyse tag"), page);
+    m_analyse->setObjectName(u"analyseButton"_s);
+    m_analyse->setToolTip(tr("Reads the tag with the known keys: content, keys, access bits in "
+                             "plain text and whether it can be reset. Never writes."));
     grid->addWidget(m_tagInfo, 0, 0);
     grid->addWidget(m_scan, 0, 1);
-    grid->addWidget(ui::plannedButton(tr("Access bits in plain text"), page), 0, 2);
+    grid->addWidget(m_analyse, 0, 2);
     m_ntag = new QPushButton(tr("NTAG details"), page);
     m_ntag->setObjectName(u"ntagButton"_s);
     m_ntag->setToolTip(tr("Type, protection, lock bits and memory of an NTAG213/215/216."));
     grid->addWidget(m_ntag, 1, 0);
-    grid->addWidget(ui::plannedButton(tr("Detect format"), page), 1, 1);
     root->addLayout(grid);
 
     auto *hint = new QLabel(tr("Tag info identifies the chip and probes for magic card "
@@ -91,6 +105,7 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     connect(m_tagInfo, &QPushButton::clicked, this, &DiagnosticsTab::tagInfo);
     connect(m_scan, &QPushButton::clicked, this, &DiagnosticsTab::scanSectors);
     connect(m_ntag, &QPushButton::clicked, this, &DiagnosticsTab::ntagDetails);
+    connect(m_analyse, &QPushButton::clicked, this, &DiagnosticsTab::analyseTag);
     return page;
 }
 
@@ -123,7 +138,24 @@ QWidget *DiagnosticsTab::buildToolsPage()
     antennaRow->addWidget(ui::plannedButton(tr("Start range test"), antennaBox));
     root->addWidget(antennaBox);
 
-    root->addWidget(ui::outputView(page), 1);
+    auto *resetBox = new QGroupBox(tr("Reset tag"), page);
+    auto *resetRow = new QHBoxLayout(resetBox);
+    auto *resetHint = new QLabel(tr("Analyses the tag first and shows what will be written and "
+                                    "what stays. MIFARE Classic: keys FFFFFFFFFFFF, access bits "
+                                    "FF0780, data 00; NTAG213/215/216: delivery content, no "
+                                    "password. The UID and one-time programmable parts stay."),
+                                 resetBox);
+    resetHint->setWordWrap(true);
+    m_reset = new QPushButton(tr("Reset tag"), resetBox);
+    m_reset->setObjectName(u"resetTagButton"_s);
+    resetRow->addWidget(resetHint, 1);
+    resetRow->addWidget(m_reset);
+    root->addWidget(resetBox);
+
+    m_toolsOut = ui::outputView(page);
+    m_toolsOut->setObjectName(u"toolsOutput"_s);
+    root->addWidget(m_toolsOut, 1);
+    connect(m_reset, &QPushButton::clicked, this, &DiagnosticsTab::resetTag);
     return page;
 }
 
@@ -261,6 +293,103 @@ void DiagnosticsTab::sendConsoleLine()
     }
     if (m_connection->sendRaw(line))
         m_consoleInput->clear();
+}
+
+void DiagnosticsTab::analyseTag()
+{
+    if (startAnalysis(false))
+        m_analysisOut->appendPlainText(tr("Analysing tag (reads with the known keys, writes "
+                                          "nothing) ..."));
+}
+
+void DiagnosticsTab::resetTag()
+{
+    if (startAnalysis(true))
+        m_toolsOut->appendPlainText(tr("Analysing tag before the reset ..."));
+}
+
+bool DiagnosticsTab::startAnalysis(bool forReset)
+{
+    if (m_analyzer->isRunning() || m_resetJob->isRunning())
+        return false;
+    QPlainTextEdit *out = forReset ? m_toolsOut : m_analysisOut;
+    QString error;
+    m_analysisForReset = forReset;
+    if (!m_analyzer->start(&error)) {
+        if (!error.isEmpty() && m_connection->isOpen())
+            out->appendPlainText(error);
+        return false;
+    }
+    return true;
+}
+
+void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
+{
+    QPlainTextEdit *out = m_analysisForReset ? m_toolsOut : m_analysisOut;
+    if (!ok) {
+        out->appendPlainText(tr("Error: %1").arg(error));
+        return;
+    }
+    const taganalysis::Report &report = m_analyzer->report();
+    const tagreset::Plan plan = tagreset::plan(report);
+    const int first = out->document()->isEmpty() ? 0 : out->document()->blockCount();
+    out->appendPlainText(taganalysis::describe(report, {tagreset::summary(plan)}).join(u'\n'));
+    // Show the summary, not the end
+    out->moveCursor(QTextCursor::End);
+    out->setTextCursor(QTextCursor(out->document()->findBlockByNumber(first)));
+    out->ensureCursorVisible();
+    emit logMessage(tr("Tag analysis: %1, content %2.")
+                        .arg(tagid::describe(report.identity),
+                             taganalysis::contentName(report.content)));
+    if (!m_analysisForReset)
+        return;
+    if (!plan.possible()) {
+        emit logMessage(tr("Reset not possible: %1").arg(plan.blockers.join(u' ')));
+        return;
+    }
+    m_resetUid = report.identity.uid;
+    if (!confirmReset(plan)) {
+        out->appendPlainText(tr("Reset cancelled; the tag was not changed."));
+        return;
+    }
+    QString startError;
+    if (!m_resetJob->start(plan, &startError)) {
+        out->appendPlainText(startError);
+        return;
+    }
+    out->appendPlainText(tr("Resetting tag %1 ...").arg(m_resetUid));
+}
+
+bool DiagnosticsTab::confirmReset(const tagreset::Plan &plan)
+{
+    QMessageBox box(QMessageBox::Warning, tr("Reset tag"), QString(), QMessageBox::Cancel, this);
+    QPushButton *reset = box.addButton(tr("Reset"), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    QStringList keeps;
+    for (const QString &k : plan.keeps)
+        keeps << u"- "_s + k;
+    //: %1 = UID, %2 = what is written, %3 = what stays
+    box.setText(tr("Reset tag %1?\n\n%2\n\nStays:\n%3")
+                    .arg(m_resetUid, plan.steps.join(u'\n'), keeps.join(u'\n')));
+    if (plan.strongConfirm) {
+        auto *check = new QCheckBox(tr("I know what I am doing and want to erase this tag."),
+                                    &box);
+        box.setCheckBox(check);
+        reset->setEnabled(false);
+        connect(check, &QCheckBox::toggled, reset, &QPushButton::setEnabled);
+    }
+    box.exec();
+    return box.clickedButton() == reset;
+}
+
+void DiagnosticsTab::onResetFinished(bool ok, const QString &error)
+{
+    const QString text = ok ? tr("Tag %1 reset.").arg(m_resetUid)
+                            : tr("Reset of tag %1 stopped: %2 Place the tag again and repeat "
+                                 "the reset to continue.")
+                                  .arg(m_resetUid, error);
+    m_toolsOut->appendPlainText(text);
+    emit logMessage(text);
 }
 
 void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject &response)

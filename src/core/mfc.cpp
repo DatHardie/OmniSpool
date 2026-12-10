@@ -254,6 +254,76 @@ bool protectionOf(const QByteArray &access, Protection *protection)
     return false;
 }
 
+TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB)
+{
+    const bool a = !withKeyB;
+    const bool b = withKeyB;
+    switch (trailerCondition) {
+    case 0:
+        return {a, false, a};
+    case 1:
+        return {a, a, a};
+    case 3:
+        return {b, b, b};
+    case 4:
+        return {b, false, b};
+    case 5:
+        return {false, b, false};
+    default:
+        return {}; // 2, 6, 7: never
+    }
+}
+
+bool keyBReadable(quint8 trailerCondition)
+{
+    return trailerCondition == 0 || trailerCondition == 1 || trailerCondition == 2;
+}
+
+QString dataAccessText(quint8 condition)
+{
+    switch (condition) {
+    case 0:
+        return QCoreApplication::translate("mfc", "read A|B, write A|B (transport)");
+    case 1:
+        return QCoreApplication::translate("mfc", "read A|B, write never, decrement A|B (value block)");
+    case 2:
+        return QCoreApplication::translate("mfc", "read A|B, write never");
+    case 3:
+        return QCoreApplication::translate("mfc", "read B, write B");
+    case 4:
+        return QCoreApplication::translate("mfc", "read A|B, write B");
+    case 5:
+        return QCoreApplication::translate("mfc", "read B, write never");
+    case 6:
+        return QCoreApplication::translate("mfc", "read A|B, write B, increment B, decrement A|B (value block)");
+    case 7:
+        return QCoreApplication::translate("mfc", "read never, write never");
+    }
+    return {};
+}
+
+QString trailerAccessText(quint8 condition)
+{
+    switch (condition) {
+    case 0:
+        return QCoreApplication::translate("mfc", "key A write A; access bits read A, write never; key B read A, write A");
+    case 1:
+        return QCoreApplication::translate("mfc", "key A write A; access bits read A, write A; key B read A, write A (transport)");
+    case 2:
+        return QCoreApplication::translate("mfc", "keys never writable; access bits read A, write never; key B read A");
+    case 3:
+        return QCoreApplication::translate("mfc", "key A write B; access bits read A|B, write B; key B write B");
+    case 4:
+        return QCoreApplication::translate("mfc", "key A write B; access bits read A|B, write never; key B write B");
+    case 5:
+        return QCoreApplication::translate("mfc", "keys never writable; access bits read A|B, write B");
+    case 6:
+    case 7:
+        return QCoreApplication::translate("mfc", "keys and access bits never writable (locked for good)");
+    }
+    return {};
+}
+
 bool writableWithKeyB(const QByteArray &access)
 {
     Conditions c;

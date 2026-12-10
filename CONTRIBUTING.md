@@ -91,6 +91,10 @@ After a change that users can see:
 - update [README.md](README.md), [ROADMAP.md](ROADMAP.md) and, for protocol
   changes, [firmware/PROTOCOL.md](firmware/PROTOCOL.md).
 
+Every mode that writes tags logs the reason and then `ui::resetHint()`
+whenever a tag cannot be written (refused, failed, wrong tag type), so users
+find *Diagnostics → Tools → Reset tag*.
+
 Design decisions about tag formats, readers and controllers are based on the
 research notes in [docs/research/](docs/research/). Check them before such a
 decision and update them (with sources and date) when you learn something

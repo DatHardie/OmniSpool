@@ -19,6 +19,7 @@ Abbreviations: MFC = MIFARE Classic 1K; T2 = NFC Forum Type 2 tag
   Creality, Anycubic, QIDI, Elegoo, UltiMaker, MakerBot, XYZprinting,
   Dremel, Raise3D, Flashforge
 - [Vendors without RF tags found](#vendors-without-rf-tags-found)
+- [Resetting tags](#resetting-tags)
 - [Secret keys](#secret-keys)
 - [Open questions](#open-questions)
 - [Sources](#sources)
@@ -381,6 +382,41 @@ Dremel 3D40: unknown.
 Overview lists (no "awesome" list exists): SimplyPrint "All about NFC/RFID
 for filament spools", TigerTag's comparison table (README:292–306),
 OpenRFID's processor list in `src/tag/`.
+
+## Resetting tags
+
+Researched 2026-12-10 for *Diagnostics → Reset tag*.
+
+- **MIFARE Classic transport state:** keys `FFFFFFFFFFFF`, access bits
+  `FF0780`, GPB `69`, data `00`. Proxmark3 writes the same trailer on every
+  wipe (`client/src/mifare/mifarehost.c:1095-1148` `mf_chinese_wipe`,
+  `hf mf wipe` in `cmdhfmf.c:9029-9200`, commit `a40cdad`).
+- **Trailer rights:** NXP MF1S50YYX_V1 Table 7. Bambu `87 87 87` = data
+  `010` (read-only), trailer `101` (only key B may write the access bits,
+  keys never). AN1304 NDEF/MAD trailers are `011` (key B writes all).
+- **Gen 1a / unsealed UFUID:** backdoor 40/43, then writes without keys
+  (`hf mf cwipe`). After sealing only normal writes with keys
+  (Proxmark3 `doc/magic_cards_notes.md:1383-1410`).
+- **Gen 4 GTU:** no `hf mf g` wipe command; the script
+  `client/luascripts/hf_mf_ultimatecard.lua:988-1016` writes every block
+  with `CF <pwd> CD <block> <data>`, default password `00000000`.
+- **Gen 2/CUID, FUID (locked):** normal writes with keys only
+  (`hf mf wipe --gen2`). **GDM:** `hf mf gdmwipe`
+  (`cmdhfmf.c:11594-11735`), not implemented in OmniSpool.
+- **Bambu originals (FM11RF08S):** Proxmark3
+  `client/pyscripts/fm11rf08s_full.py:2` names FM11RF08S for Bambu tags.
+  The backdoor key `A396EFA4E24F` (authentication command 64h/65h,
+  `include/mifare.h:24-28`, `cmdhfmfsen.c:154-159`) is used for reading;
+  keys read back as `00` (`client/pyscripts/mf_backdoor_dump.py`).
+  Unknown: whether the FM11RF08S lets key B change `87 87 87` (no data
+  sheet found) and whether the RC522 MFAuthent accepts 64h (data sheet
+  Rev. 3.9 §10.3.1.9 lists only 60h/61h).
+- **NTAG213/215/216** (NXP data sheet Rev. 3.2): delivery content §8.5.6
+  Tables 5–7 (NTAG213 `0103A00C 340300FE`, NTAG215/216 `0300FE00`, the rest
+  not defined); configuration defaults Table 11 (AUTH0 `FF`, ACCESS `00`,
+  PWD `FFFFFFFF`, PACK `0000`). Static lock bits and the CC are OR-written
+  and irreversible (§8.5.2, §8.5.4); CFGLCK locks CFG0/CFG1 for good
+  (Table 11). Writes at or above AUTH0 without PWD_AUTH get a NAK (§10.4).
 
 ## Secret keys
 

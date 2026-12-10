@@ -15,6 +15,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
@@ -38,6 +39,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QTextBlock>
 #include <QTranslator>
 
 using namespace Qt::StringLiterals;
@@ -66,6 +68,10 @@ private slots:
     void bambuCloneFlow();
     void bambuReadSavesDump();
     void bambuReadKeepsStoredDump();
+    void resetOpenSpoolCard();
+    void resetOriginalNeedsCheckBox();
+    void resetRefusals();
+    void bambuErrorsPointToReset();
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
     void dataPathOverrides();
@@ -81,6 +87,9 @@ private slots:
     void openSpoolMfcWriteAndRead();
     void openSpoolMfcPasswordAndRemove();
     void openSpoolMfcSevenByteUid();
+
+    void readerPanelShowsAllText();
+    void openSpoolWriteFailuresPointToReset();
     void openSpoolSelectRoutesTags();
     void tagInfoDiagnostics();
     void openSpoolFormFromDatabase();
@@ -127,6 +136,7 @@ private:
     static void answerNextMessageBox(QMessageBox::StandardButton button);
     static void answerDialogs(QStringList steps);
     void prepareFlash(const QTemporaryDir &dir);
+    void makeBambuTag(FakeClassic &tag, bool saveDump);
 
     QTemporaryDir m_settingsDir;
     QTemporaryDir m_dataDir;
@@ -293,7 +303,8 @@ QJsonObject TestMainWindow::answerFake(FakeClassic &tag)
     for (;;) {
         const QJsonObject cmd = sent();
         const QString name = cmd.value(u"cmd"_s).toString();
-        if (name != u"mfcread"_s && name != u"mfcwrite"_s)
+        if (name != u"mfcread"_s && name != u"mfcwrite"_s && name != u"select"_s
+            && name != u"mfcwprobe"_s)
             return cmd;
         m_device->feed(QJsonDocument(tag.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
     }
@@ -350,7 +361,13 @@ void TestMainWindow::answerDialogs(QStringList steps)
     QTimer::singleShot(0, [steps]() mutable {
         QWidget *modal = QApplication::activeModalWidget();
         const QString step = steps.first();
-        if (step.startsWith(u"file:"_s)) {
+        if (step.startsWith(u"check:"_s)) {
+            auto *box = qobject_cast<QMessageBox *>(modal);
+            if (!box)
+                return answerDialogs(steps);
+            if (box->checkBox() && box->checkBox()->text() == step.mid(6))
+                box->checkBox()->setChecked(true);
+        } else if (step.startsWith(u"file:"_s)) {
             auto *dialog = qobject_cast<QFileDialog *>(modal);
             if (!dialog)
                 return answerDialogs(steps);
@@ -365,7 +382,8 @@ void TestMainWindow::answerDialogs(QStringList steps)
                 if (b->text() == step)
                     hit = b;
             }
-            if (!hit) {
+            // Missing or disabled: cancel
+            if (!hit || !hit->isEnabled()) {
                 box->reject();
                 return;
             }
@@ -505,12 +523,13 @@ void TestMainWindow::busyDisablesActions()
 {
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
-    for (const QString &name : {u"scanButton"_s, u"pingButton"_s, u"kdfButton"_s,
-                                u"bambuRead"_s, u"bambuClone"_s})
+    const QStringList actions{u"scanButton"_s, u"pingButton"_s, u"kdfButton"_s,
+                              u"bambuRead"_s, u"bambuClone"_s, u"resetTagButton"_s,
+                              u"analyseButton"_s};
+    for (const QString &name : actions)
         QVERIFY2(!child<QPushButton>(name)->isEnabled(), qPrintable(name));
     m_device->feed(R"({"status":"ok","device":"D","fw":9})" "\n");
-    for (const QString &name : {u"scanButton"_s, u"pingButton"_s, u"kdfButton"_s,
-                                u"bambuRead"_s, u"bambuClone"_s})
+    for (const QString &name : actions)
         QVERIFY2(child<QPushButton>(name)->isEnabled(), qPrintable(name));
 }
 
@@ -984,6 +1003,85 @@ void TestMainWindow::openSpoolMfcSevenByteUid()
     QVERIFY(logText().contains(u"OpenSpool data written to the MIFARE Classic tag (UID 04AABBCCDDEEFF)."_s));
 }
 
+void TestMainWindow::readerPanelShowsAllText()
+{
+    // German texts are longer
+    for (const bool de : {false, true}) {
+        QTranslator german;
+        if (de) {
+            QVERIFY(german.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+            QCoreApplication::installTranslator(&german);
+        }
+        MainWindow window;
+        window.resize(1100, 720);
+        window.show();
+        QCoreApplication::processEvents();
+        auto *panel = window.findChild<QWidget *>(u"readerPanel"_s);
+        QVERIFY(panel);
+        for (QPushButton *b : panel->findChildren<QPushButton *>()) {
+            if (b->isVisible())
+                QVERIFY2(b->width() >= b->sizeHint().width(), qPrintable(b->text()));
+        }
+        for (QLabel *l : panel->findChildren<QLabel *>()) {
+            if (l->isVisible() && !l->wordWrap())
+                QVERIFY2(l->width() >= l->sizeHint().width(), qPrintable(l->text()));
+        }
+        for (QComboBox *c : panel->findChildren<QComboBox *>()) {
+            if (c->isVisible())
+                QVERIFY2(c->width() >= c->minimumSizeHint().width(), qPrintable(c->objectName()));
+        }
+        QCoreApplication::removeTranslator(&german);
+    }
+}
+
+void TestMainWindow::openSpoolWriteFailuresPointToReset()
+{
+    const QString hint = u"Hint: Diagnostics → Tools → Reset tag"_s;
+    connectLoopback();
+    feedFirmware12();
+    fillOpenSpoolForm();
+
+    // MIFARE Classic with a foreign key
+    FakeClassic foreign(64);
+    foreign.setTrailer(0, QByteArray::fromHex("112233445566"), QByteArray::fromHex("FF0780"), 0x69,
+                       mfc::transportKey());
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(foreign).isEmpty());
+    QVERIFY(logText().contains(u"neither blank nor NDEF formatted"_s));
+    QCOMPARE(logText().count(hint), 1);
+
+    // NTAG locked for good
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E0F", 255, QByteArray(504, '\0')));
+    QVERIFY(logText().contains(u"locked (read-only)"_s));
+    QCOMPARE(logText().count(hint), 2);
+
+    // Reader refuses the write
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"ntagread"_s);
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+    const QJsonObject write = sent();
+    QCOMPARE(write.value(u"cmd"_s).toString(), u"ntagwrite"_s);
+    reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
+                  {u"message"_s, u"Write failed at page 4"_s}});
+    QVERIFY(logText().contains(u"Writing failed."_s));
+    QCOMPARE(logText().count(hint), 3);
+
+    // Wrong tag type
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
+    QCOMPARE(logText().count(hint), 4);
+
+    // Reading never shows it
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
+    QCOMPARE(logText().count(hint), 4);
+}
+
 void TestMainWindow::openSpoolSelectRoutesTags()
 {
     connectLoopback();
@@ -1110,6 +1208,170 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, scan}});
     QVERIFY(logText().contains(u"Dump saved:"_s));
     QVERIFY(BambuDumpStore(m_dumpDir).readDump(u"0E8976BB"_s).isValid());
+}
+
+// Bambu clone of UID C0FFEE01, dump optional
+void TestMainWindow::makeBambuTag(FakeClassic &tag, bool saveDump)
+{
+    tag.uid = u"C0FFEE01"_s;
+    tag.memory.replace(0, 4, QByteArray::fromHex("C0FFEE01"));
+    const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01"));
+    QJsonArray blocks;
+    for (int s = 0; s < 16; ++s) {
+        tag.setTrailer(s, keysA.at(s), QByteArray::fromHex("878787"), 0x69,
+                       QByteArray(6, char(0xB0 + s)));
+        for (int b = qMax(1, s * 4); b < s * 4 + 3; ++b)
+            tag.memory.replace(b * 16, 16, QByteArray(16, char(0x11)));
+    }
+    for (int b = 0; b < 64; ++b)
+        blocks.append(QString::fromLatin1(tag.block(b).toHex().toUpper()));
+    if (!saveDump)
+        return;
+    QFile f(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(QJsonObject{{u"uid"_s, u"C0FFEE01"_s}, {u"blocks"_s, blocks}}).toJson());
+}
+
+void TestMainWindow::resetOpenSpoolCard()
+{
+    // OpenSpool card as OmniSpool writes it
+    FakeClassic tag(64);
+    QString error;
+    OpenSpoolData d;
+    d.type = u"PLA"_s;
+    d.brand = u"Acme"_s;
+    d.colorHex = u"112233"_s;
+    d.minTemp = 190;
+    d.maxTemp = 220;
+    for (const mfc::Write &w : mfc::planNdef(64, openspool::toNdefMessage(d), mfc::Protection::None,
+                                             {}, &error)) {
+        tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, w.block},
+                    {u"data"_s, QString::fromLatin1(w.data.toHex())}, {u"key"_s, u"FFFFFFFFFFFF"_s}});
+    }
+    connectLoopback();
+    feedFirmware14();
+
+    // Analysis only: nothing written
+    auto *view = child<QPlainTextEdit>(u"analysisOutput"_s);
+    m_window->findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(4);
+    m_window->resize(1100, 720);
+    m_window->show();
+    view->setFixedHeight(150); // shorter than the analysis
+    for (int i = 0; i < 200; ++i)
+        view->appendPlainText(u"earlier output %1"_s.arg(i));
+    QTest::mouseClick(child<QPushButton>(u"analyseButton"_s), Qt::LeftButton);
+    QVERIFY(answerFake(tag).isEmpty());
+    // Summary visible without scrolling
+    QCoreApplication::processEvents();
+    const QTextBlock title = view->document()->findBlockByNumber(201);
+    QCOMPARE(title.text(), u"── Tag 3A1C6DAE ────────────────────────────"_s);
+    const QRect area = view->viewport()->rect();
+    QVERIFY(view->cursorForPosition(area.topLeft()).blockNumber() <= 201);
+    QVERIFY(view->cursorForPosition(area.bottomLeft()).blockNumber() > 201);
+    const QString analysis = view->toPlainText();
+    QVERIFY2(analysis.contains(u"Content:  OpenSpool (PLA, Acme, #112233)"_s), qPrintable(analysis));
+    QVERIFY(analysis.contains(u"\n0       A0A1A2A3A4A5 (MAD)   FFFFFFFFFFFF (transport)  787788\n"_s));
+    QVERIFY(analysis.contains(u"\n1–15    D3F7D3F7D3F7 (NDEF)  FFFFFFFFFFFF (transport)  7F0788\n"_s));
+    QVERIFY(analysis.contains(u"Reset:    possible"_s));
+    const int writes = tag.writes;
+
+    answerDialogs({u"Reset"_s});
+    QTest::mouseClick(child<QPushButton>(u"resetTagButton"_s), Qt::LeftButton);
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(tag.writes > writes);
+    const QString out = child<QPlainTextEdit>(u"toolsOutput"_s)->toPlainText();
+    QVERIFY2(out.contains(u"Tag 3A1C6DAE reset."_s), qPrintable(out));
+    QVERIFY(logText().contains(u"Tag 3A1C6DAE reset."_s));
+    const QByteArray ff = mfc::transportKey();
+    for (int s = 0; s < 16; ++s) {
+        QCOMPARE(tag.block(s * 4 + 3), mfc::trailer(ff, QByteArray::fromHex("FF0780"), 0x69, ff));
+        for (int b = qMax(1, s * 4); b < s * 4 + 3; ++b)
+            QCOMPARE(tag.block(b), QByteArray(16, '\0'));
+    }
+    QVERIFY(!logText().contains(u"Reader error"_s));
+}
+
+void TestMainWindow::resetOriginalNeedsCheckBox()
+{
+    FakeClassic tag(64);
+    makeBambuTag(tag, true);
+    const QByteArray before = tag.memory;
+    connectLoopback();
+    feedFirmware14();
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
+
+    // Reset stays disabled without the check box
+    answerDialogs({u"Reset"_s});
+    QTest::mouseClick(child<QPushButton>(u"resetTagButton"_s), Qt::LeftButton);
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(out->toPlainText().contains(u"Content:  Bambu Lab"_s));
+    QVERIFY(out->toPlainText().contains(u"Reset cancelled; the tag was not changed."_s));
+    QCOMPARE(tag.memory, before);
+
+    answerDialogs({u"check:I know what I am doing and want to erase this tag."_s, u"Reset"_s});
+    QTest::mouseClick(child<QPushButton>(u"resetTagButton"_s), Qt::LeftButton);
+    QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY2(out->toPlainText().contains(u"Tag C0FFEE01 reset."_s), qPrintable(out->toPlainText()));
+    QCOMPARE(tag.keyB(5), mfc::transportKey());
+}
+
+void TestMainWindow::resetRefusals()
+{
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
+    auto *button = child<QPushButton>(u"resetTagButton"_s);
+    connectLoopback();
+    feedFirmware14();
+
+    // Original without key B: no dialog
+    FakeClassic original(64);
+    makeBambuTag(original, false);
+    QTest::mouseClick(button, Qt::LeftButton);
+    QVERIFY(answerFake(original).isEmpty());
+    QVERIFY(out->toPlainText().contains(u"Reset:    not possible"_s));
+    QVERIFY(out->toPlainText().contains(u"Sectors 0–15: key B is needed and not known"_s));
+    QVERIFY(logText().contains(u"Reset not possible:"_s));
+
+    // Unknown key in one sector
+    FakeClassic foreign(64);
+    foreign.setTrailer(3, QByteArray::fromHex("112233445566"), QByteArray::fromHex("FF0780"), 0x69,
+                       mfc::transportKey());
+    QTest::mouseClick(button, Qt::LeftButton);
+    QVERIFY(answerFake(foreign).isEmpty());
+    QVERIFY(out->toPlainText().contains(u"Sector 3: no known key fits."_s));
+    QCOMPARE(original.writes + foreign.writes, 0);
+}
+
+void TestMainWindow::bambuErrorsPointToReset()
+{
+    connectLoopback();
+    feedFirmware14();
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"read_failed"_s},
+                   {u"message"_s, u"Bambu key not accepted at sector 0"_s}});
+    QVERIFY(logText().contains(u"Hint: Diagnostics → Tag analysis → Analyse tag"_s));
+
+    selectBambuVariant();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
+    const QJsonObject clone = sent();
+    QCOMPARE(clone.value(u"cmd"_s).toString(), u"bambuwrite"_s);
+    reply(clone, {{u"status"_s, u"error"_s}, {u"code"_s, u"wrong_tag"_s},
+                  {u"message"_s, u"Target tag has no transport key"_s}});
+    const QString hint = u"Hint: Diagnostics → Tools → Reset tag"_s;
+    QCOMPARE(logText().count(hint), 1);
+
+    // No magic card
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", "[]");
+    QVERIFY(logText().contains(u"No Bambu clone possible"_s));
+    QCOMPARE(logText().count(hint), 2);
+
+    // Tag gone: no hint
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
+                   {u"message"_s, u"No tag detected"_s}});
+    QCOMPARE(logText().count(hint), 2);
 }
 
 void TestMainWindow::bambuVariantShowsColor()

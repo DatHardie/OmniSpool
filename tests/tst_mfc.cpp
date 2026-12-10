@@ -1,5 +1,6 @@
 #include "core/mfc.h"
 #include "core/mfcndefjob.h"
+#include "core/mfcresetjob.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "fakeclassic.h"
@@ -16,6 +17,38 @@ namespace {
 QByteArray h(const char *hex)
 {
     return QByteArray::fromHex(hex);
+}
+
+QByteArray bambuKeyA(int sector)
+{
+    return QByteArray(6, char(0xA0 + sector));
+}
+
+QByteArray bambuKeyB(int sector)
+{
+    return QByteArray(6, char(0xB0 + sector));
+}
+
+// Clone as written by bambuwrite
+void makeBambuClone(FakeClassic &tag)
+{
+    for (int s = 0; s < 16; ++s) {
+        tag.setTrailer(s, bambuKeyA(s), mfc::accessBytes({2, 2, 2, 5}), 0x69, bambuKeyB(s));
+        for (int b = qMax(1, s * 4); b < s * 4 + 3; ++b)
+            tag.memory.replace(b * 16, 16, QByteArray(16, char(0x11)));
+    }
+}
+
+bool isTransport(const FakeClassic &tag, int sector)
+{
+    const QByteArray ff = mfc::transportKey();
+    if (tag.block(mfc::trailerBlock(sector)) != mfc::trailer(ff, h("FF0780"), 0x69, ff))
+        return false;
+    for (int b = qMax(1, sector * 4); b < sector * 4 + 3; ++b) {
+        if (tag.block(b) != QByteArray(16, '\0'))
+            return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -56,12 +89,22 @@ private slots:
     void jobInvalidRequests();
     void jobReportsLostReader();
 
+    void resetBambuClone();
+    void resetResumesPartlyResetTag();
+    void resetNeedsKeyB();
+    void resetNeedsKeyA();
+    void resetChecksReadBack();
+    void resetInvalidRequests();
+    void resetReportsLostReader();
+
 private:
     // Lets the fake answer until the job stops
     void run(FakeClassic &tag);
     QList<QVariant> start(const MfcNdefJob::Request &request, FakeClassic &tag);
     MfcNdefJob::Request request(MfcNdefJob::Kind kind, const FakeClassic &tag) const;
     int readerErrors() const;
+    MfcResetJob::Request resetRequest(const FakeClassic &tag) const;
+    QList<QVariant> startReset(const MfcResetJob::Request &request, FakeClassic &tag);
 
     ReaderConnection *m_conn = nullptr;
     LoopbackDevice *m_device = nullptr;
@@ -69,6 +112,9 @@ private:
     QSignalSpy *m_finished = nullptr;
     QSignalSpy *m_log = nullptr;
     QSignalSpy *m_connLog = nullptr;
+    MfcResetJob *m_reset = nullptr;
+    QSignalSpy *m_resetFinished = nullptr;
+    QSignalSpy *m_resetProgress = nullptr;
 };
 
 void TestMfc::init()
@@ -82,6 +128,9 @@ void TestMfc::init()
     m_finished = new QSignalSpy(m_job, &MfcNdefJob::finished);
     m_log = new QSignalSpy(m_job, &MfcNdefJob::logMessage);
     m_connLog = new QSignalSpy(m_conn, &ReaderConnection::logMessage);
+    m_reset = new MfcResetJob(m_conn, m_conn);
+    m_resetFinished = new QSignalSpy(m_reset, &MfcResetJob::finished);
+    m_resetProgress = new QSignalSpy(m_reset, &MfcResetJob::progress);
 }
 
 void TestMfc::cleanup()
@@ -89,7 +138,41 @@ void TestMfc::cleanup()
     delete m_finished;
     delete m_log;
     delete m_connLog;
+    delete m_resetFinished;
+    delete m_resetProgress;
     delete m_conn;
+}
+
+// Bambu keys first, then 00 and FF
+MfcResetJob::Request TestMfc::resetRequest(const FakeClassic &tag) const
+{
+    MfcResetJob::Request r;
+    r.uid = tag.uid;
+    r.tagBlocks = tag.blocks();
+    for (int s = 0; s < 16; ++s) {
+        r.keysA.append({bambuKeyA(s), QByteArray(6, '\0'), mfc::transportKey()});
+        r.keysB.append({bambuKeyB(s), QByteArray(6, '\0')});
+    }
+    return r;
+}
+
+QList<QVariant> TestMfc::startReset(const MfcResetJob::Request &request, FakeClassic &tag)
+{
+    m_resetFinished->clear();
+    m_resetProgress->clear();
+    QString error;
+    if (!m_reset->start(request, &error))
+        return {false, error};
+    for (int guard = 0; guard < 400 && m_reset->isRunning(); ++guard) {
+        const QByteArray line = m_device->takeWritten();
+        if (line.isEmpty())
+            return {false, u"job waits without a command"_s};
+        const QJsonObject reply = tag.handle(QJsonDocument::fromJson(line).object());
+        m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    }
+    if (m_reset->isRunning() || m_resetFinished->size() != 1)
+        return {false, u"finished %1 times"_s.arg(m_resetFinished->size())};
+    return m_resetFinished->takeFirst();
 }
 
 int TestMfc::readerErrors() const
@@ -664,6 +747,136 @@ void TestMfc::jobReportsLostReader()
     QCOMPARE(m_finished->at(0).at(0).toBool(), false);
     QVERIFY(m_finished->at(0).at(1).toString().contains(u"did not answer"_s));
     QVERIFY(!m_job->isRunning());
+}
+
+void TestMfc::resetBambuClone()
+{
+    // Bambu access bits: data read-only, trailer 101
+    QCOMPARE(mfc::accessBytes({2, 2, 2, 5}), h("878787"));
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    const QByteArray block0 = tag.block(0);
+    const QList<QVariant> result = startReset(resetRequest(tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 0; s < 16; ++s)
+        QVERIFY2(isTransport(tag, s), qPrintable(u"sector %1"_s.arg(s)));
+    QCOMPARE(tag.block(0), block0);
+    QCOMPARE(m_resetProgress->size(), 16);
+    QCOMPARE(m_resetProgress->last().at(0).toInt(), 16);
+    QCOMPARE(m_resetProgress->last().at(1).toInt(), 16);
+    // Refused keys are expected, not reader errors
+    QCOMPARE(readerErrors(), 0);
+}
+
+void TestMfc::resetResumesPartlyResetTag()
+{
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    const QByteArray ff = mfc::transportKey();
+    // Sector 0 done but data left, sector 1 after the key B step
+    tag.setTrailer(0, ff, h("FF0780"), 0x69, ff);
+    tag.memory.replace(16, 16, QByteArray(16, char(0x22)));
+    tag.setTrailer(1, bambuKeyA(1), h("FF0780"), 0x69, bambuKeyB(1));
+    // Clone of an own scan before key A was derived
+    tag.setTrailer(2, QByteArray(6, '\0'), mfc::accessBytes({2, 2, 2, 5}), 0x69, QByteArray(6, '\0'));
+    QList<QVariant> result = startReset(resetRequest(tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 0; s < 16; ++s)
+        QVERIFY2(isTransport(tag, s), qPrintable(u"sector %1"_s.arg(s)));
+    // Again on the reset tag
+    result = startReset(resetRequest(tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_resetProgress->size(), 16);
+}
+
+void TestMfc::resetNeedsKeyB()
+{
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    MfcResetJob::Request r = resetRequest(tag);
+    r.keysB[3] = {QByteArray(6, '\0'), mfc::transportKey()};
+    const QByteArray sector3 = tag.memory.mid(12 * 16, 64);
+    QList<QVariant> result = startReset(r, tag);
+    QCOMPARE(result.at(0).toBool(), false);
+    QVERIFY(result.at(1).toString().contains(u"Sector 3: no known key B"_s));
+    // Earlier sectors reset, sector 3 unchanged
+    for (int s = 0; s < 3; ++s)
+        QVERIFY(isTransport(tag, s));
+    QCOMPARE(tag.memory.mid(12 * 16, 64), sector3);
+    QCOMPARE(m_resetProgress->size(), 3);
+
+    // No candidate at all
+    FakeClassic other(64);
+    makeBambuClone(other);
+    r = resetRequest(other);
+    r.keysB[0].clear();
+    result = startReset(r, other);
+    QCOMPARE(result.at(0).toBool(), false);
+    QVERIFY(result.at(1).toString().contains(u"Sector 0: no known key B"_s));
+    QVERIFY(!isTransport(other, 0));
+}
+
+void TestMfc::resetNeedsKeyA()
+{
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    const QByteArray before = tag.memory;
+    MfcResetJob::Request r = resetRequest(tag);
+    r.keysA[0] = {bambuKeyA(1), mfc::transportKey()};
+    const QList<QVariant> result = startReset(r, tag);
+    QCOMPARE(result.at(0).toBool(), false);
+    QCOMPARE(result.at(1).toString(), u"Sector 0 opens with none of the known keys A."_s);
+    QCOMPARE(tag.memory, before);
+}
+
+void TestMfc::resetChecksReadBack()
+{
+    // Access 000: key A writes keys, never the bits
+    FakeClassic tag(64);
+    makeBambuClone(tag);
+    tag.setTrailer(2, bambuKeyA(2), mfc::accessBytes({0, 0, 0, 0}), 0x69, bambuKeyB(2));
+    const QList<QVariant> result = startReset(resetRequest(tag), tag);
+    QCOMPARE(result.at(0).toBool(), false);
+    QCOMPARE(result.at(1).toString(), u"Sector 2 does not read back in the transport state."_s);
+    QCOMPARE(m_resetProgress->size(), 2);
+}
+
+void TestMfc::resetInvalidRequests()
+{
+    FakeClassic tag(64);
+    const MfcResetJob::Request good = resetRequest(tag);
+    QList<MfcResetJob::Request> bad(7, good);
+    bad[0].uid.clear();
+    bad[1].tagBlocks = 0;
+    bad[2].keysA.removeLast();
+    bad[3].keysA[5].clear();
+    bad[4].keysA[0][1] = h("0011223344");
+    bad[5].keysB[15] = {h("00112233445566")};
+    bad[6].keysB.removeLast();
+    for (const MfcResetJob::Request &r : bad) {
+        QString error;
+        QVERIFY(!m_reset->start(r, &error));
+        QCOMPARE(error, u"Invalid reset request (UID or keys)."_s);
+        QVERIFY(m_device->takeWritten().isEmpty());
+    }
+    // Second start while running
+    QString error;
+    QVERIFY(m_reset->start(good, &error));
+    QVERIFY(!m_reset->start(good, &error));
+    QCOMPARE(error, u"Another MIFARE Classic action is still running."_s);
+}
+
+void TestMfc::resetReportsLostReader()
+{
+    FakeClassic tag(64);
+    QString error;
+    QVERIFY(m_reset->start(resetRequest(tag), &error));
+    QVERIFY(!m_device->takeWritten().isEmpty());
+    m_conn->close();
+    QTRY_COMPARE(m_resetFinished->size(), 1);
+    QCOMPARE(m_resetFinished->at(0).at(0).toBool(), false);
+    QVERIFY(m_resetFinished->at(0).at(1).toString().contains(u"did not answer"_s));
+    QVERIFY(!m_reset->isRunning());
 }
 
 QTEST_MAIN(TestMfc)

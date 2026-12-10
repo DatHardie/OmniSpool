@@ -42,11 +42,11 @@ QList<CommandSequence::Step> unlock()
 
 } // namespace
 
-QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks)
+QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks, int firstBlock)
 {
     QList<CommandSequence::Step> steps = unlock();
     for (int b = 0; b * 16 < blocks.size(); ++b) {
-        steps.append(raw(QByteArray::fromHex("A0") + char(b), 0, true, Ack));
+        steps.append(raw(QByteArray::fromHex("A0") + char(firstBlock + b), 0, true, Ack));
         steps.append(raw(blocks.mid(b * 16, 16), 0, true, Ack));
     }
     steps.append(field(false));
@@ -62,13 +62,14 @@ QList<CommandSequence::Step> ufuidSeal()
     return steps;
 }
 
-QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks, const QByteArray &password)
+QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks, const QByteArray &password,
+                                      int firstBlock)
 {
     QList<CommandSequence::Step> steps;
     for (int b = 0; b * 16 < blocks.size(); ++b) {
         // CF pwd CD block data, answer 9000+CRC
         const QByteArray frame = QByteArray::fromHex("CF") + password + QByteArray::fromHex("CD")
-                               + char(b) + blocks.mid(b * 16, 16);
+                               + char(firstBlock + b) + blocks.mid(b * 16, 16);
         CommandSequence::Step step = raw(frame, 0, true, QStringLiteral("9000FD07"));
         step.command.insert(proto::str(SP_KEY_WUPA), true);
         step.command.insert(proto::str(SP_KEY_TIMEOUT), GtuTimeoutMs);

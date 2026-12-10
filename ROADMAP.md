@@ -8,7 +8,8 @@ agreed order; it can change. Every item follows [CONTRIBUTING.md](CONTRIBUTING.m
 "Tested" means run by us on a D1 mini with an RC522; everything else is
 covered by automated tests against a simulated reader or server only.
 
-- **Tab-based GUI**: sidebar with the reader configuration, tabs Spoolman,
+- **Tab-based GUI**: sidebar with the reader configuration (grows with
+  longer translations instead of cutting text), tabs Spoolman,
   OpenSpool, OpenPrintTag, Bambu Lab, Diagnostics, shared log. English UI
   with German translation. Parts that do not work yet are shown as
   "(planned)".
@@ -39,8 +40,10 @@ covered by automated tests against a simulated reader or server only.
   is sent over `http://`. Not tested with a real server.
 - **OpenSpool on NTAG213/215/216** (firmware 10, protocol 2): OpenSpool NDEF
   records, filament data from SpoolmanDB including temperatures, weights and
-  diameters, optional NTAG password or permanent lock. The old MIFARE Classic
-  format (FTG1) was removed. Not tested on a real tag.
+  diameters, optional NTAG password or permanent lock. A tag that cannot be
+  written gets a hint to *Diagnostics → Tools → Reset tag*, in the Bambu Lab
+  tab as well. The old MIFARE Classic format (FTG1) was removed. Not tested
+  on a real tag.
 - **OpenSpool on MIFARE Classic 1K/4K** (NXP AN1304: MAD and NDEF sectors,
   blank tags are formatted), with the same protection choices: key B
   `FFFFFFFFFFFF`, secret key B from the password store, or permanently
@@ -70,7 +73,12 @@ covered by automated tests against a simulated reader or server only.
   no longer overwrites a stored dump with the same UID (it lost key B).
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
-  details, ping (tested), Bambu key derivation, raw console.
+  details, ping (tested), Bambu key derivation, raw console. Tag analysis
+  (content, keys, access bits in plain text, resettable or not) and reset
+  per tag family: MIFARE Classic with known keys, Gen 1a/UFUID backdoor,
+  Gen 4 GTU, NTAG213/215/216. The MIFARE Classic write steps reset one
+  Gen 2/CUID clone on hardware (2026-12-10); analysis and the other
+  procedures not tested on hardware.
 - **Flash firmware** in the sidebar (ESP8266 D1 mini): esptool 5.7.0
   release binary downloaded by CMake with a SHA-256 check, firmware built
   with arduino-cli and shipped next to the program, another `.bin`
@@ -111,8 +119,10 @@ comments, see CONTRIBUTING.md). No functional changes in the same change.
 
 ## 4. More diagnostics
 
-Access bits in plain text, format detection, key test, saving and comparing
-dumps, antenna and range test, reader chip version and self-test.
+Key test, saving and comparing dumps, antenna and range test, reader chip
+version and self-test. Reset of GDM and Gen 3 cards. Reading original
+FM11RF08S tags through their backdoor key (authentication command 64h,
+Proxmark3 `mf_backdoor_dump.py`) needs a test whether the RC522 can send it.
 
 ## 5. More reader platforms
 

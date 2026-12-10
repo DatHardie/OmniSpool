@@ -4,6 +4,7 @@
 #include "core/magicclone.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "uihelpers.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -290,6 +291,7 @@ void BambuTab::onSelected(const QJsonObject &response)
     switch (m_path) {
     case tagid::ClonePath::None:
         emit logMessage(tr("No Bambu clone possible: %1").arg(reason));
+        emit logMessage(ui::resetHint());
         return;
     case tagid::ClonePath::Unknown:
         emit logMessage(tr("The reader did not check for magic features; writing as on a "
@@ -354,6 +356,7 @@ void BambuTab::onSequenceFinished(bool ok, const QString &error)
     if (!ok) {
         emit logMessage(m_sealing ? tr("Sealing failed: %1").arg(error)
                                   : tr("Writing the clone failed: %1").arg(error));
+        emit logMessage(ui::resetHint());
         return;
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(m_sealing ? SP_CMD_SELECT
@@ -372,6 +375,7 @@ void BambuTab::onVerified(const QJsonObject &response)
     if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_BAMBU)
         || !read.isValid() || !sameClone(read, m_dump)) {
         emit logMessage(tr("Verification failed: the card does not read back as the dump."));
+        emit logMessage(ui::resetHint());
         return;
     }
     if (m_path != tagid::ClonePath::Ufuid) {
@@ -416,6 +420,16 @@ void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &resp
         emit logMessage(tr("OK: Bambu clone written (UID %1).")
                             .arg(response.value(proto::str(SP_KEY_UID)).toString()));
         checkAms();
+        return;
+    }
+    // Point to the analysis and reset
+    const QString code = ReaderConnection::errorCode(response);
+    if (actionId == ActionClone && !code.isEmpty() && code != proto::str(SP_ERR_NO_TAG)) {
+        emit logMessage(ui::resetHint());
+        return;
+    }
+    if (actionId == ActionRead && code == proto::str(SP_ERR_READ_FAILED)) {
+        emit logMessage(ui::analysisHint());
         return;
     }
     if (actionId != ActionRead || status != proto::str(SP_ST_BAMBU))
