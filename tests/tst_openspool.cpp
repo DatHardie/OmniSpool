@@ -2,7 +2,11 @@
 #include "core/ntag.h"
 #include "core/openspool.h"
 
+#include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -26,9 +30,15 @@ private slots:
     void planWriteCapacityBoundary();
     void typeForMaterial_data();
     void typeForMaterial();
+    void typeFitsMaterial_data();
+    void typeFitsMaterial();
+    void materialForType_data();
+    void materialForType();
+    void typesOfBundledMaterials();
     void defaultTemperatures();
     void normalizeHex_data();
     void normalizeHex();
+    void previewKeepsInvalidColor();
     void validate_data();
     void validate();
     void jsonFieldsAndRoundTrip();
@@ -288,7 +298,18 @@ void TestOpenSpool::typeForMaterial_data()
     QTest::newRow("PA12") << u"PA12"_s << u"PA"_s;
     QTest::newRow("unknown") << u"PEEK"_s << QString();
     QTest::newRow("brand name") << u"EASYASA"_s << QString();
-    QTest::newRow("with spaces") << u"Flexible (TPU)"_s << QString();
+    QTest::newRow("type in second word") << u"Flexible (TPU)"_s << u"TPU"_s;
+    QTest::newRow("silk word") << u"Silk PLA"_s << u"PLA"_s;
+    QTest::newRow("variant word") << u"PLA Aero"_s << u"PLA-AERO"_s;
+    QTest::newRow("AMS word") << u"TPU AMS"_s << u"TPU-AMS"_s;
+    QTest::newRow("fiber after space") << u"PA6 CF"_s << u"PA6-CF"_s;
+    QTest::newRow("fiber word later") << u"PETG HF CF10"_s << u"PETG-CF"_s;
+    QTest::newRow("additive") << u"PLA+WOOD"_s << u"PLA"_s;
+    QTest::newRow("blend") << u"PC+ABS"_s << QString();
+    QTest::newRow("blend unknown part") << u"PC+PBT"_s << u"PC"_s;
+    QTest::newRow("no suffix guessing") << u"TPE"_s << QString();
+    QTest::newRow("digits only") << u"2 CF"_s << QString();
+    QTest::newRow("symbols only") << u"+-/"_s << QString();
     QTest::newRow("empty") << QString() << QString();
 }
 
@@ -299,6 +320,112 @@ void TestOpenSpool::typeForMaterial()
     QCOMPARE(openspool::typeForMaterial(material), type);
     if (!type.isEmpty())
         QVERIFY(openspool::filamentTypes().contains(type));
+}
+
+void TestOpenSpool::typeFitsMaterial_data()
+{
+    QTest::addColumn<QString>("type");
+    QTest::addColumn<QString>("material");
+    QTest::addColumn<bool>("fits");
+    QTest::newRow("same") << u"PLA"_s << u"PLA"_s << true;
+    QTest::newRow("variant") << u"PLA-AERO"_s << u"PLA+"_s << true;
+    QTest::newRow("AMS") << u"TPU-AMS"_s << u"TPU-95A"_s << true;
+    QTest::newRow("fiber left out") << u"PLA"_s << u"PLA-CF"_s << true;
+    QTest::newRow("PA6") << u"PA6-CF"_s << u"PA12-CF15"_s << true;
+    QTest::newRow("lower case") << u"petg"_s << u"PETG-CF"_s << true;
+    QTest::newRow("other family") << u"PETG"_s << u"PLA"_s << false;
+    QTest::newRow("PET vs PETG") << u"PET-CF"_s << u"PETG"_s << false;
+    QTest::newRow("PP vs PPS") << u"PP"_s << u"PPS-CF"_s << false;
+    QTest::newRow("unknown material") << u"PETG"_s << u"PEEK"_s << true;
+    QTest::newRow("blend") << u"ABS"_s << u"PC+ABS"_s << true;
+    QTest::newRow("no material") << u"PETG"_s << QString() << true;
+    QTest::newRow("no type") << QString() << u"PLA"_s << true;
+}
+
+void TestOpenSpool::typeFitsMaterial()
+{
+    QFETCH(QString, type);
+    QFETCH(QString, material);
+    QFETCH(bool, fits);
+    QCOMPARE(openspool::typeFitsMaterial(type, material), fits);
+}
+
+void TestOpenSpool::materialForType_data()
+{
+    QTest::addColumn<QString>("type");
+    QTest::addColumn<QStringList>("materials");
+    QTest::addColumn<QString>("material");
+    const QStringList list{u"Silk PLA"_s, u"PLA+"_s, u"PLA"_s, u"TPU-95A"_s, u"PETG-CF"_s, u"PEEK"_s};
+    QTest::newRow("same name first") << u"PLA"_s << list << u"PLA"_s;
+    QTest::newRow("lower case type") << u"pla"_s << list << u"PLA"_s;
+    QTest::newRow("exact type") << u"PLA"_s << QStringList{u"Silk PLA"_s, u"PLA+"_s} << u"Silk PLA"_s;
+    QTest::newRow("fiber exact") << u"PETG-CF"_s << list << u"PETG-CF"_s;
+    QTest::newRow("same family") << u"TPU-AMS"_s << list << u"TPU-95A"_s;
+    QTest::newRow("family for base type") << u"PETG"_s << list << u"PETG-CF"_s;
+    QTest::newRow("none fits") << u"ABS"_s << list << QString();
+    QTest::newRow("same name, no Bambu type") << u"PEEK"_s << QStringList{u"PEEK"_s} << u"PEEK"_s;
+    QTest::newRow("empty list") << u"PLA"_s << QStringList() << QString();
+    QTest::newRow("empty type") << QString() << list << QString();
+}
+
+void TestOpenSpool::materialForType()
+{
+    QFETCH(QString, type);
+    QFETCH(QStringList, materials);
+    QFETCH(QString, material);
+    QCOMPARE(openspool::materialForType(type, materials), material);
+}
+
+void TestOpenSpool::typesOfBundledMaterials()
+{
+    // Reviewed; a new SpoolmanDB name fails here
+    const QHash<QString, QString> expected{
+        {u"ABS"_s, u"ABS"_s}, {u"ABS+"_s, u"ABS"_s}, {u"ABS+GF20"_s, u"ABS-GF"_s},
+        {u"ABS+GLOSS"_s, u"ABS"_s}, {u"ABS+MATTE"_s, u"ABS"_s}, {u"ABS-CF"_s, u"ABS"_s},
+        {u"ABS-GF"_s, u"ABS-GF"_s}, {u"ABS-GF25"_s, u"ABS-GF"_s}, {u"ASA"_s, u"ASA"_s},
+        {u"ASA-CF"_s, u"ASA-CF"_s}, {u"ASA-GF"_s, u"ASA"_s}, {u"ASA-X"_s, u"ASA"_s},
+        {u"BIOFUSION"_s, {}}, {u"BVOH"_s, u"BVOH"_s}, {u"CPE"_s, {}}, {u"EASYASA"_s, {}},
+        {u"FLAX"_s, {}}, {u"GREENTEC"_s, {}}, {u"GREENTEC-CF"_s, {}}, {u"HIPS"_s, u"HIPS"_s},
+        {u"HTPET+"_s, {}}, {u"HTPLA+"_s, {}}, {u"PA"_s, u"PA"_s}, {u"PA-CF"_s, u"PA-CF"_s},
+        {u"PA11-CF"_s, u"PA-CF"_s}, {u"PA12"_s, u"PA"_s}, {u"PA12-CF"_s, u"PA-CF"_s},
+        {u"PA12-CF10"_s, u"PA-CF"_s}, {u"PA12-CF15"_s, u"PA-CF"_s}, {u"PA6-CF"_s, u"PA6-CF"_s},
+        {u"PA6-CF20"_s, u"PA6-CF"_s}, {u"PA6-GF"_s, u"PA-GF"_s}, {u"PA6-GF25"_s, u"PA-GF"_s},
+        {u"PAHT-CF"_s, {}}, {u"PC"_s, u"PC"_s}, {u"PC+ABS"_s, {}}, {u"PC+FR"_s, u"PC"_s},
+        {u"PC+PBT"_s, u"PC"_s}, {u"PC-CF"_s, u"PC"_s}, {u"PCPBT"_s, {}}, {u"PCPBT-CF"_s, {}},
+        {u"PCTG"_s, u"PCTG"_s}, {u"PEARL"_s, {}}, {u"PEBA"_s, {}}, {u"PEEK"_s, {}},
+        {u"PEEK-CF"_s, {}}, {u"PEI"_s, {}}, {u"PEKK"_s, {}}, {u"PET-CF"_s, u"PET-CF"_s},
+        {u"PET-GF"_s, {}}, {u"PETG"_s, u"PETG"_s}, {u"PETG-CF"_s, u"PETG-CF"_s},
+        {u"PETG-CF10"_s, u"PETG-CF"_s}, {u"PETG-GF"_s, u"PETG"_s}, {u"PHA"_s, u"PHA"_s},
+        {u"PLA"_s, u"PLA"_s}, {u"PLA+"_s, u"PLA"_s}, {u"PLA+WOOD"_s, u"PLA"_s},
+        {u"PLA-CF"_s, u"PLA-CF"_s}, {u"PLAX"_s, {}}, {u"PP"_s, u"PP"_s}, {u"PP-CF"_s, u"PP-CF"_s},
+        {u"PP-GF"_s, u"PP-GF"_s}, {u"PPA"_s, {}}, {u"PPA-CF"_s, u"PPA-CF"_s},
+        {u"PPA-CF25"_s, u"PPA-CF"_s}, {u"PPA-GF"_s, u"PPA-GF"_s}, {u"PPE"_s, {}},
+        {u"PPS-CF"_s, u"PPS-CF"_s}, {u"PPS-GF20"_s, u"PPS"_s}, {u"PPSU"_s, {}}, {u"PVA"_s, u"PVA"_s},
+        {u"PVB"_s, {}}, {u"PVDF"_s, {}}, {u"PVDF+GRAPHENE"_s, {}}, {u"TPC"_s, {}}, {u"TPE"_s, {}},
+        {u"TPI"_s, {}}, {u"TPU"_s, u"TPU"_s}, {u"TPU-55D"_s, u"TPU"_s}, {u"TPU-64D"_s, u"TPU"_s},
+        {u"TPU-75A"_s, u"TPU"_s}, {u"TPU-85A"_s, u"TPU"_s}, {u"TPU-90A"_s, u"TPU"_s},
+        {u"TPU-93A"_s, u"TPU"_s}, {u"TPU-95A"_s, u"TPU"_s}, {u"TPU-98A"_s, u"TPU"_s},
+        {u"TPU-CF"_s, u"TPU"_s}, {u"WOOD"_s, {}}};
+    QFile f(QStringLiteral(OMNISPOOL_SOURCE_DATA) + u"/filament_db.json"_s);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    QSet<QString> materials;
+    for (const QJsonValue &m : QJsonDocument::fromJson(f.readAll())[u"manufacturers"_s].toArray()) {
+        for (const QJsonValue &name : m[u"materials"_s].toArray())
+            materials.insert(name.toString());
+    }
+    QVERIFY(materials.size() > 50);
+    QStringList unknown;
+    for (const QString &material : std::as_const(materials)) {
+        const QString type = openspool::typeForMaterial(material);
+        if (!expected.contains(material)) {
+            unknown << u"%1 -> \"%2\""_s.arg(material, type);
+            continue;
+        }
+        QVERIFY2(type == expected.value(material), qPrintable(material + u" -> "_s + type));
+    }
+    unknown.sort();
+    QVERIFY2(unknown.isEmpty(),
+             qPrintable(u"New SpoolmanDB materials, check and add: "_s + unknown.join(u", "_s)));
 }
 
 void TestOpenSpool::defaultTemperatures()
@@ -328,6 +455,9 @@ void TestOpenSpool::normalizeHex_data()
     QTest::newRow("spaces") << u" abcdef "_s << u"ABCDEF"_s;
     QTest::newRow("rgba") << u"FF880080"_s << u"FF880080"_s;
     QTest::newRow("short") << u"FF88"_s << QString();
+    QTest::newRow("three digits") << u"123"_s << QString();
+    QTest::newRow("two digits") << u"12"_s << QString();
+    QTest::newRow("five digits") << u"12345"_s << QString();
     QTest::newRow("seven") << u"FF88001"_s << QString();
     QTest::newRow("not hex") << u"GG8800"_s << QString();
     QTest::newRow("double hash") << u"##FF8800"_s << QString();
@@ -341,6 +471,15 @@ void TestOpenSpool::normalizeHex()
     QCOMPARE(openspool::normalizeHex(input), expected);
 }
 
+void TestOpenSpool::previewKeepsInvalidColor()
+{
+    OpenSpoolData d;
+    d.colorHex = u" 12 "_s;
+    QCOMPARE(openspool::toJson(d).value(u"color_hex"_s).toString(), u"12"_s);
+    d.colorHex = u"#ff8800"_s;
+    QCOMPARE(openspool::toJson(d).value(u"color_hex"_s).toString(), u"FF8800"_s);
+}
+
 void TestOpenSpool::validate_data()
 {
     QTest::addColumn<QString>("field");
@@ -352,6 +491,7 @@ void TestOpenSpool::validate_data()
     QTest::newRow("bad color") << u"color"_s << u"12345"_s << 1;
     QTest::newRow("color with alpha") << u"color"_s << u"FF880080"_s << 1;
     QTest::newRow("color with hash") << u"color"_s << u"#ff8800"_s << 0;
+    QTest::newRow("color three digits") << u"color"_s << u"f80"_s << 1;
     QTest::newRow("min zero") << u"min"_s << u"0"_s << 1;
     QTest::newRow("min above max") << u"min"_s << u"250"_s << 1;
     QTest::newRow("max too high") << u"max"_s << u"501"_s << 1;
@@ -404,12 +544,19 @@ void TestOpenSpool::jsonFieldsAndRoundTrip()
     QCOMPARE(o.value(u"version").toString(), u"1.0"_s);
 
     d.colorName = u"Rosa"_s;
+    d.material = u"TPU-95A"_s;
     d.weight = u"1000"_s;
     d.diameter = u"1.75"_s;
     d.note = u"Regal 3"_s;
     o = openspool::toJson(d);
-    QCOMPARE(o.size(), 11);
+    QCOMPARE(o.size(), 12);
     QCOMPARE(o.value(u"note").toString(), u"Regal 3"_s);
+    QCOMPARE(o.value(u"material").toString(), u"TPU-95A"_s);
+
+    // Blank extra fields stay off the tag
+    OpenSpoolData blank = sample();
+    blank.material = u"  "_s;
+    QVERIFY(!openspool::toJson(blank).contains(u"material"_s));
 
     OpenSpoolData back;
     QString error;
@@ -420,6 +567,7 @@ void TestOpenSpool::jsonFieldsAndRoundTrip()
     QCOMPARE(back.minTemp, 220);
     QCOMPARE(back.maxTemp, 240);
     QCOMPARE(back.colorName, d.colorName);
+    QCOMPARE(back.material, d.material);
     QCOMPARE(back.weight, d.weight);
     QCOMPARE(back.diameter, d.diameter);
     QCOMPARE(back.note, d.note);
@@ -435,6 +583,7 @@ void TestOpenSpool::readsSpecExampleAndNumbers()
     QVERIFY(openspool::fromJson(QJsonDocument::fromJson(spec).object(), &d, &error));
     QCOMPARE(d.brand, u"Generic"_s);
     QCOMPARE(d.maxTemp, 240);
+    QVERIFY(d.material.isEmpty());
     QVERIFY(openspool::validate(d).isEmpty());
 
     // Zahlen statt Zeichenketten (OpenSpool-Firmware schreibt Zahlen)

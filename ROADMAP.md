@@ -18,7 +18,10 @@ covered by automated tests against a simulated reader or server only.
   analysis first and refuses a tag it cannot write without sending a write
   command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.
   The hint is a link that starts the reset of that tag (or the analysis if
-  no reset is possible). Writing needs firmware 12. Not tested on hardware.
+  no reset is possible). Writing needs firmware 12. Tested (firmware 14,
+  2026-12-10): on one tag the link started the reset, which completed; on
+  one MIFARE Classic 1K the check passed and the OpenSpool data was written
+  and read back. Other cases are not tested on hardware.
 - **Reader check** after connecting (ping if the reader does not announce
   itself), warning for old firmware. Tested (firmware 11, 2026-12-03).
 - **Reader protocol 3** (firmware 11): request ids, error codes, capability
@@ -45,9 +48,15 @@ covered by automated tests against a simulated reader or server only.
   authentication with the password in the keychain and a warning before it
   is sent over `http://`. Not tested with a real server.
 - **OpenSpool on NTAG213/215/216** (firmware 10, protocol 2): OpenSpool NDEF
-  records, filament data from SpoolmanDB including temperatures, weights and
-  diameters, optional NTAG password or permanent lock. The old MIFARE Classic
-  format (FTG1) was removed. Not tested on a real tag.
+  records, filament data from SpoolmanDB including temperatures, weights,
+  diameters and the material name (extra field `material`); filament type
+  and material are checked against each other (an empty field is filled
+  in, another base material asks to keep both or adjust), so are color and
+  color code (a changed code becomes a named own color, saved locally and
+  deletable);
+  optional NTAG
+  password or permanent lock. The old MIFARE Classic format
+  (FTG1) was removed. Not tested on a real tag.
 - **OpenSpool on MIFARE Classic 1K/4K** (NXP AN1304: MAD and NDEF sectors,
   blank tags are formatted), with the same protection choices: key B
   `FFFFFFFFFFFF`, secret key B from the password store, or permanently

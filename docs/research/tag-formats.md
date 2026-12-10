@@ -117,7 +117,17 @@ What the known readers accept:
   - reads the extra fields `subtype`, `alpha`, `additional_color_hexes`,
     `bed_min_temp`, `bed_max_temp`.
 - OpenRFID: NDEF only on Ultralight/NTAG
-  (`src/tag/ndef_tag_processor.py:63-69`).
+  (`src/tag/ndef_tag_processor.py:63-69`); reads `brand`, `type`,
+  `subtype`, `color_hex`, `alpha`, `diameter`, `weight`, `min_temp`,
+  `max_temp` (`src/tag/openspool/processor.py:43-61`, checked 2026-12-10).
+- Snapmaker U1: `subtype` is the material variant (Basic, Rapid, HF, Silk);
+  the printer builds the profile name `<brand> <type> <subtype>`
+  (`docs/design/openspool.md:58,66` @da9b098c). A full material name such
+  as `TPU-95A` there would give a wrong profile name.
+- No known reader uses a `material` field (checked 2026-12-10: OpenSpool
+  `firmware/conf.d/pn532_rfid-solo.yaml` @c060a06, OpenRFID, Snapmaker U1).
+  OmniSpool stores the SpoolmanDB material there; Spoolman's filament model
+  has the same field (`spoolman/api/v1/models.py:226-229` @bdb92b17).
 
 ### OpenPrintTag
 

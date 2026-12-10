@@ -6,16 +6,17 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/writecheck.h"
+#include "filamentchecks.h"
 #include "uihelpers.h"
 #include "writegate.h"
 
-#include <QColor>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -25,6 +26,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -85,12 +88,21 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
                                   this);
     auto *form = new QFormLayout(dataBox);
     m_brand = editableCombo(dataBox, u"brandCombo"_s);
-    m_material = editableCombo(dataBox, u"materialCombo"_s);
     m_type = editableCombo(dataBox, u"typeCombo"_s);
     m_type->addItems(openspool::filamentTypes());
     m_type->setCurrentIndex(-1);
     m_type->setToolTip(tr("Material type as used by Bambu Studio (OpenSpool field \"type\")."));
+    m_material = editableCombo(dataBox, u"materialCombo"_s);
     m_color = editableCombo(dataBox, u"colorCombo"_s);
+    m_deleteColor = new QToolButton(dataBox);
+    m_deleteColor->setObjectName(u"deleteColor"_s);
+    m_deleteColor->setIcon(QIcon::fromTheme(u"edit-delete"_s,
+                                            style()->standardIcon(QStyle::SP_TrashIcon)));
+    m_deleteColor->setToolTip(tr("Delete own color"));
+    m_deleteColor->setAccessibleName(tr("Delete own color"));
+    auto *colorRow = new QHBoxLayout;
+    colorRow->addWidget(m_color, 1);
+    colorRow->addWidget(m_deleteColor);
     m_hex = new QLineEdit(dataBox);
     m_hex->setObjectName(u"colorHex"_s);
     m_hex->setPlaceholderText(tr("e.g. FF8800 (RRGGBB)"));
@@ -117,9 +129,9 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_size->setObjectName(u"payloadSize"_s);
     m_size->setWordWrap(true);
     form->addRow(tr("Brand:"), m_brand);
-    form->addRow(tr("Material (SpoolmanDB):"), m_material);
     form->addRow(tr("Filament type:"), m_type);
-    form->addRow(tr("Color:"), m_color);
+    form->addRow(tr("Material (SpoolmanDB):"), m_material);
+    form->addRow(tr("Color:"), colorRow);
     form->addRow(tr("Color code (hex):"), m_hex);
     form->addRow(tr("Nozzle temperature:"), temps);
     form->addRow(tr("Weight in g (optional):"), m_weight);
@@ -162,6 +174,10 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     connect(m_material, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onMaterialChanged);
     connect(m_type, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onTypeChanged);
     connect(m_color, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onColorChanged);
+    m_checks = new FilamentChecks(m_db, {m_brand, m_type, m_material, m_color, m_hex, m_deleteColor},
+                                  this);
+    connect(m_checks, &FilamentChecks::logMessage, this, &OpenSpoolTab::logMessage);
+    connect(m_checks, &FilamentChecks::formChanged, this, &OpenSpoolTab::updatePreview);
     for (QComboBox *combo : {m_weight, m_diameter})
         connect(combo, &QComboBox::currentTextChanged, this, &OpenSpoolTab::updatePreview);
     for (QLineEdit *edit : {m_hex, m_note})
@@ -214,6 +230,7 @@ OpenSpoolData OpenSpoolTab::data() const
     d.minTemp = m_minTemp->value();
     d.maxTemp = m_maxTemp->value();
     d.colorName = m_color->currentText().trimmed();
+    d.material = m_material->currentText().trimmed();
     d.weight = m_weight->currentText().trimmed();
     d.diameter = m_diameter->currentText().trimmed();
     d.note = m_note->text().trimmed();
@@ -226,7 +243,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
         w->blockSignals(true);
     m_brand->setEditText(d.brand);
-    m_material->setEditText(QString());
+    m_material->setEditText(d.material);
     m_type->setEditText(d.type);
     m_color->setEditText(d.colorName);
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
@@ -237,6 +254,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     m_weight->setEditText(d.weight);
     m_diameter->setEditText(d.diameter);
     m_note->setText(d.note);
+    m_checks->accept();
     updatePreview();
 }
 
@@ -277,26 +295,8 @@ void OpenSpoolTab::onBrandChanged()
 
 void OpenSpoolTab::onMaterialChanged()
 {
-    {
-        const QSignalBlocker blocker(m_color);
-        m_color->clear();
-        const QList<ColorEntry> colors = m_db->colorsFor(m_brand->currentText(),
-                                                         m_material->currentText());
-        for (const ColorEntry &c : colors) {
-            m_color->addItem(c.name);
-            const QColor color(u'#' + c.hex);
-            if (!c.hex.isEmpty() && color.isValid())
-                m_color->setItemData(m_color->count() - 1, color, Qt::DecorationRole);
-        }
-        m_color->setCurrentIndex(-1);
-    }
-    // SpoolmanDB-Name auf Bambu-Typ abbilden, bleibt aenderbar
-    const QString type = openspool::typeForMaterial(m_material->currentText());
-    m_type->setEditText(type);
-    if (type.isEmpty() && !m_material->currentText().isEmpty())
-        emit logMessage(tr("No filament type known for \"%1\": choose one.")
-                            .arg(m_material->currentText()));
-    updatePreview();
+    m_checks->fillColors();
+    updatePreview(); // type follows in FilamentChecks
 }
 
 const ColorEntry *OpenSpoolTab::selectedEntry() const
@@ -317,8 +317,7 @@ void OpenSpoolTab::onColorChanged()
 {
     const ColorEntry *entry = selectedEntry();
     if (entry) {
-        if (!entry->hex.isEmpty())
-            m_hex->setText(entry->hex.toUpper());
+        // Color code follows in FilamentChecks
         const auto fill = [](QComboBox *combo, const QStringList &values) {
             const QSignalBlocker blocker(combo);
             combo->clear();
@@ -407,6 +406,11 @@ void OpenSpoolTab::readTag()
 
 void OpenSpoolTab::writeTag()
 {
+    // Typed values not yet checked
+    if (!m_checks->checkAll()) {
+        emit logMessage(tr("A check changed the form; check it and write again."));
+        return;
+    }
     const OpenSpoolData d = data();
     const QStringList errors = openspool::validate(d);
     if (!errors.isEmpty()) {
@@ -804,4 +808,5 @@ void OpenSpoolTab::showMessage(const QByteArray &message)
                         .arg(d.brand, d.type, d.colorHex)
                         .arg(d.minTemp)
                         .arg(d.maxTemp));
+    m_checks->checkRead();
 }

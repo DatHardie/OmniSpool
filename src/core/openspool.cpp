@@ -77,27 +77,80 @@ QStringList filamentTypes()
     return bambuTypes();
 }
 
+namespace {
+
+// PA6-CF -> PA, TPU-AMS -> TPU
+QString family(const QString &type)
+{
+    return stripDigits(type.trimmed().toUpper().section(u'-', 0, 0));
+}
+
+} // namespace
+
 QString typeForMaterial(const QString &material)
 {
     const QString name = material.trimmed().toUpper();
     if (bambuTypes().contains(name))
         return name;
-    // z. B. PLA+ -> PLA, PA12-CF15 -> PA-CF, TPU-95A -> TPU
-    static const QRegularExpression split(u"^([A-Z0-9]+)[+-]?(.*)$"_s);
-    const QRegularExpressionMatch m = split.match(name);
-    if (!m.hasMatch())
-        return {};
-    const QString base = m.captured(1);
-    const QString rest = m.captured(2);
+    // Words, e.g. PLA+WOOD, "Silk PLA", PA12-CF15
+    static const QRegularExpression wordRe(u"[A-Z0-9]+"_s);
+    static const QRegularExpression fiberRe(u"^(CF|GF)\\d*$"_s);
+    QStringList words;
     QString fiber;
-    if (rest.startsWith("CF"_L1))
-        fiber = u"-CF"_s;
-    else if (rest.startsWith("GF"_L1))
-        fiber = u"-GF"_s;
-    const QStringList candidates{base + fiber, stripDigits(base) + fiber, base, stripDigits(base)};
-    for (const QString &c : candidates) {
-        if (!c.isEmpty() && bambuTypes().contains(c))
-            return c;
+    for (auto it = wordRe.globalMatch(name); it.hasNext();) {
+        const QString w = it.next().captured();
+        const QRegularExpressionMatch f = fiberRe.match(w);
+        if (!f.hasMatch())
+            words << w;
+        else if (fiber.isEmpty())
+            fiber = u'-' + f.captured(1);
+    }
+    QString found;
+    for (qsizetype i = 0; i < words.size(); ++i) {
+        const QString &w = words.at(i);
+        // Variant word first: PLA AERO, TPU AMS
+        QStringList candidates;
+        if (i + 1 < words.size())
+            candidates << w + u'-' + words.at(i + 1);
+        candidates << w + fiber << stripDigits(w) + fiber << w << stripDigits(w);
+        for (const QString &c : std::as_const(candidates)) {
+            if (c.isEmpty() || c.startsWith(u'-') || !bambuTypes().contains(c))
+                continue;
+            if (found.isEmpty())
+                found = c;
+            else if (family(found) != family(c))
+                return {}; // blend, e.g. PC+ABS
+            break;
+        }
+    }
+    return found;
+}
+
+bool typeFitsMaterial(const QString &type, const QString &material)
+{
+    const QString expected = typeForMaterial(material);
+    if (expected.isEmpty() || type.trimmed().isEmpty())
+        return true; // nothing to compare
+    return family(type) == family(expected);
+}
+
+QString materialForType(const QString &type, const QStringList &materials)
+{
+    const QString wanted = type.trimmed().toUpper();
+    if (wanted.isEmpty())
+        return {};
+    // Same name, exact type, then same family
+    for (const QString &m : materials) {
+        if (m.trimmed().toUpper() == wanted)
+            return m;
+    }
+    for (const QString &m : materials) {
+        if (typeForMaterial(m) == wanted)
+            return m;
+    }
+    for (const QString &m : materials) {
+        if (!typeForMaterial(m).isEmpty() && typeFitsMaterial(wanted, m))
+            return m;
     }
     return {};
 }
@@ -151,7 +204,9 @@ QJsonObject toJson(const OpenSpoolData &d)
     QJsonObject o{{u"protocol"_s, u"openspool"_s},
                   {u"version"_s, u"1.0"_s},
                   {u"type"_s, d.type.trimmed()},
-                  {u"color_hex"_s, normalizeHex(d.colorHex)},
+                  // Invalid input stays visible in the preview
+                  {u"color_hex"_s, normalizeHex(d.colorHex).isEmpty() ? d.colorHex.trimmed()
+                                                                     : normalizeHex(d.colorHex)},
                   {u"brand"_s, d.brand.trimmed()},
                   {u"min_temp"_s, QString::number(d.minTemp)},
                   {u"max_temp"_s, QString::number(d.maxTemp)}};
@@ -160,6 +215,7 @@ QJsonObject toJson(const OpenSpoolData &d)
             o.insert(key, value.trimmed());
     };
     put(u"color_name"_s, d.colorName);
+    put(u"material"_s, d.material);
     put(u"weight"_s, d.weight);
     put(u"diameter"_s, d.diameter);
     put(u"note"_s, d.note);
@@ -185,6 +241,7 @@ bool fromJson(const QJsonObject &json, OpenSpoolData *d, QString *error)
     out.minTemp = jsonText(json.value(u"min_temp")).toInt();
     out.maxTemp = jsonText(json.value(u"max_temp")).toInt();
     out.colorName = jsonText(json.value(u"color_name"));
+    out.material = jsonText(json.value(u"material"));
     out.weight = jsonText(json.value(u"weight"));
     out.diameter = jsonText(json.value(u"diameter"));
     out.note = jsonText(json.value(u"note"));

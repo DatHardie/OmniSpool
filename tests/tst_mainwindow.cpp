@@ -1,5 +1,6 @@
 #include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
+#include "core/filamentcolors.h"
 #include "core/filamentdb.h"
 #include "core/ndef.h"
 #include "core/openspool.h"
@@ -10,11 +11,13 @@
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "ui/bambutab.h"
+#include "ui/filamentchecks.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openspooltab.h"
 #include "ui/processstatus.h"
 #include "ui/readerpanel.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -23,6 +26,8 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
@@ -43,6 +48,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
 #include <QTextBlock>
 #include <functional>
 #include <QTranslator>
@@ -92,6 +98,14 @@ private slots:
     void openSpoolMfcWriteAndRead();
     void openSpoolMfcPasswordAndRemove();
     void openSpoolMfcSevenByteUid();
+    void openSpoolMaterialRoundTrip();
+    void openSpoolTypeAndMaterialCheck();
+    void openSpoolColorCodeInput();
+    void openSpoolColorAndCodeCheck();
+    void openSpoolDialogsWaitForMouseRelease();
+    void openSpoolKeyboardEntry();
+    void openSpoolTypedFieldsThenMouse();
+    void openSpoolDeleteOwnColor();
 
     void readerPanelShowsAllText();
     void openSpoolWriteFailuresPointToReset();
@@ -154,6 +168,25 @@ private:
     // Check, then the select of the write flow
     void passNtagCheck(FakeNtag &tag);
     static void answerNextMessageBox(QMessageBox::StandardButton button);
+    // Clicks button in a box action opens; returns its text
+    static QString dialogDuring(const std::function<void()> &action, const QString &button);
+    // Answers name dialogs (null: keep both); returns label and suggestion
+    static QStringList namesDuring(const std::function<void()> &action, const QStringList &names,
+                                   int waitMs = 0);
+    // Answers every dialog: button text, "name:<text>", "key:Escape",
+    // "key:Return", else cancel
+    static QStringList dialogsDuring(const std::function<void()> &action, QStringList answers,
+                                     int waitMs = 0);
+    // Shown and active, like for a user
+    void showWindow(int tab);
+
+    // Focus, select all, type keys
+    static bool typeKeys(QWidget *widget, const QString &text);
+    // Window manager's job after a dialog
+    void reactivate();
+    // Like the user: pick from the list, or type and confirm
+    static void pick(QComboBox *combo, const QString &text);
+    static void typeIn(QComboBox *combo, const QString &text);
     static void answerDialogs(QStringList steps);
     void prepareFlash(const QTemporaryDir &dir);
     void makeBambuTag(FakeClassic &tag, bool saveDump);
@@ -233,6 +266,9 @@ void TestMainWindow::init()
 
 void TestMainWindow::cleanup()
 {
+    // A failed test may leave the button held
+    if (QGuiApplication::mouseButtons() != Qt::NoButton)
+        QTest::mouseRelease(m_window, Qt::LeftButton);
     delete m_window;
     m_window = nullptr;
 }
@@ -282,7 +318,7 @@ void TestMainWindow::connectLoopback()
 void TestMainWindow::fillOpenSpoolForm()
 {
     child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
-    child<QComboBox>(u"typeCombo"_s)->setEditText(u"PLA"_s);
+    typeIn(child<QComboBox>(u"typeCombo"_s), u"PLA"_s); // material follows: PLA+
     child<QLineEdit>(u"colorHex"_s)->setText(u"112233"_s);
 }
 
@@ -434,6 +470,129 @@ void TestMainWindow::passNtagCheck(FakeNtag &tag)
 {
     answerCheck(tag);
     answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+}
+
+QString TestMainWindow::dialogDuring(const std::function<void()> &action, const QString &button)
+{
+    QString text;
+    QTimer::singleShot(0, [&text, button] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        text = box->text();
+        for (QAbstractButton *b : box->buttons()) {
+            if (b->text() == button) {
+                b->click();
+                return;
+            }
+        }
+        box->reject(); // unknown button: test fails on text
+        text += u" [no button "_s + button + u']';
+    });
+    action();
+    QCoreApplication::processEvents();
+    return text;
+}
+
+QStringList TestMainWindow::namesDuring(const std::function<void()> &action,
+                                        const QStringList &names, int waitMs)
+{
+    QStringList answers;
+    for (const QString &name : names)
+        answers << (name.isNull() ? u"cancel"_s : u"name:"_s + name);
+    return dialogsDuring(action, answers, waitMs);
+}
+
+QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
+                                          QStringList answers, int waitMs)
+{
+    QStringList seen;
+    QTimer poll; // fires in nested dialog loops too
+    poll.setInterval(5);
+    QObject::connect(&poll, &QTimer::timeout, [&seen, &answers] {
+        QWidget *modal = QApplication::activeModalWidget();
+        if (!modal || !modal->isVisible())
+            return;
+        const QString answer = answers.isEmpty() ? u"cancel"_s : answers.takeFirst();
+        if (answer.startsWith(u"key:"_s)) {
+            if (auto *input = qobject_cast<QInputDialog *>(modal))
+                seen << input->labelText() + u" ["_s + input->textValue() + u']';
+            else if (auto *box = qobject_cast<QMessageBox *>(modal))
+                seen << box->text();
+            QTest::keyClick(modal, answer == u"key:Escape"_s ? Qt::Key_Escape : Qt::Key_Return);
+        } else if (auto *input = qobject_cast<QInputDialog *>(modal)) {
+            seen << input->labelText() + u" ["_s + input->textValue() + u']';
+            if (answer.startsWith(u"name:"_s)) {
+                input->setTextValue(answer.mid(5));
+                input->accept();
+            } else {
+                input->reject();
+            }
+        } else if (auto *box = qobject_cast<QMessageBox *>(modal)) {
+            seen << box->text();
+            QAbstractButton *hit = nullptr;
+            for (QAbstractButton *b : box->buttons()) {
+                if (b->text() == answer)
+                    hit = b;
+            }
+            if (hit)
+                hit->click();
+            else
+                box->reject();
+        } else if (auto *dialog = qobject_cast<QDialog *>(modal)) {
+            seen << u"[dialog "_s + dialog->windowTitle() + u']';
+            dialog->reject();
+        }
+    });
+    poll.start();
+    if (action)
+        action();
+    if (waitMs > 0)
+        QTest::qWait(waitMs);
+    QCoreApplication::processEvents();
+    return seen;
+}
+
+bool TestMainWindow::typeKeys(QWidget *widget, const QString &text)
+{
+    QWidget *window = widget->window();
+    if (!window->isActiveWindow()) { // as after a dialog
+        window->activateWindow();
+        if (!QTest::qWaitForWindowActive(window))
+            return false;
+    }
+    widget->setFocus();
+    if (!QTest::qWaitFor([widget] { return widget->hasFocus(); }))
+        return false;
+    if (auto *edit = qobject_cast<QLineEdit *>(widget))
+        edit->selectAll();
+    QTest::keyClicks(widget, text);
+    return true;
+}
+
+void TestMainWindow::reactivate()
+{
+    m_window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+}
+
+void TestMainWindow::showWindow(int tab)
+{
+    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(tab);
+    m_window->show();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+}
+
+void TestMainWindow::pick(QComboBox *combo, const QString &text)
+{
+    combo->setCurrentIndex(combo->findText(text));
+    emit combo->activated(combo->currentIndex());
+}
+
+void TestMainWindow::typeIn(QComboBox *combo, const QString &text)
+{
+    combo->setEditText(text);
+    emit combo->lineEdit()->editingFinished();
 }
 
 void TestMainWindow::answerNextMessageBox(QMessageBox::StandardButton button)
@@ -1190,6 +1349,526 @@ void TestMainWindow::readerPanelShowsAllText()
     }
 }
 
+void TestMainWindow::openSpoolMaterialRoundTrip()
+{
+    connectLoopback();
+    feedFirmware12();
+    fillOpenSpoolForm();
+    QCOMPARE(child<QComboBox>(u"materialCombo"_s)->currentText(), u"PLA+"_s);
+    QVERIFY(dialogDuring([this] { typeIn(child<QComboBox>(u"materialCombo"_s), u"TPU-95A"_s); },
+                         u"Use filament type TPU"_s)
+                .startsWith(u"The material TPU-95A does not fit the filament type PLA."_s));
+    QCOMPARE(child<QComboBox>(u"typeCombo"_s)->currentText(), u"TPU"_s);
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    QVERIFY(tab->payload().contains(u"\"material\":\"TPU-95A\""_s));
+    FakeClassic tag(64);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+
+    child<QComboBox>(u"materialCombo"_s)->setEditText(u"PLA"_s);
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(child<QComboBox>(u"materialCombo"_s)->currentText(), u"TPU-95A"_s);
+    QCOMPARE(child<QComboBox>(u"typeCombo"_s)->currentText(), u"TPU"_s);
+}
+
+void TestMainWindow::openSpoolTypeAndMaterialCheck()
+{
+    auto *brand = child<QComboBox>(u"brandCombo"_s);
+    auto *type = child<QComboBox>(u"typeCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    // Type above material
+    auto *form = qobject_cast<QFormLayout *>(type->parentWidget()->layout());
+    QVERIFY(form);
+    int typeRow = -1, materialRow = -1;
+    QFormLayout::ItemRole role;
+    form->getWidgetPosition(type, &typeRow, &role);
+    form->getWidgetPosition(material, &materialRow, &role);
+    QVERIFY(typeRow >= 0 && typeRow < materialRow);
+
+    // Other field empty: filled without a question
+    brand->setEditText(u"Acme"_s); // PLA+, PETG, PEEK
+    QVERIFY(dialogDuring([type] { pick(type, u"PETG"_s); }, {}).isEmpty());
+    QCOMPARE(material->currentText(), u"PETG"_s);
+
+    // Material against a set type: keep both
+    QCOMPARE(dialogDuring([material] { pick(material, u"PLA+"_s); }, u"Keep both"_s),
+             u"The material PLA+ does not fit the filament type PETG.\n\nTag readers choose "
+             "the printer profile by the filament type."_s);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QCOMPARE(material->currentText(), u"PLA+"_s);
+    QVERIFY(tab->payload().contains(u"\"type\":\"PETG\""_s));
+    QVERIFY(tab->payload().contains(u"\"material\":\"PLA+\""_s));
+    // Checked once: no second question
+    QVERIFY(dialogDuring([type] { pick(type, u"PETG"_s); }, {}).isEmpty());
+    // Type that fits: no question
+    QVERIFY(dialogDuring([type] { typeIn(type, u"PLA"_s); }, {}).isEmpty());
+
+    // Material against a set type: adjust the type
+    QVERIFY(!dialogDuring([material] { pick(material, u"PETG"_s); }, u"Use filament type PETG"_s)
+                 .isEmpty());
+    QCOMPARE(type->currentText(), u"PETG"_s);
+
+    // Type against a set material, nothing fitting in the list
+    const QString text = dialogDuring([type] { pick(type, u"ABS"_s); }, u"Use material ABS"_s);
+    QVERIFY2(text.startsWith(u"The filament type ABS does not fit the material PETG.\n\n"
+                             "SpoolmanDB lists no material of Acme that fits the filament type "
+                             "ABS."_s),
+             qPrintable(text));
+    QCOMPARE(material->currentText(), u"ABS"_s);
+    QVERIFY(logText().endsWith(u"SpoolmanDB lists no material of Acme that fits the filament type "
+                               "ABS. Material set to ABS."_s));
+    // Fitting material from the brand's list
+    QVERIFY(!dialogDuring([type] { pick(type, u"PLA"_s); }, u"Use material PLA+"_s).isEmpty());
+    QCOMPARE(material->currentText(), u"PLA+"_s);
+
+    // Same base material: no question
+    QVERIFY(dialogDuring([type] { typeIn(type, u"PLA-AERO"_s); }, {}).isEmpty());
+    QVERIFY(!dialogDuring([material] { typeIn(material, u"TPU-95A"_s); }, u"Use filament type TPU"_s)
+                 .isEmpty());
+    QCOMPARE(type->currentText(), u"TPU"_s);
+    QVERIFY(dialogDuring([type] { typeIn(type, u"TPU-AMS"_s); }, {}).isEmpty());
+    QCOMPARE(type->currentText(), u"TPU-AMS"_s);
+    // Unknown material: no question, type stays
+    QVERIFY(dialogDuring([material] { typeIn(material, u"PEEK"_s); }, {}).isEmpty());
+    QCOMPARE(type->currentText(), u"TPU-AMS"_s);
+    typeIn(type, QString());
+    typeIn(material, u"PEKK"_s);
+    QVERIFY(logText().endsWith(u"No filament type known for \"PEKK\": choose one."_s));
+    QVERIFY(type->currentText().isEmpty());
+
+    // Cleared field, then the same pick again
+    pick(type, u"PETG"_s);
+    pick(material, u"PETG"_s);
+    typeIn(material, QString());
+    QVERIFY(dialogDuring([type] { pick(type, u"PETG"_s); }, {}).isEmpty());
+    QCOMPARE(material->currentText(), u"PETG"_s);
+    typeIn(type, QString());
+    QVERIFY(dialogDuring([material] { pick(material, u"PETG"_s); }, {}).isEmpty());
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    // Cleared without leaving the field
+    material->setEditText(QString());
+    pick(type, u"PETG"_s);
+    QCOMPARE(material->currentText(), u"PETG"_s);
+    // Writing does not refill a cleared field
+    typeIn(material, QString());
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QVERIFY(material->currentText().isEmpty());
+    pick(material, u"PETG"_s);
+
+    // No brand: no list, the type name is used
+    brand->setEditText(QString());
+    QVERIFY(material->currentText().isEmpty());
+    QVERIFY(dialogDuring([type] { pick(type, u"PETG"_s); }, {}).isEmpty());
+    QCOMPARE(material->currentText(), u"PETG"_s);
+    QVERIFY(logText().endsWith(u"No brand is chosen, so there is no SpoolmanDB material list. "
+                               "Material set to PETG."_s));
+
+    // Typed without confirming, then Write
+    QVERIFY(!dialogDuring([this, type] {
+        type->setEditText(u"ABS"_s);
+        child<QPushButton>(u"openSpoolWrite"_s)->click();
+    }, u"Keep both"_s).isEmpty());
+    // Writing went on to the form check
+    QVERIFY(logText().contains(u"Brand is missing."_s));
+    QCOMPARE(material->currentText(), u"PETG"_s);
+    const qsizetype formChecks = logText().count(u"Brand is missing."_s);
+    QVERIFY(!dialogDuring([this, type] {
+        type->setEditText(u"PLA"_s);
+        child<QPushButton>(u"openSpoolWrite"_s)->click();
+    }, u"Use material PLA"_s).isEmpty());
+    QCOMPARE(material->currentText(), u"PLA"_s);
+    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
+    QCOMPARE(logText().count(u"Brand is missing."_s), formChecks);
+
+    // Reading: the tag's type wins
+    connectLoopback();
+    OpenSpoolData d;
+    d.brand = u"Acme"_s;
+    d.type = u"PETG"_s;
+    d.material = u"PLA"_s;
+    d.colorHex = u"AABBCC"_s;
+    d.minTemp = 230;
+    d.maxTemp = 250;
+    QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
+    data.resize(504, '\0');
+    QVERIFY(dialogDuring([this, &data] {
+        child<QPushButton>(u"openSpoolRead"_s)->click();
+        m_device->takeWritten();
+        m_device->feed(ntagLine("NTAG215", "E1103E00", 255, data));
+    }, {}).isEmpty());
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QVERIFY(material->currentText().isEmpty());
+    QVERIFY(logText().contains(u"The material PLA on the tag does not fit the filament type PETG; "
+                               "the form keeps the type, which printers use."_s));
+    // Fitting values stay, no question afterwards
+    d.material = u"PETG-CF"_s;
+    data = ndef::wrapTlv(openspool::toNdefMessage(d));
+    data.resize(504, '\0');
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    m_device->takeWritten();
+    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, data));
+    QCOMPARE(material->currentText(), u"PETG-CF"_s);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QVERIFY(dialogDuring([type] { emit type->lineEdit()->editingFinished(); }, {}).isEmpty());
+}
+
+void TestMainWindow::openSpoolColorCodeInput()
+{
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *size = child<QLabel>(u"payloadSize"_s);
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    fillOpenSpoolForm();
+
+    // Code in the color field moves over
+    typeIn(color, u"FF8800"_s);
+    QVERIFY(color->currentText().isEmpty());
+    QCOMPARE(hex->text(), u"FF8800"_s);
+    QVERIFY(logText().endsWith(u"\"FF8800\" is a color code; it was moved to the color code "
+                               "field."_s));
+    typeIn(color, u"#00ff88"_s);
+    QCOMPARE(hex->text(), u"00FF88"_s);
+    typeIn(color, u"#0f8"_s); // no short form
+    QCOMPARE(color->currentText(), u"#0f8"_s);
+    QCOMPARE(hex->text(), u"00FF88"_s);
+    // Names stay names
+    typeIn(color, u"Bee"_s);
+    QCOMPARE(color->currentText(), u"Bee"_s);
+    QCOMPARE(hex->text(), u"00FF88"_s);
+    color->addItem(u"C0FFEE"_s); // SpoolmanDB name wins
+    typeIn(color, u"C0FFEE"_s);
+    QCOMPARE(color->currentText(), u"C0FFEE"_s);
+    QCOMPARE(hex->text(), u"00FF88"_s);
+
+    // Invalid code stays visible
+    hex->setText(u"123"_s);
+    QVERIFY(tab->payload().contains(u"\"color_hex\":\"123\""_s));
+    QVERIFY(size->text().contains(u"Color code must have 6 hex digits (RRGGBB, e.g. FF8800)."_s));
+    hex->setText(u"#ff8800"_s);
+    QVERIFY(tab->payload().contains(u"\"color_hex\":\"FF8800\""_s));
+    QVERIFY(!size->text().contains(u"Color code"_s));
+
+    // Typed without confirming, then Write
+    color->setEditText(u"#ABCDEF"_s);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QCOMPARE(hex->text(), u"ABCDEF"_s);
+    QVERIFY(color->currentText().isEmpty());
+    QVERIFY(logText().endsWith(u"Connect to the reader first."_s));
+}
+
+void TestMainWindow::openSpoolColorAndCodeCheck()
+{
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *minTemp = child<QSpinBox>(u"minTemp"_s);
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    const auto typeHex = [hex](const QString &code) {
+        hex->setText(code);
+        emit hex->editingFinished();
+    };
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PLA+"_s);
+
+    // Empty code: filled without a question
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Basic Black"_s); }, {}).isEmpty());
+    QCOMPARE(hex->text(), u"000000"_s);
+    // Other code: keep both or adjust
+    QCOMPARE(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s),
+             u"The color code 000000 does not fit the color Basic White (FFFFFF)."_s);
+    QCOMPARE(hex->text(), u"000000"_s);
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, {}).isEmpty());
+    pick(color, u"Basic Black"_s);
+    QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic White"_s); },
+                          u"Use color code FFFFFF"_s)
+                 .isEmpty());
+    QCOMPARE(hex->text(), u"FFFFFF"_s);
+    QCOMPARE(minTemp->value(), 210);
+
+    // Own code for a list color: name a new color
+    const QString question = u"The color code 112233 does not fit the color Basic White (FFFFFF)."
+                             "\n\nName of the new color (saved as own color of Acme PLA+):"_s;
+    const QStringList asked = namesDuring([&] { typeHex(u"112233"_s); },
+                                          {u"basic black"_s, u"  "_s, u"Night"_s});
+    QCOMPARE(asked.size(), 3);
+    QCOMPARE(asked.at(0), question + u" ["_s + filamentcolors::nearestName(u"112233"_s) + u']');
+    QVERIFY(!filamentcolors::nearestName(u"112233"_s).isEmpty());
+    QVERIFY(asked.at(1).startsWith(question + u"\n\nbasic black is a SpoolmanDB color; choose "
+                                              "another name."_s));
+    QVERIFY(asked.at(2).startsWith(question + u"\n\nEnter a name."_s));
+    QCOMPARE(color->currentText(), u"Night"_s);
+    QCOMPARE(hex->text(), u"112233"_s);
+    QCOMPARE(minTemp->value(), 210); // base color temperatures stay
+    QVERIFY(tab->payload().contains(u"\"color_name\":\"Night\""_s));
+    QVERIFY(logText().endsWith(u"Color Night (112233) saved as own color of Acme PLA+."_s));
+    QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).size(), 1);
+    const int own = color->findText(u"Night"_s);
+    QVERIFY(own > 0);
+    QCOMPARE(color->itemData(own, Qt::ToolTipRole).toString(),
+             u"Own color, saved on this computer"_s);
+    QVERIFY(color->itemText(own - 1).isEmpty()); // separator
+
+    // Own colors are checked like list colors
+    QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic Black"_s); },
+                          u"Use color code 000000"_s)
+                 .isEmpty());
+    QCOMPARE(dialogDuring([this, color] { pick(color, u"Night"_s); }, u"Use color code 112233"_s),
+             u"The color code 000000 does not fit the color Night (112233)."_s);
+    QCOMPARE(hex->text(), u"112233"_s);
+    // Keep both: nothing saved
+    QCOMPARE(namesDuring([&] { typeHex(u"445566"_s); }, {QString()}).size(), 1);
+    QCOMPARE(color->currentText(), u"Night"_s);
+    QCOMPARE(hex->text(), u"445566"_s);
+    QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).first().hex, u"112233"_s);
+    // No question for invalid codes or free names
+    QVERIFY(namesDuring([&] { typeHex(u"12"_s); }, {u"X"_s}).isEmpty());
+    QVERIFY(namesDuring([&] { typeHex(u"11223344"_s); }, {u"X"_s}).isEmpty());
+    typeIn(color, u"Custom"_s);
+    QVERIFY(namesDuring([&] { typeHex(u"778899"_s); }, {u"X"_s}).isEmpty());
+    QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).size(), 1);
+
+    // Unconfirmed code: Write asks first
+    QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic White"_s); },
+                          u"Use color code FFFFFF"_s)
+                 .isEmpty());
+    hex->setText(u"FEFEFE"_s);
+    QCOMPARE(namesDuring([this] { child<QPushButton>(u"openSpoolWrite"_s)->click(); },
+                         {u"Snow"_s})
+                 .size(),
+             1);
+    QCOMPARE(color->currentText(), u"Snow"_s);
+    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
+
+    // Reading: name and code as on the tag
+    connectLoopback();
+    feedFirmware12();
+    FakeClassic tag(64);
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s)
+                .startsWith(u"The color code FEFEFE does not fit"_s));
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    hex->setText(QString());
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(color->currentText(), u"Basic White"_s);
+    QCOMPARE(hex->text(), u"FEFEFE"_s);
+    QVERIFY(logText().endsWith(u"The tag has the color code FEFEFE for Basic White; the color "
+                               "list has FFFFFF."_s));
+    // Read values count as checked
+    QVERIFY(namesDuring([&] { emit hex->editingFinished(); }, {u"X"_s}).isEmpty());
+}
+
+void TestMainWindow::openSpoolDialogsWaitForMouseRelease()
+{
+    showWindow(1);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *write = child<QPushButton>(u"openSpoolWrite"_s);
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PLA+"_s);
+    pick(color, u"Basic White"_s);
+    hex->setFocus();
+    QTRY_VERIFY(hex->hasFocus());
+    hex->selectAll();
+    QTest::keyClicks(hex, u"112233"_s);
+
+    // Focus moves on press: no dialog yet
+    QVERIFY(dialogsDuring([write] { QTest::mousePress(write, Qt::LeftButton); },
+                          {u"name:Night"_s})
+                .isEmpty());
+    QVERIFY(write->isDown());
+    const QStringList seen = dialogsDuring(
+        [write] { QTest::mouseRelease(write, Qt::LeftButton); }, {u"name:Night"_s});
+    QCOMPARE(seen.size(), 1);
+    QVERIFY(seen.first().startsWith(u"The color code 112233 does not fit the color Basic White"_s));
+    QVERIFY(!write->isDown());
+    QCOMPARE(color->currentText(), u"Night"_s);
+    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
+}
+
+void TestMainWindow::openSpoolKeyboardEntry()
+{
+    showWindow(1);
+    auto *brand = child<QComboBox>(u"brandCombo"_s);
+    auto *type = child<QComboBox>(u"typeCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *size = child<QLabel>(u"payloadSize"_s);
+    const int pause = FilamentChecks::HexPauseMs + 400;
+    QVERIFY(typeKeys(brand->lineEdit(), u"Acme"_s));
+    QTest::keyClick(brand->lineEdit(), Qt::Key_Tab);
+    QCOMPARE(brand->currentText(), u"Acme"_s);
+
+    // Material by keyboard: the type follows
+    QVERIFY(typeKeys(material->lineEdit(), u"PLA+"_s));
+    QVERIFY(dialogsDuring([material] { QTest::keyClick(material->lineEdit(), Qt::Key_Tab); }, {})
+                .isEmpty());
+    QCOMPARE(material->currentText(), u"PLA+"_s);
+    QCOMPARE(type->currentText(), u"PLA"_s);
+    // Color by keyboard: the code follows
+    QVERIFY(typeKeys(color->lineEdit(), u"Basic White"_s));
+    QVERIFY(dialogsDuring([color] { QTest::keyClick(color->lineEdit(), Qt::Key_Tab); }, {})
+                .isEmpty());
+    QCOMPARE(hex->text(), u"FFFFFF"_s);
+    QCOMPARE(child<QSpinBox>(u"minTemp"_s)->value(), 210);
+
+    // Incomplete code: no question after the pause
+    QVERIFY(typeKeys(hex, u"1122"_s));
+    QVERIFY(dialogsDuring({}, {}, pause).isEmpty());
+    // Complete code: asked after the pause, in the field
+    QStringList seen = dialogsDuring([hex] { QTest::keyClicks(hex, u"33"_s); },
+                                     {u"key:Escape"_s}, pause);
+    QCOMPARE(seen.size(), 1);
+    QVERIFY(seen.first().startsWith(u"The color code 112233 does not fit the color Basic White "
+                                    "(FFFFFF)."_s));
+    QCOMPARE(color->currentText(), u"Basic White"_s);
+    QCOMPARE(hex->text(), u"112233"_s);
+    QVERIFY(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).isEmpty());
+    QCOMPARE(m_window->focusWidget(), hex);
+    reactivate();
+    QTRY_VERIFY(hex->hasFocus());
+    // Leaving the field asks no more
+    QVERIFY(dialogsDuring([hex] { QTest::keyClick(hex, Qt::Key_Tab); }, {}, pause).isEmpty());
+
+    // Enter asks at once; Return takes the suggestion
+    QVERIFY(typeKeys(hex, u"445566"_s));
+    seen = dialogsDuring([hex] { QTest::keyClick(hex, Qt::Key_Return); }, {u"key:Return"_s});
+    QCOMPARE(seen.size(), 1);
+    const QString suggested = filamentcolors::nearestName(u"445566"_s);
+    QVERIFY(seen.first().endsWith(u" ["_s + suggested + u']'));
+    QCOMPARE(color->currentText(), suggested);
+    QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).size(), 1);
+    QVERIFY(dialogsDuring({}, {}, pause).isEmpty()); // no second question
+
+    // Eight digits: no question, the form shows why
+    QVERIFY(typeKeys(hex, u"11223344"_s));
+    QVERIFY(dialogsDuring({}, {}, pause).isEmpty());
+    QVERIFY(size->text().contains(u"Color code must have 6 hex digits"_s));
+    // A code typed as color moves over
+    QVERIFY(typeKeys(color->lineEdit(), u"#00ff88"_s));
+    QVERIFY(dialogsDuring([color] { QTest::keyClick(color->lineEdit(), Qt::Key_Tab); }, {})
+                .isEmpty());
+    QCOMPARE(hex->text(), u"00FF88"_s);
+    QVERIFY(color->currentText().isEmpty());
+}
+
+void TestMainWindow::openSpoolTypedFieldsThenMouse()
+{
+    showWindow(1);
+    auto *type = child<QComboBox>(u"typeCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *write = child<QPushButton>(u"openSpoolWrite"_s);
+    auto *read = child<QPushButton>(u"openSpoolRead"_s);
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(material, u"PLA+"_s);
+    pick(child<QComboBox>(u"colorCombo"_s), u"Basic White"_s);
+    const QString notConnected = u"Connect to the reader first."_s;
+
+    // Typed type, mouse on Write: asked after the release
+    QVERIFY(typeKeys(type->lineEdit(), u"ABS"_s));
+    QVERIFY(dialogsDuring([write] { QTest::mousePress(write, Qt::LeftButton); }, {}).isEmpty());
+    QStringList seen = dialogsDuring([write] { QTest::mouseRelease(write, Qt::LeftButton); },
+                                     {u"Keep both"_s});
+    QCOMPARE(seen.size(), 1);
+    QVERIFY(seen.first().startsWith(u"The filament type ABS does not fit the material PLA+."_s));
+    QVERIFY(!write->isDown());
+    QVERIFY(logText().endsWith(notConnected));
+    // Clicked again: straight on
+    const qsizetype count = logText().count(notConnected);
+    QVERIFY(dialogsDuring([write] { QTest::mouseClick(write, Qt::LeftButton); }, {}).isEmpty());
+    QVERIFY(!write->isDown());
+    QCOMPARE(logText().count(notConnected), count + 1);
+
+    // Typed material, mouse on Read: Read runs, then the question
+    QVERIFY(typeKeys(material->lineEdit(), u"PETG"_s));
+    seen = dialogsDuring([read] { QTest::mouseClick(read, Qt::LeftButton); }, {u"key:Escape"_s});
+    QCOMPARE(seen, QStringList{u"The material PETG does not fit the filament type ABS.\n\nTag "
+                               "readers choose the printer profile by the filament type."_s});
+    QVERIFY(!read->isDown());
+    QCOMPARE(logText().count(notConnected), count + 2);
+    QCOMPARE(type->currentText(), u"ABS"_s);
+
+    // Focus left to another tab: no question there
+    QVERIFY(typeKeys(type->lineEdit(), u"TPU"_s));
+    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
+    const QPoint diagnostics = tabs->tabBar()->tabRect(4).center();
+    seen = dialogsDuring([tabs, diagnostics] {
+        QTest::mouseClick(tabs->tabBar(), Qt::LeftButton, {}, diagnostics);
+    }, {}, 300);
+    QCOMPARE(tabs->currentIndex(), 4);
+    QVERIFY(seen.isEmpty());
+    // Writing still checks it
+    tabs->setCurrentIndex(1);
+    seen = dialogsDuring([write] { QTest::mouseClick(write, Qt::LeftButton); }, {u"Keep both"_s});
+    QCOMPARE(seen.size(), 1);
+    QVERIFY(seen.first().startsWith(u"The filament type TPU does not fit the material PETG."_s));
+}
+
+void TestMainWindow::openSpoolDeleteOwnColor()
+{
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PLA+"_s, u"Night"_s, u"112233"_s);
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PETG"_s, u"Sky"_s, u"88CCFF"_s);
+    showWindow(1);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *remove = child<QToolButton>(u"deleteColor"_s);
+    QVERIFY(!remove->isEnabled());
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(material, u"PLA+"_s);
+    QCOMPARE(color->count(), 4); // two, separator, Night
+    QVERIFY(!remove->isEnabled());
+    pick(color, u"Basic White"_s);
+    QVERIFY(!remove->isEnabled());
+    typeIn(color, u"Free"_s);
+    QVERIFY(!remove->isEnabled());
+    QVERIFY(!dialogDuring([this, color] { pick(color, u"Night"_s); }, u"Use color code 112233"_s)
+                 .isEmpty());
+    QVERIFY(remove->isEnabled());
+
+    // Cancel and Escape keep it
+    const QString question = u"Delete the own color Night (112233) of Acme PLA+ from the color "
+                             "list? The form keeps its values."_s;
+    QCOMPARE(dialogsDuring([remove] { QTest::mouseClick(remove, Qt::LeftButton); },
+                           {u"Cancel"_s}),
+             QStringList{question});
+    QCOMPARE(dialogsDuring([remove] { QTest::mouseClick(remove, Qt::LeftButton); },
+                           {u"key:Escape"_s}),
+             QStringList{question});
+    QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).size(), 1);
+    QVERIFY(color->findText(u"Night"_s) >= 0);
+    // Delete: gone from list and settings, form keeps values
+    QCOMPARE(dialogsDuring([remove] { QTest::mouseClick(remove, Qt::LeftButton); },
+                           {u"Delete"_s}),
+             QStringList{question});
+    QVERIFY(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).isEmpty());
+    QCOMPARE(color->findText(u"Night"_s), -1);
+    QCOMPARE(color->count(), 2); // no separator left
+    QCOMPARE(color->currentText(), u"Night"_s);
+    QCOMPARE(hex->text(), u"112233"_s);
+    QVERIFY(!remove->isEnabled());
+    QVERIFY(logText().endsWith(u"Own color Night deleted."_s));
+    QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PETG"_s).size(), 1);
+    // Now a free name: no questions on Write
+    QVERIFY(dialogsDuring([this] { child<QPushButton>(u"openSpoolWrite"_s)->click(); }, {})
+                .isEmpty());
+    QVERIFY(logText().endsWith(u"Connect to the reader first."_s));
+    // The other material still lists its own color
+    QVERIFY(!dialogDuring([this, material] { pick(material, u"PETG"_s); }, u"Keep both"_s)
+                 .isEmpty());
+    QVERIFY(color->findText(u"Sky"_s) > 0);
+    QVERIFY(!dialogDuring([this, color] { pick(color, u"Sky"_s); }, u"Keep both"_s).isEmpty());
+    QVERIFY(remove->isEnabled());
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Other"_s);
+    QVERIFY(!remove->isEnabled());
+}
+
 void TestMainWindow::openSpoolWriteFailuresPointToReset()
 {
     const QString hint = u"Hint: Diagnostics → Tools → Reset tag"_s;
@@ -1800,9 +2479,9 @@ void TestMainWindow::openSpoolFormFromDatabase()
     auto *weight = child<QComboBox>(u"weightCombo"_s);
     brand->setCurrentIndex(brand->findText(u"Acme"_s));
     QCOMPARE(material->count(), 3);
-    material->setCurrentIndex(material->findText(u"PLA+"_s));
+    pick(material, u"PLA+"_s);
     QCOMPARE(type->currentText(), u"PLA"_s);
-    color->setCurrentIndex(color->findText(u"Basic Black"_s));
+    pick(color, u"Basic Black"_s);
     QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"000000"_s);
     QCOMPARE(minTemp->value(), 200);
     QCOMPARE(maxTemp->value(), 220);
@@ -1822,14 +2501,16 @@ void TestMainWindow::openSpoolFormFromDatabase()
     QCOMPARE(maxTemp->value(), 210);
 
     // Ohne Temperatur in der Datenbank: Standard des Bambu-Profils
-    material->setCurrentIndex(material->findText(u"PETG"_s));
+    QVERIFY(!dialogDuring([material] { pick(material, u"PETG"_s); }, u"Use filament type PETG"_s)
+                 .isEmpty());
     color->setCurrentIndex(color->findText(u"Plain Red"_s));
     QCOMPARE(type->currentText(), u"PETG"_s);
     QCOMPARE(minTemp->value(), 220);
     QCOMPARE(maxTemp->value(), 260);
 
     // Kein Bambu-Typ bekannt
-    material->setCurrentIndex(material->findText(u"PEEK"_s));
+    typeIn(type, QString());
+    pick(material, u"PEEK"_s);
     QVERIFY(type->currentText().isEmpty());
     QVERIFY(logText().contains(u"No filament type known for \"PEEK\""_s));
     QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"Filament type is missing"_s));

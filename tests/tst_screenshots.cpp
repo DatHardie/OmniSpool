@@ -118,8 +118,10 @@ void TestScreenshots::fillOpenSpool()
     brand->setCurrentIndex(brand->findText(u"Prusament"_s));
     auto *material = child<QComboBox>(u"materialCombo"_s);
     material->setCurrentIndex(material->findText(u"PETG"_s));
+    emit material->activated(material->currentIndex()); // as a user pick
     auto *color = child<QComboBox>(u"colorCombo"_s);
     color->setCurrentIndex(qMax(0, color->findText(u"Prusa Galaxy Black"_s)));
+    emit color->activated(color->currentIndex());
     child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
     child<NtagProtectionBox>(u"protectionBox"_s)
         ->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));

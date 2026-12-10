@@ -1,11 +1,13 @@
 #include "uihelpers.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFontDatabase>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStandardItemModel>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -57,6 +59,53 @@ LogLink linked(const QString &pattern, const QString &link, const QUrl &href)
     return l;
 }
 
+bool inputFree()
+{
+    return QGuiApplication::mouseButtons() == Qt::NoButton && !QApplication::activeModalWidget()
+           && !QApplication::activePopupWidget();
+}
+
+// A dialog opened during a press eats the release
+class InputWaiter : public QObject
+{
+public:
+    InputWaiter(QObject *context, std::function<void()> run)
+        : QObject(context), m_run(std::move(run))
+    {
+        if (QGuiApplication::mouseButtons() != Qt::NoButton)
+            qApp->installEventFilter(this);
+        else
+            QTimer::singleShot(PollMs, this, &InputWaiter::tryRun);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseButtonRelease
+            && QGuiApplication::mouseButtons() == Qt::NoButton) {
+            qApp->removeEventFilter(this);
+            QTimer::singleShot(0, this, &InputWaiter::tryRun); // after the click
+        }
+        return false;
+    }
+
+private:
+    static constexpr int PollMs = 100;
+
+    void tryRun()
+    {
+        if (!inputFree()) {
+            QTimer::singleShot(PollMs, this, &InputWaiter::tryRun);
+            return;
+        }
+        const std::function<void()> run = std::move(m_run);
+        deleteLater();
+        run();
+    }
+
+    std::function<void()> m_run;
+};
+
 QUrl target(const char16_t *action)
 {
     QUrl url;
@@ -76,6 +125,14 @@ LogLink resetHint(const QString &uid)
     return linked(QCoreApplication::translate("Hints", "Hint: %1 shows what is on the tag and resets "
                                                        "it where possible."),
                   QCoreApplication::translate("Hints", "Diagnostics → Tools → Reset tag"), url);
+}
+
+void whenInputFree(QObject *context, std::function<void()> run)
+{
+    if (inputFree())
+        run();
+    else
+        new InputWaiter(context, std::move(run));
 }
 
 LogLink analysisHint()

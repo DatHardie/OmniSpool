@@ -12,6 +12,7 @@
 #include <QMap>
 #include <QWidget>
 
+class FilamentChecks;
 class FilamentDb;
 class MfcNdefJob;
 class ReaderConnection;
@@ -21,6 +22,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
+class QToolButton;
 class WriteGate;
 struct ColorEntry;
 
@@ -88,11 +90,13 @@ private:
     WriteGate *m_gate;
     Flow m_flow = Flow::Read;
     tagid::Identity m_identity;
+    FilamentChecks *m_checks;
 
     QComboBox *m_brand;
     QComboBox *m_material;
     QComboBox *m_type;
     QComboBox *m_color;
+    QToolButton *m_deleteColor;
     QLineEdit *m_hex;
     QSpinBox *m_minTemp;
     QSpinBox *m_maxTemp;

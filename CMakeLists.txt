@@ -35,6 +35,7 @@ qt_add_library(omnispool_lib STATIC
     src/core/bambudumpstore.cpp src/core/bambudumpstore.h
     src/core/commandsequence.cpp src/core/commandsequence.h
     src/core/exportcrypto.cpp src/core/exportcrypto.h
+    src/core/filamentcolors.cpp src/core/filamentcolors.h
     src/core/filamentdb.cpp src/core/filamentdb.h
     src/core/firmwareflasher.cpp src/core/firmwareflasher.h
     src/core/hardware.cpp src/core/hardware.h
@@ -61,6 +62,7 @@ qt_add_library(omnispool_lib STATIC
     src/core/tagidentity.cpp src/core/tagidentity.h
     src/ui/bambutab.cpp src/ui/bambutab.h
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
+    src/ui/filamentchecks.cpp src/ui/filamentchecks.h
     src/ui/logview.cpp src/ui/logview.h
     src/ui/ntagprotectionbox.cpp src/ui/ntagprotectionbox.h
     src/ui/openprinttagtab.cpp src/ui/openprinttagtab.h

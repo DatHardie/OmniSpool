@@ -801,6 +801,169 @@ Bleibt:
     </message>
 </context>
 <context>
+    <name>FilamentChecks</name>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="114"/>
+        <source>Own color, saved on this computer</source>
+        <translation>Eigene Farbe, auf diesem Computer gespeichert</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="146"/>
+        <source>The material %1 on the tag does not fit the filament type %2; the form keeps the type, which printers use.</source>
+        <extracomment>%1 = material, %2 = filament type</extracomment>
+        <translation>Das Material %1 auf dem Tag passt nicht zum Filamenttyp %2; das Formular behält den Typ, den die Drucker nutzen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="157"/>
+        <source>The tag has the color code %1 for %2; the color list has %3.</source>
+        <extracomment>%1 = color code, %2 = color, %3 = color code in the list</extracomment>
+        <translation>Der Tag hat den Farbcode %1 für %2; die Farbliste hat %3.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="183"/>
+        <source>The filament type %1 does not fit the material %2.</source>
+        <extracomment>%1 = filament type, %2 = material</extracomment>
+        <translation>Der Filamenttyp %1 passt nicht zum Material %2.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="186"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="223"/>
+        <source>Tag readers choose the printer profile by the filament type.</source>
+        <translation>Tag-Leser wählen das Druckerprofil nach dem Filamenttyp.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="188"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="226"/>
+        <source>Filament type and material</source>
+        <extracomment>%1 = material
+----------
+%1 = filament type</extracomment>
+        <translation>Filamenttyp und Material</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="189"/>
+        <source>Use material %1</source>
+        <translation>Material %1 verwenden</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="215"/>
+        <source>No filament type known for &quot;%1&quot;: choose one.</source>
+        <translation>Kein Filamenttyp für „%1“ bekannt: bitte einen wählen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="220"/>
+        <source>The material %1 does not fit the filament type %2.</source>
+        <extracomment>%1 = material, %2 = filament type</extracomment>
+        <translation>Das Material %1 passt nicht zum Filamenttyp %2.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="227"/>
+        <source>Use filament type %1</source>
+        <translation>Filamenttyp %1 verwenden</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="256"/>
+        <source>Color and color code</source>
+        <extracomment>%1 = color code, %2 = color, %3 = its color code</extracomment>
+        <translation>Farbe und Farbcode</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="257"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="391"/>
+        <source>The color code %1 does not fit the color %2 (%3).</source>
+        <extracomment>%1 = color code, %2 = color, %3 = its color code</extracomment>
+        <translation>Der Farbcode %1 passt nicht zur Farbe %2 (%3).</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="259"/>
+        <source>Use color code %1</source>
+        <translation>Farbcode %1 verwenden</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="299"/>
+        <source>Color %1 (%2) saved as own color of %3 %4.</source>
+        <extracomment>%1 = color name, %2 = color code, %3 = brand, %4 = material</extracomment>
+        <translation>Farbe %1 (%2) als eigene Farbe von %3 %4 gespeichert.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="322"/>
+        <source>&quot;%1&quot; is a color code; it was moved to the color code field.</source>
+        <extracomment>%1 = typed text</extracomment>
+        <translation>„%1“ ist ein Farbcode; er wurde ins Feld Farbcode übernommen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="334"/>
+        <source>Delete own color</source>
+        <extracomment>%1 = color name, %2 = color code, %3 = brand, %4 = material</extracomment>
+        <translation>Eigene Farbe löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="335"/>
+        <source>Delete the own color %1 (%2) of %3 %4 from the color list? The form keeps its values.</source>
+        <translation>Die eigene Farbe %1 (%2) von %3 %4 aus der Farbliste löschen? Das Formular behält seine Werte.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="339"/>
+        <source>Delete</source>
+        <translation>Löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="354"/>
+        <source>Own color %1 deleted.</source>
+        <extracomment>%1 = color name</extracomment>
+        <translation>Eigene Farbe %1 gelöscht.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="378"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="400"/>
+        <source>Keep both</source>
+        <translation>Beide behalten</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="395"/>
+        <source>Name of the new color (saved as own color of %1 %2):</source>
+        <extracomment>%1 = brand, %2 = material</extracomment>
+        <translation>Name der neuen Farbe (wird als eigene Farbe von %1 %2 gespeichert):</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="398"/>
+        <source>New color</source>
+        <translation>Neue Farbe</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="399"/>
+        <source>Save as own color</source>
+        <translation>Als eigene Farbe speichern</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="409"/>
+        <source>Enter a name.</source>
+        <translation>Bitte einen Namen eingeben.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="411"/>
+        <source>%1 is a SpoolmanDB color; choose another name.</source>
+        <translation>%1 ist eine SpoolmanDB-Farbe; bitte einen anderen Namen wählen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="431"/>
+        <source>%1 Material set to %2.</source>
+        <extracomment>%1 = reason, %2 = material</extracomment>
+        <translation>%1 Material auf %2 gesetzt.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="440"/>
+        <source>No brand is chosen, so there is no SpoolmanDB material list.</source>
+        <translation>Kein Hersteller gewählt, daher gibt es keine SpoolmanDB-Materialliste.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/filamentchecks.cpp" line="442"/>
+        <source>SpoolmanDB lists no material of %1 that fits the filament type %2.</source>
+        <extracomment>%1 = brand, %2 = filament type</extracomment>
+        <translation>SpoolmanDB führt kein Material von %1, das zum Filamenttyp %2 passt.</translation>
+    </message>
+</context>
+<context>
     <name>FilamentDb</name>
     <message>
         <location filename="../src/core/filamentdb.cpp" line="150"/>
@@ -844,24 +1007,24 @@ Bleibt:
 <context>
     <name>Hints</name>
     <message>
-        <location filename="../src/ui/uihelpers.cpp" line="76"/>
+        <location filename="../src/ui/uihelpers.cpp" line="125"/>
         <source>Hint: %1 shows what is on the tag and resets it where possible.</source>
         <extracomment>%1 = link to the reset</extracomment>
         <translation>Hinweis: %1 zeigt, was auf dem Tag ist, und setzt es zurück, wo das möglich ist.</translation>
     </message>
     <message>
-        <location filename="../src/ui/uihelpers.cpp" line="78"/>
+        <location filename="../src/ui/uihelpers.cpp" line="127"/>
         <source>Diagnostics → Tools → Reset tag</source>
         <translation>Diagnose → Werkzeuge → Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/ui/uihelpers.cpp" line="84"/>
+        <location filename="../src/ui/uihelpers.cpp" line="141"/>
         <source>Hint: %1 shows what is on the tag.</source>
         <extracomment>%1 = link to the analysis</extracomment>
         <translation>Hinweis: %1 zeigt, was auf dem Tag ist.</translation>
     </message>
     <message>
-        <location filename="../src/ui/uihelpers.cpp" line="85"/>
+        <location filename="../src/ui/uihelpers.cpp" line="142"/>
         <source>Diagnostics → Tag analysis → Analyse tag</source>
         <translation>Diagnose → Tag-Analyse → Tag analysieren</translation>
     </message>
@@ -1343,295 +1506,301 @@ Bleibt:
 <context>
     <name>OpenSpoolTab</name>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="77"/>
+        <location filename="../src/ui/openspooltab.cpp" line="80"/>
         <source>OpenSpool stores the filament data as JSON (NDEF record) on an NTAG215/216 tag, readable without any server. OmniSpool also writes it onto MIFARE Classic 1K/4K tags (NXP AN1304).</source>
         <translation>OpenSpool speichert die Filamentdaten als JSON (NDEF-Eintrag) auf einem NTAG215/216-Tag, lesbar ohne Server. OmniSpool schreibt sie auch auf MIFARE-Classic-1K/4K-Tags (NXP AN1304).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="84"/>
+        <location filename="../src/ui/openspooltab.cpp" line="87"/>
         <source>Filament data (pick from the database or type freely)</source>
         <translation>Filamentdaten (aus der Datenbank wählen oder frei eingeben)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="96"/>
+        <location filename="../src/ui/openspooltab.cpp" line="108"/>
         <source>e.g. FF8800 (RRGGBB)</source>
         <translation>z. B. FF8800 (RRGGBB)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="119"/>
+        <location filename="../src/ui/openspooltab.cpp" line="131"/>
         <source>Brand:</source>
         <translation>Hersteller:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="122"/>
+        <location filename="../src/ui/openspooltab.cpp" line="134"/>
         <source>Color:</source>
         <translation>Farbe:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="123"/>
+        <location filename="../src/ui/openspooltab.cpp" line="135"/>
         <source>Color code (hex):</source>
         <translation>Farbcode (Hex):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="57"/>
+        <location filename="../src/ui/openspooltab.cpp" line="60"/>
         <source>not set</source>
         <translation>nicht gesetzt</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="92"/>
+        <location filename="../src/ui/openspooltab.cpp" line="94"/>
         <source>Material type as used by Bambu Studio (OpenSpool field &quot;type&quot;).</source>
         <translation>Materialtyp wie in Bambu Studio (OpenSpool-Feld „type“).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="120"/>
+        <location filename="../src/ui/openspooltab.cpp" line="133"/>
         <source>Material (SpoolmanDB):</source>
         <translation>Material (SpoolmanDB):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="121"/>
+        <location filename="../src/ui/openspooltab.cpp" line="132"/>
         <source>Filament type:</source>
         <translation>Filamenttyp:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="124"/>
+        <location filename="../src/ui/openspooltab.cpp" line="101"/>
+        <location filename="../src/ui/openspooltab.cpp" line="102"/>
+        <source>Delete own color</source>
+        <translation>Eigene Farbe löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/openspooltab.cpp" line="136"/>
         <source>Nozzle temperature:</source>
         <translation>Düsentemperatur:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="125"/>
+        <location filename="../src/ui/openspooltab.cpp" line="137"/>
         <source>Weight in g (optional):</source>
         <translation>Gewicht in g (optional):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="126"/>
+        <location filename="../src/ui/openspooltab.cpp" line="138"/>
         <source>Diameter in mm (optional):</source>
         <translation>Durchmesser in mm (optional):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="127"/>
+        <location filename="../src/ui/openspooltab.cpp" line="139"/>
         <source>Note (optional):</source>
         <translation>Notiz (optional):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="128"/>
+        <location filename="../src/ui/openspooltab.cpp" line="140"/>
         <source>Data for the tag:</source>
         <translation>Daten für den Tag:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="137"/>
+        <location filename="../src/ui/openspooltab.cpp" line="149"/>
         <source>Write tag</source>
         <translation>Tag beschreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="139"/>
+        <location filename="../src/ui/openspooltab.cpp" line="151"/>
         <source>Read tag</source>
         <translation>Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="149"/>
+        <location filename="../src/ui/openspooltab.cpp" line="161"/>
         <source>Filament database</source>
         <translation>Filament-Datenbank</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="154"/>
+        <location filename="../src/ui/openspooltab.cpp" line="166"/>
         <source>Load SpoolmanDB from the web</source>
         <translation>SpoolmanDB aus dem Netz laden</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="189"/>
+        <location filename="../src/ui/openspooltab.cpp" line="205"/>
         <source>Loading the filament database from SpoolmanDB ...</source>
         <translation>Lade Filament-Datenbank von SpoolmanDB …</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="297"/>
-        <source>No filament type known for &quot;%1&quot;: choose one.</source>
-        <translation>Kein Filamenttyp für „%1“ bekannt: bitte auswählen.</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/openspooltab.cpp" line="381"/>
+        <location filename="../src/ui/openspooltab.cpp" line="380"/>
         <source>%1 bytes on the tag: too large for every NTAG.</source>
         <extracomment>%1 = bytes, %2 = list of tag types</extracomment>
         <translation>%1 Bytes auf dem Tag: für jeden NTAG zu groß.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="382"/>
+        <location filename="../src/ui/openspooltab.cpp" line="381"/>
         <source>%1 bytes on the tag, fits %2.</source>
         <translation>%1 Bytes auf dem Tag, passt auf %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="388"/>
+        <location filename="../src/ui/openspooltab.cpp" line="387"/>
         <source>Not loaded. Use the button to load it from the web.</source>
         <translation>Nicht geladen. Mit dem Knopf aus dem Netz laden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="391"/>
+        <location filename="../src/ui/openspooltab.cpp" line="390"/>
         <source>%1 manufacturers, as of %2
 Source: %3</source>
         <translation>%1 Hersteller, Stand %2
 Quelle: %3</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="404"/>
-        <location filename="../src/ui/openspooltab.cpp" line="472"/>
+        <location filename="../src/ui/openspooltab.cpp" line="403"/>
+        <location filename="../src/ui/openspooltab.cpp" line="476"/>
         <source>Read OpenSpool tag</source>
         <translation>OpenSpool-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="405"/>
+        <location filename="../src/ui/openspooltab.cpp" line="404"/>
         <source>Reading the NTAG ... (place the tag on the reader)</source>
         <translation>Lese den NTAG … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="419"/>
+        <location filename="../src/ui/openspooltab.cpp" line="411"/>
+        <source>A check changed the form; check it and write again.</source>
+        <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/openspooltab.cpp" line="423"/>
         <source>Choose or create a password first.</source>
         <translation>Erst ein Passwort auswählen oder anlegen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="423"/>
-        <location filename="../src/ui/openspooltab.cpp" line="754"/>
+        <location filename="../src/ui/openspooltab.cpp" line="427"/>
+        <location filename="../src/ui/openspooltab.cpp" line="758"/>
         <source>Lock tag permanently</source>
         <translation>Tag dauerhaft sperren</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="424"/>
+        <location filename="../src/ui/openspooltab.cpp" line="428"/>
         <source>After writing, the tag is locked permanently and can never be changed again. Continue?</source>
         <translation>Nach dem Schreiben wird der Tag dauerhaft gesperrt und lässt sich nie wieder ändern. Fortfahren?</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="474"/>
-        <location filename="../src/ui/openspooltab.cpp" line="737"/>
+        <location filename="../src/ui/openspooltab.cpp" line="478"/>
+        <location filename="../src/ui/openspooltab.cpp" line="741"/>
         <source>Write OpenSpool tag</source>
         <translation>OpenSpool-Tag schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="475"/>
-        <location filename="../src/ui/openspooltab.cpp" line="683"/>
-        <location filename="../src/ui/openspooltab.cpp" line="750"/>
+        <location filename="../src/ui/openspooltab.cpp" line="479"/>
+        <location filename="../src/ui/openspooltab.cpp" line="687"/>
+        <location filename="../src/ui/openspooltab.cpp" line="754"/>
         <source>Remove tag password</source>
         <translation>Tag-Passwort entfernen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="455"/>
+        <location filename="../src/ui/openspooltab.cpp" line="459"/>
         <source>Identify tag</source>
         <translation>Tag erkennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="456"/>
+        <location filename="../src/ui/openspooltab.cpp" line="460"/>
         <source>Checking the tag ... (place the tag on the reader)</source>
         <translation>Prüfe den Tag … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="490"/>
+        <location filename="../src/ui/openspooltab.cpp" line="494"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="492"/>
+        <location filename="../src/ui/openspooltab.cpp" line="496"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
         <translation>OpenSpool braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="578"/>
+        <location filename="../src/ui/openspooltab.cpp" line="582"/>
         <source>Protection: none.</source>
         <translation>Schutz: keiner.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="581"/>
+        <location filename="../src/ui/openspooltab.cpp" line="585"/>
         <source>Protection: password (key B).</source>
         <translation>Schutz: Passwort (Schlüssel B).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="584"/>
+        <location filename="../src/ui/openspooltab.cpp" line="588"/>
         <source>Protection: locked (read-only).</source>
         <translation>Schutz: gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="601"/>
+        <location filename="../src/ui/openspooltab.cpp" line="605"/>
         <source>OpenSpool data written to the MIFARE Classic tag (UID %1).</source>
         <translation>OpenSpool-Daten auf den MIFARE-Classic-Tag geschrieben (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="640"/>
+        <location filename="../src/ui/openspooltab.cpp" line="644"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="642"/>
+        <location filename="../src/ui/openspooltab.cpp" line="646"/>
         <source>OpenSpool data written (%1 bytes, UID %2).</source>
         <translation>OpenSpool-Daten geschrieben (%1 Bytes, UID %2).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="647"/>
+        <location filename="../src/ui/openspooltab.cpp" line="651"/>
         <source>Writing failed. The tag may be partly written; write it again.</source>
         <translation>Schreiben fehlgeschlagen. Der Tag ist eventuell nur teilweise beschrieben; erneut schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="614"/>
-        <location filename="../src/ui/openspooltab.cpp" line="653"/>
+        <location filename="../src/ui/openspooltab.cpp" line="618"/>
+        <location filename="../src/ui/openspooltab.cpp" line="657"/>
         <source>Tag protected with password &quot;%1&quot; (saved).</source>
         <translation>Tag mit Passwort „%1“ geschützt (gespeichert).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="617"/>
-        <location filename="../src/ui/openspooltab.cpp" line="656"/>
+        <location filename="../src/ui/openspooltab.cpp" line="621"/>
+        <location filename="../src/ui/openspooltab.cpp" line="660"/>
         <source>Tag protected with password &quot;%1&quot;. It is not saved: write it down.</source>
         <translation>Tag mit Passwort „%1“ geschützt. Es ist nicht gespeichert: bitte notieren.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="598"/>
-        <location filename="../src/ui/openspooltab.cpp" line="661"/>
+        <location filename="../src/ui/openspooltab.cpp" line="602"/>
+        <location filename="../src/ui/openspooltab.cpp" line="665"/>
         <source>Password protection removed from the tag.</source>
         <translation>Passwortschutz vom Tag entfernt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="482"/>
+        <location filename="../src/ui/openspooltab.cpp" line="486"/>
         <source>Note: this tag has a 7-byte UID. OpenSpool&apos;s firmware reads such MIFARE Classic tags only if it is built with ESPHome 2026.10.0 or newer.</source>
         <translation>Hinweis: Dieser Tag hat eine 7-Byte-UID. Die OpenSpool-Firmware liest solche MIFARE-Classic-Tags nur, wenn sie mit ESPHome 2026.10.0 oder neuer gebaut ist.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="609"/>
-        <location filename="../src/ui/openspooltab.cpp" line="664"/>
+        <location filename="../src/ui/openspooltab.cpp" line="613"/>
+        <location filename="../src/ui/openspooltab.cpp" line="668"/>
         <source>Tag locked permanently.</source>
         <translation>Tag dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="676"/>
+        <location filename="../src/ui/openspooltab.cpp" line="680"/>
         <source>The tag has no password protection.</source>
         <translation>Der Tag hat keinen Passwortschutz.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="694"/>
+        <location filename="../src/ui/openspooltab.cpp" line="698"/>
         <source>The tag is not NDEF formatted yet: writing the capability container (one-time programmable) for the %1.</source>
         <translation>Der Tag ist noch nicht NDEF-formatiert: schreibe den Capability Container (einmal programmierbar) für den %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="711"/>
+        <location filename="../src/ui/openspooltab.cpp" line="715"/>
         <source>The tag is password-protected. Choose its password and try again.</source>
         <translation>Der Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="714"/>
+        <location filename="../src/ui/openspooltab.cpp" line="718"/>
         <source>The tag is password-protected, using password &quot;%1&quot;.</source>
         <translation>Der Tag ist passwortgeschützt, verwende Passwort „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="773"/>
+        <location filename="../src/ui/openspooltab.cpp" line="777"/>
         <source>Protect tag with password</source>
         <translation>Tag mit Passwort schützen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="591"/>
-        <location filename="../src/ui/openspooltab.cpp" line="783"/>
+        <location filename="../src/ui/openspooltab.cpp" line="595"/>
+        <location filename="../src/ui/openspooltab.cpp" line="787"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
         <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="788"/>
+        <location filename="../src/ui/openspooltab.cpp" line="792"/>
         <source>No NDEF data on the tag (empty or not formatted).</source>
         <translation>Keine NDEF-Daten auf dem Tag (leer oder nicht formatiert).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="803"/>
+        <location filename="../src/ui/openspooltab.cpp" line="807"/>
         <source>OpenSpool data read: %1 %2, #%3, %4-%5 °C.</source>
         <translation>OpenSpool-Daten gelesen: %1 %2, #%3, %4–%5 °C.</translation>
     </message>
@@ -1745,13 +1914,13 @@ Quelle: %3</translation>
 <context>
     <name>Planned</name>
     <message>
-        <location filename="../src/ui/uihelpers.cpp" line="19"/>
+        <location filename="../src/ui/uihelpers.cpp" line="21"/>
         <source>%1 (planned)</source>
         <extracomment>Suffix for features that are not implemented yet</extracomment>
         <translation>%1 (geplant)</translation>
     </message>
     <message>
-        <location filename="../src/ui/uihelpers.cpp" line="26"/>
+        <location filename="../src/ui/uihelpers.cpp" line="28"/>
         <source>Not implemented yet.</source>
         <translation>Noch nicht umgesetzt.</translation>
     </message>
@@ -2808,52 +2977,52 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>openspool</name>
     <message>
-        <location filename="../src/core/openspool.cpp" line="133"/>
+        <location filename="../src/core/openspool.cpp" line="186"/>
         <source>Brand is missing.</source>
         <translation>Marke fehlt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="135"/>
+        <location filename="../src/core/openspool.cpp" line="188"/>
         <source>Filament type is missing.</source>
         <translation>Filamenttyp fehlt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="138"/>
+        <location filename="../src/core/openspool.cpp" line="191"/>
         <source>Color code must have 6 hex digits (RRGGBB, e.g. FF8800).</source>
         <translation>Der Farbcode braucht 6 Hex-Ziffern (RRGGBB, z. B. FF8800).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="140"/>
+        <location filename="../src/core/openspool.cpp" line="193"/>
         <source>Nozzle temperatures must satisfy 0 &lt; min &lt;= max &lt;= %1 °C.</source>
         <translation>Für die Düsentemperaturen muss gelten: 0 &lt; min &lt;= max &lt;= %1 °C.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="142"/>
+        <location filename="../src/core/openspool.cpp" line="195"/>
         <source>Weight must be a positive whole number (grams).</source>
         <translation>Das Gewicht muss eine positive ganze Zahl sein (Gramm).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="144"/>
+        <location filename="../src/core/openspool.cpp" line="197"/>
         <source>Diameter must be a positive number (mm).</source>
         <translation>Der Durchmesser muss eine positive Zahl sein (mm).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="178"/>
+        <location filename="../src/core/openspool.cpp" line="234"/>
         <source>No OpenSpool data (protocol field missing).</source>
         <translation>Keine OpenSpool-Daten (Feld „protocol“ fehlt).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="200"/>
+        <location filename="../src/core/openspool.cpp" line="257"/>
         <source>The NDEF message on the tag is damaged.</source>
         <translation>Die NDEF-Nachricht auf dem Tag ist beschädigt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="208"/>
+        <location filename="../src/core/openspool.cpp" line="265"/>
         <source>The JSON record on the tag is invalid.</source>
         <translation>Der JSON-Record auf dem Tag ist ungültig.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspool.cpp" line="213"/>
+        <location filename="../src/core/openspool.cpp" line="270"/>
         <source>The tag has no application/json record (not an OpenSpool tag).</source>
         <translation>Der Tag hat keinen application/json-Record (kein OpenSpool-Tag).</translation>
     </message>

@@ -181,8 +181,10 @@ Errors during writing get the same hint. The hint is a link: a click starts
 the reset of that tag (analysis, then the usual confirmation) and does
 nothing if another tag is on the reader. If the analysis shows that no
 reset is possible, the link opens the tag analysis instead. Firmware older
-than 12 cannot check tags, so OmniSpool does not write with it. Not tested
-on hardware.
+than 12 cannot check tags, so OmniSpool does not write with it. Tested
+(firmware 14, 2026-12-10): on one tag the link started the reset, which
+completed; on one MIFARE Classic 1K the check passed and the OpenSpool data
+was written and read back. Other cases are not tested on hardware.
 
 ### Spoolman
 
@@ -216,19 +218,53 @@ a real Spoolman server, a reverse proxy or HTTPS.
 
 ![OpenSpool tab](docs/screenshots/openspool.png)
 
-1. Pick **brand**, **material** and **color** from SpoolmanDB or type them.
-   OmniSpool fills in the Bambu filament **type** (e.g. `PETG`, `PA-CF`), the
-   color code and the **nozzle temperatures**; all fields can be changed.
+1. Pick **brand**, Bambu filament **type** (e.g. `PETG`, `PA-CF`),
+   **material** and **color** from SpoolmanDB or type them. OmniSpool fills
+   in the color code and the **nozzle temperatures**; all fields can be
+   changed. The color code can be typed as `FF8800` or `#ff8800`; a code
+   typed into the color field moves to the color code field. Type and
+   material are checked against each other, because readers choose the
+   printer profile by the type:
+   - Choosing one fills in the other if it is empty. The type comes from the
+     words of the material name (`PA12-CF15` → `PA-CF`, `Silk PLA` → `PLA`,
+     `PLA Aero` → `PLA-AERO`; none for unknown materials and blends such as
+     `PC+ABS`). The material comes from the brand's SpoolmanDB list: same
+     name, then a material of exactly this type, then one of the same base
+     material; if none fits, the type name, with a hint.
+   - If the other field holds another base material (e.g. `PETG` and
+     `PLA`), a dialog offers to keep both or to set a fitting value. The
+     same base material (e.g. `TPU-AMS` and `TPU-95A`) is accepted.
+
+   Color and color code are checked against each other as well:
+   - Choosing a color fills in its code if the code field is empty. If it
+     holds another code, a dialog offers to keep both or to use the color's
+     code.
+   - Changing the code of a listed color asks for the name of a new color,
+     suggesting the nearest
+     [CSS color keyword](https://www.w3.org/TR/css-color-4/#named-colors)
+     (e.g. `112233` → `midnightblue`). The question comes after a typing
+     pause of one second, on Enter or when leaving the field. The new color
+     is saved on this computer as an own color of the brand and material
+     and appears below the SpoolmanDB colors. "Keep both" saves nothing.
+     The trash button next to the color deletes the chosen own color; the
+     form keeps its values.
+   - Reading a tag keeps its color name and code; if the color list has
+     another code for that name, the log says so.
 2. The preview shows the exact JSON and its size, and which tag types it
    fits on.
 3. Choose the **write protection** and click **Write tag**.
 
 Written fields: `protocol` (`openspool`), `version` (`1.0`), `type`,
 `color_hex` (6 digits, without `#`), `brand`, `min_temp`, `max_temp`, and,
-if filled in, `color_name`, `weight` (whole grams), `diameter` (mm) and
-`note`. Values are written as strings, like the example in the OpenSpool
-specification. Known readers ignore the extra fields; the Snapmaker U1
-extended firmware also uses `weight` and `diameter`. Temperatures come from
+if filled in, `color_name`, `material` (the SpoolmanDB material, e.g.
+`TPU-95A`; Spoolman stores the same value in the filament field
+`material`), `weight` (whole grams), `diameter` (mm) and `note`. Values are
+written as strings, like the example in the OpenSpool specification. Known
+readers ignore the extra fields; the Snapmaker U1 extended firmware and
+OpenRFID also use `weight` and `diameter`. No known reader uses
+`material`; OmniSpool fills in the material field from it when reading,
+unless it does not fit the type (the form keeps the type and the log names
+both). Temperatures come from
 SpoolmanDB (a single value gives min = max); without data, a default for the
 filament type is used.
 

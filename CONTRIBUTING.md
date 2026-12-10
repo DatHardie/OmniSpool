@@ -107,6 +107,12 @@ Required for every mode that writes tags, now and in the future:
 
 Do not copy this logic into a tab.
 
+Forms with filament fields (brand, filament type, material, color, color
+code) use `FilamentChecks` (`src/ui/filamentchecks.h`) for the checks
+between these fields and `filamentcolors` for own colors. A dialog that a
+focus change can trigger goes through `ui::whenInputFree()`; opened during
+a mouse press, it would leave the clicked button pressed.
+
 Design decisions about tag formats, readers and controllers are based on the
 research notes in [docs/research/](docs/research/). Check them before such a
 decision and update them (with sources and date) when you learn something

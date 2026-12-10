@@ -4,7 +4,10 @@
 #include <QString>
 #include <QVariant>
 
+#include <functional>
+
 class QComboBox;
+class QObject;
 class QPlainTextEdit;
 class QPushButton;
 class QWidget;
@@ -34,6 +37,8 @@ QPlainTextEdit *outputView(QWidget *parent);
 LogLink resetHint(const QString &uid);
 // Log after a tag that cannot be read or reset
 LogLink analysisHint();
+// Runs now, or after mouse release and dialogs
+void whenInputFree(QObject *context, std::function<void()> run);
 
 } // namespace ui
 
