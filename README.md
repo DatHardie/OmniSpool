@@ -36,11 +36,11 @@ Each tag system has its own tab:
 | **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
-| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning and the AMS check of clones implemented, not tested |
+| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
 | **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
-2026-12-03, firmware 12 on 2026-12-04, firmware 14 flashed from the app on 2026-12-10). Everything else is covered by automated tests against a
+2026-12-03, firmware 12 on 2026-12-04, firmware 14 on 2026-12-10). Everything else is covered by automated tests against a
 simulated reader or server only (see [Tests](#tests)).
 
 The filament choices come from the open
@@ -73,7 +73,7 @@ the tag on the reader.
 | Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target | ☑️ tag info |
 | Magic UFUID / USCUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, sealed after writing | ☑️ tag info |
 | Magic FUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target, UID only once | ☑️ tag info |
-| Magic Gen 2 / CUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ☑️ clone target with warning² | ☑️ tag info |
+| Magic Gen 2 / CUID (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ✅ clone target with warning² (one card) | ☑️ tag info |
 | Magic Gen 1a/1b (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ❌ the AMS rejects them³ | ☑️ tag info |
 | Magic Gen 3, GDM | ☑️ UID | ☑️ as MIFARE Classic¹ | ⏳ not implemented | ☑️ tag info |
 | MIFARE Ultralight, other Type 2 tags | ☑️ UID | ⏳ | ❌ | ☑️ tag info |
@@ -281,7 +281,12 @@ a clone onto a magic card is **not tested**.
   the dump index and kept when the database is updated. They
   join the collection's entry with the same variant ID (block 1), else the
   one with the same name and color; without a match the entry is named
-  after the color code (e.g. *PETG HF / #000000FF*).
+  after the color code (e.g. *PETG HF / #000000FF*). A tag never returns
+  key A, so it reads as `00`; OmniSpool derives it from the UID like the
+  firmware and stores it, as in the collection dumps. Without it a clone
+  of an own scan would carry key A `000000000000`. Dumps loaded with a
+  zero key A (older own scans, 2 incomplete collection dumps) are
+  completed the same way. Checked against all 9536 collection dumps.
 - **Write clone to magic card** takes one random dump of the selected
   filament/color (e.g. one of 446 for *PLA Basic / Black*) and writes it
   completely, including UID and keys, onto a magic card. With firmware 12
@@ -300,15 +305,19 @@ a clone onto a magic card is **not tested**.
   Gen 2 card. The cloning guide in queengooborg's fork of the RFID Tag Guide
   ([docs/WriteTags.md](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide/blob/ea8c0b86669a6b8b7bc0dded7e39db94e91e8ea5/docs/WriteTags.md))
   reports Gen 4, FUID and UFUID as working with the AMS; that is their
-  report, and OmniSpool's UFUID sealing follows it. Writing onto a real magic
-  card is **not tested** by us.
+  report, and OmniSpool's UFUID sealing follows it. Tested by us on one new
+  Gen 2/CUID card (firmware 14, 2026-12-10): the clone reads back like the
+  dump (all data blocks, key A, access bits; key B is not readable). Other
+  magic cards **not tested**.
 - **Check AMS safety** (firmware 14, also run after every successful clone)
   tests whether block 0 of the card on the reader accepts writes with key A
   or key B of the loaded dump. The firmware sends only the first half of the
   write command and switches the field off, so nothing is written. A card
   that accepts writes gets a warning: the AMS overwrites block 0 of such
   cards (issue #41). Errors and unreadable answers never count as safe.
-  **Not tested** on hardware.
+  Tested on that CUID card after cloning: block 0 accepted writes with key
+  A, the warning was shown, and block 0 was unchanged afterwards. The result
+  "refuses writes" is **not tested** on hardware.
 
 **Original tags and finished clones cannot be written.** Their sector
 trailers carry the access bytes `87 87 87` ("read with key A/B, write

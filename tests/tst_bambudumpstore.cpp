@@ -1,6 +1,7 @@
 #include "core/bambudumpstore.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
 #include <QTemporaryDir>
@@ -28,6 +29,11 @@ private slots:
     void scanWithoutMaterialIsNotIndexed();
     void scanWithoutNameUsesPlaceholder();
     void rejectsInvalidScan();
+    void derivesKeyA();
+    void derivedKeysMatchCollection();
+    void addDerivedKeysFillsOnlyZeros();
+    void addDerivedKeysRejectsInvalid();
+    void readDumpAddsKeys();
 
 private:
     static QJsonArray blocks(const char *material, const char *name, const char *rgba,
@@ -176,7 +182,10 @@ void TestBambuDumpStore::savesScanUnderCollectionKey()
     QVERIFY(reloaded.load());
     QCOMPARE(reloaded.totalDumps(), 4);
     QCOMPARE(reloaded.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);
-    QCOMPARE(reloaded.readDump(u"C0FFEE01"_s).data, scan.data);
+    // Loading adds the derived key A
+    BambuDump expected = scan;
+    QCOMPARE(expected.addDerivedKeys(), 16);
+    QCOMPARE(reloaded.readDump(u"C0FFEE01"_s).data, expected.data);
 }
 
 void TestBambuDumpStore::scanFallsBackToColorCode()
@@ -277,6 +286,88 @@ void TestBambuDumpStore::rejectsInvalidScan()
     shortBlocks.removeLast();
     QVERIFY(!store.saveScan(BambuDump::fromJsonBlocks(u"C0FFEE04"_s, shortBlocks)));
     QCOMPARE(store.totalDumps(), 3);
+}
+
+// Vector from the shipped dump 000AF845.json
+void TestBambuDumpStore::derivesKeyA()
+{
+    const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex("000AF845"));
+    QCOMPARE(keys.size(), 16);
+    QCOMPARE(keys.at(0), QByteArray::fromHex("5CD3F9B4DAC7"));
+    QCOMPARE(keys.at(1), QByteArray::fromHex("97DFA622295E"));
+    QCOMPARE(keys.at(15), QByteArray::fromHex("9F97F53CE15D"));
+    QVERIFY(BambuDump::deriveKeysA(QByteArray()).isEmpty());
+}
+
+// Every non-zero key A of the collection
+void TestBambuDumpStore::derivedKeysMatchCollection()
+{
+    QDirIterator it(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps"), {u"*.json"_s}, QDir::Files);
+    int dumps = 0;
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (path.endsWith(u"index.json"_s))
+            continue;
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        const BambuDump original = BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
+                                                             o.value(u"blocks").toArray());
+        QVERIFY2(original.isValid(), qPrintable(path));
+        BambuDump filled = original;
+        filled.addDerivedKeys();
+        const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex(original.uid.toLatin1()));
+        for (int sector = 0; sector < 16; ++sector) {
+            const qsizetype at = qsizetype(sector * 4 + 3) * BambuDump::BlockSize;
+            QVERIFY2(filled.data.mid(at, 6) == keys.at(sector),
+                     qPrintable(u"%1 sector %2"_s.arg(original.uid).arg(sector)));
+            // Only key A of trailers may change
+            QCOMPARE(filled.data.mid(at + 6, 10), original.data.mid(at + 6, 10));
+            if (original.data.mid(at, 6) != QByteArray(6, '\0'))
+                QCOMPARE(filled.data.mid(at, 6), original.data.mid(at, 6));
+        }
+        QCOMPARE(filled.data.size(), original.data.size());
+        ++dumps;
+    }
+    const QDir dir(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps"));
+    QCOMPARE(dumps, int(dir.entryList({u"*.json"_s}, QDir::Files).size()) - 1);
+    QVERIFY(dumps > 0);
+}
+
+void TestBambuDumpStore::addDerivedKeysFillsOnlyZeros()
+{
+    BambuDump dump = BambuDump::fromJsonBlocks(u"000AF845"_s, blocks("PLA", "PLA Basic", "000000FF"));
+    const QByteArray own = QByteArray::fromHex("112233445566");
+    dump.data.replace(7 * 16, 6, own); // sector 1: own key
+    QCOMPARE(dump.addDerivedKeys(), 15);
+    QCOMPARE(dump.data.mid(3 * 16, 6), QByteArray::fromHex("5CD3F9B4DAC7"));
+    QCOMPARE(dump.data.mid(7 * 16, 6), own);
+    QCOMPARE(dump.data.mid(3 * 16 + 6, 10), QByteArray(10, '\0'));
+    QCOMPARE(dump.addDerivedKeys(), 0);
+}
+
+void TestBambuDumpStore::addDerivedKeysRejectsInvalid()
+{
+    for (const QString &uid : {u"U1"_s, u"ZZ"_s, u"0A0B0C0"_s, u"0A 0B"_s}) {
+        BambuDump dump = BambuDump::fromJsonBlocks(uid, blocks("PLA", "PLA Basic", "000000FF"));
+        const QByteArray before = dump.data;
+        QCOMPARE(dump.addDerivedKeys(), 0);
+        QCOMPARE(dump.data, before);
+    }
+    BambuDump empty;
+    QCOMPARE(empty.addDerivedKeys(), 0);
+    QVERIFY(empty.data.isEmpty());
+}
+
+void TestBambuDumpStore::readDumpAddsKeys()
+{
+    writeJson(QDir(m_dir).filePath(u"000AF845.json"_s),
+              QJsonObject{{u"uid"_s, u"000AF845"_s},
+                          {u"blocks"_s, blocks("PLA", "PLA Basic", "000000FF")}});
+    const BambuDump dump = BambuDumpStore(m_dir).readDump(u"000AF845"_s);
+    QVERIFY(dump.isValid());
+    QCOMPARE(dump.data.mid(3 * 16, 6), QByteArray::fromHex("5CD3F9B4DAC7"));
+    QCOMPARE(dump.data.mid(63 * 16, 6), QByteArray::fromHex("9F97F53CE15D"));
 }
 
 QTEST_GUILESS_MAIN(TestBambuDumpStore)

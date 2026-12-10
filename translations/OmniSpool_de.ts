@@ -47,7 +47,7 @@
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="108"/>
-        <location filename="../src/ui/bambutab.cpp" line="480"/>
+        <location filename="../src/ui/bambutab.cpp" line="485"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
@@ -103,13 +103,13 @@
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="245"/>
-        <location filename="../src/ui/bambutab.cpp" line="447"/>
+        <location filename="../src/ui/bambutab.cpp" line="452"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="249"/>
-        <location filename="../src/ui/bambutab.cpp" line="451"/>
+        <location filename="../src/ui/bambutab.cpp" line="456"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
@@ -293,52 +293,57 @@ Schreiben und versiegeln?</translation>
         <translation>Unerwartete Bambu-Antwort (Blockdaten).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="435"/>
+        <location filename="../src/ui/bambutab.cpp" line="433"/>
+        <source>Key A derived from the UID for %1 of 16 sectors (not readable from the tag).</source>
+        <translation>Schlüssel A für %1 von 16 Sektoren aus der UID abgeleitet (vom Tag nicht lesbar).</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/bambutab.cpp" line="440"/>
         <source>Dump could not be saved in %1.</source>
         <translation>Dump konnte nicht in %1 gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="438"/>
+        <location filename="../src/ui/bambutab.cpp" line="443"/>
         <source>Dump saved: %1</source>
         <translation>Dump gespeichert: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="456"/>
+        <location filename="../src/ui/bambutab.cpp" line="461"/>
         <source>No dump loaded: the AMS check uses the keys of the cloned dump.</source>
         <translation>Kein Dump geladen: Die AMS-Prüfung nutzt die Schlüssel des geklonten Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="460"/>
+        <location filename="../src/ui/bambutab.cpp" line="465"/>
         <source>AMS check skipped: the reader firmware cannot test block 0 (firmware 14 and newer can).</source>
         <translation>AMS-Prüfung übersprungen: Die Reader-Firmware kann Block 0 nicht prüfen (ab Firmware 14 möglich).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="464"/>
+        <location filename="../src/ui/bambutab.cpp" line="469"/>
         <source>Checking whether the AMS can overwrite block 0 of UID %1 ...</source>
         <translation>Prüfe, ob das AMS Block 0 von UID %1 überschreiben kann ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="487"/>
+        <location filename="../src/ui/bambutab.cpp" line="492"/>
         <source>AMS check without result (key %1); the card was not changed.</source>
         <translation>AMS-Prüfung ohne Ergebnis (Schlüssel %1); die Karte wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="492"/>
+        <location filename="../src/ui/bambutab.cpp" line="497"/>
         <source>Block 0 accepts writes with key %1. The AMS overwrites block 0 of such cards and makes them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card into the AMS.</source>
         <translation>Block 0 ist mit Schlüssel %1 beschreibbar. Das AMS überschreibt Block 0 solcher Karten und macht sie unbrauchbar (Bambu Research Group RFID Tag Guide, Issue #41). Diese Karte nicht ins AMS legen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="496"/>
+        <location filename="../src/ui/bambutab.cpp" line="501"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="497"/>
+        <location filename="../src/ui/bambutab.cpp" line="502"/>
         <source>AMS check</source>
         <translation>AMS-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="504"/>
+        <location filename="../src/ui/bambutab.cpp" line="509"/>
         <source>OK: block 0 refuses writes with key A and key B. Cards like this survive the AMS (RFID Tag Guide, issue #41).</source>
         <translation>OK: Block 0 verweigert das Schreiben mit Schlüssel A und Schlüssel B. Solche Karten übersteht das AMS (RFID Tag Guide, Issue #41).</translation>
     </message>

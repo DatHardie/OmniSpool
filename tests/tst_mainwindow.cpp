@@ -774,7 +774,7 @@ void TestMainWindow::bambuAmsCheckButton()
     QVERIFY(logText().contains(u"No dump loaded"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
-    // Read tag: trailer keys come back as 00
+    // Read tag: key A derived, key B as read
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     const QJsonObject read = sent();
     QCOMPARE(read.value(u"cmd"_s).toString(), u"bamburead"_s);
@@ -782,7 +782,10 @@ void TestMainWindow::bambuAmsCheckButton()
                  {u"blocks"_s, blocks("PLA", "PLA Basic")}});
     QTest::mouseClick(check, Qt::LeftButton);
     const QJsonObject probe = sent();
-    QCOMPARE(probe.value(u"key"_s).toString(), u"000000000000"_s);
+    QCOMPARE(probe.value(u"key"_s).toString(),
+             QString::fromLatin1(BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0)
+                                     .toHex()
+                                     .toUpper()));
     QCOMPARE(probe.value(u"uid"_s).toString(), u"C0FFEE01"_s);
     reply(probe, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
                   {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
@@ -1041,6 +1044,15 @@ void TestMainWindow::bambuReadSavesDump()
                                {u"blocks"_s, blocks("PETG", "PETG HF")}};
     m_device->feed(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
     QVERIFY(QFile::exists(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s)));
+    // Saved with the derived key A
+    QVERIFY(logText().contains(u"Key A derived from the UID for 16 of 16 sectors"_s));
+    const QByteArray keyA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0);
+    QCOMPARE(BambuDumpStore(m_dumpDir).readDump(u"C0FFEE01"_s).data.mid(3 * 16, 6), keyA);
+    QFile saved(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s));
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(saved.readAll()).object().value(u"blocks"_s).toArray().at(3)
+                 .toString().left(12),
+             QString::fromLatin1(keyA.toHex().toUpper()));
     QVERIFY(logText().contains(u"Dump saved:"_s));
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     QVERIFY(material->findText(u"PETG"_s) >= 0);

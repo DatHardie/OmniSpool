@@ -169,10 +169,10 @@ Source of this version: https://github.com/espressif/esptool/tree/v5.7.0
 
 ## Bambu key derivation
 
-The firmware derives Bambu Lab tag keys with HKDF-SHA256 as documented by the
+The firmware and the app derive Bambu Lab tag keys with HKDF-SHA256 as documented by the
 [Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)
-(`deriveKeys.py`). OmniSpool contains its own SHA-256/HMAC/HKDF
-implementation; only the publicly documented parameters (master key, info
+(`deriveKeys.py`). The firmware contains its own SHA-256/HMAC/HKDF
+implementation, the app uses Qt's HMAC-SHA256 with its own HKDF; only the publicly documented parameters (master key, info
 string) are used, no code was copied. That repository has no license.
 
 ## NXP NTAG213/215/216

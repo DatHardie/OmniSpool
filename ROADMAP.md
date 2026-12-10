@@ -53,16 +53,20 @@ covered by automated tests against a simulated reader or server only.
 - **Bambu Lab**: read original tags (UID-derived keys), dump database with
   9536 original dumps; clone onto magic cards by card type: Gen 4 GTU
   (backdoor write), UFUID (backdoor write, then sealing), FUID, Gen 2/CUID
-  (with a warning that the AMS can make them unusable); Gen 1 refused. Each
-  clone is read back with the Bambu keys. Tested (firmware 12, 2026-12-04):
-  `bamburead` on one original tag. Tested in the Bambu tab: one original
-  tag read, dump saved and kept after a restart. Not tested: cloning onto
-  magic cards. Firmware 13 reselects the card before each key fallback, so a
-  blank CUID no longer stops at sector 0 (found on hardware 2026-12-10); the
-  clone result itself is not yet verified. Firmware 14 (protocol 5) adds
-  `mfcwprobe`: after each clone and with *Check AMS safety* the app tests,
-  without writing, whether block 0 still accepts writes (issue #41);
-  implemented, not tested on hardware.
+  (with a warning that the AMS can make them unusable); Gen 1 refused. Gen 4
+  and UFUID clones are read back with the Bambu keys. Tested (firmware 12,
+  2026-12-04): `bamburead` on one original tag. Tested in the Bambu tab: one
+  original tag read, dump saved and kept after a restart. Firmware 13
+  reselects the card before each key fallback, so a blank CUID no longer
+  stops at sector 0 (found on hardware 2026-12-10). Firmware 14 (protocol 5)
+  adds `mfcwprobe`: after each clone and with *Check AMS safety* the app
+  tests, without writing, whether block 0 still accepts writes (issue #41).
+  Tested (firmware 14, 2026-12-10) on one new Gen 2/CUID card: clone written
+  and read back like the dump (key B is not readable); the AMS check found
+  block 0 writable with key A and warned, block 0 stayed unchanged. Not
+  tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
+  UID (a tag never returns it); before, a clone of an own scan carried key A
+  `000000000000`. Checked against all 9536 collection dumps.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.

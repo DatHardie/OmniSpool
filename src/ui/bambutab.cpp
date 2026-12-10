@@ -421,13 +421,18 @@ void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &resp
     if (actionId != ActionRead || status != proto::str(SP_ST_BAMBU))
         return;
 
-    const BambuDump dump = BambuDump::fromJsonBlocks(
+    BambuDump dump = BambuDump::fromJsonBlocks(
         response.value(proto::str(SP_KEY_UID)).toString(),
         response.value(proto::str(SP_KEY_BLOCKS)).toArray());
     if (!dump.isValid()) {
         emit logMessage(tr("Unexpected Bambu response (block data)."));
         return;
     }
+    // Key A reads back as 00
+    if (const int filled = dump.addDerivedKeys(); filled > 0)
+        emit logMessage(tr("Key A derived from the UID for %1 of 16 sectors (not readable "
+                           "from the tag).")
+                            .arg(filled));
     m_dump = dump;
     showDump();
     QString path;

@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QMessageAuthenticationCode>
 
 using namespace Qt::StringLiterals;
 
@@ -47,6 +48,48 @@ QString printable(const QByteArray &bytes)
 bool BambuDump::isValid() const
 {
     return !uid.isEmpty() && data.size() == BlockCount * BlockSize;
+}
+
+// HKDF-SHA256 (RFC 5869) as RFID Tag Guide deriveKeys.py
+QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
+{
+    static const unsigned char master[16] = {0x9a, 0x75, 0x9c, 0xf2, 0xc4, 0xf7, 0xca, 0xff,
+                                             0x22, 0x2c, 0xb9, 0x76, 0x9b, 0x41, 0xbc, 0x96};
+    if (uid.isEmpty())
+        return {};
+    const QByteArray salt(reinterpret_cast<const char *>(master), sizeof(master));
+    const QByteArray prk = QMessageAuthenticationCode::hash(uid, salt, QCryptographicHash::Sha256);
+    const QByteArray info("RFID-A\0", 7);
+    QByteArray out;
+    QByteArray t;
+    for (int counter = 1; out.size() < 16 * 6; ++counter) {
+        t = QMessageAuthenticationCode::hash(t + info + QByteArray(1, char(counter)), prk,
+                                             QCryptographicHash::Sha256);
+        out += t;
+    }
+    QList<QByteArray> keys;
+    for (int i = 0; i < 16; ++i)
+        keys.append(out.mid(i * 6, 6));
+    return keys;
+}
+
+// Key A never reads back: fill zeros
+int BambuDump::addDerivedKeys()
+{
+    const QByteArray hex = uid.toLatin1();
+    const QByteArray bytes = QByteArray::fromHex(hex);
+    if (!isValid() || bytes.isEmpty() || bytes.toHex().compare(hex, Qt::CaseInsensitive) != 0)
+        return 0;
+    const QList<QByteArray> keys = deriveKeysA(bytes);
+    int filled = 0;
+    for (int sector = 0; sector < 16; ++sector) {
+        const qsizetype at = qsizetype(sector * 4 + 3) * BlockSize;
+        if (data.mid(at, 6) != QByteArray(6, '\0'))
+            continue;
+        data.replace(at, 6, keys.at(sector));
+        ++filled;
+    }
+    return filled;
 }
 
 QString BambuDump::text(int block) const
@@ -179,7 +222,10 @@ QString BambuDumpStore::collectionDate() const
 BambuDump BambuDumpStore::readDump(const QString &uid) const
 {
     const QJsonObject o = readJsonObject(QDir(m_dir).filePath(uid + u".json"_s));
-    return BambuDump::fromJsonBlocks(o.value(u"uid").toString(), o.value(u"blocks").toArray());
+    BambuDump dump = BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
+                                               o.value(u"blocks").toArray());
+    dump.addDerivedKeys();
+    return dump;
 }
 
 bool BambuDumpStore::saveScan(const BambuDump &dump, QString *path)

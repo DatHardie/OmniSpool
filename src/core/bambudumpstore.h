@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
 #include <QStringList>
 
@@ -25,8 +26,10 @@ struct BambuDump
     QString colorRgba() const;
     QJsonArray toJsonBlocks() const;
     QString toHex() const;
+    int addDerivedKeys();
 
     static BambuDump fromJsonBlocks(const QString &uid, const QJsonArray &blocks);
+    static QList<QByteArray> deriveKeysA(const QByteArray &uid);
 };
 
 // Dump-Ordner mit index.json (Format siehe tools/parsers/bambu.py)

@@ -15,6 +15,8 @@ endfunction()
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
 omnispool_add_test(tst_bambudumpstore)
+# Key derivation checked against the shipped dumps
+target_compile_definitions(tst_bambudumpstore PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
 omnispool_add_test(tst_openspool)
 omnispool_add_test(tst_passwordstore)
 omnispool_add_test(tst_keychain)
