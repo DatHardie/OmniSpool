@@ -53,11 +53,9 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     m_resetJob = new TagResetJob(m_connection, this);
     connect(m_resetJob, &TagResetJob::finished, this, &DiagnosticsTab::onResetFinished);
 
-    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
-                               m_reset})
-            b->setEnabled(!busy);
-    });
+    for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
+                           m_reset})
+        ui::needsReader(b, m_connection);
     connect(m_connection, &ReaderConnection::actionFinished,
             this, &DiagnosticsTab::onActionFinished);
     connect(m_connection, &ReaderConnection::lineSent, this, [this](const QByteArray &line) {

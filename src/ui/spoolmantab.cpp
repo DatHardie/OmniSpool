@@ -2,6 +2,7 @@
 
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "uihelpers.h"
 
 #include <QCheckBox>
 #include <QColor>
@@ -134,6 +135,8 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_find, &QPushButton::clicked, this, [this] { readUid(ActionFind); });
     connect(m_client, &SpoolmanClient::logMessage, this, &SpoolmanTab::logMessage);
     connect(m_connection, &ReaderConnection::busyChanged, this, &SpoolmanTab::updateButtons);
+    connect(m_connection, &ReaderConnection::connectionChanged, this, &SpoolmanTab::updateButtons);
+    updateButtons();
     connect(m_connection, &ReaderConnection::actionFinished, this,
             &SpoolmanTab::onActionFinished);
 }
@@ -279,8 +282,8 @@ void SpoolmanTab::updateButtons()
                                                         m_link, m_unlink}) {
         w->setEnabled(!m_netBusy);
     }
-    m_readUid->setEnabled(!m_connection->isBusy());
-    m_find->setEnabled(!m_connection->isBusy() && !m_netBusy);
+    m_readUid->setEnabled(ui::readerFree(m_connection));
+    m_find->setEnabled(ui::readerFree(m_connection) && !m_netBusy);
 }
 
 void SpoolmanTab::testConnection()

@@ -9,6 +9,7 @@
 class QComboBox;
 class QObject;
 class QPlainTextEdit;
+class ReaderConnection;
 class QPushButton;
 class QWidget;
 
@@ -39,6 +40,10 @@ LogLink resetHint(const QString &uid);
 LogLink analysisHint();
 // Runs now, or after mouse release and dialogs
 void whenInputFree(QObject *context, std::function<void()> run);
+// Connected and no action running
+bool readerFree(const ReaderConnection *connection);
+// Enabled only while readerFree()
+void needsReader(QWidget *widget, ReaderConnection *connection);
 
 } // namespace ui
 

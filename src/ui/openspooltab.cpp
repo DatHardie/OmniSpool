@@ -189,10 +189,9 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     connect(m_protection, &NtagProtectionBox::removeProtectionRequested, this,
             &OpenSpoolTab::removeProtection);
     connect(m_protection, &NtagProtectionBox::logMessage, this, &OpenSpoolTab::logMessage);
-    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        m_write->setEnabled(!busy);
-        m_read->setEnabled(!busy);
-    });
+    // Remove would reset a running write
+    for (QPushButton *b : {m_write, m_read, m_protection->removeButton()})
+        ui::needsReader(b, m_connection);
     connect(m_connection, &ReaderConnection::actionFinished, this,
             &OpenSpoolTab::onActionFinished);
     m_mfc = new MfcNdefJob(m_connection, this);

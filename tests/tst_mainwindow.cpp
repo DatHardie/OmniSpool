@@ -41,6 +41,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -106,7 +107,8 @@ private slots:
     void openSpoolKeyboardEntry();
     void openSpoolTypedFieldsThenMouse();
     void openSpoolDeleteOwnColor();
-
+    void buttonsWithoutReader();
+    void disconnectDuringActions();
     void readerPanelShowsAllText();
     void openSpoolWriteFailuresPointToReset();
     void logLinksStartResetAndAnalysis();
@@ -179,11 +181,18 @@ private:
                                      int waitMs = 0);
     // Shown and active, like for a user
     void showWindow(int tab);
-
+    // Connected reader with firmware 12, idle
+    void connectReader();
+    // Ends the running tag action: no tag
+    void noTag();
+    // Buttons that send reader commands
+    static QStringList readerActions();
     // Focus, select all, type keys
     static bool typeKeys(QWidget *widget, const QString &text);
     // Window manager's job after a dialog
     void reactivate();
+    // Shows the stack and tab pages holding widget
+    static void reveal(QWidget *widget);
     // Like the user: pick from the list, or type and confirm
     static void pick(QComboBox *combo, const QString &text);
     static void typeIn(QComboBox *combo, const QString &text);
@@ -570,10 +579,44 @@ bool TestMainWindow::typeKeys(QWidget *widget, const QString &text)
     return true;
 }
 
+void TestMainWindow::connectReader()
+{
+    connectLoopback();
+    feedFirmware12();
+    m_device->takeWritten();
+}
+
+void TestMainWindow::noTag()
+{
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
+                   {u"message"_s, u"No tag detected"_s}});
+}
+
+QStringList TestMainWindow::readerActions()
+{
+    return {u"openSpoolWrite"_s, u"openSpoolRead"_s, u"removeProtection"_s, u"bambuRead"_s,
+            u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanReadUid"_s, u"spoolmanFind"_s,
+            u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
+            u"resetTagButton"_s, u"pingButton"_s, u"kdfButton"_s, u"consoleSend"_s};
+}
+
 void TestMainWindow::reactivate()
 {
     m_window->activateWindow();
     QVERIFY(QTest::qWaitForWindowActive(m_window));
+}
+
+void TestMainWindow::reveal(QWidget *widget)
+{
+    for (QWidget *w = widget; w && w->parentWidget(); w = w->parentWidget()) {
+        auto *stack = qobject_cast<QStackedWidget *>(w->parentWidget());
+        if (!stack)
+            continue;
+        if (auto *tabs = qobject_cast<QTabWidget *>(stack->parentWidget()))
+            tabs->setCurrentWidget(w);
+        else
+            stack->setCurrentWidget(w);
+    }
 }
 
 void TestMainWindow::showWindow(int tab)
@@ -753,6 +796,9 @@ void TestMainWindow::plannedButtonsDisabled()
     auto *flash = child<QPushButton>(u"flashButton"_s);
     QVERIFY(flash->isEnabled());
     QCOMPARE(flash->text(), u"Flash firmware"_s);
+    // Not planned, only waiting for a reader
+    QVERIFY(!child<QPushButton>(u"openSpoolWrite"_s)->isEnabled());
+    connectLoopback();
     QVERIFY(child<QPushButton>(u"openSpoolWrite"_s)->isEnabled());
     QVERIFY(child<QPushButton>(u"openSpoolRead"_s)->isEnabled());
 }
@@ -777,9 +823,7 @@ void TestMainWindow::busyDisablesActions()
 {
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
-    const QStringList actions{u"scanButton"_s, u"pingButton"_s, u"kdfButton"_s,
-                              u"bambuRead"_s, u"bambuClone"_s, u"resetTagButton"_s,
-                              u"analyseButton"_s};
+    const QStringList actions = readerActions();
     for (const QString &name : actions)
         QVERIFY2(!child<QPushButton>(name)->isEnabled(), qPrintable(name));
     m_device->feed(R"({"status":"ok","device":"D","fw":9})" "\n");
@@ -789,8 +833,7 @@ void TestMainWindow::busyDisablesActions()
 
 void TestMainWindow::sectorScanOutput()
 {
-    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
-    QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    QVERIFY(!child<QPushButton>(u"scanButton"_s)->isEnabled()); // needs a reader
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"scan","id":1})" "\n"));
@@ -859,8 +902,7 @@ void TestMainWindow::bambuCloneFlow()
     variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
     QCOMPARE(child<QLabel>(u"bambuCount"_s)->text(), u"2 dumps"_s);
 
-    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    QVERIFY(!child<QPushButton>(u"bambuClone"_s)->isEnabled()); // needs a reader
     // Old firmware: no check, no write
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -1094,8 +1136,7 @@ void TestMainWindow::bambuAmsCheckAfterClone()
 void TestMainWindow::bambuAmsCheckButton()
 {
     auto *check = child<QPushButton>(u"bambuAmsCheck"_s);
-    QTest::mouseClick(check, Qt::LeftButton);
-    QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    QVERIFY(!check->isEnabled()); // needs a reader
     connectLoopback();
     feedFirmware14();
     QTest::mouseClick(check, Qt::LeftButton);
@@ -1468,6 +1509,7 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
                                "Material set to PETG."_s));
 
     // Typed without confirming, then Write
+    connectLoopback();
     QVERIFY(!dialogDuring([this, type] {
         type->setEditText(u"ABS"_s);
         child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -1485,7 +1527,6 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
     QCOMPARE(logText().count(u"Brand is missing."_s), formChecks);
 
     // Reading: the tag's type wins
-    connectLoopback();
     OpenSpoolData d;
     d.brand = u"Acme"_s;
     d.type = u"PETG"_s;
@@ -1553,11 +1594,13 @@ void TestMainWindow::openSpoolColorCodeInput()
     QVERIFY(!size->text().contains(u"Color code"_s));
 
     // Typed without confirming, then Write
+    connectReader();
     color->setEditText(u"#ABCDEF"_s);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     QCOMPARE(hex->text(), u"ABCDEF"_s);
     QVERIFY(color->currentText().isEmpty());
-    QVERIFY(logText().endsWith(u"Connect to the reader first."_s));
+    QVERIFY(logText().endsWith(u"OpenSpool: checking the tag before writing ... (place the tag "
+                               "on the reader)"_s));
 }
 
 void TestMainWindow::openSpoolColorAndCodeCheck()
@@ -1631,6 +1674,7 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
     QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PLA+"_s).size(), 1);
 
     // Unconfirmed code: Write asks first
+    connectReader();
     QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic White"_s); },
                           u"Use color code FFFFFF"_s)
                  .isEmpty());
@@ -1643,8 +1687,6 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
     QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
 
     // Reading: name and code as on the tag
-    connectLoopback();
-    feedFirmware12();
     FakeClassic tag(64);
     QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s)
                 .startsWith(u"The color code FEFEFE does not fit"_s));
@@ -1666,6 +1708,7 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
 void TestMainWindow::openSpoolDialogsWaitForMouseRelease()
 {
     showWindow(1);
+    connectReader();
     auto *color = child<QComboBox>(u"colorCombo"_s);
     auto *hex = child<QLineEdit>(u"colorHex"_s);
     auto *write = child<QPushButton>(u"openSpoolWrite"_s);
@@ -1768,7 +1811,9 @@ void TestMainWindow::openSpoolTypedFieldsThenMouse()
     child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
     pick(material, u"PLA+"_s);
     pick(child<QComboBox>(u"colorCombo"_s), u"Basic White"_s);
-    const QString notConnected = u"Connect to the reader first."_s;
+    connectReader();
+    const QString checking = u"OpenSpool: checking the tag before writing ... (place the tag on "
+                             "the reader)"_s;
 
     // Typed type, mouse on Write: asked after the release
     QVERIFY(typeKeys(type->lineEdit(), u"ABS"_s));
@@ -1778,12 +1823,14 @@ void TestMainWindow::openSpoolTypedFieldsThenMouse()
     QCOMPARE(seen.size(), 1);
     QVERIFY(seen.first().startsWith(u"The filament type ABS does not fit the material PLA+."_s));
     QVERIFY(!write->isDown());
-    QVERIFY(logText().endsWith(notConnected));
+    QVERIFY(logText().endsWith(checking));
+    noTag();
     // Clicked again: straight on
-    const qsizetype count = logText().count(notConnected);
+    const qsizetype count = logText().count(checking);
     QVERIFY(dialogsDuring([write] { QTest::mouseClick(write, Qt::LeftButton); }, {}).isEmpty());
     QVERIFY(!write->isDown());
-    QCOMPARE(logText().count(notConnected), count + 1);
+    QCOMPARE(logText().count(checking), count + 1);
+    noTag();
 
     // Typed material, mouse on Read: Read runs, then the question
     QVERIFY(typeKeys(material->lineEdit(), u"PETG"_s));
@@ -1791,7 +1838,8 @@ void TestMainWindow::openSpoolTypedFieldsThenMouse()
     QCOMPARE(seen, QStringList{u"The material PETG does not fit the filament type ABS.\n\nTag "
                                "readers choose the printer profile by the filament type."_s});
     QVERIFY(!read->isDown());
-    QCOMPARE(logText().count(notConnected), count + 2);
+    QVERIFY(logText().contains(u"Checking the tag ... (place the tag on the reader)"_s));
+    noTag();
     QCOMPARE(type->currentText(), u"ABS"_s);
 
     // Focus left to another tab: no question there
@@ -1856,9 +1904,12 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     QVERIFY(logText().endsWith(u"Own color Night deleted."_s));
     QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PETG"_s).size(), 1);
     // Now a free name: no questions on Write
+    connectReader();
     QVERIFY(dialogsDuring([this] { child<QPushButton>(u"openSpoolWrite"_s)->click(); }, {})
                 .isEmpty());
-    QVERIFY(logText().endsWith(u"Connect to the reader first."_s));
+    QVERIFY(logText().endsWith(u"OpenSpool: checking the tag before writing ... (place the tag "
+                               "on the reader)"_s));
+    noTag();
     // The other material still lists its own color
     QVERIFY(!dialogDuring([this, material] { pick(material, u"PETG"_s); }, u"Keep both"_s)
                  .isEmpty());
@@ -1867,6 +1918,67 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     QVERIFY(remove->isEnabled());
     child<QComboBox>(u"brandCombo"_s)->setEditText(u"Other"_s);
     QVERIFY(!remove->isEnabled());
+}
+
+void TestMainWindow::buttonsWithoutReader()
+{
+    showWindow(0);
+    const auto states = [this] {
+        QList<bool> enabled;
+        for (const QString &name : readerActions())
+            enabled << child<QPushButton>(name)->isEnabled();
+        return enabled;
+    };
+    const QList<bool> allOff(readerActions().size(), false);
+    const QList<bool> allOn(readerActions().size(), true);
+    QCOMPARE(states(), allOff);
+    // Clicks do nothing
+    for (const QString &name : readerActions()) {
+        auto *button = child<QPushButton>(name);
+        reveal(button);
+        QVERIFY2(button->isVisible(), qPrintable(name));
+        const QString before = logText();
+        QVERIFY(dialogsDuring([button] { QTest::mouseClick(button, Qt::LeftButton); }, {})
+                    .isEmpty());
+        QVERIFY2(!button->isDown(), qPrintable(name));
+        QCOMPARE(logText(), before);
+    }
+    connectLoopback();
+    QCOMPARE(states(), allOn);
+    m_window->connection()->close();
+    QCOMPARE(states(), allOff);
+}
+
+void TestMainWindow::disconnectDuringActions()
+{
+    showWindow(0);
+    auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
+    fillOpenSpoolForm();
+    for (const QString &name : readerActions()) {
+        connectLoopback();
+        feedFirmware12();
+        m_device->takeWritten();
+        auto *button = child<QPushButton>(name);
+        reveal(button);
+        const qsizetype before = logText().size();
+        dialogsDuring([button] { QTest::mouseClick(button, Qt::LeftButton); }, {}, 20);
+        const bool sentCommand = !m_device->takeWritten().isEmpty();
+        // Reader gone mid-action
+        m_window->connection()->close();
+        QTRY_COMPARE(status->percent(), -1);
+        QVERIFY2(!button->isEnabled(), qPrintable(name));
+        QVERIFY2(!QApplication::activeModalWidget(), qPrintable(name));
+        QVERIFY2(!sentCommand || logText().mid(before).contains(u"Reader disconnected."_s),
+                 qPrintable(name));
+        // A new action starts normally
+        connectLoopback();
+        feedFirmware12();
+        m_device->takeWritten();
+        QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
+        QVERIFY2(!m_device->takeWritten().isEmpty(), qPrintable(name + u": stuck"_s));
+        QVERIFY2(!button->isEnabled(), qPrintable(name)); // ping running
+        m_window->connection()->close();
+    }
 }
 
 void TestMainWindow::openSpoolWriteFailuresPointToReset()

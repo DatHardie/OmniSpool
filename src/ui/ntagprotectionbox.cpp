@@ -50,13 +50,13 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent)
     m_note->setWordWrap(true);
     root->addWidget(m_note);
 
-    auto *remove = new QPushButton(tr("Remove password from tag"), this);
-    remove->setObjectName(u"removeProtection"_s);
-    root->addWidget(remove, 0, Qt::AlignLeft);
+    m_remove = new QPushButton(tr("Remove password from tag"), this);
+    m_remove->setObjectName(u"removeProtection"_s);
+    root->addWidget(m_remove, 0, Qt::AlignLeft);
 
     connect(create, &QPushButton::clicked, this, &NtagProtectionBox::createPassword);
     connect(m_delete, &QPushButton::clicked, this, &NtagProtectionBox::deletePassword);
-    connect(remove, &QPushButton::clicked, this, &NtagProtectionBox::removeProtectionRequested);
+    connect(m_remove, &QPushButton::clicked, this, &NtagProtectionBox::removeProtectionRequested);
     connect(m_combo, &QComboBox::currentIndexChanged, this, [this] {
         m_delete->setEnabled(isRemembered(selectedName()));
     });

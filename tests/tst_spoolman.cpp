@@ -1260,8 +1260,11 @@ void TestSpoolman::tabReadUidWithoutReader()
 {
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
-    tab.findChild<QPushButton *>(u"spoolmanReadUid"_s)->click();
-    QVERIFY(logContains(log, u"Connect to the reader first."_s));
+    auto *readUid = tab.findChild<QPushButton *>(u"spoolmanReadUid"_s);
+    QVERIFY(!readUid->isEnabled());
+    QVERIFY(!tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
+    readUid->click(); // disabled: nothing happens
+    QCOMPARE(log.count(), 0);
 }
 
 void TestSpoolman::tabReadUidNeedsFirmware()

@@ -1,5 +1,7 @@
 #include "uihelpers.h"
 
+#include "core/readerconnection.h"
+
 #include <QApplication>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -133,6 +135,19 @@ void whenInputFree(QObject *context, std::function<void()> run)
         run();
     else
         new InputWaiter(context, std::move(run));
+}
+
+bool readerFree(const ReaderConnection *connection)
+{
+    return connection->isOpen() && !connection->isBusy();
+}
+
+void needsReader(QWidget *widget, ReaderConnection *connection)
+{
+    const auto update = [widget, connection] { widget->setEnabled(readerFree(connection)); };
+    QObject::connect(connection, &ReaderConnection::connectionChanged, widget, update);
+    QObject::connect(connection, &ReaderConnection::busyChanged, widget, update);
+    update();
 }
 
 LogLink analysisHint()

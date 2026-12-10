@@ -104,6 +104,8 @@ Required for every mode that writes tags, now and in the future:
   `logLink(ui::resetHint(uid))`, the clickable hint. Not for "no tag".
 - Report steps of long processes to `ReaderConnection::processes()` so the
   status bar shows them.
+- Bind every button that sends reader commands with `ui::needsReader()`:
+  it is enabled only while a reader is connected and idle.
 
 Do not copy this logic into a tab.
 

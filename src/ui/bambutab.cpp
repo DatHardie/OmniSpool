@@ -129,11 +129,8 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
     connect(m_amsCheck, &QPushButton::clicked, this, &BambuTab::checkAms);
-    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        m_read->setEnabled(!busy);
-        m_clone->setEnabled(!busy);
-        m_amsCheck->setEnabled(!busy);
-    });
+    for (QPushButton *b : {m_read, m_clone, m_amsCheck})
+        ui::needsReader(b, m_connection);
     connect(m_connection, &ReaderConnection::actionFinished, this, &BambuTab::onActionFinished);
     m_sequence = new CommandSequence(m_connection, this);
     m_gate = new WriteGate(m_connection, nullptr, this);

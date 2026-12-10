@@ -27,6 +27,8 @@ public:
     bool isRemembered(const QString &name) const;
     void addSessionPassword(const NtagPassword &password);
     void fetch(const QString &name, PasswordStore::Fetched done);
+    // Needs the reader
+    QPushButton *removeButton() const { return m_remove; }
 
 signals:
     void removeProtectionRequested();
@@ -43,6 +45,7 @@ private:
     QRadioButton *m_password;
     QRadioButton *m_lock;
     QComboBox *m_combo;
+    QPushButton *m_remove;
     QPushButton *m_delete;
     QLabel *m_note;
 };
