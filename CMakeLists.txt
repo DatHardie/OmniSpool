@@ -53,6 +53,7 @@ qt_add_library(omnispool_lib STATIC
     src/core/openspool.cpp src/core/openspool.h
     src/core/passwordstore.cpp src/core/passwordstore.h
     src/core/protocol.h
+    src/core/processtracker.cpp src/core/processtracker.h
     src/core/readerconnection.cpp src/core/readerconnection.h
     src/core/readerinfo.cpp src/core/readerinfo.h
     src/core/secretbackend.cpp src/core/secretbackend.h
@@ -64,6 +65,7 @@ qt_add_library(omnispool_lib STATIC
     src/ui/openprinttagtab.cpp src/ui/openprinttagtab.h
     src/ui/openspooltab.cpp src/ui/openspooltab.h
     src/ui/passworddialogs.cpp src/ui/passworddialogs.h
+    src/ui/processstatus.cpp src/ui/processstatus.h
     src/ui/readerpanel.cpp src/ui/readerpanel.h
     src/ui/spoolmantab.cpp src/ui/spoolmantab.h
     src/ui/uihelpers.cpp src/ui/uihelpers.h

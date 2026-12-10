@@ -11,6 +11,7 @@
 #include "ui/openprinttagtab.h"
 #include "ui/openspooltab.h"
 #include "ui/passworddialogs.h"
+#include "ui/processstatus.h"
 #include "ui/readerpanel.h"
 #include "ui/spoolmantab.h"
 
@@ -89,25 +90,9 @@ MainWindow::MainWindow(QWidget *parent)
                           .arg(SP_PROTOCOL_VERSION));
         }
     });
-    // Progress events need protocol 3 and "subscribe"
+    // Running process of every tab
     statusBar()->setObjectName(u"statusBar"_s);
-    connect(m_connection, &ReaderConnection::readerEvent, this, [this](const QJsonObject &e) {
-        if (e.value(proto::str(SP_KEY_EVENT)).toString() != proto::str(SP_EV_PROGRESS))
-            return;
-        const int done = e.value(proto::str(SP_KEY_DONE)).toInt(-1);
-        const int total = e.value(proto::str(SP_KEY_TOTAL)).toInt(-1);
-        if (!m_connection->isBusy() || total <= 0 || done < 0 || done > total)
-            return;
-        //: %1 = running action, %2 = finished steps, %3 = all steps
-        statusBar()->showMessage(tr("%1: step %2 of %3")
-                                     .arg(m_connection->currentAction())
-                                     .arg(done)
-                                     .arg(total));
-    });
-    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        if (!busy)
-            statusBar()->clearMessage();
-    });
+    statusBar()->addWidget(new ProcessStatus(m_connection, statusBar()), 1);
     connect(spoolman, &SpoolmanTab::logMessage, this, &MainWindow::appendLog);
     connect(openSpool, &OpenSpoolTab::logMessage, this, &MainWindow::appendLog);
     connect(bambu, &BambuTab::logMessage, this, &MainWindow::appendLog);

@@ -155,8 +155,10 @@ Pick the serial port in the sidebar and click **Connect**. About 1.5 s later
 OmniSpool checks the reader with a ping and logs *Reader ready (device,
 firmware version)*; if the reader announces itself first, the ping is
 skipped. An older firmware is reported in the log with a request to flash
-the current one; it keeps working with the functions it has. From firmware
-11 (protocol 3) on, long actions show their progress in the status bar.
+the current one; it keeps working with the functions it has. The status bar
+shows the running action of every tab, with a progress bar where the
+length is known (tag check, analysis, reset, MIFARE Classic writes,
+flashing, and from firmware 11 on long reader commands).
 Firmware 12 (protocol 4) adds tag identification and raw access, which tag
 info, MIFARE Classic NDEF, magic clones, Spoolman and every write need.
 

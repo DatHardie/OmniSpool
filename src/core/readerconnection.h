@@ -1,6 +1,7 @@
 #ifndef READERCONNECTION_H
 #define READERCONNECTION_H
 
+#include "processtracker.h"
 #include "readerinfo.h"
 
 #include <QJsonObject>
@@ -36,6 +37,8 @@ public:
     bool isOpen() const;
     bool isBusy() const;
     QString currentAction() const;
+    // Long tasks of all tabs, for the status bar
+    ProcessTracker *processes();
     void setTimeout(int milliseconds);
     // Ping unless "ready" arrives within delayMs
     void scheduleGreeting(int delayMs = GreetingDelayMs, int timeoutMs = GreetingTimeoutMs);
@@ -59,6 +62,7 @@ signals:
     void readerEvent(const QJsonObject &event);
 
 private:
+    ProcessTracker m_processes;
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
     void onTimeout();

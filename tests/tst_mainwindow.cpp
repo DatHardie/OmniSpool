@@ -12,8 +12,8 @@
 #include "ui/bambutab.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openspooltab.h"
+#include "ui/processstatus.h"
 #include "ui/readerpanel.h"
-#include "ui/writegate.h"
 
 #include <QAction>
 #include <QApplication>
@@ -33,6 +33,7 @@
 #include <QRadioButton>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QSpinBox>
 #include <QStandardItemModel>
 #include <QStatusBar>
@@ -42,7 +43,6 @@
 #include <QTest>
 #include <QTimer>
 #include <QTextBlock>
-#include <algorithm>
 #include <functional>
 #include <QTranslator>
 
@@ -110,6 +110,7 @@ private slots:
     void ntagDiagnostics();
     void oldFirmwareWarning();
     void progressInStatusBar();
+    void processStatusFollowsWriteCheck();
     void passwordMenu();
     void screenshots();
 
@@ -335,13 +336,10 @@ void TestMainWindow::answerCheck(FakeNtag &tag)
 
 void TestMainWindow::answerCheck(const std::function<QJsonObject(const QJsonObject &)> &tag)
 {
-    // Runs while a write check is running
-    const QList<WriteGate *> gates = m_window->findChildren<WriteGate *>();
-    const auto checking = [&gates] {
-        return std::any_of(gates.cbegin(), gates.cend(),
-                           [](const WriteGate *g) { return g->isRunning(); });
-    };
-    for (int guard = 0; guard < 3000 && checking(); ++guard) {
+    // Runs while the check process is active
+    const ProcessTracker *p = m_window->connection()->processes();
+    for (int guard = 0; guard < 3000 && p->isActive() && p->name().endsWith(u"checking the tag"_s);
+         ++guard) {
         const QJsonObject cmd = sent();
         if (cmd.isEmpty()) {
             QTest::qWait(1); // keychain answers later
@@ -972,11 +970,18 @@ void TestMainWindow::flashFirmwareFlow()
 
     // Shipped firmware: reader closed, written, reopened
     answerDialogs({u"Flash"_s});
+    auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
+    QSignalSpy statusChanged(m_window->connection()->processes(), &ProcessTracker::changed);
     QTest::mouseClick(flash, Qt::LeftButton);
     QVERIFY(!m_window->connection()->isOpen());
     QVERIFY(!flash->isEnabled());
     QVERIFY(!child<QPushButton>(u"connectButton"_s)->isEnabled());
+    QCOMPARE(status->text(), u"Flash firmware"_s);
     QTRY_VERIFY(logText().contains(u"Firmware written. Connecting to OMNISPOOL_TEST_NO_PORT ..."_s));
+    // begin, progress 0/50/100, end
+    QVERIFY2(statusChanged.size() >= 4, qPrintable(QString::number(statusChanged.size())));
+    QVERIFY(!m_window->connection()->processes()->isActive());
+    QTRY_COMPARE(status->percent(), -1);
     QVERIFY(logText().contains(u"esptool: Hash of data verified."_s));
     QVERIFY(!logText().contains(u"esptool: Writing at"_s));
     QVERIFY(logText().contains(u"Could not open OMNISPOOL_TEST_NO_PORT"_s));
@@ -1984,6 +1989,11 @@ void TestMainWindow::progressInStatusBar()
 {
     auto *bar = m_window->findChild<QStatusBar *>(u"statusBar"_s);
     QVERIFY(bar);
+    auto *status = bar->findChild<ProcessStatus *>(u"processStatus"_s);
+    QVERIFY(status);
+    QCOMPARE(status->text(), u"Ready"_s);
+    QCOMPARE(status->percent(), -1);
+    const int idleHeight = status->sizeHint().height();
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3,)"
                    R"("cmds":["ping","subscribe","scan"],"events":["progress"]})" "\n");
@@ -1991,9 +2001,13 @@ void TestMainWindow::progressInStatusBar()
              QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":1})" "\n"));
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
+    QTRY_COMPARE(status->text(), u"Ready"_s);
 
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"scan","id":2})" "\n"));
+    // Busy without known length
+    QCOMPARE(status->text(), u"Sector scan"_s);
+    QCOMPARE(status->percent(), 0);
     // Invalid progress values are ignored
     for (const char *bad : {R"({"status":"event","event":"progress","done":5,"total":3})",
                             R"({"status":"event","event":"progress","done":-1,"total":3})",
@@ -2003,19 +2017,72 @@ void TestMainWindow::progressInStatusBar()
                             R"({"status":"event","event":"progress"})",
                             R"({"status":"event","event":"other","done":1,"total":15})"}) {
         m_device->feed(QByteArray(bad) + '\n');
-        QVERIFY2(bar->currentMessage().isEmpty(), bad);
+        QVERIFY2(status->percent() == 0, bad);
     }
     m_device->feed(R"({"status":"event","event":"progress","cmd":"scan","id":2,)"
                    R"("done":3,"total":15})" "\n");
     QVERIFY(m_window->connection()->isBusy());
-    QCOMPARE(bar->currentMessage(), u"Sector scan: step 3 of 15"_s);
+    QCOMPARE(status->text(), u"Sector scan"_s);
+    QCOMPARE(status->percent(), 20);
+    // Same height with the bar shown
+    QCOMPARE(status->sizeHint().height(), idleHeight);
     m_device->feed(R"({"status":"scan","cmd":"scan","id":2,"uid":"AA","type":"MIFARE_1K",)"
                    R"("sectors":[]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
-    QVERIFY(bar->currentMessage().isEmpty());
+    QTRY_COMPARE(status->text(), u"Ready"_s);
+    QCOMPARE(status->percent(), -1);
     // Progress without a running action is ignored
     m_device->feed(R"({"status":"event","event":"progress","done":1,"total":15})" "\n");
-    QVERIFY(bar->currentMessage().isEmpty());
+    QCOMPARE(status->percent(), -1);
+
+    // Processes of all tabs, newest on top
+    ProcessTracker *p = m_window->connection()->processes();
+    const int outer = p->begin(u"Outer"_s);
+    p->progress(outer, 1, 4);
+    QCOMPARE(status->text(), u"Outer"_s);
+    QCOMPARE(status->percent(), 25);
+    const int inner = p->begin(u"Inner"_s);
+    QCOMPARE(status->text(), u"Inner"_s);
+    QCOMPARE(status->percent(), 0);
+    p->end(inner);
+    QCOMPARE(status->text(), u"Outer"_s);
+    p->end(outer);
+    QTRY_COMPARE(status->text(), u"Ready"_s);
+}
+
+void TestMainWindow::processStatusFollowsWriteCheck()
+{
+    auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
+    QVERIFY(status);
+    connectLoopback();
+    feedFirmware12();
+    fillOpenSpoolForm();
+    FakeClassic card(64);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    // Visible from every tab
+    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(4);
+    QVERIFY(!child<QTabWidget>(u"formatTabs"_s)->isAncestorOf(status));
+    QCOMPARE(status->text(), u"OpenSpool: checking the tag"_s);
+    QCOMPARE(status->percent(), 0);
+    // select, keychain, then sector reads
+    for (int i = 0; i < 200 && status->percent() <= 0; ++i) {
+        const QJsonObject cmd = sent();
+        if (cmd.isEmpty()) {
+            QTest::qWait(1);
+            continue;
+        }
+        m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    }
+    QCOMPARE(status->text(), u"OpenSpool: checking the tag"_s);
+    QCOMPARE(status->percent(), 100 / 16);
+    answerCheck(card);
+    QVERIFY(logText().contains(u"Tag 3A1C6DAE checked"_s));
+    // The write flow follows
+    QVERIFY(status->text() != u"OpenSpool: checking the tag"_s);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(card).isEmpty());
+    QVERIFY(logText().contains(u"OpenSpool data written"_s));
+    QTRY_COMPARE(status->text(), u"Ready"_s);
 }
 
 void TestMainWindow::passwordMenu()

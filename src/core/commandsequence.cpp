@@ -25,8 +25,11 @@ bool CommandSequence::start(const QString &description, const QList<Step> &steps
     m_description = description;
     m_steps = steps;
     m_index = 0;
+    m_process = m_connection->processes()->begin(description);
+    m_connection->processes()->progress(m_process, 0, int(steps.size()));
     if (!m_connection->startAction(ActionId, m_description, m_steps.first().command,
                                    m_steps.first().timeoutMs)) {
+        m_connection->processes()->end(m_process);
         m_index = -1;
         return false;
     }
@@ -78,6 +81,7 @@ void CommandSequence::onActionFinished(const QString &actionId, const QJsonObjec
     }
     ++m_index;
     emit progress(m_index, int(m_steps.size()));
+    m_connection->processes()->progress(m_process, m_index, int(m_steps.size()));
     if (m_index >= m_steps.size())
         finish(true, {});
     else
@@ -87,5 +91,6 @@ void CommandSequence::onActionFinished(const QString &actionId, const QJsonObjec
 void CommandSequence::finish(bool ok, const QString &error)
 {
     m_index = -1;
+    m_connection->processes()->end(m_process);
     emit finished(ok, error);
 }

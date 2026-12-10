@@ -64,6 +64,7 @@ private:
     QLabel *m_status;
     QLabel *m_device;
     FirmwareFlasher *m_flasher;
+    int m_flashProcess = 0; // status bar token
     QString m_flashPort;
     int m_flashedFw = 0;
     bool m_checkFlashed = false;

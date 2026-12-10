@@ -51,11 +51,19 @@ bool TagAnalyzer::start(QString *error)
     m_report = Report();
     m_keys = tagkeys::Keys();
     ++m_run;
+    m_process = m_connection->processes()->begin(m_processName.isEmpty() ? tr("Analyse tag")
+                                                                           : m_processName);
     if (!send(State::Select, {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}})) {
+        m_connection->processes()->end(m_process);
         *error = tr("The reader did not accept the command.");
         return false;
     }
     return true;
+}
+
+void TagAnalyzer::setProcessName(const QString &name)
+{
+    m_processName = name;
 }
 
 bool TagAnalyzer::send(State state, QJsonObject command)
@@ -216,6 +224,7 @@ void TagAnalyzer::startMemory()
         m_report.sectors.append(sector);
     }
     m_sector = 0;
+    m_connection->processes()->progress(m_process, 0, sectors);
     m_candidates = ordered(m_keys.classicA.at(0), m_preferA);
     m_candidate = 0;
     readSector();
@@ -284,6 +293,7 @@ void TagAnalyzer::checkKeyB()
 
 void TagAnalyzer::nextSector()
 {
+    m_connection->processes()->progress(m_process, m_sector + 1, int(m_report.sectors.size()));
     if (++m_sector < m_report.sectors.size()) {
         m_candidates = ordered(m_keys.classicA.at(m_sector), m_preferA);
         m_candidate = 0;
@@ -338,11 +348,13 @@ void TagAnalyzer::finish()
 {
     evaluate(&m_report);
     m_state = State::Idle;
+    m_connection->processes()->end(m_process);
     emit finished(true, {});
 }
 
 void TagAnalyzer::fail(const QString &error)
 {
     m_state = State::Idle;
+    m_connection->processes()->end(m_process);
     emit finished(false, error);
 }

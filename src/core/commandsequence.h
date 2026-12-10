@@ -36,6 +36,7 @@ private:
     void finish(bool ok, const QString &error);
 
     ReaderConnection *m_connection;
+    int m_process = 0; // status bar token
     QString m_description;
     QList<Step> m_steps;
     int m_index = -1;

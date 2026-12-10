@@ -34,6 +34,8 @@ bool WriteGate::start(const QString &mode, Check check, std::function<void()> cl
     m_mode = mode;
     m_check = std::move(check);
     m_cleared = std::move(cleared);
+    //: %1 = mode, e.g. OpenSpool
+    m_analyzer->setProcessName(tr("%1: checking the tag").arg(mode));
     QString error;
     if (!m_analyzer->start(&error)) {
         emit logMessage(error);

@@ -47,6 +47,7 @@ private:
     void fail(const QString &error);
 
     ReaderConnection *m_connection;
+    int m_process = 0; // status bar token
     Request m_request;
     State m_state = State::Idle;
     int m_sector = 0;

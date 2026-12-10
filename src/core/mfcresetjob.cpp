@@ -62,7 +62,10 @@ bool MfcResetJob::start(const Request &request, QString *error)
     m_request = request;
     m_sector = 0;
     m_keyA = 0;
+    m_process = m_connection->processes()->begin(tr("Reset tag"));
+    m_connection->processes()->progress(m_process, 0, sectors);
     if (!writeTrailer()) {
+        m_connection->processes()->end(m_process);
         *error = tr("The reader did not accept the command.");
         return false;
     }
@@ -219,8 +222,10 @@ void MfcResetJob::onActionFinished(const QString &actionId, const QJsonObject &r
             return;
         }
         emit progress(m_sector + 1, sectors);
+        m_connection->processes()->progress(m_process, m_sector + 1, sectors);
         if (++m_sector >= sectors) {
             m_state = State::Idle;
+            m_connection->processes()->end(m_process);
             emit finished(true, {});
             return;
         }
@@ -234,5 +239,6 @@ void MfcResetJob::onActionFinished(const QString &actionId, const QJsonObject &r
 void MfcResetJob::fail(const QString &error)
 {
     m_state = State::Idle;
+    m_connection->processes()->end(m_process);
     emit finished(false, error);
 }

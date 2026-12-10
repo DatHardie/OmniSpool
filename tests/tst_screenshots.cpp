@@ -7,6 +7,7 @@
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "ui/ntagprotectionbox.h"
+#include "ui/processstatus.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -91,6 +92,10 @@ void TestScreenshots::init()
     QVERIFY(m_window->connection()->isBusy()); // automatic subscription
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
+    // Status bar back to idle
+    auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
+    QVERIFY(status);
+    QTRY_COMPARE(status->percent(), -1);
     m_window->show();
     QVERIFY(QTest::qWaitForWindowExposed(m_window));
 }

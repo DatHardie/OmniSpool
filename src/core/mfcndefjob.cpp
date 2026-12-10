@@ -60,7 +60,9 @@ bool MfcNdefJob::start(const Request &request, QString *error)
     }
     if (request.kind != Kind::Read && m_writes.isEmpty())
         return false;
+    m_process = m_connection->processes()->begin(description());
     if (!read(State::ReadMad, 1, 2, mfc::madKeyA())) {
+        m_connection->processes()->end(m_process);
         *error = tr("The reader did not accept the command.");
         return false;
     }
@@ -399,11 +401,13 @@ void MfcNdefJob::onWriteAuthFailed(int block)
 void MfcNdefJob::fail(const QString &error)
 {
     m_state = State::Idle;
+    m_connection->processes()->end(m_process);
     emit finished(false, error, {});
 }
 
 void MfcNdefJob::succeed(const QByteArray &message)
 {
     m_state = State::Idle;
+    m_connection->processes()->end(m_process);
     emit finished(true, {}, message);
 }

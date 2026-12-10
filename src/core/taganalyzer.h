@@ -20,6 +20,8 @@ public:
 
     // false: not started, see error
     bool start(QString *error);
+    // Name in the status bar
+    void setProcessName(const QString &name);
     bool isRunning() const { return m_state != State::Idle; }
     const taganalysis::Report &report() const { return m_report; }
     const tagkeys::Keys &keys() const { return m_keys; }
@@ -48,6 +50,8 @@ private:
     void fail(const QString &error);
 
     ReaderConnection *m_connection;
+    int m_process = 0; // status bar token
+    QString m_processName;
     PasswordStore *m_passwords;
     State m_state = State::Idle;
     taganalysis::Report m_report;

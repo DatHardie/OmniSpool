@@ -95,6 +95,11 @@ bool ReaderConnection::isBusy() const
     return !m_actionId.isEmpty();
 }
 
+ProcessTracker *ReaderConnection::processes()
+{
+    return &m_processes;
+}
+
 QString ReaderConnection::currentAction() const
 {
     return m_actionDescription;

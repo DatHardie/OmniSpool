@@ -50,6 +50,7 @@ private slots:
     void overlongReplyDiscarded();
     void errorCodeOfReply();
     void closeResetsReaderInfo();
+    void processTracker();
 
 private:
     static QJsonObject json(const char *text);
@@ -538,6 +539,46 @@ void TestReaderConnection::closeResetsReaderInfo()
     m_conn->close();
     QVERIFY(!m_conn->readerInfo().isValid());
     QCOMPARE(m_conn->readerInfo().maxLine(), ReaderInfo::LegacyMaxLine);
+}
+
+void TestReaderConnection::processTracker()
+{
+    ProcessTracker *p = m_conn->processes();
+    QSignalSpy changed(p, &ProcessTracker::changed);
+    QVERIFY(!p->isActive());
+    QCOMPARE(p->name(), QString());
+    const int outer = p->begin(u"Outer"_s);
+    p->progress(outer, 2, 16);
+    QVERIFY(p->isActive());
+    QCOMPARE(p->name(), u"Outer"_s);
+    QCOMPARE(p->done(), 2);
+    QCOMPARE(p->total(), 16);
+    // Nested process shows on top
+    const int inner = p->begin(u"Inner"_s);
+    QCOMPARE(p->name(), u"Inner"_s);
+    QCOMPARE(p->total(), 0);
+    // Invalid values and tokens are ignored
+    const qsizetype signals_ = changed.count();
+    p->progress(inner, 5, 3);
+    p->progress(inner, -1, 3);
+    p->progress(inner, 1, -1);
+    p->progress(outer + inner + 1, 1, 2);
+    p->end(outer + inner + 1);
+    QCOMPARE(changed.count(), signals_);
+    QCOMPARE(p->done(), 0);
+    p->progress(inner, 3, 3);
+    QCOMPARE(p->done(), 3);
+    p->end(inner);
+    QCOMPARE(p->name(), u"Outer"_s);
+    QCOMPARE(p->done(), 2);
+    // Ends in any order
+    const int third = p->begin(u"Third"_s);
+    p->end(outer);
+    QCOMPARE(p->name(), u"Third"_s);
+    p->end(third);
+    QVERIFY(!p->isActive());
+    p->end(third);
+    QVERIFY(!p->isActive());
 }
 
 QTEST_GUILESS_MAIN(TestReaderConnection)

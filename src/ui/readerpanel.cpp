@@ -158,6 +158,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
         m_status->setText(tr("Flashing: %1 %").arg(percent));
+        m_connection->processes()->progress(m_flashProcess, percent, 100);
     });
     connect(m_flasher, &FirmwareFlasher::finished, this, &ReaderPanel::onFlashFinished);
     updateControls();
@@ -438,11 +439,14 @@ void ReaderPanel::flashFirmware()
         selectedMcu(), FirmwareFlasher::portLocation(port), firmware.path);
     emit logMessage(tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(firmware.path), port));
     m_status->setText(tr("Flashing ..."));
-    m_flasher->start(esptool, args);
+    m_flashProcess = m_connection->processes()->begin(tr("Flash firmware"));
+    if (!m_flasher->start(esptool, args))
+        m_connection->processes()->end(m_flashProcess);
 }
 
 void ReaderPanel::onFlashFinished(bool ok, const QString &error)
 {
+    m_connection->processes()->end(m_flashProcess);
     if (!ok) {
         m_status->setText(tr("Flashing failed."));
         emit logMessage(tr("Flashing failed: %1").arg(error));

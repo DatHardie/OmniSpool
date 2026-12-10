@@ -102,6 +102,8 @@ Required for every mode that writes tags, now and in the future:
   reason to refuse; the write flow asks for it.
 - When writing still fails (write error, other tag on the reader), log a
   short reason and `ui::resetHint()`. Not for "no tag".
+- Report steps of long processes to `ReaderConnection::processes()` so the
+  status bar shows them.
 
 Do not copy this logic into a tab.
 
