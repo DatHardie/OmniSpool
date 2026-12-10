@@ -71,6 +71,8 @@ private slots:
     void bambuCloneRefusesGen1();
     void bambuCloneCuidAsksFirst();
     void bambuCloneUfuidSeals();
+    void bambuAmsCheckAfterClone();
+    void bambuAmsCheckButton();
     void openSpoolMfcWriteAndRead();
     void openSpoolMfcPasswordAndRemove();
     void openSpoolMfcSevenByteUid();
@@ -108,6 +110,7 @@ private:
     void fillOpenSpoolForm();
     QJsonObject sent();
     void feedFirmware12();
+    void feedFirmware14();
     void reply(const QJsonObject &cmd, QJsonObject answer);
     void answerSelect(const char *uid, const char *type, const char *sak, const char *magic);
     QJsonObject answerMagicSteps(int *answered);
@@ -225,6 +228,17 @@ void TestMainWindow::feedFirmware12()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,)"
                    R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
                    R"("select","mfcread","mfcwrite","raw","field"],"maxline":8192,)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
+    // Protocol 4 is older than 5
+    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
+}
+
+void TestMainWindow::feedFirmware14()
+{
+    const qsizetype warnings = logText().count(u"older than this program"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,)"
+                   R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
+                   R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":8192,)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
     QCOMPARE(logText().count(u"older than this program"_s), warnings);
 }
@@ -634,6 +648,101 @@ void TestMainWindow::bambuCloneUfuidSeals()
     reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0A0B0C0D"_s}, {u"type"_s, u"MIFARE_1K"_s},
                    {u"magic"_s, QJsonArray{}}});
     QVERIFY(logText().contains(u"verified and sealed (UID 0A0B0C0D)"_s));
+}
+
+void TestMainWindow::bambuAmsCheckAfterClone()
+{
+    // Dumps with known sector 0 keys
+    const QByteArray trailer = QByteArray::fromHex("A1A2A3A4A5A6") + QByteArray(4, '\0')
+                               + QByteArray::fromHex("B1B2B3B4B5B6");
+    for (const char *uid : {"U1", "U2"}) {
+        QJsonArray b = blocks("PLA", "PLA Basic");
+        b[3] = QString::fromLatin1(trailer.toHex().toUpper());
+        QFile f(QDir(m_dumpDir).filePath(QString::fromLatin1(uid) + u".json"_s));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{u"uid"_s, QString::fromLatin1(uid)}, {u"blocks"_s, b}})
+                    .toJson());
+    }
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware14();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    const QJsonObject write = sent();
+    QCOMPARE(write.value(u"cmd"_s).toString(), u"bambuwrite"_s);
+    const QString uid = clonedUid();
+    reply(write, {{u"status"_s, u"ok"_s}, {u"uid"_s, uid}});
+
+    // Key A, then key B: both refused
+    const QJsonObject probeA = sent();
+    QCOMPARE(probeA.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
+    QCOMPARE(probeA.value(u"block"_s).toInt(-1), 0);
+    QCOMPARE(probeA.value(u"key"_s).toString(), u"A1A2A3A4A5A6"_s);
+    QCOMPARE(probeA.value(u"uid"_s).toString(), uid);
+    QVERIFY(!probeA.contains(u"keyb"_s));
+    reply(probeA, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
+    const QJsonObject probeB = sent();
+    QCOMPARE(probeB.value(u"key"_s).toString(), u"B1B2B3B4B5B6"_s);
+    QCOMPARE(probeB.value(u"keyb"_s).toBool(), true);
+    reply(probeB, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
+    QVERIFY(logText().contains(u"OK: block 0 refuses writes with key A and key B"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Second card: key A may write block 0
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, clonedUid()}});
+    const QJsonObject probe2 = sent();
+    QCOMPARE(probe2.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
+    answerNextMessageBox(QMessageBox::Ok);
+    reply(probe2, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, true}});
+    QVERIFY(logText().contains(u"Warning: Block 0 accepts writes with key A."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::bambuAmsCheckButton()
+{
+    auto *check = child<QPushButton>(u"bambuAmsCheck"_s);
+    QTest::mouseClick(check, Qt::LeftButton);
+    QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    connectLoopback();
+    feedFirmware14();
+    QTest::mouseClick(check, Qt::LeftButton);
+    QVERIFY(logText().contains(u"No dump loaded"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Read tag: trailer keys come back as 00
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    const QJsonObject read = sent();
+    QCOMPARE(read.value(u"cmd"_s).toString(), u"bamburead"_s);
+    reply(read, {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE01"_s},
+                 {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    QTest::mouseClick(check, Qt::LeftButton);
+    const QJsonObject probe = sent();
+    QCOMPARE(probe.value(u"key"_s).toString(), u"000000000000"_s);
+    QCOMPARE(probe.value(u"uid"_s).toString(), u"C0FFEE01"_s);
+    reply(probe, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                  {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
+    QVERIFY(logText().contains(u"AMS check without result (key A)"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Key B without valid answer
+    QTest::mouseClick(check, Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
+    const QJsonObject probeB = sent();
+    QVERIFY(probeB.value(u"keyb"_s).toBool());
+    reply(probeB, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s},
+                   {u"message"_s, u"No valid answer to the write probe"_s}, {u"block"_s, 0}});
+    QVERIFY(logText().contains(u"AMS check without result (key B)"_s));
+    QVERIFY(!logText().contains(u"refuses writes"_s));
+
+    // Older firmware: nothing is sent
+    feedFirmware12();
+    QTest::mouseClick(check, Qt::LeftButton);
+    QVERIFY(logText().contains(u"AMS check skipped"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::openSpoolMfcWriteAndRead()
@@ -1160,18 +1269,20 @@ void TestMainWindow::oldFirmwareWarning()
 {
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 4)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 5)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 4)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 5)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 4)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 5)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 3);
+    QVERIFY(logText().contains(u"older than this program (protocol 4, needed 5)"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 4);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 4);
+    QCOMPARE(logText().count(u"older than this program"_s), 5);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 

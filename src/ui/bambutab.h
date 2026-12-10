@@ -40,6 +40,9 @@ private:
     void onVerified(const QJsonObject &response);
     void onSequenceFinished(bool ok, const QString &error);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
+    void checkAms();
+    void probeBlock0(bool keyB);
+    void onAmsProbe(bool keyB, const QJsonObject &response);
 
     ReaderConnection *m_connection;
     BambuDumpStore m_store;
@@ -51,6 +54,7 @@ private:
     QLabel *m_dbInfo;
     QPushButton *m_read;
     QPushButton *m_clone;
+    QPushButton *m_amsCheck;
     CommandSequence *m_sequence;
     tagid::ClonePath m_path = tagid::ClonePath::None;
     bool m_sealing = false;

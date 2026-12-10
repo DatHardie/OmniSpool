@@ -59,7 +59,10 @@ covered by automated tests against a simulated reader or server only.
   tag read, dump saved and kept after a restart. Not tested: cloning onto
   magic cards. Firmware 13 reselects the card before each key fallback, so a
   blank CUID no longer stops at sector 0 (found on hardware 2026-12-10); the
-  clone result itself is not yet verified.
+  clone result itself is not yet verified. Firmware 14 (protocol 5) adds
+  `mfcwprobe`: after each clone and with *Check AMS safety* the app tests,
+  without writing, whether block 0 still accepts writes (issue #41);
+  implemented, not tested on hardware.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.

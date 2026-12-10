@@ -36,7 +36,7 @@ Each tag system has its own tab:
 | **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
-| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning implemented, not tested |
+| **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning and the AMS check of clones implemented, not tested |
 | **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
@@ -83,11 +83,14 @@ the tag on the reader.
 MIFARE Classic tags; with a 7-byte UID only from ESPHome 2026.10.0 on.
 ² The AMS can write to block 0 of Gen 2 cards and make them unusable
 ([RFID Tag Guide issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
+With firmware 14 OmniSpool checks whether block 0 of the clone still
+accepts writes (see [Bambu Lab](#bambu-lab)).
 ³ The AMS checks whether a tag answers the Gen 1 backdoor command 0x40
 ([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
 
 Tag info, MIFARE Classic NDEF, magic clones other than Gen 2 and reading the
-UID for Spoolman need reader firmware 12 (protocol 4).
+UID for Spoolman need reader firmware 12 (protocol 4), the AMS check of
+Bambu clones firmware 14 (protocol 5).
 
 ## Hardware
 
@@ -287,6 +290,13 @@ a clone onto a magic card is **not tested**.
   reports Gen 4, FUID and UFUID as working with the AMS; that is their
   report, and OmniSpool's UFUID sealing follows it. Writing onto a real magic
   card is **not tested** by us.
+- **Check AMS safety** (firmware 14, also run after every successful clone)
+  tests whether block 0 of the card on the reader accepts writes with key A
+  or key B of the loaded dump. The firmware sends only the first half of the
+  write command and switches the field off, so nothing is written. A card
+  that accepts writes gets a warning: the AMS overwrites block 0 of such
+  cards (issue #41). Errors and unreadable answers never count as safe.
+  **Not tested** on hardware.
 
 **Original tags and finished clones cannot be written.** Their sector
 trailers carry the access bytes `87 87 87` ("read with key A/B, write
@@ -365,9 +375,9 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 12. It checks the protocol 3 frame
-  (capabilities, `id` echo, options, error codes) with any tag or none. With
-  firmware 12 it also checks the argument checks of `mfcread`, `mfcwrite`,
+- `tst_hardware` needs firmware 14. It checks the protocol 3 frame
+  (capabilities, `id` echo, options, error codes) with any tag or none. It
+  also checks the argument checks of `mfcread`, `mfcwrite`, `mfcwprobe`,
   `raw` and `field`, switches the field and identifies the tag on the reader
   twice with `select` (nothing is written). The NTAG tests need a free
   NTAG215/216 on the reader for about a minute. They write OpenSpool data,

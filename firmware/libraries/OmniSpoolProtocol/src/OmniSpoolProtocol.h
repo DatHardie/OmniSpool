@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 4
+#define SP_PROTOCOL_VERSION 5
 
 // --- JSON-Schluessel (beide Richtungen) -----------------------------------
 static const char *const SP_KEY_CMD    = "cmd";     // App -> Reader: gewuenschtes Kommando
@@ -78,6 +78,9 @@ static const char *const SP_KEY_WUPA    = "wupa";    // raw: wake up and select 
 static const char *const SP_KEY_RAW     = "raw";     // readers entry: raw frame abilities
 static const char *const SP_KEY_ON      = "on";      // field: RF field on or off
 
+// Protocol 5: mfcwprobe
+static const char *const SP_KEY_WRITABLE = "writable"; // mfcwprobe: block accepts WRITE
+
 // Reserved keys for planned commands (not implemented)
 static const char *const SP_KEY_FLAGS   = "flags";   // ISO 15693 request flags
 static const char *const SP_KEY_TAGS    = "tags";    // inventory result list
@@ -109,6 +112,7 @@ static const char *const SP_CMD_MFC_READ = "mfcread";  // protocol 4: MIFARE Cla
 static const char *const SP_CMD_MFC_WRITE = "mfcwrite"; // protocol 4: MIFARE Classic blocks
 static const char *const SP_CMD_RAW      = "raw";      // protocol 4: ISO 14443-A raw frame
 static const char *const SP_CMD_FIELD    = "field";    // protocol 4: RF field on or off
+static const char *const SP_CMD_MFC_WPROBE = "mfcwprobe"; // protocol 5: WRITE probe, no data
 
 // Reserved commands (planned, not implemented)
 static const char *const SP_CMD_CANCEL   = "cancel";   // stop the running command

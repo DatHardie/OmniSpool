@@ -127,7 +127,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 12);
+    QCOMPARE(ping.value(u"fw").toInt(), 14);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -484,6 +484,12 @@ void TestHardware::firmwareProtocol4()
         {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"26"_s}, {u"wupa"_s, u"x"_s}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"field"_s}}, "missing_argument"_L1},
         {{{u"cmd"_s, u"field"_s}, {u"on"_s, 1}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwprobe"_s}, {u"block"_s, 0}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"mfcwprobe"_s}, {u"key"_s, key}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"mfcwprobe"_s}, {u"block"_s, 0}, {u"key"_s, u"FFFF"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwprobe"_s}, {u"block"_s, -1}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwprobe"_s}, {u"block"_s, 0}, {u"key"_s, key}, {u"keyb"_s, 1}},
+         "invalid_argument"_L1},
     };
     for (const auto &c : cases) {
         const QJsonObject r = call(conn, c.cmd);

@@ -58,8 +58,8 @@ firmware/
    `select` and `scan` against a MIFARE Classic tag and `ntagread` against
    an NTAG215/216. The hardware test `tests/tst_hardware.cpp` covers the
    NTAG commands, the protocol 3 frame and, with protocol 4, the argument
-   checks of `mfcread`, `mfcwrite`, `raw` and `field` plus `select` (see the
-   main README).
+   checks of `mfcread`, `mfcwrite`, `raw` and `field` plus `select`, with
+   protocol 5 also of `mfcwprobe` (see the main README).
 
 ## Rules for all platforms
 

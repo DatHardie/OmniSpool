@@ -56,7 +56,7 @@
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 13;
+static const int FW_VERSION = 14;
 static const size_t MAX_LINE = 8192; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
@@ -73,7 +73,8 @@ static const char *const SUPPORTED_CMDS[] = {
   SP_CMD_PING, SP_CMD_SUBSCRIBE, SP_CMD_SCAN, SP_CMD_BAMBU_KDF,
   SP_CMD_BAMBU_READ, SP_CMD_BAMBU_WRITE, SP_CMD_NTAG_READ, SP_CMD_NTAG_WRITE,
   SP_CMD_NTAG_PROTECT, SP_CMD_NTAG_UNPROTECT, SP_CMD_NTAG_LOCK,
-  SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD
+  SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD,
+  SP_CMD_MFC_WPROBE
 };
 
 // Protocol 4: raw frame wait times
@@ -1337,6 +1338,29 @@ static void handleMfcRead(JsonDocument &req) {
   sendJson(doc);
 }
 
+// Half WRITE: ACK means writable, never sends data
+static void handleMfcWProbe(JsonDocument &req) {
+  MfcRequest r;
+  if (!mfcBegin(req, r, 1)) return;
+  if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, "Authentication failed", r.block); mfrc522.PICC_HaltA(); return; }
+  byte cmd[2] = { 0xA0, (byte)r.block };
+  MFRC522::StatusCode st = mfrc522.PCD_MIFARE_Transceive(cmd, 2, false);
+  mfrc522.PCD_AntennaOff(); // no data part is ever sent
+  resetAuth();
+  fieldReset();
+  if (st != MFRC522::STATUS_OK && st != MFRC522::STATUS_MIFARE_NACK) {
+    sendErrorAt(SP_ERR_TAG_LOST, "No valid answer to the write probe", r.block);
+    return;
+  }
+  JsonDocument doc;
+  doc[SP_KEY_STATUS] = SP_ST_OK;
+  doc[SP_KEY_UID] = uidToHex();
+  doc[SP_KEY_TYPE] = tagTypeName();
+  doc[SP_KEY_BLOCK] = r.block;
+  doc[SP_KEY_WRITABLE] = (st == MFRC522::STATUS_OK);
+  sendJson(doc);
+}
+
 // Per sector: data blocks, read-back, then trailer
 static void handleMfcWrite(JsonDocument &req) {
   const char *hex = req[SP_KEY_DATA] | "";
@@ -1560,6 +1584,8 @@ static void handleRequest(const String &line) {
     handleRaw(req);
   } else if (strcmp(cmd, SP_CMD_FIELD) == 0) {
     handleField(req);
+  } else if (strcmp(cmd, SP_CMD_MFC_WPROBE) == 0) {
+    handleMfcWProbe(req);
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, "Unknown command");
   }

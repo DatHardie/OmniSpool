@@ -80,11 +80,11 @@ void TestScreenshots::init()
     port->clear();
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
-    // Same identification as firmware 12
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,)"
+    // Same identification as firmware 14
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,)"
                    R"("mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",)"
                    R"("bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
-                   R"("ntaglock","select","mfcread","mfcwrite","raw","field"],)"
+                   R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
                    R"("maxline":8192,"enc":["hex"],"events":["progress"],)"
                    R"("opts":["reader","timeout"]})" "\n");

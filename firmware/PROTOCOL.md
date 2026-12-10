@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 4** (firmware 12). Parts marked
+Current feature level: **protocol 5** (firmware 14). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -94,10 +94,10 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",
  "bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect","ntaglock",
- "select","mfcread","mfcwrite","raw","field"],
+ "select","mfcread","mfcwrite","raw","field","mfcwprobe"],
  "readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],
  "maxline":8192,"enc":["hex"],"events":["progress"],"opts":["reader","timeout"]}
 ```
@@ -282,6 +282,7 @@ sequences.
 | `mfcwrite` | `block`, `data` (bulk), `key`, optional `keyb`, `uid` | `uid`, `type`, `bytes` |
 | `raw` | `data`, optional `bits`, `crc`, `wupa` (option `timeout`) | `data`, `bits`, `uid` (with `wupa`) |
 | `field` | `on` | `on` |
+| `mfcwprobe` (5) | `block`, `key`, optional `keyb`, `uid` | `uid`, `type`, `block`, `writable` |
 
 ### select
 
@@ -359,6 +360,30 @@ it is in the range.
 Reply `ok` with `bytes`. Errors: `auth_failed`, `write_failed`,
 `verify_failed` with `block`.
 
+### mfcwprobe
+
+Added in protocol 5 (firmware 14). Tests whether `block` accepts a write,
+without writing anything. The firmware authenticates `block` as `mfcread`
+does, sends only the first part of the two-part MIFARE WRITE (`A0` and
+the block address) and switches the RF field off before a data part could
+follow. The tag answers the first part with a 4-bit ACK or NAK; it writes
+only after the data part.
+
+```json
+{"cmd":"mfcwprobe","block":0,"key":"A1B2C3D4E5F6","uid":"3A1C6DAE"}
+{"status":"ok","cmd":"mfcwprobe","uid":"3A1C6DAE","type":"MIFARE_1K","block":0,"writable":false}
+```
+
+- `writable`: `true` for ACK, `false` for NAK.
+- Use: block 0 of a Bambu clone. If it accepts writes, the AMS overwrites
+  it and the card no longer answers as a MIFARE Classic tag
+  ([RFID Tag Guide issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
+- Afterwards the field has been reset; the tag is no longer selected.
+
+Errors: `wrong_tag`, `tag_mismatch`, `auth_failed` with `block`, and
+`tag_lost` with `block` if the answer is neither ACK nor NAK. An error
+never means "not writable".
+
 ### raw frames
 
 Sends one ISO 14443-A frame and returns what came back. The RF field stays
@@ -423,6 +448,7 @@ release.
 | 2 | removed `read`/`write` (last incompatible change, before the first release); NTAG commands |
 | 3 | `id`/`cmd` echo, error `code`, capability fields, `subscribe` and events, `line_too_long`, `reader`/`timeout`/`enc` options |
 | 4 | `select` (identification and magic card probes), `mfcread`, `mfcwrite`, `raw`, `field`; `readers[].raw` |
+| 5 | `mfcwprobe`, key `writable` |
 
 ### Compatibility rule
 
@@ -449,11 +475,12 @@ an older firmware (it may then offer fewer functions).
 
 What each combination does:
 
-| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 |
-|---|---|---|---|
-| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 |
-| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used |
-| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function |
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 |
+|---|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used |
+| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function |
 
 ## Adding new commands
 
