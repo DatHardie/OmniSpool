@@ -17,7 +17,8 @@ covered by automated tests against a simulated reader or server only.
 - **Check before writing**: every mode that writes runs the read-only tag
   analysis first and refuses a tag it cannot write without sending a write
   command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.
-  Writing needs firmware 12. Not tested on hardware.
+  The hint is a link that starts the reset of that tag (or the analysis if
+  no reset is possible). Writing needs firmware 12. Not tested on hardware.
 - **Reader check** after connecting (ping if the reader does not announce
   itself), warning for old firmware. Tested (firmware 11, 2026-12-03).
 - **Reader protocol 3** (firmware 11): request ids, error codes, capability

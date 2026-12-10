@@ -3,6 +3,7 @@
 
 #include "core/bambudumpstore.h"
 #include "core/tagidentity.h"
+#include "uihelpers.h"
 
 #include <QWidget>
 
@@ -26,6 +27,7 @@ public:
 
 signals:
     void logMessage(const QString &text);
+    void logLink(const ui::LogLink &link);
 
 private:
     void reloadStore();

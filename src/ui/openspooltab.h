@@ -7,6 +7,7 @@
 #include "core/passwordstore.h"
 #include "core/tagidentity.h"
 #include "ntagprotectionbox.h"
+#include "uihelpers.h"
 
 #include <QMap>
 #include <QWidget>
@@ -38,6 +39,7 @@ public:
 
 signals:
     void logMessage(const QString &text);
+    void logLink(const ui::LogLink &link);
 
 private:
     struct Pending

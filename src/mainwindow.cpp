@@ -8,6 +8,7 @@
 #include "core/readerconnection.h"
 #include "ui/bambutab.h"
 #include "ui/diagnosticstab.h"
+#include "ui/logview.h"
 #include "ui/openprinttagtab.h"
 #include "ui/openspooltab.h"
 #include "ui/passworddialogs.h"
@@ -23,10 +24,11 @@
 #include <QHBoxLayout>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QUrl>
+#include <QUrlQuery>
 
 using namespace Qt::StringLiterals;
 
@@ -57,15 +59,16 @@ MainWindow::MainWindow(QWidget *parent)
     auto *openPrintTag = new OpenPrintTagTab(m_tabs);
     auto *bambu = new BambuTab(m_connection, m_tabs);
     auto *diagnostics = new DiagnosticsTab(m_connection, m_passwords, m_tabs);
+    m_diagnostics = diagnostics;
     m_tabs->addTab(spoolman, u"Spoolman"_s);
     m_tabs->addTab(openSpool, u"OpenSpool"_s);
     m_tabs->addTab(openPrintTag, u"OpenPrintTag"_s);
     m_tabs->addTab(bambu, u"Bambu Lab"_s);
     m_tabs->addTab(diagnostics, tr("Diagnostics"));
 
-    m_log = new QPlainTextEdit(splitter);
+    m_log = new LogView(splitter);
     m_log->setObjectName(u"log"_s);
-    m_log->setReadOnly(true);
+    connect(m_log, &LogView::linkActivated, this, &MainWindow::openLogLink);
     splitter->addWidget(m_tabs);
     splitter->addWidget(m_log);
     splitter->setStretchFactor(0, 3);
@@ -95,7 +98,9 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->addWidget(new ProcessStatus(m_connection, statusBar()), 1);
     connect(spoolman, &SpoolmanTab::logMessage, this, &MainWindow::appendLog);
     connect(openSpool, &OpenSpoolTab::logMessage, this, &MainWindow::appendLog);
+    connect(openSpool, &OpenSpoolTab::logLink, this, &MainWindow::appendLogLink);
     connect(bambu, &BambuTab::logMessage, this, &MainWindow::appendLog);
+    connect(bambu, &BambuTab::logLink, this, &MainWindow::appendLogLink);
     connect(m_readerPanel, &ReaderPanel::logMessage, this, &MainWindow::appendLog);
     connect(diagnostics, &DiagnosticsTab::logMessage, this, &MainWindow::appendLog);
 
@@ -193,6 +198,24 @@ void MainWindow::importPasswords()
 
 void MainWindow::appendLog(const QString &text)
 {
-    m_log->appendPlainText(QDateTime::currentDateTime().toString(u"HH:mm:ss"_s)
-                           + u"  "_s + text);
+    m_log->appendLine(QDateTime::currentDateTime().toString(u"HH:mm:ss"_s) + u"  "_s + text);
+}
+
+void MainWindow::appendLogLink(const ui::LogLink &link)
+{
+    const QString stamp = QDateTime::currentDateTime().toString(u"HH:mm:ss"_s) + u"  "_s;
+    m_log->appendLine(stamp + link.text, link.start < 0 ? -1 : stamp.size() + link.start,
+                      link.length, link.href);
+}
+
+void MainWindow::openLogLink(const QString &href)
+{
+    const QUrl url(href);
+    if (url.scheme() != QString::fromUtf16(ui::LinkScheme))
+        return;
+    m_tabs->setCurrentWidget(m_diagnostics);
+    if (url.path() == QString::fromUtf16(ui::LinkReset))
+        m_diagnostics->resetFromLink(QUrlQuery(url).queryItemValue(u"uid"_s));
+    else if (url.path() == QString::fromUtf16(ui::LinkAnalyse))
+        m_diagnostics->analyseFromLink();
 }

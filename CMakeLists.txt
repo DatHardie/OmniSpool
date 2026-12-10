@@ -61,6 +61,7 @@ qt_add_library(omnispool_lib STATIC
     src/core/tagidentity.cpp src/core/tagidentity.h
     src/ui/bambutab.cpp src/ui/bambutab.h
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
+    src/ui/logview.cpp src/ui/logview.h
     src/ui/ntagprotectionbox.cpp src/ui/ntagprotectionbox.h
     src/ui/openprinttagtab.cpp src/ui/openprinttagtab.h
     src/ui/openspooltab.cpp src/ui/openspooltab.h

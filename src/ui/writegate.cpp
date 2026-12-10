@@ -78,8 +78,10 @@ void WriteGate::onFinished(bool ok, const QString &error)
         //: %1 = mode, %2 = reasons
         emit logMessage(tr("%1 cannot write this tag, nothing written: %2")
                             .arg(m_mode, reasons.join(u' ')));
-        emit logMessage(tagreset::brief(report, tagreset::plan(report)));
-        emit logMessage(ui::resetHint());
+        const tagreset::Plan plan = tagreset::plan(report);
+        emit logMessage(tagreset::brief(report, plan));
+        // Reset only where it can work
+        emit logLink(plan.possible() ? ui::resetHint(report.identity.uid) : ui::analysisHint());
         return;
     }
     //: %1 = UID, %2 = chip, %3 = content

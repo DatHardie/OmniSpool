@@ -304,8 +304,46 @@ void DiagnosticsTab::analyseTag()
 
 void DiagnosticsTab::resetTag()
 {
+    startReset({});
+}
+
+void DiagnosticsTab::startReset(const QString &uid)
+{
+    const QString previous = m_expectedUid;
+    m_expectedUid = uid;
     if (startAnalysis(true))
         m_toolsOut->appendPlainText(tr("Analysing tag before the reset ..."));
+    else
+        m_expectedUid = previous; // belongs to a running analysis
+}
+
+void DiagnosticsTab::analyseFromLink()
+{
+    m_pages->setCurrentIndex(0);
+    if (readyForLink())
+        analyseTag();
+}
+
+void DiagnosticsTab::resetFromLink(const QString &uid)
+{
+    m_pages->setCurrentIndex(1);
+    if (readyForLink())
+        startReset(uid);
+}
+
+bool DiagnosticsTab::readyForLink()
+{
+    if (!m_connection->isOpen()) {
+        emit logMessage(tr("Connect to the reader first."));
+        return false;
+    }
+    const ProcessTracker *p = m_connection->processes();
+    if (m_connection->isBusy() || p->isActive()) {
+        emit logMessage(tr("Another action is still running (%1).")
+                            .arg(p->isActive() ? p->name() : m_connection->currentAction()));
+        return false;
+    }
+    return true;
 }
 
 bool DiagnosticsTab::startAnalysis(bool forReset)
@@ -343,6 +381,15 @@ void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
                              taganalysis::contentName(report.content)));
     if (!m_analysisForReset)
         return;
+    if (!m_expectedUid.isEmpty() && report.identity.uid != m_expectedUid) {
+        //: %1 = UID on the reader, %2 = UID of the hint
+        const QString text = tr("Tag %1 is on the reader, but the hint was for tag %2; nothing "
+                                "was reset.")
+                                 .arg(report.identity.uid, m_expectedUid);
+        out->appendPlainText(text);
+        emit logMessage(text);
+        return;
+    }
     if (!plan.possible()) {
         emit logMessage(tr("Reset not possible: %1").arg(plan.blockers.join(u' ')));
         return;

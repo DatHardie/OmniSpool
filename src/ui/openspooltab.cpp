@@ -182,6 +182,7 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_mfc = new MfcNdefJob(m_connection, this);
     m_gate = new WriteGate(m_connection, m_store, this);
     connect(m_gate, &WriteGate::logMessage, this, &OpenSpoolTab::logMessage);
+    connect(m_gate, &WriteGate::logLink, this, &OpenSpoolTab::logLink);
     connect(m_mfc, &MfcNdefJob::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_mfc, &MfcNdefJob::finished, this, &OpenSpoolTab::onMfcFinished);
     connect(m_dbRefresh, &QPushButton::clicked, this, [this] {
@@ -490,7 +491,7 @@ void OpenSpoolTab::onSelected(const QJsonObject &response)
     else
         emit logMessage(tr("OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
     if (m_flow != Flow::Read)
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_identity.uid));
 }
 
 void OpenSpoolTab::startMfc()
@@ -566,7 +567,7 @@ void OpenSpoolTab::onMfcFinished(bool ok, const QString &error, const QByteArray
     if (!ok) {
         emit logMessage(error);
         if (m_flow != Flow::Read)
-            emit logMessage(ui::resetHint());
+            emit logLink(ui::resetHint(m_identity.uid));
         return;
     }
     const QString uid = m_identity.uid;
@@ -644,7 +645,7 @@ void OpenSpoolTab::onActionFinished(const QString &actionId, const QJsonObject &
         sendProtectionStep();
     } else if (actionId == ActionWrite) {
         emit logMessage(tr("Writing failed. The tag may be partly written; write it again."));
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_identity.uid));
     } else if (actionId == ActionProtect && ok) {
         const QString name = m_pending.protectName;
         if (m_protection->isRemembered(name)) {
@@ -662,7 +663,7 @@ void OpenSpoolTab::onActionFinished(const QString &actionId, const QJsonObject &
         m_store->clearUid(m_pending.tag.uid);
         emit logMessage(tr("Tag locked permanently."));
     } else if (actionId == ActionProtect || actionId == ActionUnprotect || actionId == ActionLock) {
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_identity.uid));
     }
 }
 
@@ -686,7 +687,7 @@ void OpenSpoolTab::onInspected(const ntag::TagInfo &tag)
     const ntag::WritePlan plan = ntag::planWrite(tag, m_pending.message);
     if (!plan.error.isEmpty()) {
         emit logMessage(plan.error);
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_identity.uid));
         return;
     }
     if (plan.startPage == 3) {

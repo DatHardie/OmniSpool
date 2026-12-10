@@ -25,6 +25,11 @@ public:
     DiagnosticsTab(ReaderConnection *connection, PasswordStore *passwords,
                    QWidget *parent = nullptr);
 
+    // Started from a link in the log
+    void analyseFromLink();
+    // Resets only the tag with this UID
+    void resetFromLink(const QString &uid);
+
 signals:
     void logMessage(const QString &text);
 
@@ -41,6 +46,8 @@ private:
     void sendConsoleLine();
     void analyseTag();
     void resetTag();
+    void startReset(const QString &uid);
+    bool readyForLink();
     bool startAnalysis(bool forReset);
     void onAnalysisFinished(bool ok, const QString &error);
     bool confirmReset(const tagreset::Plan &plan);
@@ -70,6 +77,7 @@ private:
     TagResetJob *m_resetJob;
     bool m_analysisForReset = false;
     QString m_resetUid;
+    QString m_expectedUid; // from a log link, else empty
 };
 
 #endif // DIAGNOSTICSTAB_H

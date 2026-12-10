@@ -2,6 +2,7 @@
 #define WRITEGATE_H
 
 #include "core/taganalysis.h"
+#include "uihelpers.h"
 
 #include <QObject>
 #include <QStringList>
@@ -33,6 +34,7 @@ public:
 
 signals:
     void logMessage(const QString &text);
+    void logLink(const ui::LogLink &link);
 
 private:
     void onFinished(bool ok, const QString &error);

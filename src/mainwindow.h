@@ -1,11 +1,14 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include "ui/uihelpers.h"
+
 #include <QMainWindow>
 
+class DiagnosticsTab;
 class FilamentDb;
+class LogView;
 class PasswordStore;
-class QPlainTextEdit;
 class QTabWidget;
 class ReaderConnection;
 class ReaderPanel;
@@ -24,6 +27,8 @@ public:
 private:
     void buildMenu();
     void appendLog(const QString &text);
+    void appendLogLink(const ui::LogLink &link);
+    void openLogLink(const QString &href);
     void exportPasswords();
     void importPasswords();
 
@@ -32,7 +37,8 @@ private:
     PasswordStore *m_passwords;
     ReaderPanel *m_readerPanel;
     QTabWidget *m_tabs;
-    QPlainTextEdit *m_log;
+    DiagnosticsTab *m_diagnostics;
+    LogView *m_log;
 };
 
 #endif // MAINWINDOW_H

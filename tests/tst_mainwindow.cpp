@@ -28,6 +28,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -94,6 +95,7 @@ private slots:
 
     void readerPanelShowsAllText();
     void openSpoolWriteFailuresPointToReset();
+    void logLinksStartResetAndAnalysis();
     void openSpoolSelectRoutesTags();
     void tagInfoDiagnostics();
     void openSpoolFormFromDatabase();
@@ -125,6 +127,10 @@ private:
     static QJsonArray blocks(const char *material, const char *name,
                              const char *rgba = "000000FF");
     QString logText() const { return child<QPlainTextEdit>(u"log"_s)->toPlainText(); }
+    // Link targets in the log, in order
+    QStringList logLinks() const;
+    // Viewport point inside the last link
+    QPoint lastLogLink();
     void connectLoopback();
     void fillOpenSpoolForm();
     QJsonObject sent();
@@ -234,6 +240,38 @@ void TestMainWindow::cleanup()
 void TestMainWindow::cleanupTestCase()
 {
     // QTemporaryDir removes the test data
+}
+
+QStringList TestMainWindow::logLinks() const
+{
+    QStringList out;
+    const QTextDocument *doc = child<QPlainTextEdit>(u"log"_s)->document();
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().isAnchor())
+                out << it.fragment().charFormat().anchorHref();
+        }
+    }
+    return out;
+}
+
+QPoint TestMainWindow::lastLogLink()
+{
+    auto *log = child<QPlainTextEdit>(u"log"_s);
+    int position = -1;
+    for (QTextBlock b = log->document()->begin(); b.isValid(); b = b.next()) {
+        for (auto it = b.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().isAnchor())
+                position = it.fragment().position();
+        }
+    }
+    if (position < 0)
+        return {};
+    QTextCursor c(log->document());
+    c.setPosition(position + 2);
+    log->setTextCursor(c);
+    log->ensureCursorVisible();
+    return log->cursorRect(c).center();
 }
 
 void TestMainWindow::connectLoopback()
@@ -1155,6 +1193,8 @@ void TestMainWindow::readerPanelShowsAllText()
 void TestMainWindow::openSpoolWriteFailuresPointToReset()
 {
     const QString hint = u"Hint: Diagnostics → Tools → Reset tag"_s;
+    const QString analysis = u"Hint: Diagnostics → Tag analysis → Analyse tag"_s;
+    const QString toAnalysis = u"omnispool:analyse"_s;
     connectLoopback();
     feedFirmware12();
     fillOpenSpoolForm();
@@ -1167,7 +1207,11 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     answerCheck(foreign);
     QVERIFY(logText().contains(u"OpenSpool cannot write this tag, nothing written: Sector 0: no "
                                "known key fits."_s));
-    QCOMPARE(logText().count(hint), 1);
+    // No reset possible: link to the analysis
+    QVERIFY(logText().contains(u"Reset not possible: Sector 0: no known key fits."_s));
+    QCOMPARE(logText().count(analysis), 1);
+    QCOMPARE(logText().count(hint), 0);
+    QCOMPARE(logLinks(), QStringList{toAnalysis});
     QCOMPARE(foreign.writes, 0);
     QVERIFY(m_device->takeWritten().isEmpty());
 
@@ -1178,14 +1222,16 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     answerCheck(bambu);
     QVERIFY(logText().contains(u"nothing written: The tag holds Bambu Lab data."_s));
     QVERIFY(logText().contains(u"Reset not possible: Sectors 0–15: key B is needed"_s));
-    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logText().count(analysis), 2);
+    QCOMPARE(logLinks(), (QStringList{toAnalysis, toAnalysis}));
 
     // NTAG locked for good
     FakeNtag locked = ntagFake("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     answerCheck(locked);
     QVERIFY(logText().contains(u"locked (read-only)"_s));
-    QCOMPARE(logText().count(hint), 3);
+    QCOMPARE(logText().count(analysis), 3);
+    QCOMPARE(logText().count(hint), 0);
 
     // Reader refuses the write
     FakeNtag blank = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
@@ -1198,7 +1244,8 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
                   {u"message"_s, u"Write failed at page 4"_s}});
     QVERIFY(logText().contains(u"Writing failed."_s));
-    QCOMPARE(logText().count(hint), 4);
+    QCOMPARE(logText().count(hint), 1);
+    QCOMPARE(logLinks().last(), u"omnispool:reset?uid=04AABBCCDDEEFF"_s);
 
     // Wrong tag type
     FakeClassic mini(20);
@@ -1206,12 +1253,106 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     answerCheck(mini);
     QVERIFY(logText().contains(u"nothing written: OmniSpool writes NDEF only on MIFARE Classic 1K "
                                "and 4K."_s));
-    QCOMPARE(logText().count(hint), 5);
+    QVERIFY(logText().contains(u"(MIFARE Mini), content empty. Reset possible."_s));
+    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logLinks().last(), u"omnispool:reset?uid=3A1C6DAE"_s);
 
     // Reading never shows it
+    const qsizetype links = logLinks().size();
     child<QPushButton>(u"openSpoolRead"_s)->click();
     answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
-    QCOMPARE(logText().count(hint), 5);
+    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logLinks().size(), links);
+}
+
+void TestMainWindow::logLinksStartResetAndAnalysis()
+{
+    m_window->resize(1100, 720);
+    m_window->show();
+    QVERIFY(QTest::qWaitForWindowExposed(m_window));
+    auto *log = child<QPlainTextEdit>(u"log"_s);
+    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
+    auto *tools = child<QPlainTextEdit>(u"toolsOutput"_s);
+    connectLoopback();
+    feedFirmware14();
+    fillOpenSpoolForm();
+
+    // Readable foreign data: reset possible
+    FakeClassic card(64);
+    card.setTrailer(2, mfc::transportKey(), QByteArray::fromHex("7F0788"), 0x69,
+                    mfc::transportKey());
+    tabs->setCurrentIndex(1);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerCheck(card);
+    QCOMPARE(logLinks(), QStringList{u"omnispool:reset?uid=3A1C6DAE"_s});
+    const QPoint link = lastLogLink();
+    QCOMPARE(log->anchorAt(link), u"omnispool:reset?uid=3A1C6DAE"_s);
+
+    // Hand cursor only over the link
+    const Qt::CursorShape plain = log->viewport()->cursor().shape();
+    QMouseEvent over(QEvent::MouseMove, link, log->viewport()->mapToGlobal(link), Qt::NoButton,
+                     Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(log->viewport(), &over);
+    QCOMPARE(log->viewport()->cursor().shape(), Qt::PointingHandCursor);
+    const QPoint stamp(4, link.y());
+    QVERIFY(log->anchorAt(stamp).isEmpty());
+    QMouseEvent away(QEvent::MouseMove, stamp, log->viewport()->mapToGlobal(stamp), Qt::NoButton,
+                     Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(log->viewport(), &away);
+    QCOMPARE(log->viewport()->cursor().shape(), plain);
+    // Click beside the link: nothing happens
+    QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, stamp);
+    QCOMPARE(tabs->currentIndex(), 1);
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Link: analysis, then the usual confirmation
+    answerNextMessageBox(QMessageBox::Cancel);
+    QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
+    QCOMPARE(tabs->currentIndex(), 4);
+    QVERIFY(tools->isVisible());
+    QVERIFY(answerFake(card).isEmpty());
+    QVERIFY(tools->toPlainText().contains(u"Reset cancelled; the tag was not changed."_s));
+    QCOMPARE(card.writes, 0);
+    // Later lines are no links
+    QCOMPARE(logLinks().size(), 1);
+
+    // Another tag on the reader: no dialog
+    FakeClassic other(64);
+    other.uid = u"11223344"_s;
+    tabs->setCurrentIndex(1);
+    QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
+    QVERIFY(answerFake(other).isEmpty());
+    QVERIFY(logText().contains(u"Tag 11223344 is on the reader, but the hint was for tag 3A1C6DAE; "
+                               "nothing was reset."_s));
+    QCOMPARE(other.writes, 0);
+
+    // Confirmed: the tag is reset
+    answerDialogs({u"Reset"_s});
+    QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
+    QVERIFY(answerFake(card).isEmpty());
+    QVERIFY(logText().contains(u"Tag 3A1C6DAE reset."_s));
+    QVERIFY(card.writes > 0);
+
+    // Reset impossible: link to the analysis
+    FakeClassic foreign(64);
+    foreign.setTrailer(0, QByteArray::fromHex("112233445566"), QByteArray::fromHex("FF0780"), 0x69,
+                       mfc::transportKey());
+    tabs->setCurrentIndex(1);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerCheck(foreign);
+    QCOMPARE(logLinks().last(), u"omnispool:analyse"_s);
+    QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
+    QCOMPARE(tabs->currentIndex(), 4);
+    QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->isVisible());
+    QVERIFY(answerFake(foreign).isEmpty());
+    QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText().contains(u"0       no known key fits"_s));
+    QCOMPARE(foreign.writes, 0);
+
+    // Without a reader: only a message
+    m_window->connection()->close();
+    QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
+    QVERIFY(logText().endsWith(u"Connect to the reader first."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::openSpoolSelectRoutesTags()

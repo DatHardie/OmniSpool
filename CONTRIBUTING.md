@@ -100,8 +100,8 @@ Required for every mode that writes tags, now and in the future:
   refuses without sending a write command (reason, analysis line, reset
   hint) or calls the write flow. A missing password or other input is no
   reason to refuse; the write flow asks for it.
-- When writing still fails (write error, other tag on the reader), log a
-  short reason and `ui::resetHint()`. Not for "no tag".
+- When writing still fails (write error), log a short reason and emit
+  `logLink(ui::resetHint(uid))`, the clickable hint. Not for "no tag".
 - Report steps of long processes to `ReaderConnection::processes()` so the
   status bar shows them.
 

@@ -12,14 +12,28 @@ class QWidget;
 // Gemeinsame Bausteine der Oberflaeche
 namespace ui {
 
+// Log line with one clickable part
+struct LogLink
+{
+    QString text;
+    qsizetype start = -1; // -1: no link
+    qsizetype length = 0;
+    QString href;
+};
+
+// Targets of log links
+inline constexpr char16_t LinkScheme[] = u"omnispool";
+inline constexpr char16_t LinkReset[] = u"reset";
+inline constexpr char16_t LinkAnalyse[] = u"analyse";
+
 QString plannedText(const QString &text);
 QPushButton *plannedButton(const QString &text, QWidget *parent);
 void addComboItem(QComboBox *combo, const QString &text, const QVariant &data, bool enabled);
 QPlainTextEdit *outputView(QWidget *parent);
 // Log after every tag that cannot be written
-QString resetHint();
-// Log after a tag that cannot be read
-QString analysisHint();
+LogLink resetHint(const QString &uid);
+// Log after a tag that cannot be read or reset
+LogLink analysisHint();
 
 } // namespace ui
 

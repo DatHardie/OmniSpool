@@ -138,6 +138,7 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     m_sequence = new CommandSequence(m_connection, this);
     m_gate = new WriteGate(m_connection, nullptr, this);
     connect(m_gate, &WriteGate::logMessage, this, &BambuTab::logMessage);
+    connect(m_gate, &WriteGate::logLink, this, &BambuTab::logLink);
     connect(m_sequence, &CommandSequence::finished, this, &BambuTab::onSequenceFinished);
 
     reloadStore();
@@ -293,7 +294,7 @@ void BambuTab::onSelected(const QJsonObject &response)
     switch (m_path) {
     case tagid::ClonePath::None:
         emit logMessage(tr("No Bambu clone possible: %1").arg(reason));
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_gate->report().identity.uid));
         return;
     case tagid::ClonePath::Unknown:
         emit logMessage(tr("The reader did not check for magic features; writing as on a "
@@ -358,7 +359,7 @@ void BambuTab::onSequenceFinished(bool ok, const QString &error)
     if (!ok) {
         emit logMessage(m_sealing ? tr("Sealing failed: %1").arg(error)
                                   : tr("Writing the clone failed: %1").arg(error));
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_gate->report().identity.uid));
         return;
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(m_sealing ? SP_CMD_SELECT
@@ -377,7 +378,7 @@ void BambuTab::onVerified(const QJsonObject &response)
     if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_BAMBU)
         || !read.isValid() || !sameClone(read, m_dump)) {
         emit logMessage(tr("Verification failed: the card does not read back as the dump."));
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_gate->report().identity.uid));
         return;
     }
     if (m_path != tagid::ClonePath::Ufuid) {
@@ -427,11 +428,11 @@ void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &resp
     // Point to the analysis and reset
     const QString code = ReaderConnection::errorCode(response);
     if (actionId == ActionClone && !code.isEmpty() && code != proto::str(SP_ERR_NO_TAG)) {
-        emit logMessage(ui::resetHint());
+        emit logLink(ui::resetHint(m_gate->report().identity.uid));
         return;
     }
     if (actionId == ActionRead && code == proto::str(SP_ERR_READ_FAILED)) {
-        emit logMessage(ui::analysisHint());
+        emit logLink(ui::analysisHint());
         return;
     }
     if (actionId != ActionRead || status != proto::str(SP_ST_BAMBU))

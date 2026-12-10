@@ -177,8 +177,12 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uacce
 read-only [tag analysis](#diagnostics) and checks whether its mode can
 write this tag. If not, it sends no write command and logs the reason, the
 result of the analysis and a hint to *Diagnostics → Tools → Reset tag*.
-Errors during writing get the same hint. Firmware older than 12 cannot
-check tags, so OmniSpool does not write with it. Not tested on hardware.
+Errors during writing get the same hint. The hint is a link: a click starts
+the reset of that tag (analysis, then the usual confirmation) and does
+nothing if another tag is on the reader. If the analysis shows that no
+reset is possible, the link opens the tag analysis instead. Firmware older
+than 12 cannot check tags, so OmniSpool does not write with it. Not tested
+on hardware.
 
 ### Spoolman
 
