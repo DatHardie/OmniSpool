@@ -433,6 +433,20 @@ void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &resp
         emit logMessage(tr("Key A derived from the UID for %1 of 16 sectors (not readable "
                            "from the tag).")
                             .arg(filled));
+    // Never overwrite a valid stored dump
+    const BambuDump stored = m_store.readDump(dump.uid);
+    if (stored.isValid()) {
+        const bool same = sameClone(stored, dump);
+        m_dump = same ? stored : dump; // stored file keeps key B
+        showDump();
+        emit logMessage(same ? tr("Dump %1 is already stored; the stored file with all keys "
+                                  "is used.")
+                                   .arg(dump.uid)
+                             : tr("Warning: the tag differs from the stored dump %1; the "
+                                  "stored file is kept.")
+                                   .arg(dump.uid));
+        return;
+    }
     m_dump = dump;
     showDump();
     QString path;

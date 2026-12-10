@@ -287,6 +287,9 @@ a clone onto a magic card is **not tested**.
   of an own scan would carry key A `000000000000`. Dumps loaded with a
   zero key A (older own scans, 2 incomplete collection dumps) are
   completed the same way. Checked against all 9536 collection dumps.
+  A stored dump with the same UID (collection or earlier scan) is never
+  overwritten: with the same content OmniSpool uses the stored dump, which
+  also holds the unreadable key B; otherwise the log warns.
 - **Write clone to magic card** takes one random dump of the selected
   filament/color (e.g. one of 446 for *PLA Basic / Black*) and writes it
   completely, including UID and keys, onto a magic card. With firmware 12

@@ -66,7 +66,8 @@ covered by automated tests against a simulated reader or server only.
   block 0 writable with key A and warned, block 0 stayed unchanged. Not
   tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
   UID (a tag never returns it); before, a clone of an own scan carried key A
-  `000000000000`. Checked against all 9536 collection dumps.
+  `000000000000`. Checked against all 9536 collection dumps. Reading a tag
+  no longer overwrites a stored dump with the same UID (it lost key B).
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.

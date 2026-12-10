@@ -65,6 +65,7 @@ private slots:
     void consoleSendsAndShowsLines();
     void bambuCloneFlow();
     void bambuReadSavesDump();
+    void bambuReadKeepsStoredDump();
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
     void dataPathOverrides();
@@ -1057,6 +1058,58 @@ void TestMainWindow::bambuReadSavesDump()
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     QVERIFY(material->findText(u"PETG"_s) >= 0);
     QVERIFY(child<QLabel>(u"bambuDbInfo"_s)->text().contains(u"3 dumps"_s));
+}
+
+void TestMainWindow::bambuReadKeepsStoredDump()
+{
+    // Stored dump with key B, as in the collection
+    const QString file = QDir(m_dumpDir).filePath(u"0E8976BB.json"_s);
+    QJsonArray stored = blocks("PLA", "PLA Basic");
+    stored[3] = u"000000000000878787690A0B0C0D0E0F"_s;
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(QJsonObject{{u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, stored}}).toJson());
+    f.close();
+    const auto fileBytes = [&file] {
+        QFile in(file);
+        return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
+    };
+    const QByteArray before = fileBytes();
+    connectLoopback();
+    feedFirmware14();
+
+    // Same tag, key B not readable
+    QJsonArray scan = stored;
+    scan[3] = u"00000000000087878769000000000000"_s;
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, scan}});
+    QVERIFY(logText().contains(u"Dump 0E8976BB is already stored"_s));
+    QVERIFY(!logText().contains(u"Dump saved:"_s));
+    QCOMPARE(fileBytes(), before);
+    // AMS check uses the stored key B
+    QTest::mouseClick(child<QPushButton>(u"bambuAmsCheck"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
+    const QJsonObject probeB = sent();
+    QCOMPARE(probeB.value(u"key"_s).toString(), u"0A0B0C0D0E0F"_s);
+    reply(probeB, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
+    QVERIFY(logText().contains(u"OK: block 0 refuses writes with key A and key B"_s));
+
+    // Different content: stored file kept
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s},
+                   {u"blocks"_s, blocks("PETG", "PETG HF")}});
+    QVERIFY(logText().contains(u"Warning: the tag differs from the stored dump 0E8976BB"_s));
+    QCOMPARE(fileBytes(), before);
+    QVERIFY(child<QLabel>(u"bambuDumpInfo"_s)->text().contains(u"PETG HF"_s));
+
+    // Broken stored file is replaced
+    QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    f.write("{\"uid\":");
+    f.close();
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, scan}});
+    QVERIFY(logText().contains(u"Dump saved:"_s));
+    QVERIFY(BambuDumpStore(m_dumpDir).readDump(u"0E8976BB"_s).isValid());
 }
 
 void TestMainWindow::bambuVariantShowsColor()
