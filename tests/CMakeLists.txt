@@ -23,6 +23,14 @@ omnispool_add_test(tst_mfc)
 omnispool_add_test(tst_tagidentity)
 omnispool_add_test(tst_hardware)
 omnispool_add_test(tst_mainwindow)
+omnispool_add_test(tst_firmwareflasher)
+
+# Stand-in for esptool, never touches a port
+add_executable(fake_esptool fake_esptool.cpp)
+foreach(test tst_mainwindow tst_firmwareflasher)
+    target_compile_definitions(${test} PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>")
+    add_dependencies(${test} fake_esptool)
+endforeach()
 omnispool_add_test(tst_translations)
 add_dependencies(tst_translations release_translations)
 

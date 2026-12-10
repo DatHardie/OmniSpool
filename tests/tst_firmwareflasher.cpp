@@ -1,0 +1,252 @@
+#include "core/firmwareflasher.h"
+
+#include <QDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class TestFirmwareFlasher : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+    void canFlash();
+    void argumentsForD1Mini();
+    void argumentsRejectInvalid();
+    void progressPercent_data();
+    void progressPercent();
+    void portLocation();
+    void bundledFirmware();
+    void bundledFirmwareRejectsInvalid_data();
+    void bundledFirmwareRejectsInvalid();
+    void findEsptoolFromEnvironment();
+    void flashSucceeds();
+    void flashFails();
+    void startRejectsInvalid();
+    void startFailsForNonProgram();
+
+private:
+    void writeFirmware(const QByteArray &json, bool withBin = true);
+    QStringList writtenArguments() const;
+
+    QTemporaryDir m_dir;
+};
+
+void TestFirmwareFlasher::init()
+{
+    QVERIFY(m_dir.isValid());
+    QDir(m_dir.path()).removeRecursively();
+    QDir().mkpath(m_dir.path());
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(m_dir.path()).toUtf8());
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    qputenv("FAKE_ESPTOOL_ARGS", QDir::toNativeSeparators(m_dir.filePath(u"args.txt"_s)).toUtf8());
+    qunsetenv("FAKE_ESPTOOL_MODE");
+}
+
+void TestFirmwareFlasher::cleanup()
+{
+    for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS",
+                             "FAKE_ESPTOOL_MODE"})
+        qunsetenv(name);
+}
+
+void TestFirmwareFlasher::writeFirmware(const QByteArray &json, bool withBin)
+{
+    if (withBin) {
+        QFile bin(m_dir.filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+        QVERIFY(bin.open(QIODevice::WriteOnly));
+        bin.write(QByteArray(16, '\xE9'));
+    }
+    QFile meta(m_dir.filePath(u"OmniSpool-esp8266_d1mini.json"_s));
+    QVERIFY(meta.open(QIODevice::WriteOnly));
+    meta.write(json);
+}
+
+QStringList TestFirmwareFlasher::writtenArguments() const
+{
+    QFile f(m_dir.filePath(u"args.txt"_s));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts);
+}
+
+void TestFirmwareFlasher::canFlash()
+{
+    QVERIFY(FirmwareFlasher::canFlash(u"esp8266_d1mini"_s));
+    QVERIFY(!FirmwareFlasher::canFlash(u"esp32"_s));
+    QVERIFY(!FirmwareFlasher::canFlash(QString()));
+}
+
+void TestFirmwareFlasher::argumentsForD1Mini()
+{
+    const QStringList expected{u"--chip"_s, u"esp8266"_s, u"--port"_s, u"/dev/ttyUSB0"_s,
+                               u"--baud"_s, u"921600"_s, u"--before"_s, u"default-reset"_s,
+                               u"--after"_s, u"hard-reset"_s, u"write-flash"_s, u"0x0"_s,
+                               u"/tmp/fw.bin"_s};
+    QCOMPARE(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"/dev/ttyUSB0"_s, u"/tmp/fw.bin"_s),
+             expected);
+}
+
+void TestFirmwareFlasher::argumentsRejectInvalid()
+{
+    QVERIFY(FirmwareFlasher::arguments(u"esp32"_s, u"COM3"_s, u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, QString(), u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"COM3"_s, QString()).isEmpty());
+}
+
+void TestFirmwareFlasher::progressPercent_data()
+{
+    QTest::addColumn<QString>("line");
+    QTest::addColumn<int>("percent");
+    QTest::newRow("start") << u"Writing at 0x00000000 [     ]   0.0% 0/1024 bytes..."_s << 0;
+    QTest::newRow("half") << u"Writing at 0x00000200 [==>  ]  45.7% 468/1024 bytes..."_s << 45;
+    QTest::newRow("done") << u"Writing at 0x00000400 [=====] 100.0% 1024/1024 bytes..."_s << 100;
+    QTest::newRow("integer") << u"Uploading stub 37%"_s << 37;
+    QTest::newRow("none") << u"Hash of data verified."_s << -1;
+    QTest::newRow("bytes") << u"Wrote 1024 bytes at 0x00000000 in 0.1 seconds."_s << -1;
+    QTest::newRow("over 100") << u"Something 150%"_s << -1;
+    QTest::newRow("empty") << QString() << -1;
+}
+
+void TestFirmwareFlasher::progressPercent()
+{
+    QFETCH(QString, line);
+    QFETCH(int, percent);
+    QCOMPARE(FirmwareFlasher::progressPercent(line), percent);
+}
+
+void TestFirmwareFlasher::portLocation()
+{
+#ifdef Q_OS_WIN
+    QCOMPARE(FirmwareFlasher::portLocation(u"OMNISPOOL_NO_PORT"_s), u"OMNISPOOL_NO_PORT"_s);
+#else
+    QCOMPARE(FirmwareFlasher::portLocation(u"OMNISPOOL_NO_PORT"_s), u"/dev/OMNISPOOL_NO_PORT"_s);
+    QCOMPARE(FirmwareFlasher::portLocation(u"/dev/OMNISPOOL_NO_PORT"_s), u"/dev/OMNISPOOL_NO_PORT"_s);
+#endif
+}
+
+void TestFirmwareFlasher::bundledFirmware()
+{
+    writeFirmware(R"({"mcu":"esp8266_d1mini","fw":14,"proto":5})");
+    const FirmwareFlasher::Firmware fw = FirmwareFlasher::bundledFirmware(u"esp8266_d1mini"_s);
+    QCOMPARE(fw.path, QDir(m_dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    QCOMPARE(fw.fw, 14);
+    QCOMPARE(fw.proto, 5);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32"_s).path.isEmpty());
+}
+
+void TestFirmwareFlasher::bundledFirmwareRejectsInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<bool>("withBin");
+    QTest::newRow("no bin") << QByteArray(R"({"mcu":"esp8266_d1mini","fw":14,"proto":5})") << false;
+    QTest::newRow("other mcu") << QByteArray(R"({"mcu":"esp32","fw":14,"proto":5})") << true;
+    QTest::newRow("fw 0") << QByteArray(R"({"mcu":"esp8266_d1mini","fw":0,"proto":5})") << true;
+    QTest::newRow("fw text") << QByteArray(R"({"mcu":"esp8266_d1mini","fw":"14","proto":5})") << true;
+    QTest::newRow("no proto") << QByteArray(R"({"mcu":"esp8266_d1mini","fw":14})") << true;
+    QTest::newRow("broken") << QByteArray("{\"mcu\":") << true;
+}
+
+void TestFirmwareFlasher::bundledFirmwareRejectsInvalid()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(bool, withBin);
+    writeFirmware(json, withBin);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"esp8266_d1mini"_s).path.isEmpty());
+}
+
+void TestFirmwareFlasher::findEsptoolFromEnvironment()
+{
+    QCOMPARE(FirmwareFlasher::findEsptool(), QString::fromLocal8Bit(FAKE_ESPTOOL));
+    qputenv("OMNISPOOL_ESPTOOL", QDir::toNativeSeparators(m_dir.filePath(u"missing"_s)).toUtf8());
+    QVERIFY(FirmwareFlasher::findEsptool().isEmpty());
+}
+
+void TestFirmwareFlasher::flashSucceeds()
+{
+    FirmwareFlasher flasher;
+    QSignalSpy progress(&flasher, &FirmwareFlasher::progress);
+    QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    const QStringList args = FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"/dev/OMNISPOOL_NO_PORT"_s,
+                                                        u"fw.bin"_s);
+    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), args));
+    QVERIFY(flasher.isRunning());
+    QVERIFY(!flasher.start(FirmwareFlasher::findEsptool(), args));
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(!flasher.isRunning());
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QCOMPARE(finished.at(0).at(1).toString(), QString());
+    QCOMPARE(writtenArguments(), args);
+    QList<int> percents;
+    for (const QList<QVariant> &p : progress)
+        percents.append(p.at(0).toInt());
+    QCOMPARE(percents, (QList<int>{0, 50, 100}));
+    QStringList text;
+    for (const QList<QVariant> &l : lines)
+        text.append(l.at(0).toString());
+    QVERIFY(text.contains(u"Hash of data verified."_s));
+    QVERIFY(!text.join(u'\n').contains(u'%'));
+}
+
+void TestFirmwareFlasher::flashFails()
+{
+    qputenv("FAKE_ESPTOOL_MODE", "fail");
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(finished.at(0).at(1).toString(),
+             u"ERROR: A fatal error occurred: Could not open /dev/OMNISPOOL_TEST_NO_PORT, "
+             "the port is busy or doesn't exist."_s);
+
+    // Without an error line: last line, else exit code
+    qputenv("FAKE_ESPTOOL_MODE", "plain");
+    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
+    QTRY_COMPARE(finished.count(), 2);
+    QCOMPARE(finished.at(1).at(1).toString(), u"Something else went wrong"_s);
+    qputenv("FAKE_ESPTOOL_MODE", "quiet");
+    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
+    QTRY_COMPARE(finished.count(), 3);
+    QCOMPARE(finished.at(2).at(0).toBool(), false);
+    QCOMPARE(finished.at(2).at(1).toString(), u"esptool ended with code 3."_s);
+}
+
+void TestFirmwareFlasher::startRejectsInvalid()
+{
+    FirmwareFlasher flasher;
+    QVERIFY(!flasher.start(QString(), {u"--chip"_s}));
+    QVERIFY(!flasher.start(FirmwareFlasher::findEsptool(), {}));
+    QVERIFY(!flasher.isRunning());
+}
+
+void TestFirmwareFlasher::startFailsForNonProgram()
+{
+#ifdef Q_OS_UNIX
+    // Executable bit, but no program
+    const QString path = m_dir.filePath(u"not-a-program"_s);
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("\x01\x02\x03");
+    f.close();
+    QVERIFY(f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QVERIFY(flasher.start(path, {u"--chip"_s}));
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QVERIFY(finished.at(0).at(1).toString().startsWith(u"esptool could not be started"_s));
+    QVERIFY(!flasher.isRunning());
+#else
+    QSKIP("Needs Unix file permissions");
+#endif
+}
+
+QTEST_MAIN(TestFirmwareFlasher)
+#include "tst_firmwareflasher.moc"

@@ -18,6 +18,8 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
@@ -73,6 +75,8 @@ private slots:
     void bambuCloneUfuidSeals();
     void bambuAmsCheckAfterClone();
     void bambuAmsCheckButton();
+    void flashFirmwareFlow();
+    void flashFirmwareErrors();
     void openSpoolMfcWriteAndRead();
     void openSpoolMfcPasswordAndRemove();
     void openSpoolMfcSevenByteUid();
@@ -120,6 +124,8 @@ private:
     static QByteArray ntagLine(const char *type, const char *cc, int auth0,
                                const QByteArray &data, const char *lock = "0000000000");
     static void answerNextMessageBox(QMessageBox::StandardButton button);
+    static void answerDialogs(QStringList steps);
+    void prepareFlash(const QTemporaryDir &dir);
 
     QTemporaryDir m_settingsDir;
     QTemporaryDir m_dataDir;
@@ -335,6 +341,58 @@ void TestMainWindow::answerNextMessageBox(QMessageBox::StandardButton button)
     });
 }
 
+// Button text, or "file:<path>" for QFileDialog
+void TestMainWindow::answerDialogs(QStringList steps)
+{
+    if (steps.isEmpty())
+        return;
+    QTimer::singleShot(0, [steps]() mutable {
+        QWidget *modal = QApplication::activeModalWidget();
+        const QString step = steps.first();
+        if (step.startsWith(u"file:"_s)) {
+            auto *dialog = qobject_cast<QFileDialog *>(modal);
+            if (!dialog)
+                return answerDialogs(steps);
+            dialog->selectFile(step.mid(5));
+            QMetaObject::invokeMethod(dialog, "accept");
+        } else {
+            auto *box = qobject_cast<QMessageBox *>(modal);
+            if (!box)
+                return answerDialogs(steps);
+            QAbstractButton *hit = nullptr;
+            for (QAbstractButton *b : box->buttons()) {
+                if (b->text() == step)
+                    hit = b;
+            }
+            if (!hit) {
+                box->reject();
+                return;
+            }
+            hit->click();
+        }
+        steps.removeFirst();
+        answerDialogs(steps);
+    });
+}
+
+// Fake esptool, shipped firmware v14, no real port
+void TestMainWindow::prepareFlash(const QTemporaryDir &dir)
+{
+    QFile bin(dir.filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    QVERIFY(bin.open(QIODevice::WriteOnly));
+    bin.write(QByteArray(16, '\xE9'));
+    QFile json(dir.filePath(u"OmniSpool-esp8266_d1mini.json"_s));
+    QVERIFY(json.open(QIODevice::WriteOnly));
+    json.write(R"({"mcu":"esp8266_d1mini","fw":14,"proto":5})");
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    qputenv("FAKE_ESPTOOL_ARGS", QDir::toNativeSeparators(dir.filePath(u"args.txt"_s)).toUtf8());
+    qunsetenv("FAKE_ESPTOOL_MODE");
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    port->clear();
+    port->addItem(u"OMNISPOOL_TEST_NO_PORT"_s, u"OMNISPOOL_TEST_NO_PORT"_s);
+}
+
 void TestMainWindow::tabOrder()
 {
     auto *tabs = child<QTabWidget>(u"formatTabs"_s);
@@ -418,7 +476,10 @@ void TestMainWindow::duplicatePinWarningAndPersistence()
 
 void TestMainWindow::plannedButtonsDisabled()
 {
-    QVERIFY(!child<QPushButton>(u"flashButton"_s)->isEnabled());
+    // Flashing is implemented for the ESP8266
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+    QVERIFY(flash->isEnabled());
+    QCOMPARE(flash->text(), u"Flash firmware"_s);
     QVERIFY(child<QPushButton>(u"openSpoolWrite"_s)->isEnabled());
     QVERIFY(child<QPushButton>(u"openSpoolRead"_s)->isEnabled());
 }
@@ -743,6 +804,120 @@ void TestMainWindow::bambuAmsCheckButton()
     QTest::mouseClick(check, Qt::LeftButton);
     QVERIFY(logText().contains(u"AMS check skipped"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::flashFirmwareFlow()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    const QString argsFile = dir.filePath(u"args.txt"_s);
+    const auto writtenArgs = [&argsFile] {
+        QFile f(argsFile);
+        return f.open(QIODevice::ReadOnly)
+                   ? QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts)
+                   : QStringList();
+    };
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+    QVERIFY(flash->isEnabled());
+    connectLoopback();
+    feedFirmware14();
+
+    // Cancel: nothing runs
+    answerNextMessageBox(QMessageBox::Cancel);
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QVERIFY(logText().contains(u"Cancelled."_s));
+    QVERIFY(!QFile::exists(argsFile));
+    QVERIFY(m_window->connection()->isOpen());
+
+    // Shipped firmware: reader closed, written, reopened
+    answerDialogs({u"Flash"_s});
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QVERIFY(!m_window->connection()->isOpen());
+    QVERIFY(!flash->isEnabled());
+    QVERIFY(!child<QPushButton>(u"connectButton"_s)->isEnabled());
+    QTRY_VERIFY(logText().contains(u"Firmware written. Connecting to OMNISPOOL_TEST_NO_PORT ..."_s));
+    QVERIFY(logText().contains(u"esptool: Hash of data verified."_s));
+    QVERIFY(!logText().contains(u"esptool: Writing at"_s));
+    QVERIFY(logText().contains(u"Could not open OMNISPOOL_TEST_NO_PORT"_s));
+    QVERIFY(flash->isEnabled());
+    QStringList args = writtenArgs();
+    QCOMPARE(args.mid(args.size() - 3),
+             (QStringList{u"write-flash"_s, u"0x0"_s,
+                          QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s)}));
+    QVERIFY(args.contains(u"esp8266"_s));
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5})" "\n");
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v14."_s));
+    // Only the first identification counts
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
+    QVERIFY(!logText().contains(u"Warning: the reader reports"_s));
+
+    // Different version after flashing
+    answerDialogs({u"Flash"_s});
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QTRY_COMPARE(logText().count(u"Firmware written."_s), 2);
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
+    QVERIFY(logText().contains(u"Warning: the reader reports firmware v12, expected v14."_s));
+
+    // Own file: no version check
+    const QString own = dir.filePath(u"own.bin"_s);
+    QFile ownFile(own);
+    QVERIFY(ownFile.open(QIODevice::WriteOnly));
+    ownFile.write(QByteArray(16, '\xE9'));
+    ownFile.close();
+    answerDialogs({u"Other file..."_s, u"file:"_s + own, u"Flash"_s});
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QTRY_COMPARE(logText().count(u"Firmware written."_s), 3);
+    args = writtenArgs();
+    QCOMPARE(QFileInfo(args.last()).canonicalFilePath(), QFileInfo(own).canonicalFilePath());
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":13,"proto":4})" "\n");
+    QCOMPARE(logText().count(u"runs the new firmware"_s), 1);
+    QCOMPARE(logText().count(u"Warning: the reader reports"_s), 1);
+}
+
+void TestMainWindow::flashFirmwareErrors()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS",
+                                 "FAKE_ESPTOOL_MODE"})
+            qunsetenv(name);
+    });
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+
+    // esptool reports an error
+    qputenv("FAKE_ESPTOOL_MODE", "fail");
+    answerDialogs({u"Flash"_s});
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QTRY_VERIFY(logText().contains(u"Flashing failed: ERROR: A fatal error occurred: Could not "
+                                   "open /dev/OMNISPOOL_TEST_NO_PORT"_s));
+    QVERIFY(logText().contains(u"esptool: Hint: Check if the port is correct"_s));
+    QCOMPARE(child<QLabel>(u"statusLabel"_s)->text(), u"Flashing failed."_s);
+    QVERIFY(!logText().contains(u"Firmware written."_s));
+    QVERIFY(!m_window->connection()->isOpen());
+
+    // No esptool: no dialog, nothing runs
+    qputenv("OMNISPOOL_ESPTOOL", QDir::toNativeSeparators(dir.filePath(u"missing"_s)).toUtf8());
+    QFile::remove(dir.filePath(u"args.txt"_s));
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QVERIFY(logText().contains(u"esptool not found."_s));
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
+
+    // No port selected
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    child<QComboBox>(u"portCombo"_s)->clear();
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QCOMPARE(child<QLabel>(u"statusLabel"_s)->text(), u"No serial port selected."_s);
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
 }
 
 void TestMainWindow::openSpoolMfcWriteAndRead()

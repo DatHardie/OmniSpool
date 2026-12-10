@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QWidget>
 
+class FirmwareFlasher;
 class QComboBox;
 class QFormLayout;
 class QGroupBox;
@@ -28,6 +29,9 @@ public:
 public slots:
     void refreshPorts();
 
+signals:
+    void logMessage(const QString &text);
+
 private:
     void fillMcus();
     void fillConnections();
@@ -38,6 +42,10 @@ private:
     void toggleConnect();
     void onConnectionChanged(bool open);
     void onMessage(const QJsonObject &message);
+    void updateControls();
+    void flashFirmware();
+    void onFlashFinished(bool ok, const QString &error);
+    void onReaderReady(const QJsonObject &message);
     QString pinSettingsKey(const QString &role) const;
 
     ReaderConnection *m_connection;
@@ -54,6 +62,10 @@ private:
     QPushButton *m_connect;
     QLabel *m_status;
     QLabel *m_device;
+    FirmwareFlasher *m_flasher;
+    QString m_flashPort;
+    int m_flashedFw = 0;
+    bool m_checkFlashed = false;
 };
 
 #endif // READERPANEL_H

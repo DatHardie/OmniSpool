@@ -15,6 +15,7 @@ components and data.
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | reader firmware binary | LGPL-2.1 |
 | [MFRC522 / rfid](https://github.com/miguelbalboa/rfid) | reader firmware binary | Unlicense |
 | [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | reader firmware binary | MIT |
+| [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
 
 ## Bambu-Lab-RFID-Library
 
@@ -153,6 +154,18 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
+
+## esptool
+
+"Flash firmware" runs esptool as a separate program. The build downloads
+Espressif's release binary of esptool 5.7.0 and ships it unchanged, with its
+`LICENSE` (GNU General Public License v2.0 or later), in `esptool/` next to
+the app. The binary is built with PyInstaller and contains Python 3.13 and
+esptool's Python dependencies, among them
+[esp-pylib](https://github.com/espressif/esp-pylib) (Apache-2.0) and the
+flasher stub from [esp-flasher-stub](https://github.com/espressif/esp-flasher-stub)
+(Apache-2.0).
+Source of this version: https://github.com/espressif/esptool/tree/v5.7.0
 
 ## Bambu key derivation
 

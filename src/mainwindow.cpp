@@ -112,6 +112,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(spoolman, &SpoolmanTab::logMessage, this, &MainWindow::appendLog);
     connect(openSpool, &OpenSpoolTab::logMessage, this, &MainWindow::appendLog);
     connect(bambu, &BambuTab::logMessage, this, &MainWindow::appendLog);
+    connect(m_readerPanel, &ReaderPanel::logMessage, this, &MainWindow::appendLog);
     connect(diagnostics, &DiagnosticsTab::logMessage, this, &MainWindow::appendLog);
 
     appendLog(dbLoaded ? tr("Filament database loaded: %1 manufacturers, as of %2.")

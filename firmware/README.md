@@ -52,6 +52,11 @@ firmware/
        --libraries firmware/libraries firmware/esp32/OmniSpool
    ```
 
+   For **Flash firmware** in the app, add the board to
+   `cmake/build_firmware.cmake` and `cmake/firmware.cmake` (shipped `.bin`
+   and `.json`) and to `FirmwareFlasher::canFlash()` and `arguments()`
+   (esptool chip and settings of the board's Arduino core upload).
+
 5. **Document the wiring** in the sketch's header comment (pins, voltage).
 6. **Verify**: Connect in the app; the log must show "Reader ready" with
    device and firmware version (from `ready` or the automatic `ping`), then

@@ -36,6 +36,7 @@ qt_add_library(omnispool_lib STATIC
     src/core/commandsequence.cpp src/core/commandsequence.h
     src/core/exportcrypto.cpp src/core/exportcrypto.h
     src/core/filamentdb.cpp src/core/filamentdb.h
+    src/core/firmwareflasher.cpp src/core/firmwareflasher.h
     src/core/hardware.cpp src/core/hardware.h
     src/core/language.cpp src/core/language.h
     src/core/magicclone.cpp src/core/magicclone.h
@@ -120,6 +121,16 @@ add_custom_command(TARGET OmniSpool POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
             ${CMAKE_CURRENT_SOURCE_DIR}/data $<TARGET_FILE_DIR:OmniSpool>/data
 )
+
+# Flashing: esptool and firmware next to the program
+option(OMNISPOOL_FETCH_ESPTOOL "Download the official esptool binary for flashing" ON)
+option(OMNISPOOL_BUILD_FIRMWARE "Build the reader firmware with arduino-cli if found" ON)
+if(OMNISPOOL_FETCH_ESPTOOL)
+    include(cmake/esptool.cmake)
+endif()
+if(OMNISPOOL_BUILD_FIRMWARE)
+    include(cmake/firmware.cmake)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

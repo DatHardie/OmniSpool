@@ -40,7 +40,7 @@ Each tag system has its own tab:
 | **Diagnostics** | Tag info with magic card detection, sector scan of MIFARE Classic tags, NTAG details, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
-2026-12-03, firmware 12 on 2026-12-04). Everything else is covered by automated tests against a
+2026-12-03, firmware 12 on 2026-12-04, firmware 14 flashed from the app on 2026-12-10). Everything else is covered by automated tests against a
 simulated reader or server only (see [Tests](#tests)).
 
 The filament choices come from the open
@@ -118,7 +118,19 @@ Wiring D1 mini ↔ RC522:
 
 ### 1. Flash the firmware
 
-With [arduino-cli](https://arduino.github.io/arduino-cli/) (tested with
+**From the app** (ESP8266 D1 mini): build the program first (step 2), pick
+the port in the sidebar and click **Flash firmware**. OmniSpool closes the
+connection, writes the firmware with esptool, connects again and checks that
+the reader reports the new firmware version. **Other file...** writes your
+own `.bin` instead, e.g. from arduino-cli; its version is not checked. The
+settings are those of the ESP8266 Arduino core upload for the D1 mini:
+921600 baud, reset via DTR/RTS, image at address 0x0; the rest of the flash
+is not erased. The build ships esptool and the firmware next to the program
+(see [Building](#building)). Tested on Linux x86_64 with a D1 mini
+(2026-12-10): firmware 14 flashed from the app, the reader then reported
+v14. Windows and macOS **not tested**.
+
+**With [arduino-cli](https://arduino.github.io/arduino-cli/)** (tested with
 ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):
 
 ```bash
@@ -131,7 +143,7 @@ On Windows use the COM port (e.g. `-p COM3`). In the Arduino IDE, install the
 ESP8266 board package and both libraries, copy `firmware/libraries/OmniSpoolProtocol`
 into your sketchbook's `libraries` folder, open
 `firmware/esp8266/OmniSpool/OmniSpool.ino` and upload with the board
-"LOLIN(WEMOS) D1 R2 & mini". Flashing from the app is planned.
+"LOLIN(WEMOS) D1 R2 & mini".
 
 ### 2. Build the program
 
@@ -348,6 +360,17 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+For **Flash firmware** CMake prepares two more things next to the program
+(both optional; CMake prints what it does):
+
+| Option | Default | What it does |
+|--------|---------|--------------|
+| `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` with the ESP8266 core and both libraries is found, builds the reader firmware and copies it to `firmware/` (`OmniSpool-esp8266_d1mini.bin`, plus `.json` with firmware and protocol version). A failed firmware build only warns; the app then asks for a file. |
+
+Download and firmware build tested on Linux x86_64; other platforms **not
+tested**.
+
 The build copies `data/` next to the program. On Windows, run
 `windeployqt build\OmniSpool.exe` once so the Qt DLLs are found.
 
@@ -364,7 +387,9 @@ reading an original tag in the Bambu tab tested with an earlier build
 real server. `tst_mainwindow` points the program at a temporary dump folder
 and filament database (`OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_FILAMENT_DB`;
 the program honors them too), so the copies next to the program stay
-untouched. The reader is simulated; `tst_mfc` includes a MIFARE Classic
+untouched. Flashing runs `fake_esptool` instead of esptool
+(`OMNISPOOL_ESPTOOL`, `OMNISPOOL_FIRMWARE_DIR`; the program honors them too)
+and never opens a port. The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and
 `tst_spoolman` a Spoolman server. Two programs run only on request:
 
@@ -421,6 +446,7 @@ The OpenSpool tab can also load the newest SpoolmanDB directly from the web
 ```
 OmniSpool/
 ├── CMakeLists.txt              Qt project, version number (project VERSION)
+├── cmake/                      esptool download, firmware build
 ├── src/
 │   ├── main.cpp                Application setup, translator
 │   ├── mainwindow.*            Sidebar, tabs, log, menus
@@ -439,6 +465,7 @@ OmniSpool/
 │   │   ├── filamentdb.*        Filament database (SpoolmanDB)
 │   │   ├── bambudumpstore.*    Bambu dump folder and index
 │   │   ├── hardware.*          Microcontrollers, readers, pins
+│   │   ├── firmwareflasher.*   esptool call for "Flash firmware"
 │   │   └── language.*          Language setting
 │   └── ui/                     One class per sidebar, tab and dialog
 ├── translations/               OmniSpool_de.ts (+ _en.ts for plurals)

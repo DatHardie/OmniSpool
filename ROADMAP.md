@@ -66,6 +66,12 @@ covered by automated tests against a simulated reader or server only.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.
+- **Flash firmware** in the sidebar (ESP8266 D1 mini): esptool 5.7.0
+  release binary downloaded by CMake with a SHA-256 check, firmware built
+  with arduino-cli and shipped next to the program, another `.bin`
+  selectable, firmware version checked after reconnecting. Tested on Linux
+  x86_64 (2026-12-10): firmware 14 flashed onto a D1 mini, the reader then
+  reported v14. Windows and macOS not tested.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
@@ -95,8 +101,8 @@ comments, see CONTRIBUTING.md). No functional changes in the same change.
 
 - One prebuilt firmware per microcontroller with all reader drivers; reader
   type and pins are stored on the device and set by the app.
-- Firmware built by a GitHub Action; esptool shipped with the app ("Flash
-  firmware" in the sidebar); optional own build with arduino-cli.
+- Firmware and app built by a GitHub Action (today the local build ships
+  esptool and the firmware, see Done).
 
 ## 4. More diagnostics
 

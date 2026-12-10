@@ -1,0 +1,38 @@
+// Stand-in for esptool in tests
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+int main(int argc, char **argv)
+{
+    if (const char *path = std::getenv("FAKE_ESPTOOL_ARGS")) {
+        if (FILE *f = std::fopen(path, "w")) {
+            for (int i = 1; i < argc; ++i)
+                std::fprintf(f, "%s\n", argv[i]);
+            std::fclose(f);
+        }
+    }
+    const char *mode = std::getenv("FAKE_ESPTOOL_MODE");
+    if (mode && std::strcmp(mode, "quiet") == 0)
+        return 3;
+    std::printf("esptool v5.7.0\nConnecting....\n");
+    std::fflush(stdout);
+    // Error output as esptool 5.7.0 prints it
+    if (mode && std::strcmp(mode, "fail") == 0) {
+        std::fprintf(stderr, "\nERROR: A fatal error occurred: Could not open /dev/OMNISPOOL_TEST_NO_PORT, "
+                             "the port is busy or doesn't exist.\n\nHint: Check if the port is "
+                             "correct and ESP connected\n\n");
+        return 2;
+    }
+    if (mode && std::strcmp(mode, "plain") == 0) {
+        std::printf("Something else went wrong\n");
+        return 1;
+    }
+    // Non-terminal progress lines, one via \r
+    std::printf("Writing at 0x00000000 [                              ]   0.0%% 0/1024 bytes...\n");
+    std::printf("Writing at 0x00000200 [===============>              ]  50.0%% 512/1024 bytes...\r");
+    std::printf("Writing at 0x00000400 [==============================] 100.0%% 1024/1024 bytes...\n");
+    std::printf("Wrote 1024 bytes at 0x00000000 in 0.1 seconds.\nHash of data verified.\n\n"
+                "Hard resetting via RTS pin...\n");
+    return 0;
+}

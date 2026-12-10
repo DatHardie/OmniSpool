@@ -1,16 +1,20 @@
 #include "readerpanel.h"
 
+#include "core/firmwareflasher.h"
 #include "core/hardware.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "uihelpers.h"
 
 #include <QComboBox>
+#include <QDir>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QJsonObject>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSerialPortInfo>
 #include <QSettings>
@@ -100,8 +104,10 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     pinsRoot->addWidget(m_pinNote);
     root->addWidget(m_pinsBox);
 
-    m_flash = ui::plannedButton(tr("Flash firmware"), this);
+    m_flash = new QPushButton(tr("Flash firmware"), this);
     m_flash->setObjectName(u"flashButton"_s);
+    m_flash->setToolTip(tr("Writes the OmniSpool firmware to the microcontroller with esptool."));
+    m_flasher = new FirmwareFlasher(this);
     m_connect = new QPushButton(tr("Connect"), this);
     m_connect->setObjectName(u"connectButton"_s);
     m_status = new QLabel(tr("Not connected"), this);
@@ -131,8 +137,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         QSettings().setValue(u"reader/device"_s, selectedReader());
         const hw::Reader *reader = findReader(selectedReader());
         const bool pc = reader && reader->pcDevice;
-        m_mcu->setEnabled(!pc);
         m_pinsBox->setVisible(!pc);
+        updateControls();
         rebuildPins();
     });
     connect(m_transport, &QComboBox::currentIndexChanged, this, [this] {
@@ -143,6 +149,18 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::connectionChanged,
             this, &ReaderPanel::onConnectionChanged);
     connect(m_connection, &ReaderConnection::messageReceived, this, &ReaderPanel::onMessage);
+    connect(m_connection, &ReaderConnection::readerReady, this, &ReaderPanel::onReaderReady);
+    connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
+    connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
+    connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
+    connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
+        emit logMessage(u"esptool: "_s + line);
+    });
+    connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
+        m_status->setText(tr("Flashing: %1 %").arg(percent));
+    });
+    connect(m_flasher, &FirmwareFlasher::finished, this, &ReaderPanel::onFlashFinished);
+    updateControls();
 }
 
 QString ReaderPanel::selectedMcu() const
@@ -334,10 +352,118 @@ void ReaderPanel::onConnectionChanged(bool open)
                            : tr("Not connected"));
     if (!open)
         m_device->setText(tr("Device: -"));
-    for (QWidget *w : {static_cast<QWidget *>(m_mcu), static_cast<QWidget *>(m_transport),
-                       static_cast<QWidget *>(m_port), static_cast<QWidget *>(m_refreshPorts),
-                       static_cast<QWidget *>(m_reader)})
-        w->setEnabled(!open);
+    updateControls();
+}
+
+void ReaderPanel::updateControls()
+{
+    const hw::Reader *reader = findReader(selectedReader());
+    const bool pc = reader && reader->pcDevice;
+    const bool flashing = m_flasher->isRunning();
+    const bool idle = !m_connection->isOpen() && !flashing;
+    m_mcu->setEnabled(idle && !pc);
+    for (QWidget *w : {static_cast<QWidget *>(m_transport), static_cast<QWidget *>(m_port),
+                       static_cast<QWidget *>(m_refreshPorts), static_cast<QWidget *>(m_reader)})
+        w->setEnabled(idle);
+    m_connect->setEnabled(!flashing);
+    m_flash->setEnabled(!flashing && !pc && !m_connection->isBusy()
+                        && FirmwareFlasher::canFlash(selectedMcu()));
+}
+
+void ReaderPanel::flashFirmware()
+{
+    const QString port = m_port->currentData().toString();
+    if (port.isEmpty()) {
+        m_status->setText(tr("No serial port selected."));
+        emit logMessage(tr("No serial port selected."));
+        return;
+    }
+    const QString esptool = FirmwareFlasher::findEsptool();
+    if (esptool.isEmpty()) {
+        emit logMessage(tr("esptool not found. OmniSpool ships it when built with "
+                           "OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer."));
+        return;
+    }
+    // Shipped firmware first, other file on request
+    FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
+    for (;;) {
+        if (firmware.path.isEmpty()) {
+            firmware.path = QFileDialog::getOpenFileName(this, tr("Choose firmware file"),
+                                                         QString(), tr("Firmware (*.bin)"));
+            if (firmware.path.isEmpty())
+                return;
+        }
+        const QString what = firmware.fw > 0
+                                 ? tr("the OmniSpool firmware v%1 (protocol %2)")
+                                       .arg(firmware.fw)
+                                       .arg(firmware.proto)
+                                 : QDir::toNativeSeparators(firmware.path);
+        QMessageBox box(QMessageBox::Question, tr("Flash firmware"),
+                        tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
+                           "replaced. Tags are not touched.")
+                            .arg(what, m_mcu->currentText(), port),
+                        QMessageBox::Cancel, this);
+        QPushButton *flash = box.addButton(tr("Flash"), QMessageBox::AcceptRole);
+        QPushButton *other = box.addButton(tr("Other file..."), QMessageBox::ActionRole);
+        box.setDefaultButton(flash);
+        box.exec();
+        if (box.clickedButton() == other) {
+            firmware = {};
+            continue;
+        }
+        if (box.clickedButton() != flash) {
+            emit logMessage(tr("Cancelled."));
+            return;
+        }
+        break;
+    }
+    if (m_connection->isBusy()) {
+        emit logMessage(tr("Another action is still running (%1).")
+                            .arg(m_connection->currentAction()));
+        return;
+    }
+    m_connection->close();
+    m_flashPort = port;
+    m_flashedFw = firmware.fw;
+    m_checkFlashed = false;
+    const QStringList args = FirmwareFlasher::arguments(
+        selectedMcu(), FirmwareFlasher::portLocation(port), firmware.path);
+    emit logMessage(tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(firmware.path), port));
+    m_status->setText(tr("Flashing ..."));
+    m_flasher->start(esptool, args);
+}
+
+void ReaderPanel::onFlashFinished(bool ok, const QString &error)
+{
+    if (!ok) {
+        m_status->setText(tr("Flashing failed."));
+        emit logMessage(tr("Flashing failed: %1").arg(error));
+        return;
+    }
+    emit logMessage(tr("Firmware written. Connecting to %1 ...").arg(m_flashPort));
+    m_checkFlashed = true;
+    QString openError;
+    if (!m_connection->openSerial(m_flashPort, &openError)) {
+        m_status->setText(tr("Could not open %1: %2").arg(m_flashPort, openError));
+        emit logMessage(tr("Could not open %1: %2").arg(m_flashPort, openError));
+    }
+}
+
+// First identification after flashing
+void ReaderPanel::onReaderReady(const QJsonObject &message)
+{
+    if (!m_checkFlashed)
+        return;
+    m_checkFlashed = false;
+    if (m_flashedFw <= 0)
+        return;
+    const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
+    if (fw == m_flashedFw)
+        emit logMessage(tr("OK: the reader runs the new firmware v%1.").arg(fw));
+    else
+        emit logMessage(tr("Warning: the reader reports firmware v%1, expected v%2.")
+                            .arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString())
+                            .arg(m_flashedFw));
 }
 
 void ReaderPanel::onMessage(const QJsonObject &message)

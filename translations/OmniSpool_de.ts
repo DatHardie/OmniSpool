@@ -719,6 +719,24 @@ Schreiben und versiegeln?</translation>
     </message>
 </context>
 <context>
+    <name>FirmwareFlasher</name>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="134"/>
+        <source>esptool crashed.</source>
+        <translation>esptool ist abgestürzt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="138"/>
+        <source>esptool ended with code %1.</source>
+        <translation>esptool endete mit Code %1.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="151"/>
+        <source>esptool could not be started: %1</source>
+        <translation>esptool konnte nicht gestartet werden: %1</translation>
+    </message>
+</context>
+<context>
     <name>MainWindow</name>
     <message>
         <location filename="../src/mainwindow.cpp" line="39"/>
@@ -758,88 +776,88 @@ Schreiben und versiegeln?</translation>
         <translation>%1: Schritt %2 von %3</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="117"/>
+        <location filename="../src/mainwindow.cpp" line="118"/>
         <source>Filament database loaded: %1 manufacturers, as of %2.</source>
         <translation>Filament-Datenbank geladen: %1 Hersteller, Stand %2.</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="120"/>
+        <location filename="../src/mainwindow.cpp" line="121"/>
         <source>Filament database not found. Load it in the OpenSpool tab.</source>
         <translation>Filament-Datenbank nicht gefunden. Im Tab OpenSpool laden.</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="121"/>
+        <location filename="../src/mainwindow.cpp" line="122"/>
         <source>Bambu dump database: %1 dumps.</source>
         <translation>Bambu-Dump-Datenbank: %1 Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="126"/>
+        <location filename="../src/mainwindow.cpp" line="127"/>
         <source>&amp;Language</source>
         <translation>&amp;Sprache (Language)</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="132"/>
+        <location filename="../src/mainwindow.cpp" line="133"/>
         <source>&amp;System language</source>
         <translation>&amp;Systemsprache</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="146"/>
+        <location filename="../src/mainwindow.cpp" line="147"/>
         <source>Language</source>
         <translation>Sprache</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="147"/>
+        <location filename="../src/mainwindow.cpp" line="148"/>
         <source>The new language is used after restarting OmniSpool.</source>
         <translation>Die neue Sprache gilt nach einem Neustart von OmniSpool.</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="150"/>
+        <location filename="../src/mainwindow.cpp" line="151"/>
         <source>&amp;Passwords</source>
         <translation>&amp;Passwörter</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="152"/>
+        <location filename="../src/mainwindow.cpp" line="153"/>
         <source>&amp;Export NTAG passwords...</source>
         <translation>NTAG-Passwörter &amp;exportieren …</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="155"/>
+        <location filename="../src/mainwindow.cpp" line="156"/>
         <source>&amp;Import NTAG passwords...</source>
         <translation>NTAG-Passwörter &amp;importieren …</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="162"/>
+        <location filename="../src/mainwindow.cpp" line="163"/>
         <source>%1 (not available: built without libsodium)</source>
         <translation>%1 (nicht verfügbar: ohne libsodium gebaut)</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="169"/>
+        <location filename="../src/mainwindow.cpp" line="170"/>
         <source>No saved passwords to export.</source>
         <translation>Keine gespeicherten Passwörter zum Exportieren.</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="172"/>
+        <location filename="../src/mainwindow.cpp" line="173"/>
         <source>Export NTAG passwords</source>
         <translation>NTAG-Passwörter exportieren</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="174"/>
-        <location filename="../src/mainwindow.cpp" line="190"/>
+        <location filename="../src/mainwindow.cpp" line="175"/>
+        <location filename="../src/mainwindow.cpp" line="191"/>
         <source>Password export (*.json)</source>
         <translation>Passwort-Export (*.json)</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="183"/>
+        <location filename="../src/mainwindow.cpp" line="184"/>
         <source>NTAG passwords exported (encrypted): %1</source>
         <translation>NTAG-Passwörter exportiert (verschlüsselt): %1</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="189"/>
+        <location filename="../src/mainwindow.cpp" line="190"/>
         <source>Import NTAG passwords</source>
         <translation>NTAG-Passwörter importieren</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="201"/>
+        <location filename="../src/mainwindow.cpp" line="202"/>
         <source>NTAG passwords imported: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>NTAG-Passwörter importiert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
@@ -1623,141 +1641,240 @@ Quelle: %3</translation>
 <context>
     <name>ReaderPanel</name>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="66"/>
+        <location filename="../src/ui/readerpanel.cpp" line="70"/>
         <source>Reader</source>
         <translation>Reader</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="74"/>
+        <location filename="../src/ui/readerpanel.cpp" line="78"/>
         <source>Refresh</source>
         <translation>Aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="75"/>
+        <location filename="../src/ui/readerpanel.cpp" line="79"/>
         <source>Search for serial ports again</source>
         <translation>Serielle Ports neu suchen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="86"/>
+        <location filename="../src/ui/readerpanel.cpp" line="90"/>
         <source>Microcontroller:</source>
         <translation>Mikrocontroller:</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="87"/>
+        <location filename="../src/ui/readerpanel.cpp" line="91"/>
         <source>Connection:</source>
         <translation>Verbindung:</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="88"/>
+        <location filename="../src/ui/readerpanel.cpp" line="92"/>
         <source>Port:</source>
         <translation>Port:</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="89"/>
+        <location filename="../src/ui/readerpanel.cpp" line="93"/>
         <source>RFID reader:</source>
         <translation>RFID-Reader:</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="92"/>
+        <location filename="../src/ui/readerpanel.cpp" line="96"/>
         <source>Reader wiring</source>
         <translation>Verdrahtung des Readers</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="103"/>
+        <location filename="../src/ui/readerpanel.cpp" line="107"/>
+        <location filename="../src/ui/readerpanel.cpp" line="401"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="105"/>
-        <location filename="../src/ui/readerpanel.cpp" line="332"/>
+        <location filename="../src/ui/readerpanel.cpp" line="109"/>
+        <source>Writes the OmniSpool firmware to the microcontroller with esptool.</source>
+        <translation>Schreibt die OmniSpool-Firmware mit esptool auf den Mikrocontroller.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="111"/>
+        <location filename="../src/ui/readerpanel.cpp" line="350"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="107"/>
-        <location filename="../src/ui/readerpanel.cpp" line="334"/>
+        <location filename="../src/ui/readerpanel.cpp" line="113"/>
+        <location filename="../src/ui/readerpanel.cpp" line="352"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="110"/>
-        <location filename="../src/ui/readerpanel.cpp" line="336"/>
+        <location filename="../src/ui/readerpanel.cpp" line="116"/>
+        <location filename="../src/ui/readerpanel.cpp" line="354"/>
         <source>Device: -</source>
         <translation>Gerät: -</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="177"/>
+        <location filename="../src/ui/readerpanel.cpp" line="160"/>
+        <source>Flashing: %1 %</source>
+        <translation>Flashen: %1 %</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="195"/>
         <source>%1 (limited)</source>
         <translation>%1 (eingeschränkt)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="195"/>
+        <location filename="../src/ui/readerpanel.cpp" line="213"/>
         <source>USB serial</source>
         <translation>USB-seriell</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="197"/>
+        <location filename="../src/ui/readerpanel.cpp" line="215"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="199"/>
+        <location filename="../src/ui/readerpanel.cpp" line="217"/>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="217"/>
+        <location filename="../src/ui/readerpanel.cpp" line="235"/>
         <source>The pin layout follows with firmware support for this combination.</source>
         <translation>Die Pinbelegung folgt mit der Firmware-Unterstützung für diese Kombination.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="233"/>
+        <location filename="../src/ui/readerpanel.cpp" line="251"/>
         <source>%1 (hardware SPI, fixed)</source>
         <extracomment>%1 = board pin, e.g. &quot;D5 (GPIO14)&quot;</extracomment>
         <translation>%1 (Hardware-SPI, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="275"/>
+        <location filename="../src/ui/readerpanel.cpp" line="293"/>
         <source>%1 and %2 use the same pin.</source>
         <translation>%1 und %2 nutzen denselben Pin.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="283"/>
+        <location filename="../src/ui/readerpanel.cpp" line="301"/>
         <source>%1 is a boot pin and must be LOW at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten LOW sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="286"/>
+        <location filename="../src/ui/readerpanel.cpp" line="304"/>
         <source>%1 is a boot pin and must be HIGH at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten HIGH sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="290"/>
+        <location filename="../src/ui/readerpanel.cpp" line="308"/>
         <source>Pin changes take effect with the configurable firmware (planned). The current firmware uses %1.</source>
         <translation>Pin-Änderungen wirken erst mit der konfigurierbaren Firmware (geplant). Die aktuelle Firmware nutzt %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="319"/>
+        <location filename="../src/ui/readerpanel.cpp" line="337"/>
+        <location filename="../src/ui/readerpanel.cpp" line="377"/>
+        <location filename="../src/ui/readerpanel.cpp" line="378"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="324"/>
+        <location filename="../src/ui/readerpanel.cpp" line="342"/>
+        <location filename="../src/ui/readerpanel.cpp" line="447"/>
+        <location filename="../src/ui/readerpanel.cpp" line="448"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="332"/>
+        <location filename="../src/ui/readerpanel.cpp" line="350"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="333"/>
+        <location filename="../src/ui/readerpanel.cpp" line="351"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="347"/>
+        <location filename="../src/ui/readerpanel.cpp" line="383"/>
+        <source>esptool not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer.</source>
+        <translation>esptool nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ESPTOOL gebaut wird; sonst esptool 5 oder neuer installieren.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="391"/>
+        <source>Choose firmware file</source>
+        <translation>Firmware-Datei wählen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="392"/>
+        <source>Firmware (*.bin)</source>
+        <translation>Firmware (*.bin)</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="397"/>
+        <source>the OmniSpool firmware v%1 (protocol %2)</source>
+        <translation>die OmniSpool-Firmware v%1 (Protokoll %2)</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="402"/>
+        <source>Write %1 to the %2 on %3?
+
+The firmware on the controller is replaced. Tags are not touched.</source>
+        <translation>%1 auf den %2 an %3 schreiben?
+
+Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="406"/>
+        <source>Flash</source>
+        <translation>Flashen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="407"/>
+        <source>Other file...</source>
+        <translation>Andere Datei ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="415"/>
+        <source>Cancelled.</source>
+        <translation>Abgebrochen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="421"/>
+        <source>Another action is still running (%1).</source>
+        <translation>Es läuft noch eine andere Aktion (%1).</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="431"/>
+        <source>Flashing %1 onto %2 ...</source>
+        <translation>Flashe %1 auf %2 ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="432"/>
+        <source>Flashing ...</source>
+        <translation>Flashe ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="439"/>
+        <source>Flashing failed.</source>
+        <translation>Flashen fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="440"/>
+        <source>Flashing failed: %1</source>
+        <translation>Flashen fehlgeschlagen: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="443"/>
+        <source>Firmware written. Connecting to %1 ...</source>
+        <translation>Firmware geschrieben. Verbinde mit %1 ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="462"/>
+        <source>OK: the reader runs the new firmware v%1.</source>
+        <translation>OK: Der Reader läuft mit der neuen Firmware v%1.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="464"/>
+        <source>Warning: the reader reports firmware v%1, expected v%2.</source>
+        <translation>Warnung: Der Reader meldet Firmware v%1, erwartet v%2.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="473"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1
