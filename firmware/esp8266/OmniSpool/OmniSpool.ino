@@ -56,7 +56,7 @@
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 12;
+static const int FW_VERSION = 13;
 static const size_t MAX_LINE = 8192; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
@@ -539,6 +539,17 @@ static bool reselectCard() {
   return mfrc522.PICC_ReadCardSerial();
 }
 
+// Sektor-Auth fuer Klon: Neu-Anwahl nach jedem Fehlversuch
+static bool authClone(byte block, const MFRC522::MIFARE_Key &derived) {
+  if (authWithKey(block, derived)) return true;
+  MFRC522::MIFARE_Key transport;
+  for (byte i = 0; i < 6; i++) transport.keyByte[i] = 0xFF;
+  if (reselectCard() && authWithKey(block, transport)) return true;
+  if (reselectCard() && authWithKey(block, derived)) return true;
+  if (reselectCard() && tryKeys(block)) return true;
+  return false;
+}
+
 static bool authBlock(byte blockAddr) {
   byte sector = sectorOf(blockAddr);
   if (g_authedSector == sector) return true;
@@ -1003,18 +1014,11 @@ static void handleBambuWrite(JsonDocument &req) {
     MFRC522::MIFARE_Key k;
     memcpy(k.keyByte, keys[s], 6);
 
-    // Auth: abgeleiteter Key, sonst Transport-Key (blankes Ziel)
-    if (!authWithKey(first, k)) {
-      if (reselectCard()) authWithKey(first, k);
-      if (g_authedSector != s) {
-        MFRC522::MIFARE_Key transport;
-        for (byte i = 0; i < 6; i++) transport.keyByte[i] = 0xFF;
-        if (!authWithKey(first, transport) && !tryKeys(first)) {
-          sendError(SP_ERR_AUTH_FAILED, String("Authentication failed at sector ") + s);
-          mfrc522.PICC_HaltA(); resetAuth();
-          return;
-        }
-      }
+    // Auth mit Neu-Anwahl nach Fehlversuch
+    if (!authClone(first, k)) {
+      sendError(SP_ERR_AUTH_FAILED, String("Authentication failed at sector ") + s);
+      mfrc522.PICC_HaltA(); resetAuth();
+      return;
     }
 
     for (byte b = 0; b < 4; b++) {
@@ -1024,7 +1028,7 @@ static void handleBambuWrite(JsonDocument &req) {
       MFRC522::StatusCode st = mfrc522.MIFARE_Write(addr, dump[addr], 16);
       if (st != MFRC522::STATUS_OK) {
         resetAuth();
-        if (reselectCard() && (authWithKey(first, k) || tryKeys(first)))
+        if (authClone(first, k))
           st = mfrc522.MIFARE_Write(addr, dump[addr], 16);
       }
       if (st != MFRC522::STATUS_OK) {

@@ -57,7 +57,9 @@ covered by automated tests against a simulated reader or server only.
   clone is read back with the Bambu keys. Tested (firmware 12, 2026-12-04):
   `bamburead` on one original tag. Tested in the Bambu tab: one original
   tag read, dump saved and kept after a restart. Not tested: cloning onto
-  magic cards.
+  magic cards. Firmware 13 reselects the card before each key fallback, so a
+  blank CUID no longer stops at sector 0 (found on hardware 2026-12-10); the
+  clone result itself is not yet verified.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console.
