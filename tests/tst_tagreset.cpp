@@ -6,6 +6,7 @@
 #include "core/secretbackend.h"
 #include "core/taganalyzer.h"
 #include "core/tagreset.h"
+#include "core/writecheck.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
 #include "loopbackdevice.h"
@@ -114,6 +115,10 @@ private slots:
     void ntagLockedOrReadOnly();
     void otherTag();
     void analyzerErrors();
+
+    void writeCheckClassic();
+    void writeCheckNtag();
+    void writeCheckBambuClone();
 
 private:
     // Fake answers until done() is true
@@ -573,6 +578,181 @@ void TestTagReset::analyzerErrors()
     m_conn->close();
     QTRY_COMPARE(done.size(), 2);
     QVERIFY(done.at(1).at(1).toString().contains(u"did not answer"_s));
+}
+
+void TestTagReset::writeCheckClassic()
+{
+    const auto check = [this](FakeClassic &tag) {
+        return analyze([&](const QJsonObject &c) { return tag.handle(c); });
+    };
+    const QByteArray message = openSpoolMessage();
+    FakeClassic blank(64);
+    QVERIFY(check(blank));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+             QStringList{u"The tag has no password protection."_s});
+    // Too large for a 1K card
+    QVERIFY(writecheck::openSpool(m_analyzer->report(), QByteArray(1000, 'x')).join(u' ')
+                .contains(u"does not fit"_s));
+
+    // Rewriting own data is allowed
+    FakeClassic plain(64);
+    writeOpenSpool(plain, mfc::Protection::None);
+    QVERIFY(check(plain));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+
+    FakeClassic password(64);
+    writeOpenSpool(password, mfc::Protection::Password);
+    QVERIFY(check(password));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()), QStringList());
+
+    FakeClassic locked(64);
+    writeOpenSpool(locked, mfc::Protection::Lock);
+    QVERIFY(check(locked));
+    const QStringList lockedReasons = writecheck::openSpool(m_analyzer->report(), message);
+    QCOMPARE(lockedReasons.size(), 1);
+    QVERIFY2(lockedReasons.first().endsWith(u": locked for good (access bits 078F0F)."_s),
+             qPrintable(lockedReasons.first()));
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+             QStringList{u"The tag is locked for good."_s});
+
+    // Foreign keys, grouped per reason
+    FakeClassic foreign(64);
+    for (int s : {3, 4, 5, 9})
+        foreign.setTrailer(s, h("123456789ABC"), h("FF0780"), 0x69, mfc::transportKey());
+    QVERIFY(check(foreign));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
+             QStringList{u"Sectors 3–5, 9: no known key fits."_s});
+
+    // Readable, but foreign data
+    FakeClassic other(64);
+    other.setTrailer(2, mfc::transportKey(), h("7F0788"), 0x69, mfc::transportKey());
+    QVERIFY(check(other));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
+             QStringList{u"Sector 2: neither blank nor NDEF formatted."_s});
+
+    FakeClassic bambu(64);
+    makeBambuClone(bambu);
+    QVERIFY(check(bambu));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
+             QStringList{u"The tag holds Bambu Lab data."_s});
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+             QStringList{u"The tag holds Bambu Lab data."_s});
+
+    FakeClassic mini(20);
+    QVERIFY(check(mini));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
+             QStringList{u"OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."_s});
+
+    QCOMPARE(writecheck::openSpool(Report(), message), QStringList{u"No tag identified."_s});
+    QCOMPARE(writecheck::openSpoolUnprotect(Report()), QStringList{u"No tag identified."_s});
+}
+
+void TestTagReset::writeCheckNtag()
+{
+    const QByteArray message = openSpoolMessage();
+    FakeNtag delivered(u"NTAG215"_s);
+    QVERIFY(analyze([&](const QJsonObject &c) { return delivered.handle(c); }));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+             QStringList{u"The tag has no password protection."_s});
+
+    // Password unknown: the write flow asks
+    FakeNtag protectedTag(u"NTAG215"_s);
+    protectedTag.pwd = Password.left(4);
+    protectedTag.pack = Password.mid(4);
+    protectedTag.auth0 = ntag::ProtectFromPage;
+    QVERIFY(analyze([&](const QJsonObject &c) { return protectedTag.handle(c); }));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()), QStringList());
+    protectedTag.access = 0x40;
+    QVERIFY(analyze([&](const QJsonObject &c) { return protectedTag.handle(c); }));
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+             QStringList{u"The configuration is locked for good (CFGLCK)."_s});
+
+    FakeNtag small(u"NTAG213"_s);
+    QVERIFY(analyze([&](const QJsonObject &c) { return small.handle(c); }));
+    OpenSpoolData d;
+    d.type = u"PLA"_s;
+    d.brand = u"Acme"_s;
+    d.colorHex = u"112233"_s;
+    d.minTemp = 190;
+    d.maxTemp = 220;
+    d.colorName = u"Signal black"_s;
+    d.note = u"Shelf 3, box 12, opened 2026"_s;
+    const QStringList tooLarge = writecheck::openSpool(m_analyzer->report(), openspool::toNdefMessage(d));
+    QCOMPARE(tooLarge.size(), 1);
+    QVERIFY2(tooLarge.first().contains(u"does not fit on the NTAG213"_s), qPrintable(tooLarge.first()));
+
+    FakeNtag readOnly(u"NTAG216"_s);
+    readOnly.cc = h("E1106D0F");
+    QVERIFY(analyze([&](const QJsonObject &c) { return readOnly.handle(c); }));
+    QVERIFY(writecheck::openSpool(m_analyzer->report(), message).join(u' ').contains(u"read-only"_s));
+
+    const auto ultralight = [](const QJsonObject &c) {
+        return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"ok"_s},
+                           {u"uid"_s, u"04112233445566"_s}, {u"atqa"_s, u"0044"_s},
+                           {u"sak"_s, u"00"_s}, {u"type"_s, u"MIFARE_UL"_s}};
+    };
+    QVERIFY(analyze(ultralight));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
+             QStringList{u"OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."_s});
+}
+
+void TestTagReset::writeCheckBambuClone()
+{
+    const auto check = [this](FakeClassic &tag) {
+        return analyze([&](const QJsonObject &c) { return tag.handle(c); });
+    };
+    FakeClassic plain(64);
+    QVERIFY(check(plain));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"No writable magic card found"_s));
+
+    FakeClassic cuid(64);
+    cuid.block0Writable = true;
+    QVERIFY(check(cuid));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList());
+    cuid.setTrailer(6, h("123456789ABC"), h("FF0780"), 0x69, mfc::transportKey());
+    QVERIFY(check(cuid));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
+             QStringList{u"Sector 6 is not blank (keys FFFFFFFFFFFF, access bits FF0780); a full "
+                         "clone needs a blank card."_s});
+    for (int s : {7, 8, 12})
+        cuid.setTrailer(s, mfc::transportKey(), h("7F0788"), 0x69, mfc::transportKey());
+    QVERIFY(check(cuid));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
+             QStringList{u"Sectors 6–8, 12 are not blank (keys FFFFFFFFFFFF, access bits FF0780); "
+                         "a full clone needs a blank card."_s});
+    // MAD key in sector 0 hides Gen 2
+    FakeClassic openSpool(64);
+    openSpool.block0Writable = true;
+    writeOpenSpool(openSpool, mfc::Protection::None);
+    QVERIFY(check(openSpool));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"No writable magic card found"_s));
+
+    // Backdoor cards need no keys
+    FakeClassic gen4(64);
+    gen4.gen4 = true;
+    makeBambuClone(gen4);
+    QVERIFY(check(gen4));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList());
+    FakeClassic ufuid(64);
+    ufuid.extraMagic = {u"uscuid"_s};
+    makeBambuClone(ufuid);
+    QVERIFY(check(ufuid));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList());
+
+    FakeClassic gen1(64);
+    gen1.gen1a = true;
+    QVERIFY(check(gen1));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"Gen 1 cards"_s));
+    FakeClassic fourK(256);
+    fourK.block0Writable = true;
+    QVERIFY(check(fourK));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
+             QStringList{u"A Bambu Lab clone needs a MIFARE Classic 1K card."_s});
+    QVERIFY(!writecheck::bambuClone(Report()).isEmpty());
 }
 
 QTEST_MAIN(TestTagReset)

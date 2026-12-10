@@ -4,132 +4,127 @@
 <context>
     <name>BambuTab</name>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="93"/>
-        <location filename="../src/ui/bambutab.cpp" line="200"/>
+        <location filename="../src/ui/bambutab.cpp" line="95"/>
+        <location filename="../src/ui/bambutab.cpp" line="204"/>
         <source>No dump loaded</source>
         <translation>Kein Dump geladen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="97"/>
+        <location filename="../src/ui/bambutab.cpp" line="99"/>
         <source>Material:</source>
         <translation>Material:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="98"/>
+        <location filename="../src/ui/bambutab.cpp" line="100"/>
         <source>Filament / color:</source>
         <translation>Sorte / Farbe:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="99"/>
+        <location filename="../src/ui/bambutab.cpp" line="101"/>
         <source>Available dumps:</source>
         <translation>Vorhandene Dumps:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="100"/>
+        <location filename="../src/ui/bambutab.cpp" line="102"/>
         <source>Loaded dump:</source>
         <translation>Geladener Dump:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="104"/>
-        <location filename="../src/ui/bambutab.cpp" line="239"/>
+        <location filename="../src/ui/bambutab.cpp" line="106"/>
+        <location filename="../src/ui/bambutab.cpp" line="243"/>
         <source>Read Bambu tag</source>
         <translation>Bambu-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="85"/>
+        <location filename="../src/ui/bambutab.cpp" line="87"/>
         <source>Read original tags, clone onto a magic card</source>
         <translation>Original-Tags lesen, auf eine Magic-Karte klonen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="106"/>
+        <location filename="../src/ui/bambutab.cpp" line="108"/>
         <source>Write clone to magic card</source>
         <translation>Klon auf Magic-Karte schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="109"/>
-        <location filename="../src/ui/bambutab.cpp" line="513"/>
+        <location filename="../src/ui/bambutab.cpp" line="111"/>
+        <location filename="../src/ui/bambutab.cpp" line="515"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="111"/>
+        <location filename="../src/ui/bambutab.cpp" line="113"/>
         <source>Checks whether block 0 of the clone accepts writes; the AMS makes such cards unusable.</source>
         <translation>Prüft, ob Block 0 des Klons beschreibbar ist; solche Karten macht das AMS unbrauchbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="184"/>
+        <location filename="../src/ui/bambutab.cpp" line="188"/>
         <source>%1 dumps</source>
         <translation>%1 Dumps</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="184"/>
+        <location filename="../src/ui/bambutab.cpp" line="188"/>
         <source>No dumps</source>
         <translation>Keine Dumps</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="191"/>
+        <location filename="../src/ui/bambutab.cpp" line="195"/>
         <source>Dump database: %1 dumps.</source>
         <translation>Dump-Datenbank: %1 Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="192"/>
+        <location filename="../src/ui/bambutab.cpp" line="196"/>
         <source>Dump database: %1 dumps, collection as of %2.</source>
         <translation>Dump-Datenbank: %1 Dumps, Sammlung mit Stand %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="207"/>
+        <location filename="../src/ui/bambutab.cpp" line="211"/>
         <source>UID %1 | %2 | %3 | color %4 | variant %5 | %6</source>
         <translation>UID %1 | %2 | %3 | Farbe %4 | Variante %5 | %6</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="218"/>
+        <location filename="../src/ui/bambutab.cpp" line="222"/>
         <source>No dump available for this material and filament/color.</source>
         <translation>Für dieses Material und diese Sorte/Farbe gibt es keinen Dump.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="224"/>
+        <location filename="../src/ui/bambutab.cpp" line="228"/>
         <source>Bambu dump could not be loaded: %1</source>
         <translation>Bambu-Dump konnte nicht geladen werden: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="229"/>
+        <location filename="../src/ui/bambutab.cpp" line="233"/>
         <source>Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)</source>
         <translation>Zufällig gewählter Dump: UID %1 (%2 / %3, %4 von %5)</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="240"/>
+        <location filename="../src/ui/bambutab.cpp" line="244"/>
         <source>Reading original Bambu tag (keys are derived from the UID) ...</source>
         <translation>Lese Original-Bambu-Tag (Schlüssel werden aus der UID abgeleitet) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="246"/>
-        <location filename="../src/ui/bambutab.cpp" line="480"/>
+        <location filename="../src/ui/bambutab.cpp" line="250"/>
+        <location filename="../src/ui/bambutab.cpp" line="482"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="250"/>
-        <location filename="../src/ui/bambutab.cpp" line="484"/>
+        <location filename="../src/ui/bambutab.cpp" line="254"/>
+        <location filename="../src/ui/bambutab.cpp" line="486"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="255"/>
+        <location filename="../src/ui/bambutab.cpp" line="259"/>
         <source>Select material and filament/color first.</source>
         <translation>Erst Material und Sorte/Farbe auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="261"/>
-        <source>The reader firmware cannot detect the card type (firmware 12 and newer can); writing as on a Magic CUID Gen 2 card.</source>
-        <translation>Die Reader-Firmware kann den Kartentyp nicht erkennen (ab Firmware 12 möglich); es wird wie auf eine Magic-CUID-Gen-2-Karte geschrieben.</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/bambutab.cpp" line="267"/>
+        <location filename="../src/ui/bambutab.cpp" line="266"/>
         <source>Detect card type</source>
         <translation>Kartentyp erkennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="268"/>
+        <location filename="../src/ui/bambutab.cpp" line="267"/>
         <source>Detecting the card type ...</source>
         <translation>Erkenne den Kartentyp …</translation>
     </message>
@@ -144,22 +139,22 @@
         <translation>Schreibe einen Vollklon von UID %1 (einschließlich UID) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="293"/>
+        <location filename="../src/ui/bambutab.cpp" line="295"/>
         <source>No Bambu clone possible: %1</source>
         <translation>Kein Bambu-Klon möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="297"/>
+        <location filename="../src/ui/bambutab.cpp" line="299"/>
         <source>The reader did not check for magic features; writing as on a Magic CUID Gen 2 card.</source>
         <translation>Der Reader hat keine Magic-Eigenschaften geprüft; es wird wie auf eine Magic-CUID-Gen-2-Karte geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="302"/>
+        <location filename="../src/ui/bambutab.cpp" line="304"/>
         <source>Magic CUID Gen 2 card</source>
         <translation>Magic-CUID-Gen-2-Karte</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="303"/>
+        <location filename="../src/ui/bambutab.cpp" line="305"/>
         <source>The AMS writes to block 0 of Gen 2 (CUID) cards and can make them unusable (Bambu Research Group RFID Tag Guide, issue #41). Gen 4, FUID and UFUID cards work.
 
 Write the clone anyway?</source>
@@ -168,19 +163,19 @@ Write the clone anyway?</source>
 Klon trotzdem schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="309"/>
-        <location filename="../src/ui/bambutab.cpp" line="321"/>
-        <location filename="../src/ui/bambutab.cpp" line="338"/>
+        <location filename="../src/ui/bambutab.cpp" line="311"/>
+        <location filename="../src/ui/bambutab.cpp" line="323"/>
+        <location filename="../src/ui/bambutab.cpp" line="340"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="315"/>
+        <location filename="../src/ui/bambutab.cpp" line="317"/>
         <source>FUID card</source>
         <translation>FUID-Karte</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="316"/>
+        <location filename="../src/ui/bambutab.cpp" line="318"/>
         <source>A FUID card takes the UID only once. After this write the card keeps UID %1 for good.
 
 Write the clone?</source>
@@ -189,17 +184,17 @@ Write the clone?</source>
 Klon schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="328"/>
+        <location filename="../src/ui/bambutab.cpp" line="330"/>
         <source>The reader cannot send the short frames a UFUID card needs.</source>
         <translation>Der Reader kann die kurzen Frames nicht senden, die eine UFUID-Karte braucht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="331"/>
+        <location filename="../src/ui/bambutab.cpp" line="333"/>
         <source>UFUID card</source>
         <translation>UFUID-Karte</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="332"/>
+        <location filename="../src/ui/bambutab.cpp" line="334"/>
         <source>The clone is written through the Gen 1 backdoor, read back and then the card is sealed: afterwards it no longer accepts magic commands, and its content and UID stay as written for good. The AMS ignores unsealed cards.
 
 Write and seal?</source>
@@ -208,152 +203,152 @@ Write and seal?</source>
 Schreiben und versiegeln?</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="342"/>
+        <location filename="../src/ui/bambutab.cpp" line="344"/>
         <source>Write Bambu clone (UFUID)</source>
         <translation>Bambu-Klon schreiben (UFUID)</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="343"/>
+        <location filename="../src/ui/bambutab.cpp" line="345"/>
         <source>Writing a full clone of UID %1 onto the UFUID card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="347"/>
+        <location filename="../src/ui/bambutab.cpp" line="349"/>
         <source>Write Bambu clone (Gen 4)</source>
         <translation>Bambu-Klon schreiben (Gen 4)</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="348"/>
+        <location filename="../src/ui/bambutab.cpp" line="350"/>
         <source>Writing a full clone of UID %1 onto the Gen 4 card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die Gen-4-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="357"/>
+        <location filename="../src/ui/bambutab.cpp" line="359"/>
         <source>Sealing failed: %1</source>
         <translation>Versiegeln fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="358"/>
+        <location filename="../src/ui/bambutab.cpp" line="360"/>
         <source>Writing the clone failed: %1</source>
         <translation>Schreiben des Klons fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="365"/>
+        <location filename="../src/ui/bambutab.cpp" line="367"/>
         <source>Check sealing</source>
         <translation>Versiegelung prüfen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="366"/>
+        <location filename="../src/ui/bambutab.cpp" line="368"/>
         <source>Verify Bambu clone</source>
         <translation>Bambu-Klon prüfen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="367"/>
+        <location filename="../src/ui/bambutab.cpp" line="369"/>
         <source>Reading the clone back ...</source>
         <translation>Lese den Klon zurück …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="377"/>
+        <location filename="../src/ui/bambutab.cpp" line="379"/>
         <source>Verification failed: the card does not read back as the dump.</source>
         <translation>Prüfung fehlgeschlagen: Die Karte liest sich nicht wie der Dump zurück.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="382"/>
+        <location filename="../src/ui/bambutab.cpp" line="384"/>
         <source>OK: Bambu clone written and verified (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben und geprüft (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="387"/>
+        <location filename="../src/ui/bambutab.cpp" line="389"/>
         <source>Seal UFUID card</source>
         <translation>UFUID-Karte versiegeln</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="388"/>
+        <location filename="../src/ui/bambutab.cpp" line="390"/>
         <source>Clone verified, sealing the UFUID card ...</source>
         <translation>Klon geprüft, versiegle die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="406"/>
+        <location filename="../src/ui/bambutab.cpp" line="408"/>
         <source>The card still answers magic commands: sealing is not confirmed.</source>
         <translation>Die Karte antwortet noch auf Magic-Befehle: Die Versiegelung ist nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="408"/>
+        <location filename="../src/ui/bambutab.cpp" line="410"/>
         <source>OK: Bambu clone written, verified and sealed (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben, geprüft und versiegelt (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="420"/>
+        <location filename="../src/ui/bambutab.cpp" line="422"/>
         <source>OK: Bambu clone written (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="442"/>
+        <location filename="../src/ui/bambutab.cpp" line="444"/>
         <source>Unexpected Bambu response (block data).</source>
         <translation>Unerwartete Bambu-Antwort (Blockdaten).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="447"/>
+        <location filename="../src/ui/bambutab.cpp" line="449"/>
         <source>Key A derived from the UID for %1 of 16 sectors (not readable from the tag).</source>
         <translation>Schlüssel A für %1 von 16 Sektoren aus der UID abgeleitet (vom Tag nicht lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="456"/>
+        <location filename="../src/ui/bambutab.cpp" line="458"/>
         <source>Dump %1 is already stored; the stored file with all keys is used.</source>
         <translation>Dump %1 ist schon gespeichert; die gespeicherte Datei mit allen Schlüsseln wird verwendet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="459"/>
+        <location filename="../src/ui/bambutab.cpp" line="461"/>
         <source>Warning: the tag differs from the stored dump %1; the stored file is kept.</source>
         <translation>Warnung: Das Tag weicht vom gespeicherten Dump %1 ab; die gespeicherte Datei bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="468"/>
+        <location filename="../src/ui/bambutab.cpp" line="470"/>
         <source>Dump could not be saved in %1.</source>
         <translation>Dump konnte nicht in %1 gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="471"/>
+        <location filename="../src/ui/bambutab.cpp" line="473"/>
         <source>Dump saved: %1</source>
         <translation>Dump gespeichert: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="489"/>
+        <location filename="../src/ui/bambutab.cpp" line="491"/>
         <source>No dump loaded: the AMS check uses the keys of the cloned dump.</source>
         <translation>Kein Dump geladen: Die AMS-Prüfung nutzt die Schlüssel des geklonten Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="493"/>
+        <location filename="../src/ui/bambutab.cpp" line="495"/>
         <source>AMS check skipped: the reader firmware cannot test block 0 (firmware 14 and newer can).</source>
         <translation>AMS-Prüfung übersprungen: Die Reader-Firmware kann Block 0 nicht prüfen (ab Firmware 14 möglich).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="497"/>
+        <location filename="../src/ui/bambutab.cpp" line="499"/>
         <source>Checking whether the AMS can overwrite block 0 of UID %1 ...</source>
         <translation>Prüfe, ob das AMS Block 0 von UID %1 überschreiben kann ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="520"/>
+        <location filename="../src/ui/bambutab.cpp" line="522"/>
         <source>AMS check without result (key %1); the card was not changed.</source>
         <translation>AMS-Prüfung ohne Ergebnis (Schlüssel %1); die Karte wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="525"/>
+        <location filename="../src/ui/bambutab.cpp" line="527"/>
         <source>Block 0 accepts writes with key %1. The AMS overwrites block 0 of such cards and makes them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card into the AMS.</source>
         <translation>Block 0 ist mit Schlüssel %1 beschreibbar. Das AMS überschreibt Block 0 solcher Karten und macht sie unbrauchbar (Bambu Research Group RFID Tag Guide, Issue #41). Diese Karte nicht ins AMS legen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="529"/>
+        <location filename="../src/ui/bambutab.cpp" line="531"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="530"/>
+        <location filename="../src/ui/bambutab.cpp" line="532"/>
         <source>AMS check</source>
         <translation>AMS-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="537"/>
+        <location filename="../src/ui/bambutab.cpp" line="539"/>
         <source>OK: block 0 refuses writes with key A and key B. Cards like this survive the AMS (RFID Tag Guide, issue #41).</source>
         <translation>OK: Block 0 verweigert das Schreiben mit Schlüssel A und Schlüssel B. Solche Karten übersteht das AMS (RFID Tag Guide, Issue #41).</translation>
     </message>
@@ -1321,178 +1316,170 @@ Bleibt:
 <context>
     <name>OpenSpoolTab</name>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="75"/>
+        <location filename="../src/ui/openspooltab.cpp" line="77"/>
         <source>OpenSpool stores the filament data as JSON (NDEF record) on an NTAG215/216 tag, readable without any server. OmniSpool also writes it onto MIFARE Classic 1K/4K tags (NXP AN1304).</source>
         <translation>OpenSpool speichert die Filamentdaten als JSON (NDEF-Eintrag) auf einem NTAG215/216-Tag, lesbar ohne Server. OmniSpool schreibt sie auch auf MIFARE-Classic-1K/4K-Tags (NXP AN1304).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="82"/>
+        <location filename="../src/ui/openspooltab.cpp" line="84"/>
         <source>Filament data (pick from the database or type freely)</source>
         <translation>Filamentdaten (aus der Datenbank wählen oder frei eingeben)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="94"/>
+        <location filename="../src/ui/openspooltab.cpp" line="96"/>
         <source>e.g. FF8800 (RRGGBB)</source>
         <translation>z. B. FF8800 (RRGGBB)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="117"/>
+        <location filename="../src/ui/openspooltab.cpp" line="119"/>
         <source>Brand:</source>
         <translation>Hersteller:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="120"/>
+        <location filename="../src/ui/openspooltab.cpp" line="122"/>
         <source>Color:</source>
         <translation>Farbe:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="121"/>
+        <location filename="../src/ui/openspooltab.cpp" line="123"/>
         <source>Color code (hex):</source>
         <translation>Farbcode (Hex):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="55"/>
+        <location filename="../src/ui/openspooltab.cpp" line="57"/>
         <source>not set</source>
         <translation>nicht gesetzt</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="90"/>
+        <location filename="../src/ui/openspooltab.cpp" line="92"/>
         <source>Material type as used by Bambu Studio (OpenSpool field &quot;type&quot;).</source>
         <translation>Materialtyp wie in Bambu Studio (OpenSpool-Feld „type“).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="118"/>
+        <location filename="../src/ui/openspooltab.cpp" line="120"/>
         <source>Material (SpoolmanDB):</source>
         <translation>Material (SpoolmanDB):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="119"/>
+        <location filename="../src/ui/openspooltab.cpp" line="121"/>
         <source>Filament type:</source>
         <translation>Filamenttyp:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="122"/>
+        <location filename="../src/ui/openspooltab.cpp" line="124"/>
         <source>Nozzle temperature:</source>
         <translation>Düsentemperatur:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="123"/>
+        <location filename="../src/ui/openspooltab.cpp" line="125"/>
         <source>Weight in g (optional):</source>
         <translation>Gewicht in g (optional):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="124"/>
+        <location filename="../src/ui/openspooltab.cpp" line="126"/>
         <source>Diameter in mm (optional):</source>
         <translation>Durchmesser in mm (optional):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="125"/>
+        <location filename="../src/ui/openspooltab.cpp" line="127"/>
         <source>Note (optional):</source>
         <translation>Notiz (optional):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="126"/>
+        <location filename="../src/ui/openspooltab.cpp" line="128"/>
         <source>Data for the tag:</source>
         <translation>Daten für den Tag:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="135"/>
+        <location filename="../src/ui/openspooltab.cpp" line="137"/>
         <source>Write tag</source>
         <translation>Tag beschreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="137"/>
+        <location filename="../src/ui/openspooltab.cpp" line="139"/>
         <source>Read tag</source>
         <translation>Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="147"/>
+        <location filename="../src/ui/openspooltab.cpp" line="149"/>
         <source>Filament database</source>
         <translation>Filament-Datenbank</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="152"/>
+        <location filename="../src/ui/openspooltab.cpp" line="154"/>
         <source>Load SpoolmanDB from the web</source>
         <translation>SpoolmanDB aus dem Netz laden</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="184"/>
+        <location filename="../src/ui/openspooltab.cpp" line="188"/>
         <source>Loading the filament database from SpoolmanDB ...</source>
         <translation>Lade Filament-Datenbank von SpoolmanDB …</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="292"/>
+        <location filename="../src/ui/openspooltab.cpp" line="296"/>
         <source>No filament type known for &quot;%1&quot;: choose one.</source>
         <translation>Kein Filamenttyp für „%1“ bekannt: bitte auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="376"/>
+        <location filename="../src/ui/openspooltab.cpp" line="380"/>
         <source>%1 bytes on the tag: too large for every NTAG.</source>
         <extracomment>%1 = bytes, %2 = list of tag types</extracomment>
         <translation>%1 Bytes auf dem Tag: für jeden NTAG zu groß.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="377"/>
+        <location filename="../src/ui/openspooltab.cpp" line="381"/>
         <source>%1 bytes on the tag, fits %2.</source>
         <translation>%1 Bytes auf dem Tag, passt auf %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="383"/>
+        <location filename="../src/ui/openspooltab.cpp" line="387"/>
         <source>Not loaded. Use the button to load it from the web.</source>
         <translation>Nicht geladen. Mit dem Knopf aus dem Netz laden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="386"/>
+        <location filename="../src/ui/openspooltab.cpp" line="390"/>
         <source>%1 manufacturers, as of %2
 Source: %3</source>
         <translation>%1 Hersteller, Stand %2
 Quelle: %3</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="399"/>
-        <location filename="../src/ui/openspooltab.cpp" line="469"/>
+        <location filename="../src/ui/openspooltab.cpp" line="403"/>
+        <location filename="../src/ui/openspooltab.cpp" line="471"/>
         <source>Read OpenSpool tag</source>
         <translation>OpenSpool-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="400"/>
+        <location filename="../src/ui/openspooltab.cpp" line="404"/>
         <source>Reading the NTAG ... (place the tag on the reader)</source>
         <translation>Lese den NTAG … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="414"/>
+        <location filename="../src/ui/openspooltab.cpp" line="418"/>
         <source>Choose or create a password first.</source>
         <translation>Erst ein Passwort auswählen oder anlegen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="418"/>
-        <location filename="../src/ui/openspooltab.cpp" line="751"/>
+        <location filename="../src/ui/openspooltab.cpp" line="422"/>
+        <location filename="../src/ui/openspooltab.cpp" line="753"/>
         <source>Lock tag permanently</source>
         <translation>Tag dauerhaft sperren</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="419"/>
+        <location filename="../src/ui/openspooltab.cpp" line="423"/>
         <source>After writing, the tag is locked permanently and can never be changed again. Continue?</source>
         <translation>Nach dem Schreiben wird der Tag dauerhaft gesperrt und lässt sich nie wieder ändern. Fortfahren?</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="432"/>
-        <location filename="../src/ui/openspooltab.cpp" line="471"/>
-        <location filename="../src/ui/openspooltab.cpp" line="734"/>
+        <location filename="../src/ui/openspooltab.cpp" line="473"/>
+        <location filename="../src/ui/openspooltab.cpp" line="736"/>
         <source>Write OpenSpool tag</source>
         <translation>OpenSpool-Tag schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="433"/>
-        <location filename="../src/ui/openspooltab.cpp" line="444"/>
-        <source>Checking the NTAG ... (place the tag on the reader)</source>
-        <translation>Prüfe den NTAG … (Tag auf den Reader legen)</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/openspooltab.cpp" line="443"/>
-        <location filename="../src/ui/openspooltab.cpp" line="472"/>
-        <location filename="../src/ui/openspooltab.cpp" line="680"/>
-        <location filename="../src/ui/openspooltab.cpp" line="747"/>
+        <location filename="../src/ui/openspooltab.cpp" line="474"/>
+        <location filename="../src/ui/openspooltab.cpp" line="682"/>
+        <location filename="../src/ui/openspooltab.cpp" line="749"/>
         <source>Remove tag password</source>
         <translation>Tag-Passwort entfernen</translation>
     </message>
@@ -1507,117 +1494,117 @@ Quelle: %3</translation>
         <translation>Prüfe den Tag … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="487"/>
+        <location filename="../src/ui/openspooltab.cpp" line="489"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="489"/>
+        <location filename="../src/ui/openspooltab.cpp" line="491"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
         <translation>OpenSpool braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="575"/>
+        <location filename="../src/ui/openspooltab.cpp" line="577"/>
         <source>Protection: none.</source>
         <translation>Schutz: keiner.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="578"/>
+        <location filename="../src/ui/openspooltab.cpp" line="580"/>
         <source>Protection: password (key B).</source>
         <translation>Schutz: Passwort (Schlüssel B).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="581"/>
+        <location filename="../src/ui/openspooltab.cpp" line="583"/>
         <source>Protection: locked (read-only).</source>
         <translation>Schutz: gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="598"/>
+        <location filename="../src/ui/openspooltab.cpp" line="600"/>
         <source>OpenSpool data written to the MIFARE Classic tag (UID %1).</source>
         <translation>OpenSpool-Daten auf den MIFARE-Classic-Tag geschrieben (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="637"/>
+        <location filename="../src/ui/openspooltab.cpp" line="639"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="639"/>
+        <location filename="../src/ui/openspooltab.cpp" line="641"/>
         <source>OpenSpool data written (%1 bytes, UID %2).</source>
         <translation>OpenSpool-Daten geschrieben (%1 Bytes, UID %2).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="644"/>
+        <location filename="../src/ui/openspooltab.cpp" line="646"/>
         <source>Writing failed. The tag may be partly written; write it again.</source>
         <translation>Schreiben fehlgeschlagen. Der Tag ist eventuell nur teilweise beschrieben; erneut schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="611"/>
-        <location filename="../src/ui/openspooltab.cpp" line="650"/>
+        <location filename="../src/ui/openspooltab.cpp" line="613"/>
+        <location filename="../src/ui/openspooltab.cpp" line="652"/>
         <source>Tag protected with password &quot;%1&quot; (saved).</source>
         <translation>Tag mit Passwort „%1“ geschützt (gespeichert).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="614"/>
-        <location filename="../src/ui/openspooltab.cpp" line="653"/>
+        <location filename="../src/ui/openspooltab.cpp" line="616"/>
+        <location filename="../src/ui/openspooltab.cpp" line="655"/>
         <source>Tag protected with password &quot;%1&quot;. It is not saved: write it down.</source>
         <translation>Tag mit Passwort „%1“ geschützt. Es ist nicht gespeichert: bitte notieren.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="595"/>
-        <location filename="../src/ui/openspooltab.cpp" line="658"/>
+        <location filename="../src/ui/openspooltab.cpp" line="597"/>
+        <location filename="../src/ui/openspooltab.cpp" line="660"/>
         <source>Password protection removed from the tag.</source>
         <translation>Passwortschutz vom Tag entfernt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="479"/>
+        <location filename="../src/ui/openspooltab.cpp" line="481"/>
         <source>Note: this tag has a 7-byte UID. OpenSpool&apos;s firmware reads such MIFARE Classic tags only if it is built with ESPHome 2026.10.0 or newer.</source>
         <translation>Hinweis: Dieser Tag hat eine 7-Byte-UID. Die OpenSpool-Firmware liest solche MIFARE-Classic-Tags nur, wenn sie mit ESPHome 2026.10.0 oder neuer gebaut ist.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="606"/>
-        <location filename="../src/ui/openspooltab.cpp" line="661"/>
+        <location filename="../src/ui/openspooltab.cpp" line="608"/>
+        <location filename="../src/ui/openspooltab.cpp" line="663"/>
         <source>Tag locked permanently.</source>
         <translation>Tag dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="673"/>
+        <location filename="../src/ui/openspooltab.cpp" line="675"/>
         <source>The tag has no password protection.</source>
         <translation>Der Tag hat keinen Passwortschutz.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="691"/>
+        <location filename="../src/ui/openspooltab.cpp" line="693"/>
         <source>The tag is not NDEF formatted yet: writing the capability container (one-time programmable) for the %1.</source>
         <translation>Der Tag ist noch nicht NDEF-formatiert: schreibe den Capability Container (einmal programmierbar) für den %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="708"/>
+        <location filename="../src/ui/openspooltab.cpp" line="710"/>
         <source>The tag is password-protected. Choose its password and try again.</source>
         <translation>Der Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="711"/>
+        <location filename="../src/ui/openspooltab.cpp" line="713"/>
         <source>The tag is password-protected, using password &quot;%1&quot;.</source>
         <translation>Der Tag ist passwortgeschützt, verwende Passwort „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="770"/>
+        <location filename="../src/ui/openspooltab.cpp" line="772"/>
         <source>Protect tag with password</source>
         <translation>Tag mit Passwort schützen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="588"/>
-        <location filename="../src/ui/openspooltab.cpp" line="780"/>
+        <location filename="../src/ui/openspooltab.cpp" line="590"/>
+        <location filename="../src/ui/openspooltab.cpp" line="782"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
         <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="785"/>
+        <location filename="../src/ui/openspooltab.cpp" line="787"/>
         <source>No NDEF data on the tag (empty or not formatted).</source>
         <translation>Keine NDEF-Daten auf dem Tag (leer oder nicht formatiert).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="800"/>
+        <location filename="../src/ui/openspooltab.cpp" line="802"/>
         <source>OpenSpool data read: %1 %2, #%3, %4-%5 °C.</source>
         <translation>OpenSpool-Daten gelesen: %1 %2, #%3, %4–%5 °C.</translation>
     </message>
@@ -2498,24 +2485,71 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>TagResetJob</name>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="235"/>
+        <location filename="../src/core/tagreset.cpp" line="251"/>
         <source>Another reset is still running.</source>
         <translation>Es läuft noch ein anderes Zurücksetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="239"/>
+        <location filename="../src/core/tagreset.cpp" line="255"/>
         <source>Nothing to reset.</source>
         <translation>Nichts zurückzusetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="244"/>
+        <location filename="../src/core/tagreset.cpp" line="260"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="245"/>
+        <location filename="../src/core/tagreset.cpp" line="261"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
+    </message>
+</context>
+<context>
+    <name>WriteGate</name>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="21"/>
+        <source>Connect to the reader first.</source>
+        <translation>Erst mit dem Reader verbinden.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="25"/>
+        <source>Another action is still running (%1).</source>
+        <translation>Es läuft noch eine andere Aktion (%1).</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="30"/>
+        <source>Writing needs reader firmware 12 or newer: OmniSpool checks every tag before writing. Please flash the current firmware.</source>
+        <translation>Schreiben braucht Reader-Firmware 12 oder neuer: OmniSpool prüft jeden Tag vor dem Schreiben. Bitte die aktuelle Firmware flashen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="43"/>
+        <source>%1: checking the tag before writing ... (place the tag on the reader)</source>
+        <extracomment>%1 = mode, e.g. OpenSpool</extracomment>
+        <translation>%1: Tag wird vor dem Schreiben geprüft ... (Tag auf den Reader legen)</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="62"/>
+        <source>The tag changed after the check; nothing written.</source>
+        <translation>Nach der Prüfung liegt ein anderer Tag auf dem Reader; nichts geschrieben.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="70"/>
+        <source>%1: tag check failed, nothing written: %2</source>
+        <extracomment>%1 = mode, %2 = reason</extracomment>
+        <translation>%1: Prüfung des Tags fehlgeschlagen, nichts geschrieben: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="77"/>
+        <source>%1 cannot write this tag, nothing written: %2</source>
+        <extracomment>%1 = mode, %2 = reasons</extracomment>
+        <translation>%1 kann diesen Tag nicht beschreiben, nichts geschrieben: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/writegate.cpp" line="84"/>
+        <source>Tag %1 checked (%2, content %3).</source>
+        <extracomment>%1 = UID, %2 = chip, %3 = content</extracomment>
+        <translation>Tag %1 geprüft (%2, Inhalt %3).</translation>
     </message>
 </context>
 <context>
@@ -3234,148 +3268,251 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>tagreset</name>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="33"/>
+        <location filename="../src/core/tagreset.cpp" line="34"/>
         <source>Gen 4 GTU: blocks 1 to %1 through the CF commands (password 00000000): keys FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.</source>
         <translation>Gen 4 GTU: Blöcke 1 bis %1 über die CF-Befehle (Passwort 00000000): Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00. Kein Schlüssel nötig.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="39"/>
+        <location filename="../src/core/tagreset.cpp" line="40"/>
         <source>Gen 1a/UFUID: blocks 1 to %1 through the backdoor commands 40/43: keys FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.</source>
         <translation>Gen 1a/UFUID: Blöcke 1 bis %1 über die Hintertür-Befehle 40/43: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00. Kein Schlüssel nötig.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="43"/>
-        <location filename="../src/core/tagreset.cpp" line="101"/>
+        <location filename="../src/core/tagreset.cpp" line="44"/>
+        <location filename="../src/core/tagreset.cpp" line="102"/>
         <source>Block 0 with the UID and the manufacturer data stays.</source>
         <translation>Block 0 mit der UID und den Herstellerdaten bleibt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="64"/>
+        <location filename="../src/core/tagreset.cpp" line="65"/>
         <source>no known key fits.</source>
         <translation>Kein bekannter Schlüssel passt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="69"/>
+        <location filename="../src/core/tagreset.cpp" line="70"/>
         <source>the access bits could not be read.</source>
         <translation>Die Zugriffsbits ließen sich nicht lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="80"/>
+        <location filename="../src/core/tagreset.cpp" line="81"/>
         <source>the access bits can never be changed again (%1).</source>
         <extracomment>%1 = plain text of the access bits</extracomment>
         <translation>Die Zugriffsbits lassen sich nie mehr ändern (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="85"/>
+        <location filename="../src/core/tagreset.cpp" line="86"/>
         <source>key B is needed and not known (a tag never returns it).</source>
         <translation>Schlüssel B wird gebraucht und ist nicht bekannt (ein Tag gibt ihn nie heraus).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="95"/>
+        <location filename="../src/core/tagreset.cpp" line="96"/>
         <source>Sector %1: %2</source>
         <extracomment>%1 = sector list, %2 = reason</extracomment>
         <translation>Sektor %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="95"/>
+        <location filename="../src/core/tagreset.cpp" line="96"/>
         <source>Sectors %1: %2</source>
         <translation>Sektoren %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="99"/>
+        <location filename="../src/core/tagreset.cpp" line="100"/>
         <source>All %1 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00.</source>
         <translation>Alle %1 Sektoren: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Datenblöcke 00.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="104"/>
+        <location filename="../src/core/tagreset.cpp" line="105"/>
         <source>Block 0 is not writable (or not checked): this may be an original Bambu Lab tag or a sealed clone. OmniSpool cannot turn it back into a Bambu tag.</source>
         <translation>Block 0 ist nicht beschreibbar (oder nicht geprüft): Das kann ein Original-Tag von Bambu Lab oder ein versiegelter Klon sein. OmniSpool kann es nicht wieder zu einem Bambu-Tag machen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="115"/>
+        <location filename="../src/core/tagreset.cpp" line="116"/>
         <source>The NTAG memory could not be read.</source>
         <translation>Der NTAG-Speicher konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="120"/>
+        <location filename="../src/core/tagreset.cpp" line="121"/>
         <source>Lock bits %1 are set; locked pages can never be written again.</source>
         <translation>Sperrbits %1 sind gesetzt; gesperrte Seiten lassen sich nie mehr beschreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="123"/>
+        <location filename="../src/core/tagreset.cpp" line="124"/>
         <source>The capability container marks the tag read-only for good.</source>
         <translation>Der Capability Container kennzeichnet das Tag als dauerhaft nur lesbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="127"/>
+        <location filename="../src/core/tagreset.cpp" line="128"/>
         <source>A password protects the tag, and OmniSpool does not know it.</source>
         <translation>Ein Passwort schützt das Tag, und OmniSpool kennt es nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="129"/>
+        <location filename="../src/core/tagreset.cpp" line="130"/>
         <source>The configuration is locked for good (CFGLCK), so the password cannot be removed.</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK), daher lässt sich das Passwort nicht entfernen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="133"/>
+        <location filename="../src/core/tagreset.cpp" line="134"/>
         <source>Unknown NTAG type %1.</source>
         <translation>Unbekannter NTAG-Typ %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="147"/>
+        <location filename="../src/core/tagreset.cpp" line="148"/>
         <source>User memory from page 4: delivery content (empty NDEF message), the rest 00.</source>
         <translation>Nutzerspeicher ab Seite 4: Auslieferungsinhalt (leere NDEF-Nachricht), der Rest 00.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="150"/>
+        <location filename="../src/core/tagreset.cpp" line="151"/>
         <source>The configuration is locked for good (CFGLCK) and stays.</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK) und bleibt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="157"/>
+        <location filename="../src/core/tagreset.cpp" line="158"/>
         <source>Password FFFFFFFF, PACK 0000, AUTH0 FF (no password), as delivered.</source>
         <translation>Passwort FFFFFFFF, PACK 0000, AUTH0 FF (kein Passwort), wie ausgeliefert.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="161"/>
+        <location filename="../src/core/tagreset.cpp" line="162"/>
         <source>Capability container %1 stays (one-time programmable; delivered as %2).</source>
         <translation>Capability Container %1 bleibt (einmal programmierbar; ausgeliefert als %2).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="164"/>
+        <location filename="../src/core/tagreset.cpp" line="165"/>
         <source>ACCESS byte %1: counter and limit bits stay.</source>
         <translation>ACCESS-Byte %1: Zähler- und Limit-Bits bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="166"/>
+        <location filename="../src/core/tagreset.cpp" line="167"/>
         <source>UID, lock bits and the originality signature stay.</source>
         <translation>UID, Sperrbits und die Originalitätssignatur bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="188"/>
+        <location filename="../src/core/tagreset.cpp" line="189"/>
         <source>Resetting is implemented for MIFARE Classic and NTAG213/215/216.</source>
         <translation>Zurücksetzen ist für MIFARE Classic und NTAG213/215/216 umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="191"/>
+        <location filename="../src/core/tagreset.cpp" line="192"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="210"/>
         <location filename="../src/core/tagreset.cpp" line="211"/>
+        <source>Analysis: no tag identified.</source>
+        <translation>Analyse: kein Tag erkannt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagreset.cpp" line="216"/>
+        <source>Analysis: tag %1 (%2), content %3.</source>
+        <extracomment>%1 = UID, %2 = chip, %3 = content</extracomment>
+        <translation>Analyse: Tag %1 (%2), Inhalt %3.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagreset.cpp" line="219"/>
+        <source>Reset possible.</source>
+        <translation>Zurücksetzen möglich.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagreset.cpp" line="220"/>
+        <source>Reset not possible: %1</source>
+        <translation>Zurücksetzen nicht möglich: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagreset.cpp" line="226"/>
+        <location filename="../src/core/tagreset.cpp" line="227"/>
         <source>Reset:</source>
         <translation>Zurücksetzen:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="210"/>
+        <location filename="../src/core/tagreset.cpp" line="226"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="211"/>
+        <location filename="../src/core/tagreset.cpp" line="227"/>
         <source>possible</source>
         <translation>möglich</translation>
+    </message>
+</context>
+<context>
+    <name>writecheck</name>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="41"/>
+        <source>Sector %1: %2</source>
+        <translation>Sektor %1: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="42"/>
+        <source>Sectors %1: %2</source>
+        <translation>Sektoren %1: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="62"/>
+        <source>No tag identified.</source>
+        <translation>Kein Tag erkannt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="63"/>
+        <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
+        <translation>OpenSpool braucht einen NTAG21x oder einen MIFARE Classic 1K/4K.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="70"/>
+        <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.</source>
+        <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="72"/>
+        <location filename="../src/core/writecheck.cpp" line="129"/>
+        <source>The tag holds Bambu Lab data.</source>
+        <translation>Der Tag enthält Bambu-Lab-Daten.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="77"/>
+        <source>no known key fits.</source>
+        <translation>Kein bekannter Schlüssel passt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="80"/>
+        <source>neither blank nor NDEF formatted.</source>
+        <translation>Weder leer noch NDEF-formatiert.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="83"/>
+        <source>locked for good (access bits %1).</source>
+        <translation>Dauerhaft gesperrt (Zugriffsbits %1).</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="102"/>
+        <location filename="../src/core/writecheck.cpp" line="119"/>
+        <source>The NTAG memory could not be read, not even with the stored passwords.</source>
+        <translation>Der NTAG-Speicher ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="121"/>
+        <location filename="../src/core/writecheck.cpp" line="144"/>
+        <source>The tag has no password protection.</source>
+        <translation>Der Tag hat keinen Passwortschutz.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="123"/>
+        <source>The configuration is locked for good (CFGLCK).</source>
+        <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK).</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="142"/>
+        <source>The tag is locked for good.</source>
+        <translation>Der Tag ist dauerhaft gesperrt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="171"/>
+        <source>Sector %1 is not blank (keys FFFFFFFFFFFF, access bits FF0780); a full clone needs a blank card.</source>
+        <extracomment>%1 = sector list</extracomment>
+        <translation>Sektor %1 ist nicht leer (Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780); ein vollständiger Klon braucht eine leere Karte.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="173"/>
+        <source>Sectors %1 are not blank (keys FFFFFFFFFFFF, access bits FF0780); a full clone needs a blank card.</source>
+        <translation>Sektoren %1 sind nicht leer (Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780); ein vollständiger Klon braucht eine leere Karte.</translation>
     </message>
 </context>
 </TS>

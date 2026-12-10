@@ -47,6 +47,7 @@ qt_add_library(omnispool_lib STATIC
     src/core/taganalysis.cpp src/core/taganalysis.h
     src/core/taganalyzer.cpp src/core/taganalyzer.h
     src/core/tagreset.cpp src/core/tagreset.h
+    src/core/writecheck.cpp src/core/writecheck.h
     src/core/ndef.cpp src/core/ndef.h
     src/core/ntag.cpp src/core/ntag.h
     src/core/openspool.cpp src/core/openspool.h
@@ -66,6 +67,7 @@ qt_add_library(omnispool_lib STATIC
     src/ui/readerpanel.cpp src/ui/readerpanel.h
     src/ui/spoolmantab.cpp src/ui/spoolmantab.h
     src/ui/uihelpers.cpp src/ui/uihelpers.h
+    src/ui/writegate.cpp src/ui/writegate.h
     src/mainwindow.cpp src/mainwindow.h
 )
 target_include_directories(omnispool_lib PUBLIC

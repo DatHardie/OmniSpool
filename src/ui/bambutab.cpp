@@ -4,7 +4,9 @@
 #include "core/magicclone.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/writecheck.h"
 #include "uihelpers.h"
+#include "writegate.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -134,6 +136,8 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_connection, &ReaderConnection::actionFinished, this, &BambuTab::onActionFinished);
     m_sequence = new CommandSequence(m_connection, this);
+    m_gate = new WriteGate(m_connection, nullptr, this);
+    connect(m_gate, &WriteGate::logMessage, this, &BambuTab::logMessage);
     connect(m_sequence, &CommandSequence::finished, this, &BambuTab::onSequenceFinished);
 
     reloadStore();
@@ -257,15 +261,11 @@ void BambuTab::writeClone()
     }
     if (!pickRandomDump())
         return;
-    if (!m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
-        emit logMessage(tr("The reader firmware cannot detect the card type (firmware 12 and "
-                           "newer can); writing as on a Magic CUID Gen 2 card."));
-        writeCuid();
-        return;
-    }
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-    if (m_connection->startAction(ActionSelect, tr("Detect card type"), cmd))
-        emit logMessage(tr("Detecting the card type ..."));
+    m_gate->start(u"Bambu Lab"_s, writecheck::bambuClone, [this] {
+        const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
+        if (m_connection->startAction(ActionSelect, tr("Detect card type"), cmd))
+            emit logMessage(tr("Detecting the card type ..."));
+    });
 }
 
 void BambuTab::writeCuid()
@@ -285,6 +285,8 @@ void BambuTab::onSelected(const QJsonObject &response)
         return; // ReaderConnection logs the error
     const tagid::Identity identity = tagid::fromResponse(response);
     emit logMessage(tagid::describe(identity));
+    if (!m_gate->isCheckedTag(identity.uid))
+        return;
     QString reason;
     m_path = tagid::clonePath(identity, &reason);
     const ReaderInfo info = m_connection->readerInfo();

@@ -6,12 +6,14 @@
 #include "core/passwordstore.h"
 #include "core/readerconnection.h"
 #include "fakeclassic.h"
+#include "fakentag.h"
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "ui/bambutab.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openspooltab.h"
 #include "ui/readerpanel.h"
+#include "ui/writegate.h"
 
 #include <QAction>
 #include <QApplication>
@@ -40,6 +42,8 @@
 #include <QTest>
 #include <QTimer>
 #include <QTextBlock>
+#include <algorithm>
+#include <functional>
 #include <QTranslator>
 
 using namespace Qt::StringLiterals;
@@ -129,10 +133,19 @@ private:
     void answerSelect(const char *uid, const char *type, const char *sak, const char *magic);
     QJsonObject answerMagicSteps(int *answered);
     QJsonObject answerFake(FakeClassic &tag);
+    // Answers the tag check before writing
+    void answerCheck(FakeClassic &tag);
+    void answerCheck(FakeNtag &tag);
+    void answerCheck(const std::function<QJsonObject(const QJsonObject &)> &tag);
     QString clonedUid() const;
     void selectBambuVariant();
     static QByteArray ntagLine(const char *type, const char *cc, int auth0,
                                const QByteArray &data, const char *lock = "0000000000");
+    // Same tag as ntagLine, for the check
+    static FakeNtag ntagFake(const char *type, const char *cc, int auth0,
+                             const QByteArray &data, const char *lock = "0000000000");
+    // Check, then the select of the write flow
+    void passNtagCheck(FakeNtag &tag);
     static void answerNextMessageBox(QMessageBox::StandardButton button);
     static void answerDialogs(QStringList steps);
     void prepareFlash(const QTemporaryDir &dir);
@@ -310,6 +323,34 @@ QJsonObject TestMainWindow::answerFake(FakeClassic &tag)
     }
 }
 
+void TestMainWindow::answerCheck(FakeClassic &tag)
+{
+    answerCheck([&tag](const QJsonObject &c) { return tag.handle(c); });
+}
+
+void TestMainWindow::answerCheck(FakeNtag &tag)
+{
+    answerCheck([&tag](const QJsonObject &c) { return tag.handle(c); });
+}
+
+void TestMainWindow::answerCheck(const std::function<QJsonObject(const QJsonObject &)> &tag)
+{
+    // Runs while a write check is running
+    const QList<WriteGate *> gates = m_window->findChildren<WriteGate *>();
+    const auto checking = [&gates] {
+        return std::any_of(gates.cbegin(), gates.cend(),
+                           [](const WriteGate *g) { return g->isRunning(); });
+    };
+    for (int guard = 0; guard < 3000 && checking(); ++guard) {
+        const QJsonObject cmd = sent();
+        if (cmd.isEmpty()) {
+            QTest::qWait(1); // keychain answers later
+            continue;
+        }
+        m_device->feed(QJsonDocument(tag(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    }
+}
+
 QString TestMainWindow::clonedUid() const
 {
     // Last clone in the log
@@ -339,6 +380,24 @@ QByteArray TestMainWindow::ntagLine(const char *type, const char *cc, int auth0,
                         {u"auth0"_s, auth0}, {u"access"_s, 0},
                         {u"data"_s, QString::fromLatin1(data.toHex().toUpper())}};
     return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
+}
+
+FakeNtag TestMainWindow::ntagFake(const char *type, const char *cc, int auth0,
+                                  const QByteArray &data, const char *lock)
+{
+    FakeNtag tag(QString::fromLatin1(type));
+    tag.uid = u"04AABBCCDDEEFF"_s;
+    tag.cc = QByteArray::fromHex(cc);
+    tag.auth0 = auth0;
+    tag.data = data;
+    tag.lock = QByteArray::fromHex(lock);
+    return tag;
+}
+
+void TestMainWindow::passNtagCheck(FakeNtag &tag)
+{
+    answerCheck(tag);
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
 }
 
 void TestMainWindow::answerNextMessageBox(QMessageBox::StandardButton button)
@@ -607,8 +666,21 @@ void TestMainWindow::bambuCloneFlow()
 
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     QVERIFY(logText().contains(u"Connect to the reader first."_s));
+    // Old firmware: no check, no write
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    QVERIFY(logText().contains(u"Writing needs reader firmware 12 or newer"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    feedFirmware12();
+    FakeClassic card(64);
+    card.block0Writable = true;
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    QVERIFY(logText().contains(u"Tag 3A1C6DAE checked (MIFARE Classic 1K, content empty)."_s));
+    QCOMPARE(card.writes, 0);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     const QByteArray sent = m_device->takeWritten();
     QVERIFY(sent.startsWith(R"({"blocks":")"));
     QVERIFY(sent.contains(R"("cmd":"bambuwrite")"));
@@ -622,7 +694,10 @@ void TestMainWindow::bambuCloneGen4()
     selectBambuVariant();
     connectLoopback();
     feedFirmware12();
+    FakeClassic card(64);
+    card.gen4 = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
     int steps = 0;
     const QJsonObject verify = answerMagicSteps(&steps);
@@ -640,7 +715,10 @@ void TestMainWindow::bambuCloneVerifyFails()
     selectBambuVariant();
     connectLoopback();
     feedFirmware12();
+    FakeClassic card(64);
+    card.gen4 = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
     int steps = 0;
     QJsonObject verify = answerMagicSteps(&steps);
@@ -649,6 +727,7 @@ void TestMainWindow::bambuCloneVerifyFails()
 
     // Writing stops at the first wrong answer
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
     const QJsonObject first = sent();
     reply(first, {{u"status"_s, u"ok"_s}, {u"data"_s, u""_s}, {u"bits"_s, 0}});
@@ -661,14 +740,33 @@ void TestMainWindow::bambuCloneRefusesGen1()
     selectBambuVariant();
     connectLoopback();
     feedFirmware12();
+    // The check refuses before writing
+    FakeClassic gen1(64);
+    gen1.gen1a = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a"])");
-    QVERIFY(logText().contains(u"No Bambu clone possible: Gen 1 cards"_s));
+    answerCheck(gen1);
+    QVERIFY(logText().contains(u"Bambu Lab cannot write this tag, nothing written: Gen 1 cards"_s));
+    QVERIFY(logText().contains(u"Analysis: tag 3A1C6DAE (MIFARE Classic 1K), content empty. Reset possible."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(gen1.writes, 0);
+    FakeClassic longUid(64);
+    longUid.uid = u"04AABBCCDDEEFF"_s;
+    longUid.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerSelect("04AABBCCDDEEFF", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(longUid);
     QVERIFY(logText().contains(u"4-byte UID"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Gen 2 card with data: not blank
+    FakeClassic used(64);
+    used.block0Writable = true;
+    used.setTrailer(5, QByteArray::fromHex("D3F7D3F7D3F7"), QByteArray::fromHex("7F0788"), 0x40,
+                    mfc::transportKey());
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(used);
+    QVERIFY(logText().contains(u"Sector 5 is not blank"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(used.writes, 0);
 }
 
 void TestMainWindow::bambuCloneCuidAsksFirst()
@@ -676,13 +774,17 @@ void TestMainWindow::bambuCloneCuidAsksFirst()
     selectBambuVariant();
     connectLoopback();
     feedFirmware12();
+    FakeClassic card(64);
+    card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerNextMessageBox(QMessageBox::No);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     QVERIFY(logText().contains(u"Cancelled."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     const QJsonObject write = sent();
@@ -691,7 +793,9 @@ void TestMainWindow::bambuCloneCuidAsksFirst()
 
     // No "magic": unprobed, old behavior
     reply(write, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"U1"_s}});
+    card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
     QCOMPARE(sent().value(u"cmd"_s).toString(), u"bambuwrite"_s);
     QVERIFY(logText().contains(u"did not check for magic features"_s));
@@ -702,7 +806,10 @@ void TestMainWindow::bambuCloneUfuidSeals()
     selectBambuVariant();
     connectLoopback();
     feedFirmware12();
+    FakeClassic card(64);
+    card.extraMagic = {u"gen1a"_s, u"uscuid"_s};
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a","uscuid"])");
     int steps = 0;
@@ -720,7 +827,9 @@ void TestMainWindow::bambuCloneUfuidSeals()
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Second card: seal confirmed
+    card.extraMagic = {u"uscuid"_s};
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["uscuid"])");
     const QJsonObject verify2 = answerMagicSteps(&steps);
@@ -747,7 +856,10 @@ void TestMainWindow::bambuAmsCheckAfterClone()
     selectBambuVariant();
     connectLoopback();
     feedFirmware14();
+    FakeClassic card(64);
+    card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     const QJsonObject write = sent();
@@ -772,6 +884,7 @@ void TestMainWindow::bambuAmsCheckAfterClone()
 
     // Second card: key A may write block 0
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, clonedUid()}});
@@ -1046,22 +1159,33 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     foreign.setTrailer(0, QByteArray::fromHex("112233445566"), QByteArray::fromHex("FF0780"), 0x69,
                        mfc::transportKey());
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
-    QVERIFY(answerFake(foreign).isEmpty());
-    QVERIFY(logText().contains(u"neither blank nor NDEF formatted"_s));
+    answerCheck(foreign);
+    QVERIFY(logText().contains(u"OpenSpool cannot write this tag, nothing written: Sector 0: no "
+                               "known key fits."_s));
     QCOMPARE(logText().count(hint), 1);
+    QCOMPARE(foreign.writes, 0);
+    QVERIFY(m_device->takeWritten().isEmpty());
 
-    // NTAG locked for good
+    // Bambu Lab tag
+    FakeClassic bambu(64);
+    makeBambuTag(bambu, false);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
-    QCOMPARE(sent().value(u"cmd"_s).toString(), u"ntagread"_s);
-    m_device->feed(ntagLine("NTAG215", "E1103E0F", 255, QByteArray(504, '\0')));
-    QVERIFY(logText().contains(u"locked (read-only)"_s));
+    answerCheck(bambu);
+    QVERIFY(logText().contains(u"nothing written: The tag holds Bambu Lab data."_s));
+    QVERIFY(logText().contains(u"Reset not possible: Sectors 0–15: key B is needed"_s));
     QCOMPARE(logText().count(hint), 2);
 
-    // Reader refuses the write
+    // NTAG locked for good
+    FakeNtag locked = ntagFake("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    answerCheck(locked);
+    QVERIFY(logText().contains(u"locked (read-only)"_s));
+    QCOMPARE(logText().count(hint), 3);
+
+    // Reader refuses the write
+    FakeNtag blank = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(blank);
     QCOMPARE(sent().value(u"cmd"_s).toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
     const QJsonObject write = sent();
@@ -1069,17 +1193,20 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
                   {u"message"_s, u"Write failed at page 4"_s}});
     QVERIFY(logText().contains(u"Writing failed."_s));
-    QCOMPARE(logText().count(hint), 3);
+    QCOMPARE(logText().count(hint), 4);
 
     // Wrong tag type
+    FakeClassic mini(20);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
-    QCOMPARE(logText().count(hint), 4);
+    answerCheck(mini);
+    QVERIFY(logText().contains(u"nothing written: OmniSpool writes NDEF only on MIFARE Classic 1K "
+                               "and 4K."_s));
+    QCOMPARE(logText().count(hint), 5);
 
     // Reading never shows it
     child<QPushButton>(u"openSpoolRead"_s)->click();
     answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
-    QCOMPARE(logText().count(hint), 4);
+    QCOMPARE(logText().count(hint), 5);
 }
 
 void TestMainWindow::openSpoolSelectRoutesTags()
@@ -1351,27 +1478,54 @@ void TestMainWindow::bambuErrorsPointToReset()
     QVERIFY(logText().contains(u"Hint: Diagnostics → Tag analysis → Analyse tag"_s));
 
     selectBambuVariant();
+    const QString hint = u"Hint: Diagnostics → Tools → Reset tag"_s;
+    // Firmware refuses after the check
+    FakeClassic card(64);
+    card.uid = u"0E8976BB"_s;
+    card.block0Writable = true;
+    card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
     const QJsonObject clone = sent();
     QCOMPARE(clone.value(u"cmd"_s).toString(), u"bambuwrite"_s);
     reply(clone, {{u"status"_s, u"error"_s}, {u"code"_s, u"wrong_tag"_s},
                   {u"message"_s, u"Target tag has no transport key"_s}});
-    const QString hint = u"Hint: Diagnostics → Tools → Reset tag"_s;
     QCOMPARE(logText().count(hint), 1);
 
-    // No magic card
+    // No magic card: refused by the check
+    FakeClassic plain(64);
+    plain.uid = u"0E8976BB"_s;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", "[]");
-    QVERIFY(logText().contains(u"No Bambu clone possible"_s));
+    answerCheck(plain);
+    QVERIFY(logText().contains(u"No writable magic card found"_s));
     QCOMPARE(logText().count(hint), 2);
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Other tag after the check
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerSelect("11223344", "MIFARE_1K", "08", nullptr);
+    QVERIFY(logText().contains(u"The tag changed after the check; nothing written."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
 
     // Tag gone: no hint
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
     answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
     QCOMPARE(logText().count(hint), 2);
+
+    // Tag gone before the check
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck([](const QJsonObject &c) {
+        return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s},
+                           {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected"_s}};
+    });
+    QVERIFY(logText().contains(u"Bambu Lab: tag check failed, nothing written: No tag detected"_s));
+    QCOMPARE(logText().count(hint), 2);
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::bambuVariantShowsColor()
@@ -1538,8 +1692,12 @@ void TestMainWindow::openSpoolFormFromDatabase()
 void TestMainWindow::openSpoolWriteBlankTag()
 {
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm();
+    FakeNtag tag = ntagFake("NTAG215", "00000000", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
+    QVERIFY(logText().contains(u"Tag 04AABBCCDDEEFF checked"_s));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG215", "00000000", 255, QByteArray(504, '\0')));
     const QJsonObject w = sent();
@@ -1566,11 +1724,14 @@ void TestMainWindow::openSpoolWriteBlankTag()
 void TestMainWindow::openSpoolWriteWithSessionPassword()
 {
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm();
     auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
     box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
     child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
     const QJsonObject w = sent();
@@ -1596,10 +1757,13 @@ void TestMainWindow::openSpoolWriteWithSavedPassword()
                [&added](bool ok, const QString &) { added = ok; });
     QTRY_VERIFY(added);
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm();
     QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Werkstatt"_s));
     child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    FakeNtag tag = ntagFake("NTAG216", "E1106D00", 255, QByteArray(888, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG216", "E1106D00", 255, QByteArray(888, '\0')));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
@@ -1620,8 +1784,13 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
     QTRY_VERIFY(added);
     store->setPasswordForUid(u"04AABBCCDDEEFF"_s, u"Regal"_s);
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm(); // Schutz "keiner": vorhandener Schutz wird entfernt
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
+    tag.pwd = QByteArray::fromHex("11223344");
+    tag.pack = QByteArray::fromHex("AABB");
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
     const QJsonObject w = sent();
@@ -1640,8 +1809,13 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
 void TestMainWindow::openSpoolProtectedTagWithoutPassword()
 {
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm();
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
+    tag.pwd = QByteArray::fromHex("11223344");
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    // Unknown password: a question, no refusal
+    passNtagCheck(tag);
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
     QVERIFY(logText().contains(u"Choose its password"_s));
@@ -1651,6 +1825,7 @@ void TestMainWindow::openSpoolProtectedTagWithoutPassword()
 void TestMainWindow::openSpoolLockNeedsConfirmation()
 {
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm();
     child<QRadioButton>(u"protectLock"_s)->setChecked(true);
     answerNextMessageBox(QMessageBox::No);
@@ -1658,7 +1833,9 @@ void TestMainWindow::openSpoolLockNeedsConfirmation()
     QVERIFY(m_device->takeWritten().isEmpty());
 
     answerNextMessageBox(QMessageBox::Yes);
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
@@ -1673,18 +1850,31 @@ void TestMainWindow::openSpoolLockNeedsConfirmation()
 void TestMainWindow::openSpoolTooLargeForTag()
 {
     connectLoopback();
+    feedFirmware12();
     fillOpenSpoolForm();
+    // The check refuses, nothing is written
+    FakeNtag small = ntagFake("NTAG213", "E1101200", 255, QByteArray(144, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
-    m_device->feed(ntagLine("NTAG213", "E1101200", 255, QByteArray(144, '\0')));
-    QVERIFY2(logText().contains(u"does not fit on the NTAG213"_s), qPrintable(logText()));
+    answerCheck(small);
+    QVERIFY2(logText().contains(u"OpenSpool cannot write this tag, nothing written: The data does "
+                                "not fit on the NTAG213"_s),
+             qPrintable(logText()));
+    QVERIFY(logText().contains(u"Analysis: tag 04AABBCCDDEEFF (NTAG213), content empty. Reset "
+                               "possible."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(small.writes, 0);
 
     // Gesperrter Tag
+    FakeNtag locked = ntagFake("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'), "FFFF000000");
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
-    m_device->feed(ntagLine("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'), "FFFF000000"));
+    answerCheck(locked);
     QVERIFY(logText().contains(u"locked (read-only)"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Old firmware: no check, so no write
+    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3})" "\n");
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QVERIFY(logText().contains(u"Writing needs reader firmware 12 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Ungueltige Formulardaten: gar kein Kommando
@@ -1739,11 +1929,13 @@ void TestMainWindow::openSpoolReadRejectsOtherContent()
 void TestMainWindow::removeProtectionFromUnprotectedTag()
 {
     connectLoopback();
+    feedFirmware12();
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"removeProtection"_s)->click();
-    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
-    m_device->feed(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+    answerCheck(tag);
     QVERIFY(logText().contains(u"has no password protection"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(tag.writes, 0);
 }
 
 void TestMainWindow::ntagDiagnostics()

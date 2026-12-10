@@ -5,7 +5,9 @@
 #include "core/ndef.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/writecheck.h"
 #include "uihelpers.h"
+#include "writegate.h"
 
 #include <QColor>
 #include <QComboBox>
@@ -178,6 +180,8 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     connect(m_connection, &ReaderConnection::actionFinished, this,
             &OpenSpoolTab::onActionFinished);
     m_mfc = new MfcNdefJob(m_connection, this);
+    m_gate = new WriteGate(m_connection, m_store, this);
+    connect(m_gate, &WriteGate::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_mfc, &MfcNdefJob::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_mfc, &MfcNdefJob::finished, this, &OpenSpoolTab::onMfcFinished);
     connect(m_dbRefresh, &QPushButton::clicked, this, [this] {
@@ -426,22 +430,18 @@ void OpenSpoolTab::writeTag()
     m_pending.mode = mode;
     m_pending.protectName = m_protection->selectedName();
     m_pending.message = openspool::toNdefMessage(d);
-    if (startSelect(Flow::Write))
-        return;
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
-    if (m_connection->startAction(ActionInspect, tr("Write OpenSpool tag"), cmd))
-        emit logMessage(tr("Checking the NTAG ... (place the tag on the reader)"));
+    const QByteArray message = m_pending.message;
+    m_gate->start(u"OpenSpool"_s,
+                  [message](const taganalysis::Report &r) { return writecheck::openSpool(r, message); },
+                  [this] { startSelect(Flow::Write); });
 }
 
 void OpenSpoolTab::removeProtection()
 {
     m_pending = Pending();
     m_pending.removeOnly = true;
-    if (startSelect(Flow::Remove))
-        return;
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
-    if (m_connection->startAction(ActionInspect, tr("Remove tag password"), cmd))
-        emit logMessage(tr("Checking the NTAG ... (place the tag on the reader)"));
+    m_gate->start(u"OpenSpool"_s, writecheck::openSpoolUnprotect,
+                  [this] { startSelect(Flow::Remove); });
 }
 
 bool OpenSpoolTab::startSelect(Flow flow)
@@ -462,6 +462,8 @@ void OpenSpoolTab::onSelected(const QJsonObject &response)
         return; // ReaderConnection logs the error
     m_identity = tagid::fromResponse(response);
     emit logMessage(tagid::describe(m_identity));
+    if (m_flow != Flow::Read && !m_gate->isCheckedTag(m_identity.uid))
+        return;
     if (m_identity.sak == u"00"_s) {
         // Type 2: NTAG flow
         const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};

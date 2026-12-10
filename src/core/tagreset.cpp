@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 
+using namespace Qt::StringLiterals;
 using namespace taganalysis;
 
 namespace tagreset {
@@ -202,6 +203,21 @@ QByteArray transportImage(int tagBlocks)
         image += mfc::isTrailer(b) ? mfc::trailer(ff, QByteArray::fromHex("FF0780"), 0x69, ff)
                                    : QByteArray(16, '\0');
     return image;
+}
+
+QString brief(const Report &report, const Plan &p)
+{
+    if (!report.identity.isValid())
+        return tr("Analysis: no tag identified.");
+    QString content = taganalysis::contentName(report.content);
+    if (!report.contentDetail.isEmpty())
+        content += u" ("_s + report.contentDetail + u')';
+    //: %1 = UID, %2 = chip, %3 = content
+    const QString tag = tr("Analysis: tag %1 (%2), content %3.")
+                            .arg(report.identity.uid, report.identity.chipName(), content);
+    if (p.possible())
+        return tag + u' ' + tr("Reset possible.");
+    return tag + u' ' + tr("Reset not possible: %1").arg(p.blockers.join(u' '));
 }
 
 taganalysis::Field summary(const Plan &p)

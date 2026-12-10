@@ -65,6 +65,10 @@ apply as well, not only ours:
   `tools/update_sources.py`.
 - Keep README, ROADMAP, PROTOCOL, translations and screenshots in sync with
   the change (CONTRIBUTING.md §6).
+- Every mode that writes tags checks the tag through `WriteGate` and a
+  `writecheck::<mode>()` function before it writes and refuses without a
+  write attempt (CONTRIBUTING.md §6). This is a hard requirement for new
+  modes.
 
 ## Data, secrets, licenses
 

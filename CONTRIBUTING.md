@@ -91,9 +91,19 @@ After a change that users can see:
 - update [README.md](README.md), [ROADMAP.md](ROADMAP.md) and, for protocol
   changes, [firmware/PROTOCOL.md](firmware/PROTOCOL.md).
 
-Every mode that writes tags logs the reason and then `ui::resetHint()`
-whenever a tag cannot be written (refused, failed, wrong tag type), so users
-find *Diagnostics → Tools → Reset tag*.
+Required for every mode that writes tags, now and in the future:
+
+- Check before writing. Add a function `writecheck::<mode>()` in
+  `src/core/writecheck.cpp` that returns the reasons why the mode cannot
+  write the analysed tag (empty if it can), and start every write through
+  `WriteGate::start()`. The gate runs the read-only tag analysis and either
+  refuses without sending a write command (reason, analysis line, reset
+  hint) or calls the write flow. A missing password or other input is no
+  reason to refuse; the write flow asks for it.
+- When writing still fails (write error, other tag on the reader), log a
+  short reason and `ui::resetHint()`. Not for "no tag".
+
+Do not copy this logic into a tab.
 
 Design decisions about tag formats, readers and controllers are based on the
 research notes in [docs/research/](docs/research/). Check them before such a

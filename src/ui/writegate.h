@@ -1,0 +1,47 @@
+#ifndef WRITEGATE_H
+#define WRITEGATE_H
+
+#include "core/taganalysis.h"
+
+#include <QObject>
+#include <QStringList>
+
+#include <functional>
+
+class PasswordStore;
+class ReaderConnection;
+class TagAnalyzer;
+
+// Analyses the tag before a mode writes
+class WriteGate : public QObject
+{
+    Q_OBJECT
+
+public:
+    // Reasons against writing; empty allows it
+    using Check = std::function<QStringList(const taganalysis::Report &)>;
+
+    // passwords may be null
+    WriteGate(ReaderConnection *connection, PasswordStore *passwords, QObject *parent = nullptr);
+
+    // Calls cleared() only if check() finds nothing
+    bool start(const QString &mode, Check check, std::function<void()> cleared);
+    bool isRunning() const;
+    const taganalysis::Report &report() const;
+    // False and a log line if another tag lies there
+    bool isCheckedTag(const QString &uid);
+
+signals:
+    void logMessage(const QString &text);
+
+private:
+    void onFinished(bool ok, const QString &error);
+
+    ReaderConnection *m_connection;
+    TagAnalyzer *m_analyzer;
+    QString m_mode;
+    Check m_check;
+    std::function<void()> m_cleared;
+};
+
+#endif // WRITEGATE_H

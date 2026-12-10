@@ -20,6 +20,7 @@ class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
+class WriteGate;
 struct ColorEntry;
 
 // OpenSpool data (NDEF on NTAG or MIFARE Classic)
@@ -82,6 +83,7 @@ private:
     PasswordStore *m_store;
     Pending m_pending;
     MfcNdefJob *m_mfc;
+    WriteGate *m_gate;
     Flow m_flow = Flow::Read;
     tagid::Identity m_identity;
 

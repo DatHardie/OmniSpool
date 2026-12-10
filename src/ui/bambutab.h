@@ -11,6 +11,7 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class ReaderConnection;
+class WriteGate;
 
 // Original-Bambu-Tags lesen und als Vollklon schreiben
 class BambuTab : public QWidget
@@ -56,6 +57,7 @@ private:
     QPushButton *m_clone;
     QPushButton *m_amsCheck;
     CommandSequence *m_sequence;
+    WriteGate *m_gate;
     tagid::ClonePath m_path = tagid::ClonePath::None;
     bool m_sealing = false;
 };

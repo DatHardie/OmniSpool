@@ -13,6 +13,10 @@ covered by automated tests against a simulated reader or server only.
   OpenSpool, OpenPrintTag, Bambu Lab, Diagnostics, shared log. English UI
   with German translation. Parts that do not work yet are shown as
   "(planned)".
+- **Check before writing**: every mode that writes runs the read-only tag
+  analysis first and refuses a tag it cannot write without sending a write
+  command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.
+  Writing needs firmware 12. Not tested on hardware.
 - **Reader check** after connecting (ping if the reader does not announce
   itself), warning for old firmware. Tested (firmware 11, 2026-12-03).
 - **Reader protocol 3** (firmware 11): request ids, error codes, capability
@@ -40,10 +44,8 @@ covered by automated tests against a simulated reader or server only.
   is sent over `http://`. Not tested with a real server.
 - **OpenSpool on NTAG213/215/216** (firmware 10, protocol 2): OpenSpool NDEF
   records, filament data from SpoolmanDB including temperatures, weights and
-  diameters, optional NTAG password or permanent lock. A tag that cannot be
-  written gets a hint to *Diagnostics → Tools → Reset tag*, in the Bambu Lab
-  tab as well. The old MIFARE Classic format (FTG1) was removed. Not tested
-  on a real tag.
+  diameters, optional NTAG password or permanent lock. The old MIFARE Classic
+  format (FTG1) was removed. Not tested on a real tag.
 - **OpenSpool on MIFARE Classic 1K/4K** (NXP AN1304: MAD and NDEF sectors,
   blank tags are formatted), with the same protection choices: key B
   `FFFFFFFFFFFF`, secret key B from the password store, or permanently

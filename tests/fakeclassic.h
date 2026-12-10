@@ -5,6 +5,7 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QStringList>
 #include <QString>
 
 // MIFARE Classic test double, MF1S50YYX_V1 Tables 7-8
@@ -56,7 +57,10 @@ public:
                 magic.append(QStringLiteral("gen4gtu"));
             if (block0Writable && keyA(0) == mfc::transportKey())
                 magic.append(QStringLiteral("gen2"));
-            reply.insert(QStringLiteral("magic"), magic);
+            for (const QString &m : extraMagic)
+                magic.append(m);
+            if (probesMagic)
+                reply.insert(QStringLiteral("magic"), magic);
             return reply;
         }
         if (name == QStringLiteral("field")) {
@@ -155,6 +159,8 @@ public:
     bool block0Writable = false; // magic Gen 2/CUID
     bool gen1a = false;          // backdoor 40/43
     bool gen4 = false;           // CF commands, password 00000000
+    QStringList extraMagic;      // e.g. "uscuid"
+    bool probesMagic = true;     // false: reader without magic probes
     int reads = 0;
     int writes = 0;
 

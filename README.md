@@ -88,9 +88,9 @@ accepts writes (see [Bambu Lab](#bambu-lab)).
 ³ The AMS checks whether a tag answers the Gen 1 backdoor command 0x40
 ([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
 
-Tag info, MIFARE Classic NDEF, magic clones other than Gen 2 and reading the
-UID for Spoolman need reader firmware 12 (protocol 4), the AMS check of
-Bambu clones firmware 14 (protocol 5).
+Writing (every mode checks the tag first), tag info and reading the UID for
+Spoolman need reader firmware 12 (protocol 4), the AMS check of Bambu
+clones firmware 14 (protocol 5).
 
 ## Hardware
 
@@ -158,7 +158,7 @@ skipped. An older firmware is reported in the log with a request to flash
 the current one; it keeps working with the functions it has. From firmware
 11 (protocol 3) on, long actions show their progress in the status bar.
 Firmware 12 (protocol 4) adds tag identification and raw access, which tag
-info, MIFARE Classic NDEF, magic clones and Spoolman need.
+info, MIFARE Classic NDEF, magic clones, Spoolman and every write need.
 
 Linux: serial ports belong to the group `uucp` (Arch) or `dialout`
 (Debian/Ubuntu). Either join that group or give the logged-in user access
@@ -170,6 +170,13 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uacce
 ```
 
 ## Using OmniSpool
+
+**Every write starts with a check.** Before a tab writes, it runs the
+read-only [tag analysis](#diagnostics) and checks whether its mode can
+write this tag. If not, it sends no write command and logs the reason, the
+result of the analysis and a hint to *Diagnostics → Tools → Reset tag*.
+Errors during writing get the same hint. Firmware older than 12 cannot
+check tags, so OmniSpool does not write with it. Not tested on hardware.
 
 ### Spoolman
 
@@ -227,8 +234,8 @@ lists only NTAG215/216 as supported.
 **Read tag** fills the form from a tag. Tags with other content are
 rejected.
 
-With firmware 12, OmniSpool first identifies the tag and then uses the NTAG
-or the MIFARE Classic path. On **MIFARE Classic 1K/4K** it stores the same
+After the check, OmniSpool identifies the tag and uses the NTAG or the
+MIFARE Classic path. On **MIFARE Classic 1K/4K** it stores the same
 NDEF message as described in NXP AN1304: a MIFARE Application Directory (MAD,
 key A `A0A1A2A3A4A5`) and NDEF sectors (key A `D3F7D3F7D3F7`). A 1K holds an
 NDEF message of up to 716 bytes, a 4K up to 3356 bytes. A blank tag (all
@@ -292,8 +299,8 @@ a clone onto a magic card is **not tested**.
   also holds the unreadable key B; otherwise the log warns.
 - **Write clone to magic card** takes one random dump of the selected
   filament/color (e.g. one of 446 for *PLA Basic / Black*) and writes it
-  completely, including UID and keys, onto a magic card. With firmware 12
-  OmniSpool first detects the card and picks the way to write it:
+  completely, including UID and keys, onto a magic card. After the check,
+  OmniSpool detects the card and picks the way to write it:
 
   | Card | How OmniSpool writes it |
   |------|-------------------------|
@@ -304,8 +311,10 @@ a clone onto a magic card is **not tested**.
   | Gen 1a/1b | Refused: the AMS rejects cards that answer command 0x40. |
   | Gen 3, GDM | Not implemented. |
 
-  Without firmware 12 the card type is unknown and OmniSpool writes as on a
-  Gen 2 card. The cloning guide in queengooborg's fork of the RFID Tag Guide
+  The check before writing refuses Gen 2/CUID and FUID cards that are not
+  blank (keys `FFFFFFFFFFFF`, access bits `FF0780` in every sector): the
+  firmware writes block 0 first and would leave a half-written card. The
+  cloning guide in queengooborg's fork of the RFID Tag Guide
   ([docs/WriteTags.md](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide/blob/ea8c0b86669a6b8b7bc0dded7e39db94e91e8ea5/docs/WriteTags.md))
   reports Gen 4, FUID and UFUID as working with the AMS; that is their
   report, and OmniSpool's UFUID sealing follows it. Tested by us on one new
