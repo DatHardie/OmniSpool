@@ -561,10 +561,11 @@ For **Flash firmware** CMake prepares two more things next to the program
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` and both libraries are found, builds the reader firmware for every installed core (ESP8266 D1 mini; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31) and copies it to `firmware/` (`OmniSpool-<id>.bin`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` and both libraries are found, builds the reader firmware for every installed core (ESP8266 D1 mini; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
-Download and firmware build tested on Linux x86_64; other platforms **not
-tested**.
+Download and firmware build tested on Linux x86_64; copying to `firmware/`
+with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
+generators **not tested**.
 
 The build copies `data/` next to the program. On Windows, run
 `windeployqt build\OmniSpool.exe` once so the Qt DLLs are found.

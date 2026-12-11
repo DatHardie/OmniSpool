@@ -61,10 +61,12 @@ if(NOT _fw_stamps)
 endif()
 add_custom_target(omnispool_firmware ALL DEPENDS ${_fw_stamps})
 add_dependencies(OmniSpool omnispool_firmware)
-# No stale firmware after a failed build
-add_custom_command(TARGET OmniSpool POST_BUILD
+# Every build, not only on relink; no stale firmware
+add_custom_target(omnispool_firmware_copy ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_fw_dir}
     COMMAND ${CMAKE_COMMAND} -E remove_directory $<TARGET_FILE_DIR:OmniSpool>/firmware
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_dir} $<TARGET_FILE_DIR:OmniSpool>/firmware
+    VERBATIM
 )
+add_dependencies(omnispool_firmware_copy OmniSpool)
 message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}")
