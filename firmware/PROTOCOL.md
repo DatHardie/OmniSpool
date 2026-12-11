@@ -299,7 +299,7 @@ have `bambuwrite` for older apps; firmware 19 does not.
 
 After boot the reader sends `ready` with the identification fields,
 regardless of commands. Opening the serial port resets the board only on
-some systems (not on Linux with the D1 mini's CH340, measured). The app
+some systems (not on Linux with the NodeMCU's CH340, measured). The app
 therefore sends a `ping` 1.5 s after connecting unless `ready` arrived,
 and treats the `ok` answer like `ready`.
 

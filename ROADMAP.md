@@ -5,7 +5,8 @@ agreed order; it can change. Every item follows [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Done (0.0.1)
 
-"Tested" means run by us on a D1 mini with an RC522; everything else is
+"Tested" means run by us on an AZ-Delivery NodeMCU Lolin V3 (ESP8266MOD 12-F,
+CH340) with an RC522 (until 2026-12-12 wrongly called a D1 mini here); everything else is
 covered by automated tests against a simulated reader or server only.
 
 - **Tab-based GUI**: sidebar with the reader configuration (grows with
@@ -87,13 +88,13 @@ covered by automated tests against a simulated reader or server only.
   block 0 writable with key A and warned, block 0 stayed unchanged.
   Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
   `invalid_argument`; before, it overflowed a buffer (ESP32 in QEMU: crash
-  and restart with 2000 bytes, 2026-12-11). On a D1 mini firmware 16 is
+  and restart with 2000 bytes, 2026-12-11). On the NodeMCU firmware 16 is
   flashed and reports v16; the long-UID refusal is not tested there.
   Firmware 17 (protocol 6) lets `mfcwrite` write block 0 alone
   (`"block0":true`, BCC checked first); the app writes Gen 2/CUID and FUID
   clones with it, every block read back. Tested in an emulator (rp2040js
   with an emulated RC522 and Gen 2 card, 2026-12-11): same card content as
-  a `bambuwrite` clone of firmware 16. Tested on a D1 mini (firmware 17,
+  a `bambuwrite` clone of firmware 16. Tested on the NodeMCU (firmware 17,
   2026-12-11) on one Gen 2/CUID card: clone written with the new UID, read
   back like the dump, AMS check warned (block 0 writable with key A).
   Not tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
@@ -107,23 +108,23 @@ covered by automated tests against a simulated reader or server only.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K;
   firmware 18 finds keys after a wrong one, before only `FFFFFFFFFFFF`;
-  tested 2026-12-11 on a D1 mini with an NDEF-formatted card), NTAG
+  tested 2026-12-11 on the NodeMCU with an NDEF-formatted card), NTAG
   details, ping (tested), Bambu key derivation, raw console. Tag analysis
   (content, keys, access bits in plain text, resettable or not) and reset
   per tag family: MIFARE Classic with known keys, Gen 1a/UFUID backdoor,
   Gen 4 GTU, NTAG213/215/216. The MIFARE Classic write steps reset one
   Gen 2/CUID clone on hardware (2026-12-10); analysis and the other
   procedures not tested on hardware.
-- **Flash firmware** in the sidebar (ESP8266 D1 mini): esptool 5.7.0
+- **Flash firmware** in the sidebar (ESP8266): esptool 5.7.0
   release binary downloaded by CMake with a SHA-256 check, firmware built
   with arduino-cli and shipped next to the program, another `.bin`
   selectable, firmware version checked after reconnecting. Tested on Linux
-  x86_64 (2026-12-10): firmware 14 flashed onto a D1 mini, the reader then
+  x86_64 (2026-12-10): firmware 14 flashed onto the NodeMCU, the reader then
   reported v14. Windows and macOS not tested. ESP32 family (2026-12-11):
   same esptool call with the settings of the arduino-esp32 upload, not
   tested. Update offer (2026-12-11, firmware 15): after connecting, a
   newer shipped firmware shows in the sidebar with a button; a reader with
-  an older protocol gets a dialog. Tested on a D1 mini (v14 → v15 and
+  an older protocol gets a dialog. Tested on the NodeMCU (v14 → v15 and
   v15 → v16, notice gone after flashing); the dialog only in automated
   tests. Raspberry Pi Pico (2026-12-11): restart into the boot loader at
   1200 baud, UF2 copied to its drive after checking Board-ID and UF2
@@ -152,7 +153,7 @@ covered by automated tests against a simulated reader or server only.
   run of 113 requests gives the same replies and tag contents as firmware
   16, except the identification (`fw`, `proto`, `maxline` 2208, `opts`),
   `line_too_long` above 2208 characters and control characters, which are
-  now escaped. On a D1 mini (2026-12-11) firmware 17 was flashed from the
+  now escaped. On the NodeMCU (2026-12-11) firmware 17 was flashed from the
   app and reports v17; 45 requests without a tag (JSON edge cases, errors,
   options) gave the same replies as in the emulator, 2208 characters were
   accepted and 2209 and 9000 refused, `bamburead` of a Bambu clone matched

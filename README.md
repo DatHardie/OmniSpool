@@ -39,7 +39,7 @@ Each tag system has its own tab:
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
 | **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards, tag analysis, reset and the rest implemented, not tested; more planned |
 
-"Tested" means: run by us on a D1 mini with an RC522 (firmware 11 on
+"Tested" means: run by us on an AZ-Delivery NodeMCU Lolin V3 (ESP8266MOD 12-F, CH340) with an RC522 (firmware 11 on
 2026-12-03, firmware 12 on 2026-12-04, firmware 14 on 2026-12-10). Everything else is covered by automated tests against a
 simulated reader or server only (see [Tests](#tests)).
 
@@ -95,7 +95,7 @@ block by block firmware 17 (protocol 6).
 
 ## Hardware
 
-Working today: **ESP8266 (Wemos/LOLIN D1 mini)** with an **RC522
+Working today: **ESP8266** with an **RC522
 (MFRC522, SPI)** module, connected over USB. The same firmware is built for
 the [ESP32 family](#esp32-family) and the
 [Raspberry Pi Pico](#raspberry-pi-pico); support there is
@@ -109,17 +109,17 @@ Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
 
-Wiring D1 mini ↔ RC522:
+Wiring NodeMCU / D1 mini ↔ RC522 (both boards label the pins D0–D8 the same way):
 
-| D1 mini | RC522 | Note |
+| NodeMCU / D1 mini | RC522 | Note |
 |---------|-------|------|
 | D5 (GPIO14, SCK) | SCK | |
 | D6 (GPIO12, MISO) | MISO | |
 | D7 (GPIO13, MOSI) | MOSI | |
 | D8 (GPIO15) | SDA (SS) | boot pin, must be LOW at power-up |
 | D3 (GPIO0) | RST | boot pin, must be HIGH at power-up |
-| 3V3 | 3.3V | **never 5 V** |
-| GND | GND | |
+| 3V3 (NodeMCU: 3V) | 3.3V | **never 5 V** |
+| GND (NodeMCU: G) | GND | |
 
 ### ESP32 family
 
@@ -133,7 +133,7 @@ only. ESP32-C2 and ESP32-C61 are not built: the Arduino core supports them
 only as an ESP-IDF component
 ([arduino-esp32 README](https://github.com/espressif/arduino-esp32#supported-chips)).
 
-Wiring (GPIO numbers; 3.3 V and GND as for the D1 mini):
+Wiring (GPIO numbers; 3.3 V and GND as for the ESP8266):
 
 | Chip | SDA (SS) | SCK | MOSI | MISO | RST | Boot pins (level at power-up) |
 |------|---------:|----:|-----:|-----:|----:|-------------------------------|
@@ -172,7 +172,7 @@ Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
 (2026-12-11) in QEMU on the ESP32 and -C3: 2- to 16-byte UIDs give the
 documented keys; 17 bytes, 33 hex digits and 2000 bytes are refused and the
 reader keeps running. Firmware 14 crashed there with 2000 bytes and
-restarted. On a D1 mini firmware 16 was flashed from the app and reports
+restarted. On the NodeMCU firmware 16 was flashed from the app and reports
 v16 (2026-12-11); the refusal of long UIDs is **not tested** there.
 
 ### Raspberry Pi Pico
@@ -215,7 +215,7 @@ flashing from the app are **not tested** on hardware.
 
 ### 1. Flash the firmware
 
-**From the app** (D1 mini; ESP32 family and Raspberry Pi Pico
+**From the app** (ESP8266; ESP32 family and Raspberry Pi Pico
 experimental): build the program
 first (step 2), pick the port in the sidebar and click **Flash firmware**.
 OmniSpool closes the
@@ -225,20 +225,20 @@ compares the reader's firmware with the one it ships for that microcontroller
 (the reader's `mcu`, for readers before protocol 3 the sidebar choice). If
 the shipped one is newer, the sidebar shows the update with an **Update
 firmware** button; if the reader's protocol is too old for this program, a
-dialog offers the update right away. Tested on Linux x86_64 with a D1 mini
+dialog offers the update right away. Tested on Linux x86_64 with the NodeMCU
 (2026-12-11): the notice for v14 → v15 showed, after flashing the reader
 reported v15 and the notice was gone; the same for v15 → v16. The dialog
 for an older protocol is covered by automated tests only, **not tested** on
 hardware. **Other file...** writes your
 own `.bin` instead, e.g. from arduino-cli; its version is not checked. The
-settings are those of the ESP8266 Arduino core upload for the D1 mini:
+settings are those of the ESP8266 Arduino core upload for its D1 mini board, whose build OmniSpool uses for both boards:
 921600 baud, reset via DTR/RTS, image at address 0x0; the rest of the flash
 is not erased. For the ESP32 family they follow the arduino-esp32 upload
 (921600 baud, reset via DTR/RTS, flash mode, frequency and size kept); the
 image holds boot loader, partition table, `boot_app0` and program (the
 core's merge step without padding) and is written at 0x0. Flashing an ESP32
 chip from the app is **not tested**. The build ships esptool and the firmware next to the program
-(see [Building](#building)). Tested on Linux x86_64 with a D1 mini
+(see [Building](#building)). Tested on Linux x86_64 with the NodeMCU
 (2026-12-10): firmware 14 flashed from the app, the reader then reported
 v14; the same on 2026-12-11 with firmware 15 and 16 from the shared
 ESP8266/ESP32 sketch. Windows and macOS **not tested**.
@@ -322,7 +322,7 @@ info, MIFARE Classic NDEF, magic clones, Spoolman and every write need.
 
 Linux: serial ports belong to the group `uucp` (Arch) or `dialout`
 (Debian/Ubuntu). Either join that group or give the logged-in user access
-with a udev rule, e.g. for the CH340 of the D1 mini in
+with a udev rule, e.g. for the CH340 of the NodeMCU in
 `/etc/udev/rules.d/70-omnispool-ch340.rules`:
 
 ```
@@ -526,7 +526,7 @@ a clone onto a magic card is **not tested**.
   Older firmware writes them with `bambuwrite`, without reading back.
   Tested in an emulator (2026-12-11: firmware 17 for the RP2040 in
   rp2040js with an emulated RC522 and Gen 2 card): the card holds the same
-  bytes as after a `bambuwrite` clone with firmware 16. Tested on a D1 mini
+  bytes as after a `bambuwrite` clone with firmware 16. Tested on the NodeMCU
   with firmware 17 (2026-12-11) on one Gen 2/CUID card: UID 7D40AA41 became
   0A0386AC, the clone read back like the dump, and the AMS check warned that
   block 0 accepts writes with key A. FUID cards **not tested**. Firmware 19
@@ -662,7 +662,7 @@ For **Flash firmware** CMake prepares two more things next to the program
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` and both libraries are found, builds the reader firmware for every installed core (ESP8266 D1 mini; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` (with the MFRC522 library) is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
 Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and

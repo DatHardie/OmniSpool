@@ -75,7 +75,7 @@ const QList<Mcu> &mcus()
     // id, Name, Hersteller, Firmware vorhanden, WLAN, Bluetooth, eingeschraenkt, experimentell
     // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
     static const QList<Mcu> list = {
-        {u"esp8266_d1mini"_s, u"ESP8266 (Wemos/LOLIN D1 mini)"_s, u"espressif"_s, true, true, false, false},
+        {u"esp8266_d1mini"_s, u"ESP8266 (NodeMCU / D1 mini)"_s, u"espressif"_s, true, true, false, false},
         {u"esp32"_s, u"ESP32"_s, u"espressif"_s, true, true, true, false, true},
         {u"esp32s2"_s, u"ESP32-S2"_s, u"espressif"_s, true, true, false, false, true},
         {u"esp32s3"_s, u"ESP32-S3"_s, u"espressif"_s, true, true, true, false, true},

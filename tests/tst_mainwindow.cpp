@@ -1033,7 +1033,8 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(found(u"uno"_s),
              (QStringList{u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip (planned)"_s,
                           u"RA4M1 (Arduino Uno R4 Minima / WiFi) \u00b7 Renesas (planned)"_s}));
-    QCOMPARE(found(u"D1 MINI"_s), QStringList{u"ESP8266 (Wemos/LOLIN D1 mini) \u00b7 Espressif"_s});
+    QCOMPARE(found(u"D1 MINI"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
+    QCOMPARE(found(u"nodemcu"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"pico 2"_s), QStringList{u"RP2350 (Pico 2 / Pico 2 W) \u00b7 Raspberry Pi"_s});
     QCOMPARE(found(u"raspberry"_s).size(), 2);
     QCOMPARE(found(u"esp32-s"_s).size(), 3); // S2, S3, S31
@@ -1099,7 +1100,7 @@ void TestMainWindow::plannedEntriesDisabled()
         QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
         QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).isNull(), qPrintable(id));
     }
-    QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266 (Wemos/LOLIN D1 mini)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266 (NodeMCU / D1 mini)"_s);
 
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     QVERIFY(enabled(reader, u"rc522"_s));
