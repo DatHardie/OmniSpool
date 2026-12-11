@@ -36,7 +36,10 @@ signals:
     void logMessage(const QString &text);
 
 private:
+    void fillVendors();
     void fillMcus();
+    void syncVendor();
+    void selectReportedMcu(const QJsonObject &message);
     void fillConnections();
     void fillReaders();
     void rebuildPins();
@@ -59,6 +62,7 @@ private:
     QString pinSettingsKey(const QString &role) const;
 
     ReaderConnection *m_connection;
+    QComboBox *m_vendor;
     QComboBox *m_mcu;
     QComboBox *m_transport;
     QComboBox *m_port;

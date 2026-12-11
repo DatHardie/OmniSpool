@@ -7,10 +7,19 @@
 // Bekannte Controller, Reader und Board-Pins
 namespace hw {
 
+// Chip maker, first sidebar list
+struct Vendor
+{
+    QString id;
+    QString name;
+    QString boards;  // hint, e.g. Arduino boards
+};
+
 struct Mcu
 {
     QString id;
     QString name;
+    QString vendor;  // Vendor::id
     bool supported;  // Firmware vorhanden
     bool wifi;
     bool bluetooth;
@@ -40,6 +49,7 @@ struct PinRole
     bool fixed;      // Hardware-SPI, nicht waehlbar
 };
 
+const QList<Vendor> &vendors();
 const QList<Mcu> &mcus();
 const QList<Reader> &readers();
 QList<BoardPin> boardPins(const QString &mcuId);

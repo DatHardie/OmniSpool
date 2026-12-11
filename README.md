@@ -99,9 +99,12 @@ Working today: **ESP8266 (Wemos/LOLIN D1 mini)** with an **RC522
 (MFRC522, SPI)** module, connected over USB. The same firmware is built for
 the [ESP32 family](#esp32-family) and the
 [Raspberry Pi Pico](#raspberry-pi-pico); support there is
-**experimental**, not tested on hardware yet. The sidebar lists further
-microcontrollers (Arduino Uno/Nano) and readers (PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy,
-Chameleon Ultra) as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
+**experimental**, not tested on hardware yet. The sidebar picks the
+microcontroller in two lists, chip maker and chip; the Arduino boards
+appear under the maker of their chip (Uno, Nano, Mega, Leonardo, Nano Every:
+Microchip; Uno R4: Renesas). Microchip, Renesas and STMicroelectronics and
+the readers PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy and Chameleon
+Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
 
@@ -175,8 +178,8 @@ v16 (2026-12-11); the refusal of long UIDs is **not tested** there.
 
 **Experimental**: the sidebar lists the boards as *(experimental)*, since
 the firmware is not tested on hardware yet. Two firmwares, built with
-arduino-pico 6.5.0: *Raspberry Pi Pico / Pico W (RP2040)* and *Raspberry Pi
-Pico 2 / Pico 2 W (RP2350)*, the latter for the ARM cores. The W boards run
+arduino-pico 6.5.0: *RP2040 (Pico / Pico W)* and *RP2350 (Pico 2 / Pico 2
+W)* under *Raspberry Pi*, the latter for the ARM cores. The W boards run
 the same firmware; Wi-Fi and Bluetooth are not used. The firmware listens on
 the board's USB port and also sends when the computer does not set DTR
 (`Serial.ignoreFlowControl()`, arduino-pico `docs/serial.rst`).
@@ -299,8 +302,10 @@ See [Building](#building). There are no prebuilt binaries yet.
 Pick the serial port in the sidebar and click **Connect**. About 1.5 s later
 OmniSpool checks the reader with a ping and logs *Reader ready (device,
 firmware version)*; if the reader announces itself first, the ping is
-skipped. An older firmware is reported in the log with a request to flash
-the current one; it keeps working with the functions it has. Buttons that
+skipped. If the reader reports its chip (firmware 11 and newer), the
+sidebar switches to that chip and logs the change. An older firmware is
+reported in the log with a request to flash the current one; it keeps
+working with the functions it has. Buttons that
 talk to the reader (read, write, analyse, clone, reset, ping, console) are
 disabled while no reader is connected or another action runs. The status bar
 shows the running action of every tab, with a progress bar where the

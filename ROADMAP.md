@@ -14,7 +14,9 @@ covered by automated tests against a simulated reader or server only.
   with German translation. Parts that do not work yet are shown as
   "(planned)". The status bar shows the running action of every tab
   with its progress and, for multi-step actions, the current step
-  (2026-12-11).
+  (2026-12-11). The microcontroller is picked by chip maker and chip;
+  after connecting, the sidebar follows the chip the reader reports
+  (2026-12-11, automated tests).
 - **Check before writing**: every mode that writes runs the read-only tag
   analysis first and refuses a tag it cannot write without sending a write
   command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.
@@ -202,7 +204,9 @@ all 32-bit boards and a reduced one for 8-bit boards
 ([firmware/README.md](firmware/README.md)).
 
 - Microcontrollers: Arduino Uno/Nano (reduced sketch `OmniSpoolLite`:
-  2 KB RAM, no Bambu functions).
+  2 KB RAM, no Bambu functions), next the other Arduino boards (Mega,
+  Leonardo, Nano Every, Uno R4), probably followed by STMicroelectronics
+  boards.
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
   OpenPrintTag).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U

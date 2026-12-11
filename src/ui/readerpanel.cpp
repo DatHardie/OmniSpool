@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QJsonObject>
 #include <QLabel>
+#include <QListView>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSerialPortInfo>
@@ -69,6 +70,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
 
     auto *readerBox = new QGroupBox(tr("Reader"), this);
     auto *form = new QFormLayout(readerBox);
+    m_vendor = new QComboBox(readerBox);
+    m_vendor->setObjectName(u"vendorCombo"_s);
     m_mcu = new QComboBox(readerBox);
     m_mcu->setObjectName(u"mcuCombo"_s);
     m_transport = new QComboBox(readerBox);
@@ -83,10 +86,11 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_reader = new QComboBox(readerBox);
     m_reader->setObjectName(u"readerCombo"_s);
     // Lange Eintraege duerfen die Seitenleiste nicht verbreitern
-    for (QComboBox *combo : {m_mcu, m_transport, m_port, m_reader}) {
+    for (QComboBox *combo : {m_vendor, m_mcu, m_transport, m_port, m_reader}) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(12);
     }
+    form->addRow(tr("Manufacturer:"), m_vendor);
     form->addRow(tr("Microcontroller:"), m_mcu);
     form->addRow(tr("Connection:"), m_transport);
     form->addRow(tr("Port:"), portRow);
@@ -132,6 +136,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     hideUpdate();
     root->addStretch(1);
 
+    fillVendors();
     fillMcus();
     fillReaders();
     fillConnections();
@@ -140,8 +145,22 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
 
     connect(m_mcu, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/mcu"_s, selectedMcu());
+        syncVendor();
         fillConnections();
         rebuildPins();
+    });
+    // Another maker: its first chip with firmware
+    connect(m_vendor, &QComboBox::currentIndexChanged, this, [this] {
+        const QString vendor = m_vendor->currentData().toString();
+        const hw::Mcu *current = findMcu(selectedMcu());
+        for (int i = 0; i < m_mcu->count() && (!current || current->vendor != vendor); ++i) {
+            const hw::Mcu *m = findMcu(m_mcu->itemData(i).toString());
+            if (m && m->vendor == vendor && m->supported) {
+                m_mcu->setCurrentIndex(i);
+                break;
+            }
+        }
+        syncVendor();
     });
     connect(m_reader, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/device"_s, selectedReader());
@@ -205,6 +224,42 @@ QString ReaderPanel::pinNote() const
     return m_pinNote->text();
 }
 
+void ReaderPanel::fillVendors()
+{
+    for (const hw::Vendor &v : hw::vendors()) {
+        QStringList chips;
+        bool supported = false;
+        for (const hw::Mcu &m : hw::mcus()) {
+            if (m.vendor != v.id)
+                continue;
+            chips << m.name;
+            supported = supported || m.supported;
+        }
+        const QString name = v.boards.isEmpty() ? v.name : u"%1 (%2)"_s.arg(v.name, v.boards);
+        ui::addComboItem(m_vendor, name, v.id, supported);
+        if (!supported && !chips.isEmpty()) {
+            //: %1 = list of microcontrollers
+            m_vendor->setItemData(m_vendor->count() - 1, tr("Planned: %1").arg(chips.join(u", "_s)),
+                                  Qt::ToolTipRole);
+        }
+    }
+}
+
+// Maker of the chosen chip; other chips hidden
+void ReaderPanel::syncVendor()
+{
+    if (const hw::Mcu *mcu = findMcu(selectedMcu())) {
+        const QSignalBlocker blocker(m_vendor);
+        m_vendor->setCurrentIndex(m_vendor->findData(mcu->vendor));
+    }
+    const QString vendor = m_vendor->currentData().toString();
+    auto *view = qobject_cast<QListView *>(m_mcu->view());
+    for (int i = 0; view && i < m_mcu->count(); ++i) {
+        const hw::Mcu *m = findMcu(m_mcu->itemData(i).toString());
+        view->setRowHidden(i, !m || m->vendor != vendor);
+    }
+}
+
 void ReaderPanel::fillMcus()
 {
     for (const hw::Mcu &m : hw::mcus()) {
@@ -219,6 +274,7 @@ void ReaderPanel::fillMcus()
         }
     }
     selectItem(m_mcu, QSettings().value(u"reader/mcu"_s));
+    syncVendor();
 }
 
 void ReaderPanel::fillReaders()
@@ -394,6 +450,7 @@ void ReaderPanel::updateControls()
     const bool pc = reader && reader->pcDevice;
     const bool flashing = m_flasher->isRunning();
     const bool idle = !m_connection->isOpen() && !flashing;
+    m_vendor->setEnabled(idle && !pc);
     m_mcu->setEnabled(idle && !pc);
     for (QWidget *w : {static_cast<QWidget *>(m_transport), static_cast<QWidget *>(m_port),
                        static_cast<QWidget *>(m_refreshPorts), static_cast<QWidget *>(m_reader)})
@@ -535,7 +592,22 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
                                 .arg(m_flashedFw));
     }
     m_checkFlashed = false;
+    selectReportedMcu(message);
     checkForUpdate(message);
+}
+
+// The sidebar follows the reported chip
+void ReaderPanel::selectReportedMcu(const QJsonObject &message)
+{
+    const QJsonValue reported = message.value(proto::str(SP_KEY_MCU));
+    const QString id = reported.isString() ? hw::mcuForDevice(reported.toString()) : QString();
+    const int idx = m_mcu->findData(id);
+    if (id.isEmpty() || idx < 0 || id == selectedMcu())
+        return;
+    m_mcu->setCurrentIndex(idx);
+    //: %1 = microcontroller, e.g. ESP32-S3
+    emit logMessage(tr("Microcontroller set to %1, as reported by the reader.")
+                        .arg(findMcu(id)->name));
 }
 
 // Offers shipped firmware newer than the reader's

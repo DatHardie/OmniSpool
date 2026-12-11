@@ -57,24 +57,42 @@ const ChipPins *findChip(const QString &mcuId)
 }
 } // namespace
 
+const QList<Vendor> &vendors()
+{
+    // Arduino boards: chips of Microchip and Renesas
+    static const QList<Vendor> list = {
+        {u"espressif"_s, u"Espressif"_s, {}},
+        {u"raspberrypi"_s, u"Raspberry Pi"_s, {}},
+        {u"microchip"_s, u"Microchip"_s, u"Arduino Uno, Nano, Mega \u2026"_s},
+        {u"renesas"_s, u"Renesas"_s, u"Arduino Uno R4"_s},
+        {u"st"_s, u"STMicroelectronics"_s, {}},
+    };
+    return list;
+}
+
 const QList<Mcu> &mcus()
 {
-    // id, Name, Firmware vorhanden, WLAN, Bluetooth, eingeschraenkt, experimentell
+    // id, Name, Hersteller, Firmware vorhanden, WLAN, Bluetooth, eingeschraenkt, experimentell
     // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
     static const QList<Mcu> list = {
-        {u"esp8266_d1mini"_s, u"ESP8266 (Wemos/LOLIN D1 mini)"_s, true, true, false, false},
-        {u"esp32"_s, u"ESP32"_s, true, true, true, false, true},
-        {u"esp32s2"_s, u"ESP32-S2"_s, true, true, false, false, true},
-        {u"esp32s3"_s, u"ESP32-S3"_s, true, true, true, false, true},
-        {u"esp32c3"_s, u"ESP32-C3"_s, true, true, true, false, true},
-        {u"esp32c5"_s, u"ESP32-C5"_s, true, true, true, false, true},
-        {u"esp32c6"_s, u"ESP32-C6"_s, true, true, true, false, true},
-        {u"esp32h2"_s, u"ESP32-H2"_s, true, false, true, false, true},
-        {u"esp32p4"_s, u"ESP32-P4"_s, true, false, false, false, true},
-        {u"esp32s31"_s, u"ESP32-S31"_s, true, true, true, false, true},
-        {u"rp2040"_s, u"Raspberry Pi Pico / Pico W (RP2040)"_s, true, true, true, false, true},
-        {u"rp2350"_s, u"Raspberry Pi Pico 2 / Pico 2 W (RP2350)"_s, true, true, true, false, true},
-        {u"avr"_s, u"Arduino Uno / Nano"_s, false, false, false, true},
+        {u"esp8266_d1mini"_s, u"ESP8266 (Wemos/LOLIN D1 mini)"_s, u"espressif"_s, true, true, false, false},
+        {u"esp32"_s, u"ESP32"_s, u"espressif"_s, true, true, true, false, true},
+        {u"esp32s2"_s, u"ESP32-S2"_s, u"espressif"_s, true, true, false, false, true},
+        {u"esp32s3"_s, u"ESP32-S3"_s, u"espressif"_s, true, true, true, false, true},
+        {u"esp32c3"_s, u"ESP32-C3"_s, u"espressif"_s, true, true, true, false, true},
+        {u"esp32c5"_s, u"ESP32-C5"_s, u"espressif"_s, true, true, true, false, true},
+        {u"esp32c6"_s, u"ESP32-C6"_s, u"espressif"_s, true, true, true, false, true},
+        {u"esp32h2"_s, u"ESP32-H2"_s, u"espressif"_s, true, false, true, false, true},
+        {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, false, false, false, true},
+        {u"esp32s31"_s, u"ESP32-S31"_s, u"espressif"_s, true, true, true, false, true},
+        {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true, false, true},
+        {u"rp2350"_s, u"RP2350 (Pico 2 / Pico 2 W)"_s, u"raspberrypi"_s, true, true, true, false, true},
+        // Planned: Arduino boards
+        {u"avr"_s, u"ATmega328P (Arduino Uno / Nano)"_s, u"microchip"_s, false, false, false, true},
+        {u"atmega2560"_s, u"ATmega2560 (Arduino Mega 2560)"_s, u"microchip"_s, false, false, false, false},
+        {u"atmega32u4"_s, u"ATmega32U4 (Arduino Leonardo)"_s, u"microchip"_s, false, false, false, false},
+        {u"atmega4809"_s, u"ATmega4809 (Arduino Nano Every)"_s, u"microchip"_s, false, false, false, false},
+        {u"ra4m1"_s, u"RA4M1 (Arduino Uno R4 Minima / WiFi)"_s, u"renesas"_s, false, false, false, false},
     };
     return list;
 }

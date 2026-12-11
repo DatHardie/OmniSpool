@@ -40,6 +40,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScopeGuard>
+#include <QListView>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -72,6 +73,8 @@ private slots:
     void tabOrder();
     void configurationOutsideTabs();
     void plannedEntriesDisabled();
+    void vendorListFiltersChips();
+    void mcuFollowsReader();
     void defaultPinsAndBootPinNotes();
     void esp32PinsAndConnections();
     void picoPinsAndConnections();
@@ -381,7 +384,7 @@ void TestMainWindow::feedFirmware12()
 void TestMainWindow::feedFirmware14()
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,"mcu":"ESP8266",)"
                    R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
                    R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":8192,)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
@@ -856,7 +859,7 @@ void TestMainWindow::configurationOutsideTabs()
 {
     auto *tabs = child<QTabWidget>(u"formatTabs"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
-    for (const QString &name : {u"mcuCombo"_s, u"transportCombo"_s, u"portCombo"_s,
+    for (const QString &name : {u"vendorCombo"_s, u"mcuCombo"_s, u"transportCombo"_s, u"portCombo"_s,
                                 u"readerCombo"_s, u"pinsBox"_s, u"flashButton"_s,
                                 u"connectButton"_s}) {
         QWidget *w = child<QWidget>(name);
@@ -864,6 +867,115 @@ void TestMainWindow::configurationOutsideTabs()
         QVERIFY2(!tabs->isAncestorOf(w), qPrintable(name));
     }
     QVERIFY(tabs->widget(4)->isAncestorOf(child<QPushButton>(u"scanButton"_s)));
+}
+
+void TestMainWindow::vendorListFiltersChips()
+{
+    const auto enabled = [](QComboBox *combo, const QString &id) {
+        const int idx = combo->findData(id);
+        return idx >= 0 && (combo->model()->flags(combo->model()->index(idx, 0))
+                            & Qt::ItemIsEnabled);
+    };
+    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *view = qobject_cast<QListView *>(mcu->view());
+    QVERIFY(view);
+    // Makers with firmware, planned ones greyed
+    QCOMPARE(vendor->count(), 5);
+    QCOMPARE(vendor->itemText(0), u"Espressif"_s);
+    QCOMPARE(vendor->itemText(1), u"Raspberry Pi"_s);
+    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino Uno, Nano, Mega \u2026) (planned)"_s);
+    QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4) (planned)"_s);
+    QCOMPARE(vendor->itemText(4), u"STMicroelectronics (planned)"_s);
+    QVERIFY(enabled(vendor, u"espressif"_s));
+    QVERIFY(enabled(vendor, u"raspberrypi"_s));
+    for (const QString &id : {u"microchip"_s, u"renesas"_s, u"st"_s})
+        QVERIFY2(!enabled(vendor, id), qPrintable(id));
+    const QString avrTip = vendor->itemData(2, Qt::ToolTipRole).toString();
+    for (const QString &chip : {u"ATmega328P (Arduino Uno / Nano)"_s, u"ATmega2560 (Arduino Mega 2560)"_s,
+                                u"ATmega32U4 (Arduino Leonardo)"_s, u"ATmega4809 (Arduino Nano Every)"_s})
+        QVERIFY2(avrTip.contains(chip), qPrintable(chip));
+    QVERIFY(vendor->itemData(3, Qt::ToolTipRole).toString().contains(u"RA4M1"_s));
+    QVERIFY(vendor->itemData(4, Qt::ToolTipRole).isNull());
+    QVERIFY(vendor->itemData(0, Qt::ToolTipRole).isNull());
+
+    // Default: ESP8266, only Espressif chips shown
+    QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
+    QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
+    QVERIFY(!view->isRowHidden(mcu->findData(u"esp32s3"_s)));
+    for (const QString &id : {u"rp2040"_s, u"rp2350"_s, u"avr"_s, u"ra4m1"_s})
+        QVERIFY2(view->isRowHidden(mcu->findData(id)), qPrintable(id));
+
+    // Another maker: its first chip
+    vendor->setCurrentIndex(vendor->findData(u"raspberrypi"_s));
+    QCOMPARE(mcu->currentData().toString(), u"rp2040"_s);
+    QVERIFY(view->isRowHidden(mcu->findData(u"esp8266_d1mini"_s)));
+    QVERIFY(!view->isRowHidden(mcu->findData(u"rp2350"_s)));
+    QCOMPARE(QSettings().value(u"reader/mcu"_s).toString(), u"rp2040"_s);
+    // A chip selects its maker
+    mcu->setCurrentIndex(mcu->findData(u"esp32c3"_s));
+    QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
+    QVERIFY(view->isRowHidden(mcu->findData(u"rp2040"_s)));
+    // Same maker again: the chip stays
+    vendor->setCurrentIndex(vendor->findData(u"espressif"_s));
+    QCOMPARE(mcu->currentData().toString(), u"esp32c3"_s);
+
+    // Restart: saved chip and its maker
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    QCOMPARE(child<QComboBox>(u"mcuCombo"_s)->currentData().toString(), u"esp32c3"_s);
+    QCOMPARE(child<QComboBox>(u"vendorCombo"_s)->currentData().toString(), u"espressif"_s);
+}
+
+void TestMainWindow::mcuFollowsReader()
+{
+    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
+    connectLoopback();
+    QVERIFY(!vendor->isEnabled());
+    QVERIFY(!mcu->isEnabled());
+    // Reported chip: both lists follow
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":17,"proto":6,"mcu":"ESP32-S3"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
+    QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
+    QVERIFY(logText().contains(u"Microcontroller set to ESP32-S3, as reported by the reader."_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":17,"proto":6,"mcu":"RP2040"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"rp2040"_s);
+    QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
+    QCOMPARE(QSettings().value(u"reader/mcu"_s).toString(), u"rp2040"_s);
+    const qsizetype changes = logText().count(u"as reported by the reader"_s);
+    QCOMPARE(changes, 2);
+
+    // Same, unknown, planned or no chip: unchanged
+    const char *keep[] = {
+        R"({"status":"ready","device":"OmniSpool-RP2040","fw":17,"proto":6,"mcu":"RP2040"})",
+        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":"ATMEGA328P"})",
+        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":"XYZ"})",
+        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":""})",
+        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":5})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})",
+    };
+    for (const char *line : keep) {
+        m_device->feed(QByteArray(line) + '\n');
+        QVERIFY2(mcu->currentData().toString() == u"rp2040"_s, line);
+        QVERIFY2(vendor->currentData().toString() == u"raspberrypi"_s, line);
+    }
+    QCOMPARE(logText().count(u"as reported by the reader"_s), changes);
+
+    // The ping answer counts as well
+    m_window->connection()->scheduleGreeting(0);
+    QTRY_VERIFY(m_window->connection()->isBusy());
+    m_device->takeWritten();
+    m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":17,"proto":6,"mcu":"ESP8266"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
+    QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
+
+    // After disconnecting the lists are free again
+    m_window->connection()->close();
+    QVERIFY(vendor->isEnabled());
+    QVERIFY(mcu->isEnabled());
 }
 
 void TestMainWindow::plannedEntriesDisabled()
@@ -893,10 +1005,9 @@ void TestMainWindow::plannedEntriesDisabled()
                  qPrintable(id));
     }
     QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3 (experimental)"_s);
-    QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)),
-             u"Raspberry Pi Pico / Pico W (RP2040) (experimental)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)), u"RP2040 (Pico / Pico W) (experimental)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2350"_s)),
-             u"Raspberry Pi Pico 2 / Pico 2 W (RP2350) (experimental)"_s);
+             u"RP2350 (Pico 2 / Pico 2 W) (experimental)"_s);
     for (const QString &id : {u"esp8266_d1mini"_s, u"avr"_s}) {
         const int idx = mcu->findData(id);
         QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
@@ -1657,7 +1768,7 @@ void TestMainWindow::flashPicoFlow()
     });
     QTest::mouseClick(flash, Qt::LeftButton);
     QVERIFY(question.startsWith(u"Write the OmniSpool firmware v16 (protocol 5) to the "
-                                "Raspberry Pi Pico / Pico W (RP2040) (experimental)?"_s));
+                                "RP2040 (Pico / Pico W) (experimental)?"_s));
     QVERIFY(question.contains(u"hold BOOTSEL"_s));
     QVERIFY(!question.contains(u"OMNISPOOL_TEST_NO_PORT"_s));
     QTRY_VERIFY_WITH_TIMEOUT(logText().contains(u"Firmware written."_s), 5000);
