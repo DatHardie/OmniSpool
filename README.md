@@ -516,10 +516,12 @@ a clone onto a magic card is **not tested**.
   makes Gen 2 cards undetectable), then blocks 1–63; the firmware reads
   every block back, then OmniSpool reads the clone with the Bambu keys.
   Older firmware writes them with `bambuwrite`, without reading back.
-  Tested only in an emulator (2026-12-11: firmware 17 for the RP2040 in
+  Tested in an emulator (2026-12-11: firmware 17 for the RP2040 in
   rp2040js with an emulated RC522 and Gen 2 card): the card holds the same
-  bytes as after a `bambuwrite` clone with firmware 16. **Not tested** on
-  hardware.
+  bytes as after a `bambuwrite` clone with firmware 16. Tested on a D1 mini
+  with firmware 17 (2026-12-11) on one Gen 2/CUID card: UID 7D40AA41 became
+  0A0386AC, the clone read back like the dump, and the AMS check warned that
+  block 0 accepts writes with key A. FUID cards **not tested**.
 
   The check before writing refuses Gen 2/CUID and FUID cards that are not
   blank (keys `FFFFFFFFFFFF`, access bits `FF0780` in every sector): the

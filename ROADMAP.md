@@ -89,9 +89,11 @@ covered by automated tests against a simulated reader or server only.
   flashed and reports v16; the long-UID refusal is not tested there.
   Firmware 17 (protocol 6) lets `mfcwrite` write block 0 alone
   (`"block0":true`, BCC checked first); the app writes Gen 2/CUID and FUID
-  clones with it, every block read back. Tested only in an emulator
-  (rp2040js with an emulated RC522 and Gen 2 card, 2026-12-11): same card
-  content as a `bambuwrite` clone of firmware 16; not tested on hardware.
+  clones with it, every block read back. Tested in an emulator (rp2040js
+  with an emulated RC522 and Gen 2 card, 2026-12-11): same card content as
+  a `bambuwrite` clone of firmware 16. Tested on a D1 mini (firmware 17,
+  2026-12-11) on one Gen 2/CUID card: clone written with the new UID, read
+  back like the dump, AMS check warned (block 0 writable with key A).
   Not tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
   UID (a tag never returns it); before, a clone of an own scan carried key A
   `000000000000`. Checked against all 9536 collection dumps. Reading a tag
@@ -146,7 +148,12 @@ covered by automated tests against a simulated reader or server only.
   run of 113 requests gives the same replies and tag contents as firmware
   16, except the identification (`fw`, `proto`, `maxline` 2208, `opts`),
   `line_too_long` above 2208 characters and control characters, which are
-  now escaped. Not tested on hardware.
+  now escaped. On a D1 mini (2026-12-11) firmware 17 was flashed from the
+  app and reports v17; 45 requests without a tag (JSON edge cases, errors,
+  options) gave the same replies as in the emulator, 2208 characters were
+  accepted and 2209 and 9000 refused, `bamburead` of a Bambu clone matched
+  its collection dump (data blocks, access bits) and `bambukdf` its 16
+  keys A. RAM not measured on hardware.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
