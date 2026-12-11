@@ -231,7 +231,12 @@ talk to the reader (read, write, analyse, clone, reset, ping, console) are
 disabled while no reader is connected or another action runs. The status bar
 shows the running action of every tab, with a progress bar where the
 length is known (tag check, analysis, reset, MIFARE Classic writes,
-flashing, and from firmware 11 on long reader commands).
+flashing, and from firmware 11 on long reader commands). Next to the name
+it shows the current step of multi-step actions, e.g. the sector and key
+being tried during an analysis or reset, or the esptool phase (connect,
+erase, write, restart) while flashing. Name, step and progress bar stand
+together at the right end of the status bar; a step too long for the
+window is shortened, the full text is in its tooltip.
 Firmware 12 (protocol 4) adds tag identification and raw access, which tag
 info, MIFARE Classic NDEF, magic clones, Spoolman and every write need.
 

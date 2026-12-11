@@ -166,6 +166,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
         emit logMessage(u"esptool: "_s + line);
     });
+    connect(m_flasher, &FirmwareFlasher::step, this, [this](const QString &text) {
+        m_connection->processes()->setStep(m_flashProcess, text);
+    });
     connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
         m_status->setText(tr("Flashing: %1 %").arg(percent));
         m_connection->processes()->progress(m_flashProcess, percent, 100);

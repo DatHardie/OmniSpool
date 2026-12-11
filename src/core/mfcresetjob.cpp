@@ -79,6 +79,7 @@ bool MfcResetJob::send(State state, const QJsonObject &command)
     m_state = state;
     ++m_step;
     m_answered = false;
+    m_connection->processes()->setStep(m_process, stepText(state));
     // Refused keys are tried in turn
     if (m_connection->startAction(ActionId, tr("Reset MIFARE Classic tag"), cmd, 0,
                                   {proto::str(SP_ERR_AUTH_FAILED),
@@ -86,6 +87,36 @@ bool MfcResetJob::send(State state, const QJsonObject &command)
         return true;
     m_state = State::Idle;
     return false;
+}
+
+QString MfcResetJob::stepText(State state) const
+{
+    switch (state) {
+    case State::Trailer:
+        //: %1 = sector, %2 = key number, %3 = number of keys
+        return tr("Sector %1: reset keys and access bits with key A %2 of %3")
+            .arg(m_sector)
+            .arg(m_keyA + 1)
+            .arg(m_request.keysA.at(m_sector).size());
+    case State::Bits:
+        //: %1 = sector, %2 = key number, %3 = number of keys
+        return tr("Sector %1: reset the access bits with key B %2 of %3")
+            .arg(m_sector)
+            .arg(m_keyB + 1)
+            .arg(m_request.keysB.at(m_sector).size());
+    case State::Unlock:
+        //: %1 = sector
+        return tr("Sector %1: reset the keys").arg(m_sector);
+    case State::Data:
+        //: %1 = sector
+        return tr("Sector %1: clear the data blocks").arg(m_sector);
+    case State::Check:
+        //: %1 = sector
+        return tr("Sector %1: check the transport state").arg(m_sector);
+    case State::Idle:
+        break;
+    }
+    return {};
 }
 
 bool MfcResetJob::write(State state, int block, const QByteArray &data, const QByteArray &key,

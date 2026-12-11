@@ -54,6 +54,7 @@ private:
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
     bool send(State state, const QJsonObject &command);
+    QString stepText(State state, const QJsonObject &command) const;
     bool read(State state, int block, int count, const QByteArray &key, bool keyB = false);
     void afterMad();
     void readNextRange();

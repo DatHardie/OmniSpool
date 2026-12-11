@@ -35,6 +35,7 @@ private:
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
     bool send(State state, QJsonObject command);
+    QString stepText(State state) const;
     void onSelected(const QJsonObject &response);
     void startMemory();
     void readSector();

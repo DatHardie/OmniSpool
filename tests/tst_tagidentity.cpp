@@ -1,5 +1,6 @@
 #include "core/commandsequence.h"
 #include "core/magicclone.h"
+#include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/tagidentity.h"
@@ -271,6 +272,20 @@ void TestTagIdentity::ufuidSteps()
     for (int i = 2; i < steps.size() - 1; ++i)
         QCOMPARE(steps.at(i).expect, u"0A"_s);
     QCOMPARE(steps.last().command, json(R"({"cmd":"field","on":false})"));
+    // Every step names itself in the status bar
+    QCOMPARE(steps.at(0).text, u"Switch the field off"_s);
+    QCOMPARE(steps.at(1).text, u"Switch the field on"_s);
+    QCOMPARE(steps.at(2).text, u"Unlock the card (Gen 1, command 40)"_s);
+    QCOMPARE(steps.at(3).text, u"Unlock the card (Gen 1, command 43)"_s);
+    QCOMPARE(steps.at(4).text, u"Block 0: start writing"_s);
+    QCOMPARE(steps.at(5).text, u"Block 0: send the data"_s);
+    QCOMPARE(steps.at(4 + 2 * 63).text, u"Block 63: start writing"_s);
+    QCOMPARE(steps.at(5 + 2 * 63).text, u"Block 63: send the data"_s);
+    QCOMPARE(steps.last().text, u"Switch the field off"_s);
+    // Offset start block
+    const QList<CommandSequence::Step> part = magicclone::ufuidWrite(blocks.left(32), 8);
+    QCOMPARE(part.at(4).text, u"Block 8: start writing"_s);
+    QCOMPARE(part.at(7).text, u"Block 9: send the data"_s);
 
     // Sealing as in the RFID Tag Guide WriteTags.md
     const QList<CommandSequence::Step> seal = magicclone::ufuidSeal();
@@ -278,6 +293,10 @@ void TestTagIdentity::ufuidSteps()
     QCOMPARE(seal.at(4).command, json(R"({"cmd":"raw","data":"E100","crc":true})"));
     QCOMPARE(seal.at(5).command,
              json(R"({"cmd":"raw","data":"85000000000000000000000000000008","crc":true})"));
+    QCOMPARE(seal.at(4).text, u"Seal the card, step 1 of 2"_s);
+    QCOMPARE(seal.at(5).text, u"Seal the card, step 2 of 2"_s);
+    for (const CommandSequence::Step &step : seal)
+        QVERIFY(!step.text.isEmpty());
 }
 
 void TestTagIdentity::gtuSteps()
@@ -292,6 +311,9 @@ void TestTagIdentity::gtuSteps()
     QCOMPARE(first.value(u"timeout"_s).toInt(), magicclone::GtuTimeoutMs);
     QCOMPARE(steps.first().expect, u"9000FD07"_s);
     QVERIFY(steps.at(63).command.value(u"data"_s).toString().startsWith(u"CF00000000CD3F"_s));
+    QCOMPARE(steps.first().text, u"Block 0: write (Gen 4)"_s);
+    QCOMPARE(steps.at(63).text, u"Block 63: write (Gen 4)"_s);
+    QCOMPARE(steps.last().text, u"Switch the field off"_s);
     const QList<CommandSequence::Step> pw = magicclone::gtuWrite(blocks.left(16), QByteArray::fromHex("01020304"));
     QCOMPARE(pw.size(), 2);
     QVERIFY(pw.first().command.value(u"data"_s).toString().startsWith(u"CF01020304CD00"_s));
@@ -306,6 +328,9 @@ void TestTagIdentity::sequenceRunsAllSteps()
     QVERIFY(seq.start(u"Seal"_s, steps));
     QVERIFY(seq.isRunning());
     for (const CommandSequence::Step &step : steps) {
+        // Status bar shows the running step
+        QCOMPARE(m_conn->processes()->name(), u"Seal"_s);
+        QCOMPARE(m_conn->processes()->step(), step.text);
         QJsonObject cmd = takeCommand();
         const int id = cmd.take(u"id"_s).toInt();
         QCOMPARE(cmd, step.command);
@@ -318,6 +343,7 @@ void TestTagIdentity::sequenceRunsAllSteps()
     QCOMPARE(progress.size(), steps.size());
     QCOMPARE(progress.last().at(0).toInt(), int(steps.size()));
     QVERIFY(!seq.isRunning());
+    QCOMPARE(m_conn->processes()->step(), QString());
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 

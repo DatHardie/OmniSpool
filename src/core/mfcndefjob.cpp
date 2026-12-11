@@ -90,12 +90,52 @@ bool MfcNdefJob::send(State state, const QJsonObject &command)
     m_state = state;
     ++m_step;
     m_answered = false;
+    m_connection->processes()->setStep(m_process, stepText(state, cmd));
     // Every state reports auth_failed itself
     if (m_connection->startAction(ActionId, description(), cmd, 0,
                                   {proto::str(SP_ERR_AUTH_FAILED)}))
         return true;
     m_state = State::Idle;
     return false;
+}
+
+QString MfcNdefJob::stepText(State state, const QJsonObject &command) const
+{
+    const int block = command.value(proto::str(SP_KEY_BLOCK)).toInt();
+    const int count = state == State::Write
+                        ? int(command.value(proto::str(SP_KEY_DATA)).toString().size() / 32)
+                        : command.value(proto::str(SP_KEY_COUNT)).toInt();
+    const int first = mfc::sectorOf(block);
+    const int last = mfc::sectorOf(block + qMax(count, 1) - 1);
+    //: %1 = first sector, %2 = last sector
+    QString sectors = tr("Sectors %1–%2").arg(first).arg(last);
+    if (first == last) {
+        //: %1 = sector
+        sectors = tr("Sector %1").arg(first);
+    }
+    switch (state) {
+    case State::ReadMad:
+        return tr("Read the application directory (MAD)");
+    case State::ReadMad2:
+        return tr("Read the second application directory (MAD2)");
+    case State::CheckBlank:
+        //: %1 = "Sector 1" or "Sectors 1–15"
+        return tr("%1: check whether the tag is blank").arg(sectors);
+    case State::ReadNdef:
+        //: %1 = "Sector 1" or "Sectors 1–15"
+        return tr("%1: read the NDEF data").arg(sectors);
+    case State::CheckLock:
+        return tr("Read the access bits");
+    case State::FindKeyB:
+        //: %1 = key number, %2 = number of keys
+        return tr("Find key B: try key %1 of %2").arg(m_candidate + 1).arg(m_candidates.size());
+    case State::Write:
+        //: %1 = "Sector 1" or "Sectors 1–15"
+        return tr("%1: write").arg(sectors);
+    case State::Idle:
+        break;
+    }
+    return {};
 }
 
 bool MfcNdefJob::read(State state, int block, int count, const QByteArray &key, bool keyB)

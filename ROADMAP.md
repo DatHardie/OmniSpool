@@ -13,7 +13,8 @@ covered by automated tests against a simulated reader or server only.
   OpenSpool, OpenPrintTag, Bambu Lab, Diagnostics, shared log. English UI
   with German translation. Parts that do not work yet are shown as
   "(planned)". The status bar shows the running action of every tab
-  with its progress.
+  with its progress and, for multi-step actions, the current step
+  (2026-12-11).
 - **Check before writing**: every mode that writes runs the read-only tag
   analysis first and refuses a tag it cannot write without sending a write
   command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.

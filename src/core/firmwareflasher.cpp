@@ -120,6 +120,33 @@ int FirmwareFlasher::progressPercent(const QString &line)
     return value <= 100.0 ? int(value) : -1;
 }
 
+// Messages of esptool 5.7.0 (loader.py, cmds.py)
+QString FirmwareFlasher::stepText(const QString &line)
+{
+    if (line.startsWith(u"Connecting"_s))
+        return tr("Connect to the controller");
+    if (line.startsWith(u"Detecting chip type"_s))
+        return tr("Detect the chip");
+    if (line.startsWith(u"Uploading stub flasher"_s) || line.startsWith(u"Running stub flasher"_s))
+        return tr("Start the flasher stub");
+    if (line.startsWith(u"Changing baud rate"_s))
+        return tr("Change the transfer speed");
+    if (line.startsWith(u"Configuring flash size"_s))
+        return tr("Configure the flash memory");
+    if (line.startsWith(u"Flash will be erased"_s) || line.startsWith(u"Erasing flash"_s))
+        return tr("Erase the flash memory");
+    if (line.startsWith(u"Writing at"_s))
+        return tr("Write the firmware");
+    if (line.startsWith(u"Verifying written data"_s))
+        return tr("Verify the written data");
+    if (line.startsWith(u"Waiting for the chip to reconnect"_s))
+        return tr("Wait for the chip to reconnect");
+    if (line.startsWith(u"Hard resetting"_s) || line.startsWith(u"Soft resetting"_s)
+        || line.startsWith(u"Leaving"_s))
+        return tr("Restart the controller");
+    return {};
+}
+
 bool FirmwareFlasher::isRunning() const
 {
     return m_process != nullptr;
@@ -184,6 +211,9 @@ void FirmwareFlasher::readOutput()
         m_buffer.remove(0, end + 1);
         if (line.isEmpty())
             continue;
+        const QString phase = stepText(line);
+        if (!phase.isEmpty())
+            emit step(phase);
         const int percent = progressPercent(line);
         if (percent >= 0) {
             emit progress(percent);

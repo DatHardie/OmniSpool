@@ -21,6 +21,8 @@ private slots:
     void argumentsRejectInvalid();
     void progressPercent_data();
     void progressPercent();
+    void stepText_data();
+    void stepText();
     void portLocation();
     void bundledFirmware();
     void bundledFirmwareRejectsInvalid_data();
@@ -142,6 +144,51 @@ void TestFirmwareFlasher::progressPercent()
     QCOMPARE(FirmwareFlasher::progressPercent(line), percent);
 }
 
+// Lines as esptool 5.7.0 prints them
+void TestFirmwareFlasher::stepText_data()
+{
+    QTest::addColumn<QString>("line");
+    QTest::addColumn<QString>("step");
+    const QString connect = u"Connect to the controller"_s;
+    const QString stub = u"Start the flasher stub"_s;
+    const QString erase = u"Erase the flash memory"_s;
+    const QString restart = u"Restart the controller"_s;
+    QTest::newRow("connecting") << u"Connecting...."_s << connect;
+    QTest::newRow("connecting long") << u"Connecting.............."_s << connect;
+    QTest::newRow("detect") << u"Detecting chip type... ESP8266"_s << u"Detect the chip"_s;
+    QTest::newRow("upload stub") << u"Uploading stub flasher..."_s << stub;
+    QTest::newRow("run stub") << u"Running stub flasher..."_s << stub;
+    QTest::newRow("baud") << u"Changing baud rate to 921600..."_s << u"Change the transfer speed"_s;
+    QTest::newRow("flash size") << u"Configuring flash size..."_s << u"Configure the flash memory"_s;
+    QTest::newRow("erase range") << u"Flash will be erased from 0x00000000 to 0x0004bfff..."_s << erase;
+    QTest::newRow("erase rom") << u"Erasing flash..."_s << erase;
+    QTest::newRow("write") << u"Writing at 0x00000200 [==>  ]  45.7% 468/1024 bytes..."_s
+                           << u"Write the firmware"_s;
+    QTest::newRow("verify") << u"Verifying written data..."_s << u"Verify the written data"_s;
+    QTest::newRow("usb reconnect") << u"Waiting for the chip to reconnect"_s
+                                   << u"Wait for the chip to reconnect"_s;
+    QTest::newRow("hard reset") << u"Hard resetting via RTS pin..."_s << restart;
+    QTest::newRow("soft reset") << u"Soft resetting..."_s << restart;
+    QTest::newRow("leaving") << u"Leaving..."_s << restart;
+    // No phase of its own
+    QTest::newRow("empty") << QString() << QString();
+    QTest::newRow("version") << u"esptool v5.7.0"_s << QString();
+    QTest::newRow("stub running") << u"Stub flasher running."_s << QString();
+    QTest::newRow("changed") << u"Changed."_s << QString();
+    QTest::newRow("hash") << u"Hash of data verified."_s << QString();
+    QTest::newRow("wrote") << u"Wrote 1024 bytes at 0x00000000 in 0.1 seconds."_s << QString();
+    QTest::newRow("lower case") << u"connecting...."_s << QString();
+    QTest::newRow("not at start") << u"ERROR: Connecting failed"_s << QString();
+    QTest::newRow("other percent") << u"Uploading stub 37%"_s << QString();
+}
+
+void TestFirmwareFlasher::stepText()
+{
+    QFETCH(QString, line);
+    QFETCH(QString, step);
+    QCOMPARE(FirmwareFlasher::stepText(line), step);
+}
+
 void TestFirmwareFlasher::portLocation()
 {
 #ifdef Q_OS_WIN
@@ -206,6 +253,7 @@ void TestFirmwareFlasher::flashSucceeds()
     FirmwareFlasher flasher;
     QSignalSpy progress(&flasher, &FirmwareFlasher::progress);
     QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    QSignalSpy steps(&flasher, &FirmwareFlasher::step);
     QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
     const QStringList args = FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"/dev/OMNISPOOL_NO_PORT"_s,
                                                         u"fw.bin"_s);
@@ -226,6 +274,13 @@ void TestFirmwareFlasher::flashSucceeds()
         text.append(l.at(0).toString());
     QVERIFY(text.contains(u"Hash of data verified."_s));
     QVERIFY(!text.join(u'\n').contains(u'%'));
+    // Phases, progress lines included
+    QStringList phases;
+    for (const QList<QVariant> &st : steps)
+        phases.append(st.at(0).toString());
+    const QString write = u"Write the firmware"_s;
+    QCOMPARE(phases, (QStringList{u"Connect to the controller"_s, write, write, write,
+                                  u"Restart the controller"_s}));
 }
 
 void TestFirmwareFlasher::flashFails()

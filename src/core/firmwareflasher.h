@@ -27,6 +27,8 @@ public:
     static QString portLocation(const QString &portName);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file);
     static int progressPercent(const QString &line);
+    // Phase of an esptool line, empty if none
+    static QString stepText(const QString &line);
 
     bool isRunning() const;
     bool start(const QString &esptool, const QStringList &arguments);
@@ -34,6 +36,7 @@ public:
 signals:
     void outputLine(const QString &line);
     void progress(int percent);
+    void step(const QString &text);
     void finished(bool ok, const QString &error);
     void runningChanged(bool running);
 

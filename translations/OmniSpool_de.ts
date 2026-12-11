@@ -356,29 +356,29 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>CommandSequence</name>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="47"/>
+        <location filename="../src/core/commandsequence.cpp" line="49"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="58"/>
+        <location filename="../src/core/commandsequence.cpp" line="60"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="71"/>
+        <location filename="../src/core/commandsequence.cpp" line="73"/>
         <source>Step %1 failed: %2</source>
         <extracomment>%1 = step number, %2 = reader error</extracomment>
         <translation>Schritt %1 fehlgeschlagen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="77"/>
+        <location filename="../src/core/commandsequence.cpp" line="79"/>
         <source>Step %1: the tag answered &quot;%3&quot; instead of &quot;%2&quot;.</source>
         <extracomment>%1 = step number, %2 = expected answer, %3 = received answer</extracomment>
         <translation>Schritt %1: Der Tag antwortete „%3“ statt „%2“.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="79"/>
+        <location filename="../src/core/commandsequence.cpp" line="81"/>
         <source>nothing</source>
         <translation>nichts</translation>
     </message>
@@ -989,17 +989,67 @@ Bleibt:
 <context>
     <name>FirmwareFlasher</name>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="148"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="127"/>
+        <source>Connect to the controller</source>
+        <translation>Mit dem Controller verbinden</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="129"/>
+        <source>Detect the chip</source>
+        <translation>Chip erkennen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="131"/>
+        <source>Start the flasher stub</source>
+        <translation>Flash-Hilfsprogramm (Stub) starten</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="133"/>
+        <source>Change the transfer speed</source>
+        <translation>Übertragungsgeschwindigkeit umstellen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="135"/>
+        <source>Configure the flash memory</source>
+        <translation>Flash-Speicher einstellen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="137"/>
+        <source>Erase the flash memory</source>
+        <translation>Flash-Speicher löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="139"/>
+        <source>Write the firmware</source>
+        <translation>Firmware schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="141"/>
+        <source>Verify the written data</source>
+        <translation>Geschriebene Daten prüfen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="143"/>
+        <source>Wait for the chip to reconnect</source>
+        <translation>Warten, bis sich der Chip wieder meldet</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="146"/>
+        <source>Restart the controller</source>
+        <translation>Controller neu starten</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="175"/>
         <source>esptool crashed.</source>
         <translation>esptool ist abgestürzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="152"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="179"/>
         <source>esptool ended with code %1.</source>
         <translation>esptool endete mit Code %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="165"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="192"/>
         <source>esptool could not be started: %1</source>
         <translation>esptool konnte nicht gestartet werden: %1</translation>
     </message>
@@ -1169,11 +1219,11 @@ Bleibt:
     </message>
     <message>
         <location filename="../src/core/mfcndefjob.cpp" line="66"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="141"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="274"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="283"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="336"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="362"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="181"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="314"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="323"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="376"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="402"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
@@ -1193,100 +1243,151 @@ Bleibt:
         <translation>MIFARE-Classic-Schutz ändern</translation>
     </message>
     <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="111"/>
+        <source>Sectors %1–%2</source>
+        <extracomment>%1 = first sector, %2 = last sector</extracomment>
+        <translation>Sektoren %1–%2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="114"/>
+        <source>Sector %1</source>
+        <extracomment>%1 = sector</extracomment>
+        <translation>Sektor %1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="118"/>
+        <source>Read the application directory (MAD)</source>
+        <translation>Anwendungsverzeichnis (MAD) lesen</translation>
+    </message>
+    <message>
         <location filename="../src/core/mfcndefjob.cpp" line="120"/>
+        <source>Read the second application directory (MAD2)</source>
+        <translation>Zweites Anwendungsverzeichnis (MAD2) lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="123"/>
+        <source>%1: check whether the tag is blank</source>
+        <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
+        <translation>%1: prüfen, ob der Tag leer ist</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="126"/>
+        <source>%1: read the NDEF data</source>
+        <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
+        <translation>%1: NDEF-Daten lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="128"/>
+        <source>Read the access bits</source>
+        <translation>Zugriffsbits lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="131"/>
+        <source>Find key B: try key %1 of %2</source>
+        <extracomment>%1 = key number, %2 = number of keys</extracomment>
+        <translation>Schlüssel B suchen: Schlüssel %1 von %2 probieren</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="134"/>
+        <source>%1: write</source>
+        <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
+        <translation>%1: schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcndefjob.cpp" line="160"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="146"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="186"/>
         <source>No MAD found, checking for a blank tag.</source>
         <translation>Keine MAD gefunden, prüfe auf einen leeren Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="152"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="192"/>
         <source>The tag is not NDEF formatted (the MAD key was not accepted).</source>
         <translation>Der Tag ist nicht NDEF-formatiert (der MAD-Schlüssel wurde nicht angenommen).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="159"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="199"/>
         <source>MAD2 (sector 16) does not accept the MAD key.</source>
         <translation>MAD2 (Sektor 16) nimmt den MAD-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="169"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="209"/>
         <source>The tag is neither blank nor NDEF formatted: sector %1 does not accept the transport key.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Der Tag ist weder leer noch NDEF-formatiert: Sektor %1 nimmt den Transportschlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="181"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="221"/>
         <source>An NDEF sector does not accept the NDEF key.</source>
         <translation>Ein NDEF-Sektor nimmt den NDEF-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="199"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="239"/>
         <source>No NDEF message on the tag.</source>
         <translation>Keine NDEF-Nachricht auf dem Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="205"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="245"/>
         <source>The NDEF sectors do not accept the NDEF key A.</source>
         <translation>Die NDEF-Sektoren nehmen den NDEF-Schlüssel A nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="212"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="252"/>
         <source>Key B found.</source>
         <translation>Schlüssel B gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="265"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="305"/>
         <source>The MAD lists other applications. OmniSpool does not overwrite them.</source>
         <translation>Die MAD führt andere Anwendungen. OmniSpool überschreibt sie nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="269"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="309"/>
         <source>The tag uses a different NDEF sector layout. OmniSpool needs every sector for NDEF.</source>
         <translation>Der Tag nutzt eine andere NDEF-Sektoraufteilung. OmniSpool braucht jeden Sektor für NDEF.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="292"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="332"/>
         <source>Sector %1 is not in transport configuration; OmniSpool cannot format it.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 ist nicht im Auslieferungszustand; OmniSpool kann ihn nicht formatieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="302"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="342"/>
         <source>Blank tag, formatting it for NDEF.</source>
         <translation>Leerer Tag, formatiere ihn für NDEF.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="311"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="351"/>
         <source>The tag is locked (read-only) for good.</source>
         <translation>Der Tag ist dauerhaft gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="315"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="355"/>
         <source>The access bits of the NDEF sectors do not allow writing with key B.</source>
         <translation>Die Zugriffsbits der NDEF-Sektoren erlauben kein Schreiben mit Schlüssel B.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="330"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="370"/>
         <source>The tag is protected with a password that is not known. Enter the tag password.</source>
         <translation>Der Tag ist mit einem unbekannten Passwort geschützt. Bitte das Tag-Passwort angeben.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="371"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="411"/>
         <source>The reader reported an unexpected block.</source>
         <translation>Der Reader hat einen unerwarteten Block gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="383"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="423"/>
         <source>MAD sector %1 is already correct; it keeps its keys and access bits (its key B is not known).</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>MAD-Sektor %1 ist schon richtig; er behält seine Schlüssel und Zugriffsbits (sein Schlüssel B ist unbekannt).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="393"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="433"/>
         <source>Sector %1 does not accept the key. The tag may be partly written; write it again.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 nimmt den Schlüssel nicht an. Der Tag ist eventuell teilweise beschrieben; bitte erneut schreiben.</translation>
@@ -1311,34 +1412,64 @@ Bleibt:
     </message>
     <message>
         <location filename="../src/core/mfcresetjob.cpp" line="69"/>
-        <location filename="../src/core/mfcresetjob.cpp" line="139"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="170"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="83"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="84"/>
         <source>Reset MIFARE Classic tag</source>
         <translation>MIFARE-Classic-Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="125"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="97"/>
+        <source>Sector %1: reset keys and access bits with key A %2 of %3</source>
+        <extracomment>%1 = sector, %2 = key number, %3 = number of keys</extracomment>
+        <translation>Sektor %1: Schlüssel und Zugriffsbits mit Schlüssel A %2 von %3 zurücksetzen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcresetjob.cpp" line="103"/>
+        <source>Sector %1: reset the access bits with key B %2 of %3</source>
+        <extracomment>%1 = sector, %2 = key number, %3 = number of keys</extracomment>
+        <translation>Sektor %1: Zugriffsbits mit Schlüssel B %2 von %3 zurücksetzen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcresetjob.cpp" line="109"/>
+        <source>Sector %1: reset the keys</source>
+        <extracomment>%1 = sector</extracomment>
+        <translation>Sektor %1: Schlüssel zurücksetzen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcresetjob.cpp" line="112"/>
+        <source>Sector %1: clear the data blocks</source>
+        <extracomment>%1 = sector</extracomment>
+        <translation>Sektor %1: Datenblöcke löschen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcresetjob.cpp" line="115"/>
+        <source>Sector %1: check the transport state</source>
+        <extracomment>%1 = sector</extracomment>
+        <translation>Sektor %1: Transportzustand prüfen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mfcresetjob.cpp" line="156"/>
         <source>Sector %1: no known key B may change the access bits. A tag never returns key B; it has to come from a dump.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1: Kein bekannter Schlüssel B darf die Zugriffsbits ändern. Ein Tag gibt Schlüssel B nie heraus; er muss aus einem Dump kommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="150"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="181"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="176"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="207"/>
         <source>Sector %1 opens with none of the known keys A.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 öffnet sich mit keinem der bekannten Schlüssel A.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="221"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="252"/>
         <source>Sector %1 does not read back in the transport state.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 liest sich nicht im Transportzustand zurück.</translation>
@@ -1928,7 +2059,7 @@ Quelle: %3</translation>
 <context>
     <name>ProcessStatus</name>
     <message>
-        <location filename="../src/ui/processstatus.cpp" line="102"/>
+        <location filename="../src/ui/processstatus.cpp" line="175"/>
         <source>Ready</source>
         <translation>Bereit</translation>
     </message>
@@ -2027,8 +2158,8 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="107"/>
-        <location filename="../src/ui/readerpanel.cpp" line="423"/>
-        <location filename="../src/ui/readerpanel.cpp" line="461"/>
+        <location filename="../src/ui/readerpanel.cpp" line="426"/>
+        <location filename="../src/ui/readerpanel.cpp" line="464"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
@@ -2039,19 +2170,19 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="111"/>
-        <location filename="../src/ui/readerpanel.cpp" line="369"/>
+        <location filename="../src/ui/readerpanel.cpp" line="372"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="113"/>
-        <location filename="../src/ui/readerpanel.cpp" line="371"/>
+        <location filename="../src/ui/readerpanel.cpp" line="374"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="116"/>
-        <location filename="../src/ui/readerpanel.cpp" line="373"/>
+        <location filename="../src/ui/readerpanel.cpp" line="376"/>
         <source>Device: -</source>
         <translation>Gerät: -</translation>
     </message>
@@ -2066,107 +2197,107 @@ Quelle: %3</translation>
         <translation>Schreibt die mit diesem Programm gelieferte Firmware auf den Reader.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="170"/>
+        <location filename="../src/ui/readerpanel.cpp" line="173"/>
         <source>Flashing: %1 %</source>
         <translation>Flashen: %1 %</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="206"/>
+        <location filename="../src/ui/readerpanel.cpp" line="209"/>
         <source>%1 (limited)</source>
         <translation>%1 (eingeschränkt)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="224"/>
+        <location filename="../src/ui/readerpanel.cpp" line="227"/>
         <source>USB serial</source>
         <translation>USB-seriell</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="226"/>
+        <location filename="../src/ui/readerpanel.cpp" line="229"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="228"/>
+        <location filename="../src/ui/readerpanel.cpp" line="231"/>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="246"/>
+        <location filename="../src/ui/readerpanel.cpp" line="249"/>
         <source>The pin layout follows with firmware support for this combination.</source>
         <translation>Die Pinbelegung folgt mit der Firmware-Unterstützung für diese Kombination.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="263"/>
+        <location filename="../src/ui/readerpanel.cpp" line="266"/>
         <source>%1 (hardware SPI, fixed)</source>
         <extracomment>%1 = board pin, e.g. &quot;D5 (GPIO14)&quot;</extracomment>
         <translation>%1 (Hardware-SPI, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="312"/>
+        <location filename="../src/ui/readerpanel.cpp" line="315"/>
         <source>%1 and %2 use the same pin.</source>
         <translation>%1 und %2 nutzen denselben Pin.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="320"/>
+        <location filename="../src/ui/readerpanel.cpp" line="323"/>
         <source>%1 is a boot pin and must be LOW at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten LOW sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="323"/>
+        <location filename="../src/ui/readerpanel.cpp" line="326"/>
         <source>%1 is a boot pin and must be HIGH at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten HIGH sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="327"/>
+        <location filename="../src/ui/readerpanel.cpp" line="330"/>
         <source>Pin changes take effect with the configurable firmware (planned). The current firmware uses %1.</source>
         <translation>Pin-Änderungen wirken erst mit der konfigurierbaren Firmware (geplant). Die aktuelle Firmware nutzt %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="356"/>
-        <location filename="../src/ui/readerpanel.cpp" line="399"/>
-        <location filename="../src/ui/readerpanel.cpp" line="400"/>
+        <location filename="../src/ui/readerpanel.cpp" line="359"/>
+        <location filename="../src/ui/readerpanel.cpp" line="402"/>
+        <location filename="../src/ui/readerpanel.cpp" line="403"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="361"/>
-        <location filename="../src/ui/readerpanel.cpp" line="478"/>
-        <location filename="../src/ui/readerpanel.cpp" line="479"/>
+        <location filename="../src/ui/readerpanel.cpp" line="364"/>
+        <location filename="../src/ui/readerpanel.cpp" line="481"/>
+        <location filename="../src/ui/readerpanel.cpp" line="482"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="369"/>
+        <location filename="../src/ui/readerpanel.cpp" line="372"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="370"/>
+        <location filename="../src/ui/readerpanel.cpp" line="373"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="405"/>
+        <location filename="../src/ui/readerpanel.cpp" line="408"/>
         <source>esptool not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer.</source>
         <translation>esptool nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ESPTOOL gebaut wird; sonst esptool 5 oder neuer installieren.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="413"/>
+        <location filename="../src/ui/readerpanel.cpp" line="416"/>
         <source>Choose firmware file</source>
         <translation>Firmware-Datei wählen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="414"/>
+        <location filename="../src/ui/readerpanel.cpp" line="417"/>
         <source>Firmware (*.bin)</source>
         <translation>Firmware (*.bin)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="419"/>
+        <location filename="../src/ui/readerpanel.cpp" line="422"/>
         <source>the OmniSpool firmware v%1 (protocol %2)</source>
         <translation>die OmniSpool-Firmware v%1 (Protokoll %2)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="424"/>
+        <location filename="../src/ui/readerpanel.cpp" line="427"/>
         <source>Write %1 to the %2 on %3?
 
 The firmware on the controller is replaced. Tags are not touched.</source>
@@ -2175,77 +2306,77 @@ The firmware on the controller is replaced. Tags are not touched.</source>
 Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="428"/>
+        <location filename="../src/ui/readerpanel.cpp" line="431"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="429"/>
+        <location filename="../src/ui/readerpanel.cpp" line="432"/>
         <source>Other file...</source>
         <translation>Andere Datei ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="437"/>
+        <location filename="../src/ui/readerpanel.cpp" line="440"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="449"/>
+        <location filename="../src/ui/readerpanel.cpp" line="452"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="459"/>
+        <location filename="../src/ui/readerpanel.cpp" line="462"/>
         <source>Flashing %1 onto %2 ...</source>
         <translation>Flashe %1 auf %2 ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="460"/>
+        <location filename="../src/ui/readerpanel.cpp" line="463"/>
         <source>Flashing ...</source>
         <translation>Flashe ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="470"/>
+        <location filename="../src/ui/readerpanel.cpp" line="473"/>
         <source>Flashing failed.</source>
         <translation>Flashen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="471"/>
+        <location filename="../src/ui/readerpanel.cpp" line="474"/>
         <source>Flashing failed: %1</source>
         <translation>Flashen fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="474"/>
+        <location filename="../src/ui/readerpanel.cpp" line="477"/>
         <source>Firmware written. Connecting to %1 ...</source>
         <translation>Firmware geschrieben. Verbinde mit %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="489"/>
+        <location filename="../src/ui/readerpanel.cpp" line="492"/>
         <source>OK: the reader runs the new firmware v%1.</source>
         <translation>OK: Der Reader läuft mit der neuen Firmware v%1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="491"/>
+        <location filename="../src/ui/readerpanel.cpp" line="494"/>
         <source>Warning: the reader reports firmware v%1, expected v%2.</source>
         <translation>Warnung: Der Reader meldet Firmware v%1, erwartet v%2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="513"/>
+        <location filename="../src/ui/readerpanel.cpp" line="516"/>
         <source>Firmware update available: v%1 → v%2</source>
         <translation>Firmware-Update verfügbar: v%1 → v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="516"/>
+        <location filename="../src/ui/readerpanel.cpp" line="519"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="529"/>
+        <location filename="../src/ui/readerpanel.cpp" line="532"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="530"/>
+        <location filename="../src/ui/readerpanel.cpp" line="533"/>
         <source>The reader runs firmware v%1 (protocol %2). This program needs protocol %3, so some functions do not work.
 
 Write firmware v%4 now? The firmware on the controller is replaced. Tags are not touched.</source>
@@ -2254,17 +2385,17 @@ Write firmware v%4 now? The firmware on the controller is replaced. Tags are not
 Firmware v%4 jetzt schreiben? Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="540"/>
+        <location filename="../src/ui/readerpanel.cpp" line="543"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="541"/>
+        <location filename="../src/ui/readerpanel.cpp" line="544"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="588"/>
+        <location filename="../src/ui/readerpanel.cpp" line="591"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1
@@ -2716,20 +2847,58 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
     </message>
     <message>
         <location filename="../src/core/taganalyzer.cpp" line="58"/>
-        <location filename="../src/core/taganalyzer.cpp" line="88"/>
+        <location filename="../src/core/taganalyzer.cpp" line="122"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
         <location filename="../src/core/taganalyzer.cpp" line="54"/>
-        <location filename="../src/core/taganalyzer.cpp" line="77"/>
+        <location filename="../src/core/taganalyzer.cpp" line="78"/>
         <source>Analyse tag</source>
         <translation>Tag analysieren</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="99"/>
+        <location filename="../src/core/taganalyzer.cpp" line="89"/>
+        <source>Sector %1: try key %4 %2 of %3</source>
+        <extracomment>%1 = sector, %2 = key number, %3 = number of keys, %4 = A or B</extracomment>
+        <translation>Sektor %1: Schlüssel %4 %2 von %3 probieren</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="95"/>
+        <source>Identify the tag</source>
+        <translation>Tag erkennen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="100"/>
+        <source>Sector %1: read the access bits</source>
+        <extracomment>%1 = sector</extracomment>
+        <translation>Sektor %1: Zugriffsbits lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="104"/>
+        <source>Check whether block 0 is writable (nothing is written)</source>
+        <translation>Prüfen, ob Block 0 beschreibbar ist (schreibt nichts)</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="107"/>
+        <source>Read the NTAG memory</source>
+        <translation>NTAG-Speicher lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="109"/>
+        <source>Read the NTAG memory with password %1 of %2</source>
+        <extracomment>%1 = password number, %2 = number of passwords</extracomment>
+        <translation>NTAG-Speicher mit Passwort %1 von %2 lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="133"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="236"/>
+        <source>Fetch the stored tag password</source>
+        <translation>Gespeichertes Tag-Passwort holen</translation>
     </message>
 </context>
 <context>
@@ -2847,6 +3016,57 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         <location filename="../src/core/exportcrypto.cpp" line="145"/>
         <source>Wrong export password or damaged file.</source>
         <translation>Falsches Export-Passwort oder beschädigte Datei.</translation>
+    </message>
+</context>
+<context>
+    <name>magicclone</name>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="29"/>
+        <source>Switch the field on</source>
+        <translation>Feld einschalten</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="30"/>
+        <source>Switch the field off</source>
+        <translation>Feld ausschalten</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="50"/>
+        <source>Unlock the card (Gen 1, command 40)</source>
+        <translation>Karte entsperren (Gen 1, Befehl 40)</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="52"/>
+        <source>Unlock the card (Gen 1, command 43)</source>
+        <translation>Karte entsperren (Gen 1, Befehl 43)</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="64"/>
+        <source>Block %1: start writing</source>
+        <extracomment>%1 = block number</extracomment>
+        <translation>Block %1: Schreiben beginnen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="68"/>
+        <source>Block %1: send the data</source>
+        <extracomment>%1 = block number</extracomment>
+        <translation>Block %1: Daten senden</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="79"/>
+        <source>Seal the card, step 1 of 2</source>
+        <translation>Karte versiegeln, Schritt 1 von 2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="81"/>
+        <source>Seal the card, step 2 of 2</source>
+        <translation>Karte versiegeln, Schritt 2 von 2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="97"/>
+        <source>Block %1: write (Gen 4)</source>
+        <extracomment>%1 = block number</extracomment>
+        <translation>Block %1: schreiben (Gen 4)</translation>
     </message>
 </context>
 <context>

@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QWidget>
 
+class ElidedLabel;
 class QLabel;
 class QProgressBar;
 class ReaderConnection;
@@ -20,6 +21,7 @@ public:
     explicit ProcessStatus(ReaderConnection *connection, QWidget *parent = nullptr);
 
     QString text() const;
+    QString step() const;
     // -1: hidden, 0: busy without length
     int percent() const;
 
@@ -30,6 +32,7 @@ private:
 
     ReaderConnection *m_connection;
     QLabel *m_label;
+    ElidedLabel *m_step;
     QProgressBar *m_bar;
     QTimer m_idle;
     int m_eventDone = -1;

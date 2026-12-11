@@ -73,6 +73,7 @@ bool TagAnalyzer::send(State state, QJsonObject command)
     m_state = state;
     ++m_step;
     m_answered = false;
+    m_connection->processes()->setStep(m_process, stepText(state));
     // Wrong keys are expected while probing
     if (m_connection->startAction(ActionId, tr("Analyse tag"), command, 0,
                                   {proto::str(SP_ERR_AUTH_FAILED),
@@ -80,6 +81,39 @@ bool TagAnalyzer::send(State state, QJsonObject command)
         return true;
     m_state = State::Idle;
     return false;
+}
+
+QString TagAnalyzer::stepText(State state) const
+{
+    //: %1 = sector, %2 = key number, %3 = number of keys, %4 = A or B
+    const QString key = tr("Sector %1: try key %4 %2 of %3")
+                            .arg(m_sector)
+                            .arg(m_candidate + 1)
+                            .arg(m_candidates.size());
+    switch (state) {
+    case State::Select:
+        return tr("Identify the tag");
+    case State::ReadSector:
+        return key.arg(QStringLiteral("A"));
+    case State::ReadTrailer:
+        //: %1 = sector
+        return tr("Sector %1: read the access bits").arg(m_sector);
+    case State::CheckKeyB:
+        return key.arg(QStringLiteral("B"));
+    case State::ProbeBlock0:
+        return tr("Check whether block 0 is writable (nothing is written)");
+    case State::NtagRead:
+        if (m_password < 0)
+            return tr("Read the NTAG memory");
+        //: %1 = password number, %2 = number of passwords
+        return tr("Read the NTAG memory with password %1 of %2")
+            .arg(m_password + 1)
+            .arg(m_keys.ntagPasswords.size());
+    case State::Idle:
+    case State::Keys:
+        break;
+    }
+    return {};
 }
 
 void TagAnalyzer::proceed(bool sent)
@@ -199,6 +233,7 @@ void TagAnalyzer::onSelected(const QJsonObject &response)
     }
     // Stored password of this UID
     m_state = State::Keys;
+    m_connection->processes()->setStep(m_process, tr("Fetch the stored tag password"));
     QPointer<TagAnalyzer> self(this);
     const int run = m_run;
     m_passwords->fetch(name, [self, run](bool ok, const NtagPassword &pw, const QString &) {

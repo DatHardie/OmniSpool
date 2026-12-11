@@ -571,6 +571,28 @@ void TestReaderConnection::processTracker()
     p->end(inner);
     QCOMPARE(p->name(), u"Outer"_s);
     QCOMPARE(p->done(), 2);
+    // Step text of the newest process
+    QCOMPARE(p->step(), QString());
+    const qsizetype before = changed.count();
+    p->setStep(outer, u"Sector 1"_s);
+    QCOMPARE(changed.count(), before + 1);
+    QCOMPARE(p->step(), u"Sector 1"_s);
+    p->setStep(outer, u"Sector 1"_s); // same text: no signal
+    QCOMPARE(changed.count(), before + 1);
+    p->setStep(outer + 100, u"Wrong token"_s);
+    p->setStep(0, u"Zero token"_s);
+    p->setStep(-1, u"Negative token"_s);
+    QCOMPARE(changed.count(), before + 1);
+    QCOMPARE(p->step(), u"Sector 1"_s);
+    const int nested = p->begin(u"Nested"_s);
+    QCOMPARE(p->step(), QString());
+    p->setStep(nested, u"Inner step"_s);
+    p->setStep(outer, u"Sector 2"_s);
+    QCOMPARE(p->step(), u"Inner step"_s);
+    p->end(nested);
+    QCOMPARE(p->step(), u"Sector 2"_s);
+    p->setStep(outer, QString());
+    QCOMPARE(p->step(), QString());
     // Ends in any order
     const int third = p->begin(u"Third"_s);
     p->end(outer);
@@ -579,6 +601,9 @@ void TestReaderConnection::processTracker()
     QVERIFY(!p->isActive());
     p->end(third);
     QVERIFY(!p->isActive());
+    QCOMPARE(p->step(), QString());
+    p->setStep(third, u"Ended"_s);
+    QCOMPARE(p->step(), QString());
 }
 
 QTEST_GUILESS_MAIN(TestReaderConnection)

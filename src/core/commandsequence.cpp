@@ -27,6 +27,7 @@ bool CommandSequence::start(const QString &description, const QList<Step> &steps
     m_index = 0;
     m_process = m_connection->processes()->begin(description);
     m_connection->processes()->progress(m_process, 0, int(steps.size()));
+    m_connection->processes()->setStep(m_process, steps.first().text);
     if (!m_connection->startAction(ActionId, m_description, m_steps.first().command,
                                    m_steps.first().timeoutMs)) {
         m_connection->processes()->end(m_process);
@@ -43,6 +44,7 @@ void CommandSequence::sendCurrent()
     const Step &step = m_steps.at(m_index);
     ++m_sent;
     m_answered = false;
+    m_connection->processes()->setStep(m_process, step.text);
     if (!m_connection->startAction(ActionId, m_description, step.command, step.timeoutMs))
         finish(false, tr("The reader did not accept the command."));
 }

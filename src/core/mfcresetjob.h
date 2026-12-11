@@ -38,6 +38,7 @@ private:
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
     bool send(State state, const QJsonObject &command);
+    QString stepText(State state) const;
     bool write(State state, int block, const QByteArray &data, const QByteArray &key,
                bool keyB = false);
     bool writeTrailer();

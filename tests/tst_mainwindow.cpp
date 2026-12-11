@@ -35,6 +35,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScopeGuard>
@@ -1303,6 +1304,14 @@ void TestMainWindow::flashFirmwareFlow()
     answerDialogs({u"Flash"_s});
     auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
     QSignalSpy statusChanged(m_window->connection()->processes(), &ProcessTracker::changed);
+    QStringList flashSteps;
+    const ProcessTracker *tracker = m_window->connection()->processes();
+    const QMetaObject::Connection stepWatch = connect(tracker, &ProcessTracker::changed, this,
+                                                      [&flashSteps, tracker] {
+        const QString step = tracker->step();
+        if (!step.isEmpty() && (flashSteps.isEmpty() || flashSteps.last() != step))
+            flashSteps.append(step);
+    });
     QTest::mouseClick(flash, Qt::LeftButton);
     QVERIFY(!m_window->connection()->isOpen());
     QVERIFY(!flash->isEnabled());
@@ -1312,7 +1321,12 @@ void TestMainWindow::flashFirmwareFlow()
     // begin, progress 0/50/100, end
     QVERIFY2(statusChanged.size() >= 4, qPrintable(QString::number(statusChanged.size())));
     QVERIFY(!m_window->connection()->processes()->isActive());
+    disconnect(stepWatch);
+    // esptool phases of the fake run
+    QCOMPARE(flashSteps, (QStringList{u"Connect to the controller"_s, u"Write the firmware"_s,
+                                      u"Restart the controller"_s}));
     QTRY_COMPARE(status->percent(), -1);
+    QCOMPARE(status->step(), QString());
     QVERIFY(logText().contains(u"esptool: Hash of data verified."_s));
     QVERIFY(!logText().contains(u"esptool: Writing at"_s));
     QVERIFY(logText().contains(u"Could not open OMNISPOOL_TEST_NO_PORT"_s));
@@ -3215,6 +3229,96 @@ void TestMainWindow::progressInStatusBar()
     QCOMPARE(status->text(), u"Outer"_s);
     p->end(outer);
     QTRY_COMPARE(status->text(), u"Ready"_s);
+
+    // Name, step and bar side by side, right-aligned
+    ProcessStatus own(m_window->connection());
+    own.resize(900, own.sizeHint().height());
+    own.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&own));
+    auto *name = own.findChild<QLabel *>(u"processLabel"_s);
+    auto *step = own.findChild<QLabel *>(u"processStep"_s);
+    auto *progress = own.findChild<QProgressBar *>(u"processBar"_s);
+    QVERIFY(name && step && progress);
+    const int gap = own.layout()->spacing();
+    const auto rightAligned = [&] {
+        return progress->geometry().right() == own.contentsRect().right();
+    };
+    const auto adjacent = [&] {
+        return step->geometry().left() == name->geometry().right() + 1 + gap
+            && progress->geometry().left() == step->geometry().right() + 1 + gap;
+    };
+    QCOMPARE(own.step(), QString());
+    QVERIFY(step->isHidden());
+    const int job = p->begin(u"Analyse tag"_s);
+    QCOMPARE(status->step(), QString());
+    // Without a step: name right next to the bar
+    QTRY_VERIFY(rightAligned());
+    QVERIFY(step->isHidden());
+    QCOMPARE(progress->geometry().left(), name->geometry().right() + 1 + gap);
+    const QString text = u"Sector 3: try key A 2 of 5"_s;
+    p->setStep(job, text);
+    QCOMPARE(status->step(), text);
+    QCOMPARE(own.step(), text);
+    QVERIFY(!step->isHidden());
+    QTRY_VERIFY(adjacent());
+    QVERIFY(rightAligned());
+    QCOMPARE(name->y(), step->y());
+    QVERIFY(name->x() > 0); // free space on the left
+    QCOMPARE(step->text(), text);
+    QCOMPARE(step->toolTip(), QString());
+    // Fractional font sizes: short text stays whole
+    const QFont font = own.font();
+    for (const qreal size : {8.3, 9.7, 10.5, 11.3, 12.9, 14.6}) {
+        QFont f = font;
+        f.setPointSizeF(size);
+        f.setHintingPreference(QFont::PreferNoHinting); // fractional advances
+        own.setFont(f);
+        QTRY_COMPARE(step->width(), step->sizeHint().width());
+        QVERIFY2(step->text() == text, qPrintable(u"%1 pt: %2"_s.arg(size).arg(step->text())));
+        QVERIFY(adjacent());
+    }
+    own.setFont(font);
+    QTRY_COMPARE(step->width(), step->sizeHint().width());
+    QCOMPARE(step->text(), text);
+    QVERIFY(adjacent());
+    const int barWidth = progress->width();
+    // Long text elided, full text as tooltip
+    const QString longText = u"Sector 3: "_s + u"x"_s.repeated(400);
+    p->setStep(job, longText);
+    QCOMPARE(own.step(), longText);
+    QTRY_COMPARE(name->x(), 0);
+    QVERIFY(adjacent());
+    QVERIFY(rightAligned());
+    QVERIFY(step->text() != longText);
+    QVERIFY(step->text().size() < longText.size());
+    QCOMPARE(step->toolTip(), longText);
+    QCOMPARE(progress->width(), barWidth);
+    QVERIFY(own.sizeHint().width() > own.width());
+    QVERIFY(own.minimumSizeHint().width() < 400); // never forces the window wider
+    // Narrower: shorter, wider again: whole short text
+    const qsizetype wide = step->text().size();
+    own.resize(500, own.height());
+    QTRY_VERIFY(step->text().size() < wide);
+    QVERIFY(adjacent());
+    QCOMPARE(progress->width(), barWidth);
+    p->setStep(job, text);
+    own.resize(900, own.height());
+    QTRY_COMPARE(step->text(), text);
+    QTRY_VERIFY(name->x() > 0);
+    QVERIFY(adjacent());
+    QVERIFY(rightAligned());
+    QCOMPARE(step->toolTip(), QString());
+    // Empty step hides the label again
+    p->setStep(job, QString());
+    QVERIFY(step->isHidden());
+    QTRY_COMPARE(progress->geometry().left(), name->geometry().right() + 1 + gap);
+    // Step gone with the process
+    p->setStep(job, text);
+    p->end(job);
+    QTRY_COMPARE(own.text(), u"Ready"_s);
+    QCOMPARE(own.step(), QString());
+    QVERIFY(step->isHidden());
+    QCOMPARE(status->step(), QString());
 }
 
 void TestMainWindow::processStatusFollowsWriteCheck()
@@ -3230,6 +3334,7 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(4);
     QVERIFY(!child<QTabWidget>(u"formatTabs"_s)->isAncestorOf(status));
     QCOMPARE(status->text(), u"OpenSpool: checking the tag"_s);
+    QCOMPARE(status->step(), u"Identify the tag"_s);
     QCOMPARE(status->percent(), 0);
     // select, keychain, then sector reads
     for (int i = 0; i < 200 && status->percent() <= 0; ++i) {
@@ -3242,6 +3347,8 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     }
     QCOMPARE(status->text(), u"OpenSpool: checking the tag"_s);
     QCOMPARE(status->percent(), 100 / 16);
+    // Sector 0 done, sector 1 next
+    QVERIFY2(status->step().startsWith(u"Sector 1: try key A 1 of "_s), qPrintable(status->step()));
     answerCheck(card);
     QVERIFY(logText().contains(u"Tag 3A1C6DAE checked"_s));
     // The write flow follows

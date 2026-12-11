@@ -1,6 +1,7 @@
 #include "core/mfc.h"
 #include "core/mfcndefjob.h"
 #include "core/mfcresetjob.h"
+#include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "fakeclassic.h"
@@ -96,6 +97,7 @@ private slots:
     void resetChecksReadBack();
     void resetInvalidRequests();
     void resetReportsLostReader();
+    void statusBarSteps();
 
 private:
     // Lets the fake answer until the job stops
@@ -115,6 +117,7 @@ private:
     MfcResetJob *m_reset = nullptr;
     QSignalSpy *m_resetFinished = nullptr;
     QSignalSpy *m_resetProgress = nullptr;
+    QStringList m_steps; // status bar steps, no repeats
 };
 
 void TestMfc::init()
@@ -131,6 +134,12 @@ void TestMfc::init()
     m_reset = new MfcResetJob(m_conn, m_conn);
     m_resetFinished = new QSignalSpy(m_reset, &MfcResetJob::finished);
     m_resetProgress = new QSignalSpy(m_reset, &MfcResetJob::progress);
+    m_steps.clear();
+    connect(m_conn->processes(), &ProcessTracker::changed, m_conn, [this] {
+        const QString step = m_conn->processes()->step();
+        if (!step.isEmpty() && (m_steps.isEmpty() || m_steps.last() != step))
+            m_steps.append(step);
+    });
 }
 
 void TestMfc::cleanup()
@@ -877,6 +886,78 @@ void TestMfc::resetReportsLostReader()
     QCOMPARE(m_resetFinished->at(0).at(0).toBool(), false);
     QVERIFY(m_resetFinished->at(0).at(1).toString().contains(u"did not answer"_s));
     QVERIFY(!m_reset->isRunning());
+}
+
+void TestMfc::statusBarSteps()
+{
+    // Blank tag: MAD refused, blank check, write
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_steps.first(), u"Read the application directory (MAD)"_s);
+    QVERIFY(m_steps.contains(u"Sectors 0–15: check whether the tag is blank"_s));
+    QVERIFY(m_steps.contains(u"Sector 0: write"_s));
+    QCOMPARE(m_conn->processes()->step(), QString());
+
+    m_steps.clear();
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_steps.first(), u"Read the application directory (MAD)"_s);
+    QVERIFY(m_steps.contains(u"Sectors 1–15: read the NDEF data"_s));
+
+    // Formatted tag: access bits, then key B
+    m_steps.clear();
+    result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QVERIFY(m_steps.contains(u"Read the access bits"_s));
+    QVERIFY(m_steps.contains(u"Find key B: try key 1 of 1"_s));
+
+    // Unknown password: every key B, then failure
+    FakeClassic locked(64);
+    MfcNdefJob::Request protect = request(MfcNdefJob::Kind::Write, locked);
+    protect.message = h("D00000");
+    protect.protection = mfc::Protection::Password;
+    protect.newKeyB = h("A1B2C3D4E5F6");
+    result = start(protect, locked);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    MfcNdefJob::Request plain = request(MfcNdefJob::Kind::Write, locked);
+    plain.message = h("D00001");
+    plain.keyBCandidates = {h("000000000000")};
+    m_steps.clear();
+    result = start(plain, locked);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(m_steps.contains(u"Find key B: try key 1 of 2"_s));
+    QCOMPARE(m_steps.last(), u"Find key B: try key 2 of 2"_s);
+    QCOMPARE(m_conn->processes()->step(), QString());
+
+    // Reset of a Bambu clone: key A, then key B
+    FakeClassic clone(64);
+    makeBambuClone(clone);
+    m_steps.clear();
+    result = startReset(resetRequest(clone), clone);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_steps.mid(0, 5),
+             (QStringList{u"Sector 0: reset keys and access bits with key A 1 of 3"_s,
+                          u"Sector 0: reset the access bits with key B 1 of 2"_s,
+                          u"Sector 0: reset the keys"_s,
+                          u"Sector 0: clear the data blocks"_s,
+                          u"Sector 0: check the transport state"_s}));
+    QCOMPARE(m_steps.last(), u"Sector 15: check the transport state"_s);
+    QCOMPARE(m_conn->processes()->step(), QString());
+
+    // Failed reset: no key A opens sector 0
+    FakeClassic foreign(64);
+    foreign.setTrailer(0, h("112233445566"), h("FF0780"), 0x69, h("112233445566"));
+    m_steps.clear();
+    result = startReset(resetRequest(foreign), foreign);
+    QVERIFY(!result.at(0).toBool());
+    QCOMPARE(m_steps,
+             (QStringList{u"Sector 0: reset keys and access bits with key A 1 of 3"_s,
+                          u"Sector 0: reset keys and access bits with key A 2 of 3"_s,
+                          u"Sector 0: reset keys and access bits with key A 3 of 3"_s}));
+    QCOMPARE(m_conn->processes()->step(), QString());
 }
 
 QTEST_MAIN(TestMfc)

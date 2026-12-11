@@ -18,6 +18,7 @@ public:
         QJsonObject command;
         QString expect; // expected reply "data" in hex, empty: any
         int timeoutMs = 0;
+        QString text; // status bar step
     };
 
     explicit CommandSequence(ReaderConnection *connection, QObject *parent = nullptr);
