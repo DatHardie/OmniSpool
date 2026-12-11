@@ -206,8 +206,15 @@ QString ReaderPanel::pinNote() const
 void ReaderPanel::fillMcus()
 {
     for (const hw::Mcu &m : hw::mcus()) {
-        const QString name = m.limited ? tr("%1 (limited)").arg(m.name) : m.name;
+        const QString name = m.limited        ? tr("%1 (limited)").arg(m.name)
+                             : m.experimental ? tr("%1 (experimental)").arg(m.name)
+                                              : m.name;
         ui::addComboItem(m_mcu, name, m.id, m.supported);
+        if (m.experimental) {
+            m_mcu->setItemData(m_mcu->count() - 1,
+                               tr("Experimental: the firmware is not tested on hardware yet."),
+                               Qt::ToolTipRole);
+        }
     }
     selectItem(m_mcu, QSettings().value(u"reader/mcu"_s));
 }

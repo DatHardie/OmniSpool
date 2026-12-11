@@ -15,6 +15,7 @@ struct Mcu
     bool wifi;
     bool bluetooth;
     bool limited;    // nur abgespeckte Firmware moeglich
+    bool experimental = false; // auf Hardware nicht getestet
 };
 
 struct Reader

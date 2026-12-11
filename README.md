@@ -2,7 +2,7 @@
 
 OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools.
 It is a Qt 6 desktop program plus firmware for a small USB reader (an ESP8266
-or ESP32 with an RC522 module).
+with an RC522 module; ESP32 chips are experimental).
 
 ![OmniSpool main window](docs/screenshots/main-window.png)
 
@@ -96,8 +96,8 @@ clones firmware 14 (protocol 5).
 
 Working today: **ESP8266 (Wemos/LOLIN D1 mini)** with an **RC522
 (MFRC522, SPI)** module, connected over USB. The same firmware is built for
-the [ESP32 family](#esp32-family); there it is **not tested** on hardware
-yet. The sidebar lists further microcontrollers (Raspberry Pi Pico, Arduino
+the [ESP32 family](#esp32-family); support there is **experimental**, not
+tested on hardware yet. The sidebar lists further microcontrollers (Raspberry Pi Pico, Arduino
 Uno/Nano) and readers (PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy,
 Chameleon Ultra) as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
@@ -117,7 +117,8 @@ Wiring D1 mini ↔ RC522:
 
 ### ESP32 family
 
-One firmware per chip, built with arduino-esp32 4.0.0 for the generic
+**Experimental**: the sidebar lists these chips as *(experimental)*, since
+the firmware is not tested on hardware yet. One firmware per chip, built with arduino-esp32 4.0.0 for the generic
 "Dev Module" board of each chip (4 MB flash). It listens on UART0 (the
 USB-serial chip of most boards) and, on chips with a USB-Serial/JTAG port
 (ESP32-S3, -C3, -C5, -C6, -H2, -P4, -S31), also on the chip's own USB port,
@@ -164,8 +165,9 @@ from the app are **not tested** on any ESP32 chip.
 
 ### 1. Flash the firmware
 
-**From the app** (D1 mini, ESP32 family): build the program first (step 2), pick
-the port in the sidebar and click **Flash firmware**. OmniSpool closes the
+**From the app** (D1 mini; ESP32 family experimental): build the program
+first (step 2), pick the port in the sidebar and click **Flash firmware**.
+OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that
 the reader reports the new firmware version. After every connection OmniSpool
 compares the reader's firmware with the one it ships for that microcontroller

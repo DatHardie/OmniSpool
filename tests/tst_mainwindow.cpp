@@ -809,6 +809,21 @@ void TestMainWindow::plannedEntriesDisabled()
         QVERIFY2(!enabled(mcu, id), qPrintable(id));
     QVERIFY(mcu->itemText(mcu->findData(u"rp2040"_s)).endsWith(u"(planned)"_s));
     QVERIFY(mcu->itemText(mcu->findData(u"avr"_s)).contains(u"(limited)"_s));
+    // ESP32 family: experimental, with a tooltip
+    for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
+                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s}) {
+        const int idx = mcu->findData(id);
+        QVERIFY2(mcu->itemText(idx).endsWith(u" (experimental)"_s), qPrintable(id));
+        QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).toString().contains(u"not tested on hardware"_s),
+                 qPrintable(id));
+    }
+    QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3 (experimental)"_s);
+    for (const QString &id : {u"esp8266_d1mini"_s, u"rp2040"_s, u"picow"_s, u"avr"_s}) {
+        const int idx = mcu->findData(id);
+        QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
+        QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).isNull(), qPrintable(id));
+    }
+    QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266 (Wemos/LOLIN D1 mini)"_s);
 
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     QVERIFY(enabled(reader, u"rc522"_s));

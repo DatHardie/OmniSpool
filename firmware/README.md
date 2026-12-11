@@ -21,8 +21,9 @@ firmware/
 1. **Create the folder**: `firmware/<platform>/OmniSpool/OmniSpool.ino`
    (folder name = sketch name, Arduino rule).
 2. **Copy the sketch** from the closest related platform:
-   - ESP32 family: already in `esp/`; pins and serial ports per chip are
-     set with `#if` at the top of the sketch.
+   - ESP32 family (experimental, not tested on hardware): already in
+     `esp/`; pins and serial ports per chip are set with `#if` at the top
+     of the sketch.
    - RP2040 (Pico): also SPI + `Serial`; Mbed or Arduino-Pico core depending
      on the toolchain.
    - AVR (Uno/Nano): beware — the almost 1000-line sketch with SHA256/HKDF and a

@@ -56,19 +56,19 @@ const ChipPins *findChip(const QString &mcuId)
 
 const QList<Mcu> &mcus()
 {
-    // id, Name, Firmware vorhanden, WLAN, Bluetooth, eingeschraenkt
+    // id, Name, Firmware vorhanden, WLAN, Bluetooth, eingeschraenkt, experimentell
     // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
     static const QList<Mcu> list = {
         {u"esp8266_d1mini"_s, u"ESP8266 (Wemos/LOLIN D1 mini)"_s, true, true, false, false},
-        {u"esp32"_s, u"ESP32"_s, true, true, true, false},
-        {u"esp32s2"_s, u"ESP32-S2"_s, true, true, false, false},
-        {u"esp32s3"_s, u"ESP32-S3"_s, true, true, true, false},
-        {u"esp32c3"_s, u"ESP32-C3"_s, true, true, true, false},
-        {u"esp32c5"_s, u"ESP32-C5"_s, true, true, true, false},
-        {u"esp32c6"_s, u"ESP32-C6"_s, true, true, true, false},
-        {u"esp32h2"_s, u"ESP32-H2"_s, true, false, true, false},
-        {u"esp32p4"_s, u"ESP32-P4"_s, true, false, false, false},
-        {u"esp32s31"_s, u"ESP32-S31"_s, true, true, true, false},
+        {u"esp32"_s, u"ESP32"_s, true, true, true, false, true},
+        {u"esp32s2"_s, u"ESP32-S2"_s, true, true, false, false, true},
+        {u"esp32s3"_s, u"ESP32-S3"_s, true, true, true, false, true},
+        {u"esp32c3"_s, u"ESP32-C3"_s, true, true, true, false, true},
+        {u"esp32c5"_s, u"ESP32-C5"_s, true, true, true, false, true},
+        {u"esp32c6"_s, u"ESP32-C6"_s, true, true, true, false, true},
+        {u"esp32h2"_s, u"ESP32-H2"_s, true, false, true, false, true},
+        {u"esp32p4"_s, u"ESP32-P4"_s, true, false, false, false, true},
+        {u"esp32s31"_s, u"ESP32-S31"_s, true, true, true, false, true},
         {u"rp2040"_s, u"Raspberry Pi Pico (RP2040)"_s, false, false, false, false},
         {u"picow"_s, u"Raspberry Pi Pico W / Pico 2 W"_s, false, true, true, false},
         {u"avr"_s, u"Arduino Uno / Nano"_s, false, false, false, true},
