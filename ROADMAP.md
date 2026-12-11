@@ -166,7 +166,24 @@ covered by automated tests against a simulated reader or server only.
   rp2040js with emulated tags: static RAM of the sketch 574 bytes, stack at
   most 760 bytes, heap 136 bytes. NTAG216 written and read in parts, a
   Bambu tag read with `mfcread` and a clone written sector by sector give
-  the same tag contents as firmware 16. Not tested on hardware.
+  the same tag contents as firmware 16. On the NodeMCU (2026-12-11)
+  firmware 19 was flashed from the app and reports v19; 41 requests without
+  a tag gave the same replies as firmware 17 apart from the identification,
+  300 characters were accepted and 301 and 9000 refused, the three Bambu
+  commands answer `unknown_command`, invalid `ntagread` ranges and
+  `mfcread` with 19 blocks are refused, and `mfcread` of 18 blocks returned
+  288 bytes in one reply. With the app (2026-12-12, one Gen 2/CUID card):
+  tag info, sector scan and analysis; OpenSpool on MIFARE Classic written,
+  read back, protected with a password (key B), stopped without the
+  password and unprotected; a blank card formatted for NDEF; reset; a
+  Bambu clone written with `block0` and `mfcwrite`, read back with
+  `mfcread` and the derived keys (16 of 16 sectors), AMS check warned.
+  The write checks refused a clone onto a written card, OpenSpool onto the
+  clone and removing a password that is not there. `tst_hardware` with
+  firmware 19: the MIFARE Classic and protocol tests pass, the NTAG tests
+  are skipped (no NTAG at hand). NTAG with firmware 19
+  (page ranges, split writes) and reading an original Bambu tag with
+  firmware 19 are not tested on hardware; RAM not measured on hardware.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 

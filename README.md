@@ -37,7 +37,7 @@ Each tag system has its own tab:
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
-| **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, ping, key derivation, raw console. | ping, sector scan and tag info of a plain MIFARE Classic 1K work (tested); magic card detection on magic cards, tag analysis, reset and the rest implemented, not tested; more planned |
+| **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, ping, key derivation, raw console. | ping, sector scan, tag info with magic card detection, tag analysis and reset of MIFARE Classic 1K work (tested; magic cards: one Gen 2/CUID card); other magic cards, NTAG details, NTAG reset and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on an AZ-Delivery NodeMCU Lolin V3 (ESP8266MOD 12-F, CH340) with an RC522 (firmware 11 on
 2026-12-03, firmware 12 on 2026-12-04, firmware 14 on 2026-12-10). Everything else is covered by automated tests against a
@@ -478,7 +478,9 @@ derivation (HKDF-SHA256) is public
 ([Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide))
 and implemented in the app (up to firmware 18 also in the firmware), so the
 RC522 can read original tags. With firmware 19 the app reads them with one
-`mfcread` per sector and the keys it derives.
+`mfcread` per sector and the keys it derives; tested on the NodeMCU
+(2026-12-12) with a clone on a Gen 2/CUID card (16 of 16 sectors), with an
+original tag **not tested**.
 Tested with the firmware command `bamburead` on one original tag (PETG HF):
 all 64 blocks read. Tested in the Bambu tab with one original tag: read,
 dump saved to the dump database and still there after a restart (with the
@@ -533,7 +535,8 @@ a clone onto a magic card is **not tested**.
   no longer has `bambuwrite`; the app writes sector by sector, because a
   line holds at most 300 characters. Tested in the emulator (firmware 19,
   2026-12-11): the card holds the same bytes as after `bambuwrite` with
-  firmware 16; **not tested** on hardware.
+  firmware 16. Tested on the NodeMCU with firmware 19 (2026-12-12) on one
+  Gen 2/CUID card: written, read back like the dump, AMS check warned.
 
   The check before writing refuses Gen 2/CUID and FUID cards that are not
   blank (keys `FFFFFFFFFFFF`, access bits `FF0780` in every sector): the
