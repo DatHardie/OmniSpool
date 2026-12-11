@@ -17,7 +17,7 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":12,"proto":4,...}
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":17,"proto":6,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events (protocol 3)
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes (protocol 4)
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
@@ -40,15 +40,17 @@
  *   originaler Tags nicht aenderbar ist und der Drucker die Schluessel
  *   aus der UID ableitet.
  *
+ * RAM: one line buffer per port holds the request and, after
+ * parsing, the tag data of the reply. Requests are parsed in
+ * place, replies are written directly to the port.
+ *
  * Benötigte Arduino-Bibliotheken (Bibliotheksverwalter):
  *   - MFRC522 (GithubCommunity)
- *   - ArduinoJson (Benoit Blanchon)
  */
 
 #include <Arduino.h>
 #include <SPI.h>
 #include <MFRC522.h>
-#include <ArduinoJson.h>
 #include <OmniSpoolProtocol.h>
 
 #if defined(ESP8266)
@@ -80,8 +82,9 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 16;
-static const size_t MAX_LINE = 8192; // announced as "maxline"
+static const int FW_VERSION = 17;
+// Longest request: mfcwrite, 64 blocks, every key
+static const size_t MAX_LINE = 2208; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
 // mfcread/mfcwrite arguments
@@ -90,6 +93,29 @@ struct MfcRequest {
   bool keyB;
   int block;
   int count;
+};
+// Request keys the firmware reads
+enum ReqKey : uint8_t {
+  RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_ENC, RK_UID, RK_PWD, RK_NEWPWD,
+  RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCKS, RK_KEEPUID, RK_BLOCK,
+  RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
+  RK_BLOCK0, RK_N
+};
+// JSON value types of a request
+enum JType : uint8_t { JT_NONE, JT_STR, JT_INT, JT_NUM, JT_TRUE, JT_FALSE, JT_NULL, JT_ARR, JT_OBJ };
+// Request value: string in the line, or integer
+struct JVal {
+  union { char *p; int32_t i; };
+  uint16_t n;
+  uint8_t t;
+};
+
+static const char *const REQ_KEYS[RK_N] = {
+  SP_KEY_CMD, SP_KEY_ID, SP_KEY_READER, SP_KEY_TIMEOUT, SP_KEY_ENC, SP_KEY_UID,
+  SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
+  SP_KEY_BLOCKS, SP_KEY_KEEPUID, SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
+  SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
+  SP_KEY_BLOCK0
 };
 
 // Protocol 3: commands listed in "cmds"
@@ -106,6 +132,7 @@ static const uint32_t RAW_DEFAULT_MS = 100;
 static const uint32_t RAW_MAX_MS = 1600;   // 16-bit timer at 25 us
 static const uint32_t PROBE_MS = 30;
 static const byte MFC_MAX_BLOCKS = 64;     // per mfcread/mfcwrite
+static const uint8_t JSON_MAX_DEPTH = 10;  // nesting limit of firmware 16
 
 // Context of the request being handled
 static bool g_inRequest = false;
@@ -113,6 +140,7 @@ static int32_t g_reqId = 0;          // 0: request had no id
 static char g_reqCmd[16] = "";
 static uint32_t g_cardTimeoutMs = CARD_TIMEOUT_MS;
 static bool g_progressOn = false;    // set by "subscribe"
+static JVal g_req[RK_N];             // parsed request keys
 
 // NTAG213/215/216 (NXP-Datenblatt Rev. 3.2)
 struct NtagModel {
@@ -208,9 +236,15 @@ static const size_t BAMBU_INFO_LEN = 7;
 // ---------------------------------------------------------------
 struct Sha256Ctx {
   uint32_t h[8];
-  uint64_t totalLen;
+  uint32_t totalLen;
   uint8_t buf[64];
-  size_t bufLen;
+  uint8_t bufLen;
+};
+
+// HMAC-SHA256: inner hash and padded key
+struct HmacCtx {
+  Sha256Ctx sha;
+  uint8_t key[64];
 };
 
 static const uint32_t K256[64] PROGMEM = {
@@ -232,21 +266,23 @@ static void sha256Init(Sha256Ctx &c) {
   c.totalLen = 0; c.bufLen = 0;
 }
 
+// Message schedule as 16-word ring (FIPS 180-4 6.2.2)
 static void sha256Block(Sha256Ctx &c, const uint8_t *p) {
-  uint32_t w[64];
+  uint32_t w[16];
   for (int i = 0; i < 16; i++)
     w[i] = ((uint32_t)p[4*i] << 24) | ((uint32_t)p[4*i+1] << 16) | ((uint32_t)p[4*i+2] << 8) | p[4*i+3];
-  for (int i = 16; i < 64; i++) {
-    uint32_t s0 = ror32(w[i-15], 7) ^ ror32(w[i-15], 18) ^ (w[i-15] >> 3);
-    uint32_t s1 = ror32(w[i-2], 17) ^ ror32(w[i-2], 19) ^ (w[i-2] >> 10);
-    w[i] = w[i-16] + s0 + w[i-7] + s1;
-  }
   uint32_t a = c.h[0], b = c.h[1], cc = c.h[2], dd = c.h[3];
   uint32_t ee = c.h[4], ff = c.h[5], gg = c.h[6], hh = c.h[7];
   for (int i = 0; i < 64; i++) {
+    if (i >= 16) {
+      uint32_t w15 = w[(i - 15) & 15], w2 = w[(i - 2) & 15];
+      uint32_t s0 = ror32(w15, 7) ^ ror32(w15, 18) ^ (w15 >> 3);
+      uint32_t s1 = ror32(w2, 17) ^ ror32(w2, 19) ^ (w2 >> 10);
+      w[i & 15] += s0 + w[(i - 7) & 15] + s1;
+    }
     uint32_t S1 = ror32(ee, 6) ^ ror32(ee, 11) ^ ror32(ee, 25);
     uint32_t ch = (ee & ff) ^ (~ee & gg);
-    uint32_t t1 = hh + S1 + ch + pgm_read_dword(&K256[i]) + w[i];
+    uint32_t t1 = hh + S1 + ch + pgm_read_dword(&K256[i]) + w[i & 15];
     uint32_t S0 = ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22);
     uint32_t maj = (a & b) ^ (a & cc) ^ (b & cc);
     uint32_t t2 = S0 + maj;
@@ -269,7 +305,7 @@ static void sha256Update(Sha256Ctx &c, const uint8_t *data, size_t len) {
 }
 
 static void sha256Final(Sha256Ctx &c, uint8_t out[32]) {
-  uint64_t bits = c.totalLen * 8;
+  uint64_t bits = (uint64_t)c.totalLen * 8;
   uint8_t pad = 0x80;
   sha256Update(c, &pad, 1);
   uint8_t zero = 0x00;
@@ -285,91 +321,377 @@ static void sha256Final(Sha256Ctx &c, uint8_t out[32]) {
   }
 }
 
-// WARNUNG: sha256Update veraendert bufLen/totalLen - Final nutzt padding,
-// deshalb totalLen VOR Padding sichern (oben geschehen via lokale Kopie bits).
-static void hmacSha256(const uint8_t *key, size_t keyLen,
-                       const uint8_t *data, size_t dataLen, uint8_t out[32]) {
-  uint8_t k[64];
-  memset(k, 0, sizeof(k));
-  if (keyLen > 64) {
-    Sha256Ctx c; sha256Init(c);
-    sha256Update(c, key, keyLen);
-    sha256Final(c, k);
-  } else {
-    memcpy(k, key, keyLen);
-  }
-  uint8_t ipad[64], opad[64];
-  for (int i = 0; i < 64; i++) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
+// RFC 2104; keys here are 16 or 32 bytes
+static void hmacInit(HmacCtx &h, const uint8_t *key, size_t keyLen) {
+  memset(h.key, 0, sizeof(h.key));
+  memcpy(h.key, key, keyLen);
+  for (int i = 0; i < 64; i++) h.key[i] ^= 0x36;
+  sha256Init(h.sha);
+  sha256Update(h.sha, h.key, 64);
+}
 
+static void hmacFinal(HmacCtx &h, uint8_t out[32]) {
   uint8_t inner[32];
-  Sha256Ctx c;
-  sha256Init(c); sha256Update(c, ipad, 64); sha256Update(c, data, dataLen); sha256Final(c, inner);
-  sha256Init(c); sha256Update(c, opad, 64); sha256Update(c, inner, 32); sha256Final(c, out);
+  sha256Final(h.sha, inner);
+  for (int i = 0; i < 64; i++) h.key[i] ^= 0x36 ^ 0x5c;
+  sha256Init(h.sha);
+  sha256Update(h.sha, h.key, 64);
+  sha256Update(h.sha, inner, 32);
+  sha256Final(h.sha, out);
 }
 
 // HKDF-Extract+Expand (RFC 5869), Ausgabe maximal 96 Bytes (16 Schluessel)
 static void deriveBambuKeys(const uint8_t *uid, size_t uidLen, byte keys[16][6]) {
-  uint8_t prk[32];
-  hmacSha256(BAMBU_MASTER, 16, uid, uidLen, prk);
-
-  uint8_t t[32];
-  size_t tLen = 0;
-  uint8_t out[96];
+  HmacCtx h;
+  uint8_t prk[32], t[32];
+  hmacInit(h, BAMBU_MASTER, 16);
+  sha256Update(h.sha, uid, uidLen);
+  hmacFinal(h, prk);
+  uint8_t *out = &keys[0][0];
   size_t pos = 0;
-  uint8_t counter = 1;
-  while (pos < sizeof(out)) {
-    uint8_t msg[32 + 8 + 1];
-    memcpy(msg, t, tLen);
-    memcpy(msg + tLen, BAMBU_INFO, BAMBU_INFO_LEN);
-    msg[tLen + BAMBU_INFO_LEN] = counter++;
-    hmacSha256(prk, 32, msg, tLen + BAMBU_INFO_LEN + 1, t);
-    tLen = 32;
-    size_t n = sizeof(out) - pos;
+  for (uint8_t counter = 1; pos < 96; counter++) {
+    hmacInit(h, prk, 32);
+    if (counter > 1) sha256Update(h.sha, t, 32);
+    sha256Update(h.sha, (const uint8_t *)BAMBU_INFO, BAMBU_INFO_LEN);
+    sha256Update(h.sha, &counter, 1);
+    hmacFinal(h, t);
+    size_t n = 96 - pos;
     if (n > 32) n = 32;
     memcpy(out + pos, t, n);
     pos += n;
   }
-  for (int i = 0; i < 16; i++)
-    for (int j = 0; j < 6; j++)
-      keys[i][j] = out[i * 6 + j];
 }
 
 // ---------------------------------------------------------------------------
 // Serielle Zeile lesen
 // ---------------------------------------------------------------------------
+#ifdef USB_PORT
+static const byte PORT_COUNT = 2;
+#else
+static const byte PORT_COUNT = 1;
+#endif
+static char g_lineBufs[PORT_COUNT][MAX_LINE + 1];
 // Input state per serial port
 struct SerialIn {
   Stream *port;
-  String buf;
+  char *buf;
+  size_t len;
   bool overflow; // drop input until next newline
 };
-static SerialIn g_inputs[] = {
-  {&UART_PORT, String(), false},
+static SerialIn g_inputs[PORT_COUNT] = {
+  {&UART_PORT, g_lineBufs[0], 0, false},
 #ifdef USB_PORT
-  {&USB_PORT, String(), false},
+  {&USB_PORT, g_lineBufs[1], 0, false},
 #endif
 };
 static Stream *g_out = &UART_PORT; // reply to the requesting port
+static char *g_line = g_lineBufs[0]; // request, then reply data
+static char *g_reqText = g_lineBufs[0];
+static size_t g_reqLen = 0;
 
-static LineResult readLine(String &out) {
+static bool isSpace(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
+}
+
+static LineResult readLine() {
   for (SerialIn &in : g_inputs) {
     while (in.port->available() > 0) {
       char c = (char)in.port->read();
       if (c == '\n') {
         g_out = in.port;
-        if (in.overflow) { in.overflow = false; in.buf = ""; return LINE_TOO_LONG; }
-        out = in.buf;
-        in.buf = "";
-        out.trim();
-        if (out.length() > 0) return LINE_OK;
-        continue;
+        size_t end = in.len, start = 0;
+        in.len = 0;
+        if (in.overflow) { in.overflow = false; return LINE_TOO_LONG; }
+        // Trimmed like String::trim()
+        while (end > 0 && isSpace(in.buf[end - 1])) end--;
+        while (start < end && isSpace(in.buf[start])) start++;
+        if (start == end) continue;
+        in.buf[end] = '\0';
+        g_line = in.buf;
+        g_reqText = in.buf + start;
+        g_reqLen = end - start;
+        return LINE_OK;
       }
-      if (in.overflow) continue;
-      if (c != '\r') in.buf += c;
-      if (in.buf.length() > MAX_LINE) { in.buf = ""; in.overflow = true; }
+      if (in.overflow || c == '\r') continue;
+      if (in.len >= MAX_LINE) { in.len = 0; in.overflow = true; continue; }
+      in.buf[in.len++] = c;
     }
   }
   return LINE_NONE;
+}
+
+// ---------------------------------------------------------------------------
+// JSON request, parsed in place; accepts what firmware 16 accepted
+// ---------------------------------------------------------------------------
+static char *g_jp;  // parse position
+static char *g_je;  // end of input
+
+static void jsonSkipSpace() {
+  while (g_jp < g_je && (*g_jp == ' ' || *g_jp == '\t' || *g_jp == '\n' || *g_jp == '\r')) g_jp++;
+}
+
+static int hexVal(char c);
+
+static bool jsonHex4(uint16_t &v) {
+  v = 0;
+  for (int i = 0; i < 4; i++) {
+    if (g_jp >= g_je) return false;
+    int d = hexVal(*g_jp++);
+    if (d < 0) return false;
+    v = (uint16_t)((v << 4) | d);
+  }
+  return true;
+}
+
+// Quoted string; with keep decoded in place, NUL-terminated
+static bool jsonString(char **out, uint16_t *len, bool keep) {
+  const char quote = *g_jp++;
+  char *start = g_jp, *w = g_jp;
+  uint16_t high = 0; // pending UTF-16 high surrogate
+  while (g_jp < g_je) {
+    char c = *g_jp++;
+    if (c == quote) {
+      if (keep) { *w = '\0'; *out = start; *len = (uint16_t)(w - start); }
+      return true;
+    }
+    if (c == '\0') return false;
+    if (c != '\\') { if (keep) *w++ = c; continue; }
+    if (g_jp >= g_je) return false;
+    c = *g_jp++;
+    if (c == 'u') {
+      uint16_t u;
+      if (!jsonHex4(u)) return false;
+      uint32_t cp = u;
+      if (u >= 0xD800 && u < 0xDC00) { high = u; continue; }
+      if (u >= 0xDC00 && u < 0xE000) {
+        if (!high) continue;
+        cp = 0x10000 + (((uint32_t)high - 0xD800) << 10) + (u - 0xDC00);
+      }
+      high = 0;
+      if (!keep) continue;
+      if (cp < 0x80) { *w++ = (char)cp; }
+      else if (cp < 0x800) { *w++ = (char)(0xC0 | (cp >> 6)); *w++ = (char)(0x80 | (cp & 0x3F)); }
+      else if (cp < 0x10000) {
+        *w++ = (char)(0xE0 | (cp >> 12)); *w++ = (char)(0x80 | ((cp >> 6) & 0x3F));
+        *w++ = (char)(0x80 | (cp & 0x3F));
+      } else {
+        *w++ = (char)(0xF0 | (cp >> 18)); *w++ = (char)(0x80 | ((cp >> 12) & 0x3F));
+        *w++ = (char)(0x80 | ((cp >> 6) & 0x3F)); *w++ = (char)(0x80 | (cp & 0x3F));
+      }
+      continue;
+    }
+    // RFC 8259 escapes plus \'
+    static const char ESC[] = "//''\"\"\\\\b\bf\fn\nr\rt\t";
+    const char *e = ESC;
+    while (*e && *e != c) e += 2;
+    if (!*e) return false;
+    if (keep) *w++ = e[1];
+  }
+  return false;
+}
+
+static bool jsonKeyword(const char *word) {
+  size_t n = strlen(word);
+  if ((size_t)(g_je - g_jp) < n || memcmp(g_jp, word, n) != 0) return false;
+  g_jp += n;
+  return true;
+}
+
+// Number; integer only without fraction or exponent
+static bool jsonNumber(JVal *v) {
+  char *s = g_jp;
+  while (g_jp < g_je && (isdigit((unsigned char)*g_jp) || *g_jp == '-' || *g_jp == '+'
+                         || *g_jp == '.' || *g_jp == 'e' || *g_jp == 'E'))
+    g_jp++;
+  char *p = s;
+  bool neg = false;
+  if (p < g_jp && (*p == '-' || *p == '+')) neg = *p++ == '-';
+  int64_t mag = 0;
+  bool digits = false, big = false, integer = true;
+  while (p < g_jp && isdigit((unsigned char)*p)) {
+    digits = true;
+    if (mag <= 2147483648LL) mag = mag * 10 + (*p - '0');
+    else big = true;
+    p++;
+  }
+  if (p < g_jp && *p == '.') {
+    integer = false;
+    p++;
+    while (p < g_jp && isdigit((unsigned char)*p)) { digits = true; p++; }
+  }
+  if (!digits) return false;
+  if (p < g_jp && (*p == 'e' || *p == 'E')) {
+    integer = false;
+    p++;
+    if (p < g_jp && (*p == '-' || *p == '+')) p++;
+    if (p >= g_jp || !isdigit((unsigned char)*p)) return false;
+    while (p < g_jp && isdigit((unsigned char)*p)) p++;
+  }
+  if (p != g_jp) return false;
+  if (!v) return true;
+  int64_t val = neg ? -mag : mag;
+  if (integer && !big && val >= INT32_MIN && val <= INT32_MAX) {
+    v->t = JT_INT;
+    v->i = (int32_t)val;
+  } else {
+    v->t = JT_NUM;
+  }
+  return true;
+}
+
+static JVal *jsonMember(const char *key, uint16_t len) {
+  for (byte k = 0; k < RK_N; k++)
+    if (strlen(REQ_KEYS[k]) == len && memcmp(REQ_KEYS[k], key, len) == 0) return &g_req[k];
+  return nullptr;
+}
+
+static bool isKeyChar(char c) {
+  return (c >= '0' && c <= '9') || (c >= '_' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+// One value; containers deeper than JSON_MAX_DEPTH fail
+static bool jsonValue(JVal *v, uint8_t depth) {
+  jsonSkipSpace();
+  if (g_jp >= g_je) return false;
+  const char c = *g_jp;
+  if (c == '{' || c == '[') {
+    if (depth >= JSON_MAX_DEPTH) return false;
+    char *start = g_jp++;
+    const char close = (c == '{') ? '}' : ']';
+    jsonSkipSpace();
+    if (g_jp < g_je && *g_jp == close) {
+      g_jp++;
+    } else {
+      for (;;) {
+        JVal *target = nullptr;
+        if (c == '{') {
+          jsonSkipSpace();
+          if (g_jp >= g_je) return false;
+          char *key = g_jp;
+          uint16_t keyLen = 0;
+          if (*g_jp == '"' || *g_jp == '\'') {
+            if (!jsonString(&key, &keyLen, depth == 0)) return false;
+          } else {
+            while (g_jp < g_je && isKeyChar(*g_jp)) g_jp++;
+            keyLen = (uint16_t)(g_jp - key);
+            if (keyLen == 0) return false;
+          }
+          jsonSkipSpace();
+          if (g_jp >= g_je || *g_jp++ != ':') return false;
+          // Members of the request object; the last one wins
+          if (depth == 0) target = jsonMember(key, keyLen);
+        }
+        if (!jsonValue(target, depth + 1)) return false;
+        jsonSkipSpace();
+        if (g_jp >= g_je) return false;
+        const char d = *g_jp++;
+        if (d == close) break;
+        if (d != ',') return false;
+      }
+    }
+    if (v) { v->p = start; v->n = (uint16_t)(g_jp - start); v->t = (c == '{') ? JT_OBJ : JT_ARR; }
+    return true;
+  }
+  if (c == '"' || c == '\'') {
+    char *s = nullptr; uint16_t n = 0;
+    if (!jsonString(&s, &n, v != nullptr)) return false;
+    if (v) { v->p = s; v->n = n; v->t = JT_STR; }
+    return true;
+  }
+  uint8_t t = JT_NONE;
+  if (c == 't') { if (!jsonKeyword("true")) return false; t = JT_TRUE; }
+  else if (c == 'f') { if (!jsonKeyword("false")) return false; t = JT_FALSE; }
+  else if (c == 'n') { if (!jsonKeyword("null")) return false; t = JT_NULL; }
+  else return jsonNumber(v);
+  if (v) v->t = t;
+  return true;
+}
+
+// Text after the object is ignored (firmware 16)
+static bool parseRequest() {
+  memset(g_req, 0, sizeof(g_req));
+  g_jp = g_reqText;
+  g_je = g_reqText + g_reqLen;
+  jsonSkipSpace();
+  if (g_jp >= g_je || *g_jp != '{') return false;
+  return jsonValue(nullptr, 0);
+}
+
+static bool reqIsNull(ReqKey k) { return g_req[k].t == JT_NONE || g_req[k].t == JT_NULL; }
+static bool reqIsInt(ReqKey k) { return g_req[k].t == JT_INT; }
+static bool reqIsBool(ReqKey k) { return g_req[k].t == JT_TRUE || g_req[k].t == JT_FALSE; }
+static int32_t reqInt(ReqKey k, int32_t def) { return reqIsInt(k) ? g_req[k].i : def; }
+static bool reqBool(ReqKey k, bool def) { return reqIsBool(k) ? g_req[k].t == JT_TRUE : def; }
+static const char *reqStr(ReqKey k) { return g_req[k].t == JT_STR ? g_req[k].p : ""; }
+
+// ---------------------------------------------------------------------------
+// JSON reply, written directly to the requesting port
+// ---------------------------------------------------------------------------
+static uint8_t g_jDepth = 0;
+static uint16_t g_jFirst = 0; // bit per level: nothing written yet
+static const char HEX_DIGITS[] = "0123456789ABCDEF";
+
+static void jSep() {
+  uint16_t bit = 1u << g_jDepth;
+  if (g_jFirst & bit) g_jFirst &= ~bit;
+  else g_out->write(',');
+}
+
+static void jOpen(char c) { g_out->write(c); g_jDepth++; g_jFirst |= 1u << g_jDepth; }
+static void jClose(char c) { g_jDepth--; g_out->write(c); }
+
+// Escapes as firmware 16; other controls as \u00XX
+static void jQuote(const char *s) {
+  g_out->write('"');
+  for (; *s; s++) {
+    const char c = *s;
+    const char *esc = strchr("\"\\\b\f\n\r\t", c);
+    if (c != '\0' && esc) {
+      static const char LETTERS[] = "\"\\bfnrt";
+      g_out->write('\\');
+      g_out->write(LETTERS[esc - "\"\\\b\f\n\r\t"]);
+    } else if ((unsigned char)c < 0x20) {
+      g_out->print(F("\\u00"));
+      g_out->write(HEX_DIGITS[(c >> 4) & 0x0F]);
+      g_out->write(HEX_DIGITS[c & 0x0F]);
+    } else {
+      g_out->write(c);
+    }
+  }
+  g_out->write('"');
+}
+
+static void hexOut(const byte *data, size_t len) {
+  for (size_t i = 0; i < len; i++) {
+    char pair[2] = { HEX_DIGITS[data[i] >> 4], HEX_DIGITS[data[i] & 0x0F] };
+    g_out->write(pair, 2);
+  }
+}
+
+static void jKey(const char *k) { jSep(); jQuote(k); g_out->write(':'); }
+static void jStr(const char *k, const char *v) { jKey(k); jQuote(v); }
+static void jInt(const char *k, long v) { jKey(k); g_out->print(v); }
+static void jBool(const char *k, bool v) { jKey(k); g_out->print(v ? F("true") : F("false")); }
+static void jHex(const char *k, const byte *d, size_t n) { jKey(k); g_out->write('"'); hexOut(d, n); g_out->write('"'); }
+static void jArr(const char *k) { jKey(k); jOpen('['); }
+static void jItem(const char *v) { jSep(); jQuote(v); }
+static void jItemHex(const byte *d, size_t n) { jSep(); g_out->write('"'); hexOut(d, n); g_out->write('"'); }
+
+static void jBegin(const char *status) {
+  g_jDepth = 0;
+  g_jFirst = 0;
+  jOpen('{');
+  jStr(SP_KEY_STATUS, status);
+}
+
+// Replies and events echo the request
+static void jEnd() {
+  if (g_inRequest) {
+    if (g_reqCmd[0] != '\0') jStr(SP_KEY_CMD, g_reqCmd);
+    if (g_reqId > 0) jInt(SP_KEY_ID, g_reqId);
+  }
+  jClose('}');
+  g_out->println();
 }
 
 // ---------------------------------------------------------------------------
@@ -382,30 +704,20 @@ static int hexVal(char c) {
   return -1;
 }
 
-static String uidToHex() {
-  String s;
+static void jUid(const MFRC522::Uid &uid) { jHex(SP_KEY_UID, uid.uidByte, uid.size); }
+
+// Case-insensitive compare with the tag UID
+static bool uidMatches(const char *hex) {
+  if (strlen(hex) != (size_t)mfrc522.uid.size * 2) return false;
   for (byte i = 0; i < mfrc522.uid.size; i++) {
-    if (mfrc522.uid.uidByte[i] < 0x10) s += '0';
-    s += String(mfrc522.uid.uidByte[i], HEX);
+    int hi = hexVal(hex[2 * i]), lo = hexVal(hex[2 * i + 1]);
+    if (hi < 0 || lo < 0 || ((hi << 4) | lo) != mfrc522.uid.uidByte[i]) return false;
   }
-  s.toUpperCase();
-  return s;
+  return true;
 }
 
-static String keyToHex(const MFRC522::MIFARE_Key &k) {
-  String s;
-  for (byte i = 0; i < 6; i++) {
-    if (k.keyByte[i] < 0x10) s += '0';
-    s += String(k.keyByte[i], HEX);
-  }
-  s.toUpperCase();
-  return s;
-}
-
-static String foundKeyToHex() { return keyToHex(g_foundKey); }
-
-static const char *tagTypeName() {
-  MFRC522::PICC_Type t = mfrc522.PICC_GetType(mfrc522.uid.sak);
+static const char *typeName(byte sak) {
+  MFRC522::PICC_Type t = mfrc522.PICC_GetType(sak);
   switch (t) {
     case MFRC522::PICC_TYPE_MIFARE_MINI: return "MIFARE_MINI";
     case MFRC522::PICC_TYPE_MIFARE_1K:   return "MIFARE_1K";
@@ -414,6 +726,8 @@ static const char *tagTypeName() {
     default: return "UNKNOWN";
   }
 }
+
+static const char *tagTypeName() { return typeName(mfrc522.uid.sak); }
 
 static bool isMifareClassic() {
   MFRC522::PICC_Type t = mfrc522.PICC_GetType(mfrc522.uid.sak);
@@ -466,83 +780,102 @@ static byte sectorOf(byte blockAddr) {
   return (blockAddr < 128) ? (blockAddr / 4) : (32 + (blockAddr - 128) / 16);
 }
 
-static void sendJson(JsonDocument &doc) {
-  // Replies and events echo the request
-  if (g_inRequest) {
-    if (g_reqCmd[0] != '\0') doc[SP_KEY_CMD] = (const char *)g_reqCmd;
-    if (g_reqId > 0) doc[SP_KEY_ID] = g_reqId;
-  }
-  String out;
-  serializeJson(doc, out);
-  g_out->println(out);
+// Error reply up to the open message text
+static void errorBegin(const char *code) {
+  jBegin(SP_ST_ERROR);
+  jStr(SP_KEY_CODE, code);
+  jKey(SP_KEY_ERROR);
+  g_out->write('"');
 }
 
-static void sendError(const char *code, const char *msg, bool withTag = false) {
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_ERROR;
-  doc[SP_KEY_CODE] = code;
-  doc[SP_KEY_ERROR] = msg;
+static void errorEnd(bool withTag) {
+  g_out->write('"');
   if (withTag) {
-    doc[SP_KEY_UID] = uidToHex();
-    doc[SP_KEY_TYPE] = tagTypeName();
+    jUid(mfrc522.uid);
+    jStr(SP_KEY_TYPE, tagTypeName());
   }
-  sendJson(doc);
+  jEnd();
 }
 
-static void sendError(const char *code, const String &msg, bool withTag = false) {
-  sendError(code, msg.c_str(), withTag);
+static void sendError(const char *code, const __FlashStringHelper *msg, bool withTag = false) {
+  errorBegin(code);
+  g_out->print(msg);
+  errorEnd(withTag);
+}
+
+// Message "<a><n1><b><n2><c>"; parts may be missing
+static void sendErrorNum(const char *code, const __FlashStringHelper *a, long n1,
+                         const __FlashStringHelper *b = nullptr, long n2 = 0,
+                         const __FlashStringHelper *c = nullptr) {
+  errorBegin(code);
+  g_out->print(a);
+  g_out->print(n1);
+  if (b) { g_out->print(b); if (c) { g_out->print(n2); g_out->print(c); } }
+  errorEnd(false);
+}
+
+static void sendErrorAt(const char *code, const __FlashStringHelper *msg, int block) {
+  errorBegin(code);
+  g_out->print(msg);
+  g_out->write('"');
+  jInt(SP_KEY_BLOCK, block);
+  jEnd();
 }
 
 static void sendProgress(int done, int total) {
   if (!g_progressOn) return;
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_EVENT;
-  doc[SP_KEY_EVENT] = SP_EV_PROGRESS;
-  doc[SP_KEY_DONE] = done;
-  doc[SP_KEY_TOTAL] = total;
-  sendJson(doc);
+  jBegin(SP_ST_EVENT);
+  jStr(SP_KEY_EVENT, SP_EV_PROGRESS);
+  jInt(SP_KEY_DONE, done);
+  jInt(SP_KEY_TOTAL, total);
+  jEnd();
 }
 
-static String bytesToHex(const byte *data, size_t len);
-
 // Chip name, e.g. "ESP32-S3"
-static String mcuName() {
+static void mcuName(char out[16]) {
 #if defined(ESP8266)
-  return "ESP8266";
+  strcpy(out, "ESP8266");
 #elif defined(PICO_RP2350)
-  return "RP2350";
+  strcpy(out, "RP2350");
 #elif defined(ARDUINO_ARCH_RP2040)
-  return "RP2040";
+  strcpy(out, "RP2040");
 #else
-  String s = CONFIG_IDF_TARGET;
-  s.toUpperCase();
-  if (s.length() > 5) s = s.substring(0, 5) + "-" + s.substring(5);
-  return s;
+  size_t n = 0;
+  for (const char *t = CONFIG_IDF_TARGET; *t && n < 14; t++) {
+    if (n == 5) out[n++] = '-';
+    out[n++] = (char)toupper((unsigned char)*t);
+  }
+  out[n] = '\0';
 #endif
 }
 
 // Fields of "ready" and the ping reply
-static void addIdentity(JsonDocument &doc) {
-  doc[SP_KEY_DEVICE] = "OmniSpool-" + mcuName();
-  doc[SP_KEY_FW] = FW_VERSION;
-  doc[SP_KEY_PROTO] = SP_PROTOCOL_VERSION;
-  doc[SP_KEY_MCU] = mcuName();
-  JsonArray cmds = doc[SP_KEY_CMDS].to<JsonArray>();
-  for (const char *c : SUPPORTED_CMDS) cmds.add(c);
-  JsonObject reader = doc[SP_KEY_READERS].to<JsonArray>().add<JsonObject>();
-  reader[SP_KEY_CHIP] = "MFRC522";
+static void addIdentity() {
+  char mcu[16];
+  mcuName(mcu);
+  jKey(SP_KEY_DEVICE);
+  g_out->print(F("\"OmniSpool-"));
+  g_out->print(mcu);
+  g_out->write('"');
+  jInt(SP_KEY_FW, FW_VERSION);
+  jInt(SP_KEY_PROTO, SP_PROTOCOL_VERSION);
+  jStr(SP_KEY_MCU, mcu);
+  jArr(SP_KEY_CMDS);
+  for (const char *c : SUPPORTED_CMDS) jItem(c);
+  jClose(']');
+  jArr(SP_KEY_READERS);
+  jSep(); jOpen('{');
+  jStr(SP_KEY_CHIP, "MFRC522");
   byte ver = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
-  reader[SP_KEY_VER] = bytesToHex(&ver, 1);
-  reader[SP_KEY_RF].to<JsonArray>().add(SP_RF_14A);
-  JsonArray raw = reader[SP_KEY_RAW].to<JsonArray>();
-  raw.add(SP_RAW_BITS);
-  raw.add(SP_RAW_NOCRC);
-  doc[SP_KEY_MAXLINE] = MAX_LINE;
-  doc[SP_KEY_ENC].to<JsonArray>().add(SP_ENC_HEX);
-  doc[SP_KEY_EVENTS].to<JsonArray>().add(SP_EV_PROGRESS);
-  JsonArray opts = doc[SP_KEY_OPTS].to<JsonArray>();
-  opts.add(SP_KEY_READER);
-  opts.add(SP_KEY_TIMEOUT);
+  jHex(SP_KEY_VER, &ver, 1);
+  jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
+  jArr(SP_KEY_RAW); jItem(SP_RAW_BITS); jItem(SP_RAW_NOCRC); jClose(']');
+  jClose('}');
+  jClose(']');
+  jInt(SP_KEY_MAXLINE, MAX_LINE);
+  jArr(SP_KEY_ENC); jItem(SP_ENC_HEX); jClose(']');
+  jArr(SP_KEY_EVENTS); jItem(SP_EV_PROGRESS); jClose(']');
+  jArr(SP_KEY_OPTS); jItem(SP_KEY_READER); jItem(SP_KEY_TIMEOUT); jItem(SP_KEY_BLOCK0); jClose(']');
 }
 
 // ---------------------------------------------------------------------------
@@ -642,38 +975,57 @@ static bool probeBlock(byte blockAddr, byte *content, bool *readOk, bool *writeO
   return false;
 }
 
+// Result per sector, kept in the line buffer
+struct ScanEntry {
+  byte key[6];
+  byte flags;
+};
+static const byte SCAN_AUTH = 1, SCAN_KEYB = 2, SCAN_READ = 4, SCAN_WRITE = 8;
+
 static void handleScan() {
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, "No tag detected (timeout)"); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, "Not a MIFARE Classic tag (sector scan)", true); mfrc522.PICC_HaltA(); return; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag (sector scan)"), true); mfrc522.PICC_HaltA(); return; }
 
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_SCAN;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = tagTypeName();
-  JsonArray arr = doc[SP_KEY_SECTORS].to<JsonArray>();
-
+  const MFRC522::Uid uid = mfrc522.uid;
+  ScanEntry *res = (ScanEntry *)g_line;
+  byte n = 0;
   for (byte s = 1; s < sectorCount(); s++) {
     byte block = (s < 32) ? (s * 4) : (128 + (s - 32) * 16);
     byte content[16];
     bool readOk = false, writeOk = false;
     bool authOk = probeBlock(block, content, &readOk, &writeOk);
-    JsonObject o = arr.add<JsonObject>();
-    o[SP_KEY_SECTOR] = s;
-    o[SP_KEY_KEY] = authOk ? foundKeyToHex() : String("-");
-    o[SP_KEY_SLOT] = authOk ? (g_foundKeyIsB ? "B" : "A") : "-";
-    o[SP_KEY_READ] = readOk;
-    o[SP_KEY_WRITE] = writeOk;
+    memcpy(res[n].key, g_foundKey.keyByte, 6);
+    res[n].flags = (authOk ? SCAN_AUTH : 0) | (g_foundKeyIsB ? SCAN_KEYB : 0)
+                 | (readOk ? SCAN_READ : 0) | (writeOk ? SCAN_WRITE : 0);
+    n++;
     sendProgress(s, sectorCount() - 1);
   }
 
   mfrc522.PICC_HaltA();
   resetAuth();
-  sendJson(doc);
+  jBegin(SP_ST_SCAN);
+  jUid(uid);
+  jStr(SP_KEY_TYPE, typeName(uid.sak));
+  jArr(SP_KEY_SECTORS);
+  for (byte i = 0; i < n; i++) {
+    const bool authOk = res[i].flags & SCAN_AUTH;
+    jSep(); jOpen('{');
+    jInt(SP_KEY_SECTOR, i + 1);
+    if (authOk) jHex(SP_KEY_KEY, res[i].key, 6);
+    else jStr(SP_KEY_KEY, "-");
+    jStr(SP_KEY_SLOT, authOk ? ((res[i].flags & SCAN_KEYB) ? "B" : "A") : "-");
+    jBool(SP_KEY_READ, res[i].flags & SCAN_READ);
+    jBool(SP_KEY_WRITE, res[i].flags & SCAN_WRITE);
+    jClose('}');
+  }
+  jClose(']');
+  jEnd();
 }
 
 // ---------------------------------------------------------------------------
 // NTAG213/215/216 (NXP-Datenblatt Rev. 3.2)
 // ---------------------------------------------------------------------------
+// out may be hex itself: byte i overwrites chars i/2
 static bool parseHex(const char *hex, byte *out, size_t len) {
   if (hex == nullptr || strlen(hex) != len * 2) return false;
   for (size_t i = 0; i < len; i++) {
@@ -682,17 +1034,6 @@ static bool parseHex(const char *hex, byte *out, size_t len) {
     out[i] = (byte)((hi << 4) | lo);
   }
   return true;
-}
-
-static String bytesToHex(const byte *data, size_t len) {
-  static const char digits[] = "0123456789ABCDEF";
-  String s;
-  s.reserve(len * 2);
-  for (size_t i = 0; i < len; i++) {
-    s += digits[data[i] >> 4];
-    s += digits[data[i] & 0x0F];
-  }
-  return s;
 }
 
 // Befehl mit CRC senden, Antwort ohne CRC liefern
@@ -740,179 +1081,183 @@ static bool ntagWritePage(byte page, const byte *data) {
   return mfrc522.MIFARE_Ultralight_Write(page, buf, 4) == MFRC522::STATUS_OK;
 }
 
-static const NtagModel *ntagFail(const char *code, const char *msg, bool withTag = false) {
+static const NtagModel *ntagFail(const char *code, const __FlashStringHelper *msg, bool withTag = false) {
   sendError(code, msg, withTag);
   mfrc522.PICC_HaltA();
   return nullptr;
 }
 
-static void ntagFail(const char *code, const String &msg) { ntagFail(code, msg.c_str()); }
-
 // Gemeinsamer Start: Tag, Modell, UID-Abgleich, Passwort
-static const NtagModel *ntagBegin(JsonDocument &req, bool needUid, bool needPwd) {
-  const char *pwdHex = req[SP_KEY_PWD] | "";
-  const char *uid = req[SP_KEY_UID] | "";
+static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
+  const char *pwdHex = reqStr(RK_PWD);
+  const char *uid = reqStr(RK_UID);
   byte pwd[4];
   bool hasPwd = strlen(pwdHex) > 0;
-  if (hasPwd && !parseHex(pwdHex, pwd, 4)) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid password (expected 8 hex characters)"); return nullptr; }
-  if (needPwd && !hasPwd) { sendError(SP_ERR_MISSING_ARGUMENT, "Password required"); return nullptr; }
-  if (needUid && strlen(uid) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, "UID required"); return nullptr; }
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, "No tag detected (timeout)"); return nullptr; }
+  if (hasPwd && !parseHex(pwdHex, pwd, 4)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid password (expected 8 hex characters)")); return nullptr; }
+  if (needPwd && !hasPwd) { sendError(SP_ERR_MISSING_ARGUMENT, F("Password required")); return nullptr; }
+  if (needUid && strlen(uid) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, F("UID required")); return nullptr; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return nullptr; }
 
   const NtagModel *m = nullptr;
   if (mfrc522.PICC_GetType(mfrc522.uid.sak) == MFRC522::PICC_TYPE_MIFARE_UL) m = ntagDetect();
-  if (!m) return ntagFail(SP_ERR_WRONG_TAG, "Not an NTAG213/215/216 tag", true);
-  if (strlen(uid) > 0 && !uidToHex().equalsIgnoreCase(uid)) return ntagFail(SP_ERR_TAG_MISMATCH, "Another tag is on the reader", true);
+  if (!m) return ntagFail(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag"), true);
+  if (strlen(uid) > 0 && !uidMatches(uid)) return ntagFail(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true);
   byte pack[2];
-  if (hasPwd && !ntagAuth(pwd, pack)) return ntagFail(SP_ERR_AUTH_FAILED, "Password authentication failed");
+  if (hasPwd && !ntagAuth(pwd, pack)) return ntagFail(SP_ERR_AUTH_FAILED, F("Password authentication failed"));
   return m;
 }
 
 static void sendNtagOk(const NtagModel *m) {
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = m->name;
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_TYPE, m->name);
+  jEnd();
   mfrc522.PICC_HaltA();
 }
 
-static void handleNtagRead(JsonDocument &req) {
-  const NtagModel *m = ntagBegin(req, false, false);
+static void handleNtagRead() {
+  const NtagModel *m = ntagBegin(false, false);
   if (!m) return;
   byte head[16];   // Seiten 0-3: UID, statische Sperre, CC
   byte cfg[16];    // dynamische Sperre, CFG0, CFG1, PWD
-  static byte user[NTAG_MAX_BYTES];
+  byte *user = (byte *)g_line; // request no longer needed
   int userPages = m->lastUser - 3;
   if (!ntagReadPages(0, 4, head) || !ntagReadPages(4, userPages, user)
       || !ntagReadPages(m->dynLock, 4, cfg)) {
-    ntagFail(SP_ERR_READ_FAILED, "Read failed (tag password-protected for reading?)");
+    ntagFail(SP_ERR_READ_FAILED, F("Read failed (tag password-protected for reading?)"));
     return;
   }
   byte lock[5] = { head[10], head[11], cfg[0], cfg[1], cfg[2] };
 
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_NTAG;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = m->name;
-  doc[SP_KEY_PAGES] = m->cfg0 + 4;
-  doc[SP_KEY_CC] = bytesToHex(head + 12, 4);
-  doc[SP_KEY_LOCK] = bytesToHex(lock, sizeof(lock));
-  doc[SP_KEY_AUTH0] = cfg[7];
-  doc[SP_KEY_ACCESS] = cfg[8];
-  doc[SP_KEY_DATA] = bytesToHex(user, userPages * 4);
-  sendJson(doc);
+  jBegin(SP_ST_NTAG);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_TYPE, m->name);
+  jInt(SP_KEY_PAGES, m->cfg0 + 4);
+  jHex(SP_KEY_CC, head + 12, 4);
+  jHex(SP_KEY_LOCK, lock, sizeof(lock));
+  jInt(SP_KEY_AUTH0, cfg[7]);
+  jInt(SP_KEY_ACCESS, cfg[8]);
+  jHex(SP_KEY_DATA, user, userPages * 4);
+  jEnd();
   mfrc522.PICC_HaltA();
 }
 
 // Schreibt ab Seite 3 (CC) bis zur letzten Nutzerseite, prueft danach
-static void handleNtagWrite(JsonDocument &req) {
-  const char *hex = req[SP_KEY_DATA] | "";
-  int page = req[SP_KEY_PAGE] | -1;
+static void handleNtagWrite() {
+  char *hex = (char *)reqStr(RK_DATA);
+  int page = reqInt(RK_PAGE, -1);
   size_t len = strlen(hex) / 2;
-  static byte data[NTAG_MAX_BYTES];
-  if (len == 0 || len % 4 != 0 || len > sizeof(data) || !parseHex(hex, data, len)) {
-    sendError(SP_ERR_INVALID_ARGUMENT, "Invalid data (hex, multiple of 4 bytes)");
+  byte *data = (byte *)hex; // decoded in place
+  if (len == 0 || len % 4 != 0 || len > (size_t)NTAG_MAX_BYTES || !parseHex(hex, data, len)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, multiple of 4 bytes)"));
     return;
   }
-  const NtagModel *m = ntagBegin(req, false, false);
+  const NtagModel *m = ntagBegin(false, false);
   if (!m) return;
   int pages = len / 4;
   if (page < 3 || page + pages - 1 > m->lastUser) {
-    ntagFail(SP_ERR_INVALID_ARGUMENT, String("Page range outside the user memory of the ") + m->name);
+    errorBegin(SP_ERR_INVALID_ARGUMENT);
+    g_out->print(F("Page range outside the user memory of the "));
+    g_out->print(m->name);
+    errorEnd(false);
+    mfrc522.PICC_HaltA();
     return;
   }
   for (int i = 0; i < pages; i++) {
     if (!ntagWritePage(page + i, data + i * 4)) {
-      ntagFail(SP_ERR_WRITE_FAILED, String("Write failed at page ") + (page + i) + " (write-protected or locked?)");
+      sendErrorNum(SP_ERR_WRITE_FAILED, F("Write failed at page "), page + i, F(" (write-protected or locked?)"));
+      mfrc522.PICC_HaltA();
       return;
     }
   }
   for (int i = 0; i < pages; i += 4) {
     byte back[16];
     int n = (pages - i < 4) ? (pages - i) : 4;
-    if (!ntagReadPages(page + i, n, back)) { ntagFail(SP_ERR_READ_FAILED, "Read-back failed"); return; }
+    if (!ntagReadPages(page + i, n, back)) { ntagFail(SP_ERR_READ_FAILED, F("Read-back failed")); return; }
     for (int j = 0; j < n * 4; j++) {
       byte want = data[i * 4 + j];
       // CC-Bits werden verodert (OTP)
       bool ok = (page + i + j / 4 == 3) ? ((back[j] & want) == want) : (back[j] == want);
-      if (!ok) { ntagFail(SP_ERR_VERIFY_FAILED, String("Verification failed at page ") + (page + i + j / 4)); return; }
+      if (!ok) {
+        sendErrorNum(SP_ERR_VERIFY_FAILED, F("Verification failed at page "), page + i + j / 4);
+        mfrc522.PICC_HaltA();
+        return;
+      }
     }
   }
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = m->name;
-  doc[SP_KEY_BYTES] = (int)len;
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_TYPE, m->name);
+  jInt(SP_KEY_BYTES, (int)len);
+  jEnd();
   mfrc522.PICC_HaltA();
 }
 
 // PWD und PACK zuerst, AUTH0 zuletzt (Datenblatt 8.8)
-static void handleNtagProtect(JsonDocument &req) {
+static void handleNtagProtect() {
   byte newPwd[4], pack[2];
-  int auth0 = req[SP_KEY_AUTH0] | -1;
-  if (!parseHex(req[SP_KEY_NEWPWD] | "", newPwd, 4) || !parseHex(req[SP_KEY_PACK] | "", pack, 2)
+  int auth0 = reqInt(RK_AUTH0, -1);
+  if (!parseHex(reqStr(RK_NEWPWD), newPwd, 4) || !parseHex(reqStr(RK_PACK), pack, 2)
       || auth0 < 0 || auth0 > 255) {
-    sendError(SP_ERR_INVALID_ARGUMENT, "Invalid newpwd, pack or auth0");
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid newpwd, pack or auth0"));
     return;
   }
-  const NtagModel *m = ntagBegin(req, false, false);
+  const NtagModel *m = ntagBegin(false, false);
   if (!m) return;
   byte cfg[8]; // CFG0, CFG1
-  if (!ntagReadPages(m->cfg0, 2, cfg)) { ntagFail(SP_ERR_READ_FAILED, "Reading the configuration failed"); return; }
-  if (cfg[4] & NTAG_ACCESS_CFGLCK) { ntagFail(SP_ERR_LOCKED, "Configuration is permanently locked (CFGLCK)"); return; }
+  if (!ntagReadPages(m->cfg0, 2, cfg)) { ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed")); return; }
+  if (cfg[4] & NTAG_ACCESS_CFGLCK) { ntagFail(SP_ERR_LOCKED, F("Configuration is permanently locked (CFGLCK)")); return; }
 
   byte packPage[4] = { pack[0], pack[1], 0, 0 };
   byte cfg1[4] = { (byte)(cfg[4] & ~NTAG_ACCESS_PROT), 0, 0, 0 };
   byte cfg0[4] = { cfg[0], 0, cfg[2], (byte)auth0 };
   if (!ntagWritePage(m->cfg0 + 2, newPwd) || !ntagWritePage(m->cfg0 + 3, packPage)
       || !ntagWritePage(m->cfg0 + 1, cfg1) || !ntagWritePage(m->cfg0, cfg0)) {
-    ntagFail(SP_ERR_WRITE_FAILED, "Writing the configuration failed (wrong password?)");
+    ntagFail(SP_ERR_WRITE_FAILED, F("Writing the configuration failed (wrong password?)"));
     return;
   }
   // Pruefen: neu anwaehlen, Passwort und PACK testen
   byte answer[2];
   if (!reselectCard() || !ntagAuth(newPwd, answer) || answer[0] != pack[0] || answer[1] != pack[1]) {
-    ntagFail(SP_ERR_VERIFY_FAILED, "Verification of the new password failed");
+    ntagFail(SP_ERR_VERIFY_FAILED, F("Verification of the new password failed"));
     return;
   }
   sendNtagOk(m);
 }
 
-static void handleNtagUnprotect(JsonDocument &req) {
-  const NtagModel *m = ntagBegin(req, false, true);
+static void handleNtagUnprotect() {
+  const NtagModel *m = ntagBegin(false, true);
   if (!m) return;
   byte cfg[4];
-  if (!ntagReadPages(m->cfg0, 1, cfg)) { ntagFail(SP_ERR_READ_FAILED, "Reading the configuration failed"); return; }
+  if (!ntagReadPages(m->cfg0, 1, cfg)) { ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed")); return; }
   byte cfg0[4] = { cfg[0], 0, cfg[2], 0xFF };
   if (!ntagWritePage(m->cfg0, cfg0)) {
-    ntagFail(SP_ERR_WRITE_FAILED, "Writing the configuration failed (configuration locked?)");
+    ntagFail(SP_ERR_WRITE_FAILED, F("Writing the configuration failed (configuration locked?)"));
     return;
   }
   sendNtagOk(m);
 }
 
 // Dauerhaft: CC schreibgeschuetzt, Sperrbits, CFGLCK
-static void handleNtagLock(JsonDocument &req) {
-  const NtagModel *m = ntagBegin(req, true, false);
+static void handleNtagLock() {
+  const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
   byte cfg[8];
-  if (!ntagReadPages(m->cfg0, 2, cfg)) { ntagFail(SP_ERR_READ_FAILED, "Reading the configuration failed"); return; }
+  if (!ntagReadPages(m->cfg0, 2, cfg)) { ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed")); return; }
   static const byte ccReadOnly[4] = { 0, 0, 0, 0x0F };
   static const byte staticLock[4] = { 0, 0, 0xFF, 0xFF };
   byte dynLock[4] = { m->dynBits[0], m->dynBits[1], m->dynBits[2], 0 };
   byte cfg1[4] = { (byte)(cfg[4] | NTAG_ACCESS_CFGLCK), 0, 0, 0 };
   if (!ntagWritePage(3, ccReadOnly) || !ntagWritePage(m->dynLock, dynLock)
       || !ntagWritePage(m->cfg0 + 1, cfg1) || !ntagWritePage(2, staticLock)) {
-    ntagFail(SP_ERR_WRITE_FAILED, "Locking failed (password protected?)");
+    ntagFail(SP_ERR_WRITE_FAILED, F("Locking failed (password protected?)"));
     return;
   }
   byte head[16], dyn[4];
   if (!ntagReadPages(0, 4, head) || !ntagReadPages(m->dynLock, 1, dyn)
       || head[10] != 0xFF || head[11] != 0xFF || (head[15] & 0x0F) != 0x0F
       || dyn[0] != m->dynBits[0] || dyn[1] != m->dynBits[1] || dyn[2] != m->dynBits[2]) {
-    ntagFail(SP_ERR_VERIFY_FAILED, "Verification of the lock bits failed");
+    ntagFail(SP_ERR_VERIFY_FAILED, F("Verification of the lock bits failed"));
     return;
   }
   sendNtagOk(m);
@@ -921,7 +1266,8 @@ static void handleNtagLock(JsonDocument &req) {
 // ---------------------------------------------------------------------------
 // Bambu-Lab-Tags
 // ---------------------------------------------------------------------------
-static bool readBambuBlocks(byte keys[16][6], byte dump[64][16], String &err) {
+// Sends the error reply itself
+static bool readBambuBlocks(byte keys[16][6], byte dump[64][16]) {
   for (byte s = 0; s < 16; s++) {
     MFRC522::MIFARE_Key k;
     memcpy(k.keyByte, keys[s], 6);
@@ -930,7 +1276,7 @@ static bool readBambuBlocks(byte keys[16][6], byte dump[64][16], String &err) {
     if (!authed) {
       // Code stays read_failed, PROTOCOL.md compatibility
       resetAuth();
-      err = String("Bambu key not accepted at sector ") + s + " (not an original Bambu tag?)";
+      sendErrorNum(SP_ERR_READ_FAILED, F("Bambu key not accepted at sector "), s, F(" (not an original Bambu tag?)"));
       return false;
     }
     for (byte b = 0; b < 4; b++) {
@@ -944,7 +1290,7 @@ static bool readBambuBlocks(byte keys[16][6], byte dump[64][16], String &err) {
       }
       if (st != MFRC522::STATUS_OK) {
         resetAuth();
-        err = String("Read error at block ") + addr + " (sector " + s + ")";
+        sendErrorNum(SP_ERR_READ_FAILED, F("Read error at block "), addr, F(" (sector "), s, F(")"));
         return false;
       }
       memcpy(dump[addr], buf, 16);
@@ -955,45 +1301,36 @@ static bool readBambuBlocks(byte keys[16][6], byte dump[64][16], String &err) {
   return true;
 }
 
-static void handleBambuKdf(JsonDocument &req) {
-  String uidHex = String((const char *)(req[SP_KEY_UID] | ""));
+static void handleBambuKdf() {
+  const char *uidHex = reqStr(RK_UID);
+  const size_t hexLen = strlen(uidHex);
   byte uid[16];
   // Mehr als 16 Bytes wuerden uid ueberschreiben
-  if (uidHex.length() < 4 || uidHex.length() > 2 * sizeof(uid) || uidHex.length() % 2 != 0) {
-    sendError(SP_ERR_INVALID_ARGUMENT, "Invalid UID");
+  if (hexLen < 4 || hexLen > 2 * sizeof(uid) || hexLen % 2 != 0) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid UID"));
     return;
   }
-  size_t uidLen = uidHex.length() / 2;
-  for (size_t i = 0; i < uidLen; i++) {
-    int hi = hexVal(uidHex[2 * i]), lo = hexVal(uidHex[2 * i + 1]);
-    if (hi < 0 || lo < 0) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid UID"); return; }
-    uid[i] = (byte)((hi << 4) | lo);
-  }
+  size_t uidLen = hexLen / 2;
+  if (!parseHex(uidHex, uid, uidLen)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid UID")); return; }
   byte keys[16][6];
   deriveBambuKeys(uid, uidLen, keys);
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_BAMBU_KDF;
-  doc[SP_KEY_UID] = uidHex;
-  JsonArray arr = doc[SP_KEY_KEYS].to<JsonArray>();
-  for (int i = 0; i < 16; i++) {
-    MFRC522::MIFARE_Key k;
-    memcpy(k.keyByte, keys[i], 6);
-    arr.add(keyToHex(k));
-  }
-  sendJson(doc);
+  jBegin(SP_ST_BAMBU_KDF);
+  jStr(SP_KEY_UID, uidHex);
+  jArr(SP_KEY_KEYS);
+  for (int i = 0; i < 16; i++) jItemHex(keys[i], 6);
+  jClose(']');
+  jEnd();
 }
 
 static void handleBambuRead() {
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, "No tag detected (timeout)"); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, "Not a MIFARE Classic tag", true); mfrc522.PICC_HaltA(); resetAuth(); return; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); resetAuth(); return; }
 
   byte keys[16][6];
   deriveBambuKeys(mfrc522.uid.uidByte, mfrc522.uid.size, keys);
 
-  static byte dump[64][16];
-  String err;
-  if (!readBambuBlocks(keys, dump, err)) {
-    sendError(SP_ERR_READ_FAILED, err);
+  byte (*dump)[16] = (byte (*)[16])g_line;
+  if (!readBambuBlocks(keys, dump)) {
     mfrc522.PICC_HaltA();
     return;
   }
@@ -1001,21 +1338,12 @@ static void handleBambuRead() {
   mfrc522.PICC_HaltA();
   resetAuth();
 
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_BAMBU;
-  doc[SP_KEY_UID] = uidToHex();
-  JsonArray arr = doc[SP_KEY_BLOCKS].to<JsonArray>();
-  for (int i = 0; i < 64; i++) {
-    String hex;
-    hex.reserve(32);
-    for (int j = 0; j < 16; j++) {
-      if (dump[i][j] < 0x10) hex += '0';
-      hex += String(dump[i][j], HEX);
-    }
-    hex.toUpperCase();
-    arr.add(hex);
-  }
-  sendJson(doc);
+  jBegin(SP_ST_BAMBU);
+  jUid(mfrc522.uid);
+  jArr(SP_KEY_BLOCKS);
+  for (int i = 0; i < 64; i++) jItemHex(dump[i], 16);
+  jClose(']');
+  jEnd();
 }
 
 // Schreibt 64 Bloecke (Hex-String, 2048 Zeichen).
@@ -1023,26 +1351,19 @@ static void handleBambuRead() {
 //     Block 0 (UID) zuerst mit Transport-Key schreiben, dann Karte neu
 //     anwaehlen (neue UID!), Keys ableiten und alle Bloecke schreiben.
 //   keepuid=true: nur Datenbloecke; Bambu-Trailer sperren das Schreiben.
-static void handleBambuWrite(JsonDocument &req) {
-  String blocksHex = String((const char *)(req[SP_KEY_BLOCKS] | ""));
-  bool keepUid = req[SP_KEY_KEEPUID] | false;
+static void handleBambuWrite() {
+  const char *blocksHex = reqStr(RK_BLOCKS);
+  bool keepUid = reqBool(RK_KEEPUID, false);
 
-  if (blocksHex.length() != 2048) { sendError(SP_ERR_INVALID_ARGUMENT, "Expected 64 blocks as 2048 hex characters"); return; }
+  if (strlen(blocksHex) != 2048) { sendError(SP_ERR_INVALID_ARGUMENT, F("Expected 64 blocks as 2048 hex characters")); return; }
 
-  static byte dump[64][16];
-  for (int i = 0; i < 64; i++) {
-    for (int j = 0; j < 16; j++) {
-      int hi = hexVal(blocksHex[i * 32 + 2 * j]);
-      int lo = hexVal(blocksHex[i * 32 + 2 * j + 1]);
-      if (hi < 0 || lo < 0) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid hex data"); return; }
-      dump[i][j] = (byte)((hi << 4) | lo);
-    }
-  }
+  byte (*dump)[16] = (byte (*)[16])blocksHex; // decoded in place
+  if (!parseHex(blocksHex, dump[0], 1024)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid hex data")); return; }
 
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, "No tag detected (timeout)"); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, "Not a MIFARE Classic tag", true); mfrc522.PICC_HaltA(); resetAuth(); return; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); resetAuth(); return; }
   if (mfrc522.PICC_GetType(mfrc522.uid.sak) != MFRC522::PICC_TYPE_MIFARE_1K) {
-    sendError(SP_ERR_WRONG_TAG, "A Bambu clone needs a MIFARE Classic 1K tag", true);
+    sendError(SP_ERR_WRONG_TAG, F("A Bambu clone needs a MIFARE Classic 1K tag"), true);
     mfrc522.PICC_HaltA(); resetAuth();
     return;
   }
@@ -1052,17 +1373,17 @@ static void handleBambuWrite(JsonDocument &req) {
     MFRC522::MIFARE_Key transport;
     for (byte i = 0; i < 6; i++) transport.keyByte[i] = 0xFF;
     if (!authWithKey(0, transport) && !(reselectCard() && authWithKey(0, transport))) {
-      sendError(SP_ERR_WRONG_TAG, "Target tag has no transport key - a full clone needs a blank Magic CUID card (Gen 2)", true);
+      sendError(SP_ERR_WRONG_TAG, F("Target tag has no transport key - a full clone needs a blank Magic CUID card (Gen 2)"), true);
       mfrc522.PICC_HaltA(); resetAuth();
       return;
     }
     if (mfrc522.MIFARE_Write(0, dump[0], 16) != MFRC522::STATUS_OK) {
-      sendError(SP_ERR_WRONG_TAG, "Block 0 (UID) could not be written - the target is not a Magic CUID card", true);
+      sendError(SP_ERR_WRONG_TAG, F("Block 0 (UID) could not be written - the target is not a Magic CUID card"), true);
       mfrc522.PICC_HaltA(); resetAuth();
       return;
     }
     resetAuth();
-    if (!reselectCard()) { sendError(SP_ERR_TAG_LOST, "Card not reachable after the UID change"); return; }
+    if (!reselectCard()) { sendError(SP_ERR_TAG_LOST, F("Card not reachable after the UID change")); return; }
   }
 
   // Keys fuer die (ggf. neue) UID ableiten
@@ -1076,7 +1397,7 @@ static void handleBambuWrite(JsonDocument &req) {
 
     // Auth mit Neu-Anwahl nach Fehlversuch
     if (!authClone(first, k)) {
-      sendError(SP_ERR_AUTH_FAILED, String("Authentication failed at sector ") + s);
+      sendErrorNum(SP_ERR_AUTH_FAILED, F("Authentication failed at sector "), s);
       mfrc522.PICC_HaltA(); resetAuth();
       return;
     }
@@ -1092,7 +1413,7 @@ static void handleBambuWrite(JsonDocument &req) {
           st = mfrc522.MIFARE_Write(addr, dump[addr], 16);
       }
       if (st != MFRC522::STATUS_OK) {
-        sendError(SP_ERR_WRITE_FAILED, String("Write error at block ") + addr + " (sector " + s + ")");
+        sendErrorNum(SP_ERR_WRITE_FAILED, F("Write error at block "), addr, F(" (sector "), s, F(")"));
         mfrc522.PICC_HaltA(); resetAuth();
         return;
       }
@@ -1105,25 +1426,15 @@ static void handleBambuWrite(JsonDocument &req) {
   mfrc522.PICC_HaltA();
   resetAuth();
 
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_MODE] = keepUid ? SP_MODE_DATA : SP_MODE_CLONE;
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_MODE, keepUid ? SP_MODE_DATA : SP_MODE_CLONE);
+  jEnd();
 }
 
 // ---------------------------------------------------------------------------
 // Protocol 4: select, mfcread, mfcwrite, raw, field
 // ---------------------------------------------------------------------------
-static void sendErrorAt(const char *code, const String &msg, int block) {
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_ERROR;
-  doc[SP_KEY_CODE] = code;
-  doc[SP_KEY_ERROR] = msg;
-  doc[SP_KEY_BLOCK] = block;
-  sendJson(doc);
-}
-
 // PCD_TransceiveData with own timeout, no CRC check
 static bool rawTransceive(const byte *tx, byte txLen, byte txBits, byte *rx, byte *rxLen,
                           byte *rxBits, uint32_t timeoutMs) {
@@ -1226,48 +1537,48 @@ static void handleSelect() {
     if ((st == MFRC522::STATUS_OK || st == MFRC522::STATUS_COLLISION) && mfrc522.PICC_ReadCardSerial()) { found = true; break; }
     delay(30);
   }
-  if (!found) { sendError(SP_ERR_NO_TAG, "No tag detected (timeout)"); return; }
+  if (!found) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
 
-  MFRC522::Uid uid = mfrc522.uid;
+  const MFRC522::Uid uid = mfrc522.uid;
   bool type2 = (uid.sak & 0x7F) == 0x00;
   bool classic = isMifareClassic();
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  byte atqaMsbFirst[2] = { atqa[1], atqa[0] };
-  doc[SP_KEY_ATQA] = bytesToHex(atqaMsbFirst, 2);
-  doc[SP_KEY_SAK] = bytesToHex(&uid.sak, 1);
-  doc[SP_KEY_TYPE] = tagTypeName();
+  // Results first, the reply comes last
+  byte getver[8];
+  bool hasGetver = false;
   if (type2) {
-    byte cmd = NTAG_GET_VERSION, v[8];
-    if (ntagTransceive(&cmd, 1, v, sizeof(v))) doc[SP_KEY_GETVER] = bytesToHex(v, sizeof(v));
+    byte cmd = NTAG_GET_VERSION;
+    hasGetver = ntagTransceive(&cmd, 1, getver, sizeof(getver));
   }
-  JsonArray magic = doc[SP_KEY_MAGIC].to<JsonArray>();
+  const char *magic[9];
+  byte magicCount = 0;
   byte rx[24];
+  byte ats[24];
+  int atsLen = 0;
 
   // Gen1 backdoor, without select
   fieldReset();
   if (probeAck(0x40, 7)) {
-    magic.add(probeAck(0x43, 0) ? SP_MAGIC_GEN1A : SP_MAGIC_GEN1B);
+    magic[magicCount++] = probeAck(0x43, 0) ? SP_MAGIC_GEN1A : SP_MAGIC_GEN1B;
     static const byte readCfg[] = { 0xE0, 0x00 };
-    if (probeFrame(readCfg, 2, rx, sizeof(rx)) > 1) magic.add(SP_MAGIC_USCUID);
+    if (probeFrame(readCfg, 2, rx, sizeof(rx)) > 1) magic[magicCount++] = SP_MAGIC_USCUID;
   }
   // Gen4 GTU: CC instead of C6
   fieldReset();
   if (selectCard()) {
     static const byte gtuVersion[] = { 0xCF, 0x00, 0x00, 0x00, 0x00, 0xCC };
-    if (probeFrame(gtuVersion, sizeof(gtuVersion), rx, sizeof(rx)) >= 1) magic.add(SP_MAGIC_GEN4GTU);
+    if (probeFrame(gtuVersion, sizeof(gtuVersion), rx, sizeof(rx)) >= 1) magic[magicCount++] = SP_MAGIC_GEN4GTU;
   }
   // RATS: write-once UID and known Gen 2 ATS
   bool gen2 = false;
   fieldReset();
   if (selectCard()) {
     static const byte unfused[] = { 0xAA, 0x55, 0xC3, 0x96 };
-    if (mfrc522.uid.size == 4 && memcmp(mfrc522.uid.uidByte, unfused, 4) == 0) magic.add(SP_MAGIC_FUID);
+    if (mfrc522.uid.size == 4 && memcmp(mfrc522.uid.uidByte, unfused, 4) == 0) magic[magicCount++] = SP_MAGIC_FUID;
     static const byte rats[] = { 0xE0, 0x50 };
     int n = probeFrame(rats, 2, rx, sizeof(rx));
     if (n > 0) {
-      doc[SP_KEY_ATS] = bytesToHex(rx, n);
+      memcpy(ats, rx, n);
+      atsLen = n;
       for (const KnownAts &k : GEN2_ATS)
         if (n >= k.len && memcmp(rx, k.ats, k.len) == 0) gen2 = true;
     }
@@ -1275,12 +1586,12 @@ static void handleSelect() {
   if (type2) {
     fieldReset();
     static const byte readF0[] = { 0x30, 0xF0 };
-    if (selectCard() && probeFrame(readF0, 2, rx, sizeof(rx)) == 16) magic.add(SP_MAGIC_NTAG21X);
+    if (selectCard() && probeFrame(readF0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_NTAG21X;
   }
   if (classic) {
     static const byte read0[] = { 0x30, 0x00 };
     fieldReset();
-    if (selectCard() && probeFrame(read0, 2, rx, sizeof(rx)) == 16) magic.add(SP_MAGIC_GEN3);
+    if (selectCard() && probeFrame(read0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_GEN3;
     static const byte gdmAuth[] = { 0x80, 0x00 };
     fieldReset();
     if (selectCard()) {
@@ -1288,7 +1599,7 @@ static void handleSelect() {
       byte tx[4] = { gdmAuth[0], gdmAuth[1], 0, 0 };
       if (mfrc522.PCD_CalculateCRC(tx, 2, tx + 2) == MFRC522::STATUS_OK
           && rawTransceive(tx, 4, 0, nonce, &len, &bits, PROBE_MS) && len == 4)
-        magic.add(SP_MAGIC_GDM);
+        magic[magicCount++] = SP_MAGIC_GDM;
     }
     // CUID: half WRITE on block 0, field off
     if (!gen2) {
@@ -1305,10 +1616,22 @@ static void handleSelect() {
       }
     }
   }
-  if (gen2) magic.add(SP_MAGIC_GEN2);
+  if (gen2) magic[magicCount++] = SP_MAGIC_GEN2;
   resetAuth();
   fieldReset();
-  sendJson(doc);
+
+  jBegin(SP_ST_OK);
+  jUid(uid);
+  byte atqaMsbFirst[2] = { atqa[1], atqa[0] };
+  jHex(SP_KEY_ATQA, atqaMsbFirst, 2);
+  jHex(SP_KEY_SAK, &uid.sak, 1);
+  jStr(SP_KEY_TYPE, typeName(uid.sak));
+  if (hasGetver) jHex(SP_KEY_GETVER, getver, sizeof(getver));
+  jArr(SP_KEY_MAGIC);
+  for (byte i = 0; i < magicCount; i++) jItem(magic[i]);
+  jClose(']');
+  if (atsLen > 0) jHex(SP_KEY_ATS, ats, atsLen);
+  jEnd();
 }
 
 static int mfcBlockCount() {
@@ -1328,22 +1651,20 @@ static bool accessBitsValid(const byte *trailer) {
 }
 
 // Checks arguments, tag, range; false after error
-static bool mfcBegin(JsonDocument &req, MfcRequest &r, int count) {
-  const char *keyHex = req[SP_KEY_KEY] | "";
-  const char *uid = req[SP_KEY_UID] | "";
-  JsonVariant block = req[SP_KEY_BLOCK];
-  if (strlen(keyHex) == 0 || block.isNull()) { sendError(SP_ERR_MISSING_ARGUMENT, "block and key required"); return false; }
-  if (!parseHex(keyHex, r.key.keyByte, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid key (expected 12 hex characters)"); return false; }
-  if (!block.is<int32_t>() || block.as<int32_t>() < 0 || block.as<int32_t>() > 255) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid block (0-255)"); return false; }
-  JsonVariant keyB = req[SP_KEY_KEYB];
-  if (!keyB.isNull() && !keyB.is<bool>()) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid keyb (expected true or false)"); return false; }
-  r.keyB = keyB | false;
-  r.block = block.as<int32_t>();
+static bool mfcBegin(MfcRequest &r, int count) {
+  const char *keyHex = reqStr(RK_KEY);
+  const char *uid = reqStr(RK_UID);
+  if (strlen(keyHex) == 0 || reqIsNull(RK_BLOCK)) { sendError(SP_ERR_MISSING_ARGUMENT, F("block and key required")); return false; }
+  if (!parseHex(keyHex, r.key.keyByte, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
+  if (!reqIsInt(RK_BLOCK) || g_req[RK_BLOCK].i < 0 || g_req[RK_BLOCK].i > 255) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid block (0-255)")); return false; }
+  if (!reqIsNull(RK_KEYB) && !reqIsBool(RK_KEYB)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keyb (expected true or false)")); return false; }
+  r.keyB = reqBool(RK_KEYB, false);
+  r.block = g_req[RK_BLOCK].i;
   r.count = count;
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, "No tag detected (timeout)"); return false; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, "Not a MIFARE Classic tag", true); mfrc522.PICC_HaltA(); return false; }
-  if (strlen(uid) > 0 && !uidToHex().equalsIgnoreCase(uid)) { sendError(SP_ERR_TAG_MISMATCH, "Another tag is on the reader", true); mfrc522.PICC_HaltA(); return false; }
-  if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, "Block range outside the tag", true); mfrc522.PICC_HaltA(); return false; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return false; }
+  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); return false; }
+  if (strlen(uid) > 0 && !uidMatches(uid)) { sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true); mfrc522.PICC_HaltA(); return false; }
+  if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); mfrc522.PICC_HaltA(); return false; }
   resetAuth();
   return true;
 }
@@ -1357,28 +1678,27 @@ static int sectorsIn(int block, int count) {
   return sectorOf(block + count - 1) - sectorOf(block) + 1;
 }
 
-static void handleMfcRead(JsonDocument &req) {
-  JsonVariant countVar = req[SP_KEY_COUNT];
-  if (countVar.isNull()) { sendError(SP_ERR_MISSING_ARGUMENT, "count required"); return; }
-  int count = countVar.is<int32_t>() ? countVar.as<int32_t>() : -1;
-  if (count < 1 || count > MFC_MAX_BLOCKS) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid count (1-64)"); return; }
+static void handleMfcRead() {
+  if (reqIsNull(RK_COUNT)) { sendError(SP_ERR_MISSING_ARGUMENT, F("count required")); return; }
+  int count = reqInt(RK_COUNT, -1);
+  if (count < 1 || count > MFC_MAX_BLOCKS) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid count (1-64)")); return; }
   MfcRequest r;
-  if (!mfcBegin(req, r, count)) return;
-  static byte out[MFC_MAX_BLOCKS * 16];
+  if (!mfcBegin(r, count)) return;
+  byte *out = (byte *)g_line; // request no longer needed
   int total = sectorsIn(r.block, r.count), done = 0;
   for (int i = 0; i < r.count; i++) {
     int b = r.block + i;
     if (i == 0 || sectorOf(b) != sectorOf(b - 1)) {
       if (i > 0) sendProgress(++done, total);
       resetAuth();
-      if (!mfcAuth(r, b)) { sendErrorAt(SP_ERR_AUTH_FAILED, "Authentication failed", b); mfrc522.PICC_HaltA(); return; }
+      if (!mfcAuth(r, b)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); mfrc522.PICC_HaltA(); return; }
     }
     byte buf[18]; byte size = sizeof(buf);
     if (mfrc522.MIFARE_Read(b, buf, &size) != MFRC522::STATUS_OK) {
       resetAuth();
       size = sizeof(buf);
       if (!mfcAuth(r, b) || mfrc522.MIFARE_Read(b, buf, &size) != MFRC522::STATUS_OK) {
-        sendErrorAt(SP_ERR_READ_FAILED, "Read failed", b);
+        sendErrorAt(SP_ERR_READ_FAILED, F("Read failed"), b);
         resetAuth(); mfrc522.PICC_HaltA();
         return;
       }
@@ -1388,61 +1708,72 @@ static void handleMfcRead(JsonDocument &req) {
   if (total > 1) sendProgress(total, total);
   resetAuth();
   mfrc522.PICC_HaltA();
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = tagTypeName();
-  doc[SP_KEY_BLOCK] = r.block;
-  doc[SP_KEY_DATA] = bytesToHex(out, r.count * 16);
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_TYPE, tagTypeName());
+  jInt(SP_KEY_BLOCK, r.block);
+  jHex(SP_KEY_DATA, out, r.count * 16);
+  jEnd();
 }
 
 // Half WRITE: ACK means writable, never sends data
-static void handleMfcWProbe(JsonDocument &req) {
+static void handleMfcWProbe() {
   MfcRequest r;
-  if (!mfcBegin(req, r, 1)) return;
-  if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, "Authentication failed", r.block); mfrc522.PICC_HaltA(); return; }
+  if (!mfcBegin(r, 1)) return;
+  if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); mfrc522.PICC_HaltA(); return; }
   byte cmd[2] = { 0xA0, (byte)r.block };
   MFRC522::StatusCode st = mfrc522.PCD_MIFARE_Transceive(cmd, 2, false);
   mfrc522.PCD_AntennaOff(); // no data part is ever sent
   resetAuth();
   fieldReset();
   if (st != MFRC522::STATUS_OK && st != MFRC522::STATUS_MIFARE_NACK) {
-    sendErrorAt(SP_ERR_TAG_LOST, "No valid answer to the write probe", r.block);
+    sendErrorAt(SP_ERR_TAG_LOST, F("No valid answer to the write probe"), r.block);
     return;
   }
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = tagTypeName();
-  doc[SP_KEY_BLOCK] = r.block;
-  doc[SP_KEY_WRITABLE] = (st == MFRC522::STATUS_OK);
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_TYPE, tagTypeName());
+  jInt(SP_KEY_BLOCK, r.block);
+  jBool(SP_KEY_WRITABLE, st == MFRC522::STATUS_OK);
+  jEnd();
 }
 
 // Per sector: data blocks, read-back, then trailer
-static void handleMfcWrite(JsonDocument &req) {
-  const char *hex = req[SP_KEY_DATA] | "";
+static void handleMfcWrite() {
+  char *hex = (char *)reqStr(RK_DATA);
   size_t len = strlen(hex) / 2;
-  static byte data[MFC_MAX_BLOCKS * 16];
-  if (len == 0 || strlen(hex) % 32 != 0 || len > sizeof(data) || !parseHex(hex, data, len)) {
-    sendError(SP_ERR_INVALID_ARGUMENT, "Invalid data (hex, 1-64 blocks of 16 bytes)");
+  byte *data = (byte *)hex; // decoded in place
+  if (len == 0 || strlen(hex) % 32 != 0 || len > (size_t)MFC_MAX_BLOCKS * 16 || !parseHex(hex, data, len)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, 1-64 blocks of 16 bytes)"));
     return;
   }
   int count = len / 16;
-  JsonVariant block = req[SP_KEY_BLOCK];
-  if (block.is<int32_t>() && block.as<int32_t>() == 0) { sendError(SP_ERR_INVALID_ARGUMENT, "Block 0 is not written by mfcwrite"); return; }
-  if (block.is<int32_t>()) {
+  // Protocol 6: "block0" allows block 0 alone
+  if (!reqIsNull(RK_BLOCK0) && !reqIsBool(RK_BLOCK0)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid block0 (expected true or false)")); return; }
+  const bool block0 = reqIsInt(RK_BLOCK) && g_req[RK_BLOCK].i == 0;
+  if (block0 && !reqBool(RK_BLOCK0, false)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block 0 is not written by mfcwrite")); return; }
+  if (block0 && count != 1) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block 0 is written alone (one block)")); return; }
+  // Proxmark3 hf mf wrbl: wrong BCC bricks Gen 2 cards
+  if (block0 && (data[0] ^ data[1] ^ data[2] ^ data[3]) != data[4]) {
+    sendErrorAt(SP_ERR_INVALID_ARGUMENT, F("Wrong BCC in block 0 (would make a magic card unusable)"), 0);
+    return;
+  }
+  if (reqIsInt(RK_BLOCK)) {
     for (int i = 0; i < count; i++) {
-      int b = block.as<int32_t>() + i;
+      int b = g_req[RK_BLOCK].i + i;
       if (isTrailer(b) && !accessBitsValid(data + i * 16)) {
-        sendErrorAt(SP_ERR_INVALID_ARGUMENT, "Inconsistent access bits (would block the sector for good)", b);
+        sendErrorAt(SP_ERR_INVALID_ARGUMENT, F("Inconsistent access bits (would block the sector for good)"), b);
         return;
       }
     }
   }
   MfcRequest r;
-  if (!mfcBegin(req, r, count)) return;
+  if (!mfcBegin(r, count)) return;
+  if (block0 && mfrc522.uid.size != 4) {
+    sendError(SP_ERR_WRONG_TAG, F("Block 0 is written only on tags with a 4-byte UID"), true);
+    mfrc522.PICC_HaltA();
+    return;
+  }
   int total = sectorsIn(r.block, r.count), done = 0;
   int i = 0;
   while (i < r.count) {
@@ -1450,13 +1781,13 @@ static void handleMfcWrite(JsonDocument &req) {
     int end = i;
     while (end < r.count && sectorOf(r.block + end) == sectorOf(first)) end++;
     resetAuth();
-    if (!mfcAuth(r, first)) { sendErrorAt(SP_ERR_AUTH_FAILED, "Authentication failed", first); mfrc522.PICC_HaltA(); return; }
+    if (!mfcAuth(r, first)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), first); mfrc522.PICC_HaltA(); return; }
     int trailer = -1;
     for (int j = i; j < end; j++) {
       int b = r.block + j;
       if (isTrailer(b)) { trailer = j; continue; }
       if (mfrc522.MIFARE_Write(b, data + j * 16, 16) != MFRC522::STATUS_OK) {
-        sendErrorAt(SP_ERR_WRITE_FAILED, "Write failed", b);
+        sendErrorAt(SP_ERR_WRITE_FAILED, F("Write failed"), b);
         resetAuth(); mfrc522.PICC_HaltA();
         return;
       }
@@ -1466,13 +1797,13 @@ static void handleMfcWrite(JsonDocument &req) {
       if (j == trailer) continue;
       byte buf[18]; byte size = sizeof(buf);
       if (mfrc522.MIFARE_Read(b, buf, &size) != MFRC522::STATUS_OK || memcmp(buf, data + j * 16, 16) != 0) {
-        sendErrorAt(SP_ERR_VERIFY_FAILED, "Verification failed", b);
+        sendErrorAt(SP_ERR_VERIFY_FAILED, F("Verification failed"), b);
         resetAuth(); mfrc522.PICC_HaltA();
         return;
       }
     }
     if (trailer >= 0 && mfrc522.MIFARE_Write(r.block + trailer, data + trailer * 16, 16) != MFRC522::STATUS_OK) {
-      sendErrorAt(SP_ERR_WRITE_FAILED, "Writing the sector trailer failed", r.block + trailer);
+      sendErrorAt(SP_ERR_WRITE_FAILED, F("Writing the sector trailer failed"), r.block + trailer);
       resetAuth(); mfrc522.PICC_HaltA();
       return;
     }
@@ -1481,64 +1812,59 @@ static void handleMfcWrite(JsonDocument &req) {
   }
   resetAuth();
   mfrc522.PICC_HaltA();
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_UID] = uidToHex();
-  doc[SP_KEY_TYPE] = tagTypeName();
-  doc[SP_KEY_BYTES] = (int)len;
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jUid(mfrc522.uid);
+  jStr(SP_KEY_TYPE, tagTypeName());
+  jInt(SP_KEY_BYTES, (int)len);
+  jEnd();
 }
 
-static void handleRaw(JsonDocument &req) {
-  const char *hex = req[SP_KEY_DATA] | "";
+static void handleRaw() {
+  const char *hex = reqStr(RK_DATA);
   size_t len = strlen(hex) / 2;
   byte tx[64];
-  JsonVariant bitsVar = req[SP_KEY_BITS], crcVar = req[SP_KEY_CRC], wupaVar = req[SP_KEY_WUPA];
-  if (strlen(hex) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, "data required"); return; }
-  if (strlen(hex) % 2 != 0 || len > 62 || !parseHex(hex, tx, len)) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid data (hex, 1-62 bytes)"); return; }
-  int bits = bitsVar.isNull() ? 0 : (bitsVar.is<int32_t>() ? bitsVar.as<int32_t>() : -1);
-  if (bits < 0 || bits > 7) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid bits (0-7)"); return; }
-  if ((!crcVar.isNull() && !crcVar.is<bool>()) || (!wupaVar.isNull() && !wupaVar.is<bool>())) {
-    sendError(SP_ERR_INVALID_ARGUMENT, "crc and wupa must be true or false");
+  if (strlen(hex) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, F("data required")); return; }
+  if (strlen(hex) % 2 != 0 || len > 62 || !parseHex(hex, tx, len)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, 1-62 bytes)")); return; }
+  int bits = reqIsNull(RK_BITS) ? 0 : reqInt(RK_BITS, -1);
+  if (bits < 0 || bits > 7) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid bits (0-7)")); return; }
+  if ((!reqIsNull(RK_CRC) && !reqIsBool(RK_CRC)) || (!reqIsNull(RK_WUPA) && !reqIsBool(RK_WUPA))) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("crc and wupa must be true or false"));
     return;
   }
-  bool crc = crcVar | false;
-  if (crc && bits != 0) { sendError(SP_ERR_INVALID_ARGUMENT, "crc needs whole bytes (bits 0)"); return; }
-  uint32_t waitMs = req[SP_KEY_TIMEOUT].isNull() ? RAW_DEFAULT_MS : g_cardTimeoutMs;
+  bool crc = reqBool(RK_CRC, false);
+  if (crc && bits != 0) { sendError(SP_ERR_INVALID_ARGUMENT, F("crc needs whole bytes (bits 0)")); return; }
+  uint32_t waitMs = reqIsNull(RK_TIMEOUT) ? RAW_DEFAULT_MS : g_cardTimeoutMs;
   if (waitMs > RAW_MAX_MS) waitMs = RAW_MAX_MS;
   mfrc522.PCD_StopCrypto1();
   g_authedSector = 0xFF;
   fieldOn();
-  bool wupa = wupaVar | false;
+  bool wupa = reqBool(RK_WUPA, false);
   if (wupa) {
     mfrc522.PICC_HaltA();
-    if (!selectCard()) { sendError(SP_ERR_NO_TAG, "No tag to select"); return; }
+    if (!selectCard()) { sendError(SP_ERR_NO_TAG, F("No tag to select")); return; }
   }
   if (crc) {
-    if (mfrc522.PCD_CalculateCRC(tx, len, tx + len) != MFRC522::STATUS_OK) { sendError(SP_ERR_INTERNAL, "CRC calculation failed"); return; }
+    if (mfrc522.PCD_CalculateCRC(tx, len, tx + len) != MFRC522::STATUS_OK) { sendError(SP_ERR_INTERNAL, F("CRC calculation failed")); return; }
     len += 2;
   }
   byte rx[64], rxLen = sizeof(rx), rxBits = 0;
-  if (!rawTransceive(tx, len, bits, rx, &rxLen, &rxBits, waitMs)) { sendError(SP_ERR_READ_FAILED, "Receive error"); return; }
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_DATA] = bytesToHex(rx, rxLen);
-  doc[SP_KEY_BITS] = rxBits;
-  if (wupa) doc[SP_KEY_UID] = uidToHex();
-  sendJson(doc);
+  if (!rawTransceive(tx, len, bits, rx, &rxLen, &rxBits, waitMs)) { sendError(SP_ERR_READ_FAILED, F("Receive error")); return; }
+  jBegin(SP_ST_OK);
+  jHex(SP_KEY_DATA, rx, rxLen);
+  jInt(SP_KEY_BITS, rxBits);
+  if (wupa) jUid(mfrc522.uid);
+  jEnd();
 }
 
-static void handleField(JsonDocument &req) {
-  JsonVariant on = req[SP_KEY_ON];
-  if (on.isNull()) { sendError(SP_ERR_MISSING_ARGUMENT, "on required"); return; }
-  if (!on.is<bool>()) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid on (expected true or false)"); return; }
+static void handleField() {
+  if (reqIsNull(RK_ON)) { sendError(SP_ERR_MISSING_ARGUMENT, F("on required")); return; }
+  if (!reqIsBool(RK_ON)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid on (expected true or false)")); return; }
   resetAuth();
-  if (on.as<bool>()) fieldOn();
+  if (reqBool(RK_ON, false)) fieldOn();
   else mfrc522.PCD_AntennaOff();
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  doc[SP_KEY_ON] = fieldIsOn();
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jBool(SP_KEY_ON, fieldIsOn());
+  jEnd();
 }
 
 // ---------------------------------------------------------------------------
@@ -1555,122 +1881,118 @@ void setup() {
   mfrc522.PCD_Init();
   delay(50);
 
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_READY;
-  addIdentity(doc);
   for (SerialIn &in : g_inputs) {
     g_out = in.port;
-    sendJson(doc);
+    jBegin(SP_ST_READY);
+    addIdentity();
+    jEnd();
   }
   g_out = &UART_PORT;
 }
 
 // Events: only "progress" so far
-static void handleSubscribe(JsonDocument &req) {
-  JsonVariant events = req[SP_KEY_EVENTS];
-  if (events.isNull()) { sendError(SP_ERR_MISSING_ARGUMENT, "events required (list of event names)"); return; }
-  if (!events.is<JsonArray>()) { sendError(SP_ERR_INVALID_ARGUMENT, "events must be a list"); return; }
+static void handleSubscribe() {
+  if (reqIsNull(RK_EVENTS)) { sendError(SP_ERR_MISSING_ARGUMENT, F("events required (list of event names)")); return; }
+  if (g_req[RK_EVENTS].t != JT_ARR) { sendError(SP_ERR_INVALID_ARGUMENT, F("events must be a list")); return; }
   bool progress = false;
-  for (JsonVariant ev : events.as<JsonArray>()) {
-    const char *name = ev | "";
-    if (strcmp(name, SP_EV_PROGRESS) == 0) progress = true;
+  // Walk the list again, strings decoded in place
+  g_jp = g_req[RK_EVENTS].p + 1;
+  g_je = g_req[RK_EVENTS].p + g_req[RK_EVENTS].n - 1;
+  for (;;) {
+    JVal ev = {};
+    if (!jsonValue(&ev, 1)) break;
+    if (ev.t == JT_STR && strcmp(ev.p, SP_EV_PROGRESS) == 0) progress = true;
+    jsonSkipSpace();
+    if (g_jp >= g_je || *g_jp++ != ',') break;
   }
   g_progressOn = progress;
-  JsonDocument doc;
-  doc[SP_KEY_STATUS] = SP_ST_OK;
-  JsonArray active = doc[SP_KEY_EVENTS].to<JsonArray>();
-  if (g_progressOn) active.add(SP_EV_PROGRESS);
-  sendJson(doc);
+  jBegin(SP_ST_OK);
+  jArr(SP_KEY_EVENTS);
+  if (g_progressOn) jItem(SP_EV_PROGRESS);
+  jClose(']');
+  jEnd();
 }
 
 // Options valid for every command; false after an error reply
-static bool applyOptions(JsonDocument &req) {
-  JsonVariant reader = req[SP_KEY_READER];
-  if (!reader.isNull()) {
-    if (!reader.is<int32_t>()) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid reader (expected an integer)"); return false; }
-    if (reader.as<int32_t>() != 0) { sendError(SP_ERR_INVALID_ARGUMENT, "Unknown reader (this device has reader 0 only)"); return false; }
+static bool applyOptions() {
+  if (!reqIsNull(RK_READER)) {
+    if (!reqIsInt(RK_READER)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid reader (expected an integer)")); return false; }
+    if (g_req[RK_READER].i != 0) { sendError(SP_ERR_INVALID_ARGUMENT, F("Unknown reader (this device has reader 0 only)")); return false; }
   }
-  JsonVariant timeout = req[SP_KEY_TIMEOUT];
-  if (!timeout.isNull()) {
-    int32_t t = timeout.is<int32_t>() ? timeout.as<int32_t>() : -1;
-    if (t < 100 || t > 60000) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid timeout (100-60000 ms)"); return false; }
+  if (!reqIsNull(RK_TIMEOUT)) {
+    int32_t t = reqInt(RK_TIMEOUT, -1);
+    if (t < 100 || t > 60000) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid timeout (100-60000 ms)")); return false; }
     g_cardTimeoutMs = (uint32_t)t;
   }
-  JsonVariant enc = req[SP_KEY_ENC];
-  if (!enc.isNull()) {
-    if (!enc.is<const char *>()) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid enc (expected a string)"); return false; }
-    if (strcmp(enc.as<const char *>(), SP_ENC_HEX) != 0) { sendError(SP_ERR_NOT_SUPPORTED, "Encoding not supported"); return false; }
+  if (!reqIsNull(RK_ENC)) {
+    if (g_req[RK_ENC].t != JT_STR) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid enc (expected a string)")); return false; }
+    if (strcmp(g_req[RK_ENC].p, SP_ENC_HEX) != 0) { sendError(SP_ERR_NOT_SUPPORTED, F("Encoding not supported")); return false; }
   }
   return true;
 }
 
-static void handleRequest(const String &line) {
-  JsonDocument req;
-  DeserializationError err = deserializeJson(req, line);
-  if (err || !req.is<JsonObject>()) { sendError(SP_ERR_INVALID_JSON, "Invalid JSON command"); return; }
+static void handleRequest() {
+  if (!parseRequest()) { sendError(SP_ERR_INVALID_JSON, F("Invalid JSON command")); return; }
 
-  const char *cmd = req[SP_KEY_CMD] | "";
+  const char *cmd = reqStr(RK_CMD);
   if (strlen(cmd) < sizeof(g_reqCmd)) strcpy(g_reqCmd, cmd);
-  JsonVariant id = req[SP_KEY_ID];
-  if (!id.isNull()) {
-    int32_t v = id.is<int32_t>() ? id.as<int32_t>() : 0;
-    if (v < 1) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid id (expected an integer 1-2147483647)"); return; }
+  if (!reqIsNull(RK_ID)) {
+    int32_t v = reqInt(RK_ID, 0);
+    if (v < 1) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid id (expected an integer 1-2147483647)")); return; }
     g_reqId = v;
   }
-  if (!applyOptions(req)) return;
+  if (!applyOptions()) return;
 
   if (strcmp(cmd, SP_CMD_PING) == 0) {
-    JsonDocument doc;
-    doc[SP_KEY_STATUS] = SP_ST_OK;
-    addIdentity(doc);
-    sendJson(doc);
+    jBegin(SP_ST_OK);
+    addIdentity();
+    jEnd();
   } else if (strcmp(cmd, SP_CMD_SUBSCRIBE) == 0) {
-    handleSubscribe(req);
+    handleSubscribe();
   } else if (strcmp(cmd, SP_CMD_SCAN) == 0) {
     handleScan();
   } else if (strcmp(cmd, SP_CMD_BAMBU_KDF) == 0) {
-    handleBambuKdf(req);
+    handleBambuKdf();
   } else if (strcmp(cmd, SP_CMD_BAMBU_READ) == 0) {
     handleBambuRead();
   } else if (strcmp(cmd, SP_CMD_BAMBU_WRITE) == 0) {
-    handleBambuWrite(req);
+    handleBambuWrite();
   } else if (strcmp(cmd, SP_CMD_NTAG_READ) == 0) {
-    handleNtagRead(req);
+    handleNtagRead();
   } else if (strcmp(cmd, SP_CMD_NTAG_WRITE) == 0) {
-    handleNtagWrite(req);
+    handleNtagWrite();
   } else if (strcmp(cmd, SP_CMD_NTAG_PROTECT) == 0) {
-    handleNtagProtect(req);
+    handleNtagProtect();
   } else if (strcmp(cmd, SP_CMD_NTAG_UNPROTECT) == 0) {
-    handleNtagUnprotect(req);
+    handleNtagUnprotect();
   } else if (strcmp(cmd, SP_CMD_NTAG_LOCK) == 0) {
-    handleNtagLock(req);
+    handleNtagLock();
   } else if (strcmp(cmd, SP_CMD_SELECT) == 0) {
     handleSelect();
   } else if (strcmp(cmd, SP_CMD_MFC_READ) == 0) {
-    handleMfcRead(req);
+    handleMfcRead();
   } else if (strcmp(cmd, SP_CMD_MFC_WRITE) == 0) {
-    handleMfcWrite(req);
+    handleMfcWrite();
   } else if (strcmp(cmd, SP_CMD_RAW) == 0) {
-    handleRaw(req);
+    handleRaw();
   } else if (strcmp(cmd, SP_CMD_FIELD) == 0) {
-    handleField(req);
+    handleField();
   } else if (strcmp(cmd, SP_CMD_MFC_WPROBE) == 0) {
-    handleMfcWProbe(req);
+    handleMfcWProbe();
   } else {
-    sendError(SP_ERR_UNKNOWN_COMMAND, "Unknown command");
+    sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));
   }
 }
 
 void loop() {
-  String line;
-  LineResult r = readLine(line);
+  LineResult r = readLine();
   if (r == LINE_NONE) { delay(10); return; }
 
   g_inRequest = true;
   g_reqId = 0;
   g_reqCmd[0] = '\0';
   g_cardTimeoutMs = CARD_TIMEOUT_MS;
-  if (r == LINE_TOO_LONG) sendError(SP_ERR_LINE_TOO_LONG, "Line too long");
-  else handleRequest(line);
+  if (r == LINE_TOO_LONG) sendError(SP_ERR_LINE_TOO_LONG, F("Line too long"));
+  else handleRequest();
   g_inRequest = false;
 }

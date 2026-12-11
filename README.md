@@ -251,11 +251,11 @@ by automated tests with a folder in place of the drive; **not tested** on
 hardware.
 
 **With [arduino-cli](https://arduino.github.io/arduino-cli/)** (tested with
-ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):
+ESP8266 core 3.1.2, MFRC522 1.4.12):
 
 ```bash
 arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
-arduino-cli lib install MFRC522 ArduinoJson
+arduino-cli lib install MFRC522
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/OmniSpool
 ```
 
@@ -669,12 +669,13 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 14. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 17. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
-  also checks the argument checks of `mfcread`, `mfcwrite`, `mfcwprobe`,
-  `raw` and `field`, switches the field and identifies the tag on the reader
-  twice with `select` (nothing is written). The NTAG tests need a free
-  NTAG215/216 on the reader for about a minute. They write OpenSpool data,
+  also checks the argument checks of `mfcread`, `mfcwrite` (also with
+  `block0`), `mfcwprobe`, `raw` and `field`, switches the field and
+  identifies the tag on the reader twice with `select` (nothing is
+  written). The NTAG tests need a free NTAG215/216 on the reader for about
+  a minute. They write OpenSpool data,
   set and remove the password `11223344` and restore the original content;
   they never lock the tag. They skip locked, password-protected, NTAG213 and
   non-NTAG tags. The MIFARE Classic test needs a blank 1K/4K or one written

@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 5
+#define SP_PROTOCOL_VERSION 6
 
 // --- JSON-Schluessel (beide Richtungen) -----------------------------------
 static const char *const SP_KEY_CMD    = "cmd";     // App -> Reader: gewuenschtes Kommando
@@ -80,6 +80,9 @@ static const char *const SP_KEY_ON      = "on";      // field: RF field on or of
 
 // Protocol 5: mfcwprobe
 static const char *const SP_KEY_WRITABLE = "writable"; // mfcwprobe: block accepts WRITE
+
+// Protocol 6: mfcwrite option
+static const char *const SP_KEY_BLOCK0 = "block0"; // mfcwrite: allow block 0 alone
 
 // Reserved keys for planned commands (not implemented)
 static const char *const SP_KEY_FLAGS   = "flags";   // ISO 15693 request flags

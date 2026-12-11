@@ -376,7 +376,8 @@ void TestMainWindow::feedFirmware14()
                    R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
                    R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":8192,)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), warnings);
+    // Protocol 5 is older than 6
+    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
 }
 
 void TestMainWindow::reply(const QJsonObject &cmd, QJsonObject answer)
@@ -721,7 +722,7 @@ void TestMainWindow::prepareFlash(const QTemporaryDir &dir)
     bin.write(QByteArray(16, '\xE9'));
     QFile json(dir.filePath(u"OmniSpool-esp8266_d1mini.json"_s));
     QVERIFY(json.open(QIODevice::WriteOnly));
-    json.write(R"({"mcu":"esp8266_d1mini","fw":14,"proto":5})");
+    json.write(R"({"mcu":"esp8266_d1mini","fw":14,"proto":6})");
     qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
     qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
     qputenv("FAKE_ESPTOOL_ARGS", QDir::toNativeSeparators(dir.filePath(u"args.txt"_s)).toUtf8());
@@ -1390,7 +1391,7 @@ void TestMainWindow::flashFirmwareFlow()
                           QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s)}));
     QVERIFY(args.contains(u"esp8266"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":6})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v14."_s));
     // Only the first identification counts
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
@@ -1610,10 +1611,10 @@ void TestMainWindow::firmwareUpdateNeeded()
         for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
             qunsetenv(name);
     });
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 5);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 6);
     auto *note = child<QLabel>(u"updateNote"_s);
 
-    // Protocol 4 < 5: question; later writes nothing
+    // Protocol 4 < 6: question; later writes nothing
     connectLoopback();
     feedFirmware12();
     QVERIFY(updateBoxShown());
@@ -1631,7 +1632,7 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(!note->isHidden());
 
     // Disconnecting closes the question
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 5);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 6);
     feedFirmware12();
     QVERIFY(updateBoxShown());
     m_window->connection()->close();
@@ -1647,7 +1648,7 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":5,"mcu":"ESP8266"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":6,"mcu":"ESP8266"})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v15."_s));
     QVERIFY(!updateBoxShown());
     QVERIFY(note->isHidden());
@@ -3314,20 +3315,22 @@ void TestMainWindow::oldFirmwareWarning()
 {
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 5)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 6)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 5)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 6)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 5)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 6)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 4, needed 5)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 4, needed 6)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 4);
+    QVERIFY(logText().contains(u"older than this program (protocol 5, needed 6)"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 5);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 5);
+    QCOMPARE(logText().count(u"older than this program"_s), 6);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 

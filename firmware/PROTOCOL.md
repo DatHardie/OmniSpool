@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 5** (since firmware 14). Parts marked
+Current feature level: **protocol 6** (since firmware 17). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -80,8 +80,10 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 ### Line length and flow
 
 - The reader accepts request lines up to `maxline` characters (without
-  `\n`). Protocol 2 readers accept 8192. A longer line is discarded up to
-  the next `\n` and answered with error `line_too_long` (protocol 3).
+  `\n`). Protocol 2 readers accept 8192; firmware 17 announces 2208, the
+  longest valid request (`mfcwrite` with 64 blocks and every optional
+  key). A longer line is discarded up to the next `\n` and answered with
+  error `line_too_long` (protocol 3).
 - The app accepts reply lines up to 1 MiB.
 - The app sends one command at a time and waits for its reply or its
   timeout. Exceptions are reserved: `cancel` (planned) and readers that
@@ -94,12 +96,12 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",
  "bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect","ntaglock",
  "select","mfcread","mfcwrite","raw","field","mfcwprobe"],
  "readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],
- "maxline":8192,"enc":["hex"],"events":["progress"],"opts":["reader","timeout"]}
+ "maxline":2208,"enc":["hex"],"events":["progress"],"opts":["reader","timeout","block0"]}
 ```
 
 (One line on the wire; wrapped here.)
@@ -115,7 +117,7 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 | `maxline` | 3 | Longest accepted request line |
 | `enc` | 3 | Bulk encodings, always contains `hex` |
 | `events` | 3 | Events the reader can send (may be empty) |
-| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, later more |
+| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, later more |
 | `queue` | planned | Commands the reader accepts before replying (missing = 1) |
 
 `readers[].raw` (protocol 4) says which frames the [`raw`](#raw-frames)
@@ -354,13 +356,28 @@ Writes the blocks in `data` (32 hex digits per block, 1–64 blocks) from
 data blocks are written first and read back, then the sector trailer, if
 it is in the range.
 
-- Block 0 is refused (`invalid_argument`); magic card clones write it
-  with `bambuwrite` or `raw`.
+- Block 0 is refused (`invalid_argument`) unless the request has
+  `"block0":true` (protocol 6, announced in `opts`). `block0` must be
+  `true` or `false`; with another `block` it changes nothing.
+- With `block0`, block 0 is written alone: `block` 0 and exactly one
+  block, else `invalid_argument`. Before any tag access the firmware
+  checks BCC0 (byte 4 = XOR of bytes 0–3) and refuses a wrong one with
+  `invalid_argument` and `block` 0: a wrong BCC makes magic Gen 2 cards
+  undetectable (Proxmark3 `hf mf wrbl`, `client/src/cmdhfmf.c`). The tag
+  must have a 4-byte UID, else `wrong_tag`. Block 0 is written and read
+  back like any block; a card with a read-only block 0 answers
+  `write_failed`. The new UID applies from the next selection, so the
+  next request needs the new `uid`.
 - Every sector trailer in `data` is checked before anything is written:
   the access bytes 6–8 must be consistent (inverted copies match, MIFARE
   Classic EV1 data sheet MF1S50YYX_V1 Rev. 3.2, §8.7.1). A format
   violation blocks the sector for good, so it is refused with
   `invalid_argument`.
+
+```json
+{"cmd":"mfcwrite","block":0,"key":"FFFFFFFFFFFF","uid":"11223344","block0":true,"data":"3A1C6DAEE50804006263646566676869"}
+{"status":"ok","cmd":"mfcwrite","uid":"11223344","type":"MIFARE_1K","bytes":16}
+```
 
 Reply `ok` with `bytes`. Errors: `auth_failed`, `write_failed`,
 `verify_failed` with `block`.
@@ -455,6 +472,7 @@ release.
 | 3 | `id`/`cmd` echo, error `code`, capability fields, `subscribe` and events, `line_too_long`, `reader`/`timeout`/`enc` options |
 | 4 | `select` (identification and magic card probes), `mfcread`, `mfcwrite`, `raw`, `field`; `readers[].raw` |
 | 5 | `mfcwprobe`, key `writable` |
+| 6 | `mfcwrite` option `block0` (announced in `opts`) |
 
 ### Compatibility rule
 
@@ -481,12 +499,13 @@ an older firmware (it may then offer fewer functions).
 
 What each combination does:
 
-| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 |
-|---|---|---|---|---|
-| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 |
-| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 |
-| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used |
-| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function |
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 |
+|---|---|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 |
+| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used |
+| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function |
 
 ## Adding new commands
 
@@ -494,8 +513,8 @@ What each combination does:
    Use a reserved name if one fits.
 2. Document it in `PROTOCOL.md` (request, reply, error codes) and increase
    `SP_PROTOCOL_VERSION`.
-3. Firmware: add a `handle*()` function, the dispatch in `loop()` and the
-   name in `cmds`. Reply with `ok` or `error`; `sendJson()` adds `cmd`
+3. Firmware: add a `handle*()` function, the dispatch in `handleRequest()`
+   and the name in `cmds`. Reply with `ok` or `error`; `jEnd()` adds `cmd`
    and `id`.
 4. App: check `ReaderInfo::supports()` before sending; the tab sends the
    command with `startAction()` and evaluates `actionFinished`.

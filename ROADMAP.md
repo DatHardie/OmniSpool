@@ -127,6 +127,19 @@ covered by automated tests against a simulated reader or server only.
   port. Compiled for both; the RP2040 firmware passes the protocol tests
   in the rp2040js emulator without RC522 (see README); not tested on
   hardware. The sidebar marks them *(experimental)*.
+- **Reader firmware RAM** (firmware 17, 2026-12-11): one line buffer per
+  serial port (2208 characters) holds the request and then the tag data of
+  the reply; own in-place JSON parser and writer instead of ArduinoJson;
+  replies go straight to the port; strings stay in flash. Measured for the
+  RP2040 in rp2040js with emulated tags: static RAM of the sketch 2498
+  instead of 5962 bytes, heap a constant 136 bytes (the sketch allocates
+  nothing) instead of up to 9796 bytes, stack at most 992 instead of 1864
+  bytes.
+  ESP8266 build: 32084 instead of 37960 bytes of global RAM. The emulator
+  run of 113 requests gives the same replies and tag contents as firmware
+  16, except the identification (`fw`, `proto`, `maxline` 2208, `opts`),
+  `line_too_long` above 2208 characters and control characters, which are
+  now escaped. Not tested on hardware.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 

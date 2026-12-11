@@ -15,8 +15,9 @@ firmware/
 ```
 
 - **OmniSpool** runs on every board with enough RAM for the Bambu functions
-  (SHA-256/HKDF, 2048-byte block buffer, 8192-character lines). Each
-  platform is an `#if` block at the top of the sketch.
+  (SHA-256/HKDF and one 2209-byte line buffer per serial port, which holds
+  the request and then the tag data of the reply). Each platform is an
+  `#if` block at the top of the sketch.
 - **OmniSpoolLite** (planned) is a separate sketch for boards with about
   2 KB of RAM: fewer commands, no Bambu functions, shorter lines. Code both
   sketches need moves into a library under `libraries/` once it is written.
@@ -33,10 +34,10 @@ firmware/
    - RP2040/RP2350 (Pico, experimental, not tested on hardware):
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - AVR (Uno/Nano): the full sketch with SHA256/HKDF and a 2048-byte
-     buffer does **not** fit into 2 KB of RAM, hence `OmniSpoolLite`.
+   - AVR (Uno/Nano): the full sketch with SHA256/HKDF and its 2209-byte
+     line buffer does **not** fit into 2 KB of RAM, hence `OmniSpoolLite`.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
-   `doc["device"]` to `OmniSpool-<platform>`. Never invent your own
+   `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
    the ping reply (`mcu`, `cmds`, `readers`, `maxline`, `enc`, `events`,
    `opts`, see PROTOCOL.md); a reduced build simply lists fewer commands.
@@ -78,7 +79,8 @@ firmware/
    an NTAG215/216. The hardware test `tests/tst_hardware.cpp` covers the
    NTAG commands, the protocol 3 frame and, with protocol 4, the argument
    checks of `mfcread`, `mfcwrite`, `raw` and `field` plus `select`, with
-   protocol 5 also of `mfcwprobe` (see the main README).
+   protocol 5 also of `mfcwprobe`, with protocol 6 the refusals of
+   `mfcwrite` with `block0` (see the main README).
 
 ## Rules for all platforms
 

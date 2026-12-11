@@ -127,7 +127,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 16);
+    QCOMPARE(ping.value(u"fw").toInt(), 17);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -390,7 +390,7 @@ void TestHardware::firmwareProtocol3()
     QCOMPARE(info.readers().at(0).chip, u"MFRC522"_s);
     qInfo("MFRC522 version register: %s", qPrintable(info.readers().at(0).version));
     QVERIFY(info.hasRf(proto::str(SP_RF_14A)));
-    QCOMPARE(info.maxLine(), 8192);
+    QCOMPARE(info.maxLine(), 2208);
     QCOMPARE(info.encodings(), QStringList{u"hex"_s});
     QCOMPARE(info.events(), QStringList{u"progress"_s});
 
@@ -500,6 +500,24 @@ void TestHardware::firmwareProtocol4()
         const QJsonObject r = call(conn, c.cmd);
         QVERIFY2(status(r) == "error"_L1 && code(r) == c.code,
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
+    }
+    // Protocol 6: block 0 refused before tag access
+    if (info.hasOption(proto::str(SP_KEY_BLOCK0))) {
+        const QString good = u"11223344440804006263646566676869"_s; // BCC 44
+        const QString badBcc = u"11223344000804006263646566676869"_s;
+        const QJsonObject b0cases[] = {
+            {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, good}, {u"key"_s, key},
+             {u"block0"_s, u"yes"_s}},
+            {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, good + block}, {u"key"_s, key},
+             {u"block0"_s, true}},
+            {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, badBcc}, {u"key"_s, key},
+             {u"block0"_s, true}},
+        };
+        for (const QJsonObject &c : b0cases) {
+            const QJsonObject r = call(conn, c);
+            QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
+                     qPrintable(compact(c) + u" -> "_s + compact(r)));
+        }
     }
 
     QJsonObject r = call(conn, {{u"cmd"_s, u"field"_s}, {u"on"_s, false}});
