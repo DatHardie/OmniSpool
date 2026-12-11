@@ -266,7 +266,10 @@ Magic-CUID Gen 2 card. `keepuid=true` writes only the data blocks and keeps
 UID and sector trailers. On Bambu tags (originals and finished clones) this
 always fails: their sector trailers carry the access bytes `87 87 87`, which
 set every data block to "read A/B, write never". The app therefore only
-sends `keepuid=false`.
+sends `keepuid=false`. From protocol 6 the app writes clones onto Gen 2 and
+FUID cards with [`mfcwrite`](#mfcwrite) instead (block 0 with `block0`,
+then blocks 1–63), which reads every block back; `bambuwrite` stays for
+older apps.
 
 ### Boot message
 

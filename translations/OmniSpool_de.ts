@@ -47,7 +47,7 @@
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="111"/>
-        <location filename="../src/ui/bambutab.cpp" line="513"/>
+        <location filename="../src/ui/bambutab.cpp" line="523"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
@@ -103,13 +103,13 @@
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="248"/>
-        <location filename="../src/ui/bambutab.cpp" line="480"/>
+        <location filename="../src/ui/bambutab.cpp" line="490"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="252"/>
-        <location filename="../src/ui/bambutab.cpp" line="484"/>
+        <location filename="../src/ui/bambutab.cpp" line="494"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
@@ -129,32 +129,34 @@
         <translation>Erkenne den Kartentyp …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="274"/>
+        <location filename="../src/ui/bambutab.cpp" line="275"/>
+        <location filename="../src/ui/bambutab.cpp" line="284"/>
         <source>Write Bambu clone</source>
         <translation>Bambu-Klon schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="275"/>
+        <location filename="../src/ui/bambutab.cpp" line="277"/>
+        <location filename="../src/ui/bambutab.cpp" line="285"/>
         <source>Writing a full clone of UID %1 (including the UID) ...</source>
         <translation>Schreibe einen Vollklon von UID %1 (einschließlich UID) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="293"/>
+        <location filename="../src/ui/bambutab.cpp" line="303"/>
         <source>No Bambu clone possible: %1</source>
         <translation>Kein Bambu-Klon möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="297"/>
+        <location filename="../src/ui/bambutab.cpp" line="307"/>
         <source>The reader did not check for magic features; writing as on a Magic CUID Gen 2 card.</source>
         <translation>Der Reader hat keine Magic-Eigenschaften geprüft; es wird wie auf eine Magic-CUID-Gen-2-Karte geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="302"/>
+        <location filename="../src/ui/bambutab.cpp" line="312"/>
         <source>Magic CUID Gen 2 card</source>
         <translation>Magic-CUID-Gen-2-Karte</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="303"/>
+        <location filename="../src/ui/bambutab.cpp" line="313"/>
         <source>The AMS writes to block 0 of Gen 2 (CUID) cards and can make them unusable (Bambu Research Group RFID Tag Guide, issue #41). Gen 4, FUID and UFUID cards work.
 
 Write the clone anyway?</source>
@@ -163,19 +165,19 @@ Write the clone anyway?</source>
 Klon trotzdem schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="309"/>
-        <location filename="../src/ui/bambutab.cpp" line="321"/>
-        <location filename="../src/ui/bambutab.cpp" line="338"/>
+        <location filename="../src/ui/bambutab.cpp" line="319"/>
+        <location filename="../src/ui/bambutab.cpp" line="331"/>
+        <location filename="../src/ui/bambutab.cpp" line="348"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="315"/>
+        <location filename="../src/ui/bambutab.cpp" line="325"/>
         <source>FUID card</source>
         <translation>FUID-Karte</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="316"/>
+        <location filename="../src/ui/bambutab.cpp" line="326"/>
         <source>A FUID card takes the UID only once. After this write the card keeps UID %1 for good.
 
 Write the clone?</source>
@@ -184,17 +186,17 @@ Write the clone?</source>
 Klon schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="328"/>
+        <location filename="../src/ui/bambutab.cpp" line="338"/>
         <source>The reader cannot send the short frames a UFUID card needs.</source>
         <translation>Der Reader kann die kurzen Frames nicht senden, die eine UFUID-Karte braucht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="331"/>
+        <location filename="../src/ui/bambutab.cpp" line="341"/>
         <source>UFUID card</source>
         <translation>UFUID-Karte</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="332"/>
+        <location filename="../src/ui/bambutab.cpp" line="342"/>
         <source>The clone is written through the Gen 1 backdoor, read back and then the card is sealed: afterwards it no longer accepts magic commands, and its content and UID stay as written for good. The AMS ignores unsealed cards.
 
 Write and seal?</source>
@@ -203,152 +205,152 @@ Write and seal?</source>
 Schreiben und versiegeln?</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="342"/>
+        <location filename="../src/ui/bambutab.cpp" line="352"/>
         <source>Write Bambu clone (UFUID)</source>
         <translation>Bambu-Klon schreiben (UFUID)</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="343"/>
+        <location filename="../src/ui/bambutab.cpp" line="353"/>
         <source>Writing a full clone of UID %1 onto the UFUID card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="347"/>
+        <location filename="../src/ui/bambutab.cpp" line="357"/>
         <source>Write Bambu clone (Gen 4)</source>
         <translation>Bambu-Klon schreiben (Gen 4)</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="348"/>
+        <location filename="../src/ui/bambutab.cpp" line="358"/>
         <source>Writing a full clone of UID %1 onto the Gen 4 card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die Gen-4-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="357"/>
+        <location filename="../src/ui/bambutab.cpp" line="367"/>
         <source>Sealing failed: %1</source>
         <translation>Versiegeln fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="358"/>
+        <location filename="../src/ui/bambutab.cpp" line="368"/>
         <source>Writing the clone failed: %1</source>
         <translation>Schreiben des Klons fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="365"/>
+        <location filename="../src/ui/bambutab.cpp" line="375"/>
         <source>Check sealing</source>
         <translation>Versiegelung prüfen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="366"/>
+        <location filename="../src/ui/bambutab.cpp" line="376"/>
         <source>Verify Bambu clone</source>
         <translation>Bambu-Klon prüfen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="367"/>
+        <location filename="../src/ui/bambutab.cpp" line="377"/>
         <source>Reading the clone back ...</source>
         <translation>Lese den Klon zurück …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="377"/>
+        <location filename="../src/ui/bambutab.cpp" line="387"/>
         <source>Verification failed: the card does not read back as the dump.</source>
         <translation>Prüfung fehlgeschlagen: Die Karte liest sich nicht wie der Dump zurück.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="382"/>
+        <location filename="../src/ui/bambutab.cpp" line="392"/>
         <source>OK: Bambu clone written and verified (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben und geprüft (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="387"/>
+        <location filename="../src/ui/bambutab.cpp" line="397"/>
         <source>Seal UFUID card</source>
         <translation>UFUID-Karte versiegeln</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="388"/>
+        <location filename="../src/ui/bambutab.cpp" line="398"/>
         <source>Clone verified, sealing the UFUID card ...</source>
         <translation>Klon geprüft, versiegle die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="406"/>
+        <location filename="../src/ui/bambutab.cpp" line="416"/>
         <source>The card still answers magic commands: sealing is not confirmed.</source>
         <translation>Die Karte antwortet noch auf Magic-Befehle: Die Versiegelung ist nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="408"/>
+        <location filename="../src/ui/bambutab.cpp" line="418"/>
         <source>OK: Bambu clone written, verified and sealed (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben, geprüft und versiegelt (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="420"/>
+        <location filename="../src/ui/bambutab.cpp" line="430"/>
         <source>OK: Bambu clone written (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="442"/>
+        <location filename="../src/ui/bambutab.cpp" line="452"/>
         <source>Unexpected Bambu response (block data).</source>
         <translation>Unerwartete Bambu-Antwort (Blockdaten).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="447"/>
+        <location filename="../src/ui/bambutab.cpp" line="457"/>
         <source>Key A derived from the UID for %1 of 16 sectors (not readable from the tag).</source>
         <translation>Schlüssel A für %1 von 16 Sektoren aus der UID abgeleitet (vom Tag nicht lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="456"/>
+        <location filename="../src/ui/bambutab.cpp" line="466"/>
         <source>Dump %1 is already stored; the stored file with all keys is used.</source>
         <translation>Dump %1 ist schon gespeichert; die gespeicherte Datei mit allen Schlüsseln wird verwendet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="459"/>
+        <location filename="../src/ui/bambutab.cpp" line="469"/>
         <source>Warning: the tag differs from the stored dump %1; the stored file is kept.</source>
         <translation>Warnung: Das Tag weicht vom gespeicherten Dump %1 ab; die gespeicherte Datei bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="468"/>
+        <location filename="../src/ui/bambutab.cpp" line="478"/>
         <source>Dump could not be saved in %1.</source>
         <translation>Dump konnte nicht in %1 gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="471"/>
+        <location filename="../src/ui/bambutab.cpp" line="481"/>
         <source>Dump saved: %1</source>
         <translation>Dump gespeichert: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="489"/>
+        <location filename="../src/ui/bambutab.cpp" line="499"/>
         <source>No dump loaded: the AMS check uses the keys of the cloned dump.</source>
         <translation>Kein Dump geladen: Die AMS-Prüfung nutzt die Schlüssel des geklonten Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="493"/>
+        <location filename="../src/ui/bambutab.cpp" line="503"/>
         <source>AMS check skipped: the reader firmware cannot test block 0 (firmware 14 and newer can).</source>
         <translation>AMS-Prüfung übersprungen: Die Reader-Firmware kann Block 0 nicht prüfen (ab Firmware 14 möglich).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="497"/>
+        <location filename="../src/ui/bambutab.cpp" line="507"/>
         <source>Checking whether the AMS can overwrite block 0 of UID %1 ...</source>
         <translation>Prüfe, ob das AMS Block 0 von UID %1 überschreiben kann ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="520"/>
+        <location filename="../src/ui/bambutab.cpp" line="530"/>
         <source>AMS check without result (key %1); the card was not changed.</source>
         <translation>AMS-Prüfung ohne Ergebnis (Schlüssel %1); die Karte wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="525"/>
+        <location filename="../src/ui/bambutab.cpp" line="535"/>
         <source>Block 0 accepts writes with key %1. The AMS overwrites block 0 of such cards and makes them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card into the AMS.</source>
         <translation>Block 0 ist mit Schlüssel %1 beschreibbar. Das AMS überschreibt Block 0 solcher Karten und macht sie unbrauchbar (Bambu Research Group RFID Tag Guide, Issue #41). Diese Karte nicht ins AMS legen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="529"/>
+        <location filename="../src/ui/bambutab.cpp" line="539"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="530"/>
+        <location filename="../src/ui/bambutab.cpp" line="540"/>
         <source>AMS check</source>
         <translation>AMS-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="537"/>
+        <location filename="../src/ui/bambutab.cpp" line="547"/>
         <source>OK: block 0 refuses writes with key A and key B. Cards like this survive the AMS (RFID Tag Guide, issue #41).</source>
         <translation>OK: Block 0 verweigert das Schreiben mit Schlüssel A und Schlüssel B. Solche Karten übersteht das AMS (RFID Tag Guide, Issue #41).</translation>
     </message>
@@ -3127,49 +3129,61 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>magicclone</name>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="29"/>
+        <location filename="../src/core/magicclone.cpp" line="32"/>
         <source>Switch the field on</source>
         <translation>Feld einschalten</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="30"/>
+        <location filename="../src/core/magicclone.cpp" line="33"/>
         <source>Switch the field off</source>
         <translation>Feld ausschalten</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="50"/>
+        <location filename="../src/core/magicclone.cpp" line="53"/>
         <source>Unlock the card (Gen 1, command 40)</source>
         <translation>Karte entsperren (Gen 1, Befehl 40)</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="52"/>
+        <location filename="../src/core/magicclone.cpp" line="55"/>
         <source>Unlock the card (Gen 1, command 43)</source>
         <translation>Karte entsperren (Gen 1, Befehl 43)</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="64"/>
+        <location filename="../src/core/magicclone.cpp" line="67"/>
         <source>Block %1: start writing</source>
         <extracomment>%1 = block number</extracomment>
         <translation>Block %1: Schreiben beginnen</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="68"/>
+        <location filename="../src/core/magicclone.cpp" line="71"/>
         <source>Block %1: send the data</source>
         <extracomment>%1 = block number</extracomment>
         <translation>Block %1: Daten senden</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="79"/>
+        <location filename="../src/core/magicclone.cpp" line="82"/>
         <source>Seal the card, step 1 of 2</source>
         <translation>Karte versiegeln, Schritt 1 von 2</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="81"/>
+        <location filename="../src/core/magicclone.cpp" line="84"/>
         <source>Seal the card, step 2 of 2</source>
         <translation>Karte versiegeln, Schritt 2 von 2</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="97"/>
+        <location filename="../src/core/magicclone.cpp" line="113"/>
+        <source>Block 0: write UID %1</source>
+        <extracomment>%1 = UID</extracomment>
+        <translation>Block 0: UID %1 schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="122"/>
+        <source>Blocks %1 to %2: write and read back</source>
+        <extracomment>%1 = first block, %2 = last block</extracomment>
+        <translation>Blöcke %1 bis %2: schreiben und zurücklesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/magicclone.cpp" line="141"/>
         <source>Block %1: write (Gen 4)</source>
         <extracomment>%1 = block number</extracomment>
         <translation>Block %1: schreiben (Gen 4)</translation>

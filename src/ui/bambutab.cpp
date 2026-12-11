@@ -266,8 +266,18 @@ void BambuTab::writeClone()
     });
 }
 
-void BambuTab::writeCuid()
+void BambuTab::writeCuid(const QString &targetUid)
 {
+    const ReaderInfo info = m_connection->readerInfo();
+    // Protocol 6: checks BCC, reads every block back
+    if (info.hasOption(proto::str(SP_KEY_BLOCK0))) {
+        m_sealing = false;
+        if (m_sequence->start(tr("Write Bambu clone"),
+                              magicclone::cuidWrite(m_dump.data, targetUid, info.maxLine())))
+            emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...")
+                                .arg(m_dump.uid));
+        return;
+    }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_WRITE)},
                           {proto::str(SP_KEY_BLOCKS), m_dump.toHex()},
                           {proto::str(SP_KEY_KEEPUID), false}};
@@ -296,7 +306,7 @@ void BambuTab::onSelected(const QJsonObject &response)
     case tagid::ClonePath::Unknown:
         emit logMessage(tr("The reader did not check for magic features; writing as on a "
                            "Magic CUID Gen 2 card."));
-        writeCuid();
+        writeCuid(identity.uid);
         return;
     case tagid::ClonePath::Cuid:
         if (QMessageBox::warning(this, tr("Magic CUID Gen 2 card"),
@@ -309,7 +319,7 @@ void BambuTab::onSelected(const QJsonObject &response)
             emit logMessage(tr("Cancelled."));
             return;
         }
-        writeCuid();
+        writeCuid(identity.uid);
         return;
     case tagid::ClonePath::Fuid:
         if (QMessageBox::question(this, tr("FUID card"),
@@ -321,7 +331,7 @@ void BambuTab::onSelected(const QJsonObject &response)
             emit logMessage(tr("Cancelled."));
             return;
         }
-        writeCuid();
+        writeCuid(identity.uid);
         return;
     case tagid::ClonePath::Ufuid:
         if (!info.hasRaw(proto::str(SP_RAW_BITS)) || !info.hasRaw(proto::str(SP_RAW_NOCRC))) {

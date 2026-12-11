@@ -3,7 +3,10 @@
 #include "protocol.h"
 
 #include <QCoreApplication>
+#include <QJsonDocument>
 #include <QJsonObject>
+
+#include <limits>
 
 namespace magicclone {
 
@@ -80,6 +83,47 @@ QList<CommandSequence::Step> ufuidSeal()
     steps.append(raw(QByteArray::fromHex("85000000000000000000000000000008"), 0, true, {},
                      text(QT_TRANSLATE_NOOP("magicclone", "Seal the card, step 2 of 2"))));
     steps.append(field(false));
+    return steps;
+}
+
+QList<CommandSequence::Step> cuidWrite(const QByteArray &blocks, const QString &targetUid,
+                                       int maxLine)
+{
+    const int count = int(blocks.size() / 16);
+    if (count < 2)
+        return {};
+    // Transport key; the reader writes trailers last
+    const auto write = [&blocks](int first, int n, const QString &uid) {
+        return QJsonObject{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_WRITE)},
+                           {proto::str(SP_KEY_BLOCK), first},
+                           {proto::str(SP_KEY_KEY), QStringLiteral("FFFFFFFFFFFF")},
+                           {proto::str(SP_KEY_DATA), hex(blocks.mid(first * 16, n * 16))},
+                           {proto::str(SP_KEY_UID), uid}};
+    };
+    // Line with the longest "id" ReaderConnection adds
+    const auto fits = [maxLine](QJsonObject cmd) {
+        cmd.insert(proto::str(SP_KEY_ID), std::numeric_limits<int>::max());
+        return QJsonDocument(cmd).toJson(QJsonDocument::Compact).size() <= maxLine;
+    };
+    // Afterwards the card answers with this UID
+    const QString cloneUid = hex(blocks.left(4));
+    QJsonObject first = write(0, 1, targetUid);
+    first.insert(proto::str(SP_KEY_BLOCK0), true);
+    //: %1 = UID
+    const QString firstText = QCoreApplication::translate("magicclone", "Block 0: write UID %1");
+    QList<CommandSequence::Step> steps{{first, {}, 0, firstText.arg(cloneUid)}};
+    constexpr int MaxBlocks = 64; // per mfcwrite, PROTOCOL.md
+    for (int block = 1; block < count;) {
+        int end = qMin(count, (block / 4 + 1) * 4); // whole sectors
+        while (end + 4 <= count && end + 4 - block <= MaxBlocks
+               && fits(write(block, end + 4 - block, cloneUid)))
+            end += 4;
+        //: %1 = first block, %2 = last block
+        const QString text = QCoreApplication::translate("magicclone",
+                                                         "Blocks %1 to %2: write and read back");
+        steps.append({write(block, end - block, cloneUid), {}, 0, text.arg(block).arg(end - 1)});
+        block = end;
+    }
     return steps;
 }
 

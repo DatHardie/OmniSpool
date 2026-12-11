@@ -84,8 +84,13 @@ covered by automated tests against a simulated reader or server only.
   Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
   `invalid_argument`; before, it overflowed a buffer (ESP32 in QEMU: crash
   and restart with 2000 bytes, 2026-12-11). On a D1 mini firmware 16 is
-  flashed and reports v16; the long-UID refusal is not tested there. Not
-  tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
+  flashed and reports v16; the long-UID refusal is not tested there.
+  Firmware 17 (protocol 6) lets `mfcwrite` write block 0 alone
+  (`"block0":true`, BCC checked first); the app writes Gen 2/CUID and FUID
+  clones with it, every block read back. Tested only in an emulator
+  (rp2040js with an emulated RC522 and Gen 2 card, 2026-12-11): same card
+  content as a `bambuwrite` clone of firmware 16; not tested on hardware.
+  Not tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
   UID (a tag never returns it); before, a clone of an own scan carried key A
   `000000000000`. Checked against all 9536 collection dumps. Reading a tag
   no longer overwrites a stored dump with the same UID (it lost key B).

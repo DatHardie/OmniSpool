@@ -38,7 +38,7 @@ private:
     void showDump();
     void readTag();
     void writeClone();
-    void writeCuid();
+    void writeCuid(const QString &targetUid);
     void onSelected(const QJsonObject &response);
     void onVerified(const QJsonObject &response);
     void onSequenceFinished(bool ok, const QString &error);

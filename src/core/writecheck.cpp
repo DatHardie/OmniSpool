@@ -159,7 +159,7 @@ QStringList bambuClone(const Report &report)
     case tagid::ClonePath::Fuid:
         break;
     }
-    // bambuwrite needs the transport key everywhere
+    // Both clone paths need the transport key everywhere
     QList<int> used;
     for (const Sector &s : report.sectors) {
         if (s.kind != SectorKind::Transport)

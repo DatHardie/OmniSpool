@@ -90,7 +90,8 @@ accepts writes (see [Bambu Lab](#bambu-lab)).
 
 Writing (every mode checks the tag first), tag info and reading the UID for
 Spoolman need reader firmware 12 (protocol 4), the AMS check of Bambu
-clones firmware 14 (protocol 5).
+clones firmware 14 (protocol 5), Gen 2 and FUID clones that are read back
+block by block firmware 17 (protocol 6).
 
 ## Hardware
 
@@ -509,6 +510,16 @@ a clone onto a magic card is **not tested**.
   | Gen 2 / CUID | Normal write including block 0; warns first that the AMS can make these cards unusable (issue #41). |
   | Gen 1a/1b | Refused: the AMS rejects cards that answer command 0x40. |
   | Gen 3, GDM | Not implemented. |
+
+  With firmware 17 (protocol 6) FUID and Gen 2/CUID clones are written with
+  `mfcwrite`: block 0 alone (the firmware checks its BCC first; a wrong one
+  makes Gen 2 cards undetectable), then blocks 1–63; the firmware reads
+  every block back, then OmniSpool reads the clone with the Bambu keys.
+  Older firmware writes them with `bambuwrite`, without reading back.
+  Tested only in an emulator (2026-12-11: firmware 17 for the RP2040 in
+  rp2040js with an emulated RC522 and Gen 2 card): the card holds the same
+  bytes as after a `bambuwrite` clone with firmware 16. **Not tested** on
+  hardware.
 
   The check before writing refuses Gen 2/CUID and FUID cards that are not
   blank (keys `FFFFFFFFFFFF`, access bits `FF0780` in every sector): the

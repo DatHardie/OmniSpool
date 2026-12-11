@@ -15,6 +15,9 @@ inline constexpr int GtuTimeoutMs = 1000; // Proxmark3 MifareG4WriteBlk
 QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks, int firstBlock = 0);
 // Seal UFUID for good (RFID Tag Guide WriteTags.md)
 QList<CommandSequence::Step> ufuidSeal();
+// Gen 2/FUID: block 0, then the rest (protocol 6)
+QList<CommandSequence::Step> cuidWrite(const QByteArray &blocks, const QString &targetUid,
+                                       int maxLine);
 // Gen 4 GTU write with password
 QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks,
                                       const QByteArray &password = QByteArray(4, '\0'),

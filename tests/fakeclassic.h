@@ -110,8 +110,21 @@ public:
             ++writes;
             const QByteArray data = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
             const int count = int(data.size() / 16);
-            if (first == 0)
-                return error(reply, "invalid_argument", 0);
+            // Protocol 6: block 0 alone, valid BCC
+            if (first == 0) {
+                if (!cmd.value(QStringLiteral("block0")).toBool() || count != 1
+                    || (data[0] ^ data[1] ^ data[2] ^ data[3]) != data[4])
+                    return error(reply, "invalid_argument", 0);
+                if (!auth(0, key, useB))
+                    return error(reply, "auth_failed", 0);
+                if (!block0Writable)
+                    return error(reply, "write_failed", 0);
+                memory.replace(0, 16, data);
+                uid = QString::fromLatin1(data.left(4).toHex().toUpper());
+                reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+                reply.insert(QStringLiteral("bytes"), 16);
+                return reply;
+            }
             for (int i = 0; i < count; ++i) {
                 if (mfc::isTrailer(first + i) && !mfc::accessBytesValid(data.mid(i * 16 + 6, 3)))
                     return error(reply, "invalid_argument", first + i);

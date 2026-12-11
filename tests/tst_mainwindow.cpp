@@ -99,6 +99,8 @@ private slots:
     void bambuCloneCuidAsksFirst();
     void bambuCloneUfuidSeals();
     void bambuAmsCheckAfterClone();
+    void bambuCloneMfcwrite();
+    void bambuCloneMfcwriteShortLines();
     void bambuAmsCheckButton();
     void flashFirmwareFlow();
     void flashFirmwareErrors();
@@ -161,6 +163,12 @@ private:
     QJsonObject sent();
     void feedFirmware12();
     void feedFirmware14();
+    // Protocol 6 with the mfcwrite option "block0"
+    void feedFirmware17(int maxLine = 2208);
+    // Dump as collected: UID in block 0
+    static QByteArray hexDump(const QString &uid);
+    // Store with hex-UID dumps, new window
+    void writeHexDumps();
     void reply(const QJsonObject &cmd, QJsonObject answer);
     void answerSelect(const char *uid, const char *type, const char *sak, const char *magic);
     QJsonObject answerMagicSteps(int *answered);
@@ -378,6 +386,61 @@ void TestMainWindow::feedFirmware14()
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
     // Protocol 5 is older than 6
     QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
+}
+
+void TestMainWindow::feedFirmware17(int maxLine)
+{
+    const qsizetype warnings = logText().count(u"older than this program"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6,)"
+                   R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
+                   R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":)"
+                   + QByteArray::number(maxLine)
+                   + R"(,"readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
+                     R"("opts":["reader","timeout","block0"]})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), warnings);
+}
+
+QByteArray TestMainWindow::hexDump(const QString &uid)
+{
+    QByteArray data;
+    for (const QJsonValue &b : blocks("PLA", "PLA Basic"))
+        data += QByteArray::fromHex(b.toString().toLatin1());
+    QByteArray block0 = QByteArray::fromHex(uid.toLatin1());
+    block0 += char(block0[0] ^ block0[1] ^ block0[2] ^ block0[3]); // BCC
+    block0 += QByteArray::fromHex("0804006263646566676869");
+    data.replace(0, 16, block0);
+    // Valid access bits; keys as in bambuAmsCheckAfterClone
+    for (int s = 0; s < 16; ++s)
+        data.replace((s * 4 + 3) * 16, 16,
+                     QByteArray::fromHex("A1A2A3A4A5A687878769B1B2B3B4B5B6"));
+    return data;
+}
+
+void TestMainWindow::writeHexDumps()
+{
+    QJsonArray uids;
+    QJsonObject meta;
+    for (const QString &uid : {u"0A0B0C0D"_s, u"1A2B3C4D"_s}) {
+        const QByteArray data = hexDump(uid);
+        QJsonArray b;
+        for (int i = 0; i < 64; ++i)
+            b.append(QString::fromLatin1(data.mid(i * 16, 16).toHex().toUpper()));
+        QFile f(QDir(m_dumpDir).filePath(uid + u".json"_s));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{u"uid"_s, uid}, {u"blocks"_s, b}}).toJson());
+        uids.append(uid);
+        meta.insert(uid, QJsonObject{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
+                                     {u"color"_s, u"Black"_s}});
+    }
+    QFile index(QDir(m_dumpDir).filePath(u"index.json"_s));
+    QVERIFY(index.open(QIODevice::WriteOnly));
+    index.write(QJsonDocument(QJsonObject{
+        {u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{{u"PLA Basic / Black"_s, uids}}}}},
+        {u"meta"_s, meta}}).toJson());
+    index.close();
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
 }
 
 void TestMainWindow::reply(const QJsonObject &cmd, QJsonObject answer)
@@ -1223,6 +1286,111 @@ void TestMainWindow::bambuCloneUfuidSeals()
     reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0A0B0C0D"_s}, {u"type"_s, u"MIFARE_1K"_s},
                    {u"magic"_s, QJsonArray{}}});
     QVERIFY(logText().contains(u"verified and sealed (UID 0A0B0C0D)"_s));
+}
+
+void TestMainWindow::bambuCloneMfcwrite()
+{
+    writeHexDumps();
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware17();
+    FakeClassic card(64);
+    card.block0Writable = true;
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    // Block 0 alone, on the checked card
+    const QJsonObject first = sent();
+    QCOMPARE(first.value(u"cmd"_s).toString(), u"mfcwrite"_s);
+    QCOMPARE(first.value(u"block"_s).toInt(-1), 0);
+    QCOMPARE(first.value(u"block0"_s).toBool(), true);
+    QCOMPARE(first.value(u"key"_s).toString(), u"FFFFFFFFFFFF"_s);
+    QCOMPARE(first.value(u"uid"_s).toString(), u"3A1C6DAE"_s);
+    QCOMPARE(first.value(u"data"_s).toString().size(), 32);
+    m_device->feed(QJsonDocument(card.handle(first)).toJson(QJsonDocument::Compact) + '\n');
+    const QString uid = card.uid;
+    QVERIFY(uid == u"0A0B0C0D"_s || uid == u"1A2B3C4D"_s);
+    QVERIFY(logText().contains(u"Writing a full clone of UID %1"_s.arg(uid)));
+    // Then blocks 1-63 in one line, on the new UID
+    const QJsonObject rest = sent();
+    QCOMPARE(rest.value(u"cmd"_s).toString(), u"mfcwrite"_s);
+    QCOMPARE(rest.value(u"block"_s).toInt(), 1);
+    QCOMPARE(rest.value(u"data"_s).toString().size(), 63 * 32);
+    QCOMPARE(rest.value(u"uid"_s).toString(), uid);
+    QVERIFY(!rest.contains(u"block0"_s));
+    m_device->feed(QJsonDocument(card.handle(rest)).toJson(QJsonDocument::Compact) + '\n');
+    QCOMPARE(card.memory, hexDump(uid));
+
+    // Read back, then the AMS check
+    const QJsonObject verify = sent();
+    QCOMPARE(verify.value(u"cmd"_s).toString(), u"bamburead"_s);
+    QJsonArray read;
+    for (int b = 0; b < 64; ++b) {
+        QByteArray block = card.block(b);
+        if (b % 4 == 3)
+            block.replace(0, 6, QByteArray(6, '\0')); // key A reads 00
+        read.append(QString::fromLatin1(block.toHex().toUpper()));
+    }
+    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, read}});
+    QVERIFY(logText().contains(u"OK: Bambu clone written and verified (UID %1)."_s.arg(uid)));
+    const QJsonObject probe = sent();
+    QCOMPARE(probe.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
+    answerNextMessageBox(QMessageBox::Ok);
+    m_device->feed(QJsonDocument(card.handle(probe)).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(logText().contains(u"Warning: Block 0 accepts writes with key A."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestMainWindow::bambuCloneMfcwriteShortLines()
+{
+    writeHexDumps();
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware17(650);
+    // Block 0 refused: nothing else is sent
+    FakeClassic refusing(64);
+    refusing.extraMagic = {u"fuid"_s};
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(refusing);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["fuid"])");
+    QJsonObject cmd = sent();
+    QCOMPARE(cmd.value(u"block"_s).toInt(-1), 0);
+    m_device->feed(QJsonDocument(refusing.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(logText().contains(u"Writing the clone failed: Step 1 failed: write_failed"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(refusing.memory, FakeClassic(64).memory);
+
+    // Short lines: whole sectors per mfcwrite
+    FakeClassic card(64);
+    card.extraMagic = {u"fuid"_s};
+    card.block0Writable = true;
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["fuid"])");
+    cmd = sent();
+    QCOMPARE(cmd.value(u"block0"_s).toBool(), true);
+    m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    int next = 1;
+    int lines = 0;
+    for (;;) {
+        const QByteArray line = m_device->takeWritten();
+        cmd = QJsonDocument::fromJson(line).object();
+        if (cmd.value(u"cmd"_s).toString() != u"mfcwrite"_s)
+            break;
+        QVERIFY2(line.trimmed().size() <= 650, line.left(60).constData());
+        QCOMPARE(cmd.value(u"block"_s).toInt(), next);
+        next += int(cmd.value(u"data"_s).toString().size() / 32);
+        QCOMPARE(next % 4, 0);
+        ++lines;
+        m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    }
+    QCOMPARE(next, 64);
+    QCOMPARE(lines, 4);
+    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"bamburead"_s);
+    QCOMPARE(card.memory, hexDump(card.uid));
 }
 
 void TestMainWindow::bambuAmsCheckAfterClone()
