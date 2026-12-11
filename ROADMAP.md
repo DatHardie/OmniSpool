@@ -97,7 +97,14 @@ covered by automated tests against a simulated reader or server only.
   with arduino-cli and shipped next to the program, another `.bin`
   selectable, firmware version checked after reconnecting. Tested on Linux
   x86_64 (2026-12-10): firmware 14 flashed onto a D1 mini, the reader then
-  reported v14. Windows and macOS not tested.
+  reported v14. Windows and macOS not tested. ESP32 family (2026-12-11):
+  same esptool call with the settings of the arduino-esp32 upload, not
+  tested.
+- **ESP32 family**: one sketch for ESP8266 and ESP32, ESP32-S2, -S3, -C3,
+  -C5, -C6, -H2, -P4 and -S31 (arduino-esp32 4.0.0), UART0 plus the
+  USB-Serial/JTAG port where the chip has one, pins and boot pin warnings
+  in the sidebar. Compiled for all chips; protocol tested in QEMU without
+  RC522 (see README); not tested on hardware.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
@@ -142,8 +149,8 @@ Proxmark3 `mf_backdoor_dump.py`) needs a test whether the RC522 can send it.
 The firmware tree is already split per platform with a shared protocol
 library ([firmware/README.md](firmware/README.md)).
 
-- Microcontrollers: ESP32, ESP32-C3, ESP32-S3, Raspberry Pi Pico / Pico W /
-  Pico 2 W, Arduino Uno/Nano (reduced build: 2 KB RAM, no Bambu functions).
+- Microcontrollers: Raspberry Pi Pico / Pico W / Pico 2 W, Arduino Uno/Nano
+  (reduced build: 2 KB RAM, no Bambu functions).
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
   OpenPrintTag).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U

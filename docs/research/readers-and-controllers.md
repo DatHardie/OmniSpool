@@ -117,10 +117,13 @@ are stale (2019-2023). No maintained PN5180 path was found.
 
 - ESP8266 core 3.1.2 has a 256-byte UART receive buffer by default
   (`cores/esp8266/HardwareSerial.cpp:41`, `_rx_size(256)`); our firmware
-  does not enlarge it (`firmware/esp8266/OmniSpool/OmniSpool.ino:941` only
-  calls `Serial.begin(115200)`).
+  does not enlarge it (`firmware/esp/OmniSpool/OmniSpool.ino:1534` only
+  calls `begin(115200)`).
+- arduino-esp32 4.0.0 drops USB-Serial/JTAG input when its receive queue
+  (256 bytes by default) is full (`cores/esp32/HWCDC.cpp:381`, `:652`); our
+  firmware sizes it for one line (`OmniSpool.ino:1536`).
 - Our firmware drops a line that grows beyond 8192 characters
-  (`OmniSpool.ino:291`).
+  (`OmniSpool.ino:365`).
 - Opening the port of the D1 mini under Linux does not reset it: no
   `ready` arrives, so the app pings after connecting (measured twice,
   see [firmware/PROTOCOL.md](../../firmware/PROTOCOL.md)).

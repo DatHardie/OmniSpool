@@ -10,9 +10,8 @@ firmware/
 ├── PROTOCOL.md                          Protocol specification (binding)
 ├── libraries/OmniSpoolProtocol/         Shared constants (SP_CMD_/SP_ST_/SP_KEY_)
 │   └── src/OmniSpoolProtocol.h
-├── esp8266/OmniSpool/                   one platform = one folder
-│   └── OmniSpool.ino
-├── esp32/OmniSpool/                     ← add later, easily
+├── esp/OmniSpool/                       one platform = one folder
+│   └── OmniSpool.ino                    ESP8266 and ESP32 family
 ├── rp2040/OmniSpool/                    ← (Raspberry Pi Pico)
 └── avr/OmniSpool/                       ← (Arduino Uno/Nano)
 ```
@@ -22,8 +21,8 @@ firmware/
 1. **Create the folder**: `firmware/<platform>/OmniSpool/OmniSpool.ino`
    (folder name = sketch name, Arduino rule).
 2. **Copy the sketch** from the closest related platform:
-   - ESP32: copy from `esp8266/` — SPI/serial are identical, only adapt
-     `#define SS_PIN` and `RST_PIN` to your wiring.
+   - ESP32 family: already in `esp/`; pins and serial ports per chip are
+     set with `#if` at the top of the sketch.
    - RP2040 (Pico): also SPI + `Serial`; Mbed or Arduino-Pico core depending
      on the toolchain.
    - AVR (Uno/Nano): beware — the almost 1000-line sketch with SHA256/HKDF and a
@@ -40,21 +39,21 @@ firmware/
 4. **Build & flash**:
 
    ```bash
-   # ESP8266 (existing)
+   # ESP8266
    arduino-cli compile --fqbn esp8266:esp8266:d1_mini \
-       --libraries firmware/libraries firmware/esp8266/OmniSpool
+       --libraries firmware/libraries firmware/esp/OmniSpool
    # compile and upload
    arduino-cli compile --fqbn esp8266:esp8266:d1_mini \
-       --libraries firmware/libraries --upload -p COM28 firmware/esp8266/OmniSpool
+       --libraries firmware/libraries --upload -p COM28 firmware/esp/OmniSpool
 
-   # ESP32 (example)
-   arduino-cli compile --fqbn esp32:esp32:esp32 \
-       --libraries firmware/libraries firmware/esp32/OmniSpool
+   # ESP32-S3 (FQBN of every chip: cmake/firmware.cmake)
+   arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default \
+       --libraries firmware/libraries firmware/esp/OmniSpool
    ```
 
    For **Flash firmware** in the app, add the board to
-   `cmake/build_firmware.cmake` and `cmake/firmware.cmake` (shipped `.bin`
-   and `.json`) and to `FirmwareFlasher::canFlash()` and `arguments()`
+   `cmake/firmware.cmake` (id and FQBN; `cmake/build_firmware.cmake` builds
+   the shipped `.bin` and `.json`) and to `FirmwareFlasher::canFlash()` and `arguments()`
    (esptool chip and settings of the board's Arduino core upload).
 
 5. **Document the wiring** in the sketch's header comment (pins, voltage).

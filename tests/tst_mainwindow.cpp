@@ -69,6 +69,7 @@ private slots:
     void configurationOutsideTabs();
     void plannedEntriesDisabled();
     void defaultPinsAndBootPinNotes();
+    void esp32PinsAndConnections();
     void duplicatePinWarningAndPersistence();
     void plannedButtonsDisabled();
     void connectAndDeviceLabel();
@@ -745,10 +746,12 @@ void TestMainWindow::plannedEntriesDisabled()
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
-    for (const QString &id : {u"esp32"_s, u"esp32c3"_s, u"esp32s3"_s, u"rp2040"_s,
-                              u"picow"_s, u"avr"_s})
+    for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
+                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s})
+        QVERIFY2(enabled(mcu, id), qPrintable(id));
+    for (const QString &id : {u"rp2040"_s, u"picow"_s, u"avr"_s})
         QVERIFY2(!enabled(mcu, id), qPrintable(id));
-    QVERIFY(mcu->itemText(mcu->findData(u"esp32"_s)).endsWith(u"(planned)"_s));
+    QVERIFY(mcu->itemText(mcu->findData(u"rp2040"_s)).endsWith(u"(planned)"_s));
     QVERIFY(mcu->itemText(mcu->findData(u"avr"_s)).contains(u"(limited)"_s));
 
     auto *reader = child<QComboBox>(u"readerCombo"_s);
@@ -776,6 +779,41 @@ void TestMainWindow::defaultPinsAndBootPinNotes()
     QVERIFY(note.contains(u"SDA / SS = D8 (GPIO15), RST = D3 (GPIO0)"_s));
     // Fest verdrahtete SPI-Pins stehen nicht zur Wahl
     QCOMPARE(child<QComboBox>(u"pin_RST"_s)->findData(14), -1);
+}
+
+void TestMainWindow::esp32PinsAndConnections()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *transport = child<QComboBox>(u"transportCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp32s3"_s));
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 10);
+    QCOMPARE(panel->pinGpio(u"RST"_s), 4);
+    QCOMPARE(panel->pinGpio(u"SCK"_s), 12);
+    auto *rst = child<QComboBox>(u"pin_RST"_s);
+    QCOMPARE(rst->currentText(), u"GPIO4"_s);
+    QVERIFY(!panel->pinNote().contains(u"boot pin"_s));
+    QVERIFY(panel->pinNote().contains(u"SDA / SS = GPIO10, RST = GPIO4"_s));
+    // SPI, USB, flash and UART0 pins are not offered
+    for (int gpio : {12, 19, 20, 26, 33, 43})
+        QVERIFY2(rst->findData(gpio) < 0, qPrintable(QString::number(gpio)));
+    rst->setCurrentIndex(rst->findData(0));
+    QVERIFY(panel->pinNote().contains(u"GPIO0 is a boot pin and must be HIGH at power-up."_s));
+    rst->setCurrentIndex(rst->findData(45));
+    QVERIFY(panel->pinNote().contains(u"GPIO45 is a boot pin and must be LOW at power-up."_s));
+    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
+    QVERIFY(transport->findData(u"bluetooth"_s) >= 0);
+
+    mcu->setCurrentIndex(mcu->findData(u"esp32c3"_s));
+    QCOMPARE(panel->pinGpio(u"RST"_s), 3);
+    QCOMPARE(panel->pinGpio(u"SCK"_s), 4);
+    QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(4) < 0);
+    mcu->setCurrentIndex(mcu->findData(u"esp32h2"_s));
+    QCOMPARE(transport->findData(u"wifi"_s), -1);
+    QVERIFY(transport->findData(u"bluetooth"_s) >= 0);
+    mcu->setCurrentIndex(mcu->findData(u"esp32p4"_s));
+    QCOMPARE(transport->findData(u"wifi"_s), -1);
+    QCOMPARE(transport->findData(u"bluetooth"_s), -1);
 }
 
 void TestMainWindow::duplicatePinWarningAndPersistence()

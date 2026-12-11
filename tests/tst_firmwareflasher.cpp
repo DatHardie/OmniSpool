@@ -17,6 +17,7 @@ private slots:
     void cleanup();
     void canFlash();
     void argumentsForD1Mini();
+    void argumentsForEsp32();
     void argumentsRejectInvalid();
     void progressPercent_data();
     void progressPercent();
@@ -24,6 +25,7 @@ private slots:
     void bundledFirmware();
     void bundledFirmwareRejectsInvalid_data();
     void bundledFirmwareRejectsInvalid();
+    void bundledFirmwareForEsp32();
     void findEsptoolFromEnvironment();
     void flashSucceeds();
     void flashFails();
@@ -31,7 +33,8 @@ private slots:
     void startFailsForNonProgram();
 
 private:
-    void writeFirmware(const QByteArray &json, bool withBin = true);
+    void writeFirmware(const QByteArray &json, bool withBin = true,
+                       const QString &mcuId = u"esp8266_d1mini"_s);
     QStringList writtenArguments() const;
 
     QTemporaryDir m_dir;
@@ -55,14 +58,15 @@ void TestFirmwareFlasher::cleanup()
         qunsetenv(name);
 }
 
-void TestFirmwareFlasher::writeFirmware(const QByteArray &json, bool withBin)
+void TestFirmwareFlasher::writeFirmware(const QByteArray &json, bool withBin,
+                                        const QString &mcuId)
 {
     if (withBin) {
-        QFile bin(m_dir.filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+        QFile bin(m_dir.filePath(u"OmniSpool-%1.bin"_s.arg(mcuId)));
         QVERIFY(bin.open(QIODevice::WriteOnly));
         bin.write(QByteArray(16, '\xE9'));
     }
-    QFile meta(m_dir.filePath(u"OmniSpool-esp8266_d1mini.json"_s));
+    QFile meta(m_dir.filePath(u"OmniSpool-%1.json"_s.arg(mcuId)));
     QVERIFY(meta.open(QIODevice::WriteOnly));
     meta.write(json);
 }
@@ -78,8 +82,13 @@ QStringList TestFirmwareFlasher::writtenArguments() const
 void TestFirmwareFlasher::canFlash()
 {
     QVERIFY(FirmwareFlasher::canFlash(u"esp8266_d1mini"_s));
-    QVERIFY(!FirmwareFlasher::canFlash(u"esp32"_s));
-    QVERIFY(!FirmwareFlasher::canFlash(QString()));
+    for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
+                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s})
+        QVERIFY2(FirmwareFlasher::canFlash(id), qPrintable(id));
+    // Not built by the Arduino core, other families
+    for (const QString &id : {u"esp32c2"_s, u"esp32c61"_s, u"ESP32"_s, u"esp8266"_s,
+                              u"rp2040"_s, QString()})
+        QVERIFY2(!FirmwareFlasher::canFlash(id), qPrintable(id));
 }
 
 void TestFirmwareFlasher::argumentsForD1Mini()
@@ -92,9 +101,22 @@ void TestFirmwareFlasher::argumentsForD1Mini()
              expected);
 }
 
+void TestFirmwareFlasher::argumentsForEsp32()
+{
+    const QStringList expected{u"--chip"_s, u"esp32s3"_s, u"--port"_s, u"COM7"_s,
+                               u"--baud"_s, u"921600"_s, u"--before"_s, u"default-reset"_s,
+                               u"--after"_s, u"hard-reset"_s, u"write-flash"_s, u"-z"_s,
+                               u"--flash-mode"_s, u"keep"_s, u"--flash-freq"_s, u"keep"_s,
+                               u"--flash-size"_s, u"keep"_s, u"0x0"_s, u"fw.bin"_s};
+    QCOMPARE(FirmwareFlasher::arguments(u"esp32s3"_s, u"COM7"_s, u"fw.bin"_s), expected);
+    QCOMPARE(FirmwareFlasher::arguments(u"esp32s31"_s, u"COM7"_s, u"fw.bin"_s).at(1),
+             u"esp32s31"_s);
+}
+
 void TestFirmwareFlasher::argumentsRejectInvalid()
 {
-    QVERIFY(FirmwareFlasher::arguments(u"esp32"_s, u"COM3"_s, u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"esp32c2"_s, u"COM3"_s, u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"esp32"_s, QString(), u"fw.bin"_s).isEmpty());
     QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, QString(), u"fw.bin"_s).isEmpty());
     QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"COM3"_s, QString()).isEmpty());
 }
@@ -158,6 +180,18 @@ void TestFirmwareFlasher::bundledFirmwareRejectsInvalid()
     QFETCH(bool, withBin);
     writeFirmware(json, withBin);
     QVERIFY(FirmwareFlasher::bundledFirmware(u"esp8266_d1mini"_s).path.isEmpty());
+}
+
+void TestFirmwareFlasher::bundledFirmwareForEsp32()
+{
+    writeFirmware(R"({"mcu":"esp32s3","fw":14,"proto":5})", true, u"esp32s3"_s);
+    const FirmwareFlasher::Firmware fw = FirmwareFlasher::bundledFirmware(u"esp32s3"_s);
+    QCOMPARE(fw.path, QDir(m_dir.path()).filePath(u"OmniSpool-esp32s3.bin"_s));
+    QCOMPARE(fw.fw, 14);
+    // Image of another chip under this name
+    writeFirmware(R"({"mcu":"esp32","fw":14,"proto":5})", true, u"esp32c3"_s);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32c3"_s).path.isEmpty());
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32c6"_s).path.isEmpty());
 }
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()

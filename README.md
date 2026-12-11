@@ -1,8 +1,8 @@
 # OmniSpool
 
 OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools.
-It is a Qt 6 desktop program plus firmware for a small USB reader (currently
-an ESP8266 with an RC522 module).
+It is a Qt 6 desktop program plus firmware for a small USB reader (an ESP8266
+or ESP32 with an RC522 module).
 
 ![OmniSpool main window](docs/screenshots/main-window.png)
 
@@ -95,8 +95,9 @@ clones firmware 14 (protocol 5).
 ## Hardware
 
 Working today: **ESP8266 (Wemos/LOLIN D1 mini)** with an **RC522
-(MFRC522, SPI)** module, connected over USB. The sidebar already lists
-further microcontrollers (ESP32, ESP32-C3/S3, Raspberry Pi Pico, Arduino
+(MFRC522, SPI)** module, connected over USB. The same firmware is built for
+the [ESP32 family](#esp32-family); there it is **not tested** on hardware
+yet. The sidebar lists further microcontrollers (Raspberry Pi Pico, Arduino
 Uno/Nano) and readers (PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy,
 Chameleon Ultra) as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
@@ -114,18 +115,67 @@ Wiring D1 mini ↔ RC522:
 | 3V3 | 3.3V | **never 5 V** |
 | GND | GND | |
 
+### ESP32 family
+
+One firmware per chip, built with arduino-esp32 4.0.0 for the generic
+"Dev Module" board of each chip (4 MB flash). It listens on UART0 (the
+USB-serial chip of most boards) and, on chips with a USB-Serial/JTAG port
+(ESP32-S3, -C3, -C5, -C6, -H2, -P4, -S31), also on the chip's own USB port,
+and answers on the port the command came from. ESP32 and ESP32-S2 use UART0
+only. ESP32-C2 and ESP32-C61 are not built: the Arduino core supports them
+only as an ESP-IDF component
+([arduino-esp32 README](https://github.com/espressif/arduino-esp32#supported-chips)).
+
+Wiring (GPIO numbers; 3.3 V and GND as for the D1 mini):
+
+| Chip | SDA (SS) | SCK | MOSI | MISO | RST | Boot pins (level at power-up) |
+|------|---------:|----:|-----:|-----:|----:|-------------------------------|
+| ESP32 | 5 | 18 | 23 | 19 | 4 | GPIO0 HIGH, GPIO12 LOW |
+| ESP32-S2 | 34 | 36 | 35 | 37 | 4 | GPIO0 HIGH, GPIO45 LOW |
+| ESP32-S3 | 10 | 12 | 11 | 13 | 4 | GPIO0 HIGH, GPIO45 LOW |
+| ESP32-C3 | 7 | 4 | 6 | 5 | 3 | GPIO2 and GPIO9 HIGH |
+| ESP32-C5 | 6 | 10 | 8 | 9 | 4 | GPIO28 HIGH |
+| ESP32-C6 | 18 | 21 | 19 | 20 | 3 | GPIO9 HIGH |
+| ESP32-H2 | 0 | 10 | 25 | 11 | 4 | GPIO9 HIGH |
+| ESP32-P4 | 26 | 36 | 32 | 33 | 4 | GPIO35 HIGH |
+| ESP32-S31 | 37 | 40 | 38 | 39 | 4 | GPIO61 HIGH |
+
+The SPI pins are the defaults of the Arduino core
+(`variants/<chip>/pins_arduino.h`). RST is a free GPIO that is no strapping,
+flash, PSRAM, USB or UART0 pin and no default SPI or I²C pin (data sheets,
+section 3; ESP-IDF v6.1.1 GPIO documentation). On the ESP32-C3 GPIO4 is SCK
+and on the ESP32-C6 a strapping pin, so both use GPIO3. The last column
+lists the levels the SPI boot mode needs; GPIO12 (ESP32) and GPIO45 (S2, S3)
+select the flash voltage, LOW = 3.3 V. The sidebar offers only the
+remaining GPIOs and warns about boot pins.
+
+Tested (2026-12-11): all nine firmwares compile with arduino-esp32 4.0.0.
+In Espressif's QEMU (esp-develop-9.2.2-20261109), without RC522 and over
+UART0, these pass on the ESP32, -S3, -C3, -H2 and -P4: start-up message,
+ping, `bambukdf` against an independent HKDF, invalid JSON, unknown
+command, invalid UID, unknown reader, `select` without reader (`no_tag`)
+and a too long line. On the ESP32 the reply to the too long line came only
+after the next byte. On the -C5 and -C6 a command was only processed once
+more input followed; they passed with 130 spaces after each command. QEMU
+has no ESP32-S2 and -S31. The RC522, the USB-Serial/JTAG port and flashing
+from the app are **not tested** on any ESP32 chip.
+
 ## Getting started
 
 ### 1. Flash the firmware
 
-**From the app** (ESP8266 D1 mini): build the program first (step 2), pick
+**From the app** (D1 mini, ESP32 family): build the program first (step 2), pick
 the port in the sidebar and click **Flash firmware**. OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that
 the reader reports the new firmware version. **Other file...** writes your
 own `.bin` instead, e.g. from arduino-cli; its version is not checked. The
 settings are those of the ESP8266 Arduino core upload for the D1 mini:
 921600 baud, reset via DTR/RTS, image at address 0x0; the rest of the flash
-is not erased. The build ships esptool and the firmware next to the program
+is not erased. For the ESP32 family they follow the arduino-esp32 upload
+(921600 baud, reset via DTR/RTS, flash mode, frequency and size kept); the
+image holds boot loader, partition table, `boot_app0` and program (the
+core's merge step without padding) and is written at 0x0. Flashing an ESP32
+chip from the app is **not tested**. The build ships esptool and the firmware next to the program
 (see [Building](#building)). Tested on Linux x86_64 with a D1 mini
 (2026-12-10): firmware 14 flashed from the app, the reader then reported
 v14. Windows and macOS **not tested**.
@@ -136,14 +186,26 @@ ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):
 ```bash
 arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
 arduino-cli lib install MFRC522 ArduinoJson
-arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/esp8266/OmniSpool
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/esp/OmniSpool
 ```
+
+For the ESP32 family (compiled with arduino-esp32 4.0.0), e.g. an ESP32-S3:
+
+```bash
+arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries --upload -p /dev/ttyACM0 firmware/esp/OmniSpool
+```
+
+The FQBN of every chip is listed in `cmake/firmware.cmake`. The ESP32 core
+downloads about 2.2 GB (sum of the Linux x86_64 sizes in its package index)
+and took 7.1 GB on disk here.
 
 On Windows use the COM port (e.g. `-p COM3`). In the Arduino IDE, install the
 ESP8266 board package and both libraries, copy `firmware/libraries/OmniSpoolProtocol`
 into your sketchbook's `libraries` folder, open
-`firmware/esp8266/OmniSpool/OmniSpool.ino` and upload with the board
-"LOLIN(WEMOS) D1 R2 & mini".
+`firmware/esp/OmniSpool/OmniSpool.ino` and upload with the board
+"LOLIN(WEMOS) D1 R2 & mini" or the "Dev Module" of your ESP32 chip (USB Mode
+"Hardware CDC and JTAG" where the menu offers it).
 
 ### 2. Build the program
 
@@ -476,7 +538,7 @@ For **Flash firmware** CMake prepares two more things next to the program
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` with the ESP8266 core and both libraries is found, builds the reader firmware and copies it to `firmware/` (`OmniSpool-esp8266_d1mini.bin`, plus `.json` with firmware and protocol version). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` and both libraries are found, builds the reader firmware for every installed core (ESP8266 D1 mini; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31) and copies it to `firmware/` (`OmniSpool-<id>.bin`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
 Download and firmware build tested on Linux x86_64; other platforms **not
 tested**.
@@ -589,7 +651,7 @@ OmniSpool/
 │   ├── PROTOCOL.md             Serial JSON protocol (binding)
 │   ├── README.md               Adding a reader platform
 │   ├── libraries/OmniSpoolProtocol/  Shared protocol constants
-│   └── esp8266/OmniSpool/      ESP8266 firmware
+│   └── esp/OmniSpool/          ESP8266 and ESP32 firmware (one sketch)
 ├── data/                       filament_db.json, bambu_dumps/, sources.json
 └── tools/                      update_sources.py, parsers/
 ```

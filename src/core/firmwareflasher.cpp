@@ -12,10 +12,17 @@
 #include <QSerialPortInfo>
 #include <QStandardPaths>
 
+#include <algorithm>
+#include <iterator>
+
 using namespace Qt::StringLiterals;
 
 namespace {
 const auto D1Mini = "esp8266_d1mini"_L1;
+// esptool --chip names, also our ids
+const QLatin1StringView Esp32Chips[] = {"esp32"_L1, "esp32s2"_L1, "esp32s3"_L1,
+                                        "esp32c3"_L1, "esp32c5"_L1, "esp32c6"_L1,
+                                        "esp32h2"_L1, "esp32p4"_L1, "esp32s31"_L1};
 
 QString exeName(const QString &name)
 {
@@ -34,7 +41,8 @@ FirmwareFlasher::FirmwareFlasher(QObject *parent)
 
 bool FirmwareFlasher::canFlash(const QString &mcuId)
 {
-    return mcuId == D1Mini;
+    return mcuId == D1Mini
+        || std::find(std::begin(Esp32Chips), std::end(Esp32Chips), mcuId) != std::end(Esp32Chips);
 }
 
 // OMNISPOOL_ESPTOOL, shipped copy, then PATH
@@ -82,15 +90,21 @@ QString FirmwareFlasher::portLocation(const QString &portName)
 #endif
 }
 
-// Same settings as the ESP8266 Arduino core upload
+// Same settings as the Arduino core uploads
 QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port,
                                        const QString &file)
 {
     if (!canFlash(mcuId) || port.isEmpty() || file.isEmpty())
         return {};
-    return {u"--chip"_s, u"esp8266"_s, u"--port"_s, port, u"--baud"_s, u"921600"_s,
-            u"--before"_s, u"default-reset"_s, u"--after"_s, u"hard-reset"_s,
-            u"write-flash"_s, u"0x0"_s, file};
+    const QString chip = mcuId == D1Mini ? u"esp8266"_s : mcuId;
+    QStringList args{u"--chip"_s, chip, u"--port"_s, port, u"--baud"_s, u"921600"_s,
+                     u"--before"_s, u"default-reset"_s, u"--after"_s, u"hard-reset"_s,
+                     u"write-flash"_s};
+    // ESP32: merged image, keep its header
+    if (mcuId != D1Mini)
+        args << u"-z"_s << u"--flash-mode"_s << u"keep"_s << u"--flash-freq"_s << u"keep"_s
+             << u"--flash-size"_s << u"keep"_s;
+    return args << u"0x0"_s << file;
 }
 
 // esptool progress lines end in "NN.N%"

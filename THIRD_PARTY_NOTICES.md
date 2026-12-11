@@ -13,6 +13,8 @@ components and data.
 | [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional, dynamically linked | ISC |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `src/core/openspool.cpp` | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | reader firmware binary | LGPL-2.1 |
+| [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
+| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
 | [MFRC522 / rfid](https://github.com/miguelbalboa/rfid) | reader firmware binary | Unlicense |
 | [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | reader firmware binary | MIT |
 | [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
@@ -134,6 +136,16 @@ under the GNU Affero General Public License v3.0.
 The reader firmware is built with the ESP8266 Arduino core, licensed under
 the GNU Lesser General Public License v2.1.
 Source: https://github.com/esp8266/Arduino
+
+## Arduino core for ESP32 and ESP-IDF
+
+The reader firmware for the ESP32 family is built with the Arduino core for
+ESP32, licensed under the GNU Lesser General Public License v2.1, and the
+ESP-IDF boot loader and libraries precompiled in it, licensed under the
+Apache License 2.0. ESP-IDF lists the licenses of the third-party
+components it can put into a firmware in `docs/en/COPYRIGHT.rst`.
+Sources: https://github.com/espressif/arduino-esp32,
+https://github.com/espressif/esp-idf
 
 ## MFRC522 (miguelbalboa/rfid)
 

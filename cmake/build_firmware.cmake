@@ -1,26 +1,50 @@
 # Builds one firmware; failures only warn
-# Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR
-set(_name OmniSpool-esp8266_d1mini)
-file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.json ${WORK_DIR}/esp8266_d1mini.stamp)
+# Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR, FW_ID, FQBN
+set(_name OmniSpool-${FW_ID})
+file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.json ${WORK_DIR}/${FW_ID}.stamp)
 file(MAKE_DIRECTORY ${OUT_DIR} ${WORK_DIR})
 
+set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
+         --libraries ${SOURCE_DIR}/libraries
+         --build-path ${WORK_DIR}/${FW_ID})
 execute_process(
-    COMMAND ${ARDUINO_CLI} compile --fqbn esp8266:esp8266:d1_mini
-            --libraries ${SOURCE_DIR}/libraries
-            --build-path ${WORK_DIR}/esp8266_d1mini
-            --output-dir ${WORK_DIR}/esp8266_d1mini-out
-            ${SOURCE_DIR}/esp8266/OmniSpool
+    COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${SOURCE_DIR}/esp/OmniSpool
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
-if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/esp8266_d1mini-out/OmniSpool.ino.bin)
-    message(WARNING "OmniSpool: reader firmware not built (arduino-cli: ${_rc}). "
+if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.bin)
+    message(WARNING "OmniSpool: reader firmware ${FW_ID} not built (arduino-cli: ${_rc}). "
                     "Flashing then asks for a file; -DOMNISPOOL_BUILD_FIRMWARE=OFF skips this step.\n${_err}")
     return()
 endif()
 
+# ESP32: the core's merge step, without padding
+set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.bin)
+if(FQBN MATCHES "^esp32:")
+    execute_process(
+        COMMAND ${_cli} --show-properties=expanded ${SOURCE_DIR}/esp/OmniSpool
+        OUTPUT_VARIABLE _props
+        ERROR_QUIET)
+    string(REGEX MATCH "\nrecipe\\.hooks\\.objcopy\\.postobjcopy\\.3\\.pattern=([^\r\n]*)" _m "\n${_props}")
+    set(_merge "${CMAKE_MATCH_1}")
+    set(_image ${WORK_DIR}/${FW_ID}-image.bin)
+    string(REGEX REPLACE " --pad-to-size [^ ]+" "" _merge "${_merge}")
+    string(REGEX REPLACE "-o \"[^\"]*\"" "-o \"${_image}\"" _merge "${_merge}")
+    if(NOT _merge MATCHES " merge-bin -o ")
+        message(WARNING "OmniSpool: no merge step in the ESP32 core, firmware ${FW_ID} not shipped")
+        return()
+    endif()
+    separate_arguments(_merge NATIVE_COMMAND "${_merge}")
+    file(REMOVE ${_image})
+    execute_process(COMMAND ${_merge} RESULT_VARIABLE _rc OUTPUT_QUIET ERROR_VARIABLE _err)
+    if(NOT _rc EQUAL 0 OR NOT EXISTS ${_image})
+        message(WARNING "OmniSpool: firmware image ${FW_ID} not merged (${_rc}).\n${_err}")
+        return()
+    endif()
+endif()
+
 # Versions for the check after flashing
-file(STRINGS ${SOURCE_DIR}/esp8266/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
+file(STRINGS ${SOURCE_DIR}/esp/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
 string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw "${_fw}")
 file(STRINGS ${SOURCE_DIR}/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h _proto
      REGEX "^#define SP_PROTOCOL_VERSION [0-9]+")
@@ -30,9 +54,8 @@ if(NOT _fw MATCHES "^[0-9]+$" OR NOT _proto MATCHES "^[0-9]+$")
     return()
 endif()
 
-execute_process(COMMAND ${CMAKE_COMMAND} -E copy
-    ${WORK_DIR}/esp8266_d1mini-out/OmniSpool.ino.bin ${OUT_DIR}/${_name}.bin)
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy ${_image} ${OUT_DIR}/${_name}.bin)
 file(WRITE ${OUT_DIR}/${_name}.json
-     "{\"mcu\":\"esp8266_d1mini\",\"fw\":${_fw},\"proto\":${_proto}}\n")
-file(WRITE ${WORK_DIR}/esp8266_d1mini.stamp "${_fw}\n")
-message(STATUS "OmniSpool: reader firmware v${_fw} (protocol ${_proto}) built")
+     "{\"mcu\":\"${FW_ID}\",\"fw\":${_fw},\"proto\":${_proto}}\n")
+file(WRITE ${WORK_DIR}/${FW_ID}.stamp "${_fw}\n")
+message(STATUS "OmniSpool: reader firmware ${FW_ID} v${_fw} (protocol ${_proto}) built")

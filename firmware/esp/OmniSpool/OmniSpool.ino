@@ -1,5 +1,6 @@
 /*
  * OmniSpool – Firmware für ESP8266 (LOLIN D1 mini / WEMOS) + RFID-RC522
+ * ESP32 family too; pins in ../../README.md.
  *
  * Arbeitet als serielle Brücke (115200 Baud, JSON-Zeilen) für die Qt-App.
  * Protokoll-Konstanten kommen aus der geteilten Bibliothek OmniSpoolProtocol
@@ -50,8 +51,27 @@
 #include <ArduinoJson.h>
 #include <OmniSpoolProtocol.h>
 
+#if defined(ESP8266)
 #define SS_PIN  D8   // GPIO15
 #define RST_PIN D3   // GPIO0
+#define UART_PORT Serial
+#elif defined(ARDUINO_ARCH_ESP32)
+#define SS_PIN  SS   // core default per chip
+#if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6)
+#define RST_PIN 3    // GPIO4 is SCK or strapping there
+#else
+#define RST_PIN 4
+#endif
+#define UART_PORT Serial0
+#if ARDUINO_USB_MODE
+#define USB_PORT HWCDCSerial // USB-Serial/JTAG next to UART0
+#if !ARDUINO_USB_CDC_ON_BOOT
+HWCDC HWCDCSerial;           // core defines it only with CDC on boot
+#endif
+#endif
+#else
+#error "Unsupported platform"
+#endif
 
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
@@ -313,22 +333,37 @@ static void deriveBambuKeys(const uint8_t *uid, size_t uidLen, byte keys[16][6])
 // ---------------------------------------------------------------------------
 // Serielle Zeile lesen
 // ---------------------------------------------------------------------------
+// Input state per serial port
+struct SerialIn {
+  Stream *port;
+  String buf;
+  bool overflow; // drop input until next newline
+};
+static SerialIn g_inputs[] = {
+  {&UART_PORT, String(), false},
+#ifdef USB_PORT
+  {&USB_PORT, String(), false},
+#endif
+};
+static Stream *g_out = &UART_PORT; // reply to the requesting port
+
 static LineResult readLine(String &out) {
-  static String buf;
-  static bool overflow = false; // drop input until next newline
-  while (Serial.available() > 0) {
-    char c = (char)Serial.read();
-    if (c == '\n') {
-      if (overflow) { overflow = false; buf = ""; return LINE_TOO_LONG; }
-      out = buf;
-      buf = "";
-      out.trim();
-      if (out.length() > 0) return LINE_OK;
-      continue;
+  for (SerialIn &in : g_inputs) {
+    while (in.port->available() > 0) {
+      char c = (char)in.port->read();
+      if (c == '\n') {
+        g_out = in.port;
+        if (in.overflow) { in.overflow = false; in.buf = ""; return LINE_TOO_LONG; }
+        out = in.buf;
+        in.buf = "";
+        out.trim();
+        if (out.length() > 0) return LINE_OK;
+        continue;
+      }
+      if (in.overflow) continue;
+      if (c != '\r') in.buf += c;
+      if (in.buf.length() > MAX_LINE) { in.buf = ""; in.overflow = true; }
     }
-    if (overflow) continue;
-    if (c != '\r') buf += c;
-    if (buf.length() > MAX_LINE) { buf = ""; overflow = true; }
   }
   return LINE_NONE;
 }
@@ -435,7 +470,7 @@ static void sendJson(JsonDocument &doc) {
   }
   String out;
   serializeJson(doc, out);
-  Serial.println(out);
+  g_out->println(out);
 }
 
 static void sendError(const char *code, const char *msg, bool withTag = false) {
@@ -466,12 +501,24 @@ static void sendProgress(int done, int total) {
 
 static String bytesToHex(const byte *data, size_t len);
 
+// Chip name, e.g. "ESP32-S3"
+static String mcuName() {
+#if defined(ESP8266)
+  return "ESP8266";
+#else
+  String s = CONFIG_IDF_TARGET;
+  s.toUpperCase();
+  if (s.length() > 5) s = s.substring(0, 5) + "-" + s.substring(5);
+  return s;
+#endif
+}
+
 // Fields of "ready" and the ping reply
 static void addIdentity(JsonDocument &doc) {
-  doc[SP_KEY_DEVICE] = "OmniSpool-ESP8266";
+  doc[SP_KEY_DEVICE] = "OmniSpool-" + mcuName();
   doc[SP_KEY_FW] = FW_VERSION;
   doc[SP_KEY_PROTO] = SP_PROTOCOL_VERSION;
-  doc[SP_KEY_MCU] = "ESP8266";
+  doc[SP_KEY_MCU] = mcuName();
   JsonArray cmds = doc[SP_KEY_CMDS].to<JsonArray>();
   for (const char *c : SUPPORTED_CMDS) cmds.add(c);
   JsonObject reader = doc[SP_KEY_READERS].to<JsonArray>().add<JsonObject>();
@@ -1484,7 +1531,11 @@ static void handleField(JsonDocument &req) {
 
 // ---------------------------------------------------------------------------
 void setup() {
-  Serial.begin(115200);
+  UART_PORT.begin(115200);
+#ifdef USB_PORT
+  USB_PORT.setRxBufferSize(MAX_LINE + 2); // core drops bytes when full
+  USB_PORT.begin();
+#endif
   SPI.begin();
   mfrc522.PCD_Init();
   delay(50);
@@ -1492,7 +1543,11 @@ void setup() {
   JsonDocument doc;
   doc[SP_KEY_STATUS] = SP_ST_READY;
   addIdentity(doc);
-  sendJson(doc);
+  for (SerialIn &in : g_inputs) {
+    g_out = in.port;
+    sendJson(doc);
+  }
+  g_out = &UART_PORT;
 }
 
 // Events: only "progress" so far

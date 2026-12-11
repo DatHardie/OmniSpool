@@ -989,17 +989,17 @@ Bleibt:
 <context>
     <name>FirmwareFlasher</name>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="134"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="148"/>
         <source>esptool crashed.</source>
         <translation>esptool ist abgestürzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="138"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="152"/>
         <source>esptool ended with code %1.</source>
         <translation>esptool endete mit Code %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="151"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="165"/>
         <source>esptool could not be started: %1</source>
         <translation>esptool konnte nicht gestartet werden: %1</translation>
     </message>
