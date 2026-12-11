@@ -161,6 +161,13 @@ more input followed; they passed with 130 spaces after each command. QEMU
 has no ESP32-S2 and -S31. The RC522, the USB-Serial/JTAG port and flashing
 from the app are **not tested** on any ESP32 chip.
 
+Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
+`invalid_argument`; earlier firmware overflowed a buffer. Tested
+(2026-12-11) in QEMU on the ESP32 and -C3: 2- to 16-byte UIDs give the
+documented keys; 17 bytes, 33 hex digits and 2000 bytes are refused and the
+reader keeps running. Firmware 14 crashed there with 2000 bytes and
+restarted. On the D1 mini firmware 16 is only compiled, **not tested**.
+
 ## Getting started
 
 ### 1. Flash the firmware

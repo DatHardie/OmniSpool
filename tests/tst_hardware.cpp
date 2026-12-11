@@ -127,7 +127,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 14);
+    QCOMPARE(ping.value(u"fw").toInt(), 16);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -358,6 +358,11 @@ void TestHardware::firmwareRejectsInvalidInput()
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"scan"_s}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
         {{{u"cmd"_s, u"bamburead"_s}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
+        // UID longer than 16 bytes (firmware 16)
+        {{{u"cmd"_s, u"bambukdf"_s}, {u"uid"_s, u"AB"_s.repeated(17)}}, u"Invalid UID"_s,
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"bambukdf"_s}, {u"uid"_s, u"CD"_s.repeated(2000)}}, u"Invalid UID"_s,
+         "invalid_argument"_L1},
         {{{u"cmd"_s, u"gibtsnicht"_s}}, u"Unknown command"_s, "unknown_command"_L1},
     };
     for (const auto &c : cases) {

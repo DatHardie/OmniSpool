@@ -76,7 +76,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 15;
+static const int FW_VERSION = 16;
 static const size_t MAX_LINE = 8192; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
@@ -949,8 +949,12 @@ static bool readBambuBlocks(byte keys[16][6], byte dump[64][16], String &err) {
 
 static void handleBambuKdf(JsonDocument &req) {
   String uidHex = String((const char *)(req[SP_KEY_UID] | ""));
-  if (uidHex.length() < 4 || uidHex.length() % 2 != 0) { sendError(SP_ERR_INVALID_ARGUMENT, "Invalid UID"); return; }
   byte uid[16];
+  // Mehr als 16 Bytes wuerden uid ueberschreiben
+  if (uidHex.length() < 4 || uidHex.length() > 2 * sizeof(uid) || uidHex.length() % 2 != 0) {
+    sendError(SP_ERR_INVALID_ARGUMENT, "Invalid UID");
+    return;
+  }
   size_t uidLen = uidHex.length() / 2;
   for (size_t i = 0; i < uidLen; i++) {
     int hi = hexVal(uidHex[2 * i]), lo = hexVal(uidHex[2 * i + 1]);

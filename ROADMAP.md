@@ -80,7 +80,10 @@ covered by automated tests against a simulated reader or server only.
   tests, without writing, whether block 0 still accepts writes (issue #41).
   Tested (firmware 14, 2026-12-10) on one new Gen 2/CUID card: clone written
   and read back like the dump (key B is not readable); the AMS check found
-  block 0 writable with key A and warned, block 0 stayed unchanged. Not
+  block 0 writable with key A and warned, block 0 stayed unchanged.
+  Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
+  `invalid_argument`; before, it overflowed a buffer (ESP32 in QEMU: crash
+  and restart with 2000 bytes, 2026-12-11). Not
   tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
   UID (a tag never returns it); before, a clone of an own scan carried key A
   `000000000000`. Checked against all 9536 collection dumps. Reading a tag

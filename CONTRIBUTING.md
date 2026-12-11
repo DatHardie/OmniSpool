@@ -185,6 +185,7 @@ a summary as of 2026-12-03, not a replacement:
 | [Qt](https://www.qt.io/) | [Qt Contribution Guidelines](https://wiki.qt.io/Qt_Contribution_Guidelines) (Gerrit, not GitHub). |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | README, section "Contributing": discuss larger changes in an issue first, squash fix-up commits, one topic per PR. |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) | [Contributions Guide](https://github.com/espressif/arduino-esp32/blob/master/docs/en/contributing.rst) (as of 2026-12-11): English only, own work or LGPL-2.1-compatible license, one major change per PR, fix-up commits squashed. |
+| [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) | No license, no contribution guide (as of 2026-12-11); README, section "How to contribute": tag data via Discord. Use only its documented facts (§11). |
 | [MFRC522](https://github.com/miguelbalboa/rfid) | [CONTRIBUTING](https://github.com/miguelbalboa/rfid/blob/master/.github/CONTRIBUTING.md); the library is in feature freeze: only bug, typo and documentation fixes. |
 | [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | [CONTRIBUTING.md](https://github.com/bblanchon/ArduinoJson/blob/7.x/CONTRIBUTING.md): tests for every behavior change, clang-format. |
 

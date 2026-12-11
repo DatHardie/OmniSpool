@@ -208,6 +208,11 @@ ignores events and keys it does not know.
 | Read Bambu tag   | `{"cmd":"bamburead"}`                                      | `bambu` (+ `uid`, `blocks` = 64 × 32 hex chars) |
 | Write Bambu clone | `{"cmd":"bambuwrite","blocks":"<2048 hex>","keepuid":bool}` | `ok` (+ `uid`, `mode` = `clone` or `data`) or `error` |
 
+`bambukdf` takes a UID of 2 to 16 bytes (4 to 32 hex digits) and answers
+`invalid_argument` otherwise. Before firmware 16 a UID longer than 16 bytes
+overflowed a buffer and could restart the reader; send at most 16 bytes to
+older firmware.
+
 `type` values: `NTAG213`, `NTAG215`, `NTAG216`, `MIFARE_MINI`,
 `MIFARE_1K`, `MIFARE_4K`, `ULTRALIGHT_NTAG`, `UNKNOWN`. New values may be
 added; existing ones keep their meaning. The app treats unknown values as
