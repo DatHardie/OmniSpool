@@ -88,6 +88,10 @@ covered by automated tests against a simulated reader or server only.
   UID (a tag never returns it); before, a clone of an own scan carried key A
   `000000000000`. Checked against all 9536 collection dumps. Reading a tag
   no longer overwrites a stored dump with the same UID (it lost key B).
+  Own scans are saved in the user's data folder with their own index; the
+  build copy of `data/` dropped them from the index on every relink
+  (found 2026-12-11). Older scans are copied there on start. Tested with
+  ctest; with a real tag **not tested**.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
   MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
   details, ping (tested), Bambu key derivation, raw console. Tag analysis

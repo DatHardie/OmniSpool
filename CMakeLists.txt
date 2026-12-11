@@ -129,10 +129,13 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
 else()
     set(OMNISPOOL_COPY_DIR copy_directory)
 endif()
-add_custom_command(TARGET OmniSpool POST_BUILD
+# Every build, not only on relink
+add_custom_target(omnispool_data_copy ALL
     COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
             ${CMAKE_CURRENT_SOURCE_DIR}/data $<TARGET_FILE_DIR:OmniSpool>/data
+    VERBATIM
 )
+add_dependencies(omnispool_data_copy OmniSpool)
 
 # Flashing: esptool and firmware next to the program
 option(OMNISPOOL_FETCH_ESPTOOL "Download the official esptool binary for flashing" ON)

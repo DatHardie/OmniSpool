@@ -5,6 +5,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
 
 using namespace Qt::StringLiterals;
 
@@ -19,12 +22,33 @@ QJsonObject readJsonObject(const QString &path)
     return doc.isObject() ? doc.object() : QJsonObject();
 }
 
+// Atomic: own scans exist only here
 bool writeJson(const QString &path, const QJsonObject &object)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly))
         return false;
-    return f.write(QJsonDocument(object).toJson(QJsonDocument::Compact)) >= 0;
+    f.write(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    return f.commit();
+}
+
+// Key as in tools/parsers/bambu.py
+void addEntry(QJsonObject &index, const QString &uid, const QJsonObject &entry)
+{
+    const QString name = entry.value(u"name").toString();
+    const QString key = (name.isEmpty() ? u"(unknown)"_s : name) + u" / "_s
+                        + entry.value(u"color").toString();
+    const QString material = entry.value(u"material").toString();
+    QJsonObject materials = index.take(u"materials").toObject();
+    QJsonObject meta = index.take(u"meta").toObject();
+    QJsonObject variants = materials.take(material).toObject();
+    QJsonArray list = variants.take(key).toArray();
+    list.append(uid);
+    variants[key] = list;
+    materials[material] = variants;
+    meta[uid] = entry;
+    index[u"materials"] = materials;
+    index[u"meta"] = meta;
 }
 
 // Printable ASCII up to the first zero byte
@@ -141,8 +165,9 @@ BambuDump BambuDump::fromJsonBlocks(const QString &uid, const QJsonArray &blocks
 // ---------------------------------------------------------------------------
 // BambuDumpStore
 // ---------------------------------------------------------------------------
-BambuDumpStore::BambuDumpStore(const QString &dir)
+BambuDumpStore::BambuDumpStore(const QString &dir, const QString &scanDir)
     : m_dir(dir)
+    , m_scanDir(scanDir)
 {
 }
 
@@ -162,15 +187,72 @@ QString BambuDumpStore::defaultDir()
     return current;
 }
 
+// User data: builds and updates leave it alone
+QString BambuDumpStore::defaultScanDir()
+{
+    // Tests keep the user's scans untouched
+    const QString overrideDir = qEnvironmentVariable("OMNISPOOL_BAMBU_SCANS_DIR");
+    if (!overrideDir.isEmpty())
+        return overrideDir;
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return base.isEmpty() ? QString() : base + u"/bambu_dumps"_s;
+}
+
 QString BambuDumpStore::dir() const
 {
     return m_dir;
 }
 
+QString BambuDumpStore::scanDir() const
+{
+    return m_scanDir;
+}
+
 bool BambuDumpStore::load()
 {
     m_index = readJsonObject(QDir(m_dir).filePath(u"index.json"_s));
+    m_scanIndex = m_scanDir.isEmpty() ? QJsonObject()
+                                      : readJsonObject(QDir(m_scanDir).filePath(u"index.json"_s));
+    adoptOldScans();
+    addScans();
     return !m_index.isEmpty();
+}
+
+// Older versions saved scans into the collection
+void BambuDumpStore::adoptOldScans()
+{
+    // UID becomes a file name
+    static const QRegularExpression hexUid(u"^[0-9A-Fa-f]{8,20}$"_s);
+    if (m_scanDir.isEmpty())
+        return;
+    const QJsonObject meta = m_index.value(u"meta").toObject();
+    bool changed = false;
+    for (auto it = meta.begin(); it != meta.end(); ++it) {
+        const QJsonObject entry = it.value().toObject();
+        if (entry.value(u"source").toString() != u"scan" || !hexUid.match(it.key()).hasMatch()
+            || m_scanIndex.value(u"meta").toObject().contains(it.key()))
+            continue;
+        // Copy only, the old file stays
+        const QString from = QDir(m_dir).filePath(it.key() + u".json"_s);
+        const QString to = QDir(m_scanDir).filePath(it.key() + u".json"_s);
+        if (!QFile::exists(from) || !QDir().mkpath(m_scanDir)
+            || (!QFile::exists(to) && !QFile::copy(from, to)))
+            continue;
+        addEntry(m_scanIndex, it.key(), entry);
+        changed = true;
+    }
+    if (changed)
+        writeScanIndex();
+}
+
+// Own scans after the collection, each UID once
+void BambuDumpStore::addScans()
+{
+    const QJsonObject scans = m_scanIndex.value(u"meta").toObject();
+    for (auto it = scans.begin(); it != scans.end(); ++it) {
+        if (!m_index.value(u"meta").toObject().contains(it.key()))
+            addEntry(m_index, it.key(), it.value().toObject());
+    }
 }
 
 QStringList BambuDumpStore::materials() const
@@ -219,20 +301,26 @@ QString BambuDumpStore::collectionDate() const
     return readJsonObject(sources).value(u"bambu").toObject().value(u"date").toString();
 }
 
+// Collection first, then own scans
 BambuDump BambuDumpStore::readDump(const QString &uid) const
 {
-    const QJsonObject o = readJsonObject(QDir(m_dir).filePath(uid + u".json"_s));
-    BambuDump dump = BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
-                                               o.value(u"blocks").toArray());
+    const auto read = [&uid](const QString &dir) {
+        const QJsonObject o = readJsonObject(QDir(dir).filePath(uid + u".json"_s));
+        return BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
+                                         o.value(u"blocks").toArray());
+    };
+    BambuDump dump = read(m_dir);
+    if (!dump.isValid() && !m_scanDir.isEmpty())
+        dump = read(m_scanDir);
     dump.addDerivedKeys();
     return dump;
 }
 
 bool BambuDumpStore::saveScan(const BambuDump &dump, QString *path)
 {
-    if (!dump.isValid() || !QDir().mkpath(m_dir))
+    if (!dump.isValid() || m_scanDir.isEmpty() || !QDir().mkpath(m_scanDir))
         return false;
-    const QString file = QDir(m_dir).filePath(dump.uid + u".json"_s);
+    const QString file = QDir(m_scanDir).filePath(dump.uid + u".json"_s);
     const QJsonObject o{{u"uid"_s, dump.uid}, {u"blocks"_s, dump.toJsonBlocks()}};
     if (!writeJson(file, o))
         return false;
@@ -246,32 +334,23 @@ bool BambuDumpStore::registerScan(const BambuDump &dump)
 {
     // Schluessel: Name (Block 4) / RGBA (Block 5)
     QString material = dump.material();
-    QJsonObject meta = m_index.value(u"meta").toObject();
-    if (material.isEmpty() || meta.contains(dump.uid))
+    if (material.isEmpty() || m_index.value(u"meta").toObject().contains(dump.uid))
         return false;
     QString name = dump.filamentName();
     QString color = dump.colorRgba();
-    QString key = (name.isEmpty() ? u"(unknown)"_s : name) + u" / "_s + color;
     // Collection entry found: use its color name
-    const QJsonObject match = meta.value(matchingDump(dump)).toObject();
+    const QJsonObject match =
+        m_index.value(u"meta").toObject().value(matchingDump(dump)).toObject();
     if (!match.isEmpty()) {
         material = match.value(u"material").toString();
         name = match.value(u"name").toString();
         color = match.value(u"color").toString();
-        key = name + u" / "_s + color;
     }
-
-    QJsonObject materials = m_index.value(u"materials").toObject();
-    QJsonObject variants = materials.value(material).toObject();
-    QJsonArray list = variants.value(key).toArray();
-    list.append(dump.uid);
-    variants[key] = list;
-    materials[material] = variants;
-    m_index[u"materials"] = materials;
-    meta[dump.uid] = QJsonObject{{u"material"_s, material}, {u"name"_s, name},
-                                 {u"color"_s, color}, {u"source"_s, u"scan"_s}};
-    m_index[u"meta"] = meta;
-    return writeIndex();
+    const QJsonObject entry{{u"material"_s, material}, {u"name"_s, name},
+                            {u"color"_s, color}, {u"source"_s, u"scan"_s}};
+    addEntry(m_index, dump.uid, entry);
+    addEntry(m_scanIndex, dump.uid, entry);
+    return writeScanIndex();
 }
 
 // First dump of the best matching index entry
@@ -309,7 +388,7 @@ QString BambuDumpStore::matchingDump(const BambuDump &dump) const
     return best;
 }
 
-bool BambuDumpStore::writeIndex() const
+bool BambuDumpStore::writeScanIndex() const
 {
-    return writeJson(QDir(m_dir).filePath(u"index.json"_s), m_index);
+    return writeJson(QDir(m_scanDir).filePath(u"index.json"_s), m_scanIndex);
 }

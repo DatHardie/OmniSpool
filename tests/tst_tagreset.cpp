@@ -145,6 +145,7 @@ void TestTagReset::initTestCase()
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationName(u"TagResetTest"_s);
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dir.filePath(u"dumps"_s)).toUtf8());
+    qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_dir.filePath(u"scans"_s)).toUtf8());
 }
 
 void TestTagReset::init()

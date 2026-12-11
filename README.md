@@ -408,13 +408,19 @@ derivation (HKDF-SHA256) is public
 and implemented in the firmware, so the RC522 can read original tags.
 Tested with the firmware command `bamburead` on one original tag (PETG HF):
 all 64 blocks read. Tested in the Bambu tab with one original tag: read,
-dump saved to the dump database and still there after a restart. Writing
+dump saved to the dump database and still there after a restart (with the
+earlier storage next to the program; the user data folder is **not tested**
+with a real tag). Writing
 a clone onto a magic card is **not tested**.
 
 - **Read Bambu tag** reads all 64 blocks, shows material, name and color
   (with a color box, as in the filament/color list) and saves the dump to
-  `data/bambu_dumps/<UID>.json` next to the program. Own dumps are added to
-  the dump index and kept when the database is updated. They
+  `bambu_dumps/<UID>.json` in the user's data folder, with its own
+  `index.json` (Qt `AppDataLocation`; on Linux
+  `~/.local/share/OmniSpool/OmniSpool/`). Builds and database updates
+  replace only the collection next to the program, never own dumps. Own
+  dumps that older versions saved next to the program are copied there on
+  start; the old files stay. The dump list shows both. Own dumps
   join the collection's entry with the same variant ID (block 1), else the
   one with the same name and color; without a match the entry is named
   after the color code (e.g. *PETG HF / #000000FF*). A tag never returns
@@ -567,7 +573,8 @@ Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
 generators **not tested**.
 
-The build copies `data/` next to the program. On Windows, run
+The build copies `data/` next to the program on every build (tested with
+Ninja, Unix Makefiles and Ninja Multi-Config). On Windows, run
 `windeployqt build\OmniSpool.exe` once so the Qt DLLs are found.
 
 Platforms: OmniSpool targets Windows, Linux and macOS, including ARM. This
@@ -580,10 +587,11 @@ reading an original tag in the Bambu tab tested with an earlier build
 
 `ctest` runs all Qt Test programs. They never touch the system keychain
 (`OMNISPOOL_NO_KEYCHAIN=1`; the program honors it too), a real reader or a
-real server. `tst_mainwindow` points the program at a temporary dump folder
-and filament database (`OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_FILAMENT_DB`;
-the program honors them too), so the copies next to the program stay
-untouched. Flashing runs `fake_esptool` instead of esptool
+real server. `tst_mainwindow` points the program at a temporary dump folder,
+scan folder and filament database (`OMNISPOOL_BAMBU_DUMPS_DIR`,
+`OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB`; the program honors
+them too), so the copies next to the program and own scans stay
+untouched; ctest sets `OMNISPOOL_BAMBU_SCANS_DIR` for every test. Flashing runs `fake_esptool` instead of esptool
 (`OMNISPOOL_ESPTOOL`, `OMNISPOOL_FIRMWARE_DIR`; the program honors them too)
 and never opens a port. The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and

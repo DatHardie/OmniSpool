@@ -47,6 +47,7 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -213,6 +214,7 @@ private:
     QTemporaryDir m_settingsDir;
     QTemporaryDir m_dataDir;
     QString m_dumpDir;
+    QString m_scanDir;
     QString m_dbPath;
     MainWindow *m_window = nullptr;
     LoopbackDevice *m_device = nullptr;
@@ -240,8 +242,10 @@ void TestMainWindow::initTestCase()
     // Temporary data keeps the real collection untouched
     QVERIFY(m_dataDir.isValid());
     m_dumpDir = m_dataDir.filePath(u"bambu_dumps"_s);
+    m_scanDir = m_dataDir.filePath(u"scans/bambu_dumps"_s);
     m_dbPath = m_dataDir.filePath(u"filament_db.json"_s);
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
+    qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
     qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
 }
 
@@ -252,6 +256,7 @@ void TestMainWindow::init()
     qputenv("OMNISPOOL_FIRMWARE_DIR",
             QDir::toNativeSeparators(m_dataDir.filePath(u"no-firmware"_s)).toUtf8());
     QDir(m_dumpDir).removeRecursively();
+    QDir(m_scanDir).removeRecursively();
     QDir().mkpath(m_dumpDir);
     for (const char *uid : {"U1", "U2"}) {
         QFile f(QDir(m_dumpDir).filePath(QString::fromLatin1(uid) + u".json"_s));
@@ -2467,13 +2472,23 @@ void TestMainWindow::bambuReadSavesDump()
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":1})" "\n"));
     const QJsonObject response{{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE01"_s},
                                {u"blocks"_s, blocks("PETG", "PETG HF")}};
+    const QByteArray collectionIndex = [this] {
+        QFile in(QDir(m_dumpDir).filePath(u"index.json"_s));
+        return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
+    }();
     m_device->feed(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
-    QVERIFY(QFile::exists(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s)));
+    // Own scans: own folder, collection untouched
+    QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"C0FFEE01.json"_s)));
+    QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"index.json"_s)));
+    QVERIFY(!QFile::exists(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s)));
+    QFile index(QDir(m_dumpDir).filePath(u"index.json"_s));
+    QVERIFY(index.open(QIODevice::ReadOnly));
+    QCOMPARE(index.readAll(), collectionIndex);
     // Saved with the derived key A
     QVERIFY(logText().contains(u"Key A derived from the UID for 16 of 16 sectors"_s));
     const QByteArray keyA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0);
     QCOMPARE(BambuDumpStore(m_dumpDir).readDump(u"C0FFEE01"_s).data.mid(3 * 16, 6), keyA);
-    QFile saved(QDir(m_dumpDir).filePath(u"C0FFEE01.json"_s));
+    QFile saved(QDir(m_scanDir).filePath(u"C0FFEE01.json"_s));
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QCOMPARE(QJsonDocument::fromJson(saved.readAll()).object().value(u"blocks"_s).toArray().at(3)
                  .toString().left(12),
@@ -2526,13 +2541,15 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QCOMPARE(fileBytes(), before);
     QVERIFY(child<QLabel>(u"bambuDumpInfo"_s)->text().contains(u"PETG HF"_s));
 
-    // Broken stored file is replaced
+    // Broken stored file: scan saved in the scan folder
     QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
     f.write("{\"uid\":");
     f.close();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, scan}});
     QVERIFY(logText().contains(u"Dump saved:"_s));
+    QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"0E8976BB.json"_s)));
+    QCOMPARE(fileBytes(), QByteArray("{\"uid\":"));
     QVERIFY(BambuDumpStore(m_dumpDir).readDump(u"0E8976BB"_s).isValid());
 }
 
@@ -2804,10 +2821,12 @@ void TestMainWindow::dataPathOverrides()
 {
     const auto restore = qScopeGuard([this] {
         qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
+        qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
         qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
     });
     // Set: the test locations are used
     QCOMPARE(BambuDumpStore::defaultDir(), QDir::toNativeSeparators(m_dumpDir));
+    QCOMPARE(BambuDumpStore::defaultScanDir(), QDir::toNativeSeparators(m_scanDir));
     FilamentDb db;
     QVERIFY(db.load());
     QCOMPARE(db.source(), u"Test"_s);
@@ -2840,6 +2859,12 @@ void TestMainWindow::dataPathOverrides()
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QByteArray());
     QCOMPARE(BambuDumpStore::defaultDir(),
              QCoreApplication::applicationDirPath() + u"/data/bambu_dumps"_s);
+    // Empty value: user data folder, not the program folder
+    qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QByteArray());
+    const QString userData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QVERIFY(!userData.isEmpty());
+    QCOMPARE(BambuDumpStore::defaultScanDir(), userData + u"/bambu_dumps"_s);
+    QVERIFY(!BambuDumpStore::defaultScanDir().startsWith(QCoreApplication::applicationDirPath()));
 }
 
 void TestMainWindow::openSpoolFormFromDatabase()

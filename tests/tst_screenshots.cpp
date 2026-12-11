@@ -70,8 +70,11 @@ void TestScreenshots::initTestCase()
     // No update notice in the pictures
     qputenv("OMNISPOOL_FIRMWARE_DIR",
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-firmware"_s)).toUtf8());
+    // No own scans in the pictures
+    qputenv("OMNISPOOL_BAMBU_SCANS_DIR",
+            QDir::toNativeSeparators(m_settingsDir.filePath(u"no-scans"_s)).toUtf8());
     if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s))
-        QSKIP("data/ is missing next to the test (build the OmniSpool target)");
+        QSKIP("data/ is missing next to the test (build the omnispool_data_copy target)");
 }
 
 void TestScreenshots::init()

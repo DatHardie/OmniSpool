@@ -465,7 +465,7 @@ void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &resp
     showDump();
     QString path;
     if (!m_store.saveScan(dump, &path)) {
-        emit logMessage(tr("Dump could not be saved in %1.").arg(m_store.dir()));
+        emit logMessage(tr("Dump could not be saved in %1.").arg(m_store.scanDir()));
         return;
     }
     emit logMessage(tr("Dump saved: %1").arg(path));

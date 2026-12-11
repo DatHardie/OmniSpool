@@ -33,13 +33,17 @@ struct BambuDump
 };
 
 // Dump-Ordner mit index.json (Format siehe tools/parsers/bambu.py)
+// Eigene Scans: eigener Ordner, eigene index.json
 class BambuDumpStore
 {
 public:
-    explicit BambuDumpStore(const QString &dir = defaultDir());
+    explicit BambuDumpStore(const QString &dir = defaultDir(),
+                            const QString &scanDir = defaultScanDir());
 
     static QString defaultDir();
+    static QString defaultScanDir();
     QString dir() const;
+    QString scanDir() const;
     bool load();
 
     QStringList materials() const;
@@ -54,11 +58,15 @@ public:
 
 private:
     bool registerScan(const BambuDump &dump);
+    void adoptOldScans();
+    void addScans();
     QString matchingDump(const BambuDump &dump) const;
-    bool writeIndex() const;
+    bool writeScanIndex() const;
 
     QString m_dir;
-    QJsonObject m_index;
+    QString m_scanDir;
+    QJsonObject m_index;     // collection and own scans
+    QJsonObject m_scanIndex; // own scans only
 };
 
 #endif // BAMBUDUMPSTORE_H

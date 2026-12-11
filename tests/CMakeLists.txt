@@ -7,9 +7,9 @@ function(omnispool_add_test name)
         OMNISPOOL_QM_DIR="${PROJECT_BINARY_DIR}"
     )
     add_test(NAME ${name} COMMAND ${name})
-    # Tests nie gegen den echten System-Passwortspeicher
+    # Tests nie gegen Passwortspeicher und eigene Scans
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;OMNISPOOL_NO_KEYCHAIN=1")
+        "QT_QPA_PLATFORM=offscreen;OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans")
 endfunction()
 
 omnispool_add_test(tst_readerconnection)
@@ -43,7 +43,7 @@ add_dependencies(tst_translations release_translations)
 # README screenshots: needs data/ next to the program
 omnispool_add_test(tst_screenshots)
 set_target_properties(tst_screenshots PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
-add_dependencies(tst_screenshots OmniSpool)
+add_dependencies(tst_screenshots omnispool_data_copy)
 add_custom_target(update_screenshots
     COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen OMNISPOOL_UPDATE_SCREENSHOTS=1
             "OMNISPOOL_SCREENSHOT_DIR=${PROJECT_SOURCE_DIR}/docs/screenshots"

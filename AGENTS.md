@@ -92,5 +92,5 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/librarie
 arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/esp/OmniSpool
 ```
 
-Tests run with `QT_QPA_PLATFORM=offscreen` and `OMNISPOOL_NO_KEYCHAIN=1`
-(set by ctest).
+Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1` and
+`OMNISPOOL_BAMBU_SCANS_DIR` (set by ctest).
