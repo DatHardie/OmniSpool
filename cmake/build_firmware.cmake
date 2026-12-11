@@ -5,11 +5,16 @@ file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.uf2 ${OUT_DIR}/${_name}.
             ${WORK_DIR}/${FW_ID}.stamp)
 file(MAKE_DIRECTORY ${OUT_DIR} ${WORK_DIR})
 
+# Build a copy: the ESP32 core writes into <sketch>/build
+set(_sketch ${WORK_DIR}/${FW_ID}-sketch/OmniSpool)
+file(REMOVE_RECURSE ${WORK_DIR}/${FW_ID}-sketch)
+file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
+
 set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
 execute_process(
-    COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${SOURCE_DIR}/OmniSpool
+    COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${_sketch}
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
@@ -32,7 +37,7 @@ if(FQBN MATCHES "^rp2040:")
     endif()
 elseif(FQBN MATCHES "^esp32:")
     execute_process(
-        COMMAND ${_cli} --show-properties=expanded ${SOURCE_DIR}/OmniSpool
+        COMMAND ${_cli} --show-properties=expanded ${_sketch}
         OUTPUT_VARIABLE _props
         ERROR_QUIET)
     string(REGEX MATCH "\nrecipe\\.hooks\\.objcopy\\.postobjcopy\\.3\\.pattern=([^\r\n]*)" _m "\n${_props}")

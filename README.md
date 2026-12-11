@@ -276,8 +276,10 @@ arduino-cli compile --fqbn rp2040:rp2040:rpipico --libraries firmware/libraries 
 ```
 
 The FQBN of every chip is listed in `cmake/firmware.cmake`. The ESP32 core
-downloads about 2.2 GB (sum of the Linux x86_64 sizes in its package index)
-and took 7.1 GB on disk here, arduino-pico 1.5 GB.
+copies its outputs into `firmware/OmniSpool/build/` (ignored by git); the
+CMake build compiles a copy of the sketch in the build folder instead. The
+ESP32 core downloads about 2.2 GB (sum of the Linux x86_64 sizes in its
+package index) and took 7.1 GB on disk here, arduino-pico 1.5 GB.
 
 On Windows use the COM port (e.g. `-p COM3`). In the Arduino IDE, install the
 ESP8266 board package and both libraries, copy `firmware/libraries/OmniSpoolProtocol`
