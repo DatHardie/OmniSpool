@@ -158,6 +158,14 @@ covered by automated tests against a simulated reader or server only.
   accepted and 2209 and 9000 refused, `bamburead` of a Bambu clone matched
   its collection dump (data blocks, access bits) and `bambukdf` its 16
   keys A. RAM not measured on hardware.
+  Firmware 19 (protocol 7, 2026-12-11): lines of at most 300 characters,
+  no `bambukdf`, `bamburead` and `bambuwrite` (one-time exception before the
+  first release, PROTOCOL.md), `ntagread` with page ranges; the app splits
+  long commands and derives the Bambu keys. Measured for the RP2040 in
+  rp2040js with emulated tags: static RAM of the sketch 574 bytes, stack at
+  most 760 bytes, heap 136 bytes. NTAG216 written and read in parts, a
+  Bambu tag read with `mfcread` and a clone written sector by sector give
+  the same tag contents as firmware 16. Not tested on hardware.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 

@@ -2134,54 +2134,56 @@ Quelle: %3</translation>
 <context>
     <name>ReaderConnection</name>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="71"/>
+        <location filename="../src/core/readerconnection.cpp" line="126"/>
         <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
         <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="130"/>
-        <location filename="../src/core/readerconnection.cpp" line="258"/>
+        <location filename="../src/core/readerconnection.cpp" line="185"/>
+        <location filename="../src/core/readerconnection.cpp" line="416"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="139"/>
-        <location filename="../src/core/readerconnection.cpp" line="171"/>
+        <location filename="../src/core/readerconnection.cpp" line="194"/>
+        <location filename="../src/core/readerconnection.cpp" line="324"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="143"/>
+        <location filename="../src/core/readerconnection.cpp" line="198"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="152"/>
+        <location filename="../src/core/readerconnection.cpp" line="228"/>
+        <location filename="../src/core/readerconnection.cpp" line="309"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="201"/>
+        <location filename="../src/core/readerconnection.cpp" line="354"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="212"/>
+        <location filename="../src/core/readerconnection.cpp" line="365"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="228"/>
+        <location filename="../src/core/readerconnection.cpp" line="384"/>
+        <location filename="../src/core/readerconnection.cpp" line="542"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="293"/>
+        <location filename="../src/core/readerconnection.cpp" line="581"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="303"/>
+        <location filename="../src/core/readerconnection.cpp" line="591"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>

@@ -1,6 +1,9 @@
+#include "core/bambudumpstore.h"
 #include "core/readerconnection.h"
+#include "fakentag.h"
 #include "loopbackdevice.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTest>
@@ -51,9 +54,22 @@ private slots:
     void errorCodeOfReply();
     void closeResetsReaderInfo();
     void processTracker();
+    void splitsLongWrites_data();
+    void splitsLongWrites();
+    void splitsLargeMfcRead();
+    void readsNtagInRanges();
+    void bambuReadWithMfcread();
+    void bambuReadErrors();
+    void kdfWithoutFirmwareCommand();
+    void splitStopsAtError();
+    void oldReaderNotSplit();
 
 private:
     static QJsonObject json(const char *text);
+    // Protocol 7 reader: maxline 300, no Bambu commands
+    void feedReader19();
+    // Answers every command until none follows
+    QList<QByteArray> answerAll(const std::function<QJsonObject(const QJsonObject &)> &tag);
     bool logContains(const QString &text) const;
 
     ReaderConnection *m_conn = nullptr;
@@ -64,6 +80,32 @@ private:
 QJsonObject TestReaderConnection::json(const char *text)
 {
     return QJsonDocument::fromJson(QByteArray(text)).object();
+}
+
+void TestReaderConnection::feedReader19()
+{
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":19,"proto":7,)"
+                   R"("cmds":["ping","scan","ntagread","ntagwrite","select","mfcread","mfcwrite",)"
+                   R"("raw","field","mfcwprobe"],"maxline":300,)"
+                   R"("opts":["reader","timeout","block0","page","count"]})" "\n");
+    QCOMPARE(m_conn->readerInfo().maxLine(), 300);
+}
+
+QList<QByteArray> TestReaderConnection::answerAll(
+    const std::function<QJsonObject(const QJsonObject &)> &tag)
+{
+    QList<QByteArray> lines;
+    for (int guard = 0; guard < 200; ++guard) {
+        const QByteArray line = m_device->takeWritten().trimmed();
+        if (line.isEmpty())
+            break;
+        lines << line;
+        QJsonObject cmd = QJsonDocument::fromJson(line).object();
+        QJsonObject reply = tag(cmd);
+        reply.insert(u"id"_s, cmd.value(u"id"_s));
+        m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    }
+    return lines;
 }
 
 bool TestReaderConnection::logContains(const QString &text) const
@@ -499,10 +541,10 @@ void TestReaderConnection::commandTooLongRefused()
     QVERIFY(m_conn->startAction(u"a"_s, u"Short"_s, json(R"({"cmd":"ping"})")));
     m_device->feed(R"({"status":"ok","id":1})" "\n");
     QVERIFY(!m_conn->startAction(u"b"_s, u"Long"_s,
-                                 json(R"({"cmd":"bambukdf","uid":"0011223344"})")));
+                                 json(R"({"cmd":"select","uid":"0011223344"})")));
     QVERIFY(!m_conn->isBusy());
-    // {"cmd":"bambukdf","id":2,"uid":"0011223344"} has 44 characters
-    QVERIFY(logContains(u"The command is too long for this reader (44 of 30 characters)."_s));
+    // {"cmd":"select","id":2,"uid":"0011223344"} has 42 characters
+    QVERIFY(logContains(u"The command is too long for this reader (42 of 30 characters)."_s));
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
 }
 
@@ -604,6 +646,275 @@ void TestReaderConnection::processTracker()
     QCOMPARE(p->step(), QString());
     p->setStep(third, u"Ended"_s);
     QCOMPARE(p->step(), QString());
+}
+
+void TestReaderConnection::splitsLongWrites_data()
+{
+    QTest::addColumn<QString>("cmd");
+    QTest::addColumn<QString>("posKey");
+    QTest::addColumn<int>("start");
+    QTest::addColumn<int>("bytes");
+    QTest::addColumn<int>("unit");
+    QTest::newRow("mfcwrite 63 blocks") << u"mfcwrite"_s << u"block"_s << 1 << 63 * 16 << 16;
+    QTest::newRow("ntagwrite 888 bytes") << u"ntagwrite"_s << u"page"_s << 4 << 888 << 4;
+}
+
+void TestReaderConnection::splitsLongWrites()
+{
+    QFETCH(QString, cmd);
+    QFETCH(QString, posKey);
+    QFETCH(int, start);
+    QFETCH(int, bytes);
+    QFETCH(int, unit);
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QSignalSpy progress(m_conn, &ReaderConnection::readerEvent);
+    QByteArray data(bytes, '\0');
+    for (int i = 0; i < bytes; ++i)
+        data[i] = char(i * 7);
+    const QJsonObject command{{u"cmd"_s, cmd}, {posKey, start}, {u"key"_s, u"FFFFFFFFFFFF"_s},
+                              {u"data"_s, QString::fromLatin1(data.toHex().toUpper())},
+                              {u"uid"_s, u"3A1C6DAE"_s}};
+    QVERIFY(m_conn->startAction(u"w"_s, u"Write"_s, command));
+    QByteArray written;
+    int next = start;
+    const QList<QByteArray> lines = answerAll([&](const QJsonObject &c) {
+        // Contiguous pieces, same keys
+        if (c.value(posKey).toInt() != next || c.value(u"uid"_s).toString() != u"3A1C6DAE"_s)
+            return json(R"({"status":"error","code":"invalid_argument","message":"order"})");
+        const QByteArray d = QByteArray::fromHex(c.value(u"data"_s).toString().toLatin1());
+        written += d;
+        next += int(d.size()) / unit;
+        return QJsonObject{{u"status"_s, u"ok"_s}, {u"bytes"_s, int(d.size())}};
+    });
+    QVERIFY(lines.size() > 1);
+    for (const QByteArray &l : lines)
+        QVERIFY2(l.size() <= 300, l.left(40).constData());
+    QCOMPARE(written, data);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toString(), u"w"_s);
+    const QJsonObject reply = finished.at(0).at(1).toJsonObject();
+    QCOMPARE(reply.value(u"status"_s).toString(), u"ok"_s);
+    QCOMPARE(reply.value(u"bytes"_s).toInt(), bytes);
+    QCOMPARE(reply.value(u"cmd"_s).toString(), cmd);
+    QCOMPARE(progress.count(), lines.size());
+    QVERIFY(!m_conn->isBusy());
+}
+
+void TestReaderConnection::splitsLargeMfcRead()
+{
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"r"_s, u"Read"_s,
+                                json(R"({"cmd":"mfcread","block":0,"count":64,"key":"FFFFFFFFFFFF"})")));
+    QList<int> counts;
+    answerAll([&](const QJsonObject &c) {
+        const int b = c.value(u"block"_s).toInt();
+        const int n = c.value(u"count"_s).toInt();
+        counts << n;
+        QByteArray d;
+        for (int i = b; i < b + n; ++i)
+            d += QByteArray(16, char(i));
+        return QJsonObject{{u"status"_s, u"ok"_s}, {u"block"_s, b}, {u"type"_s, u"MIFARE_1K"_s},
+                           {u"data"_s, QString::fromLatin1(d.toHex().toUpper())}};
+    });
+    // (300 + 1) / 16 = 18 blocks per reply
+    QCOMPARE(counts, (QList<int>{18, 18, 18, 10}));
+    QCOMPARE(finished.count(), 1);
+    const QJsonObject reply = finished.at(0).at(1).toJsonObject();
+    QCOMPARE(reply.value(u"block"_s).toInt(-1), 0);
+    const QByteArray data = QByteArray::fromHex(reply.value(u"data"_s).toString().toLatin1());
+    QCOMPARE(data.size(), 64 * 16);
+    for (int i = 0; i < 64; ++i)
+        QVERIFY2(data.mid(i * 16, 16) == QByteArray(16, char(i)), qPrintable(QString::number(i)));
+}
+
+void TestReaderConnection::readsNtagInRanges()
+{
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    for (const char *type : {"NTAG213", "NTAG215", "NTAG216"}) {
+        FakeNtag tag{QString::fromLatin1(type)};
+        tag.replyLimit = 301;
+        for (int i = 0; i < tag.data.size(); ++i)
+            tag.data[i] = char(i * 13 + 5);
+        QVERIFY(m_conn->startAction(u"n"_s, u"NTAG"_s, json(R"({"cmd":"ntagread"})")));
+        const QList<QByteArray> lines = answerAll([&](const QJsonObject &c) { return tag.handle(c); });
+        for (const QByteArray &l : lines)
+            QVERIFY2(l.contains(R"("page":)"), l.constData());
+        const QJsonObject reply = finished.last().at(1).toJsonObject();
+        QCOMPARE(reply.value(u"status"_s).toString(), u"ntag"_s);
+        QCOMPARE(reply.value(u"type"_s).toString(), QString::fromLatin1(type));
+        QCOMPARE(QByteArray::fromHex(reply.value(u"data"_s).toString().toLatin1()), tag.data);
+        QVERIFY(!reply.contains(u"page"_s));
+        // 36 pages first, then up to 75 per reply
+        const int userPages = int(tag.data.size() / 4);
+        QCOMPARE(lines.size(), 1 + (userPages - 36 + 74) / 75);
+    }
+}
+
+void TestReaderConnection::bambuReadWithMfcread()
+{
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex("3A1C6DAE"));
+    QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
+    int sector = 0;
+    const QList<QByteArray> lines = answerAll([&](const QJsonObject &c) {
+        if (c.value(u"cmd"_s).toString() == u"select"_s)
+            return json(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K","sak":"08"})");
+        // Key A from the UID, sector by sector
+        if (c.value(u"block"_s).toInt() != sector * 4 || c.value(u"count"_s).toInt() != 4
+            || c.value(u"key"_s).toString() != QString::fromLatin1(keys.at(sector).toHex().toUpper())
+            || c.value(u"uid"_s).toString() != u"3A1C6DAE"_s)
+            return json(R"({"status":"error","code":"auth_failed","message":"x","block":0})");
+        QByteArray d;
+        for (int b = 0; b < 4; ++b)
+            d += QByteArray(16, char(sector * 4 + b));
+        ++sector;
+        return QJsonObject{{u"status"_s, u"ok"_s},
+                           {u"data"_s, QString::fromLatin1(d.toHex().toUpper())}};
+    });
+    QCOMPARE(lines.size(), 17);
+    QCOMPARE(finished.count(), 1);
+    const QJsonObject reply = finished.at(0).at(1).toJsonObject();
+    QCOMPARE(reply.value(u"status"_s).toString(), u"bambu"_s);
+    QCOMPARE(reply.value(u"uid"_s).toString(), u"3A1C6DAE"_s);
+    QCOMPARE(reply.value(u"cmd"_s).toString(), u"bamburead"_s);
+    const QJsonArray blocks = reply.value(u"blocks"_s).toArray();
+    QCOMPARE(blocks.size(), 64);
+    for (int b = 0; b < 64; ++b)
+        QCOMPARE(blocks.at(b).toString(), QString::fromLatin1(QByteArray(16, char(b)).toHex().toUpper()));
+}
+
+void TestReaderConnection::bambuReadErrors()
+{
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    // Key not accepted: firmware 16 code and text
+    QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
+    QList<QByteArray> lines = answerAll([](const QJsonObject &c) {
+        if (c.value(u"cmd"_s).toString() == u"select"_s)
+            return json(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K"})");
+        if (c.value(u"block"_s).toInt() < 12)
+            return json(R"({"status":"ok","data":"00000000000000000000000000000000"})");
+        return json(R"({"status":"error","code":"auth_failed","message":"Authentication failed","block":12})");
+    });
+    QCOMPARE(lines.size(), 1 + 4); // stops at sector 3
+    QJsonObject reply = finished.last().at(1).toJsonObject();
+    QCOMPARE(reply.value(u"code"_s).toString(), u"read_failed"_s);
+    QCOMPARE(reply.value(u"message"_s).toString(),
+             u"Bambu key not accepted at sector 3 (not an original Bambu tag?)"_s);
+    QVERIFY(logContains(u"Reader error: Bambu key not accepted at sector 3"_s));
+    QVERIFY(!logContains(u"Reader error: Authentication failed"_s));
+    // Not a MIFARE Classic tag
+    QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
+    lines = answerAll([](const QJsonObject &) {
+        return json(R"({"status":"ok","uid":"04A1B2C3D4E5F6","type":"ULTRALIGHT_NTAG"})");
+    });
+    QCOMPARE(lines.size(), 1);
+    reply = finished.last().at(1).toJsonObject();
+    QCOMPARE(reply.value(u"code"_s).toString(), u"wrong_tag"_s);
+    QCOMPARE(reply.value(u"type"_s).toString(), u"ULTRALIGHT_NTAG"_s);
+    // No tag: the select error as it is
+    QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
+    answerAll([](const QJsonObject &) {
+        return json(R"j({"status":"error","code":"no_tag","message":"No tag detected (timeout)"})j");
+    });
+    QCOMPARE(finished.last().at(1).toJsonObject().value(u"code"_s).toString(), u"no_tag"_s);
+    QVERIFY(!m_conn->isBusy());
+}
+
+void TestReaderConnection::kdfWithoutFirmwareCommand()
+{
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s, json(R"({"cmd":"bambukdf","uid":"3a1c6dae"})")));
+    QVERIFY(m_conn->isBusy());
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QJsonObject reply = finished.at(0).at(1).toJsonObject();
+    QCOMPARE(reply.value(u"status"_s).toString(), u"bambukdf"_s);
+    QCOMPARE(reply.value(u"uid"_s).toString(), u"3a1c6dae"_s);
+    const QJsonArray keys = reply.value(u"keys"_s).toArray();
+    const QList<QByteArray> want = BambuDump::deriveKeysA(QByteArray::fromHex("3A1C6DAE"));
+    QCOMPARE(keys.size(), 16);
+    for (int i = 0; i < 16; ++i)
+        QCOMPARE(keys.at(i).toString(), QString::fromLatin1(want.at(i).toHex().toUpper()));
+    // Same limits as the firmware
+    for (const char *bad : {"XYZ1", "AB", "ABC", "00112233445566778899AABBCCDDEEFF00", ""}) {
+        QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s,
+                                    {{u"cmd"_s, u"bambukdf"_s}, {u"uid"_s, QString::fromLatin1(bad)}}));
+        QTRY_VERIFY(!m_conn->isBusy());
+        reply = finished.last().at(1).toJsonObject();
+        QVERIFY2(reply.value(u"code"_s).toString() == u"invalid_argument"_s, bad);
+    }
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestReaderConnection::splitStopsAtError()
+{
+    m_conn->attachDevice(m_device);
+    feedReader19();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"r"_s, u"Read"_s,
+                                json(R"({"cmd":"mfcread","block":0,"count":64,"key":"FFFFFFFFFFFF"})")));
+    const QList<QByteArray> lines = answerAll([](const QJsonObject &c) {
+        if (c.value(u"block"_s).toInt() == 0)
+            return json(R"({"status":"ok","data":"00"})");
+        return json(R"({"status":"error","code":"auth_failed","message":"Authentication failed","block":20})");
+    });
+    QCOMPARE(lines.size(), 2);
+    QCOMPARE(finished.count(), 1);
+    const QJsonObject reply = finished.at(0).at(1).toJsonObject();
+    QCOMPARE(reply.value(u"code"_s).toString(), u"auth_failed"_s);
+    QCOMPARE(reply.value(u"block"_s).toInt(), 20);
+    QCOMPARE(reply.value(u"cmd"_s).toString(), u"mfcread"_s);
+    QVERIFY(logContains(u"Reader error: Authentication failed"_s));
+    // Never split what one command could not carry
+    const QList<QJsonObject> invalid = {
+        {{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, QString(u"A"_s).repeated(301)}},
+        {{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, QString(u"00"_s).repeated(896)}},
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"key"_s, u"FFFFFFFFFFFF"_s},
+         {u"data"_s, QString(u"00"_s).repeated(65 * 16)}},
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"key"_s, u"FFFFFFFFFFFF"_s},
+         {u"data"_s, QString(u"XY"_s).repeated(32 * 16)}},
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, u"4"_s}, {u"key"_s, u"FFFFFFFFFFFF"_s},
+         {u"data"_s, QString(u"00"_s).repeated(32 * 16)}}};
+    for (const QJsonObject &c : invalid) {
+        QVERIFY(!m_conn->startAction(u"w"_s, u"Write"_s, c));
+        QVERIFY(!m_conn->isBusy());
+    }
+    QVERIFY(logContains(u"The command is too long for this reader"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestReaderConnection::oldReaderNotSplit()
+{
+    m_conn->attachDevice(m_device);
+    m_device->feed(R"({"status":"ready","fw":18,"proto":6,"cmds":["ping","bamburead","bambukdf",)"
+                   R"("ntagread","ntagwrite","mfcread","mfcwrite","select"],"maxline":2208,)"
+                   R"("opts":["reader","timeout","block0"]})" "\n");
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    const QString data = QString(u"00"_s).repeated(63 * 16);
+    const QList<QJsonObject> commands = {
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 1}, {u"key"_s, u"FFFFFFFFFFFF"_s}, {u"data"_s, data}},
+        json(R"({"cmd":"mfcread","block":0,"count":64,"key":"FFFFFFFFFFFF"})"),
+        json(R"({"cmd":"ntagread"})"), json(R"({"cmd":"bamburead"})"),
+        json(R"({"cmd":"bambukdf","uid":"3A1C6DAE"})")};
+    for (const QJsonObject &c : commands) {
+        QVERIFY(m_conn->startAction(u"a"_s, u"Old"_s, c));
+        const QList<QByteArray> lines = answerAll([](const QJsonObject &) { return json(R"({"status":"ok"})"); });
+        QCOMPARE(lines.size(), 1);
+        QCOMPARE(QJsonDocument::fromJson(lines.at(0)).object().value(u"cmd"_s), c.value(u"cmd"_s));
+    }
+    QCOMPARE(finished.count(), commands.size());
 }
 
 QTEST_GUILESS_MAIN(TestReaderConnection)

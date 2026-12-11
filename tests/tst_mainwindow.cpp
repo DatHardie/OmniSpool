@@ -106,6 +106,9 @@ private slots:
     void bambuAmsCheckAfterClone();
     void bambuCloneMfcwrite();
     void bambuCloneMfcwriteShortLines();
+    void bambuReadFirmware19();
+    void openSpoolNtagFirmware19();
+    void openSpoolMfcFirmware19();
     void bambuAmsCheckButton();
     void flashFirmwareFlow();
     void flashFirmwareErrors();
@@ -171,6 +174,10 @@ private:
     void feedFirmware14();
     // Protocol 6 with the mfcwrite option "block0"
     void feedFirmware17(int maxLine = 2208);
+    // Protocol 7: maxline 300, no Bambu commands
+    void feedFirmware19();
+    // Answers every command; returns the lines sent
+    QList<QByteArray> answerAllLines(const std::function<QJsonObject(const QJsonObject &)> &tag);
     // Dump as collected: UID in block 0
     static QByteArray hexDump(const QString &uid);
     // Store with hex-UID dumps, new window
@@ -387,7 +394,7 @@ void TestMainWindow::feedFirmware14()
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,"mcu":"ESP8266",)"
-                   R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
+                   R"("cmds":["ping","scan","bambukdf","bamburead","bambuwrite","ntagread","ntagwrite",)"
                    R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":8192,)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
     // Protocol 5 is older than 6
@@ -403,7 +410,33 @@ void TestMainWindow::feedFirmware17(int maxLine)
                    + QByteArray::number(maxLine)
                    + R"(,"readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
                      R"("opts":["reader","timeout","block0"]})" "\n");
+    // Protocol 6 is older than 7
+    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
+}
+
+void TestMainWindow::feedFirmware19()
+{
+    const qsizetype warnings = logText().count(u"older than this program"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7,"mcu":"ESP8266",)"
+                   R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
+                   R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":300,)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
+                   R"("opts":["reader","timeout","block0","page","count"]})" "\n");
     QCOMPARE(logText().count(u"older than this program"_s), warnings);
+}
+
+QList<QByteArray> TestMainWindow::answerAllLines(const std::function<QJsonObject(const QJsonObject &)> &tag)
+{
+    QList<QByteArray> lines;
+    for (int guard = 0; guard < 500; ++guard) {
+        const QByteArray line = m_device->takeWritten().trimmed();
+        if (line.isEmpty())
+            break;
+        lines << line;
+        m_device->feed(QJsonDocument(tag(QJsonDocument::fromJson(line).object()))
+                           .toJson(QJsonDocument::Compact) + '\n');
+    }
+    return lines;
 }
 
 QByteArray TestMainWindow::hexDump(const QString &uid)
@@ -791,7 +824,7 @@ void TestMainWindow::prepareFlash(const QTemporaryDir &dir)
     bin.write(QByteArray(16, '\xE9'));
     QFile json(dir.filePath(u"OmniSpool-esp8266_d1mini.json"_s));
     QVERIFY(json.open(QIODevice::WriteOnly));
-    json.write(R"({"mcu":"esp8266_d1mini","fw":14,"proto":6})");
+    json.write(R"({"mcu":"esp8266_d1mini","fw":14,"proto":7})");
     qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
     qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
     qputenv("FAKE_ESPTOOL_ARGS", QDir::toNativeSeparators(dir.filePath(u"args.txt"_s)).toUtf8());
@@ -1242,6 +1275,8 @@ void TestMainWindow::kdfValidatesUid()
     QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
     QVERIFY(out->toPlainText().contains(u"Invalid UID"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+    // Firmware with bambukdf: the reader derives
+    feedFirmware14();
     uid->setText(u"4d:d3:64:f4"_s);
     QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
     QCOMPARE(m_device->takeWritten(),
@@ -1249,6 +1284,12 @@ void TestMainWindow::kdfValidatesUid()
     m_device->feed(R"({"status":"bambukdf","uid":"4DD364F4",)"
                    R"("keys":["AAAAAAAAAAAA","BBBBBBBBBBBB"]})" "\n");
     QVERIFY(out->toPlainText().contains(u"Sector  1: BBBBBBBBBBBB"_s));
+    // Firmware 19 has none: the app derives
+    feedFirmware19();
+    QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
+    const QByteArray key1 = BambuDump::deriveKeysA(QByteArray::fromHex("4DD364F4")).at(1);
+    QTRY_VERIFY(out->toPlainText().contains(u"Sector  1: "_s + QString::fromLatin1(key1.toHex().toUpper())));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::consoleSendsAndShowsLines()
@@ -1564,6 +1605,93 @@ void TestMainWindow::bambuCloneMfcwriteShortLines()
     QCOMPARE(card.memory, hexDump(card.uid));
 }
 
+void TestMainWindow::bambuReadFirmware19()
+{
+    connectLoopback();
+    feedFirmware19();
+    FakeClassic tag(64);
+    makeBambuTag(tag, false);
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    // select, then mfcread with keys from the UID
+    const QList<QByteArray> lines = answerAllLines([&tag](const QJsonObject &c) { return tag.handle(c); });
+    QCOMPARE(lines.size(), 17);
+    QVERIFY(lines.first().contains(R"("cmd":"select")"));
+    for (const QByteArray &l : lines.mid(1))
+        QVERIFY2(l.contains(R"("cmd":"mfcread")") && l.size() <= 300, l.constData());
+    QVERIFY(logText().contains(u"Dump saved:"_s));
+    const BambuDump dump = BambuDumpStore(m_dumpDir).readDump(u"C0FFEE01"_s);
+    QVERIFY(dump.isValid());
+    for (int b = 0; b < 64; ++b) {
+        const QByteArray want = tag.block(b);
+        const QByteArray got = dump.data.mid(b * 16, 16);
+        // Trailers: key A derived, key B unreadable
+        QVERIFY2(b % 4 == 3 ? got.left(10) == want.left(10) : got == want, qPrintable(QString::number(b)));
+    }
+    QVERIFY(!m_window->connection()->isBusy());
+
+    // Not a Bambu tag: firmware 16 text, analysis hint
+    FakeClassic other(64);
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    answerAllLines([&other](const QJsonObject &c) { return other.handle(c); });
+    QVERIFY(logText().contains(u"Bambu key not accepted at sector 0"_s));
+    QVERIFY(!m_window->connection()->isBusy());
+}
+
+void TestMainWindow::openSpoolNtagFirmware19()
+{
+    connectLoopback();
+    feedFirmware19();
+    fillOpenSpoolForm();
+    FakeNtag tag = ntagFake("NTAG216", "00000000", 255, QByteArray(888, '\0'));
+    tag.replyLimit = 301;
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
+    const QList<QByteArray> lines = answerAllLines([&tag](const QJsonObject &c) { return tag.handle(c); });
+    QVERIFY(!lines.isEmpty());
+    for (const QByteArray &l : lines)
+        QVERIFY2(l.size() <= 300, l.left(60).constData());
+    QVERIFY(tag.rangedReads > 0);
+    QVERIFY(logText().contains(u"OpenSpool data written ("_s));
+    QCOMPARE(tag.cc, QByteArray::fromHex("E1106D00"));
+    bool found = false;
+    OpenSpoolData d;
+    QString error;
+    QVERIFY(openspool::fromNdefMessage(ndef::findTlvMessage(tag.data, &found), &d, &error));
+    QCOMPARE(d.colorHex, u"112233"_s);
+
+    // Read back in ranges
+    child<QLineEdit>(u"colorHex"_s)->setText(u"445566"_s);
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerAllLines([&tag](const QJsonObject &c) {
+        QJsonObject r = tag.handle(c);
+        if (c.value(u"cmd"_s).toString() == u"select"_s)
+            r.insert(u"type"_s, u"ULTRALIGHT_NTAG"_s);
+        return r;
+    });
+    QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"112233"_s);
+    QVERIFY(!m_window->connection()->isBusy());
+}
+
+void TestMainWindow::openSpoolMfcFirmware19()
+{
+    connectLoopback();
+    feedFirmware19();
+    fillOpenSpoolForm();
+    FakeClassic tag(64);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    const QList<QByteArray> lines = answerAllLines([&tag](const QJsonObject &c) { return tag.handle(c); });
+    for (const QByteArray &l : lines)
+        QVERIFY2(l.size() <= 300, l.left(60).constData());
+    QVERIFY(logText().contains(u"OpenSpool data written to the MIFARE Classic tag (UID 3A1C6DAE)."_s));
+    QCOMPARE(tag.block(7), QByteArray::fromHex("D3F7D3F7D3F77F078840FFFFFFFFFFFF"));
+    child<QLineEdit>(u"colorHex"_s)->setText(u"445566"_s);
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    answerAllLines([&tag](const QJsonObject &c) { return tag.handle(c); });
+    QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"112233"_s);
+}
+
 void TestMainWindow::bambuAmsCheckAfterClone()
 {
     // Dumps with known sector 0 keys
@@ -1730,7 +1858,7 @@ void TestMainWindow::flashFirmwareFlow()
                           QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s)}));
     QVERIFY(args.contains(u"esp8266"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":6})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":7})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v14."_s));
     // Only the first identification counts
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
@@ -1950,10 +2078,10 @@ void TestMainWindow::firmwareUpdateNeeded()
         for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
             qunsetenv(name);
     });
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 6);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 7);
     auto *note = child<QLabel>(u"updateNote"_s);
 
-    // Protocol 4 < 6: question; later writes nothing
+    // Protocol 4 < 7: question; later writes nothing
     connectLoopback();
     feedFirmware12();
     QVERIFY(updateBoxShown());
@@ -1971,7 +2099,7 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(!note->isHidden());
 
     // Disconnecting closes the question
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 6);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 7);
     feedFirmware12();
     QVERIFY(updateBoxShown());
     m_window->connection()->close();
@@ -1987,7 +2115,7 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":6,"mcu":"ESP8266"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":7,"mcu":"ESP8266"})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v15."_s));
     QVERIFY(!updateBoxShown());
     QVERIFY(note->isHidden());
@@ -3654,22 +3782,24 @@ void TestMainWindow::oldFirmwareWarning()
 {
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 6)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 1, needed 7)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 6)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 2, needed 7)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 6)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 3, needed 7)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 4, needed 6)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 4, needed 7)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5})" "\n");
-    QVERIFY(logText().contains(u"older than this program (protocol 5, needed 6)"_s));
+    QVERIFY(logText().contains(u"older than this program (protocol 5, needed 7)"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 5);
+    QVERIFY(logText().contains(u"older than this program (protocol 6, needed 7)"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 6);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 6);
+    QCOMPARE(logText().count(u"older than this program"_s), 7);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 

@@ -14,10 +14,10 @@ firmware/
 └── OmniSpoolLite/                       ← reduced firmware, 8-bit boards (Arduino Uno/Nano)
 ```
 
-- **OmniSpool** runs on every board with enough RAM for the Bambu functions
-  (SHA-256/HKDF and one 2209-byte line buffer per serial port, which holds
-  the request and then the tag data of the reply). Each platform is an
-  `#if` block at the top of the sketch.
+- **OmniSpool** runs on 32-bit boards. Since firmware 19 it keeps one
+  301-byte line buffer per serial port, which holds the request and then
+  the tag data of the reply; the app derives the Bambu keys and splits long
+  commands. Each platform is an `#if` block at the top of the sketch.
 - **OmniSpoolLite** (planned) is a separate sketch for boards with about
   2 KB of RAM: fewer commands, no Bambu functions, shorter lines. Code both
   sketches need moves into a library under `libraries/` once it is written.
@@ -34,8 +34,13 @@ firmware/
    - RP2040/RP2350 (Pico, experimental, not tested on hardware):
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - AVR (Uno/Nano): the full sketch with SHA256/HKDF and its 2209-byte
-     line buffer does **not** fit into 2 KB of RAM, hence `OmniSpoolLite`.
+   - AVR: firmware 19 compiled with a test pin block (2026-12-11, size
+     only, not run): Uno/Nano (ATmega328P) 1892 of 2048 bytes global RAM,
+     too little left for the stack; Leonardo (ATmega32U4) 1857 of 2560
+     bytes with 96 % of the flash; Mega 2560 1892 of 8192 bytes; Nano Every
+     (ATmega4809) 788 of 6144 bytes. On the classic AVR the string
+     constants (1216 bytes `.data` on the Uno) still sit in RAM. Whether
+     8-bit boards get the same sketch or `OmniSpoolLite` is decided later.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

@@ -127,7 +127,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 18);
+    QCOMPARE(ping.value(u"fw").toInt(), 19);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -390,7 +390,7 @@ void TestHardware::firmwareProtocol3()
     QCOMPARE(info.readers().at(0).chip, u"MFRC522"_s);
     qInfo("MFRC522 version register: %s", qPrintable(info.readers().at(0).version));
     QVERIFY(info.hasRf(proto::str(SP_RF_14A)));
-    QCOMPARE(info.maxLine(), 2208);
+    QCOMPARE(info.maxLine(), 300);
     QCOMPARE(info.encodings(), QStringList{u"hex"_s});
     QCOMPARE(info.events(), QStringList{u"progress"_s});
 
@@ -476,8 +476,6 @@ void TestHardware::firmwareProtocol4()
         {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, key}, {u"keyb"_s, u"yes"_s}},
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, u"00"_s}, {u"key"_s, key}}, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)}, {u"key"_s, key}},
-         "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, block}, {u"key"_s, key}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 7}, {u"data"_s, badTrailer}, {u"key"_s, key}},
          "invalid_argument"_L1},
@@ -501,6 +499,13 @@ void TestHardware::firmwareProtocol4()
         QVERIFY2(status(r) == "error"_L1 && code(r) == c.code,
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
+    // 65 blocks: the app refuses, the raw line is too long
+    QVERIFY(call(conn, {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
+                        {u"key"_s, key}}).isEmpty());
+    const QJsonObject longLine = rawCall(conn, QJsonDocument(QJsonObject{
+        {u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
+        {u"key"_s, key}}).toJson(QJsonDocument::Compact));
+    QCOMPARE(code(longLine), u"line_too_long"_s);
     // Protocol 6: block 0 refused before tag access
     if (info.hasOption(proto::str(SP_KEY_BLOCK0))) {
         const QString good = u"11223344440804006263646566676869"_s; // BCC 44

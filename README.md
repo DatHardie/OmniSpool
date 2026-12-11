@@ -476,7 +476,9 @@ plain-text export.
 Original Bambu Lab tags (FM11RF08S) use keys derived from the UID. The
 derivation (HKDF-SHA256) is public
 ([Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide))
-and implemented in the firmware, so the RC522 can read original tags.
+and implemented in the app (up to firmware 18 also in the firmware), so the
+RC522 can read original tags. With firmware 19 the app reads them with one
+`mfcread` per sector and the keys it derives.
 Tested with the firmware command `bamburead` on one original tag (PETG HF):
 all 64 blocks read. Tested in the Bambu tab with one original tag: read,
 dump saved to the dump database and still there after a restart (with the
@@ -527,7 +529,11 @@ a clone onto a magic card is **not tested**.
   bytes as after a `bambuwrite` clone with firmware 16. Tested on a D1 mini
   with firmware 17 (2026-12-11) on one Gen 2/CUID card: UID 7D40AA41 became
   0A0386AC, the clone read back like the dump, and the AMS check warned that
-  block 0 accepts writes with key A. FUID cards **not tested**.
+  block 0 accepts writes with key A. FUID cards **not tested**. Firmware 19
+  no longer has `bambuwrite`; the app writes sector by sector, because a
+  line holds at most 300 characters. Tested in the emulator (firmware 19,
+  2026-12-11): the card holds the same bytes as after `bambuwrite` with
+  firmware 16; **not tested** on hardware.
 
   The check before writing refuses Gen 2/CUID and FUID cards that are not
   blank (keys `FFFFFFFFFFFF`, access bits `FF0780` in every sector): the
@@ -694,7 +700,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 18. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 19. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, switches the field and

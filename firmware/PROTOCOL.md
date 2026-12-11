@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 6** (since firmware 17). Parts marked
+Current feature level: **protocol 7** (since firmware 19). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -80,10 +80,17 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 ### Line length and flow
 
 - The reader accepts request lines up to `maxline` characters (without
-  `\n`). Protocol 2 readers accept 8192; firmware 17 announces 2208, the
-  longest valid request (`mfcwrite` with 64 blocks and every optional
-  key). A longer line is discarded up to the next `\n` and answered with
-  error `line_too_long` (protocol 3).
+  `\n`). Protocol 2 readers accept 8192, firmware 17 and 18 2208 (the
+  longest single command), firmware 19 300 (one MIFARE Classic 1K sector
+  per `mfcwrite` with every optional key). A longer line is discarded up
+  to the next `\n` and answered with error `line_too_long` (protocol 3).
+- The app splits commands that do not fit into `maxline`: `mfcwrite` and
+  `ntagwrite` into consecutive parts (sector trailers keep their place
+  last), `mfcread` into parts of at most (`maxline` + 1) / 16 blocks, and
+  `ntagread` into page ranges when the reader announces `page` and
+  `count`. Only a command that would be valid as one is split, so an
+  invalid one is never turned into valid parts. The caller still gets one
+  reply.
 - The app accepts reply lines up to 1 MiB.
 - The app sends one command at a time and waits for its reply or its
   timeout. Exceptions are reserved: `cancel` (planned) and readers that
@@ -96,12 +103,13 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6,
- "mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",
- "bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect","ntaglock",
- "select","mfcread","mfcwrite","raw","field","mfcwprobe"],
+{"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7,
+ "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
+ "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
+ "field","mfcwprobe"],
  "readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],
- "maxline":2208,"enc":["hex"],"events":["progress"],"opts":["reader","timeout","block0"]}
+ "maxline":300,"enc":["hex"],"events":["progress"],
+ "opts":["reader","timeout","block0","page","count"]}
 ```
 
 (One line on the wire; wrapped here.)
@@ -117,7 +125,7 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 | `maxline` | 3 | Longest accepted request line |
 | `enc` | 3 | Bulk encodings, always contains `hex` |
 | `events` | 3 | Events the reader can send (may be empty) |
-| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, later more |
+| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, from protocol 7 `page` and `count` (for `ntagread`), later more |
 | `queue` | planned | Commands the reader accepts before replying (missing = 1) |
 
 `readers[].raw` (protocol 4) says which frames the [`raw`](#raw-frames)
@@ -206,14 +214,22 @@ ignores events and keys it does not know.
 | Command          | Request                                                    | Response status |
 |------------------|------------------------------------------------------------|-----------------|
 | Sector diagnostic | `{"cmd":"scan"}`                                          | `scan` (+ `uid`, `type`, `sectors` = list of `{"s","key","slot","read","write"}`) |
-| Bambu KDF test   | `{"cmd":"bambukdf","uid":"<hex>"}`                         | `bambukdf` (+ `uid`, `keys` = 16 derived keys, no tag needed) |
-| Read Bambu tag   | `{"cmd":"bamburead"}`                                      | `bambu` (+ `uid`, `blocks` = 64 × 32 hex chars) |
-| Write Bambu clone | `{"cmd":"bambuwrite","blocks":"<2048 hex>","keepuid":bool}` | `ok` (+ `uid`, `mode` = `clone` or `data`) or `error` |
+| Bambu KDF test (up to protocol 6) | `{"cmd":"bambukdf","uid":"<hex>"}`  | `bambukdf` (+ `uid`, `keys` = 16 derived keys, no tag needed) |
+| Read Bambu tag (up to protocol 6) | `{"cmd":"bamburead"}`               | `bambu` (+ `uid`, `blocks` = 64 × 32 hex chars) |
+| Write Bambu clone (up to protocol 6) | `{"cmd":"bambuwrite","blocks":"<2048 hex>","keepuid":bool}` | `ok` (+ `uid`, `mode` = `clone` or `data`) or `error` |
 
 `bambukdf` takes a UID of 2 to 16 bytes (4 to 32 hex digits) and answers
 `invalid_argument` otherwise. Before firmware 16 a UID longer than 16 bytes
 overflowed a buffer and could restart the reader; send at most 16 bytes to
 older firmware.
+
+Firmware 19 (protocol 7) no longer has `bambukdf`, `bamburead` and
+`bambuwrite` (see [one-time exception](#compatibility-rule)). The app
+derives the keys itself (HKDF-SHA256 from the UID), reads with `select`
+and one `mfcread` per sector, and clones with `mfcwrite` and `block0`; to
+its callers it answers with the same `bambukdf` and `bambu` replies and,
+for a key that is not accepted, with the same `read_failed` text as
+firmware 16.
 
 `type` values: `NTAG213`, `NTAG215`, `NTAG216`, `MIFARE_MINI`,
 `MIFARE_1K`, `MIFARE_4K`, `ULTRALIGHT_NTAG`, `UNKNOWN`. New values may be
@@ -224,7 +240,7 @@ unknown tags.
 
 | Command          | Request                                                    | Response status |
 |------------------|------------------------------------------------------------|-----------------|
-| Read NTAG        | `{"cmd":"ntagread"}`                                       | `ntag` (see below) |
+| Read NTAG        | `{"cmd":"ntagread"}`, from protocol 7 also `"page":<n>,"count":<n>` | `ntag` (see below) |
 | Write pages      | `{"cmd":"ntagwrite","page":<n>,"data":"<hex>"}`            | `ok` (+ `uid`, `type`, `bytes`) |
 | Set password     | `{"cmd":"ntagprotect","newpwd":"<8 hex>","pack":"<4 hex>","auth0":<n>}` | `ok` (+ `uid`, `type`) |
 | Remove password  | `{"cmd":"ntagunprotect","pwd":"<8 hex>"}`                  | `ok` (+ `uid`, `type`) |
@@ -245,6 +261,14 @@ The `ntag` response contains:
   10 hex characters
 - `auth0`, `access`: configuration bytes (AUTH0 255 = no password)
 - `data`: user memory from page 4 to the last user page as hex
+- with `page` and `count` (protocol 7, announced in `opts`): `page`
+  (echo) and `data` = `count` pages from `page` on. Both keys are needed
+  together (`missing_argument`); `page` ≥ 4, the range must lie in the
+  user memory, and `count` is 1 to (`maxline` + 1) / 4 (firmware 19: 75),
+  else `invalid_argument`.
+- Without a range, firmware 19 answers `not_supported` (with `uid` and
+  `type`) when the user memory does not fit into (`maxline` + 1) bytes
+  (NTAG215, NTAG216); the app then reads in ranges.
 
 Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 
@@ -268,8 +292,8 @@ always fails: their sector trailers carry the access bytes `87 87 87`, which
 set every data block to "read A/B, write never". The app therefore only
 sends `keepuid=false`. From protocol 6 the app writes clones onto Gen 2 and
 FUID cards with [`mfcwrite`](#mfcwrite) instead (block 0 with `block0`,
-then blocks 1–63), which reads every block back; `bambuwrite` stays for
-older apps.
+then blocks 1–63), which reads every block back. Firmware 17 and 18 still
+have `bambuwrite` for older apps; firmware 19 does not.
 
 ### Boot message
 
@@ -337,7 +361,9 @@ Classic 1K (firmware 12, 2026-12-04: no feature found, same answer twice);
 
 ### mfcread
 
-Reads `count` blocks (1–64) from `block` on. Every sector touched is
+Reads `count` blocks from `block` on: 1–64, and at most (`maxline` + 1) /
+16 (firmware 19: 18), because the reader keeps the data until the reply
+(protocol 7). Every sector touched is
 authenticated with `key` (12 hex digits) as key A, or as key B with
 `"keyb":true`. `uid` aborts with `tag_mismatch` if another tag is on the
 reader. The range must lie inside the tag (Mini 20, 1K 64, 4K 256
@@ -476,6 +502,7 @@ release.
 | 4 | `select` (identification and magic card probes), `mfcread`, `mfcwrite`, `raw`, `field`; `readers[].raw` |
 | 5 | `mfcwprobe`, key `writable` |
 | 6 | `mfcwrite` option `block0` (announced in `opts`) |
+| 7 | `ntagread` options `page` and `count` (in `opts`), reply key `page`; `maxline` 300; `bambukdf`, `bamburead`, `bambuwrite` removed (one-time exception) |
 
 ### Compatibility rule
 
@@ -499,16 +526,23 @@ an older firmware (it may then offer fewer functions).
   something else.
 - New unsolicited messages are always events and are sent only after
   `subscribe`.
+- One-time exception, before the first release (protocol 7, firmware 19):
+  to save RAM, firmware 19 drops `bambukdf`, `bamburead` and `bambuwrite`
+  and accepts only 300 characters per line. Apps up to protocol 6 can no
+  longer read or clone Bambu Lab tags with it and cannot send commands
+  longer than 300 characters (large NTAG and MIFARE Classic writes). The
+  rule above applies unchanged from the first release on.
 
 What each combination does:
 
-| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 |
-|---|---|---|---|---|---|
-| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 |
-| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 |
-| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 |
-| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used |
-| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function |
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 |
+|---|---|---|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 |
+| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 |
+| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 |
+| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` |
 
 ## Adding new commands
 

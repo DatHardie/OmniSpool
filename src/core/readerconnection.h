@@ -4,7 +4,9 @@
 #include "processtracker.h"
 #include "readerinfo.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QSerialPort>
@@ -64,7 +66,32 @@ signals:
     void readerEvent(const QJsonObject &event);
 
 private:
+    // One caller action as several reader commands
+    struct Split
+    {
+        enum Kind { None, Write, MfcRead, NtagRead, BambuRead };
+        Kind kind = None;
+        QString cmd;                // name the caller sent
+        QJsonObject command;        // caller's command
+        QList<QJsonObject> pending; // next commands
+        QJsonObject base;           // first reply
+        QByteArray data;            // collected bytes
+        QJsonArray blocks;          // bamburead blocks
+        QString uid;
+        int done = 0;
+        int total = 0;
+        int bytes = 0;
+        int timeoutMs = 0;
+    };
+
     ProcessTracker m_processes;
+    bool planSplit(const QJsonObject &command, Split *split, QString *error) const;
+    bool sendRequest(const QJsonObject &command, int timeoutMs);
+    void beginAction(const QString &actionId, const QString &description,
+                     const QStringList &quietErrors);
+    void onSplitReply(const QJsonObject &message);
+    void finishSplit(QJsonObject response);
+    QJsonObject localKdf(const QJsonObject &command) const;
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
     void onTimeout();
@@ -92,6 +119,7 @@ private:
     int m_nextRequestId = 1;
     ReaderInfo m_info;
     bool m_subscribePending = false;
+    Split m_split;
 };
 
 #endif // READERCONNECTION_H

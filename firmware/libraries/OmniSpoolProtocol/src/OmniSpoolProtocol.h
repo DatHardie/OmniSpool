@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 6
+#define SP_PROTOCOL_VERSION 7
 
 // --- JSON-Schluessel (beide Richtungen) -----------------------------------
 static const char *const SP_KEY_CMD    = "cmd";     // App -> Reader: gewuenschtes Kommando

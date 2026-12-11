@@ -17,28 +17,19 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":18,"proto":6,...}
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":19,"proto":7,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events (protocol 3)
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes (protocol 4)
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
  *   {"cmd":"raw",...}, {"cmd":"field",...} -> raw ISO 14443-A frames, RF field
  *   {"cmd":"scan"}                       -> je Sektor Lesen/Schreiben pruefen
- *   {"cmd":"ntagread"}                   -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
+ *   {"cmd":"ntagread","page":4,"count":32} -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
  *   {"cmd":"ntagwrite","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
- *   {"cmd":"bambukdf","uid":"hex"}       -> Bambu-Keys aus UID ableiten (Test, ohne Tag)
- *   {"cmd":"bamburead"}                  -> Original-Bambu-Tag komplett lesen (64 Bloecke)
- *   {"cmd":"bambuwrite","blocks":"<2048 Hex-Zeichen>","keepuid":bool}
- *        keepuid=false: kompletter Klon auf blankes Magic-CUID-Tag (UID wird mitgeschrieben)
- *        keepuid=true : nur Datenbloecke; scheitert an Bambu-Zugriffsbits
  *
- * Bambu-Hintergrund (github.com/Bambu-Research-Group/RFID-Tag-Guide):
- *   Die Schluessel der Bambu-Tags (FM11RF08S) lassen sich per HKDF-SHA256
- *   aus der UID ableiten (KDF oeffentlich). Original-Tags sind deshalb mit
- *   dem RC522 lesbar, Datenbloecke aber nicht beschreibbar. Ein vollstaendiger
- *   Klon inkl. UID benoetigt eine Magic-CUID-Karte (Gen 2), da die UID
- *   originaler Tags nicht aenderbar ist und der Drucker die Schluessel
- *   aus der UID ableitet.
+ * Bambu Lab tags (protocol 7): the app derives the keys from the
+ * UID and uses mfcread and mfcwrite; bambukdf, bamburead and
+ * bambuwrite are gone (one-time exception, ../PROTOCOL.md).
  *
  * RAM: one line buffer per port holds the request and, after
  * parsing, the tag data of the reply. Requests are parsed in
@@ -82,9 +73,9 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 18;
-// Longest request: mfcwrite, 64 blocks, every key
-static const size_t MAX_LINE = 2208; // announced as "maxline"
+static const int FW_VERSION = 19;
+// Longest request: mfcwrite of one 1K sector
+static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
 // mfcread/mfcwrite arguments
@@ -97,7 +88,7 @@ struct MfcRequest {
 // Request keys the firmware reads
 enum ReqKey : uint8_t {
   RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_ENC, RK_UID, RK_PWD, RK_NEWPWD,
-  RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCKS, RK_KEEPUID, RK_BLOCK,
+  RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCK,
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
   RK_BLOCK0, RK_N
 };
@@ -113,15 +104,14 @@ struct JVal {
 static const char *const REQ_KEYS[RK_N] = {
   SP_KEY_CMD, SP_KEY_ID, SP_KEY_READER, SP_KEY_TIMEOUT, SP_KEY_ENC, SP_KEY_UID,
   SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
-  SP_KEY_BLOCKS, SP_KEY_KEEPUID, SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
+  SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
   SP_KEY_BLOCK0
 };
 
 // Protocol 3: commands listed in "cmds"
 static const char *const SUPPORTED_CMDS[] = {
-  SP_CMD_PING, SP_CMD_SUBSCRIBE, SP_CMD_SCAN, SP_CMD_BAMBU_KDF,
-  SP_CMD_BAMBU_READ, SP_CMD_BAMBU_WRITE, SP_CMD_NTAG_READ, SP_CMD_NTAG_WRITE,
+  SP_CMD_PING, SP_CMD_SUBSCRIBE, SP_CMD_SCAN, SP_CMD_NTAG_READ, SP_CMD_NTAG_WRITE,
   SP_CMD_NTAG_PROTECT, SP_CMD_NTAG_UNPROTECT, SP_CMD_NTAG_LOCK,
   SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD,
   SP_CMD_MFC_WPROBE
@@ -220,147 +210,6 @@ static const byte KEYS[KEY_COUNT][6] PROGMEM = {
 static MFRC522::MIFARE_Key g_foundKey;
 static bool g_foundKeyIsB = false;
 static byte g_authedSector = 0xFF;
-
-// ---------------------------------------------------------------
-// Bambu-KDF: HKDF-SHA256(salt=Master, IKM=UID, info="RFID-A\0", 16x6 Bytes)
-// Nach Bambu-Research-Group/RFID-Tag-Guide (deriveKeys.py)
-// ---------------------------------------------------------------
-static const uint8_t BAMBU_MASTER[16] = {
-  0x9a,0x75,0x9c,0xf2,0xc4,0xf7,0xca,0xff,0x22,0x2c,0xb9,0x76,0x9b,0x41,0xbc,0x96
-};
-static const char BAMBU_INFO[8] = { 'R', 'F', 'I', 'D', '-', 'A', '\0', 0 };
-static const size_t BAMBU_INFO_LEN = 7;
-
-// ---------------------------------------------------------------
-// SHA-256 (FIPS 180-4) – fuer die Bambu-KDF noetig
-// ---------------------------------------------------------------
-struct Sha256Ctx {
-  uint32_t h[8];
-  uint32_t totalLen;
-  uint8_t buf[64];
-  uint8_t bufLen;
-};
-
-// HMAC-SHA256: inner hash and padded key
-struct HmacCtx {
-  Sha256Ctx sha;
-  uint8_t key[64];
-};
-
-static const uint32_t K256[64] PROGMEM = {
-  0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-  0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-  0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-  0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-  0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-  0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-  0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-  0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-};
-
-static uint32_t ror32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
-
-static void sha256Init(Sha256Ctx &c) {
-  c.h[0] = 0x6a09e667; c.h[1] = 0xbb67ae85; c.h[2] = 0x3c6ef372; c.h[3] = 0xa54ff53a;
-  c.h[4] = 0x510e527f; c.h[5] = 0x9b05688c; c.h[6] = 0x1f83d9ab; c.h[7] = 0x5be0cd19;
-  c.totalLen = 0; c.bufLen = 0;
-}
-
-// Message schedule as 16-word ring (FIPS 180-4 6.2.2)
-static void sha256Block(Sha256Ctx &c, const uint8_t *p) {
-  uint32_t w[16];
-  for (int i = 0; i < 16; i++)
-    w[i] = ((uint32_t)p[4*i] << 24) | ((uint32_t)p[4*i+1] << 16) | ((uint32_t)p[4*i+2] << 8) | p[4*i+3];
-  uint32_t a = c.h[0], b = c.h[1], cc = c.h[2], dd = c.h[3];
-  uint32_t ee = c.h[4], ff = c.h[5], gg = c.h[6], hh = c.h[7];
-  for (int i = 0; i < 64; i++) {
-    if (i >= 16) {
-      uint32_t w15 = w[(i - 15) & 15], w2 = w[(i - 2) & 15];
-      uint32_t s0 = ror32(w15, 7) ^ ror32(w15, 18) ^ (w15 >> 3);
-      uint32_t s1 = ror32(w2, 17) ^ ror32(w2, 19) ^ (w2 >> 10);
-      w[i & 15] += s0 + w[(i - 7) & 15] + s1;
-    }
-    uint32_t S1 = ror32(ee, 6) ^ ror32(ee, 11) ^ ror32(ee, 25);
-    uint32_t ch = (ee & ff) ^ (~ee & gg);
-    uint32_t t1 = hh + S1 + ch + pgm_read_dword(&K256[i]) + w[i & 15];
-    uint32_t S0 = ror32(a, 2) ^ ror32(a, 13) ^ ror32(a, 22);
-    uint32_t maj = (a & b) ^ (a & cc) ^ (b & cc);
-    uint32_t t2 = S0 + maj;
-    hh = gg; gg = ff; ff = ee; ee = dd + t1;
-    dd = cc; cc = b; b = a; a = t1 + t2;
-  }
-  c.h[0] += a; c.h[1] += b; c.h[2] += cc; c.h[3] += dd;
-  c.h[4] += ee; c.h[5] += ff; c.h[6] += gg; c.h[7] += hh;
-}
-
-static void sha256Update(Sha256Ctx &c, const uint8_t *data, size_t len) {
-  c.totalLen += len;
-  while (len > 0) {
-    size_t n = 64 - c.bufLen;
-    if (n > len) n = len;
-    memcpy(c.buf + c.bufLen, data, n);
-    c.bufLen += n; data += n; len -= n;
-    if (c.bufLen == 64) { sha256Block(c, c.buf); c.bufLen = 0; }
-  }
-}
-
-static void sha256Final(Sha256Ctx &c, uint8_t out[32]) {
-  uint64_t bits = (uint64_t)c.totalLen * 8;
-  uint8_t pad = 0x80;
-  sha256Update(c, &pad, 1);
-  uint8_t zero = 0x00;
-  while (c.bufLen != 56) sha256Update(c, &zero, 1);
-  uint8_t lenBytes[8];
-  for (int i = 0; i < 8; i++) lenBytes[i] = (uint8_t)(bits >> (56 - 8 * i));
-  sha256Update(c, lenBytes, 8);
-  for (int i = 0; i < 8; i++) {
-    out[4*i]   = (uint8_t)(c.h[i] >> 24);
-    out[4*i+1] = (uint8_t)(c.h[i] >> 16);
-    out[4*i+2] = (uint8_t)(c.h[i] >> 8);
-    out[4*i+3] = (uint8_t)(c.h[i]);
-  }
-}
-
-// RFC 2104; keys here are 16 or 32 bytes
-static void hmacInit(HmacCtx &h, const uint8_t *key, size_t keyLen) {
-  memset(h.key, 0, sizeof(h.key));
-  memcpy(h.key, key, keyLen);
-  for (int i = 0; i < 64; i++) h.key[i] ^= 0x36;
-  sha256Init(h.sha);
-  sha256Update(h.sha, h.key, 64);
-}
-
-static void hmacFinal(HmacCtx &h, uint8_t out[32]) {
-  uint8_t inner[32];
-  sha256Final(h.sha, inner);
-  for (int i = 0; i < 64; i++) h.key[i] ^= 0x36 ^ 0x5c;
-  sha256Init(h.sha);
-  sha256Update(h.sha, h.key, 64);
-  sha256Update(h.sha, inner, 32);
-  sha256Final(h.sha, out);
-}
-
-// HKDF-Extract+Expand (RFC 5869), Ausgabe maximal 96 Bytes (16 Schluessel)
-static void deriveBambuKeys(const uint8_t *uid, size_t uidLen, byte keys[16][6]) {
-  HmacCtx h;
-  uint8_t prk[32], t[32];
-  hmacInit(h, BAMBU_MASTER, 16);
-  sha256Update(h.sha, uid, uidLen);
-  hmacFinal(h, prk);
-  uint8_t *out = &keys[0][0];
-  size_t pos = 0;
-  for (uint8_t counter = 1; pos < 96; counter++) {
-    hmacInit(h, prk, 32);
-    if (counter > 1) sha256Update(h.sha, t, 32);
-    sha256Update(h.sha, (const uint8_t *)BAMBU_INFO, BAMBU_INFO_LEN);
-    sha256Update(h.sha, &counter, 1);
-    hmacFinal(h, t);
-    size_t n = 96 - pos;
-    if (n > 32) n = 32;
-    memcpy(out + pos, t, n);
-    pos += n;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Serielle Zeile lesen
@@ -675,7 +524,6 @@ static void jBool(const char *k, bool v) { jKey(k); g_out->print(v ? F("true") :
 static void jHex(const char *k, const byte *d, size_t n) { jKey(k); g_out->write('"'); hexOut(d, n); g_out->write('"'); }
 static void jArr(const char *k) { jKey(k); jOpen('['); }
 static void jItem(const char *v) { jSep(); jQuote(v); }
-static void jItemHex(const byte *d, size_t n) { jSep(); g_out->write('"'); hexOut(d, n); g_out->write('"'); }
 
 static void jBegin(const char *status) {
   g_jDepth = 0;
@@ -875,7 +723,8 @@ static void addIdentity() {
   jInt(SP_KEY_MAXLINE, MAX_LINE);
   jArr(SP_KEY_ENC); jItem(SP_ENC_HEX); jClose(']');
   jArr(SP_KEY_EVENTS); jItem(SP_EV_PROGRESS); jClose(']');
-  jArr(SP_KEY_OPTS); jItem(SP_KEY_READER); jItem(SP_KEY_TIMEOUT); jItem(SP_KEY_BLOCK0); jClose(']');
+  jArr(SP_KEY_OPTS); jItem(SP_KEY_READER); jItem(SP_KEY_TIMEOUT); jItem(SP_KEY_BLOCK0);
+  jItem(SP_KEY_PAGE); jItem(SP_KEY_COUNT); jClose(']');
 }
 
 // ---------------------------------------------------------------------------
@@ -921,17 +770,6 @@ static bool reselectCard() {
   return mfrc522.PICC_ReadCardSerial();
 }
 
-// Sektor-Auth fuer Klon: Neu-Anwahl nach jedem Fehlversuch
-static bool authClone(byte block, const MFRC522::MIFARE_Key &derived) {
-  if (authWithKey(block, derived)) return true;
-  MFRC522::MIFARE_Key transport;
-  for (byte i = 0; i < 6; i++) transport.keyByte[i] = 0xFF;
-  if (reselectCard() && authWithKey(block, transport)) return true;
-  if (reselectCard() && authWithKey(block, derived)) return true;
-  if (reselectCard() && tryKeys(block)) return true;
-  return false;
-}
-
 static bool authBlock(byte blockAddr) {
   byte sector = sectorOf(blockAddr);
   if (g_authedSector == sector) return true;
@@ -972,6 +810,7 @@ struct ScanEntry {
   byte flags;
 };
 static const byte SCAN_AUTH = 1, SCAN_KEYB = 2, SCAN_READ = 4, SCAN_WRITE = 8;
+static_assert(39 * sizeof(ScanEntry) <= MAX_LINE + 1, "scan results: 4K, 39 sectors");
 
 static void handleScan() {
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
@@ -1106,14 +945,40 @@ static void sendNtagOk(const NtagModel *m) {
   mfrc522.PICC_HaltA();
 }
 
+// Protocol 7: optional page range
 static void handleNtagRead() {
+  const bool ranged = !reqIsNull(RK_PAGE) || !reqIsNull(RK_COUNT);
+  const int maxPages = (MAX_LINE + 1) / 4; // reply data in the line buffer
+  if (ranged && (reqIsNull(RK_PAGE) || reqIsNull(RK_COUNT))) {
+    sendError(SP_ERR_MISSING_ARGUMENT, F("page and count required together"));
+    return;
+  }
+  const int first = ranged ? reqInt(RK_PAGE, -1) : 4;
+  const int count = ranged ? reqInt(RK_COUNT, -1) : 0;
+  if (ranged && (count < 1 || count > maxPages)) {
+    sendErrorNum(SP_ERR_INVALID_ARGUMENT, F("Invalid count (1-"), maxPages, F(")"));
+    return;
+  }
+  if (ranged && first < 4) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid page (4 or higher)")); return; }
   const NtagModel *m = ntagBegin(false, false);
   if (!m) return;
   byte head[16];   // Seiten 0-3: UID, statische Sperre, CC
   byte cfg[16];    // dynamische Sperre, CFG0, CFG1, PWD
   byte *user = (byte *)g_line; // request no longer needed
-  int userPages = m->lastUser - 3;
-  if (!ntagReadPages(0, 4, head) || !ntagReadPages(4, userPages, user)
+  const int userPages = ranged ? count : m->lastUser - 3;
+  if (ranged && first + count - 1 > m->lastUser) {
+    errorBegin(SP_ERR_INVALID_ARGUMENT);
+    g_out->print(F("Page range outside the user memory of the "));
+    g_out->print(m->name);
+    errorEnd(false);
+    mfrc522.PICC_HaltA();
+    return;
+  }
+  if (userPages > maxPages) {
+    ntagFail(SP_ERR_NOT_SUPPORTED, F("Too much data for one reply; read with page and count"), true);
+    return;
+  }
+  if (!ntagReadPages(0, 4, head) || !ntagReadPages(first, userPages, user)
       || !ntagReadPages(m->dynLock, 4, cfg)) {
     ntagFail(SP_ERR_READ_FAILED, F("Read failed (tag password-protected for reading?)"));
     return;
@@ -1128,6 +993,7 @@ static void handleNtagRead() {
   jHex(SP_KEY_LOCK, lock, sizeof(lock));
   jInt(SP_KEY_AUTH0, cfg[7]);
   jInt(SP_KEY_ACCESS, cfg[8]);
+  if (ranged) jInt(SP_KEY_PAGE, first);
   jHex(SP_KEY_DATA, user, userPages * 4);
   jEnd();
   mfrc522.PICC_HaltA();
@@ -1252,175 +1118,6 @@ static void handleNtagLock() {
     return;
   }
   sendNtagOk(m);
-}
-
-// ---------------------------------------------------------------------------
-// Bambu-Lab-Tags
-// ---------------------------------------------------------------------------
-// Sends the error reply itself
-static bool readBambuBlocks(byte keys[16][6], byte dump[64][16]) {
-  for (byte s = 0; s < 16; s++) {
-    MFRC522::MIFARE_Key k;
-    memcpy(k.keyByte, keys[s], 6);
-    bool authed = authWithKey(s * 4, k);
-    if (!authed && reselectCard()) authed = authWithKey(s * 4, k);
-    if (!authed) {
-      // Code stays read_failed, PROTOCOL.md compatibility
-      resetAuth();
-      sendErrorNum(SP_ERR_READ_FAILED, F("Bambu key not accepted at sector "), s, F(" (not an original Bambu tag?)"));
-      return false;
-    }
-    for (byte b = 0; b < 4; b++) {
-      byte addr = s * 4 + b;
-      byte buf[18]; byte bs = sizeof(buf);
-      MFRC522::StatusCode st = mfrc522.MIFARE_Read(addr, buf, &bs);
-      if (st != MFRC522::STATUS_OK) {
-        resetAuth();
-        if (reselectCard() && authWithKey(s * 4, k))
-          st = mfrc522.MIFARE_Read(addr, buf, &bs);
-      }
-      if (st != MFRC522::STATUS_OK) {
-        resetAuth();
-        sendErrorNum(SP_ERR_READ_FAILED, F("Read error at block "), addr, F(" (sector "), s, F(")"));
-        return false;
-      }
-      memcpy(dump[addr], buf, 16);
-    }
-    resetAuth();
-    sendProgress(s + 1, 16);
-  }
-  return true;
-}
-
-static void handleBambuKdf() {
-  const char *uidHex = reqStr(RK_UID);
-  const size_t hexLen = strlen(uidHex);
-  byte uid[16];
-  // Mehr als 16 Bytes wuerden uid ueberschreiben
-  if (hexLen < 4 || hexLen > 2 * sizeof(uid) || hexLen % 2 != 0) {
-    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid UID"));
-    return;
-  }
-  size_t uidLen = hexLen / 2;
-  if (!parseHex(uidHex, uid, uidLen)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid UID")); return; }
-  byte keys[16][6];
-  deriveBambuKeys(uid, uidLen, keys);
-  jBegin(SP_ST_BAMBU_KDF);
-  jStr(SP_KEY_UID, uidHex);
-  jArr(SP_KEY_KEYS);
-  for (int i = 0; i < 16; i++) jItemHex(keys[i], 6);
-  jClose(']');
-  jEnd();
-}
-
-static void handleBambuRead() {
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); resetAuth(); return; }
-
-  byte keys[16][6];
-  deriveBambuKeys(mfrc522.uid.uidByte, mfrc522.uid.size, keys);
-
-  byte (*dump)[16] = (byte (*)[16])g_line;
-  if (!readBambuBlocks(keys, dump)) {
-    mfrc522.PICC_HaltA();
-    return;
-  }
-
-  mfrc522.PICC_HaltA();
-  resetAuth();
-
-  jBegin(SP_ST_BAMBU);
-  jUid(mfrc522.uid);
-  jArr(SP_KEY_BLOCKS);
-  for (int i = 0; i < 64; i++) jItemHex(dump[i], 16);
-  jClose(']');
-  jEnd();
-}
-
-// Schreibt 64 Bloecke (Hex-String, 2048 Zeichen).
-//   keepuid=false: kompletter Klon auf blankes Magic-CUID-Tag:
-//     Block 0 (UID) zuerst mit Transport-Key schreiben, dann Karte neu
-//     anwaehlen (neue UID!), Keys ableiten und alle Bloecke schreiben.
-//   keepuid=true: nur Datenbloecke; Bambu-Trailer sperren das Schreiben.
-static void handleBambuWrite() {
-  const char *blocksHex = reqStr(RK_BLOCKS);
-  bool keepUid = reqBool(RK_KEEPUID, false);
-
-  if (strlen(blocksHex) != 2048) { sendError(SP_ERR_INVALID_ARGUMENT, F("Expected 64 blocks as 2048 hex characters")); return; }
-
-  byte (*dump)[16] = (byte (*)[16])blocksHex; // decoded in place
-  if (!parseHex(blocksHex, dump[0], 1024)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid hex data")); return; }
-
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); resetAuth(); return; }
-  if (mfrc522.PICC_GetType(mfrc522.uid.sak) != MFRC522::PICC_TYPE_MIFARE_1K) {
-    sendError(SP_ERR_WRONG_TAG, F("A Bambu clone needs a MIFARE Classic 1K tag"), true);
-    mfrc522.PICC_HaltA(); resetAuth();
-    return;
-  }
-
-  if (!keepUid) {
-    // Block 0 (neue UID) auf blankes Magic-Tag schreiben
-    MFRC522::MIFARE_Key transport;
-    for (byte i = 0; i < 6; i++) transport.keyByte[i] = 0xFF;
-    if (!authWithKey(0, transport) && !(reselectCard() && authWithKey(0, transport))) {
-      sendError(SP_ERR_WRONG_TAG, F("Target tag has no transport key - a full clone needs a blank Magic CUID card (Gen 2)"), true);
-      mfrc522.PICC_HaltA(); resetAuth();
-      return;
-    }
-    if (mfrc522.MIFARE_Write(0, dump[0], 16) != MFRC522::STATUS_OK) {
-      sendError(SP_ERR_WRONG_TAG, F("Block 0 (UID) could not be written - the target is not a Magic CUID card"), true);
-      mfrc522.PICC_HaltA(); resetAuth();
-      return;
-    }
-    resetAuth();
-    if (!reselectCard()) { sendError(SP_ERR_TAG_LOST, F("Card not reachable after the UID change")); return; }
-  }
-
-  // Keys fuer die (ggf. neue) UID ableiten
-  byte keys[16][6];
-  deriveBambuKeys(mfrc522.uid.uidByte, mfrc522.uid.size, keys);
-
-  for (byte s = 0; s < 16; s++) {
-    byte first = s * 4;
-    MFRC522::MIFARE_Key k;
-    memcpy(k.keyByte, keys[s], 6);
-
-    // Auth mit Neu-Anwahl nach Fehlversuch
-    if (!authClone(first, k)) {
-      sendErrorNum(SP_ERR_AUTH_FAILED, F("Authentication failed at sector "), s);
-      mfrc522.PICC_HaltA(); resetAuth();
-      return;
-    }
-
-    for (byte b = 0; b < 4; b++) {
-      byte addr = first + b;
-      bool isTrailer = (b == 3);
-      if (keepUid && (addr == 0 || isTrailer)) continue; // UID+Keys des Originals bleiben
-      MFRC522::StatusCode st = mfrc522.MIFARE_Write(addr, dump[addr], 16);
-      if (st != MFRC522::STATUS_OK) {
-        resetAuth();
-        if (authClone(first, k))
-          st = mfrc522.MIFARE_Write(addr, dump[addr], 16);
-      }
-      if (st != MFRC522::STATUS_OK) {
-        sendErrorNum(SP_ERR_WRITE_FAILED, F("Write error at block "), addr, F(" (sector "), s, F(")"));
-        mfrc522.PICC_HaltA(); resetAuth();
-        return;
-      }
-      if (isTrailer) resetAuth(); // Schluesselwechsel beendet die Session
-    }
-    resetAuth();
-    sendProgress(s + 1, 16);
-  }
-
-  mfrc522.PICC_HaltA();
-  resetAuth();
-
-  jBegin(SP_ST_OK);
-  jUid(mfrc522.uid);
-  jStr(SP_KEY_MODE, keepUid ? SP_MODE_DATA : SP_MODE_CLONE);
-  jEnd();
 }
 
 // ---------------------------------------------------------------------------
@@ -1672,7 +1369,12 @@ static int sectorsIn(int block, int count) {
 static void handleMfcRead() {
   if (reqIsNull(RK_COUNT)) { sendError(SP_ERR_MISSING_ARGUMENT, F("count required")); return; }
   int count = reqInt(RK_COUNT, -1);
-  if (count < 1 || count > MFC_MAX_BLOCKS) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid count (1-64)")); return; }
+  // Reply data in the line buffer
+  const int maxBlocks = min((int)MFC_MAX_BLOCKS, (int)(MAX_LINE + 1) / 16);
+  if (count < 1 || count > maxBlocks) {
+    sendErrorNum(SP_ERR_INVALID_ARGUMENT, F("Invalid count (1-"), maxBlocks, F(")"));
+    return;
+  }
   MfcRequest r;
   if (!mfcBegin(r, count)) return;
   byte *out = (byte *)g_line; // request no longer needed
@@ -1942,12 +1644,6 @@ static void handleRequest() {
     handleSubscribe();
   } else if (strcmp(cmd, SP_CMD_SCAN) == 0) {
     handleScan();
-  } else if (strcmp(cmd, SP_CMD_BAMBU_KDF) == 0) {
-    handleBambuKdf();
-  } else if (strcmp(cmd, SP_CMD_BAMBU_READ) == 0) {
-    handleBambuRead();
-  } else if (strcmp(cmd, SP_CMD_BAMBU_WRITE) == 0) {
-    handleBambuWrite();
   } else if (strcmp(cmd, SP_CMD_NTAG_READ) == 0) {
     handleNtagRead();
   } else if (strcmp(cmd, SP_CMD_NTAG_WRITE) == 0) {

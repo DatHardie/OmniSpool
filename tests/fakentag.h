@@ -51,6 +51,20 @@ public:
         if (name == QStringLiteral("ntagread")) {
             if ((access & 0x80) && auth0 < pages && !authed)
                 return error(reply, "read_failed");
+            // Protocol 7: page range, reply limit
+            QByteArray out = data;
+            if (cmd.contains(QStringLiteral("page"))) {
+                const int first = cmd.value(QStringLiteral("page")).toInt();
+                const int count = cmd.value(QStringLiteral("count")).toInt();
+                if (first < 4 || count < 1 || (first - 4 + count) * 4 > data.size()
+                    || (replyLimit > 0 && count * 4 > replyLimit))
+                    return error(reply, "invalid_argument");
+                out = data.mid((first - 4) * 4, count * 4);
+                reply.insert(QStringLiteral("page"), first);
+                ++rangedReads;
+            } else if (replyLimit > 0 && data.size() > replyLimit) {
+                return error(reply, "not_supported");
+            }
             reply.insert(QStringLiteral("status"), QStringLiteral("ntag"));
             reply.insert(QStringLiteral("uid"), uid);
             reply.insert(QStringLiteral("type"), type);
@@ -59,20 +73,28 @@ public:
             reply.insert(QStringLiteral("lock"), hex(lock));
             reply.insert(QStringLiteral("auth0"), auth0);
             reply.insert(QStringLiteral("access"), access);
-            reply.insert(QStringLiteral("data"), hex(data));
+            reply.insert(QStringLiteral("data"), hex(out));
             return reply;
         }
         if (name == QStringLiteral("ntagwrite")) {
             ++writes;
-            const int page = cmd.value(QStringLiteral("page")).toInt();
-            const QByteArray in = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
+            int page = cmd.value(QStringLiteral("page")).toInt();
+            QByteArray in = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
+            if (page == 3 && in.size() >= 4 && !locked) {
+                // CC bits are one-time programmable
+                for (int i = 0; i < 4; ++i)
+                    cc[i] = char(cc.at(i) | in.at(i));
+                in = in.mid(4);
+                page = 4;
+            }
             if (page < 4 || (page - 4) * 4 + in.size() > data.size())
                 return error(reply, "invalid_argument");
             if (locked || (auth0 <= page && !authed))
                 return error(reply, "write_failed");
             data.replace((page - 4) * 4, in.size(), in);
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
-            reply.insert(QStringLiteral("bytes"), int(in.size()));
+            reply.insert(QStringLiteral("bytes"),
+                         int(QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1()).size()));
             return reply;
         }
         if (name == QStringLiteral("ntagprotect")) {
@@ -102,6 +124,8 @@ public:
     QByteArray pack = QByteArray::fromHex("0000");
     QByteArray data;
     int writes = 0;
+    int replyLimit = 0; // bytes per ntagread reply, 0 = none
+    int rangedReads = 0;
 
 private:
     static QString hex(const QByteArray &b) { return QString::fromLatin1(b.toHex().toUpper()); }

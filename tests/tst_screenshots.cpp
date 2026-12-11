@@ -51,7 +51,8 @@ private:
     void selectTab(int index);
     void fillOpenSpool();
     void save(QWidget *widget, const QString &name);
-    static QByteArray ntagLine();
+    // Reply to ntagread, also for page ranges
+    static QByteArray ntagLine(const QJsonObject &cmd);
 
     QTemporaryDir m_settingsDir;
     MainWindow *m_window = nullptr;
@@ -87,14 +88,14 @@ void TestScreenshots::init()
     port->clear();
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
-    // Same identification as firmware 17
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6,)"
-                   R"("mcu":"ESP8266","cmds":["ping","subscribe","scan","bambukdf","bamburead",)"
-                   R"("bambuwrite","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
+    // Same identification as firmware 19
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7,)"
+                   R"("mcu":"ESP8266","cmds":["ping","subscribe","scan",)"
+                   R"("ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
-                   R"("maxline":2208,"enc":["hex"],"events":["progress"],)"
-                   R"("opts":["reader","timeout","block0"]})" "\n");
+                   R"("maxline":300,"enc":["hex"],"events":["progress"],)"
+                   R"("opts":["reader","timeout","block0","page","count"]})" "\n");
     QVERIFY(m_window->connection()->isBusy()); // automatic subscription
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
@@ -151,7 +152,7 @@ void TestScreenshots::save(QWidget *widget, const QString &name)
     qInfo("Saved %s.png", qPrintable(name));
 }
 
-QByteArray TestScreenshots::ntagLine()
+QByteArray TestScreenshots::ntagLine(const QJsonObject &cmd)
 {
     OpenSpoolData d;
     d.type = u"PETG"_s;
@@ -164,11 +165,14 @@ QByteArray TestScreenshots::ntagLine()
     d.diameter = u"1.75"_s;
     QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
     data.append(QByteArray(496 - data.size(), '\0'));
-    const QJsonObject o{{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s},
+    if (cmd.contains(u"page"_s))
+        data = data.mid((cmd.value(u"page"_s).toInt() - 4) * 4, cmd.value(u"count"_s).toInt() * 4);
+    QJsonObject o{{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s},
                         {u"type"_s, u"NTAG215"_s}, {u"pages"_s, 135},
                         {u"cc"_s, QString::fromLatin1(ntag::defaultCc(u"NTAG215"_s).toHex().toUpper())},
                         {u"lock"_s, u"0000000000"_s}, {u"auth0"_s, 2}, {u"access"_s, 0},
                         {u"data"_s, QString::fromLatin1(data.toHex().toUpper())}};
+    o.insert(u"id"_s, cmd.value(u"id"_s));
     return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
 }
 
@@ -199,8 +203,14 @@ void TestScreenshots::diagnostics()
     selectTab(4);
     m_device->takeWritten();
     child<QPushButton>(u"ntagButton"_s)->click();
-    QVERIFY(m_device->takeWritten().contains("ntagread"));
-    m_device->feed(ntagLine());
+    // Firmware 19 reads in page ranges
+    int reads = 0;
+    for (QByteArray line = m_device->takeWritten(); !line.isEmpty(); line = m_device->takeWritten()) {
+        QVERIFY(line.contains("ntagread"));
+        m_device->feed(ntagLine(QJsonDocument::fromJson(line).object()));
+        ++reads;
+    }
+    QVERIFY(reads > 1);
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
     out->verticalScrollBar()->setValue(0);
     save(child<QTabWidget>(u"formatTabs"_s), u"diagnostics"_s);

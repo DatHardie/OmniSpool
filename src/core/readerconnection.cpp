@@ -1,5 +1,6 @@
 #include "readerconnection.h"
 
+#include "bambudumpstore.h"
 #include "protocol.h"
 
 #include <QIODevice>
@@ -14,6 +15,60 @@ using namespace Qt::StringLiterals;
 namespace {
 const auto GreetingAction = "reader_greeting"_L1;
 const auto SubscribeAction = "reader_subscribe"_L1;
+constexpr int NtagSmallestUserPages = 36; // NTAG213, pages 4-39
+constexpr int MfcMaxBlocks = 64;          // per mfcread/mfcwrite, PROTOCOL.md
+constexpr int NtagMaxBytes = 892;         // ntagwrite: CC and 888 user bytes
+
+QString hex(const QByteArray &bytes)
+{
+    return QString::fromLatin1(bytes.toHex().toUpper());
+}
+
+QString cmdOf(const QJsonObject &command)
+{
+    return command.value(proto::str(SP_KEY_CMD)).toString();
+}
+
+// Line with the longest id startAction adds
+qsizetype lineSize(QJsonObject command)
+{
+    command.insert(proto::str(SP_KEY_ID), std::numeric_limits<int>::max());
+    return QJsonDocument(command).toJson(QJsonDocument::Compact).size();
+}
+
+// Write data in pieces that fit; empty if impossible
+// Only what one command could carry: no invalid pieces
+QList<QJsonObject> splitWrite(const QJsonObject &command, int maxLine, int unit,
+                              QLatin1StringView posKey, int maxBytes)
+{
+    const QString text = command.value(proto::str(SP_KEY_DATA)).toString();
+    const QByteArray data = QByteArray::fromHex(text.toLatin1());
+    const QJsonValue start = command.value(posKey);
+    if (data.isEmpty() || data.size() % unit != 0 || data.size() > maxBytes
+        || data.size() * 2 != text.size() || !start.isDouble())
+        return {};
+    QJsonObject empty = command;
+    empty.insert(proto::str(SP_KEY_DATA), QString());
+    const qsizetype room = maxLine - lineSize(empty) - 8; // longer position number
+    const int units = int(qMin<qsizetype>(room / (2 * unit), MfcMaxBlocks));
+    if (units < 1)
+        return {};
+    QList<QJsonObject> pieces;
+    for (int pos = 0; pos < data.size(); pos += units * unit) {
+        QJsonObject piece = command;
+        piece.insert(posKey, start.toInt() + pos / unit);
+        piece.insert(proto::str(SP_KEY_DATA), hex(data.mid(pos, units * unit)));
+        pieces.append(piece);
+    }
+    return pieces;
+}
+
+QJsonObject errorReply(const char *code, const QString &message)
+{
+    return {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_ERROR)},
+            {proto::str(SP_KEY_CODE), QLatin1StringView(code)},
+            {proto::str(SP_KEY_ERROR), message}};
+}
 }
 
 ReaderConnection::ReaderConnection(QObject *parent)
@@ -143,10 +198,31 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
         emit logMessage(tr("Another action is still running (%1).").arg(m_actionDescription));
         return false;
     }
+    // Protocol 7: short lines, no Bambu shortcuts
+    Split split;
+    QString error;
+    if (planSplit(command, &split, &error)) {
+        beginAction(actionId, description, quietErrors);
+        split.timeoutMs = timeoutMs;
+        m_split = split;
+        if (m_split.kind == Split::None) { // computed here, answered later
+            const QJsonObject reply = localKdf(command);
+            QTimer::singleShot(0, this, [this, reply, actionId] {
+                if (m_actionId == actionId)
+                    finishSplit(reply);
+            });
+            return true;
+        }
+        sendRequest(m_split.pending.takeFirst(), timeoutMs);
+        return true;
+    }
+    if (!error.isEmpty()) {
+        emit logMessage(error);
+        return false;
+    }
     // Readers before protocol 3 ignore "id"
     QJsonObject request = command;
-    const int requestId = m_nextRequestId;
-    request.insert(proto::str(SP_KEY_ID), requestId);
+    request.insert(proto::str(SP_KEY_ID), m_nextRequestId);
     const QByteArray line = QJsonDocument(request).toJson(QJsonDocument::Compact);
     if (line.size() > m_info.maxLine()) {
         emit logMessage(tr("The command is too long for this reader (%1 of %2 characters).")
@@ -154,15 +230,92 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
                             .arg(m_info.maxLine()));
         return false;
     }
-    m_nextRequestId = requestId == std::numeric_limits<int>::max() ? 1 : requestId + 1;
+    beginAction(actionId, description, quietErrors);
+    sendRequest(command, timeoutMs);
+    return true;
+}
+
+void ReaderConnection::beginAction(const QString &actionId, const QString &description,
+                                   const QStringList &quietErrors)
+{
     m_actionId = actionId;
     m_actionDescription = description;
     m_actionQuietErrors = quietErrors;
-    m_actionRequestId = requestId;
     emit busyChanged(true);
-    writeLine(line);
+}
+
+bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
+{
+    QJsonObject request = command;
+    const int requestId = m_nextRequestId;
+    request.insert(proto::str(SP_KEY_ID), requestId);
+    m_nextRequestId = requestId == std::numeric_limits<int>::max() ? 1 : requestId + 1;
+    m_actionRequestId = requestId;
+    writeLine(QJsonDocument(request).toJson(QJsonDocument::Compact));
     m_timer.start(timeoutMs > 0 ? timeoutMs : m_timeoutMs);
     return true;
+}
+
+// true: split (or local bambukdf); error: impossible
+bool ReaderConnection::planSplit(const QJsonObject &command, Split *split, QString *error) const
+{
+    const QString cmd = cmdOf(command);
+    const int maxLine = m_info.maxLine();
+    split->cmd = cmd;
+    split->command = command;
+    if (cmd == proto::str(SP_CMD_BAMBU_KDF) && !m_info.supports(proto::str(SP_CMD_BAMBU_KDF)))
+        return true; // Kind None: answered locally
+    if (cmd == proto::str(SP_CMD_BAMBU_READ) && !m_info.supports(proto::str(SP_CMD_BAMBU_READ))
+        && m_info.supports(proto::str(SP_CMD_MFC_READ)) && m_info.supports(proto::str(SP_CMD_SELECT))) {
+        split->kind = Split::BambuRead;
+        QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
+        if (command.contains(proto::str(SP_KEY_TIMEOUT)))
+            select.insert(proto::str(SP_KEY_TIMEOUT), command.value(proto::str(SP_KEY_TIMEOUT)));
+        split->pending = {select};
+        split->total = 17; // select, 16 sectors
+        return true;
+    }
+    if (cmd == proto::str(SP_CMD_NTAG_READ) && !command.contains(proto::str(SP_KEY_PAGE))
+        && m_info.hasOption(proto::str(SP_KEY_PAGE)) && m_info.hasOption(proto::str(SP_KEY_COUNT))) {
+        QJsonObject first = command;
+        first.insert(proto::str(SP_KEY_PAGE), 4);
+        first.insert(proto::str(SP_KEY_COUNT), qMin(NtagSmallestUserPages, (maxLine + 1) / 4));
+        split->kind = Split::NtagRead;
+        split->pending = {first};
+        return true;
+    }
+    const int maxBlocks = qMin(MfcMaxBlocks, (maxLine + 1) / 16);
+    const QJsonValue count = command.value(proto::str(SP_KEY_COUNT));
+    const QJsonValue block = command.value(proto::str(SP_KEY_BLOCK));
+    if (cmd == proto::str(SP_CMD_MFC_READ) && count.isDouble() && block.isDouble()
+        && count.toInt() > maxBlocks && count.toInt() <= MfcMaxBlocks && maxBlocks > 0) {
+        for (int b = 0; b < count.toInt(); b += maxBlocks) {
+            QJsonObject piece = command;
+            piece.insert(proto::str(SP_KEY_BLOCK), block.toInt() + b);
+            piece.insert(proto::str(SP_KEY_COUNT), qMin(maxBlocks, count.toInt() - b));
+            split->pending.append(piece);
+        }
+        split->kind = Split::MfcRead;
+        split->total = int(split->pending.size());
+        return true;
+    }
+    const bool mfcWrite = cmd == proto::str(SP_CMD_MFC_WRITE);
+    if ((mfcWrite || cmd == proto::str(SP_CMD_NTAG_WRITE)) && lineSize(command) > maxLine) {
+        split->pending = mfcWrite ? splitWrite(command, maxLine, 16, proto::str(SP_KEY_BLOCK),
+                                               MfcMaxBlocks * 16)
+                                  : splitWrite(command, maxLine, 4, proto::str(SP_KEY_PAGE),
+                                               NtagMaxBytes);
+        if (split->pending.isEmpty()) {
+            *error = tr("The command is too long for this reader (%1 of %2 characters).")
+                         .arg(lineSize(command))
+                         .arg(maxLine);
+            return false;
+        }
+        split->kind = Split::Write;
+        split->total = int(split->pending.size());
+        return true;
+    }
+    return false;
 }
 
 bool ReaderConnection::sendRaw(const QByteArray &line)
@@ -215,7 +368,9 @@ void ReaderConnection::processLine(const QByteArray &line)
     const QJsonObject message = doc.object();
     const QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_EVENT)) {
-        emit readerEvent(message);
+        // During a split the progress comes from the split
+        if (m_split.kind == Split::None)
+            emit readerEvent(message);
         return;
     }
     if (status == proto::str(SP_ST_READY)) {
@@ -223,12 +378,15 @@ void ReaderConnection::processLine(const QByteArray &line)
         onReaderIdentified(message);
     }
     const bool reply = isBusy() && isReplyToAction(message);
-    if (status == proto::str(SP_ST_ERROR)
+    const bool split = reply && m_split.kind != Split::None;
+    if (status == proto::str(SP_ST_ERROR) && !split
         && !(reply && m_actionQuietErrors.contains(errorCode(message))))
         emit logMessage(tr("Reader error: %1")
                             .arg(message.value(proto::str(SP_KEY_ERROR)).toString()));
     emit messageReceived(message);
-    if (reply) {
+    if (split) {
+        onSplitReply(message);
+    } else if (reply) {
         const QString id = m_actionId;
         finishAction();
         emit actionFinished(id, message);
@@ -276,8 +434,138 @@ bool ReaderConnection::isResponse(const QJsonObject &message)
         || status == proto::str(SP_ST_BAMBU) || status == proto::str(SP_ST_BAMBU_KDF);
 }
 
+void ReaderConnection::onSplitReply(const QJsonObject &message)
+{
+    Split &s = m_split;
+    const bool ok = message.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_ERROR);
+    if (!ok && s.kind == Split::BambuRead && s.done > 0) {
+        // Same codes and texts as firmware 16 bamburead
+        const int b = message.value(proto::str(SP_KEY_BLOCK)).toInt(-1);
+        if (errorCode(message) == proto::str(SP_ERR_AUTH_FAILED))
+            return finishSplit(errorReply(SP_ERR_READ_FAILED,
+                                          u"Bambu key not accepted at sector %1 (not an original "
+                                          "Bambu tag?)"_s.arg(b / 4)));
+        if (errorCode(message) == proto::str(SP_ERR_READ_FAILED) && b >= 0)
+            return finishSplit(errorReply(SP_ERR_READ_FAILED,
+                                          u"Read error at block %1 (sector %2)"_s.arg(b).arg(b / 4)));
+    }
+    if (!ok)
+        return finishSplit(message);
+    switch (s.kind) {
+    case Split::Write:
+        s.bytes += message.value(proto::str(SP_KEY_BYTES)).toInt();
+        s.base = message;
+        s.base.insert(proto::str(SP_KEY_BYTES), s.bytes);
+        break;
+    case Split::MfcRead:
+    case Split::NtagRead:
+        if (s.base.isEmpty())
+            s.base = message;
+        s.data += QByteArray::fromHex(message.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
+        break;
+    case Split::BambuRead:
+        if (s.done == 0) {
+            // UID, then 16 sectors with keys from the UID
+            s.uid = message.value(proto::str(SP_KEY_UID)).toString();
+            const QString type = message.value(proto::str(SP_KEY_TYPE)).toString();
+            if (type != u"MIFARE_1K"_s && type != u"MIFARE_4K"_s) {
+                QJsonObject e = errorReply(SP_ERR_WRONG_TAG, u"Not a MIFARE Classic tag"_s);
+                e.insert(proto::str(SP_KEY_UID), s.uid);
+                e.insert(proto::str(SP_KEY_TYPE), type);
+                return finishSplit(e);
+            }
+            const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex(s.uid.toLatin1()));
+            if (keys.size() != 16)
+                return finishSplit(errorReply(SP_ERR_INTERNAL, u"No UID for the Bambu keys"_s));
+            for (int sector = 0; sector < 16; ++sector) {
+                s.pending.append({{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_READ)},
+                                  {proto::str(SP_KEY_BLOCK), sector * 4},
+                                  {proto::str(SP_KEY_COUNT), 4},
+                                  {proto::str(SP_KEY_KEY), hex(keys.at(sector))},
+                                  {proto::str(SP_KEY_UID), s.uid}});
+            }
+        } else {
+            const QByteArray data = QByteArray::fromHex(
+                message.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
+            for (int i = 0; i + 16 <= data.size(); i += 16)
+                s.blocks.append(hex(data.mid(i, 16)));
+        }
+        break;
+    case Split::None:
+        break;
+    }
+    ++s.done;
+    if (s.kind == Split::NtagRead && s.done == 1) {
+        // Remaining user memory from the page count
+        const int userPages = s.base.value(proto::str(SP_KEY_PAGES)).toInt() - 9;
+        const int maxPages = (m_info.maxLine() + 1) / 4;
+        for (int page = 4 + int(s.data.size() / 4); page < 4 + userPages; page += maxPages) {
+            QJsonObject piece = s.command;
+            piece.insert(proto::str(SP_KEY_PAGE), page);
+            piece.insert(proto::str(SP_KEY_COUNT), qMin(maxPages, 4 + userPages - page));
+            s.pending.append(piece);
+        }
+        s.total = 1 + int(s.pending.size());
+    }
+    if (s.total > 1) {
+        emit readerEvent({{proto::str(SP_KEY_STATUS), proto::str(SP_ST_EVENT)},
+                          {proto::str(SP_KEY_EVENT), proto::str(SP_EV_PROGRESS)},
+                          {proto::str(SP_KEY_DONE), s.done},
+                          {proto::str(SP_KEY_TOTAL), s.total}});
+    }
+    if (!s.pending.isEmpty()) {
+        sendRequest(s.pending.takeFirst(), s.timeoutMs);
+        return;
+    }
+    QJsonObject result = s.base;
+    if (s.kind == Split::MfcRead || s.kind == Split::NtagRead) {
+        result.insert(proto::str(SP_KEY_DATA), hex(s.data));
+        if (s.kind == Split::MfcRead)
+            result.insert(proto::str(SP_KEY_BLOCK), s.command.value(proto::str(SP_KEY_BLOCK)));
+        else
+            result.remove(proto::str(SP_KEY_PAGE));
+    } else if (s.kind == Split::BambuRead) {
+        result = {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_BAMBU)},
+                  {proto::str(SP_KEY_UID), s.uid},
+                  {proto::str(SP_KEY_BLOCKS), s.blocks}};
+    }
+    finishSplit(result);
+}
+
+void ReaderConnection::finishSplit(QJsonObject response)
+{
+    const QString id = m_actionId;
+    response.insert(proto::str(SP_KEY_CMD), m_split.cmd);
+    response.remove(proto::str(SP_KEY_ID));
+    if (response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_ERROR)
+        && !m_actionQuietErrors.contains(errorCode(response)))
+        emit logMessage(tr("Reader error: %1")
+                            .arg(response.value(proto::str(SP_KEY_ERROR)).toString()));
+    finishAction();
+    emit actionFinished(id, response);
+    startSubscription();
+}
+
+// bambukdf without the firmware command (protocol 7)
+QJsonObject ReaderConnection::localKdf(const QJsonObject &command) const
+{
+    const QString uidHex = command.value(proto::str(SP_KEY_UID)).toString();
+    const QByteArray uid = QByteArray::fromHex(uidHex.toLatin1());
+    // Same limits as firmware 16
+    if (uidHex.size() < 4 || uidHex.size() > 32 || uidHex.size() % 2 != 0
+        || hex(uid).compare(uidHex, Qt::CaseInsensitive) != 0)
+        return errorReply(SP_ERR_INVALID_ARGUMENT, u"Invalid UID"_s);
+    QJsonArray keys;
+    for (const QByteArray &k : BambuDump::deriveKeysA(uid))
+        keys.append(hex(k));
+    return {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_BAMBU_KDF)},
+            {proto::str(SP_KEY_UID), uidHex},
+            {proto::str(SP_KEY_KEYS), keys}};
+}
+
 void ReaderConnection::finishAction()
 {
+    m_split = Split();
     m_timer.stop();
     m_actionId.clear();
     m_actionDescription.clear();
