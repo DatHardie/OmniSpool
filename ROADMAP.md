@@ -103,7 +103,9 @@ covered by automated tests against a simulated reader or server only.
   (found 2026-12-11). Older scans are copied there on start. Tested with
   ctest; with a real tag **not tested**.
 - **Diagnostics**: tag info with magic card detection (tested on a plain
-  MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K), NTAG
+  MIFARE Classic 1K, not on magic cards), sector scan for Mini, 1K and 4K (tested on a blank 1K;
+  firmware 18 finds keys after a wrong one, before only `FFFFFFFFFFFF`;
+  tested 2026-12-11 on a D1 mini with an NDEF-formatted card), NTAG
   details, ping (tested), Bambu key derivation, raw console. Tag analysis
   (content, keys, access bits in plain text, resettable or not) and reset
   per tag family: MIFARE Classic with known keys, Gen 1a/UFUID backdoor,

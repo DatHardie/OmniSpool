@@ -17,7 +17,7 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":17,"proto":6,...}
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":18,"proto":6,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events (protocol 3)
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes (protocol 4)
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
@@ -82,7 +82,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 17;
+static const int FW_VERSION = 18;
 // Longest request: mfcwrite, 64 blocks, every key
 static const size_t MAX_LINE = 2208; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -894,25 +894,18 @@ static bool authWithKey(byte blockAddr, const MFRC522::MIFARE_Key &k, bool useKe
   return true;
 }
 
-// Probefür alle Woerterbuch-Keys einen Authentifizierungsversuch am Block.
+static bool reselectCard();
+
+// Dictionary keys as A, then as B
 static bool tryKeys(byte blockAddr) {
   for (byte i = 0; i < KEY_COUNT; i++) {
     MFRC522::MIFARE_Key k;
     for (byte j = 0; j < 6; j++) k.keyByte[j] = pgm_read_byte(&KEYS[i][j]);
-
-    if (mfrc522.PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_A, blockAddr, &k, &(mfrc522.uid)) == MFRC522::STATUS_OK) {
-      g_foundKey = k; g_foundKeyIsB = false;
-      g_authedSector = sectorOf(blockAddr);
-      return true;
+    for (byte useB = 0; useB < 2; useB++) {
+      if (authWithKey(blockAddr, k, useB == 1)) return true;
+      // A failed auth drops the card (found 2026-12-10)
+      if (!reselectCard()) return false;
     }
-    mfrc522.PCD_StopCrypto1();
-
-    if (mfrc522.PCD_Authenticate(MFRC522::PICC_CMD_MF_AUTH_KEY_B, blockAddr, &k, &(mfrc522.uid)) == MFRC522::STATUS_OK) {
-      g_foundKey = k; g_foundKeyIsB = true;
-      g_authedSector = sectorOf(blockAddr);
-      return true;
-    }
-    mfrc522.PCD_StopCrypto1();
   }
   return false;
 }
@@ -943,9 +936,7 @@ static bool authBlock(byte blockAddr) {
   byte sector = sectorOf(blockAddr);
   if (g_authedSector == sector) return true;
 
-  if (tryKeys(blockAddr)) return true;
-  if (reselectCard() && tryKeys(blockAddr)) return true;
-  return false;
+  return tryKeys(blockAddr);
 }
 
 static void resetAuth() {

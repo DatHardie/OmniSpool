@@ -564,7 +564,13 @@ genuine dumps stay valid.
 - **Sector scan** shows for every MIFARE Classic sector which key works and
   whether it can be read and written. A factory-new tag shows key
   `FFFFFFFFFFFF` (A), read and write for all sectors. Tested on a blank
-  MIFARE Classic 1K.
+  MIFARE Classic 1K. Firmware 18 tries every key of its list as key A and
+  key B and selects the card again after each wrong one; firmware 17 and
+  older found only `FFFFFFFFFFFF`, because after a wrong key the card must
+  be selected again (seen on a Gen 2 card, 2026-12-10). Tested on a D1
+  mini (2026-12-11) with an NDEF-formatted Gen 2 card: firmware 17 opened
+  no sector (71 s), firmware 18 all 15 with key B `FFFFFFFFFFFF` (0.8 s).
+  The time for a card with unknown keys is not measured.
 - **NTAG details** shows type, UID, capability container, lock bytes,
   password configuration (AUTH0, ACCESS), the NDEF records and a hex dump.
 - **Analyse tag** (firmware 12; block 0 check with firmware 14) reads the
@@ -682,7 +688,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 17. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 18. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, switches the field and
