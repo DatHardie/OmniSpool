@@ -23,6 +23,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCompleter>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -75,6 +76,7 @@ private slots:
     void plannedEntriesDisabled();
     void vendorListFiltersChips();
     void mcuFollowsReader();
+    void mcuSearch();
     void defaultPinsAndBootPinNotes();
     void esp32PinsAndConnections();
     void picoPinsAndConnections();
@@ -859,7 +861,7 @@ void TestMainWindow::configurationOutsideTabs()
 {
     auto *tabs = child<QTabWidget>(u"formatTabs"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
-    for (const QString &name : {u"vendorCombo"_s, u"mcuCombo"_s, u"transportCombo"_s, u"portCombo"_s,
+    for (const QString &name : {u"mcuSearch"_s, u"vendorCombo"_s, u"mcuCombo"_s, u"transportCombo"_s, u"portCombo"_s,
                                 u"readerCombo"_s, u"pinsBox"_s, u"flashButton"_s,
                                 u"connectButton"_s}) {
         QWidget *w = child<QWidget>(name);
@@ -976,6 +978,57 @@ void TestMainWindow::mcuFollowsReader()
     m_window->connection()->close();
     QVERIFY(vendor->isEnabled());
     QVERIFY(mcu->isEnabled());
+}
+
+void TestMainWindow::mcuSearch()
+{
+    auto *search = child<QLineEdit>(u"mcuSearch"_s);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
+    QCompleter *completer = search->completer();
+    QVERIFY(completer);
+    const auto found = [completer](const QString &text) {
+        completer->setCompletionPrefix(text);
+        QStringList out;
+        for (int i = 0; i < completer->completionCount(); ++i) {
+            completer->setCurrentRow(i);
+            out << completer->currentCompletion();
+        }
+        return out;
+    };
+    // Boards, chips and makers, any case
+    QCOMPARE(found(u"uno"_s),
+             (QStringList{u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip (planned)"_s,
+                          u"RA4M1 (Arduino Uno R4 Minima / WiFi) \u00b7 Renesas (planned)"_s}));
+    QCOMPARE(found(u"D1 MINI"_s), QStringList{u"ESP8266 (Wemos/LOLIN D1 mini) \u00b7 Espressif"_s});
+    QCOMPARE(found(u"pico 2"_s), QStringList{u"RP2350 (Pico 2 / Pico 2 W) \u00b7 Raspberry Pi"_s});
+    QCOMPARE(found(u"raspberry"_s).size(), 2);
+    QCOMPARE(found(u"esp32-s"_s).size(), 3); // S2, S3, S31
+    QVERIFY(found(u"xyz"_s).isEmpty());
+
+    // Choosing sets maker and chip, clears the field
+    search->setText(u"pico 2"_s);
+    completer->setCompletionPrefix(u"pico 2"_s);
+    emit completer->activated(completer->completionModel()->index(0, 0));
+    QCOMPARE(mcu->currentData().toString(), u"rp2350"_s);
+    QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
+    QTRY_VERIFY(search->text().isEmpty());
+    // Planned chip: greyed, choosing changes nothing
+    completer->setCompletionPrefix(u"leonardo"_s);
+    QCOMPARE(completer->completionCount(), 1);
+    const QModelIndex planned = completer->completionModel()->index(0, 0);
+    QVERIFY(!(planned.flags() & Qt::ItemIsEnabled));
+    emit completer->activated(planned);
+    QCOMPARE(mcu->currentData().toString(), u"rp2350"_s);
+
+    // Locked while connected
+    connectLoopback();
+    QVERIFY(!search->isEnabled());
+    completer->setCompletionPrefix(u"d1"_s);
+    emit completer->activated(completer->completionModel()->index(0, 0));
+    QCOMPARE(mcu->currentData().toString(), u"rp2350"_s);
+    m_window->connection()->close();
+    QVERIFY(search->isEnabled());
 }
 
 void TestMainWindow::plannedEntriesDisabled()

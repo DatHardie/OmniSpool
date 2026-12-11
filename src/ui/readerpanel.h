@@ -12,6 +12,8 @@ class QComboBox;
 class QFormLayout;
 class QGroupBox;
 class QLabel;
+class QLineEdit;
+class QModelIndex;
 class QMessageBox;
 class QPushButton;
 class ReaderConnection;
@@ -37,6 +39,8 @@ signals:
 
 private:
     void fillVendors();
+    void fillSearch();
+    void chooseFound(const QModelIndex &index);
     void fillMcus();
     void syncVendor();
     void selectReportedMcu(const QJsonObject &message);
@@ -62,6 +66,7 @@ private:
     QString pinSettingsKey(const QString &role) const;
 
     ReaderConnection *m_connection;
+    QLineEdit *m_search;
     QComboBox *m_vendor;
     QComboBox *m_mcu;
     QComboBox *m_transport;

@@ -102,7 +102,8 @@ the [ESP32 family](#esp32-family) and the
 **experimental**, not tested on hardware yet. The sidebar picks the
 microcontroller in two lists, chip maker and chip; the Arduino boards
 appear under the maker of their chip (Uno, Nano, Mega, Leonardo, Nano Every:
-Microchip; Uno R4: Renesas). Microchip, Renesas and STMicroelectronics and
+Microchip; Uno R4: Renesas). The search field above them finds a board or
+chip across all makers, e.g. *Uno*, *Pico* or *D1 mini*. Microchip, Renesas and STMicroelectronics and
 the readers PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy and Chameleon
 Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the

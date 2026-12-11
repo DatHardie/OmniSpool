@@ -7,6 +7,7 @@
 #include "uihelpers.h"
 
 #include <QComboBox>
+#include <QCompleter>
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -14,11 +15,14 @@
 #include <QHBoxLayout>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListView>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSerialPortInfo>
 #include <QSettings>
+#include <QStandardItemModel>
+#include <QTimer>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -70,6 +74,12 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
 
     auto *readerBox = new QGroupBox(tr("Reader"), this);
     auto *form = new QFormLayout(readerBox);
+    m_search = new QLineEdit(readerBox);
+    m_search->setObjectName(u"mcuSearch"_s);
+    m_search->setPlaceholderText(tr("e.g. Uno, Pico, D1 mini"));
+    m_search->setToolTip(tr("Finds the microcontroller by board or chip name, across all "
+                            "manufacturers."));
+    m_search->setClearButtonEnabled(true);
     m_vendor = new QComboBox(readerBox);
     m_vendor->setObjectName(u"vendorCombo"_s);
     m_mcu = new QComboBox(readerBox);
@@ -90,6 +100,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(12);
     }
+    form->addRow(tr("Search:"), m_search);
     form->addRow(tr("Manufacturer:"), m_vendor);
     form->addRow(tr("Microcontroller:"), m_mcu);
     form->addRow(tr("Connection:"), m_transport);
@@ -137,6 +148,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     root->addStretch(1);
 
     fillVendors();
+    fillSearch();
     fillMcus();
     fillReaders();
     fillConnections();
@@ -243,6 +255,39 @@ void ReaderPanel::fillVendors()
                                   Qt::ToolTipRole);
         }
     }
+}
+
+// Every chip with its maker, planned ones greyed
+void ReaderPanel::fillSearch()
+{
+    auto *model = new QStandardItemModel(m_search);
+    for (const hw::Mcu &m : hw::mcus()) {
+        QString maker;
+        for (const hw::Vendor &v : hw::vendors()) {
+            if (v.id == m.vendor)
+                maker = v.name;
+        }
+        const QString text = u"%1 \u00b7 %2"_s.arg(m.name, maker);
+        auto *item = new QStandardItem(m.supported ? text : ui::plannedText(text));
+        item->setData(m.id, Qt::UserRole);
+        item->setEnabled(m.supported);
+        model->appendRow(item);
+    }
+    auto *completer = new QCompleter(model, m_search);
+    completer->setCaseSensitivity(Qt::CaseInsensitive);
+    completer->setFilterMode(Qt::MatchContains);
+    m_search->setCompleter(completer);
+    connect(completer, qOverload<const QModelIndex &>(&QCompleter::activated), this,
+            &ReaderPanel::chooseFound);
+}
+
+void ReaderPanel::chooseFound(const QModelIndex &index)
+{
+    const hw::Mcu *m = findMcu(index.data(Qt::UserRole).toString());
+    if (m && m->supported && m_mcu->isEnabled())
+        m_mcu->setCurrentIndex(m_mcu->findData(m->id));
+    // The completer writes its text afterwards
+    QTimer::singleShot(0, m_search, &QLineEdit::clear);
 }
 
 // Maker of the chosen chip; other chips hidden
@@ -450,6 +495,7 @@ void ReaderPanel::updateControls()
     const bool pc = reader && reader->pcDevice;
     const bool flashing = m_flasher->isRunning();
     const bool idle = !m_connection->isOpen() && !flashing;
+    m_search->setEnabled(idle && !pc);
     m_vendor->setEnabled(idle && !pc);
     m_mcu->setEnabled(idle && !pc);
     for (QWidget *w : {static_cast<QWidget *>(m_transport), static_cast<QWidget *>(m_port),
