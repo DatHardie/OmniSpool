@@ -44,6 +44,7 @@ const QList<Reader> &readers();
 QList<BoardPin> boardPins(const QString &mcuId);
 QList<PinRole> readerPins(const QString &mcuId, const QString &readerId);
 QString pinLabel(const QString &mcuId, int gpio);
+QString mcuForDevice(const QString &reported); // "mcu" of ready/ping
 
 } // namespace hw
 

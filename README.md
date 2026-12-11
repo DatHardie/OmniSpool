@@ -167,7 +167,15 @@ from the app are **not tested** on any ESP32 chip.
 **From the app** (D1 mini, ESP32 family): build the program first (step 2), pick
 the port in the sidebar and click **Flash firmware**. OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that
-the reader reports the new firmware version. **Other file...** writes your
+the reader reports the new firmware version. After every connection OmniSpool
+compares the reader's firmware with the one it ships for that microcontroller
+(the reader's `mcu`, for readers before protocol 3 the sidebar choice). If
+the shipped one is newer, the sidebar shows the update with an **Update
+firmware** button; if the reader's protocol is too old for this program, a
+dialog offers the update right away. Tested on Linux x86_64 with a D1 mini
+(2026-12-11): the notice for v14 → v15 showed, after flashing the reader
+reported v15 and the notice was gone. The dialog for an older protocol is
+covered by automated tests only, **not tested** on hardware. **Other file...** writes your
 own `.bin` instead, e.g. from arduino-cli; its version is not checked. The
 settings are those of the ESP8266 Arduino core upload for the D1 mini:
 921600 baud, reset via DTR/RTS, image at address 0x0; the rest of the flash
@@ -178,7 +186,8 @@ core's merge step without padding) and is written at 0x0. Flashing an ESP32
 chip from the app is **not tested**. The build ships esptool and the firmware next to the program
 (see [Building](#building)). Tested on Linux x86_64 with a D1 mini
 (2026-12-10): firmware 14 flashed from the app, the reader then reported
-v14. Windows and macOS **not tested**.
+v14; the same on 2026-12-11 with firmware 15 from the shared ESP8266/ESP32
+sketch. Windows and macOS **not tested**.
 
 **With [arduino-cli](https://arduino.github.io/arduino-cli/)** (tested with
 ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):

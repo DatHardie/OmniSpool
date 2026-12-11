@@ -116,10 +116,19 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_device = new QLabel(tr("Device: -"), this);
     m_device->setObjectName(u"deviceLabel"_s);
     m_device->setWordWrap(true);
+    m_updateNote = new QLabel(this);
+    m_updateNote->setObjectName(u"updateNote"_s);
+    m_updateNote->setWordWrap(true);
+    m_update = new QPushButton(tr("Update firmware"), this);
+    m_update->setObjectName(u"updateButton"_s);
+    m_update->setToolTip(tr("Writes the firmware shipped with this program to the reader."));
     root->addWidget(m_flash);
     root->addWidget(m_connect);
     root->addWidget(m_status);
     root->addWidget(m_device);
+    root->addWidget(m_updateNote);
+    root->addWidget(m_update);
+    hideUpdate();
     root->addStretch(1);
 
     fillMcus();
@@ -152,6 +161,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::readerReady, this, &ReaderPanel::onReaderReady);
     connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
+    connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
         emit logMessage(u"esptool: "_s + line);
@@ -359,8 +369,10 @@ void ReaderPanel::onConnectionChanged(bool open)
     m_connect->setText(open ? tr("Disconnect") : tr("Connect"));
     m_status->setText(open ? tr("Connected to %1").arg(m_port->currentData().toString())
                            : tr("Not connected"));
-    if (!open)
+    if (!open) {
         m_device->setText(tr("Device: -"));
+        hideUpdate();
+    }
     updateControls();
 }
 
@@ -377,6 +389,7 @@ void ReaderPanel::updateControls()
     m_connect->setEnabled(!flashing);
     m_flash->setEnabled(!flashing && !pc && !m_connection->isBusy()
                         && FirmwareFlasher::canFlash(selectedMcu()));
+    m_update->setEnabled(!flashing && !m_connection->isBusy());
 }
 
 void ReaderPanel::flashFirmware()
@@ -426,6 +439,12 @@ void ReaderPanel::flashFirmware()
         }
         break;
     }
+    startFlash(esptool, port, firmware);
+}
+
+void ReaderPanel::startFlash(const QString &esptool, const QString &port,
+                             const FirmwareFlasher::Firmware &firmware)
+{
     if (m_connection->isBusy()) {
         emit logMessage(tr("Another action is still running (%1).")
                             .arg(m_connection->currentAction()));
@@ -461,21 +480,105 @@ void ReaderPanel::onFlashFinished(bool ok, const QString &error)
     }
 }
 
-// First identification after flashing
+// First identification after flashing, then update check
 void ReaderPanel::onReaderReady(const QJsonObject &message)
 {
-    if (!m_checkFlashed)
-        return;
+    if (m_checkFlashed && m_flashedFw > 0) {
+        const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
+        if (fw == m_flashedFw)
+            emit logMessage(tr("OK: the reader runs the new firmware v%1.").arg(fw));
+        else
+            emit logMessage(tr("Warning: the reader reports firmware v%1, expected v%2.")
+                                .arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString())
+                                .arg(m_flashedFw));
+    }
     m_checkFlashed = false;
-    if (m_flashedFw <= 0)
+    checkForUpdate(message);
+}
+
+// Offers shipped firmware newer than the reader's
+void ReaderPanel::checkForUpdate(const QJsonObject &message)
+{
+    hideUpdate();
+    const int fw = message.value(proto::str(SP_KEY_FW)).toInt(0);
+    const int protocol = message.value(proto::str(SP_KEY_PROTO)).toInt(1);
+    // "mcu" since protocol 3; older readers: sidebar choice
+    const QJsonValue mcu = message.value(proto::str(SP_KEY_MCU));
+    m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString()) : selectedMcu();
+    if (m_updateMcu.isEmpty() || fw <= 0)
         return;
-    const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
-    if (fw == m_flashedFw)
-        emit logMessage(tr("OK: the reader runs the new firmware v%1.").arg(fw));
-    else
-        emit logMessage(tr("Warning: the reader reports firmware v%1, expected v%2.")
-                            .arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString())
-                            .arg(m_flashedFw));
+    const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(m_updateMcu);
+    if (shipped.fw <= fw)
+        return;
+    m_updateNote->setText(tr("Firmware update available: v%1 → v%2").arg(fw).arg(shipped.fw));
+    m_updateNote->show();
+    m_update->show();
+    emit logMessage(tr("Firmware update available: the reader runs v%1, this program ships v%2.")
+                        .arg(fw)
+                        .arg(shipped.fw));
+    if (protocol < SP_PROTOCOL_VERSION && shipped.proto >= SP_PROTOCOL_VERSION)
+        askForUpdate(fw, protocol, shipped);
+}
+
+// Window-modal, so reader messages keep flowing
+void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped)
+{
+    if (m_updateBox)
+        return;
+    auto *box = new QMessageBox(
+        QMessageBox::Warning, tr("Firmware update needed"),
+        tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3, so "
+           "some functions do not work.\n\nWrite firmware v%4 now? The firmware on the "
+           "controller is replaced. Tags are not touched.")
+            .arg(fw)
+            .arg(protocol)
+            .arg(SP_PROTOCOL_VERSION)
+            .arg(shipped.fw),
+        QMessageBox::NoButton, this);
+    box->setObjectName(u"updateNeededBox"_s);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    QPushButton *now = box->addButton(tr("Update now"), QMessageBox::AcceptRole);
+    box->addButton(tr("Later"), QMessageBox::RejectRole);
+    box->setDefaultButton(now);
+    connect(box, &QMessageBox::buttonClicked, this, [this, now](QAbstractButton *clicked) {
+        m_updateBox.clear(); // closes by itself
+        if (clicked == now)
+            updateFirmware(true);
+    });
+    m_updateBox = box;
+    box->open();
+}
+
+// confirmed: the question box already asked
+void ReaderPanel::updateFirmware(bool confirmed)
+{
+    if (m_updateMcu != selectedMcu()) {
+        const int idx = m_mcu->findData(m_updateMcu);
+        if (idx < 0)
+            return;
+        m_mcu->setCurrentIndex(idx);
+    }
+    if (!confirmed) {
+        flashFirmware();
+        return;
+    }
+    const QString port = m_port->currentData().toString();
+    const QString esptool = FirmwareFlasher::findEsptool();
+    const FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
+    if (port.isEmpty() || esptool.isEmpty() || firmware.path.isEmpty()) {
+        flashFirmware(); // reports what is missing
+        return;
+    }
+    startFlash(esptool, port, firmware);
+}
+
+void ReaderPanel::hideUpdate()
+{
+    m_updateNote->hide();
+    m_update->hide();
+    if (m_updateBox)
+        m_updateBox->close();
+    m_updateBox.clear(); // deleted later, may still exist
 }
 
 void ReaderPanel::onMessage(const QJsonObject &message)

@@ -67,6 +67,9 @@ void TestScreenshots::initTestCase()
     // Same look on every platform
     QApplication::setStyle(QStyleFactory::create(u"Fusion"_s));
     QApplication::setPalette(QApplication::style()->standardPalette());
+    // No update notice in the pictures
+    qputenv("OMNISPOOL_FIRMWARE_DIR",
+            QDir::toNativeSeparators(m_settingsDir.filePath(u"no-firmware"_s)).toUtf8());
     if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s))
         QSKIP("data/ is missing next to the test (build the OmniSpool target)");
 }

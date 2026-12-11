@@ -138,4 +138,18 @@ QString pinLabel(const QString &mcuId, int gpio)
     return u"GPIO%1"_s.arg(gpio);
 }
 
+// "ESP32-S3" -> "esp32s3"; empty if unknown
+QString mcuForDevice(const QString &reported)
+{
+    if (reported.compare(u"ESP8266"_s, Qt::CaseInsensitive) == 0)
+        return u"esp8266_d1mini"_s; // only ESP8266 board so far
+    QString id = reported.toLower();
+    id.remove(u'-');
+    for (const Mcu &m : mcus()) {
+        if (m.id == id && m.supported)
+            return id;
+    }
+    return {};
+}
+
 } // namespace hw

@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 5** (firmware 14). Parts marked
+Current feature level: **protocol 5** (since firmware 14). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -439,8 +439,9 @@ release.
 - `fw`: firmware version of the respective platform, increment by 1 on every
   behavior change (the app shows it in the log).
 - `SP_PROTOCOL_VERSION` (`proto`): feature level of the protocol. Increment
-  it when commands, keys or status values are added. The app suggests a
-  firmware update if the reader reports an older protocol.
+  it when commands, keys or status values are added. The app offers the
+  firmware it ships when that has a higher `fw` than the reader, and asks
+  right away if the reader reports an older protocol.
 
 | Protocol | Changes |
 |----------|---------|

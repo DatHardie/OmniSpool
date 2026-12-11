@@ -97,6 +97,8 @@ private slots:
     void bambuAmsCheckButton();
     void flashFirmwareFlow();
     void flashFirmwareErrors();
+    void firmwareUpdateNotice();
+    void firmwareUpdateNeeded();
     void openSpoolMfcWriteAndRead();
     void openSpoolMfcPasswordAndRemove();
     void openSpoolMfcSevenByteUid();
@@ -199,6 +201,12 @@ private:
     static void typeIn(QComboBox *combo, const QString &text);
     static void answerDialogs(QStringList steps);
     void prepareFlash(const QTemporaryDir &dir);
+    // Shipped image and version file for mcu
+    static void shipFirmware(const QTemporaryDir &dir, const QString &mcu, int fw, int proto);
+    static QStringList flashArgs(const QTemporaryDir &dir);
+    // "Firmware update needed" question
+    bool updateBoxShown() const;
+    bool answerUpdateBox(const QString &button);
     void makeBambuTag(FakeClassic &tag, bool saveDump);
 
     QTemporaryDir m_settingsDir;
@@ -239,6 +247,9 @@ void TestMainWindow::initTestCase()
 void TestMainWindow::init()
 {
     QSettings().clear();
+    // No shipped firmware unless a test adds it
+    qputenv("OMNISPOOL_FIRMWARE_DIR",
+            QDir::toNativeSeparators(m_dataDir.filePath(u"no-firmware"_s)).toUtf8());
     QDir(m_dumpDir).removeRecursively();
     QDir().mkpath(m_dumpDir);
     for (const char *uid : {"U1", "U2"}) {
@@ -708,6 +719,50 @@ void TestMainWindow::prepareFlash(const QTemporaryDir &dir)
     auto *port = child<QComboBox>(u"portCombo"_s);
     port->clear();
     port->addItem(u"OMNISPOOL_TEST_NO_PORT"_s, u"OMNISPOOL_TEST_NO_PORT"_s);
+}
+
+void TestMainWindow::shipFirmware(const QTemporaryDir &dir, const QString &mcu, int fw, int proto)
+{
+    QFile bin(dir.filePath(u"OmniSpool-%1.bin"_s.arg(mcu)));
+    QVERIFY(bin.open(QIODevice::WriteOnly));
+    bin.write(QByteArray(16, '\xE9'));
+    QFile json(dir.filePath(u"OmniSpool-%1.json"_s.arg(mcu)));
+    QVERIFY(json.open(QIODevice::WriteOnly));
+    json.write(QJsonDocument(QJsonObject{{u"mcu"_s, mcu}, {u"fw"_s, fw}, {u"proto"_s, proto}})
+                   .toJson());
+}
+
+QStringList TestMainWindow::flashArgs(const QTemporaryDir &dir)
+{
+    QFile f(dir.filePath(u"args.txt"_s));
+    return f.open(QIODevice::ReadOnly)
+               ? QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts)
+               : QStringList();
+}
+
+// Closed boxes linger until deleteLater runs
+bool TestMainWindow::updateBoxShown() const
+{
+    for (const QMessageBox *box : m_window->findChildren<QMessageBox *>(u"updateNeededBox"_s)) {
+        if (box->isVisible())
+            return true;
+    }
+    return false;
+}
+
+bool TestMainWindow::answerUpdateBox(const QString &button)
+{
+    for (QMessageBox *box : m_window->findChildren<QMessageBox *>(u"updateNeededBox"_s)) {
+        if (!box->isVisible())
+            continue;
+        for (QAbstractButton *b : box->buttons()) {
+            if (b->text() == button) {
+                b->click();
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 void TestMainWindow::tabOrder()
@@ -1273,6 +1328,7 @@ void TestMainWindow::flashFirmwareFlow()
     // Only the first identification counts
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
     QVERIFY(!logText().contains(u"Warning: the reader reports"_s));
+    QVERIFY(answerUpdateBox(u"Later"_s)); // protocol 4 is too old
 
     // Different version after flashing
     answerDialogs({u"Flash"_s});
@@ -1281,6 +1337,7 @@ void TestMainWindow::flashFirmwareFlow()
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
     QVERIFY(logText().contains(u"Warning: the reader reports firmware v12, expected v14."_s));
+    QVERIFY(answerUpdateBox(u"Later"_s));
 
     // Own file: no version check
     const QString own = dir.filePath(u"own.bin"_s);
@@ -1297,6 +1354,144 @@ void TestMainWindow::flashFirmwareFlow()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":13,"proto":4})" "\n");
     QCOMPARE(logText().count(u"runs the new firmware"_s), 1);
     QCOMPARE(logText().count(u"Warning: the reader reports"_s), 1);
+    QVERIFY(answerUpdateBox(u"Later"_s));
+}
+
+void TestMainWindow::firmwareUpdateNotice()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 5);
+    auto *note = child<QLabel>(u"updateNote"_s);
+    auto *update = child<QPushButton>(u"updateButton"_s);
+    QVERIFY(note->isHidden());
+    QVERIFY(update->isHidden());
+
+    // Older firmware, current protocol: notice, no question
+    connectLoopback();
+    feedFirmware14();
+    QVERIFY(!note->isHidden());
+    QCOMPARE(note->text(), u"Firmware update available: v14 → v15"_s);
+    QVERIFY(!update->isHidden());
+    QVERIFY(update->isEnabled());
+    QVERIFY(!updateBoxShown());
+    QVERIFY(logText().contains(u"the reader runs v14, this program ships v15."_s));
+
+    // Same or newer, unknown chip, no or bad version: none
+    const char *noOffer[] = {
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":5,"mcu":"ESP8266"})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":16,"proto":5})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":5,"mcu":"RP2040"})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":5,"mcu":""})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":5})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"14","proto":5})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":5})",
+    };
+    for (const char *line : noOffer) {
+        feedFirmware14();
+        QVERIFY(!note->isHidden());
+        m_device->feed(QByteArray(line) + '\n');
+        QVERIFY2(note->isHidden(), line);
+        QVERIFY2(update->isHidden(), line);
+    }
+
+    // Disconnecting hides it
+    feedFirmware14();
+    m_window->connection()->close();
+    QVERIFY(note->isHidden());
+    QVERIFY(update->isHidden());
+
+    // Button: same question as "Flash firmware"; cancel writes nothing
+    connectLoopback();
+    feedFirmware14();
+    answerNextMessageBox(QMessageBox::Cancel);
+    QTest::mouseClick(update, Qt::LeftButton);
+    QVERIFY(logText().contains(u"Cancelled."_s));
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
+    QVERIFY(m_window->connection()->isOpen());
+
+    answerDialogs({u"Flash"_s});
+    QTest::mouseClick(update, Qt::LeftButton);
+    QTRY_VERIFY(logText().contains(u"Firmware written."_s));
+    QVERIFY(note->isHidden());
+    QStringList args = flashArgs(dir);
+    QVERIFY(args.contains(u"esp8266"_s));
+    QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":5,"mcu":"ESP8266"})" "\n");
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v15."_s));
+    QVERIFY(note->isHidden());
+
+    // Reader reports another chip: its firmware, its MCU
+    shipFirmware(dir, u"esp32s3"_s, 15, 5);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":14,"proto":5,"mcu":"ESP32-S3"})" "\n");
+    QVERIFY(!note->isHidden());
+    answerDialogs({u"Flash"_s});
+    QTest::mouseClick(update, Qt::LeftButton);
+    QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
+    QTRY_COMPARE(logText().count(u"Firmware written."_s), 2);
+    args = flashArgs(dir);
+    QVERIFY(args.contains(u"esp32s3"_s));
+    QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp32s3.bin"_s));
+}
+
+void TestMainWindow::firmwareUpdateNeeded()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 5);
+    auto *note = child<QLabel>(u"updateNote"_s);
+
+    // Protocol 4 < 5: question; later writes nothing
+    connectLoopback();
+    feedFirmware12();
+    QVERIFY(updateBoxShown());
+    QVERIFY(!note->isHidden());
+    QVERIFY(answerUpdateBox(u"Later"_s));
+    QTRY_VERIFY(!updateBoxShown());
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
+    QVERIFY(!note->isHidden());
+    QVERIFY(m_window->connection()->isOpen());
+
+    // Shipped firmware no newer in protocol: notice only
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 4);
+    feedFirmware12();
+    QVERIFY(!updateBoxShown());
+    QVERIFY(!note->isHidden());
+
+    // Disconnecting closes the question
+    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 5);
+    feedFirmware12();
+    QVERIFY(updateBoxShown());
+    m_window->connection()->close();
+    QVERIFY(!updateBoxShown());
+
+    // Update now: flashes without a second question
+    connectLoopback();
+    feedFirmware12();
+    QVERIFY(answerUpdateBox(u"Update now"_s));
+    QVERIFY(!m_window->connection()->isOpen());
+    QTRY_VERIFY(logText().contains(u"Firmware written."_s));
+    const QStringList args = flashArgs(dir);
+    QVERIFY(args.contains(u"esp8266"_s));
+    QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":5,"mcu":"ESP8266"})" "\n");
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v15."_s));
+    QVERIFY(!updateBoxShown());
+    QVERIFY(note->isHidden());
 }
 
 void TestMainWindow::flashFirmwareErrors()

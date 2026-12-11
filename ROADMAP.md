@@ -99,7 +99,10 @@ covered by automated tests against a simulated reader or server only.
   x86_64 (2026-12-10): firmware 14 flashed onto a D1 mini, the reader then
   reported v14. Windows and macOS not tested. ESP32 family (2026-12-11):
   same esptool call with the settings of the arduino-esp32 upload, not
-  tested.
+  tested. Update offer (2026-12-11, firmware 15): after connecting, a
+  newer shipped firmware shows in the sidebar with a button; a reader with
+  an older protocol gets a dialog. Tested on a D1 mini (v14 → v15, notice
+  gone after flashing); the dialog only in automated tests.
 - **ESP32 family**: one sketch for ESP8266 and ESP32, ESP32-S2, -S3, -C3,
   -C5, -C6, -H2, -P4 and -S31 (arduino-esp32 4.0.0), UART0 plus the
   USB-Serial/JTAG port where the chip has one, pins and boot pin warnings
