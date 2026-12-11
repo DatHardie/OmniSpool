@@ -138,6 +138,7 @@ private slots:
     void removeProtectionFromUnprotectedTag();
     void ntagDiagnostics();
     void oldFirmwareWarning();
+    void actionsBeforeIdentification();
     void progressInStatusBar();
     void processStatusFollowsWriteCheck();
     void passwordMenu();
@@ -1114,8 +1115,14 @@ void TestMainWindow::bambuCloneFlow()
     QCOMPARE(child<QLabel>(u"bambuCount"_s)->text(), u"2 dumps"_s);
 
     QVERIFY(!child<QPushButton>(u"bambuClone"_s)->isEnabled()); // needs a reader
-    // Old firmware: no check, no write
+    // Not identified yet: no check, no write
     connectLoopback();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    QVERIFY(logText().contains(u"The reader has not identified itself yet"_s));
+    QVERIFY(!logText().contains(u"Writing needs reader firmware 12 or newer"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    // Old firmware: no check, no write
+    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3})" "\n");
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     QVERIFY(logText().contains(u"Writing needs reader firmware 12 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
@@ -3500,6 +3507,38 @@ void TestMainWindow::oldFirmwareWarning()
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
     QCOMPARE(logText().count(u"older than this program"_s), 6);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
+}
+
+void TestMainWindow::actionsBeforeIdentification()
+{
+    connectLoopback();
+    // No "ready" yet: wait, not "old firmware"
+    auto *tools = child<QPlainTextEdit>(u"toolsOutput"_s);
+    auto *analysis = child<QPlainTextEdit>(u"analysisOutput"_s);
+    child<QPushButton>(u"resetTagButton"_s)->click();
+    QVERIFY(tools->toPlainText().contains(u"has not identified itself yet"_s));
+    child<QPushButton>(u"analyseButton"_s)->click();
+    child<QPushButton>(u"tagInfoButton"_s)->click();
+    QCOMPARE(analysis->toPlainText().count(u"has not identified itself yet"_s), 2);
+    child<QPushButton>(u"spoolmanReadUid"_s)->click();
+    QVERIFY(logText().contains(u"has not identified itself yet"_s));
+    QVERIFY(!logText().contains(u"firmware 12"_s));
+    QVERIFY(!tools->toPlainText().contains(u"firmware 12"_s));
+    QVERIFY(!analysis->toPlainText().contains(u"firmware 12"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Old firmware: the firmware messages
+    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3})" "\n");
+    child<QPushButton>(u"resetTagButton"_s)->click();
+    QVERIFY(tools->toPlainText().contains(u"needs reader firmware 12 or newer"_s));
+    child<QPushButton>(u"spoolmanReadUid"_s)->click();
+    QVERIFY(logText().contains(u"This needs reader firmware 12 or newer."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Current firmware: the reset starts with "select"
+    feedFirmware17();
+    child<QPushButton>(u"resetTagButton"_s)->click();
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"select"_s);
 }
 
 void TestMainWindow::progressInStatusBar()

@@ -47,7 +47,7 @@
     </message>
     <message>
         <location filename="../src/ui/bambutab.cpp" line="111"/>
-        <location filename="../src/ui/bambutab.cpp" line="523"/>
+        <location filename="../src/ui/bambutab.cpp" line="527"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
@@ -320,37 +320,37 @@ Schreiben und versiegeln?</translation>
         <translation>Kein Dump geladen: Die AMS-Prüfung nutzt die Schlüssel des geklonten Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="503"/>
+        <location filename="../src/ui/bambutab.cpp" line="507"/>
         <source>AMS check skipped: the reader firmware cannot test block 0 (firmware 14 and newer can).</source>
         <translation>AMS-Prüfung übersprungen: Die Reader-Firmware kann Block 0 nicht prüfen (ab Firmware 14 möglich).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="507"/>
+        <location filename="../src/ui/bambutab.cpp" line="511"/>
         <source>Checking whether the AMS can overwrite block 0 of UID %1 ...</source>
         <translation>Prüfe, ob das AMS Block 0 von UID %1 überschreiben kann ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="530"/>
+        <location filename="../src/ui/bambutab.cpp" line="534"/>
         <source>AMS check without result (key %1); the card was not changed.</source>
         <translation>AMS-Prüfung ohne Ergebnis (Schlüssel %1); die Karte wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="535"/>
+        <location filename="../src/ui/bambutab.cpp" line="539"/>
         <source>Block 0 accepts writes with key %1. The AMS overwrites block 0 of such cards and makes them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card into the AMS.</source>
         <translation>Block 0 ist mit Schlüssel %1 beschreibbar. Das AMS überschreibt Block 0 solcher Karten und macht sie unbrauchbar (Bambu Research Group RFID Tag Guide, Issue #41). Diese Karte nicht ins AMS legen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="539"/>
+        <location filename="../src/ui/bambutab.cpp" line="543"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="540"/>
+        <location filename="../src/ui/bambutab.cpp" line="544"/>
         <source>AMS check</source>
         <translation>AMS-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="547"/>
+        <location filename="../src/ui/bambutab.cpp" line="551"/>
         <source>OK: block 0 refuses writes with key A and key B. Cards like this survive the AMS (RFID Tag Guide, issue #41).</source>
         <translation>OK: Block 0 verweigert das Schreiben mit Schlüssel A und Schlüssel B. Solche Karten übersteht das AMS (RFID Tag Guide, Issue #41).</translation>
     </message>
@@ -443,13 +443,13 @@ Schreiben und versiegeln?</translation>
         <translation>Tag-Info erkennt den Chip und prüft auf Magic-Eigenschaften (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). Die Prüfungen schreiben nie. Benötigt Reader-Firmware 12 oder neuer.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="225"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="229"/>
         <source>Tag info</source>
         <translation>Tag-Info</translation>
     </message>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="87"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="258"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="262"/>
         <source>NTAG details</source>
         <translation>NTAG-Details</translation>
     </message>
@@ -511,7 +511,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="139"/>
         <location filename="../src/ui/diagnosticstab.cpp" line="147"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="410"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="414"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
@@ -556,114 +556,114 @@ Schreiben und versiegeln?</translation>
         <translation>Senden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="220"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="224"/>
         <source>The reader firmware cannot identify tags yet; firmware 12 and newer can.</source>
         <translation>Die Reader-Firmware kann Tags noch nicht erkennen; ab Firmware 12 ist das möglich.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="226"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="230"/>
         <source>Identifying tag ...</source>
         <translation>Erkenne Tag …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="235"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="239"/>
         <source>Modes:</source>
         <translation>Betriebsarten:</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="238"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="242"/>
         <source>  %1: %2 (%3)</source>
         <extracomment>%1 = mode, %2 = possible or not, %3 = note</extracomment>
         <translation>  %1: %2 (%3)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="240"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="244"/>
         <source>possible</source>
         <translation>möglich</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="240"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="244"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="243"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="247"/>
         <source>Tag info: %1</source>
         <translation>Tag-Info: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="249"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="253"/>
         <source>Sector scan</source>
         <translation>Sektor-Scan</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="250"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="254"/>
         <source>Scanning tag (checks read and write per sector, takes a few seconds) ...</source>
         <translation>Scanne Tag (prüft je Sektor Lesen und Schreiben, dauert einige Sekunden) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="259"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="263"/>
         <source>Reading NTAG ...</source>
         <translation>Lese NTAG …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="265"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="269"/>
         <source>Ping</source>
         <translation>Ping</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="273"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="277"/>
         <source>Invalid UID: enter 8 to 20 hex digits.</source>
         <translation>Ungültige UID: 8 bis 20 Hex-Ziffern eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="278"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="282"/>
         <source>Derive Bambu keys</source>
         <translation>Bambu-Schlüssel ableiten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="289"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="293"/>
         <source>Not a JSON object: %1</source>
         <translation>Kein JSON-Objekt: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="299"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="303"/>
         <source>Analysing tag (reads with the known keys, writes nothing) ...</source>
         <translation>Analysiere das Tag (liest mit den bekannten Schlüsseln, schreibt nichts) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="313"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="317"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="335"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="339"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="340"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="344"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="377"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="381"/>
         <source>Tag analysis: %1, content %2.</source>
         <translation>Tag-Analyse: %1, Inhalt %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="384"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="388"/>
         <source>Tag %1 is on the reader, but the hint was for tag %2; nothing was reset.</source>
         <extracomment>%1 = UID on the reader, %2 = UID of the hint</extracomment>
         <translation>Auf dem Reader liegt Tag %1, der Hinweis galt Tag %2; nichts zurückgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="392"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="396"/>
         <source>Reset not possible: %1</source>
         <translation>Zurücksetzen nicht möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="417"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="421"/>
         <source>Reset tag %1?
 
 %2
@@ -679,125 +679,125 @@ Bleibt:
 %3</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="432"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="436"/>
         <source>Tag %1 reset.</source>
         <translation>Tag %1 zurückgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="433"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="437"/>
         <source>Reset of tag %1 stopped: %2 Place the tag again and repeat the reset to continue.</source>
         <translation>Zurücksetzen von Tag %1 abgebrochen: %2 Tag erneut auflegen und das Zurücksetzen wiederholen, um fortzufahren.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="366"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="448"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="453"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="458"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="463"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="469"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="370"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="452"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="457"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="462"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="467"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="473"/>
         <source>Error: %1</source>
         <translation>Fehler: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="397"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="401"/>
         <source>Reset cancelled; the tag was not changed.</source>
         <translation>Zurücksetzen abgebrochen; das Tag wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="405"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="409"/>
         <source>Resetting tag %1 ...</source>
         <translation>Setze Tag %1 zurück …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="411"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="415"/>
         <source>Reset</source>
         <translation>Zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="420"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="424"/>
         <source>I know what I am doing and want to erase this tag.</source>
         <translation>Ich weiß, was ich tue, und will dieses Tag löschen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="464"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="468"/>
         <source>Ping OK: %1, firmware v%2</source>
         <translation>Ping OK: %1, Firmware v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="472"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="476"/>
         <source>Bambu keys (key A) for UID %1:</source>
         <translation>Bambu-Schlüssel (Schlüssel A) für UID %1:</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="476"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="480"/>
         <source>  Sector %1: %2</source>
         <translation>  Sektor %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="485"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="489"/>
         <source>Scan of tag UID %1, type %2:</source>
         <translation>Scan von Tag UID %1, Typ %2:</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="496"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="500"/>
         <source>  Sector %1: key %2 (%3), read: %4, write: %5</source>
         <translation>  Sektor %1: Schlüssel %2 (%3), Lesen: %4, Schreiben: %5</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="500"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="501"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="504"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="505"/>
         <source>yes</source>
         <translation>ja</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="500"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="501"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="504"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="505"/>
         <source>NO</source>
         <translation>NEIN</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="503"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="507"/>
         <source>%1 of %2 sectors writable.</source>
         <translation>%1 von %2 Sektoren beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="506"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="510"/>
         <source>Sector scan finished: %1 of %2 sectors writable.</source>
         <translation>Sektor-Scan fertig: %1 von %2 Sektoren beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="515"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="519"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="520"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="524"/>
         <source>  Capability container: %1</source>
         <translation>  Capability Container: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="521"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="525"/>
         <source>  Lock bytes (static, dynamic): %1</source>
         <translation>  Sperrbytes (statisch, dynamisch): %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="523"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="527"/>
         <source>  AUTH0 %1, ACCESS %2 (PROT %3, CFGLCK %4, AUTHLIM %5)</source>
         <extracomment>ACCESS byte bits of the NTAG configuration (datasheet table 10)</extracomment>
         <translation>  AUTH0 %1, ACCESS %2 (PROT %3, CFGLCK %4, AUTHLIM %5)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="534"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="538"/>
         <source>  No NDEF message.</source>
         <translation>  Keine NDEF-Nachricht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="536"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="540"/>
         <source>  NDEF message (%1 bytes) is empty or damaged.</source>
         <translation>  NDEF-Nachricht (%1 Bytes) ist leer oder beschädigt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="539"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="543"/>
         <source>  NDEF record: TNF %1, type &quot;%2&quot;, %3 bytes</source>
         <translation>  NDEF-Record: TNF %1, Typ „%2“, %3 Bytes</translation>
     </message>
@@ -2134,49 +2134,54 @@ Quelle: %3</translation>
 <context>
     <name>ReaderConnection</name>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="124"/>
-        <location filename="../src/core/readerconnection.cpp" line="252"/>
+        <location filename="../src/core/readerconnection.cpp" line="71"/>
+        <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
+        <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
+    </message>
+    <message>
+        <location filename="../src/core/readerconnection.cpp" line="130"/>
+        <location filename="../src/core/readerconnection.cpp" line="258"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="133"/>
-        <location filename="../src/core/readerconnection.cpp" line="165"/>
+        <location filename="../src/core/readerconnection.cpp" line="139"/>
+        <location filename="../src/core/readerconnection.cpp" line="171"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="137"/>
+        <location filename="../src/core/readerconnection.cpp" line="143"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="146"/>
+        <location filename="../src/core/readerconnection.cpp" line="152"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="195"/>
+        <location filename="../src/core/readerconnection.cpp" line="201"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="206"/>
+        <location filename="../src/core/readerconnection.cpp" line="212"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="222"/>
+        <location filename="../src/core/readerconnection.cpp" line="228"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="287"/>
+        <location filename="../src/core/readerconnection.cpp" line="293"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="297"/>
+        <location filename="../src/core/readerconnection.cpp" line="303"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>
@@ -2757,7 +2762,7 @@ Firmware: v%2</translation>
     </message>
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="110"/>
-        <location filename="../src/ui/spoolmantab.cpp" line="403"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="407"/>
         <source>Read tag UID</source>
         <translation>Tag-UID lesen</translation>
     </message>
@@ -2768,7 +2773,7 @@ Firmware: v%2</translation>
     </message>
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="114"/>
-        <location filename="../src/ui/spoolmantab.cpp" line="509"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="513"/>
         <source>Unlink tag</source>
         <translation>Tag lösen</translation>
     </message>
@@ -2847,68 +2852,68 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="399"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="403"/>
         <source>This needs reader firmware 12 or newer.</source>
         <translation>Dafür wird Reader-Firmware 12 oder neuer benötigt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="404"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="408"/>
         <source>Reading the tag UID ... (place the tag on the reader)</source>
         <translation>Lese die Tag-UID … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="417"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="421"/>
         <source>Unexpected answer from the reader (UID).</source>
         <translation>Unerwartete Antwort vom Reader (UID).</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="422"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="426"/>
         <source>Tag UID read: %1</source>
         <translation>Tag-UID gelesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="431"/>
-        <location filename="../src/ui/spoolmantab.cpp" line="501"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="435"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="505"/>
         <source>Select a spool in the list first.</source>
         <translation>Erst eine Spule in der Liste auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="435"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="439"/>
         <source>Read the tag UID first.</source>
         <translation>Erst die Tag-UID lesen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="447"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="451"/>
         <source>Tag %1 linked to spool %2.</source>
         <translation>Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="470"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="474"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="471"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="475"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="472"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="476"/>
         <source>Move tag</source>
         <translation>Tag umhängen</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="473"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="477"/>
         <source>Tag %1 is linked to %2. Unlink it there and link it to spool %3?</source>
         <translation>Tag %1 ist mit %2 verknüpft. Dort lösen und mit Spule %3 verknüpfen?</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="506"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="510"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/spoolmantab.cpp" line="510"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="514"/>
         <source>Unlink %n tag(s) from spool %1?</source>
         <translation>
             <numerusform>%n Tag von Spule %1 lösen?</numerusform>
@@ -2916,27 +2921,27 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         </translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="581"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="585"/>
         <source>No spool or filament is linked to tag %1.</source>
         <translation>Mit Tag %1 ist keine Spule und kein Filament verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="589"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="593"/>
         <source>Tag %1 belongs to filament %2.</source>
         <translation>Tag %1 gehört zu Filament %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="590"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="594"/>
         <source>Tag %1 belongs to filament %2 (%3).</source>
         <translation>Tag %1 gehört zu Filament %2 (%3).</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="550"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="554"/>
         <source>Tag %1 belongs to spool %2.</source>
         <translation>Tag %1 gehört zu Spule %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="555"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="559"/>
         <source>Spool %1 is archived. Tick &quot;Show archived spools&quot; to see it.</source>
         <translation>Spule %1 ist archiviert. Zum Anzeigen „Archivierte Spulen anzeigen“ ankreuzen.</translation>
     </message>
@@ -2949,62 +2954,62 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         <translation>Es läuft noch eine andere Tag-Analyse.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="48"/>
+        <location filename="../src/core/taganalyzer.cpp" line="52"/>
         <source>The tag analysis needs reader firmware 12 or newer.</source>
         <translation>Die Tag-Analyse braucht Reader-Firmware 12 oder neuer.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="58"/>
-        <location filename="../src/core/taganalyzer.cpp" line="122"/>
+        <location filename="../src/core/taganalyzer.cpp" line="62"/>
+        <location filename="../src/core/taganalyzer.cpp" line="126"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="54"/>
-        <location filename="../src/core/taganalyzer.cpp" line="78"/>
+        <location filename="../src/core/taganalyzer.cpp" line="58"/>
+        <location filename="../src/core/taganalyzer.cpp" line="82"/>
         <source>Analyse tag</source>
         <translation>Tag analysieren</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="89"/>
+        <location filename="../src/core/taganalyzer.cpp" line="93"/>
         <source>Sector %1: try key %4 %2 of %3</source>
         <extracomment>%1 = sector, %2 = key number, %3 = number of keys, %4 = A or B</extracomment>
         <translation>Sektor %1: Schlüssel %4 %2 von %3 probieren</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="95"/>
+        <location filename="../src/core/taganalyzer.cpp" line="99"/>
         <source>Identify the tag</source>
         <translation>Tag erkennen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="100"/>
+        <location filename="../src/core/taganalyzer.cpp" line="104"/>
         <source>Sector %1: read the access bits</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1: Zugriffsbits lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="104"/>
+        <location filename="../src/core/taganalyzer.cpp" line="108"/>
         <source>Check whether block 0 is writable (nothing is written)</source>
         <translation>Prüfen, ob Block 0 beschreibbar ist (schreibt nichts)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="107"/>
+        <location filename="../src/core/taganalyzer.cpp" line="111"/>
         <source>Read the NTAG memory</source>
         <translation>NTAG-Speicher lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="109"/>
+        <location filename="../src/core/taganalyzer.cpp" line="113"/>
         <source>Read the NTAG memory with password %1 of %2</source>
         <extracomment>%1 = password number, %2 = number of passwords</extracomment>
         <translation>NTAG-Speicher mit Passwort %1 von %2 lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="133"/>
+        <location filename="../src/core/taganalyzer.cpp" line="137"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="236"/>
+        <location filename="../src/core/taganalyzer.cpp" line="240"/>
         <source>Fetch the stored tag password</source>
         <translation>Gespeichertes Tag-Passwort holen</translation>
     </message>
@@ -3045,41 +3050,41 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="30"/>
+        <location filename="../src/ui/writegate.cpp" line="34"/>
         <source>Writing needs reader firmware 12 or newer: OmniSpool checks every tag before writing. Please flash the current firmware.</source>
         <translation>Schreiben braucht Reader-Firmware 12 oder neuer: OmniSpool prüft jeden Tag vor dem Schreiben. Bitte die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="38"/>
+        <location filename="../src/ui/writegate.cpp" line="42"/>
         <source>%1: checking the tag</source>
         <extracomment>%1 = mode, e.g. OpenSpool</extracomment>
         <translation>%1: Tag wird geprüft</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="45"/>
+        <location filename="../src/ui/writegate.cpp" line="49"/>
         <source>%1: checking the tag before writing ... (place the tag on the reader)</source>
         <extracomment>%1 = mode, e.g. OpenSpool</extracomment>
         <translation>%1: Tag wird vor dem Schreiben geprüft ... (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="64"/>
+        <location filename="../src/ui/writegate.cpp" line="68"/>
         <source>The tag changed after the check; nothing written.</source>
         <translation>Nach der Prüfung liegt ein anderer Tag auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="72"/>
+        <location filename="../src/ui/writegate.cpp" line="76"/>
         <source>%1: tag check failed, nothing written: %2</source>
         <extracomment>%1 = mode, %2 = reason</extracomment>
         <translation>%1: Prüfung des Tags fehlgeschlagen, nichts geschrieben: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="79"/>
+        <location filename="../src/ui/writegate.cpp" line="83"/>
         <source>%1 cannot write this tag, nothing written: %2</source>
         <extracomment>%1 = mode, %2 = reasons</extracomment>
         <translation>%1 kann diesen Tag nicht beschreiben, nichts geschrieben: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/writegate.cpp" line="88"/>
+        <location filename="../src/ui/writegate.cpp" line="92"/>
         <source>Tag %1 checked (%2, content %3).</source>
         <extracomment>%1 = UID, %2 = chip, %3 = content</extracomment>
         <translation>Tag %1 geprüft (%2, Inhalt %3).</translation>

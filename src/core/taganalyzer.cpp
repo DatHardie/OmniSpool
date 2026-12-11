@@ -43,6 +43,10 @@ bool TagAnalyzer::start(QString *error)
         *error = tr("Another tag analysis is still running.");
         return false;
     }
+    if (m_connection->isOpen() && !m_connection->readerInfo().isValid()) {
+        *error = ReaderConnection::notIdentifiedMessage();
+        return false;
+    }
     if (m_connection->isOpen()
         && !m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
         *error = tr("The tag analysis needs reader firmware 12 or newer.");

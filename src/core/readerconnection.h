@@ -29,6 +29,8 @@ public:
     ReaderInfo readerInfo() const;
     // Error code of an "error" reply, empty if none
     static QString errorCode(const QJsonObject &message);
+    // Before "ready" or the ping reply
+    static QString notIdentifiedMessage();
 
     bool openSerial(const QString &portName, QString *errorText = nullptr);
     void attachDevice(QIODevice *device);

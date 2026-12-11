@@ -25,6 +25,8 @@ covered by automated tests against a simulated reader or server only.
   and read back. Other cases are not tested on hardware.
 - **Reader check** after connecting (ping if the reader does not announce
   itself), warning for old firmware. Tested (firmware 11, 2026-12-03).
+  Until the reader has identified itself, actions say so instead of asking
+  for firmware 12 (found on hardware 2026-12-11); automated tests only.
 - **Reader protocol 3** (firmware 11): request ids, error codes, capability
   lists (commands, RF front ends, line length, encodings, events),
   progress events after `subscribe`, and reserved names and draft shapes

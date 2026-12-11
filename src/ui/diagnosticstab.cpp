@@ -216,6 +216,10 @@ QWidget *DiagnosticsTab::buildConsolePage()
 
 void DiagnosticsTab::tagInfo()
 {
+    if (m_connection->isOpen() && !m_connection->readerInfo().isValid()) {
+        m_analysisOut->appendPlainText(ReaderConnection::notIdentifiedMessage());
+        return;
+    }
     if (m_connection->isOpen() && !m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
         m_analysisOut->appendPlainText(tr("The reader firmware cannot identify tags yet; "
                                           "firmware 12 and newer can."));

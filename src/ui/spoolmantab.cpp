@@ -395,6 +395,10 @@ void SpoolmanTab::readUid(const QString &actionId)
         emit logMessage(tr("Connect to the reader first."));
         return;
     }
+    if (!m_connection->readerInfo().isValid()) {
+        emit logMessage(ReaderConnection::notIdentifiedMessage());
+        return;
+    }
     if (!m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
         emit logMessage(tr("This needs reader firmware 12 or newer."));
         return;

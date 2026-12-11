@@ -25,6 +25,10 @@ bool WriteGate::start(const QString &mode, Check check, std::function<void()> cl
         emit logMessage(tr("Another action is still running (%1).").arg(m_connection->currentAction()));
         return false;
     }
+    if (!m_connection->readerInfo().isValid()) {
+        emit logMessage(ReaderConnection::notIdentifiedMessage());
+        return false;
+    }
     // No write without a check
     if (!m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
         emit logMessage(tr("Writing needs reader firmware 12 or newer: OmniSpool checks every tag "

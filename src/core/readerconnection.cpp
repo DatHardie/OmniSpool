@@ -66,6 +66,12 @@ QString ReaderConnection::errorCode(const QJsonObject &message)
     return message.value(proto::str(SP_KEY_CODE)).toString();
 }
 
+QString ReaderConnection::notIdentifiedMessage()
+{
+    return tr("The reader has not identified itself yet; try again in a moment (is the "
+              "firmware flashed?).");
+}
+
 void ReaderConnection::close()
 {
     if (!m_device)

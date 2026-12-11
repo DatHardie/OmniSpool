@@ -499,6 +499,10 @@ void BambuTab::checkAms()
         emit logMessage(tr("No dump loaded: the AMS check uses the keys of the cloned dump."));
         return;
     }
+    if (!m_connection->readerInfo().isValid()) {
+        emit logMessage(ReaderConnection::notIdentifiedMessage());
+        return;
+    }
     if (!m_connection->readerInfo().supports(proto::str(SP_CMD_MFC_WPROBE))) {
         emit logMessage(tr("AMS check skipped: the reader firmware cannot test block 0 "
                            "(firmware 14 and newer can)."));
