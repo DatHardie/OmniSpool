@@ -237,6 +237,12 @@ macOS, each on x86_64 and ARM64 where runners exist, and publishes release
 packages. Until then, untested platforms are marked "not tested" in the
 README.
 
+A test suite in two levels, in place before the first release: required
+tests run during development; before every release the release scripts
+run the full suite, including the optional tests (real readers, every tag
+type, write endurance of test cards). The tests also look for gaps in the
+reader protocol and the program's interfaces.
+
 ## 8. More connectors
 
 Filament database and Bambu dump updates from within the app, write-back to
