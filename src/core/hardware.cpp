@@ -5,7 +5,7 @@ using namespace Qt::StringLiterals;
 namespace hw {
 
 namespace {
-// ESP32 chips: one generic build per chip
+// ESP32, RP2040, RP2350: one generic build per chip
 struct ChipPins
 {
     QString id;
@@ -40,6 +40,9 @@ const QList<ChipPins> &chipPins()
          {{35, 'H'}}, 26, 36, 32, 33, 4},
         {u"esp32s31"_s, 62, {26, 27, 28, 29, 30, 31, 32, 41, 58, 59},
          {{61, 'H'}}, 37, 40, 38, 39, 4},
+        // pico-sdk 2.3.1 boards pico*.h: GP23-25, 29 on the board
+        {u"rp2040"_s, 30, {23, 24, 25, 29}, {}, 17, 18, 19, 16, 20},
+        {u"rp2350"_s, 30, {23, 24, 25, 29}, {}, 17, 18, 19, 16, 20},
     };
     return list;
 }
@@ -69,8 +72,8 @@ const QList<Mcu> &mcus()
         {u"esp32h2"_s, u"ESP32-H2"_s, true, false, true, false, true},
         {u"esp32p4"_s, u"ESP32-P4"_s, true, false, false, false, true},
         {u"esp32s31"_s, u"ESP32-S31"_s, true, true, true, false, true},
-        {u"rp2040"_s, u"Raspberry Pi Pico (RP2040)"_s, false, false, false, false},
-        {u"picow"_s, u"Raspberry Pi Pico W / Pico 2 W"_s, false, true, true, false},
+        {u"rp2040"_s, u"Raspberry Pi Pico / Pico W (RP2040)"_s, true, true, true, false, true},
+        {u"rp2350"_s, u"Raspberry Pi Pico 2 / Pico 2 W (RP2350)"_s, true, true, true, false, true},
         {u"avr"_s, u"Arduino Uno / Nano"_s, false, false, false, true},
     };
     return list;

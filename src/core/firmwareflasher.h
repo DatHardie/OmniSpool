@@ -1,12 +1,16 @@
 #ifndef FIRMWAREFLASHER_H
 #define FIRMWAREFLASHER_H
 
+#include <QByteArray>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QStringList>
 
+class QFile;
 class QProcess;
+class QTimer;
 
-// Writes the reader firmware with esptool
+// Writes the reader firmware: esptool, or UF2 for RP2040/RP2350
 class FirmwareFlasher : public QObject
 {
     Q_OBJECT
@@ -22,6 +26,7 @@ public:
     explicit FirmwareFlasher(QObject *parent = nullptr);
 
     static bool canFlash(const QString &mcuId);
+    static bool isUf2(const QString &mcuId);
     static QString findEsptool();
     static Firmware bundledFirmware(const QString &mcuId);
     static QString portLocation(const QString &portName);
@@ -29,9 +34,17 @@ public:
     static int progressPercent(const QString &line);
     // Phase of an esptool line, empty if none
     static QString stepText(const QString &line);
+    // Empty if the UF2 image fits the chip
+    static QString uf2Problem(const QString &mcuId, const QByteArray &image);
+    static QStringList uf2Drives();
+    static QString findUf2Drive(const QString &mcuId);
 
     bool isRunning() const;
     bool start(const QString &esptool, const QStringList &arguments);
+    // Boot loader drive: reset, copy, wait for the port
+    bool startUf2(const QString &mcuId, const QString &port, const QString &file);
+    void setUf2Timeout(int ms);
+    QString reconnectPort() const; // port after a UF2 flash
 
 signals:
     void outputLine(const QString &line);
@@ -41,12 +54,31 @@ signals:
     void runningChanged(bool running);
 
 private:
+    enum class Uf2Step { Idle, Start, WaitDrive, Write, WaitPort };
+
     void readOutput();
+    void uf2Tick();
+    void finishUf2(bool ok, const QString &error);
 
     QProcess *m_process = nullptr;
     QByteArray m_buffer;
     QString m_lastLine;
     QString m_errorLine;
+
+    QTimer *m_uf2Timer = nullptr;
+    Uf2Step m_uf2 = Uf2Step::Idle;
+    QString m_uf2Mcu;
+    QString m_uf2Port;
+    QString m_uf2Serial;
+    QString m_uf2File;
+    QString m_uf2Target;
+    QString m_reconnectPort;
+    QFile *m_uf2Out = nullptr;
+    QByteArray m_uf2Image;
+    qsizetype m_uf2Written = 0;
+    QStringList m_portsInBootLoader;
+    QElapsedTimer m_uf2Clock;
+    int m_uf2Timeout = 30000;
 };
 
 #endif // FIRMWAREFLASHER_H

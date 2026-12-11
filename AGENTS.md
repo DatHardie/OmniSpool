@@ -88,8 +88,9 @@ cmake --build build                                    # build
 ctest --test-dir build --output-on-failure             # all tests
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
-arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/esp/OmniSpool
-arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/esp/OmniSpool
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool
+arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/OmniSpool
+arduino-cli compile --fqbn rp2040:rp2040:rpipico --libraries firmware/libraries firmware/OmniSpool
 ```
 
 Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1` and

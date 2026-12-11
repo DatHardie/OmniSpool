@@ -97,8 +97,8 @@ libnfc (LGPL-3.0) has the drivers `acr122_pcsc`, `acr122_usb`, `acr122s`,
 | ESP32-S3 | 512 KB | Wi-Fi, BLE 5 | OTG and USB-Serial/JTAG | 4.0.0 |
 | ESP32-S2 / C6 / H2 | 320 / 512 / 320 KB | S2 Wi-Fi only; C6 Wi-Fi 6, BLE, 802.15.4; H2 BLE and 802.15.4, no Wi-Fi | USB-Serial/JTAG (C6, H2) or OTG (S2) | 4.0.0; ESP32-S2FH2 is EOL |
 | Arduino Nano ESP32 | 512 KB and 8 MB PSRAM | Wi-Fi, BLE | native TinyUSB CDC, writes only with DTR | arduino-esp32 4.0.0 |
-| RP2040 Pico / Pico W | 264 kB / 2 MB | W: 802.11n and BT 5.2 | native CDC; no reset on open; 1200 bit/s opens the boot loader; **writes only with DTR** unless `ignoreFlowControl()` (arduino-pico `docs/serial.rst:70-79`) | arduino-pico 6.4.0 (2026-11-17); ArduinoCore-mbed 4.6.0 (2026-05-28) |
-| RP2350 Pico 2 W | 520 kB / 4 MB | 802.11n and BT 5.2 | as RP2040 | arduino-pico 6.4.0 |
+| RP2040 Pico / Pico W | 264 kB / 2 MB | W: 802.11n and BT 5.2 | native CDC; no reset on open; 1200 bit/s opens the boot loader; **writes only with DTR** unless `ignoreFlowControl()` (arduino-pico `docs/serial.rst:70-79`) | arduino-pico 6.5.0 (2026-12-07); ArduinoCore-mbed 4.6.0 (2026-05-28) |
+| RP2350 Pico 2 W | 520 kB / 4 MB | 802.11n and BT 5.2 | as RP2040 | arduino-pico 6.5.0 |
 | ATmega328P Uno / Nano | 2 KB SRAM; 32 KB flash (Uno 32256 B usable, Nano 30720 B) | – | Uno: ATmega16U2; DTR resets via 100 nF, so **every port open resets**, and the boot loader eats the first bytes for about 0.5 s | ArduinoCore-avr 1.8.8 (2026-05-21) |
 | Uno R4 Minima / WiFi | 32 KB / 256 KB | WiFi model: ESP32-S3 | Minima native USB; on the WiFi the ESP32-S3 is the USB bridge and ignores DTR | ArduinoCore-renesas 1.6.0 (2026-06-03) |
 | ATmega32U4 | 2.5 KB / 32 KB | – | native CDC, sends only with DTR | avr 1.8.8 |
@@ -117,13 +117,13 @@ are stale (2019-2023). No maintained PN5180 path was found.
 
 - ESP8266 core 3.1.2 has a 256-byte UART receive buffer by default
   (`cores/esp8266/HardwareSerial.cpp:41`, `_rx_size(256)`); our firmware
-  does not enlarge it (`firmware/esp/OmniSpool/OmniSpool.ino:1534` only
+  does not enlarge it (`firmware/OmniSpool/OmniSpool.ino:1546` only
   calls `begin(115200)`).
 - arduino-esp32 4.0.0 drops USB-Serial/JTAG input when its receive queue
   (256 bytes by default) is full (`cores/esp32/HWCDC.cpp:381`, `:652`); our
-  firmware sizes it for one line (`OmniSpool.ino:1536`).
+  firmware sizes it for one line (`OmniSpool.ino:1551`).
 - Our firmware drops a line that grows beyond 8192 characters
-  (`OmniSpool.ino:365`).
+  (`OmniSpool.ino:369`).
 - Opening the port of the D1 mini under Linux does not reset it: no
   `ready` arrives, so the app pings after connecting (measured twice,
   see [firmware/PROTOCOL.md](../../firmware/PROTOCOL.md)).

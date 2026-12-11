@@ -15,6 +15,9 @@ components and data.
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | reader firmware binary | LGPL-2.1 |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
 | [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
+| [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
+| [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.3.1 (in arduino-pico) | reader firmware binary (RP2040, RP2350) | BSD-3-Clause |
+| [TinyUSB](https://github.com/hathach/tinyusb) 0.18.0 (in the Pico SDK) | reader firmware binary (RP2040, RP2350), USB port | MIT |
 | [MFRC522 / rfid](https://github.com/miguelbalboa/rfid) | reader firmware binary | Unlicense |
 | [ArduinoJson](https://github.com/bblanchon/ArduinoJson) | reader firmware binary | MIT |
 | [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
@@ -146,6 +149,66 @@ Apache License 2.0. ESP-IDF lists the licenses of the third-party
 components it can put into a firmware in `docs/en/COPYRIGHT.rst`.
 Sources: https://github.com/espressif/arduino-esp32,
 https://github.com/espressif/esp-idf
+
+## arduino-pico, Raspberry Pi Pico SDK and TinyUSB
+
+The reader firmware for the RP2040 and RP2350 is built with arduino-pico,
+licensed under the GNU Lesser General Public License v2.1. It contains the
+Raspberry Pi Pico SDK and TinyUSB, which arduino-pico bundles.
+Sources: https://github.com/earlephilhower/arduino-pico,
+https://github.com/raspberrypi/pico-sdk, https://github.com/hathach/tinyusb
+
+Raspberry Pi Pico SDK:
+
+```
+Copyright 2020 (c) 2020 Raspberry Pi (Trading) Ltd.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+   disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+   disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+TinyUSB:
+
+```
+The MIT License (MIT)
+
+Copyright (c) 2018, hathach (tinyusb.org)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
 
 ## MFRC522 (miguelbalboa/rfid)
 

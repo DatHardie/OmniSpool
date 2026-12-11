@@ -1,10 +1,10 @@
 /*
  * OmniSpool – Firmware für ESP8266 (LOLIN D1 mini / WEMOS) + RFID-RC522
- * ESP32 family too; pins in ../../README.md.
+ * ESP32 family, RP2040 and RP2350 too; pins in ../../README.md.
  *
  * Arbeitet als serielle Brücke (115200 Baud, JSON-Zeilen) für die Qt-App.
  * Protokoll-Konstanten kommen aus der geteilten Bibliothek OmniSpoolProtocol
- * (siehe ../../PROTOCOL.md); weitere Plattformen: ../../README.md.
+ * (siehe ../PROTOCOL.md); weitere Plattformen: ../README.md.
  *
  *   ESP8266      RC522
  *   ------------------
@@ -16,7 +16,7 @@
  *   3V3       -> 3.3V   (NIEMALS an 5V anschließen!)
  *   GND       -> GND
  *
- * Protokoll (Zeilen-JSON, Details in ../../PROTOCOL.md):
+ * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
  *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":12,"proto":4,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events (protocol 3)
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes (protocol 4)
@@ -69,6 +69,10 @@
 HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #endif
 #endif
+#elif defined(ARDUINO_ARCH_RP2040)
+#define SS_PIN  PIN_SPI0_SS // GP17, core default
+#define RST_PIN 20
+#define UART_PORT Serial    // USB CDC
 #else
 #error "Unsupported platform"
 #endif
@@ -505,6 +509,10 @@ static String bytesToHex(const byte *data, size_t len);
 static String mcuName() {
 #if defined(ESP8266)
   return "ESP8266";
+#elif defined(PICO_RP2350)
+  return "RP2350";
+#elif defined(ARDUINO_ARCH_RP2040)
+  return "RP2040";
 #else
   String s = CONFIG_IDF_TARGET;
   s.toUpperCase();
@@ -1536,6 +1544,9 @@ static void handleField(JsonDocument &req) {
 // ---------------------------------------------------------------------------
 void setup() {
   UART_PORT.begin(115200);
+#if defined(ARDUINO_ARCH_RP2040)
+  Serial.ignoreFlowControl(true); // send without DTR, e.g. Windows
+#endif
 #ifdef USB_PORT
   USB_PORT.setRxBufferSize(MAX_LINE + 2); // core drops bytes when full
   USB_PORT.begin();

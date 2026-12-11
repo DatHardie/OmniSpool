@@ -106,7 +106,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
 
     m_flash = new QPushButton(tr("Flash firmware"), this);
     m_flash->setObjectName(u"flashButton"_s);
-    m_flash->setToolTip(tr("Writes the OmniSpool firmware to the microcontroller with esptool."));
+    m_flash->setToolTip(tr("Writes the OmniSpool firmware to the microcontroller: ESP chips "
+                           "with esptool, the Raspberry Pi Pico via its boot loader drive."));
     m_flasher = new FirmwareFlasher(this);
     m_connect = new QPushButton(tr("Connect"), this);
     m_connect->setObjectName(u"connectButton"_s);
@@ -164,7 +165,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
-        emit logMessage(u"esptool: "_s + line);
+        const bool uf2 = FirmwareFlasher::isUf2(selectedMcu());
+        emit logMessage((uf2 ? u"UF2: "_s : u"esptool: "_s) + line);
     });
     connect(m_flasher, &FirmwareFlasher::step, this, [this](const QString &text) {
         m_connection->processes()->setStep(m_flashProcess, text);
@@ -404,14 +406,16 @@ void ReaderPanel::updateControls()
 
 void ReaderPanel::flashFirmware()
 {
+    // Pico: no port needed in BOOTSEL mode
+    const bool uf2 = FirmwareFlasher::isUf2(selectedMcu());
     const QString port = m_port->currentData().toString();
-    if (port.isEmpty()) {
+    if (port.isEmpty() && !uf2) {
         m_status->setText(tr("No serial port selected."));
         emit logMessage(tr("No serial port selected."));
         return;
     }
-    const QString esptool = FirmwareFlasher::findEsptool();
-    if (esptool.isEmpty()) {
+    const QString esptool = uf2 ? QString() : FirmwareFlasher::findEsptool();
+    if (esptool.isEmpty() && !uf2) {
         emit logMessage(tr("esptool not found. OmniSpool ships it when built with "
                            "OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer."));
         return;
@@ -420,8 +424,9 @@ void ReaderPanel::flashFirmware()
     FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
     for (;;) {
         if (firmware.path.isEmpty()) {
-            firmware.path = QFileDialog::getOpenFileName(this, tr("Choose firmware file"),
-                                                         QString(), tr("Firmware (*.bin)"));
+            firmware.path = QFileDialog::getOpenFileName(
+                this, tr("Choose firmware file"), QString(),
+                uf2 ? tr("Firmware (*.uf2)") : tr("Firmware (*.bin)"));
             if (firmware.path.isEmpty())
                 return;
         }
@@ -430,10 +435,15 @@ void ReaderPanel::flashFirmware()
                                        .arg(firmware.fw)
                                        .arg(firmware.proto)
                                  : QDir::toNativeSeparators(firmware.path);
-        QMessageBox box(QMessageBox::Question, tr("Flash firmware"),
-                        tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
-                           "replaced. Tags are not touched.")
-                            .arg(what, m_mcu->currentText(), port),
+        const QString question =
+            uf2 ? tr("Write %1 to the %2?\n\nThe board restarts into its boot loader and "
+                     "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
+                     "while plugging the board in. Tags are not touched.")
+                      .arg(what, m_mcu->currentText())
+                : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
+                     "replaced. Tags are not touched.")
+                      .arg(what, m_mcu->currentText(), port);
+        QMessageBox box(QMessageBox::Question, tr("Flash firmware"), question,
                         QMessageBox::Cancel, this);
         QPushButton *flash = box.addButton(tr("Flash"), QMessageBox::AcceptRole);
         QPushButton *other = box.addButton(tr("Other file..."), QMessageBox::ActionRole);
@@ -464,6 +474,15 @@ void ReaderPanel::startFlash(const QString &esptool, const QString &port,
     m_flashPort = port;
     m_flashedFw = firmware.fw;
     m_checkFlashed = false;
+    if (FirmwareFlasher::isUf2(selectedMcu())) {
+        emit logMessage(tr("Flashing %1 via the boot loader drive ...")
+                            .arg(QDir::toNativeSeparators(firmware.path)));
+        m_status->setText(tr("Flashing ..."));
+        m_flashProcess = m_connection->processes()->begin(tr("Flash firmware"));
+        if (!m_flasher->startUf2(selectedMcu(), port, firmware.path))
+            m_connection->processes()->end(m_flashProcess);
+        return;
+    }
     const QStringList args = FirmwareFlasher::arguments(
         selectedMcu(), FirmwareFlasher::portLocation(port), firmware.path);
     emit logMessage(tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(firmware.path), port));
@@ -479,6 +498,19 @@ void ReaderPanel::onFlashFinished(bool ok, const QString &error)
     if (!ok) {
         m_status->setText(tr("Flashing failed."));
         emit logMessage(tr("Flashing failed: %1").arg(error));
+        return;
+    }
+    // Pico: the port may come back under another name
+    const QString again = m_flasher->reconnectPort();
+    if (!again.isEmpty()) {
+        m_flashPort = again;
+        refreshPorts();
+        if (const int idx = m_port->findData(again); idx >= 0)
+            m_port->setCurrentIndex(idx);
+    }
+    if (m_flashPort.isEmpty()) {
+        m_status->setText(tr("Firmware written."));
+        emit logMessage(tr("Firmware written. Connect the reader to check its version."));
         return;
     }
     emit logMessage(tr("Firmware written. Connecting to %1 ...").arg(m_flashPort));
@@ -572,10 +604,11 @@ void ReaderPanel::updateFirmware(bool confirmed)
         flashFirmware();
         return;
     }
+    const bool uf2 = FirmwareFlasher::isUf2(selectedMcu());
     const QString port = m_port->currentData().toString();
-    const QString esptool = FirmwareFlasher::findEsptool();
+    const QString esptool = uf2 ? QString() : FirmwareFlasher::findEsptool();
     const FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
-    if (port.isEmpty() || esptool.isEmpty() || firmware.path.isEmpty()) {
+    if (((port.isEmpty() || esptool.isEmpty()) && !uf2) || firmware.path.isEmpty()) {
         flashFirmware(); // reports what is missing
         return;
     }

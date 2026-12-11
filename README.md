@@ -96,9 +96,10 @@ clones firmware 14 (protocol 5).
 
 Working today: **ESP8266 (Wemos/LOLIN D1 mini)** with an **RC522
 (MFRC522, SPI)** module, connected over USB. The same firmware is built for
-the [ESP32 family](#esp32-family); support there is **experimental**, not
-tested on hardware yet. The sidebar lists further microcontrollers (Raspberry Pi Pico, Arduino
-Uno/Nano) and readers (PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy,
+the [ESP32 family](#esp32-family) and the
+[Raspberry Pi Pico](#raspberry-pi-pico); support there is
+**experimental**, not tested on hardware yet. The sidebar lists further
+microcontrollers (Arduino Uno/Nano) and readers (PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy,
 Chameleon Ultra) as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
@@ -169,11 +170,48 @@ reader keeps running. Firmware 14 crashed there with 2000 bytes and
 restarted. On a D1 mini firmware 16 was flashed from the app and reports
 v16 (2026-12-11); the refusal of long UIDs is **not tested** there.
 
+### Raspberry Pi Pico
+
+**Experimental**: the sidebar lists the boards as *(experimental)*, since
+the firmware is not tested on hardware yet. Two firmwares, built with
+arduino-pico 6.5.0: *Raspberry Pi Pico / Pico W (RP2040)* and *Raspberry Pi
+Pico 2 / Pico 2 W (RP2350)*, the latter for the ARM cores. The W boards run
+the same firmware; Wi-Fi and Bluetooth are not used. The firmware listens on
+the board's USB port and also sends when the computer does not set DTR
+(`Serial.ignoreFlowControl()`, arduino-pico `docs/serial.rst`).
+
+Wiring (GP numbers; 3V3(OUT) to 3.3V, GND to GND):
+
+| Board | SDA (SS) | SCK | MOSI | MISO | RST |
+|-------|---------:|----:|-----:|-----:|----:|
+| Pico, Pico W, Pico 2, Pico 2 W | GP17 | GP18 | GP19 | GP16 | GP20 |
+
+The SPI pins are the SPI0 defaults of arduino-pico
+(`variants/rpipico/pins_arduino.h`, `variants/rpipico2/pins_arduino.h`).
+GP23, GP24, GP25 and GP29 are wired on the board (power supply, VBUS and
+VSYS sensing, LED; on the W boards the radio chip; pico-sdk 2.3.1
+`boards/pico.h`, `pico_w.h`, `pico2.h`, `pico2_w.h`); the sidebar does not
+offer them.
+
+Tested (2026-12-11): both firmwares compile with arduino-pico 6.5.0. Every
+block of the RP2040 UF2 carries the RP2040 family ID; the RP2350 UF2 has
+one absolute block, all others carry the RP2350 ARM family ID (pico-sdk
+`boot/uf2.h`). In the emulator [rp2040js](https://github.com/wokwi/rp2040js)
+1.4.3, without RC522 and over the USB port, with the boot ROMs B1 and B2
+(release files of raspberrypi/pico-bootrom-rp2040), the RP2040 firmware
+passes: start-up message, ping, `bambukdf` against an independent HKDF for
+2- to 16-byte UIDs, refusal of 17 bytes, 33 hex digits, 2000 bytes and
+non-hex UIDs, invalid JSON, unknown command, unknown reader, `select`
+without reader (`no_tag`), a 9000-character line, no restart. rp2040js has
+no RP2350; that firmware is only compiled. The RC522, the USB port and
+flashing from the app are **not tested** on hardware.
+
 ## Getting started
 
 ### 1. Flash the firmware
 
-**From the app** (D1 mini; ESP32 family experimental): build the program
+**From the app** (D1 mini; ESP32 family and Raspberry Pi Pico
+experimental): build the program
 first (step 2), pick the port in the sidebar and click **Flash firmware**.
 OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that
@@ -200,32 +238,54 @@ chip from the app is **not tested**. The build ships esptool and the firmware ne
 v14; the same on 2026-12-11 with firmware 15 and 16 from the shared
 ESP8266/ESP32 sketch. Windows and macOS **not tested**.
 
+The Raspberry Pi Pico is flashed through its boot loader drive, without
+esptool. OmniSpool sets the port to 1200 baud and drops DTR, which restarts
+a running arduino-pico sketch into the boot loader (`SerialUSB.cpp`). It
+waits up to 30 s for the drive (`RPI-RP2` or `RP2350`, recognized by the
+`Board-ID` in `INFO_UF2.TXT`), checks that every block of the UF2 file is
+for that chip, copies the file and waits for the board's serial port. If no
+drive appears (new board, other firmware), hold BOOTSEL while plugging the
+board in; no port is needed then. On Linux the drive must be mounted;
+OmniSpool does not mount it. **Other file...** takes a `.uf2` here. Covered
+by automated tests with a folder in place of the drive; **not tested** on
+hardware.
+
 **With [arduino-cli](https://arduino.github.io/arduino-cli/)** (tested with
 ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):
 
 ```bash
 arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
 arduino-cli lib install MFRC522 ArduinoJson
-arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/esp/OmniSpool
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/OmniSpool
 ```
 
 For the ESP32 family (compiled with arduino-esp32 4.0.0), e.g. an ESP32-S3:
 
 ```bash
 arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries --upload -p /dev/ttyACM0 firmware/esp/OmniSpool
+arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries --upload -p /dev/ttyACM0 firmware/OmniSpool
+```
+
+For the Raspberry Pi Pico (compiled with arduino-pico 6.5.0; Pico 2:
+`rp2040:rp2040:rpipico2`), then hold BOOTSEL while plugging the board in
+and copy `build-pico/OmniSpool.ino.uf2` to the drive that appears:
+
+```bash
+arduino-cli core install rp2040:rp2040 --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+arduino-cli compile --fqbn rp2040:rp2040:rpipico --libraries firmware/libraries --output-dir build-pico firmware/OmniSpool
 ```
 
 The FQBN of every chip is listed in `cmake/firmware.cmake`. The ESP32 core
 downloads about 2.2 GB (sum of the Linux x86_64 sizes in its package index)
-and took 7.1 GB on disk here.
+and took 7.1 GB on disk here, arduino-pico 1.5 GB.
 
 On Windows use the COM port (e.g. `-p COM3`). In the Arduino IDE, install the
 ESP8266 board package and both libraries, copy `firmware/libraries/OmniSpoolProtocol`
 into your sketchbook's `libraries` folder, open
-`firmware/esp/OmniSpool/OmniSpool.ino` and upload with the board
-"LOLIN(WEMOS) D1 R2 & mini" or the "Dev Module" of your ESP32 chip (USB Mode
-"Hardware CDC and JTAG" where the menu offers it).
+`firmware/OmniSpool/OmniSpool.ino` and upload with the board
+"LOLIN(WEMOS) D1 R2 & mini", the "Dev Module" of your ESP32 chip (USB Mode
+"Hardware CDC and JTAG" where the menu offers it) or "Raspberry Pi Pico" /
+"Raspberry Pi Pico 2" of the arduino-pico package.
 
 ### 2. Build the program
 
@@ -569,7 +629,7 @@ For **Flash firmware** CMake prepares two more things next to the program
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` and both libraries are found, builds the reader firmware for every installed core (ESP8266 D1 mini; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` and both libraries are found, builds the reader firmware for every installed core (ESP8266 D1 mini; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
 Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
@@ -595,7 +655,8 @@ scan folder and filament database (`OMNISPOOL_BAMBU_DUMPS_DIR`,
 them too), so the copies next to the program and own scans stay
 untouched; ctest sets `OMNISPOOL_BAMBU_SCANS_DIR` for every test. Flashing runs `fake_esptool` instead of esptool
 (`OMNISPOOL_ESPTOOL`, `OMNISPOOL_FIRMWARE_DIR`; the program honors them too)
-and never opens a port. The reader is simulated; `tst_mfc` includes a MIFARE Classic
+and never opens a port; UF2 files go to a folder in place of the boot loader
+drive (`OMNISPOOL_UF2_DRIVES`, honored by the program too). The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and
 `tst_spoolman` a Spoolman server. Two programs run only on request:
 
@@ -674,7 +735,7 @@ OmniSpool/
 │   │   ├── filamentdb.*        Filament database (SpoolmanDB)
 │   │   ├── bambudumpstore.*    Bambu dump folder and index
 │   │   ├── hardware.*          Microcontrollers, readers, pins
-│   │   ├── firmwareflasher.*   esptool call for "Flash firmware"
+│   │   ├── firmwareflasher.*   "Flash firmware": esptool, UF2 copy
 │   │   └── language.*          Language setting
 │   └── ui/                     One class per sidebar, tab and dialog
 ├── translations/               OmniSpool_de.ts (+ _en.ts for plurals)
@@ -685,7 +746,7 @@ OmniSpool/
 │   ├── PROTOCOL.md             Serial JSON protocol (binding)
 │   ├── README.md               Adding a reader platform
 │   ├── libraries/OmniSpoolProtocol/  Shared protocol constants
-│   └── esp/OmniSpool/          ESP8266 and ESP32 firmware (one sketch)
+│   └── OmniSpool/              Firmware for 32-bit boards (one sketch)
 ├── data/                       filament_db.json, bambu_dumps/, sources.json
 └── tools/                      update_sources.py, parsers/
 ```

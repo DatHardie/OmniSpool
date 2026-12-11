@@ -8,9 +8,10 @@ endif()
 set(_fw_src ${CMAKE_CURRENT_SOURCE_DIR}/firmware)
 set(_fw_dir ${CMAKE_BINARY_DIR}/firmware-build/ship)
 file(GLOB _fw_inputs
-    ${_fw_src}/esp/OmniSpool/*
+    ${_fw_src}/OmniSpool/*
     ${_fw_src}/libraries/OmniSpoolProtocol/src/*)
 # id (esptool chip name), FQBN; ESP32: UART0 plus USB-Serial/JTAG
+# RP2040/RP2350: one build per chip, also for the W boards
 set(_fw_targets
     esp8266_d1mini esp8266:esp8266:d1_mini
     esp32 esp32:esp32:esp32
@@ -21,7 +22,9 @@ set(_fw_targets
     esp32c6 esp32:esp32:esp32c6:CDCOnBoot=default
     esp32h2 esp32:esp32:esp32h2:CDCOnBoot=default
     esp32p4 esp32:esp32:esp32p4:USBMode=hwcdc,CDCOnBoot=default
-    esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default)
+    esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default
+    rp2040 rp2040:rp2040:rpipico
+    rp2350 rp2040:rp2040:rpipico2)
 execute_process(COMMAND ${OMNISPOOL_ARDUINO_CLI} core list
                 OUTPUT_VARIABLE _fw_cores ERROR_QUIET)
 set(_fw_stamps)

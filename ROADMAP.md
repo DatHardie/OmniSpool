@@ -112,13 +112,21 @@ covered by automated tests against a simulated reader or server only.
   newer shipped firmware shows in the sidebar with a button; a reader with
   an older protocol gets a dialog. Tested on a D1 mini (v14 → v15 and
   v15 → v16, notice gone after flashing); the dialog only in automated
-  tests.
+  tests. Raspberry Pi Pico (2026-12-11): restart into the boot loader at
+  1200 baud, UF2 copied to its drive after checking Board-ID and UF2
+  family; automated tests only, not tested on hardware.
 - **ESP32 family (experimental)**: one sketch for ESP8266 and ESP32, ESP32-S2, -S3, -C3,
   -C5, -C6, -H2, -P4 and -S31 (arduino-esp32 4.0.0), UART0 plus the
   USB-Serial/JTAG port where the chip has one, pins and boot pin warnings
   in the sidebar. Compiled for all chips; protocol tested in QEMU without
   RC522 (see README); not tested on hardware. The sidebar marks the
   chips *(experimental)*.
+- **Raspberry Pi Pico (experimental)**: the same sketch, moved to
+  `firmware/OmniSpool/`, for RP2040 (Pico, Pico W) and RP2350 (Pico 2,
+  Pico 2 W) with arduino-pico 6.5.0, one UF2 per chip, over the board's USB
+  port. Compiled for both; the RP2040 firmware passes the protocol tests
+  in the rp2040js emulator without RC522 (see README); not tested on
+  hardware. The sidebar marks them *(experimental)*.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
@@ -160,11 +168,12 @@ Proxmark3 `mf_backdoor_dump.py`) needs a test whether the RC522 can send it.
 
 ## 5. More reader platforms
 
-The firmware tree is already split per platform with a shared protocol
-library ([firmware/README.md](firmware/README.md)).
+The firmware has two classes with a shared protocol library: one sketch for
+all 32-bit boards and a reduced one for 8-bit boards
+([firmware/README.md](firmware/README.md)).
 
-- Microcontrollers: Raspberry Pi Pico / Pico W / Pico 2 W, Arduino Uno/Nano
-  (reduced build: 2 KB RAM, no Bambu functions).
+- Microcontrollers: Arduino Uno/Nano (reduced sketch `OmniSpoolLite`:
+  2 KB RAM, no Bambu functions).
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
   OpenPrintTag).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U

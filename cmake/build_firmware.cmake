@@ -1,14 +1,15 @@
 # Builds one firmware; failures only warn
 # Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR, FW_ID, FQBN
 set(_name OmniSpool-${FW_ID})
-file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.json ${WORK_DIR}/${FW_ID}.stamp)
+file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.uf2 ${OUT_DIR}/${_name}.json
+            ${WORK_DIR}/${FW_ID}.stamp)
 file(MAKE_DIRECTORY ${OUT_DIR} ${WORK_DIR})
 
 set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
 execute_process(
-    COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${SOURCE_DIR}/esp/OmniSpool
+    COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${SOURCE_DIR}/OmniSpool
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
@@ -20,9 +21,18 @@ endif()
 
 # ESP32: the core's merge step, without padding
 set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.bin)
-if(FQBN MATCHES "^esp32:")
+set(_ext bin)
+if(FQBN MATCHES "^rp2040:")
+    # RP2040/RP2350: the core's UF2 for the boot loader drive
+    set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.uf2)
+    set(_ext uf2)
+    if(NOT EXISTS ${_image})
+        message(WARNING "OmniSpool: no UF2 image for firmware ${FW_ID}, not shipped")
+        return()
+    endif()
+elseif(FQBN MATCHES "^esp32:")
     execute_process(
-        COMMAND ${_cli} --show-properties=expanded ${SOURCE_DIR}/esp/OmniSpool
+        COMMAND ${_cli} --show-properties=expanded ${SOURCE_DIR}/OmniSpool
         OUTPUT_VARIABLE _props
         ERROR_QUIET)
     string(REGEX MATCH "\nrecipe\\.hooks\\.objcopy\\.postobjcopy\\.3\\.pattern=([^\r\n]*)" _m "\n${_props}")
@@ -44,7 +54,7 @@ if(FQBN MATCHES "^esp32:")
 endif()
 
 # Versions for the check after flashing
-file(STRINGS ${SOURCE_DIR}/esp/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
+file(STRINGS ${SOURCE_DIR}/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
 string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw "${_fw}")
 file(STRINGS ${SOURCE_DIR}/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h _proto
      REGEX "^#define SP_PROTOCOL_VERSION [0-9]+")
@@ -54,7 +64,7 @@ if(NOT _fw MATCHES "^[0-9]+$" OR NOT _proto MATCHES "^[0-9]+$")
     return()
 endif()
 
-execute_process(COMMAND ${CMAKE_COMMAND} -E copy ${_image} ${OUT_DIR}/${_name}.bin)
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy ${_image} ${OUT_DIR}/${_name}.${_ext})
 file(WRITE ${OUT_DIR}/${_name}.json
      "{\"mcu\":\"${FW_ID}\",\"fw\":${_fw},\"proto\":${_proto}}\n")
 file(WRITE ${WORK_DIR}/${FW_ID}.stamp "${_fw}\n")

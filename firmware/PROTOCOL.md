@@ -109,7 +109,7 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 | `device` | 1 | Free text naming firmware and platform |
 | `fw` | 1 | Firmware version of this platform |
 | `proto` | 1 | Feature level of the protocol (missing = 1) |
-| `mcu` | 3 | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `ATMEGA328P` |
+| `mcu` | 3 | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
 | `cmds` | 3 | All commands the reader understands, including `ping` |
 | `readers` | 3 | One object per RF front end: `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), optional `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), from protocol 4 optional `raw` (see below) |
 | `maxline` | 3 | Longest accepted request line |

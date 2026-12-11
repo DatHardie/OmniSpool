@@ -2,6 +2,7 @@
 #include "core/exportcrypto.h"
 #include "core/filamentcolors.h"
 #include "core/filamentdb.h"
+#include "core/firmwareflasher.h"
 #include "core/ndef.h"
 #include "core/openspool.h"
 #include "core/passwordstore.h"
@@ -51,6 +52,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QtEndian>
 #include <QToolButton>
 #include <QTextBlock>
 #include <functional>
@@ -72,6 +74,7 @@ private slots:
     void plannedEntriesDisabled();
     void defaultPinsAndBootPinNotes();
     void esp32PinsAndConnections();
+    void picoPinsAndConnections();
     void duplicatePinWarningAndPersistence();
     void plannedButtonsDisabled();
     void connectAndDeviceLabel();
@@ -99,6 +102,7 @@ private slots:
     void bambuAmsCheckButton();
     void flashFirmwareFlow();
     void flashFirmwareErrors();
+    void flashPicoFlow();
     void firmwareUpdateNotice();
     void firmwareUpdateNeeded();
     void openSpoolMfcWriteAndRead();
@@ -808,22 +812,27 @@ void TestMainWindow::plannedEntriesDisabled()
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
     for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
-                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s})
+                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s,
+                              u"rp2040"_s, u"rp2350"_s})
         QVERIFY2(enabled(mcu, id), qPrintable(id));
-    for (const QString &id : {u"rp2040"_s, u"picow"_s, u"avr"_s})
-        QVERIFY2(!enabled(mcu, id), qPrintable(id));
-    QVERIFY(mcu->itemText(mcu->findData(u"rp2040"_s)).endsWith(u"(planned)"_s));
+    QVERIFY(!enabled(mcu, u"avr"_s));
+    QCOMPARE(mcu->findData(u"picow"_s), -1); // one entry per chip
     QVERIFY(mcu->itemText(mcu->findData(u"avr"_s)).contains(u"(limited)"_s));
-    // ESP32 family: experimental, with a tooltip
+    // ESP32 family and Pico: experimental, with a tooltip
     for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
-                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s}) {
+                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s,
+                              u"rp2040"_s, u"rp2350"_s}) {
         const int idx = mcu->findData(id);
         QVERIFY2(mcu->itemText(idx).endsWith(u" (experimental)"_s), qPrintable(id));
         QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).toString().contains(u"not tested on hardware"_s),
                  qPrintable(id));
     }
     QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3 (experimental)"_s);
-    for (const QString &id : {u"esp8266_d1mini"_s, u"rp2040"_s, u"picow"_s, u"avr"_s}) {
+    QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)),
+             u"Raspberry Pi Pico / Pico W (RP2040) (experimental)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"rp2350"_s)),
+             u"Raspberry Pi Pico 2 / Pico 2 W (RP2350) (experimental)"_s);
+    for (const QString &id : {u"esp8266_d1mini"_s, u"avr"_s}) {
         const int idx = mcu->findData(id);
         QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
         QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).isNull(), qPrintable(id));
@@ -890,6 +899,30 @@ void TestMainWindow::esp32PinsAndConnections()
     mcu->setCurrentIndex(mcu->findData(u"esp32p4"_s));
     QCOMPARE(transport->findData(u"wifi"_s), -1);
     QCOMPARE(transport->findData(u"bluetooth"_s), -1);
+}
+
+void TestMainWindow::picoPinsAndConnections()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    for (const QString &id : {u"rp2040"_s, u"rp2350"_s}) {
+        mcu->setCurrentIndex(mcu->findData(id));
+        // SPI0 of the core, RST on GP20
+        QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 17);
+        QCOMPARE(panel->pinGpio(u"RST"_s), 20);
+        QCOMPARE(panel->pinGpio(u"SCK"_s), 18);
+        QCOMPARE(panel->pinGpio(u"MOSI"_s), 19);
+        QCOMPARE(panel->pinGpio(u"MISO"_s), 16);
+        auto *rst = child<QComboBox>(u"pin_RST"_s);
+        QCOMPARE(rst->currentText(), u"GPIO20"_s);
+        // Board-internal pins and SPI are not offered
+        for (int gpio : {16, 18, 19, 23, 24, 25, 29, 30})
+            QVERIFY2(rst->findData(gpio) < 0, qPrintable(id + QString::number(gpio)));
+        for (int gpio : {0, 15, 22, 26, 28})
+            QVERIFY2(rst->findData(gpio) >= 0, qPrintable(id + QString::number(gpio)));
+        QVERIFY(!panel->pinNote().contains(u"boot pin"_s));
+        QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
+    }
 }
 
 void TestMainWindow::duplicatePinWarningAndPersistence()
@@ -1389,6 +1422,98 @@ void TestMainWindow::flashFirmwareFlow()
     QCOMPARE(logText().count(u"runs the new firmware"_s), 1);
     QCOMPARE(logText().count(u"Warning: the reader reports"_s), 1);
     QVERIFY(answerUpdateBox(u"Later"_s));
+}
+
+// One UF2 block, pico-sdk boot/uf2.h
+static QByteArray uf2Block(quint32 family)
+{
+    QByteArray b(512, '\0');
+    qToLittleEndian(0x0A324655u, b.data());
+    qToLittleEndian(0x9E5D5157u, b.data() + 4);
+    qToLittleEndian(0x00002000u, b.data() + 8);
+    qToLittleEndian(family, b.data() + 28);
+    qToLittleEndian(0x0AB16F30u, b.data() + 508);
+    return b;
+}
+
+void TestMainWindow::flashPicoFlow()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const QString drive = dir.filePath(u"RPI-RP2"_s);
+    QVERIFY(QDir().mkpath(drive));
+    QFile info(QDir(drive).filePath(u"INFO_UF2.TXT"_s));
+    QVERIFY(info.open(QIODevice::WriteOnly));
+    info.write("UF2 Bootloader v3.0\nModel: Raspberry Pi RP2\nBoard-ID: RPI-RP2\n");
+    info.close();
+    qputenv("OMNISPOOL_UF2_DRIVES", QDir::toNativeSeparators(drive).toUtf8());
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS",
+                                 "OMNISPOOL_UF2_DRIVES"})
+            qunsetenv(name);
+    });
+    const QByteArray image = uf2Block(0xe48bff56u) + uf2Block(0xe48bff56u);
+    QFile uf2(dir.filePath(u"OmniSpool-rp2040.uf2"_s));
+    QVERIFY(uf2.open(QIODevice::WriteOnly));
+    uf2.write(image);
+    uf2.close();
+    QFile json(dir.filePath(u"OmniSpool-rp2040.json"_s));
+    QVERIFY(json.open(QIODevice::WriteOnly));
+    json.write(R"({"mcu":"rp2040","fw":16,"proto":5})");
+    json.close();
+    m_window->findChild<FirmwareFlasher *>()->setUf2Timeout(300);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+    QVERIFY(flash->isEnabled());
+
+    // Question names the drive, not the port
+    QString question;
+    QTimer::singleShot(0, [&question] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        QVERIFY(box);
+        question = box->text();
+        for (QAbstractButton *b : box->buttons()) {
+            if (b->text() == u"Flash"_s)
+                b->click();
+        }
+    });
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QVERIFY(question.startsWith(u"Write the OmniSpool firmware v16 (protocol 5) to the "
+                                "Raspberry Pi Pico / Pico W (RP2040) (experimental)?"_s));
+    QVERIFY(question.contains(u"hold BOOTSEL"_s));
+    QVERIFY(!question.contains(u"OMNISPOOL_TEST_NO_PORT"_s));
+    QTRY_VERIFY_WITH_TIMEOUT(logText().contains(u"Firmware written."_s), 5000);
+    QFile written(QDir(drive).filePath(u"OmniSpool.uf2"_s));
+    QVERIFY(written.open(QIODevice::ReadOnly));
+    QCOMPARE(written.readAll(), image);
+    written.close();
+    QVERIFY(logText().contains(u"via the boot loader drive ..."_s));
+    QVERIFY(logText().contains(u"UF2: Boot loader drive: "_s));
+    QVERIFY(logText().contains(u"UF2: The reader did not come back as a serial port"_s));
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s))); // no esptool
+    QVERIFY(!m_window->connection()->processes()->isActive());
+
+    // Wrong chip: refused, nothing written
+    QVERIFY(QFile::remove(QDir(drive).filePath(u"OmniSpool.uf2"_s)));
+    const QString other = dir.filePath(u"pico2.uf2"_s);
+    QFile otherFile(other);
+    QVERIFY(otherFile.open(QIODevice::WriteOnly));
+    otherFile.write(uf2Block(0xe48bff57u) + uf2Block(0xe48bff59u));
+    otherFile.close();
+    answerDialogs({u"Other file..."_s, u"file:"_s + other, u"Flash"_s});
+    QTest::mouseClick(flash, Qt::LeftButton);
+    QTRY_VERIFY(logText().contains(
+        u"Flashing failed: The UF2 file is not for the RP2040."_s));
+    QVERIFY(!QFile::exists(QDir(drive).filePath(u"OmniSpool.uf2"_s)));
+
+    // Reader reports RP2040 with older firmware: offer
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":15,"proto":5,"mcu":"RP2040"})" "\n");
+    QCOMPARE(child<QLabel>(u"updateNote"_s)->text(), u"Firmware update available: v15 → v16"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2350","fw":15,"proto":5,"mcu":"RP2350"})" "\n");
+    QVERIFY(child<QLabel>(u"updateNote"_s)->isHidden()); // nothing shipped for it
 }
 
 void TestMainWindow::firmwareUpdateNotice()
