@@ -166,7 +166,8 @@ Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
 (2026-12-11) in QEMU on the ESP32 and -C3: 2- to 16-byte UIDs give the
 documented keys; 17 bytes, 33 hex digits and 2000 bytes are refused and the
 reader keeps running. Firmware 14 crashed there with 2000 bytes and
-restarted. On the D1 mini firmware 16 is only compiled, **not tested**.
+restarted. On a D1 mini firmware 16 was flashed from the app and reports
+v16 (2026-12-11); the refusal of long UIDs is **not tested** there.
 
 ## Getting started
 
@@ -183,8 +184,9 @@ the shipped one is newer, the sidebar shows the update with an **Update
 firmware** button; if the reader's protocol is too old for this program, a
 dialog offers the update right away. Tested on Linux x86_64 with a D1 mini
 (2026-12-11): the notice for v14 → v15 showed, after flashing the reader
-reported v15 and the notice was gone. The dialog for an older protocol is
-covered by automated tests only, **not tested** on hardware. **Other file...** writes your
+reported v15 and the notice was gone; the same for v15 → v16. The dialog
+for an older protocol is covered by automated tests only, **not tested** on
+hardware. **Other file...** writes your
 own `.bin` instead, e.g. from arduino-cli; its version is not checked. The
 settings are those of the ESP8266 Arduino core upload for the D1 mini:
 921600 baud, reset via DTR/RTS, image at address 0x0; the rest of the flash
@@ -195,8 +197,8 @@ core's merge step without padding) and is written at 0x0. Flashing an ESP32
 chip from the app is **not tested**. The build ships esptool and the firmware next to the program
 (see [Building](#building)). Tested on Linux x86_64 with a D1 mini
 (2026-12-10): firmware 14 flashed from the app, the reader then reported
-v14; the same on 2026-12-11 with firmware 15 from the shared ESP8266/ESP32
-sketch. Windows and macOS **not tested**.
+v14; the same on 2026-12-11 with firmware 15 and 16 from the shared
+ESP8266/ESP32 sketch. Windows and macOS **not tested**.
 
 **With [arduino-cli](https://arduino.github.io/arduino-cli/)** (tested with
 ESP8266 core 3.1.2, MFRC522 1.4.12, ArduinoJson 7.4.3):

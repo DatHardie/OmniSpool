@@ -83,7 +83,8 @@ covered by automated tests against a simulated reader or server only.
   block 0 writable with key A and warned, block 0 stayed unchanged.
   Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
   `invalid_argument`; before, it overflowed a buffer (ESP32 in QEMU: crash
-  and restart with 2000 bytes, 2026-12-11). Not
+  and restart with 2000 bytes, 2026-12-11). On a D1 mini firmware 16 is
+  flashed and reports v16; the long-UID refusal is not tested there. Not
   tested: other magic cards, the result "refuses writes". Own scans get key A derived from the
   UID (a tag never returns it); before, a clone of an own scan carried key A
   `000000000000`. Checked against all 9536 collection dumps. Reading a tag
@@ -109,8 +110,9 @@ covered by automated tests against a simulated reader or server only.
   same esptool call with the settings of the arduino-esp32 upload, not
   tested. Update offer (2026-12-11, firmware 15): after connecting, a
   newer shipped firmware shows in the sidebar with a button; a reader with
-  an older protocol gets a dialog. Tested on a D1 mini (v14 → v15, notice
-  gone after flashing); the dialog only in automated tests.
+  an older protocol gets a dialog. Tested on a D1 mini (v14 → v15 and
+  v15 → v16, notice gone after flashing); the dialog only in automated
+  tests.
 - **ESP32 family (experimental)**: one sketch for ESP8266 and ESP32, ESP32-S2, -S3, -C3,
   -C5, -C6, -H2, -P4 and -S31 (arduino-esp32 4.0.0), UART0 plus the
   USB-Serial/JTAG port where the chip has one, pins and boot pin warnings
