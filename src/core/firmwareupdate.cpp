@@ -1,0 +1,200 @@
+#include "firmwareupdate.h"
+
+#include "processtracker.h"
+#include "protocol.h"
+#include "readerconnection.h"
+
+#include <QDir>
+#include <QPointer>
+
+using namespace Qt::StringLiterals;
+
+FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent)
+    : QObject(parent)
+    , m_connection(connection)
+    , m_asker(asker)
+    , m_flasher(new FirmwareFlasher(this))
+{
+    connect(m_flasher, &FirmwareFlasher::step, this, [this](const QString &text) {
+        m_connection->processes()->setStep(m_process, text);
+    });
+    connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
+        m_connection->processes()->progress(m_process, percent, 100);
+    });
+    connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
+    connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
+}
+
+QString FirmwareUpdate::question(const Request &request)
+{
+    const FirmwareFlasher::Firmware &firmware = request.firmware;
+    const QString what = firmware.fw > 0 ? tr("the OmniSpool firmware v%1 (protocol %2)")
+                                               .arg(firmware.fw)
+                                               .arg(firmware.proto)
+                                         : QDir::toNativeSeparators(firmware.path);
+    return FirmwareFlasher::isUf2(request.mcu)
+               ? tr("Write %1 to the %2?\n\nThe board restarts into its boot loader and "
+                    "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
+                    "while plugging the board in. Tags are not touched.")
+                     .arg(what, request.mcuName)
+               : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
+                    "replaced. Tags are not touched.")
+                     .arg(what, request.mcuName, request.port);
+}
+
+void FirmwareUpdate::say(const QString &text)
+{
+    m_result.message = text;
+    emit logMessage(text);
+}
+
+void FirmwareUpdate::fail(const QString &code, const QString &message)
+{
+    m_running = false;
+    m_result.code = code;
+    if (!message.isEmpty())
+        say(message);
+    emit finished(false);
+}
+
+bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
+{
+    const bool uf2 = FirmwareFlasher::isUf2(mcu);
+    if (port.isEmpty() && !uf2) {
+        m_result.code = u"missing_port"_s;
+        emit status(tr("No serial port selected."));
+        say(tr("No serial port selected."));
+        return false;
+    }
+    m_esptool = uf2 ? QString() : FirmwareFlasher::findEsptool();
+    if (m_esptool.isEmpty() && !uf2) {
+        m_result.code = u"no_esptool"_s;
+        say(tr("esptool not found. OmniSpool ships it when built with "
+               "OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer."));
+        return false;
+    }
+    return true;
+}
+
+bool FirmwareUpdate::start(const Request &request)
+{
+    if (m_running) {
+        m_result.code = u"busy"_s;
+        m_result.message = tr("The firmware is already being written.");
+        return false;
+    }
+    m_result = {};
+    if (!canStart(request.mcu, request.port))
+        return false;
+    if (request.firmware.path.isEmpty()) {
+        m_result.code = u"no_firmware"_s;
+        say(tr("No firmware file for the %1.").arg(request.mcuName));
+        return false;
+    }
+    m_request = request;
+    m_running = true;
+    if (request.confirmed) {
+        run();
+        return true;
+    }
+    if (!m_asker) {
+        fail(u"declined"_s, tr("Cancelled."));
+        return true;
+    }
+    QPointer<FirmwareUpdate> self(this);
+    m_asker->ask({u"firmware-flash"_s, Question::Kind::Question, tr("Flash firmware"),
+                  question(request), tr("Flash"), {}},
+                 [self](bool yes) {
+                     if (!self)
+                         return;
+                     if (yes)
+                         self->run();
+                     else
+                         self->fail(u"declined"_s, tr("Cancelled."));
+                 });
+    return true;
+}
+
+void FirmwareUpdate::run()
+{
+    if (m_connection->isBusy()) {
+        fail(u"busy"_s,
+             tr("Another action is still running (%1).").arg(m_connection->currentAction()));
+        return;
+    }
+    m_connection->close();
+    m_result.port = m_request.port;
+    m_checkPending = false;
+    const QString &path = m_request.firmware.path;
+    bool started = false;
+    if (FirmwareFlasher::isUf2(m_request.mcu)) {
+        say(tr("Flashing %1 via the boot loader drive ...").arg(QDir::toNativeSeparators(path)));
+        emit status(tr("Flashing ..."));
+        m_process = m_connection->processes()->begin(tr("Flash firmware"));
+        started = m_flasher->startUf2(m_request.mcu, m_request.port, path);
+    } else {
+        const QStringList args = FirmwareFlasher::arguments(
+            m_request.mcu, FirmwareFlasher::portLocation(m_request.port), path);
+        say(tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(path), m_request.port));
+        emit status(tr("Flashing ..."));
+        m_process = m_connection->processes()->begin(tr("Flash firmware"));
+        started = m_flasher->start(m_esptool, args);
+    }
+    if (!started) {
+        m_connection->processes()->end(m_process);
+        fail(u"busy"_s, {});
+    }
+}
+
+void FirmwareUpdate::onFlashed(bool ok, const QString &error)
+{
+    m_connection->processes()->end(m_process);
+    if (!ok) {
+        emit status(tr("Flashing failed."));
+        fail(u"flash_failed"_s, tr("Flashing failed: %1").arg(error));
+        return;
+    }
+    // Pico: the port may come back under another name
+    const QString again = m_flasher->reconnectPort();
+    if (!again.isEmpty()) {
+        m_result.port = again;
+        emit portChanged(again);
+    }
+    if (m_result.port.isEmpty()) {
+        emit status(tr("Firmware written."));
+        say(tr("Firmware written. Connect the reader to check its version."));
+        m_running = false;
+        emit finished(true);
+        return;
+    }
+    say(tr("Firmware written. Connecting to %1 ...").arg(m_result.port));
+    m_checkPending = true;
+    QString openError;
+    m_result.reopened = m_connection->openSerial(m_result.port, &openError);
+    if (!m_result.reopened) {
+        const QString text = tr("Could not open %1: %2").arg(m_result.port, openError);
+        emit status(text);
+        say(text);
+    }
+    m_running = false;
+    emit finished(true);
+}
+
+// First identification after flashing
+void FirmwareUpdate::onReaderReady(const QJsonObject &message)
+{
+    if (!m_checkPending)
+        return;
+    m_checkPending = false;
+    if (m_request.firmware.fw <= 0)
+        return;
+    const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
+    m_result.readerFw = fw;
+    if (fw == m_request.firmware.fw)
+        say(tr("OK: the reader runs the new firmware v%1.").arg(fw));
+    else
+        say(tr("Warning: the reader reports firmware v%1, expected v%2.")
+                .arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString())
+                .arg(m_request.firmware.fw));
+    emit verified(fw);
+}

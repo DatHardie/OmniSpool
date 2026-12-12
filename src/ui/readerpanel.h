@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QWidget>
 
+class FirmwareUpdate;
 class QComboBox;
 class QFormLayout;
 class QGroupBox;
@@ -55,9 +56,6 @@ private:
     void onMessage(const QJsonObject &message);
     void updateControls();
     void flashFirmware();
-    void startFlash(const QString &esptool, const QString &port,
-                    const FirmwareFlasher::Firmware &firmware);
-    void onFlashFinished(bool ok, const QString &error);
     void onReaderReady(const QJsonObject &message);
     void checkForUpdate(const QJsonObject &message);
     void askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped);
@@ -85,11 +83,8 @@ private:
     QPushButton *m_update;
     QString m_updateMcu;              // MCU id the offer is for
     QPointer<QMessageBox> m_updateBox; // open "update needed" question
-    FirmwareFlasher *m_flasher;
-    int m_flashProcess = 0; // status bar token
-    QString m_flashPort;
-    int m_flashedFw = 0;
-    bool m_checkFlashed = false;
+    FirmwareUpdate *m_firmware;
+    FirmwareFlasher *m_flasher; // owned by m_firmware
 };
 
 #endif // READERPANEL_H

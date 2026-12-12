@@ -4,11 +4,15 @@
 #include "core/ndef.h"
 #include "core/openspool.h"
 #include "core/protocol.h"
+#include "core/secretbackend.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
+#include "fakespoolman.h"
 #include "loopbackdevice.h"
 
 #include <QDir>
+#include <QFile>
+#include <QScopeGuard>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSettings>
@@ -48,6 +52,60 @@ const char *const Fw11 = R"({"device":"OmniSpool","fw":11,"proto":2,"cmds":["pin
 QJsonObject object(const char *json)
 {
     return QJsonDocument::fromJson(json).object();
+}
+
+const QByteArray SpoolmanInfo = R"({"version":"0.27.1"})"_ba;
+// Spool 5 holds the tag, 6 is archived
+const QByteArray SpoolmanSpools = R"([
+ {"id":5,"filament":{"id":2,"name":"Test PLA","material":"PLA","color_hex":"FF8800",
+  "vendor":{"id":1,"name":"Vendor A"}},"remaining_weight":742.5,"archived":false,
+  "tags":[{"uid":"04A1B2C3D4E5F6"}]},
+ {"id":6,"filament":{"id":3,"name":"Test Silk"},"archived":true,"tags":[]}
+])"_ba;
+
+// Keychain stand-in that keeps entries between runs
+class SharedSecrets : public SecretBackend
+{
+public:
+    explicit SharedSecrets(QHash<QString, QByteArray> *data)
+        : m_data(data)
+    {
+    }
+    bool isPersistent() const override { return true; }
+    void read(const QString &key, Done done) override
+    {
+        const auto it = m_data->constFind(key);
+        if (it == m_data->cend())
+            done(false, {}, u"Entry not found."_s);
+        else
+            done(true, *it, {});
+    }
+    void write(const QString &key, const QByteArray &data, Done done) override
+    {
+        m_data->insert(key, data);
+        done(true, {}, {});
+    }
+    void remove(const QString &key, Done done) override
+    {
+        m_data->remove(key);
+        done(true, {}, {});
+    }
+
+private:
+    QHash<QString, QByteArray> *m_data;
+};
+
+// Shipped firmware for the fake reader's chip
+void shipFirmware(const QString &dir, int fw, int proto)
+{
+    QFile bin(QDir(dir).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    QVERIFY(bin.open(QIODevice::WriteOnly));
+    bin.write(QByteArray(16, '\xE9'));
+    QFile json(QDir(dir).filePath(u"OmniSpool-esp8266_d1mini.json"_s));
+    QVERIFY(json.open(QIODevice::WriteOnly));
+    json.write(QJsonDocument(QJsonObject{{u"mcu"_s, u"esp8266_d1mini"_s}, {u"fw"_s, fw},
+                                         {u"proto"_s, proto}})
+                   .toJson());
 }
 
 } // namespace
@@ -160,6 +218,24 @@ private slots:
     void tagResetOriginal();
     void bambuCloneCuid();
     void bambuCloneArguments();
+    void spoolmanCheck();
+    void spoolmanSpools();
+    void spoolmanLinkMove();
+    void spoolmanLinkFromReader();
+    void spoolmanUnlink();
+    void spoolmanFind();
+    void spoolmanArguments_data();
+    void spoolmanArguments();
+    void spoolmanSettings();
+    void spoolmanPlainHttp();
+    void spoolmanKeychain();
+    void firmwareCheck();
+    void firmwareFlash();
+    void firmwareFlashArguments_data();
+    void firmwareFlashArguments();
+    void passwords();
+    void passwordsExportImport();
+    void raw();
 
 private:
     struct Run
@@ -340,13 +416,31 @@ void TestCli::capabilities()
     QStringList questions;
     for (const QJsonValue &v : res.value(u"questions"_s).toArray())
         questions << v.toString();
-    QCOMPARE(questions, (QStringList{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s,
-                                     u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s}));
+    QCOMPARE(questions.mid(0, 6), (QStringList{u"lock-permanent"_s, u"magic-cuid"_s,
+                                               u"magic-fuid"_s, u"magic-ufuid"_s, u"reset"_s,
+                                               u"reset-unrecoverable"_s}));
     QStringList always;
     for (const QJsonValue &v : res.value(u"confirm_required"_s).toArray())
         always << v.toString();
-    QCOMPARE(always, (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                                  u"reset-unrecoverable"_s}));
+    QCOMPARE(always.mid(0, 4), (QStringList{u"lock-permanent"_s, u"magic-fuid"_s,
+                                            u"magic-ufuid"_s, u"reset-unrecoverable"_s}));
+    // Level 3: Spoolman, firmware, passwords, raw
+    for (const QString &c : {u"spoolman check"_s, u"spoolman spools"_s, u"spoolman link"_s,
+                             u"spoolman unlink"_s, u"spoolman find"_s})
+        QVERIFY2(commands.contains(c), qPrintable(c));
+    for (const QString &o : {u"server"_s, u"user"_s, u"spoolman-password-stdin"_s, u"spool"_s,
+                             u"archived"_s})
+        QVERIFY2(options.contains(o), qPrintable(o));
+    QCOMPARE(questions.mid(6), (QStringList{u"plain-http"_s, u"spoolman-move"_s,
+                                            u"spoolman-unlink"_s, u"firmware-flash"_s,
+                                            u"password-remove"_s, u"raw"_s}));
+    QCOMPARE(always.mid(4), QStringList{u"raw"_s});
+    for (const QString &c : {u"firmware check"_s, u"firmware flash"_s, u"passwords list"_s,
+                             u"passwords add"_s, u"passwords remove"_s, u"passwords export"_s,
+                             u"passwords import"_s, u"raw"_s})
+        QVERIFY2(commands.contains(c), qPrintable(c));
+    for (const QString &o : {u"mcu"_s, u"file"_s, u"generate"_s, u"passphrase-stdin"_s})
+        QVERIFY2(options.contains(o), qPrintable(o));
 }
 
 void TestCli::usageErrors_data()
@@ -1086,6 +1180,578 @@ void TestCli::bambuCloneArguments()
                      u"Nothing / Here"_s}),
                 cli::Usage, u"invalid_argument"_s);
     QVERIFY(!m_reader->commands.contains(u"mfcwrite"_s));
+}
+
+void TestCli::spoolmanCheck()
+{
+    FakeSpoolman server;
+    server.reply(200, SpoolmanInfo);
+    Run r = run({u"--json"_s, u"spoolman"_s, u"check"_s, u"--server"_s, server.url()}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"server"_s, u"version"_s, u"tags_supported"_s, u"minimum_version"_s});
+    QCOMPARE(res.value(u"version"_s).toString(), u"0.27.1"_s);
+    QCOMPARE(res.value(u"tags_supported"_s).toBool(), true);
+    QCOMPARE(server.lines(), QByteArrayList{"GET /api/v1/info"_ba});
+    // Old server: connected, no tag links
+    server.reply(200, R"({"version":"0.26.1"})"_ba);
+    r = run({u"--json"_s, u"spoolman"_s, u"check"_s, u"--server"_s, server.url()}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"tags_supported"_s).toBool(), false);
+    QVERIFY(r.err.contains(u"needs Spoolman 0.27.0"_s));
+    // Server error and closed port
+    server.reply(500, R"({"message":"broken"})"_ba);
+    verifyError(run({u"--json"_s, u"spoolman"_s, u"check"_s, u"--server"_s, server.url()}, false),
+                cli::Failed, u"http"_s);
+    verifyError(run({u"--json"_s, u"spoolman"_s, u"check"_s, u"--server"_s,
+                     u"http://127.0.0.1:1"_s}, false),
+                cli::Failed, u"network"_s);
+}
+
+void TestCli::spoolmanSpools()
+{
+    FakeSpoolman server;
+    server.reply(200, SpoolmanSpools);
+    Run r = run({u"--json"_s, u"spoolman"_s, u"spools"_s, u"--server"_s, server.url(),
+                 u"--archived"_s}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonArray spools = r.json.value(u"result"_s).toObject().value(u"spools"_s).toArray();
+    QCOMPARE(spools.size(), 2);
+    const QJsonObject first = spools.at(0).toObject();
+    verifyKeys(first, {u"id"_s, u"filament"_s, u"vendor"_s, u"material"_s, u"color_hex"_s,
+                       u"remaining_weight"_s, u"archived"_s, u"tags"_s});
+    QCOMPARE(first.value(u"id"_s).toInt(), 5);
+    QCOMPARE(first.value(u"remaining_weight"_s).toDouble(), 742.5);
+    QCOMPARE(first.value(u"tags"_s).toArray(), QJsonArray{u"04A1B2C3D4E5F6"_s});
+    QVERIFY(spools.at(1).toObject().value(u"remaining_weight"_s).isNull());
+    QCOMPARE(spools.at(1).toObject().value(u"archived"_s).toBool(), true);
+    QCOMPARE(server.lines(), QByteArrayList{"GET /api/v1/spool?allow_archived=true"_ba});
+    // Text: one tab-separated line per spool
+    server.reply(200, SpoolmanSpools);
+    r = run({u"spoolman"_s, u"spools"_s, u"--server"_s, server.url()}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.out.section(u'\n', 0, 0),
+             u"5\tVendor A - Test PLA\tPLA\tFF8800\t743 g\t04A1B2C3D4E5F6"_s);
+    QCOMPARE(server.lines().last(), "GET /api/v1/spool"_ba);
+    server.reply(200, "[]"_ba);
+    QCOMPARE(run({u"spoolman"_s, u"spools"_s, u"--server"_s, server.url()}, false).out,
+             u"No spools.\n"_s);
+}
+
+void TestCli::spoolmanLinkMove()
+{
+    FakeSpoolman server;
+    const QStringList base{u"--json"_s, u"spoolman"_s, u"link"_s, u"--server"_s, server.url(),
+                           u"--uid"_s, u"04:a1:b2:c3:d4:e5:f6"_s};
+    server.reply(200, SpoolmanInfo);
+    server.reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
+    Run r = run(base + QStringList{u"--spool"_s, u"6"_s}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"uid"_s, u"spool_id"_s, u"moved_from"_s});
+    QCOMPARE(res.value(u"uid"_s).toString(), u"04A1B2C3D4E5F6"_s);
+    QCOMPARE(res.value(u"spool_id"_s).toInt(), 6);
+    QVERIFY(res.value(u"moved_from"_s).isNull());
+    QCOMPARE(server.requests.last().body, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
+    // Held by spool 5: not moved without --confirm
+    server.requests.clear();
+    server.reply(200, SpoolmanInfo);
+    server.reply(409, R"({"message":"m","spool_id":5,"filament_id":null})"_ba);
+    r = run(base + QStringList{u"--spool"_s, u"6"_s}, false);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm spoolman-move"_s));
+    QVERIFY(r.err.contains(u"already linked to spool 5"_s));
+    QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/6/tag"_ba}));
+    // Confirmed: unlink there, link here
+    server.requests.clear();
+    server.reply(200, SpoolmanInfo);
+    server.reply(409, R"({"message":"m","spool_id":null,"filament_id":7})"_ba);
+    server.reply(200, SpoolmanInfo);
+    server.reply(204);
+    server.reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
+    r = run(base + QStringList{u"--spool"_s, u"6"_s, u"--confirm"_s, u"spoolman-move"_s}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"moved_from"_s).toObject(),
+             (QJsonObject{{u"filament_id"_s, 7}}));
+    QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/6/tag"_ba,
+                                             "GET /api/v1/info"_ba,
+                                             "DELETE /api/v1/filament/7/tag/04A1B2C3D4E5F6"_ba,
+                                             "POST /api/v1/spool/6/tag"_ba}));
+    QVERIFY(r.err.contains(u"Step 2 of 2"_s));
+    // Old server: nothing sent after the version
+    server.requests.clear();
+    server.reply(200, R"({"version":"0.26.1"})"_ba);
+    verifyError(run(base + QStringList{u"--spool"_s, u"6"_s}, false), cli::Failed, u"too_old"_s);
+    QCOMPARE(server.lines(), QByteArrayList{"GET /api/v1/info"_ba});
+}
+
+void TestCli::spoolmanLinkFromReader()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    FakeSpoolman server;
+    server.reply(200, SpoolmanInfo);
+    server.reply(201, R"({"uid":"3A1C6DAE"})"_ba);
+    const Run r = run({u"--json"_s, u"spoolman"_s, u"link"_s, u"--server"_s, server.url(),
+                       u"--spool"_s, u"5"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"uid"_s).toString(), u"3A1C6DAE"_s);
+    QCOMPARE(m_reader->commands.count(u"select"_s), 1);
+    QCOMPARE(server.requests.last().body, R"({"uid":"3A1C6DAE"})"_ba);
+    // No tag on the reader: nothing sent
+    m_reader->tag = nullptr;
+    server.requests.clear();
+    const Run none = run({u"--json"_s, u"spoolman"_s, u"find"_s, u"--server"_s, server.url()});
+    verifyError(none, cli::Failed, u"no_tag"_s);
+    QVERIFY(server.requests.isEmpty());
+    // Without --uid the reader is needed
+    verifyError(run({u"--json"_s, u"spoolman"_s, u"find"_s, u"--server"_s, server.url()}, false),
+                cli::Usage, u"missing_argument"_s);
+}
+
+void TestCli::spoolmanUnlink()
+{
+    FakeSpoolman server;
+    const QStringList base{u"--json"_s, u"spoolman"_s, u"unlink"_s, u"--server"_s, server.url()};
+    // Not confirmed: list read, nothing deleted
+    server.reply(200, SpoolmanSpools);
+    Run r = run(base + QStringList{u"--spool"_s, u"5"_s}, false);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm spoolman-unlink"_s));
+    QCOMPARE(server.lines(), QByteArrayList{"GET /api/v1/spool?allow_archived=true"_ba});
+    server.requests.clear();
+    server.reply(200, SpoolmanSpools);
+    server.reply(200, SpoolmanInfo);
+    server.reply(204);
+    r = run(base + QStringList{u"--spool"_s, u"5"_s, u"--confirm"_s, u"spoolman-unlink"_s}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    QCOMPARE(res.value(u"spool_id"_s).toInt(), 5);
+    QCOMPARE(res.value(u"unlinked"_s).toArray(), QJsonArray{u"04A1B2C3D4E5F6"_s});
+    QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/spool?allow_archived=true"_ba,
+                                             "GET /api/v1/info"_ba,
+                                             "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba}));
+    // No tag, unknown spool
+    server.requests.clear();
+    server.reply(200, SpoolmanSpools);
+    verifyError(run(base + QStringList{u"--spool"_s, u"6"_s, u"--confirm"_s, u"spoolman-unlink"_s},
+                    false),
+                cli::Refused, u"not_linked"_s);
+    server.reply(200, SpoolmanSpools);
+    verifyError(run(base + QStringList{u"--spool"_s, u"9"_s, u"--confirm"_s, u"spoolman-unlink"_s},
+                    false),
+                cli::Failed, u"not_found"_s);
+    QCOMPARE(server.requests.size(), 2);
+}
+
+void TestCli::spoolmanFind()
+{
+    FakeSpoolman server;
+    const QStringList base{u"--json"_s, u"spoolman"_s, u"find"_s, u"--server"_s, server.url(),
+                           u"--uid"_s, u"04A1B2C3D4E5F6"_s};
+    server.reply(200, SpoolmanInfo);
+    server.reply(200, R"([{"id":5,"filament":{"id":2,"name":"Test PLA"},"archived":false,)"
+                      R"("tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba);
+    Run r = run(base, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"uid"_s, u"spool"_s, u"filament"_s});
+    QCOMPARE(res.value(u"spool"_s).toObject().value(u"id"_s).toInt(), 5);
+    QVERIFY(res.value(u"filament"_s).isNull());
+    QCOMPARE(server.lines().last(),
+             "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba);
+    // Filament holds it
+    server.reply(200, SpoolmanInfo);
+    server.reply(200, "[]"_ba);
+    server.reply(200, SpoolmanInfo);
+    server.reply(200, R"([{"id":7,"name":"Test Silk","material":"PLA","vendor":{"name":"Vendor A"},)"
+                      R"("tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba);
+    r = run(base, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    QVERIFY(res.value(u"spool"_s).isNull());
+    const QJsonObject filament = res.value(u"filament"_s).toObject();
+    verifyKeys(filament, {u"id"_s, u"name"_s, u"vendor"_s, u"material"_s, u"tags"_s});
+    QCOMPARE(filament.value(u"id"_s).toInt(), 7);
+    QVERIFY(r.err.contains(u"belongs to filament 7 (Vendor A - Test Silk)"_s));
+    // Nothing linked: still a result
+    server.reply(200, SpoolmanInfo);
+    server.reply(200, "[]"_ba);
+    server.reply(200, SpoolmanInfo);
+    server.reply(200, "[]"_ba);
+    r = run(base, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"spool"_s).isNull());
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"filament"_s).isNull());
+}
+
+void TestCli::spoolmanArguments_data()
+{
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("link without spool")
+        << QStringList{u"spoolman"_s, u"link"_s, u"--uid"_s, u"04A1"_s} << u"missing_argument"_s;
+    QTest::newRow("spool not a number")
+        << QStringList{u"spoolman"_s, u"link"_s, u"--spool"_s, u"x"_s, u"--uid"_s, u"04A1"_s}
+        << u"invalid_argument"_s;
+    QTest::newRow("spool zero")
+        << QStringList{u"spoolman"_s, u"unlink"_s, u"--spool"_s, u"0"_s} << u"invalid_argument"_s;
+    QTest::newRow("spool negative")
+        << QStringList{u"spoolman"_s, u"unlink"_s, u"--spool"_s, u"-3"_s} << u"invalid_argument"_s;
+    QTest::newRow("odd uid")
+        << QStringList{u"spoolman"_s, u"find"_s, u"--uid"_s, u"ABC"_s} << u"invalid_argument"_s;
+    QTest::newRow("uid not hex")
+        << QStringList{u"spoolman"_s, u"find"_s, u"--uid"_s, u"XYZW"_s} << u"invalid_argument"_s;
+    QTest::newRow("no server")
+        << QStringList{u"spoolman"_s, u"check"_s} << u"invalid_argument"_s;
+    QTest::newRow("ftp server")
+        << QStringList{u"spoolman"_s, u"check"_s, u"--server"_s, u"ftp://host"_s}
+        << u"invalid_argument"_s;
+    QTest::newRow("server with password")
+        << QStringList{u"spoolman"_s, u"check"_s, u"--server"_s, u"http://a:b@host"_s}
+        << u"invalid_argument"_s;
+    QTest::newRow("extra word")
+        << QStringList{u"spoolman"_s, u"check"_s, u"now"_s} << u"invalid_argument"_s;
+}
+
+void TestCli::spoolmanArguments()
+{
+    QFETCH(QStringList, args);
+    QFETCH(QString, code);
+    QSettings().remove(u"spoolman"_s);
+    verifyError(run(QStringList{u"--json"_s} + args, false), cli::Usage, code);
+}
+
+void TestCli::spoolmanSettings()
+{
+    FakeSpoolman server;
+    QSettings().setValue(u"spoolman/url"_s, server.url());
+    server.reply(200, SpoolmanInfo);
+    QCOMPARE(run({u"spoolman"_s, u"check"_s}, false).exit, int(cli::Ok));
+    // --server wins over the setting
+    FakeSpoolman other;
+    other.reply(200, SpoolmanInfo);
+    QCOMPARE(run({u"spoolman"_s, u"check"_s, u"--server"_s, other.url()}, false).exit,
+             int(cli::Ok));
+    QCOMPARE(server.requests.size(), 1);
+    QCOMPARE(other.requests.size(), 1);
+    QSettings().remove(u"spoolman"_s);
+}
+
+void TestCli::spoolmanPlainHttp()
+{
+    FakeSpoolman server;
+    const QStringList base{u"--json"_s, u"spoolman"_s, u"check"_s, u"--server"_s, server.url(),
+                           u"--user"_s, u"bob"_s, u"--spoolman-password-stdin"_s};
+    // User over http: nothing sent without --confirm
+    Run r = run(base, false, u"secret\n"_s);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm plain-http"_s));
+    QVERIFY(server.requests.isEmpty());
+    server.reply(200, SpoolmanInfo);
+    r = run(base + QStringList{u"--confirm"_s, u"plain-http"_s}, false, u"secret\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(server.requests.size(), 1);
+    QCOMPARE(server.requests.first().headers.value("authorization"_ba),
+             "Basic " + "bob:secret"_ba.toBase64());
+    // Without a user no question
+    server.reply(200, SpoolmanInfo);
+    QCOMPARE(run({u"spoolman"_s, u"check"_s, u"--server"_s, server.url()}, false).exit,
+             int(cli::Ok));
+    QVERIFY(!server.requests.last().headers.contains("authorization"_ba));
+}
+
+void TestCli::spoolmanKeychain()
+{
+    QHash<QString, QByteArray> secrets{{u"spoolman-password"_s, "saved"_ba}};
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    const auto reset = qScopeGuard([] { cli::setSecretsFactory({}); });
+    FakeSpoolman server;
+    server.reply(200, SpoolmanInfo);
+    // User from the setting, password from the keychain
+    QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
+    const Run r = run({u"spoolman"_s, u"check"_s, u"--server"_s, server.url(), u"--confirm"_s,
+                       u"plain-http"_s}, false);
+    QSettings().remove(u"spoolman"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(server.requests.first().headers.value("authorization"_ba),
+             "Basic " + "alice:saved"_ba.toBase64());
+}
+
+void TestCli::firmwareCheck()
+{
+    QTemporaryDir dir;
+    shipFirmware(dir.path(), 21, 8);
+    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
+    const auto restore = qScopeGuard([this] {
+        qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+    });
+    Run r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"mcu_id"_s, u"reader_firmware"_s, u"reader_protocol"_s,
+                     u"shipped_firmware"_s, u"shipped_protocol"_s, u"update_available"_s});
+    QCOMPARE(res.value(u"mcu_id"_s).toString(), u"esp8266_d1mini"_s);
+    QCOMPARE(res.value(u"reader_firmware"_s).toInt(), 19);
+    QCOMPARE(res.value(u"shipped_firmware"_s).toInt(), 21);
+    QCOMPARE(res.value(u"update_available"_s).toBool(), true);
+    QCOMPARE(run({u"firmware"_s, u"check"_s}).out,
+             u"Firmware update available: the reader runs v19, this program ships v21.\n"_s);
+    // Same version: nothing to do
+    shipFirmware(dir.path(), 19, 7);
+    QCOMPARE(run({u"firmware"_s, u"check"_s}).out,
+             u"The reader runs v19, this program ships v19: no update needed.\n"_s);
+    // Nothing shipped
+    qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"shipped_firmware"_s).toInt(), 0);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"update_available"_s).toBool(), false);
+    // Reader without "mcu": --mcu needed
+    m_reader->identity = object(Fw11);
+    verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s}), cli::Usage, u"missing_argument"_s);
+    QCOMPARE(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--mcu"_s, u"esp8266_d1mini"_s}).exit,
+             int(cli::Ok));
+    verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--mcu"_s, u"bogus"_s}),
+                cli::Usage, u"invalid_argument"_s);
+}
+
+void TestCli::firmwareFlash()
+{
+    QTemporaryDir dir;
+    shipFirmware(dir.path(), 21, 8);
+    const QString argsFile = dir.filePath(u"args.txt"_s);
+    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    qputenv("FAKE_ESPTOOL_ARGS", argsFile.toUtf8());
+    qunsetenv("FAKE_ESPTOOL_MODE");
+    const auto restore = qScopeGuard([this] {
+        qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+        for (const char *name : {"OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS", "FAKE_ESPTOOL_MODE"})
+            qunsetenv(name);
+    });
+    const auto writtenArgs = [&argsFile] {
+        QFile f(argsFile);
+        return f.open(QIODevice::ReadOnly)
+                   ? QString::fromUtf8(f.readAll()).split(u'\n', Qt::SkipEmptyParts)
+                   : QStringList();
+    };
+    const QStringList base{u"--json"_s, u"firmware"_s, u"flash"_s, u"--port"_s,
+                           u"OMNISPOOL_TEST_NO_PORT"_s, u"--mcu"_s, u"esp8266_d1mini"_s};
+    // Not confirmed: esptool never runs
+    Run r = run(base, false);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm firmware-flash"_s));
+    QVERIFY(!QFile::exists(argsFile));
+    // Written; the test port cannot be opened
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false);
+    verifyError(r, cli::ReaderProblem, u"connect_failed"_s);
+    QStringList args = writtenArgs();
+    QCOMPARE(args.mid(args.size() - 3),
+             (QStringList{u"write-flash"_s, u"0x0"_s,
+                          QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s)}));
+    QVERIFY(args.contains(u"esp8266"_s));
+    QVERIFY(r.err.contains(u"esptool: Hash of data verified."_s));
+    QVERIFY(r.err.contains(u"Firmware written. Connecting to OMNISPOOL_TEST_NO_PORT ..."_s));
+    // Own file
+    const QString own = dir.filePath(u"own.bin"_s);
+    QFile ownFile(own);
+    QVERIFY(ownFile.open(QIODevice::WriteOnly));
+    ownFile.write(QByteArray(16, '\xE9'));
+    ownFile.close();
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s, u"--file"_s, own}, false);
+    verifyError(r, cli::ReaderProblem, u"connect_failed"_s);
+    QCOMPARE(writtenArgs().last(), own);
+    // esptool reports an error
+    qputenv("FAKE_ESPTOOL_MODE", "fail");
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
+                u"flash_failed"_s);
+    qunsetenv("FAKE_ESPTOOL_MODE");
+    // Nothing shipped, no esptool
+    qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
+                u"no_firmware"_s);
+    qputenv("OMNISPOOL_ESPTOOL", dir.filePath(u"missing-esptool"_s).toUtf8());
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
+                u"no_esptool"_s);
+}
+
+void TestCli::firmwareFlashArguments_data()
+{
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("no mcu, no port") << QStringList{} << u"missing_argument"_s;
+    QTest::newRow("unknown mcu")
+        << QStringList{u"--mcu"_s, u"bogus"_s, u"--port"_s, u"X"_s} << u"invalid_argument"_s;
+    QTest::newRow("cannot flash")
+        << QStringList{u"--mcu"_s, u"avr"_s, u"--port"_s, u"X"_s} << u"invalid_argument"_s;
+    QTest::newRow("missing file")
+        << QStringList{u"--mcu"_s, u"esp8266_d1mini"_s, u"--port"_s, u"X"_s, u"--file"_s,
+                       u"/nonexistent/fw.bin"_s}
+        << u"invalid_argument"_s;
+    QTest::newRow("no port")
+        << QStringList{u"--mcu"_s, u"esp8266_d1mini"_s} << u"missing_argument"_s;
+    QTest::newRow("extra word") << QStringList{u"now"_s} << u"invalid_argument"_s;
+}
+
+void TestCli::firmwareFlashArguments()
+{
+    QFETCH(QStringList, args);
+    QFETCH(QString, code);
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    const auto restore = qScopeGuard([] { qunsetenv("OMNISPOOL_ESPTOOL"); });
+    verifyError(run(QStringList{u"--json"_s, u"firmware"_s, u"flash"_s} + args, false), cli::Usage,
+                code);
+}
+
+void TestCli::passwords()
+{
+    QHash<QString, QByteArray> secrets;
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"ntag"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    Run r = run({u"--json"_s, u"passwords"_s, u"list"_s}, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"passwords"_s).toArray(), QJsonArray());
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"persistent"_s).toBool(), true);
+    QCOMPARE(run({u"passwords"_s, u"list"_s}, false).out, u"No saved passwords.\n"_s);
+    // PWD alone: random PACK
+    r = run({u"--json"_s, u"passwords"_s, u"add"_s, u"Workshop"_s}, false, u"11223344\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"name"_s).toString(), u"Workshop"_s);
+    QCOMPARE(secrets.value(u"ntag-password/Workshop"_s).size(), 6);
+    QVERIFY(secrets.value(u"ntag-password/Workshop"_s).startsWith(QByteArray::fromHex("11223344")));
+    // PWD and PACK
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"aabbccddeeff\n"_s).exit,
+             int(cli::Ok));
+    QCOMPARE(secrets.value(u"ntag-password/Shelf"_s), QByteArray::fromHex("AABBCCDDEEFF"));
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Spare"_s, u"--generate"_s}, false).exit,
+             int(cli::Ok));
+    QCOMPARE(secrets.value(u"ntag-password/Spare"_s).size(), 6);
+    r = run({u"--json"_s, u"passwords"_s, u"list"_s}, false);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"passwords"_s).toArray(),
+             (QJsonArray{u"Shelf"_s, u"Spare"_s, u"Workshop"_s}));
+    // Names only, sorted, never values
+    const QString text = run({u"passwords"_s, u"list"_s}, false).out;
+    QCOMPARE(text, u"Shelf\nSpare\nWorkshop\n"_s);
+    QVERIFY(!r.out.contains(u"11223344"_s));
+    // Invalid entries
+    for (const QString &input : {u"1122334\n"_s, u"GGHHIIJJ\n"_s, u""_s, u"11223344556\n"_s}) {
+        verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Other"_s}, false, input),
+                    cli::Usage, u"invalid_argument"_s);
+    }
+    verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Workshop"_s}, false, u"11223344\n"_s),
+                cli::Usage, u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"  "_s}, false, u"11223344\n"_s),
+                cli::Usage, u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s}, false), cli::Usage,
+                u"missing_argument"_s);
+    QCOMPARE(secrets.size(), 3);
+    // Remove: only after the question
+    r = run({u"--json"_s, u"passwords"_s, u"remove"_s, u"Shelf"_s}, false);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm password-remove"_s));
+    QCOMPARE(secrets.size(), 3);
+    QCOMPARE(run({u"passwords"_s, u"remove"_s, u"Shelf"_s, u"--confirm"_s, u"password-remove"_s},
+                 false).exit,
+             int(cli::Ok));
+    QVERIFY(!secrets.contains(u"ntag-password/Shelf"_s));
+    verifyError(run({u"--json"_s, u"passwords"_s, u"remove"_s, u"Nope"_s, u"--confirm"_s,
+                     u"password-remove"_s}, false),
+                cli::Usage, u"invalid_argument"_s);
+    // No keychain: nothing saved
+    cli::setSecretsFactory({});
+    verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Lost"_s}, false, u"11223344\n"_s),
+                cli::Failed, u"no_keychain"_s);
+}
+
+void TestCli::passwordsExportImport()
+{
+    QHash<QString, QByteArray> secrets;
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"ntag"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    const QString file = m_dir.filePath(u"passwords.json"_s);
+    QFile::remove(file);
+    verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s},
+                    false, u"long enough phrase\n"_s),
+                cli::Failed, u"no_passwords"_s);
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Workshop"_s}, false, u"11223344\n"_s).exit,
+             int(cli::Ok));
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"AABBCCDDEEFF\n"_s).exit,
+             int(cli::Ok));
+    verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file}, false), cli::Usage,
+                u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s},
+                    false, u"short\n"_s),
+                cli::Failed, u"failed"_s);
+    QVERIFY(!QFile::exists(file));
+    Run r = run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s}, false,
+                u"long enough phrase\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"count"_s).toInt(), 2);
+    QFile exported(file);
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    const QByteArray content = exported.readAll();
+    QVERIFY(!content.contains("11223344"));
+    QVERIFY(!content.contains("AABBCCDDEEFF"));
+    // Never overwritten
+    verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s},
+                    false, u"long enough phrase\n"_s),
+                cli::Usage, u"invalid_argument"_s);
+    // Into an empty store
+    secrets.clear();
+    QSettings().remove(u"ntag"_s);
+    verifyError(run({u"--json"_s, u"passwords"_s, u"import"_s, file, u"--passphrase-stdin"_s},
+                    false, u"wrong phrase here\n"_s),
+                cli::Failed, u"failed"_s);
+    verifyError(run({u"--json"_s, u"passwords"_s, u"import"_s, file}, false), cli::Usage,
+                u"missing_argument"_s);
+    r = run({u"--json"_s, u"passwords"_s, u"import"_s, file, u"--passphrase-stdin"_s}, false,
+            u"long enough phrase\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"added"_s).toInt(), 2);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"renamed"_s).toInt(), 0);
+    QCOMPARE(secrets.value(u"ntag-password/Shelf"_s), QByteArray::fromHex("AABBCCDDEEFF"));
+    verifyError(run({u"--json"_s, u"passwords"_s, u"import"_s, m_dir.filePath(u"none.json"_s),
+                     u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s),
+                cli::Usage, u"invalid_argument"_s);
+}
+
+void TestCli::raw()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    // Always needs --confirm raw
+    Run r = run({u"--json"_s, u"raw"_s, uR"({"cmd":"select"})"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm raw"_s));
+    QCOMPARE(m_reader->commands.count(u"select"_s), 0);
+    // Sent as given, first reply
+    r = run({u"--json"_s, u"raw"_s, uR"({"cmd":"select"})"_s, u"--confirm"_s, u"raw"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject reply = r.json.value(u"result"_s).toObject().value(u"reply"_s).toObject();
+    QCOMPARE(reply.value(u"status"_s).toString(), u"ok"_s);
+    QCOMPARE(reply.value(u"uid"_s).toString(), u"3A1C6DAE"_s);
+    QCOMPARE(m_reader->sent.last(), (QJsonObject{{u"cmd"_s, u"select"_s}}));
+    // Error replies are results too
+    m_reader->tag = nullptr;
+    r = run({u"--json"_s, u"raw"_s, uR"({"cmd":"select"})"_s, u"--confirm"_s, u"raw"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"reply"_s).toObject()
+                 .value(u"code"_s).toString(),
+             u"no_tag"_s);
+    // Not a JSON object, missing argument
+    for (const QString &bad : {u"not json"_s, u"[1,2]"_s, u""_s})
+        verifyError(run({u"--json"_s, u"raw"_s, bad, u"--confirm"_s, u"raw"_s}), cli::Usage,
+                    u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"raw"_s}), cli::Usage, u"missing_argument"_s);
 }
 
 QTEST_GUILESS_MAIN(TestCli)

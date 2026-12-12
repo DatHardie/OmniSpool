@@ -44,6 +44,7 @@ public:
     // Long tasks of all tabs, for the status bar
     ProcessTracker *processes();
     void setTimeout(int milliseconds);
+    int timeout() const { return m_timeoutMs; }
     // Ping unless "ready" arrives within delayMs
     void scheduleGreeting(int delayMs = GreetingDelayMs, int timeoutMs = GreetingTimeoutMs);
 

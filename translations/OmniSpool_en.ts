@@ -2,11 +2,22 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
-    <name>SpoolmanTab</name>
+    <name>Cli</name>
     <message numerus="yes">
-        <location filename="../src/ui/spoolmantab.cpp" line="525"/>
+        <location filename="../src/cli/cli.cpp" line="520"/>
+        <source>%1 needs %n argument(s).</source>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+            <numerusform></numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SpoolmanLink</name>
+    <message numerus="yes">
+        <location filename="../src/core/spoolmanlink.cpp" line="227"/>
         <source>Unlink %n tag(s) from spool %1?</source>
-        <translation>
+        <translation type="unfinished">
             <numerusform>Unlink %n tag from spool %1?</numerusform>
             <numerusform>Unlink %n tags from spool %1?</numerusform>
         </translation>

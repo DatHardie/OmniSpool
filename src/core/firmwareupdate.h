@@ -1,0 +1,73 @@
+#ifndef FIRMWAREUPDATE_H
+#define FIRMWAREUPDATE_H
+
+#include "firmwareflasher.h"
+#include "frontend.h"
+
+#include <QJsonObject>
+#include <QObject>
+
+class ReaderConnection;
+
+// Flashing: checks, question, write, reconnect, version check
+class FirmwareUpdate : public QObject
+{
+    Q_OBJECT
+
+public:
+    struct Request
+    {
+        QString mcu;     // hw::Mcu id
+        QString mcuName; // shown in the question
+        QString port;    // may be empty for UF2
+        FirmwareFlasher::Firmware firmware;
+        bool confirmed = false; // the caller asked already
+    };
+    struct Result
+    {
+        QString code;    // empty on success
+        QString message; // last logged text
+        QString port;    // after the flash
+        bool reopened = false;
+        int readerFw = -1; // first identification after the flash
+    };
+
+    // asker may be null for confirmed requests
+    FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
+
+    FirmwareFlasher *flasher() const { return m_flasher; }
+    static QString question(const Request &request);
+    // Port and esptool present; logs what is missing
+    bool canStart(const QString &mcu, const QString &port);
+    // false: nothing started, see result()
+    bool start(const Request &request);
+    bool isRunning() const { return m_running; }
+    const Result &result() const { return m_result; }
+
+signals:
+    void logMessage(const QString &text);
+    void status(const QString &text);
+    void portChanged(const QString &port);
+    void finished(bool ok);
+    // First identification after the flash
+    void verified(int fw);
+
+private:
+    void run();
+    void onFlashed(bool ok, const QString &error);
+    void onReaderReady(const QJsonObject &message);
+    void say(const QString &text);
+    void fail(const QString &code, const QString &message);
+
+    ReaderConnection *m_connection;
+    Asker *m_asker;
+    FirmwareFlasher *m_flasher;
+    Request m_request;
+    Result m_result;
+    QString m_esptool;
+    int m_process = 0; // status bar token
+    bool m_running = false;
+    bool m_checkPending = false;
+};
+
+#endif // FIRMWAREUPDATE_H

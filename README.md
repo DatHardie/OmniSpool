@@ -34,7 +34,7 @@ Each tag system has its own tab:
 
 | Tab | What it does | State |
 |-----|--------------|-------|
-| **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | implemented, not tested with a real server |
+| **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | works with Spoolman 0.27.1 (tested 2026-12-12 against a local container: link, move, unlink, find); 0.26.1 is refused as too old |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
 | **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
@@ -370,8 +370,11 @@ on; with an older server it says so and links nothing.
   **Find spool by tag** selects the spool that has the tag. If no spool has
   it, OmniSpool looks for a filament the tag is linked to and names it.
 
-State: implemented and tested against a simulated server; **not tested** with
-a real Spoolman server, a reverse proxy or HTTPS.
+State: tested 2026-12-12 with the reader against Spoolman 0.27.1 in a local
+container (link, move after confirmation, declined move, unlink, find,
+archived spool, tag of a filament) and against 0.26.1 (refused as too old);
+the spool list also read from a second Spoolman 0.27.1 installation.
+**Not tested**: a reverse proxy, HTTPS and HTTP basic authentication.
 
 ### OpenSpool
 
@@ -656,10 +659,11 @@ omnispool-cli --port /dev/ttyUSB0 --json openspool read
 ```
 
 Commands, JSON keys, exit codes and the compatibility rule:
-[docs/CLI.md](docs/CLI.md). It also writes OpenSpool data, resets tags and
-clones Bambu dumps, with the same check before writing and the same
-questions as the app (answered with `--confirm <id>` in scripts).
-Spoolman, firmware and passwords are planned.
+[docs/CLI.md](docs/CLI.md). It also writes OpenSpool data, resets tags,
+clones Bambu dumps, links tags in Spoolman, checks and flashes the firmware,
+manages the saved passwords and sends raw commands, with the same checks
+and the same questions as the app (answered with `--confirm <id>` in
+scripts).
 
 ## Building
 

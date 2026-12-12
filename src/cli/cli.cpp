@@ -5,6 +5,7 @@
 #include "core/filamentcheck.h"
 #include "core/filamentdb.h"
 #include "core/firmwareflasher.h"
+#include "core/firmwareupdate.h"
 #include "core/hardware.h"
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
@@ -13,6 +14,7 @@
 #include "core/readeraction.h"
 #include "core/readerconnection.h"
 #include "core/sectorscan.h"
+#include "core/spoolmanlink.h"
 #include "core/taganalyzer.h"
 #include "core/tagreport.h"
 #include "core/tagreset.h"
@@ -20,12 +22,14 @@
 
 #include <QCommandLineParser>
 #include <QFile>
+#include <QFileInfo>
 #include <QRandomGenerator>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QSerialPortInfo>
 #include <QTextStream>
 #include <QTimer>
@@ -62,6 +66,17 @@ struct Outcome
     QJsonObject result;
     QStringList lines; // text output
 };
+
+std::function<std::unique_ptr<SecretBackend>()> &secretsFactory()
+{
+    static std::function<std::unique_ptr<SecretBackend>()> factory;
+    return factory;
+}
+
+std::unique_ptr<SecretBackend> systemSecrets()
+{
+    return secretsFactory() ? secretsFactory()() : SecretBackend::createSystemBackend();
+}
 
 // Runs the event loop until done() or the limit
 bool waitUntil(const std::function<bool()> &done, int limitMs)
@@ -101,7 +116,7 @@ int exitFor(const QString &code)
                                     u"no_answer"_s, u"busy"_s, u"not_ready"_s};
     // Nothing written: check, question or plan said no
     static const QStringList refused{u"refused"_s, u"declined"_s, u"tag_mismatch"_s,
-                                     u"not_possible"_s, u"not_protected"_s};
+                                     u"not_possible"_s, u"not_protected"_s, u"not_linked"_s};
     if (refused.contains(code))
         return Refused;
     if (code == u"invalid_argument"_s)
@@ -113,7 +128,7 @@ int exitFor(const QString &code)
 const QStringList &alwaysConfirm()
 {
     static const QStringList ids{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                                 u"reset-unrecoverable"_s};
+                                 u"reset-unrecoverable"_s, u"raw"_s};
     return ids;
 }
 
@@ -121,7 +136,9 @@ const QStringList &alwaysConfirm()
 const QStringList &questionIds()
 {
     static const QStringList ids{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s,
-                                 u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s};
+                                 u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s,
+                                 u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
+                                 u"firmware-flash"_s, u"password-remove"_s, u"raw"_s};
     return ids;
 }
 
@@ -182,6 +199,48 @@ QStringList keyLines(const QJsonObject &o)
     return lines;
 }
 
+const hw::Mcu *findMcu(const QString &id)
+{
+    for (const hw::Mcu &m : hw::mcus()) {
+        if (m.id == id)
+            return &m;
+    }
+    return nullptr;
+}
+
+QJsonObject spoolJson(const SpoolmanSpool &s)
+{
+    return {{u"id"_s, s.id},
+            {u"filament"_s, s.filament},
+            {u"vendor"_s, s.vendor},
+            {u"material"_s, s.material},
+            {u"color_hex"_s, s.colorHex},
+            {u"remaining_weight"_s, s.remainingWeight ? QJsonValue(*s.remainingWeight)
+                                                      : QJsonValue(QJsonValue::Null)},
+            {u"archived"_s, s.archived},
+            {u"tags"_s, QJsonArray::fromStringList(s.tags)}};
+}
+
+QString spoolLine(const SpoolmanSpool &s)
+{
+    QStringList name{s.vendor, s.filament};
+    name.removeAll(QString());
+    const QString weight =
+        s.remainingWeight ? u"%1 g"_s.arg(QString::number(*s.remainingWeight, 'f', 0)) : QString();
+    return QStringList{QString::number(s.id), name.join(u" - "_s), s.material, s.colorHex, weight,
+                       s.tags.join(u", "_s)}
+        .join(u'\t');
+}
+
+QJsonValue holderJson(const SpoolmanClient::Holder &h)
+{
+    if (h.spoolId > 0)
+        return QJsonObject{{u"spool_id"_s, h.spoolId}};
+    if (h.filamentId > 0)
+        return QJsonObject{{u"filament_id"_s, h.filamentId}};
+    return QJsonValue::Null;
+}
+
 class Runner
 {
     Q_DECLARE_TR_FUNCTIONS(Cli)
@@ -210,6 +269,7 @@ private:
         QString name;
         bool reader;
         Outcome (Runner::*handler)();
+        int args = 0; // positional arguments after the name
     };
     static const QList<Command> &commands();
     static QStringList optionNames();
@@ -232,6 +292,12 @@ private:
     bool readData(OpenSpoolData *data, QString *error);
     // Password from --password or --password-stdin
     bool readPassword(PasswordStore &store, NtagPassword *session, QString *name, QString *error);
+    // UID from --uid or the reader's tag
+    QString tagUid(Outcome *failed);
+    // Server, user, password as saved by the app
+    void setUpSpoolman(SpoolmanLink &link, SecretBackend &secrets);
+    Outcome spoolmanFailure(const CliAsker &asker, const SpoolmanLink::Result &r);
+    SpoolmanLink::Result waitFor(const std::function<void(SpoolmanLink::Done)> &step);
 
     Outcome version();
     Outcome capabilities();
@@ -248,6 +314,19 @@ private:
     Outcome openSpoolUnprotect();
     Outcome tagReset();
     Outcome bambuClone();
+    Outcome spoolmanCheck();
+    Outcome spoolmanSpools();
+    Outcome spoolmanLink();
+    Outcome spoolmanUnlink();
+    Outcome spoolmanFind();
+    Outcome firmwareCheck();
+    Outcome firmwareFlash();
+    Outcome passwordsList();
+    Outcome passwordsAdd();
+    Outcome passwordsRemove();
+    Outcome passwordsExport();
+    Outcome passwordsImport();
+    Outcome raw();
 
     QTextStream &m_out;
     QTextStream &m_err;
@@ -262,6 +341,7 @@ private:
     bool m_save = true;
     QStringList m_confirm;
     QMap<QString, QString> m_values; // other options by name
+    QStringList m_args;              // positional arguments of the command
 };
 
 const QList<Runner::Command> &Runner::commands()
@@ -283,6 +363,19 @@ const QList<Runner::Command> &Runner::commands()
         {u"openspool unprotect"_s, true, &Runner::openSpoolUnprotect},
         {u"tag reset"_s, true, &Runner::tagReset},
         {u"bambu clone"_s, true, &Runner::bambuClone},
+        {u"spoolman check"_s, false, &Runner::spoolmanCheck},
+        {u"spoolman spools"_s, false, &Runner::spoolmanSpools},
+        {u"spoolman link"_s, false, &Runner::spoolmanLink},
+        {u"spoolman unlink"_s, false, &Runner::spoolmanUnlink},
+        {u"spoolman find"_s, false, &Runner::spoolmanFind},
+        {u"firmware check"_s, true, &Runner::firmwareCheck},
+        {u"firmware flash"_s, false, &Runner::firmwareFlash},
+        {u"passwords list"_s, false, &Runner::passwordsList},
+        {u"passwords add"_s, false, &Runner::passwordsAdd, 1},
+        {u"passwords remove"_s, false, &Runner::passwordsRemove, 1},
+        {u"passwords export"_s, false, &Runner::passwordsExport, 1},
+        {u"passwords import"_s, false, &Runner::passwordsImport, 1},
+        {u"raw"_s, true, &Runner::raw, 1},
     };
     return list;
 }
@@ -293,7 +386,9 @@ QStringList Runner::optionNames()
             u"no-save"_s,  u"confirm"_s,   u"data"_s,           u"type"_s,     u"brand"_s,
             u"color"_s,    u"min-temp"_s,  u"max-temp"_s,       u"color-name"_s, u"material"_s,
             u"weight"_s,   u"diameter"_s,  u"note"_s,           u"protect"_s,  u"password"_s,
-            u"password-stdin"_s, u"variant"_s, u"dump"_s};
+            u"password-stdin"_s, u"variant"_s, u"dump"_s, u"server"_s, u"user"_s,
+            u"spoolman-password-stdin"_s, u"spool"_s, u"archived"_s, u"mcu"_s, u"file"_s,
+            u"generate"_s, u"passphrase-stdin"_s};
 }
 
 int Runner::run(const QStringList &arguments)
@@ -309,13 +404,20 @@ int Runner::run(const QStringList &arguments)
     const QCommandLineOption json(u"json"_s, tr("Print the result as one JSON object."));
     const QCommandLineOption timeout(u"timeout"_s,
                                      tr("Milliseconds to wait for each reader reply."), tr("ms"));
-    const QCommandLineOption uid(u"uid"_s, tr("Tag UID in hex (bambu keys)."), tr("hex"));
+    const QCommandLineOption uid(u"uid"_s, tr("Tag UID in hex (bambu keys, spoolman)."), tr("hex"));
     const QCommandLineOption noSave(u"no-save"_s, tr("Do not save the dump (bambu read)."));
     const QCommandLineOption confirm(u"confirm"_s, tr("Answer yes to this question (ID, repeatable)."),
                                      tr("id"));
     const QCommandLineOption passwordStdin(u"password-stdin"_s,
                                            tr("Read a password (12 hex: PWD and PACK) from stdin."));
-    parser.addOptions({help, port, json, timeout, uid, noSave, confirm, passwordStdin});
+    const QCommandLineOption spoolmanPasswordStdin(
+        u"spoolman-password-stdin"_s, tr("Read the Spoolman password from stdin."));
+    const QCommandLineOption archived(u"archived"_s, tr("Include archived spools."));
+    const QCommandLineOption generate(u"generate"_s, tr("Create a random password (passwords add)."));
+    const QCommandLineOption passphraseStdin(
+        u"passphrase-stdin"_s, tr("Read the export password from stdin (passwords export/import)."));
+    parser.addOptions({help, port, json, timeout, uid, noSave, confirm, passwordStdin,
+                       spoolmanPasswordStdin, archived, generate, passphraseStdin});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
         {u"data"_s, tr("OpenSpool data as JSON file, - for stdin.")},
@@ -333,15 +435,22 @@ int Runner::run(const QStringList &arguments)
         {u"password"_s, tr("Name of a saved password.")},
         {u"variant"_s, tr("Bambu filament/color as listed in the app.")},
         {u"dump"_s, tr("UID of the Bambu dump to clone.")},
+        {u"server"_s, tr("Spoolman server; default: as saved by the app.")},
+        {u"user"_s, tr("Spoolman user name; default: as saved by the app.")},
+        {u"spool"_s, tr("Spoolman spool ID.")},
+        {u"mcu"_s, tr("Microcontroller ID, e.g. esp8266_d1mini; default: as the reader reports.")},
+        {u"file"_s, tr("Firmware file instead of the shipped one.")},
     };
     QList<QCommandLineOption> valueOptions;
     for (const auto &[name, text] : valued)
         valueOptions << QCommandLineOption(name, text, tr("value"));
     parser.addOptions(valueOptions);
     parser.addPositionalArgument(u"command"_s, tr("One of the commands above."));
+    parser.addPositionalArgument(u"argument"_s, tr("Name, file or JSON command, if the command "
+                                                   "takes one."), u"[argument]"_s);
     QStringList names;
     for (const Command &c : commands())
-        names << c.name;
+        names << (c.args > 0 ? c.name + u" <argument>"_s : c.name);
     parser.setApplicationDescription(parser.applicationDescription() + names.join(u"\n  "_s));
 
     if (!parser.parse(arguments)) {
@@ -369,6 +478,14 @@ int Runner::run(const QStringList &arguments)
     }
     if (parser.isSet(passwordStdin))
         m_values.insert(u"password-stdin"_s, u"1"_s);
+    if (parser.isSet(spoolmanPasswordStdin))
+        m_values.insert(u"spoolman-password-stdin"_s, u"1"_s);
+    if (parser.isSet(archived))
+        m_values.insert(u"archived"_s, u"1"_s);
+    if (parser.isSet(generate))
+        m_values.insert(u"generate"_s, u"1"_s);
+    if (parser.isSet(passphraseStdin))
+        m_values.insert(u"passphrase-stdin"_s, u"1"_s);
     if (parser.isSet(timeout)) {
         bool ok = false;
         const int ms = parser.value(timeout).toInt(&ok);
@@ -394,9 +511,15 @@ int Runner::run(const QStringList &arguments)
     if (!command)
         return finish({}, failure(Usage, u"unknown_command"_s,
                                   tr("Unknown command: %1").arg(words.join(u' '))));
-    if (words.size() > used)
-        return finish(command->name, failure(Usage, u"invalid_argument"_s,
-                                             tr("Unexpected argument: %1").arg(words.at(used))));
+    if (words.size() > used + command->args)
+        return finish(command->name,
+                      failure(Usage, u"invalid_argument"_s,
+                              tr("Unexpected argument: %1").arg(words.at(used + command->args))));
+    if (words.size() < used + command->args)
+        return finish(command->name, failure(Usage, u"missing_argument"_s,
+                                             tr("%1 needs %n argument(s).", nullptr, command->args)
+                                                 .arg(command->name)));
+    m_args = words.mid(used);
     if (command->reader) {
         const Outcome connected = connectReader();
         if (!connected.code.isEmpty())
@@ -853,7 +976,7 @@ Outcome Runner::openSpoolWrite()
     static const QStringList modes{u"none"_s, u"password"_s, u"lock"_s};
     if (!modes.contains(protect))
         return failure(Usage, u"invalid_argument"_s, tr("--protect must be none, password or lock."));
-    PasswordStore store(SecretBackend::createSystemBackend());
+    PasswordStore store(systemSecrets());
     NtagPassword session;
     OpenSpoolWrite::Request request;
     if (!readPassword(store, &session, &request.passwordName, &error))
@@ -903,7 +1026,7 @@ Outcome Runner::openSpoolWrite()
 
 Outcome Runner::openSpoolUnprotect()
 {
-    PasswordStore store(SecretBackend::createSystemBackend());
+    PasswordStore store(systemSecrets());
     NtagPassword session;
     OpenSpoolWrite::Request request;
     request.removeOnly = true;
@@ -940,7 +1063,7 @@ Outcome Runner::openSpoolUnprotect()
 
 Outcome Runner::tagReset()
 {
-    PasswordStore store(SecretBackend::createSystemBackend());
+    PasswordStore store(systemSecrets());
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     TagResetFlow flow(&m_conn, &store, &asker);
     QStringList analysis;
@@ -1037,7 +1160,541 @@ Outcome Runner::bambuClone()
     return o;
 }
 
+QString Runner::tagUid(Outcome *failed)
+{
+    if (!m_uid.isEmpty()) {
+        const QString uid = SpoolmanClient::normalizeUid(m_uid);
+        if (uid.isEmpty())
+            *failed = failure(Usage, u"invalid_argument"_s, tr("Invalid UID: %1").arg(m_uid));
+        return uid;
+    }
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty()) {
+        *failed = connected;
+        return {};
+    }
+    if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SELECT))) {
+        *failed = notSupported(tr("The reader firmware cannot identify tags yet; "
+                                  "firmware 12 and newer can."));
+        return {};
+    }
+    const QJsonObject r = send(tr("Read tag UID"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
+    if (isError(r)) {
+        *failed = readerError(r);
+        return {};
+    }
+    const QString uid = SpoolmanClient::normalizeUid(r.value(proto::str(SP_KEY_UID)).toString());
+    if (uid.isEmpty())
+        *failed = failure(ReaderProblem, u"unexpected_reply"_s,
+                          tr("Unexpected answer from the reader (UID)."));
+    else
+        log(tr("Tag UID read: %1").arg(uid));
+    return uid;
+}
+
+void Runner::setUpSpoolman(SpoolmanLink &link, SecretBackend &secrets)
+{
+    const QSettings settings;
+    const QString user =
+        m_values.value(u"user"_s, settings.value(SpoolmanLink::userKey()).toString()).trimmed();
+    link.setServer(m_values.value(u"server"_s, settings.value(SpoolmanLink::urlKey()).toString()));
+    link.setUser(user);
+    const bool fromStdin = m_values.contains(u"spoolman-password-stdin"_s);
+    const QString typed = fromStdin ? m_in->readLine() : QString();
+    QObject::connect(&link, &SpoolmanLink::logMessage, [this](const QString &t) { log(t); });
+    link.setCredentials([&link, &secrets, user, fromStdin, typed](std::function<void()> next) {
+        link.client()->setUser(user);
+        if (user.isEmpty() || fromStdin) {
+            link.client()->setPassword(typed);
+            next();
+            return;
+        }
+        secrets.read(SpoolmanLink::passwordKey(),
+                     [&link, next](bool ok, const QByteArray &data, const QString &) {
+            link.client()->setPassword(ok ? QString::fromUtf8(data) : QString());
+            next();
+        });
+    });
+}
+
+SpoolmanLink::Result Runner::waitFor(const std::function<void(SpoolmanLink::Done)> &step)
+{
+    SpoolmanLink::Result result;
+    bool done = false;
+    step([&](const SpoolmanLink::Result &r) {
+        result = r;
+        done = true;
+    });
+    waitUntil([&] { return done; }, FlowLimitMs);
+    return result;
+}
+
+Outcome Runner::spoolmanFailure(const CliAsker &asker, const SpoolmanLink::Result &r)
+{
+    if (r.code == u"declined"_s)
+        return declined(asker, r.code, r.message);
+    return failure(exitFor(r.code), r.code, r.message, !r.message.isEmpty());
+}
+
+// Spool ID from --spool
+bool spoolOption(const QMap<QString, QString> &values, const QString &command, int *id,
+                 Outcome *failed)
+{
+    if (!values.contains(u"spool"_s)) {
+        *failed = failure(Usage, u"missing_argument"_s,
+                          QCoreApplication::translate("Cli", "%1 needs --spool.").arg(command));
+        return false;
+    }
+    bool ok = false;
+    *id = values.value(u"spool"_s).toInt(&ok);
+    if (!ok || *id <= 0) {
+        *failed = failure(Usage, u"invalid_argument"_s,
+                          QCoreApplication::translate("Cli", "Invalid spool ID: %1")
+                              .arg(values.value(u"spool"_s)));
+        return false;
+    }
+    return true;
+}
+
+Outcome Runner::spoolmanCheck()
+{
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    const std::unique_ptr<SecretBackend> secrets = systemSecrets();
+    SpoolmanLink link(&asker);
+    setUpSpoolman(link, *secrets);
+    const SpoolmanLink::Result r = waitFor([&](SpoolmanLink::Done d) { link.check(d); });
+    if (!r.ok())
+        return spoolmanFailure(asker, r);
+    Outcome o;
+    o.result = {{u"server"_s, link.client()->server().toString()},
+                {u"version"_s, r.version},
+                {u"tags_supported"_s, SpoolmanClient::supportsTags(r.version)},
+                {u"minimum_version"_s, SpoolmanClient::minimumVersion()}};
+    o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::spoolmanSpools()
+{
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    const std::unique_ptr<SecretBackend> secrets = systemSecrets();
+    SpoolmanLink link(&asker);
+    setUpSpoolman(link, *secrets);
+    const bool archived = m_values.contains(u"archived"_s);
+    const SpoolmanLink::Result r =
+        waitFor([&](SpoolmanLink::Done d) { link.spools(archived, d); });
+    if (!r.ok())
+        return spoolmanFailure(asker, r);
+    QJsonArray list;
+    Outcome o;
+    for (const SpoolmanSpool &s : r.spools) {
+        list.append(spoolJson(s));
+        o.lines << spoolLine(s);
+    }
+    if (r.spools.isEmpty())
+        o.lines << tr("No spools.");
+    o.result = {{u"spools"_s, list}};
+    return o;
+}
+
+Outcome Runner::spoolmanLink()
+{
+    int spoolId = 0;
+    Outcome failed;
+    if (!spoolOption(m_values, u"spoolman link"_s, &spoolId, &failed))
+        return failed;
+    const QString uid = tagUid(&failed);
+    if (uid.isEmpty())
+        return failed;
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    const std::unique_ptr<SecretBackend> secrets = systemSecrets();
+    SpoolmanLink link(&asker);
+    setUpSpoolman(link, *secrets);
+    const SpoolmanLink::Result r =
+        waitFor([&](SpoolmanLink::Done d) { link.link(spoolId, uid, d); });
+    if (!r.ok())
+        return spoolmanFailure(asker, r);
+    Outcome o;
+    o.result = {{u"uid"_s, uid},
+                {u"spool_id"_s, spoolId},
+                {u"moved_from"_s, r.moveTried ? holderJson(r.holder) : QJsonValue(QJsonValue::Null)}};
+    o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::spoolmanUnlink()
+{
+    int spoolId = 0;
+    Outcome failed;
+    if (!spoolOption(m_values, u"spoolman unlink"_s, &spoolId, &failed))
+        return failed;
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    const std::unique_ptr<SecretBackend> secrets = systemSecrets();
+    SpoolmanLink link(&asker);
+    setUpSpoolman(link, *secrets);
+    const SpoolmanLink::Result list = waitFor([&](SpoolmanLink::Done d) { link.spools(true, d); });
+    if (!list.ok())
+        return spoolmanFailure(asker, list);
+    const auto it = std::find_if(list.spools.cbegin(), list.spools.cend(),
+                                 [spoolId](const SpoolmanSpool &s) { return s.id == spoolId; });
+    if (it == list.spools.cend())
+        return failure(Failed, u"not_found"_s, tr("No spool with ID %1.").arg(spoolId));
+    const SpoolmanSpool spool = *it;
+    const SpoolmanLink::Result r = waitFor([&](SpoolmanLink::Done d) { link.unlink(spool, d); });
+    if (!r.ok())
+        return spoolmanFailure(asker, r);
+    Outcome o;
+    o.result = {{u"spool_id"_s, spoolId}, {u"unlinked"_s, QJsonArray::fromStringList(spool.tags)}};
+    o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::spoolmanFind()
+{
+    Outcome failed;
+    const QString uid = tagUid(&failed);
+    if (uid.isEmpty())
+        return failed;
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    const std::unique_ptr<SecretBackend> secrets = systemSecrets();
+    SpoolmanLink link(&asker);
+    setUpSpoolman(link, *secrets);
+    const SpoolmanLink::Result r = waitFor([&](SpoolmanLink::Done d) { link.find(uid, d); });
+    if (!r.ok())
+        return spoolmanFailure(asker, r);
+    QJsonValue filament = QJsonValue::Null;
+    if (!r.filaments.isEmpty()) {
+        const SpoolmanFilament &f = r.filaments.first();
+        filament = QJsonObject{{u"id"_s, f.id},
+                               {u"name"_s, f.name},
+                               {u"vendor"_s, f.vendor},
+                               {u"material"_s, f.material},
+                               {u"tags"_s, QJsonArray::fromStringList(f.tags)}};
+    }
+    Outcome o;
+    o.result = {{u"uid"_s, uid},
+                {u"spool"_s, r.spools.isEmpty() ? QJsonValue(QJsonValue::Null)
+                                                : QJsonValue(spoolJson(r.spools.first()))},
+                {u"filament"_s, filament}};
+    o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::firmwareCheck()
+{
+    const ReaderInfo info = m_conn.readerInfo();
+    QString mcu = hw::mcuForDevice(info.mcu());
+    if (mcu.isEmpty())
+        mcu = m_values.value(u"mcu"_s);
+    if (mcu.isEmpty())
+        return failure(Usage, u"missing_argument"_s,
+                       tr("The reader does not report its microcontroller; give --mcu."));
+    if (!findMcu(mcu))
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown microcontroller: %1").arg(mcu));
+    const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(mcu);
+    const bool newer = shipped.fw > info.firmware();
+    Outcome o;
+    o.result = {{u"mcu_id"_s, mcu},
+                {u"reader_firmware"_s, info.firmware()},
+                {u"reader_protocol"_s, info.protocol()},
+                {u"shipped_firmware"_s, shipped.fw},
+                {u"shipped_protocol"_s, shipped.proto},
+                {u"update_available"_s, newer}};
+    if (shipped.fw <= 0)
+        o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(mcu)->name);
+    else if (newer)
+        o.lines << tr("Firmware update available: the reader runs v%1, this program ships v%2.")
+                       .arg(info.firmware())
+                       .arg(shipped.fw);
+    else
+        o.lines << tr("The reader runs v%1, this program ships v%2: no update needed.")
+                       .arg(info.firmware())
+                       .arg(shipped.fw);
+    return o;
+}
+
+Outcome Runner::firmwareFlash()
+{
+    QString mcu = m_values.value(u"mcu"_s);
+    if (mcu.isEmpty()) {
+        if (m_port.isEmpty() && !m_device)
+            return failure(Usage, u"missing_argument"_s,
+                           tr("firmware flash needs --mcu, or --port of a reader that reports "
+                              "its microcontroller."));
+        const Outcome connected = connectReader();
+        if (!connected.code.isEmpty())
+            return connected;
+        mcu = hw::mcuForDevice(m_conn.readerInfo().mcu());
+        if (mcu.isEmpty())
+            return failure(Usage, u"missing_argument"_s,
+                           tr("The reader does not report its microcontroller; give --mcu."));
+    }
+    const hw::Mcu *chip = findMcu(mcu);
+    if (!chip)
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown microcontroller: %1").arg(mcu));
+    if (!FirmwareFlasher::canFlash(mcu))
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("OmniSpool cannot flash the %1.").arg(chip->name));
+    FirmwareFlasher::Firmware firmware;
+    if (m_values.contains(u"file"_s)) {
+        firmware.path = m_values.value(u"file"_s);
+        if (!QFileInfo(firmware.path).isFile())
+            return failure(Usage, u"invalid_argument"_s, tr("Cannot read %1").arg(firmware.path));
+    } else {
+        firmware = FirmwareFlasher::bundledFirmware(mcu);
+    }
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    FirmwareUpdate flow(&m_conn, &asker);
+    const bool uf2 = FirmwareFlasher::isUf2(mcu);
+    QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });
+    QObject::connect(flow.flasher(), &FirmwareFlasher::outputLine, [this, uf2](const QString &line) {
+        log((uf2 ? u"UF2: "_s : u"esptool: "_s) + line);
+    });
+    bool done = false;
+    bool ok = false;
+    int readerFw = -1;
+    QObject::connect(&flow, &FirmwareUpdate::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    QObject::connect(&flow, &FirmwareUpdate::verified, [&](int fw) { readerFw = fw; });
+    if (!flow.start({mcu, chip->name, m_port, firmware, false})) {
+        const FirmwareUpdate::Result &r = flow.result();
+        if (r.code == u"missing_port"_s)
+            return failure(Usage, u"missing_argument"_s,
+                           tr("This command needs --port; \"ports\" lists the serial ports."));
+        return failure(exitFor(r.code), r.code, r.message, !r.message.isEmpty());
+    }
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const FirmwareUpdate::Result &r = flow.result();
+    if (!ok)
+        return declined(asker, r.code, r.message);
+    if (!r.port.isEmpty() && !r.reopened)
+        return failure(ReaderProblem, u"connect_failed"_s, r.message, true);
+    // Version check needs the first identification
+    if (r.reopened && firmware.fw > 0) {
+        if (!waitUntil([&] { return readerFw >= 0; }, ConnectLimitMs))
+            return failure(ReaderProblem, u"not_identified"_s,
+                           ReaderConnection::notIdentifiedMessage());
+        if (readerFw != firmware.fw)
+            return failure(Failed, u"version_mismatch"_s, flow.result().message, true);
+    }
+    Outcome o;
+    o.result = {{u"mcu_id"_s, mcu},
+                {u"file"_s, firmware.path},
+                {u"firmware"_s, firmware.fw},
+                {u"port"_s, r.port},
+                {u"reader_firmware"_s, readerFw >= 0 ? QJsonValue(readerFw) : QJsonValue(QJsonValue::Null)},
+                {u"verified"_s, readerFw >= 0 && readerFw == firmware.fw}};
+    o.lines << flow.result().message;
+    return o;
+}
+
+// Waits for a PasswordStore callback
+template<typename F>
+bool waitStore(F start)
+{
+    bool done = false;
+    start([&done] { done = true; });
+    return waitUntil([&] { return done; }, FlowLimitMs);
+}
+
+Outcome Runner::passwordsList()
+{
+    PasswordStore store(systemSecrets());
+    const QStringList names = store.names();
+    Outcome o;
+    o.result = {{u"passwords"_s, QJsonArray::fromStringList(names)},
+                {u"persistent"_s, store.isPersistent()}};
+    o.lines = names;
+    if (names.isEmpty())
+        o.lines << tr("No saved passwords.");
+    return o;
+}
+
+Outcome Runner::passwordsAdd()
+{
+    const QString name = m_args.value(0).trimmed();
+    if (name.isEmpty())
+        return failure(Usage, u"invalid_argument"_s, tr("Enter a name."));
+    PasswordStore store(systemSecrets());
+    if (store.contains(name))
+        return failure(Usage, u"invalid_argument"_s, tr("This name is already used."));
+    NtagPassword pw = NtagPassword::generate(name);
+    if (!m_values.contains(u"generate"_s)) {
+        // PWD alone: random PACK, like the app
+        static const QRegularExpression hex(u"^([0-9A-Fa-f]{8}|[0-9A-Fa-f]{12})$"_s);
+        const QString text = m_in->readLine().trimmed();
+        if (!hex.match(text).hasMatch())
+            return failure(Usage, u"invalid_argument"_s,
+                           tr("Expected on stdin: 8 hex digits (PWD) or 12 (PWD and PACK); "
+                              "or use --generate."));
+        const QByteArray bytes = QByteArray::fromHex(text.toLatin1());
+        pw.pwd = bytes.left(4);
+        if (bytes.size() == 6)
+            pw.pack = bytes.mid(4, 2);
+    }
+    if (!store.isPersistent())
+        return failure(Failed, u"no_keychain"_s,
+                       tr("No system password store available; the password cannot be saved."));
+    bool ok = false;
+    QString error;
+    waitStore([&](const std::function<void()> &finished) {
+        store.add(pw, [&, finished](bool success, const QString &text) {
+            ok = success;
+            error = text;
+            finished();
+        });
+    });
+    if (!ok)
+        return failure(Failed, u"failed"_s, error);
+    Outcome o;
+    o.result = {{u"name"_s, name}};
+    o.lines << tr("Password \"%1\" saved in the system password store.").arg(name);
+    return o;
+}
+
+Outcome Runner::passwordsRemove()
+{
+    const QString name = m_args.value(0);
+    PasswordStore store(systemSecrets());
+    if (!store.contains(name))
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown password: %1").arg(name));
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    bool yes = false;
+    asker.ask({u"password-remove"_s, Question::Kind::Question, tr("Delete password"),
+               tr("Delete the saved password \"%1\"? Tags protected with it can then only be "
+                  "changed if you know the password.")
+                   .arg(name),
+               {}, {}},
+              [&yes](bool answer) { yes = answer; });
+    if (!yes)
+        return declined(asker, u"declined"_s, {});
+    bool ok = false;
+    QString error;
+    waitStore([&](const std::function<void()> &finished) {
+        store.remove(name, [&, finished](bool success, const QString &text) {
+            ok = success;
+            error = text;
+            finished();
+        });
+    });
+    if (!ok)
+        return failure(Failed, u"failed"_s, error);
+    Outcome o;
+    o.result = {{u"name"_s, name}};
+    o.lines << tr("Password \"%1\" deleted.").arg(name);
+    return o;
+}
+
+Outcome Runner::passwordsExport()
+{
+    const QString path = m_args.value(0);
+    PasswordStore store(systemSecrets());
+    if (store.names().isEmpty())
+        return failure(Failed, u"no_passwords"_s, tr("No saved passwords to export."));
+    if (QFileInfo::exists(path))
+        return failure(Usage, u"invalid_argument"_s, tr("%1 already exists.").arg(path));
+    if (!m_values.contains(u"passphrase-stdin"_s))
+        return failure(Usage, u"missing_argument"_s,
+                       tr("passwords export needs --passphrase-stdin."));
+    const QString passphrase = m_in->readLine();
+    bool ok = false;
+    QString error;
+    waitStore([&](const std::function<void()> &finished) {
+        store.exportTo(path, passphrase, [&, finished](bool success, const QString &text) {
+            ok = success;
+            error = text;
+            finished();
+        });
+    });
+    if (!ok)
+        return failure(Failed, u"failed"_s, error);
+    Outcome o;
+    o.result = {{u"file"_s, path}, {u"count"_s, int(store.names().size())}};
+    o.lines << tr("NTAG passwords exported (encrypted): %1").arg(path);
+    return o;
+}
+
+Outcome Runner::passwordsImport()
+{
+    const QString path = m_args.value(0);
+    if (!QFileInfo(path).isFile())
+        return failure(Usage, u"invalid_argument"_s, tr("Cannot read %1").arg(path));
+    if (!m_values.contains(u"passphrase-stdin"_s))
+        return failure(Usage, u"missing_argument"_s,
+                       tr("passwords import needs --passphrase-stdin."));
+    const QString passphrase = m_in->readLine();
+    PasswordStore store(systemSecrets());
+    bool ok = false;
+    int added = 0;
+    int renamed = 0;
+    QString error;
+    waitStore([&](const std::function<void()> &finished) {
+        store.importFrom(path, passphrase,
+                         [&, finished](bool success, int a, int r, const QString &text) {
+            ok = success;
+            added = a;
+            renamed = r;
+            error = text;
+            finished();
+        });
+    });
+    if (!ok)
+        return failure(Failed, u"failed"_s, error);
+    Outcome o;
+    o.result = {{u"added"_s, added}, {u"renamed"_s, renamed}};
+    //: %1 = new entries, %2 = of them renamed
+    o.lines << tr("NTAG passwords imported: %1 new, %2 of them renamed (name already used).")
+                   .arg(added)
+                   .arg(renamed);
+    return o;
+}
+
+Outcome Runner::raw()
+{
+    const QByteArray line = m_args.value(0).trimmed().toUtf8();
+    QJsonParseError parseError{};
+    const QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("Not a JSON object: %1").arg(parseError.errorString()));
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    bool yes = false;
+    asker.ask({u"raw"_s, Question::Kind::Warning, tr("Raw command"),
+               tr("Send %1 to the reader as it is? Raw commands skip every check of OmniSpool "
+                  "and can change or lock tags.")
+                   .arg(QString::fromUtf8(line)),
+               {}, {}},
+              [&yes](bool answer) { yes = answer; });
+    if (!yes)
+        return declined(asker, u"declined"_s, {});
+    // First reply, events skipped
+    QJsonObject reply;
+    const QMetaObject::Connection watch = QObject::connect(
+        &m_conn, &ReaderConnection::messageReceived, [&reply](const QJsonObject &m) {
+            const QString status = m.value(proto::str(SP_KEY_STATUS)).toString();
+            if (reply.isEmpty() && !status.isEmpty() && status != proto::str(SP_ST_EVENT))
+                reply = m;
+        });
+    const bool sent = m_conn.sendRaw(line);
+    if (sent)
+        waitUntil([&] { return !reply.isEmpty(); }, m_conn.timeout());
+    QObject::disconnect(watch);
+    if (reply.isEmpty())
+        return failure(ReaderProblem, u"no_answer"_s, tr("The reader did not answer."));
+    Outcome o;
+    o.result = {{u"reply"_s, reply}};
+    o.lines << QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));
+    return o;
+}
+
 } // namespace
+
+void setSecretsFactory(std::function<std::unique_ptr<SecretBackend>()> factory)
+{
+    secretsFactory() = std::move(factory);
+}
 
 int run(const QStringList &arguments, QTextStream &out, QTextStream &err, QIODevice *device,
         QTextStream *in)

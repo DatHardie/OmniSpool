@@ -4,24 +4,33 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 2: reading, and writing onto tags (OpenSpool, reset, Bambu
-clone). Spoolman, firmware, passwords and the raw console follow
-([ROADMAP](../ROADMAP.md)). Level 1 (the read-only commands) was tested on
-Linux x86_64 with the NodeMCU reader, firmware 19 and one Gen 2/CUID card
-(2026-12-12): every command, including errors (no Bambu tag, no NTAG,
-wrong port); NTAG tags only simulated. Level 2 tested the same way
-(2026-12-12): OpenSpool write, read back, password from stdin, write
-without the password stopped, unprotect, reset, Bambu clone onto the Gen
-2/CUID card with `--confirm magic-cuid` (verified, AMS check `writable`),
-and the refusals (`refused`, `declined`, `tag_mismatch`). Locking and
-sealing (permanent) only with simulated tags. Windows and macOS **not
-tested**.
+Interface level 3: reading, writing onto tags (OpenSpool, reset, Bambu
+clone), Spoolman, firmware, saved passwords and the raw console. Level 1
+(the read-only commands) was tested on Linux x86_64 with the NodeMCU
+reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
+including errors (no Bambu tag, no NTAG, wrong port); NTAG tags only
+simulated. Level 2 tested the same way (2026-12-12): OpenSpool write, read
+back, password from stdin, write without the password stopped, unprotect,
+reset, Bambu clone onto the Gen 2/CUID card with `--confirm magic-cuid`
+(verified, AMS check `writable`), and the refusals (`refused`, `declined`,
+`tag_mismatch`). Locking and sealing (permanent) only with simulated tags.
+Level 3 (2026-12-12): the Spoolman commands against Spoolman 0.27.1 in a
+local container (check, spools, link with the UID from the reader, move
+after `--confirm spoolman-move`, unlink, find, the refusals) and 0.26.1
+(refused as too old); `firmware check` and `raw` (`ping`, `select`, an
+unknown command, refused without `--confirm raw`) on the NodeMCU; `firmware
+flash` on the NodeMCU (firmware 20 written, port opened again, version
+confirmed); the `passwords` commands with the system keychain (Secret
+Service through QtKeychain): add, list, export, remove (refused without
+`--confirm password-remove`), import (wrong export password refused, an
+identical entry not added twice). Windows and macOS **not tested**.
 
 ## Usage
 
 ```bash
-omnispool-cli [options] <command>
+omnispool-cli [options] <command> [argument]
 omnispool-cli --port /dev/ttyUSB0 --json openspool read
+omnispool-cli --json passwords export backup.json --passphrase-stdin
 ```
 
 | Option | Meaning |
@@ -29,7 +38,7 @@ omnispool-cli --port /dev/ttyUSB0 --json openspool read
 | `-p`, `--port <name>` | Serial port of the reader, e.g. `/dev/ttyUSB0` or `COM3`; needed by every command that talks to the reader |
 | `--json` | Print the result as one JSON object on stdout |
 | `--timeout <ms>` | How long to wait for each reader reply (default 120000) |
-| `--uid <hex>` | Tag UID for `bambu keys` |
+| `--uid <hex>` | Tag UID for `bambu keys`, `spoolman link` and `spoolman find` (without it they read the tag on the reader) |
 | `--no-save` | `bambu read`: do not save the dump |
 | `--confirm <id>` | Answer yes to this question; repeatable (see [Questions](#questions)) |
 | `--data <file\|->` | `openspool write`: OpenSpool data as JSON, `-` for stdin; the keys of `openspool read`, also its whole `--json` output |
@@ -40,6 +49,15 @@ omnispool-cli --port /dev/ttyUSB0 --json openspool read
 | `--material`, `--variant` | `bambu clone`: random dump of this filament, as in the app |
 | `--dump <uid>` | `bambu clone`: this dump |
 | `--uid <hex>` | `bambu keys`: the UID; `tag reset`: reset only if this tag lies on the reader |
+| `--server <url>` | Spoolman server; default: as saved by the app |
+| `--user <name>` | Spoolman user name (HTTP basic authentication); default: as saved by the app |
+| `--spoolman-password-stdin` | Read the Spoolman password from stdin, for this call; otherwise the one the app saved in the keychain |
+| `--spool <id>` | `spoolman link`, `spoolman unlink`: the spool |
+| `--archived` | `spoolman spools`: include archived spools |
+| `--mcu <id>` | `firmware check`, `firmware flash`: microcontroller ID (e.g. `esp8266_d1mini`), when the reader does not report it |
+| `--file <path>` | `firmware flash`: this file instead of the shipped firmware |
+| `--generate` | `passwords add`: random password |
+| `--passphrase-stdin` | `passwords export`, `passwords import`: read the export password from stdin |
 | `-h`, `--help` | Help |
 
 Results go to stdout, log lines (progress, reader errors) to stderr. The
@@ -65,6 +83,19 @@ command does not use are ignored.
 | `openspool unprotect` | yes | `tag` |
 | `tag reset` | yes | `tag`, `steps`, `keeps` |
 | `bambu clone` | yes | `dump_uid`, `card` (as found before writing), `path` (`unknown`, `cuid`, `fuid`, `ufuid`, `gen4`), `verified`, `ams` (`safe`, `writable`, `no_result`, `skipped`, `not_checked`) |
+| `spoolman check` | no | `server`, `version`, `tags_supported`, `minimum_version` |
+| `spoolman spools` | no | `spools`: `id`, `filament`, `vendor`, `material`, `color_hex`, `remaining_weight` (or `null`), `archived`, `tags` |
+| `spoolman link` | without `--uid` (firmware 12+) | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
+| `spoolman unlink` | no | `spool_id`, `unlinked` |
+| `spoolman find` | without `--uid` (firmware 12+) | `uid`, `spool` (as in `spoolman spools`) or `null`, `filament` (`id`, `name`, `vendor`, `material`, `tags`) or `null` |
+| `firmware check` | yes | `mcu_id`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (0: none shipped), `update_available` |
+| `firmware flash` | port; reader only without `--mcu` | `mcu_id`, `file`, `firmware` (0: own file), `port`, `reader_firmware` (or `null`), `verified` |
+| `passwords list` | no | `passwords` (names only), `persistent` |
+| `passwords add <name>` | no | `name` |
+| `passwords remove <name>` | no | `name` |
+| `passwords export <file>` | no | `file`, `count` |
+| `passwords import <file>` | no | `added`, `renamed` |
+| `raw <json>` | yes | `reply`: the reader's first reply, also an error reply |
 
 Every command that writes runs the read-only tag analysis first and refuses
 without a write command when the tag does not fit (exit code 3, code
@@ -75,6 +106,16 @@ command line, where other users and the shell history would see them.
 
 `tag analyse` does not use stored tag passwords yet. `bambu read` saves a
 new dump to the own scans like the app.
+
+The Spoolman commands use the server and user the app saved and the
+password from the keychain, like the app; `spoolman find` without a link
+still ends with exit code 0 (`spool` and `filament` `null`). `firmware
+flash` closes the reader, writes the firmware, opens the port again and
+compares the reported version (code `version_mismatch` if it differs; no
+check for an own file). `passwords` never prints a password or PACK;
+`passwords add` reads 8 hex digits (PWD; the PACK is random, as in the app)
+or 12 (PWD and PACK) from stdin, `passwords export` never overwrites a file.
+`raw` sends the JSON as given, without any check of OmniSpool.
 
 ## JSON and exit codes
 
@@ -89,7 +130,11 @@ new dump to the own scans like the app.
 - reader: `connect_failed`, `not_identified`, `not_supported`, `no_answer`, `busy`, `not_ready`;
 - refused, nothing written: `refused` (write check), `declined` (question
   not confirmed), `tag_mismatch` (`--uid` of another tag), `not_possible`,
-  `not_protected`;
+  `not_protected`, `not_linked` (spool without tag);
+- Spoolman: `network`, `timeout`, `http`, `bad_reply`, `too_old`,
+  `conflict`, `not_found`;
+- firmware: `no_esptool`, `no_firmware`, `flash_failed`, `version_mismatch`;
+- passwords: `no_keychain`, `no_passwords`;
 - tag and flow: the reader's error codes ([PROTOCOL.md](../firmware/PROTOCOL.md),
   e.g. `no_tag`, `wrong_tag`, `read_failed`), `no_data`, `invalid_data`,
   `unexpected_reply`, `tag_changed`, `password`, `password_needed`,
@@ -99,14 +144,14 @@ new dump to the own scans like the app.
 | Exit code | Meaning |
 |-----------|---------|
 | 0 | OK |
-| 1 | Failed (tag or flow) |
+| 1 | Failed (tag, flow, Spoolman server, firmware) |
 | 2 | Wrong call (usage codes) |
 | 3 | Refused, nothing written: write check, question not confirmed, reset not possible |
 | 4 | Reader: port, identification, firmware |
 
 ## Questions
 
-Before risky steps the write commands ask by a stable ID. In a terminal the
+Before risky steps the commands ask by a stable ID. In a terminal the
 CLI asks; without one, or for the IDs marked *always*, only `--confirm <id>`
 says yes. Without a yes nothing is written (exit code 3, code `declined`,
 the message names the missing `--confirm`).
@@ -119,6 +164,12 @@ the message names the missing `--confirm`).
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID card | always |
 | `reset` | `tag reset` | resetting the tag | |
 | `reset-unrecoverable` | `tag reset` | resetting a tag whose content cannot be recreated | always |
+| `plain-http` | `spoolman` commands | sending user name and password to an `http://` address | |
+| `spoolman-move` | `spoolman link` | moving a tag that another spool or filament holds | |
+| `spoolman-unlink` | `spoolman unlink` | unlinking all tags of the spool | |
+| `firmware-flash` | `firmware flash` | replacing the firmware on the controller | |
+| `password-remove` | `passwords remove` | deleting a saved password | |
+| `raw` | `raw` | sending a raw command | always |
 
 `capabilities` lists them in `questions` and `confirm_required`.
 

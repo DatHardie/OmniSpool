@@ -25,17 +25,19 @@ using namespace Qt::StringLiterals;
 namespace {
 const auto ActionReadUid = "spoolman_uid"_L1;
 const auto ActionFind = "spoolman_find"_L1;
-const auto UrlKey = "spoolman/url"_L1;
-const auto UserKey = "spoolman/user"_L1;
-const auto PasswordKey = "spoolman-password"_L1;
+const QString UrlKey = SpoolmanLink::urlKey();
+const QString UserKey = SpoolmanLink::userKey();
+const QString PasswordKey = SpoolmanLink::passwordKey();
 }
 
 SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     : QWidget(parent)
     , m_connection(connection)
-    , m_client(new SpoolmanClient(this))
+    , m_spoolman(new SpoolmanLink(&m_asker, this))
     , m_secrets(SecretBackend::createSystemBackend())
 {
+    m_spoolman->setCredentials(
+        [this](std::function<void()> next) { withCredentials(std::move(next)); });
     auto *root = new QVBoxLayout(this);
 
     auto *intro = new QLabel(tr("Spoolman identifies a tag only by its hardware UID and "
@@ -132,7 +134,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_link, &QPushButton::clicked, this, &SpoolmanTab::linkTag);
     connect(m_unlink, &QPushButton::clicked, this, &SpoolmanTab::unlinkTag);
     connect(m_find, &QPushButton::clicked, this, [this] { readUid(ActionFind); });
-    connect(m_client, &SpoolmanClient::logMessage, this, &SpoolmanTab::logMessage);
+    connect(m_spoolman, &SpoolmanLink::logMessage, this, &SpoolmanTab::logMessage);
     connect(m_connection, &ReaderConnection::busyChanged, this, &SpoolmanTab::updateButtons);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &SpoolmanTab::updateButtons);
     updateButtons();
@@ -171,7 +173,7 @@ void SpoolmanTab::onUserEdited()
     settings.setValue(UserKey, user);
     if (!cleared)
         return;
-    m_client->setPassword({});
+    m_spoolman->client()->setPassword({});
     m_passwordKnown = true;
     QPointer<SpoolmanTab> self(this);
     m_secrets->remove(PasswordKey, [self](bool ok, const QByteArray &, const QString &error) {
@@ -187,7 +189,7 @@ void SpoolmanTab::savePassword()
 {
     const QString password = m_password->text();
     m_password->clear();
-    m_client->setPassword(password);
+    m_spoolman->client()->setPassword(password);
     m_passwordKnown = true;
     QPointer<SpoolmanTab> self(this);
     m_secrets->write(PasswordKey, password.toUtf8(),
@@ -205,58 +207,20 @@ void SpoolmanTab::savePassword()
     });
 }
 
-void SpoolmanTab::run(std::function<void()> request)
+bool SpoolmanTab::beginNet()
 {
-    if (m_netBusy)
-        return;
-    QString error;
-    if (!m_client->setServer(m_serverUrl->text(), &error)) {
-        emit logMessage(error);
-        return;
-    }
+    if (m_spoolman->isBusy())
+        return false;
+    m_spoolman->setServer(m_serverUrl->text());
+    m_spoolman->setUser(m_user->text());
     setNetBusy(true);
-    const QUrl server = m_client->server();
-    if (m_user->text().trimmed().isEmpty() || server.scheme() != "http"_L1
-        || m_plainHttpAllowed.contains(server.toString())) {
-        withCredentials(std::move(request));
-        return;
-    }
-    // Ask outside button and network callbacks
-    QPointer<SpoolmanTab> self(this);
-    QMetaObject::invokeMethod(this, [self, server, request] {
-        if (self)
-            self->askPlainHttp(server.toString(), request);
-    }, Qt::QueuedConnection);
-}
-
-void SpoolmanTab::askPlainHttp(const QString &server, std::function<void()> request)
-{
-    QPointer<SpoolmanTab> self(this);
-    m_asker.ask({u"plain-http"_s, Question::Kind::Warning, tr("Unencrypted connection"),
-                 tr("%1 uses http:// without encryption. The user name and "
-                    "password can be read on the way to the server.\n\n"
-                    "Send them anyway? An https:// address (e.g. through a "
-                    "reverse proxy) avoids this.")
-                     .arg(server),
-                 {}, {}},
-                [self, server, request](bool yes) {
-                    if (!self)
-                        return;
-                    if (!yes) {
-                        self->setNetBusy(false);
-                        emit self->logMessage(tr("Nothing sent: the password goes over http:// "
-                                                 "only after you confirm the warning."));
-                        return;
-                    }
-                    self->m_plainHttpAllowed.append(server);
-                    self->withCredentials(request);
-                });
+    return true;
 }
 
 void SpoolmanTab::withCredentials(std::function<void()> next)
 {
     const QString user = m_user->text().trimmed();
-    m_client->setUser(user);
+    m_spoolman->client()->setUser(user);
     // Use a typed password without focus change
     if (!m_password->text().isEmpty())
         savePassword();
@@ -268,7 +232,7 @@ void SpoolmanTab::withCredentials(std::function<void()> next)
     m_secrets->read(PasswordKey, [self, next](bool ok, const QByteArray &data, const QString &) {
         if (!self)
             return;
-        self->m_client->setPassword(ok ? QString::fromUtf8(data) : QString());
+        self->m_spoolman->client()->setPassword(ok ? QString::fromUtf8(data) : QString());
         self->m_passwordKnown = true;
         next();
     });
@@ -292,25 +256,15 @@ void SpoolmanTab::updateButtons()
 
 void SpoolmanTab::testConnection()
 {
-    run([this] {
-        QPointer<SpoolmanTab> self(this);
-        m_client->checkServer([self](const SpoolmanClient::Result &r, const QString &version) {
-            if (!self)
-                return;
-            self->setNetBusy(false);
-            if (!r.ok()) {
-                emit self->logMessage(r.message);
-                return;
-            }
-            if (SpoolmanClient::supportsTags(version)) {
-                emit self->logMessage(tr("Connected to Spoolman %1.").arg(version));
-            } else {
-                emit self->logMessage(tr("Connected to Spoolman %1. Linking tags needs Spoolman "
-                                         "%2 or newer.")
-                                          .arg(version, SpoolmanClient::minimumVersion()));
-            }
+    if (!beginNet())
+        return;
+    QPointer<SpoolmanTab> self(this);
+    m_spoolman->check([self](const SpoolmanLink::Result &r) {
+        if (!self)
+            return;
+        self->setNetBusy(false);
+        if (r.ok())
             self->loadSpools();
-        });
     });
 }
 
@@ -319,22 +273,18 @@ void SpoolmanTab::testConnection()
 // ---------------------------------------------------------------------------
 void SpoolmanTab::loadSpools(std::function<void()> then)
 {
-    run([this, then] {
-        QPointer<SpoolmanTab> self(this);
-        m_client->fetchSpools(m_showArchived->isChecked(),
-                              [self, then](const SpoolmanClient::Result &r,
-                                           const QList<SpoolmanSpool> &spools) {
-            if (!self)
-                return;
-            self->setNetBusy(false);
-            if (!r.ok()) {
-                emit self->logMessage(r.message);
-                return;
-            }
-            self->showSpools(spools);
-            if (then)
-                then();
-        });
+    if (!beginNet())
+        return;
+    QPointer<SpoolmanTab> self(this);
+    m_spoolman->spools(m_showArchived->isChecked(), [self, then](const SpoolmanLink::Result &r) {
+        if (!self)
+            return;
+        self->setNetBusy(false);
+        if (!r.ok())
+            return;
+        self->showSpools(r.spools);
+        if (then)
+            then();
     });
 }
 
@@ -444,66 +394,18 @@ void SpoolmanTab::linkTag()
         return;
     }
     const int spoolId = m_spoolList.at(row).id;
-    const QString uid = m_uid;
-    run([this, spoolId, uid] {
-        QPointer<SpoolmanTab> self(this);
-        m_client->linkTag(spoolId, uid, {}, [self, spoolId, uid](const SpoolmanClient::Result &r) {
-            if (!self)
-                return;
-            self->setNetBusy(false);
-            if (r.ok()) {
-                emit self->logMessage(tr("Tag %1 linked to spool %2.")
-                                          .arg(uid, QString::number(spoolId)));
-                self->loadSpools([self, spoolId] {
-                    if (self)
-                        self->selectSpool(spoolId);
-                });
-                return;
-            }
-            emit self->logMessage(r.message);
-            if (r.error != SpoolmanClient::Error::Conflict || !r.holder.isValid())
-                return;
-            // Ask outside the network callback
-            const SpoolmanClient::Holder holder = r.holder;
-            QMetaObject::invokeMethod(self.data(), [self, holder, spoolId, uid] {
-                self->offerMove(holder, spoolId, uid);
-            }, Qt::QueuedConnection);
-        });
-    });
-}
-
-void SpoolmanTab::offerMove(const SpoolmanClient::Holder &holder, int spoolId,
-                            const QString &uid)
-{
-    const QString source = holder.spoolId > 0 ? tr("spool %1").arg(holder.spoolId)
-                                              : tr("filament %1").arg(holder.filamentId);
-    QPointer<SpoolmanTab> guard(this);
-    m_asker.ask({u"spoolman-move"_s, Question::Kind::Question, tr("Move tag"),
-                 tr("Tag %1 is linked to %2. Unlink it there and link it to "
-                    "spool %3?")
-                     .arg(uid, source, QString::number(spoolId)),
-                 {}, {}},
-                [guard, holder, spoolId, uid](bool yes) {
-                    if (guard && yes)
-                        guard->moveTag(holder, spoolId, uid);
-                });
-}
-
-void SpoolmanTab::moveTag(const SpoolmanClient::Holder &holder, int spoolId, const QString &uid)
-{
-    run([this, holder, spoolId, uid] {
-        QPointer<SpoolmanTab> self(this);
-        m_client->moveTag(holder, spoolId, uid, {},
-                          [self, spoolId](const SpoolmanClient::Result &r) {
-            if (!self)
-                return;
-            self->setNetBusy(false);
-            if (!r.ok())
-                emit self->logMessage(r.message);
-            self->loadSpools([self, spoolId] {
-                if (self)
-                    self->selectSpool(spoolId);
-            });
+    if (!beginNet())
+        return;
+    QPointer<SpoolmanTab> self(this);
+    m_spoolman->link(spoolId, m_uid, [self, spoolId](const SpoolmanLink::Result &r) {
+        if (!self)
+            return;
+        self->setNetBusy(false);
+        if (!r.ok() && !r.moveTried)
+            return;
+        self->loadSpools([self, spoolId] {
+            if (self)
+                self->selectSpool(spoolId);
         });
     });
 }
@@ -515,98 +417,41 @@ void SpoolmanTab::unlinkTag()
         emit logMessage(tr("Select a spool in the list first."));
         return;
     }
-    const SpoolmanSpool spool = m_spoolList.at(row);
-    if (spool.tags.isEmpty()) {
-        emit logMessage(tr("Spool %1 has no linked tag.").arg(spool.id));
+    if (!beginNet())
         return;
-    }
-    QPointer<SpoolmanTab> guard(this);
-    m_asker.ask({u"spoolman-unlink"_s, Question::Kind::Question, tr("Unlink tag"),
-                 tr("Unlink %n tag(s) from spool %1?", nullptr, int(spool.tags.size()))
-                         .arg(spool.id)
-                     + u"\n\n"_s + spool.tags.join(u'\n'),
-                 {}, {}},
-                [guard, spool](bool yes) {
-                    if (guard && yes)
-                        guard->unlinkSpool(spool);
-                });
-}
-
-void SpoolmanTab::unlinkSpool(const SpoolmanSpool &spool)
-{
-    run([this, spool] {
-        QPointer<SpoolmanTab> self(this);
-        m_client->unlinkTags(spool.id, spool.tags, [self](const SpoolmanClient::Result &r) {
-            if (!self)
-                return;
-            self->setNetBusy(false);
-            if (!r.ok())
-                emit self->logMessage(r.message);
+    QPointer<SpoolmanTab> self(this);
+    m_spoolman->unlink(m_spoolList.at(row), [self](const SpoolmanLink::Result &r) {
+        if (!self)
+            return;
+        self->setNetBusy(false);
+        if (r.sent)
             self->loadSpools();
-        });
     });
 }
 
 void SpoolmanTab::findSpool(const QString &uid)
 {
-    run([this, uid] {
-        QPointer<SpoolmanTab> self(this);
-        m_client->findSpoolsByTag(uid, [self, uid](const SpoolmanClient::Result &r,
-                                                   const QList<SpoolmanSpool> &spools) {
-            if (!self)
-                return;
-            if (r.ok() && spools.isEmpty()) {
-                // A tag can also identify a filament
-                self->findFilament(uid);
-                return;
-            }
-            self->setNetBusy(false);
-            if (!r.ok()) {
-                emit self->logMessage(r.message);
-                return;
-            }
-            const SpoolmanSpool spool = spools.first();
-            emit self->logMessage(tr("Tag %1 belongs to spool %2.")
-                                      .arg(uid, QString::number(spool.id)));
-            if (self->selectSpool(spool.id))
-                return;
-            if (spool.archived && !self->m_showArchived->isChecked()) {
-                emit self->logMessage(tr("Spool %1 is archived. Tick \"Show archived spools\" "
-                                         "to see it.")
-                                          .arg(spool.id));
-                return;
-            }
-            self->loadSpools([self, id = spool.id] {
-                if (self)
-                    self->selectSpool(id);
-            });
-        });
-    });
-}
-
-void SpoolmanTab::findFilament(const QString &uid)
-{
+    if (!beginNet())
+        return;
     QPointer<SpoolmanTab> self(this);
-    m_client->findFilamentsByTag(uid, [self, uid](const SpoolmanClient::Result &r,
-                                                  const QList<SpoolmanFilament> &filaments) {
+    m_spoolman->find(uid, [self](const SpoolmanLink::Result &r) {
         if (!self)
             return;
         self->setNetBusy(false);
-        if (!r.ok()) {
-            emit self->logMessage(r.message);
+        if (!r.ok() || r.spools.isEmpty())
+            return;
+        const SpoolmanSpool spool = r.spools.first();
+        if (self->selectSpool(spool.id))
+            return;
+        if (spool.archived && !self->m_showArchived->isChecked()) {
+            emit self->logMessage(tr("Spool %1 is archived. Tick \"Show archived spools\" "
+                                     "to see it.")
+                                      .arg(spool.id));
             return;
         }
-        if (filaments.isEmpty()) {
-            emit self->logMessage(tr("No spool or filament is linked to tag %1.").arg(uid));
-            return;
-        }
-        const SpoolmanFilament &filament = filaments.first();
-        QStringList name{filament.vendor, filament.name};
-        name.removeAll(QString());
-        const QString id = QString::number(filament.id);
-        emit self->logMessage(name.isEmpty()
-                                  ? tr("Tag %1 belongs to filament %2.").arg(uid, id)
-                                  : tr("Tag %1 belongs to filament %2 (%3).")
-                                        .arg(uid, id, name.join(" - "_L1)));
+        self->loadSpools([self, id = spool.id] {
+            if (self)
+                self->selectSpool(id);
+        });
     });
 }

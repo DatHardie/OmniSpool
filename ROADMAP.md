@@ -52,7 +52,9 @@ covered by automated tests against a simulated reader or server only.
   if the tag belongs elsewhere), unlink, find by tag (spool, else
   filament); server address with base path, optional HTTP basic
   authentication with the password in the keychain and a warning before it
-  is sent over `http://`. Not tested with a real server.
+  is sent over `http://`. Tested 2026-12-12 against Spoolman 0.27.1 and
+  0.26.1 in local containers; reverse proxy, HTTPS and HTTP basic
+  authentication not tested.
 - **OpenSpool on NTAG213/215/216** (firmware 10, protocol 2): OpenSpool NDEF
   records, filament data from SpoolmanDB including temperatures, weights,
   diameters and the material name (extra field `material`); filament type
@@ -218,15 +220,19 @@ covered by automated tests against a simulated reader or server only.
   (read, write, password, reset, Bambu clone and read, refusals); NTAG only
   simulated. Level 2 on the same card (2026-12-12): OpenSpool write,
   password, unprotect, reset, Bambu clone and the refusals with the CLI,
-  and the app's flows again; locking and sealing only simulated.
+  and the app's flows again; locking and sealing only simulated. Level 3
+  (2026-12-12) adds `spoolman check/spools/link/unlink/find`, `firmware
+  check/flash`, `passwords list/add/remove/export/import` and `raw`; the
+  Spoolman steps (`SpoolmanLink`) and flashing with reconnect and version
+  check (`FirmwareUpdate`) moved into the core. Spoolman tested against
+  0.27.1 and 0.26.1 in local containers, with the CLI and the app;
+  `firmware check`, `firmware flash` (firmware 20, version confirmed) and
+  `raw` on the NodeMCU; `passwords` with the system keychain.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
 ## 1. Command-line interface: what is left
 
-- **More commands**: Spoolman link, unlink and find, firmware check and
-  flash, password management (list, add, remove, export, import) and the
-  raw console, each through a core flow.
 - **GUI tests** (planned): state of every control per connection and
   firmware, every dialog answered with yes and no, keyboard use, both
   languages with screenshots.
@@ -241,7 +247,7 @@ needs, instead of a generic failure.
 
 - **Hardware tests** of everything marked "not tested" above: NTAG215/216,
   MIFARE Classic 4K and permanent lock, magic cards (Gen 2/CUID, FUID,
-  UFUID, Gen 4 GTU), OpenSpool's ESPHome reader, a real Spoolman server.
+  UFUID, Gen 4 GTU), OpenSpool's ESPHome reader.
 - **OpenSpool on other NFC Forum Type 2 tags** with enough memory (MIFARE
   Ultralight EV1 and others; capacity check as for NTAG).
 - **OpenSpool on MIFARE Classic tags formatted by other tools** with a
@@ -310,7 +316,7 @@ README.
 A test suite in two levels, in place before the first release: required
 tests run during development; before every release the release scripts
 run the full suite, including the optional tests (real readers, every tag
-type, write endurance of test cards). The tests also look for gaps in the
+type, write endurance of test cards, Spoolman in a local container). The tests also look for gaps in the
 reader protocol and the program's interfaces.
 
 ## 9. More connectors

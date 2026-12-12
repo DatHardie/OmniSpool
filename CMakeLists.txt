@@ -41,6 +41,7 @@ qt_add_library(omnispool_core STATIC
     src/core/filamentcolors.cpp src/core/filamentcolors.h
     src/core/filamentdb.cpp src/core/filamentdb.h
     src/core/firmwareflasher.cpp src/core/firmwareflasher.h
+    src/core/firmwareupdate.cpp src/core/firmwareupdate.h
     src/core/hardware.cpp src/core/hardware.h
     src/core/language.cpp src/core/language.h
     src/core/magicclone.cpp src/core/magicclone.h
@@ -70,6 +71,7 @@ qt_add_library(omnispool_core STATIC
     src/core/sectorscan.cpp src/core/sectorscan.h
     src/core/secretbackend.cpp src/core/secretbackend.h
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
+    src/core/spoolmanlink.cpp src/core/spoolmanlink.h
     src/core/tagidentity.cpp src/core/tagidentity.h
 )
 # Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
