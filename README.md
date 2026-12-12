@@ -752,7 +752,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 21. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 22. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, switches the field and

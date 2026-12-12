@@ -186,6 +186,9 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Firmware 22** (protocol 9, 2026-12-12): protocol names and tables in
+  flash (`PROGMEM`), 1032 bytes more free RAM on the ESP8266; replies
+  unchanged. Tested on the NodeMCU and in the RC522 emulator.
 - **Reader protocol 9** (firmware 21, 2026-12-12): `mfcwrite` refuses a
   block 0 whose SAK is not MIFARE Classic or whose ATQA claims a longer
   UID (many Gen 2/CUID cards answer with these bytes and would no longer
@@ -307,20 +310,25 @@ Proxmark3 `mf_backdoor_dump.py`) needs a test whether the RC522 can send it.
 
 ## 6. More reader platforms
 
-The firmware has two classes with a shared protocol library: one sketch for
-all 32-bit boards and a reduced one for 8-bit boards
-([firmware/README.md](firmware/README.md)).
+One sketch for all boards with a shared protocol library
+([firmware/README.md](firmware/README.md)). Candidates, requirements and
+build tests:
+[docs/research/readers-and-controllers.md](docs/research/readers-and-controllers.md).
 
-- Microcontrollers: Arduino Uno/Nano (reduced sketch `OmniSpoolLite`:
-  2 KB RAM, no Bambu functions), next the other Arduino boards (Mega,
-  Leonardo, Nano Every, Uno R4), probably followed by STMicroelectronics
-  boards.
+- Microcontrollers: next the Arduino boards (Uno/Nano, Mega, Leonardo,
+  Nano Every, Uno R4; flashing with avrdude, and Arduino's dfu-util and
+  BOSSA builds for the Uno R4), probably followed by STMicroelectronics
+  boards. Further boards that meet the requirements: SAMD21/SAMD51,
+  nRF52840, Arduino Due, Seeed XIAO MG24, LGT8F328P
+  ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
-  OpenPrintTag).
+  OpenPrintTag); further candidates PN7160, ST25R3916 and CLRC663
+  ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U
   (PC/SC), Proxmark3 Easy and Chameleon Ultra (their own firmware and
   protocols). They are app-side backends, not firmware targets; the RC522's
-  limits (e.g. for magic card commands) do not apply to them.
+  limits (e.g. for magic card commands) do not apply to them. Further PC/SC
+  candidates with ISO 15693: ACR1552U and ACR1581U.
 - A ping-based smoke test that works on every platform.
 
 ## 7. OpenPrintTag

@@ -74,7 +74,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 21;
+static const int FW_VERSION = 22;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -102,7 +102,7 @@ struct JVal {
   uint8_t t;
 };
 
-static const char *const REQ_KEYS[RK_N] = {
+static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_CMD, SP_KEY_ID, SP_KEY_READER, SP_KEY_TIMEOUT, SP_KEY_ENC, SP_KEY_UID,
   SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
   SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
@@ -111,7 +111,7 @@ static const char *const REQ_KEYS[RK_N] = {
 };
 
 // Protocol 3: commands listed in "cmds"
-static const char *const SUPPORTED_CMDS[] = {
+static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_PING, SP_CMD_SUBSCRIBE, SP_CMD_SCAN, SP_CMD_NTAG_READ, SP_CMD_NTAG_WRITE,
   SP_CMD_NTAG_PROTECT, SP_CMD_NTAG_UNPROTECT, SP_CMD_NTAG_LOCK,
   SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD,
@@ -135,7 +135,7 @@ static JVal g_req[RK_N];             // parsed request keys
 
 // NTAG213/215/216 (NXP-Datenblatt Rev. 3.2)
 struct NtagModel {
-  const char *name;
+  const char *name; // in flash
   byte storage;     // GET_VERSION Byte 6
   byte lastUser;    // letzte Nutzerseite
   byte dynLock;     // Seite der dynamischen Sperrbytes
@@ -143,10 +143,13 @@ struct NtagModel {
   byte dynBits[3];  // Sperrwerte, RFUI-Bits bleiben 0
 };
 
+static const char NTAG213_NAME[] PROGMEM = "NTAG213";
+static const char NTAG215_NAME[] PROGMEM = "NTAG215";
+static const char NTAG216_NAME[] PROGMEM = "NTAG216";
 static const NtagModel NTAG_MODELS[3] = {
-  { "NTAG213", 0x0F, 0x27, 0x28, 0x29, { 0xFF, 0x0F, 0x3F } },
-  { "NTAG215", 0x11, 0x81, 0x82, 0x83, { 0xFF, 0x00, 0x0F } },
-  { "NTAG216", 0x13, 0xE1, 0xE2, 0xE3, { 0xFF, 0x3F, 0x7F } },
+  { NTAG213_NAME, 0x0F, 0x27, 0x28, 0x29, { 0xFF, 0x0F, 0x3F } },
+  { NTAG215_NAME, 0x11, 0x81, 0x82, 0x83, { 0xFF, 0x00, 0x0F } },
+  { NTAG216_NAME, 0x13, 0xE1, 0xE2, 0xE3, { 0xFF, 0x3F, 0x7F } },
 };
 
 static const byte NTAG_GET_VERSION = 0x60;
@@ -390,8 +393,10 @@ static bool jsonNumber(JVal *v) {
 }
 
 static JVal *jsonMember(const char *key, uint16_t len) {
-  for (byte k = 0; k < RK_N; k++)
-    if (strlen(REQ_KEYS[k]) == len && memcmp(REQ_KEYS[k], key, len) == 0) return &g_req[k];
+  for (byte k = 0; k < RK_N; k++) {
+    PGM_P rk = (PGM_P)pgm_read_ptr(&REQ_KEYS[k]);
+    if (strlen_P(rk) == len && memcmp_P(key, rk, len) == 0) return &g_req[k];
+  }
   return nullptr;
 }
 
@@ -479,7 +484,7 @@ static const char *reqStr(ReqKey k) { return g_req[k].t == JT_STR ? g_req[k].p :
 // ---------------------------------------------------------------------------
 static uint8_t g_jDepth = 0;
 static uint16_t g_jFirst = 0; // bit per level: nothing written yet
-static const char HEX_DIGITS[] = "0123456789ABCDEF";
+static const char HEX_DIGITS[] PROGMEM = "0123456789ABCDEF";
 
 static void jSep() {
   uint16_t bit = 1u << g_jDepth;
@@ -491,10 +496,9 @@ static void jOpen(char c) { g_out->write(c); g_jDepth++; g_jFirst |= 1u << g_jDe
 static void jClose(char c) { g_jDepth--; g_out->write(c); }
 
 // Escapes as firmware 16; other controls as \u00XX
-static void jQuote(const char *s) {
+static void jQuoteAny(const char *s, bool flash) {
   g_out->write('"');
-  for (; *s; s++) {
-    const char c = *s;
+  for (char c; (c = flash ? (char)pgm_read_byte(s) : *s) != '\0'; s++) {
     const char *esc = strchr("\"\\\b\f\n\r\t", c);
     if (c != '\0' && esc) {
       static const char LETTERS[] = "\"\\bfnrt";
@@ -502,8 +506,8 @@ static void jQuote(const char *s) {
       g_out->write(LETTERS[esc - "\"\\\b\f\n\r\t"]);
     } else if ((unsigned char)c < 0x20) {
       g_out->print(F("\\u00"));
-      g_out->write(HEX_DIGITS[(c >> 4) & 0x0F]);
-      g_out->write(HEX_DIGITS[c & 0x0F]);
+      g_out->write(pgm_read_byte(&HEX_DIGITS[(c >> 4) & 0x0F]));
+      g_out->write(pgm_read_byte(&HEX_DIGITS[c & 0x0F]));
     } else {
       g_out->write(c);
     }
@@ -513,24 +517,28 @@ static void jQuote(const char *s) {
 
 static void hexOut(const byte *data, size_t len) {
   for (size_t i = 0; i < len; i++) {
-    char pair[2] = { HEX_DIGITS[data[i] >> 4], HEX_DIGITS[data[i] & 0x0F] };
+    char pair[2] = { (char)pgm_read_byte(&HEX_DIGITS[data[i] >> 4]),
+                     (char)pgm_read_byte(&HEX_DIGITS[data[i] & 0x0F]) };
     g_out->write(pair, 2);
   }
 }
 
-static void jKey(const char *k) { jSep(); jQuote(k); g_out->write(':'); }
-static void jStr(const char *k, const char *v) { jKey(k); jQuote(v); }
-static void jInt(const char *k, long v) { jKey(k); g_out->print(v); }
-static void jBool(const char *k, bool v) { jKey(k); g_out->print(v ? F("true") : F("false")); }
-static void jHex(const char *k, const byte *d, size_t n) { jKey(k); g_out->write('"'); hexOut(d, n); g_out->write('"'); }
-static void jArr(const char *k) { jKey(k); jOpen('['); }
-static void jItem(const char *v) { jSep(); jQuote(v); }
+static void jQuote(const char *s) { jQuoteAny(s, false); }
+static void jQuoteP(PGM_P s) { jQuoteAny(s, true); } // string in flash
+static void jKey(PGM_P k) { jSep(); jQuoteP(k); g_out->write(':'); }
+static void jStr(PGM_P k, const char *v) { jKey(k); jQuote(v); }
+static void jStrP(PGM_P k, PGM_P v) { jKey(k); jQuoteP(v); }
+static void jInt(PGM_P k, long v) { jKey(k); g_out->print(v); }
+static void jBool(PGM_P k, bool v) { jKey(k); g_out->print(v ? F("true") : F("false")); }
+static void jHex(PGM_P k, const byte *d, size_t n) { jKey(k); g_out->write('"'); hexOut(d, n); g_out->write('"'); }
+static void jArr(PGM_P k) { jKey(k); jOpen('['); }
+static void jItem(PGM_P v) { jSep(); jQuoteP(v); }
 
 static void jBegin(const char *status) {
   g_jDepth = 0;
   g_jFirst = 0;
   jOpen('{');
-  jStr(SP_KEY_STATUS, status);
+  jStrP(SP_KEY_STATUS, status);
 }
 
 // Replies and events echo the request
@@ -565,14 +573,15 @@ static bool uidMatches(const char *hex) {
   return true;
 }
 
+// Type name, string in flash
 static const char *typeName(byte sak) {
   MFRC522::PICC_Type t = mfrc522.PICC_GetType(sak);
   switch (t) {
-    case MFRC522::PICC_TYPE_MIFARE_MINI: return "MIFARE_MINI";
-    case MFRC522::PICC_TYPE_MIFARE_1K:   return "MIFARE_1K";
-    case MFRC522::PICC_TYPE_MIFARE_4K:   return "MIFARE_4K";
-    case MFRC522::PICC_TYPE_MIFARE_UL:   return "ULTRALIGHT_NTAG";
-    default: return "UNKNOWN";
+    case MFRC522::PICC_TYPE_MIFARE_MINI: return PSTR("MIFARE_MINI");
+    case MFRC522::PICC_TYPE_MIFARE_1K:   return PSTR("MIFARE_1K");
+    case MFRC522::PICC_TYPE_MIFARE_4K:   return PSTR("MIFARE_4K");
+    case MFRC522::PICC_TYPE_MIFARE_UL:   return PSTR("ULTRALIGHT_NTAG");
+    default: return PSTR("UNKNOWN");
   }
 }
 
@@ -639,7 +648,7 @@ static byte sectorOf(byte blockAddr) {
 // Error reply up to the open message text
 static void errorBegin(const char *code) {
   jBegin(SP_ST_ERROR);
-  jStr(SP_KEY_CODE, code);
+  jStrP(SP_KEY_CODE, code);
   jKey(SP_KEY_ERROR);
   g_out->write('"');
 }
@@ -648,7 +657,7 @@ static void errorEnd(bool withTag) {
   g_out->write('"');
   if (withTag) {
     jUid(mfrc522.uid);
-    jStr(SP_KEY_TYPE, tagTypeName());
+    jStrP(SP_KEY_TYPE, tagTypeName());
   }
   jEnd();
 }
@@ -681,7 +690,7 @@ static void sendErrorAt(const char *code, const __FlashStringHelper *msg, int bl
 static void sendProgress(int done, int total) {
   if (!g_progressOn) return;
   jBegin(SP_ST_EVENT);
-  jStr(SP_KEY_EVENT, SP_EV_PROGRESS);
+  jStrP(SP_KEY_EVENT, SP_EV_PROGRESS);
   jInt(SP_KEY_DONE, done);
   jInt(SP_KEY_TOTAL, total);
   jEnd();
@@ -717,11 +726,11 @@ static void addIdentity() {
   jInt(SP_KEY_PROTO, SP_PROTOCOL_VERSION);
   jStr(SP_KEY_MCU, mcu);
   jArr(SP_KEY_CMDS);
-  for (const char *c : SUPPORTED_CMDS) jItem(c);
+  for (const char *const &c : SUPPORTED_CMDS) jItem((PGM_P)pgm_read_ptr(&c));
   jClose(']');
   jArr(SP_KEY_READERS);
   jSep(); jOpen('{');
-  jStr(SP_KEY_CHIP, "MFRC522");
+  jStrP(SP_KEY_CHIP, PSTR("MFRC522"));
   byte ver = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
   jHex(SP_KEY_VER, &ver, 1);
   jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
@@ -876,7 +885,7 @@ static void handleScan() {
   resetAuth();
   jBegin(SP_ST_SCAN);
   jUid(uid);
-  jStr(SP_KEY_TYPE, typeName(uid.sak));
+  jStrP(SP_KEY_TYPE, typeName(uid.sak));
   jArr(SP_KEY_SECTORS);
   for (byte i = 0; i < n; i++) {
     const bool authOk = res[i].flags & SCAN_AUTH;
@@ -981,7 +990,7 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
 static void sendNtagOk(const NtagModel *m) {
   jBegin(SP_ST_OK);
   jUid(mfrc522.uid);
-  jStr(SP_KEY_TYPE, m->name);
+  jStrP(SP_KEY_TYPE, m->name);
   jEnd();
   mfrc522.PICC_HaltA();
 }
@@ -1010,7 +1019,7 @@ static void handleNtagRead() {
   if (ranged && first + count - 1 > m->lastUser) {
     errorBegin(SP_ERR_INVALID_ARGUMENT);
     g_out->print(F("Page range outside the user memory of the "));
-    g_out->print(m->name);
+    g_out->print((const __FlashStringHelper *)m->name);
     errorEnd(false);
     mfrc522.PICC_HaltA();
     return;
@@ -1028,7 +1037,7 @@ static void handleNtagRead() {
 
   jBegin(SP_ST_NTAG);
   jUid(mfrc522.uid);
-  jStr(SP_KEY_TYPE, m->name);
+  jStrP(SP_KEY_TYPE, m->name);
   jInt(SP_KEY_PAGES, m->cfg0 + 4);
   jHex(SP_KEY_CC, head + 12, 4);
   jHex(SP_KEY_LOCK, lock, sizeof(lock));
@@ -1056,7 +1065,7 @@ static void handleNtagWrite() {
   if (page < 3 || page + pages - 1 > m->lastUser) {
     errorBegin(SP_ERR_INVALID_ARGUMENT);
     g_out->print(F("Page range outside the user memory of the "));
-    g_out->print(m->name);
+    g_out->print((const __FlashStringHelper *)m->name);
     errorEnd(false);
     mfrc522.PICC_HaltA();
     return;
@@ -1085,7 +1094,7 @@ static void handleNtagWrite() {
   }
   jBegin(SP_ST_OK);
   jUid(mfrc522.uid);
-  jStr(SP_KEY_TYPE, m->name);
+  jStrP(SP_KEY_TYPE, m->name);
   jInt(SP_KEY_BYTES, (int)len);
   jEnd();
   mfrc522.PICC_HaltA();
@@ -1235,15 +1244,15 @@ static bool selectCard() {
 }
 
 // Known Gen 2 ATS (Proxmark3 mifarecmd.c:3571-3599)
-static const byte GEN2_ATS_MFC4[] = { 0x09,0x78,0x00,0x91,0x02,0xDA,0xBC,0x19,0x10 };
-static const byte GEN2_ATS_MFC7[] = { 0x0D,0x78,0x00,0x71,0x02,0x88,0x49,0xA1,0x30,0x20,0x15,0x06,0x08,0x56,0x3D };
-static const byte GEN2_ATS_UL[] = { 0x0A,0x78,0x00,0x81,0x02,0xDB,0xA0,0xC1,0x19,0x40,0x2A,0xB5 };
-static const byte GEN2_ATS_UL_EV1A[] = { 0x85,0x00,0x00,0xA0,0x00,0x00,0x0A,0xC3,0x00,0x04,0x03,0x01,0x01,0x00,0x0B,0x03,0x41,0xDF };
-static const byte GEN2_ATS_UL_EV1B[] = { 0x85,0x00,0x00,0xA0,0x0A,0x00,0x0A,0xC3,0x00,0x04,0x03,0x01,0x01,0x00,0x0B,0x03,0x16,0xD7 };
-static const byte GEN2_ATS_UL2[] = { 0x85,0x00,0x00,0xA0,0x0A,0x00,0x0A,0xB0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x18,0x4D };
-static const byte GEN2_ATS_NTAG213[] = { 0x85,0x00,0x00,0xA0,0x00,0x00,0x0A,0xA5,0x00,0x04,0x04,0x02,0x01,0x00,0x0F,0x03,0x79,0x0C };
+static const byte GEN2_ATS_MFC4[] PROGMEM = { 0x09,0x78,0x00,0x91,0x02,0xDA,0xBC,0x19,0x10 };
+static const byte GEN2_ATS_MFC7[] PROGMEM = { 0x0D,0x78,0x00,0x71,0x02,0x88,0x49,0xA1,0x30,0x20,0x15,0x06,0x08,0x56,0x3D };
+static const byte GEN2_ATS_UL[] PROGMEM = { 0x0A,0x78,0x00,0x81,0x02,0xDB,0xA0,0xC1,0x19,0x40,0x2A,0xB5 };
+static const byte GEN2_ATS_UL_EV1A[] PROGMEM = { 0x85,0x00,0x00,0xA0,0x00,0x00,0x0A,0xC3,0x00,0x04,0x03,0x01,0x01,0x00,0x0B,0x03,0x41,0xDF };
+static const byte GEN2_ATS_UL_EV1B[] PROGMEM = { 0x85,0x00,0x00,0xA0,0x0A,0x00,0x0A,0xC3,0x00,0x04,0x03,0x01,0x01,0x00,0x0B,0x03,0x16,0xD7 };
+static const byte GEN2_ATS_UL2[] PROGMEM = { 0x85,0x00,0x00,0xA0,0x0A,0x00,0x0A,0xB0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x18,0x4D };
+static const byte GEN2_ATS_NTAG213[] PROGMEM = { 0x85,0x00,0x00,0xA0,0x00,0x00,0x0A,0xA5,0x00,0x04,0x04,0x02,0x01,0x00,0x0F,0x03,0x79,0x0C };
 
-struct KnownAts { const byte *ats; byte len; };
+struct KnownAts { const byte *ats; byte len; }; // ats in flash
 static const KnownAts GEN2_ATS[] = {
   { GEN2_ATS_MFC4, sizeof(GEN2_ATS_MFC4) }, { GEN2_ATS_MFC7, sizeof(GEN2_ATS_MFC7) },
   { GEN2_ATS_UL, sizeof(GEN2_ATS_UL) }, { GEN2_ATS_UL_EV1A, sizeof(GEN2_ATS_UL_EV1A) },
@@ -1309,7 +1318,7 @@ static void handleSelect() {
       memcpy(ats, rx, n);
       atsLen = n;
       for (const KnownAts &k : GEN2_ATS)
-        if (n >= k.len && memcmp(rx, k.ats, k.len) == 0) gen2 = true;
+        if (n >= k.len && memcmp_P(rx, k.ats, k.len) == 0) gen2 = true;
     }
   }
   if (type2) {
@@ -1354,7 +1363,7 @@ static void handleSelect() {
   byte atqaMsbFirst[2] = { atqa[1], atqa[0] };
   jHex(SP_KEY_ATQA, atqaMsbFirst, 2);
   jHex(SP_KEY_SAK, &uid.sak, 1);
-  jStr(SP_KEY_TYPE, typeName(uid.sak));
+  jStrP(SP_KEY_TYPE, typeName(uid.sak));
   if (hasGetver) jHex(SP_KEY_GETVER, getver, sizeof(getver));
   jArr(SP_KEY_MAGIC);
   for (byte i = 0; i < magicCount; i++) jItem(magic[i]);
@@ -1446,7 +1455,7 @@ static void handleMfcRead() {
   mfrc522.PICC_HaltA();
   jBegin(SP_ST_OK);
   jUid(mfrc522.uid);
-  jStr(SP_KEY_TYPE, tagTypeName());
+  jStrP(SP_KEY_TYPE, tagTypeName());
   jInt(SP_KEY_BLOCK, r.block);
   jHex(SP_KEY_DATA, out, r.count * 16);
   jEnd();
@@ -1468,7 +1477,7 @@ static void handleMfcWProbe() {
   }
   jBegin(SP_ST_OK);
   jUid(mfrc522.uid);
-  jStr(SP_KEY_TYPE, tagTypeName());
+  jStrP(SP_KEY_TYPE, tagTypeName());
   jInt(SP_KEY_BLOCK, r.block);
   jBool(SP_KEY_WRITABLE, st == MFRC522::STATUS_OK);
   jEnd();
@@ -1555,7 +1564,7 @@ static void handleMfcWrite() {
   mfrc522.PICC_HaltA();
   jBegin(SP_ST_OK);
   jUid(mfrc522.uid);
-  jStr(SP_KEY_TYPE, tagTypeName());
+  jStrP(SP_KEY_TYPE, tagTypeName());
   jInt(SP_KEY_BYTES, (int)len);
   jEnd();
 }
@@ -1642,7 +1651,7 @@ static void handleSubscribe() {
   for (;;) {
     JVal ev = {};
     if (!jsonValue(&ev, 1)) break;
-    if (ev.t == JT_STR && strcmp(ev.p, SP_EV_PROGRESS) == 0) progress = true;
+    if (ev.t == JT_STR && strcmp_P(ev.p, SP_EV_PROGRESS) == 0) progress = true;
     jsonSkipSpace();
     if (g_jp >= g_je || *g_jp++ != ',') break;
   }
@@ -1667,7 +1676,7 @@ static bool applyOptions() {
   }
   if (!reqIsNull(RK_ENC)) {
     if (g_req[RK_ENC].t != JT_STR) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid enc (expected a string)")); return false; }
-    if (strcmp(g_req[RK_ENC].p, SP_ENC_HEX) != 0) { sendError(SP_ERR_NOT_SUPPORTED, F("Encoding not supported")); return false; }
+    if (strcmp_P(g_req[RK_ENC].p, SP_ENC_HEX) != 0) { sendError(SP_ERR_NOT_SUPPORTED, F("Encoding not supported")); return false; }
   }
   return true;
 }
@@ -1684,35 +1693,35 @@ static void handleRequest() {
   }
   if (!applyOptions()) return;
 
-  if (strcmp(cmd, SP_CMD_PING) == 0) {
+  if (strcmp_P(cmd, SP_CMD_PING) == 0) {
     jBegin(SP_ST_OK);
     addIdentity();
     jEnd();
-  } else if (strcmp(cmd, SP_CMD_SUBSCRIBE) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_SUBSCRIBE) == 0) {
     handleSubscribe();
-  } else if (strcmp(cmd, SP_CMD_SCAN) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_SCAN) == 0) {
     handleScan();
-  } else if (strcmp(cmd, SP_CMD_NTAG_READ) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_NTAG_READ) == 0) {
     handleNtagRead();
-  } else if (strcmp(cmd, SP_CMD_NTAG_WRITE) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_NTAG_WRITE) == 0) {
     handleNtagWrite();
-  } else if (strcmp(cmd, SP_CMD_NTAG_PROTECT) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_NTAG_PROTECT) == 0) {
     handleNtagProtect();
-  } else if (strcmp(cmd, SP_CMD_NTAG_UNPROTECT) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_NTAG_UNPROTECT) == 0) {
     handleNtagUnprotect();
-  } else if (strcmp(cmd, SP_CMD_NTAG_LOCK) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_NTAG_LOCK) == 0) {
     handleNtagLock();
-  } else if (strcmp(cmd, SP_CMD_SELECT) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_SELECT) == 0) {
     handleSelect();
-  } else if (strcmp(cmd, SP_CMD_MFC_READ) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_MFC_READ) == 0) {
     handleMfcRead();
-  } else if (strcmp(cmd, SP_CMD_MFC_WRITE) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_MFC_WRITE) == 0) {
     handleMfcWrite();
-  } else if (strcmp(cmd, SP_CMD_RAW) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_RAW) == 0) {
     handleRaw();
-  } else if (strcmp(cmd, SP_CMD_FIELD) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_FIELD) == 0) {
     handleField();
-  } else if (strcmp(cmd, SP_CMD_MFC_WPROBE) == 0) {
+  } else if (strcmp_P(cmd, SP_CMD_MFC_WPROBE) == 0) {
     handleMfcWProbe();
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));

@@ -2,46 +2,38 @@
 
 OmniSpool talks to every RFID reader over the same serial JSON
 protocol ([PROTOCOL.md](PROTOCOL.md)). The Qt app is **platform-independent**
-— it only knows COM ports and JSON. The firmware comes in two classes:
+— it only knows COM ports and JSON. One sketch serves every board:
 
 ```
 firmware/
 ├── PROTOCOL.md                          Protocol specification (binding)
 ├── libraries/OmniSpoolProtocol/         Shared constants (SP_CMD_/SP_ST_/SP_KEY_)
 │   └── src/OmniSpoolProtocol.h
-├── OmniSpool/                           full firmware, 32-bit boards
-│   └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350
-└── OmniSpoolLite/                       ← reduced firmware, 8-bit boards (Arduino Uno/Nano)
+└── OmniSpool/                           the firmware
+    └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350
 ```
 
-- **OmniSpool** runs on 32-bit boards. Since firmware 19 it keeps one
-  301-byte line buffer per serial port, which holds the request and then
-  the tag data of the reply; the app derives the Bambu keys and splits long
-  commands. Each platform is an `#if` block at the top of the sketch.
-- **OmniSpoolLite** (planned) is a separate sketch for boards with about
-  2 KB of RAM: fewer commands, no Bambu functions, shorter lines. Code both
-  sketches need moves into a library under `libraries/` once it is written.
+- Since firmware 19 it keeps one 301-byte line buffer per serial port,
+  which holds the request and then the tag data of the reply; the app
+  derives the Bambu keys and splits long commands. Each platform is an
+  `#if` block at the top of the sketch.
+- Since firmware 22 the protocol names and the firmware's tables sit in
+  flash (`PROGMEM`, `SP_PROGMEM` in the header).
 
 ## Adding a new platform (checklist)
 
-1. **Pick the class**: a 32-bit board gets an `#elif` block in
+1. **Pin block**: every board gets an `#elif` block in
    `OmniSpool/OmniSpool.ino` (`SS_PIN`, `RST_PIN`, `UART_PORT`) and its name
-   in `mcuName()`; an 8-bit board goes to `OmniSpoolLite/` (folder name =
-   sketch name, Arduino rule).
+   in `mcuName()`.
 2. **Platform notes**:
    - ESP32 family (experimental, not tested on hardware): pins and serial
      ports per chip are set with `#if` at the top of the sketch.
    - RP2040/RP2350 (Pico, experimental, not tested on hardware):
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - AVR: firmware 21 compiled with a test pin block (2026-12-12, size
-     only, not run): Uno/Nano (ATmega328P) 1918 of 2048 bytes global RAM,
-     too little left for the stack; Leonardo (ATmega32U4) 1883 of 2560
-     bytes with 99 % of the flash (28388 of 28672 bytes); Mega 2560 1918
-     of 8192 bytes; Nano Every (ATmega4809) 802 of 6144 bytes (firmware
-     20: 1907, 1870 with 28174 flash, 1907, 795). On the classic AVR the string
-     constants (1216 bytes `.data` on the Uno) still sit in RAM. Whether
-     8-bit boards get the same sketch or `OmniSpoolLite` is decided later.
+   - AVR (planned): firmware 22 built with a test pin block, size only:
+     global RAM Uno/Nano 948 of 2048 bytes, Leonardo 911 of 2560 (134
+     bytes of flash left), Mega 948 of 8192, Nano Every 802 of 6144.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
@@ -90,7 +82,9 @@ firmware/
 
 ## Rules for all platforms
 
-- Commands/status values/keys **only** from `OmniSpoolProtocol.h`.
+- Commands/status values/keys **only** from `OmniSpoolProtocol.h`. They
+  are in flash (`SP_PROGMEM`): write them with `jStrP()`/`jItem()` and
+  compare with `strcmp_P()`, never with the RAM functions.
 - Error behavior: always `status=error` with an English message — the app
   displays it verbatim — and a `code` from `SP_ERR_*`.
 - Replies echo `cmd` and `id` of the request; events only after
