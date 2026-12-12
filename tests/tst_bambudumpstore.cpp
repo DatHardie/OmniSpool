@@ -41,6 +41,8 @@ private slots:
     void brokenScanIndexIgnored();
     void scanInCollectionListedOnce();
     void noScanFolderNoSave();
+    void sameClone_data();
+    void sameClone();
 
 private:
     static QJsonArray blocks(const char *material, const char *name, const char *rgba,
@@ -533,6 +535,42 @@ void TestBambuDumpStore::noScanFolderNoSave()
     QVERIFY(!QFile::exists(QDir(m_dir).filePath(u"C0FFEE01.json"_s)));
     QVERIFY(store.readDump(u"U1"_s).isValid());
     QVERIFY(!store.readDump(u"C0FFEE01"_s).isValid());
+}
+
+void TestBambuDumpStore::sameClone_data()
+{
+    QTest::addColumn<QString>("uid");
+    QTest::addColumn<int>("offset"); // changed byte, -1 none
+    QTest::addColumn<int>("size");   // data size of the copy
+    QTest::addColumn<bool>("same");
+    QTest::newRow("identical") << u"C0FFEE01"_s << -1 << 1024 << true;
+    QTest::newRow("uid lower case") << u"c0ffee01"_s << -1 << 1024 << true;
+    QTest::newRow("other uid") << u"C0FFEE02"_s << -1 << 1024 << false;
+    QTest::newRow("data block") << u"C0FFEE01"_s << 16 * 5 + 3 << 1024 << false;
+    QTest::newRow("block 0") << u"C0FFEE01"_s << 4 << 1024 << false;
+    QTest::newRow("trailer key A") << u"C0FFEE01"_s << 16 * 7 << 1024 << true;
+    QTest::newRow("trailer key B") << u"C0FFEE01"_s << 16 * 7 + 12 << 1024 << true;
+    QTest::newRow("access bits") << u"C0FFEE01"_s << 16 * 7 + 6 << 1024 << false;
+    QTest::newRow("GPB") << u"C0FFEE01"_s << 16 * 7 + 9 << 1024 << false;
+    QTest::newRow("shorter") << u"C0FFEE01"_s << -1 << 1008 << false;
+}
+
+void TestBambuDumpStore::sameClone()
+{
+    QFETCH(QString, uid);
+    QFETCH(int, offset);
+    QFETCH(int, size);
+    QFETCH(bool, same);
+    BambuDump a;
+    a.uid = u"C0FFEE01"_s;
+    a.data = QByteArray(1024, char(0x11));
+    BambuDump b = a;
+    b.uid = uid;
+    if (offset >= 0)
+        b.data[offset] = char(0x22);
+    b.data.truncate(size);
+    QCOMPARE(BambuDump::sameClone(a, b), same);
+    QCOMPARE(BambuDump::sameClone(b, a), same);
 }
 
 QTEST_GUILESS_MAIN(TestBambuDumpStore)

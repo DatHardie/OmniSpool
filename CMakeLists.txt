@@ -30,9 +30,10 @@ if(OMNISPOOL_WITH_SODIUM)
     endif()
 endif()
 
-# Kern und Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
-qt_add_library(omnispool_lib STATIC
+# Kern ohne Widgets: GUI, CLI und Tests nutzen ihn
+qt_add_library(omnispool_core STATIC
     src/core/bambudumpstore.cpp src/core/bambudumpstore.h
+    src/core/bamburead.cpp src/core/bamburead.h
     src/core/commandsequence.cpp src/core/commandsequence.h
     src/core/exportcrypto.cpp src/core/exportcrypto.h
     src/core/filamentcolors.cpp src/core/filamentcolors.h
@@ -48,18 +49,26 @@ qt_add_library(omnispool_lib STATIC
     src/core/taganalysis.cpp src/core/taganalysis.h
     src/core/taganalyzer.cpp src/core/taganalyzer.h
     src/core/tagreset.cpp src/core/tagreset.h
+    src/core/tagreport.cpp src/core/tagreport.h
     src/core/writecheck.cpp src/core/writecheck.h
+    src/core/writegate.cpp src/core/writegate.h
+    src/core/frontend.h
     src/core/ndef.cpp src/core/ndef.h
     src/core/ntag.cpp src/core/ntag.h
     src/core/openspool.cpp src/core/openspool.h
+    src/core/openspoolread.cpp src/core/openspoolread.h
     src/core/passwordstore.cpp src/core/passwordstore.h
     src/core/protocol.h
     src/core/processtracker.cpp src/core/processtracker.h
     src/core/readerconnection.cpp src/core/readerconnection.h
+    src/core/readeraction.cpp src/core/readeraction.h
     src/core/readerinfo.cpp src/core/readerinfo.h
     src/core/secretbackend.cpp src/core/secretbackend.h
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
     src/core/tagidentity.cpp src/core/tagidentity.h
+)
+# Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
+qt_add_library(omnispool_lib STATIC
     src/ui/bambutab.cpp src/ui/bambutab.h
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
     src/ui/filamentchecks.cpp src/ui/filamentchecks.h
@@ -72,36 +81,37 @@ qt_add_library(omnispool_lib STATIC
     src/ui/readerpanel.cpp src/ui/readerpanel.h
     src/ui/spoolmantab.cpp src/ui/spoolmantab.h
     src/ui/uihelpers.cpp src/ui/uihelpers.h
-    src/ui/writegate.cpp src/ui/writegate.h
+    src/ui/dialogasker.cpp src/ui/dialogasker.h
     src/mainwindow.cpp src/mainwindow.h
 )
-target_include_directories(omnispool_lib PUBLIC
+target_include_directories(omnispool_core PUBLIC
     src
     firmware/libraries/OmniSpoolProtocol/src
 )
-target_compile_definitions(omnispool_lib PUBLIC QT_NO_CAST_FROM_ASCII)
-target_link_libraries(omnispool_lib PUBLIC
+target_compile_definitions(omnispool_core PUBLIC QT_NO_CAST_FROM_ASCII)
+# Gui nur fuer QColor (filamentcolors)
+target_link_libraries(omnispool_core PUBLIC
     Qt6::Core
     Qt6::Gui
-    Qt6::Widgets
     Qt6::Network
     Qt6::SerialPort
 )
+target_link_libraries(omnispool_lib PUBLIC omnispool_core Qt6::Widgets)
 if(Qt6Keychain_FOUND)
-    target_link_libraries(omnispool_lib PUBLIC ${QTKEYCHAIN_LIBRARIES})
-    target_compile_definitions(omnispool_lib PUBLIC OMNISPOOL_HAVE_KEYCHAIN)
+    target_link_libraries(omnispool_core PUBLIC ${QTKEYCHAIN_LIBRARIES})
+    target_compile_definitions(omnispool_core PUBLIC OMNISPOOL_HAVE_KEYCHAIN)
     message(STATUS "OmniSpool: QtKeychain ${Qt6Keychain_VERSION} - passwords in the system store")
 else()
     message(STATUS "OmniSpool: no QtKeychain - NTAG passwords only for the running session")
 endif()
 if(SODIUM_FOUND)
-    target_link_libraries(omnispool_lib PUBLIC PkgConfig::SODIUM)
-    target_compile_definitions(omnispool_lib PUBLIC OMNISPOOL_HAVE_SODIUM)
+    target_link_libraries(omnispool_core PUBLIC PkgConfig::SODIUM)
+    target_compile_definitions(omnispool_core PUBLIC OMNISPOOL_HAVE_SODIUM)
     message(STATUS "OmniSpool: libsodium ${SODIUM_VERSION} - encrypted password export")
 elseif(SODIUM_INCLUDE_DIR AND SODIUM_LIBRARY)
-    target_include_directories(omnispool_lib PUBLIC ${SODIUM_INCLUDE_DIR})
-    target_link_libraries(omnispool_lib PUBLIC ${SODIUM_LIBRARY})
-    target_compile_definitions(omnispool_lib PUBLIC OMNISPOOL_HAVE_SODIUM)
+    target_include_directories(omnispool_core PUBLIC ${SODIUM_INCLUDE_DIR})
+    target_link_libraries(omnispool_core PUBLIC ${SODIUM_LIBRARY})
+    target_compile_definitions(omnispool_core PUBLIC OMNISPOOL_HAVE_SODIUM)
     message(STATUS "OmniSpool: libsodium ${SODIUM_LIBRARY} - encrypted password export")
 else()
     message(STATUS "OmniSpool: no libsodium - password export disabled")
@@ -116,9 +126,16 @@ set_target_properties(OmniSpool PROPERTIES
     MACOSX_BUNDLE ON
 )
 
+# Kommandozeile: nur der Kern, keine Widgets (docs/CLI.md)
+qt_add_library(omnispool_cli STATIC src/cli/cli.cpp src/cli/cli.h)
+target_link_libraries(omnispool_cli PUBLIC omnispool_core)
+qt_add_executable(omnispool-cli src/cli/main.cpp)
+target_link_libraries(omnispool-cli PRIVATE omnispool_cli)
+target_compile_definitions(omnispool-cli PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}")
+
 # Uebersetzungen: translations/OmniSpool_de.ts (+ _en.ts fuer Pluralformen)
-qt_add_translations(TARGETS OmniSpool
-    SOURCE_TARGETS OmniSpool omnispool_lib
+qt_add_translations(TARGETS OmniSpool omnispool-cli
+    SOURCE_TARGETS OmniSpool omnispool_lib omnispool_core omnispool_cli omnispool-cli
     TS_FILE_DIR translations
     LUPDATE_OPTIONS -no-obsolete
 )

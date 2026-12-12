@@ -30,6 +30,8 @@ struct BambuDump
 
     static BambuDump fromJsonBlocks(const QString &uid, const QJsonArray &blocks);
     static QList<QByteArray> deriveKeysA(const QByteArray &uid);
+    // Trailers: compare access bits, keys read 00
+    static bool sameClone(const BambuDump &a, const BambuDump &b);
 };
 
 // Dump-Ordner mit index.json (Format siehe tools/parsers/bambu.py)

@@ -1,11 +1,10 @@
 #include "writegate.h"
 
-#include "core/protocol.h"
-#include "core/readerconnection.h"
-#include "core/taganalyzer.h"
-#include "core/tagidentity.h"
-#include "core/tagreset.h"
-#include "uihelpers.h"
+#include "protocol.h"
+#include "readerconnection.h"
+#include "taganalyzer.h"
+#include "tagidentity.h"
+#include "tagreset.h"
 
 WriteGate::WriteGate(ReaderConnection *connection, PasswordStore *passwords, QObject *parent)
     : QObject(parent)
@@ -85,7 +84,8 @@ void WriteGate::onFinished(bool ok, const QString &error)
         const tagreset::Plan plan = tagreset::plan(report);
         emit logMessage(tagreset::brief(report, plan));
         // Reset only where it can work
-        emit logLink(plan.possible() ? ui::resetHint(report.identity.uid) : ui::analysisHint());
+        emit hint(plan.possible() ? Hint{Hint::Kind::Reset, report.identity.uid}
+                                  : Hint{Hint::Kind::Analyse, {}});
         return;
     }
     //: %1 = UID, %2 = chip, %3 = content

@@ -75,6 +75,21 @@ bool BambuDump::isValid() const
 }
 
 // HKDF-SHA256 (RFC 5869) as RFID Tag Guide deriveKeys.py
+bool BambuDump::sameClone(const BambuDump &a, const BambuDump &b)
+{
+    if (a.uid.compare(b.uid, Qt::CaseInsensitive) != 0 || a.data.size() != b.data.size())
+        return false;
+    for (int blk = 0; blk < BlockCount; ++blk) {
+        const qsizetype at = qsizetype(blk) * BlockSize;
+        const bool trailer = blk % 4 == 3;
+        const qsizetype from = trailer ? at + 6 : at;
+        const qsizetype len = trailer ? 4 : BlockSize;
+        if (a.data.mid(from, len) != b.data.mid(from, len))
+            return false;
+    }
+    return true;
+}
+
 QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
 {
     static const unsigned char master[16] = {0x9a, 0x75, 0x9c, 0xf2, 0xc4, 0xf7, 0xca, 0xff,

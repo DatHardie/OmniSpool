@@ -184,10 +184,33 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Command-line interface** (level 1, 2026-12-12): `omnispool-cli` with the
+  read-only commands `version`, `capabilities`, `ports`, `info`, `tag info`,
+  `tag analyse`, `tag scan`, `ntag details`, `openspool read`, `bambu read`
+  and `bambu keys`, text or JSON output, fixed exit codes and a compatibility
+  rule like the protocol's ([docs/CLI.md](docs/CLI.md)). The reading flows,
+  `WriteGate` and the questions before risky steps moved into the core
+  library (`omnispool_core`, no Qt Widgets), which app and CLI share; the
+  app asks through `DialogAsker` with unchanged dialogs. Tested on the
+  NodeMCU (2026-12-12, one Gen 2/CUID card): every CLI command with MIFARE
+  Classic, and the app's flows again after the move (read, write, password,
+  reset, Bambu clone and read, refusals); NTAG only simulated.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
-## 1. Every suitable tag in every mode: what is left
+## 1. Command-line interface: what is left
+
+- **Write commands**: OpenSpool write and unprotect, Bambu clone, reset,
+  Spoolman link, firmware flash, passwords and the raw console, each through
+  a core flow with `WriteGate` and its questions (`--confirm <id>`; permanent
+  steps only with their own question). Passwords never as an argument.
+- **GUI tests** (planned): state of every control per connection and
+  firmware, every dialog answered with yes and no, keyboard use, both
+  languages with screenshots.
+- Later, on demand: a JSON mode over stdin/stdout with a lasting
+  connection for front ends in other languages.
+
+## 2. Every suitable tag in every mode: what is left
 
 Goal: a mode accepts every tag that technically meets its requirements.
 Every other tag gets a clear error that names the tag and what the mode
@@ -203,27 +226,27 @@ needs, instead of a generic failure.
 - **Bambu Lab clone onto Gen 3 (APDU commands) and GDM cards** (magic
   authentication); today refused with a message.
 
-## 2. English code comments
+## 3. English code comments
 
 All comments in `src/`, `tests/`, `firmware/`, `tools/` and the CMake files
 are translated to English (new code is already written with English
 comments, see CONTRIBUTING.md). No functional changes in the same change.
 
-## 3. Configurable firmware and flashing
+## 4. Configurable firmware and flashing
 
 - One prebuilt firmware per microcontroller with all reader drivers; reader
   type and pins are stored on the device and set by the app.
 - Firmware and app built by a GitHub Action (today the local build ships
   esptool and the firmware, see Done).
 
-## 4. More diagnostics
+## 5. More diagnostics
 
 Key test, saving and comparing dumps, antenna and range test, reader chip
 version and self-test. Reset of GDM and Gen 3 cards. Reading original
 FM11RF08S tags through their backdoor key (authentication command 64h,
 Proxmark3 `mf_backdoor_dump.py`) needs a test whether the RC522 can send it.
 
-## 5. More reader platforms
+## 6. More reader platforms
 
 The firmware has two classes with a shared protocol library: one sketch for
 all 32-bit boards and a reduced one for 8-bit boards
@@ -241,13 +264,13 @@ all 32-bit boards and a reduced one for 8-bit boards
   limits (e.g. for magic card commands) do not apply to them.
 - A ping-based smoke test that works on every platform.
 
-## 6. OpenPrintTag
+## 7. OpenPrintTag
 
 Read and write [OpenPrintTag](https://openprinttag.org) tags (ISO/IEC 15693,
 NFC-V) once a PN5180 or PN7150 reader is supported (commands `i15inv` and
 `i15xfer`, reserved in protocol 3).
 
-## 7. Builds and releases for all platforms
+## 8. Builds and releases for all platforms
 
 Continuous integration that builds and tests the app on Windows, Linux and
 macOS, each on x86_64 and ARM64 where runners exist, and publishes release
@@ -260,12 +283,12 @@ run the full suite, including the optional tests (real readers, every tag
 type, write endurance of test cards). The tests also look for gaps in the
 reader protocol and the program's interfaces.
 
-## 8. More connectors
+## 9. More connectors
 
 Filament database and Bambu dump updates from within the app, write-back to
 Spoolman, a connector framework for further targets (e.g. Home Assistant).
 
-## 9. Touch display and hardware buttons
+## 10. Touch display and hardware buttons
 
 A touch profile of the app for small displays next to the printer, and
 optional hardware buttons on the reader ("Write", "Read", "Next preset")

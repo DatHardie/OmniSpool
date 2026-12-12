@@ -2,6 +2,7 @@
 #define DIAGNOSTICSTAB_H
 
 #include "core/tagreset.h"
+#include "dialogasker.h"
 
 #include <QJsonObject>
 #include <QWidget>
@@ -50,13 +51,14 @@ private:
     bool readyForLink();
     bool startAnalysis(bool forReset);
     void onAnalysisFinished(bool ok, const QString &error);
-    bool confirmReset(const tagreset::Plan &plan);
+    Question resetQuestion(const tagreset::Plan &plan) const;
     void onResetFinished(bool ok, const QString &error);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void showScan(const QJsonObject &response);
     void showNtag(const QJsonObject &response);
     void showTagInfo(const QJsonObject &response);
 
+    DialogAsker m_asker{this};
     ReaderConnection *m_connection;
     QTabWidget *m_pages;
     QPushButton *m_tagInfo;

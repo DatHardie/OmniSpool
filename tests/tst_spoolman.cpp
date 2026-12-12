@@ -238,6 +238,7 @@ private slots:
     void tabMoveAfterConflict();
     void tabMoveDeclined();
     void tabUnlink();
+    void tabUnlinkDeclined();
     void tabFindSpool();
     void tabFindFilament();
     void tabFindNothing();
@@ -1416,6 +1417,20 @@ void TestSpoolman::tabUnlink()
                                               "GET /api/v1/spool"_ba}));
     QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 unlinked from spool 5."_s));
     QTRY_COMPARE(table->rowCount(), 0);
+}
+
+void TestSpoolman::tabUnlinkDeclined()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
+    answerNextDialog(QMessageBox::No);
+    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
+    // Give a wrong DELETE time to show up
+    QTest::qWait(300);
+    QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/spool"_ba});
+    QVERIFY(!QApplication::activeModalWidget());
 }
 
 void TestSpoolman::tabFindSpool()

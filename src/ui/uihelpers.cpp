@@ -158,4 +158,9 @@ LogLink analysisHint()
                   target(LinkAnalyse));
 }
 
+LogLink linkFor(const Hint &hint)
+{
+    return hint.kind == Hint::Kind::Reset ? resetHint(hint.uid) : analysisHint();
+}
+
 } // namespace ui

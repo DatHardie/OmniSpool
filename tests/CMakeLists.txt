@@ -38,6 +38,9 @@ foreach(test tst_mainwindow tst_firmwareflasher)
     add_dependencies(${test} fake_esptool)
 endforeach()
 omnispool_add_test(tst_translations)
+omnispool_add_test(tst_dialogasker)
+omnispool_add_test(tst_cli)
+target_link_libraries(tst_cli PRIVATE omnispool_cli)
 add_dependencies(tst_translations release_translations)
 
 # README screenshots: needs data/ next to the program

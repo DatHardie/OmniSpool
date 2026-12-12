@@ -1,0 +1,41 @@
+#ifndef TAGREPORT_H
+#define TAGREPORT_H
+
+#include "bambudumpstore.h"
+#include "ntag.h"
+#include "openspool.h"
+#include "readerinfo.h"
+#include "taganalysis.h"
+#include "tagidentity.h"
+
+#include <QJsonObject>
+#include <QStringList>
+
+// Text and JSON output shared by GUI and CLI
+namespace tagreport {
+
+// Tag info: chip, magic features, modes
+QStringList tagInfoLines(const tagid::Identity &identity);
+QJsonObject identityJson(const tagid::Identity &identity);
+QJsonObject tagInfoJson(const tagid::Identity &identity);
+
+// Sector scan reply of the firmware
+QStringList scanLines(const QJsonObject &response);
+int scanWritable(const QJsonObject &response);
+QJsonObject scanJson(const QJsonObject &response);
+
+// NTAG memory, configuration and NDEF records
+QStringList ntagLines(const ntag::TagInfo &tag);
+QJsonObject ntagJson(const ntag::TagInfo &tag);
+
+QJsonObject readerJson(const ReaderInfo &info);
+QJsonObject analysisJson(const taganalysis::Report &report);
+QJsonObject openSpoolJson(const OpenSpoolData &data);
+QJsonObject bambuJson(const BambuDump &dump);
+
+// Bambu keys A of a UID, one per sector
+QStringList bambuKeyLines(const QString &uid, const QStringList &keys);
+
+} // namespace tagreport
+
+#endif // TAGREPORT_H

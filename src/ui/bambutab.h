@@ -3,6 +3,7 @@
 
 #include "core/bambudumpstore.h"
 #include "core/tagidentity.h"
+#include "dialogasker.h"
 #include "uihelpers.h"
 
 #include <QWidget>
@@ -12,6 +13,7 @@ class QComboBox;
 class QLabel;
 class QPushButton;
 class ReaderConnection;
+class BambuRead;
 class WriteGate;
 
 // Original-Bambu-Tags lesen und als Vollklon schreiben
@@ -37,8 +39,11 @@ private:
     void updateDatabaseInfo();
     void showDump();
     void readTag();
+    void onReadFinished(bool ok, const QString &error);
     void writeClone();
     void writeCuid(const QString &targetUid);
+    // Asks; logs "Cancelled." on no
+    void confirm(const Question &question, std::function<void()> next);
     void onSelected(const QJsonObject &response);
     void onVerified(const QJsonObject &response);
     void onSequenceFinished(bool ok, const QString &error);
@@ -60,8 +65,10 @@ private:
     QPushButton *m_amsCheck;
     CommandSequence *m_sequence;
     WriteGate *m_gate;
+    BambuRead *m_reader;
     tagid::ClonePath m_path = tagid::ClonePath::None;
     bool m_sealing = false;
+    DialogAsker m_asker{this};
 };
 
 #endif // BAMBUTAB_H

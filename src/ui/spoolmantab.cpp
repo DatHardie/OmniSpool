@@ -13,7 +13,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
-#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QSettings>
@@ -232,21 +231,26 @@ void SpoolmanTab::run(std::function<void()> request)
 
 void SpoolmanTab::askPlainHttp(const QString &server, std::function<void()> request)
 {
-    if (QMessageBox::warning(this, tr("Unencrypted connection"),
-                             tr("%1 uses http:// without encryption. The user name and "
-                                "password can be read on the way to the server.\n\n"
-                                "Send them anyway? An https:// address (e.g. through a "
-                                "reverse proxy) avoids this.")
-                                 .arg(server),
-                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        != QMessageBox::Yes) {
-        setNetBusy(false);
-        emit logMessage(tr("Nothing sent: the password goes over http:// only after you "
-                           "confirm the warning."));
-        return;
-    }
-    m_plainHttpAllowed.append(server);
-    withCredentials(std::move(request));
+    QPointer<SpoolmanTab> self(this);
+    m_asker.ask({u"plain-http"_s, Question::Kind::Warning, tr("Unencrypted connection"),
+                 tr("%1 uses http:// without encryption. The user name and "
+                    "password can be read on the way to the server.\n\n"
+                    "Send them anyway? An https:// address (e.g. through a "
+                    "reverse proxy) avoids this.")
+                     .arg(server),
+                 {}, {}},
+                [self, server, request](bool yes) {
+                    if (!self)
+                        return;
+                    if (!yes) {
+                        self->setNetBusy(false);
+                        emit self->logMessage(tr("Nothing sent: the password goes over http:// "
+                                                 "only after you confirm the warning."));
+                        return;
+                    }
+                    self->m_plainHttpAllowed.append(server);
+                    self->withCredentials(request);
+                });
 }
 
 void SpoolmanTab::withCredentials(std::function<void()> next)
@@ -473,14 +477,20 @@ void SpoolmanTab::offerMove(const SpoolmanClient::Holder &holder, int spoolId,
 {
     const QString source = holder.spoolId > 0 ? tr("spool %1").arg(holder.spoolId)
                                               : tr("filament %1").arg(holder.filamentId);
-    if (QMessageBox::question(this, tr("Move tag"),
-                              tr("Tag %1 is linked to %2. Unlink it there and link it to "
-                                 "spool %3?")
-                                  .arg(uid, source, QString::number(spoolId)),
-                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        != QMessageBox::Yes) {
-        return;
-    }
+    QPointer<SpoolmanTab> guard(this);
+    m_asker.ask({u"spoolman-move"_s, Question::Kind::Question, tr("Move tag"),
+                 tr("Tag %1 is linked to %2. Unlink it there and link it to "
+                    "spool %3?")
+                     .arg(uid, source, QString::number(spoolId)),
+                 {}, {}},
+                [guard, holder, spoolId, uid](bool yes) {
+                    if (guard && yes)
+                        guard->moveTag(holder, spoolId, uid);
+                });
+}
+
+void SpoolmanTab::moveTag(const SpoolmanClient::Holder &holder, int spoolId, const QString &uid)
+{
     run([this, holder, spoolId, uid] {
         QPointer<SpoolmanTab> self(this);
         m_client->moveTag(holder, spoolId, uid, {},
@@ -510,15 +520,20 @@ void SpoolmanTab::unlinkTag()
         emit logMessage(tr("Spool %1 has no linked tag.").arg(spool.id));
         return;
     }
-    if (QMessageBox::question(this, tr("Unlink tag"),
-                              tr("Unlink %n tag(s) from spool %1?", nullptr,
-                                 int(spool.tags.size()))
-                                      .arg(spool.id)
-                                  + u"\n\n"_s + spool.tags.join(u'\n'),
-                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        != QMessageBox::Yes) {
-        return;
-    }
+    QPointer<SpoolmanTab> guard(this);
+    m_asker.ask({u"spoolman-unlink"_s, Question::Kind::Question, tr("Unlink tag"),
+                 tr("Unlink %n tag(s) from spool %1?", nullptr, int(spool.tags.size()))
+                         .arg(spool.id)
+                     + u"\n\n"_s + spool.tags.join(u'\n'),
+                 {}, {}},
+                [guard, spool](bool yes) {
+                    if (guard && yes)
+                        guard->unlinkSpool(spool);
+                });
+}
+
+void SpoolmanTab::unlinkSpool(const SpoolmanSpool &spool)
+{
     run([this, spool] {
         QPointer<SpoolmanTab> self(this);
         m_client->unlinkTags(spool.id, spool.tags, [self](const SpoolmanClient::Result &r) {

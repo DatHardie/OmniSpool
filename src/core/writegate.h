@@ -1,8 +1,8 @@
 #ifndef WRITEGATE_H
 #define WRITEGATE_H
 
-#include "core/taganalysis.h"
-#include "uihelpers.h"
+#include "frontend.h"
+#include "taganalysis.h"
 
 #include <QObject>
 #include <QStringList>
@@ -34,7 +34,7 @@ public:
 
 signals:
     void logMessage(const QString &text);
-    void logLink(const ui::LogLink &link);
+    void hint(const Hint &hint);
 
 private:
     void onFinished(bool ok, const QString &error);

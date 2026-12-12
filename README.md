@@ -20,6 +20,7 @@ with an RC522 module; ESP32 chips are experimental).
 - [Hardware](#hardware)
 - [Getting started](#getting-started)
 - [Using OmniSpool](#using-omnispool)
+- [Command line](#command-line)
 - [Building](#building)
 - [Tests](#tests)
 - [Data sources](#data-sources)
@@ -636,6 +637,21 @@ genuine dumps stay valid.
   **Raw console** sends protocol lines by hand
   ([firmware/PROTOCOL.md](firmware/PROTOCOL.md)).
 
+## Command line
+
+`omnispool-cli` runs the reading flows of the app without the window, e.g.
+for scripts or another front end. It shares the core, settings and data
+with the app and prints text or, with `--json`, one JSON object:
+
+```bash
+omnispool-cli ports
+omnispool-cli --port /dev/ttyUSB0 tag info
+omnispool-cli --port /dev/ttyUSB0 --json openspool read
+```
+
+Commands, JSON keys, exit codes and the compatibility rule:
+[docs/CLI.md](docs/CLI.md). Write commands are planned.
+
 ## Building
 
 Requirements: CMake 3.16 or newer and Qt 6.7 or newer (Core, Gui, Widgets,
@@ -672,7 +688,8 @@ with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
 generators **not tested**.
 
 The build copies `data/` next to the program on every build (tested with
-Ninja, Unix Makefiles and Ninja Multi-Config). On Windows, run
+Ninja, Unix Makefiles and Ninja Multi-Config). The build also creates
+`omnispool-cli` next to the program; it links no Qt Widgets. On Windows, run
 `windeployqt build\OmniSpool.exe` once so the Qt DLLs are found.
 
 Platforms: OmniSpool targets Windows, Linux and macOS, including ARM. This
@@ -694,7 +711,9 @@ untouched; ctest sets `OMNISPOOL_BAMBU_SCANS_DIR` for every test. Flashing runs 
 and never opens a port; UF2 files go to a folder in place of the boot loader
 drive (`OMNISPOOL_UF2_DRIVES`, honored by the program too). The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and
-`tst_spoolman` a Spoolman server. Two programs run only on request:
+`tst_spoolman` a Spoolman server. `tst_cli` runs every command of
+`omnispool-cli` against a simulated reader and checks that the promised
+commands, options and JSON keys are still there. Two programs run only on request:
 
 ```bash
 OMNISPOOL_TEST_KEYCHAIN=1 build/tests/tst_keychain
@@ -754,8 +773,14 @@ OmniSpool/
 ├── src/
 │   ├── main.cpp                Application setup, translator
 │   ├── mainwindow.*            Sidebar, tabs, log, menus
-│   ├── core/                   No widgets
+│   ├── cli/                    omnispool-cli (docs/CLI.md)
+│   ├── core/                   No widgets; shared by app and CLI
 │   │   ├── readerconnection.*  Line-based JSON protocol, any QIODevice
+│   │   ├── readeraction.*      One reader command, exactly one result
+│   │   ├── frontend.h          Questions and hints from flows to GUI or CLI
+│   │   ├── writegate.*, writecheck.*  Check before every write
+│   │   ├── openspoolread.*, bamburead.*  Reading flows
+│   │   ├── tagreport.*         Text and JSON output of tag data
 │   │   ├── protocol.h          Access to the shared protocol constants
 │   │   ├── ndef.*, ntag.*      NDEF messages, NTAG memory layout
 │   │   ├── mfc.*, mfcndefjob.* MIFARE Classic access bits, MAD, NDEF
@@ -777,6 +802,7 @@ OmniSpool/
 │   └── ui/                     One class per sidebar, tab and dialog
 ├── translations/               OmniSpool_de.ts (+ _en.ts for plurals)
 ├── tests/                      Qt Test programs (ctest), screenshots
+├── docs/CLI.md                 Command line (binding interface)
 ├── docs/screenshots/           Rendered by tst_screenshots
 ├── docs/research/              Research notes for design decisions (with sources)
 ├── firmware/

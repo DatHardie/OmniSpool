@@ -51,8 +51,9 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   - all user-visible texts in English inside `tr()` (free functions:
     `QCoreApplication::translate()`), `QT_NO_CAST_FROM_ASCII` stays on,
     string literals as `u"..."_s` / `"..."_L1`;
-  - `src/core/` contains no widgets; one class per tab, panel or dialog in
-    `src/ui/`;
+  - `src/core/` contains no widgets (`omnispool_core` links no Qt Widgets);
+    one class per tab, panel or dialog in `src/ui/`; flows live in the core
+    so that the app and `omnispool-cli` share them;
   - asynchronous callbacks guard their objects (`QPointer`).
 - **Protocol**: all command, status and key names come from
   `firmware/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`. Change
@@ -102,6 +103,14 @@ Required for every mode that writes tags, now and in the future:
   reason to refuse; the write flow asks for it.
 - When writing still fails (write error), log a short reason and emit
   `logLink(ui::resetHint(uid))`, the clickable hint. Not for "no tag".
+- Commands, options, JSON keys, codes and question IDs of `omnispool-cli`
+  change only compatibly ([docs/CLI.md](docs/CLI.md#compatibility-rule));
+  add every new one to `tst_cli`.
+- Ask before risky steps through an `Asker` (`src/core/frontend.h`) with a
+  stable question ID (e.g. `magic-cuid`), not with a `QMessageBox` in the
+  flow; the GUI shows the question with `DialogAsker`. Core classes report
+  follow-up hints as `Hint`; tabs turn them into log links with
+  `ui::linkFor()`.
 - Report steps of long processes to `ReaderConnection::processes()` so the
   status bar shows them.
 - Bind every button that sends reader commands with `ui::needsReader()`:

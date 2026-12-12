@@ -1,12 +1,13 @@
 #include "bambutab.h"
 
+#include "core/bamburead.h"
 #include "core/commandsequence.h"
 #include "core/magicclone.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/writecheck.h"
+#include "core/writegate.h"
 #include "uihelpers.h"
-#include "writegate.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -26,7 +27,6 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-const auto ActionRead = "bambu_read"_L1;
 const auto ActionClone = "bambu_clone"_L1;
 const auto ActionSelect = "bambu_select"_L1;
 const auto ActionVerify = "bambu_verify"_L1;
@@ -60,21 +60,6 @@ QString swatchHtml(const QColor &color, int size)
     return u"<img src=\"data:image/png;base64,%1\">"_s.arg(QString::fromLatin1(png.toBase64()));
 }
 
-// Trailers: compare access bits, keys read 00
-bool sameClone(const BambuDump &a, const BambuDump &b)
-{
-    if (a.uid.compare(b.uid, Qt::CaseInsensitive) != 0 || a.data.size() != b.data.size())
-        return false;
-    for (int blk = 0; blk < BambuDump::BlockCount; ++blk) {
-        const qsizetype at = qsizetype(blk) * BambuDump::BlockSize;
-        const bool trailer = blk % 4 == 3;
-        const qsizetype from = trailer ? at + 6 : at;
-        const qsizetype len = trailer ? 4 : BambuDump::BlockSize;
-        if (a.data.mid(from, len) != b.data.mid(from, len))
-            return false;
-    }
-    return true;
-}
 }
 
 BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
@@ -135,7 +120,11 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     m_sequence = new CommandSequence(m_connection, this);
     m_gate = new WriteGate(m_connection, nullptr, this);
     connect(m_gate, &WriteGate::logMessage, this, &BambuTab::logMessage);
-    connect(m_gate, &WriteGate::logLink, this, &BambuTab::logLink);
+    connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
+    m_reader = new BambuRead(m_connection, &m_store, this);
+    connect(m_reader, &BambuRead::logMessage, this, &BambuTab::logMessage);
+    connect(m_reader, &BambuRead::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
+    connect(m_reader, &BambuRead::finished, this, &BambuTab::onReadFinished);
     connect(m_sequence, &CommandSequence::finished, this, &BambuTab::onSequenceFinished);
 
     reloadStore();
@@ -237,9 +226,23 @@ bool BambuTab::pickRandomDump()
 
 void BambuTab::readTag()
 {
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_READ)}};
-    if (m_connection->startAction(ActionRead, tr("Read Bambu tag"), cmd))
-        emit logMessage(tr("Reading original Bambu tag (keys are derived from the UID) ..."));
+    m_reader->start();
+}
+
+void BambuTab::onReadFinished(bool ok, const QString &error)
+{
+    if (!ok) {
+        if (!error.isEmpty())
+            emit logMessage(error);
+        return;
+    }
+    const BambuRead::Result &r = m_reader->result();
+    m_dump = r.dump;
+    showDump();
+    if (r.stored == BambuRead::Stored::Saved) {
+        refreshMaterials();
+        updateDatabaseInfo();
+    }
 }
 
 void BambuTab::writeClone()
@@ -309,49 +312,40 @@ void BambuTab::onSelected(const QJsonObject &response)
         writeCuid(identity.uid);
         return;
     case tagid::ClonePath::Cuid:
-        if (QMessageBox::warning(this, tr("Magic CUID Gen 2 card"),
-                                 tr("The AMS writes to block 0 of Gen 2 (CUID) cards and can make "
-                                    "them unusable (Bambu Research Group RFID Tag Guide, issue "
-                                    "#41). Gen 4, FUID and UFUID cards work.\n\nWrite the clone "
-                                    "anyway?"),
-                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-            != QMessageBox::Yes) {
-            emit logMessage(tr("Cancelled."));
-            return;
-        }
-        writeCuid(identity.uid);
+        confirm({u"magic-cuid"_s, Question::Kind::Warning, tr("Magic CUID Gen 2 card"),
+                 tr("The AMS writes to block 0 of Gen 2 (CUID) cards and can make "
+                    "them unusable (Bambu Research Group RFID Tag Guide, issue "
+                    "#41). Gen 4, FUID and UFUID cards work.\n\nWrite the clone "
+                    "anyway?"),
+                 {}, {}},
+                [this, uid = identity.uid] { writeCuid(uid); });
         return;
     case tagid::ClonePath::Fuid:
-        if (QMessageBox::question(this, tr("FUID card"),
-                                  tr("A FUID card takes the UID only once. After this write the "
-                                     "card keeps UID %1 for good.\n\nWrite the clone?")
-                                      .arg(m_dump.uid),
-                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-            != QMessageBox::Yes) {
-            emit logMessage(tr("Cancelled."));
-            return;
-        }
-        writeCuid(identity.uid);
+        confirm({u"magic-fuid"_s, Question::Kind::Question, tr("FUID card"),
+                 tr("A FUID card takes the UID only once. After this write the "
+                    "card keeps UID %1 for good.\n\nWrite the clone?")
+                     .arg(m_dump.uid),
+                 {}, {}},
+                [this, uid = identity.uid] { writeCuid(uid); });
         return;
     case tagid::ClonePath::Ufuid:
         if (!info.hasRaw(proto::str(SP_RAW_BITS)) || !info.hasRaw(proto::str(SP_RAW_NOCRC))) {
             emit logMessage(tr("The reader cannot send the short frames a UFUID card needs."));
             return;
         }
-        if (QMessageBox::question(this, tr("UFUID card"),
-                                  tr("The clone is written through the Gen 1 backdoor, read back "
-                                     "and then the card is sealed: afterwards it no longer accepts "
-                                     "magic commands, and its content and UID stay as written for "
-                                     "good. The AMS ignores unsealed cards.\n\nWrite and seal?"),
-                                  QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-            != QMessageBox::Yes) {
-            emit logMessage(tr("Cancelled."));
-            return;
-        }
-        m_sealing = false;
-        if (m_sequence->start(tr("Write Bambu clone (UFUID)"), magicclone::ufuidWrite(m_dump.data)))
-            emit logMessage(tr("Writing a full clone of UID %1 onto the UFUID card ...")
-                                .arg(m_dump.uid));
+        confirm({u"magic-ufuid"_s, Question::Kind::Question, tr("UFUID card"),
+                 tr("The clone is written through the Gen 1 backdoor, read back "
+                    "and then the card is sealed: afterwards it no longer accepts "
+                    "magic commands, and its content and UID stay as written for "
+                    "good. The AMS ignores unsealed cards.\n\nWrite and seal?"),
+                 {}, {}},
+                [this] {
+                    m_sealing = false;
+                    if (m_sequence->start(tr("Write Bambu clone (UFUID)"),
+                                          magicclone::ufuidWrite(m_dump.data)))
+                        emit logMessage(tr("Writing a full clone of UID %1 onto the UFUID card ...")
+                                            .arg(m_dump.uid));
+                });
         return;
     case tagid::ClonePath::Gen4Gtu:
         if (m_sequence->start(tr("Write Bambu clone (Gen 4)"), magicclone::gtuWrite(m_dump.data)))
@@ -359,6 +353,20 @@ void BambuTab::onSelected(const QJsonObject &response)
                                 .arg(m_dump.uid));
         return;
     }
+}
+
+void BambuTab::confirm(const Question &question, std::function<void()> next)
+{
+    QPointer<BambuTab> self(this);
+    m_asker.ask(question, [self, next](bool yes) {
+        if (!self)
+            return;
+        if (!yes) {
+            emit self->logMessage(tr("Cancelled."));
+            return;
+        }
+        next();
+    });
 }
 
 void BambuTab::onSequenceFinished(bool ok, const QString &error)
@@ -383,7 +391,7 @@ void BambuTab::onVerified(const QJsonObject &response)
         response.value(proto::str(SP_KEY_UID)).toString(),
         response.value(proto::str(SP_KEY_BLOCKS)).toArray());
     if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_BAMBU)
-        || !read.isValid() || !sameClone(read, m_dump)) {
+        || !read.isValid() || !BambuDump::sameClone(read, m_dump)) {
         emit logMessage(tr("Verification failed: the card does not read back as the dump."));
         emit logLink(ui::resetHint(m_gate->report().identity.uid));
         return;
@@ -438,49 +446,6 @@ void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &resp
         emit logLink(ui::resetHint(m_gate->report().identity.uid));
         return;
     }
-    if (actionId == ActionRead && code == proto::str(SP_ERR_READ_FAILED)) {
-        emit logLink(ui::analysisHint());
-        return;
-    }
-    if (actionId != ActionRead || status != proto::str(SP_ST_BAMBU))
-        return;
-
-    BambuDump dump = BambuDump::fromJsonBlocks(
-        response.value(proto::str(SP_KEY_UID)).toString(),
-        response.value(proto::str(SP_KEY_BLOCKS)).toArray());
-    if (!dump.isValid()) {
-        emit logMessage(tr("Unexpected Bambu response (block data)."));
-        return;
-    }
-    // Key A reads back as 00
-    if (const int filled = dump.addDerivedKeys(); filled > 0)
-        emit logMessage(tr("Key A derived from the UID for %1 of 16 sectors (not readable "
-                           "from the tag).")
-                            .arg(filled));
-    // Never overwrite a valid stored dump
-    const BambuDump stored = m_store.readDump(dump.uid);
-    if (stored.isValid()) {
-        const bool same = sameClone(stored, dump);
-        m_dump = same ? stored : dump; // stored file keeps key B
-        showDump();
-        emit logMessage(same ? tr("Dump %1 is already stored; the stored file with all keys "
-                                  "is used.")
-                                   .arg(dump.uid)
-                             : tr("Warning: the tag differs from the stored dump %1; the "
-                                  "stored file is kept.")
-                                   .arg(dump.uid));
-        return;
-    }
-    m_dump = dump;
-    showDump();
-    QString path;
-    if (!m_store.saveScan(dump, &path)) {
-        emit logMessage(tr("Dump could not be saved in %1.").arg(m_store.scanDir()));
-        return;
-    }
-    emit logMessage(tr("Dump saved: %1").arg(path));
-    refreshMaterials();
-    updateDatabaseInfo();
 }
 
 // Issue #41: the AMS overwrites writable block 0

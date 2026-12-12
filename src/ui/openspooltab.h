@@ -6,6 +6,7 @@
 #include "core/openspool.h"
 #include "core/passwordstore.h"
 #include "core/tagidentity.h"
+#include "dialogasker.h"
 #include "ntagprotectionbox.h"
 #include "uihelpers.h"
 
@@ -15,6 +16,7 @@
 class FilamentChecks;
 class FilamentDb;
 class MfcNdefJob;
+class OpenSpoolRead;
 class ReaderConnection;
 class QComboBox;
 class QLabel;
@@ -54,7 +56,7 @@ private:
         bool removeOnly = false;
     };
 
-    enum class Flow { Read, Write, Remove };
+    enum class Flow { Write, Remove };
     using KeysFetched = std::function<void(const QMap<QString, QByteArray> &keys)>;
 
     void populateBrands();
@@ -74,21 +76,22 @@ private:
     void startMfc();
     void fetchKeys(QStringList names, QMap<QString, QByteArray> keys, KeysFetched done);
     void onMfcFinished(bool ok, const QString &error, const QByteArray &message);
-    void showMessage(const QByteArray &message);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onInspected(const ntag::TagInfo &tag);
     void withTagPassword(const ntag::TagInfo &tag, std::function<void()> next);
     void sendWrite();
     void sendProtectionStep();
-    void showTag(const ntag::TagInfo &tag);
+    void onReadFinished(bool ok, const QString &error);
 
     FilamentDb *m_db;
     ReaderConnection *m_connection;
     PasswordStore *m_store;
     Pending m_pending;
     MfcNdefJob *m_mfc;
+    OpenSpoolRead *m_reader;
     WriteGate *m_gate;
-    Flow m_flow = Flow::Read;
+    DialogAsker m_asker{this};
+    Flow m_flow = Flow::Write;
     tagid::Identity m_identity;
     FilamentChecks *m_checks;
 

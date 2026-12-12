@@ -3,6 +3,7 @@
 
 #include "core/secretbackend.h"
 #include "core/spoolmanclient.h"
+#include "dialogasker.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -49,13 +50,16 @@ private:
     void readUid(const QString &actionId);
     void linkTag();
     void offerMove(const SpoolmanClient::Holder &holder, int spoolId, const QString &uid);
+    void moveTag(const SpoolmanClient::Holder &holder, int spoolId, const QString &uid);
     void unlinkTag();
+    void unlinkSpool(const SpoolmanSpool &spool);
     void findSpool(const QString &uid);
     void findFilament(const QString &uid);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
 
     ReaderConnection *m_connection;
     SpoolmanClient *m_client;
+    DialogAsker m_asker{this};
     std::unique_ptr<SecretBackend> m_secrets;
     bool m_passwordKnown = false;
     bool m_netBusy = false;

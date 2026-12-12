@@ -1,14 +1,13 @@
 #include "diagnosticstab.h"
 
-#include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/taganalyzer.h"
 #include "core/tagidentity.h"
+#include "core/tagreport.h"
 #include "uihelpers.h"
 
-#include <QCheckBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -16,7 +15,6 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -233,17 +231,8 @@ void DiagnosticsTab::tagInfo()
 void DiagnosticsTab::showTagInfo(const QJsonObject &response)
 {
     const tagid::Identity identity = tagid::fromResponse(response);
-    m_analysisOut->appendPlainText(tagid::describe(identity));
-    for (const QString &line : tagid::magicDescriptions(identity))
-        m_analysisOut->appendPlainText(u"  "_s + line);
-    m_analysisOut->appendPlainText(tr("Modes:"));
-    for (const tagid::ModeFit &fit : tagid::modes(identity)) {
-        //: %1 = mode, %2 = possible or not, %3 = note
-        m_analysisOut->appendPlainText(tr("  %1: %2 (%3)")
-                                           .arg(tagid::modeName(fit.mode),
-                                                fit.possible ? tr("possible") : tr("not possible"),
-                                                fit.note));
-    }
+    for (const QString &line : tagreport::tagInfoLines(identity))
+        m_analysisOut->appendPlainText(line);
     emit logMessage(tr("Tag info: %1").arg(tagid::describe(identity)));
 }
 
@@ -397,38 +386,39 @@ void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
         return;
     }
     m_resetUid = report.identity.uid;
-    if (!confirmReset(plan)) {
-        out->appendPlainText(tr("Reset cancelled; the tag was not changed."));
-        return;
-    }
-    QString startError;
-    if (!m_resetJob->start(plan, &startError)) {
-        out->appendPlainText(startError);
-        return;
-    }
-    out->appendPlainText(tr("Resetting tag %1 ...").arg(m_resetUid));
+    QPointer<DiagnosticsTab> self(this);
+    m_asker.ask(resetQuestion(plan), [self, plan, out](bool yes) {
+        if (!self)
+            return;
+        if (!yes) {
+            out->appendPlainText(tr("Reset cancelled; the tag was not changed."));
+            return;
+        }
+        QString startError;
+        if (!self->m_resetJob->start(plan, &startError)) {
+            out->appendPlainText(startError);
+            return;
+        }
+        out->appendPlainText(tr("Resetting tag %1 ...").arg(self->m_resetUid));
+    });
 }
 
-bool DiagnosticsTab::confirmReset(const tagreset::Plan &plan)
+Question DiagnosticsTab::resetQuestion(const tagreset::Plan &plan) const
 {
-    QMessageBox box(QMessageBox::Warning, tr("Reset tag"), QString(), QMessageBox::Cancel, this);
-    QPushButton *reset = box.addButton(tr("Reset"), QMessageBox::AcceptRole);
-    box.setDefaultButton(QMessageBox::Cancel);
     QStringList keeps;
     for (const QString &k : plan.keeps)
         keeps << u"- "_s + k;
+    Question q;
+    q.id = plan.strongConfirm ? u"reset-unrecoverable"_s : u"reset"_s;
+    q.kind = Question::Kind::Warning;
+    q.title = tr("Reset tag");
     //: %1 = UID, %2 = what is written, %3 = what stays
-    box.setText(tr("Reset tag %1?\n\n%2\n\nStays:\n%3")
-                    .arg(m_resetUid, plan.steps.join(u'\n'), keeps.join(u'\n')));
-    if (plan.strongConfirm) {
-        auto *check = new QCheckBox(tr("I know what I am doing and want to erase this tag."),
-                                    &box);
-        box.setCheckBox(check);
-        reset->setEnabled(false);
-        connect(check, &QCheckBox::toggled, reset, &QPushButton::setEnabled);
-    }
-    box.exec();
-    return box.clickedButton() == reset;
+    q.text = tr("Reset tag %1?\n\n%2\n\nStays:\n%3")
+                 .arg(m_resetUid, plan.steps.join(u'\n'), keeps.join(u'\n'));
+    q.acceptText = tr("Reset");
+    if (plan.strongConfirm)
+        q.checkText = tr("I know what I am doing and want to erase this tag.");
+    return q;
 }
 
 void DiagnosticsTab::onResetFinished(bool ok, const QString &error)
@@ -473,43 +463,22 @@ void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject
             m_deviceOut->appendPlainText(tr("Error: %1").arg(errorText));
             return;
         }
-        m_deviceOut->appendPlainText(tr("Bambu keys (key A) for UID %1:")
-                                         .arg(response.value(proto::str(SP_KEY_UID)).toString()));
-        const QJsonArray keys = response.value(proto::str(SP_KEY_KEYS)).toArray();
-        for (qsizetype i = 0; i < keys.size(); ++i) {
-            m_deviceOut->appendPlainText(tr("  Sector %1: %2")
-                                             .arg(i, 2, 10, QLatin1Char(' '))
-                                             .arg(keys.at(i).toString()));
-        }
+        QStringList keys;
+        for (const QJsonValue &k : response.value(proto::str(SP_KEY_KEYS)).toArray())
+            keys << k.toString();
+        for (const QString &line : tagreport::bambuKeyLines(
+                 response.value(proto::str(SP_KEY_UID)).toString(), keys))
+            m_deviceOut->appendPlainText(line);
     }
 }
 
 void DiagnosticsTab::showScan(const QJsonObject &response)
 {
-    m_analysisOut->appendPlainText(tr("Scan of tag UID %1, type %2:")
-                                       .arg(response.value(proto::str(SP_KEY_UID)).toString(),
-                                            response.value(proto::str(SP_KEY_TYPE)).toString()));
-    const QJsonArray sectors = response.value(proto::str(SP_KEY_SECTORS)).toArray();
-    int writable = 0;
-    for (const QJsonValue &v : sectors) {
-        const QJsonObject s = v.toObject();
-        const bool canWrite = s.value(proto::str(SP_KEY_WRITE)).toBool();
-        if (canWrite)
-            ++writable;
-        m_analysisOut->appendPlainText(
-            tr("  Sector %1: key %2 (%3), read: %4, write: %5")
-                .arg(s.value(proto::str(SP_KEY_SECTOR)).toInt(), 2, 10, QLatin1Char(' '))
-                .arg(s.value(proto::str(SP_KEY_KEY)).toString(), 12, QLatin1Char(' '))
-                .arg(s.value(proto::str(SP_KEY_SLOT)).toString(),
-                     s.value(proto::str(SP_KEY_READ)).toBool() ? tr("yes") : tr("NO"),
-                     canWrite ? tr("yes") : tr("NO")));
-    }
-    m_analysisOut->appendPlainText(tr("%1 of %2 sectors writable.")
-                                       .arg(writable)
-                                       .arg(sectors.size()));
+    for (const QString &line : tagreport::scanLines(response))
+        m_analysisOut->appendPlainText(line);
     emit logMessage(tr("Sector scan finished: %1 of %2 sectors writable.")
-                        .arg(writable)
-                        .arg(sectors.size()));
+                        .arg(tagreport::scanWritable(response))
+                        .arg(response.value(proto::str(SP_KEY_SECTORS)).toArray().size()));
 }
 
 void DiagnosticsTab::showNtag(const QJsonObject &response)
@@ -519,35 +488,6 @@ void DiagnosticsTab::showNtag(const QJsonObject &response)
         m_analysisOut->appendPlainText(tr("Unexpected answer from the reader (NTAG data)."));
         return;
     }
-    const auto hex = [](const QByteArray &b) { return QString::fromLatin1(b.toHex(' ').toUpper()); };
-    m_analysisOut->appendPlainText(ntag::describe(tag));
-    m_analysisOut->appendPlainText(tr("  Capability container: %1").arg(hex(tag.cc)));
-    m_analysisOut->appendPlainText(tr("  Lock bytes (static, dynamic): %1").arg(hex(tag.lock)));
-    //: ACCESS byte bits of the NTAG configuration (datasheet table 10)
-    m_analysisOut->appendPlainText(tr("  AUTH0 %1, ACCESS %2 (PROT %3, CFGLCK %4, AUTHLIM %5)")
-                                       .arg(tag.auth0)
-                                       .arg(tag.access, 2, 16, QLatin1Char('0'))
-                                       .arg((tag.access >> 7) & 1)
-                                       .arg((tag.access >> 6) & 1)
-                                       .arg(tag.access & 7));
-    bool found = false;
-    const QByteArray message = ndef::findTlvMessage(tag.data, &found);
-    bool ok = false;
-    const QList<ndef::Record> records = ndef::decodeMessage(message, &ok);
-    if (!found)
-        m_analysisOut->appendPlainText(tr("  No NDEF message."));
-    else if (!ok)
-        m_analysisOut->appendPlainText(tr("  NDEF message (%1 bytes) is empty or damaged.")
-                                           .arg(message.size()));
-    for (const ndef::Record &r : records) {
-        m_analysisOut->appendPlainText(tr("  NDEF record: TNF %1, type \"%2\", %3 bytes")
-                                           .arg(r.tnf)
-                                           .arg(QString::fromUtf8(r.type))
-                                           .arg(r.payload.size()));
-    }
-    // Speicher seitenweise, ab Seite 4
-    for (qsizetype i = 0; i + 4 <= tag.data.size(); i += 16) {
-        m_analysisOut->appendPlainText(u"  %1: %2"_s.arg(4 + i / 4, 3)
-                                           .arg(hex(tag.data.mid(i, 16))));
-    }
+    for (const QString &line : tagreport::ntagLines(tag))
+        m_analysisOut->appendPlainText(line);
 }
