@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 3: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 4: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
 (the read-only commands) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
@@ -23,7 +23,12 @@ flash` on the NodeMCU (firmware 20 written, port opened again, version
 confirmed); the `passwords` commands with the system keychain (Secret
 Service through QtKeychain): add, list, export, remove (refused without
 `--confirm password-remove`), import (wrong export password refused, an
-identical entry not added twice). Windows and macOS **not tested**.
+identical entry not added twice). Level 4 (2026-12-12) adds `type_mismatch`
+to `tag analyse` for a magic card whose block 0 claims another type
+(firmware 21); reader errors inside flow messages are now translated. Level
+4 was tested with firmware 21 (2026-12-12): `tag analyse` and `tag reset`
+on a card set to SAK 00/ATQA 0044, `firmware flash`. Windows and macOS
+**not tested**.
 
 ## Usage
 
@@ -73,7 +78,7 @@ command does not use are ignored.
 | `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
 | `info` | yes | `reader`: `device`, `firmware`, `protocol`, `mcu`, `max_line`, `commands`, `readers`, `encodings`, `events`, `options`; `update` (known chips only): `mcu_id`, `shipped_firmware`, `available` |
 | `tag info` | firmware 12+ | `uid`, `type`, `atqa`, `sak`, `chip`, `magic`, `magic_checked`, `modes`: `mode`, `possible`, `note` |
-| `tag analyse` | firmware 12+ | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b`, `access`), `sectors_open`, `block0_writable`; NTAG: `ntag` |
+| `tag analyse` | firmware 12+ | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b`, `access`), `sectors_open`, `block0_writable`; NTAG: `ntag`; magic MIFARE Classic tag whose block 0 claims another type (level 4, firmware 21): `type_mismatch` (`sak`, `atqa`) |
 | `tag scan` | yes | `uid`, `type`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `writable` (firmware 20: tries the Bambu keys derived from the UID first) |
 | `ntag details` | yes | `uid`, `type`, `pages`, `cc`, `lock`, `auth0`, `access`, `formatted`, `password_protected`, `read_only`, `ndef_capacity`, `ndef`: `found`, `valid`, `size`, `records`; `data` |
 | `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, if set `color_name`, `material`, `weight`, `diameter`, `note` |

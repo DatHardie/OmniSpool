@@ -186,6 +186,29 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Reader protocol 9** (firmware 21, 2026-12-12): `mfcwrite` refuses a
+  block 0 whose SAK is not MIFARE Classic or whose ATQA claims a longer
+  UID (many Gen 2/CUID cards answer with these bytes and would no longer
+  be MIFARE Classic to any reader); `mfcread`/`mfcwrite` option `anytype`
+  reaches such a card, and the reset writes SAK and ATQA back. Found by
+  destructive tests on Gen 2/CUID cards (2026-12-12, announced and agreed
+  each): firmware guards against a wrong BCC and inconsistent access bits
+  hold; a sector with unknown keys and OpenSpool's permanent lock are
+  refused cleanly by every write; a wrong SAK hid a card from OmniSpool
+  (repaired with a test build); a tag taken away while a sector trailer is
+  written can lose that sector for good (test build cutting the field:
+  2250–3500 µs into the write), data blocks stay repairable; host crashes
+  and aborts at any write leave states that `tag reset` repairs. The app
+  now writes each trailer as few times as possible, says "keep the tag on
+  the reader", tells a removed tag from a refused key, warns that a locked
+  magic tag keeps a writable block 0, retries the greeting after a cut-off
+  line and shows translated reader errors. Tested on hardware (NodeMCU,
+  firmware 21, one Gen 2/CUID card, 2026-12-12): flashing through the
+  CLI, the block 0 and `anytype` checks, the rescue of a card set to SAK
+  00/ATQA 0044, OpenSpool write and reset, three CLI kills during a write
+  (one left a cut-off line; the greeting retry still found the reader).
+  **Not tested** on hardware: the message for a tag removed during a
+  reset, the lock note and the app (GUI).
 - **Reader protocol 8** (firmware 20, 2026-12-12): `scan` takes optional
   `keys`, one per sector from sector 0, and tries each as key A and B before
   its built-in list; the app's sector scan (Diagnostics and `omnispool-cli

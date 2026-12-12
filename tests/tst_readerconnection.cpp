@@ -39,6 +39,9 @@ private slots:
     void greetingTimeout();
     void greetingSkippedWhileBusy();
     void greetingStopsOnClose();
+    void greetingRetriesAfterCutLine();
+    void errorTexts();
+    void unknownLineHasNoControlCharacters();
     void requestIdsIncrease();
     void replyMatchedById_data();
     void replyMatchedById();
@@ -350,6 +353,68 @@ void TestReaderConnection::greetingErrorIsNotReady()
     QCOMPARE(ready.count(), 0);
     QVERIFY(!m_conn->isBusy());
     QVERIFY(logContains(u"Reader error: Unknown command"_s));
+}
+
+void TestReaderConnection::greetingRetriesAfterCutLine()
+{
+    m_conn->attachDevice(m_device);
+    QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
+    m_conn->scheduleGreeting(10);
+    QTRY_VERIFY(m_conn->isBusy());
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
+    // Rest of a line cut off by a crashed program
+    m_device->feed(R"({"status":"error","code":"invalid_json","message":"Invalid JSON command"})" "\n");
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":2})" "\n"));
+    m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":20,"proto":8})" "\n");
+    QCOMPARE(ready.count(), 1);
+    // Only one retry per greeting
+    m_conn->scheduleGreeting(10);
+    QTRY_VERIFY(m_conn->isBusy());
+    m_device->takeWritten();
+    m_device->feed(R"({"status":"error","code":"line_too_long","message":"Line too long"})" "\n");
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":4})" "\n"));
+    m_device->feed(R"({"status":"error","code":"invalid_json","message":"Invalid JSON command"})" "\n");
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(!m_conn->isBusy());
+    QCOMPARE(ready.count(), 1);
+    // Other errors: no retry
+    m_conn->scheduleGreeting(10);
+    QTRY_VERIFY(m_conn->isBusy());
+    m_device->takeWritten();
+    m_device->feed(R"({"status":"error","code":"unknown_command","message":"Unknown command"})" "\n");
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(ready.count(), 1);
+}
+
+void TestReaderConnection::errorTexts()
+{
+    const auto text = [](const char *code, const char *message) {
+        return ReaderConnection::errorText(QJsonObject{{u"code"_s, QLatin1StringView(code)},
+                                                       {u"message"_s, QLatin1StringView(message)}});
+    };
+    QCOMPARE(text("no_tag", "No tag detected (timeout)"), u"No tag on the reader."_s);
+    QCOMPARE(text("tag_lost", "Tag lost"), u"The tag was lost during the command."_s);
+    QCOMPARE(text("auth_failed", "Authentication failed"), u"Authentication failed."_s);
+    QCOMPARE(text("read_failed", "Read failed"), u"Reading failed."_s);
+    QCOMPARE(text("write_failed", "Write failed"), u"Writing failed."_s);
+    QCOMPARE(text("verify_failed", "Verification failed"), u"Reading back after writing failed."_s);
+    QCOMPARE(text("tag_mismatch", ""), u"Another tag is on the reader."_s);
+    // Codes with details keep the reader's text
+    QCOMPARE(text("invalid_argument", "Invalid block (0-255)"), u"Invalid block (0-255)"_s);
+    QCOMPARE(text("some_new_code", ""), u"some_new_code"_s);
+    QCOMPARE(ReaderConnection::errorText({}), QString());
+}
+
+void TestReaderConnection::unknownLineHasNoControlCharacters()
+{
+    m_conn->attachDevice(m_device);
+    // ESP8266 boot output at the wrong baud rate
+    m_device->feed(QByteArray("x\x00\x01\x7F\xFF\x1Fy\n", 9));
+    QVERIFY(logContains(u"Reader sent an unknown line: x?????y"_s));
+    for (const QList<QVariant> &entry : std::as_const(*m_log)) {
+        for (const QChar c : entry.at(0).toString())
+            QVERIFY(c.unicode() >= 0x20 && c.unicode() != 0x7F && c != QChar::ReplacementCharacter);
+    }
 }
 
 void TestReaderConnection::greetingTimeout()

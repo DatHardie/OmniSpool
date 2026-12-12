@@ -74,7 +74,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 20;
+static const int FW_VERSION = 21;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -91,7 +91,7 @@ enum ReqKey : uint8_t {
   RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_ENC, RK_UID, RK_PWD, RK_NEWPWD,
   RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCK,
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
-  RK_BLOCK0, RK_KEYS, RK_N
+  RK_BLOCK0, RK_KEYS, RK_ANYTYPE, RK_N
 };
 // JSON value types of a request
 enum JType : uint8_t { JT_NONE, JT_STR, JT_INT, JT_NUM, JT_TRUE, JT_FALSE, JT_NULL, JT_ARR, JT_OBJ };
@@ -107,7 +107,7 @@ static const char *const REQ_KEYS[RK_N] = {
   SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
   SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
-  SP_KEY_BLOCK0, SP_KEY_KEYS
+  SP_KEY_BLOCK0, SP_KEY_KEYS, SP_KEY_ANYTYPE
 };
 
 // Protocol 3: commands listed in "cmds"
@@ -578,6 +578,13 @@ static const char *typeName(byte sak) {
 
 static const char *tagTypeName() { return typeName(mfrc522.uid.sak); }
 
+static bool classicSak(byte sak) {
+  MFRC522::PICC_Type t = mfrc522.PICC_GetType(sak);
+  return t == MFRC522::PICC_TYPE_MIFARE_MINI ||
+         t == MFRC522::PICC_TYPE_MIFARE_1K ||
+         t == MFRC522::PICC_TYPE_MIFARE_4K;
+}
+
 static bool isMifareClassic() {
   MFRC522::PICC_Type t = mfrc522.PICC_GetType(mfrc522.uid.sak);
   return t == MFRC522::PICC_TYPE_MIFARE_MINI ||
@@ -725,7 +732,7 @@ static void addIdentity() {
   jArr(SP_KEY_ENC); jItem(SP_ENC_HEX); jClose(']');
   jArr(SP_KEY_EVENTS); jItem(SP_EV_PROGRESS); jClose(']');
   jArr(SP_KEY_OPTS); jItem(SP_KEY_READER); jItem(SP_KEY_TIMEOUT); jItem(SP_KEY_BLOCK0);
-  jItem(SP_KEY_PAGE); jItem(SP_KEY_COUNT); jItem(SP_KEY_KEYS); jClose(']');
+  jItem(SP_KEY_PAGE); jItem(SP_KEY_COUNT); jItem(SP_KEY_KEYS); jItem(SP_KEY_ANYTYPE); jClose(']');
 }
 
 // ---------------------------------------------------------------------------
@@ -1380,11 +1387,13 @@ static bool mfcBegin(MfcRequest &r, int count) {
   if (!parseHex(keyHex, r.key.keyByte, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
   if (!reqIsInt(RK_BLOCK) || g_req[RK_BLOCK].i < 0 || g_req[RK_BLOCK].i > 255) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid block (0-255)")); return false; }
   if (!reqIsNull(RK_KEYB) && !reqIsBool(RK_KEYB)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keyb (expected true or false)")); return false; }
+  // Protocol 9: reach a magic tag with a wrong SAK
+  if (!reqIsNull(RK_ANYTYPE) && !reqIsBool(RK_ANYTYPE)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid anytype (expected true or false)")); return false; }
   r.keyB = reqBool(RK_KEYB, false);
   r.block = g_req[RK_BLOCK].i;
   r.count = count;
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return false; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); return false; }
+  if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); return false; }
   if (strlen(uid) > 0 && !uidMatches(uid)) { sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true); mfrc522.PICC_HaltA(); return false; }
   if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); mfrc522.PICC_HaltA(); return false; }
   resetAuth();
@@ -1483,6 +1492,11 @@ static void handleMfcWrite() {
   // Proxmark3 hf mf wrbl: wrong BCC bricks Gen 2 cards
   if (block0 && (data[0] ^ data[1] ^ data[2] ^ data[3]) != data[4]) {
     sendErrorAt(SP_ERR_INVALID_ARGUMENT, F("Wrong BCC in block 0 (would make a magic card unusable)"), 0);
+    return;
+  }
+  // Many Gen 2 cards answer with SAK and ATQA of block 0
+  if (block0 && (!classicSak(data[5]) || (data[6] & 0xC0) != 0)) {
+    sendErrorAt(SP_ERR_INVALID_ARGUMENT, F("SAK or ATQA in block 0 not MIFARE Classic with a 4-byte UID (would make a magic card unusable)"), 0);
     return;
   }
   if (reqIsInt(RK_BLOCK)) {

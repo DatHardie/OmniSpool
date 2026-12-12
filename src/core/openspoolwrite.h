@@ -56,6 +56,8 @@ signals:
 private:
     enum class Step { Select, Inspect, Write, Protect, Unprotect, Lock };
     void startGate();
+    void askLock();
+    void selectTag();
     void onSelected(const QJsonObject &response);
     void startMfc();
     void fetchKeys(QStringList names, QMap<QString, QByteArray> keys,

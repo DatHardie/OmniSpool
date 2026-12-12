@@ -31,6 +31,8 @@ public:
     ReaderInfo readerInfo() const;
     // Error code of an "error" reply, empty if none
     static QString errorCode(const QJsonObject &message);
+    // Translated text for common codes, else the reader's
+    static QString errorText(const QJsonObject &message);
     // Before "ready" or the ping reply
     static QString notIdentifiedMessage();
 
@@ -113,6 +115,7 @@ private:
     QTimer m_greetingTimer;
     int m_timeoutMs = 120000; // Bambu scan may exceed 60 s
     int m_greetingTimeoutMs = GreetingTimeoutMs;
+    bool m_greetingRetried = false;
     QString m_actionId;
     QString m_actionDescription;
     QStringList m_actionQuietErrors;

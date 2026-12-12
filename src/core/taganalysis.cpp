@@ -309,6 +309,13 @@ QList<Field> summary(const Report &report)
         const QByteArray cc = ntag::defaultCc(report.ntag.type);
         if (report.ntag.cc != cc)
             out << Field{tr("CC:"), {tr("%1, delivered as %2").arg(hex(report.ntag.cc), hex(cc))}};
+    } else if (report.wrongType()) {
+        const QByteArray &b = report.wrongTypeBlock0;
+        //: %1 = SAK, %2 = ATQA, both hex
+        out << Field{tr("Block 0:"),
+                     {tr("SAK %1 and ATQA %2 make this MIFARE Classic magic tag claim another "
+                         "type, so readers no longer treat it as MIFARE Classic.")
+                          .arg(hex(b.mid(5, 1)), hex(QByteArray().append(b.at(7)).append(b.at(6))))}};
     } else {
         out << Field{tr("Memory:"), {tr("Analysis of the memory is implemented for MIFARE "
                                         "Classic and NTAG213/215/216.")}};

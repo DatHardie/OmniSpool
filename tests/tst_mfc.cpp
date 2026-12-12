@@ -573,7 +573,7 @@ void TestMfc::jobPasswordNeedsKey()
     plain.uid = u"00000000"_s;
     result = start(plain, tag);
     QVERIFY(!result.at(0).toBool());
-    QCOMPARE(result.at(1).toString(), u"tag_mismatch"_s);
+    QCOMPARE(result.at(1).toString(), u"Another tag is on the reader."_s);
     QCOMPARE(readerErrors(), 1);
 }
 
@@ -702,7 +702,7 @@ void TestMfc::jobRefusesForeignTags()
     other.uid = u"04AABBCC"_s;
     result = start(w, other);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"tag_mismatch"_s));
+    QCOMPARE(result.at(1).toString(), u"Another tag is on the reader."_s);
 }
 
 void TestMfc::jobRefusesOtherApplications()
@@ -956,7 +956,8 @@ void TestMfc::statusBarSteps()
     QCOMPARE(m_steps,
              (QStringList{u"Sector 0: reset keys and access bits with key A 1 of 3"_s,
                           u"Sector 0: reset keys and access bits with key A 2 of 3"_s,
-                          u"Sector 0: reset keys and access bits with key A 3 of 3"_s}));
+                          u"Sector 0: reset keys and access bits with key A 3 of 3"_s,
+                          u"Check whether the tag is still on the reader"_s}));
     QCOMPARE(m_conn->processes()->step(), QString());
 }
 

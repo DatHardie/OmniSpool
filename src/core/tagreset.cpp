@@ -44,6 +44,36 @@ void planBackdoor(const Report &report, Plan *p)
     p->keeps << tr("Block 0 with the UID and the manufacturer data stays.");
 }
 
+// Protocol 9: block 0 back to MIFARE Classic 1K
+void planWrongType(const Report &report, Plan *p)
+{
+    QByteArray b = report.wrongTypeBlock0;
+    if (b.size() != 16
+        || (quint8(b.at(0)) ^ quint8(b.at(1)) ^ quint8(b.at(2)) ^ quint8(b.at(3))) != quint8(b.at(4))) {
+        p->blockers << tr("Block 0 has a wrong BCC; OmniSpool does not repair that.");
+        return;
+    }
+    b[5] = char(0x08);
+    b[6] = char(0x04);
+    b[7] = char(0x00);
+    // MAD access bits: only key B writes data
+    const bool keyB = report.wrongTypeKeyB || report.wrongTypeKey == mfc::madKeyA();
+    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_WRITE)},
+                    {proto::str(SP_KEY_BLOCK), 0},
+                    {proto::str(SP_KEY_BLOCK0), true},
+                    {proto::str(SP_KEY_ANYTYPE), true},
+                    {proto::str(SP_KEY_KEY), QString::fromLatin1(mfc::transportKey().toHex().toUpper())},
+                    {proto::str(SP_KEY_UID), report.identity.uid},
+                    {proto::str(SP_KEY_DATA), QString::fromLatin1(b.toHex().toUpper())}};
+    if (keyB)
+        cmd.insert(proto::str(SP_KEY_KEYB), true);
+    p->strategy = Strategy::WrongType;
+    p->sequence << CommandSequence::Step{cmd, {}, 0, tr("Write SAK and ATQA of block 0")};
+    p->steps << tr("Block 0 gets SAK 08 and ATQA 0004 (MIFARE Classic 1K) back. Then run "
+                   "the reset again for the sectors.");
+    p->keeps << tr("UID, BCC and the manufacturer bytes of block 0 stay.");
+}
+
 void planClassic(const Report &report, Plan *p)
 {
     MfcResetJob::Request &r = p->classic;
@@ -74,9 +104,15 @@ void planClassic(const Report &report, Plan *p)
         if (s.keyA.key != mfc::transportKey())
             keysA << mfc::transportKey(); // resume after a stop
         QList<QByteArray> keysB;
+        using Write = MfcResetJob::TrailerWrite;
+        Write how = Write::KeyA;
+        // Each trailer write risks the sector
+        if (s.kind == SectorKind::Transport && s.keyB.key == mfc::transportKey() && s.gpb == 0x69)
+            how = Write::Keep;
         if (!mfc::trailerRights(quint8(t), false).access) {
             // Only key B may change them
-            if (!mfc::trailerRights(quint8(t), true).access) {
+            const mfc::TrailerRights withB = mfc::trailerRights(quint8(t), true);
+            if (!withB.access) {
                 //: %1 = plain text of the access bits
                 block(s, tr("the access bits can never be changed again (%1).")
                              .arg(mfc::trailerAccessText(quint8(t))));
@@ -87,9 +123,11 @@ void planClassic(const Report &report, Plan *p)
                 continue;
             }
             keysB << s.keyB.key;
+            how = withB.keyA && withB.keyB ? Write::KeyB : Write::KeyBThenKeyA;
         }
         r.keysA << keysA;
         r.keysB << keysB;
+        r.trailers << how;
     }
     for (int i = 0; i < reasons.size(); ++i) {
         //: %1 = sector list, %2 = reason
@@ -186,7 +224,10 @@ Plan plan(const Report &report)
         planNtag(report, &p);
         break;
     case Family::Other:
-        p.blockers << tr("Resetting is implemented for MIFARE Classic and NTAG213/215/216.");
+        if (report.wrongType())
+            planWrongType(report, &p);
+        else
+            p.blockers << tr("Resetting is implemented for MIFARE Classic and NTAG213/215/216.");
         break;
     case Family::None:
         p.blockers << tr("No tag identified.");

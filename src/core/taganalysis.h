@@ -42,6 +42,11 @@ struct Report
     // MIFARE Classic
     QList<Sector> sectors;
     int block0Writable = -1; // -1 not checked
+    // Magic Classic tag whose block 0 claims another type
+    QByteArray wrongTypeBlock0; // read with "anytype"
+    QByteArray wrongTypeKey;
+    bool wrongTypeKeyB = false;
+    bool wrongType() const { return !wrongTypeBlock0.isEmpty(); }
     // NTAG213/215/216
     ntag::TagInfo ntag;
     QByteArray ntagPassword; // verified PWD+PACK, if needed

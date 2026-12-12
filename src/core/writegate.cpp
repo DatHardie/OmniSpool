@@ -98,3 +98,9 @@ void WriteGate::onFinished(bool ok, const QString &error)
                              taganalysis::contentName(report.content)));
     m_cleared();
 }
+
+QString WriteGate::keepTagHint()
+{
+    return tr("Keep the tag on the reader until writing is done; removing it while a sector "
+              "is written can make that sector unusable for good.");
+}

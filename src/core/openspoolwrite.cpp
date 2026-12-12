@@ -74,20 +74,27 @@ bool OpenSpoolWrite::start(const Request &request)
         return false;
     }
     m_running = true;
-    if (request.removeOnly || request.protection != Protection::Lock) {
-        startGate();
-        return true;
-    }
+    startGate();
+    return true;
+}
+
+// After the check: names a writable block 0
+void OpenSpoolWrite::askLock()
+{
+    QString text = tr("After writing, the tag is locked permanently and can never "
+                      "be changed again. Continue?");
+    if (m_gate->report().block0Writable == 1)
+        text += u"\n\n"_s
+                + tr("This is a magic tag: block 0 with the UID stays writable even after "
+                     "locking, so the UID can still be changed.");
     QPointer<OpenSpoolWrite> self(this);
-    m_asker->ask({u"lock-permanent"_s, Question::Kind::Warning, tr("Lock tag permanently"),
-                  tr("After writing, the tag is locked permanently and can never "
-                     "be changed again. Continue?"),
+    m_asker->ask({u"lock-permanent"_s, Question::Kind::Warning, tr("Lock tag permanently"), text,
                   {}, {}},
                  [self](bool yes) {
                      if (!self)
                          return;
                      if (yes) {
-                         self->startGate();
+                         self->selectTag();
                          return;
                      }
                      self->m_result.code = u"declined"_s;
@@ -95,7 +102,13 @@ bool OpenSpoolWrite::start(const Request &request)
                      self->m_running = false;
                      emit self->finished(false);
                  });
-    return true;
+}
+
+void OpenSpoolWrite::selectTag()
+{
+    send(Step::Select, tr("Identify tag"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
+    if (m_running)
+        emit logMessage(tr("Checking the tag ... (place the tag on the reader)"));
 }
 
 void OpenSpoolWrite::startGate()
@@ -105,9 +118,10 @@ void OpenSpoolWrite::startGate()
     if (!m_request.removeOnly)
         check = [message](const taganalysis::Report &r) { return writecheck::openSpool(r, message); };
     const bool started = m_gate->start(u"OpenSpool"_s, check, [this] {
-        send(Step::Select, tr("Identify tag"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
-        if (m_running)
-            emit logMessage(tr("Checking the tag ... (place the tag on the reader)"));
+        if (!m_request.removeOnly && m_request.protection == Protection::Lock)
+            askLock();
+        else
+            selectTag();
     });
     if (!started) {
         m_result.code = u"not_ready"_s; // the gate logged why
@@ -254,6 +268,8 @@ void OpenSpoolWrite::startMfc()
         QString error;
         if (!self->m_mfc->start(request, &error))
             self->fail(u"busy"_s, error);
+        else
+            emit self->logMessage(WriteGate::keepTagHint());
     });
 }
 
@@ -378,6 +394,8 @@ void OpenSpoolWrite::sendWrite()
     if (!m_tagPwd.isEmpty())
         cmd.insert(proto::str(SP_KEY_PWD), hex(m_tagPwd));
     send(Step::Write, tr("Write OpenSpool tag"), cmd);
+    if (m_running)
+        emit logMessage(WriteGate::keepTagHint());
 }
 
 void OpenSpoolWrite::sendProtectionStep()

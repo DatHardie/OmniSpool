@@ -619,7 +619,13 @@ genuine dumps stay valid.
     UFUID, OpenSpool cards with or without password): every sector gets
     keys `FFFFFFFFFFFF`, access bits `FF0780`, data `00`. Where the access
     bits only let key B change them (Bambu `87 87 87`, AN1304), key B is
-    used. Sectors locked for good (e.g. OpenSpool's permanent lock), an
+    used. Each sector trailer is written as few times as possible (none if
+    it is already in transport state, once where key B may change keys and
+    access bits), because a tag taken away while a trailer is written can
+    lose that sector for good (2026-12-12: a field cut 2250–3500 µs into the
+    write left a trailer of zeros on Gen 2/CUID cards). If writing fails,
+    the reset checks whether the tag is still on the reader and says so.
+    Sectors locked for good (e.g. OpenSpool's permanent lock), an
     unknown key A or a needed but unknown key B prevent the reset. A tag
     never returns key B; for Bambu tags it comes from a stored dump, so an
     original that is not in the collection cannot be reset. Originals and
@@ -629,6 +635,14 @@ genuine dumps stay valid.
     commands 40/43, no key needed; Gen 4 GTU: through the CF commands with
     the default password `00000000`. Same content as Proxmark3 `hf mf
     cwipe` and the Gen 4 wipe script; block 0 stays.
+  - Gen 2/CUID card whose block 0 claims another type (SAK and ATQA of
+    block 0 not MIFARE Classic; many of these cards answer with them):
+    with firmware 21 the analysis still reaches it (`anytype`), and the
+    reset writes SAK `08` and ATQA `0004` (MIFARE Classic 1K) back,
+    keeping UID and manufacturer bytes; then the sectors are reset with a
+    second run. A 4K card gets the 1K values too. Firmware 21 refuses to
+    write such a block 0 in the first place. Tested (firmware 21,
+    2026-12-12) on one Gen 2/CUID card set to SAK `00`, ATQA `0044`.
   - NTAG213/215/216: user memory gets the delivery content of the NXP data
     sheet (Rev. 3.2, 8.5.6 Tables 5–7: an empty NDEF message, on the NTAG213
     after a Lock Control TLV), the rest `00`; PWD `FFFFFFFF`, PACK `0000`,
@@ -640,8 +654,11 @@ genuine dumps stay valid.
   MIFARE Classic reset continues when started again. Whenever a tag cannot
   be written, the OpenSpool and Bambu Lab tabs point to this tool in the
   log. The MIFARE Classic write steps reset one Gen 2/CUID Bambu clone on
-  hardware (firmware 14, 2026-12-10, before the analysis was added); the
-  other procedures are **not tested** on hardware.
+  hardware (firmware 14, 2026-12-10, before the analysis was added); with
+  firmware 21 (2026-12-12) the reset of one Gen 2/CUID card after an
+  OpenSpool write and after three writes cut off by killing the CLI was
+  tested. The message for a tag removed during a reset and the other
+  procedures are **not tested** on hardware.
 - **Device** pings the reader or derives the Bambu keys for a UID;
   **Raw console** sends protocol lines by hand
   ([firmware/PROTOCOL.md](firmware/PROTOCOL.md)).
@@ -735,7 +752,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 20. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 21. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, switches the field and

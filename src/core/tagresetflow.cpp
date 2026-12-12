@@ -1,4 +1,5 @@
 #include "tagresetflow.h"
+#include "writegate.h"
 
 #include "taganalyzer.h"
 
@@ -66,6 +67,7 @@ void TagResetFlow::onAnalysed(bool ok, const QString &error)
             return;
         }
         emit self->stepMessage(tr("Resetting tag %1 ...").arg(uid));
+        emit self->stepMessage(WriteGate::keepTagHint());
     });
 }
 

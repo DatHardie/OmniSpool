@@ -218,6 +218,7 @@ private slots:
     void tagResetOriginal();
     void bambuCloneCuid();
     void bambuCloneArguments();
+    void bambuCloneDumpBlock0();
     void spoolmanCheck();
     void spoolmanSpools();
     void spoolmanLinkMove();
@@ -348,8 +349,8 @@ FakeClassic TestCli::bambuCard()
 {
     FakeClassic tag(64);
     tag.uid = u"C0FFEE01"_s;
-    // UID and its BCC
-    tag.memory.replace(0, 5, QByteArray::fromHex("C0FFEE01D0"));
+    // UID, BCC, SAK 08, ATQA 0004 as in real dumps
+    tag.memory.replace(0, 16, QByteArray::fromHex("C0FFEE01D00804006263646566676869"));
     const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01"));
     for (int s = 0; s < 16; ++s) {
         tag.setTrailer(s, keysA.at(s), QByteArray::fromHex("878787"), 0x69,
@@ -1180,6 +1181,24 @@ void TestCli::bambuCloneArguments()
                      u"Nothing / Here"_s}),
                 cli::Usage, u"invalid_argument"_s);
     QVERIFY(!m_reader->commands.contains(u"mfcwrite"_s));
+}
+
+// Block 0 sets SAK/ATQA on many Gen 2 cards
+void TestCli::bambuCloneDumpBlock0()
+{
+    FakeClassic dumpTag = bambuCard();
+    dumpTag.memory.replace(5, 3, QByteArray::fromHex("004400"));
+    storeBambuDump(dumpTag);
+    FakeClassic card(64);
+    card.block0Writable = true;
+    m_reader->identity = fw20();
+    m_reader->tag = [&](const QJsonObject &cmd) { return card.handle(cmd); };
+    const Run r = run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s, u"--confirm"_s,
+                       u"magic-cuid"_s});
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"SAK 00, ATQA 0044"_s));
+    QCOMPARE(card.writes, 0);
+    QVERIFY(m_reader->commands.isEmpty() || !m_reader->commands.contains(u"mfcwrite"_s));
 }
 
 void TestCli::spoolmanCheck()

@@ -121,6 +121,27 @@ QString ReaderConnection::errorCode(const QJsonObject &message)
     return message.value(proto::str(SP_KEY_CODE)).toString();
 }
 
+QString ReaderConnection::errorText(const QJsonObject &message)
+{
+    const QString code = errorCode(message);
+    if (code == proto::str(SP_ERR_NO_TAG))
+        return tr("No tag on the reader.");
+    if (code == proto::str(SP_ERR_TAG_LOST))
+        return tr("The tag was lost during the command.");
+    if (code == proto::str(SP_ERR_AUTH_FAILED))
+        return tr("Authentication failed.");
+    if (code == proto::str(SP_ERR_READ_FAILED))
+        return tr("Reading failed.");
+    if (code == proto::str(SP_ERR_WRITE_FAILED))
+        return tr("Writing failed.");
+    if (code == proto::str(SP_ERR_VERIFY_FAILED))
+        return tr("Reading back after writing failed.");
+    if (code == proto::str(SP_ERR_TAG_MISMATCH))
+        return tr("Another tag is on the reader.");
+    const QString text = message.value(proto::str(SP_KEY_ERROR)).toString();
+    return text.isEmpty() ? code : text;
+}
+
 QString ReaderConnection::notIdentifiedMessage()
 {
     return tr("The reader has not identified itself yet; try again in a moment (is the "
@@ -174,6 +195,7 @@ void ReaderConnection::setTimeout(int milliseconds)
 void ReaderConnection::scheduleGreeting(int delayMs, int timeoutMs)
 {
     m_greetingTimeoutMs = timeoutMs;
+    m_greetingRetried = false;
     m_greetingTimer.start(delayMs);
 }
 
@@ -362,7 +384,13 @@ void ReaderConnection::processLine(const QByteArray &line)
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        emit logMessage(tr("Reader sent an unknown line: %1").arg(QString::fromUtf8(line)));
+        // Boot output: no control characters in the log
+        QString text = QString::fromUtf8(line);
+        for (QChar &c : text) {
+            if (c.unicode() < 0x20 || c.unicode() == 0x7F || c == QChar::ReplacementCharacter)
+                c = u'?';
+        }
+        emit logMessage(tr("Reader sent an unknown line: %1").arg(text));
         return;
     }
     const QJsonObject message = doc.object();
@@ -389,6 +417,14 @@ void ReaderConnection::processLine(const QByteArray &line)
     } else if (reply) {
         const QString id = m_actionId;
         finishAction();
+        // Rest of a cut-off line glued to the ping
+        const QString code = errorCode(message);
+        if (id == GreetingAction && !m_greetingRetried && status == proto::str(SP_ST_ERROR)
+            && (code == proto::str(SP_ERR_INVALID_JSON) || code == proto::str(SP_ERR_LINE_TOO_LONG))) {
+            m_greetingRetried = true;
+            sendGreeting();
+            return;
+        }
         emit actionFinished(id, message);
         if (id == GreetingAction && status == proto::str(SP_ST_OK))
             onReaderIdentified(message);

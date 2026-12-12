@@ -14,12 +14,20 @@ class MfcResetJob : public QObject
     Q_OBJECT
 
 public:
+    // How a sector trailer reaches transport state
+    enum class TrailerWrite {
+        KeyA,         // one write with key A
+        KeyB,         // one write with key B
+        KeyBThenKeyA, // key B sets the bits, key A the keys
+        Keep          // already transport, not written
+    };
     struct Request
     {
         QString uid;
         int tagBlocks = 0;
         QList<QList<QByteArray>> keysA; // per sector, tried in order
         QList<QList<QByteArray>> keysB; // per sector, may be empty
+        QList<TrailerWrite> trailers;   // per sector; empty: all KeyA
     };
 
     explicit MfcResetJob(ReaderConnection *connection, QObject *parent = nullptr);
@@ -33,7 +41,7 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    enum class State { Idle, Trailer, Bits, Unlock, Data, Check };
+    enum class State { Idle, Trailer, Bits, Unlock, Data, Check, Present };
 
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
@@ -41,10 +49,16 @@ private:
     QString stepText(State state) const;
     bool write(State state, int block, const QByteArray &data, const QByteArray &key,
                bool keyB = false);
+    TrailerWrite trailerWrite() const;
+    bool startSector();
     bool writeTrailer();
+    bool writeKeyB();
+    bool writeDataBlocks();
     void writeData();
     void tryKeyB();
     void proceed(bool sent);
+    // Asks whether the tag is still there
+    void failChecked(const QString &error);
     void fail(const QString &error);
 
     ReaderConnection *m_connection;
@@ -56,6 +70,7 @@ private:
     int m_keyB = 0;
     int m_step = 0;
     bool m_answered = false;
+    QString m_pendingError; // shown if the tag is still there
 };
 
 #endif // MFCRESETJOB_H

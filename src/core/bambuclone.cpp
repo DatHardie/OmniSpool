@@ -55,6 +55,21 @@ bool BambuClone::start(const BambuDump &dump)
     m_result.dump = dump;
     m_sealing = false;
     m_readerError.clear();
+    // Many Gen 2 cards answer with SAK/ATQA of block 0
+    const QByteArray &b = dump.data;
+    if (b.size() < 8 || (quint8(b.at(5)) & 0x08) == 0 || (quint8(b.at(6)) & 0xC0) != 0) {
+        m_result.code = u"invalid_argument"_s;
+        m_result.message = tr("Block 0 of dump %1 does not describe a MIFARE Classic tag with a "
+                              "4-byte UID (SAK %2, ATQA %3); writing it would make the card "
+                              "unusable.")
+                               .arg(dump.uid, QString::fromLatin1(b.mid(5, 1).toHex().toUpper()),
+                                    b.size() < 8 ? QString()
+                                                 : QString::fromLatin1(QByteArray().append(b.at(7)).append(b.at(6))
+                                                                           .toHex()
+                                                                           .toUpper()));
+        emit logMessage(m_result.message);
+        return false;
+    }
     m_running = true;
     const bool started = m_gate->start(u"Bambu Lab"_s, writecheck::bambuClone, [this] {
         if (send(Step::Select, tr("Detect card type"),
@@ -205,6 +220,7 @@ void BambuClone::onSelected(const QJsonObject &response)
                     }
                     emit logMessage(tr("Writing a full clone of UID %1 onto the UFUID card ...")
                                         .arg(m_result.dump.uid));
+                    emit logMessage(WriteGate::keepTagHint());
                 });
         return;
     case tagid::ClonePath::Gen4Gtu:
@@ -214,6 +230,7 @@ void BambuClone::onSelected(const QJsonObject &response)
         }
         emit logMessage(tr("Writing a full clone of UID %1 onto the Gen 4 card ...")
                             .arg(dump.uid));
+        emit logMessage(WriteGate::keepTagHint());
         return;
     }
 }
@@ -245,13 +262,16 @@ void BambuClone::writeCuid(const QString &targetUid)
             return;
         }
         emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...").arg(dump.uid));
+        emit logMessage(WriteGate::keepTagHint());
         return;
     }
     if (send(Step::Clone, tr("Write Bambu clone"),
              {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_WRITE)},
               {proto::str(SP_KEY_BLOCKS), dump.toHex()},
-              {proto::str(SP_KEY_KEEPUID), false}}))
+              {proto::str(SP_KEY_KEEPUID), false}})) {
         emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...").arg(dump.uid));
+        emit logMessage(WriteGate::keepTagHint());
+    }
 }
 
 void BambuClone::onSequenceFinished(bool ok, const QString &error)

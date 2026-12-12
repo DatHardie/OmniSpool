@@ -15,10 +15,18 @@ namespace {
 
 const QString ActionId = QStringLiteral("taganalysis");
 
+// Sector 0 keys of a magic tag with a wrong SAK
+struct TypeProbe
+{
+    const char *key;
+    bool keyB;
+};
+const TypeProbe TypeProbes[] = {{"FFFFFFFFFFFF", false}, {"A0A1A2A3A4A5", false},
+                                {"FFFFFFFFFFFF", true}};
+
 QString errorText(const QJsonObject &response)
 {
-    const QString text = response.value(proto::str(SP_KEY_ERROR)).toString();
-    return text.isEmpty() ? ReaderConnection::errorCode(response) : text;
+    return ReaderConnection::errorText(response);
 }
 
 QString keyHex(const QByteArray &key)
@@ -106,6 +114,8 @@ QString TagAnalyzer::stepText(State state) const
         return key.arg(QStringLiteral("B"));
     case State::ProbeBlock0:
         return tr("Check whether block 0 is writable (nothing is written)");
+    case State::ProbeType:
+        return tr("Check for a MIFARE Classic magic tag with a wrong SAK (nothing is written)");
     case State::NtagRead:
         if (m_password < 0)
             return tr("Read the NTAG memory");
@@ -209,7 +219,37 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
         onNtag(response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_NTAG),
                response);
         return;
+    case State::ProbeType:
+        if (ok && data.size() == 16) {
+            m_report.wrongTypeBlock0 = data;
+            m_report.wrongTypeKey = QByteArray::fromHex(TypeProbes[m_typeProbe].key);
+            m_report.wrongTypeKeyB = TypeProbes[m_typeProbe].keyB;
+            finish();
+        } else if (refused) {
+            ++m_typeProbe;
+            probeType();
+        } else {
+            finish(); // only a probe
+        }
+        return;
     }
+}
+
+void TagAnalyzer::probeType()
+{
+    if (m_typeProbe >= int(std::size(TypeProbes))) {
+        finish();
+        return;
+    }
+    const TypeProbe &p = TypeProbes[m_typeProbe];
+    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_READ)},
+                    {proto::str(SP_KEY_BLOCK), 0},
+                    {proto::str(SP_KEY_COUNT), 1},
+                    {proto::str(SP_KEY_KEY), QString::fromLatin1(p.key)},
+                    {proto::str(SP_KEY_ANYTYPE), true}};
+    if (p.keyB)
+        cmd.insert(proto::str(SP_KEY_KEYB), true);
+    proceed(send(State::ProbeType, cmd));
 }
 
 void TagAnalyzer::onSelected(const QJsonObject &response)
@@ -223,6 +263,13 @@ void TagAnalyzer::onSelected(const QJsonObject &response)
     else
         m_report.family = Family::Other;
     if (m_report.family == Family::Other) {
+        // Protocol 9: magic Classic with a wrong SAK
+        if (m_report.identity.uid.size() == 8
+            && m_connection->readerInfo().hasOption(proto::str(SP_KEY_ANYTYPE))) {
+            m_typeProbe = 0;
+            probeType();
+            return;
+        }
         finish();
         return;
     }

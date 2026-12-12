@@ -13,8 +13,7 @@ constexpr int MaxBlocks = 64; // mfcread/mfcwrite limit, PROTOCOL.md
 
 QString errorText(const QJsonObject &response)
 {
-    const QString text = response.value(proto::str(SP_KEY_ERROR)).toString();
-    return text.isEmpty() ? ReaderConnection::errorCode(response) : text;
+    return ReaderConnection::errorText(response);
 }
 
 int responseBlock(const QJsonObject &response)
@@ -218,7 +217,13 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
         return;
     case State::ReadNdef: {
         if (!ok) {
-            fail(authFailed ? tr("An NDEF sector does not accept the NDEF key.") : errorText(response));
+            const int block = responseBlock(response);
+            if (!authFailed)
+                fail(errorText(response));
+            else if (block >= 0)
+                fail(tr("Sector %1 does not accept the NDEF key.").arg(mfc::sectorOf(block)));
+            else
+                fail(tr("An NDEF sector does not accept the NDEF key."));
             return;
         }
         const int sector = mfc::sectorOf(m_ranges.first().block);

@@ -11,7 +11,7 @@
 // Back to the delivery state, per tag family
 namespace tagreset {
 
-enum class Strategy { None, Classic, Gen1Backdoor, Gen4Gtu, Ntag };
+enum class Strategy { None, Classic, Gen1Backdoor, Gen4Gtu, Ntag, WrongType };
 
 struct Plan
 {

@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 8** (since firmware 20). Parts marked
+Current feature level: **protocol 9** (since firmware 21). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -125,7 +125,7 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 | `maxline` | 3 | Longest accepted request line |
 | `enc` | 3 | Bulk encodings, always contains `hex` |
 | `events` | 3 | Events the reader can send (may be empty) |
-| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, from protocol 7 `page` and `count` (for `ntagread`), from protocol 8 `keys` (for `scan`), later more |
+| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, from protocol 7 `page` and `count` (for `ntagread`), from protocol 8 `keys` (for `scan`), from protocol 9 `anytype` (for `mfcread`, `mfcwrite`), later more |
 | `queue` | planned | Commands the reader accepts before replying (missing = 1) |
 
 `readers[].raw` (protocol 4) says which frames the [`raw`](#raw-frames)
@@ -380,6 +380,16 @@ authenticated with `key` (12 hex digits) as key A, or as key B with
 reader. The range must lie inside the tag (Mini 20, 1K 64, 4K 256
 blocks).
 
+With `"anytype":true` (protocol 9, announced in `opts`) the reader skips
+the check that the tag is a MIFARE Classic (by its SAK). This reaches a
+magic Gen 2 card whose block 0 carries a SAK of another type: many of
+these cards answer with the SAK and ATQA of block 0, so a wrong SAK hides
+them from every MIFARE Classic command (Proxmark3
+`doc/magic_cards_notes.md`, "MIFARE Classic DirectWrite aka Gen2 aka
+CUID"). The block range follows the reported SAK (20 blocks for a SAK of
+another type); `anytype` must be `true` or `false`, else
+`invalid_argument` before any tag access.
+
 ```json
 {"cmd":"mfcread","block":4,"count":4,"key":"D3F7D3F7D3F7"}
 {"status":"ok","cmd":"mfcread","uid":"3A1C6DAE","type":"MIFARE_1K","block":4,"data":"<128 hex>"}
@@ -408,6 +418,12 @@ it is in the range.
   back like any block; a card with a read-only block 0 answers
   `write_failed`. The new UID applies from the next selection, so the
   next request needs the new `uid`.
+- Protocol 9: with `block0` the firmware also checks, before any tag
+  access, that byte 5 (SAK) is a MIFARE Classic SAK and that bits 7–6 of
+  byte 6 (ATQA, UID size) are 0 (4-byte UID), and refuses other values
+  with `invalid_argument` and `block` 0: such a block 0 makes these cards
+  claim another type. `anytype` (see `mfcread`) lets `mfcwrite` write
+  block 0 of a card that already claims another type, to repair it.
 - Every sector trailer in `data` is checked before anything is written:
   the access bytes 6–8 must be consistent (inverted copies match, MIFARE
   Classic EV1 data sheet MF1S50YYX_V1 Rev. 3.2, §8.7.1). A format
@@ -515,6 +531,7 @@ release.
 | 6 | `mfcwrite` option `block0` (announced in `opts`) |
 | 7 | `ntagread` options `page` and `count` (in `opts`), reply key `page`; `maxline` 300; `bambukdf`, `bamburead`, `bambuwrite` removed (one-time exception) |
 | 8 | `scan` option `keys` (in `opts`) |
+| 9 | `mfcread`/`mfcwrite` option `anytype` (in `opts`); `mfcwrite` refuses a block 0 whose SAK is not MIFARE Classic or whose ATQA claims a longer UID |
 
 ### Compatibility rule
 
@@ -547,15 +564,16 @@ an older firmware (it may then offer fewer functions).
 
 What each combination does:
 
-| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 | Reader protocol 8 |
-|---|---|---|---|---|---|---|---|
-| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) | as with protocol 7 |
-| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 | as with protocol 7 |
-| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 | as with protocol 7 |
-| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 | as with protocol 7 |
-| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 | as with protocol 7 |
-| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` | works; `keys` is not used, the sector scan of Bambu tags tries only the built-in keys |
-| App protocol 8 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | works without `keys`: the sector scan of Bambu tags tries only the built-in keys; the app suggests a firmware update | full function |
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 | Reader protocol 8 | Reader protocol 9 |
+|---|---|---|---|---|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) | as with protocol 7 | as with protocol 8 |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 |
+| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 |
+| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 |
+| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` | works; `keys` is not used, the sector scan of Bambu tags tries only the built-in keys | as with protocol 8 |
+| App protocol 8 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | works without `keys`: the sector scan of Bambu tags tries only the built-in keys; the app suggests a firmware update | full function | as with protocol 8 |
+| App protocol 9 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | as app protocol 8 | as app protocol 8 | works without `anytype`: a magic card whose block 0 claims another type is not recognized or repaired; the app suggests a firmware update | full function |
 
 ## Adding new commands
 

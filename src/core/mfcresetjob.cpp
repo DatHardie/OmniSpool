@@ -18,8 +18,7 @@ QByteArray transportTrailer(const QByteArray &keyA, const QByteArray &keyB)
 
 QString errorText(const QJsonObject &response)
 {
-    const QString text = response.value(proto::str(SP_KEY_ERROR)).toString();
-    return text.isEmpty() ? ReaderConnection::errorCode(response) : text;
+    return ReaderConnection::errorText(response);
 }
 
 bool validKeys(const QList<QList<QByteArray>> &keys, int sectors, bool allowEmpty)
@@ -55,7 +54,8 @@ bool MfcResetJob::start(const Request &request, QString *error)
     }
     const int sectors = request.tagBlocks > 0 ? mfc::sectorCount(request.tagBlocks) : 0;
     if (request.uid.isEmpty() || sectors <= 0 || !validKeys(request.keysA, sectors, false)
-        || !validKeys(request.keysB, sectors, true)) {
+        || !validKeys(request.keysB, sectors, true)
+        || (!request.trailers.isEmpty() && request.trailers.size() != sectors)) {
         *error = tr("Invalid reset request (UID or keys).");
         return false;
     }
@@ -64,7 +64,7 @@ bool MfcResetJob::start(const Request &request, QString *error)
     m_keyA = 0;
     m_process = m_connection->processes()->begin(tr("Reset tag"));
     m_connection->processes()->progress(m_process, 0, sectors);
-    if (!writeTrailer()) {
+    if (!startSector()) {
         m_connection->processes()->end(m_process);
         *error = tr("The reader did not accept the command.");
         return false;
@@ -113,6 +113,8 @@ QString MfcResetJob::stepText(State state) const
     case State::Check:
         //: %1 = sector
         return tr("Sector %1: check the transport state").arg(m_sector);
+    case State::Present:
+        return tr("Check whether the tag is still on the reader");
     case State::Idle:
         break;
     }
@@ -131,6 +133,28 @@ bool MfcResetJob::write(State state, int block, const QByteArray &data, const QB
     return send(state, cmd);
 }
 
+MfcResetJob::TrailerWrite MfcResetJob::trailerWrite() const
+{
+    return m_request.trailers.isEmpty() ? TrailerWrite::KeyA : m_request.trailers.at(m_sector);
+}
+
+// Fewest trailer writes: each risks the sector
+bool MfcResetJob::startSector()
+{
+    m_keyA = 0;
+    m_keyB = 0;
+    switch (trailerWrite()) {
+    case TrailerWrite::Keep:
+        return writeDataBlocks();
+    case TrailerWrite::KeyB:
+    case TrailerWrite::KeyBThenKeyA:
+        return writeKeyB();
+    case TrailerWrite::KeyA:
+        break;
+    }
+    return writeTrailer();
+}
+
 // Works when the access bits allow key A
 bool MfcResetJob::writeTrailer()
 {
@@ -139,29 +163,44 @@ bool MfcResetJob::writeTrailer()
                  m_request.keysA.at(m_sector).at(m_keyA));
 }
 
-void MfcResetJob::writeData()
+bool MfcResetJob::writeDataBlocks()
 {
     // Block 0 holds the UID
     const int first = mfc::firstBlock(m_sector) + (m_sector == 0 ? 1 : 0);
     const int count = mfc::trailerBlock(m_sector) - first;
-    proceed(write(State::Data, first, QByteArray(count * 16, '\0'), mfc::transportKey()));
+    return write(State::Data, first, QByteArray(count * 16, '\0'), mfc::transportKey());
+}
+
+void MfcResetJob::writeData()
+{
+    proceed(writeDataBlocks());
+}
+
+// KeyB: whole transport trailer; else only the bits
+bool MfcResetJob::writeKeyB()
+{
+    const QList<QByteArray> &keysB = m_request.keysB.at(m_sector);
+    if (m_keyB >= keysB.size())
+        return false;
+    const QByteArray &keyB = keysB.at(m_keyB);
+    const QByteArray ff = mfc::transportKey();
+    const QByteArray data = trailerWrite() == TrailerWrite::KeyB
+                                ? transportTrailer(ff, ff)
+                                : transportTrailer(m_request.keysA.at(m_sector).at(m_keyA), keyB);
+    return write(State::Bits, mfc::trailerBlock(m_sector), data, keyB, true);
 }
 
 // Key B may change access bits (Bambu 878787)
 void MfcResetJob::tryKeyB()
 {
-    const QList<QByteArray> &keysB = m_request.keysB.at(m_sector);
-    if (m_keyB >= keysB.size()) {
+    if (m_keyB >= m_request.keysB.at(m_sector).size()) {
         //: %1 = sector number
-        fail(tr("Sector %1: no known key B may change the access bits. A tag never returns key B; "
-                "it has to come from a dump.")
-                 .arg(m_sector));
+        failChecked(tr("Sector %1: no known key B may change the access bits. A tag never "
+                       "returns key B; it has to come from a dump.")
+                        .arg(m_sector));
         return;
     }
-    const QByteArray &keyA = m_request.keysA.at(m_sector).at(m_keyA);
-    const QByteArray &keyB = keysB.at(m_keyB);
-    proceed(write(State::Bits, mfc::trailerBlock(m_sector), transportTrailer(keyA, keyB), keyB,
-                  true));
+    proceed(writeKeyB());
 }
 
 void MfcResetJob::proceed(bool sent)
@@ -204,34 +243,36 @@ void MfcResetJob::onActionFinished(const QString &actionId, const QJsonObject &r
             proceed(writeTrailer());
         } else if (authFailed) {
             //: %1 = sector number
-            fail(tr("Sector %1 opens with none of the known keys A.").arg(m_sector));
+            failChecked(tr("Sector %1 opens with none of the known keys A.").arg(m_sector));
         } else if (writeFailed) {
             m_keyB = 0;
             tryKeyB();
         } else {
-            fail(errorText(response));
+            failChecked(errorText(response));
         }
         return;
     case State::Bits:
-        if (ok) {
+        if (ok && trailerWrite() == TrailerWrite::KeyB) {
+            writeData();
+        } else if (ok) {
             proceed(write(State::Unlock, mfc::trailerBlock(m_sector), transportTrailer(ff, ff),
                           m_request.keysA.at(m_sector).at(m_keyA)));
         } else if (authFailed || writeFailed) {
             ++m_keyB;
             tryKeyB();
         } else {
-            fail(errorText(response));
+            failChecked(errorText(response));
         }
         return;
     case State::Unlock:
         if (ok)
             writeData();
         else
-            fail(errorText(response));
+            failChecked(errorText(response));
         return;
     case State::Data:
         if (!ok) {
-            fail(errorText(response));
+            failChecked(errorText(response));
             return;
         }
         proceed(send(State::Check, {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_READ)},
@@ -260,11 +301,27 @@ void MfcResetJob::onActionFinished(const QString &actionId, const QJsonObject &r
             emit finished(true, {});
             return;
         }
-        m_keyA = 0;
-        proceed(writeTrailer());
+        proceed(startSector());
+        return;
+    }
+    case State::Present: {
+        const bool here = ok
+                          && response.value(proto::str(SP_KEY_UID)).toString().compare(
+                                 m_request.uid, Qt::CaseInsensitive) == 0;
+        //: %1 = tag UID
+        fail(here ? m_pendingError
+                  : tr("Tag %1 was removed during the reset. Put it back on the reader and reset "
+                       "again.")
+                        .arg(m_request.uid));
         return;
     }
     }
+}
+
+void MfcResetJob::failChecked(const QString &error)
+{
+    m_pendingError = error;
+    proceed(send(State::Present, {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}}));
 }
 
 void MfcResetJob::fail(const QString &error)

@@ -5,6 +5,7 @@
 #include "core/readerconnection.h"
 #include "core/secretbackend.h"
 #include "core/taganalyzer.h"
+#include "core/tagreport.h"
 #include "core/tagreset.h"
 #include "core/writecheck.h"
 #include "fakeclassic.h"
@@ -102,6 +103,9 @@ private slots:
 
     void blankClassic();
     void openSpoolClassic();
+    void resetTrailerWrites();
+    void resetTagRemoved();
+    void wrongTypeRescue();
     void passwordClassic();
     void lockedClassic();
     void bambuClone();
@@ -345,6 +349,128 @@ void TestTagReset::openSpoolClassic()
     QCOMPARE(m_analyzer->report().content, Content::Empty);
 }
 
+// Each trailer write risks the sector
+void TestTagReset::resetTrailerWrites()
+{
+    int trailers = 0;
+    FakeClassic *current = nullptr;
+    const auto count = [&](const QJsonObject &c) {
+        if (c.value(u"cmd"_s).toString() == u"mfcwrite"_s && c.value(u"block"_s).toInt() % 4 == 3)
+            ++trailers;
+        return current->handle(c);
+    };
+    // Transport: trailers stay as they are
+    FakeClassic blank(64);
+    current = &blank;
+    QVERIFY(analyze(count));
+    trailers = 0;
+    QVERIFY(reset(tagreset::plan(m_analyzer->report()), count));
+    QCOMPARE(trailers, 0);
+    QVERIFY(isTransport(blank));
+    // MAD 787788 and NDEF 7F0788: one write with key B
+    FakeClassic os(64);
+    writeOpenSpool(os, mfc::Protection::None);
+    current = &os;
+    QVERIFY(analyze(count));
+    trailers = 0;
+    QString error;
+    QVERIFY2(reset(tagreset::plan(m_analyzer->report()), count, &error), qPrintable(error));
+    QCOMPARE(trailers, 16);
+    QVERIFY(isTransport(os));
+    // Bambu 878787: key B the bits, then key A the keys
+    FakeClassic clone(64);
+    makeBambuClone(clone);
+    clone.block0Writable = true;
+    saveDump(clone);
+    current = &clone;
+    QVERIFY(analyze(count));
+    trailers = 0;
+    QVERIFY2(reset(tagreset::plan(m_analyzer->report()), count, &error), qPrintable(error));
+    QCOMPARE(trailers, 32);
+    QVERIFY(isTransport(clone));
+}
+
+void TestTagReset::resetTagRemoved()
+{
+    FakeClassic tag(64);
+    writeOpenSpool(tag, mfc::Protection::None);
+    // The trailer of sector 1 fails; gone: the tag left
+    const auto failAt = [&tag](bool gone) {
+        return [&tag, gone](const QJsonObject &c) {
+            const QString cmd = c.value(u"cmd"_s).toString();
+            if (cmd == u"mfcwrite"_s && c.value(u"block"_s).toInt() == 7)
+                return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s},
+                                   {u"code"_s, u"write_failed"_s}, {u"block"_s, 7},
+                                   {u"message"_s, u"Write failed"_s}};
+            if (cmd == u"select"_s && gone)
+                return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s},
+                                   {u"code"_s, u"no_tag"_s},
+                                   {u"message"_s, u"No tag detected (timeout)"_s}};
+            return tag.handle(c);
+        };
+    };
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QString error;
+    QVERIFY(!reset(tagreset::plan(m_analyzer->report()), failAt(true), &error));
+    QCOMPARE(error, u"Tag %1 was removed during the reset. Put it back on the reader and reset "
+                    "again."_s.arg(tag.uid));
+    // Still there: the old reason stands
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    QVERIFY(!reset(tagreset::plan(m_analyzer->report()), failAt(false), &error));
+    QVERIFY2(error.startsWith(u"Sector 1: no known key B may change the access bits."_s),
+             qPrintable(error));
+}
+
+// Protocol 9: magic tag whose block 0 claims another type
+void TestTagReset::wrongTypeRescue()
+{
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    tag.sakFromBlock0 = true;
+    tag.memory.replace(0, 16, h("3A1C6DAEE500440003EF37C33A19A090"));
+    const auto serveTag = [&](const QJsonObject &c) { return tag.handle(c); };
+    // Without "anytype" the reader cannot look
+    QVERIFY(analyze(serveTag));
+    QCOMPARE(m_analyzer->report().family, Family::Other);
+    QVERIFY(!m_analyzer->report().wrongType());
+    QVERIFY(!tagreset::plan(m_analyzer->report()).possible());
+    m_device->feed(R"({"status":"ready","device":"D","fw":21,"proto":9,)"
+                   R"("cmds":["ping","select","mfcread","mfcwrite","mfcwprobe","raw","field"],)"
+                   R"("maxline":300,"opts":["block0","anytype"]})" "\n");
+    QVERIFY(analyze(serveTag));
+    const Report &r = m_analyzer->report();
+    QVERIFY(r.wrongType());
+    QCOMPARE(r.wrongTypeBlock0, tag.block(0));
+    QVERIFY(describe(r).join(u'\n').contains(u"SAK 00 and ATQA 0044 make this MIFARE Classic "
+                                             "magic tag claim another type"_s));
+    QCOMPARE(tagreport::analysisJson(r).value(u"type_mismatch"_s).toObject(),
+             (QJsonObject{{u"sak"_s, u"00"_s}, {u"atqa"_s, u"0044"_s}}));
+    const tagreset::Plan p = tagreset::plan(r);
+    QVERIFY(p.possible());
+    QCOMPARE(p.strategy, tagreset::Strategy::WrongType);
+    QString error;
+    QVERIFY2(reset(p, serveTag, &error), qPrintable(error));
+    QCOMPARE(tag.block(0), h("3A1C6DAEE508040003EF37C33A19A090"));
+    // Classic again: the normal reset follows
+    QVERIFY(analyze(serveTag));
+    QCOMPARE(m_analyzer->report().family, Family::Classic);
+    QVERIFY(!m_analyzer->report().wrongType());
+    // MAD in sector 0: key B writes block 0
+    tag.memory.replace(5, 3, h("004400"));
+    tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, mfc::transportKey());
+    QVERIFY(analyze(serveTag));
+    QVERIFY(m_analyzer->report().wrongType());
+    QCOMPARE(m_analyzer->report().wrongTypeKey, mfc::madKeyA());
+    QVERIFY2(reset(tagreset::plan(m_analyzer->report()), serveTag, &error), qPrintable(error));
+    QCOMPARE(tag.block(0).mid(5, 3), h("080400"));
+    // Unknown keys: only a probe, nothing found
+    tag.memory.replace(5, 3, h("004400"));
+    tag.setTrailer(0, h("112233445566"), h("FF0780"), 0x69, h("112233445566"));
+    QVERIFY(analyze(serveTag));
+    QVERIFY(!m_analyzer->report().wrongType());
+    QCOMPARE(m_analyzer->report().family, Family::Other);
+}
+
 void TestTagReset::passwordClassic()
 {
     FakeClassic tag(64);
@@ -571,7 +697,7 @@ void TestTagReset::analyzerErrors()
     QCOMPARE(error, u"Another tag analysis is still running."_s);
     QVERIFY(serve(noTag, [this] { return m_analyzer->isRunning(); }));
     QCOMPARE(done.size(), 1);
-    QCOMPARE(done.at(0).at(1).toString(), u"No tag detected (timeout)"_s);
+    QCOMPARE(done.at(0).at(1).toString(), u"No tag on the reader."_s);
 
     // Reader lost during the analysis
     QVERIFY(m_analyzer->start(&error));
@@ -717,14 +843,14 @@ void TestTagReset::writeCheckBambuClone()
     cuid.setTrailer(6, h("123456789ABC"), h("FF0780"), 0x69, mfc::transportKey());
     QVERIFY(check(cuid));
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"Sector 6 is not blank (keys FFFFFFFFFFFF, access bits FF0780); a full "
-                         "clone needs a blank card."_s});
+             QStringList{u"Sector 6 is not in the blank state (blank: keys FFFFFFFFFFFF, access "
+                         "bits FF0780); a full clone needs a blank card."_s});
     for (int s : {7, 8, 12})
         cuid.setTrailer(s, mfc::transportKey(), h("7F0788"), 0x69, mfc::transportKey());
     QVERIFY(check(cuid));
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"Sectors 6–8, 12 are not blank (keys FFFFFFFFFFFF, access bits FF0780); "
-                         "a full clone needs a blank card."_s});
+             QStringList{u"Sectors 6–8, 12 are not in the blank state (blank: keys FFFFFFFFFFFF, "
+                         "access bits FF0780); a full clone needs a blank card."_s});
     // MAD key in sector 0 hides Gen 2
     FakeClassic openSpool(64);
     openSpool.block0Writable = true;

@@ -296,6 +296,11 @@ QJsonObject analysisJson(const taganalysis::Report &report)
                                            {u"keeps"_s, strings(plan.keeps)},
                                            {u"blockers"_s, strings(plan.blockers)}}},
                   {u"text"_s, strings(taganalysis::describe(report, {tagreset::summary(plan)}))}};
+    if (report.wrongType()) {
+        const QByteArray &b = report.wrongTypeBlock0;
+        o.insert(u"type_mismatch"_s, QJsonObject{{u"sak"_s, hex(b.mid(5, 1))},
+                                                 {u"atqa"_s, hex(QByteArray().append(b.at(7)).append(b.at(6)))}});
+    }
     if (report.family == taganalysis::Family::Classic) {
         o.insert(u"sectors"_s, sectors);
         o.insert(u"sectors_open"_s, open);

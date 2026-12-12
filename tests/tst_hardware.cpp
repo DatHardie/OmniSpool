@@ -44,6 +44,7 @@ private slots:
     void firmwareProtocol3();
     void firmwareProtocol4();
     void firmwareProtocol8();
+    void firmwareProtocol9();
 
 private:
     bool open(ReaderConnection &conn);
@@ -130,7 +131,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 20);
+    QCOMPARE(ping.value(u"fw").toInt(), 21);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -447,6 +448,33 @@ void TestHardware::firmwareProtocol3()
     r = rawCall(conn, R"({"cmd":"ping","id":12345})");
     QCOMPARE(status(r), u"ok"_s);
     QCOMPARE(r.value(u"id").toInt(), 12345);
+}
+
+// Refused before any tag access; uid of no tag as a second guard
+void TestHardware::firmwareProtocol9()
+{
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    if (!conn.readerInfo().hasOption(proto::str(SP_KEY_ANYTYPE)))
+        QSKIP("Firmware 21 or newer needed");
+    const QString key = u"FFFFFFFFFFFF"_s;
+    for (const QJsonValue &v : {QJsonValue(1), QJsonValue(u"yes"_s), QJsonValue(QJsonArray())}) {
+        const QJsonObject cmd{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 0}, {u"count"_s, 1},
+                              {u"key"_s, key}, {u"anytype"_s, v}};
+        const QJsonObject r = call(conn, cmd);
+        QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
+                 qPrintable(compact(cmd) + u" -> "_s + compact(r)));
+    }
+    // SAK 00 or ATQA with a longer UID: never written
+    for (const char *block0 : {"00000000000044006263646566676869", "00000000000844006263646566676869"}) {
+        const QJsonObject cmd{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"block0"_s, true},
+                              {u"key"_s, key}, {u"uid"_s, u"00000000"_s},
+                              {u"data"_s, QString::fromLatin1(block0)}};
+        const QJsonObject r = call(conn, cmd);
+        QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1
+                     && r.value(u"block"_s).toInt(-1) == 0,
+                 qPrintable(compact(cmd) + u" -> "_s + compact(r)));
+    }
 }
 
 void TestHardware::firmwareProtocol8()

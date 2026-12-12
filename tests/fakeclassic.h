@@ -44,11 +44,21 @@ public:
         if (name == QStringLiteral("select")) {
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             reply.insert(QStringLiteral("uid"), uid);
-            reply.insert(QStringLiteral("type"), blocks() == 64    ? QStringLiteral("MIFARE_1K")
+            reply.insert(QStringLiteral("type"), !classicType() ? QStringLiteral("ULTRALIGHT_NTAG")
+                                                 : blocks() == 64    ? QStringLiteral("MIFARE_1K")
                                                  : blocks() == 256 ? QStringLiteral("MIFARE_4K")
                                                                    : QStringLiteral("MIFARE_MINI"));
-            reply.insert(QStringLiteral("sak"), QStringLiteral("08"));
-            reply.insert(QStringLiteral("atqa"), QStringLiteral("0004"));
+            reply.insert(QStringLiteral("sak"), sakFromBlock0
+                                                    ? QString::fromLatin1(memory.mid(5, 1).toHex().toUpper())
+                                                    : QStringLiteral("08"));
+            reply.insert(QStringLiteral("atqa"),
+                         sakFromBlock0 ? QString::fromLatin1(QByteArray().append(memory.at(7)).append(memory.at(6))
+                                                                 .toHex().toUpper())
+                                       : QStringLiteral("0004"));
+            if (!classicType()) {
+                reply.insert(QStringLiteral("magic"), QJsonArray());
+                return reply;
+            }
             // Gen 2 shows only with key FF
             QJsonArray magic;
             if (gen1a)
@@ -83,6 +93,10 @@ public:
                                                  : dataAllowed(first, useB, true));
             return reply;
         }
+        // Firmware: Classic commands only for Classic SAK
+        if (name.startsWith(QStringLiteral("mfc")) && !classicType()
+            && !cmd.value(QStringLiteral("anytype")).toBool())
+            return error(reply, "wrong_tag", -1);
         if (name == QStringLiteral("mfcread")) {
             ++reads;
             const int count = cmd.value(QStringLiteral("count")).toInt();
@@ -114,6 +128,9 @@ public:
             if (first == 0) {
                 if (!cmd.value(QStringLiteral("block0")).toBool() || count != 1
                     || (data[0] ^ data[1] ^ data[2] ^ data[3]) != data[4])
+                    return error(reply, "invalid_argument", 0);
+                // Protocol 9: SAK and ATQA of MIFARE Classic
+                if ((quint8(data[5]) & 0x08) == 0 || (quint8(data[6]) & 0xC0) != 0)
                     return error(reply, "invalid_argument", 0);
                 if (!auth(0, key, useB))
                     return error(reply, "auth_failed", 0);
@@ -172,6 +189,8 @@ public:
     QByteArray memory;
     QString uid = QStringLiteral("3A1C6DAE");
     bool block0Writable = false; // magic Gen 2/CUID
+    bool sakFromBlock0 = false;  // answers with SAK/ATQA of block 0
+    bool classicType() const { return !sakFromBlock0 || (quint8(memory.at(5)) & 0x08) != 0; }
     bool gen1a = false;          // backdoor 40/43
     bool gen4 = false;           // CF commands, password 00000000
     QStringList extraMagic;      // e.g. "uscuid"

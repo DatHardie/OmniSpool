@@ -14,7 +14,7 @@ class SecretBackend;
 namespace cli {
 
 // Interface level, raised for every addition
-inline constexpr int Level = 3;
+inline constexpr int Level = 4;
 
 // Exit codes: part of the interface
 enum Exit { Ok = 0, Failed = 1, Usage = 2, Refused = 3, ReaderProblem = 4 };

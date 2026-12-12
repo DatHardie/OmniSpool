@@ -29,6 +29,8 @@ public:
     bool start(const QString &mode, Check check, std::function<void()> cleared);
     bool isRunning() const;
     const taganalysis::Report &report() const;
+    // Shown when writing starts
+    static QString keepTagHint();
     // False and a log line if another tag lies there
     bool isCheckedTag(const QString &uid);
 

@@ -168,10 +168,12 @@ QStringList bambuClone(const Report &report)
     if (used.isEmpty())
         return {};
     //: %1 = sector list
-    return {(used.size() == 1 ? tr("Sector %1 is not blank (keys FFFFFFFFFFFF, access bits "
-                                   "FF0780); a full clone needs a blank card.")
-                              : tr("Sectors %1 are not blank (keys FFFFFFFFFFFF, access bits "
-                                   "FF0780); a full clone needs a blank card."))
+    return {(used.size() == 1 ? tr("Sector %1 is not in the blank state (blank: keys "
+                                   "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
+                                   "blank card.")
+                              : tr("Sectors %1 are not in the blank state (blank: keys "
+                                   "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
+                                   "blank card."))
                 .arg(sectorList(used))};
 }
 

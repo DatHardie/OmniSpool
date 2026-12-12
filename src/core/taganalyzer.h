@@ -30,7 +30,8 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead };
+    enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
+                       ProbeType };
 
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
@@ -47,6 +48,7 @@ private:
     void onNtag(bool ok, const QJsonObject &response);
     QList<tagkeys::Key> ordered(const QList<tagkeys::Key> &keys, tagkeys::Source preferred) const;
     void proceed(bool sent);
+    void probeType();
     void finish();
     void fail(const QString &error);
 
@@ -60,6 +62,7 @@ private:
     QList<tagkeys::Key> m_candidates;
     int m_sector = 0;
     int m_candidate = 0;
+    int m_typeProbe = 0; // key of the wrong-type probe
     int m_password = -1; // NTAG: -1 without password
     tagkeys::Source m_preferA = tagkeys::Source::Transport;
     tagkeys::Source m_preferB = tagkeys::Source::Transport;
