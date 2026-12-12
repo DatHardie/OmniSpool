@@ -200,6 +200,8 @@ private slots:
     void fetchArchived();
     void linkTooOld_data();
     void linkTooOld();
+    void moveTooOld_data();
+    void moveTooOld();
     void linkCreated();
     void linkWithFormat();
     void linkConflictSpool();
@@ -677,6 +679,34 @@ void TestSpoolman::linkTooOld()
     QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/info"_ba});
 }
 
+void TestSpoolman::moveTooOld_data()
+{
+    linkTooOld_data();
+}
+
+void TestSpoolman::moveTooOld()
+{
+    QFETCH(QByteArray, info);
+    QFETCH(QString, shown);
+    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    m_fake->reply(200, info);
+    SpoolmanClient::Holder from;
+    from.spoolId = 3;
+    SpoolmanClient::Result result;
+    bool done = false;
+    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+        result = r;
+        done = true;
+    });
+    QTRY_VERIFY(done);
+    QCOMPARE(result.error, SpoolmanClient::Error::TooOld);
+    QCOMPARE(result.message,
+             u"Spoolman 0.27.0 or newer is needed (this server: %1)."_s.arg(shown));
+    // No DELETE to an old server
+    QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/info"_ba});
+    QCOMPARE(log.size(), 0);
+}
+
 void TestSpoolman::linkCreated()
 {
     m_fake->reply(200, Info027);
@@ -756,6 +786,7 @@ void TestSpoolman::linkInvalidInput()
 void TestSpoolman::moveFromSpool()
 {
     QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     SpoolmanClient::Holder from;
@@ -768,9 +799,10 @@ void TestSpoolman::moveFromSpool()
     });
     QTRY_VERIFY(done);
     QVERIFY2(result.ok(), qPrintable(result.message));
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"DELETE /api/v1/spool/3/tag/04A1B2C3D4E5F6"_ba,
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba,
+                                              "DELETE /api/v1/spool/3/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/5/tag"_ba}));
-    QCOMPARE(m_fake->requests.at(1).body, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
+    QCOMPARE(m_fake->requests.at(2).body, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     QCOMPARE(log.size(), 2);
     QCOMPARE(log.at(0).at(0).toString(),
              u"Step 1 of 2: tag 04A1B2C3D4E5F6 unlinked from spool 3."_s);
@@ -780,6 +812,7 @@ void TestSpoolman::moveFromSpool()
 void TestSpoolman::moveFromFilament()
 {
     QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     SpoolmanClient::Holder from;
@@ -790,13 +823,15 @@ void TestSpoolman::moveFromFilament()
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"DELETE /api/v1/filament/7/tag/04A1B2C3D4E5F6"_ba,
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba,
+                                              "DELETE /api/v1/filament/7/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/5/tag"_ba}));
     QVERIFY(logContains(log, u"unlinked from filament 7"_s));
 }
 
 void TestSpoolman::moveUnlinkFails()
 {
+    m_fake->reply(200, Info027);
     m_fake->reply(404, R"({"message":"Spool 3 has no tag with UID 04A1B2C3D4E5F6."})"_ba);
     SpoolmanClient::Holder from;
     from.spoolId = 3;
@@ -811,7 +846,8 @@ void TestSpoolman::moveUnlinkFails()
     QCOMPARE(result.httpStatus, 404);
     QVERIFY(result.message.contains(u"Spool 3 has no tag"_s));
     // No link after a failed unlink
-    QCOMPARE(m_fake->lines(), QByteArrayList{"DELETE /api/v1/spool/3/tag/04A1B2C3D4E5F6"_ba});
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba,
+                                              "DELETE /api/v1/spool/3/tag/04A1B2C3D4E5F6"_ba}));
 
     // Without holder nothing is sent
     done = false;
@@ -821,11 +857,12 @@ void TestSpoolman::moveUnlinkFails()
     });
     QVERIFY(done);
     QCOMPARE(result.error, SpoolmanClient::Error::Input);
-    QCOMPARE(m_fake->requests.size(), 1);
+    QCOMPARE(m_fake->requests.size(), 2);
 }
 
 void TestSpoolman::moveLinkFails()
 {
+    m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(500, R"({"message":"database locked"})"_ba);
     SpoolmanClient::Holder from;
@@ -841,7 +878,7 @@ void TestSpoolman::moveLinkFails()
     QCOMPARE(result.httpStatus, 500);
     QVERIFY(result.message.contains(u"not linked to anything"_s));
     QVERIFY(result.message.contains(u"database locked"_s));
-    QCOMPARE(m_fake->requests.size(), 2);
+    QCOMPARE(m_fake->requests.size(), 3);
 }
 
 void TestSpoolman::unlink()
@@ -1361,14 +1398,15 @@ void TestSpoolman::tabMoveAfterConflict()
     readUidInTab(&tab);
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"m","spool_id":5,"filament_id":null})"_ba);
+    m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     m_fake->reply(200, SpoolList);
     answerNextDialog(QMessageBox::Yes);
     tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QTRY_COMPARE(m_fake->requests.size(), 6);
+    QTRY_COMPARE(m_fake->requests.size(), 7);
     QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
-                                              "POST /api/v1/spool/6/tag"_ba,
+                                              "POST /api/v1/spool/6/tag"_ba, "GET /api/v1/info"_ba,
                                               "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/6/tag"_ba,
                                               "GET /api/v1/spool"_ba}));

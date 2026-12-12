@@ -558,28 +558,31 @@ void SpoolmanClient::moveTag(const Holder &from, int spoolId, const QString &uid
     const QString source = from.spoolId > 0 ? tr("spool %1").arg(from.spoolId)
                                             : tr("filament %1").arg(from.filamentId);
     // Two requests: Spoolman has no atomic move
-    deleteTag(from, normalized,
-              [this, source, spoolId, normalized, format, done](const Result &result) {
-        if (!result.ok()) {
-            Result r = result;
-            r.message = tr("Unlinking tag %1 from %2 failed: %3")
-                            .arg(normalized, source, result.message);
-            done(r);
-            return;
-        }
-        emit logMessage(tr("Step 1 of 2: tag %1 unlinked from %2.").arg(normalized, source));
-        postTag(spoolId, normalized, format, [this, spoolId, normalized, done](const Result &r2) {
-            Result r = r2;
-            if (r.ok()) {
-                emit logMessage(tr("Step 2 of 2: tag %1 linked to spool %2.")
-                                    .arg(normalized, QString::number(spoolId)));
-            } else {
-                r.message = tr("Step 2 of 2 failed, tag %1 is now not linked to anything: %2")
-                                .arg(normalized, r2.message);
+    requireTags([this, from, source, spoolId, normalized, format, done] {
+        deleteTag(from, normalized,
+                  [this, source, spoolId, normalized, format, done](const Result &result) {
+            if (!result.ok()) {
+                Result r = result;
+                r.message = tr("Unlinking tag %1 from %2 failed: %3")
+                                .arg(normalized, source, result.message);
+                done(r);
+                return;
             }
-            done(r);
+            emit logMessage(tr("Step 1 of 2: tag %1 unlinked from %2.").arg(normalized, source));
+            postTag(spoolId, normalized, format,
+                    [this, spoolId, normalized, done](const Result &r2) {
+                Result r = r2;
+                if (r.ok()) {
+                    emit logMessage(tr("Step 2 of 2: tag %1 linked to spool %2.")
+                                        .arg(normalized, QString::number(spoolId)));
+                } else {
+                    r.message = tr("Step 2 of 2 failed, tag %1 is now not linked to anything: %2")
+                                    .arg(normalized, r2.message);
+                }
+                done(r);
+            });
         });
-    });
+    }, done);
 }
 
 void SpoolmanClient::unlinkTags(int spoolId, const QStringList &uids, Done done)

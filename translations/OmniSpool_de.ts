@@ -2902,7 +2902,7 @@ Firmware: v%2</translation>
     <message>
         <location filename="../src/core/spoolmanclient.cpp" line="506"/>
         <location filename="../src/core/spoolmanclient.cpp" line="554"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="591"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="594"/>
         <source>Invalid tag UID or spool: %1, %2</source>
         <translation>Ungültige Tag-UID oder Spule: %1, %2</translation>
     </message>
@@ -2927,37 +2927,37 @@ Firmware: v%2</translation>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="565"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="566"/>
         <source>Unlinking tag %1 from %2 failed: %3</source>
         <translation>Lösen von Tag %1 von %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="570"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="571"/>
         <source>Step 1 of 2: tag %1 unlinked from %2.</source>
         <translation>Schritt 1 von 2: Tag %1 von %2 gelöst.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="574"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="576"/>
         <source>Step 2 of 2: tag %1 linked to spool %2.</source>
         <translation>Schritt 2 von 2: Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="577"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="579"/>
         <source>Step 2 of 2 failed, tag %1 is now not linked to anything: %2</source>
         <translation>Schritt 2 von 2 fehlgeschlagen, Tag %1 ist jetzt mit nichts verknüpft: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="598"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="601"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="617"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="620"/>
         <source>Unlinking tag %1 from spool %2 failed: %3</source>
         <translation>Lösen von Tag %1 von Spule %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="622"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="625"/>
         <source>Tag %1 unlinked from spool %2.</source>
         <translation>Tag %1 von Spule %2 gelöst.</translation>
     </message>
