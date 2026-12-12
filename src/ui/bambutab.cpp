@@ -1,12 +1,8 @@
 #include "bambutab.h"
 
+#include "core/bambuclone.h"
 #include "core/bamburead.h"
-#include "core/commandsequence.h"
-#include "core/magicclone.h"
-#include "core/protocol.h"
 #include "core/readerconnection.h"
-#include "core/writecheck.h"
-#include "core/writegate.h"
 #include "uihelpers.h"
 
 #include <QBuffer>
@@ -27,12 +23,6 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-const auto ActionClone = "bambu_clone"_L1;
-const auto ActionSelect = "bambu_select"_L1;
-const auto ActionVerify = "bambu_verify"_L1;
-const auto ActionSealCheck = "bambu_sealcheck"_L1;
-const auto ActionAmsA = "bambu_ams_a"_L1;
-const auto ActionAmsB = "bambu_ams_b"_L1;
 
 // "#RRGGBBAA" from block 5, else invalid
 QColor rgbaColor(const QString &rgba)
@@ -113,19 +103,18 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     connect(m_variant, &QComboBox::currentIndexChanged, this, &BambuTab::updateCount);
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
-    connect(m_amsCheck, &QPushButton::clicked, this, &BambuTab::checkAms);
+    connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(m_dump); });
     for (QPushButton *b : {m_read, m_clone, m_amsCheck})
         ui::needsReader(b, m_connection);
-    connect(m_connection, &ReaderConnection::actionFinished, this, &BambuTab::onActionFinished);
-    m_sequence = new CommandSequence(m_connection, this);
-    m_gate = new WriteGate(m_connection, nullptr, this);
-    connect(m_gate, &WriteGate::logMessage, this, &BambuTab::logMessage);
-    connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
+    m_cloner = new BambuClone(m_connection, &m_asker, this);
+    connect(m_cloner, &BambuClone::logMessage, this, &BambuTab::logMessage);
+    connect(m_cloner, &BambuClone::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
+    connect(m_cloner, &BambuClone::amsWarning, this,
+            [this](const QString &text) { QMessageBox::warning(this, tr("AMS check"), text); });
     m_reader = new BambuRead(m_connection, &m_store, this);
     connect(m_reader, &BambuRead::logMessage, this, &BambuTab::logMessage);
     connect(m_reader, &BambuRead::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_reader, &BambuRead::finished, this, &BambuTab::onReadFinished);
-    connect(m_sequence, &CommandSequence::finished, this, &BambuTab::onSequenceFinished);
 
     reloadStore();
 }
@@ -262,257 +251,5 @@ void BambuTab::writeClone()
     }
     if (!pickRandomDump())
         return;
-    m_gate->start(u"Bambu Lab"_s, writecheck::bambuClone, [this] {
-        const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-        if (m_connection->startAction(ActionSelect, tr("Detect card type"), cmd))
-            emit logMessage(tr("Detecting the card type ..."));
-    });
-}
-
-void BambuTab::writeCuid(const QString &targetUid)
-{
-    const ReaderInfo info = m_connection->readerInfo();
-    // Protocol 6: checks BCC, reads every block back
-    if (info.hasOption(proto::str(SP_KEY_BLOCK0))) {
-        m_sealing = false;
-        if (m_sequence->start(tr("Write Bambu clone"),
-                              magicclone::cuidWrite(m_dump.data, targetUid, info.maxLine())))
-            emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...")
-                                .arg(m_dump.uid));
-        return;
-    }
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_WRITE)},
-                          {proto::str(SP_KEY_BLOCKS), m_dump.toHex()},
-                          {proto::str(SP_KEY_KEEPUID), false}};
-    if (m_connection->startAction(ActionClone, tr("Write Bambu clone"), cmd)) {
-        emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...")
-                            .arg(m_dump.uid));
-    }
-}
-
-void BambuTab::onSelected(const QJsonObject &response)
-{
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
-        return; // ReaderConnection logs the error
-    const tagid::Identity identity = tagid::fromResponse(response);
-    emit logMessage(tagid::describe(identity));
-    if (!m_gate->isCheckedTag(identity.uid))
-        return;
-    QString reason;
-    m_path = tagid::clonePath(identity, &reason);
-    const ReaderInfo info = m_connection->readerInfo();
-    switch (m_path) {
-    case tagid::ClonePath::None:
-        emit logMessage(tr("No Bambu clone possible: %1").arg(reason));
-        emit logLink(ui::resetHint(m_gate->report().identity.uid));
-        return;
-    case tagid::ClonePath::Unknown:
-        emit logMessage(tr("The reader did not check for magic features; writing as on a "
-                           "Magic CUID Gen 2 card."));
-        writeCuid(identity.uid);
-        return;
-    case tagid::ClonePath::Cuid:
-        confirm({u"magic-cuid"_s, Question::Kind::Warning, tr("Magic CUID Gen 2 card"),
-                 tr("The AMS writes to block 0 of Gen 2 (CUID) cards and can make "
-                    "them unusable (Bambu Research Group RFID Tag Guide, issue "
-                    "#41). Gen 4, FUID and UFUID cards work.\n\nWrite the clone "
-                    "anyway?"),
-                 {}, {}},
-                [this, uid = identity.uid] { writeCuid(uid); });
-        return;
-    case tagid::ClonePath::Fuid:
-        confirm({u"magic-fuid"_s, Question::Kind::Question, tr("FUID card"),
-                 tr("A FUID card takes the UID only once. After this write the "
-                    "card keeps UID %1 for good.\n\nWrite the clone?")
-                     .arg(m_dump.uid),
-                 {}, {}},
-                [this, uid = identity.uid] { writeCuid(uid); });
-        return;
-    case tagid::ClonePath::Ufuid:
-        if (!info.hasRaw(proto::str(SP_RAW_BITS)) || !info.hasRaw(proto::str(SP_RAW_NOCRC))) {
-            emit logMessage(tr("The reader cannot send the short frames a UFUID card needs."));
-            return;
-        }
-        confirm({u"magic-ufuid"_s, Question::Kind::Question, tr("UFUID card"),
-                 tr("The clone is written through the Gen 1 backdoor, read back "
-                    "and then the card is sealed: afterwards it no longer accepts "
-                    "magic commands, and its content and UID stay as written for "
-                    "good. The AMS ignores unsealed cards.\n\nWrite and seal?"),
-                 {}, {}},
-                [this] {
-                    m_sealing = false;
-                    if (m_sequence->start(tr("Write Bambu clone (UFUID)"),
-                                          magicclone::ufuidWrite(m_dump.data)))
-                        emit logMessage(tr("Writing a full clone of UID %1 onto the UFUID card ...")
-                                            .arg(m_dump.uid));
-                });
-        return;
-    case tagid::ClonePath::Gen4Gtu:
-        if (m_sequence->start(tr("Write Bambu clone (Gen 4)"), magicclone::gtuWrite(m_dump.data)))
-            emit logMessage(tr("Writing a full clone of UID %1 onto the Gen 4 card ...")
-                                .arg(m_dump.uid));
-        return;
-    }
-}
-
-void BambuTab::confirm(const Question &question, std::function<void()> next)
-{
-    QPointer<BambuTab> self(this);
-    m_asker.ask(question, [self, next](bool yes) {
-        if (!self)
-            return;
-        if (!yes) {
-            emit self->logMessage(tr("Cancelled."));
-            return;
-        }
-        next();
-    });
-}
-
-void BambuTab::onSequenceFinished(bool ok, const QString &error)
-{
-    if (!ok) {
-        emit logMessage(m_sealing ? tr("Sealing failed: %1").arg(error)
-                                  : tr("Writing the clone failed: %1").arg(error));
-        emit logLink(ui::resetHint(m_gate->report().identity.uid));
-        return;
-    }
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(m_sealing ? SP_CMD_SELECT
-                                                                         : SP_CMD_BAMBU_READ)}};
-    if (m_sealing)
-        m_connection->startAction(ActionSealCheck, tr("Check sealing"), cmd);
-    else if (m_connection->startAction(ActionVerify, tr("Verify Bambu clone"), cmd))
-        emit logMessage(tr("Reading the clone back ..."));
-}
-
-void BambuTab::onVerified(const QJsonObject &response)
-{
-    const BambuDump read = BambuDump::fromJsonBlocks(
-        response.value(proto::str(SP_KEY_UID)).toString(),
-        response.value(proto::str(SP_KEY_BLOCKS)).toArray());
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_BAMBU)
-        || !read.isValid() || !BambuDump::sameClone(read, m_dump)) {
-        emit logMessage(tr("Verification failed: the card does not read back as the dump."));
-        emit logLink(ui::resetHint(m_gate->report().identity.uid));
-        return;
-    }
-    if (m_path != tagid::ClonePath::Ufuid) {
-        emit logMessage(tr("OK: Bambu clone written and verified (UID %1).").arg(read.uid));
-        checkAms();
-        return;
-    }
-    m_sealing = true;
-    if (m_sequence->start(tr("Seal UFUID card"), magicclone::ufuidSeal()))
-        emit logMessage(tr("Clone verified, sealing the UFUID card ..."));
-}
-
-void BambuTab::onActionFinished(const QString &actionId, const QJsonObject &response)
-{
-    if (actionId == ActionSelect) {
-        onSelected(response);
-        return;
-    }
-    if (actionId == ActionVerify) {
-        onVerified(response);
-        return;
-    }
-    if (actionId == ActionSealCheck) {
-        const tagid::Identity identity = tagid::fromResponse(response);
-        if (!identity.isValid() || identity.hasMagic(proto::str(SP_MAGIC_GEN1A))
-            || identity.hasMagic(proto::str(SP_MAGIC_GEN1B))
-            || identity.hasMagic(proto::str(SP_MAGIC_USCUID))) {
-            emit logMessage(tr("The card still answers magic commands: sealing is not confirmed."));
-        } else {
-            emit logMessage(tr("OK: Bambu clone written, verified and sealed (UID %1).")
-                                .arg(identity.uid));
-            checkAms();
-        }
-        return;
-    }
-    if (actionId == ActionAmsA || actionId == ActionAmsB) {
-        onAmsProbe(actionId == ActionAmsB, response);
-        return;
-    }
-    const QString status = response.value(proto::str(SP_KEY_STATUS)).toString();
-    if (actionId == ActionClone && status == proto::str(SP_ST_OK)) {
-        emit logMessage(tr("OK: Bambu clone written (UID %1).")
-                            .arg(response.value(proto::str(SP_KEY_UID)).toString()));
-        checkAms();
-        return;
-    }
-    // Point to the analysis and reset
-    const QString code = ReaderConnection::errorCode(response);
-    if (actionId == ActionClone && !code.isEmpty() && code != proto::str(SP_ERR_NO_TAG)) {
-        emit logLink(ui::resetHint(m_gate->report().identity.uid));
-        return;
-    }
-}
-
-// Issue #41: the AMS overwrites writable block 0
-void BambuTab::checkAms()
-{
-    if (!m_connection->isOpen()) {
-        emit logMessage(tr("Connect to the reader first."));
-        return;
-    }
-    if (m_connection->isBusy()) {
-        emit logMessage(tr("Another action is still running (%1).")
-                            .arg(m_connection->currentAction()));
-        return;
-    }
-    if (!m_dump.isValid()) {
-        emit logMessage(tr("No dump loaded: the AMS check uses the keys of the cloned dump."));
-        return;
-    }
-    if (!m_connection->readerInfo().isValid()) {
-        emit logMessage(ReaderConnection::notIdentifiedMessage());
-        return;
-    }
-    if (!m_connection->readerInfo().supports(proto::str(SP_CMD_MFC_WPROBE))) {
-        emit logMessage(tr("AMS check skipped: the reader firmware cannot test block 0 "
-                           "(firmware 14 and newer can)."));
-        return;
-    }
-    emit logMessage(tr("Checking whether the AMS can overwrite block 0 of UID %1 ...")
-                        .arg(m_dump.uid));
-    probeBlock0(false);
-}
-
-// Keys as bambuwrite put them into sector 0
-void BambuTab::probeBlock0(bool keyB)
-{
-    const QByteArray trailer = m_dump.data.mid(3 * BambuDump::BlockSize, BambuDump::BlockSize);
-    const QByteArray key = keyB ? trailer.mid(10, 6) : trailer.left(6);
-    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_WPROBE)},
-                    {proto::str(SP_KEY_BLOCK), 0},
-                    {proto::str(SP_KEY_KEY), QString::fromLatin1(key.toHex().toUpper())},
-                    {proto::str(SP_KEY_UID), m_dump.uid}};
-    if (keyB)
-        cmd.insert(proto::str(SP_KEY_KEYB), true);
-    m_connection->startAction(keyB ? ActionAmsB : ActionAmsA, tr("Check AMS safety"), cmd);
-}
-
-void BambuTab::onAmsProbe(bool keyB, const QJsonObject &response)
-{
-    const QString key = keyB ? u"B"_s : u"A"_s;
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
-        emit logMessage(tr("AMS check without result (key %1); the card was not changed.")
-                            .arg(key));
-        return;
-    }
-    if (response.value(proto::str(SP_KEY_WRITABLE)).toBool()) {
-        const QString text = tr("Block 0 accepts writes with key %1. The AMS overwrites block 0 "
-                                "of such cards and makes them unusable (Bambu Research Group "
-                                "RFID Tag Guide, issue #41). Do not put this card into the AMS.")
-                                 .arg(key);
-        emit logMessage(tr("Warning: %1").arg(text));
-        QMessageBox::warning(this, tr("AMS check"), text);
-        return;
-    }
-    if (!keyB) {
-        probeBlock0(true);
-        return;
-    }
-    emit logMessage(tr("OK: block 0 refuses writes with key A and key B. Cards like this "
-                       "survive the AMS (RFID Tag Guide, issue #41)."));
+    m_cloner->start(m_dump);
 }

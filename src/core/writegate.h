@@ -35,6 +35,8 @@ public:
 signals:
     void logMessage(const QString &text);
     void hint(const Hint &hint);
+    // Check failed or refused; nothing written
+    void refused(const QString &message);
 
 private:
     void onFinished(bool ok, const QString &error);

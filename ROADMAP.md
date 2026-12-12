@@ -207,19 +207,26 @@ covered by automated tests against a simulated reader or server only.
   rule like the protocol's ([docs/CLI.md](docs/CLI.md)). The reading flows,
   `WriteGate` and the questions before risky steps moved into the core
   library (`omnispool_core`, no Qt Widgets), which app and CLI share; the
-  app asks through `DialogAsker` with unchanged dialogs. Tested on the
-  NodeMCU (2026-12-12, one Gen 2/CUID card): every CLI command with MIFARE
-  Classic, and the app's flows again after the move (read, write, password,
-  reset, Bambu clone and read, refusals); NTAG only simulated.
+  app asks through `DialogAsker` with unchanged dialogs. Level 2
+  (2026-12-12) adds `openspool write`, `openspool unprotect`, `tag reset`
+  and `bambu clone`: the write flows (`OpenSpoolWrite`, `TagResetFlow`,
+  `BambuClone`) moved into the core as well, every write goes through
+  `WriteGate`, questions are answered by `--confirm <id>` (the permanent
+  ones only that way) and passwords come from the keychain or stdin.
+  Level 1 tested on the NodeMCU (2026-12-12, one Gen 2/CUID card): every
+  command with MIFARE Classic, and the app's flows again after the move
+  (read, write, password, reset, Bambu clone and read, refusals); NTAG only
+  simulated. Level 2 on the same card (2026-12-12): OpenSpool write,
+  password, unprotect, reset, Bambu clone and the refusals with the CLI,
+  and the app's flows again; locking and sealing only simulated.
 - **Documentation**: README with automatically rendered screenshots,
   CONTRIBUTING.md and AGENTS.md.
 
 ## 1. Command-line interface: what is left
 
-- **Write commands**: OpenSpool write and unprotect, Bambu clone, reset,
-  Spoolman link, firmware flash, passwords and the raw console, each through
-  a core flow with `WriteGate` and its questions (`--confirm <id>`; permanent
-  steps only with their own question). Passwords never as an argument.
+- **More commands**: Spoolman link, unlink and find, firmware check and
+  flash, password management (list, add, remove, export, import) and the
+  raw console, each through a core flow.
 - **GUI tests** (planned): state of every control per connection and
   firmware, every dialog answered with yes and no, keyboard use, both
   languages with screenshots.

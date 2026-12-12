@@ -72,20 +72,24 @@ void WriteGate::onFinished(bool ok, const QString &error)
 {
     if (!ok) {
         //: %1 = mode, %2 = reason
-        emit logMessage(tr("%1: tag check failed, nothing written: %2").arg(m_mode, error));
+        const QString text = tr("%1: tag check failed, nothing written: %2").arg(m_mode, error);
+        emit logMessage(text);
+        emit refused(text);
         return;
     }
     const taganalysis::Report &report = m_analyzer->report();
     const QStringList reasons = m_check(report);
     if (!reasons.isEmpty()) {
         //: %1 = mode, %2 = reasons
-        emit logMessage(tr("%1 cannot write this tag, nothing written: %2")
-                            .arg(m_mode, reasons.join(u' ')));
+        const QString text = tr("%1 cannot write this tag, nothing written: %2")
+                                 .arg(m_mode, reasons.join(u' '));
+        emit logMessage(text);
         const tagreset::Plan plan = tagreset::plan(report);
         emit logMessage(tagreset::brief(report, plan));
         // Reset only where it can work
         emit hint(plan.possible() ? Hint{Hint::Kind::Reset, report.identity.uid}
                                   : Hint{Hint::Kind::Analyse, {}});
+        emit refused(text);
         return;
     }
     //: %1 = UID, %2 = chip, %3 = content

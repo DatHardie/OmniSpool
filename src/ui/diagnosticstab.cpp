@@ -7,6 +7,7 @@
 #include "core/taganalyzer.h"
 #include "core/tagidentity.h"
 #include "core/tagreport.h"
+#include "core/tagresetflow.h"
 #include "uihelpers.h"
 
 #include <QGridLayout>
@@ -51,8 +52,13 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     m_sectorScan = new SectorScan(m_connection, this);
     connect(m_sectorScan, &SectorScan::logMessage, this, &DiagnosticsTab::logMessage);
     connect(m_sectorScan, &SectorScan::finished, this, [this](bool ok) { onScanFinished(ok); });
-    m_resetJob = new TagResetJob(m_connection, this);
-    connect(m_resetJob, &TagResetJob::finished, this, &DiagnosticsTab::onResetFinished);
+    m_resetFlow = new TagResetFlow(m_connection, passwords, &m_asker, this);
+    connect(m_resetFlow, &TagResetFlow::analysed, this,
+            [this](const taganalysis::Report &report, const tagreset::Plan &plan) {
+                showAnalysis(m_toolsOut, report, plan);
+            });
+    connect(m_resetFlow, &TagResetFlow::stepMessage, m_toolsOut, &QPlainTextEdit::appendPlainText);
+    connect(m_resetFlow, &TagResetFlow::finished, this, [this](bool ok) { onResetFinished(ok); });
 
     for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
                            m_reset})
@@ -299,7 +305,7 @@ void DiagnosticsTab::sendConsoleLine()
 
 void DiagnosticsTab::analyseTag()
 {
-    if (startAnalysis(false))
+    if (startAnalysis())
         m_analysisOut->appendPlainText(tr("Analysing tag (reads with the known keys, writes "
                                           "nothing) ..."));
 }
@@ -311,12 +317,15 @@ void DiagnosticsTab::resetTag()
 
 void DiagnosticsTab::startReset(const QString &uid)
 {
-    const QString previous = m_expectedUid;
-    m_expectedUid = uid;
-    if (startAnalysis(true))
-        m_toolsOut->appendPlainText(tr("Analysing tag before the reset ..."));
-    else
-        m_expectedUid = previous; // belongs to a running analysis
+    if (m_analyzer->isRunning() || m_resetFlow->isRunning())
+        return;
+    QString error;
+    if (!m_resetFlow->start(uid, &error)) {
+        if (!error.isEmpty() && m_connection->isOpen())
+            m_toolsOut->appendPlainText(error);
+        return;
+    }
+    m_toolsOut->appendPlainText(tr("Analysing tag before the reset ..."));
 }
 
 void DiagnosticsTab::analyseFromLink()
@@ -348,16 +357,14 @@ bool DiagnosticsTab::readyForLink()
     return true;
 }
 
-bool DiagnosticsTab::startAnalysis(bool forReset)
+bool DiagnosticsTab::startAnalysis()
 {
-    if (m_analyzer->isRunning() || m_resetJob->isRunning())
+    if (m_analyzer->isRunning() || m_resetFlow->isRunning())
         return false;
-    QPlainTextEdit *out = forReset ? m_toolsOut : m_analysisOut;
     QString error;
-    m_analysisForReset = forReset;
     if (!m_analyzer->start(&error)) {
         if (!error.isEmpty() && m_connection->isOpen())
-            out->appendPlainText(error);
+            m_analysisOut->appendPlainText(error);
         return false;
     }
     return true;
@@ -365,13 +372,17 @@ bool DiagnosticsTab::startAnalysis(bool forReset)
 
 void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
 {
-    QPlainTextEdit *out = m_analysisForReset ? m_toolsOut : m_analysisOut;
     if (!ok) {
-        out->appendPlainText(tr("Error: %1").arg(error));
+        m_analysisOut->appendPlainText(tr("Error: %1").arg(error));
         return;
     }
     const taganalysis::Report &report = m_analyzer->report();
-    const tagreset::Plan plan = tagreset::plan(report);
+    showAnalysis(m_analysisOut, report, tagreset::plan(report));
+}
+
+void DiagnosticsTab::showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
+                                  const tagreset::Plan &plan)
+{
     const int first = out->document()->isEmpty() ? 0 : out->document()->blockCount();
     out->appendPlainText(taganalysis::describe(report, {tagreset::summary(plan)}).join(u'\n'));
     // Show the summary, not the end
@@ -381,65 +392,22 @@ void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
     emit logMessage(tr("Tag analysis: %1, content %2.")
                         .arg(tagid::describe(report.identity),
                              taganalysis::contentName(report.content)));
-    if (!m_analysisForReset)
-        return;
-    if (!m_expectedUid.isEmpty() && report.identity.uid != m_expectedUid) {
-        //: %1 = UID on the reader, %2 = UID of the hint
-        const QString text = tr("Tag %1 is on the reader, but the hint was for tag %2; nothing "
-                                "was reset.")
-                                 .arg(report.identity.uid, m_expectedUid);
-        out->appendPlainText(text);
-        emit logMessage(text);
-        return;
-    }
-    if (!plan.possible()) {
-        emit logMessage(tr("Reset not possible: %1").arg(plan.blockers.join(u' ')));
-        return;
-    }
-    m_resetUid = report.identity.uid;
-    QPointer<DiagnosticsTab> self(this);
-    m_asker.ask(resetQuestion(plan), [self, plan, out](bool yes) {
-        if (!self)
-            return;
-        if (!yes) {
-            out->appendPlainText(tr("Reset cancelled; the tag was not changed."));
-            return;
-        }
-        QString startError;
-        if (!self->m_resetJob->start(plan, &startError)) {
-            out->appendPlainText(startError);
-            return;
-        }
-        out->appendPlainText(tr("Resetting tag %1 ...").arg(self->m_resetUid));
-    });
 }
 
-Question DiagnosticsTab::resetQuestion(const tagreset::Plan &plan) const
+void DiagnosticsTab::onResetFinished(bool ok)
 {
-    QStringList keeps;
-    for (const QString &k : plan.keeps)
-        keeps << u"- "_s + k;
-    Question q;
-    q.id = plan.strongConfirm ? u"reset-unrecoverable"_s : u"reset"_s;
-    q.kind = Question::Kind::Warning;
-    q.title = tr("Reset tag");
-    //: %1 = UID, %2 = what is written, %3 = what stays
-    q.text = tr("Reset tag %1?\n\n%2\n\nStays:\n%3")
-                 .arg(m_resetUid, plan.steps.join(u'\n'), keeps.join(u'\n'));
-    q.acceptText = tr("Reset");
-    if (plan.strongConfirm)
-        q.checkText = tr("I know what I am doing and want to erase this tag.");
-    return q;
-}
-
-void DiagnosticsTab::onResetFinished(bool ok, const QString &error)
-{
-    const QString text = ok ? tr("Tag %1 reset.").arg(m_resetUid)
-                            : tr("Reset of tag %1 stopped: %2 Place the tag again and repeat "
-                                 "the reset to continue.")
-                                  .arg(m_resetUid, error);
-    m_toolsOut->appendPlainText(text);
-    emit logMessage(text);
+    const TagResetFlow::Result &r = m_resetFlow->result();
+    // Where each outcome is shown, as before
+    if (ok || r.code == u"reset_failed"_s || r.code == u"tag_mismatch"_s) {
+        m_toolsOut->appendPlainText(r.message);
+        emit logMessage(r.message);
+    } else if (r.code == u"not_possible"_s) {
+        emit logMessage(r.message);
+    } else if (r.code == u"failed"_s) {
+        m_toolsOut->appendPlainText(tr("Error: %1").arg(r.message));
+    } else {
+        m_toolsOut->appendPlainText(r.message);
+    }
 }
 
 void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject &response)

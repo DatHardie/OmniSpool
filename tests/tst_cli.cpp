@@ -148,6 +148,18 @@ private slots:
     void openSpoolReadErrors();
     void bambuRead();
     void bambuReadErrors();
+    void openSpoolWriteClassic();
+    void openSpoolWriteData();
+    void openSpoolWriteInvalid_data();
+    void openSpoolWriteInvalid();
+    void openSpoolWritePassword();
+    void openSpoolWriteLock();
+    void openSpoolWriteRefused();
+    void openSpoolUnprotect();
+    void tagResetQuestions();
+    void tagResetOriginal();
+    void bambuCloneCuid();
+    void bambuCloneArguments();
 
 private:
     struct Run
@@ -157,11 +169,13 @@ private:
         QString err;
         QJsonObject json;
     };
-    Run run(const QStringList &args, bool withDevice = true);
+    Run run(const QStringList &args, bool withDevice = true, const QString &input = {});
     static void verifyKeys(const QJsonObject &o, const QStringList &keys);
     static void verifyError(const Run &r, int exit, const QString &code);
     static FakeClassic openSpoolCard();
     static FakeClassic bambuCard();
+    // Dump file of the Bambu card for the store
+    void storeBambuDump(const FakeClassic &tag);
 
     QTemporaryDir m_dir;
     LoopbackDevice *m_device = nullptr;
@@ -193,14 +207,17 @@ void TestCli::cleanup()
     delete m_device;
 }
 
-TestCli::Run TestCli::run(const QStringList &args, bool withDevice)
+TestCli::Run TestCli::run(const QStringList &args, bool withDevice, const QString &input)
 {
     QString out;
     QString err;
+    QString inText = input;
     QTextStream o(&out);
     QTextStream e(&err);
+    QTextStream in(&inText);
     Run r;
-    r.exit = cli::run(QStringList{u"omnispool-cli"_s} + args, o, e, withDevice ? m_device : nullptr);
+    r.exit = cli::run(QStringList{u"omnispool-cli"_s} + args, o, e, withDevice ? m_device : nullptr,
+                      &in);
     o.flush();
     e.flush();
     r.out = out;
@@ -255,7 +272,8 @@ FakeClassic TestCli::bambuCard()
 {
     FakeClassic tag(64);
     tag.uid = u"C0FFEE01"_s;
-    tag.memory.replace(0, 4, QByteArray::fromHex("C0FFEE01"));
+    // UID and its BCC
+    tag.memory.replace(0, 5, QByteArray::fromHex("C0FFEE01D0"));
     const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01"));
     for (int s = 0; s < 16; ++s) {
         tag.setTrailer(s, keysA.at(s), QByteArray::fromHex("878787"), 0x69,
@@ -270,7 +288,8 @@ void TestCli::version()
 {
     Run r = run({u"version"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(r.out, u"OmniSpool 0.0.1, command-line interface level 1, reader protocol %1\n"_s
+    QCOMPARE(r.out, u"OmniSpool 0.0.1, command-line interface level %1, reader protocol %2\n"_s
+                        .arg(cli::Level)
                         .arg(SP_PROTOCOL_VERSION));
     r = run({u"--json"_s, u"version"_s});
     QCOMPARE(r.exit, int(cli::Ok));
@@ -278,7 +297,7 @@ void TestCli::version()
     QCOMPARE(r.json.value(u"command"_s).toString(), u"version"_s);
     const QJsonObject res = r.json.value(u"result"_s).toObject();
     verifyKeys(res, {u"app"_s, u"cli"_s, u"protocol"_s});
-    QCOMPARE(res.value(u"cli"_s).toInt(), 1);
+    QCOMPARE(res.value(u"cli"_s).toInt(), cli::Level);
     QCOMPARE(res.value(u"protocol"_s).toInt(), SP_PROTOCOL_VERSION);
     // Options also after the command
     QCOMPARE(run({u"version"_s, u"--json"_s}).json.value(u"status"_s).toString(), u"ok"_s);
@@ -310,7 +329,24 @@ void TestCli::capabilities()
     QCOMPARE(exits.value(u"usage"_s).toInt(), 2);
     QCOMPARE(exits.value(u"refused"_s).toInt(), 3);
     QCOMPARE(exits.value(u"reader"_s).toInt(), 4);
-    QVERIFY(run({u"capabilities"_s}).out.startsWith(u"cli: 1\n"_s));
+    QVERIFY(run({u"capabilities"_s}).out.startsWith(u"cli: %1\n"_s.arg(cli::Level)));
+    // Level 2: write commands and their questions
+    for (const QString &c : {u"openspool write"_s, u"openspool unprotect"_s, u"tag reset"_s,
+                             u"bambu clone"_s})
+        QVERIFY2(commands.contains(c), qPrintable(c));
+    for (const QString &o : {u"confirm"_s, u"data"_s, u"protect"_s, u"password"_s,
+                             u"password-stdin"_s, u"dump"_s, u"variant"_s})
+        QVERIFY2(options.contains(o), qPrintable(o));
+    QStringList questions;
+    for (const QJsonValue &v : res.value(u"questions"_s).toArray())
+        questions << v.toString();
+    QCOMPARE(questions, (QStringList{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s,
+                                     u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s}));
+    QStringList always;
+    for (const QJsonValue &v : res.value(u"confirm_required"_s).toArray())
+        always << v.toString();
+    QCOMPARE(always, (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
+                                  u"reset-unrecoverable"_s}));
 }
 
 void TestCli::usageErrors_data()
@@ -332,6 +368,8 @@ void TestCli::usageErrors_data()
                                       << u"invalid_argument"_s;
     QTest::newRow("port without value") << QStringList{u"version"_s, u"--port"_s}
                                         << u"invalid_argument"_s;
+    QTest::newRow("unknown question") << QStringList{u"--confirm"_s, u"yes-to-all"_s, u"version"_s}
+                                      << u"invalid_argument"_s;
 }
 
 void TestCli::usageErrors()
@@ -765,6 +803,289 @@ void TestCli::bambuReadErrors()
     m_reader->tag = nullptr;
     r = run({u"--json"_s, u"bambu"_s, u"read"_s});
     verifyError(r, cli::Failed, u"no_tag"_s);
+}
+
+void TestCli::storeBambuDump(const FakeClassic &tag)
+{
+    QDir().mkpath(m_dir.filePath(u"dumps"_s));
+    QJsonArray blocks;
+    for (int b = 0; b < 64; ++b)
+        blocks.append(QString::fromLatin1(tag.block(b).toHex().toUpper()));
+    QFile f(m_dir.filePath(u"dumps/"_s + tag.uid + u".json"_s));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(QJsonObject{{u"uid"_s, tag.uid}, {u"blocks"_s, blocks}}).toJson());
+}
+
+void TestCli::openSpoolWriteClassic()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    Run r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PETG"_s, u"--brand"_s,
+                 u"Acme"_s, u"--color"_s, u"a1b2c3"_s, u"--min-temp"_s, u"230"_s,
+                 u"--max-temp"_s, u"250"_s, u"--weight"_s, u"1000"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"protection"_s, u"warnings"_s});
+    QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
+    QCOMPARE(res.value(u"tag"_s).toObject().value(u"uid"_s).toString(), u"3A1C6DAE"_s);
+    QVERIFY(r.err.contains(u"Blank tag, formatting it for NDEF."_s));
+    QVERIFY(r.err.contains(u"OpenSpool data written to the MIFARE Classic tag (UID 3A1C6DAE)."_s));
+    // Read back
+    r = run({u"--json"_s, u"openspool"_s, u"read"_s});
+    const QJsonObject data = r.json.value(u"result"_s).toObject().value(u"data"_s).toObject();
+    QCOMPARE(data.value(u"type"_s).toString(), u"PETG"_s);
+    QCOMPARE(data.value(u"color_hex"_s).toString(), u"A1B2C3"_s);
+    QCOMPARE(data.value(u"min_temp"_s).toInt(), 230);
+    QCOMPARE(data.value(u"weight"_s).toString(), u"1000"_s);
+}
+
+void TestCli::openSpoolWriteData()
+{
+    FakeClassic source = openSpoolCard();
+    m_reader->tag = [&](const QJsonObject &cmd) { return source.handle(cmd); };
+    const Run read = run({u"--json"_s, u"openspool"_s, u"read"_s});
+    QCOMPARE(read.exit, int(cli::Ok));
+    // Read output as input, from a file
+    const QString file = m_dir.filePath(u"read.json"_s);
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(read.out.toUtf8());
+    f.close();
+    FakeClassic target(64);
+    target.uid = u"11223344"_s;
+    target.memory.replace(0, 4, QByteArray::fromHex("11223344"));
+    m_reader->tag = [&](const QJsonObject &cmd) { return target.handle(cmd); };
+    Run r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--data"_s, file, u"--brand"_s,
+                 u"Other"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    r = run({u"--json"_s, u"openspool"_s, u"read"_s});
+    QJsonObject data = r.json.value(u"result"_s).toObject().value(u"data"_s).toObject();
+    QCOMPARE(data.value(u"brand"_s).toString(), u"Other"_s); // option wins
+    QCOMPARE(data.value(u"color_hex"_s).toString(), u"112233"_s);
+    QCOMPARE(data.value(u"weight"_s).toString(), u"1000"_s);
+    // Plain data object from stdin
+    r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--data"_s, u"-"_s}, true,
+            uR"({"type":"PLA","brand":"Acme","color_hex":"00FF00","min_temp":190,"max_temp":210})"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    r = run({u"--json"_s, u"openspool"_s, u"read"_s});
+    data = r.json.value(u"result"_s).toObject().value(u"data"_s).toObject();
+    QCOMPARE(data.value(u"color_hex"_s).toString(), u"00FF00"_s);
+    QVERIFY(!data.contains(u"weight"_s));
+}
+
+void TestCli::openSpoolWriteInvalid_data()
+{
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<QString>("input");
+    const QStringList ok{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color"_s, u"112233"_s,
+                         u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    QTest::newRow("no data") << QStringList{} << QString();
+    QTest::newRow("no type") << ok.mid(2) << QString();
+    QTest::newRow("bad color") << QStringList{u"--color"_s, u"12345"_s} + ok.mid(0, 4) + ok.mid(6)
+                               << QString();
+    QTest::newRow("temp text") << ok + QStringList{u"--min-temp"_s, u"hot"_s} << QString();
+    QTest::newRow("min above max") << ok.mid(0, 6) + QStringList{u"--min-temp"_s, u"250"_s,
+                                                                 u"--max-temp"_s, u"200"_s}
+                                   << QString();
+    QTest::newRow("bad protect") << ok + QStringList{u"--protect"_s, u"maybe"_s} << QString();
+    QTest::newRow("password without one") << ok + QStringList{u"--protect"_s, u"password"_s}
+                                          << QString();
+    QTest::newRow("unknown password") << ok + QStringList{u"--protect"_s, u"password"_s,
+                                                          u"--password"_s, u"nope"_s}
+                                      << QString();
+    QTest::newRow("short stdin password") << ok + QStringList{u"--protect"_s, u"password"_s,
+                                                              u"--password-stdin"_s}
+                                          << u"11223344AA\n"_s;
+    QTest::newRow("hex check") << ok + QStringList{u"--password-stdin"_s} << u"11223344AAGG\n"_s;
+    QTest::newRow("data not json") << QStringList{u"--data"_s, u"-"_s} << u"type=PLA"_s;
+    QTest::newRow("data missing file") << QStringList{u"--data"_s, u"/nonexistent/x.json"_s}
+                                       << QString();
+    QTest::newRow("two stdin readers") << QStringList{u"--data"_s, u"-"_s, u"--password-stdin"_s}
+                                       << uR"({"type":"PLA","brand":"A","color_hex":"112233","min_temp":190,"max_temp":220})"_s;
+}
+
+void TestCli::openSpoolWriteInvalid()
+{
+    QFETCH(QStringList, args);
+    QFETCH(QString, input);
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const Run r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s} + args, true, input);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QCOMPARE(tag.writes, 0);
+}
+
+void TestCli::openSpoolWritePassword()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color"_s,
+                           u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    Run r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--protect"_s, u"password"_s,
+                            u"--password-stdin"_s} + data,
+                true, u"5A6B7C8DE1F2\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
+    QCOMPARE(tag.keyB(1), QByteArray::fromHex("5A6B7C8DE1F2"));
+    QVERIFY(r.err.contains(u"It is not saved: write it down."_s));
+    // Without the password: stopped, data kept
+    const QByteArray before = tag.memory;
+    r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s} + data);
+    QCOMPARE(r.exit, int(cli::Failed));
+    QCOMPARE(tag.memory, before);
+}
+
+void TestCli::openSpoolWriteLock()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    bool locked = false;
+    // The fake has no ntaglock
+    m_reader->tag = [&](const QJsonObject &cmd) -> QJsonObject {
+        if (cmd.value(u"cmd"_s).toString() != u"ntaglock"_s)
+            return tag.handle(cmd);
+        locked = true;
+        return {{u"status"_s, u"ok"_s}, {u"uid"_s, tag.uid}, {u"type"_s, tag.type}};
+    };
+    const QStringList args{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s,
+                           u"--brand"_s, u"Acme"_s, u"--color"_s, u"112233"_s, u"--min-temp"_s,
+                           u"190"_s, u"--max-temp"_s, u"220"_s, u"--protect"_s, u"lock"_s};
+    // Permanent: only with its own --confirm
+    Run r = run(args);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm lock-permanent"_s));
+    QVERIFY(!m_reader->commands.contains(u"ntagwrite"_s));
+    r = run(args + QStringList{u"--confirm"_s, u"magic-cuid"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    r = run(args + QStringList{u"--confirm"_s, u"lock-permanent"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(locked);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"lock"_s);
+}
+
+void TestCli::openSpoolWriteRefused()
+{
+    FakeClassic tag = bambuCard();
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QByteArray before = tag.memory;
+    Run r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s,
+                 u"Acme"_s, u"--color"_s, u"112233"_s, u"--min-temp"_s, u"190"_s,
+                 u"--max-temp"_s, u"220"_s});
+    verifyError(r, cli::Refused, u"refused"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"nothing written"_s));
+    QCOMPARE(tag.memory, before);
+    // Type does not fit the material: warning only
+    FakeClassic blank(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return blank.handle(cmd); };
+    r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PETG"_s, u"--material"_s,
+             u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color"_s, u"112233"_s, u"--min-temp"_s,
+             u"230"_s, u"--max-temp"_s, u"250"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonArray warnings = r.json.value(u"result"_s).toObject().value(u"warnings"_s).toArray();
+    QCOMPARE(warnings.size(), 1);
+    QCOMPARE(warnings.first().toString(), u"The filament type PETG does not fit the material PLA."_s);
+}
+
+void TestCli::openSpoolUnprotect()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    QCOMPARE(run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s,
+                  u"Acme"_s, u"--color"_s, u"112233"_s, u"--min-temp"_s, u"190"_s,
+                  u"--max-temp"_s, u"220"_s, u"--protect"_s, u"password"_s,
+                  u"--password-stdin"_s},
+                 true, u"5A6B7C8DE1F2\n"_s).exit,
+             int(cli::Ok));
+    Run r = run({u"--json"_s, u"openspool"_s, u"unprotect"_s, u"--password-stdin"_s}, true,
+                u"5A6B7C8DE1F2\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(tag.keyB(1), mfc::transportKey());
+    // No protection left: refused by the check
+    r = run({u"--json"_s, u"openspool"_s, u"unprotect"_s});
+    verifyError(r, cli::Refused, u"refused"_s);
+}
+
+void TestCli::tagResetQuestions()
+{
+    FakeClassic tag = openSpoolCard();
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QByteArray before = tag.memory;
+    // No terminal, no --confirm: nothing reset
+    Run r = run({u"--json"_s, u"tag"_s, u"reset"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm reset"_s));
+    QCOMPARE(tag.memory, before);
+    // Hint for another tag
+    r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--uid"_s, u"01020304"_s, u"--confirm"_s, u"reset"_s});
+    verifyError(r, cli::Refused, u"tag_mismatch"_s);
+    QCOMPARE(tag.memory, before);
+    r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    verifyKeys(r.json.value(u"result"_s).toObject(), {u"tag"_s, u"steps"_s, u"keeps"_s});
+    const QByteArray ff = mfc::transportKey();
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.block(s * 4 + 3), mfc::trailer(ff, QByteArray::fromHex("FF0780"), 0x69, ff));
+    // Text mode ends with the result
+    QVERIFY(run({u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s}).out.contains(u"Reset:"_s));
+}
+
+void TestCli::tagResetOriginal()
+{
+    // Keys B from the dump: cannot be recreated
+    FakeClassic tag = bambuCard();
+    storeBambuDump(tag);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QByteArray before = tag.memory;
+    Run r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm reset-unrecoverable"_s));
+    QCOMPARE(tag.memory, before);
+    r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset-unrecoverable"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(tag.block(7).left(6), mfc::transportKey());
+}
+
+void TestCli::bambuCloneCuid()
+{
+    FakeClassic dumpTag = bambuCard();
+    storeBambuDump(dumpTag);
+    FakeClassic card(64);
+    card.block0Writable = true;
+    card.uid = u"11223344"_s;
+    card.memory.replace(0, 4, QByteArray::fromHex("11223344"));
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const QJsonObject reply = card.handle(cmd);
+        // After block 0 the card has the new UID
+        card.uid = QString::fromLatin1(card.memory.left(4).toHex().toUpper());
+        return reply;
+    };
+    const QStringList args{u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s};
+    Run r = run(args);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm magic-cuid"_s));
+    QCOMPARE(card.block(1), QByteArray(16, '\0'));
+    r = run(args + QStringList{u"--confirm"_s, u"magic-cuid"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"dump_uid"_s, u"card"_s, u"path"_s, u"verified"_s, u"ams"_s});
+    QCOMPARE(res.value(u"path"_s).toString(), u"cuid"_s);
+    QCOMPARE(res.value(u"verified"_s).toBool(), true);
+    QCOMPARE(res.value(u"ams"_s).toString(), u"writable"_s);
+    QCOMPARE(res.value(u"card"_s).toObject().value(u"uid"_s).toString(), u"11223344"_s);
+    QCOMPARE(card.uid, u"C0FFEE01"_s);
+    QCOMPARE(card.block(1), dumpTag.block(1));
+}
+
+void TestCli::bambuCloneArguments()
+{
+    verifyError(run({u"--json"_s, u"bambu"_s, u"clone"_s}), cli::Usage, u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--material"_s, u"PLA"_s}), cli::Usage,
+                u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"DEADBEEF"_s}), cli::Usage,
+                u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--material"_s, u"PLA"_s, u"--variant"_s,
+                     u"Nothing / Here"_s}),
+                cli::Usage, u"invalid_argument"_s);
+    QVERIFY(!m_reader->commands.contains(u"mfcwrite"_s));
 }
 
 QTEST_GUILESS_MAIN(TestCli)

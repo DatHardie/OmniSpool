@@ -1,13 +1,10 @@
 #include "openspooltab.h"
 
 #include "core/filamentdb.h"
-#include "core/mfcndefjob.h"
 #include "core/ndef.h"
 #include "core/openspoolread.h"
-#include "core/protocol.h"
+#include "core/openspoolwrite.h"
 #include "core/readerconnection.h"
-#include "core/writecheck.h"
-#include "core/writegate.h"
 #include "filamentchecks.h"
 #include "uihelpers.h"
 
@@ -23,7 +20,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
-#include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStyle>
@@ -33,13 +29,6 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-
-const auto ActionInspect = "openspool_inspect"_L1;
-const auto ActionWrite = "openspool_write"_L1;
-const auto ActionProtect = "openspool_protect"_L1;
-const auto ActionUnprotect = "openspool_unprotect"_L1;
-const auto ActionLock = "openspool_lock"_L1;
-const auto ActionSelect = "openspool_select"_L1;
 
 QComboBox *editableCombo(QWidget *parent, const QString &objectName)
 {
@@ -58,11 +47,6 @@ QSpinBox *tempSpin(QWidget *parent, const QString &objectName)
     spin->setSuffix(u" °C"_s);
     spin->setSpecialValueText(QCoreApplication::translate("OpenSpoolTab", "not set"));
     return spin;
-}
-
-QString hex(const QByteArray &bytes)
-{
-    return QString::fromLatin1(bytes.toHex().toUpper());
 }
 
 } // namespace
@@ -191,14 +175,13 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     // Remove would reset a running write
     for (QPushButton *b : {m_write, m_read, m_protection->removeButton()})
         ui::needsReader(b, m_connection);
-    connect(m_connection, &ReaderConnection::actionFinished, this,
-            &OpenSpoolTab::onActionFinished);
-    m_mfc = new MfcNdefJob(m_connection, this);
-    m_gate = new WriteGate(m_connection, m_store, this);
-    connect(m_gate, &WriteGate::logMessage, this, &OpenSpoolTab::logMessage);
-    connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
-    connect(m_mfc, &MfcNdefJob::logMessage, this, &OpenSpoolTab::logMessage);
-    connect(m_mfc, &MfcNdefJob::finished, this, &OpenSpoolTab::onMfcFinished);
+    m_writer = new OpenSpoolWrite(m_connection, m_store, &m_asker, this);
+    // Session passwords of the box first
+    m_writer->setFetch([this](const QString &name, PasswordStore::Fetched done) {
+        m_protection->fetch(name, std::move(done));
+    });
+    connect(m_writer, &OpenSpoolWrite::logMessage, this, &OpenSpoolTab::logMessage);
+    connect(m_writer, &OpenSpoolWrite::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     m_reader = new OpenSpoolRead(m_connection, this);
     connect(m_reader, &OpenSpoolRead::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::onReadFinished);
@@ -435,333 +418,27 @@ void OpenSpoolTab::writeTag()
             emit logMessage(e);
         return;
     }
-    const NtagProtectionBox::Mode mode = m_protection->mode();
-    if (mode == NtagProtectionBox::Mode::Password && m_protection->selectedName().isEmpty()) {
-        emit logMessage(tr("Choose or create a password first."));
-        return;
+    OpenSpoolWrite::Request request;
+    request.message = openspool::toNdefMessage(d);
+    request.passwordName = m_protection->selectedName();
+    switch (m_protection->mode()) {
+    case NtagProtectionBox::Mode::None:
+        request.protection = OpenSpoolWrite::Protection::None;
+        break;
+    case NtagProtectionBox::Mode::Password:
+        request.protection = OpenSpoolWrite::Protection::Password;
+        break;
+    case NtagProtectionBox::Mode::Lock:
+        request.protection = OpenSpoolWrite::Protection::Lock;
+        break;
     }
-    Pending pending;
-    pending.mode = mode;
-    pending.protectName = m_protection->selectedName();
-    pending.message = openspool::toNdefMessage(d);
-    auto start = [this, pending] {
-        m_pending = pending;
-        const QByteArray message = m_pending.message;
-        m_gate->start(u"OpenSpool"_s,
-                      [message](const taganalysis::Report &r) { return writecheck::openSpool(r, message); },
-                      [this] { startSelect(Flow::Write); });
-    };
-    if (mode != NtagProtectionBox::Mode::Lock) {
-        start();
-        return;
-    }
-    QPointer<OpenSpoolTab> self(this);
-    m_asker.ask({u"lock-permanent"_s, Question::Kind::Warning, tr("Lock tag permanently"),
-                 tr("After writing, the tag is locked permanently and can never "
-                    "be changed again. Continue?"),
-                 {}, {}},
-                [self, start](bool yes) {
-                    if (self && yes)
-                        start();
-                });
+    m_writer->start(request);
 }
 
 void OpenSpoolTab::removeProtection()
 {
-    m_pending = Pending();
-    m_pending.removeOnly = true;
-    m_gate->start(u"OpenSpool"_s, writecheck::openSpoolUnprotect,
-                  [this] { startSelect(Flow::Remove); });
-}
-
-bool OpenSpoolTab::startSelect(Flow flow)
-{
-    // Older firmware: NTAG only, as before
-    if (!m_connection->isOpen() || !m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT)))
-        return false;
-    m_flow = flow;
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-    if (m_connection->startAction(ActionSelect, tr("Identify tag"), cmd))
-        emit logMessage(tr("Checking the tag ... (place the tag on the reader)"));
-    return true;
-}
-
-void OpenSpoolTab::onSelected(const QJsonObject &response)
-{
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
-        return; // ReaderConnection logs the error
-    m_identity = tagid::fromResponse(response);
-    emit logMessage(tagid::describe(m_identity));
-    if (!m_gate->isCheckedTag(m_identity.uid))
-        return;
-    if (m_identity.sak == u"00"_s) {
-        // Type 2: NTAG flow
-        const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
-        m_connection->startAction(ActionInspect, m_flow == Flow::Write ? tr("Write OpenSpool tag")
-                                                                     : tr("Remove tag password"),
-                                  cmd);
-        return;
-    }
-    const int blocks = m_identity.classicBlocks();
-    if (blocks == 64 || blocks == 256) {
-        if (m_identity.uidBytes() == 7 && m_flow == Flow::Write) {
-            emit logMessage(tr("Note: this tag has a 7-byte UID. OpenSpool's firmware reads such "
-                               "MIFARE Classic tags only if it is built with ESPHome 2026.10.0 "
-                               "or newer."));
-        }
-        startMfc();
-        return;
-    }
-    if (blocks == 20)
-        emit logMessage(tr("OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."));
-    else
-        emit logMessage(tr("OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
-    emit logLink(ui::resetHint(m_identity.uid));
-}
-
-void OpenSpoolTab::startMfc()
-{
-    MfcNdefJob::Request request;
-    request.uid = m_identity.uid;
-    request.tagBlocks = m_identity.classicBlocks();
-    // Key B is PWD plus PACK
-    QStringList names;
-    for (const QString &n : {m_store->passwordForUid(m_identity.uid), m_protection->selectedName()}) {
-        if (!n.isEmpty() && !names.contains(n))
-            names << n;
-    }
-    QPointer<OpenSpoolTab> self(this);
-    fetchKeys(names, {}, [self, request](const QMap<QString, QByteArray> &keys) mutable {
-        if (!self)
-            return;
-        request.keyBCandidates = keys.values();
-        if (self->m_flow == Flow::Remove) {
-            request.kind = MfcNdefJob::Kind::Protect;
-            request.protection = mfc::Protection::None;
-        } else {
-            request.kind = MfcNdefJob::Kind::Write;
-            request.message = self->m_pending.message;
-            switch (self->m_pending.mode) {
-            case NtagProtectionBox::Mode::None:
-                request.protection = mfc::Protection::None;
-                break;
-            case NtagProtectionBox::Mode::Password:
-                request.protection = mfc::Protection::Password;
-                request.newKeyB = keys.value(self->m_pending.protectName);
-                break;
-            case NtagProtectionBox::Mode::Lock:
-                request.protection = mfc::Protection::Lock;
-                break;
-            }
-        }
-        QString error;
-        if (!self->m_mfc->start(request, &error))
-            emit self->logMessage(error);
-    });
-}
-
-void OpenSpoolTab::fetchKeys(QStringList names, QMap<QString, QByteArray> keys, KeysFetched done)
-{
-    if (names.isEmpty()) {
-        done(keys);
-        return;
-    }
-    const QString name = names.takeFirst();
-    QPointer<OpenSpoolTab> self(this);
-    m_protection->fetch(name, [self, name, names, keys, done](bool ok, const NtagPassword &pw,
-                                                              const QString &error) mutable {
-        if (!self)
-            return;
-        if (!ok) {
-            emit self->logMessage(error);
-            return;
-        }
-        keys.insert(name, pw.pwd + pw.pack);
-        self->fetchKeys(names, keys, done);
-    });
-}
-
-void OpenSpoolTab::onMfcFinished(bool ok, const QString &error, const QByteArray &message)
-{
-    if (!ok) {
-        emit logMessage(error);
-        emit logLink(ui::resetHint(m_identity.uid));
-        return;
-    }
-    const QString uid = m_identity.uid;
-    if (m_flow == Flow::Remove) {
-        m_store->clearUid(uid);
-        emit logMessage(tr("Password protection removed from the tag."));
-        return;
-    }
-    emit logMessage(tr("OpenSpool data written to the MIFARE Classic tag (UID %1).").arg(uid));
-    const QString name = m_pending.protectName;
-    switch (m_pending.mode) {
-    case NtagProtectionBox::Mode::None:
-        m_store->clearUid(uid);
-        break;
-    case NtagProtectionBox::Mode::Lock:
-        m_store->clearUid(uid);
-        emit logMessage(tr("Tag locked permanently."));
-        break;
-    case NtagProtectionBox::Mode::Password:
-        if (m_protection->isRemembered(name)) {
-            m_store->setPasswordForUid(uid, name);
-            emit logMessage(tr("Tag protected with password \"%1\" (saved).").arg(name));
-        } else {
-            m_store->clearUid(uid);
-            emit logMessage(tr("Tag protected with password \"%1\". It is not saved: "
-                               "write it down.").arg(name));
-        }
-        break;
-    }
-}
-
-void OpenSpoolTab::onActionFinished(const QString &actionId, const QJsonObject &response)
-{
-    const bool ok = response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK);
-    if (actionId == ActionSelect) {
-        onSelected(response);
-        return;
-    }
-    if (actionId == ActionInspect) {
-        const ntag::TagInfo tag = ntag::fromResponse(response);
-        if (tag.isValid())
-            onInspected(tag);
-        else if (response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_NTAG))
-            emit logMessage(tr("Unexpected answer from the reader (NTAG data)."));
-    } else if (actionId == ActionWrite && ok) {
-        emit logMessage(tr("OpenSpool data written (%1 bytes, UID %2).")
-                            .arg(response.value(proto::str(SP_KEY_BYTES)).toInt())
-                            .arg(m_pending.tag.uid));
-        sendProtectionStep();
-    } else if (actionId == ActionWrite) {
-        emit logMessage(tr("Writing failed. The tag may be partly written; write it again."));
-        emit logLink(ui::resetHint(m_identity.uid));
-    } else if (actionId == ActionProtect && ok) {
-        const QString name = m_pending.protectName;
-        if (m_protection->isRemembered(name)) {
-            m_store->setPasswordForUid(m_pending.tag.uid, name);
-            emit logMessage(tr("Tag protected with password \"%1\" (saved).").arg(name));
-        } else {
-            m_store->clearUid(m_pending.tag.uid);
-            emit logMessage(tr("Tag protected with password \"%1\". It is not saved: "
-                               "write it down.").arg(name));
-        }
-    } else if (actionId == ActionUnprotect && ok) {
-        m_store->clearUid(m_pending.tag.uid);
-        emit logMessage(tr("Password protection removed from the tag."));
-    } else if (actionId == ActionLock && ok) {
-        m_store->clearUid(m_pending.tag.uid);
-        emit logMessage(tr("Tag locked permanently."));
-    } else if (actionId == ActionProtect || actionId == ActionUnprotect || actionId == ActionLock) {
-        emit logLink(ui::resetHint(m_identity.uid));
-    }
-}
-
-void OpenSpoolTab::onInspected(const ntag::TagInfo &tag)
-{
-    m_pending.tag = tag;
-    emit logMessage(ntag::describe(tag));
-    if (m_pending.removeOnly) {
-        if (!tag.isPasswordProtected()) {
-            emit logMessage(tr("The tag has no password protection."));
-            return;
-        }
-        withTagPassword(tag, [this] {
-            const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_UNPROTECT)},
-                                  {proto::str(SP_KEY_UID), m_pending.tag.uid},
-                                  {proto::str(SP_KEY_PWD), hex(m_pending.tagPwd)}};
-            m_connection->startAction(ActionUnprotect, tr("Remove tag password"), cmd);
-        });
-        return;
-    }
-    const ntag::WritePlan plan = ntag::planWrite(tag, m_pending.message);
-    if (!plan.error.isEmpty()) {
-        emit logMessage(plan.error);
-        emit logLink(ui::resetHint(m_identity.uid));
-        return;
-    }
-    if (plan.startPage == 3) {
-        emit logMessage(tr("The tag is not NDEF formatted yet: writing the capability container "
-                           "(one-time programmable) for the %1.").arg(tag.type));
-    }
-    withTagPassword(tag, [this] { sendWrite(); });
-}
-
-void OpenSpoolTab::withTagPassword(const ntag::TagInfo &tag, std::function<void()> next)
-{
-    if (!tag.isPasswordProtected()) {
-        next();
-        return;
-    }
-    // Gespeicherte Zuordnung vor Auswahl
-    QString name = m_store->passwordForUid(tag.uid);
-    if (name.isEmpty())
-        name = m_protection->selectedName();
-    if (name.isEmpty()) {
-        emit logMessage(tr("The tag is password-protected. Choose its password and try again."));
-        return;
-    }
-    emit logMessage(tr("The tag is password-protected, using password \"%1\".").arg(name));
-    QPointer<OpenSpoolTab> self(this);
-    m_protection->fetch(name, [self, next](bool ok, const NtagPassword &pw, const QString &error) {
-        if (!self)
-            return;
-        if (!ok) {
-            emit self->logMessage(error);
-            return;
-        }
-        self->m_pending.tagPwd = pw.pwd;
-        next();
-    });
-}
-
-void OpenSpoolTab::sendWrite()
-{
-    const ntag::WritePlan plan = ntag::planWrite(m_pending.tag, m_pending.message);
-    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_WRITE)},
-                    {proto::str(SP_KEY_UID), m_pending.tag.uid},
-                    {proto::str(SP_KEY_PAGE), plan.startPage},
-                    {proto::str(SP_KEY_DATA), hex(plan.bytes)}};
-    if (!m_pending.tagPwd.isEmpty())
-        cmd.insert(proto::str(SP_KEY_PWD), hex(m_pending.tagPwd));
-    m_connection->startAction(ActionWrite, tr("Write OpenSpool tag"), cmd);
-}
-
-void OpenSpoolTab::sendProtectionStep()
-{
-    QJsonObject cmd{{proto::str(SP_KEY_UID), m_pending.tag.uid}};
-    if (!m_pending.tagPwd.isEmpty())
-        cmd.insert(proto::str(SP_KEY_PWD), hex(m_pending.tagPwd));
-    switch (m_pending.mode) {
-    case NtagProtectionBox::Mode::None:
-        if (!m_pending.tag.isPasswordProtected())
-            return;
-        cmd.insert(proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_UNPROTECT));
-        m_connection->startAction(ActionUnprotect, tr("Remove tag password"), cmd);
-        return;
-    case NtagProtectionBox::Mode::Lock:
-        cmd.insert(proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_LOCK));
-        m_connection->startAction(ActionLock, tr("Lock tag permanently"), cmd);
-        return;
-    case NtagProtectionBox::Mode::Password:
-        break;
-    }
-    QPointer<OpenSpoolTab> self(this);
-    m_protection->fetch(m_pending.protectName, [self, cmd](bool ok, const NtagPassword &pw,
-                                                           const QString &error) {
-        if (!self)
-            return;
-        if (!ok) {
-            emit self->logMessage(error);
-            return;
-        }
-        QJsonObject protect = cmd;
-        protect.insert(proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_PROTECT));
-        protect.insert(proto::str(SP_KEY_NEWPWD), hex(pw.pwd));
-        protect.insert(proto::str(SP_KEY_PACK), hex(pw.pack));
-        protect.insert(proto::str(SP_KEY_AUTH0), ntag::ProtectFromPage);
-        self->m_connection->startAction(ActionProtect, tr("Protect tag with password"), protect);
-    });
+    OpenSpoolWrite::Request request;
+    request.removeOnly = true;
+    request.passwordName = m_protection->selectedName();
+    m_writer->start(request);
 }

@@ -15,7 +15,7 @@ class QTabWidget;
 class ReaderConnection;
 class SectorScan;
 class TagAnalyzer;
-class TagResetJob;
+class TagResetFlow;
 
 // Diagnose: Tag-Analyse, Werkzeuge, Geraet, Rohkonsole
 class DiagnosticsTab : public QWidget
@@ -51,10 +51,12 @@ private:
     void resetTag();
     void startReset(const QString &uid);
     bool readyForLink();
-    bool startAnalysis(bool forReset);
+    bool startAnalysis();
     void onAnalysisFinished(bool ok, const QString &error);
-    Question resetQuestion(const tagreset::Plan &plan) const;
-    void onResetFinished(bool ok, const QString &error);
+    // Analysis text, summary in view, log line
+    void showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
+                      const tagreset::Plan &plan);
+    void onResetFinished(bool ok);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void showScan(const QJsonObject &response);
     void showNtag(const QJsonObject &response);
@@ -79,10 +81,7 @@ private:
     QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;
-    TagResetJob *m_resetJob;
-    bool m_analysisForReset = false;
-    QString m_resetUid;
-    QString m_expectedUid; // from a log link, else empty
+    TagResetFlow *m_resetFlow;
 };
 
 #endif // DIAGNOSTICSTAB_H

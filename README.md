@@ -656,7 +656,10 @@ omnispool-cli --port /dev/ttyUSB0 --json openspool read
 ```
 
 Commands, JSON keys, exit codes and the compatibility rule:
-[docs/CLI.md](docs/CLI.md). Write commands are planned.
+[docs/CLI.md](docs/CLI.md). It also writes OpenSpool data, resets tags and
+clones Bambu dumps, with the same check before writing and the same
+questions as the app (answered with `--confirm <id>` in scripts).
+Spoolman, firmware and passwords are planned.
 
 ## Building
 

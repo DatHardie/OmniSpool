@@ -33,9 +33,11 @@ endif()
 # Kern ohne Widgets: GUI, CLI und Tests nutzen ihn
 qt_add_library(omnispool_core STATIC
     src/core/bambudumpstore.cpp src/core/bambudumpstore.h
+    src/core/bambuclone.cpp src/core/bambuclone.h
     src/core/bamburead.cpp src/core/bamburead.h
     src/core/commandsequence.cpp src/core/commandsequence.h
     src/core/exportcrypto.cpp src/core/exportcrypto.h
+    src/core/filamentcheck.cpp src/core/filamentcheck.h
     src/core/filamentcolors.cpp src/core/filamentcolors.h
     src/core/filamentdb.cpp src/core/filamentdb.h
     src/core/firmwareflasher.cpp src/core/firmwareflasher.h
@@ -49,6 +51,7 @@ qt_add_library(omnispool_core STATIC
     src/core/taganalysis.cpp src/core/taganalysis.h
     src/core/taganalyzer.cpp src/core/taganalyzer.h
     src/core/tagreset.cpp src/core/tagreset.h
+    src/core/tagresetflow.cpp src/core/tagresetflow.h
     src/core/tagreport.cpp src/core/tagreport.h
     src/core/writecheck.cpp src/core/writecheck.h
     src/core/writegate.cpp src/core/writegate.h
@@ -57,6 +60,7 @@ qt_add_library(omnispool_core STATIC
     src/core/ntag.cpp src/core/ntag.h
     src/core/openspool.cpp src/core/openspool.h
     src/core/openspoolread.cpp src/core/openspoolread.h
+    src/core/openspoolwrite.cpp src/core/openspoolwrite.h
     src/core/passwordstore.cpp src/core/passwordstore.h
     src/core/protocol.h
     src/core/processtracker.cpp src/core/processtracker.h
