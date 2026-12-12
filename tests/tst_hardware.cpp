@@ -1,3 +1,4 @@
+#include "core/bambudumpstore.h"
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openspool.h"
@@ -8,6 +9,7 @@
 #include "ui/ntagprotectionbox.h"
 
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
@@ -41,6 +43,7 @@ private slots:
     void firmwareRejectsInvalidInput();
     void firmwareProtocol3();
     void firmwareProtocol4();
+    void firmwareProtocol8();
 
 private:
     bool open(ReaderConnection &conn);
@@ -127,7 +130,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 19);
+    QCOMPARE(ping.value(u"fw").toInt(), 20);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -444,6 +447,58 @@ void TestHardware::firmwareProtocol3()
     r = rawCall(conn, R"({"cmd":"ping","id":12345})");
     QCOMPARE(status(r), u"ok"_s);
     QCOMPARE(r.value(u"id").toInt(), 12345);
+}
+
+void TestHardware::firmwareProtocol8()
+{
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    if (!conn.readerInfo().hasOption(proto::str(SP_KEY_KEYS)))
+        QSKIP("Firmware 20 or newer needed");
+    // Invalid keys: refused before tag access
+    const QString key = u"FFFFFFFFFFFF"_s;
+    const QJsonValue bad[] = {QJsonValue(123), QJsonValue(QJsonArray{key}), QJsonValue(QString()),
+                              QJsonValue(key.left(11)), QJsonValue(key + u"F"_s),
+                              QJsonValue(key.repeated(17)), QJsonValue(u"G"_s + key.mid(1)),
+                              QJsonValue(true)};
+    for (const QJsonValue &v : bad) {
+        const QJsonObject cmd{{u"cmd"_s, u"scan"_s}, {u"keys"_s, v}};
+        const QJsonObject r = call(conn, cmd);
+        QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
+                 qPrintable(compact(cmd) + u" -> "_s + compact(r)));
+    }
+    const tagid::Identity id =
+        tagid::fromResponse(call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}}));
+    if (!id.isClassic())
+        QSKIP("No MIFARE Classic on the reader");
+    QString keys;
+    for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(id.uid.toLatin1())))
+        keys += QString::fromLatin1(k.toHex().toUpper());
+    // Keyed scan finds at least what the plain one finds
+    QElapsedTimer t;
+    t.start();
+    const QJsonObject plain = call(conn, {{u"cmd"_s, u"scan"_s}}, 120000);
+    const qint64 plainMs = t.restart();
+    const QJsonObject keyed = call(conn, {{u"cmd"_s, u"scan"_s}, {u"keys"_s, keys}}, 120000);
+    const qint64 keyedMs = t.elapsed();
+    QCOMPARE(status(plain), u"scan"_s);
+    QCOMPARE(status(keyed), u"scan"_s);
+    const QJsonArray a = plain.value(u"sectors"_s).toArray();
+    const QJsonArray b = keyed.value(u"sectors"_s).toArray();
+    QCOMPARE(a.size(), b.size());
+    int extra = 0;
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        const QJsonObject x = a.at(i).toObject();
+        const QJsonObject y = b.at(i).toObject();
+        if (x.value(u"key"_s).toString() == u"-"_s) {
+            extra += y.value(u"key"_s).toString() != u"-"_s;
+            continue;
+        }
+        QVERIFY2(y.value(u"key"_s).toString() != u"-"_s, qPrintable(compact(y)));
+        QCOMPARE(y.value(u"read"_s).toBool(), x.value(u"read"_s).toBool());
+    }
+    qInfo().noquote() << "UID" << id.uid << "plain scan" << plainMs << "ms, with keys" << keyedMs
+                      << "ms, sectors found only with keys:" << extra;
 }
 
 void TestHardware::firmwareProtocol4()

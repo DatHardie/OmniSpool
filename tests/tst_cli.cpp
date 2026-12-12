@@ -31,6 +31,17 @@ const char *const Fw19 =
     R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
     R"("maxline":300,"enc":["hex"],"events":["progress"],)"
     R"("opts":["reader","timeout","block0","page","count"]})";
+// Protocol 8: scan takes keys
+QJsonObject fw20()
+{
+    QJsonObject o = QJsonDocument::fromJson(Fw19).object();
+    o.insert(u"fw"_s, 20);
+    o.insert(u"proto"_s, 8);
+    QJsonArray opts = o.value(u"opts"_s).toArray();
+    opts.append(u"keys"_s);
+    o.insert(u"opts"_s, opts);
+    return o;
+}
 // Before select and scan
 const char *const Fw11 = R"({"device":"OmniSpool","fw":11,"proto":2,"cmds":["ping","ntagread"]})";
 
@@ -56,6 +67,7 @@ public:
     QJsonObject identity;
     std::function<QJsonObject(const QJsonObject &)> tag; // empty: no tag
     QStringList commands;
+    QList<QJsonObject> sent; // full commands, in order
     bool silent = false;
 
 private:
@@ -80,6 +92,7 @@ private:
             const QJsonObject cmd = QJsonDocument::fromJson(line).object();
             const QString name = cmd.value(u"cmd"_s).toString();
             commands << name;
+            sent << cmd;
             QJsonObject reply;
             if (name == u"ping"_s) {
                 reply = identity;
@@ -124,6 +137,8 @@ private slots:
     void tagInfoErrors();
     void tagScan();
     void tagScanErrors();
+    void tagScanWithKeys();
+    void tagScanKeysFallBack();
     void ntagDetails();
     void ntagDetailsSplitRead();
     void ntagDetailsErrors();
@@ -495,6 +510,82 @@ void TestCli::tagScanErrors()
     r = run({u"--json"_s, u"tag"_s, u"scan"_s});
     verifyError(r, cli::ReaderProblem, u"not_supported"_s);
     QVERIFY(!m_reader->commands.contains(u"scan"_s));
+}
+
+void TestCli::tagScanWithKeys()
+{
+    delete m_reader;
+    m_reader = new Responder(m_device, fw20());
+    FakeClassic tag = bambuCard();
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    Run r = run({u"--json"_s, u"tag"_s, u"scan"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    // UID first, then the scan with its keys
+    const QStringList order = m_reader->commands.mid(m_reader->commands.indexOf(u"select"_s));
+    QCOMPARE(order, (QStringList{u"select"_s, u"scan"_s}));
+    const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01"));
+    QString expected;
+    for (const QByteArray &k : keysA)
+        expected += QString::fromLatin1(k.toHex().toUpper());
+    QCOMPARE(tag.scanKeys, expected);
+    QCOMPARE(m_reader->sent.last().value(u"keys"_s).toString(), expected);
+    const QJsonArray sectors = r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray();
+    QCOMPARE(sectors.size(), 15);
+    for (int s = 1; s <= 15; ++s) {
+        const QJsonObject e = sectors.at(s - 1).toObject();
+        QCOMPARE(e.value(u"key"_s).toString(), QString::fromLatin1(keysA.at(s).toHex().toUpper()));
+        QCOMPARE(e.value(u"slot"_s).toString(), u"A"_s);
+        QCOMPARE(e.value(u"read"_s).toBool(), true);
+        QCOMPARE(e.value(u"write"_s).toBool(), false);
+    }
+    QVERIFY(r.err.contains(u"Trying the Bambu keys derived from UID C0FFEE01 first."_s));
+    const int withKeys = tag.scanAuths;
+    // Firmware 19: no keys, nothing found
+    tag.scanAuths = 0;
+    delete m_reader;
+    m_reader = new Responder(m_device, object(Fw19));
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    r = run({u"--json"_s, u"tag"_s, u"scan"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(!m_reader->commands.contains(u"select"_s));
+    QVERIFY(!m_reader->sent.last().contains(u"keys"_s));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"writable"_s).toInt(), 0);
+    for (const QJsonValue &v : r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray())
+        QCOMPARE(v.toObject().value(u"key"_s).toString(), u"-"_s);
+    QVERIFY(tag.scanAuths > withKeys);
+}
+
+void TestCli::tagScanKeysFallBack()
+{
+    delete m_reader;
+    m_reader = new Responder(m_device, fw20());
+    // Wrong keys: the dictionary still finds the transport key
+    FakeClassic plain(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return plain.handle(cmd); };
+    Run r = run({u"--json"_s, u"tag"_s, u"scan"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(plain.scanKeys.size(), 192);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"writable"_s).toInt(), 15);
+    for (const QJsonValue &v : r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray())
+        QCOMPARE(v.toObject().value(u"key"_s).toString(), u"FFFFFFFFFFFF"_s);
+    // 4K: keys for sectors 0-15 only
+    FakeClassic big(256);
+    m_reader->tag = [&](const QJsonObject &cmd) { return big.handle(cmd); };
+    r = run({u"--json"_s, u"tag"_s, u"scan"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(big.scanKeys.size(), 192);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray().size(), 39);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"writable"_s).toInt(), 39);
+    // NTAG: no keys; the reader's error stays
+    FakeNtag ntag(u"NTAG213"_s);
+    m_reader->tag = [&](const QJsonObject &cmd) { return ntag.handle(cmd); };
+    r = run({u"--json"_s, u"tag"_s, u"scan"_s});
+    QCOMPARE(r.exit, int(cli::Failed));
+    QVERIFY(!m_reader->sent.last().contains(u"keys"_s));
+    QCOMPARE(m_reader->sent.last().value(u"cmd"_s).toString(), u"scan"_s);
+    // No tag: the error of select
+    m_reader->tag = nullptr;
+    verifyError(run({u"--json"_s, u"tag"_s, u"scan"_s}), cli::Failed, u"no_tag"_s);
 }
 
 void TestCli::ntagDetails()

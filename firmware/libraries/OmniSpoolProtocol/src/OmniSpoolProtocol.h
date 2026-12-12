@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 7
+#define SP_PROTOCOL_VERSION 8
 
 // --- JSON-Schluessel (beide Richtungen) -----------------------------------
 static const char *const SP_KEY_CMD    = "cmd";     // App -> Reader: gewuenschtes Kommando
@@ -26,7 +26,7 @@ static const char *const SP_KEY_BLOCKS = "blocks";  // 64 Hex-Bloecke (bamburead
 static const char *const SP_KEY_KEEPUID = "keepuid";// bambuwrite: nur Datenbloecke schreiben
 static const char *const SP_KEY_BYTES   = "bytes";   // ntagwrite: Anzahl geschriebener Bytes
 static const char *const SP_KEY_KEY     = "key";     // benutzter Schluessel als Hex-String
-static const char *const SP_KEY_KEYS    = "keys";    // bambukdf: 16 abgeleitete Schluessel
+static const char *const SP_KEY_KEYS    = "keys";    // bambukdf (<=6): Liste; scan (8): hex je Sektor
 static const char *const SP_KEY_MODE    = "mode";    // bambuwrite: SP_MODE_CLONE oder SP_MODE_DATA
 static const char *const SP_KEY_SECTORS = "sectors"; // scan: Liste der Sektoren
 static const char *const SP_KEY_SECTOR  = "s";       // scan: Sektornummer

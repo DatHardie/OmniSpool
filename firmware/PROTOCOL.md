@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 7** (since firmware 19). Parts marked
+Current feature level: **protocol 8** (since firmware 20). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -125,7 +125,7 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
 | `maxline` | 3 | Longest accepted request line |
 | `enc` | 3 | Bulk encodings, always contains `hex` |
 | `events` | 3 | Events the reader can send (may be empty) |
-| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, from protocol 7 `page` and `count` (for `ntagread`), later more |
+| `opts` | 3 | Optional request keys the reader understands beyond `id`: `reader`, `timeout`, from protocol 6 `block0`, from protocol 7 `page` and `count` (for `ntagread`), from protocol 8 `keys` (for `scan`), later more |
 | `queue` | planned | Commands the reader accepts before replying (missing = 1) |
 
 `readers[].raw` (protocol 4) says which frames the [`raw`](#raw-frames)
@@ -213,10 +213,21 @@ ignores events and keys it does not know.
 
 | Command          | Request                                                    | Response status |
 |------------------|------------------------------------------------------------|-----------------|
-| Sector diagnostic | `{"cmd":"scan"}`                                          | `scan` (+ `uid`, `type`, `sectors` = list of `{"s","key","slot","read","write"}`) |
+| Sector diagnostic | `{"cmd":"scan"}`, from protocol 8 also `"keys":"<hex>"`    | `scan` (+ `uid`, `type`, `sectors` = list of `{"s","key","slot","read","write"}`) |
 | Bambu KDF test (up to protocol 6) | `{"cmd":"bambukdf","uid":"<hex>"}`  | `bambukdf` (+ `uid`, `keys` = 16 derived keys, no tag needed) |
 | Read Bambu tag (up to protocol 6) | `{"cmd":"bamburead"}`               | `bambu` (+ `uid`, `blocks` = 64 × 32 hex chars) |
 | Write Bambu clone (up to protocol 6) | `{"cmd":"bambuwrite","blocks":"<2048 hex>","keepuid":bool}` | `ok` (+ `uid`, `mode` = `clone` or `data`) or `error` |
+
+`scan` checks every sector from 1 on with its built-in key list, each key
+as key A and then as key B; after a failed authentication it selects the
+tag again. It reads the first block of the sector and writes the same data
+back to test writing. With `keys` (protocol 8, announced in `opts`) it
+first tries the key given for that sector, as key A and then as key B, and
+only then the built-in list. `keys` holds 12 hex characters per sector, in
+order from sector 0 (sector 0 is not scanned), for 1 to 16 sectors; the
+app sends the keys A it derives from the UID for Bambu Lab tags. Any other
+value is refused with `invalid_argument` before the tag is touched. In
+replies of `bambukdf` (up to protocol 6), `keys` is a list of 16 keys.
 
 `bambukdf` takes a UID of 2 to 16 bytes (4 to 32 hex digits) and answers
 `invalid_argument` otherwise. Before firmware 16 a UID longer than 16 bytes
@@ -503,6 +514,7 @@ release.
 | 5 | `mfcwprobe`, key `writable` |
 | 6 | `mfcwrite` option `block0` (announced in `opts`) |
 | 7 | `ntagread` options `page` and `count` (in `opts`), reply key `page`; `maxline` 300; `bambukdf`, `bamburead`, `bambuwrite` removed (one-time exception) |
+| 8 | `scan` option `keys` (in `opts`) |
 
 ### Compatibility rule
 
@@ -535,14 +547,15 @@ an older firmware (it may then offer fewer functions).
 
 What each combination does:
 
-| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 |
-|---|---|---|---|---|---|---|
-| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) |
-| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 |
-| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 |
-| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 |
-| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 |
-| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` |
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 | Reader protocol 8 |
+|---|---|---|---|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) | as with protocol 7 |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 | as with protocol 7 |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 | as with protocol 7 |
+| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 | as with protocol 7 |
+| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 | as with protocol 7 |
+| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` | works; `keys` is not used, the sector scan of Bambu tags tries only the built-in keys |
+| App protocol 8 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | works without `keys`: the sector scan of Bambu tags tries only the built-in keys; the app suggests a firmware update | full function |
 
 ## Adding new commands
 

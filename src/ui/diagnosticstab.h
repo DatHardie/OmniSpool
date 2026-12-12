@@ -13,6 +13,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
 class ReaderConnection;
+class SectorScan;
 class TagAnalyzer;
 class TagResetJob;
 
@@ -41,6 +42,7 @@ private:
     QWidget *buildConsolePage();
     void tagInfo();
     void scanSectors();
+    void onScanFinished(bool ok);
     void ntagDetails();
     void ping();
     void deriveBambuKeys();
@@ -76,6 +78,7 @@ private:
     QPlainTextEdit *m_consoleOut;
     QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;
+    SectorScan *m_sectorScan;
     TagResetJob *m_resetJob;
     bool m_analysisForReset = false;
     QString m_resetUid;

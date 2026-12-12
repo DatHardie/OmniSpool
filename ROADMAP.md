@@ -184,6 +184,22 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Reader protocol 8** (firmware 20, 2026-12-12): `scan` takes optional
+  `keys`, one per sector from sector 0, and tries each as key A and B before
+  its built-in list; the app's sector scan (Diagnostics and `omnispool-cli
+  tag scan`) sends the keys A derived from the UID. After a refused write
+  test the scan now selects the card again, so the next sector's first key
+  is not lost. Emulator (rp2040js): a Bambu tag with keys 15 of 15 sectors
+  (without keys none), a blank tag with wrong keys still all sectors with
+  `FFFFFFFFFFFF`, a tag with a password as key B found with it; invalid
+  `keys` refused before tag access; all other replies and tag contents as
+  with firmware 19. RAM: sketch 582 bytes static (firmware 19: 574), stack
+  744–768 bytes (one run showed 816 bytes for `ntagread`, the next 752).
+  On the NodeMCU (2026-12-12): Bambu clone 15 of 15 sectors in 0.7 s with
+  keys, 77.2 s and none without; blank card 1.62 s with the wrong keys,
+  0.70 s without; `tst_hardware` passes (NTAG tests skipped, no NTAG); the
+  app's flows (read, write, password, reset, Bambu clone and read, scan,
+  refusals) pass again.
 - **Command-line interface** (level 1, 2026-12-12): `omnispool-cli` with the
   read-only commands `version`, `capabilities`, `ports`, `info`, `tag info`,
   `tag analyse`, `tag scan`, `ntag details`, `openspool read`, `bambu read`
@@ -240,6 +256,13 @@ comments, see CONTRIBUTING.md). No functional changes in the same change.
   esptool and the firmware, see Done).
 
 ## 5. More diagnostics
+
+- **Sector scan with keys from the app** (finding 2026-12-12): the firmware
+  scan tries only its built-in list of 46 keys, each as key A and B with a
+  reselect after every failure. On a Bambu clone (keys derived from the UID)
+  it found no key and took 78.9 s and 78.7 s (firmware 19, NodeMCU,
+  measured), while the app's tag analysis opened all 16 sectors with the
+  derived keys. Done in firmware 20 (see "Reader protocol 8" above).
 
 Key test, saving and comparing dumps, antenna and range test, reader chip
 version and self-test. Reset of GDM and Gen 3 cards. Reading original

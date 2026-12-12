@@ -63,6 +63,7 @@ qt_add_library(omnispool_core STATIC
     src/core/readerconnection.cpp src/core/readerconnection.h
     src/core/readeraction.cpp src/core/readeraction.h
     src/core/readerinfo.cpp src/core/readerinfo.h
+    src/core/sectorscan.cpp src/core/sectorscan.h
     src/core/secretbackend.cpp src/core/secretbackend.h
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
     src/core/tagidentity.cpp src/core/tagidentity.h

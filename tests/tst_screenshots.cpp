@@ -88,14 +88,14 @@ void TestScreenshots::init()
     port->clear();
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
-    // Same identification as firmware 19
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7,)"
+    // Same identification as firmware 20
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":20,"proto":8,)"
                    R"("mcu":"ESP8266","cmds":["ping","subscribe","scan",)"
                    R"("ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
                    R"("maxline":300,"enc":["hex"],"events":["progress"],)"
-                   R"("opts":["reader","timeout","block0","page","count"]})" "\n");
+                   R"("opts":["reader","timeout","block0","page","count","keys"]})" "\n");
     QVERIFY(m_window->connection()->isBusy()); // automatic subscription
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());

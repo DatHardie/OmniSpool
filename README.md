@@ -583,10 +583,16 @@ genuine dumps stay valid.
   MIFARE Classic 1K. Firmware 18 tries every key of its list as key A and
   key B and selects the card again after each wrong one; firmware 17 and
   older found only `FFFFFFFFFFFF`, because after a wrong key the card must
-  be selected again (seen on a Gen 2 card, 2026-12-10). Tested on a D1
-  mini (2026-12-11) with an NDEF-formatted Gen 2 card: firmware 17 opened
+  be selected again (seen on a Gen 2 card, 2026-12-10). Tested on the
+  NodeMCU (2026-12-11) with an NDEF-formatted Gen 2 card: firmware 17 opened
   no sector (71 s), firmware 18 all 15 with key B `FFFFFFFFFFFF` (0.8 s).
-  The time for a card with unknown keys is not measured.
+  With keys that are not in the list it tries the whole list in every
+  sector: on a Bambu clone (keys derived from the UID) firmware 19 found no
+  key in 78.9 s (2026-12-12). Firmware 20 (protocol 8) first tries the keys
+  the app derives from the UID. Tested on the NodeMCU (2026-12-12): on a
+  Bambu clone all 15 sectors in 0.7 s (without the keys 77.2 s, none); on
+  a blank card 1.62 s instead of 0.70 s, because the wrong keys are tried
+  first; in the Diagnostics tab all 15 sectors of a second clone.
 - **NTAG details** shows type, UID, capability container, lock bytes,
   password configuration (AUTH0, ACCESS), the NDEF records and a hex dump.
 - **Analyse tag** (firmware 12; block 0 check with firmware 14) reads the
@@ -722,7 +728,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 19. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 20. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, switches the field and

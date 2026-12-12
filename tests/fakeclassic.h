@@ -164,6 +164,8 @@ public:
             reply.insert(QStringLiteral("bytes"), int(data.size()));
             return reply;
         }
+        if (name == QStringLiteral("scan"))
+            return scan(reply, cmd);
         return error(reply, "unknown_command", -1);
     }
 
@@ -176,8 +178,58 @@ public:
     bool probesMagic = true;     // false: reader without magic probes
     int reads = 0;
     int writes = 0;
+    QString scanKeys;  // "keys" of the last scan
+    int scanAuths = 0; // authentications of all scans
 
 private:
+    // Protocol 8: given key, then a small dictionary
+    QJsonObject scan(QJsonObject reply, const QJsonObject &cmd)
+    {
+        const QJsonValue keysValue = cmd.value(QStringLiteral("keys"));
+        const QString keys = keysValue.toString();
+        if (!keysValue.isUndefined()
+            && (!keysValue.isString() || keys.isEmpty() || keys.size() % 12 || keys.size() > 192))
+            return error(reply, "invalid_argument", -1);
+        scanKeys = keys;
+        const QList<QByteArray> dictionary{mfc::transportKey(), QByteArray::fromHex("A0A1A2A3A4A5"),
+                                           QByteArray::fromHex("D3F7D3F7D3F7")};
+        QJsonArray sectors;
+        for (int s = 1; s < mfc::sectorCount(blocks()); ++s) {
+            QList<QByteArray> candidates;
+            if ((s + 1) * 12 <= keys.size())
+                candidates << QByteArray::fromHex(keys.mid(s * 12, 12).toLatin1());
+            candidates << dictionary;
+            QJsonObject entry{{QStringLiteral("s"), s}, {QStringLiteral("key"), QStringLiteral("-")},
+                              {QStringLiteral("slot"), QStringLiteral("-")},
+                              {QStringLiteral("read"), false}, {QStringLiteral("write"), false}};
+            bool found = false;
+            for (const QByteArray &k : candidates) {
+                for (bool useB : {false, true}) {
+                    ++scanAuths;
+                    if (!auth(s, k, useB))
+                        continue;
+                    const int b = mfc::firstBlock(s);
+                    entry = {{QStringLiteral("s"), s},
+                             {QStringLiteral("key"), QString::fromLatin1(k.toHex().toUpper())},
+                             {QStringLiteral("slot"), useB ? QStringLiteral("B") : QStringLiteral("A")},
+                             {QStringLiteral("read"), dataAllowed(b, useB, false)},
+                             {QStringLiteral("write"), dataAllowed(b, useB, true)}};
+                    found = true;
+                    break;
+                }
+                if (found)
+                    break;
+            }
+            sectors.append(entry);
+        }
+        reply.insert(QStringLiteral("status"), QStringLiteral("scan"));
+        reply.insert(QStringLiteral("uid"), uid);
+        reply.insert(QStringLiteral("type"), blocks() == 64 ? QStringLiteral("MIFARE_1K")
+                                                            : QStringLiteral("MIFARE_4K"));
+        reply.insert(QStringLiteral("sectors"), sectors);
+        return reply;
+    }
+
     // Backdoor writes ignore keys and access bits
     QJsonObject backdoor(QJsonObject reply, const QByteArray &frame)
     {

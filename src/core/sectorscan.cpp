@@ -1,0 +1,90 @@
+#include "sectorscan.h"
+
+#include "bambudumpstore.h"
+#include "protocol.h"
+#include "readeraction.h"
+#include "readerconnection.h"
+#include "tagidentity.h"
+
+using namespace Qt::StringLiterals;
+
+SectorScan::SectorScan(ReaderConnection *connection, QObject *parent)
+    : QObject(parent)
+    , m_connection(connection)
+    , m_select(new ReaderAction(connection, u"scan-select"_s, this))
+    , m_scan(new ReaderAction(connection, u"scan"_s, this))
+{
+    connect(m_select, &ReaderAction::finished, this, &SectorScan::onSelected);
+    connect(m_scan, &ReaderAction::finished, this, &SectorScan::onScanned);
+}
+
+bool SectorScan::start()
+{
+    if (m_running)
+        return false;
+    m_result = Result();
+    const ReaderInfo info = m_connection->readerInfo();
+    // Protocol 8: UID first, then keys from it
+    if (info.hasOption(proto::str(SP_KEY_KEYS)) && info.supports(proto::str(SP_CMD_SELECT))) {
+        const QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
+        if (!m_select->start(tr("Identify tag"), select))
+            return false;
+    } else if (!sendScan({})) {
+        return false;
+    }
+    m_running = true;
+    return true;
+}
+
+void SectorScan::onSelected(const QJsonObject &response)
+{
+    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
+        fail(response);
+        return;
+    }
+    const tagid::Identity identity = tagid::fromResponse(response);
+    QString keys;
+    if (identity.isClassic()) {
+        // Keys A of sectors 0-15, as Bambu tags use
+        for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(identity.uid.toLatin1())))
+            keys += QString::fromLatin1(k.toHex().toUpper());
+        if (!keys.isEmpty())
+            emit logMessage(tr("Trying the Bambu keys derived from UID %1 first.").arg(identity.uid));
+    }
+    if (!sendScan(keys)) {
+        m_result.code = u"busy"_s;
+        m_running = false;
+        emit finished(false, {});
+    }
+}
+
+bool SectorScan::sendScan(const QString &keys)
+{
+    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SCAN)}};
+    if (!keys.isEmpty())
+        cmd.insert(proto::str(SP_KEY_KEYS), keys);
+    m_result.keysSent = !keys.isEmpty();
+    return m_scan->start(tr("Sector scan"), cmd);
+}
+
+void SectorScan::onScanned(const QJsonObject &response)
+{
+    if (response.isEmpty()
+        || response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_ERROR)) {
+        fail(response);
+        return;
+    }
+    m_result.response = response;
+    m_running = false;
+    emit finished(true, {});
+}
+
+void SectorScan::fail(const QJsonObject &response)
+{
+    m_result.code = response.isEmpty() ? u"no_answer"_s : ReaderConnection::errorCode(response);
+    if (m_result.code.isEmpty())
+        m_result.code = u"failed"_s;
+    m_result.message = response.value(proto::str(SP_KEY_ERROR)).toString();
+    m_running = false;
+    emit finished(false, {});
+}

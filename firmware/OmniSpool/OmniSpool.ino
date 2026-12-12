@@ -17,12 +17,13 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":19,"proto":7,...}
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":20,"proto":8,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events (protocol 3)
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes (protocol 4)
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
  *   {"cmd":"raw",...}, {"cmd":"field",...} -> raw ISO 14443-A frames, RF field
  *   {"cmd":"scan"}                       -> je Sektor Lesen/Schreiben pruefen
+ *     optional "keys": 12 Hex je Sektor ab 0, zuerst probiert
  *   {"cmd":"ntagread","page":4,"count":32} -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
  *   {"cmd":"ntagwrite","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
@@ -73,7 +74,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 MFRC522 mfrc522(SS_PIN, RST_PIN);
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 19;
+static const int FW_VERSION = 20;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -90,7 +91,7 @@ enum ReqKey : uint8_t {
   RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_ENC, RK_UID, RK_PWD, RK_NEWPWD,
   RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCK,
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
-  RK_BLOCK0, RK_N
+  RK_BLOCK0, RK_KEYS, RK_N
 };
 // JSON value types of a request
 enum JType : uint8_t { JT_NONE, JT_STR, JT_INT, JT_NUM, JT_TRUE, JT_FALSE, JT_NULL, JT_ARR, JT_OBJ };
@@ -106,7 +107,7 @@ static const char *const REQ_KEYS[RK_N] = {
   SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
   SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
-  SP_KEY_BLOCK0
+  SP_KEY_BLOCK0, SP_KEY_KEYS
 };
 
 // Protocol 3: commands listed in "cmds"
@@ -724,7 +725,7 @@ static void addIdentity() {
   jArr(SP_KEY_ENC); jItem(SP_ENC_HEX); jClose(']');
   jArr(SP_KEY_EVENTS); jItem(SP_EV_PROGRESS); jClose(']');
   jArr(SP_KEY_OPTS); jItem(SP_KEY_READER); jItem(SP_KEY_TIMEOUT); jItem(SP_KEY_BLOCK0);
-  jItem(SP_KEY_PAGE); jItem(SP_KEY_COUNT); jClose(']');
+  jItem(SP_KEY_PAGE); jItem(SP_KEY_COUNT); jItem(SP_KEY_KEYS); jClose(']');
 }
 
 // ---------------------------------------------------------------------------
@@ -745,16 +746,29 @@ static bool authWithKey(byte blockAddr, const MFRC522::MIFARE_Key &k, bool useKe
 
 static bool reselectCard();
 
-// Dictionary keys as A, then as B
-static bool tryKeys(byte blockAddr) {
+// Key as A, then B; gone: card lost
+static bool tryKeyAB(byte blockAddr, const MFRC522::MIFARE_Key &k, bool *gone) {
+  for (byte useB = 0; useB < 2; useB++) {
+    if (authWithKey(blockAddr, k, useB == 1)) return true;
+    // A failed auth drops the card (found 2026-12-10)
+    if (!reselectCard()) { *gone = true; return false; }
+  }
+  return false;
+}
+
+// Protocol 8: first key, then the dictionary
+static bool tryKeys(byte blockAddr, const byte *first) {
+  bool gone = false;
+  MFRC522::MIFARE_Key k;
+  if (first) {
+    memcpy(k.keyByte, first, 6);
+    if (tryKeyAB(blockAddr, k, &gone)) return true;
+    if (gone) return false;
+  }
   for (byte i = 0; i < KEY_COUNT; i++) {
-    MFRC522::MIFARE_Key k;
     for (byte j = 0; j < 6; j++) k.keyByte[j] = pgm_read_byte(&KEYS[i][j]);
-    for (byte useB = 0; useB < 2; useB++) {
-      if (authWithKey(blockAddr, k, useB == 1)) return true;
-      // A failed auth drops the card (found 2026-12-10)
-      if (!reselectCard()) return false;
-    }
+    if (tryKeyAB(blockAddr, k, &gone)) return true;
+    if (gone) return false;
   }
   return false;
 }
@@ -770,11 +784,11 @@ static bool reselectCard() {
   return mfrc522.PICC_ReadCardSerial();
 }
 
-static bool authBlock(byte blockAddr) {
+static bool authBlock(byte blockAddr, const byte *first) {
   byte sector = sectorOf(blockAddr);
   if (g_authedSector == sector) return true;
 
-  return tryKeys(blockAddr);
+  return tryKeys(blockAddr, first);
 }
 
 static void resetAuth() {
@@ -785,10 +799,11 @@ static void resetAuth() {
 // ---------------------------------------------------------------------------
 // Scan: je Sektor Key, Lesen, Schreiben melden
 // ---------------------------------------------------------------------------
-static bool probeBlock(byte blockAddr, byte *content, bool *readOk, bool *writeOk) {
+static bool probeBlock(byte blockAddr, const byte *first, byte *content, bool *readOk,
+                       bool *writeOk) {
   *readOk = false; *writeOk = false;
   for (int attempt = 0; attempt < 2; attempt++) {
-    if (!authBlock(blockAddr)) return false;
+    if (!authBlock(blockAddr, first)) return false;
 
     byte b[18]; byte bs = sizeof(b);
     if (mfrc522.MIFARE_Read(blockAddr, b, &bs) == MFRC522::STATUS_OK) {
@@ -796,6 +811,8 @@ static bool probeBlock(byte blockAddr, byte *content, bool *readOk, bool *writeO
       memcpy(content, b, 16);
       if (mfrc522.MIFARE_Write(blockAddr, b, 16) == MFRC522::STATUS_OK) *writeOk = true;
       resetAuth();
+      // A refused write drops the card too
+      if (!*writeOk) reselectCard();
       return true;
     }
     resetAuth();
@@ -811,8 +828,25 @@ struct ScanEntry {
 };
 static const byte SCAN_AUTH = 1, SCAN_KEYB = 2, SCAN_READ = 4, SCAN_WRITE = 8;
 static_assert(39 * sizeof(ScanEntry) <= MAX_LINE + 1, "scan results: 4K, 39 sectors");
+static bool parseHex(const char *hex, byte *out, size_t len);
+// Protocol 8: keys for sectors 0-15 at the line end
+static const byte SCAN_MAX_KEYS = 16;
+static_assert(SCAN_MAX_KEYS * sizeof(ScanEntry) <= MAX_LINE + 1 - SCAN_MAX_KEYS * 6,
+              "results reach the keys only after their last use");
 
 static void handleScan() {
+  // Checked before the tag is touched
+  char *keyHex = (char *)reqStr(RK_KEYS);
+  const size_t keyCount = strlen(keyHex) / 12;
+  if (!reqIsNull(RK_KEYS)
+      && (g_req[RK_KEYS].t != JT_STR || keyCount == 0 || keyCount > SCAN_MAX_KEYS
+          || strlen(keyHex) != keyCount * 12 || !parseHex(keyHex, (byte *)keyHex, keyCount * 6))) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keys (12 hex characters per sector, 1-16 sectors)"));
+    return;
+  }
+  // Moved behind the results, request no longer needed
+  byte *keys = (byte *)g_line + (MAX_LINE + 1) - SCAN_MAX_KEYS * 6;
+  if (keyCount) memmove(keys, keyHex, keyCount * 6);
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
   if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag (sector scan)"), true); mfrc522.PICC_HaltA(); return; }
 
@@ -823,7 +857,7 @@ static void handleScan() {
     byte block = (s < 32) ? (s * 4) : (128 + (s - 32) * 16);
     byte content[16];
     bool readOk = false, writeOk = false;
-    bool authOk = probeBlock(block, content, &readOk, &writeOk);
+    bool authOk = probeBlock(block, s < keyCount ? keys + 6 * s : nullptr, content, &readOk, &writeOk);
     memcpy(res[n].key, g_foundKey.keyByte, 6);
     res[n].flags = (authOk ? SCAN_AUTH : 0) | (g_foundKeyIsB ? SCAN_KEYB : 0)
                  | (readOk ? SCAN_READ : 0) | (writeOk ? SCAN_WRITE : 0);

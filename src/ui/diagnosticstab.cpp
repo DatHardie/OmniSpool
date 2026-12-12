@@ -3,6 +3,7 @@
 #include "core/ntag.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/sectorscan.h"
 #include "core/taganalyzer.h"
 #include "core/tagidentity.h"
 #include "core/tagreport.h"
@@ -27,7 +28,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 const auto ActionTagInfo = "diag_taginfo"_L1;
-const auto ActionScan = "diag_scan"_L1;
 const auto ActionNtag = "diag_ntag"_L1;
 const auto ActionPing = "diag_ping"_L1;
 const auto ActionKdf = "diag_kdf"_L1;
@@ -48,6 +48,9 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     root->addWidget(m_pages);
     m_analyzer = new TagAnalyzer(m_connection, passwords, this);
     connect(m_analyzer, &TagAnalyzer::finished, this, &DiagnosticsTab::onAnalysisFinished);
+    m_sectorScan = new SectorScan(m_connection, this);
+    connect(m_sectorScan, &SectorScan::logMessage, this, &DiagnosticsTab::logMessage);
+    connect(m_sectorScan, &SectorScan::finished, this, [this](bool ok) { onScanFinished(ok); });
     m_resetJob = new TagResetJob(m_connection, this);
     connect(m_resetJob, &TagResetJob::finished, this, &DiagnosticsTab::onResetFinished);
 
@@ -238,11 +241,19 @@ void DiagnosticsTab::showTagInfo(const QJsonObject &response)
 
 void DiagnosticsTab::scanSectors()
 {
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SCAN)}};
-    if (m_connection->startAction(ActionScan, tr("Sector scan"), cmd)) {
+    if (m_sectorScan->start()) {
         m_analysisOut->appendPlainText(tr("Scanning tag (checks read and write per sector, "
                                           "takes a few seconds) ..."));
     }
+}
+
+void DiagnosticsTab::onScanFinished(bool ok)
+{
+    const SectorScan::Result &r = m_sectorScan->result();
+    if (ok)
+        showScan(r.response);
+    else if (!r.message.isEmpty())
+        m_analysisOut->appendPlainText(tr("Error: %1").arg(r.message));
 }
 
 void DiagnosticsTab::ntagDetails()
@@ -442,11 +453,6 @@ void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject
             m_analysisOut->appendPlainText(tr("Error: %1").arg(errorText));
         else
             showTagInfo(response);
-    } else if (actionId == ActionScan) {
-        if (error)
-            m_analysisOut->appendPlainText(tr("Error: %1").arg(errorText));
-        else
-            showScan(response);
     } else if (actionId == ActionNtag) {
         if (error)
             m_analysisOut->appendPlainText(tr("Error: %1").arg(errorText));

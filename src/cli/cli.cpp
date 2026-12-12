@@ -7,6 +7,7 @@
 #include "core/protocol.h"
 #include "core/readeraction.h"
 #include "core/readerconnection.h"
+#include "core/sectorscan.h"
 #include "core/taganalyzer.h"
 #include "core/tagreport.h"
 #include "core/tagreset.h"
@@ -471,12 +472,23 @@ Outcome Runner::tagScan()
     if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SCAN)))
         return notSupported(tr("The reader firmware cannot scan sectors; please flash the "
                                "current firmware."));
-    const QJsonObject r = send(tr("Sector scan"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SCAN)}});
-    if (isError(r))
-        return readerError(r);
+    SectorScan flow(&m_conn);
+    QObject::connect(&flow, &SectorScan::logMessage, [this](const QString &t) { log(t); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &SectorScan::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    if (!flow.start())
+        return failure(ReaderProblem, u"busy"_s, {}, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const SectorScan::Result &r = flow.result();
+    if (!ok)
+        return flowFailure(r.code, r.message, {});
     Outcome o;
-    o.result = tagreport::scanJson(r);
-    o.lines = tagreport::scanLines(r);
+    o.result = tagreport::scanJson(r.response);
+    o.lines = tagreport::scanLines(r.response);
     return o;
 }
 

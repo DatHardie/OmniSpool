@@ -34,11 +34,11 @@ firmware/
    - RP2040/RP2350 (Pico, experimental, not tested on hardware):
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - AVR: firmware 19 compiled with a test pin block (2026-12-11, size
-     only, not run): Uno/Nano (ATmega328P) 1892 of 2048 bytes global RAM,
-     too little left for the stack; Leonardo (ATmega32U4) 1857 of 2560
-     bytes with 96 % of the flash; Mega 2560 1892 of 8192 bytes; Nano Every
-     (ATmega4809) 788 of 6144 bytes. On the classic AVR the string
+   - AVR: firmware 20 compiled with a test pin block (2026-12-12, size
+     only, not run): Uno/Nano (ATmega328P) 1907 of 2048 bytes global RAM,
+     too little left for the stack; Leonardo (ATmega32U4) 1870 of 2560
+     bytes with 98 % of the flash (28174 of 28672 bytes); Mega 2560 1907
+     of 8192 bytes; Nano Every (ATmega4809) 795 of 6144 bytes. On the classic AVR the string
      constants (1216 bytes `.data` on the Uno) still sit in RAM. Whether
      8-bit boards get the same sketch or `OmniSpoolLite` is decided later.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
