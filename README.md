@@ -98,13 +98,13 @@ block by block firmware 17 (protocol 6).
 
 Working today: **ESP8266** with an **RC522
 (MFRC522, SPI)** module, connected over USB. The same firmware is built for
-the [ESP32 family](#esp32-family) and the
-[Raspberry Pi Pico](#raspberry-pi-pico); support there is
-**experimental**, not tested on hardware yet. The sidebar picks the
+the [ESP32 family](#esp32-family), the
+[Raspberry Pi Pico](#raspberry-pi-pico) and [Arduino boards](#arduino-boards);
+support there is **experimental**, not tested on hardware yet. The sidebar picks the
 microcontroller in two lists, chip maker and chip; the Arduino boards
 appear under the maker of their chip (Uno, Nano, Mega, Leonardo, Nano Every:
 Microchip; Uno R4: Renesas). The search field above them finds a board or
-chip across all makers, e.g. *Uno*, *Pico* or *D1 mini*. Microchip, Renesas and STMicroelectronics and
+chip across all makers, e.g. *Uno*, *Pico* or *D1 mini*. STMicroelectronics and
 the readers PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy and Chameleon
 Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
@@ -211,6 +211,22 @@ non-hex UIDs, invalid JSON, unknown command, unknown reader, `select`
 without reader (`no_tag`), a 9000-character line, no restart. rp2040js has
 no RP2350; that firmware is only compiled. The RC522, the USB port and
 flashing from the app are **not tested** on hardware.
+
+### Arduino boards
+
+**Experimental**, not tested on hardware: Uno and Nano (ATmega328P), Mega
+2560, Leonardo (ATmega32U4), Nano Every (ATmega4809), Uno R4 Minima and Uno
+R4 WiFi (RA4M1). The app flashes them with avrdude, dfu-util (R4 Minima)
+or bossac (R4 WiFi), shipped next to it.
+
+| Board | SDA (SS) | SCK | MOSI | MISO | RST |
+|-------|---------:|----:|-----:|-----:|----:|
+| Uno, Nano, Nano Every, Uno R4 | D10 | D13 | D11 | D12 | D9 |
+| Mega 2560 | 53 | 52 | 51 | 50 | 5 |
+| Leonardo | D10 | ICSP-3 | ICSP-4 | ICSP-1 | D9 |
+
+The RC522 runs at 3.3 V: on the 5 V boards it needs a level shifter on
+SDA, SCK, MOSI and RST.
 
 ## Getting started
 
@@ -711,7 +727,8 @@ For **Flash firmware** CMake prepares two more things next to the program
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` (with the MFRC522 library) is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | Downloads avrdude 8.3, dfu-util 0.11-arduino6 and bossac 1.9.1-arduino7 release binaries, checks their SHA-256, adds their licenses and copies them to `avrdude/`, `dfu-util/` and `bossac/`. Without a binary for the platform (avrdude: no macOS arm64), the program uses the tool from `PATH`. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` (with the MFRC522 library) is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR `.hex`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
 Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
@@ -799,7 +816,7 @@ The OpenSpool tab can also load the newest SpoolmanDB directly from the web
 ```
 OmniSpool/
 ├── CMakeLists.txt              Qt project, version number (project VERSION)
-├── cmake/                      esptool download, firmware build
+├── cmake/                      flashing tool downloads, firmware build
 ├── src/
 │   ├── main.cpp                Application setup, translator
 │   ├── mainwindow.*            Sidebar, tabs, log, menus
@@ -827,7 +844,7 @@ OmniSpool/
 │   │   ├── filamentdb.*        Filament database (SpoolmanDB)
 │   │   ├── bambudumpstore.*    Bambu dump folder and index
 │   │   ├── hardware.*          Microcontrollers, readers, pins
-│   │   ├── firmwareflasher.*   "Flash firmware": esptool, UF2 copy
+│   │   ├── firmwareflasher.*   "Flash firmware": esptool, avrdude, dfu-util, bossac, UF2
 │   │   └── language.*          Language setting
 │   └── ui/                     One class per sidebar, tab and dialog
 ├── translations/               OmniSpool_de.ts (+ _en.ts for plurals)

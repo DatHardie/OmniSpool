@@ -313,9 +313,7 @@ void ReaderPanel::syncVendor()
 void ReaderPanel::fillMcus()
 {
     for (const hw::Mcu &m : hw::mcus()) {
-        const QString name = m.limited        ? tr("%1 (limited)").arg(m.name)
-                             : m.experimental ? tr("%1 (experimental)").arg(m.name)
-                                              : m.name;
+        const QString name = m.experimental ? tr("%1 (experimental)").arg(m.name) : m.name;
         ui::addComboItem(m_mcu, name, m.id, m.supported);
         if (m.experimental) {
             m_mcu->setItemData(m_mcu->count() - 1,
@@ -561,7 +559,8 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
 void ReaderPanel::selectReportedMcu(const QJsonObject &message)
 {
     const QJsonValue reported = message.value(proto::str(SP_KEY_MCU));
-    const QString id = reported.isString() ? hw::mcuForDevice(reported.toString()) : QString();
+    const quint16 pid = QSerialPortInfo(m_port->currentData().toString()).productIdentifier();
+    const QString id = reported.isString() ? hw::mcuForDevice(reported.toString(), pid) : QString();
     const int idx = m_mcu->findData(id);
     if (id.isEmpty() || idx < 0 || id == selectedMcu())
         return;
@@ -579,7 +578,8 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
     const int protocol = message.value(proto::str(SP_KEY_PROTO)).toInt(1);
     // "mcu" since protocol 3; older readers: sidebar choice
     const QJsonValue mcu = message.value(proto::str(SP_KEY_MCU));
-    m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString()) : selectedMcu();
+    const quint16 pid = QSerialPortInfo(m_port->currentData().toString()).productIdentifier();
+    m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString(), pid) : selectedMcu();
     if (m_updateMcu.isEmpty() || fw <= 0)
         return;
     const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(m_updateMcu);

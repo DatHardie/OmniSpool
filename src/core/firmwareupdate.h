@@ -37,7 +37,7 @@ public:
 
     FirmwareFlasher *flasher() const { return m_flasher; }
     static QString question(const Request &request);
-    // Port and esptool present; logs what is missing
+    // Port and flashing tool present; logs what is missing
     bool canStart(const QString &mcu, const QString &port);
     // false: nothing started, see result()
     bool start(const Request &request);
@@ -64,7 +64,7 @@ private:
     FirmwareFlasher *m_flasher;
     Request m_request;
     Result m_result;
-    QString m_esptool;
+    QString m_program; // flashing tool, empty for UF2
     int m_process = 0; // status bar token
     bool m_running = false;
     bool m_checkPending = false;

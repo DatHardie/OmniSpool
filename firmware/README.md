@@ -10,7 +10,7 @@ firmware/
 ├── libraries/OmniSpoolProtocol/         Shared constants (SP_CMD_/SP_ST_/SP_KEY_)
 │   └── src/OmniSpoolProtocol.h
 └── OmniSpool/                           the firmware
-    └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350
+    └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino
 ```
 
 - Since firmware 19 it keeps one 301-byte line buffer per serial port,
@@ -31,9 +31,9 @@ firmware/
    - RP2040/RP2350 (Pico, experimental, not tested on hardware):
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - AVR (planned): firmware 22 built with a test pin block, size only:
-     global RAM Uno/Nano 948 of 2048 bytes, Leonardo 911 of 2560 (134
-     bytes of flash left), Mega 948 of 8192, Nano Every 802 of 6144.
+   - Arduino (experimental, not tested on hardware): global RAM of
+     firmware 22 Uno/Nano 944 of 2048 bytes, Leonardo 907 of 2560 (114
+     bytes of flash left), Mega 944 of 8192, Nano Every 802 of 6144.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
@@ -62,11 +62,12 @@ firmware/
    ```
 
    For the sidebar, add the board to `mcus()` and its pins to `chipPins()`
-   in `src/core/hardware.cpp`. For **Flash firmware** in the app, add it to
-   `cmake/firmware.cmake` (id and FQBN; `cmake/build_firmware.cmake` builds
-   the shipped `.bin`, for `rp2040:` FQBNs `.uf2`, and `.json`) and to
-   `FirmwareFlasher::canFlash()` and `arguments()` (esptool chip and
-   settings of the board's Arduino core upload). Boards with a UF2 boot
+   or `arduinoPins()` in `src/core/hardware.cpp`. For **Flash firmware** in
+   the app, add it to `cmake/firmware.cmake` (id and FQBN;
+   `cmake/build_firmware.cmake` builds the shipped `.bin`, for `rp2040:`
+   FQBNs `.uf2`, for AVR `.hex`, and `.json`) and to
+   `FirmwareFlasher::tool()` and `arguments()` (the settings of the board's
+   Arduino core upload). Boards with a UF2 boot
    loader drive go to `isUf2()` and `uf2Problem()` instead (Board-ID and
    UF2 family).
 

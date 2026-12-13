@@ -10,12 +10,14 @@ class QFile;
 class QProcess;
 class QTimer;
 
-// Writes the reader firmware: esptool, or UF2 for RP2040/RP2350
+// Writes the reader firmware: esptool, avrdude, dfu-util, bossac or UF2
 class FirmwareFlasher : public QObject
 {
     Q_OBJECT
 
 public:
+    enum class Tool { None, Esptool, Uf2, Avrdude, DfuUtil, Bossac };
+
     struct Firmware
     {
         QString path;
@@ -27,10 +29,17 @@ public:
 
     static bool canFlash(const QString &mcuId);
     static bool isUf2(const QString &mcuId);
+    static Tool tool(const QString &mcuId);
+    static QString toolName(Tool tool); // program name, e.g. "avrdude"
+    static QString findTool(Tool tool);
     static QString findEsptool();
     static Firmware bundledFirmware(const QString &mcuId);
     static QString portLocation(const QString &portName);
-    static QStringList arguments(const QString &mcuId, const QString &port, const QString &file);
+    static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
+                                 const QString &program = {});
+    // Second try (Nano with the old boot loader), else empty
+    static QStringList fallbackArguments(const QString &mcuId, const QString &port,
+                                         const QString &file, const QString &program = {});
     static int progressPercent(const QString &line);
     // Phase of an esptool line, empty if none
     static QString stepText(const QString &line);
@@ -40,7 +49,8 @@ public:
     static QString findUf2Drive(const QString &mcuId);
 
     bool isRunning() const;
-    bool start(const QString &esptool, const QStringList &arguments);
+    bool start(const QString &program, const QStringList &arguments,
+               const QStringList &fallback = {});
     // Boot loader drive: reset, copy, wait for the port
     bool startUf2(const QString &mcuId, const QString &port, const QString &file);
     void setUf2Timeout(int ms);
@@ -61,6 +71,8 @@ private:
     void finishUf2(bool ok, const QString &error);
 
     QProcess *m_process = nullptr;
+    QString m_program;
+    QStringList m_fallback;
     QByteArray m_buffer;
     QString m_lastLine;
     QString m_errorLine;

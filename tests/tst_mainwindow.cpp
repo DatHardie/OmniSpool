@@ -924,26 +924,24 @@ void TestMainWindow::vendorListFiltersChips()
     QCOMPARE(vendor->count(), 5);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
     QCOMPARE(vendor->itemText(1), u"Raspberry Pi"_s);
-    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino Uno, Nano, Mega \u2026) (planned)"_s);
-    QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4) (planned)"_s);
+    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino Uno, Nano, Mega \u2026)"_s);
+    QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4)"_s);
     QCOMPARE(vendor->itemText(4), u"STMicroelectronics (planned)"_s);
     QVERIFY(enabled(vendor, u"espressif"_s));
     QVERIFY(enabled(vendor, u"raspberrypi"_s));
-    for (const QString &id : {u"microchip"_s, u"renesas"_s, u"st"_s})
-        QVERIFY2(!enabled(vendor, id), qPrintable(id));
-    const QString avrTip = vendor->itemData(2, Qt::ToolTipRole).toString();
-    for (const QString &chip : {u"ATmega328P (Arduino Uno / Nano)"_s, u"ATmega2560 (Arduino Mega 2560)"_s,
-                                u"ATmega32U4 (Arduino Leonardo)"_s, u"ATmega4809 (Arduino Nano Every)"_s})
-        QVERIFY2(avrTip.contains(chip), qPrintable(chip));
-    QVERIFY(vendor->itemData(3, Qt::ToolTipRole).toString().contains(u"RA4M1"_s));
-    QVERIFY(vendor->itemData(4, Qt::ToolTipRole).isNull());
+    QVERIFY(enabled(vendor, u"microchip"_s));
+    QVERIFY(enabled(vendor, u"renesas"_s));
+    QVERIFY(!enabled(vendor, u"st"_s));
+    // "Planned" tooltip only for makers without firmware
+    for (int i : {2, 3, 4})
+        QVERIFY2(vendor->itemData(i, Qt::ToolTipRole).isNull(), qPrintable(QString::number(i)));
     QVERIFY(vendor->itemData(0, Qt::ToolTipRole).isNull());
 
     // Default: ESP8266, only Espressif chips shown
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
     QVERIFY(!view->isRowHidden(mcu->findData(u"esp32s3"_s)));
-    for (const QString &id : {u"rp2040"_s, u"rp2350"_s, u"avr"_s, u"ra4m1"_s})
+    for (const QString &id : {u"rp2040"_s, u"rp2350"_s, u"avr"_s, u"ra4m1"_s, u"ra4m1_wifi"_s})
         QVERIFY2(view->isRowHidden(mcu->findData(id)), qPrintable(id));
 
     // Another maker: its first chip
@@ -991,7 +989,6 @@ void TestMainWindow::mcuFollowsReader()
     // Same, unknown, planned or no chip: unchanged
     const char *keep[] = {
         R"({"status":"ready","device":"OmniSpool-RP2040","fw":17,"proto":6,"mcu":"RP2040"})",
-        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":"ATMEGA328P"})",
         R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":"XYZ"})",
         R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":""})",
         R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":5})",
@@ -1003,6 +1000,14 @@ void TestMainWindow::mcuFollowsReader()
         QVERIFY2(vendor->currentData().toString() == u"raspberrypi"_s, line);
     }
     QCOMPARE(logText().count(u"as reported by the reader"_s), changes);
+
+    // Arduino chips; Uno R4 without USB IDs: Minima
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-AVR","fw":22,"proto":9,"mcu":"ATMEGA328P"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"avr"_s);
+    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":22,"proto":9,"mcu":"RA4M1"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
+    QCOMPARE(vendor->currentData().toString(), u"renesas"_s);
 
     // The ping answer counts as well
     m_window->connection()->scheduleGreeting(0);
@@ -1036,8 +1041,9 @@ void TestMainWindow::mcuSearch()
     };
     // Boards, chips and makers, any case
     QCOMPARE(found(u"uno"_s),
-             (QStringList{u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip (planned)"_s,
-                          u"RA4M1 (Arduino Uno R4 Minima / WiFi) \u00b7 Renesas (planned)"_s}));
+             (QStringList{u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip"_s,
+                          u"RA4M1 (Arduino Uno R4 Minima) \u00b7 Renesas"_s,
+                          u"RA4M1 (Arduino Uno R4 WiFi) \u00b7 Renesas"_s}));
     QCOMPARE(found(u"D1 MINI"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"nodemcu"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"pico 2"_s), QStringList{u"RP2350 (Pico 2 / Pico 2 W) \u00b7 Raspberry Pi"_s});
@@ -1052,13 +1058,15 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(mcu->currentData().toString(), u"rp2350"_s);
     QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
     QTRY_VERIFY(search->text().isEmpty());
-    // Planned chip: greyed, choosing changes nothing
+    // Arduino board of another maker
     completer->setCompletionPrefix(u"leonardo"_s);
     QCOMPARE(completer->completionCount(), 1);
-    const QModelIndex planned = completer->completionModel()->index(0, 0);
-    QVERIFY(!(planned.flags() & Qt::ItemIsEnabled));
-    emit completer->activated(planned);
-    QCOMPARE(mcu->currentData().toString(), u"rp2350"_s);
+    const QModelIndex leonardo = completer->completionModel()->index(0, 0);
+    QVERIFY(leonardo.flags() & Qt::ItemIsEnabled);
+    emit completer->activated(leonardo);
+    QCOMPARE(mcu->currentData().toString(), u"atmega32u4"_s);
+    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
+    mcu->setCurrentIndex(mcu->findData(u"rp2350"_s));
 
     // Locked while connected
     connectLoopback();
@@ -1080,17 +1088,16 @@ void TestMainWindow::plannedEntriesDisabled()
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
-    for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
-                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s,
-                              u"rp2040"_s, u"rp2350"_s})
+    const QStringList experimental{u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s,
+                                   u"esp32c5"_s, u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s,
+                                   u"esp32s31"_s, u"rp2040"_s, u"rp2350"_s, u"avr"_s,
+                                   u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
+                                   u"ra4m1"_s, u"ra4m1_wifi"_s};
+    for (const QString &id : experimental)
         QVERIFY2(enabled(mcu, id), qPrintable(id));
-    QVERIFY(!enabled(mcu, u"avr"_s));
     QCOMPARE(mcu->findData(u"picow"_s), -1); // one entry per chip
-    QVERIFY(mcu->itemText(mcu->findData(u"avr"_s)).contains(u"(limited)"_s));
-    // ESP32 family and Pico: experimental, with a tooltip
-    for (const QString &id : {u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s, u"esp32c5"_s,
-                              u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s, u"esp32s31"_s,
-                              u"rp2040"_s, u"rp2350"_s}) {
+    // All but the ESP8266: experimental, with a tooltip
+    for (const QString &id : experimental) {
         const int idx = mcu->findData(id);
         QVERIFY2(mcu->itemText(idx).endsWith(u" (experimental)"_s), qPrintable(id));
         QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).toString().contains(u"not tested on hardware"_s),
@@ -1100,10 +1107,12 @@ void TestMainWindow::plannedEntriesDisabled()
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)), u"RP2040 (Pico / Pico W) (experimental)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2350"_s)),
              u"RP2350 (Pico 2 / Pico 2 W) (experimental)"_s);
-    for (const QString &id : {u"esp8266_d1mini"_s, u"avr"_s}) {
-        const int idx = mcu->findData(id);
-        QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
-        QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).isNull(), qPrintable(id));
+    QCOMPARE(mcu->itemText(mcu->findData(u"ra4m1_wifi"_s)),
+             u"RA4M1 (Arduino Uno R4 WiFi) (experimental)"_s);
+    {
+        const int idx = mcu->findData(u"esp8266_d1mini"_s);
+        QVERIFY(!mcu->itemText(idx).contains(u"experimental"_s));
+        QVERIFY(mcu->itemData(idx, Qt::ToolTipRole).isNull());
     }
     QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266 (NodeMCU / D1 mini)"_s);
 

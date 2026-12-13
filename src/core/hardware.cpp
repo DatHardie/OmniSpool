@@ -47,6 +47,41 @@ const QList<ChipPins> &chipPins()
     return list;
 }
 
+// Arduino boards: pin numbers as printed (D, A)
+struct ArduinoPins
+{
+    QString id;
+    int digital;             // D0 .. digital-1
+    int analog, analogCount; // A0 = analog
+    QList<int> reserved;     // UART of the USB bridge
+    QList<QPair<int, QString>> icsp; // SPI only on the ICSP header
+    int ss, sck, mosi, miso, rst;
+};
+
+// Core variants pins_arduino.h; SS/RST as the MFRC522 library
+const QList<ArduinoPins> &arduinoPins()
+{
+    static const QList<ArduinoPins> list = {
+        {u"avr"_s, 14, 14, 6, {0, 1}, {}, 10, 13, 11, 12, 9},
+        {u"atmega2560"_s, 54, 54, 16, {0, 1}, {}, 53, 52, 51, 50, 5},
+        {u"atmega32u4"_s, 14, 18, 6, {}, {{14, u"ICSP-1"_s}, {15, u"ICSP-3"_s}, {16, u"ICSP-4"_s}},
+         10, 15, 16, 14, 9},
+        {u"atmega4809"_s, 14, 14, 8, {}, {}, 10, 13, 11, 12, 9},
+        {u"ra4m1"_s, 14, 14, 6, {}, {}, 10, 13, 11, 12, 9},
+        {u"ra4m1_wifi"_s, 14, 14, 6, {}, {}, 10, 13, 11, 12, 9},
+    };
+    return list;
+}
+
+const ArduinoPins *findArduino(const QString &mcuId)
+{
+    for (const ArduinoPins &a : arduinoPins()) {
+        if (a.id == mcuId)
+            return &a;
+    }
+    return nullptr;
+}
+
 const ChipPins *findChip(const QString &mcuId)
 {
     for (const ChipPins &c : chipPins()) {
@@ -72,27 +107,28 @@ const QList<Vendor> &vendors()
 
 const QList<Mcu> &mcus()
 {
-    // id, Name, Hersteller, Firmware vorhanden, WLAN, Bluetooth, eingeschraenkt, experimentell
+    // id, Name, Hersteller, Firmware vorhanden, WLAN, Bluetooth, experimentell
     // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
     static const QList<Mcu> list = {
-        {u"esp8266_d1mini"_s, u"ESP8266 (NodeMCU / D1 mini)"_s, u"espressif"_s, true, true, false, false},
-        {u"esp32"_s, u"ESP32"_s, u"espressif"_s, true, true, true, false, true},
-        {u"esp32s2"_s, u"ESP32-S2"_s, u"espressif"_s, true, true, false, false, true},
-        {u"esp32s3"_s, u"ESP32-S3"_s, u"espressif"_s, true, true, true, false, true},
-        {u"esp32c3"_s, u"ESP32-C3"_s, u"espressif"_s, true, true, true, false, true},
-        {u"esp32c5"_s, u"ESP32-C5"_s, u"espressif"_s, true, true, true, false, true},
-        {u"esp32c6"_s, u"ESP32-C6"_s, u"espressif"_s, true, true, true, false, true},
-        {u"esp32h2"_s, u"ESP32-H2"_s, u"espressif"_s, true, false, true, false, true},
-        {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, false, false, false, true},
-        {u"esp32s31"_s, u"ESP32-S31"_s, u"espressif"_s, true, true, true, false, true},
-        {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true, false, true},
-        {u"rp2350"_s, u"RP2350 (Pico 2 / Pico 2 W)"_s, u"raspberrypi"_s, true, true, true, false, true},
-        // Planned: Arduino boards
-        {u"avr"_s, u"ATmega328P (Arduino Uno / Nano)"_s, u"microchip"_s, false, false, false, true},
-        {u"atmega2560"_s, u"ATmega2560 (Arduino Mega 2560)"_s, u"microchip"_s, false, false, false, false},
-        {u"atmega32u4"_s, u"ATmega32U4 (Arduino Leonardo)"_s, u"microchip"_s, false, false, false, false},
-        {u"atmega4809"_s, u"ATmega4809 (Arduino Nano Every)"_s, u"microchip"_s, false, false, false, false},
-        {u"ra4m1"_s, u"RA4M1 (Arduino Uno R4 Minima / WiFi)"_s, u"renesas"_s, false, false, false, false},
+        {u"esp8266_d1mini"_s, u"ESP8266 (NodeMCU / D1 mini)"_s, u"espressif"_s, true, true, false},
+        {u"esp32"_s, u"ESP32"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32s2"_s, u"ESP32-S2"_s, u"espressif"_s, true, true, false, true},
+        {u"esp32s3"_s, u"ESP32-S3"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32c3"_s, u"ESP32-C3"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32c5"_s, u"ESP32-C5"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32c6"_s, u"ESP32-C6"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32h2"_s, u"ESP32-H2"_s, u"espressif"_s, true, false, true, true},
+        {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, false, false, true},
+        {u"esp32s31"_s, u"ESP32-S31"_s, u"espressif"_s, true, true, true, true},
+        {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true, true},
+        {u"rp2350"_s, u"RP2350 (Pico 2 / Pico 2 W)"_s, u"raspberrypi"_s, true, true, true, true},
+        // Arduino boards; Uno R4 WiFi radio: ESP32-S3 module
+        {u"avr"_s, u"ATmega328P (Arduino Uno / Nano)"_s, u"microchip"_s, true, false, false, true},
+        {u"atmega2560"_s, u"ATmega2560 (Arduino Mega 2560)"_s, u"microchip"_s, true, false, false, true},
+        {u"atmega32u4"_s, u"ATmega32U4 (Arduino Leonardo)"_s, u"microchip"_s, true, false, false, true},
+        {u"atmega4809"_s, u"ATmega4809 (Arduino Nano Every)"_s, u"microchip"_s, true, false, false, true},
+        {u"ra4m1"_s, u"RA4M1 (Arduino Uno R4 Minima)"_s, u"renesas"_s, true, false, false, true},
+        {u"ra4m1_wifi"_s, u"RA4M1 (Arduino Uno R4 WiFi)"_s, u"renesas"_s, true, true, true, true},
     };
     return list;
 }
@@ -121,6 +157,17 @@ QList<BoardPin> boardPins(const QString &mcuId)
                 {u"D6"_s, 12, 0}, {u"D7"_s, 13, 0}, {u"D8"_s, 15, 'L'}};
     }
     QList<BoardPin> pins;
+    if (const ArduinoPins *a = findArduino(mcuId)) {
+        for (int d = 0; d < a->digital; ++d) {
+            if (!a->reserved.contains(d))
+                pins.append({u"D%1"_s.arg(d), d, 0});
+        }
+        for (int i = 0; i < a->analogCount; ++i)
+            pins.append({u"A%1"_s.arg(i), a->analog + i, 0});
+        for (const auto &p : a->icsp)
+            pins.append({p.second, p.first, 0});
+        return pins;
+    }
     if (const ChipPins *c = findChip(mcuId)) {
         for (int gpio = 0; gpio < c->count; ++gpio) {
             if (c->reserved.contains(gpio))
@@ -142,6 +189,11 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId)
         return {{u"SDA / SS"_s, 15, false}, {u"RST"_s, 0, false},
                 {u"SCK"_s, 14, true}, {u"MOSI"_s, 13, true}, {u"MISO"_s, 12, true}};
     }
+    const ArduinoPins *a = findArduino(mcuId);
+    if (a && readerId == u"rc522") {
+        return {{u"SDA / SS"_s, a->ss, false}, {u"RST"_s, a->rst, false},
+                {u"SCK"_s, a->sck, true}, {u"MOSI"_s, a->mosi, true}, {u"MISO"_s, a->miso, true}};
+    }
     const ChipPins *c = findChip(mcuId);
     if (c && readerId == u"rc522") {
         return {{u"SDA / SS"_s, c->ss, false}, {u"RST"_s, c->rst, false},
@@ -152,18 +204,25 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId)
 
 QString pinLabel(const QString &mcuId, int gpio)
 {
+    const bool arduino = findArduino(mcuId) != nullptr;
     for (const BoardPin &p : boardPins(mcuId)) {
         if (p.gpio == gpio && !p.label.isEmpty())
-            return u"%1 (GPIO%2)"_s.arg(p.label).arg(gpio);
+            return arduino ? u"%1 (%2)"_s.arg(p.label).arg(gpio)
+                           : u"%1 (GPIO%2)"_s.arg(p.label).arg(gpio);
     }
-    return u"GPIO%1"_s.arg(gpio);
+    return arduino ? QString::number(gpio) : u"GPIO%1"_s.arg(gpio);
 }
 
 // "ESP32-S3" -> "esp32s3"; empty if unknown
-QString mcuForDevice(const QString &reported)
+QString mcuForDevice(const QString &reported, quint16 usbProductId)
 {
     if (reported.compare(u"ESP8266"_s, Qt::CaseInsensitive) == 0)
         return u"esp8266_d1mini"_s; // only ESP8266 board so far
+    if (reported.compare(u"ATMEGA328P"_s, Qt::CaseInsensitive) == 0)
+        return u"avr"_s;
+    // Uno R4 WiFi: sketch 0x1002, boot loader 0x006D (boards.txt)
+    if (reported.compare(u"RA4M1"_s, Qt::CaseInsensitive) == 0)
+        return usbProductId == 0x1002 || usbProductId == 0x006D ? u"ra4m1_wifi"_s : u"ra4m1"_s;
     QString id = reported.toLower();
     id.remove(u'-');
     for (const Mcu &m : mcus()) {

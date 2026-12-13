@@ -1,4 +1,5 @@
 #include "core/firmwareflasher.h"
+#include "core/hardware.h"
 
 #include <QDir>
 #include <QFile>
@@ -22,6 +23,16 @@ private slots:
     void argumentsForD1Mini();
     void argumentsForEsp32();
     void argumentsRejectInvalid();
+    void tools();
+    void argumentsForAvr();
+    void argumentsUseShippedAvrdudeConfig();
+    void fallbackArguments();
+    void argumentsForUnoR4();
+    void bundledFirmwareForAvr();
+    void flashFallsBackToOldBootLoader();
+    void mcuForDevice_data();
+    void mcuForDevice();
+    void arduinoPins();
     void progressPercent_data();
     void progressPercent();
     void stepText_data();
@@ -73,7 +84,8 @@ void TestFirmwareFlasher::init()
 void TestFirmwareFlasher::cleanup()
 {
     for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS",
-                             "FAKE_ESPTOOL_MODE", "OMNISPOOL_UF2_DRIVES"})
+                             "FAKE_ESPTOOL_MODE", "OMNISPOOL_UF2_DRIVES", "OMNISPOOL_AVRDUDE",
+                             "OMNISPOOL_DFU_UTIL", "OMNISPOOL_BOSSAC"})
         qunsetenv(name);
 }
 
@@ -145,9 +157,14 @@ void TestFirmwareFlasher::canFlash()
     // RP2040/RP2350 via UF2
     QVERIFY(FirmwareFlasher::canFlash(u"rp2040"_s));
     QVERIFY(FirmwareFlasher::canFlash(u"rp2350"_s));
+    // Arduino boards: avrdude, dfu-util, bossac
+    for (const QString &id : {u"avr"_s, u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
+                              u"ra4m1"_s, u"ra4m1_wifi"_s})
+        QVERIFY2(FirmwareFlasher::canFlash(id), qPrintable(id));
     // Not built by the Arduino core, other families
     for (const QString &id : {u"esp32c2"_s, u"esp32c61"_s, u"ESP32"_s, u"esp8266"_s,
-                              u"RP2040"_s, u"picow"_s, u"rp2350-riscv"_s, QString()})
+                              u"RP2040"_s, u"picow"_s, u"rp2350-riscv"_s, u"atmega328p"_s,
+                              u"ATMEGA2560"_s, u"ra4m1-wifi"_s, u"stm32"_s, QString()})
         QVERIFY2(!FirmwareFlasher::canFlash(id), qPrintable(id));
 }
 
@@ -181,6 +198,182 @@ void TestFirmwareFlasher::argumentsRejectInvalid()
     QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"COM3"_s, QString()).isEmpty());
     // No esptool for the Pico
     QVERIFY(FirmwareFlasher::arguments(u"rp2040"_s, u"COM3"_s, u"fw.uf2"_s).isEmpty());
+}
+
+void TestFirmwareFlasher::tools()
+{
+    using T = FirmwareFlasher::Tool;
+    QCOMPARE(FirmwareFlasher::tool(u"esp8266_d1mini"_s), T::Esptool);
+    QCOMPARE(FirmwareFlasher::tool(u"rp2040"_s), T::Uf2);
+    QCOMPARE(FirmwareFlasher::tool(u"avr"_s), T::Avrdude);
+    QCOMPARE(FirmwareFlasher::tool(u"atmega4809"_s), T::Avrdude);
+    QCOMPARE(FirmwareFlasher::tool(u"ra4m1"_s), T::DfuUtil);
+    QCOMPARE(FirmwareFlasher::tool(u"ra4m1_wifi"_s), T::Bossac);
+    QCOMPARE(FirmwareFlasher::tool(u"bogus"_s), T::None);
+    QCOMPARE(FirmwareFlasher::toolName(T::DfuUtil), u"dfu-util"_s);
+    QCOMPARE(FirmwareFlasher::toolName(T::Uf2), QString());
+    // OMNISPOOL_<NAME> wins; a missing file means none
+    qputenv("OMNISPOOL_AVRDUDE", FAKE_ESPTOOL);
+    QCOMPARE(FirmwareFlasher::findTool(T::Avrdude), QString::fromUtf8(FAKE_ESPTOOL));
+    qputenv("OMNISPOOL_DFU_UTIL", QDir::toNativeSeparators(m_dir.filePath(u"missing"_s)).toUtf8());
+    QCOMPARE(FirmwareFlasher::findTool(T::DfuUtil), QString());
+    QCOMPARE(FirmwareFlasher::findTool(T::Uf2), QString());
+}
+
+void TestFirmwareFlasher::argumentsForAvr()
+{
+    const QString port = u"/dev/ttyACM0"_s;
+    QCOMPARE(FirmwareFlasher::arguments(u"avr"_s, port, u"fw.hex"_s),
+             (QStringList{u"-p"_s, u"atmega328p"_s, u"-c"_s, u"arduino"_s, u"-P"_s, port, u"-b"_s,
+                          u"115200"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s}));
+    QCOMPARE(FirmwareFlasher::arguments(u"atmega2560"_s, port, u"fw.hex"_s),
+             (QStringList{u"-p"_s, u"atmega2560"_s, u"-c"_s, u"wiring"_s, u"-P"_s, port, u"-b"_s,
+                          u"115200"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s}));
+    // Leonardo: 1200-baud reset, longer wait
+    QCOMPARE(FirmwareFlasher::arguments(u"atmega32u4"_s, port, u"fw.hex"_s),
+             (QStringList{u"-p"_s, u"atmega32u4"_s, u"-c"_s, u"avr109"_s, u"-P"_s, port, u"-b"_s,
+                          u"57600"_s, u"-r"_s, u"-r"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s}));
+    // Nano Every: reset, erase, fuses of the core
+    QCOMPARE(FirmwareFlasher::arguments(u"atmega4809"_s, port, u"fw.hex"_s),
+             (QStringList{u"-p"_s, u"atmega4809"_s, u"-c"_s, u"jtag2updi"_s, u"-P"_s, port, u"-b"_s,
+                          u"115200"_s, u"-r"_s, u"-e"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s,
+                          u"-U"_s, u"fuse2:w:0x01:m"_s, u"-U"_s, u"fuse5:w:0xC9:m"_s, u"-U"_s,
+                          u"fuse8:w:0x00:m"_s}));
+    QVERIFY(FirmwareFlasher::arguments(u"avr"_s, QString(), u"fw.hex"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"avr"_s, port, QString()).isEmpty());
+}
+
+void TestFirmwareFlasher::argumentsUseShippedAvrdudeConfig()
+{
+    const QString program = m_dir.filePath(u"avrdude/avrdude"_s);
+    QDir().mkpath(m_dir.filePath(u"avrdude"_s));
+    // No config next to it: avrdude's own default
+    QCOMPARE(FirmwareFlasher::arguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s, program).first(), u"-p"_s);
+    QFile conf(m_dir.filePath(u"avrdude/avrdude.conf"_s));
+    QVERIFY(conf.open(QIODevice::WriteOnly));
+    conf.close();
+    const QStringList args = FirmwareFlasher::arguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s, program);
+    QCOMPARE(args.mid(0, 3), (QStringList{u"-C"_s, conf.fileName(), u"-p"_s}));
+}
+
+void TestFirmwareFlasher::fallbackArguments()
+{
+    QStringList expected = FirmwareFlasher::arguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s);
+    expected[expected.indexOf(u"115200"_s)] = u"57600"_s;
+    QCOMPARE(FirmwareFlasher::fallbackArguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s), expected);
+    for (const QString &id : {u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s, u"ra4m1"_s,
+                              u"esp8266_d1mini"_s, u"bogus"_s})
+        QVERIFY2(FirmwareFlasher::fallbackArguments(id, u"COM3"_s, u"fw.hex"_s).isEmpty(),
+                 qPrintable(id));
+    QVERIFY(FirmwareFlasher::fallbackArguments(u"avr"_s, QString(), u"fw.hex"_s).isEmpty());
+}
+
+void TestFirmwareFlasher::argumentsForUnoR4()
+{
+    // Minima: DFU by USB ID, no port needed
+    const QStringList dfu{u"--device"_s, u"0x2341:0x0069,:0x0369"_s, u"-D"_s, u"fw.bin"_s,
+                          u"-a0"_s, u"-Q"_s};
+    QCOMPARE(FirmwareFlasher::arguments(u"ra4m1"_s, QString(), u"fw.bin"_s), dfu);
+    QCOMPARE(FirmwareFlasher::arguments(u"ra4m1"_s, u"COM5"_s, u"fw.bin"_s), dfu);
+    QCOMPARE(FirmwareFlasher::arguments(u"ra4m1_wifi"_s, u"COM5"_s, u"fw.bin"_s),
+             (QStringList{u"-a"_s, u"--port=COM5"_s, u"-U"_s, u"-e"_s, u"-w"_s, u"fw.bin"_s,
+                          u"-R"_s}));
+    QVERIFY(FirmwareFlasher::arguments(u"ra4m1_wifi"_s, QString(), u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"ra4m1"_s, QString(), QString()).isEmpty());
+}
+
+void TestFirmwareFlasher::bundledFirmwareForAvr()
+{
+    // AVR images are .hex
+    writeFirmware(R"({"mcu":"avr","fw":22,"proto":9})", true, u"avr"_s);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"avr"_s).path.isEmpty());
+    QFile hex(m_dir.filePath(u"OmniSpool-avr.hex"_s));
+    QVERIFY(hex.open(QIODevice::WriteOnly));
+    hex.write(":00000001FF\n");
+    hex.close();
+    const FirmwareFlasher::Firmware fw = FirmwareFlasher::bundledFirmware(u"avr"_s);
+    QCOMPARE(fw.path, hex.fileName());
+    QCOMPARE(fw.fw, 22);
+    // R4: .bin, own image per board
+    writeFirmware(R"({"mcu":"ra4m1","fw":22,"proto":9})", true, u"ra4m1_wifi"_s);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"ra4m1_wifi"_s).path.isEmpty());
+}
+
+void TestFirmwareFlasher::flashFallsBackToOldBootLoader()
+{
+    qputenv("FAKE_ESPTOOL_MODE", "fail-115200");
+    FirmwareFlasher flasher;
+    QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    const QString port = u"/dev/OMNISPOOL_NO_PORT"_s;
+    const QStringList args = FirmwareFlasher::arguments(u"avr"_s, port, u"fw.hex"_s);
+    const QStringList second = FirmwareFlasher::fallbackArguments(u"avr"_s, port, u"fw.hex"_s);
+    QVERIFY(flasher.start(QString::fromUtf8(FAKE_ESPTOOL), args, second));
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QCOMPARE(writtenArguments(), second);
+    QStringList text;
+    for (const QList<QVariant> &l : lines)
+        text.append(l.at(0).toString());
+    QVERIFY2(text.join(u'\n').contains(u"trying the older boot loader settings"_s),
+             qPrintable(text.join(u'\n')));
+    // Without a second try the error stays
+    QVERIFY(flasher.start(QString::fromUtf8(FAKE_ESPTOOL), args));
+    QTRY_COMPARE(finished.count(), 2);
+    QCOMPARE(finished.at(1).at(0).toBool(), false);
+    QCOMPARE(finished.at(1).at(1).toString(), u"avrdude error: programmer is not responding"_s);
+}
+
+void TestFirmwareFlasher::mcuForDevice_data()
+{
+    QTest::addColumn<QString>("reported");
+    QTest::addColumn<int>("pid");
+    QTest::addColumn<QString>("id");
+    QTest::newRow("esp8266") << u"ESP8266"_s << 0 << u"esp8266_d1mini"_s;
+    QTest::newRow("esp32-s3") << u"ESP32-S3"_s << 0 << u"esp32s3"_s;
+    QTest::newRow("uno") << u"ATMEGA328P"_s << 0 << u"avr"_s;
+    QTest::newRow("mega") << u"ATMEGA2560"_s << 0 << u"atmega2560"_s;
+    QTest::newRow("leonardo") << u"ATMEGA32U4"_s << 0x8036 << u"atmega32u4"_s;
+    QTest::newRow("nano every") << u"ATMEGA4809"_s << 0 << u"atmega4809"_s;
+    QTest::newRow("r4 minima") << u"RA4M1"_s << 0x0069 << u"ra4m1"_s;
+    QTest::newRow("r4 unknown port") << u"RA4M1"_s << 0 << u"ra4m1"_s;
+    QTest::newRow("r4 wifi") << u"RA4M1"_s << 0x1002 << u"ra4m1_wifi"_s;
+    QTest::newRow("r4 wifi boot") << u"RA4M1"_s << 0x006D << u"ra4m1_wifi"_s;
+    QTest::newRow("unknown") << u"ATMEGA8"_s << 0 << QString();
+    QTest::newRow("empty") << QString() << 0 << QString();
+}
+
+void TestFirmwareFlasher::mcuForDevice()
+{
+    QFETCH(QString, reported);
+    QFETCH(int, pid);
+    QFETCH(QString, id);
+    QCOMPARE(hw::mcuForDevice(reported, quint16(pid)), id);
+}
+
+void TestFirmwareFlasher::arduinoPins()
+{
+    // SPI pins as in the cores, SS/RST as in the sketch
+    const auto roles = [](const QString &mcu) {
+        QList<int> gpios;
+        for (const hw::PinRole &r : hw::readerPins(mcu, u"rc522"_s))
+            gpios.append(r.defaultGpio);
+        return gpios;
+    };
+    QCOMPARE(roles(u"avr"_s), (QList<int>{10, 9, 13, 11, 12}));
+    QCOMPARE(roles(u"atmega2560"_s), (QList<int>{53, 5, 52, 51, 50}));
+    QCOMPARE(roles(u"atmega32u4"_s), (QList<int>{10, 9, 15, 16, 14}));
+    QCOMPARE(roles(u"ra4m1_wifi"_s), (QList<int>{10, 9, 13, 11, 12}));
+    QVERIFY(roles(u"avr"_s.left(2)).isEmpty());
+    QCOMPARE(hw::pinLabel(u"avr"_s, 10), u"D10 (10)"_s);
+    QCOMPARE(hw::pinLabel(u"avr"_s, 14), u"A0 (14)"_s);
+    QCOMPARE(hw::pinLabel(u"atmega32u4"_s, 15), u"ICSP-3 (15)"_s);
+    QCOMPARE(hw::pinLabel(u"esp32"_s, 5), u"GPIO5"_s);
+    // Uno: D0/D1 carry the USB bridge
+    bool rx = false;
+    for (const hw::BoardPin &p : hw::boardPins(u"avr"_s))
+        rx = rx || p.gpio == 0;
+    QVERIFY(!rx);
 }
 
 void TestFirmwareFlasher::progressPercent_data()
@@ -230,8 +423,19 @@ void TestFirmwareFlasher::stepText_data()
     QTest::newRow("hard reset") << u"Hard resetting via RTS pin..."_s << restart;
     QTest::newRow("soft reset") << u"Soft resetting..."_s << restart;
     QTest::newRow("leaving") << u"Leaving..."_s << restart;
+    // avrdude 8.3, dfu-util 0.11, bossac 1.9.1
+    QTest::newRow("avrdude write") << u"Writing | ##### | 100% 0.00s"_s << u"Write the firmware"_s;
+    QTest::newRow("avrdude read") << u"Reading | ##### | 100% 0.00s"_s << u"Verify the written data"_s;
+    QTest::newRow("dfu-util") << u"Download\t[=========================] 100%"_s
+                              << u"Write the firmware"_s;
+    QTest::newRow("bossac erase") << u"Erase flash"_s << erase;
+    QTest::newRow("bossac write") << u"Write 63628 bytes to flash (249 pages)"_s
+                                  << u"Write the firmware"_s;
+    QTest::newRow("bossac verify") << u"Verify 63628 bytes of flash"_s << u"Verify the written data"_s;
     // No phase of its own
     QTest::newRow("empty") << QString() << QString();
+    QTest::newRow("avrdude input") << u"Reading 26522 bytes for flash from input file fw.hex"_s
+                                   << QString();
     QTest::newRow("version") << u"esptool v5.7.0"_s << QString();
     QTest::newRow("stub running") << u"Stub flasher running."_s << QString();
     QTest::newRow("changed") << u"Changed."_s << QString();
@@ -364,7 +568,7 @@ void TestFirmwareFlasher::flashFails()
     QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
     QTRY_COMPARE(finished.count(), 3);
     QCOMPARE(finished.at(2).at(0).toBool(), false);
-    QCOMPARE(finished.at(2).at(1).toString(), u"esptool ended with code 3."_s);
+    QCOMPARE(finished.at(2).at(1).toString(), u"fake_esptool ended with code 3."_s);
 }
 
 void TestFirmwareFlasher::startRejectsInvalid()
@@ -390,7 +594,7 @@ void TestFirmwareFlasher::startFailsForNonProgram()
     QVERIFY(flasher.start(path, {u"--chip"_s}));
     QTRY_COMPARE(finished.count(), 1);
     QCOMPARE(finished.at(0).at(0).toBool(), false);
-    QVERIFY(finished.at(0).at(1).toString().startsWith(u"esptool could not be started"_s));
+    QVERIFY(finished.at(0).at(1).toString().startsWith(u"not-a-program could not be started"_s));
     QVERIFY(!flasher.isRunning());
 #else
     QSKIP("Needs Unix file permissions");

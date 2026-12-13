@@ -20,6 +20,9 @@ components and data.
 | [TinyUSB](https://github.com/hathach/tinyusb) 0.18.0 (in the Pico SDK) | reader firmware binary (RP2040, RP2350), USB port | MIT |
 | [MFRC522 / rfid](https://github.com/miguelbalboa/rfid) | reader firmware binary | Unlicense |
 | [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
+| [avrdude](https://github.com/avrdudes/avrdude) 8.3 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
+| [dfu-util](https://dfu-util.sourceforge.net/) 0.11, build [arduino/dfu-util](https://github.com/arduino/dfu-util) v0.11-arduino6 with [libusb](https://github.com/libusb/libusb) 1.0.30 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later; libusb LGPL-2.1-or-later |
+| [BOSSA](https://github.com/shumatech/BOSSA) (bossac), fork [arduino/BOSSA](https://github.com/arduino/BOSSA) 1.9.1-arduino7 | release binary shipped next to the app for "Flash firmware" (separate program) | BSD-3-Clause |
 
 ## Bambu-Lab-RFID-Library
 
@@ -225,6 +228,21 @@ esptool's Python dependencies, among them
 flasher stub from [esp-flasher-stub](https://github.com/espressif/esp-flasher-stub)
 (Apache-2.0).
 Source of this version: https://github.com/espressif/esptool/tree/v5.7.0
+
+## avrdude, dfu-util, bossac
+
+"Flash firmware" runs these as separate programs for the Arduino boards. The
+build downloads their release binaries unchanged and adds the license texts
+from their sources: avrdude 8.3 (`COPYING`, GPL-2.0-or-later), dfu-util
+0.11-arduino6 (`COPYING`, GPL-2.0-or-later, statically linked with libusb
+1.0.30: `COPYING.libusb`, LGPL-2.1-or-later) and bossac 1.9.1-arduino7
+(`LICENSE`, BSD-3-Clause).
+Sources of these versions: https://github.com/avrdudes/avrdude/tree/v8.3,
+https://github.com/arduino/dfu-util/tree/v0.11-arduino6 (upstream commit
+f9a537c93935d9d536b5ea29b54a226160b2b111 of
+https://sourceforge.net/p/dfu-util/dfu-util/, libusb
+https://github.com/libusb/libusb/tree/v1.0.30),
+https://github.com/arduino/BOSSA/tree/1.9.1-arduino7
 
 ## Bambu key derivation
 

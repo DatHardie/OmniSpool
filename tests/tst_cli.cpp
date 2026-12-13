@@ -1602,8 +1602,6 @@ void TestCli::firmwareFlashArguments_data()
     QTest::newRow("no mcu, no port") << QStringList{} << u"missing_argument"_s;
     QTest::newRow("unknown mcu")
         << QStringList{u"--mcu"_s, u"bogus"_s, u"--port"_s, u"X"_s} << u"invalid_argument"_s;
-    QTest::newRow("cannot flash")
-        << QStringList{u"--mcu"_s, u"avr"_s, u"--port"_s, u"X"_s} << u"invalid_argument"_s;
     QTest::newRow("missing file")
         << QStringList{u"--mcu"_s, u"esp8266_d1mini"_s, u"--port"_s, u"X"_s, u"--file"_s,
                        u"/nonexistent/fw.bin"_s}

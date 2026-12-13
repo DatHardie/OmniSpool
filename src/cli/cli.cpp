@@ -679,7 +679,7 @@ Outcome Runner::info()
                    .arg(info.firmware())
                    .arg(info.protocol())
                    .arg(info.mcu());
-    const QString mcu = hw::mcuForDevice(info.mcu());
+    const QString mcu = hw::mcuForDevice(info.mcu(), QSerialPortInfo(m_port).productIdentifier());
     if (!mcu.isEmpty()) {
         const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(mcu);
         const bool newer = shipped.fw > info.firmware();
@@ -1383,7 +1383,7 @@ Outcome Runner::spoolmanFind()
 Outcome Runner::firmwareCheck()
 {
     const ReaderInfo info = m_conn.readerInfo();
-    QString mcu = hw::mcuForDevice(info.mcu());
+    QString mcu = hw::mcuForDevice(info.mcu(), QSerialPortInfo(m_port).productIdentifier());
     if (mcu.isEmpty())
         mcu = m_values.value(u"mcu"_s);
     if (mcu.isEmpty())
@@ -1424,7 +1424,8 @@ Outcome Runner::firmwareFlash()
         const Outcome connected = connectReader();
         if (!connected.code.isEmpty())
             return connected;
-        mcu = hw::mcuForDevice(m_conn.readerInfo().mcu());
+        mcu = hw::mcuForDevice(m_conn.readerInfo().mcu(),
+                                QSerialPortInfo(m_port).productIdentifier());
         if (mcu.isEmpty())
             return failure(Usage, u"missing_argument"_s,
                            tr("The reader does not report its microcontroller; give --mcu."));
@@ -1445,10 +1446,13 @@ Outcome Runner::firmwareFlash()
     }
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     FirmwareUpdate flow(&m_conn, &asker);
-    const bool uf2 = FirmwareFlasher::isUf2(mcu);
+    // Prefix of tool lines: "UF2", "esptool", "avrdude" ...
+    const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
+    const QString prefix = tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s
+                                                                : FirmwareFlasher::toolName(tool);
     QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });
-    QObject::connect(flow.flasher(), &FirmwareFlasher::outputLine, [this, uf2](const QString &line) {
-        log((uf2 ? u"UF2: "_s : u"esptool: "_s) + line);
+    QObject::connect(flow.flasher(), &FirmwareFlasher::outputLine, [this, prefix](const QString &line) {
+        log(prefix + u": "_s + line);
     });
     bool done = false;
     bool ok = false;

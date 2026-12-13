@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 4: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 5: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
 (the read-only commands) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
@@ -27,7 +27,10 @@ identical entry not added twice). Level 4 (2026-12-12) adds `type_mismatch`
 to `tag analyse` for a magic card whose block 0 claims another type
 (firmware 21); reader errors inside flow messages are now translated. Level
 4 was tested with firmware 21 (2026-12-12): `tag analyse` and `tag reset`
-on a card set to SAK 00/ATQA 0044, `firmware flash`. Windows and macOS
+on a card set to SAK 00/ATQA 0044, `firmware flash`. Level 5 adds
+`firmware check` and `firmware flash` for the Arduino boards (`avr`,
+`atmega2560`, `atmega32u4`, `atmega4809`, `ra4m1`, `ra4m1_wifi`) and the
+error code `no_flash_tool`; not tested on hardware. Windows and macOS
 **not tested**.
 
 ## Usage
@@ -94,7 +97,7 @@ command does not use are ignored.
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
 | `spoolman find` | without `--uid` (firmware 12+) | `uid`, `spool` (as in `spoolman spools`) or `null`, `filament` (`id`, `name`, `vendor`, `material`, `tags`) or `null` |
 | `firmware check` | yes | `mcu_id`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (0: none shipped), `update_available` |
-| `firmware flash` | port; reader only without `--mcu` | `mcu_id`, `file`, `firmware` (0: own file), `port`, `reader_firmware` (or `null`), `verified` |
+| `firmware flash` | port (not for `ra4m1`, flashed over DFU); reader only without `--mcu` | `mcu_id`, `file`, `firmware` (0: own file), `port`, `reader_firmware` (or `null`), `verified` |
 | `passwords list` | no | `passwords` (names only), `persistent` |
 | `passwords add <name>` | no | `name` |
 | `passwords remove <name>` | no | `name` |
@@ -138,7 +141,8 @@ or 12 (PWD and PACK) from stdin, `passwords export` never overwrites a file.
   `not_protected`, `not_linked` (spool without tag);
 - Spoolman: `network`, `timeout`, `http`, `bad_reply`, `too_old`,
   `conflict`, `not_found`;
-- firmware: `no_esptool`, `no_firmware`, `flash_failed`, `version_mismatch`;
+- firmware: `no_esptool`, `no_flash_tool` (level 5), `no_firmware`, `flash_failed`,
+  `version_mismatch`;
 - passwords: `no_keychain`, `no_passwords`;
 - tag and flow: the reader's error codes ([PROTOCOL.md](../firmware/PROTOCOL.md),
   e.g. `no_tag`, `wrong_tag`, `read_failed`), `no_data`, `invalid_data`,

@@ -12,6 +12,7 @@ file(GLOB _fw_inputs
     ${_fw_src}/libraries/OmniSpoolProtocol/src/*)
 # id (esptool chip name), FQBN; ESP32: UART0 plus USB-Serial/JTAG
 # RP2040/RP2350: one build per chip, also for the W boards
+# avr: Uno and Nano share one image
 set(_fw_targets
     esp8266_d1mini esp8266:esp8266:d1_mini
     esp32 esp32:esp32:esp32
@@ -24,7 +25,13 @@ set(_fw_targets
     esp32p4 esp32:esp32:esp32p4:USBMode=hwcdc,CDCOnBoot=default
     esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default
     rp2040 rp2040:rp2040:rpipico
-    rp2350 rp2040:rp2040:rpipico2)
+    rp2350 rp2040:rp2040:rpipico2
+    avr arduino:avr:uno
+    atmega2560 arduino:avr:mega
+    atmega32u4 arduino:avr:leonardo
+    atmega4809 arduino:megaavr:nona4809
+    ra4m1 arduino:renesas_uno:minima
+    ra4m1_wifi arduino:renesas_uno:unor4wifi)
 execute_process(COMMAND ${OMNISPOOL_ARDUINO_CLI} core list
                 OUTPUT_VARIABLE _fw_cores ERROR_QUIET)
 set(_fw_stamps)

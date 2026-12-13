@@ -163,9 +163,13 @@ add_dependencies(omnispool_data_copy OmniSpool)
 
 # Flashing: esptool and firmware next to the program
 option(OMNISPOOL_FETCH_ESPTOOL "Download the official esptool binary for flashing" ON)
+option(OMNISPOOL_FETCH_ARDUINO_TOOLS "Download avrdude, dfu-util and bossac for flashing" ON)
 option(OMNISPOOL_BUILD_FIRMWARE "Build the reader firmware with arduino-cli if found" ON)
 if(OMNISPOOL_FETCH_ESPTOOL)
     include(cmake/esptool.cmake)
+endif()
+if(OMNISPOOL_FETCH_ARDUINO_TOOLS)
+    include(cmake/arduinotools.cmake)
 endif()
 if(OMNISPOOL_BUILD_FIRMWARE)
     include(cmake/firmware.cmake)

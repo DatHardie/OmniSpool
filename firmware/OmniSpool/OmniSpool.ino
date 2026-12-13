@@ -1,6 +1,7 @@
 /*
  * OmniSpool – Firmware für ESP8266 (LOLIN D1 mini / WEMOS) + RFID-RC522
- * ESP32 family, RP2040 and RP2350 too; pins in ../../README.md.
+ * ESP32 family, RP2040, RP2350 and Arduino boards too;
+ * pins in ../../README.md. 5 V boards: level shifter for the RC522.
  *
  * Arbeitet als serielle Brücke (115200 Baud, JSON-Zeilen) für die Qt-App.
  * Protokoll-Konstanten kommen aus der geteilten Bibliothek OmniSpoolProtocol
@@ -67,6 +68,15 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #define SS_PIN  PIN_SPI0_SS // GP17, core default
 #define RST_PIN 20
 #define UART_PORT Serial    // USB CDC
+#elif defined(ARDUINO_AVR_MEGA2560)
+#define SS_PIN  53   // MFRC522 library pin table
+#define RST_PIN 5
+#define UART_PORT Serial
+#elif defined(ARDUINO_ARCH_AVR) || defined(ARDUINO_ARCH_MEGAAVR) || \
+    defined(ARDUINO_ARCH_RENESAS_UNO)
+#define SS_PIN  10   // Uno layout, also Leonardo
+#define RST_PIN 9
+#define UART_PORT Serial
 #else
 #error "Unsupported platform"
 #endif
@@ -704,6 +714,16 @@ static void mcuName(char out[16]) {
   strcpy(out, "RP2350");
 #elif defined(ARDUINO_ARCH_RP2040)
   strcpy(out, "RP2040");
+#elif defined(__AVR_ATmega328P__)
+  strcpy_P(out, PSTR("ATMEGA328P"));
+#elif defined(__AVR_ATmega2560__)
+  strcpy_P(out, PSTR("ATMEGA2560"));
+#elif defined(__AVR_ATmega32U4__)
+  strcpy_P(out, PSTR("ATMEGA32U4"));
+#elif defined(__AVR_ATmega4809__)
+  strcpy_P(out, PSTR("ATMEGA4809"));
+#elif defined(ARDUINO_ARCH_RENESAS_UNO)
+  strcpy(out, "RA4M1");
 #else
   size_t n = 0;
   for (const char *t = CONFIG_IDF_TARGET; *t && n < 14; t++) {

@@ -186,6 +186,10 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Arduino boards** (firmware 22, experimental): Uno, Nano, Mega 2560,
+  Leonardo, Nano Every, Uno R4 Minima and WiFi; flashing with avrdude,
+  dfu-util and bossac shipped next to the app. The AVR images pass
+  avrdude's dryrun programmer; **not tested** on hardware.
 - **Firmware 22** (protocol 9, 2026-12-12): protocol names and tables in
   flash (`PROGMEM`), 1032 bytes more free RAM on the ESP8266; replies
   unchanged. Tested on the NodeMCU and in the RC522 emulator.
@@ -315,10 +319,8 @@ One sketch for all boards with a shared protocol library
 build tests:
 [docs/research/readers-and-controllers.md](docs/research/readers-and-controllers.md).
 
-- Microcontrollers: next the Arduino boards (Uno/Nano, Mega, Leonardo,
-  Nano Every, Uno R4; flashing with avrdude, and Arduino's dfu-util and
-  BOSSA builds for the Uno R4), probably followed by STMicroelectronics
-  boards. Further boards that meet the requirements: SAMD21/SAMD51,
+- Microcontrollers: probably STMicroelectronics boards next. Further
+  boards that meet the requirements: SAMD21/SAMD51,
   nRF52840, Arduino Due, Seeed XIAO MG24, LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
@@ -349,6 +351,8 @@ tests run during development; before every release the release scripts
 run the full suite, including the optional tests (real readers, every tag
 type, write endurance of test cards, Spoolman in a local container). The tests also look for gaps in the
 reader protocol and the program's interfaces.
+
+Before the first release: rework the README into a much shorter text.
 
 ## 9. More connectors
 

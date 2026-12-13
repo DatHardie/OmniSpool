@@ -37,6 +37,10 @@ QString FirmwareUpdate::question(const Request &request)
                     "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
                     "while plugging the board in. Tags are not touched.")
                      .arg(what, request.mcuName)
+           : request.port.isEmpty()
+               ? tr("Write %1 to the %2?\n\nThe firmware on the controller is replaced. "
+                    "Tags are not touched.")
+                     .arg(what, request.mcuName)
                : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
                     "replaced. Tags are not touched.")
                      .arg(what, request.mcuName, request.port);
@@ -59,21 +63,35 @@ void FirmwareUpdate::fail(const QString &code, const QString &message)
 
 bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
 {
-    const bool uf2 = FirmwareFlasher::isUf2(mcu);
-    if (port.isEmpty() && !uf2) {
+    const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
+    // UF2 and DFU (Uno R4 Minima) find the board without a port
+    const bool portless = tool == FirmwareFlasher::Tool::Uf2
+                          || tool == FirmwareFlasher::Tool::DfuUtil;
+    if (port.isEmpty() && !portless) {
         m_result.code = u"missing_port"_s;
         emit status(tr("No serial port selected."));
         say(tr("No serial port selected."));
         return false;
     }
-    m_esptool = uf2 ? QString() : FirmwareFlasher::findEsptool();
-    if (m_esptool.isEmpty() && !uf2) {
+    if (tool == FirmwareFlasher::Tool::Uf2) {
+        m_program.clear();
+        return true;
+    }
+    m_program = FirmwareFlasher::findTool(tool);
+    if (!m_program.isEmpty())
+        return true;
+    if (tool == FirmwareFlasher::Tool::Esptool) {
         m_result.code = u"no_esptool"_s;
         say(tr("esptool not found. OmniSpool ships it when built with "
                "OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer."));
-        return false;
+    } else {
+        m_result.code = u"no_flash_tool"_s;
+        //: %1 = avrdude, dfu-util or bossac
+        say(tr("%1 not found. OmniSpool ships it when built with "
+               "OMNISPOOL_FETCH_ARDUINO_TOOLS; otherwise install %1.")
+                .arg(FirmwareFlasher::toolName(tool)));
     }
-    return true;
+    return false;
 }
 
 bool FirmwareUpdate::start(const Request &request)
@@ -133,12 +151,18 @@ void FirmwareUpdate::run()
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
         started = m_flasher->startUf2(m_request.mcu, m_request.port, path);
     } else {
-        const QStringList args = FirmwareFlasher::arguments(
-            m_request.mcu, FirmwareFlasher::portLocation(m_request.port), path);
-        say(tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(path), m_request.port));
+        const QString port = m_request.port.isEmpty()
+                                 ? QString()
+                                 : FirmwareFlasher::portLocation(m_request.port);
+        const QStringList args = FirmwareFlasher::arguments(m_request.mcu, port, path, m_program);
+        const QStringList fallback =
+            FirmwareFlasher::fallbackArguments(m_request.mcu, port, path, m_program);
+        say(m_request.port.isEmpty()
+                ? tr("Flashing %1 ...").arg(QDir::toNativeSeparators(path))
+                : tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(path), m_request.port));
         emit status(tr("Flashing ..."));
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
-        started = m_flasher->start(m_esptool, args);
+        started = m_flasher->start(m_program, args, fallback);
     }
     if (!started) {
         m_connection->processes()->end(m_process);

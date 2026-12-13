@@ -1,7 +1,7 @@
 # Builds one firmware; failures only warn
 # Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR, FW_ID, FQBN
 set(_name OmniSpool-${FW_ID})
-file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.uf2 ${OUT_DIR}/${_name}.json
+file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.uf2 ${OUT_DIR}/${_name}.hex ${OUT_DIR}/${_name}.json
             ${WORK_DIR}/${FW_ID}.stamp)
 file(MAKE_DIRECTORY ${OUT_DIR} ${WORK_DIR})
 
@@ -18,15 +18,19 @@ execute_process(
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
-if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.bin)
+# AVR: avrdude writes the .hex
+set(_ext bin)
+if(FQBN MATCHES "^arduino:(avr|megaavr):")
+    set(_ext hex)
+endif()
+if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.${_ext})
     message(WARNING "OmniSpool: reader firmware ${FW_ID} not built (arduino-cli: ${_rc}). "
                     "Flashing then asks for a file; -DOMNISPOOL_BUILD_FIRMWARE=OFF skips this step.\n${_err}")
     return()
 endif()
 
 # ESP32: the core's merge step, without padding
-set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.bin)
-set(_ext bin)
+set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.${_ext})
 if(FQBN MATCHES "^rp2040:")
     # RP2040/RP2350: the core's UF2 for the boot loader drive
     set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.uf2)

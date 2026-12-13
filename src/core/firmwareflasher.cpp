@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 #if defined(Q_OS_WIN)
 #include <io.h>
@@ -45,6 +46,60 @@ QString exeName(const QString &name)
 
 const auto Rp2040 = "rp2040"_L1;
 const auto Rp2350 = "rp2350"_L1;
+// Uno R4: Minima via DFU, WiFi via its ESP32-S3 bridge
+const auto Ra4m1 = "ra4m1"_L1;
+const auto Ra4m1Wifi = "ra4m1_wifi"_L1;
+
+// avrdude part, programmer, speed, 1200-baud touches (boards.txt)
+struct AvrBoard
+{
+    QLatin1StringView id;
+    QLatin1StringView part;
+    QLatin1StringView programmer;
+    int speed;
+    int touches;
+};
+const AvrBoard AvrBoards[] = {
+    {"avr"_L1, "atmega328p"_L1, "arduino"_L1, 115200, 0},
+    {"atmega2560"_L1, "atmega2560"_L1, "wiring"_L1, 115200, 0},
+    {"atmega32u4"_L1, "atmega32u4"_L1, "avr109"_L1, 57600, 2},
+    {"atmega4809"_L1, "atmega4809"_L1, "jtag2updi"_L1, 115200, 1},
+};
+
+const AvrBoard *findAvr(const QString &mcuId)
+{
+    for (const AvrBoard &b : AvrBoards) {
+        if (b.id == mcuId)
+            return &b;
+    }
+    return nullptr;
+}
+
+// avrdude like the Arduino cores; speed 0 = board default
+QStringList avrdudeArguments(const AvrBoard &b, const QString &port, const QString &file,
+                             const QString &program, int speed)
+{
+    QStringList args;
+    // Shipped avrdude: its config lies next to it
+    const QString conf = program.isEmpty()
+                             ? QString()
+                             : QFileInfo(program).dir().filePath(u"avrdude.conf"_s);
+    if (!conf.isEmpty() && QFileInfo::exists(conf))
+        args << u"-C"_s << conf;
+    args << u"-p"_s << b.part << u"-c"_s << b.programmer << u"-P"_s << port << u"-b"_s
+         << QString::number(speed > 0 ? speed : b.speed);
+    for (int i = 0; i < b.touches; ++i)
+        args << u"-r"_s;
+    // Nano Every: erase, then the fuses of the core
+    const bool every = b.id == "atmega4809"_L1;
+    if (every)
+        args << u"-e"_s;
+    args << u"-D"_s << u"-U"_s << u"flash:w:%1:i"_s.arg(file);
+    if (every)
+        args << u"-U"_s << u"fuse2:w:0x01:m"_s << u"-U"_s << u"fuse5:w:0xC9:m"_s << u"-U"_s
+             << u"fuse8:w:0x00:m"_s;
+    return args;
+}
 // pico-sdk 2.3.1 boot/uf2.h
 constexpr quint32 Uf2Magic0 = 0x0A324655u;
 constexpr quint32 Uf2Magic1 = 0x9E5D5157u;
@@ -97,28 +152,65 @@ FirmwareFlasher::FirmwareFlasher(QObject *parent)
 {
 }
 
+FirmwareFlasher::Tool FirmwareFlasher::tool(const QString &mcuId)
+{
+    if (mcuId == D1Mini
+        || std::find(std::begin(Esp32Chips), std::end(Esp32Chips), mcuId) != std::end(Esp32Chips))
+        return Tool::Esptool;
+    if (mcuId == Rp2040 || mcuId == Rp2350)
+        return Tool::Uf2;
+    if (findAvr(mcuId))
+        return Tool::Avrdude;
+    if (mcuId == Ra4m1)
+        return Tool::DfuUtil;
+    if (mcuId == Ra4m1Wifi)
+        return Tool::Bossac;
+    return Tool::None;
+}
+
 bool FirmwareFlasher::canFlash(const QString &mcuId)
 {
-    return mcuId == D1Mini || isUf2(mcuId)
-        || std::find(std::begin(Esp32Chips), std::end(Esp32Chips), mcuId) != std::end(Esp32Chips);
+    return tool(mcuId) != Tool::None;
 }
 
 bool FirmwareFlasher::isUf2(const QString &mcuId)
 {
-    return mcuId == Rp2040 || mcuId == Rp2350;
+    return tool(mcuId) == Tool::Uf2;
 }
 
-// OMNISPOOL_ESPTOOL, shipped copy, then PATH
-QString FirmwareFlasher::findEsptool()
+QString FirmwareFlasher::toolName(Tool tool)
 {
-    const QString env = qEnvironmentVariable("OMNISPOOL_ESPTOOL");
+    switch (tool) {
+    case Tool::Esptool: return u"esptool"_s;
+    case Tool::Avrdude: return u"avrdude"_s;
+    case Tool::DfuUtil: return u"dfu-util"_s;
+    case Tool::Bossac: return u"bossac"_s;
+    case Tool::None:
+    case Tool::Uf2: break;
+    }
+    return {};
+}
+
+// OMNISPOOL_<NAME>, shipped copy, then PATH
+QString FirmwareFlasher::findTool(Tool tool)
+{
+    const QString name = toolName(tool);
+    if (name.isEmpty())
+        return {};
+    const QByteArray var = "OMNISPOOL_" + name.toUpper().replace(u'-', u'_').toLatin1();
+    const QString env = qEnvironmentVariable(var.constData());
     if (!env.isEmpty())
         return QFileInfo(env).isExecutable() ? env : QString();
     const QString shipped = QDir(QCoreApplication::applicationDirPath())
-                                .filePath(u"esptool/"_s + exeName(u"esptool"_s));
+                                .filePath(name + u'/' + exeName(name));
     if (QFileInfo(shipped).isExecutable())
         return shipped;
-    return QStandardPaths::findExecutable(u"esptool"_s);
+    return QStandardPaths::findExecutable(name);
+}
+
+QString FirmwareFlasher::findEsptool()
+{
+    return findTool(Tool::Esptool);
 }
 
 // Shipped .bin or .uf2 with matching .json, else empty
@@ -130,7 +222,10 @@ FirmwareFlasher::Firmware FirmwareFlasher::bundledFirmware(const QString &mcuId)
     if (dir.isEmpty())
         dir = QDir(QCoreApplication::applicationDirPath()).filePath(u"firmware"_s);
     const QString base = QDir(dir).filePath(u"OmniSpool-"_s + mcuId);
-    const QString image = base + (isUf2(mcuId) ? u".uf2"_s : u".bin"_s);
+    const Tool t = tool(mcuId);
+    const QString image = base + (t == Tool::Uf2       ? u".uf2"_s
+                                  : t == Tool::Avrdude ? u".hex"_s
+                                                       : u".bin"_s);
     QFile json(base + u".json"_s);
     if (!QFileInfo(image).isFile() || !json.open(QIODevice::ReadOnly))
         return {};
@@ -156,10 +251,21 @@ QString FirmwareFlasher::portLocation(const QString &portName)
 
 // Same settings as the Arduino core uploads
 QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port,
-                                       const QString &file)
+                                       const QString &file, const QString &program)
 {
-    if (!canFlash(mcuId) || isUf2(mcuId) || port.isEmpty() || file.isEmpty())
+    const Tool t = tool(mcuId);
+    if (t == Tool::None || t == Tool::Uf2 || file.isEmpty())
         return {};
+    // Minima: DFU by USB ID (renesas_uno boards.txt, platform.txt)
+    if (t == Tool::DfuUtil)
+        return {u"--device"_s, u"0x2341:0x0069,:0x0369"_s, u"-D"_s, file, u"-a0"_s, u"-Q"_s};
+    if (port.isEmpty())
+        return {};
+    if (t == Tool::Avrdude)
+        return avrdudeArguments(*findAvr(mcuId), port, file, program, 0);
+    // R4 WiFi: -a sends the 1200-baud reset
+    if (t == Tool::Bossac)
+        return {u"-a"_s, u"--port="_s + port, u"-U"_s, u"-e"_s, u"-w"_s, file, u"-R"_s};
     const QString chip = mcuId == D1Mini ? u"esp8266"_s : mcuId;
     QStringList args{u"--chip"_s, chip, u"--port"_s, port, u"--baud"_s, u"921600"_s,
                      u"--before"_s, u"default-reset"_s, u"--after"_s, u"hard-reset"_s,
@@ -169,6 +275,15 @@ QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port
         args << u"-z"_s << u"--flash-mode"_s << u"keep"_s << u"--flash-freq"_s << u"keep"_s
              << u"--flash-size"_s << u"keep"_s;
     return args << u"0x0"_s << file;
+}
+
+QStringList FirmwareFlasher::fallbackArguments(const QString &mcuId, const QString &port,
+                                               const QString &file, const QString &program)
+{
+    // Nano with the old boot loader: 57600 baud (boards.txt)
+    if (mcuId != "avr"_L1 || port.isEmpty() || file.isEmpty())
+        return {};
+    return avrdudeArguments(*findAvr(mcuId), port, file, program, 57600);
 }
 
 // esptool progress lines end in "NN.N%"
@@ -208,6 +323,14 @@ QString FirmwareFlasher::stepText(const QString &line)
     if (line.startsWith(u"Hard resetting"_s) || line.startsWith(u"Soft resetting"_s)
         || line.startsWith(u"Leaving"_s))
         return tr("Restart the controller");
+    // avrdude 8.3, dfu-util 0.11, bossac 1.9.1
+    if (line.startsWith(u"Writing |"_s) || line.startsWith(u"Download"_s)
+        || line.startsWith(u"Write "_s))
+        return tr("Write the firmware");
+    if (line.startsWith(u"Reading |"_s) || line.startsWith(u"Verify "_s))
+        return tr("Verify the written data");
+    if (line.startsWith(u"Erase flash"_s))
+        return tr("Erase the flash memory");
     return {};
 }
 
@@ -435,10 +558,14 @@ void FirmwareFlasher::finishUf2(bool ok, const QString &error)
     emit finished(ok, error);
 }
 
-bool FirmwareFlasher::start(const QString &esptool, const QStringList &arguments)
+bool FirmwareFlasher::start(const QString &program, const QStringList &arguments,
+                            const QStringList &fallback)
 {
-    if (isRunning() || esptool.isEmpty() || arguments.isEmpty())
+    if (isRunning() || program.isEmpty() || arguments.isEmpty())
         return false;
+    m_program = program;
+    m_fallback = fallback;
+    const QString name = QFileInfo(program).completeBaseName();
     m_buffer.clear();
     m_lastLine.clear();
     m_errorLine.clear();
@@ -448,34 +575,43 @@ bool FirmwareFlasher::start(const QString &esptool, const QStringList &arguments
     env.insert(u"NO_COLOR"_s, u"1"_s);
     m_process->setProcessEnvironment(env);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &FirmwareFlasher::readOutput);
-    connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    connect(m_process, &QProcess::finished, this, [this, name](int code, QProcess::ExitStatus status) {
         readOutput();
         m_buffer.append('\n');
         readOutput();
         const bool ok = status == QProcess::NormalExit && code == 0;
         QString error;
         if (status != QProcess::NormalExit)
-            error = tr("esptool crashed.");
+            error = tr("%1 crashed.").arg(name);
         else if (!ok && !m_errorLine.isEmpty())
             error = m_errorLine;
         else if (!ok)
-            error = m_lastLine.isEmpty() ? tr("esptool ended with code %1.").arg(code) : m_lastLine;
+            error = m_lastLine.isEmpty() ? tr("%1 ended with code %2.").arg(name).arg(code)
+                                         : m_lastLine;
         m_process->deleteLater();
         m_process = nullptr;
+        // Second try, e.g. Nano with the old boot loader
+        if (!ok && status == QProcess::NormalExit && !m_fallback.isEmpty()) {
+            emit outputLine(tr("%1 failed (%2); trying the older boot loader settings.")
+                                .arg(name, error));
+            emit runningChanged(false);
+            start(m_program, std::exchange(m_fallback, {}));
+            return;
+        }
         emit runningChanged(false);
         emit finished(ok, error);
     });
-    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+    connect(m_process, &QProcess::errorOccurred, this, [this, name](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart || !m_process)
             return;
         const QString text = m_process->errorString();
         m_process->deleteLater();
         m_process = nullptr;
         emit runningChanged(false);
-        emit finished(false, tr("esptool could not be started: %1").arg(text));
+        emit finished(false, tr("%1 could not be started: %2").arg(name, text));
     });
     emit runningChanged(true);
-    m_process->start(esptool, arguments);
+    m_process->start(program, arguments);
     return true;
 }
 

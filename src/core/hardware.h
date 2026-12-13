@@ -23,7 +23,6 @@ struct Mcu
     bool supported;  // Firmware vorhanden
     bool wifi;
     bool bluetooth;
-    bool limited;    // nur abgespeckte Firmware moeglich
     bool experimental = false; // auf Hardware nicht getestet
 };
 
@@ -55,7 +54,8 @@ const QList<Reader> &readers();
 QList<BoardPin> boardPins(const QString &mcuId);
 QList<PinRole> readerPins(const QString &mcuId, const QString &readerId);
 QString pinLabel(const QString &mcuId, int gpio);
-QString mcuForDevice(const QString &reported); // "mcu" of ready/ping
+// "mcu" of ready/ping; USB product ID tells Uno R4 boards apart
+QString mcuForDevice(const QString &reported, quint16 usbProductId = 0);
 
 } // namespace hw
 

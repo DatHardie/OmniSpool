@@ -24,6 +24,15 @@ int main(int argc, char **argv)
                              "correct and ESP connected\n\n");
         return 2;
     }
+    // Fails at 115200 baud only (Nano, old boot loader)
+    if (mode && std::strcmp(mode, "fail-115200") == 0) {
+        for (int i = 1; i < argc; ++i) {
+            if (std::strcmp(argv[i], "115200") == 0) {
+                std::printf("avrdude error: programmer is not responding\n");
+                return 1;
+            }
+        }
+    }
     if (mode && std::strcmp(mode, "plain") == 0) {
         std::printf("Something else went wrong\n");
         return 1;
