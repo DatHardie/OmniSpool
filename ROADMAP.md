@@ -186,6 +186,12 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Firmware 23** (protocol 10): own reader drivers instead of the
+  MFRC522 library; the firmware finds an MFRC522 on SPI or on I²C at 0x28
+  (M5Stack RFID2), the app sends chip, bus and pins (`cfgget`, `cfgset`,
+  not stored on the device); CLI `--reader-setting`. Tested in the RC522
+  emulator (SPI and I²C) and with chip models in `tst_readers`; **not
+  tested** on hardware.
 - **Arduino boards** (firmware 22, experimental): Uno, Nano, Mega 2560,
   Leonardo, Nano Every, Uno R4 Minima and WiFi; flashing with avrdude,
   dfu-util and bossac shipped next to the app. The AVR images pass
@@ -293,8 +299,9 @@ comments, see CONTRIBUTING.md). No functional changes in the same change.
 
 ## 4. Configurable firmware and flashing
 
-- One prebuilt firmware per microcontroller with all reader drivers; reader
-  type and pins are stored on the device and set by the app.
+- One prebuilt firmware per microcontroller with all reader drivers; the
+  app sets reader type and pins (firmware 23: MFRC522 on SPI or I²C, not
+  stored on the device).
 - Firmware and app built by a GitHub Action (today the local build ships
   esptool and the firmware, see Done).
 

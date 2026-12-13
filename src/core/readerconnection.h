@@ -49,6 +49,8 @@ public:
     int timeout() const { return m_timeoutMs; }
     // Ping unless "ready" arrives within delayMs
     void scheduleGreeting(int delayMs = GreetingDelayMs, int timeoutMs = GreetingTimeoutMs);
+    // Ping again once idle, e.g. after cfgset
+    void refreshIdentity();
 
     // quietErrors: codes the caller reports itself
     bool startAction(const QString &actionId, const QString &description,
@@ -123,6 +125,7 @@ private:
     int m_nextRequestId = 1;
     ReaderInfo m_info;
     bool m_subscribePending = false;
+    bool m_identifyPending = false;
     Split m_split;
 };
 

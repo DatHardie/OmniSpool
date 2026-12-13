@@ -155,6 +155,7 @@ void ReaderConnection::close()
     m_greetingTimer.stop();
     m_info = ReaderInfo();
     m_subscribePending = false;
+    m_identifyPending = false;
     disconnect(m_device, nullptr, this, nullptr);
     if (m_serial) {
         m_serial->close();
@@ -441,9 +442,24 @@ void ReaderConnection::onReaderIdentified(const QJsonObject &message)
     emit readerReady(message);
 }
 
+void ReaderConnection::refreshIdentity()
+{
+    m_identifyPending = true;
+    startSubscription();
+}
+
 void ReaderConnection::startSubscription()
 {
-    if (!m_subscribePending || !isOpen() || isBusy())
+    if (!isOpen() || isBusy())
+        return;
+    if (m_identifyPending) {
+        m_identifyPending = false;
+        m_greetingRetried = false;
+        startAction(GreetingAction, tr("Reader check"),
+                    {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_PING)}}, m_greetingTimeoutMs);
+        return;
+    }
+    if (!m_subscribePending)
         return;
     m_subscribePending = false;
     const QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SUBSCRIBE)},

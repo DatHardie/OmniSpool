@@ -37,14 +37,20 @@
  * parsing, the tag data of the reply. Requests are parsed in
  * place, replies are written directly to the port.
  *
- * Benötigte Arduino-Bibliotheken (Bibliotheksverwalter):
- *   - MFRC522 (GithubCommunity)
+ * Reader drivers: ../libraries/OmniSpoolReaders; 32-bit boards
+ * also find an MFRC522 on I2C (0x28) and take pins by cfgset.
  */
 
 #include <Arduino.h>
 #include <SPI.h>
-#include <MFRC522.h>
 #include <OmniSpoolProtocol.h>
+#include <OsrMfrc522.h>
+#include <OsrSpiBus.h>
+// 8-bit AVR: flash full, RC522 on SPI only
+#if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_MEGAAVR)
+#define WITH_CFG 1
+#include <OsrI2cBus.h>
+#endif
 
 #if defined(ESP8266)
 #define SS_PIN  D8   // GPIO15
@@ -81,27 +87,49 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #error "Unsupported platform"
 #endif
 
-MFRC522 mfrc522(SS_PIN, RST_PIN);
+static OsrSpiBus g_spiBus(SS_PIN, RST_PIN);
+#if WITH_CFG
+static OsrI2cBus g_i2cBus(Wire, 0x28, -1); // M5Stack RFID2 address
+#endif
+static OsrMfrc522 g_mfrc(&g_spiBus);
+static OsrReader *rdr = nullptr; // nullptr: no reader chip found
+static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 22;
+static const int FW_VERSION = 23;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
+enum PiccType : byte { PT_UNKNOWN, PT_MINI, PT_1K, PT_4K, PT_UL };
 // mfcread/mfcwrite arguments
 struct MfcRequest {
-  MFRC522::MIFARE_Key key;
+  byte key[6];
   bool keyB;
   int block;
   int count;
 };
+#if WITH_CFG
+// Reader setting (cfgset "reader")
+struct ReaderCfg {
+  bool autoFind;              // default pins: SPI, then I2C
+  bool i2c;
+  int8_t ss, rst, sda, scl;   // -1: none or core default
+  uint8_t addr;
+};
+static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28 };
+static ReaderCfg g_cfg = DEFAULT_CFG;
+#endif
 // Request keys the firmware reads
 enum ReqKey : uint8_t {
   RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_ENC, RK_UID, RK_PWD, RK_NEWPWD,
   RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCK,
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
-  RK_BLOCK0, RK_KEYS, RK_ANYTYPE, RK_N
+  RK_BLOCK0, RK_KEYS, RK_ANYTYPE,
+#if WITH_CFG
+  RK_NAME, RK_VALUE,
+#endif
+  RK_N
 };
 // JSON value types of a request
 enum JType : uint8_t { JT_NONE, JT_STR, JT_INT, JT_NUM, JT_TRUE, JT_FALSE, JT_NULL, JT_ARR, JT_OBJ };
@@ -117,7 +145,10 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
   SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
-  SP_KEY_BLOCK0, SP_KEY_KEYS, SP_KEY_ANYTYPE
+  SP_KEY_BLOCK0, SP_KEY_KEYS, SP_KEY_ANYTYPE,
+#if WITH_CFG
+  SP_KEY_NAME, SP_KEY_VALUE,
+#endif
 };
 
 // Protocol 3: commands listed in "cmds"
@@ -125,7 +156,10 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_PING, SP_CMD_SUBSCRIBE, SP_CMD_SCAN, SP_CMD_NTAG_READ, SP_CMD_NTAG_WRITE,
   SP_CMD_NTAG_PROTECT, SP_CMD_NTAG_UNPROTECT, SP_CMD_NTAG_LOCK,
   SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD,
-  SP_CMD_MFC_WPROBE
+  SP_CMD_MFC_WPROBE,
+#if WITH_CFG
+  SP_CMD_CFG_GET, SP_CMD_CFG_SET,
+#endif
 };
 
 // Protocol 4: raw frame wait times
@@ -221,7 +255,7 @@ static const byte KEYS[KEY_COUNT][6] PROGMEM = {
   {0x65,0x68,0x70,0x69,0x63,0x75},
 };
 
-static MFRC522::MIFARE_Key g_foundKey;
+static byte g_foundKey[6];
 static bool g_foundKeyIsB = false;
 static byte g_authedSector = 0xFF;
 
@@ -571,84 +605,81 @@ static int hexVal(char c) {
   return -1;
 }
 
-static void jUid(const MFRC522::Uid &uid) { jHex(SP_KEY_UID, uid.uidByte, uid.size); }
+static void jUid(const OsrTag &t) { jHex(SP_KEY_UID, t.uid, t.uidLen); }
 
 // Case-insensitive compare with the tag UID
 static bool uidMatches(const char *hex) {
-  if (strlen(hex) != (size_t)mfrc522.uid.size * 2) return false;
-  for (byte i = 0; i < mfrc522.uid.size; i++) {
+  if (strlen(hex) != (size_t)g_tag.uidLen * 2) return false;
+  for (byte i = 0; i < g_tag.uidLen; i++) {
     int hi = hexVal(hex[2 * i]), lo = hexVal(hex[2 * i + 1]);
-    if (hi < 0 || lo < 0 || ((hi << 4) | lo) != mfrc522.uid.uidByte[i]) return false;
+    if (hi < 0 || lo < 0 || ((hi << 4) | lo) != g_tag.uid[i]) return false;
   }
   return true;
 }
 
+// SAK to type (NXP AN10833 Table 6)
+static PiccType piccType(byte sak) {
+  switch (sak & 0x7F) {
+    case 0x09: return PT_MINI;
+    case 0x08: return PT_1K;
+    case 0x18: return PT_4K;
+    case 0x00: return PT_UL;
+    default: return PT_UNKNOWN;
+  }
+}
+
 // Type name, string in flash
 static const char *typeName(byte sak) {
-  MFRC522::PICC_Type t = mfrc522.PICC_GetType(sak);
-  switch (t) {
-    case MFRC522::PICC_TYPE_MIFARE_MINI: return PSTR("MIFARE_MINI");
-    case MFRC522::PICC_TYPE_MIFARE_1K:   return PSTR("MIFARE_1K");
-    case MFRC522::PICC_TYPE_MIFARE_4K:   return PSTR("MIFARE_4K");
-    case MFRC522::PICC_TYPE_MIFARE_UL:   return PSTR("ULTRALIGHT_NTAG");
+  switch (piccType(sak)) {
+    case PT_MINI: return PSTR("MIFARE_MINI");
+    case PT_1K:   return PSTR("MIFARE_1K");
+    case PT_4K:   return PSTR("MIFARE_4K");
+    case PT_UL:   return PSTR("ULTRALIGHT_NTAG");
     default: return PSTR("UNKNOWN");
   }
 }
 
-static const char *tagTypeName() { return typeName(mfrc522.uid.sak); }
+static const char *tagTypeName() { return typeName(g_tag.sak); }
 
 static bool classicSak(byte sak) {
-  MFRC522::PICC_Type t = mfrc522.PICC_GetType(sak);
-  return t == MFRC522::PICC_TYPE_MIFARE_MINI ||
-         t == MFRC522::PICC_TYPE_MIFARE_1K ||
-         t == MFRC522::PICC_TYPE_MIFARE_4K;
+  PiccType t = piccType(sak);
+  return t == PT_MINI || t == PT_1K || t == PT_4K;
 }
 
-static bool isMifareClassic() {
-  MFRC522::PICC_Type t = mfrc522.PICC_GetType(mfrc522.uid.sak);
-  return t == MFRC522::PICC_TYPE_MIFARE_MINI ||
-         t == MFRC522::PICC_TYPE_MIFARE_1K ||
-         t == MFRC522::PICC_TYPE_MIFARE_4K;
-}
+static bool isMifareClassic() { return classicSak(g_tag.sak); }
 
-static bool fieldIsOn() {
-  return (mfrc522.PCD_ReadRegister(MFRC522::TxControlReg) & 0x03) == 0x03;
-}
+static bool fieldIsOn() { return rdr->fieldIsOn(); }
 
 // Tags need a few ms to power up
 static void fieldOn() {
   if (fieldIsOn()) return;
-  mfrc522.PCD_AntennaOn();
+  rdr->field(true);
   delay(10);
 }
 
 static void fieldReset() {
-  mfrc522.PCD_AntennaOff();
+  rdr->field(false);
   delay(10);
-  mfrc522.PCD_AntennaOn();
+  rdr->field(true);
   delay(10);
 }
+
+// WUPA also wakes halted tags
+static bool selectCard() { return rdr->wakeup(g_tag); }
 
 static bool waitForCard(unsigned long timeoutMs) {
   fieldOn();
   unsigned long start = millis();
   while (millis() - start < timeoutMs) {
-    // WUPA weckt auch angehaltene Karten (HaltA)
-    mfrc522.PCD_WriteRegister(MFRC522::TxModeReg, 0x00);
-    mfrc522.PCD_WriteRegister(MFRC522::RxModeReg, 0x00);
-    mfrc522.PCD_WriteRegister(MFRC522::ModWidthReg, 0x26);
-    byte atqa[2]; byte atqaSize = sizeof(atqa);
-    MFRC522::StatusCode st = mfrc522.PICC_WakeupA(atqa, &atqaSize);
-    if ((st == MFRC522::STATUS_OK || st == MFRC522::STATUS_COLLISION) && mfrc522.PICC_ReadCardSerial())
-      return true;
+    if (selectCard()) return true;
     delay(30);
   }
   return false;
 }
 
 static byte sectorCount() {
-  MFRC522::PICC_Type t = mfrc522.PICC_GetType(mfrc522.uid.sak);
-  return (t == MFRC522::PICC_TYPE_MIFARE_1K) ? 16 : (t == MFRC522::PICC_TYPE_MIFARE_4K) ? 40 : 20;
+  PiccType t = piccType(g_tag.sak);
+  return (t == PT_1K) ? 16 : (t == PT_4K) ? 40 : 20;
 }
 
 static byte sectorOf(byte blockAddr) {
@@ -666,7 +697,7 @@ static void errorBegin(const char *code) {
 static void errorEnd(bool withTag) {
   g_out->write('"');
   if (withTag) {
-    jUid(mfrc522.uid);
+    jUid(g_tag);
     jStrP(SP_KEY_TYPE, tagTypeName());
   }
   jEnd();
@@ -749,13 +780,18 @@ static void addIdentity() {
   for (const char *const &c : SUPPORTED_CMDS) jItem((PGM_P)pgm_read_ptr(&c));
   jClose(']');
   jArr(SP_KEY_READERS);
-  jSep(); jOpen('{');
-  jStrP(SP_KEY_CHIP, PSTR("MFRC522"));
-  byte ver = mfrc522.PCD_ReadRegister(MFRC522::VersionReg);
-  jHex(SP_KEY_VER, &ver, 1);
-  jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
-  jArr(SP_KEY_RAW); jItem(SP_RAW_BITS); jItem(SP_RAW_NOCRC); jClose(']');
-  jClose('}');
+  if (rdr) {
+    jSep(); jOpen('{');
+    jStrP(SP_KEY_CHIP, PSTR("MFRC522"));
+    byte ver = rdr->version();
+    jHex(SP_KEY_VER, &ver, 1);
+    jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
+    jArr(SP_KEY_RAW); jItem(SP_RAW_BITS); jItem(SP_RAW_NOCRC); jClose(']');
+#if WITH_CFG
+    jStrP(SP_KEY_BUS, g_cfg.i2c ? SP_BUS_I2C : SP_BUS_SPI);
+#endif
+    jClose('}');
+  }
   jClose(']');
   jInt(SP_KEY_MAXLINE, MAX_LINE);
   jArr(SP_KEY_ENC); jItem(SP_ENC_HEX); jClose(']');
@@ -767,14 +803,9 @@ static void addIdentity() {
 // ---------------------------------------------------------------------------
 // Authentifizierung
 // ---------------------------------------------------------------------------
-static bool authWithKey(byte blockAddr, const MFRC522::MIFARE_Key &k, bool useKeyB = false) {
-  MFRC522::MIFARE_Key keyCopy;
-  memcpy(keyCopy.keyByte, k.keyByte, 6);
-  MFRC522::StatusCode st = mfrc522.PCD_Authenticate(
-      useKeyB ? MFRC522::PICC_CMD_MF_AUTH_KEY_B : MFRC522::PICC_CMD_MF_AUTH_KEY_A,
-      blockAddr, &keyCopy, &(mfrc522.uid));
-  if (st != MFRC522::STATUS_OK) { mfrc522.PCD_StopCrypto1(); return false; }
-  g_foundKey = keyCopy;
+static bool authWithKey(byte blockAddr, const byte *k, bool useKeyB = false) {
+  if (!rdr->mfcAuth(blockAddr, k, useKeyB, g_tag)) { rdr->mfcStop(); return false; }
+  memcpy(g_foundKey, k, 6);
   g_foundKeyIsB = useKeyB;
   g_authedSector = sectorOf(blockAddr);
   return true;
@@ -783,7 +814,7 @@ static bool authWithKey(byte blockAddr, const MFRC522::MIFARE_Key &k, bool useKe
 static bool reselectCard();
 
 // Key as A, then B; gone: card lost
-static bool tryKeyAB(byte blockAddr, const MFRC522::MIFARE_Key &k, bool *gone) {
+static bool tryKeyAB(byte blockAddr, const byte *k, bool *gone) {
   for (byte useB = 0; useB < 2; useB++) {
     if (authWithKey(blockAddr, k, useB == 1)) return true;
     // A failed auth drops the card (found 2026-12-10)
@@ -795,14 +826,13 @@ static bool tryKeyAB(byte blockAddr, const MFRC522::MIFARE_Key &k, bool *gone) {
 // Protocol 8: first key, then the dictionary
 static bool tryKeys(byte blockAddr, const byte *first) {
   bool gone = false;
-  MFRC522::MIFARE_Key k;
+  byte k[6];
   if (first) {
-    memcpy(k.keyByte, first, 6);
-    if (tryKeyAB(blockAddr, k, &gone)) return true;
+    if (tryKeyAB(blockAddr, first, &gone)) return true;
     if (gone) return false;
   }
   for (byte i = 0; i < KEY_COUNT; i++) {
-    for (byte j = 0; j < 6; j++) k.keyByte[j] = pgm_read_byte(&KEYS[i][j]);
+    for (byte j = 0; j < 6; j++) k[j] = pgm_read_byte(&KEYS[i][j]);
     if (tryKeyAB(blockAddr, k, &gone)) return true;
     if (gone) return false;
   }
@@ -812,12 +842,10 @@ static bool tryKeys(byte blockAddr, const byte *first) {
 // Karte halt + wakeup + neu selektieren - noetig bei vielen Karten-Klonen,
 // bevor ein NEUER Sektor authentifiziert werden kann.
 static bool reselectCard() {
-  mfrc522.PICC_HaltA();
-  mfrc522.PCD_StopCrypto1();
+  rdr->halt();
+  rdr->mfcStop();
   g_authedSector = 0xFF;
-  byte atqa[2]; byte atqaSize = sizeof(atqa);
-  if (mfrc522.PICC_WakeupA(atqa, &atqaSize) != MFRC522::STATUS_OK) return false;
-  return mfrc522.PICC_ReadCardSerial();
+  return selectCard();
 }
 
 static bool authBlock(byte blockAddr, const byte *first) {
@@ -829,7 +857,7 @@ static bool authBlock(byte blockAddr, const byte *first) {
 
 static void resetAuth() {
   g_authedSector = 0xFF;
-  mfrc522.PCD_StopCrypto1();
+  rdr->mfcStop();
 }
 
 // ---------------------------------------------------------------------------
@@ -841,11 +869,11 @@ static bool probeBlock(byte blockAddr, const byte *first, byte *content, bool *r
   for (int attempt = 0; attempt < 2; attempt++) {
     if (!authBlock(blockAddr, first)) return false;
 
-    byte b[18]; byte bs = sizeof(b);
-    if (mfrc522.MIFARE_Read(blockAddr, b, &bs) == MFRC522::STATUS_OK) {
+    byte b[16];
+    if (rdr->read16(blockAddr, b)) {
       *readOk = true;
       memcpy(content, b, 16);
-      if (mfrc522.MIFARE_Write(blockAddr, b, 16) == MFRC522::STATUS_OK) *writeOk = true;
+      if (rdr->mfcWrite(blockAddr, b)) *writeOk = true;
       resetAuth();
       // A refused write drops the card too
       if (!*writeOk) reselectCard();
@@ -884,9 +912,9 @@ static void handleScan() {
   byte *keys = (byte *)g_line + (MAX_LINE + 1) - SCAN_MAX_KEYS * 6;
   if (keyCount) memmove(keys, keyHex, keyCount * 6);
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag (sector scan)"), true); mfrc522.PICC_HaltA(); return; }
+  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag (sector scan)"), true); rdr->halt(); return; }
 
-  const MFRC522::Uid uid = mfrc522.uid;
+  const OsrTag tag = g_tag;
   ScanEntry *res = (ScanEntry *)g_line;
   byte n = 0;
   for (byte s = 1; s < sectorCount(); s++) {
@@ -894,18 +922,18 @@ static void handleScan() {
     byte content[16];
     bool readOk = false, writeOk = false;
     bool authOk = probeBlock(block, s < keyCount ? keys + 6 * s : nullptr, content, &readOk, &writeOk);
-    memcpy(res[n].key, g_foundKey.keyByte, 6);
+    memcpy(res[n].key, g_foundKey, 6);
     res[n].flags = (authOk ? SCAN_AUTH : 0) | (g_foundKeyIsB ? SCAN_KEYB : 0)
                  | (readOk ? SCAN_READ : 0) | (writeOk ? SCAN_WRITE : 0);
     n++;
     sendProgress(s, sectorCount() - 1);
   }
 
-  mfrc522.PICC_HaltA();
+  rdr->halt();
   resetAuth();
   jBegin(SP_ST_SCAN);
-  jUid(uid);
-  jStrP(SP_KEY_TYPE, typeName(uid.sak));
+  jUid(tag);
+  jStrP(SP_KEY_TYPE, typeName(tag.sak));
   jArr(SP_KEY_SECTORS);
   for (byte i = 0; i < n; i++) {
     const bool authOk = res[i].flags & SCAN_AUTH;
@@ -938,13 +966,10 @@ static bool parseHex(const char *hex, byte *out, size_t len) {
 
 // Befehl mit CRC senden, Antwort ohne CRC liefern
 static bool ntagTransceive(const byte *cmd, byte len, byte *resp, byte respLen) {
-  byte buf[8];
-  memcpy(buf, cmd, len);
-  if (mfrc522.PCD_CalculateCRC(buf, len, buf + len) != MFRC522::STATUS_OK) return false;
-  byte back[20]; byte backLen = sizeof(back);
-  if (mfrc522.PCD_TransceiveData(buf, len + 2, back, &backLen, nullptr, 0, true) != MFRC522::STATUS_OK)
+  byte back[18], n = sizeof(back), bits = 0;
+  if (rdr->transceive(cmd, len, 0, true, back, &n, &bits, OSR_FRAME_MS) != OSR_OK || bits
+      || n != respLen)
     return false;
-  if (backLen != respLen + 2) return false;
   memcpy(resp, back, respLen);
   return true;
 }
@@ -967,23 +992,19 @@ static bool ntagAuth(const byte pwd[4], byte pack[2]) {
 // READ liefert immer 4 Seiten
 static bool ntagReadPages(byte start, int count, byte *out) {
   for (int i = 0; i < count; i += 4) {
-    byte buf[18]; byte size = sizeof(buf);
-    if (mfrc522.MIFARE_Read(start + i, buf, &size) != MFRC522::STATUS_OK) return false;
+    byte buf[16];
+    if (!rdr->read16(start + i, buf)) return false;
     int n = (count - i < 4) ? (count - i) : 4;
     memcpy(out + i * 4, buf, n * 4);
   }
   return true;
 }
 
-static bool ntagWritePage(byte page, const byte *data) {
-  byte buf[4];
-  memcpy(buf, data, 4);
-  return mfrc522.MIFARE_Ultralight_Write(page, buf, 4) == MFRC522::STATUS_OK;
-}
+static bool ntagWritePage(byte page, const byte *data) { return rdr->ulWrite(page, data); }
 
 static const NtagModel *ntagFail(const char *code, const __FlashStringHelper *msg, bool withTag = false) {
   sendError(code, msg, withTag);
-  mfrc522.PICC_HaltA();
+  rdr->halt();
   return nullptr;
 }
 
@@ -999,7 +1020,7 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return nullptr; }
 
   const NtagModel *m = nullptr;
-  if (mfrc522.PICC_GetType(mfrc522.uid.sak) == MFRC522::PICC_TYPE_MIFARE_UL) m = ntagDetect();
+  if (piccType(g_tag.sak) == PT_UL) m = ntagDetect();
   if (!m) return ntagFail(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag"), true);
   if (strlen(uid) > 0 && !uidMatches(uid)) return ntagFail(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true);
   byte pack[2];
@@ -1009,10 +1030,10 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
 
 static void sendNtagOk(const NtagModel *m) {
   jBegin(SP_ST_OK);
-  jUid(mfrc522.uid);
+  jUid(g_tag);
   jStrP(SP_KEY_TYPE, m->name);
   jEnd();
-  mfrc522.PICC_HaltA();
+  rdr->halt();
 }
 
 // Protocol 7: optional page range
@@ -1041,7 +1062,7 @@ static void handleNtagRead() {
     g_out->print(F("Page range outside the user memory of the "));
     g_out->print((const __FlashStringHelper *)m->name);
     errorEnd(false);
-    mfrc522.PICC_HaltA();
+    rdr->halt();
     return;
   }
   if (userPages > maxPages) {
@@ -1056,7 +1077,7 @@ static void handleNtagRead() {
   byte lock[5] = { head[10], head[11], cfg[0], cfg[1], cfg[2] };
 
   jBegin(SP_ST_NTAG);
-  jUid(mfrc522.uid);
+  jUid(g_tag);
   jStrP(SP_KEY_TYPE, m->name);
   jInt(SP_KEY_PAGES, m->cfg0 + 4);
   jHex(SP_KEY_CC, head + 12, 4);
@@ -1066,7 +1087,7 @@ static void handleNtagRead() {
   if (ranged) jInt(SP_KEY_PAGE, first);
   jHex(SP_KEY_DATA, user, userPages * 4);
   jEnd();
-  mfrc522.PICC_HaltA();
+  rdr->halt();
 }
 
 // Schreibt ab Seite 3 (CC) bis zur letzten Nutzerseite, prueft danach
@@ -1087,13 +1108,13 @@ static void handleNtagWrite() {
     g_out->print(F("Page range outside the user memory of the "));
     g_out->print((const __FlashStringHelper *)m->name);
     errorEnd(false);
-    mfrc522.PICC_HaltA();
+    rdr->halt();
     return;
   }
   for (int i = 0; i < pages; i++) {
     if (!ntagWritePage(page + i, data + i * 4)) {
       sendErrorNum(SP_ERR_WRITE_FAILED, F("Write failed at page "), page + i, F(" (write-protected or locked?)"));
-      mfrc522.PICC_HaltA();
+      rdr->halt();
       return;
     }
   }
@@ -1107,17 +1128,17 @@ static void handleNtagWrite() {
       bool ok = (page + i + j / 4 == 3) ? ((back[j] & want) == want) : (back[j] == want);
       if (!ok) {
         sendErrorNum(SP_ERR_VERIFY_FAILED, F("Verification failed at page "), page + i + j / 4);
-        mfrc522.PICC_HaltA();
+        rdr->halt();
         return;
       }
     }
   }
   jBegin(SP_ST_OK);
-  jUid(mfrc522.uid);
+  jUid(g_tag);
   jStrP(SP_KEY_TYPE, m->name);
   jInt(SP_KEY_BYTES, (int)len);
   jEnd();
-  mfrc522.PICC_HaltA();
+  rdr->halt();
 }
 
 // PWD und PACK zuerst, AUTH0 zuletzt (Datenblatt 8.8)
@@ -1193,57 +1214,19 @@ static void handleNtagLock() {
 // ---------------------------------------------------------------------------
 // Protocol 4: select, mfcread, mfcwrite, raw, field
 // ---------------------------------------------------------------------------
-// PCD_TransceiveData with own timeout, no CRC check
+// Frame as sent, no CRC check; no answer: empty
 static bool rawTransceive(const byte *tx, byte txLen, byte txBits, byte *rx, byte *rxLen,
                           byte *rxBits, uint32_t timeoutMs) {
-  byte maxLen = *rxLen;
-  *rxLen = 0;
-  *rxBits = 0;
-  uint32_t ticks = timeoutMs * 40;
-  if (ticks > 0xFFFF) ticks = 0xFFFF;
-  mfrc522.PCD_WriteRegister(MFRC522::TReloadRegH, (byte)(ticks >> 8));
-  mfrc522.PCD_WriteRegister(MFRC522::TReloadRegL, (byte)ticks);
-  mfrc522.PCD_WriteRegister(MFRC522::CommandReg, MFRC522::PCD_Idle);
-  mfrc522.PCD_WriteRegister(MFRC522::ComIrqReg, 0x7F);
-  mfrc522.PCD_WriteRegister(MFRC522::FIFOLevelReg, 0x80);
-  mfrc522.PCD_WriteRegister(MFRC522::FIFODataReg, txLen, (byte *)tx);
-  mfrc522.PCD_WriteRegister(MFRC522::BitFramingReg, txBits & 0x07);
-  mfrc522.PCD_WriteRegister(MFRC522::CommandReg, MFRC522::PCD_Transceive);
-  mfrc522.PCD_SetRegisterBitMask(MFRC522::BitFramingReg, 0x80);
-  bool received = false;
-  uint32_t start = millis();
-  while (millis() - start < timeoutMs + 20) {
-    byte irq = mfrc522.PCD_ReadRegister(MFRC522::ComIrqReg);
-    if (irq & 0x30) { received = true; break; } // RxIRq, IdleIRq
-    if (irq & 0x01) break;                       // timer: no answer
-    yield();
-  }
-  mfrc522.PCD_WriteRegister(MFRC522::CommandReg, MFRC522::PCD_Idle);
-  // Library default: 25 ms
-  mfrc522.PCD_WriteRegister(MFRC522::TReloadRegH, 0x03);
-  mfrc522.PCD_WriteRegister(MFRC522::TReloadRegL, 0xE8);
-  if (!received) return true;
-  if (mfrc522.PCD_ReadRegister(MFRC522::ErrorReg) & 0x13) return false; // BufferOvfl, Parity, Protocol
-  byte n = mfrc522.PCD_ReadRegister(MFRC522::FIFOLevelReg);
-  if (n > maxLen) return false;
-  mfrc522.PCD_ReadRegister(MFRC522::FIFODataReg, n, rx, 0);
-  *rxLen = n;
-  *rxBits = mfrc522.PCD_ReadRegister(MFRC522::ControlReg) & 0x07;
-  return true;
+  OsrStatus st = rdr->transceive(tx, txLen, txBits, false, rx, rxLen, rxBits, (uint16_t)timeoutMs);
+  return st == OSR_OK || st == OSR_COLLISION || st == OSR_TIMEOUT;
 }
 
 // Sends with CRC_A; reply length or -1
 static int probeFrame(const byte *cmd, byte len, byte *rx, byte rxMax) {
-  byte tx[8];
-  memcpy(tx, cmd, len);
-  if (mfrc522.PCD_CalculateCRC(tx, len, tx + len) != MFRC522::STATUS_OK) return -1;
-  byte rxLen = rxMax, rxBits = 0;
-  if (!rawTransceive(tx, len + 2, 0, rx, &rxLen, &rxBits, PROBE_MS)) return -1;
-  if (rxLen < 3 || rxBits != 0) return -1;
-  byte crc[2];
-  if (mfrc522.PCD_CalculateCRC(rx, rxLen - 2, crc) != MFRC522::STATUS_OK) return -1;
-  if (crc[0] != rx[rxLen - 2] || crc[1] != rx[rxLen - 1]) return -1;
-  return rxLen - 2;
+  byte n = rxMax, bits = 0;
+  if (rdr->transceive(cmd, len, 0, true, rx, &n, &bits, PROBE_MS) != OSR_OK || bits || n < 1)
+    return -1;
+  return n;
 }
 
 // Short frame without CRC; true on 4-bit ACK
@@ -1251,16 +1234,6 @@ static bool probeAck(byte cmd, byte bits) {
   byte rx[4], rxLen = sizeof(rx), rxBits = 0;
   if (!rawTransceive(&cmd, 1, bits, rx, &rxLen, &rxBits, PROBE_MS)) return false;
   return rxLen == 1 && rxBits == 4 && (rx[0] & 0x0F) == 0x0A;
-}
-
-static bool selectCard() {
-  mfrc522.PCD_WriteRegister(MFRC522::TxModeReg, 0x00);
-  mfrc522.PCD_WriteRegister(MFRC522::RxModeReg, 0x00);
-  mfrc522.PCD_WriteRegister(MFRC522::ModWidthReg, 0x26);
-  byte atqa[2]; byte atqaSize = sizeof(atqa);
-  MFRC522::StatusCode st = mfrc522.PICC_WakeupA(atqa, &atqaSize);
-  if (st != MFRC522::STATUS_OK && st != MFRC522::STATUS_COLLISION) return false;
-  return mfrc522.PICC_ReadCardSerial();
 }
 
 // Known Gen 2 ATS (Proxmark3 mifarecmd.c:3571-3599)
@@ -1282,23 +1255,10 @@ static const KnownAts GEN2_ATS[] = {
 
 // Probes after Proxmark3 MifareCIdent(), see PROTOCOL.md
 static void handleSelect() {
-  mfrc522.PCD_WriteRegister(MFRC522::TxModeReg, 0x00);
-  mfrc522.PCD_WriteRegister(MFRC522::RxModeReg, 0x00);
-  mfrc522.PCD_WriteRegister(MFRC522::ModWidthReg, 0x26);
-  fieldOn();
-  byte atqa[2] = { 0, 0 };
-  bool found = false;
-  unsigned long start = millis();
-  while (millis() - start < g_cardTimeoutMs) {
-    byte atqaSize = sizeof(atqa);
-    MFRC522::StatusCode st = mfrc522.PICC_WakeupA(atqa, &atqaSize);
-    if ((st == MFRC522::STATUS_OK || st == MFRC522::STATUS_COLLISION) && mfrc522.PICC_ReadCardSerial()) { found = true; break; }
-    delay(30);
-  }
-  if (!found) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
 
-  const MFRC522::Uid uid = mfrc522.uid;
-  bool type2 = (uid.sak & 0x7F) == 0x00;
+  const OsrTag tag = g_tag;
+  bool type2 = (tag.sak & 0x7F) == 0x00;
   bool classic = isMifareClassic();
   // Results first, the reply comes last
   byte getver[8];
@@ -1331,7 +1291,7 @@ static void handleSelect() {
   fieldReset();
   if (selectCard()) {
     static const byte unfused[] = { 0xAA, 0x55, 0xC3, 0x96 };
-    if (mfrc522.uid.size == 4 && memcmp(mfrc522.uid.uidByte, unfused, 4) == 0) magic[magicCount++] = SP_MAGIC_FUID;
+    if (g_tag.uidLen == 4 && memcmp(g_tag.uid, unfused, 4) == 0) magic[magicCount++] = SP_MAGIC_FUID;
     static const byte rats[] = { 0xE0, 0x50 };
     int n = probeFrame(rats, 2, rx, sizeof(rx));
     if (n > 0) {
@@ -1355,21 +1315,20 @@ static void handleSelect() {
     if (selectCard()) {
       byte nonce[8], len = sizeof(nonce), bits = 0;
       byte tx[4] = { gdmAuth[0], gdmAuth[1], 0, 0 };
-      if (mfrc522.PCD_CalculateCRC(tx, 2, tx + 2) == MFRC522::STATUS_OK
-          && rawTransceive(tx, 4, 0, nonce, &len, &bits, PROBE_MS) && len == 4)
+      osrCrcA(tx, 2, tx + 2);
+      if (rawTransceive(tx, 4, 0, nonce, &len, &bits, PROBE_MS) && len == 4)
         magic[magicCount++] = SP_MAGIC_GDM;
     }
     // CUID: half WRITE on block 0, field off
     if (!gen2) {
-      MFRC522::MIFARE_Key k;
-      for (byte i = 0; i < 6; i++) k.keyByte[i] = 0xFF;
+      static const byte k[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
       for (int useB = 0; useB < 2 && !gen2; useB++) {
         fieldReset();
         if (!selectCard() || !authWithKey(0, k, useB == 1)) continue;
-        byte cmd[2] = { 0xA0, 0x00 };
-        MFRC522::StatusCode st = mfrc522.PCD_MIFARE_Transceive(cmd, 2, false);
-        mfrc522.PCD_AntennaOff(); // no data part is ever sent
-        if (st == MFRC522::STATUS_OK) gen2 = true;
+        static const byte cmd[2] = { 0xA0, 0x00 };
+        int8_t answer = rdr->ack(cmd, 2);
+        rdr->field(false); // no data part is ever sent
+        if (answer == 1) gen2 = true;
         resetAuth();
       }
     }
@@ -1379,11 +1338,11 @@ static void handleSelect() {
   fieldReset();
 
   jBegin(SP_ST_OK);
-  jUid(uid);
-  byte atqaMsbFirst[2] = { atqa[1], atqa[0] };
+  jUid(tag);
+  byte atqaMsbFirst[2] = { tag.atqa[1], tag.atqa[0] };
   jHex(SP_KEY_ATQA, atqaMsbFirst, 2);
-  jHex(SP_KEY_SAK, &uid.sak, 1);
-  jStrP(SP_KEY_TYPE, typeName(uid.sak));
+  jHex(SP_KEY_SAK, &tag.sak, 1);
+  jStrP(SP_KEY_TYPE, typeName(tag.sak));
   if (hasGetver) jHex(SP_KEY_GETVER, getver, sizeof(getver));
   jArr(SP_KEY_MAGIC);
   for (byte i = 0; i < magicCount; i++) jItem(magic[i]);
@@ -1393,8 +1352,8 @@ static void handleSelect() {
 }
 
 static int mfcBlockCount() {
-  MFRC522::PICC_Type t = mfrc522.PICC_GetType(mfrc522.uid.sak);
-  return (t == MFRC522::PICC_TYPE_MIFARE_4K) ? 256 : (t == MFRC522::PICC_TYPE_MIFARE_1K) ? 64 : 20;
+  PiccType t = piccType(g_tag.sak);
+  return (t == PT_4K) ? 256 : (t == PT_1K) ? 64 : 20;
 }
 
 static bool isTrailer(int block) {
@@ -1413,7 +1372,7 @@ static bool mfcBegin(MfcRequest &r, int count) {
   const char *keyHex = reqStr(RK_KEY);
   const char *uid = reqStr(RK_UID);
   if (strlen(keyHex) == 0 || reqIsNull(RK_BLOCK)) { sendError(SP_ERR_MISSING_ARGUMENT, F("block and key required")); return false; }
-  if (!parseHex(keyHex, r.key.keyByte, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
+  if (!parseHex(keyHex, r.key, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
   if (!reqIsInt(RK_BLOCK) || g_req[RK_BLOCK].i < 0 || g_req[RK_BLOCK].i > 255) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid block (0-255)")); return false; }
   if (!reqIsNull(RK_KEYB) && !reqIsBool(RK_KEYB)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keyb (expected true or false)")); return false; }
   // Protocol 9: reach a magic tag with a wrong SAK
@@ -1422,9 +1381,9 @@ static bool mfcBegin(MfcRequest &r, int count) {
   r.block = g_req[RK_BLOCK].i;
   r.count = count;
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return false; }
-  if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); mfrc522.PICC_HaltA(); return false; }
-  if (strlen(uid) > 0 && !uidMatches(uid)) { sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true); mfrc522.PICC_HaltA(); return false; }
-  if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); mfrc522.PICC_HaltA(); return false; }
+  if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return false; }
+  if (strlen(uid) > 0 && !uidMatches(uid)) { sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true); rdr->halt(); return false; }
+  if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
   resetAuth();
   return true;
 }
@@ -1456,15 +1415,14 @@ static void handleMfcRead() {
     if (i == 0 || sectorOf(b) != sectorOf(b - 1)) {
       if (i > 0) sendProgress(++done, total);
       resetAuth();
-      if (!mfcAuth(r, b)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); mfrc522.PICC_HaltA(); return; }
+      if (!mfcAuth(r, b)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); rdr->halt(); return; }
     }
-    byte buf[18]; byte size = sizeof(buf);
-    if (mfrc522.MIFARE_Read(b, buf, &size) != MFRC522::STATUS_OK) {
+    byte buf[16];
+    if (!rdr->read16(b, buf)) {
       resetAuth();
-      size = sizeof(buf);
-      if (!mfcAuth(r, b) || mfrc522.MIFARE_Read(b, buf, &size) != MFRC522::STATUS_OK) {
+      if (!mfcAuth(r, b) || !rdr->read16(b, buf)) {
         sendErrorAt(SP_ERR_READ_FAILED, F("Read failed"), b);
-        resetAuth(); mfrc522.PICC_HaltA();
+        resetAuth(); rdr->halt();
         return;
       }
     }
@@ -1472,9 +1430,9 @@ static void handleMfcRead() {
   }
   if (total > 1) sendProgress(total, total);
   resetAuth();
-  mfrc522.PICC_HaltA();
+  rdr->halt();
   jBegin(SP_ST_OK);
-  jUid(mfrc522.uid);
+  jUid(g_tag);
   jStrP(SP_KEY_TYPE, tagTypeName());
   jInt(SP_KEY_BLOCK, r.block);
   jHex(SP_KEY_DATA, out, r.count * 16);
@@ -1485,21 +1443,21 @@ static void handleMfcRead() {
 static void handleMfcWProbe() {
   MfcRequest r;
   if (!mfcBegin(r, 1)) return;
-  if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); mfrc522.PICC_HaltA(); return; }
+  if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); rdr->halt(); return; }
   byte cmd[2] = { 0xA0, (byte)r.block };
-  MFRC522::StatusCode st = mfrc522.PCD_MIFARE_Transceive(cmd, 2, false);
-  mfrc522.PCD_AntennaOff(); // no data part is ever sent
+  int8_t answer = rdr->ack(cmd, 2);
+  rdr->field(false); // no data part is ever sent
   resetAuth();
   fieldReset();
-  if (st != MFRC522::STATUS_OK && st != MFRC522::STATUS_MIFARE_NACK) {
+  if (answer < 0) {
     sendErrorAt(SP_ERR_TAG_LOST, F("No valid answer to the write probe"), r.block);
     return;
   }
   jBegin(SP_ST_OK);
-  jUid(mfrc522.uid);
+  jUid(g_tag);
   jStrP(SP_KEY_TYPE, tagTypeName());
   jInt(SP_KEY_BLOCK, r.block);
-  jBool(SP_KEY_WRITABLE, st == MFRC522::STATUS_OK);
+  jBool(SP_KEY_WRITABLE, answer == 1);
   jEnd();
 }
 
@@ -1539,9 +1497,9 @@ static void handleMfcWrite() {
   }
   MfcRequest r;
   if (!mfcBegin(r, count)) return;
-  if (block0 && mfrc522.uid.size != 4) {
+  if (block0 && g_tag.uidLen != 4) {
     sendError(SP_ERR_WRONG_TAG, F("Block 0 is written only on tags with a 4-byte UID"), true);
-    mfrc522.PICC_HaltA();
+    rdr->halt();
     return;
   }
   int total = sectorsIn(r.block, r.count), done = 0;
@@ -1551,39 +1509,39 @@ static void handleMfcWrite() {
     int end = i;
     while (end < r.count && sectorOf(r.block + end) == sectorOf(first)) end++;
     resetAuth();
-    if (!mfcAuth(r, first)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), first); mfrc522.PICC_HaltA(); return; }
+    if (!mfcAuth(r, first)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), first); rdr->halt(); return; }
     int trailer = -1;
     for (int j = i; j < end; j++) {
       int b = r.block + j;
       if (isTrailer(b)) { trailer = j; continue; }
-      if (mfrc522.MIFARE_Write(b, data + j * 16, 16) != MFRC522::STATUS_OK) {
+      if (!rdr->mfcWrite(b, data + j * 16)) {
         sendErrorAt(SP_ERR_WRITE_FAILED, F("Write failed"), b);
-        resetAuth(); mfrc522.PICC_HaltA();
+        resetAuth(); rdr->halt();
         return;
       }
     }
     for (int j = i; j < end; j++) {
       int b = r.block + j;
       if (j == trailer) continue;
-      byte buf[18]; byte size = sizeof(buf);
-      if (mfrc522.MIFARE_Read(b, buf, &size) != MFRC522::STATUS_OK || memcmp(buf, data + j * 16, 16) != 0) {
+      byte buf[16];
+      if (!rdr->read16(b, buf) || memcmp(buf, data + j * 16, 16) != 0) {
         sendErrorAt(SP_ERR_VERIFY_FAILED, F("Verification failed"), b);
-        resetAuth(); mfrc522.PICC_HaltA();
+        resetAuth(); rdr->halt();
         return;
       }
     }
-    if (trailer >= 0 && mfrc522.MIFARE_Write(r.block + trailer, data + trailer * 16, 16) != MFRC522::STATUS_OK) {
+    if (trailer >= 0 && !rdr->mfcWrite(r.block + trailer, data + trailer * 16)) {
       sendErrorAt(SP_ERR_WRITE_FAILED, F("Writing the sector trailer failed"), r.block + trailer);
-      resetAuth(); mfrc522.PICC_HaltA();
+      resetAuth(); rdr->halt();
       return;
     }
     i = end;
     if (total > 1) sendProgress(++done, total);
   }
   resetAuth();
-  mfrc522.PICC_HaltA();
+  rdr->halt();
   jBegin(SP_ST_OK);
-  jUid(mfrc522.uid);
+  jUid(g_tag);
   jStrP(SP_KEY_TYPE, tagTypeName());
   jInt(SP_KEY_BYTES, (int)len);
   jEnd();
@@ -1605,16 +1563,16 @@ static void handleRaw() {
   if (crc && bits != 0) { sendError(SP_ERR_INVALID_ARGUMENT, F("crc needs whole bytes (bits 0)")); return; }
   uint32_t waitMs = reqIsNull(RK_TIMEOUT) ? RAW_DEFAULT_MS : g_cardTimeoutMs;
   if (waitMs > RAW_MAX_MS) waitMs = RAW_MAX_MS;
-  mfrc522.PCD_StopCrypto1();
+  rdr->mfcStop();
   g_authedSector = 0xFF;
   fieldOn();
   bool wupa = reqBool(RK_WUPA, false);
   if (wupa) {
-    mfrc522.PICC_HaltA();
+    rdr->halt();
     if (!selectCard()) { sendError(SP_ERR_NO_TAG, F("No tag to select")); return; }
   }
   if (crc) {
-    if (mfrc522.PCD_CalculateCRC(tx, len, tx + len) != MFRC522::STATUS_OK) { sendError(SP_ERR_INTERNAL, F("CRC calculation failed")); return; }
+    osrCrcA(tx, len, tx + len);
     len += 2;
   }
   byte rx[64], rxLen = sizeof(rx), rxBits = 0;
@@ -1622,7 +1580,7 @@ static void handleRaw() {
   jBegin(SP_ST_OK);
   jHex(SP_KEY_DATA, rx, rxLen);
   jInt(SP_KEY_BITS, rxBits);
-  if (wupa) jUid(mfrc522.uid);
+  if (wupa) jUid(g_tag);
   jEnd();
 }
 
@@ -1631,10 +1589,203 @@ static void handleField() {
   if (!reqIsBool(RK_ON)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid on (expected true or false)")); return; }
   resetAuth();
   if (reqBool(RK_ON, false)) fieldOn();
-  else mfrc522.PCD_AntennaOff();
+  else rdr->field(false);
   jBegin(SP_ST_OK);
   jBool(SP_KEY_ON, fieldIsOn());
   jEnd();
+}
+
+// ---------------------------------------------------------------------------
+// Reader chip: found at boot, set by cfgset
+// ---------------------------------------------------------------------------
+#if WITH_CFG
+static TwoWire *g_wire = &Wire;
+static bool g_wireOn = false;
+
+// Usable as SS, RST, SDA or SCL
+static bool pinOk(long p) {
+#if defined(ESP8266)
+  return p >= 0 && p <= 16 && (p < 6 || p > 11) && p != 1 && p != 3; // flash, UART0
+#elif defined(ARDUINO_ARCH_ESP32)
+  return p >= 0 && p < 64 && digitalPinCanOutput(p) && p != TX && p != RX;
+#elif defined(NUM_DIGITAL_PINS)
+  return p >= 0 && p < (long)NUM_DIGITAL_PINS;
+#else
+  return p >= 0 && p < 64;
+#endif
+}
+
+// SDA/SCL pair the core can route
+static bool i2cPinsOk(long sda, long scl) {
+#if defined(ARDUINO_ARCH_RP2040)
+  // RP2040 Table 280: I2C0 SDA 4n, I2C1 SDA 4n+2
+  return sda <= 29 && scl <= 29 && sda % 2 == 0 && scl % 4 == sda % 4 + 1;
+#elif defined(ESP8266) || defined(ARDUINO_ARCH_ESP32)
+  return sda != scl;
+#else
+  return false; // pins fixed by the core
+#endif
+}
+
+static void wireEnd() {
+#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040)
+  if (g_wireOn) g_wire->end();
+#endif
+  g_wireOn = false;
+}
+
+// Wire on the configured pins; false if impossible
+static bool wireBegin() {
+  wireEnd();
+  g_wire = &Wire;
+  const int8_t sda = g_cfg.sda, scl = g_cfg.scl;
+#if defined(ESP8266)
+  if (sda >= 0) Wire.begin(sda, scl);
+  else Wire.begin();
+#elif defined(ARDUINO_ARCH_ESP32)
+  if (sda >= 0 ? !Wire.begin(sda, scl) : !Wire.begin()) return false;
+#elif defined(ARDUINO_ARCH_RP2040)
+  if (sda >= 0) {
+    g_wire = (sda % 4 == 0) ? &Wire : &Wire1;
+    g_wire->setSDA(sda);
+    g_wire->setSCL(scl);
+  }
+  g_wire->begin();
+#else
+  Wire.begin();
+#endif
+  g_wireOn = true;
+  return true;
+}
+#endif
+
+// Reader at the configured pins
+static bool findReader() {
+  rdr = nullptr;
+#if WITH_CFG
+  if (g_cfg.i2c) {
+    if (!wireBegin()) return false;
+    g_i2cBus.setPins(*g_wire, g_cfg.addr, g_cfg.rst);
+    g_mfrc.setBus(&g_i2cBus);
+  } else {
+    wireEnd();
+    g_spiBus.setPins(g_cfg.ss, g_cfg.rst);
+    g_mfrc.setBus(&g_spiBus);
+  }
+#endif
+  if (g_mfrc.begin()) rdr = &g_mfrc;
+  return rdr != nullptr;
+}
+
+// Boot and "auto": SPI, then I2C at 0x28
+static bool autoFind() {
+#if WITH_CFG
+  g_cfg = DEFAULT_CFG;
+  if (findReader()) return true;
+  g_cfg.i2c = true;
+  g_cfg.rst = -1;
+  if (findReader()) return true;
+  g_cfg = DEFAULT_CFG;
+  wireEnd();
+  return false;
+#else
+  return findReader();
+#endif
+}
+
+static bool refindReader() {
+#if WITH_CFG
+  if (!g_cfg.autoFind) return findReader();
+#endif
+  return autoFind();
+}
+
+#if WITH_CFG
+// "mfrc522,spi,ss=15,rst=0"; value split in place
+static bool parseReaderCfg(char *v, ReaderCfg &c) {
+  if (strcmp_P(v, SP_CFG_AUTO) == 0) { c = DEFAULT_CFG; return true; }
+  c = DEFAULT_CFG;
+  c.autoFind = false;
+  char *tok = strtok(v, ",");
+  if (!tok || strcmp_P(tok, SP_CHIP_MFRC522) != 0) return false;
+  tok = strtok(nullptr, ",");
+  if (!tok) return false;
+  if (strcmp_P(tok, SP_BUS_I2C) == 0) { c.i2c = true; c.rst = -1; }
+  else if (strcmp_P(tok, SP_BUS_SPI) != 0) return false;
+  while ((tok = strtok(nullptr, ",")) != nullptr) {
+    char *eq = strchr(tok, '=');
+    if (!eq) return false;
+    *eq = '\0';
+    char *end;
+    const long n = strtol(eq + 1, &end, 10);
+    if (*end || end == eq + 1) return false;
+    if (strcmp_P(tok, PSTR("rst")) == 0 && (n == -1 || pinOk(n))) c.rst = n;
+    else if (strcmp_P(tok, PSTR("ss")) == 0 && !c.i2c && pinOk(n)) c.ss = n;
+    else if (strcmp_P(tok, PSTR("sda")) == 0 && c.i2c && pinOk(n)) c.sda = n;
+    else if (strcmp_P(tok, PSTR("scl")) == 0 && c.i2c && pinOk(n)) c.scl = n;
+    else if (strcmp_P(tok, PSTR("addr")) == 0 && c.i2c && n >= 0x08 && n <= 0x77) c.addr = n;
+    else return false;
+  }
+  if ((c.sda < 0) != (c.scl < 0) || (c.sda >= 0 && !i2cPinsOk(c.sda, c.scl))) return false;
+  return c.i2c ? (c.rst < 0 || (c.rst != c.sda && c.rst != c.scl)) : c.rst != c.ss;
+}
+
+static void printReaderCfg() {
+  if (g_cfg.autoFind && !rdr) { g_out->print((const __FlashStringHelper *)SP_CFG_AUTO); return; }
+  g_out->print(F("mfrc522,"));
+  if (g_cfg.i2c) {
+    g_out->print(F("i2c"));
+    if (g_cfg.sda >= 0) {
+      g_out->print(F(",sda=")); g_out->print(g_cfg.sda);
+      g_out->print(F(",scl=")); g_out->print(g_cfg.scl);
+    }
+    g_out->print(F(",addr=")); g_out->print(g_cfg.addr);
+  } else {
+    g_out->print(F("spi,ss=")); g_out->print(g_cfg.ss);
+  }
+  g_out->print(F(",rst=")); g_out->print(g_cfg.rst);
+}
+
+static bool cfgName() {
+  if (reqIsNull(RK_NAME)) { sendError(SP_ERR_MISSING_ARGUMENT, F("name required")); return false; }
+  if (strcmp_P(reqStr(RK_NAME), SP_CFG_READER) != 0) { sendError(SP_ERR_INVALID_ARGUMENT, F("Unknown setting (known: reader)")); return false; }
+  return true;
+}
+
+static void sendCfg() {
+  jBegin(SP_ST_OK);
+  jStrP(SP_KEY_NAME, SP_CFG_READER);
+  jKey(SP_KEY_VALUE);
+  g_out->write('"');
+  printReaderCfg();
+  g_out->write('"');
+  jEnd();
+}
+
+static void handleCfgGet() {
+  if (cfgName()) sendCfg();
+}
+
+// Applies at once; not kept over a restart
+static void handleCfgSet() {
+  if (!cfgName()) return;
+  if (reqIsNull(RK_VALUE)) { sendError(SP_ERR_MISSING_ARGUMENT, F("value required")); return; }
+  ReaderCfg c;
+  if (g_req[RK_VALUE].t != JT_STR || !parseReaderCfg(g_req[RK_VALUE].p, c)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid reader setting (e.g. mfrc522,spi,ss=15,rst=0)"));
+    return;
+  }
+  if (c.autoFind) autoFind();
+  else { g_cfg = c; findReader(); }
+  if (!rdr) { sendError(SP_ERR_NO_READER, F("No reader chip answers with this setting")); return; }
+  sendCfg();
+}
+#endif
+
+static bool knownCmd(const char *cmd) {
+  for (const char *const &c : SUPPORTED_CMDS)
+    if (strcmp_P(cmd, (PGM_P)pgm_read_ptr(&c)) == 0) return true;
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -1648,7 +1799,7 @@ void setup() {
   USB_PORT.begin();
 #endif
   SPI.begin();
-  mfrc522.PCD_Init();
+  autoFind();
   delay(50);
 
   for (SerialIn &in : g_inputs) {
@@ -1712,6 +1863,16 @@ static void handleRequest() {
     g_reqId = v;
   }
   if (!applyOptions()) return;
+  // Every tag command needs a reader chip
+  const bool general = strcmp_P(cmd, SP_CMD_PING) == 0 || strcmp_P(cmd, SP_CMD_SUBSCRIBE) == 0
+#if WITH_CFG
+      || strcmp_P(cmd, SP_CMD_CFG_GET) == 0 || strcmp_P(cmd, SP_CMD_CFG_SET) == 0
+#endif
+      ;
+  if (!general && knownCmd(cmd) && !rdr && !refindReader()) {
+    sendError(SP_ERR_NO_READER, F("No reader chip found (check the wiring)"));
+    return;
+  }
 
   if (strcmp_P(cmd, SP_CMD_PING) == 0) {
     jBegin(SP_ST_OK);
@@ -1743,6 +1904,12 @@ static void handleRequest() {
     handleField();
   } else if (strcmp_P(cmd, SP_CMD_MFC_WPROBE) == 0) {
     handleMfcWProbe();
+#if WITH_CFG
+  } else if (strcmp_P(cmd, SP_CMD_CFG_GET) == 0) {
+    handleCfgGet();
+  } else if (strcmp_P(cmd, SP_CMD_CFG_SET) == 0) {
+    handleCfgSet();
+#endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));
   }

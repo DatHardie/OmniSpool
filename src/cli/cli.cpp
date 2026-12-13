@@ -388,7 +388,7 @@ QStringList Runner::optionNames()
             u"weight"_s,   u"diameter"_s,  u"note"_s,           u"protect"_s,  u"password"_s,
             u"password-stdin"_s, u"variant"_s, u"dump"_s, u"server"_s, u"user"_s,
             u"spoolman-password-stdin"_s, u"spool"_s, u"archived"_s, u"mcu"_s, u"file"_s,
-            u"generate"_s, u"passphrase-stdin"_s};
+            u"generate"_s, u"passphrase-stdin"_s, u"reader-setting"_s};
 }
 
 int Runner::run(const QStringList &arguments)
@@ -440,6 +440,8 @@ int Runner::run(const QStringList &arguments)
         {u"spool"_s, tr("Spoolman spool ID.")},
         {u"mcu"_s, tr("Microcontroller ID, e.g. esp8266_d1mini; default: as the reader reports.")},
         {u"file"_s, tr("Firmware file instead of the shipped one.")},
+        {u"reader-setting"_s, tr("Reader chip, bus and pins before the command, e.g. "
+                                 "mfrc522,i2c,addr=40 (firmware 23 or newer).")},
     };
     QList<QCommandLineOption> valueOptions;
     for (const auto &[name, text] : valued)
@@ -569,6 +571,22 @@ Outcome Runner::connectReader()
     }
     // Identified and the subscription answered
     if (!waitUntil([this] { return m_conn.readerInfo().isValid() && !m_conn.isBusy(); },
+                   ConnectLimitMs))
+        return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage());
+    if (!m_values.contains(u"reader-setting"_s))
+        return {};
+    if (!m_conn.readerInfo().supports(proto::str(SP_CMD_CFG_SET)))
+        return notSupported(tr("This reader firmware takes no reader setting (firmware 23 or "
+                               "newer, not on 8-bit AVR boards)."));
+    const QJsonObject reply = send(tr("Reader setting"),
+                                   {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_CFG_SET)},
+                                    {proto::str(SP_KEY_NAME), proto::str(SP_CFG_READER)},
+                                    {proto::str(SP_KEY_VALUE), m_values.value(u"reader-setting"_s)}});
+    if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
+        return readerError(reply);
+    // The ping brings the reader found
+    m_conn.refreshIdentity();
+    if (!waitUntil([this] { return !m_conn.isBusy() && !m_conn.readerInfo().readers().isEmpty(); },
                    ConnectLimitMs))
         return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage());
     return {};

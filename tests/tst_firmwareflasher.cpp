@@ -33,6 +33,10 @@ private slots:
     void mcuForDevice_data();
     void mcuForDevice();
     void arduinoPins();
+    void i2cReaderPins_data();
+    void i2cReaderPins();
+    void readerSetting_data();
+    void readerSetting();
     void progressPercent_data();
     void progressPercent();
     void stepText_data();
@@ -349,6 +353,100 @@ void TestFirmwareFlasher::mcuForDevice()
     QFETCH(int, pid);
     QFETCH(QString, id);
     QCOMPARE(hw::mcuForDevice(reported, quint16(pid)), id);
+}
+
+void TestFirmwareFlasher::i2cReaderPins_data()
+{
+    QTest::addColumn<QString>("mcu");
+    QTest::addColumn<int>("sda");
+    QTest::addColumn<int>("scl");
+    QTest::addColumn<bool>("fixed");
+    // Wire defaults of the cores (pins_arduino.h)
+    QTest::newRow("ESP8266") << u"esp8266_d1mini"_s << 4 << 5 << false;
+    QTest::newRow("ESP32") << u"esp32"_s << 21 << 22 << false;
+    QTest::newRow("ESP32-C5") << u"esp32c5"_s << 0 << 1 << false;
+    QTest::newRow("ESP32-C6") << u"esp32c6"_s << 23 << 22 << false;
+    QTest::newRow("RP2350") << u"rp2350"_s << 4 << 5 << false;
+    QTest::newRow("Uno R4 WiFi: core pins only") << u"ra4m1_wifi"_s << 18 << 19 << true;
+    QTest::newRow("Uno: no I2C firmware") << u"avr"_s << -1 << -1 << true;
+    QTest::newRow("unknown chip") << u"z80"_s << -1 << -1 << true;
+}
+
+void TestFirmwareFlasher::i2cReaderPins()
+{
+    QFETCH(QString, mcu);
+    QFETCH(int, sda);
+    QFETCH(int, scl);
+    QFETCH(bool, fixed);
+    const QList<hw::PinRole> roles = hw::readerPins(mcu, u"rfid2"_s);
+    QCOMPARE(hw::readerPins(mcu, u"rfid2"_s, hw::BusI2c).size(), roles.size());
+    if (sda < 0) {
+        QVERIFY(roles.isEmpty());
+        QVERIFY(hw::readerPins(mcu, u"rc522"_s, hw::BusI2c).isEmpty());
+        return;
+    }
+    QCOMPARE(roles.size(), 2);
+    QCOMPARE(roles[0].role, u"SDA"_s);
+    QCOMPARE(roles[0].defaultGpio, sda);
+    QCOMPARE(roles[1].role, u"SCL"_s);
+    QCOMPARE(roles[1].defaultGpio, scl);
+    QCOMPARE(roles[0].fixed, fixed);
+    QCOMPARE(roles[1].fixed, fixed);
+    QVERIFY(hw::readerPins(mcu, u"rfid2"_s, hw::BusSpi).isEmpty()); // module is I2C only
+    // RC522 on I2C: same pins plus RST
+    const QList<hw::PinRole> rc = hw::readerPins(mcu, u"rc522"_s, hw::BusI2c);
+    QCOMPARE(rc.size(), 3);
+    QCOMPARE(rc[2].role, u"RST"_s);
+    QCOMPARE(rc[2].defaultGpio, hw::readerPins(mcu, u"rc522"_s, hw::BusSpi)[1].defaultGpio);
+}
+
+void TestFirmwareFlasher::readerSetting_data()
+{
+    QTest::addColumn<QString>("mcu");
+    QTest::addColumn<QString>("reader");
+    QTest::addColumn<int>("bus");
+    QTest::addColumn<int>("address");
+    QTest::addColumn<QStringList>("pins"); // role=gpio
+    QTest::addColumn<QString>("value");
+    const auto spi = int(hw::BusSpi), i2c = int(hw::BusI2c);
+    QTest::newRow("RC522 SPI") << u"esp8266_d1mini"_s << u"rc522"_s << spi << 0x28
+                               << QStringList{u"SDA / SS=15"_s, u"RST=0"_s}
+                               << u"mfrc522,spi,ss=15,rst=0"_s;
+    QTest::newRow("RC522 SPI, other pins") << u"rp2040"_s << u"rc522"_s << spi << 0x28
+                                           << QStringList{u"SDA / SS=5"_s, u"RST=-1"_s}
+                                           << u"mfrc522,spi,ss=5,rst=-1"_s;
+    QTest::newRow("RC522 I2C, core pins") << u"esp8266_d1mini"_s << u"rc522"_s << i2c << 0x29
+                                          << QStringList{u"SDA=4"_s, u"SCL=5"_s, u"RST=0"_s}
+                                          << u"mfrc522,i2c,addr=41,rst=0"_s;
+    QTest::newRow("RC522 I2C, moved") << u"esp32s3"_s << u"rc522"_s << i2c << 0x28
+                                      << QStringList{u"SDA=1"_s, u"SCL=2"_s, u"RST=4"_s}
+                                      << u"mfrc522,i2c,sda=1,scl=2,addr=40,rst=4"_s;
+    QTest::newRow("RFID2") << u"esp32s3"_s << u"rfid2"_s << i2c << 0x28
+                           << QStringList{u"SDA=8"_s, u"SCL=9"_s} << u"mfrc522,i2c,addr=40"_s;
+    QTest::newRow("RFID2, Uno R4") << u"ra4m1"_s << u"rfid2"_s << i2c << 0x28 << QStringList{}
+                                   << u"mfrc522,i2c,addr=40"_s;
+    QTest::newRow("RFID2 on SPI") << u"esp32s3"_s << u"rfid2"_s << spi << 0x28 << QStringList{}
+                                  << QString();
+    QTest::newRow("RFID2, Uno: no I2C") << u"avr"_s << u"rfid2"_s << i2c << 0x28 << QStringList{}
+                                        << QString();
+    QTest::newRow("PN532: no driver") << u"esp32s3"_s << u"pn532"_s << spi << 0x24 << QStringList{}
+                                      << QString();
+    QTest::newRow("USB reader") << u"esp32s3"_s << u"acr122u"_s << 0 << 0 << QStringList{}
+                                << QString();
+}
+
+void TestFirmwareFlasher::readerSetting()
+{
+    QFETCH(QString, mcu);
+    QFETCH(QString, reader);
+    QFETCH(int, bus);
+    QFETCH(int, address);
+    QFETCH(QStringList, pins);
+    QFETCH(QString, value);
+    QHash<QString, int> byRole;
+    for (const QString &p : pins)
+        byRole.insert(p.section(u'=', 0, 0), p.section(u'=', 1).toInt());
+    QCOMPARE(hw::readerSetting(mcu, reader, bus, address, byRole), value);
 }
 
 void TestFirmwareFlasher::arduinoPins()

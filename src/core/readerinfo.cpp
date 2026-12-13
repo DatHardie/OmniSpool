@@ -51,6 +51,7 @@ QList<ReaderInfo::Frontend> parseReaders(const QJsonValue &value, bool *present)
         f.version = o.value(proto::str(SP_KEY_VER)).toString();
         stringList(o.value(proto::str(SP_KEY_RF)), &f.rf);
         stringList(o.value(proto::str(SP_KEY_RAW)), &f.raw);
+        f.bus = o.value(proto::str(SP_KEY_BUS)).toString();
         readers.append(f);
     }
     return readers;

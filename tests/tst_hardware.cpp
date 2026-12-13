@@ -45,6 +45,7 @@ private slots:
     void firmwareProtocol4();
     void firmwareProtocol8();
     void firmwareProtocol9();
+    void firmwareProtocol10();
 
 private:
     bool open(ReaderConnection &conn);
@@ -131,7 +132,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 22);
+    QCOMPARE(ping.value(u"fw").toInt(), 23);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -629,6 +630,40 @@ void TestHardware::firmwareProtocol4()
     QCOMPARE(tagid::fromResponse(again).uid, id.uid);
     QCOMPARE(tagid::fromResponse(again).magic, id.magic);
     QCOMPARE(tagid::fromResponse(again).sak, id.sak);
+}
+
+// cfgget/cfgset; no tag needed, nothing written
+void TestHardware::firmwareProtocol10()
+{
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    const QJsonObject setting{{u"cmd"_s, u"cfgget"_s}, {u"name"_s, u"reader"_s}};
+    QJsonObject r = call(conn, setting);
+    QCOMPARE(status(r), u"ok"_s);
+    const QString found = r.value(u"value").toString();
+    QVERIFY2(found.startsWith(u"mfrc522,"_s), qPrintable(compact(r)));
+    const auto set = [&](const QString &value) {
+        return call(conn, {{u"cmd"_s, u"cfgset"_s}, {u"name"_s, u"reader"_s}, {u"value"_s, value}});
+    };
+    for (const QString &v : {u""_s, u"mfrc522"_s, u"mfrc522,spi,ss=99"_s, u"mfrc522,i2c,addr=200"_s,
+                             u"mfrc522,spi,x=1"_s, u"pn532,spi"_s}) {
+        r = set(v);
+        QVERIFY2(code(r) == proto::str(SP_ERR_INVALID_ARGUMENT), qPrintable(v + u' ' + compact(r)));
+    }
+    // A wrong SS: no chip, tag commands refused
+    r = set(u"mfrc522,spi,ss=4,rst=-1"_s);
+    QCOMPARE(code(r), proto::str(SP_ERR_NO_READER));
+    r = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 500}});
+    QCOMPARE(code(r), proto::str(SP_ERR_NO_READER));
+    r = call(conn, {{u"cmd"_s, u"ping"_s}});
+    QVERIFY(r.value(u"readers").toArray().isEmpty());
+    // Back to the chip found at boot
+    r = set(found);
+    QCOMPARE(status(r), u"ok"_s);
+    QCOMPARE(r.value(u"value").toString(), found);
+    r = call(conn, {{u"cmd"_s, u"ping"_s}});
+    QCOMPARE(r.value(u"readers").toArray().size(), 1);
+    QCOMPARE(set(u"auto"_s).value(u"value").toString(), found);
 }
 
 QTEST_MAIN(TestHardware)

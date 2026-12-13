@@ -26,6 +26,7 @@ private slots:
     void readerEntries();
     void hasRfChecksIndex();
     void rawAbilities();
+    void readerBus();
 
 private:
     static QJsonObject json(const char *text);
@@ -196,6 +197,17 @@ void TestReaderInfo::hasRfChecksIndex()
     QVERIFY(info.hasRf(proto::str(SP_RF_15693), 1));
     QVERIFY(!info.hasRf(proto::str(SP_RF_15693), 2));
     QVERIFY(!info.hasRf(proto::str(SP_RF_15693), -1));
+}
+
+// Protocol 10: optional, a string or nothing
+void TestReaderInfo::readerBus()
+{
+    const ReaderInfo info = ReaderInfo::fromMessage(json(
+        R"({"readers":[{"chip":"MFRC522","bus":"i2c"},{"chip":"MFRC522"},{"chip":"PN532","bus":3}]})"));
+    QCOMPARE(info.readers().size(), 3);
+    QCOMPARE(info.readers()[0].bus, u"i2c"_s);
+    QVERIFY(info.readers()[1].bus.isEmpty());
+    QVERIFY(info.readers()[2].bus.isEmpty());
 }
 
 void TestReaderInfo::rawAbilities()

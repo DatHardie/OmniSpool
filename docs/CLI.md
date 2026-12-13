@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 5: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 6: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
 (the read-only commands) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
@@ -30,8 +30,9 @@ to `tag analyse` for a magic card whose block 0 claims another type
 on a card set to SAK 00/ATQA 0044, `firmware flash`. Level 5 adds
 `firmware check` and `firmware flash` for the Arduino boards (`avr`,
 `atmega2560`, `atmega32u4`, `atmega4809`, `ra4m1`, `ra4m1_wifi`) and the
-error code `no_flash_tool`; not tested on hardware. Windows and macOS
-**not tested**.
+error code `no_flash_tool`; not tested on hardware. Level 6 adds
+`--reader-setting` and `bus` in `info` (firmware 23); tested with a
+simulated reader only. Windows and macOS **not tested**.
 
 ## Usage
 
@@ -64,6 +65,7 @@ omnispool-cli --json passwords export backup.json --passphrase-stdin
 | `--archived` | `spoolman spools`: include archived spools |
 | `--mcu <id>` | `firmware check`, `firmware flash`: microcontroller ID (e.g. `esp8266_d1mini`), when the reader does not report it |
 | `--file <path>` | `firmware flash`: this file instead of the shipped firmware |
+| `--reader-setting <value>` | Commands with a reader: send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, see PROTOCOL.md); needs firmware 23 or newer, not on 8-bit AVR boards (`not_supported`) |
 | `--generate` | `passwords add`: random password |
 | `--passphrase-stdin` | `passwords export`, `passwords import`: read the export password from stdin |
 | `-h`, `--help` | Help |
@@ -79,7 +81,7 @@ command does not use are ignored.
 | `version` | no | `app`, `cli`, `protocol` |
 | `capabilities` | no | `cli`, `commands`, `options`, `questions`, `exit_codes` |
 | `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
-| `info` | yes | `reader`: `device`, `firmware`, `protocol`, `mcu`, `max_line`, `commands`, `readers`, `encodings`, `events`, `options`; `update` (known chips only): `mcu_id`, `shipped_firmware`, `available` |
+| `info` | yes | `reader`: `device`, `firmware`, `protocol`, `mcu`, `max_line`, `commands`, `readers` (`chip`, `version`, `rf`, `raw`, `bus`), `encodings`, `events`, `options`; `update` (known chips only): `mcu_id`, `shipped_firmware`, `available` |
 | `tag info` | firmware 12+ | `uid`, `type`, `atqa`, `sak`, `chip`, `magic`, `magic_checked`, `modes`: `mode`, `possible`, `note` |
 | `tag analyse` | firmware 12+ | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b`, `access`), `sectors_open`, `block0_writable`; NTAG: `ntag`; magic MIFARE Classic tag whose block 0 claims another type (level 4, firmware 21): `type_mismatch` (`sak`, `atqa`) |
 | `tag scan` | yes | `uid`, `type`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `writable` (firmware 20: tries the Bambu keys derived from the UID first) |

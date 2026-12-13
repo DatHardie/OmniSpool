@@ -191,6 +191,7 @@ private slots:
     void bambuKeys_data();
     void bambuKeys();
     void info();
+    void readerSetting();
     void tagInfo();
     void tagInfoErrors();
     void tagScan();
@@ -562,6 +563,55 @@ void TestCli::info()
     QCOMPARE(r.exit, int(cli::Ok));
     QVERIFY(!r.json.value(u"result"_s).toObject().contains(u"update"_s));
     QVERIFY(run({u"info"_s}).out.startsWith(u"Reader OmniSpool-ESP8266, firmware v19"_s));
+}
+
+// Level 6: cfgset before the command
+void TestCli::readerSetting()
+{
+    const QStringList args{u"--json"_s, u"--reader-setting"_s, u"mfrc522,i2c,addr=40"_s, u"info"_s};
+    // Firmware 19: no cfgset
+    Run r = run(args);
+    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+    QVERIFY(!m_reader->commands.contains(u"cfgset"_s));
+
+    // Firmware 23 found no reader; cfgset finds it
+    QJsonObject fw23 = object(Fw19);
+    fw23.insert(u"fw"_s, 23);
+    fw23.insert(u"proto"_s, 10);
+    QJsonArray cmds = fw23.value(u"cmds"_s).toArray();
+    cmds << u"cfgget"_s << u"cfgset"_s;
+    fw23.insert(u"cmds"_s, cmds);
+    fw23.insert(u"readers"_s, QJsonArray());
+    delete m_reader;
+    m_reader = new Responder(m_device, fw23);
+    Responder *reader = m_reader;
+    reader->tag = [reader](const QJsonObject &cmd) -> QJsonObject {
+        if (cmd.value(u"cmd"_s).toString() != u"cfgset"_s)
+            return {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}};
+        reader->identity.insert(u"readers"_s,
+                                QJsonArray{QJsonObject{{u"chip"_s, u"MFRC522"_s},
+                                                       {u"rf"_s, QJsonArray{u"14a"_s}},
+                                                       {u"bus"_s, u"i2c"_s}}});
+        return {{u"status"_s, u"ok"_s}, {u"name"_s, u"reader"_s}, {u"value"_s, cmd.value(u"value"_s)}};
+    };
+    r = run(args);
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject cfgset = reader->sent.at(reader->commands.indexOf(u"cfgset"_s));
+    QCOMPARE(cfgset.value(u"name"_s).toString(), u"reader"_s);
+    QCOMPARE(cfgset.value(u"value"_s).toString(), u"mfrc522,i2c,addr=40"_s);
+    const QJsonArray readers = r.json.value(u"result"_s).toObject().value(u"reader"_s).toObject()
+                                   .value(u"readers"_s).toArray();
+    QCOMPARE(readers.size(), 1);
+    QCOMPARE(readers.first().toObject().value(u"bus"_s).toString(), u"i2c"_s);
+
+    // The firmware refuses: its code, no command
+    reader->tag = [](const QJsonObject &) -> QJsonObject {
+        return {{u"status"_s, u"error"_s}, {u"code"_s, u"no_reader"_s},
+                {u"message"_s, u"No reader chip answers with this setting"_s}};
+    };
+    reader->identity.insert(u"readers"_s, QJsonArray());
+    r = run(args);
+    verifyError(r, cli::Failed, u"no_reader"_s);
 }
 
 void TestCli::tagInfo()

@@ -1,0 +1,329 @@
+// Firmware reader drivers against chip models
+#include "fakerc522.h"
+
+#include <OsrMfrc522.h>
+
+#include <QTest>
+
+using fake::Bytes;
+
+class TestReaders : public QObject
+{
+    Q_OBJECT
+
+private:
+    fake::Rc522Bus m_bus;
+    std::unique_ptr<OsrMfrc522> m_rc;
+
+    std::shared_ptr<fake::Ntag> ntag215()
+    {
+        auto t = std::make_shared<fake::Ntag>(Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11);
+        m_bus.chip.setTag(t);
+        return t;
+    }
+    std::shared_ptr<fake::Mfc1k> mfc(bool gen2 = false)
+    {
+        auto t = std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, gen2);
+        m_bus.chip.setTag(t);
+        return t;
+    }
+    static const uint8_t *ffKey()
+    {
+        static const uint8_t k[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+        return k;
+    }
+
+private slots:
+    void init()
+    {
+        m_bus = fake::Rc522Bus();
+        m_rc = std::make_unique<OsrMfrc522>(&m_bus);
+    }
+
+    void crcA()
+    {
+        uint8_t c[2];
+        const uint8_t hlta[2] = {0x50, 0x00};
+        osrCrcA(hlta, 2, c);
+        QCOMPARE(c[0], uint8_t(0x57));
+        QCOMPARE(c[1], uint8_t(0xCD));
+        const uint8_t read0[2] = {0x30, 0x00};
+        osrCrcA(read0, 2, c);
+        QCOMPARE(c[0], uint8_t(0x02));
+        QCOMPARE(c[1], uint8_t(0xA8));
+        osrCrcA(nullptr, 0, c); // empty: the preset
+        QCOMPARE(c[0], uint8_t(0x63));
+        QCOMPARE(c[1], uint8_t(0x63));
+    }
+
+    void beginFindsTheChip()
+    {
+        QVERIFY(m_rc->begin());
+        QCOMPARE(m_rc->version(), uint8_t(0x92));
+        QVERIFY(m_rc->fieldIsOn());
+        QCOMPARE(m_rc->raw(), uint8_t(OSR_RAW_BITS | OSR_RAW_NOCRC));
+    }
+
+    void beginWithoutChip_data()
+    {
+        QTest::addColumn<int>("value");
+        QTest::newRow("bus reads FF") << 0xFF;
+        QTest::newRow("bus reads 00") << 0x00;
+        QTest::newRow("bus reads 92") << 0x92; // version only, no registers
+    }
+    void beginWithoutChip()
+    {
+        QFETCH(int, value);
+        m_bus.absent = true;
+        m_bus.absentValue = uint8_t(value);
+        QVERIFY(!m_rc->begin());
+    }
+
+    void noTag()
+    {
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(!m_rc->wakeup(t));
+    }
+
+    void wakeupFourByteUid()
+    {
+        mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QCOMPARE(t.uidLen, uint8_t(4));
+        QCOMPARE(Bytes(t.uid, t.uid + 4), (Bytes{0xDE, 0xAD, 0xBE, 0xEF}));
+        QCOMPARE(t.sak, uint8_t(0x08));
+        QCOMPARE(t.atqa[0], uint8_t(0x04));
+        QCOMPARE(t.atqa[1], uint8_t(0x00));
+    }
+
+    void wakeupSevenByteUid()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QCOMPARE(t.uidLen, uint8_t(7));
+        QCOMPARE(Bytes(t.uid, t.uid + 7), (Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}));
+        QCOMPARE(t.sak, uint8_t(0x00));
+        QCOMPARE(t.atqa[0], uint8_t(0x44));
+    }
+
+    void wakeupTenByteUid()
+    {
+        const Bytes uid{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        m_bus.chip.setTag(std::make_shared<fake::Tag14A>(uid, 0x0084, 0x20));
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QCOMPARE(t.uidLen, uint8_t(10));
+        QCOMPARE(Bytes(t.uid, t.uid + 10), uid);
+        QCOMPARE(t.sak, uint8_t(0x20));
+    }
+
+    void haltThenWakeup()
+    {
+        auto tag = ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        m_rc->halt();
+        QCOMPARE(tag->state, fake::Tag14A::Halt);
+        QVERIFY(m_rc->wakeup(t)); // WUPA wakes halted tags
+    }
+
+    void fieldOffLosesTheTag()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        m_rc->field(false);
+        QVERIFY(!m_rc->fieldIsOn());
+        OsrTag t{};
+        QVERIFY(!m_rc->wakeup(t));
+        m_rc->field(true);
+        QVERIFY(m_rc->fieldIsOn());
+        QVERIFY(m_rc->wakeup(t));
+    }
+
+    void ntagReadWrite()
+    {
+        auto tag = ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        uint8_t out[16];
+        QVERIFY(m_rc->read16(0, out));
+        QCOMPARE(out[0], uint8_t(0x04));
+        const uint8_t data[4] = {0x03, 0x10, 0xD1, 0x01};
+        QVERIFY(m_rc->ulWrite(4, data));
+        QVERIFY(m_rc->read16(4, out));
+        QCOMPARE(Bytes(out, out + 4), Bytes(data, data + 4));
+        QVERIFY(!m_rc->read16(0xF0, out)); // outside: NAK
+    }
+
+    void ntagWriteRefused()
+    {
+        auto tag = ntag215();
+        tag->pages[10] = 0x10; // page 4 locked
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        const uint8_t data[4] = {1, 2, 3, 4};
+        const uint8_t cmd[6] = {0xA2, 4, 1, 2, 3, 4};
+        QCOMPARE(m_rc->ack(cmd, 6), int8_t(0)); // NAK
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(!m_rc->ulWrite(4, data));
+    }
+
+    void ntagCommandsWithCrc()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        const uint8_t getVersion = 0x60;
+        uint8_t rx[16], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_rc->transceive(&getVersion, 1, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(n, uint8_t(8));
+        QCOMPARE(rx[6], uint8_t(0x11));
+        const uint8_t pwdAuth[5] = {0x1B, 1, 2, 3, 4}; // wrong password
+        n = sizeof(rx);
+        QCOMPARE(m_rc->transceive(pwdAuth, 5, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(n, uint8_t(1));
+        QCOMPARE(bits, uint8_t(4));
+        QCOMPARE(rx[0], uint8_t(0x00));
+    }
+
+    void badCrcInReply()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        m_bus.chip.corruptNext = true;
+        uint8_t out[16];
+        QVERIFY(!m_rc->read16(0, out));
+    }
+
+    void invalidTransceiveArguments()
+    {
+        QVERIFY(m_rc->begin());
+        uint8_t tx[70] = {}, rx[4], n = sizeof(rx), bits = 9;
+        QCOMPARE(m_rc->transceive(tx, 1, 7, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR); // bits with CRC
+        QCOMPARE(n, uint8_t(0));
+        n = sizeof(rx);
+        QCOMPARE(m_rc->transceive(tx, 63, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR); // too long
+    }
+
+    void replyLongerThanBuffer()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        const uint8_t read0[2] = {0x30, 0x00};
+        uint8_t rx[8], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_rc->transceive(read0, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+    }
+
+    void rawShortFrame()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        const uint8_t wupa = 0x52;
+        uint8_t rx[4], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_rc->transceive(&wupa, 1, 7, false, rx, &n, &bits, 100), OSR_OK);
+        QCOMPARE(n, uint8_t(2));
+        QCOMPARE(rx[0], uint8_t(0x44));
+        n = sizeof(rx);
+        QCOMPARE(m_rc->transceive(&wupa, 1, 7, false, rx, &n, &bits, 100), OSR_TIMEOUT); // tag is READY
+        QCOMPARE(n, uint8_t(0));
+    }
+
+    void timeoutWithoutInterrupt()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        m_bus.stuckIrq = true;
+        const uint32_t before = m_bus.now;
+        OsrTag t{};
+        QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_bus.now - before >= 36); // 25 ms timer plus margin
+    }
+
+    void classicReadWrite()
+    {
+        auto tag = mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_rc->mfcAuth(4, ffKey(), false, t));
+        QVERIFY(m_bus.chip.crypto());
+        uint8_t data[16];
+        for (int i = 0; i < 16; i++)
+            data[i] = uint8_t(i * 3);
+        QVERIFY(m_rc->mfcWrite(5, data));
+        uint8_t out[16];
+        QVERIFY(m_rc->read16(5, out));
+        QCOMPARE(Bytes(out, out + 16), Bytes(data, data + 16));
+        QVERIFY(!m_rc->read16(8, out)); // other sector
+        m_rc->mfcStop();
+        QVERIFY(!m_bus.chip.crypto());
+    }
+
+    void classicKeyB()
+    {
+        mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_rc->mfcAuth(63, ffKey(), true, t));
+    }
+
+    void classicWrongKey()
+    {
+        auto tag = mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        const uint8_t key[6] = {1, 2, 3, 4, 5, 6};
+        QVERIFY(!m_rc->mfcAuth(4, key, false, t));
+        QCOMPARE(tag->authFails, 1);
+        QVERIFY(!m_bus.chip.crypto());
+        m_rc->halt();
+        QVERIFY(m_rc->wakeup(t)); // the tag answers again
+        QVERIFY(m_rc->mfcAuth(4, ffKey(), false, t));
+    }
+
+    void classicWriteProbe_data()
+    {
+        QTest::addColumn<bool>("gen2");
+        QTest::addColumn<int>("answer");
+        QTest::newRow("gen 2: ACK") << true << 1;
+        QTest::newRow("original: NAK") << false << 0;
+    }
+    void classicWriteProbe()
+    {
+        QFETCH(bool, gen2);
+        QFETCH(int, answer);
+        mfc(gen2);
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_rc->mfcAuth(0, ffKey(), false, t));
+        const uint8_t halfWrite[2] = {0xA0, 0x00};
+        QCOMPARE(int(m_rc->ack(halfWrite, 2)), answer);
+    }
+
+    void noAnswerIsNoAck()
+    {
+        QVERIFY(m_rc->begin());
+        const uint8_t cmd[2] = {0xA0, 0x04};
+        QCOMPARE(m_rc->ack(cmd, 2), int8_t(-1));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestReaders)
+#include "tst_readers.moc"

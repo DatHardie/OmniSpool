@@ -22,6 +22,8 @@
 #include <QPushButton>
 #include <QSerialPortInfo>
 #include <QSettings>
+
+#include <utility>
 #include <QStandardItemModel>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -112,7 +114,17 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_pinsBox = new QGroupBox(tr("Reader wiring"), this);
     m_pinsBox->setObjectName(u"pinsBox"_s);
     auto *pinsRoot = new QVBoxLayout(m_pinsBox);
+    // Only modules that offer both buses
+    m_bus = new QComboBox(m_pinsBox);
+    m_bus->setObjectName(u"busCombo"_s);
+    m_bus->addItem(u"SPI"_s, hw::BusSpi);
+    m_bus->addItem(u"I\u00B2C"_s, hw::BusI2c);
+    m_i2cAddress = new QComboBox(m_pinsBox);
+    m_i2cAddress->setObjectName(u"i2cAddressCombo"_s);
+    // Rows 0 and 1; the pins follow
     m_pinsLayout = new QFormLayout;
+    m_pinsLayout->addRow(tr("Bus:"), m_bus);
+    m_pinsLayout->addRow(tr("I\u00B2C address:"), m_i2cAddress);
     pinsRoot->addLayout(m_pinsLayout);
     m_pinNote = new QLabel(m_pinsBox);
     m_pinNote->setObjectName(u"pinNote"_s);
@@ -154,6 +166,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     fillMcus();
     fillReaders();
     fillConnections();
+    syncBus();
     rebuildPins();
     refreshPorts();
 
@@ -182,7 +195,23 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         const bool pc = reader && reader->pcDevice;
         m_pinsBox->setVisible(!pc);
         updateControls();
+        syncBus();
         rebuildPins();
+        if (!m_syncingReader)
+            applyReaderSetting(true);
+    });
+    connect(m_bus, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue(u"reader/bus/%1"_s.arg(selectedReader()), m_bus->currentData());
+        m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
+        rebuildPins();
+        if (!m_syncingReader)
+            applyReaderSetting(true);
+    });
+    connect(m_i2cAddress, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue(u"reader/i2caddress/%1"_s.arg(selectedReader()),
+                             m_i2cAddress->currentData());
+        if (!m_syncingReader)
+            applyReaderSetting(true);
     });
     connect(m_transport, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/connection"_s, m_transport->currentData());
@@ -193,7 +222,21 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
             this, &ReaderPanel::onConnectionChanged);
     connect(m_connection, &ReaderConnection::messageReceived, this, &ReaderPanel::onMessage);
     connect(m_connection, &ReaderConnection::readerReady, this, &ReaderPanel::onReaderReady);
+    connect(m_connection, &ReaderConnection::actionFinished, this,
+            [this](const QString &id, const QJsonObject &reply) {
+                if (id != u"readerSetting"_s
+                    || reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
+                    return;
+                //: %1 = setting, e.g. mfrc522,spi,ss=15,rst=0
+                emit logMessage(tr("Reader setting sent: %1")
+                                    .arg(reply.value(proto::str(SP_KEY_VALUE)).toString()));
+                m_connection->refreshIdentity();
+            });
     connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
+    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
+        if (!busy && std::exchange(m_settingPending, false))
+            applyReaderSetting(true);
+    });
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
@@ -225,11 +268,21 @@ QString ReaderPanel::selectedReader() const
     return m_reader->currentData().toString();
 }
 
+int ReaderPanel::selectedBus() const
+{
+    const hw::Reader *reader = findReader(selectedReader());
+    if (!reader || !reader->buses)
+        return 0;
+    if (reader->buses != (hw::BusSpi | hw::BusI2c))
+        return reader->buses;
+    return m_bus->currentData().toInt();
+}
+
 int ReaderPanel::pinGpio(const QString &role) const
 {
     if (const QComboBox *combo = m_pinCombos.value(role))
         return combo->currentData().toInt();
-    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader())) {
+    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus())) {
         if (r.role == role)
             return r.defaultGpio;
     }
@@ -332,6 +385,31 @@ void ReaderPanel::fillReaders()
     selectItem(m_reader, QSettings().value(u"reader/device"_s));
 }
 
+// Bus and address fields for the chosen reader
+void ReaderPanel::syncBus()
+{
+    const hw::Reader *reader = findReader(selectedReader());
+    const bool both = reader && reader->buses == (hw::BusSpi | hw::BusI2c);
+    const QSignalBlocker busBlocker(m_bus);
+    const QSignalBlocker addressBlocker(m_i2cAddress);
+    if (both) {
+        const int saved = QSettings().value(u"reader/bus/%1"_s.arg(selectedReader()), hw::BusSpi).toInt();
+        m_bus->setCurrentIndex(qMax(0, m_bus->findData(saved)));
+    }
+    m_i2cAddress->clear();
+    for (int a : reader ? reader->i2cAddresses : QList<int>())
+        m_i2cAddress->addItem(u"0x%1"_s.arg(a, 2, 16, QLatin1Char('0')).toUpper().replace(u"0X"_s, u"0x"_s), a);
+    if (reader && !reader->i2cAddresses.isEmpty()) {
+        const int saved = QSettings()
+                              .value(u"reader/i2caddress/%1"_s.arg(selectedReader()),
+                                     reader->i2cAddresses.first())
+                              .toInt();
+        m_i2cAddress->setCurrentIndex(qMax(0, m_i2cAddress->findData(saved)));
+    }
+    m_pinsLayout->setRowVisible(m_bus, both);
+    m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
+}
+
 void ReaderPanel::fillConnections()
 {
     const hw::Mcu *mcu = findMcu(selectedMcu());
@@ -352,12 +430,12 @@ QString ReaderPanel::pinSettingsKey(const QString &role) const
 
 void ReaderPanel::rebuildPins()
 {
-    while (m_pinsLayout->rowCount() > 0)
-        m_pinsLayout->removeRow(0);
+    while (m_pinsLayout->rowCount() > BusRows)
+        m_pinsLayout->removeRow(BusRows);
     m_pinCombos.clear();
 
     const QString mcu = selectedMcu();
-    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader());
+    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader(), selectedBus());
     if (roles.isEmpty()) {
         auto *info = new QLabel(tr("The pin layout follows with firmware support "
                                    "for this combination."), m_pinsBox);
@@ -375,8 +453,10 @@ void ReaderPanel::rebuildPins()
     }
     for (const hw::PinRole &r : roles) {
         if (r.fixed) {
+            const bool i2c = r.role == u"SDA"_s || r.role == u"SCL"_s;
             //: %1 = board pin, e.g. "D5 (GPIO14)"
-            auto *label = new QLabel(tr("%1 (hardware SPI, fixed)")
+            auto *label = new QLabel((i2c ? tr("%1 (hardware I\u00B2C, fixed)")
+                                          : tr("%1 (hardware SPI, fixed)"))
                                          .arg(hw::pinLabel(mcu, r.defaultGpio)), m_pinsBox);
             m_pinsLayout->addRow(r.role + u':', label);
             continue;
@@ -396,6 +476,7 @@ void ReaderPanel::rebuildPins()
         connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, role] {
             savePin(role, combo->currentData().toInt());
             updatePinNote();
+            applyReaderSetting(true);
         });
         m_pinCombos.insert(r.role, combo);
         m_pinsLayout->addRow(r.role + u':', combo);
@@ -418,7 +499,7 @@ void ReaderPanel::savePin(const QString &role, int gpio)
 void ReaderPanel::updatePinNote()
 {
     const QString mcu = selectedMcu();
-    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader());
+    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader(), selectedBus());
     QStringList lines;
     QMap<int, QString> used;
     QStringList defaults;
@@ -440,8 +521,22 @@ void ReaderPanel::updatePinNote()
                              .arg(hw::pinLabel(mcu, gpio));
         }
     }
-    lines << tr("Pin changes take effect with the configurable firmware (planned). "
-                "The current firmware uses %1.").arg(defaults.join(u", "_s));
+    const bool i2c = selectedBus() == hw::BusI2c;
+    // RP2040 Table 280: SDA 4n with SCL 4n+1, or 4n+2 with 4n+3
+    const int sda = pinGpio(u"SDA"_s), scl = pinGpio(u"SCL"_s);
+    if (i2c && (mcu == u"rp2040"_s || mcu == u"rp2350"_s) && (sda % 2 != 0 || scl % 4 != sda % 4 + 1))
+        lines << tr("SDA and SCL must belong to the same I\u00B2C block: SDA on GPIO 0, 4, 8 "
+                    "\u2026 with SCL on GPIO 1, 5, 9 \u2026, or SDA on GPIO 2, 6, 10 \u2026 with "
+                    "SCL on GPIO 3, 7, 11 \u2026");
+    if (i2c && selectedReader() == u"rc522"_s)
+        lines << tr("The usual RC522 module is wired for SPI; I\u00B2C needs changes on the "
+                    "module.");
+    if (i2c && !roles.isEmpty())
+        lines << tr("Only firmware 23 or newer drives a reader on I\u00B2C; it gets these "
+                    "settings when the app connects.");
+    else if (!defaults.isEmpty())
+        lines << tr("Firmware 23 or newer gets these pins when the app connects; older "
+                    "firmware and 8-bit AVR boards use %1.").arg(defaults.join(u", "_s));
     m_pinNote->setText(lines.join(u'\n'));
 }
 
@@ -488,6 +583,7 @@ void ReaderPanel::onConnectionChanged(bool open)
     if (!open) {
         m_device->setText(tr("Device: -"));
         hideUpdate();
+        m_sentSetting.clear();
     }
     updateControls();
 }
@@ -552,7 +648,60 @@ void ReaderPanel::flashFirmware()
 void ReaderPanel::onReaderReady(const QJsonObject &message)
 {
     selectReportedMcu(message);
+    selectReportedReader();
+    applyReaderSetting(false);
     checkForUpdate(message);
+}
+
+// The sidebar follows the reported bus
+void ReaderPanel::selectReportedReader()
+{
+    const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
+    if (fronts.isEmpty() || fronts.first().chip != u"MFRC522"_s || fronts.first().bus.isEmpty())
+        return;
+    const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
+    const hw::Reader *current = findReader(selectedReader());
+    m_syncingReader = true;
+    if (!current || !(current->buses & bus) || hw::readerPins(selectedMcu(), current->id, bus).isEmpty()) {
+        const int idx = m_reader->findData(bus == hw::BusI2c ? u"rfid2"_s : u"rc522"_s);
+        if (idx >= 0) {
+            m_reader->setCurrentIndex(idx);
+            //: %1 = reader, e.g. RC522 (MFRC522)
+            emit logMessage(tr("Reader set to %1, as reported by the reader.")
+                                .arg(m_reader->itemText(idx)));
+        }
+    }
+    if (selectedBus() != bus && m_bus->findData(bus) >= 0) {
+        m_bus->setCurrentIndex(m_bus->findData(bus));
+        //: %1 = SPI or I2C
+        emit logMessage(tr("Bus set to %1, as reported by the reader.").arg(m_bus->currentText()));
+    }
+    m_syncingReader = false;
+}
+
+// cfgset if no reader chip was found or the choice changed
+void ReaderPanel::applyReaderSetting(bool changed)
+{
+    const ReaderInfo info = m_connection->readerInfo();
+    if (!m_connection->isOpen() || !info.isValid() || !info.supports(proto::str(SP_CMD_CFG_SET)))
+        return;
+    QHash<QString, int> pins;
+    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus()))
+        pins.insert(r.role, pinGpio(r.role));
+    const QString value = hw::readerSetting(selectedMcu(), selectedReader(), selectedBus(),
+                                            m_i2cAddress->currentData().toInt(), pins);
+    if (value.isEmpty() || value == m_sentSetting || (!changed && !info.readers().isEmpty()))
+        return;
+    if (m_connection->isBusy()) {
+        m_settingPending = true;
+        return;
+    }
+    m_sentSetting = value;
+    const QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_CFG_SET)},
+                              {proto::str(SP_KEY_NAME), proto::str(SP_CFG_READER)},
+                              {proto::str(SP_KEY_VALUE), value}};
+    if (!m_connection->startAction(u"readerSetting"_s, tr("Reader setting"), command))
+        m_sentSetting.clear();
 }
 
 // The sidebar follows the reported chip

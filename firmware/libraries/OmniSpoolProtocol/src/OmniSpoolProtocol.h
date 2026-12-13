@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 9
+#define SP_PROTOCOL_VERSION 10
 
 // Arduino: names stay in flash, not RAM
 #ifdef ARDUINO
@@ -95,14 +95,22 @@ static const char SP_KEY_BLOCK0[] SP_PROGMEM = "block0"; // mfcwrite: allow bloc
 // Protocol 9: mfcread/mfcwrite option
 static const char SP_KEY_ANYTYPE[] SP_PROGMEM = "anytype"; // skip the MIFARE Classic type check (magic tag with a wrong SAK)
 
+// Protocol 10: cfgget/cfgset, reader bus
+static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name
+static const char SP_KEY_VALUE[] SP_PROGMEM = "value"; // cfgget/cfgset: setting value
+static const char SP_KEY_BUS[] SP_PROGMEM   = "bus";   // readers entry: SP_BUS_*
+static const char SP_BUS_SPI[] SP_PROGMEM   = "spi";
+static const char SP_BUS_I2C[] SP_PROGMEM   = "i2c";
+static const char SP_CFG_READER[] SP_PROGMEM = "reader"; // setting: chip, bus, pins
+static const char SP_CFG_AUTO[] SP_PROGMEM   = "auto";   // reader value: find at default pins
+static const char SP_CHIP_MFRC522[] SP_PROGMEM = "mfrc522"; // reader value: chip
+
 // Reserved keys for planned commands (not implemented)
 static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // ISO 15693 request flags
 static const char SP_KEY_TAGS[] SP_PROGMEM    = "tags";    // inventory result list
 static const char SP_KEY_PRESENT[] SP_PROGMEM = "present"; // tag event: tag on reader
 static const char SP_KEY_BUTTON[] SP_PROGMEM  = "button";  // button event: button index
 static const char SP_KEY_PRESSED[] SP_PROGMEM = "pressed"; // button event: pressed or released
-static const char SP_KEY_NAME[] SP_PROGMEM    = "name";    // cfgget/cfgset: setting name
-static const char SP_KEY_VALUE[] SP_PROGMEM   = "value";   // cfgget/cfgset: setting value
 static const char SP_KEY_TEXT[] SP_PROGMEM    = "text";    // log event: diagnostic text
 
 // --- Werte fuer SP_KEY_MODE -----------------------------------------------
@@ -127,6 +135,8 @@ static const char SP_CMD_MFC_WRITE[] SP_PROGMEM = "mfcwrite"; // protocol 4: MIF
 static const char SP_CMD_RAW[] SP_PROGMEM      = "raw";      // protocol 4: ISO 14443-A raw frame
 static const char SP_CMD_FIELD[] SP_PROGMEM    = "field";    // protocol 4: RF field on or off
 static const char SP_CMD_MFC_WPROBE[] SP_PROGMEM = "mfcwprobe"; // protocol 5: WRITE probe, no data
+static const char SP_CMD_CFG_GET[] SP_PROGMEM  = "cfgget";   // protocol 10: read device setting
+static const char SP_CMD_CFG_SET[] SP_PROGMEM  = "cfgset";   // protocol 10: change device setting
 
 // Reserved commands (planned, not implemented)
 static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running command
@@ -135,8 +145,6 @@ static const char SP_CMD_T2_WRITE[] SP_PROGMEM = "t2write";  // Type 2: write pa
 static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: inventory
 static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: raw request
 static const char SP_CMD_SELFTEST[] SP_PROGMEM = "selftest"; // reader chip self-test
-static const char SP_CMD_CFG_GET[] SP_PROGMEM  = "cfgget";   // read device setting
-static const char SP_CMD_CFG_SET[] SP_PROGMEM  = "cfgset";   // store device setting
 
 // --- Statuswerte (Reader -> App) ------------------------------------------
 static const char SP_ST_READY[] SP_PROGMEM    = "ready";     // nach Boot
@@ -167,6 +175,7 @@ static const char SP_ERR_LOCKED[] SP_PROGMEM           = "locked";
 static const char SP_ERR_BUSY[] SP_PROGMEM             = "busy";
 static const char SP_ERR_CANCELLED[] SP_PROGMEM        = "cancelled";
 static const char SP_ERR_INTERNAL[] SP_PROGMEM         = "internal";
+static const char SP_ERR_NO_READER[] SP_PROGMEM        = "no_reader"; // protocol 10: no reader chip answers
 
 // --- Event names (SP_KEY_EVENT, protocol 3) -------------------------------
 static const char SP_EV_PROGRESS[] SP_PROGMEM = "progress"; // step of the running command

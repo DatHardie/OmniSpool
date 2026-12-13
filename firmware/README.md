@@ -9,6 +9,8 @@ firmware/
 ├── PROTOCOL.md                          Protocol specification (binding)
 ├── libraries/OmniSpoolProtocol/         Shared constants (SP_CMD_/SP_ST_/SP_KEY_)
 │   └── src/OmniSpoolProtocol.h
+├── libraries/OmniSpoolReaders/          Reader chip drivers, SPI and I2C buses
+│   └── src/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino
 ```
@@ -19,6 +21,11 @@ firmware/
   `#if` block at the top of the sketch.
 - Since firmware 22 the protocol names and the firmware's tables sit in
   flash (`PROGMEM`, `SP_PROGMEM` in the header).
+- Since firmware 23 the firmware has its own reader drivers
+  (`libraries/OmniSpoolReaders`, they also build on the PC for `tst_readers`).
+  At boot it looks for an MFRC522 at the board's SPI pins, then on I2C at
+  0x28; `cfgset` sets chip, bus and pins. 8-bit AVR boards: MFRC522 on SPI
+  only, no `cfgset` (flash full).
 
 ## Adding a new platform (checklist)
 
@@ -32,8 +39,8 @@ firmware/
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
    - Arduino (experimental, not tested on hardware): global RAM of
-     firmware 22 Uno/Nano 944 of 2048 bytes, Leonardo 907 of 2560 (114
-     bytes of flash left), Mega 944 of 8192, Nano Every 802 of 6144.
+     firmware 23 Uno/Nano 949 of 2048 bytes, Leonardo 912 of 2560 (254
+     bytes of flash left), Mega 949 of 8192, Nano Every 810 of 6144.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

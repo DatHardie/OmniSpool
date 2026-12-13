@@ -4,7 +4,7 @@
 <context>
     <name>Cli</name>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="520"/>
+        <location filename="../src/cli/cli.cpp" line="522"/>
         <source>%1 needs %n argument(s).</source>
         <translation type="unfinished">
             <numerusform></numerusform>

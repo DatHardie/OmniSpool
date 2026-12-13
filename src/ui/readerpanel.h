@@ -29,6 +29,7 @@ public:
 
     QString selectedMcu() const;
     QString selectedReader() const;
+    int selectedBus() const; // hw::ReaderBus
     int pinGpio(const QString &role) const;
     QString pinNote() const;
 
@@ -45,8 +46,11 @@ private:
     void fillMcus();
     void syncVendor();
     void selectReportedMcu(const QJsonObject &message);
+    void selectReportedReader();
+    void applyReaderSetting(bool changed);
     void fillConnections();
     void fillReaders();
+    void syncBus();
     void rebuildPins();
     void fitWidth();
     void updatePinNote();
@@ -71,6 +75,9 @@ private:
     QComboBox *m_port;
     QPushButton *m_refreshPorts;
     QComboBox *m_reader;
+    QComboBox *m_bus;
+    QComboBox *m_i2cAddress;
+    static constexpr int BusRows = 2; // bus and address, before the pins
     QGroupBox *m_pinsBox;
     QFormLayout *m_pinsLayout;
     QMap<QString, QComboBox *> m_pinCombos;
@@ -85,6 +92,9 @@ private:
     QPointer<QMessageBox> m_updateBox; // open "update needed" question
     FirmwareUpdate *m_firmware;
     FirmwareFlasher *m_flasher; // owned by m_firmware
+    QString m_sentSetting;      // last cfgset value this connection
+    bool m_syncingReader = false;
+    bool m_settingPending = false; // changed while the reader was busy
 };
 
 #endif // READERPANEL_H

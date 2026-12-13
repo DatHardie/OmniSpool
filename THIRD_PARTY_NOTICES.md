@@ -18,7 +18,6 @@ components and data.
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
 | [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.3.1 (in arduino-pico) | reader firmware binary (RP2040, RP2350) | BSD-3-Clause |
 | [TinyUSB](https://github.com/hathach/tinyusb) 0.18.0 (in the Pico SDK) | reader firmware binary (RP2040, RP2350), USB port | MIT |
-| [MFRC522 / rfid](https://github.com/miguelbalboa/rfid) | reader firmware binary | Unlicense |
 | [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
 | [avrdude](https://github.com/avrdudes/avrdude) 8.3 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
 | [dfu-util](https://dfu-util.sourceforge.net/) 0.11, build [arduino/dfu-util](https://github.com/arduino/dfu-util) v0.11-arduino6 with [libusb](https://github.com/libusb/libusb) 1.0.30 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later; libusb LGPL-2.1-or-later |
@@ -211,11 +210,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
-
-## MFRC522 (miguelbalboa/rfid)
-
-Released into the public domain under The Unlicense.
-Source: https://github.com/miguelbalboa/rfid
 
 ## esptool
 

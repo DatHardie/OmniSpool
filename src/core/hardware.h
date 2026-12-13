@@ -1,6 +1,7 @@
 #ifndef HARDWARE_H
 #define HARDWARE_H
 
+#include <QHash>
 #include <QList>
 #include <QString>
 
@@ -26,12 +27,17 @@ struct Mcu
     bool experimental = false; // auf Hardware nicht getestet
 };
 
+// Buses of a reader module (flags)
+enum ReaderBus { BusSpi = 1, BusI2c = 2 };
+
 struct Reader
 {
     QString id;
     QString name;
     bool supported;
     bool pcDevice;   // direkt am PC, ohne Controller
+    int buses = BusSpi;
+    QList<int> i2cAddresses = {}; // choices, first is the default
 };
 
 struct BoardPin
@@ -52,8 +58,12 @@ const QList<Vendor> &vendors();
 const QList<Mcu> &mcus();
 const QList<Reader> &readers();
 QList<BoardPin> boardPins(const QString &mcuId);
-QList<PinRole> readerPins(const QString &mcuId, const QString &readerId);
+// bus 0: the reader's first bus
+QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus = 0);
 QString pinLabel(const QString &mcuId, int gpio);
+// cfgset value; pins by role; empty if none
+QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
+                      const QHash<QString, int> &pins);
 // "mcu" of ready/ping; USB product ID tells Uno R4 boards apart
 QString mcuForDevice(const QString &reported, quint16 usbProductId = 0);
 

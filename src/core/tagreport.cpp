@@ -259,7 +259,8 @@ QJsonObject readerJson(const ReaderInfo &info)
         readers.append(QJsonObject{{u"chip"_s, f.chip},
                                    {u"version"_s, f.version},
                                    {u"rf"_s, strings(f.rf)},
-                                   {u"raw"_s, strings(f.raw)}});
+                                   {u"raw"_s, strings(f.raw)},
+                                   {u"bus"_s, f.bus}});
     }
     return {{u"device"_s, info.device()},
             {u"firmware"_s, info.firmware()},

@@ -18,6 +18,7 @@ public:
         QString version;
         QStringList rf;
         QStringList raw; // protocol 4: SP_RAW_*
+        QString bus;     // protocol 10: SP_BUS_*, empty if not sent
     };
 
     // Line limit of protocol 1 and 2 firmware

@@ -97,7 +97,10 @@ block by block firmware 17 (protocol 6).
 ## Hardware
 
 Working today: **ESP8266** with an **RC522
-(MFRC522, SPI)** module, connected over USB. The same firmware is built for
+(MFRC522, SPI)** module, connected over USB. From firmware 23 the reader
+may also sit on I²C (M5Stack RFID2 with WS1850S, or an RC522 changed for
+I²C); for readers that offer both, the sidebar chooses the bus, and the app
+sends the chosen pins and I²C address (not tested on hardware). The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico) and [Arduino boards](#arduino-boards);
 support there is **experimental**, not tested on hardware yet. The sidebar picks the
@@ -273,11 +276,10 @@ by automated tests with a folder in place of the drive; **not tested** on
 hardware.
 
 **With [arduino-cli](https://arduino.github.io/arduino-cli/)** (tested with
-ESP8266 core 3.1.2, MFRC522 1.4.12):
+ESP8266 core 3.1.2):
 
 ```bash
 arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
-arduino-cli lib install MFRC522
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/OmniSpool
 ```
 
@@ -728,7 +730,7 @@ For **Flash firmware** CMake prepares two more things next to the program
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
 | `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | Downloads avrdude 8.3, dfu-util 0.11-arduino6 and bossac 1.9.1-arduino7 release binaries, checks their SHA-256, adds their licenses and copies them to `avrdude/`, `dfu-util/` and `bossac/`. Without a binary for the platform (avrdude: no macOS arm64), the program uses the tool from `PATH`. |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` (with the MFRC522 library) is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR `.hex`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR `.hex`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
 Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
@@ -769,10 +771,11 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 22. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 23. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
-  `block0`), `mfcwprobe`, `raw` and `field`, switches the field and
+  `block0`), `mfcwprobe`, `raw` and `field`, the reader setting (`cfgget`,
+  `cfgset`, wrong pins and back), switches the field and
   identifies the tag on the reader twice with `select` (nothing is
   written). The NTAG tests need a free NTAG215/216 on the reader for about
   a minute. They write OpenSpool data,

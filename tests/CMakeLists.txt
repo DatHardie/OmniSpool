@@ -31,6 +31,11 @@ omnispool_add_test(tst_tagidentity)
 omnispool_add_test(tst_hardware)
 omnispool_add_test(tst_mainwindow)
 omnispool_add_test(tst_firmwareflasher)
+# Firmware reader drivers against chip models
+set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
+omnispool_add_test(tst_readers)
+target_sources(tst_readers PRIVATE fakerc522.h ${_osr}/OsrReader.cpp ${_osr}/OsrMfrc522.cpp)
+target_include_directories(tst_readers PRIVATE ${_osr})
 
 # Stand-in for esptool, never touches a port
 add_executable(fake_esptool fake_esptool.cpp)
