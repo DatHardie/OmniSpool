@@ -408,7 +408,10 @@ void ReaderPanel::syncBus()
     const QSignalBlocker busBlocker(m_bus);
     const QSignalBlocker addressBlocker(m_i2cAddress);
     if (both) {
-        const int saved = QSettings().value(u"reader/bus/%1"_s.arg(selectedReader()), hw::BusSpi).toInt();
+        const int saved = QSettings()
+                              .value(u"reader/bus/%1"_s.arg(selectedReader()),
+                                     reader->preferI2c ? hw::BusI2c : hw::BusSpi)
+                              .toInt();
         m_bus->setCurrentIndex(qMax(0, m_bus->findData(saved)));
     }
     m_i2cAddress->clear();
@@ -625,6 +628,29 @@ void ReaderPanel::updatePinNote()
         lines << tr("The PN5180 needs reader firmware 27 or newer and is not tested on "
                     "hardware yet; magic card functions stay off.");
     }
+    // Elechouse module schematics; UM10936, UM11495
+    const bool pn7150 = selectedReader() == u"pn7150"_s, pn7160 = selectedReader() == u"pn7160"_s;
+    if ((pn7150 || pn7160) && !roles.isEmpty()) {
+        lines << tr("IRQ and VEN must both be connected: the modules have no pull resistor on "
+                    "VEN, and the chip is read only when IRQ is high.");
+        if (pn7150)
+            lines << tr("PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V; the I\u00B2C pull-ups are on "
+                        "the module.");
+        else
+            lines << tr("PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before "
+                        "5 V on VANT check that VDD and VANT are not connected (the schematic "
+                        "shows a 0 \u03A9 bridge R25).");
+        if (pn7160 && i2c)
+            lines << tr("The PN7160 module has no I\u00B2C pull-ups: 2.2 k\u03A9 from SDA and "
+                        "SCL to 3.3 V.");
+        if (pn7160)
+            lines << tr("OmniSpool never changes the chip's stored settings; its RF supply "
+                        "setting must fit the VANT voltage.");
+        //: %1 = reader chip, PN7150 or PN7160
+        lines << tr("The %1 needs reader firmware 28 or newer and is not tested on hardware "
+                    "yet; this chip cannot send the frames for magic card functions.")
+                     .arg(pn7150 ? u"PN7150"_s : u"PN7160"_s);
+    }
     m_pinNote->setText(lines.join(u'\n'));
 }
 
@@ -756,6 +782,10 @@ void ReaderPanel::selectReportedReader()
         wanted = u"clrc663"_s;
     else if (chip == u"PN5180"_s)
         wanted = u"pn5180"_s;
+    else if (chip == u"PN7150"_s)
+        wanted = u"pn7150"_s;
+    else if (chip == u"PN7160"_s || chip == u"PN7161"_s)
+        wanted = u"pn7160"_s;
     else if (chip != u"MFRC522"_s)
         return;
     const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
@@ -801,7 +831,9 @@ void ReaderPanel::applyReaderSetting(bool changed)
     struct Needs { const char16_t *id, *chip; int protocol, firmware; };
     static const Needs needs[] = {{u"pn532", u"PN532", 11, 25},
                                   {u"clrc663", u"CLRC663", 12, 26},
-                                  {u"pn5180", u"PN5180", 13, 27}};
+                                  {u"pn5180", u"PN5180", 13, 27},
+                                  {u"pn7150", u"PN7150", 14, 28},
+                                  {u"pn7160", u"PN7160", 14, 28}};
     for (const Needs &n : needs) {
         if (selectedReader() == QStringView(n.id) && info.protocol() < n.protocol) {
             m_sentSetting = value; // said once per connection

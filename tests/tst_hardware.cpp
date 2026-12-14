@@ -132,7 +132,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 27);
+    QCOMPARE(ping.value(u"fw").toInt(), 28);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -650,7 +650,10 @@ void TestHardware::firmwareProtocol10()
                              u"pn532,i2c,addr=40"_s, u"clrc663,i2c,addr=44"_s,
                              u"clrc663,spi,ss=99"_s, u"pn5180,spi"_s, u"pn5180,spi,busy=99"_s,
                              u"pn5180,spi,busy=15"_s, u"pn5180,i2c,busy=16"_s,
-                             u"mfrc522,spi,busy=16"_s, u"pn7150,i2c"_s}) {
+                             u"mfrc522,spi,busy=16"_s, u"pn7150,i2c"_s, u"pn7150,i2c,irq=16"_s,
+                             u"pn7150,spi,irq=16,rst=2"_s, u"pn7160,i2c,addr=44,irq=16,rst=2"_s,
+                             u"pn7160,spi,irq=15,rst=2"_s, u"pn7160,i2c,irq=16,rst=16"_s,
+                             u"mfrc522,spi,irq=16"_s, u"st25r3916,spi"_s}) {
         r = set(v);
         QVERIFY2(code(r) == proto::str(SP_ERR_INVALID_ARGUMENT), qPrintable(v + u' ' + compact(r)));
     }
@@ -661,8 +664,9 @@ void TestHardware::firmwareProtocol10()
     QCOMPARE(code(r), proto::str(SP_ERR_NO_READER));
     r = call(conn, {{u"cmd"_s, u"ping"_s}});
     QVERIFY(r.value(u"readers").toArray().isEmpty());
-    // Protocol 11-13: no PN532, CLRC663, PN5180 here
-    for (const QString &v : {u"pn5180,spi,busy=16,rst=0"_s, u"clrc663,spi"_s, u"clrc663,i2c"_s,
+    // Protocol 11-14: none of the other chips here
+    for (const QString &v : {u"pn7150,i2c,irq=16,rst=2"_s, u"pn7160,spi,ss=15,irq=16,rst=2"_s,
+                             u"pn5180,spi,busy=16,rst=0"_s, u"clrc663,spi"_s, u"clrc663,i2c"_s,
                              u"pn532,spi"_s, u"pn532,i2c"_s}) {
         r = set(v);
         QVERIFY2(code(r) == proto::str(SP_ERR_NO_READER), qPrintable(v + u' ' + compact(r)));

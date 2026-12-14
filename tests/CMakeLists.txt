@@ -49,6 +49,9 @@ target_include_directories(tst_clrc663 PRIVATE ${_osr})
 omnispool_add_test(tst_pn5180)
 target_sources(tst_pn5180 PRIVATE fakerc522.h fakepn5180.h ${_osr}/OsrReader.cpp ${_osr}/OsrPn5180.cpp)
 target_include_directories(tst_pn5180 PRIVATE ${_osr})
+omnispool_add_test(tst_pn71xx)
+target_sources(tst_pn71xx PRIVATE fakerc522.h fakepn71xx.h ${_osr}/OsrReader.cpp ${_osr}/OsrPn71xx.cpp)
+target_include_directories(tst_pn71xx PRIVATE ${_osr})
 
 # Stand-in for esptool, never touches a port
 add_executable(fake_esptool fake_esptool.cpp)

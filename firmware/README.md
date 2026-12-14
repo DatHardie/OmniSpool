@@ -46,6 +46,21 @@ firmware/
   anything and never sends WRITE_EEPROM or UPDATE_RF_CONFIG. No `raw`
   abilities yet. Tested with a chip model in `tst_pn5180`; **not tested**
   on hardware. Not built on 8-bit AVR.
+- Since firmware 28 also the NCI chips PN7150, PN7160 and PN7161
+  (`OsrPn71xx`, `OsrPn71xxBus.h`; I²C at 0x28–0x2B, PN7160B/PN7161B on
+  SPI; IRQ and VEN): only through `cfgset`. One driver for NCI 1.0 and
+  2.0. It resets with "keep configuration", sends no CORE_SET_CONFIG
+  (EEPROM, 300 000 cycles) and reads the discovery period instead. No
+  `raw` abilities for good: the chip adds parity and CRC_A. PN7150 after
+  UM10936 Rev. 1.8 and NCI 1.0. PN7160: UM11495 Rev. 1.8 gives no NCI 2.0
+  message formats; three details are taken from the behaviour of the
+  Electronic Cats PN7150 library 3.1.1 (MIT) and Happy-Hare, no code
+  copied: CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`,
+  `pn7160_driver.py:33`), the offsets in RF_INTF_ACTIVATED_NTF as in NCI
+  1.0 (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`), status
+  0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Tested with
+  an NCI model in `tst_pn71xx`; **not tested** on hardware. Not built on
+  8-bit AVR.
 
 ## Adding a new platform (checklist)
 
@@ -68,11 +83,11 @@ firmware/
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
      port and sends only with DTR; the Due listens on the Programming Port
      (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
-     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 27 flash
-     use: SAMD21 44484–48516 bytes (XIAO 68540), SAMD51 48568–48940, Due
-     56892, Black Pill 67584/67828, Feather nRF52840 105800, XIAO nRF52840
-     96852; RAM where the core reports it: MKR WiFi 1010 4752, Nano 33 IoT
-     5324, Black Pill 5892, nRF52840 8384–9688 bytes.
+     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 28 flash
+     use: SAMD21 48568–52556 bytes (XIAO 72612), SAMD51 52512–52900, Due
+     61116, Black Pill 71628/71872, Feather nRF52840 111472, XIAO nRF52840
+     102524; RAM where the core reports it: MKR WiFi 1010 4816, Nano 33 IoT
+     5388, Black Pill 5956, nRF52840 8448–9752 bytes.
    - Toolhead boards (experimental, not tested on hardware): one image per
      board from the core's generic chip entry; `cmake/firmware.cmake` adds
      the board define as `FQBN+OMNISPOOL_BOARD_<name>`
@@ -82,9 +97,9 @@ firmware/
      other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
      gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
      indices of the core variant. `tst_firmwareflasher` checks the blocks
-     against `makerBoards()`. Firmware 27 flash use: G0B1 76808–77040 bytes
-     of 131072, G431 74900, H723 84516, RP2040 91348–92300; RAM G0B1 5544,
-     G431 5540, H723 8412, RP2040 10296 bytes.
+     against `makerBoards()`. Firmware 28 flash use: G0B1 80848–81156 bytes
+     of 131072, G431 78896, H723 88572, RP2040 95428–96412; RAM G0B1 5608,
+     G431 5604, H723 8476, RP2040 10360 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

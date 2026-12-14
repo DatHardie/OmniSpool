@@ -103,7 +103,8 @@ I²C); for readers that offer both, the sidebar chooses the bus, and the app
 sends the chosen pins and I²C address (not tested on hardware). From
 firmware 25 a [PN532](#pn532), from firmware 26 a [CLRC663](#clrc663)
 module works on SPI or I²C, from firmware 27 a [PN5180](#pn5180) on SPI,
-all listed as *(experimental)*. The same firmware is built for
+from firmware 28 a [PN7150 or PN7160](#pn7150-and-pn7160) on I²C (PN7160
+also SPI), all listed as *(experimental)*. The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
 [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
@@ -115,7 +116,7 @@ Nano Every, the SAMD boards and the Due: Microchip; Uno R4: Renesas;
 nRF52840: Nordic Semiconductor; Black Pill and STM32 toolhead boards:
 STMicroelectronics; RP2040 toolhead boards: Raspberry Pi). The search
 field above them finds a board or chip across all makers, e.g. *Uno*,
-*Pico*, *XIAO* or *D1 mini*. The readers PN7150, ACR122U,
+*Pico*, *XIAO* or *D1 mini*. The readers ACR122U,
 Proxmark3 Easy and Chameleon Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
@@ -169,6 +170,29 @@ sidebar names the board's 5 V pin where it differs from the connector
 (FYSETC H36 V1.3: P3-1) and what a board needs first (Nano 33 IoT:
 solder bridge SJ1; MKR WiFi 1010: measure pin 5V, its documents
 disagree). Magic card functions stay off as for the PN532.
+
+### PN7150 and PN7160
+
+**Experimental**, firmware 28 or newer, not on 8-bit AVR boards; tested
+with a model of the chips only, **not tested** on hardware. Both speak
+NCI: PN7150 on I²C, PN7160 and PN7161 on I²C or SPI (two chip variants),
+I²C address 0x28–0x2B. Two more lines are required: IRQ and VEN (the
+Elechouse modules have no pull resistor on VEN); the app proposes pins,
+and the firmware only uses these chips when the app or `--reader-setting`
+names them. The firmware never changes the chip's stored configuration
+(its EEPROM allows 300 000 writes), so on a PN7160 module the stored RF
+supply setting must fit the VANT voltage. Elechouse PN7160 module: VDD
+3.3 V, VANT 3.3 V or 5 V, no I²C pull-ups on the module; its schematic
+shows a 0 Ω bridge R25 between VDD and VANT, so check that the two are
+not connected before applying 5 V. These chips add parity and CRC
+themselves: magic card functions are not possible with them.
+
+PN7150: after NXP UM10936 and NCI 1.0. PN7160: NXP UM11495 names no NCI
+2.0 message formats; three details follow the Electronic Cats PN7150
+library 3.1.1 and are not checked against the NCI 2.0 specification: the
+CORE_INIT command (`Electroniccats_PN7150.cpp:222`), the layout of the activation
+notification (`Electroniccats_PN7150.cpp:1308-1317`) and status 0x14 after a 4-bit
+ACK (`ISO14443-3A_write_block.ino:50`).
 
 ### ESP32 family
 

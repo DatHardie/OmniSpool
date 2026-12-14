@@ -199,6 +199,17 @@ covered by automated tests against a simulated reader or server only.
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **PN7150, PN7160, PN7161** (firmware 28, protocol 14, experimental):
+  one NCI driver for I²C and, for the PN7160, SPI, with IRQ and VEN; used
+  only when the reader setting names the chip. It sends no configuration
+  writes and no raw frames, so magic card functions stay unavailable with
+  these chips. PN7160: three NCI 2.0 details follow the Electronic Cats
+  PN7150 library 3.1.1 (README); to be checked against the NCI 2.0
+  specification or by logging on a module. Tested with an NCI model in
+  `tst_pn71xx`; **not tested** on hardware. MFRC522 on the NodeMCU with
+  firmware 28 as before (2026-12-14: `tst_hardware` 8 passed, 3 skipped
+  without NTAG; OpenSpool and Bambu clone, also without a reset in
+  between; reader settings with `pn7150` and `pn7160`).
 - **PN5180** (firmware 27, protocol 13, experimental): own driver for SPI
   with BUSY and RST; used only when the app's reader setting names it, the
   app proposes a free BUSY pin per board and shows the 5 V and 3.3 V
@@ -382,8 +393,8 @@ build tests:
   LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
-- Readers with OmniSpool firmware: PN7150 (NFC-V for
-  OpenPrintTag); further candidates PN7160 and ST25R3916
+- Readers with OmniSpool firmware: NFC-V (ISO 15693, for OpenPrintTag)
+  on the CLRC663, PN5180, PN7150 and PN7160; further candidate ST25R3916
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U
   (PC/SC), Proxmark3 Easy and Chameleon Ultra (their own firmware and

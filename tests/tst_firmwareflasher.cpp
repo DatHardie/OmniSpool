@@ -49,6 +49,7 @@ private slots:
     void pinsWithoutReset_data();
     void pinsWithoutReset();
     void pn5180BusyPin();
+    void pn71xxPins();
     void readerSetting_data();
     void readerSetting();
     void progressPercent_data();
@@ -547,6 +548,64 @@ void TestFirmwareFlasher::pn5180BusyPin()
     QVERIFY(hw::readerPins(u"rp2040_mks_thr"_s, u"pn5180"_s).isEmpty()); // no pin left for BUSY
 }
 
+// IRQ: a free pin; VEN: the reset pin or a free one
+void TestFirmwareFlasher::pn71xxPins()
+{
+    int i2cBoards = 0, spiBoards = 0;
+    const auto check = [](const QString &mcu, const QList<hw::PinRole> &roles, const QStringList &names) {
+        QStringList got;
+        QList<int> pins;
+        int irq = -1;
+        for (const hw::PinRole &r : roles) {
+            got << r.role;
+            if (pins.contains(r.defaultGpio) || r.defaultGpio < 0)
+                return u"%1: pin of %2"_s.arg(mcu, r.role);
+            pins << r.defaultGpio;
+            if (r.role == u"IRQ"_s)
+                irq = r.defaultGpio;
+        }
+        if (got != names)
+            return u"%1: %2"_s.arg(mcu, got.join(u' '));
+        for (const hw::BoardPin &p : hw::boardPins(mcu)) {
+            if (p.gpio == irq && p.strap)
+                return u"%1: IRQ on a boot pin"_s.arg(mcu);
+        }
+        return QString();
+    };
+    for (const hw::Mcu &m : hw::mcus()) {
+        QVERIFY2(hw::readerPins(m.id, u"pn7150"_s, hw::BusSpi).isEmpty(), qPrintable(m.id)); // I2C only
+        const QList<hw::PinRole> i2c = hw::readerPins(m.id, u"pn7150"_s, hw::BusI2c);
+        const QList<hw::PinRole> spi = hw::readerPins(m.id, u"pn7160"_s, hw::BusSpi);
+        if (!i2c.isEmpty()) {
+            ++i2cBoards;
+            const QString e = check(m.id, i2c, {u"SDA"_s, u"SCL"_s, u"IRQ"_s, u"VEN"_s});
+            QVERIFY2(e.isEmpty(), qPrintable(e));
+            // Same pins for the PN7160; I2C is its first bus
+            QCOMPARE(hw::readerPins(m.id, u"pn7160"_s).size(), 4);
+            QCOMPARE(hw::readerPins(m.id, u"pn7160"_s)[0].role, u"SDA"_s);
+        }
+        if (!spi.isEmpty()) {
+            ++spiBoards;
+            const QString e = check(m.id, spi, {u"SDA / SS"_s, u"IRQ"_s, u"VEN"_s, u"SCK"_s, u"MOSI"_s,
+                                                u"MISO"_s});
+            QVERIFY2(e.isEmpty(), qPrintable(e));
+        }
+    }
+    QVERIFY(i2cBoards > 25);
+    QVERIFY(spiBoards > 25);
+    const QList<hw::PinRole> d1 = hw::readerPins(u"esp8266_d1mini"_s, u"pn7150"_s);
+    QCOMPARE(d1[2].defaultGpio, 16); // IRQ on D0
+    QCOMPARE(d1[3].defaultGpio, 0);  // VEN on D3, the reset pin
+    // 8-bit AVR: MFRC522 only; I2C-only toolhead connector: no pin left
+    QVERIFY(hw::readerPins(u"avr"_s, u"pn7150"_s, hw::BusI2c).isEmpty());
+    QVERIFY(hw::readerPins(u"stm32g0b1_btt_ebb36_gen2"_s, u"pn7160"_s, hw::BusI2c).isEmpty());
+    // MKS THR: the reset pad is SDA, VEN takes another pad
+    const QList<hw::PinRole> thr = hw::readerPins(u"rp2040_mks_thr"_s, u"pn7150"_s);
+    QCOMPARE(thr[0].defaultGpio, 22);
+    QCOMPARE(thr[2].defaultGpio, 16);
+    QCOMPARE(thr[3].defaultGpio, 17);
+}
+
 void TestFirmwareFlasher::readerSetting_data()
 {
     QTest::addColumn<QString>("mcu");
@@ -607,6 +666,25 @@ void TestFirmwareFlasher::readerSetting_data()
                                         << QString();
     QTest::newRow("PN5180 on I2C") << u"esp32s3"_s << u"pn5180"_s << i2c << 0
                                    << QStringList{u"SDA=8"_s, u"SCL=9"_s} << QString();
+    QTest::newRow("PN7150") << u"esp8266_d1mini"_s << u"pn7150"_s << i2c << 0x28
+                            << QStringList{u"SDA=4"_s, u"SCL=5"_s, u"IRQ=16"_s, u"VEN=0"_s}
+                            << u"pn7150,i2c,addr=40,irq=16,rst=0"_s;
+    QTest::newRow("PN7160 I2C, moved") << u"esp32s3"_s << u"pn7160"_s << i2c << 0x29
+                                       << QStringList{u"SDA=1"_s, u"SCL=2"_s, u"IRQ=5"_s, u"VEN=4"_s}
+                                       << u"pn7160,i2c,sda=1,scl=2,addr=41,irq=5,rst=4"_s;
+    QTest::newRow("PN7160 SPI") << u"esp8266_d1mini"_s << u"pn7160"_s << spi << 0x28
+                                << QStringList{u"SDA / SS=15"_s, u"IRQ=16"_s, u"VEN=0"_s}
+                                << u"pn7160,spi,ss=15,irq=16,rst=0"_s;
+    QTest::newRow("PN7150 on SPI") << u"esp8266_d1mini"_s << u"pn7150"_s << spi << 0x28
+                                   << QStringList{u"SDA / SS=15"_s, u"IRQ=16"_s, u"VEN=0"_s}
+                                   << QString();
+    QTest::newRow("PN7160 without IRQ") << u"esp32s3"_s << u"pn7160"_s << i2c << 0x28
+                                        << QStringList{u"SDA=8"_s, u"SCL=9"_s, u"IRQ=-1"_s, u"VEN=4"_s}
+                                        << QString();
+    QTest::newRow("PN7160 without VEN") << u"esp32s3"_s << u"pn7160"_s << spi << 0x28
+                                        << QStringList{u"SDA / SS=10"_s, u"IRQ=5"_s} << QString();
+    QTest::newRow("PN7150, Uno: no driver") << u"avr"_s << u"pn7150"_s << i2c << 0x28
+                                            << QStringList{u"IRQ=2"_s, u"VEN=3"_s} << QString();
     QTest::newRow("USB reader") << u"esp32s3"_s << u"acr122u"_s << 0 << 0 << QStringList{}
                                 << QString();
 }

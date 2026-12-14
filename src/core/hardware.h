@@ -40,6 +40,7 @@ struct Reader
     int buses = BusSpi;
     QList<int> i2cAddresses = {}; // choices, first is the default
     bool experimental = false;    // driver not tested on hardware
+    bool preferI2c = false;       // usual module: I2C
 };
 
 struct BoardPin
