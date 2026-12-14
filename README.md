@@ -101,8 +101,9 @@ Working today: **ESP8266** with an **RC522
 may also sit on I²C (M5Stack RFID2 with WS1850S, or an RC522 changed for
 I²C); for readers that offer both, the sidebar chooses the bus, and the app
 sends the chosen pins and I²C address (not tested on hardware). From
-firmware 25 a [PN532](#pn532) module works on SPI or I²C, listed as
-*(experimental)*. The same firmware is built for
+firmware 25 a [PN532](#pn532), from firmware 26 a [CLRC663](#clrc663)
+module works on SPI or I²C, both listed as *(experimental)*. The same
+firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
 [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
@@ -140,6 +141,19 @@ PN532 V3: switch 1 OFF, 2 ON for SPI, 1 ON, 2 OFF for I²C; VCC
 3.3–5 V, on 3.3 V boards 3.3 V. The app keeps magic card functions off
 for the PN532 (magic card detection, AMS check, Bambu clones on cards it
 has not identified, block 0 repair) until it is tested on hardware.
+
+### CLRC663
+
+**Experimental**, firmware 26 or newer, also MFRC630 and MFRC631, not on
+8-bit AVR boards; tested with a chip model only, **not tested** on
+hardware. Same pins as the RC522 without RST (SPI), or SDA and SCL (I²C,
+address 0x28–0x2B). Elechouse CLRC663 V1: switch 1 OFF, 2 OFF for SPI,
+1 ON, 2 ON for I²C; address 0x2B unless J1 or J2 is bridged; 5 V on pin
+5V. Pin 3V3 is a logic supply input in the module's schematic and a
+regulator output in its manual: measure it with only 5 V connected before
+wiring it. The firmware never writes the chip's EEPROM, which holds the
+interface and I²C address settings. Magic card functions stay off as for
+the PN532.
 
 ### ESP32 family
 

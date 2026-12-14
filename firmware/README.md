@@ -34,6 +34,12 @@ firmware/
   `mfcwprobe` for it. Tested with a chip model in `tst_pn532`; **not
   tested** on hardware. Not built on 8-bit AVR (same flash use as
   firmware 24).
+- Since firmware 26 also a CLRC663, MFRC630 or MFRC631 (`OsrClrc663`,
+  `OsrClrc663Bus.h`; SPI or I²C at 0x28–0x2B): probed first on each bus,
+  by reading its version register only, since MFRC522 accesses write into
+  it. PDOWN only with `cfgset`; the EEPROM is never written. No `raw`
+  abilities yet, as for the PN532. Tested with a register model in
+  `tst_clrc663`; **not tested** on hardware. Not built on 8-bit AVR.
 
 ## Adding a new platform (checklist)
 
@@ -56,11 +62,11 @@ firmware/
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
      port and sends only with DTR; the Due listens on the Programming Port
      (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
-     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 25 flash
-     use: SAMD21 39016–43024 bytes (XIAO 63068), SAMD51 43008–43396, Due
-     51108, Black Pill 62000/62244, Feather nRF52840 96204, XIAO nRF52840
-     87256; RAM where the core reports it: MKR WiFi 1010 4700, Nano 33 IoT
-     5268, Black Pill 5840, nRF52840 8328–9632 bytes.
+     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 26 flash
+     use: SAMD21 41836–45836 bytes (XIAO 65892), SAMD51 45832–46220, Due
+     54060, Black Pill 64844/65088, Feather nRF52840 100572, XIAO nRF52840
+     91632; RAM where the core reports it: MKR WiFi 1010 4732, Nano 33 IoT
+     5300, Black Pill 5872, nRF52840 8360–9664 bytes.
    - Toolhead boards (experimental, not tested on hardware): one image per
      board from the core's generic chip entry; `cmake/firmware.cmake` adds
      the board define as `FQBN+OMNISPOOL_BOARD_<name>`
@@ -70,9 +76,9 @@ firmware/
      other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
      gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
      indices of the core variant. `tst_firmwareflasher` checks the blocks
-     against `makerBoards()`. Firmware 25 flash use: G0B1 71292–71516 bytes
-     of 131072, G431 69316, H723 78928, RP2040 85812–86716; RAM G0B1 5492,
-     G431 5484, H723 8360, RP2040 10244 bytes.
+     against `makerBoards()`. Firmware 26 flash use: G0B1 74072–74356 bytes
+     of 131072, G431 72120, H723 81776, RP2040 88604–89564; RAM G0B1 5524,
+     G431 5516, H723 8392, RP2040 10276 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

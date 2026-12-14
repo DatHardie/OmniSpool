@@ -3092,25 +3092,25 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="135"/>
-        <location filename="../src/ui/readerpanel.cpp" line="685"/>
+        <location filename="../src/ui/readerpanel.cpp" line="696"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="141"/>
-        <location filename="../src/ui/readerpanel.cpp" line="637"/>
+        <location filename="../src/ui/readerpanel.cpp" line="648"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="143"/>
-        <location filename="../src/ui/readerpanel.cpp" line="639"/>
+        <location filename="../src/ui/readerpanel.cpp" line="650"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="146"/>
-        <location filename="../src/ui/readerpanel.cpp" line="641"/>
+        <location filename="../src/ui/readerpanel.cpp" line="652"/>
         <source>Device: -</source>
         <translation>Gerät: -</translation>
     </message>
@@ -3235,101 +3235,127 @@ Quelle: %3</translation>
         <translation>Der PN532 braucht Reader-Firmware 25 oder neuer und ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="563"/>
+        <location filename="../src/ui/readerpanel.cpp" line="564"/>
+        <source>CLRC663 module switches: 1 ON, 2 ON for I²C; address 0x2B unless J1 or J2 is bridged.</source>
+        <translation>Schalter am CLRC663-Modul: 1 ON, 2 ON für I²C; Adresse 0x2B, solange J1 und J2 offen sind.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="566"/>
+        <source>CLRC663 module switches: 1 OFF, 2 OFF for SPI.</source>
+        <translation>Schalter am CLRC663-Modul: 1 OFF, 2 OFF für SPI.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="567"/>
+        <source>The CLRC663 module documents disagree on pin 3V3 (logic supply input or regulator output): measure it with only 5 V connected before wiring it.</source>
+        <translation>Die Unterlagen zum CLRC663-Modul widersprechen sich bei Pin 3V3 (Eingang der Logikversorgung oder Reglerausgang): vor dem Anschließen mit nur 5 V messen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="570"/>
+        <source>The CLRC663 needs reader firmware 26 or newer and is not tested on hardware yet; magic card functions stay off.</source>
+        <translation>Der CLRC663 braucht Reader-Firmware 26 oder neuer und ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="574"/>
         <source>Only firmware 23 or newer drives a reader on I²C; it gets these settings when the app connects.</source>
         <translation>Nur Firmware 23 oder neuer betreibt einen Reader über I²C; sie bekommt diese Einstellungen beim Verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="572"/>
+        <location filename="../src/ui/readerpanel.cpp" line="583"/>
         <source>This board has no SPI at its connectors; the reader runs on I²C.</source>
         <translation>Dieses Board hat kein SPI an seinen Steckern; der Reader läuft über I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="574"/>
+        <location filename="../src/ui/readerpanel.cpp" line="585"/>
         <source>The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.</source>
         <translation>Der Stecker liefert 5 V; ein 3,3-V-Reader braucht einen 3,3-V-Regler.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="576"/>
+        <location filename="../src/ui/readerpanel.cpp" line="587"/>
         <source>The connector supplies 3.3 V for the reader.</source>
         <translation>Der Stecker liefert 3,3 V für den Reader.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="578"/>
+        <location filename="../src/ui/readerpanel.cpp" line="589"/>
         <source>The pads carry no supply voltage; take 5 V from another connector through a 3.3 V regulator.</source>
         <translation>Die Lötpads führen keine Versorgungsspannung; 5 V von einem anderen Stecker über einen 3,3-V-Regler nehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="581"/>
+        <location filename="../src/ui/readerpanel.cpp" line="592"/>
         <source>The reader pins are solder pads without a connector.</source>
         <translation>Die Reader-Pins sind Lötpads ohne Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="583"/>
+        <location filename="../src/ui/readerpanel.cpp" line="594"/>
         <source>The I²C pins are on the fan board header; remove the fan board first.</source>
         <translation>Die I²C-Pins liegen am Stecker der Lüfterplatine; die Lüfterplatine vorher abnehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="586"/>
+        <location filename="../src/ui/readerpanel.cpp" line="597"/>
         <source>A level shifter on the board puts 5 V signals on the I²C connector.</source>
         <translation>Ein Pegelwandler auf dem Board legt 5-V-Signale an den I²C-Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="589"/>
+        <location filename="../src/ui/readerpanel.cpp" line="600"/>
         <source>The pins are on an FPC connector: use an FPC adapter and check pin 1 with a continuity test.</source>
         <translation>Die Pins liegen an einem FPC-Stecker: einen FPC-Adapter verwenden und Pin 1 mit einer Durchgangsprüfung bestimmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="592"/>
+        <location filename="../src/ui/readerpanel.cpp" line="603"/>
         <source>The board runs only with 24 V at its power input; USB alone does not power it.</source>
         <translation>Das Board läuft nur mit 24 V am Versorgungseingang; USB allein versorgt es nicht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="596"/>
+        <location filename="../src/ui/readerpanel.cpp" line="607"/>
         <source>Powered over USB only with the jumper %1 set.</source>
         <extracomment>%1 = jumper name on the board, e.g. &quot;JP3 VUSB&quot;</extracomment>
         <translation>Versorgung über USB nur mit gestecktem Jumper %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="624"/>
+        <location filename="../src/ui/readerpanel.cpp" line="635"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="629"/>
+        <location filename="../src/ui/readerpanel.cpp" line="640"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="637"/>
+        <location filename="../src/ui/readerpanel.cpp" line="648"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="638"/>
+        <location filename="../src/ui/readerpanel.cpp" line="649"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="678"/>
+        <location filename="../src/ui/readerpanel.cpp" line="689"/>
         <source>Choose firmware file</source>
         <extracomment>%1 = file patterns, e.g. *.uf2 *.bin *.hex</extracomment>
         <translation>Firmware-Datei wählen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="687"/>
+        <location filename="../src/ui/readerpanel.cpp" line="698"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="688"/>
+        <location filename="../src/ui/readerpanel.cpp" line="699"/>
         <source>Other file...</source>
         <translation>Andere Datei ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="696"/>
+        <location filename="../src/ui/readerpanel.cpp" line="707"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="782"/>
+        <source>The %1 needs reader firmware %2 or newer.</source>
+        <extracomment>%1 = reader chip, %2 = firmware version</extracomment>
+        <translation>Der %1 braucht Reader-Firmware %2 oder neuer.</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="137"/>
@@ -3337,60 +3363,55 @@ Quelle: %3</translation>
         <translation>Schreibt die OmniSpool-Firmware auf den Mikrocontroller: ESP-Chips mit esptool, den Raspberry Pi Pico über sein Bootloader-Laufwerk.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="566"/>
+        <location filename="../src/ui/readerpanel.cpp" line="577"/>
         <source>Firmware 23 or newer gets these pins when the app connects; older firmware and 8-bit AVR boards use %1.</source>
         <translation>Firmware 23 oder neuer bekommt diese Pins beim Verbinden; ältere Firmware und 8-Bit-AVR-Boards nutzen %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="679"/>
+        <location filename="../src/ui/readerpanel.cpp" line="690"/>
         <source>Firmware (%1)</source>
         <translation>Firmware (%1)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="732"/>
+        <location filename="../src/ui/readerpanel.cpp" line="752"/>
         <source>Reader set to %1, as reported by the reader.</source>
         <extracomment>%1 = reader, e.g. RC522 (MFRC522)</extracomment>
         <translation>Reader auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="739"/>
+        <location filename="../src/ui/readerpanel.cpp" line="759"/>
         <source>Bus set to %1, as reported by the reader.</source>
         <extracomment>%1 = SPI or I2C</extracomment>
         <translation>Bus auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="760"/>
-        <source>The PN532 needs reader firmware 25 or newer.</source>
-        <translation>Der PN532 braucht Reader-Firmware 25 oder neuer.</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/readerpanel.cpp" line="771"/>
+        <location filename="../src/ui/readerpanel.cpp" line="795"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="791"/>
+        <location filename="../src/ui/readerpanel.cpp" line="815"/>
         <source>Microcontroller set to %1, as reported by the reader.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Mikrocontroller auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="817"/>
+        <location filename="../src/ui/readerpanel.cpp" line="841"/>
         <source>Firmware update available: v%1 → v%2</source>
         <translation>Firmware-Update verfügbar: v%1 → v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="820"/>
+        <location filename="../src/ui/readerpanel.cpp" line="844"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="833"/>
+        <location filename="../src/ui/readerpanel.cpp" line="857"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="834"/>
+        <location filename="../src/ui/readerpanel.cpp" line="858"/>
         <source>The reader runs firmware v%1 (protocol %2). This program needs protocol %3, so some functions do not work.
 
 Write firmware v%4 now? The firmware on the controller is replaced. Tags are not touched.</source>
@@ -3399,17 +3420,17 @@ Write firmware v%4 now? The firmware on the controller is replaced. Tags are not
 Firmware v%4 jetzt schreiben? Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="844"/>
+        <location filename="../src/ui/readerpanel.cpp" line="868"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="845"/>
+        <location filename="../src/ui/readerpanel.cpp" line="869"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="896"/>
+        <location filename="../src/ui/readerpanel.cpp" line="920"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1

@@ -559,6 +559,17 @@ void ReaderPanel::updatePinNote()
         lines << tr("The PN532 needs reader firmware 25 or newer and is not tested on "
                     "hardware yet; magic card functions stay off.");
     }
+    // Elechouse CLRC663 V1 manual and schematic
+    if (selectedReader() == u"clrc663"_s && !roles.isEmpty()) {
+        lines << (i2c ? tr("CLRC663 module switches: 1 ON, 2 ON for I\u00B2C; address 0x2B "
+                           "unless J1 or J2 is bridged.")
+                      : tr("CLRC663 module switches: 1 OFF, 2 OFF for SPI."));
+        lines << tr("The CLRC663 module documents disagree on pin 3V3 (logic supply input "
+                    "or regulator output): measure it with only 5 V connected before wiring "
+                    "it.");
+        lines << tr("The CLRC663 needs reader firmware 26 or newer and is not tested on "
+                    "hardware yet; magic card functions stay off.");
+    }
     if (i2c && !roles.isEmpty())
         lines << tr("Only firmware 23 or newer drives a reader on I\u00B2C; it gets these "
                     "settings when the app connects.");
@@ -716,16 +727,25 @@ void ReaderPanel::selectReportedReader()
     const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
     if (fronts.isEmpty() || fronts.first().bus.isEmpty())
         return;
-    const bool pn532 = fronts.first().chip == u"PN532"_s;
-    if (!pn532 && fronts.first().chip != u"MFRC522"_s)
+    // readers[].chip; empty: MFRC522 family
+    const QString chip = fronts.first().chip;
+    QString wanted;
+    if (chip == u"PN532"_s)
+        wanted = u"pn532"_s;
+    else if (chip == u"CLRC663"_s || chip == u"MFRC630"_s || chip == u"MFRC631"_s)
+        wanted = u"clrc663"_s;
+    else if (chip != u"MFRC522"_s)
         return;
     const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
     const hw::Reader *current = findReader(selectedReader());
+    const bool sameChip = current
+                          && (wanted.isEmpty() ? current->id == u"rc522"_s || current->id == u"rfid2"_s
+                                               : current->id == wanted);
     m_syncingReader = true;
-    if (!current || (current->id == u"pn532"_s) != pn532 || !(current->buses & bus)
+    if (!sameChip || !(current->buses & bus)
         || hw::readerPins(selectedMcu(), current->id, bus).isEmpty()) {
-        const int idx = m_reader->findData(pn532 ? u"pn532"_s
-                                                 : bus == hw::BusI2c ? u"rfid2"_s : u"rc522"_s);
+        const int idx = m_reader->findData(!wanted.isEmpty() ? wanted
+                                           : bus == hw::BusI2c ? u"rfid2"_s : u"rc522"_s);
         if (idx >= 0) {
             m_reader->setCurrentIndex(idx);
             //: %1 = reader, e.g. RC522 (MFRC522)
@@ -755,9 +775,13 @@ void ReaderPanel::applyReaderSetting(bool changed)
     if (value.isEmpty() || value == m_sentSetting || (!changed && !info.readers().isEmpty()))
         return;
     // Older firmware rejects the chip name
-    if (selectedReader() == u"pn532"_s && info.protocol() < 11) {
+    const bool pn532 = selectedReader() == u"pn532"_s, clrc663 = selectedReader() == u"clrc663"_s;
+    if ((pn532 && info.protocol() < 11) || (clrc663 && info.protocol() < 12)) {
         m_sentSetting = value; // said once per connection
-        emit logMessage(tr("The PN532 needs reader firmware 25 or newer."));
+        //: %1 = reader chip, %2 = firmware version
+        emit logMessage(tr("The %1 needs reader firmware %2 or newer.")
+                            .arg(pn532 ? u"PN532"_s : u"CLRC663"_s)
+                            .arg(pn532 ? 25 : 26));
         return;
     }
     if (m_connection->isBusy()) {

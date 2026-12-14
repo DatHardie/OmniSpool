@@ -356,6 +356,9 @@ const QList<Reader> &readers()
         {u"rfid2"_s, u"M5Stack RFID2 (WS1850S, I\u00B2C)"_s, true, false, BusI2c, {0x28}},
         // PN532 I2C address fixed (UM0701-02 6.2.4)
         {u"pn532"_s, u"PN532"_s, true, false, BusSpi | BusI2c, {0x24}, true},
+        // 01010xx (CLRC663 Rev. 5.4 8.4.4.6); Elechouse: 0x2B
+        {u"clrc663"_s, u"CLRC663 / MFRC630"_s, true, false, BusSpi | BusI2c,
+         {0x2B, 0x2A, 0x29, 0x28}, true},
         {u"pn5180"_s, u"PN5180 (NFC-V)"_s, false, false, BusSpi},
         {u"pn7150"_s, u"PN7150 (NFC-V)"_s, false, false, BusI2c},
         {u"acr122u"_s, u"ACR122U (USB)"_s, false, true, 0},
@@ -405,7 +408,7 @@ QList<BoardPin> boardPins(const QString &mcuId)
     return pins;
 }
 
-// Drivers: MFRC522 family, PN532
+// Drivers: MFRC522 family, PN532, CLRC663
 QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus)
 {
     const Reader *reader = nullptr;
@@ -413,12 +416,14 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         if (r.id == readerId)
             reader = &r;
     }
-    const bool pn532 = readerId == u"pn532";
-    if (!reader || reader->pcDevice || (readerId != u"rc522" && readerId != u"rfid2" && !pn532))
+    const bool mfrc522 = readerId == u"rc522" || readerId == u"rfid2";
+    // No reset pin: PN532 RSTPD_N open, CLRC663 PDOWN pulled low
+    const bool noReset = readerId == u"pn532" || readerId == u"clrc663";
+    if (!reader || reader->pcDevice || (!mfrc522 && !noReset))
         return {};
     const ArduinoPins *a = findArduino(mcuId);
     // 8-bit AVR firmware: MFRC522 on SPI only
-    if (pn532 && a && a->sda < 0)
+    if (!mfrc522 && a && a->sda < 0)
         return {};
     const MakerBoard *maker = findMaker(mcuId);
     // I2C-only toolhead boards: no SPI
@@ -429,11 +434,10 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return {};
     const bool d1mini = mcuId == u"esp8266_d1mini";
     const ChipPins *c = findChip(mcuId);
-    // Modules leave RSTPD_N unconnected (Elechouse V3 manual)
-    const auto spiRoles = [pn532](int ss, int rst, int sck, int mosi, int miso) {
+    const auto spiRoles = [noReset](int ss, int rst, int sck, int mosi, int miso) {
         QList<PinRole> roles{{u"SDA / SS"_s, ss, false}, {u"RST"_s, rst, false},
                              {u"SCK"_s, sck, true}, {u"MOSI"_s, mosi, true}, {u"MISO"_s, miso, true}};
-        if (pn532)
+        if (noReset)
             roles.removeAt(1);
         return roles;
     };
@@ -486,7 +490,9 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
 {
     if (readerPins(mcuId, readerId, bus).isEmpty())
         return {};
-    const QString chip = proto::str(readerId == u"pn532" ? SP_CHIP_PN532 : SP_CHIP_MFRC522);
+    const QString chip = proto::str(readerId == u"pn532"     ? SP_CHIP_PN532
+                                    : readerId == u"clrc663" ? SP_CHIP_CLRC663
+                                                             : SP_CHIP_MFRC522);
     if (bus == BusSpi)
         return u"%1,spi,ss=%2,rst=%3"_s.arg(chip).arg(pins.value(u"SDA / SS"_s, -1))
             .arg(pins.value(u"RST"_s, -1));

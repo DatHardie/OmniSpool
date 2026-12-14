@@ -104,9 +104,18 @@ public:
         if (state == Ready && frame.size() >= 2 && frame[0] == sel[m_cl - 1]) {
             const Bytes part = levels()[m_cl - 1];
             const uint8_t bcc = part[0] ^ part[1] ^ part[2] ^ part[3];
-            if (frame[1] == 0x20 && frame.size() == 2) {
-                Bytes out = part;
-                out.push_back(bcc);
+            // Anticollision: NVB = bytes << 4 | bits; the rest
+            const int known = ((frame[1] >> 4) - 2) * 8 + (frame[1] & 0x0F);
+            if (frame[1] < 0x70 && (frame[1] & 0x0F) < 8 && known >= 0 && known < 40
+                && frame.size() == size_t(2 + (known + 7) / 8) && txBits == (known % 8)) {
+                Bytes all = part;
+                all.push_back(bcc);
+                for (int i = 0; i < known; i++) {
+                    if (((all[i / 8] ^ frame[2 + i / 8]) >> (i % 8)) & 1)
+                        return std::nullopt; // other UID: silent, stays READY
+                }
+                Bytes out(all.begin() + known / 8, all.end());
+                out[0] &= uint8_t(0xFF << (known % 8));
                 return Frame{out, 0};
             }
             if (frame[1] == 0x70 && frame.size() == 9) {

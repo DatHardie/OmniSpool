@@ -94,6 +94,9 @@ private slots:
     void pn532Setting();
     void pn532NeedsFirmware25();
     void readerFollowsReportedPn532();
+    void clrc663Setting();
+    void clrc663NeedsFirmware26();
+    void readerFollowsReportedClrc663();
     void busSelection();
     void picoI2cPairNote();
     void plannedButtonsDisabled();
@@ -197,6 +200,9 @@ private:
     void feedFirmware23(const QByteArray &readers);
     // Protocol 11, PN532 driver; no mfcwprobe for the PN532
     void feedFirmware25(const QByteArray &readers, bool writeProbe = false);
+    // Protocol 12, CLRC663 driver
+    void feedFirmware26(const QByteArray &readers, bool writeProbe = false);
+    void feedNewFirmware(int fw, int proto, const QByteArray &readers, bool writeProbe);
     // Every line sent since the last call
     QList<QJsonObject> sentLines();
     // Answers every command; returns the lines sent
@@ -1165,6 +1171,8 @@ void TestMainWindow::plannedEntriesDisabled()
     QVERIFY(reader->itemData(reader->findData(u"pn532"_s), Qt::ToolTipRole)
                 .toString()
                 .contains(u"not tested on hardware"_s));
+    QVERIFY(enabled(reader, u"clrc663"_s));
+    QCOMPARE(reader->itemText(reader->findData(u"clrc663"_s)), u"CLRC663 / MFRC630 (experimental)"_s);
     for (const QString &id : {u"pn5180"_s, u"pn7150"_s, u"acr122u"_s,
                               u"proxmark3"_s, u"chameleon"_s})
         QVERIFY2(!enabled(reader, id), qPrintable(id));
@@ -1333,7 +1341,19 @@ void TestMainWindow::feedFirmware23(const QByteArray &readers)
 
 void TestMainWindow::feedFirmware25(const QByteArray &readers, bool writeProbe)
 {
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":25,"proto":11,"mcu":"ESP8266",)"
+    feedNewFirmware(25, 11, readers, writeProbe);
+}
+
+void TestMainWindow::feedFirmware26(const QByteArray &readers, bool writeProbe)
+{
+    feedNewFirmware(26, 12, readers, writeProbe);
+}
+
+void TestMainWindow::feedNewFirmware(int fw, int proto, const QByteArray &readers, bool writeProbe)
+{
+    m_device->feed(QByteArray(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":)")
+                   + QByteArray::number(fw) + R"(,"proto":)" + QByteArray::number(proto)
+                   + R"(,"mcu":"ESP8266",)"
                    R"("cmds":["ping","subscribe","scan","ntagread","ntagwrite","ntagprotect",)"
                    R"("ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw","field",)"
                    + QByteArray(writeProbe ? R"("mfcwprobe",)" : "")
@@ -1568,6 +1588,100 @@ void TestMainWindow::readerFollowsReportedPn532()
                    true);
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     QCOMPARE(bus->currentText(), u"SPI"_s);
+}
+
+void TestMainWindow::clrc663Setting()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    auto *note = child<QLabel>(u"pinNote"_s);
+    reader->setCurrentIndex(reader->findData(u"clrc663"_s));
+    bus->setCurrentIndex(bus->findData(int(hw::BusSpi)));
+    QVERIFY(!m_window->findChild<QComboBox *>(u"pin_RST"_s)); // PDOWN pulled low on the module
+    QVERIFY(note->text().contains(u"CLRC663 module switches: 1 OFF, 2 OFF for SPI."_s));
+    QVERIFY(note->text().contains(u"pin 3V3"_s));
+    connectLoopback();
+    feedFirmware26("[]");
+    QList<QJsonObject> lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"clrc663,spi,ss=15,rst=-1"_s);
+    m_device->feed(u"{\"status\":\"error\",\"cmd\":\"cfgset\",\"id\":%1,\"code\":\"no_reader\","
+                   "\"message\":\"No reader chip answers with this setting\"}\n"_s
+                       .arg(lines[0].value(u"id"_s).toInt())
+                       .toUtf8());
+    for (const QJsonObject &line : sentLines()) {
+        QCOMPARE(line.value(u"cmd"_s).toString(), u"subscribe"_s); // no retry
+        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
+                           .arg(line.value(u"id"_s).toInt())
+                           .toUtf8());
+    }
+    // I2C: 01010xx, the module default 0x2B first
+    bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
+    auto *address = child<QComboBox>(u"i2cAddressCombo"_s);
+    QVERIFY(address->isEnabled());
+    QCOMPARE(address->count(), 4);
+    QCOMPARE(address->currentData().toInt(), 0x2B);
+    QVERIFY(note->text().contains(u"1 ON, 2 ON for I\u00B2C; address 0x2B"_s));
+    lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"clrc663,i2c,addr=43"_s);
+    m_device->feed(u"{\"status\":\"error\",\"cmd\":\"cfgset\",\"id\":%1,\"code\":\"no_reader\","
+                   "\"message\":\"No reader chip answers with this setting\"}\n"_s
+                       .arg(lines[0].value(u"id"_s).toInt())
+                       .toUtf8());
+    address->setCurrentIndex(address->findData(0x28));
+    lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"clrc663,i2c,addr=40"_s);
+}
+
+void TestMainWindow::clrc663NeedsFirmware26()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    reader->setCurrentIndex(reader->findData(u"clrc663"_s));
+    connectLoopback();
+    feedFirmware25("[]");
+    for (const QJsonObject &line : sentLines()) {
+        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
+        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
+                           .arg(line.value(u"id"_s).toInt())
+                           .toUtf8());
+    }
+    QCOMPARE(logText().count(u"The CLRC663 needs reader firmware 26 or newer."_s), 1);
+    feedFirmware25("[]");
+    for (const QJsonObject &line : sentLines()) {
+        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
+        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
+                           .arg(line.value(u"id"_s).toInt())
+                           .toUtf8());
+    }
+    QCOMPARE(logText().count(u"The CLRC663 needs reader firmware 26 or newer."_s), 1);
+    // The PN532 works with firmware 25
+    reader->setCurrentIndex(reader->findData(u"pn532"_s));
+    bool sent = false;
+    for (const QJsonObject &line : sentLines())
+        sent = sent || line.value(u"cmd"_s).toString() == u"cfgset"_s;
+    QVERIFY(sent);
+}
+
+void TestMainWindow::readerFollowsReportedClrc663()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    QCOMPARE(reader->currentData().toString(), u"rc522"_s);
+    connectLoopback();
+    feedFirmware26(R"([{"chip":"MFRC630","ver":"1A","rf":["14a"],"bus":"i2c"}])");
+    QCOMPARE(reader->currentData().toString(), u"clrc663"_s);
+    QCOMPARE(bus->currentText(), u"I\u00B2C"_s);
+    QVERIFY(logText().contains(u"Reader set to CLRC663 / MFRC630 (experimental), as reported by the reader."_s));
+    // An MFRC522 while the CLRC663 is chosen
+    feedFirmware26(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])",
+                   true);
+    QCOMPARE(reader->currentData().toString(), u"rc522"_s);
+    QCOMPARE(bus->currentText(), u"SPI"_s);
+    // Unknown chip: the choice stays
+    feedFirmware26(R"([{"chip":"ST25R3916","rf":["14a"],"bus":"spi"}])");
+    QCOMPARE(reader->currentData().toString(), u"rc522"_s);
 }
 
 void TestMainWindow::busSelection()
@@ -4330,12 +4444,14 @@ void TestMainWindow::oldFirmwareWarning()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":23,"proto":10})" "\n");
     QVERIFY(logText().contains(older(10)));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":25,"proto":11})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 10);
+    QVERIFY(logText().contains(older(11)));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":26,"proto":12})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 11);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 11);
+    QCOMPARE(logText().count(u"older than this program"_s), 12);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 

@@ -46,7 +46,8 @@ private slots:
     void arduinoPins();
     void i2cReaderPins_data();
     void i2cReaderPins();
-    void pn532Pins();
+    void pinsWithoutReset_data();
+    void pinsWithoutReset();
     void readerSetting_data();
     void readerSetting();
     void progressPercent_data();
@@ -461,8 +462,17 @@ void TestFirmwareFlasher::i2cReaderPins()
     QCOMPARE(rc[2].defaultGpio, hw::readerPins(mcu, u"rc522"_s, hw::BusSpi)[1].defaultGpio);
 }
 
-void TestFirmwareFlasher::pn532Pins()
+void TestFirmwareFlasher::pinsWithoutReset_data()
 {
+    QTest::addColumn<QString>("reader");
+    QTest::newRow("PN532") << u"pn532"_s;
+    QTest::newRow("CLRC663") << u"clrc663"_s;
+}
+
+// PN532 RSTPD_N and CLRC663 PDOWN stay off the app
+void TestFirmwareFlasher::pinsWithoutReset()
+{
+    QFETCH(QString, reader);
     const auto same = [](const QList<hw::PinRole> &a, const QList<hw::PinRole> &b) {
         if (a.size() != b.size())
             return false;
@@ -476,8 +486,8 @@ void TestFirmwareFlasher::pn532Pins()
     const QStringList avr{u"avr"_s, u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s};
     int boards = 0;
     for (const hw::Mcu &m : hw::mcus()) {
-        const QList<hw::PinRole> spi = hw::readerPins(m.id, u"pn532"_s, hw::BusSpi);
-        const QList<hw::PinRole> i2c = hw::readerPins(m.id, u"pn532"_s, hw::BusI2c);
+        const QList<hw::PinRole> spi = hw::readerPins(m.id, reader, hw::BusSpi);
+        const QList<hw::PinRole> i2c = hw::readerPins(m.id, reader, hw::BusI2c);
         if (avr.contains(m.id)) { // firmware: MFRC522 on SPI only
             QVERIFY2(spi.isEmpty() && i2c.isEmpty(), qPrintable(m.id));
             continue;
@@ -491,7 +501,7 @@ void TestFirmwareFlasher::pn532Pins()
         boards += !spi.isEmpty() || !i2c.isEmpty();
     }
     QVERIFY(boards > 40);
-    const QList<hw::PinRole> d1 = hw::readerPins(u"esp8266_d1mini"_s, u"pn532"_s);
+    const QList<hw::PinRole> d1 = hw::readerPins(u"esp8266_d1mini"_s, reader);
     QCOMPARE(d1.size(), 4); // SS, SCK, MOSI, MISO
     QCOMPARE(d1[0].role, u"SDA / SS"_s);
     QCOMPARE(d1[0].defaultGpio, 15);
@@ -537,6 +547,15 @@ void TestFirmwareFlasher::readerSetting_data()
                                            << QStringList{u"SDA / SS=10"_s} << QString();
     QTest::newRow("PN532, Uno R4") << u"ra4m1"_s << u"pn532"_s << spi << 0x24
                                    << QStringList{u"SDA / SS=10"_s} << u"pn532,spi,ss=10,rst=-1"_s;
+    QTest::newRow("CLRC663 SPI") << u"esp32s3"_s << u"clrc663"_s << spi << 0x2B
+                                 << QStringList{u"SDA / SS=10"_s} << u"clrc663,spi,ss=10,rst=-1"_s;
+    QTest::newRow("CLRC663 I2C") << u"esp32s3"_s << u"clrc663"_s << i2c << 0x2B
+                                 << QStringList{u"SDA=8"_s, u"SCL=9"_s} << u"clrc663,i2c,addr=43"_s;
+    QTest::newRow("CLRC663 I2C 0x28") << u"esp8266_d1mini"_s << u"clrc663"_s << i2c << 0x28
+                                      << QStringList{u"SDA=4"_s, u"SCL=5"_s}
+                                      << u"clrc663,i2c,addr=40"_s;
+    QTest::newRow("CLRC663, Mega: no driver") << u"atmega2560"_s << u"clrc663"_s << spi << 0x2B
+                                              << QStringList{u"SDA / SS=53"_s} << QString();
     QTest::newRow("USB reader") << u"esp32s3"_s << u"acr122u"_s << 0 << 0 << QStringList{}
                                 << QString();
 }

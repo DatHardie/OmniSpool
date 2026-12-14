@@ -199,6 +199,18 @@ covered by automated tests against a simulated reader or server only.
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **CLRC663** (firmware 26, protocol 12, experimental): own driver for
+  SPI and I²C (0x28–0x2B), also MFRC630 and MFRC631; the firmware probes
+  it first on each bus, reading only, and never writes its EEPROM. The app
+  offers it as *(experimental)* and keeps magic card functions off for it.
+  Tested with a register model in `tst_clrc663`, collisions included;
+  **not tested** on hardware (Elechouse CLRC663 V1 modules next). MFRC522
+  on the NodeMCU with firmware 26 as before (2026-12-14: `tst_hardware` 8
+  passed, 3 skipped without NTAG; OpenSpool write, read and reset; Bambu
+  clone onto a Gen 2 card, read back and reset; without a reset in
+  between OpenSpool overwrites OpenSpool, while a clone onto a written
+  card, a clone over a clone and OpenSpool onto a clone are refused with
+  the content unchanged; reader settings with `clrc663`).
 - **PN532** (firmware 25, protocol 11, experimental): own driver for SPI
   and I²C (0x24); the firmware finds it after an MFRC522 on each bus, the
   app offers it as *(experimental)* and keeps magic card functions off for
@@ -363,7 +375,7 @@ build tests:
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
 - Readers with OmniSpool firmware: PN5180 and PN7150 (NFC-V for
-  OpenPrintTag); further candidates PN7160, ST25R3916 and CLRC663
+  OpenPrintTag); further candidates PN7160 and ST25R3916
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U
   (PC/SC), Proxmark3 Easy and Chameleon Ultra (their own firmware and
