@@ -605,6 +605,26 @@ void ReaderPanel::updatePinNote()
     else if (!board.usbJumper.isEmpty())
         //: %1 = jumper name on the board, e.g. "JP3 VUSB"
         lines << tr("Powered over USB only with the jumper %1 set.").arg(board.usbJumper);
+    // PN5180 data sheet Tables 124, 128
+    if (selectedReader() == u"pn5180"_s && !roles.isEmpty()) {
+        lines << tr("The PN5180 module needs 5 V (RF driver, up to 250 mA) and 3.3 V (logic, "
+                    "about 40 mA); its signals are 3.3 V.");
+        if (!board.fiveVolt.isEmpty())
+            //: %1 = connector pins, e.g. P3-1
+            lines << tr("5 V for the PN5180: %1.").arg(board.fiveVolt);
+        if (board.flags & hw::FiveVoltJumper)
+            lines << tr("Pin VUSB carries the USB 5 V only with solder bridge SJ1 closed.");
+        if (board.flags & hw::FiveVoltUnclear)
+            lines << tr("The board's documents disagree whether pin 5V carries the USB 5 V: "
+                        "measure it before wiring.");
+        if (board.flags & hw::UsbBudget500)
+            lines << tr("USB supplies 500 mA for all outputs together; the PN5180 takes up to "
+                        "about 290 mA of it.");
+        if (pinGpio(u"BUSY"_s) < 0)
+            lines << tr("Choose a free pin for BUSY.");
+        lines << tr("The PN5180 needs reader firmware 27 or newer and is not tested on "
+                    "hardware yet; magic card functions stay off.");
+    }
     m_pinNote->setText(lines.join(u'\n'));
 }
 
@@ -734,6 +754,8 @@ void ReaderPanel::selectReportedReader()
         wanted = u"pn532"_s;
     else if (chip == u"CLRC663"_s || chip == u"MFRC630"_s || chip == u"MFRC631"_s)
         wanted = u"clrc663"_s;
+    else if (chip == u"PN5180"_s)
+        wanted = u"pn5180"_s;
     else if (chip != u"MFRC522"_s)
         return;
     const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
@@ -775,14 +797,20 @@ void ReaderPanel::applyReaderSetting(bool changed)
     if (value.isEmpty() || value == m_sentSetting || (!changed && !info.readers().isEmpty()))
         return;
     // Older firmware rejects the chip name
-    const bool pn532 = selectedReader() == u"pn532"_s, clrc663 = selectedReader() == u"clrc663"_s;
-    if ((pn532 && info.protocol() < 11) || (clrc663 && info.protocol() < 12)) {
-        m_sentSetting = value; // said once per connection
-        //: %1 = reader chip, %2 = firmware version
-        emit logMessage(tr("The %1 needs reader firmware %2 or newer.")
-                            .arg(pn532 ? u"PN532"_s : u"CLRC663"_s)
-                            .arg(pn532 ? 25 : 26));
-        return;
+    // Protocol and firmware of the chip name
+    struct Needs { const char16_t *id, *chip; int protocol, firmware; };
+    static const Needs needs[] = {{u"pn532", u"PN532", 11, 25},
+                                  {u"clrc663", u"CLRC663", 12, 26},
+                                  {u"pn5180", u"PN5180", 13, 27}};
+    for (const Needs &n : needs) {
+        if (selectedReader() == QStringView(n.id) && info.protocol() < n.protocol) {
+            m_sentSetting = value; // said once per connection
+            //: %1 = reader chip, %2 = firmware version
+            emit logMessage(tr("The %1 needs reader firmware %2 or newer.")
+                                .arg(QStringView(n.chip))
+                                .arg(n.firmware));
+            return;
+        }
     }
     if (m_connection->isBusy()) {
         m_settingPending = true;

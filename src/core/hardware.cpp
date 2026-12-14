@@ -143,11 +143,13 @@ const QList<MakerBoard> &makerBoards()
         // D13/D14 go to the NINA module
         {u"samd21_mkrwifi1010"_s, u"SAMD21"_s,
          numbered(u"D"_s, 0, 12, 0) + numbered(u"A"_s, 0, 6, 15),
-         4, 5, 9, 8, 10, 11, 12, 0x2341, {0x8054}},
+         4, 5, 9, 8, 10, 11, 12, 0x2341, {0x8054}, true,
+         {0, FiveVoltUnclear, {}}}, // datasheet p.5 vs schematic V2.0
         {u"samd21_nano33iot"_s, u"SAMD21"_s,
          QList<QPair<QString, int>>{{u"RX"_s, 0}, {u"TX"_s, 1}}
              + numbered(u"D"_s, 2, 13, 2) + numbered(u"A"_s, 0, 7, 14),
-         10, 9, 13, 11, 12, 18, 19, 0x2341, {0x8057}},
+         10, 9, 13, 11, 12, 18, 19, 0x2341, {0x8057}, true,
+         {0, FiveVoltJumper, {}}}, // datasheet p.11: VUSB, SJ1
         {u"samd51_feather_m4"_s, u"SAMD51"_s,
          QList<QPair<QString, int>>{{u"RX"_s, 0}, {u"TX"_s, 1}}
              + numbered(u"D"_s, 4, 6, 4) + numbered(u"D"_s, 9, 13, 9)
@@ -168,7 +170,8 @@ const QList<MakerBoard> &makerBoards()
          numbered(u"D"_s, 0, 13, 0) + numbered(u"A"_s, 0, 5, 14)
              + QList<QPair<QString, int>>{{u"SDA"_s, 22}, {u"SCL"_s, 23}, {u"ICSP-1"_s, 24},
                                           {u"ICSP-3"_s, 25}, {u"ICSP-4"_s, 26}},
-         10, 9, 25, 26, 24, 22, 23, 0x239a, {0x8020}},
+         10, 9, 25, 26, 24, 22, 23, 0x239a, {0x8020}, true,
+         {0, UsbBudget500, {}}}, // Adafruit guide: 500 mA combined
         // Programming Port: D0/D1 carry the link
         {u"sam3x8e"_s, u"SAM3X8E"_s,
          numbered(u"D"_s, 2, 53, 2) + numbered(u"A"_s, 0, 11, 54)
@@ -196,7 +199,7 @@ const QList<MakerBoard> &makerBoards()
         {u"stm32g0b1_fysetc_h36_v13"_s, u"STM32G0B1"_s,
          {{u"P2-3 PB5"_s, 21}, {u"P2-4 PB4"_s, 20}, {u"P2-5 PB3"_s, 19}, {u"P2-6 PC13"_s, 34},
           {u"P3-2 PB6"_s, 22}, {u"P3-4 PD2"_s, 39}, {u"P3-5 PD3"_s, 40}},
-         22, 39, 19, 21, 20, 20, 19, 0x0483, {0x5740}, true, {3300, 0, {}}},
+         22, 39, 19, 21, 20, 20, 19, 0x0483, {0x5740}, true, {3300, 0, {}, u"P3-1"_s}},
         {u"stm32g0b1_btt_sb2209"_s, u"STM32G0B1"_s, sb22xx(), 10, 8, 26, 27, 18, 10, 9, 0x0483,
          {0x5740}, true, {5000, 0, u"JP3 USB_5V"_s}},
         {u"stm32g0b1_btt_sb2240"_s, u"STM32G0B1"_s, sb22xx(), 10, 8, 26, 27, 18, 10, 9, 0x0483,
@@ -226,7 +229,8 @@ const QList<MakerBoard> &makerBoards()
           {u"FPC-9 PC11"_s, 41}, {u"FPC-10 PC12"_s, 42}, {u"FPC-11 PD2"_s, 48},
           {u"FPC-12 PD3"_s, 49}, {u"FPC-13 PB8"_s, 24}, {u"FPC-14 PB9"_s, 25},
           {u"FPC-15 PB0"_s, 16}, {u"FPC-16 PC5"_s, 35}, {u"FPC-17 PC4"_s, 34}},
-         16, 35, 40, 42, 41, 25, 24, 0x0483, {0x5740}, true, {3300, Needs24V | FpcAdapter, {}}},
+         16, 35, 40, 42, 41, 25, 24, 0x0483, {0x5740}, true,
+         {3300, Needs24V | FpcAdapter, {}, u"FPC-3, FPC-18"_s}},
         // arduino-pico "generic": 2e8a:f00a
         {u"rp2040_mellow_sb2040_v3"_s, u"RP2040"_s, {{u"JP12-3"_s, 6}, {u"JP12-2"_s, 7}},
          -1, -1, -1, -1, -1, 6, 7, 0x2e8a, {0xf00a}, true, {3300, 0, {}}},
@@ -359,7 +363,7 @@ const QList<Reader> &readers()
         // 01010xx (CLRC663 Rev. 5.4 8.4.4.6); Elechouse: 0x2B
         {u"clrc663"_s, u"CLRC663 / MFRC630"_s, true, false, BusSpi | BusI2c,
          {0x2B, 0x2A, 0x29, 0x28}, true},
-        {u"pn5180"_s, u"PN5180 (NFC-V)"_s, false, false, BusSpi},
+        {u"pn5180"_s, u"PN5180"_s, true, false, BusSpi, {}, true},
         {u"pn7150"_s, u"PN7150 (NFC-V)"_s, false, false, BusI2c},
         {u"acr122u"_s, u"ACR122U (USB)"_s, false, true, 0},
         {u"proxmark3"_s, u"Proxmark3 Easy (USB)"_s, false, true, 0},
@@ -419,7 +423,8 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     const bool mfrc522 = readerId == u"rc522" || readerId == u"rfid2";
     // No reset pin: PN532 RSTPD_N open, CLRC663 PDOWN pulled low
     const bool noReset = readerId == u"pn532" || readerId == u"clrc663";
-    if (!reader || reader->pcDevice || (!mfrc522 && !noReset))
+    const bool pn5180 = readerId == u"pn5180";
+    if (!reader || reader->pcDevice || (!mfrc522 && !noReset && !pn5180))
         return {};
     const ArduinoPins *a = findArduino(mcuId);
     // 8-bit AVR firmware: MFRC522 on SPI only
@@ -434,17 +439,33 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return {};
     const bool d1mini = mcuId == u"esp8266_d1mini";
     const ChipPins *c = findChip(mcuId);
-    const auto spiRoles = [noReset](int ss, int rst, int sck, int mosi, int miso) {
+    // PN5180 BUSY: first pin without another role, no boot pin
+    const auto freePin = [&mcuId](const QList<int> &used) {
+        for (const BoardPin &p : boardPins(mcuId)) {
+            if (!p.strap && !used.contains(p.gpio))
+                return p.gpio;
+        }
+        return -1;
+    };
+    const auto spiRoles = [noReset, pn5180, &freePin](int ss, int rst, int sck, int mosi, int miso,
+                                                      int sda, int scl) {
         QList<PinRole> roles{{u"SDA / SS"_s, ss, false}, {u"RST"_s, rst, false},
                              {u"SCK"_s, sck, true}, {u"MOSI"_s, mosi, true}, {u"MISO"_s, miso, true}};
         if (noReset)
             roles.removeAt(1);
+        if (pn5180) {
+            const int busy = freePin({ss, rst, sck, mosi, miso, sda, scl});
+            if (busy < 0)
+                return QList<PinRole>(); // no pin left for BUSY
+            roles.insert(1, {u"BUSY"_s, busy, false});
+        }
         return roles;
     };
     // Maker boards: SPI and Wire fixed by the core
     if (const MakerBoard *m = maker) {
         if (bus == BusSpi)
-            return m->sck < 0 ? QList<PinRole>() : spiRoles(m->ss, m->rst, m->sck, m->mosi, m->miso);
+            return m->sck < 0 ? QList<PinRole>()
+                              : spiRoles(m->ss, m->rst, m->sck, m->mosi, m->miso, m->sda, m->scl);
         if (m->sda < 0)
             return {};
         QList<PinRole> roles{{u"SDA"_s, m->sda, true}, {u"SCL"_s, m->scl, true}};
@@ -454,11 +475,11 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     }
     if (bus == BusSpi) {
         if (d1mini)
-            return spiRoles(15, 0, 14, 13, 12);
+            return spiRoles(15, 0, 14, 13, 12, 4, 5);
         if (a)
-            return spiRoles(a->ss, a->rst, a->sck, a->mosi, a->miso);
+            return spiRoles(a->ss, a->rst, a->sck, a->mosi, a->miso, a->sda, a->scl);
         if (c)
-            return spiRoles(c->ss, c->rst, c->sck, c->mosi, c->miso);
+            return spiRoles(c->ss, c->rst, c->sck, c->mosi, c->miso, c->sda, c->scl);
         return {};
     }
     // Wire defaults; the firmware moves them on ESP and RP2040
@@ -492,7 +513,16 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
         return {};
     const QString chip = proto::str(readerId == u"pn532"     ? SP_CHIP_PN532
                                     : readerId == u"clrc663" ? SP_CHIP_CLRC663
+                                    : readerId == u"pn5180"  ? SP_CHIP_PN5180
                                                              : SP_CHIP_MFRC522);
+    // PN5180: no setting without BUSY and RST
+    if (readerId == u"pn5180")
+        return pins.value(u"BUSY"_s, -1) < 0 || pins.value(u"RST"_s, -1) < 0
+                   ? QString()
+                   : u"%1,spi,ss=%2,busy=%3,rst=%4"_s.arg(chip)
+                         .arg(pins.value(u"SDA / SS"_s, -1))
+                         .arg(pins.value(u"BUSY"_s))
+                         .arg(pins.value(u"RST"_s));
     if (bus == BusSpi)
         return u"%1,spi,ss=%2,rst=%3"_s.arg(chip).arg(pins.value(u"SDA / SS"_s, -1))
             .arg(pins.value(u"RST"_s, -1));

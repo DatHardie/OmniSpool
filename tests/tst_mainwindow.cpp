@@ -97,6 +97,10 @@ private slots:
     void clrc663Setting();
     void clrc663NeedsFirmware26();
     void readerFollowsReportedClrc663();
+    void pn5180Setting();
+    void pn5180NeedsFirmware27();
+    void pn5180SupplyNotes_data();
+    void pn5180SupplyNotes();
     void busSelection();
     void picoI2cPairNote();
     void plannedButtonsDisabled();
@@ -202,6 +206,8 @@ private:
     void feedFirmware25(const QByteArray &readers, bool writeProbe = false);
     // Protocol 12, CLRC663 driver
     void feedFirmware26(const QByteArray &readers, bool writeProbe = false);
+    // Protocol 13, PN5180 driver
+    void feedFirmware27(const QByteArray &readers, bool writeProbe = false);
     void feedNewFirmware(int fw, int proto, const QByteArray &readers, bool writeProbe);
     // Every line sent since the last call
     QList<QJsonObject> sentLines();
@@ -1173,7 +1179,9 @@ void TestMainWindow::plannedEntriesDisabled()
                 .contains(u"not tested on hardware"_s));
     QVERIFY(enabled(reader, u"clrc663"_s));
     QCOMPARE(reader->itemText(reader->findData(u"clrc663"_s)), u"CLRC663 / MFRC630 (experimental)"_s);
-    for (const QString &id : {u"pn5180"_s, u"pn7150"_s, u"acr122u"_s,
+    QVERIFY(enabled(reader, u"pn5180"_s));
+    QCOMPARE(reader->itemText(reader->findData(u"pn5180"_s)), u"PN5180 (experimental)"_s);
+    for (const QString &id : {u"pn7150"_s, u"acr122u"_s,
                               u"proxmark3"_s, u"chameleon"_s})
         QVERIFY2(!enabled(reader, id), qPrintable(id));
 
@@ -1347,6 +1355,11 @@ void TestMainWindow::feedFirmware25(const QByteArray &readers, bool writeProbe)
 void TestMainWindow::feedFirmware26(const QByteArray &readers, bool writeProbe)
 {
     feedNewFirmware(26, 12, readers, writeProbe);
+}
+
+void TestMainWindow::feedFirmware27(const QByteArray &readers, bool writeProbe)
+{
+    feedNewFirmware(27, 13, readers, writeProbe);
 }
 
 void TestMainWindow::feedNewFirmware(int fw, int proto, const QByteArray &readers, bool writeProbe)
@@ -1682,6 +1695,81 @@ void TestMainWindow::readerFollowsReportedClrc663()
     // Unknown chip: the choice stays
     feedFirmware26(R"([{"chip":"ST25R3916","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
+}
+
+void TestMainWindow::pn5180Setting()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *note = child<QLabel>(u"pinNote"_s);
+    reader->setCurrentIndex(reader->findData(u"pn5180"_s));
+    QVERIFY(!child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel)); // SPI only
+    QCOMPARE(panel->pinGpio(u"BUSY"_s), 16); // D0, first free pin
+    QCOMPARE(panel->pinGpio(u"RST"_s), 0);
+    QVERIFY(note->text().contains(u"needs 5 V (RF driver, up to 250 mA) and 3.3 V"_s));
+    QVERIFY(note->text().contains(u"firmware 27 or newer"_s));
+    connectLoopback();
+    feedFirmware27("[]");
+    QList<QJsonObject> lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn5180,spi,ss=15,busy=16,rst=0"_s);
+    m_device->feed(u"{\"status\":\"error\",\"cmd\":\"cfgset\",\"id\":%1,\"code\":\"no_reader\","
+                   "\"message\":\"No reader chip answers with this setting\"}\n"_s
+                       .arg(lines[0].value(u"id"_s).toInt())
+                       .toUtf8());
+    for (const QJsonObject &line : sentLines())
+        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
+                           .arg(line.value(u"id"_s).toInt())
+                           .toUtf8());
+    // Another BUSY pin goes out at once
+    auto *busy = child<QComboBox>(u"pin_BUSY"_s);
+    busy->setCurrentIndex(busy->findData(5));
+    lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn5180,spi,ss=15,busy=5,rst=0"_s);
+    // Reported by the reader while the RC522 is chosen
+    reader->setCurrentIndex(reader->findData(u"rc522"_s));
+    sentLines();
+    feedFirmware27(R"([{"chip":"PN5180","ver":"41","rf":["14a"],"bus":"spi"}])");
+    QCOMPARE(reader->currentData().toString(), u"pn5180"_s);
+    QVERIFY(logText().contains(u"Reader set to PN5180 (experimental), as reported by the reader."_s));
+}
+
+void TestMainWindow::pn5180NeedsFirmware27()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    reader->setCurrentIndex(reader->findData(u"pn5180"_s));
+    connectLoopback();
+    feedFirmware26("[]");
+    for (const QJsonObject &line : sentLines())
+        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
+    QCOMPARE(logText().count(u"The PN5180 needs reader firmware 27 or newer."_s), 1);
+}
+
+void TestMainWindow::pn5180SupplyNotes_data()
+{
+    QTest::addColumn<QString>("mcu");
+    QTest::addColumn<QString>("text");
+    QTest::newRow("Nano 33 IoT") << u"samd21_nano33iot"_s << u"solder bridge SJ1"_s;
+    QTest::newRow("MKR WiFi 1010") << u"samd21_mkrwifi1010"_s << u"measure it before wiring"_s;
+    QTest::newRow("Metro M4") << u"samd51_metro_m4"_s << u"500 mA for all outputs"_s;
+    QTest::newRow("H36 V1.3") << u"stm32g0b1_fysetc_h36_v13"_s << u"5 V for the PN5180: P3-1."_s;
+    QTest::newRow("EBB PRO") << u"stm32h723_btt_ebb_pro"_s << u"5 V for the PN5180: FPC-3, FPC-18."_s;
+    QTest::newRow("SB2209: 5 V only") << u"stm32g0b1_btt_sb2209"_s << u"needs a 3.3 V regulator"_s;
+}
+void TestMainWindow::pn5180SupplyNotes()
+{
+    QFETCH(QString, mcu);
+    QFETCH(QString, text);
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *mcuCombo = child<QComboBox>(u"mcuCombo"_s);
+    auto *note = child<QLabel>(u"pinNote"_s);
+    mcuCombo->setCurrentIndex(mcuCombo->findData(mcu));
+    reader->setCurrentIndex(reader->findData(u"pn5180"_s));
+    QVERIFY2(note->text().contains(text), qPrintable(note->text()));
+    // Only for the PN5180
+    reader->setCurrentIndex(reader->findData(u"rc522"_s));
+    QVERIFY(!note->text().contains(u"PN5180"_s));
 }
 
 void TestMainWindow::busSelection()
@@ -4446,12 +4534,14 @@ void TestMainWindow::oldFirmwareWarning()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":25,"proto":11})" "\n");
     QVERIFY(logText().contains(older(11)));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":26,"proto":12})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 11);
+    QVERIFY(logText().contains(older(12)));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":27,"proto":13})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 12);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 12);
+    QCOMPARE(logText().count(u"older than this program"_s), 13);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 

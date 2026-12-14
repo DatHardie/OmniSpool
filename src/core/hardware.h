@@ -79,13 +79,18 @@ enum BoardFlag {
     FanBoard = 4,    // I2C on the fan board header
     Logic5V = 8,     // level shifter, 5 V signals
     FpcAdapter = 16, // FPC connector, pin 1 unclear
-    HeaterInDfu = 32 // ROM boot loader switches the heater on
+    HeaterInDfu = 32, // ROM boot loader switches the heater on
+    // 5 V for readers like the PN5180
+    FiveVoltJumper = 64,   // Nano 33 IoT: VUSB only with SJ1
+    FiveVoltUnclear = 128, // documents disagree on the 5 V pin
+    UsbBudget500 = 256     // 500 mA from USB for all outputs
 };
 struct BoardInfo
 {
     int supplyMv = 0;  // supply at the reader connector, 0: none
     int flags = 0;     // BoardFlag
     QString usbJumper; // jumper for USB power, empty: none needed
+    QString fiveVolt;  // 5 V pin if the connector has 3.3 V
 };
 // Empty for boards without notes
 BoardInfo boardInfo(const QString &mcuId);

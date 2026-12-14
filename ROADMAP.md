@@ -199,6 +199,14 @@ covered by automated tests against a simulated reader or server only.
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **PN5180** (firmware 27, protocol 13, experimental): own driver for SPI
+  with BUSY and RST; used only when the app's reader setting names it, the
+  app proposes a free BUSY pin per board and shows the 5 V and 3.3 V
+  supply per board. Magic card functions stay off for it. Tested with a
+  chip model in `tst_pn5180`, collisions included; **not tested** on
+  hardware. MFRC522 on the NodeMCU with firmware 27 as before (2026-12-14:
+  `tst_hardware` 8 passed, 3 skipped without NTAG; OpenSpool and Bambu
+  clone, also without a reset in between; reader settings with `pn5180`).
 - **CLRC663** (firmware 26, protocol 12, experimental): own driver for
   SPI and I²C (0x28–0x2B), also MFRC630 and MFRC631; the firmware probes
   it first on each bus, reading only, and never writes its EEPROM. The app
@@ -374,7 +382,7 @@ build tests:
   LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
-- Readers with OmniSpool firmware: PN5180 and PN7150 (NFC-V for
+- Readers with OmniSpool firmware: PN7150 (NFC-V for
   OpenPrintTag); further candidates PN7160 and ST25R3916
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U

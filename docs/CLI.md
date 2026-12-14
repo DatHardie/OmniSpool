@@ -82,7 +82,7 @@ omnispool-cli --json passwords export backup.json --passphrase-stdin
 | `--archived` | `spoolman spools`: include archived spools |
 | `--mcu <id>` | `firmware check`, `firmware flash`: microcontroller ID (e.g. `esp8266_d1mini`), when the reader does not report it |
 | `--file <path>` | `firmware flash`: this file instead of the shipped firmware |
-| `--reader-setting <value>` | Commands with a reader: send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, from firmware 25 `pn532,spi,ss=15`, from firmware 26 `clrc663,i2c,addr=43`, see PROTOCOL.md); needs firmware 23 or newer, not on 8-bit AVR boards (`not_supported`) |
+| `--reader-setting <value>` | Commands with a reader: send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, from firmware 25 `pn532,spi,ss=15`, from firmware 26 `clrc663,i2c,addr=43`, from firmware 27 `pn5180,spi,ss=15,busy=16,rst=0`, see PROTOCOL.md); needs firmware 23 or newer, not on 8-bit AVR boards (`not_supported`) |
 | `--generate` | `passwords add`: random password |
 | `--passphrase-stdin` | `passwords export`, `passwords import`: read the export password from stdin |
 | `-h`, `--help` | Help |

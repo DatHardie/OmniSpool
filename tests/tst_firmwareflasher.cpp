@@ -48,6 +48,7 @@ private slots:
     void i2cReaderPins();
     void pinsWithoutReset_data();
     void pinsWithoutReset();
+    void pn5180BusyPin();
     void readerSetting_data();
     void readerSetting();
     void progressPercent_data();
@@ -507,6 +508,45 @@ void TestFirmwareFlasher::pinsWithoutReset()
     QCOMPARE(d1[0].defaultGpio, 15);
 }
 
+// BUSY: first pin without another role, no boot pin
+void TestFirmwareFlasher::pn5180BusyPin()
+{
+    int boards = 0;
+    for (const hw::Mcu &m : hw::mcus()) {
+        const QList<hw::PinRole> roles = hw::readerPins(m.id, u"pn5180"_s, hw::BusSpi);
+        QVERIFY2(hw::readerPins(m.id, u"pn5180"_s, hw::BusI2c).isEmpty(), qPrintable(m.id));
+        if (roles.isEmpty())
+            continue;
+        ++boards;
+        QStringList names;
+        int busy = -2;
+        for (const hw::PinRole &r : roles) {
+            names << r.role;
+            if (r.role == u"BUSY"_s)
+                busy = r.defaultGpio;
+        }
+        QCOMPARE(names, (QStringList{u"SDA / SS"_s, u"BUSY"_s, u"RST"_s, u"SCK"_s, u"MOSI"_s,
+                                     u"MISO"_s}));
+        QVERIFY2(busy >= 0, qPrintable(m.id));
+        for (const hw::PinRole &r : roles)
+            QVERIFY2(r.role == u"BUSY"_s || r.defaultGpio != busy, qPrintable(m.id + u' ' + r.role));
+        for (const hw::PinRole &r : hw::readerPins(m.id, u"rc522"_s, hw::BusI2c))
+            QVERIFY2(r.defaultGpio != busy, qPrintable(m.id)); // not an I2C pin
+        bool onBoard = false;
+        for (const hw::BoardPin &p : hw::boardPins(m.id)) {
+            if (p.gpio == busy) {
+                onBoard = true;
+                QVERIFY2(p.strap == 0, qPrintable(m.id)); // no boot pin
+            }
+        }
+        QVERIFY2(onBoard, qPrintable(m.id));
+    }
+    QVERIFY(boards > 30);
+    QCOMPARE(hw::readerPins(u"esp8266_d1mini"_s, u"pn5180"_s)[1].defaultGpio, 16); // D0
+    QVERIFY(hw::readerPins(u"avr"_s, u"pn5180"_s).isEmpty()); // 8-bit AVR: MFRC522 only
+    QVERIFY(hw::readerPins(u"rp2040_mks_thr"_s, u"pn5180"_s).isEmpty()); // no pin left for BUSY
+}
+
 void TestFirmwareFlasher::readerSetting_data()
 {
     QTest::addColumn<QString>("mcu");
@@ -556,6 +596,17 @@ void TestFirmwareFlasher::readerSetting_data()
                                       << u"clrc663,i2c,addr=40"_s;
     QTest::newRow("CLRC663, Mega: no driver") << u"atmega2560"_s << u"clrc663"_s << spi << 0x2B
                                               << QStringList{u"SDA / SS=53"_s} << QString();
+    QTest::newRow("PN5180") << u"esp8266_d1mini"_s << u"pn5180"_s << spi << 0
+                            << QStringList{u"SDA / SS=15"_s, u"BUSY=16"_s, u"RST=0"_s}
+                            << u"pn5180,spi,ss=15,busy=16,rst=0"_s;
+    QTest::newRow("PN5180 without BUSY") << u"esp32s3"_s << u"pn5180"_s << spi << 0
+                                         << QStringList{u"SDA / SS=10"_s, u"BUSY=-1"_s, u"RST=4"_s}
+                                         << QString();
+    QTest::newRow("PN5180 without RST") << u"esp32s3"_s << u"pn5180"_s << spi << 0
+                                        << QStringList{u"SDA / SS=10"_s, u"BUSY=5"_s, u"RST=-1"_s}
+                                        << QString();
+    QTest::newRow("PN5180 on I2C") << u"esp32s3"_s << u"pn5180"_s << i2c << 0
+                                   << QStringList{u"SDA=8"_s, u"SCL=9"_s} << QString();
     QTest::newRow("USB reader") << u"esp32s3"_s << u"acr122u"_s << 0 << 0 << QStringList{}
                                 << QString();
 }

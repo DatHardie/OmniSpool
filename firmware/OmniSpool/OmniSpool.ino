@@ -40,7 +40,7 @@
  * Reader drivers: ../libraries/OmniSpoolReaders; 32-bit boards
  * also find an MFRC522 on I2C (0x28), a PN532 on SPI or I2C
  * (0x24), a CLRC663 on SPI or I2C (0x28-0x2B) and take pins
- * by cfgset.
+ * by cfgset; a PN5180 (SPI, BUSY, RST) only by cfgset.
  */
 
 #include <Arduino.h>
@@ -55,6 +55,8 @@
 #include <OsrPn532Bus.h>
 #include <OsrClrc663.h>
 #include <OsrClrc663Bus.h>
+#include <OsrPn5180.h>
+#include <OsrPn5180Bus.h>
 #endif
 
 // Toolhead boards: one image each (FQBN+define)
@@ -276,13 +278,15 @@ static OsrPn532 g_pn532(&g_pnSpi);
 static OsrClrc663Spi g_clSpi(SS_PIN, -1);
 static OsrClrc663I2c g_clI2c(Wire, 0x2B, -1);
 static OsrClrc663 g_clrc(&g_clSpi);
+static OsrPn5180Spi g_p5Spi(SS_PIN, -1, -1);
+static OsrPn5180 g_pn5180(&g_p5Spi);
 #endif
 static OsrMfrc522 g_mfrc(&g_spiBus);
 static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 26;
+static const int FW_VERSION = 27;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -297,18 +301,19 @@ struct MfcRequest {
 };
 #if WITH_CFG
 // Reader setting (cfgset "reader")
-enum ReaderChip : uint8_t { CHIP_MFRC522, CHIP_PN532, CHIP_CLRC663 };
+enum ReaderChip : uint8_t { CHIP_MFRC522, CHIP_PN532, CHIP_CLRC663, CHIP_PN5180 };
 struct ReaderCfg {
   bool autoFind;              // default pins: SPI, then I2C
   bool i2c;
   int8_t ss, rst, sda, scl;   // -1: none or core default
   uint8_t addr;
   uint8_t chip;               // ReaderChip
+  int8_t busy;                // PN5180 BUSY, -1: none
 };
 #if defined(OMNI_NO_SPI)
-static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28, CHIP_MFRC522 };
+static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28, CHIP_MFRC522, -1 };
 #else
-static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28, CHIP_MFRC522 };
+static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28, CHIP_MFRC522, -1 };
 #endif
 static ReaderCfg g_cfg = DEFAULT_CFG;
 #endif
@@ -850,6 +855,7 @@ static bool fullRaw() {
 
 static PGM_P chipName() {
   if (rdr == &g_pn532) return PSTR("PN532");
+  if (rdr == &g_pn5180) return PSTR("PN5180");
   if (rdr != &g_clrc) return PSTR("MFRC522");
   // EEPROM product ID (data sheet Table 37)
   return g_clrc.product() == 0x80 ? PSTR("MFRC630") : g_clrc.product() == 0xC0 ? PSTR("MFRC631") : PSTR("CLRC663");
@@ -1998,6 +2004,11 @@ static bool findReader() {
     if (g_clrc.begin()) rdr = &g_clrc;
     return rdr != nullptr;
   }
+  if (g_cfg.chip == CHIP_PN5180) { // SPI only, parse refuses I2C
+    g_p5Spi.setPins(g_cfg.ss, g_cfg.busy, g_cfg.rst);
+    if (g_pn5180.begin()) rdr = &g_pn5180;
+    return rdr != nullptr;
+  }
   if (g_cfg.chip == CHIP_PN532) {
     if (g_pn532.begin()) rdr = &g_pn532;
     return rdr != nullptr;
@@ -2064,6 +2075,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
   if (!tok) return false;
   if (strcmp_P(tok, SP_CHIP_PN532) == 0) { c.chip = CHIP_PN532; c.rst = -1; }
   else if (strcmp_P(tok, SP_CHIP_CLRC663) == 0) { c.chip = CHIP_CLRC663; c.rst = -1; }
+  else if (strcmp_P(tok, SP_CHIP_PN5180) == 0) c.chip = CHIP_PN5180;
   else if (strcmp_P(tok, SP_CHIP_MFRC522) != 0) return false;
   tok = strtok(nullptr, ",");
   if (!tok) return false;
@@ -2086,6 +2098,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
     const long n = strtol(eq + 1, &end, 10);
     if (*end || end == eq + 1) return false;
     if (strcmp_P(tok, PSTR("rst")) == 0 && (n == -1 || pinOk(n))) c.rst = n;
+    else if (strcmp_P(tok, PSTR("busy")) == 0 && c.chip == CHIP_PN5180 && pinOk(n)) c.busy = n;
     else if (strcmp_P(tok, PSTR("ss")) == 0 && !c.i2c && pinOk(n)) c.ss = n;
     else if (strcmp_P(tok, PSTR("sda")) == 0 && c.i2c && pinOk(n)) c.sda = n;
     else if (strcmp_P(tok, PSTR("scl")) == 0 && c.i2c && pinOk(n)) c.scl = n;
@@ -2095,6 +2108,10 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
     else return false;
   }
   if ((c.sda < 0) != (c.scl < 0) || (c.sda >= 0 && !i2cPinsOk(c.sda, c.scl))) return false;
+  // PN5180: SPI with BUSY and RST, all distinct
+  if (c.chip == CHIP_PN5180
+      && (c.i2c || c.busy < 0 || c.rst < 0 || c.busy == c.ss || c.busy == c.rst))
+    return false;
   return c.i2c ? (c.rst < 0 || (c.rst != c.sda && c.rst != c.scl)) : c.rst != c.ss;
 }
 
@@ -2102,6 +2119,7 @@ static void printReaderCfg() {
   if (g_cfg.autoFind && !rdr) { g_out->print((const __FlashStringHelper *)SP_CFG_AUTO); return; }
   g_out->print((const __FlashStringHelper *)(g_cfg.chip == CHIP_PN532     ? SP_CHIP_PN532
                                              : g_cfg.chip == CHIP_CLRC663 ? SP_CHIP_CLRC663
+                                             : g_cfg.chip == CHIP_PN5180  ? SP_CHIP_PN5180
                                                                           : SP_CHIP_MFRC522));
   g_out->write(',');
   if (g_cfg.i2c) {
@@ -2113,6 +2131,7 @@ static void printReaderCfg() {
     g_out->print(F(",addr=")); g_out->print(g_cfg.addr);
   } else {
     g_out->print(F("spi,ss=")); g_out->print(g_cfg.ss);
+    if (g_cfg.chip == CHIP_PN5180) { g_out->print(F(",busy=")); g_out->print(g_cfg.busy); }
   }
   g_out->print(F(",rst=")); g_out->print(g_cfg.rst);
 }

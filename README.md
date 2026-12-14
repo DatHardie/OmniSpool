@@ -102,8 +102,8 @@ may also sit on I²C (M5Stack RFID2 with WS1850S, or an RC522 changed for
 I²C); for readers that offer both, the sidebar chooses the bus, and the app
 sends the chosen pins and I²C address (not tested on hardware). From
 firmware 25 a [PN532](#pn532), from firmware 26 a [CLRC663](#clrc663)
-module works on SPI or I²C, both listed as *(experimental)*. The same
-firmware is built for
+module works on SPI or I²C, from firmware 27 a [PN5180](#pn5180) on SPI,
+all listed as *(experimental)*. The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
 [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
@@ -115,7 +115,7 @@ Nano Every, the SAMD boards and the Due: Microchip; Uno R4: Renesas;
 nRF52840: Nordic Semiconductor; Black Pill and STM32 toolhead boards:
 STMicroelectronics; RP2040 toolhead boards: Raspberry Pi). The search
 field above them finds a board or chip across all makers, e.g. *Uno*,
-*Pico*, *XIAO* or *D1 mini*. The readers PN5180, PN7150, ACR122U,
+*Pico*, *XIAO* or *D1 mini*. The readers PN7150, ACR122U,
 Proxmark3 Easy and Chameleon Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
@@ -154,6 +154,21 @@ regulator output in its manual: measure it with only 5 V connected before
 wiring it. The firmware never writes the chip's EEPROM, which holds the
 interface and I²C address settings. Magic card functions stay off as for
 the PN532.
+
+### PN5180
+
+**Experimental**, firmware 27 or newer, not on 8-bit AVR boards; tested
+with a chip model only, **not tested** on hardware. SPI with two more
+lines: BUSY and RST (RESET_N, required, the module has no pull-up). The
+app proposes as BUSY the first pin that has no other role and is no boot
+pin (NodeMCU: D0); the firmware only uses a PN5180 that the app or
+`--reader-setting` names. Supply (PN5180 data sheet Rev. 4.3, Tables 124
+and 128): 5 V for the RF driver, up to 250 mA, and 3.3 V for the logic,
+about 40 mA; signals at 3.3 V, so 5 V boards need a level shifter. The
+sidebar names the board's 5 V pin where it differs from the connector
+(FYSETC H36 V1.3: P3-1) and what a board needs first (Nano 33 IoT:
+solder bridge SJ1; MKR WiFi 1010: measure pin 5V, its documents
+disagree). Magic card functions stay off as for the PN532.
 
 ### ESP32 family
 
