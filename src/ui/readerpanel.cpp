@@ -174,6 +174,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         QSettings().setValue(u"reader/mcu"_s, selectedMcu());
         syncVendor();
         fillConnections();
+        syncBus(); // toolhead boards may lack SPI
         rebuildPins();
     });
     // Another maker: its first chip with firmware
@@ -202,7 +203,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_bus, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/bus/%1"_s.arg(selectedReader()), m_bus->currentData());
-        m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
+        m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 0);
         rebuildPins();
         if (!m_syncingReader)
             applyReaderSetting(true);
@@ -277,6 +278,10 @@ int ReaderPanel::selectedBus() const
         return 0;
     if (reader->buses != (hw::BusSpi | hw::BusI2c))
         return reader->buses;
+    // Toolhead boards without SPI at the connectors
+    if (hw::readerPins(selectedMcu(), selectedReader(), hw::BusSpi).isEmpty()
+        && !hw::readerPins(selectedMcu(), selectedReader(), hw::BusI2c).isEmpty())
+        return hw::BusI2c;
     return m_bus->currentData().toInt();
 }
 
@@ -391,7 +396,8 @@ void ReaderPanel::fillReaders()
 void ReaderPanel::syncBus()
 {
     const hw::Reader *reader = findReader(selectedReader());
-    const bool both = reader && reader->buses == (hw::BusSpi | hw::BusI2c);
+    const bool both = reader && reader->buses == (hw::BusSpi | hw::BusI2c)
+                      && !hw::readerPins(selectedMcu(), selectedReader(), hw::BusSpi).isEmpty();
     const QSignalBlocker busBlocker(m_bus);
     const QSignalBlocker addressBlocker(m_i2cAddress);
     if (both) {
@@ -399,8 +405,14 @@ void ReaderPanel::syncBus()
         m_bus->setCurrentIndex(qMax(0, m_bus->findData(saved)));
     }
     m_i2cAddress->clear();
-    for (int a : reader ? reader->i2cAddresses : QList<int>())
-        m_i2cAddress->addItem(u"0x%1"_s.arg(a, 2, 16, QLatin1Char('0')).toUpper().replace(u"0X"_s, u"0x"_s), a);
+    const QList<int> addresses = reader ? reader->i2cAddresses : QList<int>();
+    for (int a : addresses) {
+        const QString hex = u"0x%1"_s.arg(a, 2, 16, QLatin1Char('0')).toUpper().replace(u"0X"_s, u"0x"_s);
+        // One address: shown, not selectable
+        //: %1 = I2C address, e.g. 0x28
+        m_i2cAddress->addItem(addresses.size() == 1 ? tr("%1 (fixed)").arg(hex) : hex, a);
+    }
+    m_i2cAddress->setEnabled(addresses.size() > 1);
     if (reader && !reader->i2cAddresses.isEmpty()) {
         const int saved = QSettings()
                               .value(u"reader/i2caddress/%1"_s.arg(selectedReader()),
@@ -409,7 +421,7 @@ void ReaderPanel::syncBus()
         m_i2cAddress->setCurrentIndex(qMax(0, m_i2cAddress->findData(saved)));
     }
     m_pinsLayout->setRowVisible(m_bus, both);
-    m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
+    m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 0);
 }
 
 void ReaderPanel::fillConnections()
@@ -539,6 +551,35 @@ void ReaderPanel::updatePinNote()
     else if (!defaults.isEmpty())
         lines << tr("Firmware 23 or newer gets these pins when the app connects; older "
                     "firmware and 8-bit AVR boards use %1.").arg(defaults.join(u", "_s));
+    // Toolhead boards: connector, supply, power
+    const hw::BoardInfo board = hw::boardInfo(mcu);
+    if (i2c && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
+        && (findReader(selectedReader()) && (findReader(selectedReader())->buses & hw::BusSpi)))
+        lines << tr("This board has no SPI at its connectors; the reader runs on I\u00B2C.");
+    if (board.supplyMv == 5000)
+        lines << tr("The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.");
+    else if (board.supplyMv == 3300)
+        lines << tr("The connector supplies 3.3 V for the reader.");
+    else if (board.flags & hw::SolderPads)
+        lines << tr("The pads carry no supply voltage; take 5 V from another connector "
+                    "through a 3.3 V regulator.");
+    if (board.flags & hw::SolderPads)
+        lines << tr("The reader pins are solder pads without a connector.");
+    if (board.flags & hw::FanBoard)
+        lines << tr("The I\u00B2C pins are on the fan board header; remove the fan board "
+                    "first.");
+    if (board.flags & hw::Logic5V)
+        lines << tr("A level shifter on the board puts 5 V signals on the I\u00B2C "
+                    "connector.");
+    if (board.flags & hw::FpcAdapter)
+        lines << tr("The pins are on an FPC connector: use an FPC adapter and check pin 1 "
+                    "with a continuity test.");
+    if (board.flags & hw::Needs24V)
+        lines << tr("The board runs only with 24 V at its power input; USB alone does not "
+                    "power it.");
+    else if (!board.usbJumper.isEmpty())
+        //: %1 = jumper name on the board, e.g. "JP3 VUSB"
+        lines << tr("Powered over USB only with the jumper %1 set.").arg(board.usbJumper);
     m_pinNote->setText(lines.join(u'\n'));
 }
 
@@ -711,10 +752,12 @@ void ReaderPanel::selectReportedMcu(const QJsonObject &message)
 {
     const QJsonValue reported = message.value(proto::str(SP_KEY_MCU));
     const QSerialPortInfo usb(m_port->currentData().toString());
-    const QString id = reported.isString() ? hw::mcuForDevice(reported.toString(),
-                                                              usb.productIdentifier(),
-                                                              usb.vendorIdentifier())
-                                           : QString();
+    const QStringList ids = reported.isString()
+                                ? hw::mcuCandidates(reported.toString(), usb.productIdentifier(),
+                                                    usb.vendorIdentifier())
+                                : QStringList();
+    // Boards sharing chip and USB ID: keep the user's choice
+    const QString id = ids.size() == 1 ? ids.first() : QString();
     const int idx = m_mcu->findData(id);
     if (id.isEmpty() || idx < 0 || id == selectedMcu())
         return;
@@ -736,6 +779,11 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
     m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString(), usb.productIdentifier(),
                                                     usb.vendorIdentifier())
                                  : selectedMcu();
+    // Several boards fit: the sidebar choice, if among them
+    if (m_updateMcu.isEmpty() && mcu.isString()
+        && hw::mcuCandidates(mcu.toString(), usb.productIdentifier(), usb.vendorIdentifier())
+               .contains(selectedMcu()))
+        m_updateMcu = selectedMcu();
     if (m_updateMcu.isEmpty() || fw <= 0)
         return;
     const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(m_updateMcu);

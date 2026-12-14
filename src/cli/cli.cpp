@@ -1406,9 +1406,15 @@ Outcome Runner::firmwareCheck()
     QString mcu = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier());
     if (mcu.isEmpty())
         mcu = m_values.value(u"mcu"_s);
-    if (mcu.isEmpty())
+    if (mcu.isEmpty()) {
+        // Toolhead boards share chip and USB ID
+        const QStringList ids = hw::mcuCandidates(info.mcu(), usb.productIdentifier(),
+                                                  usb.vendorIdentifier());
         return failure(Usage, u"missing_argument"_s,
-                       tr("The reader does not report its microcontroller; give --mcu."));
+                       ids.size() > 1
+                           ? tr("Several boards fit (%1); give --mcu.").arg(ids.join(u", "_s))
+                           : tr("The reader does not report its microcontroller; give --mcu."));
+    }
     if (!findMcu(mcu))
         return failure(Usage, u"invalid_argument"_s, tr("Unknown microcontroller: %1").arg(mcu));
     const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(mcu);
@@ -1445,11 +1451,15 @@ Outcome Runner::firmwareFlash()
         if (!connected.code.isEmpty())
             return connected;
         const QSerialPortInfo usb(m_port);
-        mcu = hw::mcuForDevice(m_conn.readerInfo().mcu(), usb.productIdentifier(),
-                               usb.vendorIdentifier());
+        const QStringList ids = hw::mcuCandidates(m_conn.readerInfo().mcu(),
+                                                  usb.productIdentifier(), usb.vendorIdentifier());
+        mcu = ids.size() == 1 ? ids.first() : QString();
         if (mcu.isEmpty())
             return failure(Usage, u"missing_argument"_s,
-                           tr("The reader does not report its microcontroller; give --mcu."));
+                           ids.size() > 1
+                               ? tr("Several boards fit (%1); give --mcu.").arg(ids.join(u", "_s))
+                               : tr("The reader does not report its microcontroller; give "
+                                    "--mcu."));
     }
     const hw::Mcu *chip = findMcu(mcu);
     if (!chip)

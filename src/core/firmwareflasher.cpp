@@ -1,5 +1,7 @@
 #include "firmwareflasher.h"
 
+#include "hardware.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -187,6 +189,17 @@ const PortBoard PortBoards[] = {
     {"sam3x8e"_L1, true, ArduinoVid, 0, 0},
     {"stm32f401_blackpill"_L1, false, StVid, 0, 0x5740},
     {"stm32f411_blackpill"_L1, false, StVid, 0, 0x5740},
+    // Toolhead boards: ROM DFU, BOOT0 and reset
+    {"stm32g0b1_fysetc_h36_v13"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_btt_sb2209"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_btt_sb2240"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_btt_ebb36_v1"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_btt_ebb42_v1"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_btt_ebb36_gen2"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_btt_ebb42_gen2"_L1, false, StVid, 0, 0x5740},
+    {"stm32g0b1_ldo_nitehawk_sb_v2"_L1, false, StVid, 0, 0x5740},
+    {"stm32g431_fysetc_h36_v2"_L1, false, StVid, 0, 0x5740},
+    {"stm32h723_btt_ebb_pro"_L1, false, StVid, 0, 0x5740},
 };
 
 const PortBoard *findPortBoard(const QString &mcuId)
@@ -198,9 +211,23 @@ const PortBoard *findPortBoard(const QString &mcuId)
     return nullptr;
 }
 
+// Pico boards and the RP2040 toolhead boards
+bool isRp2040(const QString &mcuId)
+{
+    if (mcuId == Rp2040)
+        return true;
+    if (!mcuId.startsWith("rp2040_"_L1))
+        return false;
+    for (const hw::Mcu &m : hw::mcus()) {
+        if (m.id == mcuId)
+            return m.supported;
+    }
+    return false;
+}
+
 bool isPico(const QString &mcuId)
 {
-    return mcuId == "rp2040"_L1 || mcuId == "rp2350"_L1;
+    return isRp2040(mcuId) || mcuId == Rp2350;
 }
 
 // Opens the port at 1200 baud, drops DTR
@@ -280,7 +307,7 @@ QString chipName(const QString &mcuId)
 {
     if (const Uf2Board *b = findUf2Board(mcuId))
         return b->chip;
-    return mcuId == Rp2040 ? u"RP2040"_s : u"RP2350"_s;
+    return isRp2040(mcuId) ? u"RP2040"_s : u"RP2350"_s;
 }
 
 // INFO_UF2.TXT of the boot ROMs and boot loaders
@@ -288,14 +315,14 @@ QStringList boardIds(const QString &mcuId)
 {
     if (const Uf2Board *b = findUf2Board(mcuId))
         return QString(b->boardIds).split(u'|');
-    return {mcuId == Rp2040 ? u"RPI-RP2"_s : u"RP2350"_s};
+    return {isRp2040(mcuId) ? u"RPI-RP2"_s : u"RP2350"_s};
 }
 
 bool uf2FamilyFits(const QString &mcuId, quint32 family)
 {
     if (const Uf2Board *b = findUf2Board(mcuId))
         return family == b->family || (b->boardFamily && family == b->boardFamily);
-    if (mcuId == Rp2040)
+    if (isRp2040(mcuId))
         return family == Rp2040Family;
     return family == AbsoluteFamily || family == Rp2350ArmS || family == Rp2350Riscv
         || family == Rp2350ArmNs;
@@ -443,6 +470,17 @@ QString FirmwareFlasher::preparation(const QString &mcuId)
     if (mcuId.endsWith("_blackpill"_L1))
         return tr("Hold BOOT0, press and release NRST, then release BOOT0. The board then "
                   "waits in its DFU boot loader.");
+    // EBB36/42 V1.1: boot loader drives the heater pin
+    if (hw::boardInfo(mcuId).flags & hw::HeaterInDfu)
+        return tr("Disconnect 24 V first: on V1.1 the boot loader switches the heater on. "
+                  "Hold BOOT, press and release RST, then release BOOT. The board then waits "
+                  "in its DFU boot loader.");
+    if (tool(mcuId) == Tool::DfuUtil && mcuId.startsWith("stm32"_L1))
+        return tr("Hold BOOT (BOOT0), press and release RESET (RST), then release BOOT. The "
+                  "board then waits in its DFU boot loader.");
+    if (mcuId.startsWith("rp2040_"_L1))
+        return tr("If no drive appears: hold BOOT while connecting USB, or hold BOOT and "
+                  "press RESET.");
     // Boards without auto reset, or DTR/RTS not passed on
     if (tool(mcuId) == Tool::Esptool)
         return tr("If the controller does not enter its boot loader by itself: hold BOOT "
@@ -762,6 +800,12 @@ void FirmwareFlasher::uf2Tick()
                 finishUf2(false, tr("No boot loader drive of the %1 found. Press the reset "
                                     "button twice quickly, wait until its drive appears (on "
                                     "Linux it must be mounted) and flash again.")
+                                     .arg(chipName(m_uf2Mcu)));
+            else if (m_uf2Mcu.startsWith("rp2040_"_L1))
+                finishUf2(false, tr("No boot loader drive of the %1 found. Hold BOOT while "
+                                    "connecting USB, or hold BOOT and press RESET, wait until "
+                                    "its drive appears (on Linux it must be mounted) and flash "
+                                    "again.")
                                      .arg(chipName(m_uf2Mcu)));
             else
                 finishUf2(false, tr("No boot loader drive of the %1 found. Hold BOOTSEL while "

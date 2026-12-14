@@ -13,7 +13,8 @@ firmware/
 │   └── src/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
-                                         SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4
+                                         SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4,
+                                         toolhead boards (STM32G0B1/G431/H723, RP2040)
 ```
 
 - Since firmware 19 it keeps one 301-byte line buffer per serial port,
@@ -54,6 +55,18 @@ firmware/
      47676, Black Pill 58716/58960, Feather nRF52840 87868, XIAO nRF52840
      78928; RAM where the core reports it: MKR WiFi 1010 4668, Nano 33 IoT
      5236, Black Pill 5804, nRF52840 8296–9600 bytes.
+   - Toolhead boards (experimental, not tested on hardware): one image per
+     board from the core's generic chip entry; `cmake/firmware.cmake` adds
+     the board define as `FQBN+OMNISPOOL_BOARD_<name>`
+     (`compiler.cpp.extra_flags`). The board block sets `SS_PIN`,
+     `RST_PIN`, `OMNI_SCK`/`OMNI_MISO`/`OMNI_MOSI` (SPI moved to the
+     connector), `OMNI_SDA`/`OMNI_SCL`, `OMNI_HOLD` (driven high: CS of
+     other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
+     gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
+     indices of the core variant. `tst_firmwareflasher` checks the blocks
+     against `makerBoards()`. Firmware 24 flash use: G0B1 68100–68288 bytes
+     of 131072, G431 66084, H723 75644, RP2040 82660–83516; RAM G0B1 5456,
+     G431 5452, H723 8324, RP2040 10196 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
@@ -95,8 +108,8 @@ firmware/
    Arduino core upload). Boards with a UF2 boot loader drive go to
    `Uf2Boards` instead (Board-IDs, UF2 family, application area); boards
    whose port changes around the flash (1200-baud reset, DFU) to
-   `PortBoards`. Maker boards keep their header pins and USB IDs in
-   `makerBoards()`.
+   `PortBoards`. Maker and toolhead boards keep their header pins, USB IDs
+   and supply notes in `makerBoards()`.
 
 5. **Document the wiring** in the sketch's header comment (pins, voltage).
 6. **Verify**: Connect in the app; the log must show "Reader ready" with

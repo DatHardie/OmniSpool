@@ -83,6 +83,8 @@ private slots:
     void bundledFirmwareForMakerBoards();
     void makerBoardPins();
     void espReservedPins();
+    void toolheadBoards();
+    void toolheadPinsMatchFirmware();
     void needsDtr();
     void startToolDfu();
     void startToolTouch();
@@ -383,6 +385,13 @@ void TestFirmwareFlasher::mcuForDevice_data()
     QTest::newRow("nrf52840 no usb") << u"NRF52840"_s << 0 << QString() << 0;
     QTest::newRow("wrong chip") << u"SAMD51"_s << 0x801b << QString() << 0x239a;
     QTest::newRow("stm32 other") << u"STM32G0B1"_s << 0x5740 << QString() << 0x0483;
+    // Toolhead boards: one board per chip, or several
+    QTest::newRow("h36 v2") << u"STM32G431"_s << 0x5740 << u"stm32g431_fysetc_h36_v2"_s << 0x0483;
+    QTest::newRow("ebb pro no usb") << u"STM32H723"_s << 0 << u"stm32h723_btt_ebb_pro"_s << 0;
+    QTest::newRow("rp2040 toolhead") << u"RP2040"_s << 0xf00a << QString() << 0x2e8a;
+    QTest::newRow("pico") << u"RP2040"_s << 0x000a << u"rp2040"_s << 0x2e8a;
+    QTest::newRow("pico no usb") << u"RP2040"_s << 0 << u"rp2040"_s << 0;
+    QTest::newRow("pico 2") << u"RP2350"_s << 0x000f << u"rp2350"_s << 0x2e8a;
     QTest::newRow("esp8266") << u"ESP8266"_s << 0 << u"esp8266_d1mini"_s << 0;
     QTest::newRow("esp32-s3") << u"ESP32-S3"_s << 0 << u"esp32s3"_s << 0;
     QTest::newRow("uno") << u"ATMEGA328P"_s << 0 << u"avr"_s << 0;
@@ -984,6 +993,25 @@ void TestFirmwareFlasher::makerBoardTools()
         const QString text = FirmwareFlasher::preparation(id);
         QVERIFY2(text.contains(u"hold BOOT"_s) && text.contains(u"EN or RST"_s), qPrintable(id));
     }
+    // Toolhead boards: STM32 ROM DFU, RP2040 UF2
+    for (const QString &id : {u"stm32g0b1_btt_sb2209"_s, u"stm32g0b1_fysetc_h36_v13"_s,
+                              u"stm32g431_fysetc_h36_v2"_s, u"stm32h723_btt_ebb_pro"_s}) {
+        QCOMPARE(FirmwareFlasher::tool(id), T::DfuUtil);
+        QVERIFY(!FirmwareFlasher::needsPort(id));
+        const QString text = FirmwareFlasher::preparation(id);
+        QVERIFY2(text.contains(u"BOOT"_s) && !text.contains(u"24 V"_s), qPrintable(id));
+    }
+    // EBB V1.1: boot loader switches the heater on
+    for (const QString &id : {u"stm32g0b1_btt_ebb36_v1"_s, u"stm32g0b1_btt_ebb42_v1"_s})
+        QVERIFY2(FirmwareFlasher::preparation(id).contains(u"Disconnect 24 V"_s), qPrintable(id));
+    for (const QString &id : {u"rp2040_mks_thr"_s, u"rp2040_mellow_sb2040_v3"_s,
+                              u"rp2040_btt_sb2209_usb"_s}) {
+        QCOMPARE(FirmwareFlasher::tool(id), T::Uf2);
+        QCOMPARE(FirmwareFlasher::filePatterns(id), u"*.uf2"_s);
+        QVERIFY2(FirmwareFlasher::preparation(id).contains(u"hold BOOT"_s), qPrintable(id));
+    }
+    for (const QString &id : {u"stm32g0b1"_s, u"rp2040_bogus_x"_s, u"stm32h723"_s})
+        QVERIFY2(!FirmwareFlasher::canFlash(id), qPrintable(id));
     QVERIFY(FirmwareFlasher::needsPort(u"avr"_s));
     QVERIFY(!FirmwareFlasher::needsPort(u"ra4m1"_s));
     QVERIFY(!FirmwareFlasher::needsPort(u"bogus"_s));
@@ -1230,6 +1258,18 @@ void TestFirmwareFlasher::bundledFirmwareForMakerBoards()
     // JSON of another board
     writeFirmware(R"({"mcu":"samd51_metro_m4","fw":23,"proto":10})", true, u"samd51_feather_m4"_s);
     QVERIFY(FirmwareFlasher::bundledFirmware(u"samd51_feather_m4"_s).path.isEmpty());
+    // Toolhead boards: STM32 .bin, RP2040 .uf2
+    writeFirmware(R"({"mcu":"stm32g0b1_btt_sb2209","fw":24,"proto":10})", true,
+                  u"stm32g0b1_btt_sb2209"_s);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"stm32g0b1_btt_sb2209"_s)
+                .path.endsWith(u"OmniSpool-stm32g0b1_btt_sb2209.bin"_s));
+    writeFirmware(R"({"mcu":"rp2040_mks_thr","fw":24,"proto":10})", true, u"rp2040_mks_thr"_s);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"rp2040_mks_thr"_s).path.isEmpty()); // .bin only
+    QFile uf2(m_dir.filePath(u"OmniSpool-rp2040_mks_thr.uf2"_s));
+    QVERIFY(uf2.open(QIODevice::WriteOnly));
+    uf2.write(QByteArray(512, '\0'));
+    uf2.close();
+    QCOMPARE(FirmwareFlasher::bundledFirmware(u"rp2040_mks_thr"_s).path, uf2.fileName());
 }
 
 void TestFirmwareFlasher::makerBoardPins()
@@ -1309,6 +1349,99 @@ void TestFirmwareFlasher::espReservedPins()
         std::sort(all.begin(), all.end());
         for (int i = 0; i < all.size(); ++i)
             QVERIFY2(all.at(i) == i, qPrintable(m.id + u' ' + QString::number(i)));
+    }
+}
+
+void TestFirmwareFlasher::toolheadBoards()
+{
+    // EBB36 V1.x: MOSI behind the endstop filter, I2C only
+    const QString ebb36 = u"stm32g0b1_btt_ebb36_v1"_s;
+    QVERIFY(hw::readerPins(ebb36, u"rc522"_s, hw::BusSpi).isEmpty());
+    const QList<hw::PinRole> i2c = hw::readerPins(ebb36, u"rc522"_s);
+    QCOMPARE(i2c.size(), 2); // no reset pin on P8
+    QCOMPARE(i2c.at(0).role, u"SDA"_s);
+    QCOMPARE(i2c.at(0).defaultGpio, 20);
+    QVERIFY(i2c.at(0).fixed);
+    QCOMPARE(i2c.at(1).defaultGpio, 19);
+    QCOMPARE(hw::pinLabel(ebb36, 19), u"P8-3 PB3 (19)"_s);
+    QCOMPARE(hw::readerSetting(ebb36, u"rfid2"_s, hw::BusI2c, 0x28, {}), u"mfrc522,i2c,addr=40"_s);
+    QVERIFY(hw::readerSetting(ebb36, u"rc522"_s, hw::BusSpi, 0x28, {}).isEmpty());
+    // SB2209: SPI2 on P18, ADXL345 CS not offered
+    const QList<hw::PinRole> spi = hw::readerPins(u"stm32g0b1_btt_sb2209"_s, u"rc522"_s, hw::BusSpi);
+    QCOMPARE(spi.size(), 5);
+    QCOMPARE(spi.at(0).defaultGpio, 10);
+    QCOMPARE(spi.at(1).defaultGpio, 8);
+    QCOMPARE(spi.at(2).defaultGpio, 26);
+    QCOMPARE(hw::pinLabel(u"stm32g0b1_btt_sb2209"_s, 8), u"P18-8 PA8 (8)"_s);
+    for (const hw::BoardPin &p : hw::boardPins(u"stm32g0b1_btt_sb2240"_s))
+        QVERIFY(p.gpio != 28 && p.gpio != 15); // ADXL345, TMC2240
+    QCOMPARE(hw::readerSetting(u"stm32g0b1_btt_sb2209"_s, u"rc522"_s, hw::BusSpi, 0x28,
+                               {{u"SDA / SS"_s, 10}, {u"RST"_s, 8}}),
+             u"mfrc522,spi,ss=10,rst=8"_s);
+    // Notes on supply and power
+    QCOMPARE(hw::boardInfo(u"stm32g0b1_fysetc_h36_v13"_s).supplyMv, 3300);
+    QCOMPARE(hw::boardInfo(u"stm32g0b1_btt_sb2209"_s).supplyMv, 5000);
+    QCOMPARE(hw::boardInfo(u"stm32g0b1_btt_sb2209"_s).usbJumper, u"JP3 USB_5V"_s);
+    QVERIFY(hw::boardInfo(u"stm32g0b1_btt_ebb36_gen2"_s).flags & hw::Needs24V);
+    QVERIFY(hw::boardInfo(u"stm32h723_btt_ebb_pro"_s).flags & hw::FpcAdapter);
+    QVERIFY(hw::boardInfo(u"rp2040_mks_thr"_s).flags & hw::SolderPads);
+    QCOMPARE(hw::boardInfo(u"rp2040_mks_thr"_s).supplyMv, 0);
+    QVERIFY(hw::boardInfo(u"rp2040_mellow_sb2040_v1"_s).flags & hw::FanBoard);
+    QVERIFY(hw::boardInfo(u"rp2040_btt_sb2209_usb"_s).flags & hw::Logic5V);
+    QCOMPARE(hw::boardInfo(u"esp32"_s).flags, 0);
+    QCOMPARE(hw::boardInfo(u"samd21_xiao"_s).supplyMv, 0);
+    // Shared chip and USB ID: the user picks
+    QCOMPARE(hw::mcuCandidates(u"STM32G0B1"_s, 0x5740, 0x0483).size(), 8);
+    QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0xf00a, 0x2e8a).size(), 6);
+    QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0x000a, 0x2e8a), QStringList{u"rp2040"_s});
+    QVERIFY(hw::mcuCandidates(u"STM32G0B2"_s, 0x5740, 0x0483).isEmpty());
+    QVERIFY(hw::needsDtr(0x2e8a, 0xf00a));
+}
+
+void TestFirmwareFlasher::toolheadPinsMatchFirmware()
+{
+    // firmware.cmake: id FQBN+OMNISPOOL_BOARD_<name>
+    QFile cmake(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
+    QVERIFY(cmake.open(QIODevice::ReadOnly));
+    static const QRegularExpression target(uR"(^\s*(\w+) \S+\+(OMNISPOOL_BOARD_\w+)\)?\s*$)"_s,
+                                           QRegularExpression::MultilineOption);
+    QHash<QString, QString> boards;
+    for (const QRegularExpressionMatch &m : target.globalMatch(QString::fromUtf8(cmake.readAll())))
+        boards.insert(m.captured(1), m.captured(2));
+    QCOMPARE(boards.size(), 16);
+    QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
+    QVERIFY(ino.open(QIODevice::ReadOnly));
+    const QString src = QString::fromUtf8(ino.readAll());
+    static const QRegularExpression define(uR"(#define (\w+) +(-?\d+))"_s);
+    for (auto it = boards.cbegin(); it != boards.cend(); ++it) {
+        const QString id = it.key();
+        QVERIFY2(FirmwareFlasher::canFlash(id), qPrintable(id));
+        QVERIFY2(std::any_of(hw::mcus().cbegin(), hw::mcus().cend(),
+                             [&id](const hw::Mcu &m) { return m.id == id && m.supported; }),
+                 qPrintable(id));
+        // Block up to the next board or platform
+        const QRegularExpression head(u"#(?:if|elif) [^\n]*defined\\(%1\\)[^\n]*\n"_s.arg(it.value()));
+        const QRegularExpressionMatch h = head.match(src);
+        QVERIFY2(h.hasMatch(), qPrintable(it.value()));
+        const int end = src.indexOf(u"\n#elif defined"_s, h.capturedEnd());
+        const QString block = src.mid(h.capturedEnd(), end - h.capturedEnd());
+        QHash<QString, int> v;
+        for (const QRegularExpressionMatch &m : define.globalMatch(block))
+            v.insert(m.captured(1), m.captured(2).toInt());
+        const bool noSpi = block.contains(u"#define OMNI_NO_SPI"_s);
+        const QList<hw::PinRole> spi = hw::readerPins(id, u"rc522"_s, hw::BusSpi);
+        QCOMPARE(spi.isEmpty(), noSpi);
+        if (!noSpi) {
+            QCOMPARE(spi.at(0).defaultGpio, v.value(u"SS_PIN"_s));
+            QCOMPARE(spi.at(1).defaultGpio, v.value(u"RST_PIN"_s));
+            QCOMPARE(spi.at(2).defaultGpio, v.value(u"OMNI_SCK"_s));
+            QCOMPARE(spi.at(3).defaultGpio, v.value(u"OMNI_MOSI"_s));
+            QCOMPARE(spi.at(4).defaultGpio, v.value(u"OMNI_MISO"_s));
+        }
+        const QList<hw::PinRole> i2c = hw::readerPins(id, u"rfid2"_s, hw::BusI2c);
+        QCOMPARE(i2c.size(), 2);
+        QCOMPARE(i2c.at(0).defaultGpio, v.value(u"OMNI_SDA"_s));
+        QCOMPARE(i2c.at(1).defaultGpio, v.value(u"OMNI_SCL"_s));
     }
 }
 

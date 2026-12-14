@@ -1595,6 +1595,28 @@ void TestCli::firmwareCheck()
     samd.insert(u"mcu"_s, u"SAMD21"_s);
     m_reader->identity = samd;
     verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s}), cli::Usage, u"missing_argument"_s);
+    // Level 8: toolhead boards
+    for (const QString &id : {u"stm32g0b1_btt_sb2209"_s, u"stm32g431_fysetc_h36_v2"_s,
+                              u"stm32h723_btt_ebb_pro"_s, u"rp2040_mks_thr"_s}) {
+        r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--mcu"_s, id});
+        QCOMPARE(r.exit, int(cli::Ok));
+        QCOMPARE(r.json.value(u"result"_s).toObject().value(u"mcu_id"_s).toString(), id);
+    }
+    // Eight G0B1 boards share chip and USB ID
+    QJsonObject g0 = object(Fw11);
+    g0.insert(u"mcu"_s, u"STM32G0B1"_s);
+    m_reader->identity = g0;
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    verifyError(r, cli::Usage, u"missing_argument"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"stm32g0b1_btt_ebb36_v1"_s));
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--mcu"_s, u"stm32g0b1_btt_ebb42_gen2"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    // One G431 board: found without --mcu
+    g0.insert(u"mcu"_s, u"STM32G431"_s);
+    m_reader->identity = g0;
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"mcu_id"_s).toString(),
+             u"stm32g431_fysetc_h36_v2"_s);
 }
 
 void TestCli::firmwareFlash()

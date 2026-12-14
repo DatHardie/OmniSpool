@@ -199,6 +199,15 @@ covered by automated tests against a simulated reader or server only.
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **Toolhead boards** (firmware 24, experimental): FYSETC H36 Combo
+  V1.3/V2.0; BTT EBB SB2209/SB2240 CAN, EBB36/42 CAN V1.x, EBB36/42 Gen2,
+  EBB PRO R1, EBB SB2209 USB; LDO Nitehawk-SB V1/V2; Mellow Fly SB2040
+  V1–V3, SHT36 V3; MKS THR36/42. One image per board with the pins at the
+  connector from the makers' schematics; heater gate low, other CS pins
+  high; I²C only where SPI is not usable at a connector. Notes on supply,
+  24 V and jumpers in the sidebar; flashing over ROM DFU or UF2; CLI level
+  8. Builds and ctest only; **not tested** on hardware (Nucleo boards
+  with the same chips next).
 - **Maker boards** (firmware 24, experimental): Adafruit Feather M0
   Express, QT Py M0, Feather M4 Express, ItsyBitsy M4, Metro M4, Feather
   nRF52840 Express; Seeed XIAO SAMD21 and nRF52840; Arduino MKR WiFi 1010,
@@ -341,11 +350,10 @@ One sketch for all boards with a shared protocol library
 build tests:
 [docs/research/readers-and-controllers.md](docs/research/readers-and-controllers.md).
 
-- Microcontrollers: toolhead boards with STM32G0B1, STM32G431, STM32H723
-  and RP2040 next. Further boards that meet the requirements: Seeed XIAO
-  MG24, LGT8F328P
+- Microcontrollers: boards that meet the requirements: Seeed XIAO MG24,
+  LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
-- Maker boards (done, see above): test on hardware.
+- Maker and toolhead boards (done, see above): test on hardware.
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
   OpenPrintTag); further candidates PN7160, ST25R3916 and CLRC663
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).

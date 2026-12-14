@@ -31,9 +31,10 @@ omnispool_add_test(tst_tagidentity)
 omnispool_add_test(tst_hardware)
 omnispool_add_test(tst_mainwindow)
 omnispool_add_test(tst_firmwareflasher)
-# ESP32 reserved pins: firmware against app
+# Firmware pin tables against the app
 target_compile_definitions(tst_firmwareflasher PRIVATE
-    OMNISPOOL_FIRMWARE_INO="${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino")
+    OMNISPOOL_FIRMWARE_INO="${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino"
+    OMNISPOOL_FIRMWARE_CMAKE="${PROJECT_SOURCE_DIR}/cmake/firmware.cmake")
 # Firmware reader drivers against chip models
 set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
 omnispool_add_test(tst_readers)

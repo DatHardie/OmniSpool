@@ -103,12 +103,14 @@ I²C); for readers that offer both, the sidebar chooses the bus, and the app
 sends the chosen pins and I²C address (not tested on hardware). The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
-and [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
-Pill); support there is **experimental**, not tested on hardware yet. The
+[maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
+Pill) and [toolhead boards](#toolhead-boards) (BTT, FYSETC, LDO, Mellow,
+MKS); support there is **experimental**, not tested on hardware yet. The
 sidebar picks the microcontroller in two lists, chip maker and chip; the
 boards appear under the maker of their chip (Uno, Nano, Mega, Leonardo,
 Nano Every, the SAMD boards and the Due: Microchip; Uno R4: Renesas;
-nRF52840: Nordic Semiconductor; Black Pill: STMicroelectronics). The search
+nRF52840: Nordic Semiconductor; Black Pill and STM32 toolhead boards:
+STMicroelectronics; RP2040 toolhead boards: Raspberry Pi). The search
 field above them finds a board or chip across all makers, e.g. *Uno*,
 *Pico*, *XIAO* or *D1 mini*. The readers PN532, PN5180, PN7150, ACR122U,
 Proxmark3 Easy and Chameleon Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
@@ -343,12 +345,102 @@ family, data outside the application area), the drive search with other
 boards' Board-IDs, and the reset and port sequence on a pseudo terminal.
 Nothing is **tested** on hardware.
 
+### Toolhead boards
+
+**Experimental**, not tested on hardware. A printer's toolhead board can
+run OmniSpool over USB, with the reader on one of its connectors. One
+firmware per board: STM32 boards use the core's generic chip entry, RP2040
+boards arduino-pico's `generic` entry (USB ID 2e8a:f00a), each with the
+board's pins. Pins and parts come from the makers' schematics. The firmware
+drives the heater MOSFET gate low and the CS of other chips on the reader's
+SPI bus high.
+
+| Board | Chip | Reader bus (connector) | Supply there | USB power |
+|-------|------|------------------------|--------------|-----------|
+| FYSETC H36 Combo V1.3 | STM32G0B1 | SPI, I²C (P2, P3) | 3.3 V | yes |
+| BTT EBB SB2209 CAN, SB2240 CAN | STM32G0B1 | SPI, I²C (P18) | 5 V | jumper JP3 USB_5V |
+| BTT EBB36 CAN V1.1/V1.2 | STM32G0B1 | I²C (P8) | 5 V | jumper JP3 VUSB |
+| BTT EBB42 CAN V1.1/V1.2 | STM32G0B1 | SPI (P7, P8, P10), I²C (P8) | 5 V | jumper JP3 VUSB |
+| BTT EBB36 Gen2, EBB42 Gen2 | STM32G0B1 | I²C (P14) | 5 V | no, needs 24 V |
+| LDO Nitehawk-SB V2 | STM32G0B1 | I²C (P10) | 3.3 V | no, needs 24 V |
+| FYSETC H36 Combo V2.0 | STM32G431 | I²C (P2) | 3.3 V | yes |
+| BTT EBB PRO R1 | STM32H723 | SPI, I²C (FPC) | 3.3 V | no, needs 24 V |
+| Mellow Fly SB2040 V3, SB2040 Pro V3 | RP2040 | I²C (JP12) | 3.3 V | yes |
+| Mellow Fly SB2040 V1, V2, Pro | RP2040 | I²C (JP7) | 5 V | yes |
+| Mellow Fly SHT36 V3 (also Plus, Max) | RP2040 | I²C (CN2) | 5 V | yes |
+| LDO Nitehawk-SB V1 | RP2040 | I²C (IO port pads) | 3.3 V | no, needs 24 V |
+| BTT EBB SB2209 USB | RP2040 | I²C (P9) | 5 V | no, needs 24 V |
+| MKS THR36, THR42 | RP2040 | SPI, I²C (pads T1–T6) | none | jumper J1 USBPWR |
+
+Wiring (connector pin and MCU pin; a 3.3 V reader on a 5 V connector
+needs a 3.3 V regulator):
+
+| Board | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL |
+|-------|----------|-----|------|------|-----|---------------|
+| H36 V1.3 | P3-2 PB6 | P2-5 PB3 | P2-3 PB5 | P2-4 PB4 | P3-4 PD2 | P2-4 PB4 / P2-5 PB3 |
+| SB2209, SB2240 | P18-3 PA10 | P18-4 PB10 | P18-5 PB11 | P18-6 PB2 | P18-8 PA8 | P18-3 PA10 / P18-7 PA9 |
+| EBB42 V1.x | P7-3 PB9 | P8-3 PB3 | P10-2 PB5 | P8-4 PB4 | P7-5 PB8 | P8-4 PB4 / P8-3 PB3 |
+| EBB PRO R1 | FPC-15 PB0 | FPC-8 PC10 | FPC-10 PC12 | FPC-9 PC11 | FPC-16 PC5 | FPC-14 PB9 / FPC-13 PB8 |
+| MKS THR36/42 | T2 GPIO17 | T3 GPIO18 | T4 GPIO19 | T1 GPIO16 | T5 GPIO22 | T5 GPIO22 / T6 GPIO23 |
+| EBB36 V1.x | – | – | – | – | – | P8-4 PB4 / P8-3 PB3 |
+| EBB36 Gen2 | – | – | – | – | – | P14-4 PA6 / P14-3 PA7 |
+| EBB42 Gen2 | – | – | – | – | – | P14-4 PA10 / P14-3 PA9 |
+| Nitehawk-SB V2 | – | – | – | – | – | P10-3 PB4 / P10-4 PB3 |
+| H36 V2.0 | – | – | – | – | – | P2-5 PB7 / P2-4 PA15 |
+| SB2040 V3 | – | – | – | – | – | JP12-3 GPIO6 / JP12-2 GPIO7 |
+| SB2040 V1/V2/Pro | – | – | – | – | – | JP7-2 GPIO16 / JP7-1 GPIO17 |
+| SHT36 V3 | – | – | – | – | – | CN2-3 GPIO18 / CN2-2 GPIO19 |
+| Nitehawk-SB V1 | – | – | – | – | – | pad SU GPIO2 / pad FS GPIO3 |
+| SB2209 USB | – | – | – | – | – | P9-4 / P9-3 (GPIO28/29 via TXS0102) |
+
+Board notes:
+- EBB36 CAN V1.x: MOSI (P10-2) runs through the endstop filter (1 kΩ,
+  22 nF, 22 µs); the chip's slowest hardware SPI clock is 250 kHz (RM0444,
+  SPI_CR1 BR), so this board gets I²C only. The EBB42 V1.x has no capacitor
+  there (1 kΩ in series; speed not tested).
+- H36 V1.3: PC13 (P2-6) can sink but not source current (DS13560), so SS is
+  on P3-2. The headers have 2.0 mm pitch.
+- SB2209, SB2240: ADXL345 (CS PB12) and, on the SB2240, TMC2240 (CS PA15)
+  share SPI2; `cfgset` refuses these pins. How the TMC2240 behaves on the
+  bus without 24 V is not known.
+- H36 V2.0: the MCU's USB lines pass a switch (U10) controlled by PA2; the
+  firmware drives PA2 high before it starts USB.
+- STM32 boards: `cfgset` takes the core's pin index (PB3 = 19 on the G0B1);
+  the sidebar shows connector, MCU pin and index.
+- SB2040 V3 Max, SHT36 V3 Max: an LDC1612 answers at 0x2B on the same bus.
+- SB2040 V1/V2/Pro: JP7 is the fan board header; the fan board's circuit
+  is not published, so remove it.
+- MKS THR36/42: arduino-pico's `mksthr36`/`mksthr42` entries put `Wire`
+  (i2c0) on GPIO22/23, which are I2C1 pins, and offer 1 MB of flash while
+  the schematic shows a W25Q16 (2 MB); the `generic` entry is used instead.
+- EBB PRO R1: schematic and pinout image number the FPC pins in opposite
+  order; check pin 1 with a continuity test.
+- Boards without SPI at a connector refuse an SPI reader setting
+  (`invalid_argument`) and look for the reader on I²C only.
+- The eight G0B1 boards and the six RP2040 boards report the same chip and
+  USB ID: the app keeps the sidebar choice, `omnispool-cli` asks for
+  `--mcu`.
+
+Flashing from the app:
+- STM32 boards: hold BOOT (BOOT0), press and release RESET, release BOOT;
+  dfu-util writes to 0x08000000. ST's factory option bytes make a
+  programmed STM32G0B1 ignore the BOOT0 pin (RM0444 Table 17); whether the
+  makers change them is not documented. On the EBB36/42 V1.1 the ROM boot
+  loader drives the heater gate (PA2) high: disconnect 24 V first.
+- RP2040 boards: as the Pico, through the `RPI-RP2` drive; the first time
+  hold BOOT while connecting USB (or BOOT and RESET).
+
+Tested (2026-12-14): all 16 firmwares build without warnings; ctest checks
+the board tables, that the firmware's board pins match the app's, the
+board recognition with shared USB IDs and the flash tools. Nothing is
+**tested** on hardware.
+
 ## Getting started
 
 ### 1. Flash the firmware
 
-**From the app** (ESP8266; ESP32 family, Raspberry Pi Pico, Arduino and
-maker boards experimental): build the program
+**From the app** (ESP8266; ESP32 family, Raspberry Pi Pico, Arduino,
+maker and toolhead boards experimental): build the program
 first (step 2), pick the port in the sidebar and click **Flash firmware**.
 OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that

@@ -78,6 +78,7 @@ private slots:
     void plannedEntriesDisabled();
     void vendorListFiltersChips();
     void makerBoardPins();
+    void toolheadBoards();
     void mcuFollowsReader();
     void mcuSearch();
     void defaultPinsAndBootPinNotes();
@@ -936,11 +937,11 @@ void TestMainWindow::vendorListFiltersChips()
     // Makers with firmware, planned ones greyed
     QCOMPARE(vendor->count(), 6);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
-    QCOMPARE(vendor->itemText(1), u"Raspberry Pi"_s);
+    QCOMPARE(vendor->itemText(1), u"Raspberry Pi (Pico, BTT, LDO, Mellow, MKS)"_s);
     QCOMPARE(vendor->itemText(2), u"Microchip (Arduino, Adafruit, Seeed XIAO \u2026)"_s);
     QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4)"_s);
     QCOMPARE(vendor->itemText(4), u"Nordic Semiconductor (Adafruit, Seeed XIAO)"_s);
-    QCOMPARE(vendor->itemText(5), u"STMicroelectronics (Black Pill)"_s);
+    QCOMPARE(vendor->itemText(5), u"STMicroelectronics (Black Pill, BTT, FYSETC, LDO)"_s);
     for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"microchip"_s, u"renesas"_s,
                               u"nordic"_s, u"st"_s})
         QVERIFY2(enabled(vendor, id), qPrintable(id));
@@ -1029,6 +1030,12 @@ void TestMainWindow::mcuFollowsReader()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-SAM3X8E","fw":23,"proto":10,"mcu":"SAM3X8E"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"sam3x8e"_s);
     QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
+    // Toolhead boards: one per chip follows, several keep the choice
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G431","fw":24,"proto":10,"mcu":"STM32G431"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"stm32g431_fysetc_h36_v2"_s);
+    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_sb2240"_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G0B1","fw":24,"proto":10,"mcu":"STM32G0B1"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"stm32g0b1_btt_sb2240"_s);
 
     // The ping answer counts as well
     m_window->connection()->scheduleGreeting(0);
@@ -1068,7 +1075,7 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(found(u"D1 MINI"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"nodemcu"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"pico 2"_s), QStringList{u"RP2350 (Pico 2 / Pico 2 W) \u00b7 Raspberry Pi"_s});
-    QCOMPARE(found(u"raspberry"_s).size(), 2);
+    QCOMPARE(found(u"raspberry"_s).size(), 8); // Pico, Pico 2, six toolhead boards
     QCOMPARE(found(u"esp32-s"_s).size(), 3); // S2, S3, S31
     QVERIFY(found(u"xyz"_s).isEmpty());
 
@@ -1255,6 +1262,50 @@ void TestMainWindow::makerBoardPins()
     QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
 }
 
+void TestMainWindow::toolheadBoards()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    reader->setCurrentIndex(reader->findData(u"rc522"_s));
+    // EBB36 V1.x: I2C on P8 only, 5 V, jumper for USB power
+    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_ebb36_v1"_s));
+    QCOMPARE(vendor->currentData().toString(), u"st"_s);
+    QCOMPARE(panel->pinGpio(u"SDA"_s), 20);
+    QCOMPARE(panel->pinGpio(u"SCL"_s), 19);
+    QVERIFY(!child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel)); // I2C only
+    QVERIFY(!panel->findChild<QComboBox *>(u"pin_RST"_s));
+    QString note = panel->pinNote();
+    QVERIFY(note.contains(u"no SPI at its connectors"_s));
+    QVERIFY(note.contains(u"supplies 5 V"_s));
+    QVERIFY(note.contains(u"jumper JP3 VUSB"_s));
+    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
+    // SB2209: SPI on P18, RST free to choose
+    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_sb2209"_s));
+    QVERIFY(child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel));
+    child<QComboBox>(u"busCombo"_s)->setCurrentIndex(child<QComboBox>(u"busCombo"_s)->findData(hw::BusSpi));
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 10);
+    QCOMPARE(child<QComboBox>(u"pin_RST"_s)->currentText(), u"P18-8 PA8 (8)"_s);
+    QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(26) < 0); // SCK, fixed
+    QVERIFY(!panel->pinNote().contains(u"no SPI"_s));
+    // 24 V boards and pads
+    mcu->setCurrentIndex(mcu->findData(u"stm32h723_btt_ebb_pro"_s));
+    note = panel->pinNote();
+    QVERIFY(note.contains(u"supplies 3.3 V"_s));
+    QVERIFY(note.contains(u"FPC adapter"_s));
+    QVERIFY(note.contains(u"only with 24 V"_s));
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
+    QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
+    note = panel->pinNote();
+    QVERIFY(note.contains(u"carry no supply voltage"_s));
+    QVERIFY(note.contains(u"solder pads"_s));
+    QVERIFY(note.contains(u"jumper J1 USBPWR"_s));
+    // Plain boards: no such notes
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    QVERIFY(!panel->pinNote().contains(u"supplies"_s));
+}
+
 void TestMainWindow::feedFirmware23(const QByteArray &readers)
 {
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":23,"proto":10,"mcu":"ESP8266",)"
@@ -1372,7 +1423,13 @@ void TestMainWindow::rfid2Pins()
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
     reader->setCurrentIndex(reader->findData(u"rfid2"_s));
     QVERIFY(!child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel)); // I2C only
-    QVERIFY(!child<QComboBox>(u"i2cAddressCombo"_s)->isVisibleTo(panel)); // 0x28 only
+    // 0x28 only: shown, not selectable
+    auto *address = child<QComboBox>(u"i2cAddressCombo"_s);
+    QVERIFY(address->isVisibleTo(panel));
+    QVERIFY(!address->isEnabled());
+    QCOMPARE(address->count(), 1);
+    QCOMPARE(address->currentText(), u"0x28 (fixed)"_s);
+    QCOMPARE(address->currentData().toInt(), 0x28);
     QCOMPARE(panel->selectedBus(), int(hw::BusI2c));
     QCOMPARE(panel->pinGpio(u"SDA"_s), 4);
     QCOMPARE(panel->pinGpio(u"SCL"_s), 5);

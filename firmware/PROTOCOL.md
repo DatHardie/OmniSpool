@@ -511,7 +511,8 @@ other pins.
   (0x28).
 - `rst=-1`: no reset pin. Pins the board cannot use, a pin used twice,
   an I²C pin pair the chip cannot route (or any `sda`/`scl` where the core
-  fixes them), unknown keys or `sda` without `scl`: `invalid_argument`.
+  fixes them), a bus the board does not offer (toolhead boards with I²C
+  only), unknown keys or `sda` without `scl`: `invalid_argument`.
 
 `cfgget` returns the setting in the same form, `auto` while nothing was
 found.

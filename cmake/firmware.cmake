@@ -45,7 +45,24 @@ set(_fw_targets
     nrf52840_xiao Seeeduino:nrf52:xiaonRF52840
     sam3x8e arduino:sam:arduino_due_x_dbg
     stm32f401_blackpill STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F401CC,usb=CDCgen
-    stm32f411_blackpill STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F411CE,usb=CDCgen)
+    stm32f411_blackpill STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F411CE,usb=CDCgen
+    # Toolhead boards: generic chip entry plus board define
+    stm32g0b1_fysetc_h36_v13 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_H36_V13
+    stm32g0b1_btt_sb2209 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_SB2209
+    stm32g0b1_btt_sb2240 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_SB2240
+    stm32g0b1_btt_ebb36_v1 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_EBB36_V1
+    stm32g0b1_btt_ebb42_v1 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_EBB42_V1
+    stm32g0b1_btt_ebb36_gen2 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_EBB36_GEN2
+    stm32g0b1_btt_ebb42_gen2 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_EBB42_GEN2
+    stm32g0b1_ldo_nitehawk_sb_v2 STMicroelectronics:stm32:GenG0:pnum=GENERIC_G0B1CBTX,usb=CDCgen+OMNISPOOL_BOARD_NITEHAWK_SB_V2
+    stm32g431_fysetc_h36_v2 STMicroelectronics:stm32:GenG4:pnum=GENERIC_G431CBTX,usb=CDCgen+OMNISPOOL_BOARD_H36_V2
+    stm32h723_btt_ebb_pro STMicroelectronics:stm32:GenH7:pnum=GENERIC_H723VGTX,usb=CDCgen,xusb=HSFS+OMNISPOOL_BOARD_EBB_PRO
+    rp2040_mellow_sb2040_v3 rp2040:rp2040:generic+OMNISPOOL_BOARD_SB2040_V3
+    rp2040_mellow_sb2040_v1 rp2040:rp2040:generic+OMNISPOOL_BOARD_SB2040_V1
+    rp2040_mellow_sht36_v3 rp2040:rp2040:generic+OMNISPOOL_BOARD_SHT36_V3
+    rp2040_ldo_nitehawk_sb_v1 rp2040:rp2040:generic+OMNISPOOL_BOARD_NITEHAWK_SB_V1
+    rp2040_btt_sb2209_usb rp2040:rp2040:generic+OMNISPOOL_BOARD_SB2209_USB
+    rp2040_mks_thr rp2040:rp2040:generic+OMNISPOOL_BOARD_MKS_THR)
 execute_process(COMMAND ${OMNISPOOL_ARDUINO_CLI} core list
                 OUTPUT_VARIABLE _fw_cores ERROR_QUIET)
 set(_fw_stamps)

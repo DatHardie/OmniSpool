@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 7: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 8: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
 (the read-only commands) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
@@ -39,6 +39,16 @@ for the maker boards (`samd21_feather_m0`, `samd21_qtpy_m0`,
 `nrf52840_feather`, `nrf52840_xiao`, `sam3x8e`, `stm32f401_blackpill`,
 `stm32f411_blackpill`); boards with several of one chip are recognized by
 the port's USB ID, otherwise `--mcu` is needed. Not tested on hardware.
+Level 8 adds the toolhead boards (`stm32g0b1_fysetc_h36_v13`,
+`stm32g0b1_btt_sb2209`, `stm32g0b1_btt_sb2240`, `stm32g0b1_btt_ebb36_v1`,
+`stm32g0b1_btt_ebb42_v1`, `stm32g0b1_btt_ebb36_gen2`,
+`stm32g0b1_btt_ebb42_gen2`, `stm32g0b1_ldo_nitehawk_sb_v2`,
+`stm32g431_fysetc_h36_v2`, `stm32h723_btt_ebb_pro`,
+`rp2040_mellow_sb2040_v3`, `rp2040_mellow_sb2040_v1`,
+`rp2040_mellow_sht36_v3`, `rp2040_ldo_nitehawk_sb_v1`,
+`rp2040_btt_sb2209_usb`, `rp2040_mks_thr`); where several boards share chip
+and USB ID, `missing_argument` names them and `--mcu` chooses. Not tested
+on hardware.
 Windows and macOS **not tested**.
 
 ## Usage

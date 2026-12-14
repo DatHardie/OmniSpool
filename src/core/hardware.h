@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 // Bekannte Controller, Reader und Board-Pins
 namespace hw {
@@ -66,6 +67,27 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
                       const QHash<QString, int> &pins);
 // "mcu" of ready/ping; USB IDs tell boards with one chip apart
 QString mcuForDevice(const QString &reported, quint16 usbProductId = 0, quint16 usbVendorId = 0);
+// All boards that fit; several share chip and USB ID
+QStringList mcuCandidates(const QString &reported, quint16 usbProductId = 0,
+                          quint16 usbVendorId = 0);
+
+// Toolhead boards: what the reader connector offers
+enum BoardFlag {
+    Needs24V = 1,    // USB alone does not power the board
+    SolderPads = 2,  // reader pins are pads, no connector
+    FanBoard = 4,    // I2C on the fan board header
+    Logic5V = 8,     // level shifter, 5 V signals
+    FpcAdapter = 16, // FPC connector, pin 1 unclear
+    HeaterInDfu = 32 // ROM boot loader switches the heater on
+};
+struct BoardInfo
+{
+    int supplyMv = 0;  // supply at the reader connector, 0: none
+    int flags = 0;     // BoardFlag
+    QString usbJumper; // jumper for USB power, empty: none needed
+};
+// Empty for boards without notes
+BoardInfo boardInfo(const QString &mcuId);
 // Native USB boards that send only with DTR set
 bool needsDtr(quint16 usbVendorId, quint16 usbProductId);
 

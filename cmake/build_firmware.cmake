@@ -1,5 +1,11 @@
 # Builds one firmware; failures only warn
 # Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR, FW_ID, FQBN
+# "FQBN+DEFINE": board define on a shared core entry
+set(_define)
+if(FQBN MATCHES "^([^+]+)\\+([A-Za-z0-9_]+)$")
+    set(FQBN ${CMAKE_MATCH_1})
+    set(_define ${CMAKE_MATCH_2})
+endif()
 set(_name OmniSpool-${FW_ID})
 file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.uf2 ${OUT_DIR}/${_name}.hex ${OUT_DIR}/${_name}.json
             ${WORK_DIR}/${FW_ID}.stamp)
@@ -13,6 +19,9 @@ file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
 set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
+if(_define)
+    list(APPEND _cli --build-property "compiler.cpp.extra_flags=-D${_define}")
+endif()
 # nRF52: stop after the .hex, no adafruit-nrfutil
 if(FQBN MATCHES "^[^:]+:nrf52:")
     list(APPEND _cli

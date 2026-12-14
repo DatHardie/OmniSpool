@@ -52,7 +52,147 @@
 #include <OsrI2cBus.h>
 #endif
 
-#if defined(ESP8266)
+// Toolhead boards: one image each (FQBN+define)
+// STM32: digitalPin[] index numbers of the core variant
+// OMNI_HOLD: driven high (CS of board chips, USB switch)
+// OMNI_LOW: driven low (heater MOSFET gates)
+#if defined(OMNISPOOL_BOARD_H36_V13)       // FYSETC H36 Combo V1.3, G0B1
+#define SS_PIN  22   // PB6, P3-2; PC13 cannot source
+#define RST_PIN 39   // PD2, P3-4
+#define OMNI_SCK 19  // PB3, P2-5
+#define OMNI_MISO 20 // PB4, P2-4
+#define OMNI_MOSI 21 // PB5, P2-3
+#define OMNI_SDA 20  // PB4, P2-4
+#define OMNI_SCL 19  // PB3, P2-5
+#define OMNI_LOW { 7 }        // PA7 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_SB2209) || defined(OMNISPOOL_BOARD_SB2240) // BTT, G0B1
+#define SS_PIN  10   // PA10, P18-3
+#define RST_PIN 8    // PA8, P18-8
+#define OMNI_SCK 26  // PB10, P18-4
+#define OMNI_MISO 18 // PB2, P18-6
+#define OMNI_MOSI 27 // PB11, P18-5
+#define OMNI_SDA 10  // PA10, P18-3
+#define OMNI_SCL 9   // PA9, P18-7
+#if defined(OMNISPOOL_BOARD_SB2240)
+#define OMNI_HOLD { 28, 15 }  // PB12 ADXL345, PA15 TMC2240
+#else
+#define OMNI_HOLD { 28 }      // PB12 ADXL345
+#endif
+#define OMNI_LOW { 29 }       // PB13 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_EBB36_V1)    // BTT EBB36 CAN V1.1/V1.2, G0B1
+#define OMNI_NO_SPI  // MOSI only through the 22 nF filter
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 20  // PB4, P8-4
+#define OMNI_SCL 19  // PB3, P8-3
+#define OMNI_LOW { 2, 29 }    // heater: PA2 V1.1, PB13 V1.2
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_EBB42_V1)    // BTT EBB42 CAN V1.1/V1.2, G0B1
+#define SS_PIN  25   // PB9, P7-3
+#define RST_PIN 24   // PB8, P7-5
+#define OMNI_SCK 19  // PB3, P8-3
+#define OMNI_MISO 20 // PB4, P8-4
+#define OMNI_MOSI 21 // PB5, P10-2 (1 kOhm)
+#define OMNI_SDA 20  // PB4, P8-4
+#define OMNI_SCL 19  // PB3, P8-3
+#define OMNI_LOW { 2, 29 }    // heater: PA2 V1.1, PB13 V1.2
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_EBB36_GEN2)  // BTT EBB36 Gen2, G0B1
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 6   // PA6, P14-4
+#define OMNI_SCL 7   // PA7, P14-3
+#define OMNI_LOW { 20 }       // PB4 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_EBB42_GEN2)  // BTT EBB42 Gen2, G0B1
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 10  // PA10, P14-4
+#define OMNI_SCL 9   // PA9, P14-3
+#define OMNI_LOW { 16 }       // PB0 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_NITEHAWK_SB_V2) // LDO Nitehawk-SB V2, G0B1
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 20  // PB4, P10-3
+#define OMNI_SCL 19  // PB3, P10-4
+#define OMNI_LOW { 7 }        // PA7 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_H36_V2)      // FYSETC H36 Combo V2.0, G431
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 23  // PB7, P2-5
+#define OMNI_SCL 15  // PA15, P2-4
+#define OMNI_HOLD { 2 }       // PA2: USB switch to the MCU
+#define OMNI_LOW { 29 }       // PB13 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_EBB_PRO)     // BTT EBB PRO R1, H723
+#define SS_PIN  16   // PB0, FPC-15
+#define RST_PIN 35   // PC5, FPC-16
+#define OMNI_SCK 40  // PC10, FPC-8
+#define OMNI_MISO 41 // PC11, FPC-9
+#define OMNI_MOSI 42 // PC12, FPC-10
+#define OMNI_SDA 25  // PB9, FPC-14
+#define OMNI_SCL 24  // PB8, FPC-13
+#define OMNI_LOW { 62 }       // PE0 heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_SB2040_V3)   // Mellow Fly SB2040 (Pro) V3
+#define OMNI_NO_SPI  // SPI lines carry 100 nF
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 6   // JP12-3
+#define OMNI_SCL 7   // JP12-2
+#define OMNI_LOW { 23 }       // heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_SB2040_V1)   // Mellow Fly SB2040 V1/V2/Pro
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 16  // JP7-2
+#define OMNI_SCL 17  // JP7-1
+#define OMNI_LOW { 6 }        // heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_SHT36_V3)    // Mellow Fly SHT36 V3
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 18  // CN2-3
+#define OMNI_SCL 19  // CN2-2
+#define OMNI_LOW { 23 }       // heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_NITEHAWK_SB_V1) // LDO Nitehawk-SB V1
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 2   // IO port pad SU
+#define OMNI_SCL 3   // IO port pad FS
+#define OMNI_LOW { 9 }        // heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_SB2209_USB)  // BTT EBB SB2209 USB
+#define OMNI_NO_SPI
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 28  // P9-4, via TXS0102
+#define OMNI_SCL 29  // P9-3, via TXS0102
+#define OMNI_LOW { 7 }        // heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_MKS_THR)     // MKS THR36/THR42, pads
+#define SS_PIN  17   // T2
+#define RST_PIN 22   // T5
+#define OMNI_SCK 18  // T3
+#define OMNI_MISO 16 // T1
+#define OMNI_MOSI 19 // T4
+#define OMNI_SDA 22  // T5
+#define OMNI_SCL 23  // T6
+#define OMNI_LOW { 0 }        // heater
+#define UART_PORT Serial      // USB CDC
+#elif defined(ESP8266)
 #define SS_PIN  D8   // GPIO15
 #define RST_PIN D3   // GPIO0
 #define UART_PORT Serial
@@ -115,6 +255,12 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #else
 #error "Unsupported platform"
 #endif
+#if defined(OMNI_HOLD)
+static const int8_t g_hold[] = OMNI_HOLD;
+#endif
+#if defined(OMNI_LOW)
+static const int8_t g_low[] = OMNI_LOW;
+#endif
 
 static OsrSpiBus g_spiBus(SS_PIN, RST_PIN);
 #if WITH_CFG
@@ -146,7 +292,11 @@ struct ReaderCfg {
   int8_t ss, rst, sda, scl;   // -1: none or core default
   uint8_t addr;
 };
+#if defined(OMNI_NO_SPI)
+static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28 };
+#else
 static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28 };
+#endif
 static ReaderCfg g_cfg = DEFAULT_CFG;
 #endif
 // Request keys the firmware reads
@@ -796,6 +946,12 @@ static void mcuName(char out[16]) {
   strcpy(out, "STM32F401");
 #elif defined(STM32F411xE)
   strcpy(out, "STM32F411");
+#elif defined(STM32G0B1xx)
+  strcpy(out, "STM32G0B1");
+#elif defined(STM32G431xx)
+  strcpy(out, "STM32G431");
+#elif defined(STM32H723xx)
+  strcpy(out, "STM32H723");
 #else
   size_t n = 0;
   for (const char *t = CONFIG_IDF_TARGET; *t && n < 14; t++) {
@@ -1679,6 +1835,14 @@ static bool espReserved(long p) {
 
 // Usable as SS, RST, SDA or SCL
 static bool pinOk(long p) {
+#if defined(OMNI_HOLD)
+  for (int8_t h : g_hold)
+    if (p == h) return false; // CS of a board chip
+#endif
+#if defined(OMNI_LOW)
+  for (int8_t l : g_low)
+    if (p == l) return false; // heater gate
+#endif
 #if defined(ESP8266)
   return p >= 0 && p <= 16 && (p < 6 || p > 11) && p != 1 && p != 3; // flash, UART0
 #elif defined(ARDUINO_ARCH_ESP32)
@@ -1722,7 +1886,13 @@ static void wireEnd() {
 static bool wireBegin() {
   wireEnd();
   g_wire = &Wire;
+#if defined(OMNI_SDA)
+  // Board connector pins unless set
+  const int8_t sda = g_cfg.sda >= 0 ? g_cfg.sda : OMNI_SDA;
+  const int8_t scl = g_cfg.sda >= 0 ? g_cfg.scl : OMNI_SCL;
+#else
   const int8_t sda = g_cfg.sda, scl = g_cfg.scl;
+#endif
 #if defined(ESP8266)
   if (sda >= 0) Wire.begin(sda, scl);
   else Wire.begin();
@@ -1735,6 +1905,10 @@ static bool wireBegin() {
     g_wire->setSCL(scl);
   }
   g_wire->begin();
+#elif defined(ARDUINO_ARCH_STM32) && defined(OMNI_SDA)
+  Wire.setSDA(sda); // peripheral follows the pins
+  Wire.setSCL(scl);
+  Wire.begin();
 #else
   (void)sda; (void)scl; // core pins only
   Wire.begin();
@@ -1766,9 +1940,11 @@ static bool findReader() {
 static bool autoFind() {
 #if WITH_CFG
   g_cfg = DEFAULT_CFG;
+#if !defined(OMNI_NO_SPI)
   if (findReader()) return true;
   g_cfg.i2c = true;
   g_cfg.rst = -1;
+#endif
   if (findReader()) return true;
   g_cfg = DEFAULT_CFG;
   wireEnd();
@@ -1796,7 +1972,11 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
   tok = strtok(nullptr, ",");
   if (!tok) return false;
   if (strcmp_P(tok, SP_BUS_I2C) == 0) { c.i2c = true; c.rst = -1; }
+#if defined(OMNI_NO_SPI)
+  else return false; // no SPI at the connectors
+#else
   else if (strcmp_P(tok, SP_BUS_SPI) != 0) return false;
+#endif
   while ((tok = strtok(nullptr, ",")) != nullptr) {
     char *eq = strchr(tok, '=');
     if (!eq) return false;
@@ -1875,6 +2055,18 @@ static bool knownCmd(const char *cmd) {
 
 // ---------------------------------------------------------------------------
 void setup() {
+#if defined(OMNI_LOW)
+  for (int8_t l : g_low) {
+    pinMode(l, OUTPUT);
+    digitalWrite(l, LOW); // heater off
+  }
+#endif
+#if defined(OMNI_HOLD)
+  for (int8_t h : g_hold) {
+    pinMode(h, OUTPUT);
+    digitalWrite(h, HIGH); // before USB: H36 V2.0 switch
+  }
+#endif
   UART_PORT.begin(115200);
 #if defined(ARDUINO_ARCH_RP2040)
   Serial.ignoreFlowControl(true); // send without DTR, e.g. Windows
@@ -1885,7 +2077,18 @@ void setup() {
 #elif defined(USB_PORT)
   USB_PORT.begin(115200);
 #endif
+#if defined(OMNI_SCK) && defined(ARDUINO_ARCH_STM32)
+  SPI.setSCLK(OMNI_SCK);
+  SPI.setMISO(OMNI_MISO);
+  SPI.setMOSI(OMNI_MOSI);
+#elif defined(OMNI_SCK) && defined(ARDUINO_ARCH_RP2040)
+  SPI.setSCK(OMNI_SCK);
+  SPI.setRX(OMNI_MISO);
+  SPI.setTX(OMNI_MOSI);
+#endif
+#if !defined(OMNI_NO_SPI)
   SPI.begin();
+#endif
   autoFind();
   delay(50);
 
