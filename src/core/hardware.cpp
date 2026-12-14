@@ -1,5 +1,7 @@
 #include "hardware.h"
 
+#include "protocol.h"
+
 using namespace Qt::StringLiterals;
 
 namespace hw {
@@ -352,7 +354,8 @@ const QList<Reader> &readers()
         {u"rc522"_s, u"RC522 (MFRC522)"_s, true, false, BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F}},
         {u"rfid2"_s, u"M5Stack RFID2 (WS1850S, I\u00B2C)"_s, true, false, BusI2c, {0x28}},
-        {u"pn532"_s, u"PN532"_s, false, false, BusSpi | BusI2c},
+        // PN532 I2C address fixed (UM0701-02 6.2.4)
+        {u"pn532"_s, u"PN532"_s, true, false, BusSpi | BusI2c, {0x24}, true},
         {u"pn5180"_s, u"PN5180 (NFC-V)"_s, false, false, BusSpi},
         {u"pn7150"_s, u"PN7150 (NFC-V)"_s, false, false, BusI2c},
         {u"acr122u"_s, u"ACR122U (USB)"_s, false, true, 0},
@@ -402,7 +405,7 @@ QList<BoardPin> boardPins(const QString &mcuId)
     return pins;
 }
 
-// Drivers exist for the MFRC522 family only
+// Drivers: MFRC522 family, PN532
 QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus)
 {
     const Reader *reader = nullptr;
@@ -410,7 +413,12 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         if (r.id == readerId)
             reader = &r;
     }
-    if (!reader || reader->pcDevice || (readerId != u"rc522" && readerId != u"rfid2"))
+    const bool pn532 = readerId == u"pn532";
+    if (!reader || reader->pcDevice || (readerId != u"rc522" && readerId != u"rfid2" && !pn532))
+        return {};
+    const ArduinoPins *a = findArduino(mcuId);
+    // 8-bit AVR firmware: MFRC522 on SPI only
+    if (pn532 && a && a->sda < 0)
         return {};
     const MakerBoard *maker = findMaker(mcuId);
     // I2C-only toolhead boards: no SPI
@@ -421,14 +429,18 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return {};
     const bool d1mini = mcuId == u"esp8266_d1mini";
     const ChipPins *c = findChip(mcuId);
-    const ArduinoPins *a = findArduino(mcuId);
+    // Modules leave RSTPD_N unconnected (Elechouse V3 manual)
+    const auto spiRoles = [pn532](int ss, int rst, int sck, int mosi, int miso) {
+        QList<PinRole> roles{{u"SDA / SS"_s, ss, false}, {u"RST"_s, rst, false},
+                             {u"SCK"_s, sck, true}, {u"MOSI"_s, mosi, true}, {u"MISO"_s, miso, true}};
+        if (pn532)
+            roles.removeAt(1);
+        return roles;
+    };
     // Maker boards: SPI and Wire fixed by the core
     if (const MakerBoard *m = maker) {
         if (bus == BusSpi)
-            return m->sck < 0 ? QList<PinRole>()
-                              : QList<PinRole>{{u"SDA / SS"_s, m->ss, false}, {u"RST"_s, m->rst, false},
-                                               {u"SCK"_s, m->sck, true}, {u"MOSI"_s, m->mosi, true},
-                                               {u"MISO"_s, m->miso, true}};
+            return m->sck < 0 ? QList<PinRole>() : spiRoles(m->ss, m->rst, m->sck, m->mosi, m->miso);
         if (m->sda < 0)
             return {};
         QList<PinRole> roles{{u"SDA"_s, m->sda, true}, {u"SCL"_s, m->scl, true}};
@@ -438,14 +450,11 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     }
     if (bus == BusSpi) {
         if (d1mini)
-            return {{u"SDA / SS"_s, 15, false}, {u"RST"_s, 0, false},
-                    {u"SCK"_s, 14, true}, {u"MOSI"_s, 13, true}, {u"MISO"_s, 12, true}};
+            return spiRoles(15, 0, 14, 13, 12);
         if (a)
-            return {{u"SDA / SS"_s, a->ss, false}, {u"RST"_s, a->rst, false},
-                    {u"SCK"_s, a->sck, true}, {u"MOSI"_s, a->mosi, true}, {u"MISO"_s, a->miso, true}};
+            return spiRoles(a->ss, a->rst, a->sck, a->mosi, a->miso);
         if (c)
-            return {{u"SDA / SS"_s, c->ss, false}, {u"RST"_s, c->rst, false},
-                    {u"SCK"_s, c->sck, true}, {u"MOSI"_s, c->mosi, true}, {u"MISO"_s, c->miso, true}};
+            return spiRoles(c->ss, c->rst, c->sck, c->mosi, c->miso);
         return {};
     }
     // Wire defaults; the firmware moves them on ESP and RP2040
@@ -477,10 +486,11 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
 {
     if (readerPins(mcuId, readerId, bus).isEmpty())
         return {};
+    const QString chip = proto::str(readerId == u"pn532" ? SP_CHIP_PN532 : SP_CHIP_MFRC522);
     if (bus == BusSpi)
-        return u"mfrc522,spi,ss=%1,rst=%2"_s.arg(pins.value(u"SDA / SS"_s, -1))
+        return u"%1,spi,ss=%2,rst=%3"_s.arg(chip).arg(pins.value(u"SDA / SS"_s, -1))
             .arg(pins.value(u"RST"_s, -1));
-    QString value = u"mfrc522,i2c"_s;
+    QString value = chip + u",i2c"_s;
     // The core's pins need no mention
     int sda = -1, scl = -1;
     for (const PinRole &r : readerPins(mcuId, readerId, bus)) {

@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 10
+#define SP_PROTOCOL_VERSION 11
 
 // Arduino: names stay in flash, not RAM
 #ifdef ARDUINO
@@ -104,6 +104,7 @@ static const char SP_BUS_I2C[] SP_PROGMEM   = "i2c";
 static const char SP_CFG_READER[] SP_PROGMEM = "reader"; // setting: chip, bus, pins
 static const char SP_CFG_AUTO[] SP_PROGMEM   = "auto";   // reader value: find at default pins
 static const char SP_CHIP_MFRC522[] SP_PROGMEM = "mfrc522"; // reader value: chip
+static const char SP_CHIP_PN532[] SP_PROGMEM   = "pn532";   // reader value, protocol 11
 
 // Reserved keys for planned commands (not implemented)
 static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // ISO 15693 request flags

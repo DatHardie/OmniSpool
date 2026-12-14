@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_ENC_*`). Neither the app nor the firmware may use raw string literals
 anymore.
 
-Current feature level: **protocol 10** (since firmware 23). Parts marked
+Current feature level: **protocol 11** (since firmware 25). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -349,6 +349,8 @@ for magic card features.
 - `magic`: features found by the probes below; an empty list means none
   was found. Missing `magic` means the front end did not probe (it cannot
   send the frames). The list is open: the app ignores unknown values.
+- From protocol 11 a front end without `bits` and `nocrc` in
+  `readers[].raw` (the PN532) runs no probes: no `magic`, no `ats`.
 
 Probes, in this order. Each starts with a field reset (field off 10 ms,
 on 10 ms) and, except the backdoor probe, a new select. They follow
@@ -459,6 +461,9 @@ only after the data part.
   it and the card no longer answers as a MIFARE Classic tag
   ([RFID Tag Guide issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
 - Afterwards the field has been reset; the tag is no longer selected.
+- From protocol 11 a front end without `bits` and `nocrc` in
+  `readers[].raw` (the PN532) lacks `mfcwprobe` in `cmds` and answers
+  `not_supported`.
 
 Errors: `wrong_tag`, `tag_mismatch`, `auth_failed` with `block`, and
 `tag_lost` with `block` if the answer is neither ACK nor NAK. An error
@@ -504,11 +509,18 @@ string. The firmware applies it at once and forgets it on restart; the app
 sends it after connecting when the reader found no chip or the user chose
 other pins.
 
-- `auto` (after boot): the board's SPI pins, then I²C at 0x28.
+- `auto` (after boot): the board's SPI pins, then I²C at 0x28. From
+  protocol 11 an MFRC522, then a PN532 on each bus (PN532 on I²C at
+  0x24).
 - `mfrc522,spi[,ss=<gpio>][,rst=<gpio>]`
 - `mfrc522,i2c[,sda=<gpio>,scl=<gpio>][,addr=<n>][,rst=<gpio>]`; without
   `sda` and `scl` the core's I²C pins; `addr` decimal, 8–119, default 40
   (0x28).
+- From protocol 11: `pn532,spi[,ss=<gpio>][,rst=<gpio>]` and
+  `pn532,i2c[,sda=<gpio>,scl=<gpio>][,addr=36][,rst=<gpio>]`; the PN532
+  address is fixed (0x24), another `addr` is `invalid_argument`. `rst` is
+  the RSTPD_N pin (default -1). Older firmware answers `pn532` with
+  `invalid_argument`.
 - `rst=-1`: no reset pin. Pins the board cannot use, a pin used twice,
   an I²C pin pair the chip cannot route (or any `sda`/`scl` where the core
   fixes them), a bus the board does not offer (toolhead boards with I²C
@@ -561,6 +573,7 @@ release.
 | 8 | `scan` option `keys` (in `opts`) |
 | 9 | `mfcread`/`mfcwrite` option `anytype` (in `opts`); `mfcwrite` refuses a block 0 whose SAK is not MIFARE Classic or whose ATQA claims a longer UID |
 | 10 | `cfgget`, `cfgset` (setting `reader`), `readers[].bus`, error `no_reader`; `readers` may be empty |
+| 11 | chip `pn532` in the setting `reader` and in `auto`; a front end without `bits` and `nocrc` runs no magic card probes and has no `mfcwprobe` |
 
 ### Compatibility rule
 
@@ -593,17 +606,18 @@ an older firmware (it may then offer fewer functions).
 
 What each combination does:
 
-| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 | Reader protocol 8 | Reader protocol 9 | Reader protocol 10 |
-|---|---|---|---|---|---|---|---|---|---|
-| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) | as with protocol 7 | as with protocol 8 | as with protocol 9; with no reader chip found, tag commands answer `no_reader` |
-| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting |
-| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting |
-| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting |
-| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting |
-| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` | works; `keys` is not used, the sector scan of Bambu tags tries only the built-in keys | as with protocol 8 | as with protocol 9; no reader setting |
-| App protocol 8 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | works without `keys`: the sector scan of Bambu tags tries only the built-in keys; the app suggests a firmware update | full function | as with protocol 8 | as with protocol 9; no reader setting |
-| App protocol 9 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | as app protocol 8 | as app protocol 8 | works without `anytype`: a magic card whose block 0 claims another type is not recognized or repaired; the app suggests a firmware update | full function | works without the reader setting: the reader finds its chip only at its default pins or on I²C at 0x28 |
-| App protocol 10 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | as app protocol 8 | as app protocol 8 | as app protocol 9 | works; no reader setting (the reader uses its built-in pins); the app suggests a firmware update | full function |
+| | Reader protocol ≤ 2 | Reader protocol 3 | Reader protocol 4 | Reader protocol 5 | Reader protocol 6 | Reader protocol 7 | Reader protocol 8 | Reader protocol 9 | Reader protocol 10 | Reader protocol 11 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| App protocol ≤ 2 | as before | works; extra keys are ignored, no events (never subscribed) | as with protocol 3 | as with protocol 3 | as with protocol 3 | Bambu commands missing, commands over 300 characters fail (one-time exception) | as with protocol 7 | as with protocol 8 | as with protocol 9; with no reader chip found, tag commands answer `no_reader` | as with protocol 10 |
+| App protocol 3 | works with the protocol 2 command set; no events, no `id` matching, errors by `message` only; the app suggests a firmware update | full function | works; the new commands are not used | as with protocol 4 | as with protocol 4 | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting | as with protocol 10 |
+| App protocol 4 | as app protocol 3 | works without the protocol 4 commands: OpenSpool on NTAG only, Bambu clone without magic card detection, no Spoolman tag reading, no tag info; the app suggests a firmware update | full function | works; `mfcwprobe` is not used | as with protocol 5 | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting | as with protocol 10 |
+| App protocol 5 | as app protocol 3 | as app protocol 4 | works without the AMS check of Bambu clones; the app suggests a firmware update | full function | works; `block0` is not used | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting | as with protocol 10 |
+| App protocol 6 | as app protocol 3 | as app protocol 4 | as app protocol 5 | works; Gen 2 and FUID clones with `bambuwrite`, without read-back; the app suggests a firmware update | full function | as app protocol ≤ 2 | as with protocol 7 | as with protocol 8 | as with protocol 9; no reader setting | as with protocol 10 |
+| App protocol 7 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | full function; the app splits long commands and reads Bambu tags with `mfcread` | works; `keys` is not used, the sector scan of Bambu tags tries only the built-in keys | as with protocol 8 | as with protocol 9; no reader setting | as with protocol 10 |
+| App protocol 8 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | full function | works without `keys`: the sector scan of Bambu tags tries only the built-in keys; the app suggests a firmware update | full function | as with protocol 8 | as with protocol 9; no reader setting | as with protocol 10 |
+| App protocol 9 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | as app protocol 8 | as app protocol 8 | works without `anytype`: a magic card whose block 0 claims another type is not recognized or repaired; the app suggests a firmware update | full function | works without the reader setting: the reader finds its chip only at its default pins or on I²C at 0x28 | as with protocol 10 |
+| App protocol 10 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | as app protocol 8 | as app protocol 8 | as app protocol 9 | works; no reader setting (the reader uses its built-in pins); the app suggests a firmware update | full function | works; the reader setting names only the MFRC522 and replaces a PN532 that `auto` found; with a PN532 no magic card detection, a Bambu clone is written as on a Gen 2 card |
+| App protocol 11 | as app protocol 3 | as app protocol 4 | as app protocol 5 | as app protocol 6 | as app protocol 8 | as app protocol 8 | as app protocol 9 | as app protocol 10 | works without the PN532: the app sends no PN532 setting and asks for firmware 25 | full function |
 
 ## Adding new commands
 

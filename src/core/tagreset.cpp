@@ -224,7 +224,10 @@ Plan plan(const Report &report)
         planNtag(report, &p);
         break;
     case Family::Other:
-        if (report.wrongType())
+        if (report.wrongType() && !id.magicChecked)
+            p.blockers << tr("The reader cannot check for magic cards; OmniSpool repairs "
+                             "block 0 only after that check.");
+        else if (report.wrongType())
             planWrongType(report, &p);
         else
             p.blockers << tr("Resetting is implemented for MIFARE Classic and NTAG213/215/216.");

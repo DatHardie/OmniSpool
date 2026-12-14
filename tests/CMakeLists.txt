@@ -40,6 +40,9 @@ set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
 omnispool_add_test(tst_readers)
 target_sources(tst_readers PRIVATE fakerc522.h ${_osr}/OsrReader.cpp ${_osr}/OsrMfrc522.cpp)
 target_include_directories(tst_readers PRIVATE ${_osr})
+omnispool_add_test(tst_pn532)
+target_sources(tst_pn532 PRIVATE fakerc522.h fakepn532.h ${_osr}/OsrReader.cpp ${_osr}/OsrPn532.cpp)
+target_include_directories(tst_pn532 PRIVATE ${_osr})
 
 # Stand-in for esptool, never touches a port
 add_executable(fake_esptool fake_esptool.cpp)

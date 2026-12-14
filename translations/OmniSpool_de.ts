@@ -39,17 +39,23 @@
         <translation>Kein Bambu-Klon möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="181"/>
+        <location filename="../src/core/bambuclone.cpp" line="185"/>
+        <source>The %1 cannot check for magic cards yet; no clone is written.</source>
+        <extracomment>%1 = reader chip, e.g. PN532</extracomment>
+        <translation>Der %1 kann Magic-Karten noch nicht prüfen; es wird kein Klon geschrieben.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/bambuclone.cpp" line="189"/>
         <source>The reader did not check for magic features; writing as on a Magic CUID Gen 2 card.</source>
         <translation>Der Reader hat keine Magic-Eigenschaften geprüft; es wird wie auf eine Magic-CUID-Gen-2-Karte geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="186"/>
+        <location filename="../src/core/bambuclone.cpp" line="194"/>
         <source>Magic CUID Gen 2 card</source>
         <translation>Magic-CUID-Gen-2-Karte</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="187"/>
+        <location filename="../src/core/bambuclone.cpp" line="195"/>
         <source>The AMS writes to block 0 of Gen 2 (CUID) cards and can make them unusable (Bambu Research Group RFID Tag Guide, issue #41). Gen 4, FUID and UFUID cards work.
 
 Write the clone anyway?</source>
@@ -58,12 +64,12 @@ Write the clone anyway?</source>
 Klon trotzdem schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="195"/>
+        <location filename="../src/core/bambuclone.cpp" line="203"/>
         <source>FUID card</source>
         <translation>FUID-Karte</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="196"/>
+        <location filename="../src/core/bambuclone.cpp" line="204"/>
         <source>A FUID card takes the UID only once. After this write the card keeps UID %1 for good.
 
 Write the clone?</source>
@@ -72,17 +78,17 @@ Write the clone?</source>
 Klon schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="205"/>
+        <location filename="../src/core/bambuclone.cpp" line="213"/>
         <source>The reader cannot send the short frames a UFUID card needs.</source>
         <translation>Der Reader kann die kurzen Frames nicht senden, die eine UFUID-Karte braucht.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="208"/>
+        <location filename="../src/core/bambuclone.cpp" line="216"/>
         <source>UFUID card</source>
         <translation>UFUID-Karte</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="209"/>
+        <location filename="../src/core/bambuclone.cpp" line="217"/>
         <source>The clone is written through the Gen 1 backdoor, read back and then the card is sealed: afterwards it no longer accepts magic commands, and its content and UID stay as written for good. The AMS ignores unsealed cards.
 
 Write and seal?</source>
@@ -91,134 +97,134 @@ Write and seal?</source>
 Schreiben und versiegeln?</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="216"/>
+        <location filename="../src/core/bambuclone.cpp" line="224"/>
         <source>Write Bambu clone (UFUID)</source>
         <translation>Bambu-Klon schreiben (UFUID)</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="221"/>
+        <location filename="../src/core/bambuclone.cpp" line="229"/>
         <source>Writing a full clone of UID %1 onto the UFUID card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="227"/>
+        <location filename="../src/core/bambuclone.cpp" line="235"/>
         <source>Write Bambu clone (Gen 4)</source>
         <translation>Bambu-Klon schreiben (Gen 4)</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="231"/>
+        <location filename="../src/core/bambuclone.cpp" line="239"/>
         <source>Writing a full clone of UID %1 onto the Gen 4 card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die Gen-4-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="245"/>
+        <location filename="../src/core/bambuclone.cpp" line="253"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="259"/>
-        <location filename="../src/core/bambuclone.cpp" line="268"/>
+        <location filename="../src/core/bambuclone.cpp" line="267"/>
+        <location filename="../src/core/bambuclone.cpp" line="276"/>
         <source>Write Bambu clone</source>
         <translation>Bambu-Klon schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="264"/>
         <location filename="../src/core/bambuclone.cpp" line="272"/>
+        <location filename="../src/core/bambuclone.cpp" line="280"/>
         <source>Writing a full clone of UID %1 (including the UID) ...</source>
         <translation>Schreibe einen Vollklon von UID %1 (einschließlich UID) …</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="283"/>
+        <location filename="../src/core/bambuclone.cpp" line="291"/>
         <source>Sealing failed: %1</source>
         <translation>Versiegeln fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="284"/>
+        <location filename="../src/core/bambuclone.cpp" line="292"/>
         <source>Writing the clone failed: %1</source>
         <translation>Schreiben des Klons fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="289"/>
+        <location filename="../src/core/bambuclone.cpp" line="297"/>
         <source>Check sealing</source>
         <translation>Versiegelung prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="293"/>
+        <location filename="../src/core/bambuclone.cpp" line="301"/>
         <source>Verify Bambu clone</source>
         <translation>Bambu-Klon prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="295"/>
+        <location filename="../src/core/bambuclone.cpp" line="303"/>
         <source>Reading the clone back ...</source>
         <translation>Lese den Klon zurück …</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="306"/>
+        <location filename="../src/core/bambuclone.cpp" line="314"/>
         <source>Verification failed: the card does not read back as the dump.</source>
         <translation>Prüfung fehlgeschlagen: Die Karte liest sich nicht wie der Dump zurück.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="311"/>
+        <location filename="../src/core/bambuclone.cpp" line="319"/>
         <source>OK: Bambu clone written and verified (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben und geprüft (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="317"/>
+        <location filename="../src/core/bambuclone.cpp" line="325"/>
         <source>Seal UFUID card</source>
         <translation>UFUID-Karte versiegeln</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="321"/>
+        <location filename="../src/core/bambuclone.cpp" line="329"/>
         <source>Clone verified, sealing the UFUID card ...</source>
         <translation>Klon geprüft, versiegle die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="328"/>
+        <location filename="../src/core/bambuclone.cpp" line="336"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="332"/>
+        <location filename="../src/core/bambuclone.cpp" line="340"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="337"/>
+        <location filename="../src/core/bambuclone.cpp" line="345"/>
         <source>No dump loaded: the AMS check uses the keys of the cloned dump.</source>
         <translation>Kein Dump geladen: Die AMS-Prüfung nutzt die Schlüssel des geklonten Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="346"/>
+        <location filename="../src/core/bambuclone.cpp" line="354"/>
         <source>AMS check skipped: the reader firmware cannot test block 0 (firmware 14 and newer can).</source>
         <translation>AMS-Prüfung übersprungen: Die Reader-Firmware kann Block 0 nicht prüfen (ab Firmware 14 möglich).</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="350"/>
+        <location filename="../src/core/bambuclone.cpp" line="358"/>
         <source>Checking whether the AMS can overwrite block 0 of UID %1 ...</source>
         <translation>Prüfe, ob das AMS Block 0 von UID %1 überschreiben kann ...</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="369"/>
+        <location filename="../src/core/bambuclone.cpp" line="377"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="377"/>
+        <location filename="../src/core/bambuclone.cpp" line="385"/>
         <source>AMS check without result (key %1); the card was not changed.</source>
         <translation>AMS-Prüfung ohne Ergebnis (Schlüssel %1); die Karte wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="383"/>
+        <location filename="../src/core/bambuclone.cpp" line="391"/>
         <source>Block 0 accepts writes with key %1. The AMS overwrites block 0 of such cards and makes them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card into the AMS.</source>
         <translation>Block 0 ist mit Schlüssel %1 beschreibbar. Das AMS überschreibt Block 0 solcher Karten und macht sie unbrauchbar (Bambu Research Group RFID Tag Guide, Issue #41). Diese Karte nicht ins AMS legen.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="388"/>
+        <location filename="../src/core/bambuclone.cpp" line="396"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/bambuclone.cpp" line="398"/>
+        <location filename="../src/core/bambuclone.cpp" line="406"/>
         <source>OK: block 0 refuses writes with key A and key B. Cards like this survive the AMS (RFID Tag Guide, issue #41).</source>
         <translation>OK: Block 0 verweigert das Schreiben mit Schlüssel A und Schlüssel B. Solche Karten übersteht das AMS (RFID Tag Guide, Issue #41).</translation>
     </message>
@@ -3086,25 +3092,25 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="135"/>
-        <location filename="../src/ui/readerpanel.cpp" line="671"/>
+        <location filename="../src/ui/readerpanel.cpp" line="685"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="141"/>
-        <location filename="../src/ui/readerpanel.cpp" line="623"/>
+        <location filename="../src/ui/readerpanel.cpp" line="637"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="143"/>
-        <location filename="../src/ui/readerpanel.cpp" line="625"/>
+        <location filename="../src/ui/readerpanel.cpp" line="639"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="146"/>
-        <location filename="../src/ui/readerpanel.cpp" line="627"/>
+        <location filename="../src/ui/readerpanel.cpp" line="641"/>
         <source>Device: -</source>
         <translation>Gerät: -</translation>
     </message>
@@ -3137,6 +3143,7 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="376"/>
+        <location filename="../src/ui/readerpanel.cpp" line="391"/>
         <source>%1 (experimental)</source>
         <translation>%1 (experimentell)</translation>
     </message>
@@ -3146,161 +3153,181 @@ Quelle: %3</translation>
         <translation>Experimentell: Die Firmware ist auf Hardware noch nicht getestet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="413"/>
+        <location filename="../src/ui/readerpanel.cpp" line="395"/>
+        <source>Experimental: the driver is not tested on hardware yet.</source>
+        <translation>Experimentell: Der Treiber ist auf Hardware noch nicht getestet.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="420"/>
         <source>%1 (fixed)</source>
         <extracomment>%1 = I2C address, e.g. 0x28</extracomment>
         <translation>%1 (fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="432"/>
+        <location filename="../src/ui/readerpanel.cpp" line="439"/>
         <source>USB serial</source>
         <translation>USB-seriell</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="434"/>
+        <location filename="../src/ui/readerpanel.cpp" line="441"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="436"/>
+        <location filename="../src/ui/readerpanel.cpp" line="443"/>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="454"/>
+        <location filename="../src/ui/readerpanel.cpp" line="461"/>
         <source>The pin layout follows with firmware support for this combination.</source>
         <translation>Die Pinbelegung folgt mit der Firmware-Unterstützung für diese Kombination.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="472"/>
+        <location filename="../src/ui/readerpanel.cpp" line="479"/>
         <source>%1 (hardware I²C, fixed)</source>
         <extracomment>%1 = board pin, e.g. &quot;D5 (GPIO14)&quot;</extracomment>
         <translation>%1 (Hardware-I²C, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="473"/>
+        <location filename="../src/ui/readerpanel.cpp" line="480"/>
         <source>%1 (hardware SPI, fixed)</source>
         <translation>%1 (Hardware-SPI, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="523"/>
+        <location filename="../src/ui/readerpanel.cpp" line="530"/>
         <source>%1 and %2 use the same pin.</source>
         <translation>%1 und %2 nutzen denselben Pin.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="531"/>
+        <location filename="../src/ui/readerpanel.cpp" line="538"/>
         <source>%1 is a boot pin and must be LOW at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten LOW sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="534"/>
+        <location filename="../src/ui/readerpanel.cpp" line="541"/>
         <source>%1 is a boot pin and must be HIGH at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten HIGH sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="542"/>
+        <location filename="../src/ui/readerpanel.cpp" line="549"/>
         <source>SDA and SCL must belong to the same I²C block: SDA on GPIO 0, 4, 8 … with SCL on GPIO 1, 5, 9 …, or SDA on GPIO 2, 6, 10 … with SCL on GPIO 3, 7, 11 …</source>
         <translation>SDA und SCL müssen zum selben I²C-Block gehören: SDA an GPIO 0, 4, 8 … mit SCL an GPIO 1, 5, 9 … oder SDA an GPIO 2, 6, 10 … mit SCL an GPIO 3, 7, 11 …</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="546"/>
+        <location filename="../src/ui/readerpanel.cpp" line="553"/>
         <source>The usual RC522 module is wired for SPI; I²C needs changes on the module.</source>
         <translation>Das übliche RC522-Modul ist für SPI verdrahtet; für I²C muss das Modul umgebaut werden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="549"/>
+        <location filename="../src/ui/readerpanel.cpp" line="557"/>
+        <source>PN532 module switches: 1 ON, 2 OFF for I²C.</source>
+        <translation>Schalter am PN532-Modul: 1 ON, 2 OFF für I²C.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="558"/>
+        <source>PN532 module switches: 1 OFF, 2 ON for SPI.</source>
+        <translation>Schalter am PN532-Modul: 1 OFF, 2 ON für SPI.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="559"/>
+        <source>The PN532 needs reader firmware 25 or newer and is not tested on hardware yet; magic card functions stay off.</source>
+        <translation>Der PN532 braucht Reader-Firmware 25 oder neuer und ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="563"/>
         <source>Only firmware 23 or newer drives a reader on I²C; it gets these settings when the app connects.</source>
         <translation>Nur Firmware 23 oder neuer betreibt einen Reader über I²C; sie bekommt diese Einstellungen beim Verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="558"/>
+        <location filename="../src/ui/readerpanel.cpp" line="572"/>
         <source>This board has no SPI at its connectors; the reader runs on I²C.</source>
         <translation>Dieses Board hat kein SPI an seinen Steckern; der Reader läuft über I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="560"/>
+        <location filename="../src/ui/readerpanel.cpp" line="574"/>
         <source>The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.</source>
         <translation>Der Stecker liefert 5 V; ein 3,3-V-Reader braucht einen 3,3-V-Regler.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="562"/>
+        <location filename="../src/ui/readerpanel.cpp" line="576"/>
         <source>The connector supplies 3.3 V for the reader.</source>
         <translation>Der Stecker liefert 3,3 V für den Reader.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="564"/>
+        <location filename="../src/ui/readerpanel.cpp" line="578"/>
         <source>The pads carry no supply voltage; take 5 V from another connector through a 3.3 V regulator.</source>
         <translation>Die Lötpads führen keine Versorgungsspannung; 5 V von einem anderen Stecker über einen 3,3-V-Regler nehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="567"/>
+        <location filename="../src/ui/readerpanel.cpp" line="581"/>
         <source>The reader pins are solder pads without a connector.</source>
         <translation>Die Reader-Pins sind Lötpads ohne Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="569"/>
+        <location filename="../src/ui/readerpanel.cpp" line="583"/>
         <source>The I²C pins are on the fan board header; remove the fan board first.</source>
         <translation>Die I²C-Pins liegen am Stecker der Lüfterplatine; die Lüfterplatine vorher abnehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="572"/>
+        <location filename="../src/ui/readerpanel.cpp" line="586"/>
         <source>A level shifter on the board puts 5 V signals on the I²C connector.</source>
         <translation>Ein Pegelwandler auf dem Board legt 5-V-Signale an den I²C-Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="575"/>
+        <location filename="../src/ui/readerpanel.cpp" line="589"/>
         <source>The pins are on an FPC connector: use an FPC adapter and check pin 1 with a continuity test.</source>
         <translation>Die Pins liegen an einem FPC-Stecker: einen FPC-Adapter verwenden und Pin 1 mit einer Durchgangsprüfung bestimmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="578"/>
+        <location filename="../src/ui/readerpanel.cpp" line="592"/>
         <source>The board runs only with 24 V at its power input; USB alone does not power it.</source>
         <translation>Das Board läuft nur mit 24 V am Versorgungseingang; USB allein versorgt es nicht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="582"/>
+        <location filename="../src/ui/readerpanel.cpp" line="596"/>
         <source>Powered over USB only with the jumper %1 set.</source>
         <extracomment>%1 = jumper name on the board, e.g. &quot;JP3 VUSB&quot;</extracomment>
         <translation>Versorgung über USB nur mit gestecktem Jumper %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="610"/>
+        <location filename="../src/ui/readerpanel.cpp" line="624"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="615"/>
+        <location filename="../src/ui/readerpanel.cpp" line="629"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="623"/>
+        <location filename="../src/ui/readerpanel.cpp" line="637"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="624"/>
+        <location filename="../src/ui/readerpanel.cpp" line="638"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="664"/>
+        <location filename="../src/ui/readerpanel.cpp" line="678"/>
         <source>Choose firmware file</source>
         <extracomment>%1 = file patterns, e.g. *.uf2 *.bin *.hex</extracomment>
         <translation>Firmware-Datei wählen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="673"/>
+        <location filename="../src/ui/readerpanel.cpp" line="687"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="674"/>
+        <location filename="../src/ui/readerpanel.cpp" line="688"/>
         <source>Other file...</source>
         <translation>Andere Datei ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="682"/>
+        <location filename="../src/ui/readerpanel.cpp" line="696"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
@@ -3310,55 +3337,60 @@ Quelle: %3</translation>
         <translation>Schreibt die OmniSpool-Firmware auf den Mikrocontroller: ESP-Chips mit esptool, den Raspberry Pi Pico über sein Bootloader-Laufwerk.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="552"/>
+        <location filename="../src/ui/readerpanel.cpp" line="566"/>
         <source>Firmware 23 or newer gets these pins when the app connects; older firmware and 8-bit AVR boards use %1.</source>
         <translation>Firmware 23 oder neuer bekommt diese Pins beim Verbinden; ältere Firmware und 8-Bit-AVR-Boards nutzen %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="665"/>
+        <location filename="../src/ui/readerpanel.cpp" line="679"/>
         <source>Firmware (%1)</source>
         <translation>Firmware (%1)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="713"/>
+        <location filename="../src/ui/readerpanel.cpp" line="732"/>
         <source>Reader set to %1, as reported by the reader.</source>
         <extracomment>%1 = reader, e.g. RC522 (MFRC522)</extracomment>
         <translation>Reader auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="720"/>
+        <location filename="../src/ui/readerpanel.cpp" line="739"/>
         <source>Bus set to %1, as reported by the reader.</source>
         <extracomment>%1 = SPI or I2C</extracomment>
         <translation>Bus auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="746"/>
+        <location filename="../src/ui/readerpanel.cpp" line="760"/>
+        <source>The PN532 needs reader firmware 25 or newer.</source>
+        <translation>Der PN532 braucht Reader-Firmware 25 oder neuer.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="771"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="766"/>
+        <location filename="../src/ui/readerpanel.cpp" line="791"/>
         <source>Microcontroller set to %1, as reported by the reader.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Mikrocontroller auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="792"/>
+        <location filename="../src/ui/readerpanel.cpp" line="817"/>
         <source>Firmware update available: v%1 → v%2</source>
         <translation>Firmware-Update verfügbar: v%1 → v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="795"/>
+        <location filename="../src/ui/readerpanel.cpp" line="820"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="808"/>
+        <location filename="../src/ui/readerpanel.cpp" line="833"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="809"/>
+        <location filename="../src/ui/readerpanel.cpp" line="834"/>
         <source>The reader runs firmware v%1 (protocol %2). This program needs protocol %3, so some functions do not work.
 
 Write firmware v%4 now? The firmware on the controller is replaced. Tags are not touched.</source>
@@ -3367,17 +3399,17 @@ Write firmware v%4 now? The firmware on the controller is replaced. Tags are not
 Firmware v%4 jetzt schreiben? Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="819"/>
+        <location filename="../src/ui/readerpanel.cpp" line="844"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="820"/>
+        <location filename="../src/ui/readerpanel.cpp" line="845"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="871"/>
+        <location filename="../src/ui/readerpanel.cpp" line="896"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1
@@ -3987,22 +4019,22 @@ Bleibt:
 <context>
     <name>TagResetJob</name>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="292"/>
+        <location filename="../src/core/tagreset.cpp" line="295"/>
         <source>Another reset is still running.</source>
         <translation>Es läuft noch ein anderes Zurücksetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="296"/>
+        <location filename="../src/core/tagreset.cpp" line="299"/>
         <source>Nothing to reset.</source>
         <translation>Nichts zurückzusetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="301"/>
+        <location filename="../src/core/tagreset.cpp" line="304"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="302"/>
+        <location filename="../src/core/tagreset.cpp" line="305"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
@@ -5094,49 +5126,54 @@ Bleibt:
         <translation>UID, Sperrbits und die Originalitätssignatur bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="230"/>
+        <location filename="../src/core/tagreset.cpp" line="228"/>
+        <source>The reader cannot check for magic cards; OmniSpool repairs block 0 only after that check.</source>
+        <translation>Der Reader kann Magic-Karten nicht prüfen; OmniSpool repariert Block 0 nur nach dieser Prüfung.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagreset.cpp" line="233"/>
         <source>Resetting is implemented for MIFARE Classic and NTAG213/215/216.</source>
         <translation>Zurücksetzen ist für MIFARE Classic und NTAG213/215/216 umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="233"/>
+        <location filename="../src/core/tagreset.cpp" line="236"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="252"/>
+        <location filename="../src/core/tagreset.cpp" line="255"/>
         <source>Analysis: no tag identified.</source>
         <translation>Analyse: kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="257"/>
+        <location filename="../src/core/tagreset.cpp" line="260"/>
         <source>Analysis: tag %1 (%2), content %3.</source>
         <extracomment>%1 = UID, %2 = chip, %3 = content</extracomment>
         <translation>Analyse: Tag %1 (%2), Inhalt %3.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="260"/>
+        <location filename="../src/core/tagreset.cpp" line="263"/>
         <source>Reset possible.</source>
         <translation>Zurücksetzen möglich.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="261"/>
+        <location filename="../src/core/tagreset.cpp" line="264"/>
         <source>Reset not possible: %1</source>
         <translation>Zurücksetzen nicht möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="267"/>
-        <location filename="../src/core/tagreset.cpp" line="268"/>
+        <location filename="../src/core/tagreset.cpp" line="270"/>
+        <location filename="../src/core/tagreset.cpp" line="271"/>
         <source>Reset:</source>
         <translation>Zurücksetzen:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="267"/>
+        <location filename="../src/core/tagreset.cpp" line="270"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="268"/>
+        <location filename="../src/core/tagreset.cpp" line="271"/>
         <source>possible</source>
         <translation>möglich</translation>
     </message>

@@ -38,6 +38,13 @@ public:
   virtual void sleep(uint16_t ms) = 0; // 0: yield only
 };
 
+// 8-bit AVR has no PN532: direct calls save flash
+#if defined(__AVR__)
+#define OSR_MIFARE_VIRTUAL
+#else
+#define OSR_MIFARE_VIRTUAL virtual
+#endif
+
 class OsrReader {
 public:
   virtual bool begin() = 0; // true if the chip answers
@@ -56,11 +63,12 @@ public:
   virtual void mfcStop() = 0;
 
   // READ 0x30: 16 bytes (NTAG pages, MIFARE block)
-  bool read16(uint8_t addr, uint8_t out[16]);
+  OSR_MIFARE_VIRTUAL bool read16(uint8_t addr, uint8_t out[16]);
   // 1 ACK, 0 NAK, -1 no valid answer
   int8_t ack(const uint8_t *tx, uint8_t len);
-  bool mfcWrite(uint8_t block, const uint8_t data[16]);
-  bool ulWrite(uint8_t page, const uint8_t data[4]);
+  // PN532: through its own MIFARE commands
+  OSR_MIFARE_VIRTUAL bool mfcWrite(uint8_t block, const uint8_t data[16]);
+  OSR_MIFARE_VIRTUAL bool ulWrite(uint8_t page, const uint8_t data[4]);
 };
 
 #endif

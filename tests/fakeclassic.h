@@ -56,7 +56,8 @@ public:
                                                                  .toHex().toUpper())
                                        : QStringLiteral("0004"));
             if (!classicType()) {
-                reply.insert(QStringLiteral("magic"), QJsonArray());
+                if (probesMagic)
+                    reply.insert(QStringLiteral("magic"), QJsonArray());
                 return reply;
             }
             // Gen 2 shows only with key FF

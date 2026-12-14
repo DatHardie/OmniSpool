@@ -199,6 +199,14 @@ covered by automated tests against a simulated reader or server only.
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **PN532** (firmware 25, protocol 11, experimental): own driver for SPI
+  and I²C (0x24); the firmware finds it after an MFRC522 on each bus, the
+  app offers it as *(experimental)* and keeps magic card functions off for
+  it. Tested with a chip model in `tst_pn532`; **not tested** on hardware
+  (Elechouse PN532 V3 modules next: SPI and I²C on the NodeMCU, then
+  magic card probes and raw frames). MFRC522 on the NodeMCU with firmware
+  25 as before (2026-12-14: `tst_hardware` 8 passed, 3 skipped without
+  NTAG; OpenSpool write, read and reset; reader settings with `pn532`).
 - **Toolhead boards** (firmware 24, experimental): FYSETC H36 Combo
   V1.3/V2.0; BTT EBB SB2209/SB2240 CAN, EBB36/42 CAN V1.x, EBB36/42 Gen2,
   EBB PRO R1, EBB SB2209 USB; LDO Nitehawk-SB V1/V2; Mellow Fly SB2040
@@ -354,7 +362,7 @@ build tests:
   LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
-- Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
+- Readers with OmniSpool firmware: PN5180 and PN7150 (NFC-V for
   OpenPrintTag); further candidates PN7160, ST25R3916 and CLRC663
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U

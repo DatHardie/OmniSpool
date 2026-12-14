@@ -132,7 +132,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 24);
+    QCOMPARE(ping.value(u"fw").toInt(), 25);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -646,7 +646,8 @@ void TestHardware::firmwareProtocol10()
         return call(conn, {{u"cmd"_s, u"cfgset"_s}, {u"name"_s, u"reader"_s}, {u"value"_s, value}});
     };
     for (const QString &v : {u""_s, u"mfrc522"_s, u"mfrc522,spi,ss=99"_s, u"mfrc522,i2c,addr=200"_s,
-                             u"mfrc522,spi,x=1"_s, u"pn532,spi"_s}) {
+                             u"mfrc522,spi,x=1"_s, u"pn532"_s, u"pn532,spi,ss=99"_s,
+                             u"pn532,i2c,addr=40"_s, u"pn5180,spi"_s}) {
         r = set(v);
         QVERIFY2(code(r) == proto::str(SP_ERR_INVALID_ARGUMENT), qPrintable(v + u' ' + compact(r)));
     }
@@ -657,6 +658,13 @@ void TestHardware::firmwareProtocol10()
     QCOMPARE(code(r), proto::str(SP_ERR_NO_READER));
     r = call(conn, {{u"cmd"_s, u"ping"_s}});
     QVERIFY(r.value(u"readers").toArray().isEmpty());
+    // Protocol 11: no PN532 on this reader
+    for (const QString &v : {u"pn532,spi"_s, u"pn532,i2c"_s}) {
+        r = set(v);
+        QVERIFY2(code(r) == proto::str(SP_ERR_NO_READER), qPrintable(v + u' ' + compact(r)));
+    }
+    r = call(conn, setting);
+    QCOMPARE(r.value(u"value").toString(), u"pn532,i2c,addr=36,rst=-1"_s);
     // Back to the chip found at boot
     r = set(found);
     QCOMPARE(status(r), u"ok"_s);

@@ -90,6 +90,10 @@ private slots:
     void readerSettingAfterPinChange();
     void noReaderSettingForOldFirmware();
     void rfid2Pins();
+    void pn532Pins();
+    void pn532Setting();
+    void pn532NeedsFirmware25();
+    void readerFollowsReportedPn532();
     void busSelection();
     void picoI2cPairNote();
     void plannedButtonsDisabled();
@@ -113,6 +117,7 @@ private slots:
     void bambuCloneVerifyFails();
     void bambuCloneRefusesGen1();
     void bambuCloneCuidAsksFirst();
+    void bambuCloneNeedsMagicProbes();
     void bambuCloneUfuidSeals();
     void bambuAmsCheckAfterClone();
     void bambuCloneMfcwrite();
@@ -190,6 +195,8 @@ private:
     void feedFirmware19();
     // Protocol 10 with cfgget/cfgset; readers as JSON
     void feedFirmware23(const QByteArray &readers);
+    // Protocol 11, PN532 driver; no mfcwprobe for the PN532
+    void feedFirmware25(const QByteArray &readers, bool writeProbe = false);
     // Every line sent since the last call
     QList<QJsonObject> sentLines();
     // Answers every command; returns the lines sent
@@ -1151,7 +1158,14 @@ void TestMainWindow::plannedEntriesDisabled()
 
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     QVERIFY(enabled(reader, u"rc522"_s));
-    for (const QString &id : {u"pn532"_s, u"pn5180"_s, u"pn7150"_s, u"acr122u"_s,
+    QVERIFY(!reader->itemText(reader->findData(u"rc522"_s)).contains(u"experimental"_s));
+    // PN532: driver not tested on hardware
+    QVERIFY(enabled(reader, u"pn532"_s));
+    QCOMPARE(reader->itemText(reader->findData(u"pn532"_s)), u"PN532 (experimental)"_s);
+    QVERIFY(reader->itemData(reader->findData(u"pn532"_s), Qt::ToolTipRole)
+                .toString()
+                .contains(u"not tested on hardware"_s));
+    for (const QString &id : {u"pn5180"_s, u"pn7150"_s, u"acr122u"_s,
                               u"proxmark3"_s, u"chameleon"_s})
         QVERIFY2(!enabled(reader, id), qPrintable(id));
 
@@ -1317,6 +1331,17 @@ void TestMainWindow::feedFirmware23(const QByteArray &readers)
                      R"("opts":["reader","timeout","block0","page","count","keys","anytype"]})" "\n");
 }
 
+void TestMainWindow::feedFirmware25(const QByteArray &readers, bool writeProbe)
+{
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":25,"proto":11,"mcu":"ESP8266",)"
+                   R"("cmds":["ping","subscribe","scan","ntagread","ntagwrite","ntagprotect",)"
+                   R"("ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw","field",)"
+                   + QByteArray(writeProbe ? R"("mfcwprobe",)" : "")
+                   + R"("cfgget","cfgset"],"maxline":300,"readers":)" + readers
+                   + R"(,"enc":["hex"],"events":["progress"],)"
+                     R"("opts":["reader","timeout","block0","page","count","keys","anytype"]})" "\n");
+}
+
 QList<QJsonObject> TestMainWindow::sentLines()
 {
     QList<QJsonObject> lines;
@@ -1449,6 +1474,100 @@ void TestMainWindow::rfid2Pins()
     // 8-bit AVR firmware has no I2C reader
     mcu->setCurrentIndex(mcu->findData(u"avr"_s));
     QCOMPARE(panel->pinGpio(u"SDA"_s), -1);
+}
+
+void TestMainWindow::pn532Pins()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    auto *note = child<QLabel>(u"pinNote"_s);
+    reader->setCurrentIndex(reader->findData(u"pn532"_s));
+    QVERIFY(bus->isVisibleTo(panel)); // SPI or I2C
+    bus->setCurrentIndex(bus->findData(int(hw::BusSpi)));
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 15);
+    QVERIFY(!m_window->findChild<QComboBox *>(u"pin_RST"_s)); // RSTPD_N not wired
+    QVERIFY(note->text().contains(u"PN532 module switches: 1 OFF, 2 ON for SPI."_s));
+    QVERIFY(note->text().contains(u"firmware 25 or newer"_s));
+    bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
+    QCOMPARE(panel->pinGpio(u"SDA"_s), 4);
+    QCOMPARE(panel->pinGpio(u"SCL"_s), 5);
+    QCOMPARE(panel->pinGpio(u"RST"_s), -1);
+    auto *address = child<QComboBox>(u"i2cAddressCombo"_s);
+    QVERIFY(!address->isEnabled());
+    QCOMPARE(address->currentText(), u"0x24 (fixed)"_s);
+    QCOMPARE(address->currentData().toInt(), 0x24);
+    QVERIFY(note->text().contains(u"PN532 module switches: 1 ON, 2 OFF for I\u00B2C."_s));
+    // 8-bit AVR firmware: MFRC522 only
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"avr"_s));
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), -1);
+    QCOMPARE(panel->pinGpio(u"SDA"_s), -1);
+    QVERIFY(!note->text().contains(u"PN532 module switches"_s));
+}
+
+void TestMainWindow::pn532Setting()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    reader->setCurrentIndex(reader->findData(u"pn532"_s));
+    bus->setCurrentIndex(bus->findData(int(hw::BusSpi)));
+    connectLoopback();
+    feedFirmware25("[]");
+    QList<QJsonObject> lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"cfgset"_s);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn532,spi,ss=15,rst=-1"_s);
+    m_device->feed(u"{\"status\":\"error\",\"cmd\":\"cfgset\",\"id\":%1,\"code\":\"no_reader\","
+                   "\"message\":\"No reader chip answers with this setting\"}\n"_s
+                       .arg(lines[0].value(u"id"_s).toInt())
+                       .toUtf8());
+    for (const QJsonObject &line : sentLines()) {
+        QCOMPARE(line.value(u"cmd"_s).toString(), u"subscribe"_s); // no retry
+        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
+                           .arg(line.value(u"id"_s).toInt())
+                           .toUtf8());
+    }
+    bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
+    lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn532,i2c,addr=36"_s);
+}
+
+void TestMainWindow::pn532NeedsFirmware25()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    reader->setCurrentIndex(reader->findData(u"pn532"_s));
+    connectLoopback();
+    feedFirmware23("[]");
+    for (const QJsonObject &line : sentLines())
+        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
+    QCOMPARE(logText().count(u"The PN532 needs reader firmware 25 or newer."_s), 1);
+    // Once per connection
+    feedFirmware23("[]");
+    for (const QJsonObject &line : sentLines())
+        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
+    QCOMPARE(logText().count(u"The PN532 needs reader firmware 25 or newer."_s), 1);
+}
+
+void TestMainWindow::readerFollowsReportedPn532()
+{
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    QCOMPARE(reader->currentData().toString(), u"rc522"_s);
+    connectLoopback();
+    feedFirmware25(R"([{"chip":"PN532","ver":"16","rf":["14a"],"bus":"i2c"}])");
+    QCOMPARE(reader->currentData().toString(), u"pn532"_s);
+    QCOMPARE(bus->currentText(), u"I\u00B2C"_s);
+    QVERIFY(logText().contains(u"Reader set to PN532 (experimental), as reported by the reader."_s));
+    QList<QJsonObject> lines = sentLines();
+    QCOMPARE(lines.size(), 1); // found: no cfgset
+    QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"subscribe"_s);
+    // Back to an MFRC522 on SPI
+    feedFirmware25(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])",
+                   true);
+    QCOMPARE(reader->currentData().toString(), u"rc522"_s);
+    QCOMPARE(bus->currentText(), u"SPI"_s);
 }
 
 void TestMainWindow::busSelection()
@@ -1803,6 +1922,26 @@ void TestMainWindow::bambuCloneCuidAsksFirst()
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
     QCOMPARE(sent().value(u"cmd"_s).toString(), u"bambuwrite"_s);
     QVERIFY(logText().contains(u"did not check for magic features"_s));
+}
+
+void TestMainWindow::bambuCloneNeedsMagicProbes()
+{
+    selectBambuVariant();
+    connectLoopback();
+    feedFirmware25(R"([{"chip":"PN532","ver":"16","rf":["14a"],"bus":"spi"}])");
+    for (const QJsonObject &line : sentLines())
+        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
+                           .arg(line.value(u"id"_s).toInt())
+                           .toUtf8());
+    FakeClassic card(64);
+    card.block0Writable = true;
+    card.probesMagic = false;
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
+    QVERIFY(logText().contains(u"The PN532 cannot check for magic cards yet; no clone is written."_s));
+    QVERIFY(sent().isEmpty());
+    QCOMPARE(card.writes, 0);
 }
 
 void TestMainWindow::bambuCloneUfuidSeals()
@@ -4189,12 +4328,14 @@ void TestMainWindow::oldFirmwareWarning()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":22,"proto":9})" "\n");
     QVERIFY(logText().contains(older(9)));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":23,"proto":10})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 9);
+    QVERIFY(logText().contains(older(10)));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":25,"proto":11})" "\n");
+    QCOMPARE(logText().count(u"older than this program"_s), 10);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feed(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 10);
+    QCOMPARE(logText().count(u"older than this program"_s), 11);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 

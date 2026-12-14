@@ -1,0 +1,63 @@
+// PN532, NXP UM0701-02 Rev. 02 (firmware V1.6) and PN532/C1 Rev. 3.6
+#ifndef OSR_PN532_H
+#define OSR_PN532_H
+
+#include "OsrReader.h"
+
+// 8-bit AVR: no PN532 (flash)
+#if !defined(__AVR__)
+
+// Host link of the PN532: whole frames (UM0701-02 6.2)
+class OsrFrameBus {
+public:
+  virtual bool begin() = 0; // true after a hard reset
+  // false: not taken (I2C address NACK)
+  virtual bool write(const uint8_t *frame, uint8_t len) = 0;
+  virtual bool ready() = 0; // status byte, bit 0 RDY
+  // Bytes of the frame after RDY, without status byte
+  virtual void read(uint8_t *data, uint8_t len) = 0;
+  virtual uint32_t ms() = 0;
+  virtual void sleep(uint16_t ms) = 0; // 0: yield only
+};
+
+class OsrPn532 : public OsrReader {
+public:
+  explicit OsrPn532(OsrFrameBus *bus) : bus_(bus) {}
+  void setBus(OsrFrameBus *bus) { bus_ = bus; }
+
+  bool begin() override;
+  uint8_t version() override { return ver_; }
+  // Raw frames need CIU register writes; not tested on hardware
+  uint8_t raw() const override { return 0; }
+  void field(bool on) override;
+  bool fieldIsOn() override;
+  bool wakeup(OsrTag &tag) override;
+  void halt() override;
+  OsrStatus transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits, bool crc, uint8_t *rx,
+                       uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) override;
+  bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
+  void mfcStop() override;
+  // MIFARE commands through InDataExchange (UM0701-02 7.3.8)
+  bool read16(uint8_t addr, uint8_t out[16]) override;
+  bool mfcWrite(uint8_t block, const uint8_t data[16]) override;
+  bool ulWrite(uint8_t page, const uint8_t data[4]) override;
+
+  // Frame plus I2C status byte fits 32-byte Wire buffers
+  static const uint8_t FRAME_MAX = 31;
+
+private:
+  int cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respMax, uint16_t timeoutMs);
+  bool waitReady(uint16_t ms);
+  bool readReg(uint16_t addr, uint8_t *v);
+  bool writeRegs(const uint8_t *pairs, uint8_t count);
+  void setTimeout(uint16_t ms);
+  int exchange(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respMax);
+
+  OsrFrameBus *bus_;
+  uint8_t ver_ = 0;
+  uint8_t timeoutCode_ = 0; // RFConfiguration item 0x02, 0: unknown
+};
+
+#endif // __AVR__
+
+#endif

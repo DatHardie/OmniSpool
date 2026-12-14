@@ -178,6 +178,14 @@ void BambuClone::onSelected(const QJsonObject &response)
         fail(u"not_possible"_s, tr("No Bambu clone possible: %1").arg(reason), true);
         return;
     case tagid::ClonePath::Unknown:
+        // PN532: frames for the probes not tested yet
+        if (!info.hasRaw(proto::str(SP_RAW_BITS)) || !info.hasRaw(proto::str(SP_RAW_NOCRC))) {
+            //: %1 = reader chip, e.g. PN532
+            fail(u"not_supported"_s,
+                 tr("The %1 cannot check for magic cards yet; no clone is written.")
+                     .arg(info.readers().isEmpty() ? u"reader"_s : info.readers().first().chip));
+            return;
+        }
         emit logMessage(tr("The reader did not check for magic features; writing as on a "
                            "Magic CUID Gen 2 card."));
         writeCuid(identity.uid);

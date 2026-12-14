@@ -38,7 +38,8 @@
  * place, replies are written directly to the port.
  *
  * Reader drivers: ../libraries/OmniSpoolReaders; 32-bit boards
- * also find an MFRC522 on I2C (0x28) and take pins by cfgset.
+ * also find an MFRC522 on I2C (0x28), a PN532 on SPI or I2C
+ * (0x24) and take pins by cfgset.
  */
 
 #include <Arduino.h>
@@ -50,6 +51,7 @@
 #if !defined(ARDUINO_ARCH_AVR) && !defined(ARDUINO_ARCH_MEGAAVR)
 #define WITH_CFG 1
 #include <OsrI2cBus.h>
+#include <OsrPn532Bus.h>
 #endif
 
 // Toolhead boards: one image each (FQBN+define)
@@ -265,13 +267,16 @@ static const int8_t g_low[] = OMNI_LOW;
 static OsrSpiBus g_spiBus(SS_PIN, RST_PIN);
 #if WITH_CFG
 static OsrI2cBus g_i2cBus(Wire, 0x28, -1); // M5Stack RFID2 address
+static OsrPn532Spi g_pnSpi(SS_PIN, RST_PIN);
+static OsrPn532I2c g_pnI2c(Wire, -1);
+static OsrPn532 g_pn532(&g_pnSpi);
 #endif
 static OsrMfrc522 g_mfrc(&g_spiBus);
 static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 24;
+static const int FW_VERSION = 25;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -291,11 +296,12 @@ struct ReaderCfg {
   bool i2c;
   int8_t ss, rst, sda, scl;   // -1: none or core default
   uint8_t addr;
+  bool pn532;                 // else MFRC522
 };
 #if defined(OMNI_NO_SPI)
-static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28 };
+static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28, false };
 #else
-static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28 };
+static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28, false };
 #endif
 static ReaderCfg g_cfg = DEFAULT_CFG;
 #endif
@@ -829,6 +835,18 @@ static bool isMifareClassic() { return classicSak(g_tag.sak); }
 
 static bool fieldIsOn() { return rdr->fieldIsOn(); }
 
+#if WITH_CFG
+// Magic probes need short frames without CRC
+static bool fullRaw() {
+  return !rdr || (rdr->raw() & (OSR_RAW_BITS | OSR_RAW_NOCRC)) == (OSR_RAW_BITS | OSR_RAW_NOCRC);
+}
+
+static PGM_P chipName() { return rdr == &g_pn532 ? PSTR("PN532") : PSTR("MFRC522"); }
+#else
+static bool fullRaw() { return true; } // MFRC522 only
+static PGM_P chipName() { return PSTR("MFRC522"); }
+#endif
+
 // Tags need a few ms to power up
 static void fieldOn() {
   if (fieldIsOn()) return;
@@ -974,16 +992,29 @@ static void addIdentity() {
   jInt(SP_KEY_PROTO, SP_PROTOCOL_VERSION);
   jStr(SP_KEY_MCU, mcu);
   jArr(SP_KEY_CMDS);
-  for (const char *const &c : SUPPORTED_CMDS) jItem((PGM_P)pgm_read_ptr(&c));
+  for (const char *const &c : SUPPORTED_CMDS) {
+    PGM_P cmd = (PGM_P)pgm_read_ptr(&c);
+    if (cmd != SP_CMD_MFC_WPROBE || fullRaw()) jItem(cmd);
+  }
   jClose(']');
   jArr(SP_KEY_READERS);
   if (rdr) {
     jSep(); jOpen('{');
-    jStrP(SP_KEY_CHIP, PSTR("MFRC522"));
+    jStrP(SP_KEY_CHIP, chipName());
     byte ver = rdr->version();
     jHex(SP_KEY_VER, &ver, 1);
     jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
+#if WITH_CFG
+    const uint8_t raw = rdr->raw();
+    if (raw) {
+      jArr(SP_KEY_RAW);
+      if (raw & OSR_RAW_BITS) jItem(SP_RAW_BITS);
+      if (raw & OSR_RAW_NOCRC) jItem(SP_RAW_NOCRC);
+      jClose(']');
+    }
+#else
     jArr(SP_KEY_RAW); jItem(SP_RAW_BITS); jItem(SP_RAW_NOCRC); jClose(']');
+#endif
 #if WITH_CFG
     jStrP(SP_KEY_BUS, g_cfg.i2c ? SP_BUS_I2C : SP_BUS_SPI);
 #endif
@@ -1469,8 +1500,10 @@ static void handleSelect() {
   byte rx[24];
   byte ats[24];
   int atsLen = 0;
+  const bool probe = fullRaw(); // else no "magic" in the reply
 
   // Gen1 backdoor, without select
+  if (probe) {
   fieldReset();
   if (probeAck(0x40, 7)) {
     magic[magicCount++] = probeAck(0x43, 0) ? SP_MAGIC_GEN1A : SP_MAGIC_GEN1B;
@@ -1531,6 +1564,7 @@ static void handleSelect() {
     }
   }
   if (gen2) magic[magicCount++] = SP_MAGIC_GEN2;
+  }
   resetAuth();
   fieldReset();
 
@@ -1541,9 +1575,11 @@ static void handleSelect() {
   jHex(SP_KEY_SAK, &tag.sak, 1);
   jStrP(SP_KEY_TYPE, typeName(tag.sak));
   if (hasGetver) jHex(SP_KEY_GETVER, getver, sizeof(getver));
-  jArr(SP_KEY_MAGIC);
-  for (byte i = 0; i < magicCount; i++) jItem(magic[i]);
-  jClose(']');
+  if (probe) {
+    jArr(SP_KEY_MAGIC);
+    for (byte i = 0; i < magicCount; i++) jItem(magic[i]);
+    jClose(']');
+  }
   if (atsLen > 0) jHex(SP_KEY_ATS, ats, atsLen);
   jEnd();
 }
@@ -1638,6 +1674,7 @@ static void handleMfcRead() {
 
 // Half WRITE: ACK means writable, never sends data
 static void handleMfcWProbe() {
+  if (!fullRaw()) { sendError(SP_ERR_NOT_SUPPORTED, F("Write probe not tested on this reader chip")); return; }
   MfcRequest r;
   if (!mfcBegin(r, 1)) return;
   if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); rdr->halt(); return; }
@@ -1758,6 +1795,12 @@ static void handleRaw() {
   }
   bool crc = reqBool(RK_CRC, false);
   if (crc && bits != 0) { sendError(SP_ERR_INVALID_ARGUMENT, F("crc needs whole bytes (bits 0)")); return; }
+#if WITH_CFG
+  if ((bits && !(rdr->raw() & OSR_RAW_BITS)) || (!crc && !(rdr->raw() & OSR_RAW_NOCRC))) {
+    sendError(SP_ERR_NOT_SUPPORTED, F("This reader chip sends only whole bytes with crc"));
+    return;
+  }
+#endif
   uint32_t waitMs = reqIsNull(RK_TIMEOUT) ? RAW_DEFAULT_MS : g_cardTimeoutMs;
   if (waitMs > RAW_MAX_MS) waitMs = RAW_MAX_MS;
   rdr->mfcStop();
@@ -1926,26 +1969,47 @@ static bool findReader() {
     if (!wireBegin()) return false;
     g_i2cBus.setPins(*g_wire, g_cfg.addr, g_cfg.rst);
     g_mfrc.setBus(&g_i2cBus);
+    g_pnI2c.setPins(*g_wire, g_cfg.rst);
+    g_pn532.setBus(&g_pnI2c);
   } else {
     wireEnd();
     g_spiBus.setPins(g_cfg.ss, g_cfg.rst);
     g_mfrc.setBus(&g_spiBus);
+    g_pnSpi.setPins(g_cfg.ss, g_cfg.rst);
+    g_pn532.setBus(&g_pnSpi);
+  }
+  if (g_cfg.pn532) {
+    if (g_pn532.begin()) rdr = &g_pn532;
+    return rdr != nullptr;
   }
 #endif
   if (g_mfrc.begin()) rdr = &g_mfrc;
   return rdr != nullptr;
 }
 
-// Boot and "auto": SPI, then I2C at 0x28
+#if WITH_CFG
+// MFRC522, then PN532 on the same bus
+static bool findEither() {
+  g_cfg.pn532 = false;
+  if (findReader()) return true;
+  g_cfg.pn532 = true;
+  g_cfg.addr = OsrPn532I2c::ADDR;
+  g_cfg.rst = -1; // modules leave RSTPD_N open
+  return findReader();
+}
+#endif
+
+// Boot and "auto": SPI, then I2C (0x28, PN532 0x24)
 static bool autoFind() {
 #if WITH_CFG
   g_cfg = DEFAULT_CFG;
 #if !defined(OMNI_NO_SPI)
-  if (findReader()) return true;
+  if (findEither()) return true;
+  g_cfg = DEFAULT_CFG;
   g_cfg.i2c = true;
   g_cfg.rst = -1;
 #endif
-  if (findReader()) return true;
+  if (findEither()) return true;
   g_cfg = DEFAULT_CFG;
   wireEnd();
   return false;
@@ -1968,10 +2032,16 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
   c = DEFAULT_CFG;
   c.autoFind = false;
   char *tok = strtok(v, ",");
-  if (!tok || strcmp_P(tok, SP_CHIP_MFRC522) != 0) return false;
+  if (!tok) return false;
+  if (strcmp_P(tok, SP_CHIP_PN532) == 0) { c.pn532 = true; c.rst = -1; }
+  else if (strcmp_P(tok, SP_CHIP_MFRC522) != 0) return false;
   tok = strtok(nullptr, ",");
   if (!tok) return false;
-  if (strcmp_P(tok, SP_BUS_I2C) == 0) { c.i2c = true; c.rst = -1; }
+  if (strcmp_P(tok, SP_BUS_I2C) == 0) {
+    c.i2c = true;
+    c.rst = -1;
+    if (c.pn532) c.addr = OsrPn532I2c::ADDR;
+  }
 #if defined(OMNI_NO_SPI)
   else return false; // no SPI at the connectors
 #else
@@ -1988,7 +2058,8 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
     else if (strcmp_P(tok, PSTR("ss")) == 0 && !c.i2c && pinOk(n)) c.ss = n;
     else if (strcmp_P(tok, PSTR("sda")) == 0 && c.i2c && pinOk(n)) c.sda = n;
     else if (strcmp_P(tok, PSTR("scl")) == 0 && c.i2c && pinOk(n)) c.scl = n;
-    else if (strcmp_P(tok, PSTR("addr")) == 0 && c.i2c && n >= 0x08 && n <= 0x77) c.addr = n;
+    else if (strcmp_P(tok, PSTR("addr")) == 0 && c.i2c && n >= 0x08 && n <= 0x77
+             && (!c.pn532 || n == OsrPn532I2c::ADDR)) c.addr = n; // PN532: fixed
     else return false;
   }
   if ((c.sda < 0) != (c.scl < 0) || (c.sda >= 0 && !i2cPinsOk(c.sda, c.scl))) return false;
@@ -1997,7 +2068,8 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
 
 static void printReaderCfg() {
   if (g_cfg.autoFind && !rdr) { g_out->print((const __FlashStringHelper *)SP_CFG_AUTO); return; }
-  g_out->print(F("mfrc522,"));
+  g_out->print((const __FlashStringHelper *)(g_cfg.pn532 ? SP_CHIP_PN532 : SP_CHIP_MFRC522));
+  g_out->write(',');
   if (g_cfg.i2c) {
     g_out->print(F("i2c"));
     if (g_cfg.sda >= 0) {

@@ -100,7 +100,9 @@ Working today: **ESP8266** with an **RC522
 (MFRC522, SPI)** module, connected over USB. From firmware 23 the reader
 may also sit on I²C (M5Stack RFID2 with WS1850S, or an RC522 changed for
 I²C); for readers that offer both, the sidebar chooses the bus, and the app
-sends the chosen pins and I²C address (not tested on hardware). The same firmware is built for
+sends the chosen pins and I²C address (not tested on hardware). From
+firmware 25 a [PN532](#pn532) module works on SPI or I²C, listed as
+*(experimental)*. The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
 [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
@@ -112,7 +114,7 @@ Nano Every, the SAMD boards and the Due: Microchip; Uno R4: Renesas;
 nRF52840: Nordic Semiconductor; Black Pill and STM32 toolhead boards:
 STMicroelectronics; RP2040 toolhead boards: Raspberry Pi). The search
 field above them finds a board or chip across all makers, e.g. *Uno*,
-*Pico*, *XIAO* or *D1 mini*. The readers PN532, PN5180, PN7150, ACR122U,
+*Pico*, *XIAO* or *D1 mini*. The readers PN5180, PN7150, ACR122U,
 Proxmark3 Easy and Chameleon Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
@@ -128,6 +130,16 @@ Wiring NodeMCU / D1 mini ↔ RC522 (both boards label the pins D0–D8 the same 
 | D3 (GPIO0) | RST | boot pin, must be HIGH at power-up |
 | 3V3 (NodeMCU: 3V) | 3.3V | **never 5 V** |
 | GND (NodeMCU: G) | GND | |
+
+### PN532
+
+**Experimental**, firmware 25 or newer, not on 8-bit AVR boards; tested
+with a chip model only, **not tested** on hardware. Same pins as the RC522
+without RST (SPI), or SDA and SCL (I²C, address 0x24, fixed). Elechouse
+PN532 V3: switch 1 OFF, 2 ON for SPI, 1 ON, 2 OFF for I²C; VCC
+3.3–5 V, on 3.3 V boards 3.3 V. The app keeps magic card functions off
+for the PN532 (magic card detection, AMS check, Bambu clones on cards it
+has not identified, block 0 repair) until it is tested on hardware.
 
 ### ESP32 family
 

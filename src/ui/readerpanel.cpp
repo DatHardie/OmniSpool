@@ -387,8 +387,15 @@ void ReaderPanel::fillMcus()
 
 void ReaderPanel::fillReaders()
 {
-    for (const hw::Reader &r : hw::readers())
-        ui::addComboItem(m_reader, r.name, r.id, r.supported);
+    for (const hw::Reader &r : hw::readers()) {
+        ui::addComboItem(m_reader, r.experimental ? tr("%1 (experimental)").arg(r.name) : r.name,
+                         r.id, r.supported);
+        if (r.experimental) {
+            m_reader->setItemData(m_reader->count() - 1,
+                                  tr("Experimental: the driver is not tested on hardware yet."),
+                                  Qt::ToolTipRole);
+        }
+    }
     selectItem(m_reader, QSettings().value(u"reader/device"_s));
 }
 
@@ -545,6 +552,13 @@ void ReaderPanel::updatePinNote()
     if (i2c && selectedReader() == u"rc522"_s)
         lines << tr("The usual RC522 module is wired for SPI; I\u00B2C needs changes on the "
                     "module.");
+    // Elechouse PN532 V3 manual, interface switch
+    if (selectedReader() == u"pn532"_s && !roles.isEmpty()) {
+        lines << (i2c ? tr("PN532 module switches: 1 ON, 2 OFF for I\u00B2C.")
+                      : tr("PN532 module switches: 1 OFF, 2 ON for SPI."));
+        lines << tr("The PN532 needs reader firmware 25 or newer and is not tested on "
+                    "hardware yet; magic card functions stay off.");
+    }
     if (i2c && !roles.isEmpty())
         lines << tr("Only firmware 23 or newer drives a reader on I\u00B2C; it gets these "
                     "settings when the app connects.");
@@ -700,13 +714,18 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
 void ReaderPanel::selectReportedReader()
 {
     const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
-    if (fronts.isEmpty() || fronts.first().chip != u"MFRC522"_s || fronts.first().bus.isEmpty())
+    if (fronts.isEmpty() || fronts.first().bus.isEmpty())
+        return;
+    const bool pn532 = fronts.first().chip == u"PN532"_s;
+    if (!pn532 && fronts.first().chip != u"MFRC522"_s)
         return;
     const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
     const hw::Reader *current = findReader(selectedReader());
     m_syncingReader = true;
-    if (!current || !(current->buses & bus) || hw::readerPins(selectedMcu(), current->id, bus).isEmpty()) {
-        const int idx = m_reader->findData(bus == hw::BusI2c ? u"rfid2"_s : u"rc522"_s);
+    if (!current || (current->id == u"pn532"_s) != pn532 || !(current->buses & bus)
+        || hw::readerPins(selectedMcu(), current->id, bus).isEmpty()) {
+        const int idx = m_reader->findData(pn532 ? u"pn532"_s
+                                                 : bus == hw::BusI2c ? u"rfid2"_s : u"rc522"_s);
         if (idx >= 0) {
             m_reader->setCurrentIndex(idx);
             //: %1 = reader, e.g. RC522 (MFRC522)
@@ -735,6 +754,12 @@ void ReaderPanel::applyReaderSetting(bool changed)
                                             m_i2cAddress->currentData().toInt(), pins);
     if (value.isEmpty() || value == m_sentSetting || (!changed && !info.readers().isEmpty()))
         return;
+    // Older firmware rejects the chip name
+    if (selectedReader() == u"pn532"_s && info.protocol() < 11) {
+        m_sentSetting = value; // said once per connection
+        emit logMessage(tr("The PN532 needs reader firmware 25 or newer."));
+        return;
+    }
     if (m_connection->isBusy()) {
         m_settingPending = true;
         return;

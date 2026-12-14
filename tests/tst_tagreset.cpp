@@ -106,6 +106,7 @@ private slots:
     void resetTrailerWrites();
     void resetTagRemoved();
     void wrongTypeRescue();
+    void wrongTypeNeedsMagicCheck();
     void passwordClassic();
     void lockedClassic();
     void bambuClone();
@@ -469,6 +470,28 @@ void TestTagReset::wrongTypeRescue()
     QVERIFY(analyze(serveTag));
     QVERIFY(!m_analyzer->report().wrongType());
     QCOMPARE(m_analyzer->report().family, Family::Other);
+}
+
+// PN532: no magic probes, no block 0 repair
+void TestTagReset::wrongTypeNeedsMagicCheck()
+{
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    tag.sakFromBlock0 = true;
+    tag.probesMagic = false;
+    tag.memory.replace(0, 16, h("3A1C6DAEE500440003EF37C33A19A090"));
+    m_device->feed(R"({"status":"ready","device":"D","fw":25,"proto":11,)"
+                   R"("cmds":["ping","select","mfcread","mfcwrite","raw","field"],)"
+                   R"("maxline":300,"opts":["block0","anytype"]})" "\n");
+    QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
+    const Report &r = m_analyzer->report();
+    QVERIFY(r.wrongType());
+    QVERIFY(!r.identity.magicChecked);
+    const tagreset::Plan p = tagreset::plan(r);
+    QVERIFY(!p.possible());
+    QVERIFY(p.blockers.join(u'\n').contains(u"repairs block 0 only after that check"_s));
+    QVERIFY(p.sequence.isEmpty());
+    QCOMPARE(tag.writes, 0);
 }
 
 void TestTagReset::passwordClassic()

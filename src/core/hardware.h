@@ -39,6 +39,7 @@ struct Reader
     bool pcDevice;   // direkt am PC, ohne Controller
     int buses = BusSpi;
     QList<int> i2cAddresses = {}; // choices, first is the default
+    bool experimental = false;    // driver not tested on hardware
 };
 
 struct BoardPin

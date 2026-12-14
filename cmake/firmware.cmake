@@ -9,7 +9,8 @@ set(_fw_src ${CMAKE_CURRENT_SOURCE_DIR}/firmware)
 set(_fw_dir ${CMAKE_BINARY_DIR}/firmware-build/ship)
 file(GLOB _fw_inputs
     ${_fw_src}/OmniSpool/*
-    ${_fw_src}/libraries/OmniSpoolProtocol/src/*)
+    ${_fw_src}/libraries/OmniSpoolProtocol/src/*
+    ${_fw_src}/libraries/OmniSpoolReaders/src/*)
 # id (esptool chip name), FQBN; ESP32: UART0 plus USB-Serial/JTAG
 # RP2040/RP2350: one build per chip, also for the W boards
 # avr: Uno and Nano share one image
