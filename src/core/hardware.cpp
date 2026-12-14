@@ -75,6 +75,124 @@ const QList<ArduinoPins> &arduinoPins()
     return list;
 }
 
+// Maker boards: header labels as printed, Arduino pin numbers
+struct MakerBoard
+{
+    QString id;
+    QString chip;                    // "mcu" of the firmware
+    QList<QPair<QString, int>> pins; // header pins
+    int ss, rst, sck, mosi, miso, sda, scl;
+    quint16 vid;
+    QList<quint16> pids;             // sketch ports
+    bool nativeUsb = true;           // CDC sends only with DTR
+};
+
+QList<QPair<QString, int>> numbered(const QString &prefix, int first, int last, int pin)
+{
+    QList<QPair<QString, int>> list;
+    for (int i = first; i <= last; ++i)
+        list.append({prefix + QString::number(i), pin + i - first});
+    return list;
+}
+
+// WeAct MiniF4x1Cx pin layout, both chips alike
+QList<QPair<QString, int>> blackPill()
+{
+    QList<QPair<QString, int>> pins;
+    for (int i : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15})
+        pins.append({u"A%1"_s.arg(i), i});
+    for (int i : {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15})
+        pins.append({u"B%1"_s.arg(i), i < 11 ? 16 + i : 15 + i});
+    pins.append({u"C13"_s, 31});
+    return pins;
+}
+
+// Core variants (variant.cpp) and the makers' pinout pages
+const QList<MakerBoard> &makerBoards()
+{
+    static const QList<MakerBoard> list = {
+        // Feather: D9 is battery sense on the M0
+        {u"samd21_feather_m0"_s, u"SAMD21"_s,
+         QList<QPair<QString, int>>{{u"RX"_s, 0}, {u"TX"_s, 1}, {u"D5"_s, 5}, {u"D6"_s, 6},
+                                    {u"D9"_s, 9}, {u"D10"_s, 10}, {u"D11"_s, 11},
+                                    {u"D12"_s, 12}, {u"D13"_s, 13}}
+             + numbered(u"A"_s, 0, 5, 14)
+             + QList<QPair<QString, int>>{{u"SDA"_s, 26}, {u"SCL"_s, 27}, {u"MI"_s, 28},
+                                          {u"MO"_s, 29}, {u"SCK"_s, 30}},
+         10, 11, 30, 29, 28, 26, 27, 0x239a, {0x801b}},
+        // QT Py and XIAO share one footprint
+        {u"samd21_qtpy_m0"_s, u"SAMD21"_s,
+         numbered(u"A"_s, 0, 3, 0)
+             + QList<QPair<QString, int>>{{u"SDA"_s, 4}, {u"SCL"_s, 5}, {u"TX"_s, 6},
+                                          {u"RX"_s, 7}, {u"SCK"_s, 8}, {u"MI"_s, 9},
+                                          {u"MO"_s, 10}},
+         3, 2, 8, 10, 9, 4, 5, 0x239a, {0x80cb}},
+        {u"samd21_xiao"_s, u"SAMD21"_s, numbered(u"D"_s, 0, 10, 0),
+         3, 2, 8, 10, 9, 4, 5, 0x2886, {0x802f}},
+        // D13/D14 go to the NINA module
+        {u"samd21_mkrwifi1010"_s, u"SAMD21"_s,
+         numbered(u"D"_s, 0, 12, 0) + numbered(u"A"_s, 0, 6, 15),
+         4, 5, 9, 8, 10, 11, 12, 0x2341, {0x8054}},
+        {u"samd21_nano33iot"_s, u"SAMD21"_s,
+         QList<QPair<QString, int>>{{u"RX"_s, 0}, {u"TX"_s, 1}}
+             + numbered(u"D"_s, 2, 13, 2) + numbered(u"A"_s, 0, 7, 14),
+         10, 9, 13, 11, 12, 18, 19, 0x2341, {0x8057}},
+        {u"samd51_feather_m4"_s, u"SAMD51"_s,
+         QList<QPair<QString, int>>{{u"RX"_s, 0}, {u"TX"_s, 1}}
+             + numbered(u"D"_s, 4, 6, 4) + numbered(u"D"_s, 9, 13, 9)
+             + numbered(u"A"_s, 0, 5, 14)
+             + QList<QPair<QString, int>>{{u"SDA"_s, 21}, {u"SCL"_s, 22}, {u"MI"_s, 23},
+                                          {u"MO"_s, 24}, {u"SCK"_s, 25}},
+         10, 11, 25, 24, 23, 21, 22, 0x239a, {0x8022}},
+        // D5 is an output-only level shifter
+        {u"samd51_itsybitsy_m4"_s, u"SAMD51"_s,
+         QList<QPair<QString, int>>{{u"RX"_s, 0}, {u"TX"_s, 1}}
+             + numbered(u"D"_s, 2, 4, 2) + QList<QPair<QString, int>>{{u"D7"_s, 7}}
+             + numbered(u"D"_s, 9, 13, 9) + numbered(u"A"_s, 0, 5, 14)
+             + QList<QPair<QString, int>>{{u"SDA"_s, 21}, {u"SCL"_s, 22}, {u"MI"_s, 23},
+                                          {u"SCK"_s, 24}, {u"MO"_s, 25}},
+         10, 9, 24, 25, 23, 21, 22, 0x239a, {0x802b}},
+        // SPI only on the 2x3 header
+        {u"samd51_metro_m4"_s, u"SAMD51"_s,
+         numbered(u"D"_s, 0, 13, 0) + numbered(u"A"_s, 0, 5, 14)
+             + QList<QPair<QString, int>>{{u"SDA"_s, 22}, {u"SCL"_s, 23}, {u"ICSP-1"_s, 24},
+                                          {u"ICSP-3"_s, 25}, {u"ICSP-4"_s, 26}},
+         10, 9, 25, 26, 24, 22, 23, 0x239a, {0x8020}},
+        // Programming Port: D0/D1 carry the link
+        {u"sam3x8e"_s, u"SAM3X8E"_s,
+         numbered(u"D"_s, 2, 53, 2) + numbered(u"A"_s, 0, 11, 54)
+             + QList<QPair<QString, int>>{{u"DAC0"_s, 66}, {u"DAC1"_s, 67}, {u"CANRX"_s, 68},
+                                          {u"CANTX"_s, 69}, {u"SDA1"_s, 70}, {u"SCL1"_s, 71},
+                                          {u"SPI-1"_s, 74}, {u"SPI-4"_s, 75}, {u"SPI-3"_s, 76}},
+         10, 9, 76, 75, 74, 20, 21, 0x2341, {0x003d}, false},
+        // RX and TX swapped against the SAMD Feathers
+        {u"nrf52840_feather"_s, u"NRF52840"_s,
+         QList<QPair<QString, int>>{{u"TX"_s, 0}, {u"RX"_s, 1}, {u"D2"_s, 2}, {u"D5"_s, 5},
+                                    {u"D6"_s, 6}}
+             + numbered(u"D"_s, 9, 13, 9) + numbered(u"A"_s, 0, 5, 14)
+             + QList<QPair<QString, int>>{{u"AREF"_s, 21}, {u"SDA"_s, 22}, {u"SCL"_s, 23},
+                                          {u"MI"_s, 24}, {u"MO"_s, 25}, {u"SCK"_s, 26}},
+         10, 11, 26, 25, 24, 22, 23, 0x239a, {0x8029}},
+        {u"nrf52840_xiao"_s, u"NRF52840"_s, numbered(u"D"_s, 0, 10, 0),
+         3, 2, 8, 10, 9, 4, 5, 0x2886, {0x8044}},
+        // digitalPin[] index; PA11/PA12 USB, PA13/PA14 SWD, PC14/PC15 crystal
+        {u"stm32f401_blackpill"_s, u"STM32F401"_s, blackPill(), 4, 16, 5, 7, 6, 23, 22, 0x0483,
+         {0x5740}},
+        {u"stm32f411_blackpill"_s, u"STM32F411"_s, blackPill(), 4, 16, 5, 7, 6, 23, 22, 0x0483,
+         {0x5740}},
+    };
+    return list;
+}
+
+const MakerBoard *findMaker(const QString &mcuId)
+{
+    for (const MakerBoard &b : makerBoards()) {
+        if (b.id == mcuId)
+            return &b;
+    }
+    return nullptr;
+}
+
 const ArduinoPins *findArduino(const QString &mcuId)
 {
     for (const ArduinoPins &a : arduinoPins()) {
@@ -100,9 +218,10 @@ const QList<Vendor> &vendors()
     static const QList<Vendor> list = {
         {u"espressif"_s, u"Espressif"_s, {}},
         {u"raspberrypi"_s, u"Raspberry Pi"_s, {}},
-        {u"microchip"_s, u"Microchip"_s, u"Arduino Uno, Nano, Mega \u2026"_s},
+        {u"microchip"_s, u"Microchip"_s, u"Arduino, Adafruit, Seeed XIAO \u2026"_s},
         {u"renesas"_s, u"Renesas"_s, u"Arduino Uno R4"_s},
-        {u"st"_s, u"STMicroelectronics"_s, {}},
+        {u"nordic"_s, u"Nordic Semiconductor"_s, u"Adafruit, Seeed XIAO"_s},
+        {u"st"_s, u"STMicroelectronics"_s, u"Black Pill"_s},
     };
     return list;
 }
@@ -131,6 +250,20 @@ const QList<Mcu> &mcus()
         {u"atmega4809"_s, u"ATmega4809 (Arduino Nano Every)"_s, u"microchip"_s, true, false, false, true},
         {u"ra4m1"_s, u"RA4M1 (Arduino Uno R4 Minima)"_s, u"renesas"_s, true, false, false, true},
         {u"ra4m1_wifi"_s, u"RA4M1 (Arduino Uno R4 WiFi)"_s, u"renesas"_s, true, true, true, true},
+        // Maker boards; MKR WiFi 1010, Nano 33 IoT: NINA-W102
+        {u"samd21_feather_m0"_s, u"SAMD21 (Adafruit Feather M0 Express)"_s, u"microchip"_s, true, false, false, true},
+        {u"samd21_qtpy_m0"_s, u"SAMD21 (Adafruit QT Py M0)"_s, u"microchip"_s, true, false, false, true},
+        {u"samd21_xiao"_s, u"SAMD21 (Seeed XIAO SAMD21)"_s, u"microchip"_s, true, false, false, true},
+        {u"samd21_mkrwifi1010"_s, u"SAMD21 (Arduino MKR WiFi 1010)"_s, u"microchip"_s, true, true, true, true},
+        {u"samd21_nano33iot"_s, u"SAMD21 (Arduino Nano 33 IoT)"_s, u"microchip"_s, true, true, true, true},
+        {u"samd51_feather_m4"_s, u"SAMD51 (Adafruit Feather M4 Express)"_s, u"microchip"_s, true, false, false, true},
+        {u"samd51_itsybitsy_m4"_s, u"SAMD51 (Adafruit ItsyBitsy M4 Express)"_s, u"microchip"_s, true, false, false, true},
+        {u"samd51_metro_m4"_s, u"SAMD51 (Adafruit Metro M4 Express)"_s, u"microchip"_s, true, false, false, true},
+        {u"sam3x8e"_s, u"SAM3X8E (Arduino Due)"_s, u"microchip"_s, true, false, false, true},
+        {u"nrf52840_feather"_s, u"nRF52840 (Adafruit Feather nRF52840 Express)"_s, u"nordic"_s, true, false, true, true},
+        {u"nrf52840_xiao"_s, u"nRF52840 (Seeed XIAO nRF52840 / Sense)"_s, u"nordic"_s, true, false, true, true},
+        {u"stm32f401_blackpill"_s, u"STM32F401 (WeAct Black Pill F401CC)"_s, u"st"_s, true, false, false, true},
+        {u"stm32f411_blackpill"_s, u"STM32F411 (WeAct Black Pill F411CE)"_s, u"st"_s, true, false, false, true},
     };
     return list;
 }
@@ -162,6 +295,11 @@ QList<BoardPin> boardPins(const QString &mcuId)
                 {u"D6"_s, 12, 0}, {u"D7"_s, 13, 0}, {u"D8"_s, 15, 'L'}};
     }
     QList<BoardPin> pins;
+    if (const MakerBoard *m = findMaker(mcuId)) {
+        for (const auto &p : m->pins)
+            pins.append({p.first, p.second, 0});
+        return pins;
+    }
     if (const ArduinoPins *a = findArduino(mcuId)) {
         for (int d = 0; d < a->digital; ++d) {
             if (!a->reserved.contains(d))
@@ -205,6 +343,16 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     const bool d1mini = mcuId == u"esp8266_d1mini";
     const ChipPins *c = findChip(mcuId);
     const ArduinoPins *a = findArduino(mcuId);
+    // Maker boards: SPI and Wire fixed by the core
+    if (const MakerBoard *m = findMaker(mcuId)) {
+        if (bus == BusSpi)
+            return {{u"SDA / SS"_s, m->ss, false}, {u"RST"_s, m->rst, false},
+                    {u"SCK"_s, m->sck, true}, {u"MOSI"_s, m->mosi, true}, {u"MISO"_s, m->miso, true}};
+        QList<PinRole> roles{{u"SDA"_s, m->sda, true}, {u"SCL"_s, m->scl, true}};
+        if (readerId == u"rc522")
+            roles.append({u"RST"_s, m->rst, false});
+        return roles;
+    }
     if (bus == BusSpi) {
         if (d1mini)
             return {{u"SDA / SS"_s, 15, false}, {u"RST"_s, 0, false},
@@ -231,7 +379,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
 
 QString pinLabel(const QString &mcuId, int gpio)
 {
-    const bool arduino = findArduino(mcuId) != nullptr;
+    const bool arduino = findArduino(mcuId) != nullptr || findMaker(mcuId) != nullptr;
     for (const BoardPin &p : boardPins(mcuId)) {
         if (p.gpio == gpio && !p.label.isEmpty())
             return arduino ? u"%1 (%2)"_s.arg(p.label).arg(gpio)
@@ -267,8 +415,19 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
 }
 
 // "ESP32-S3" -> "esp32s3"; empty if unknown
-QString mcuForDevice(const QString &reported, quint16 usbProductId)
+QString mcuForDevice(const QString &reported, quint16 usbProductId, quint16 usbVendorId)
 {
+    // Maker boards: chip, then USB ID; one board per chip: chip alone
+    QStringList boards;
+    for (const MakerBoard &m : makerBoards()) {
+        if (reported.compare(m.chip, Qt::CaseInsensitive) != 0)
+            continue;
+        if (m.vid == usbVendorId && m.pids.contains(usbProductId))
+            return m.id;
+        boards << m.id;
+    }
+    if (!boards.isEmpty())
+        return boards.size() == 1 ? boards.first() : QString();
     if (reported.compare(u"ESP8266"_s, Qt::CaseInsensitive) == 0)
         return u"esp8266_d1mini"_s; // only ESP8266 board so far
     if (reported.compare(u"ATMEGA328P"_s, Qt::CaseInsensitive) == 0)
@@ -283,6 +442,15 @@ QString mcuForDevice(const QString &reported, quint16 usbProductId)
             return id;
     }
     return {};
+}
+
+bool needsDtr(quint16 usbVendorId, quint16 usbProductId)
+{
+    for (const MakerBoard &m : makerBoards()) {
+        if (m.nativeUsb && m.vid == usbVendorId && m.pids.contains(usbProductId))
+            return true;
+    }
+    return false;
 }
 
 } // namespace hw

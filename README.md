@@ -102,14 +102,16 @@ may also sit on I²C (M5Stack RFID2 with WS1850S, or an RC522 changed for
 I²C); for readers that offer both, the sidebar chooses the bus, and the app
 sends the chosen pins and I²C address (not tested on hardware). The same firmware is built for
 the [ESP32 family](#esp32-family), the
-[Raspberry Pi Pico](#raspberry-pi-pico) and [Arduino boards](#arduino-boards);
-support there is **experimental**, not tested on hardware yet. The sidebar picks the
-microcontroller in two lists, chip maker and chip; the Arduino boards
-appear under the maker of their chip (Uno, Nano, Mega, Leonardo, Nano Every:
-Microchip; Uno R4: Renesas). The search field above them finds a board or
-chip across all makers, e.g. *Uno*, *Pico* or *D1 mini*. STMicroelectronics and
-the readers PN532, PN5180, PN7150, ACR122U, Proxmark3 Easy and Chameleon
-Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
+[Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
+and [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
+Pill); support there is **experimental**, not tested on hardware yet. The
+sidebar picks the microcontroller in two lists, chip maker and chip; the
+boards appear under the maker of their chip (Uno, Nano, Mega, Leonardo,
+Nano Every, the SAMD boards and the Due: Microchip; Uno R4: Renesas;
+nRF52840: Nordic Semiconductor; Black Pill: STMicroelectronics). The search
+field above them finds a board or chip across all makers, e.g. *Uno*,
+*Pico*, *XIAO* or *D1 mini*. The readers PN532, PN5180, PN7150, ACR122U,
+Proxmark3 Easy and Chameleon Ultra are listed as *planned*. ACR122U (PC/SC), Proxmark3 and Chameleon
 Ultra have their own firmware; OmniSpool will talk to them directly from the
 program, without OmniSpool firmware.
 
@@ -168,8 +170,30 @@ command, invalid UID, unknown reader, `select` without reader (`no_tag`)
 and a too long line. On the ESP32 the reply to the too long line came only
 after the next byte. On the -C5 and -C6 a command was only processed once
 more input followed; they passed with 130 spaces after each command. QEMU
-has no ESP32-S2 and -S31. The RC522, the USB-Serial/JTAG port and flashing
-from the app are **not tested** on any ESP32 chip.
+has no ESP32-S2 and -S31. The RC522 and flashing from the app are **not
+tested** on any ESP32 chip, the USB-Serial/JTAG port only on the -C3 (below).
+
+On hardware (2026-12-14), firmware 23 was written with esptool-js 0.7.1
+through Chrome's Web Serial on Windows onto an ESP32-D0WDQ6 board with a
+CP2102: the automatic reset into the boot loader did not work there (no
+reaction to RTS), so BOOT and EN were pressed by hand; flash MD5 verified,
+after EN the firmware started. Without a reader: `ready` and `ping` with
+`"readers":[]`, `scan` and `cfgset` answer `no_reader`, invalid settings
+(input-only pin 34, SDA equal to SCL, unknown chip) `invalid_argument`.
+Firmware 23 accepted the flash pin GPIO6 as SS in `cfgset`; the chip then
+restarted through its watchdog. Since firmware 24 the ESP32 family refuses
+the pins the app does not offer (flash, PSRAM, USB, UART0) with
+`invalid_argument`. Tested in QEMU on the ESP32, -S3, -C3, -C5, -C6, -H2
+and -P4 with every such pin as `ss`, `rst`, `sda` and `scl`; firmware 23
+fails this test. On the same board firmware 24 (flashed in download mode,
+restarted with EN) refused GPIO6–11, 16, 17, 1, 3 and 34 as `ss`, `rst`,
+`sda` or `scl` without restarting. A second board (ESP32-D0WD-V3, CH340)
+entered the boot loader and restarted by itself; firmware 24 gave the same
+results there. An ESP32-C3 (QFN32, revision 0.4) was flashed the same way
+over its USB-Serial/JTAG port without pressing a button, restarted by
+itself and answered over that port; firmware 24 refused GPIO12–21 and 22
+as `ss`, `rst`, `sda` or `scl` without restarting. -S2 and -S31: **not
+tested** (no QEMU).
 
 Firmware 16 refuses a `bambukdf` UID longer than 16 bytes with
 `invalid_argument`; earlier firmware overflowed a buffer. Tested
@@ -212,8 +236,13 @@ passes: start-up message, ping, `bambukdf` against an independent HKDF for
 2- to 16-byte UIDs, refusal of 17 bytes, 33 hex digits, 2000 bytes and
 non-hex UIDs, invalid JSON, unknown command, unknown reader, `select`
 without reader (`no_tag`), a 9000-character line, no restart. rp2040js has
-no RP2350; that firmware is only compiled. The RC522, the USB port and
-flashing from the app are **not tested** on hardware.
+no RP2350; that firmware is only compiled. On hardware (2026-12-14), the
+RP2040 UF2 of firmware 24 was copied by hand to the `RPI-RP2` drive of a
+Pico on Windows; over the USB port (Chrome's Web Serial) the firmware
+answered `ready`, ping, `scan` (`no_reader`), an unknown command, invalid
+reader settings (`invalid_argument`) and valid ones (`no_reader`), without
+restarting. The RC522, the RP2350 and flashing from the app are **not
+tested** on hardware.
 
 ### Arduino boards
 
@@ -231,12 +260,95 @@ or bossac (R4 WiFi), shipped next to it.
 The RC522 runs at 3.3 V: on the 5 V boards it needs a level shifter on
 SDA, SCK, MOSI and RST.
 
+### Maker boards
+
+**Experimental**, not tested on hardware. One firmware per board:
+
+| Board | Chip | Arduino core | Flashing |
+|-------|------|--------------|----------|
+| Adafruit Feather M0 Express, QT Py M0 | SAMD21 | Adafruit SAMD 1.7.17 | UF2 |
+| Seeed XIAO SAMD21 | SAMD21 | Seeed SAMD 1.8.6 | UF2 |
+| Arduino MKR WiFi 1010, Nano 33 IoT | SAMD21 | Arduino SAMD 1.8.14 | bossac |
+| Adafruit Feather M4 Express, ItsyBitsy M4 Express, Metro M4 Express | SAMD51 | Adafruit SAMD 1.7.17 | UF2 |
+| Adafruit Feather nRF52840 Express | nRF52840 | Adafruit nRF52 1.7.0 | UF2 |
+| Seeed XIAO nRF52840 and XIAO nRF52840 Sense | nRF52840 | Seeed nRF52 1.1.13 | UF2 |
+| Arduino Due, Programming Port | SAM3X8E | Arduino SAM 1.6.12 | bossac |
+| WeAct Black Pill F401CC, F411CE | STM32F401, STM32F411 | STM32 3.1.0, `usb=CDCgen` | dfu-util |
+
+Wiring (labels as printed on the board; all boards run at 3.3 V, the
+reader takes 3.3 V from the board):
+
+| Board | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL |
+|-------|----------|-----|------|------|-----|---------------|
+| Feather M0, Feather M4, Feather nRF52840 | D10 | SCK | MO | MI | D11 | SDA / SCL |
+| QT Py M0 | A3 | SCK | MO | MI | A2 | SDA / SCL |
+| XIAO SAMD21, XIAO nRF52840 | D3 | D8 | D10 | D9 | D2 | D4 / D5 |
+| MKR WiFi 1010 | D4 | D9 | D8 | D10 | D5 | D11 / D12 |
+| Nano 33 IoT | D10 | D13 | D11 | D12 | D9 | A4 / A5 |
+| ItsyBitsy M4 | D10 | SCK | MO | MI | D9 | SDA / SCL |
+| Metro M4 | D10 | ICSP-3 | ICSP-4 | ICSP-1 | D9 | SDA / SCL |
+| Due | D10 | SPI-3 | SPI-4 | SPI-1 | D9 | D20 / D21 |
+| Black Pill | A4 | A5 | A7 | A6 | B0 | B7 / B6 |
+
+The pins come from the core variants (`variant.cpp`) and the makers' pinout
+pages. The sidebar offers only header pins and names them as printed, with
+the Arduino pin number that `cfgset` takes. Board notes:
+- Feather M0 Express: D9 carries the battery voltage divider, so RST is on
+  D11 on all Feathers.
+- QT Py and XIAO share one footprint; the XIAO core's `SS` is SDA, so SS is
+  on D3.
+- MKR WiFi 1010: D13/D14 go to the Wi-Fi module and are not offered; the
+  I²C bus also carries the charger chip (0x6B).
+- Nano 33 IoT: A4/A5 also carry the IMU and the crypto chip; A4–A7 also go
+  to the Wi-Fi module.
+- ItsyBitsy M4: D5 is an output-only level shifter and is not offered.
+- Metro M4, Due: SPI only on the 6-pin header; pin 2 there is 5 V.
+- Due: D0/D1 carry the Programming Port and are not offered.
+- Black Pill: `cfgset` takes the core's pin index (A4 = 4, B0 = 16; the
+  macros `PA0`–`PB1` are 192 and up). PA11/PA12 (USB), PA13/PA14 (SWD) and
+  C14/C15 (crystal) are not offered; A0 carries the KEY button.
+
+Flashing from the app:
+- UF2 boards: OmniSpool makes the UF2 file itself from the shipped `.bin`
+  (SAMD) or `.hex` (nRF52), with the chip's UF2 family, and refuses data
+  outside the application area (SAMD21 from 0x2000, SAMD51 from 0x4000,
+  Feather nRF52840 from 0x26000, XIAO nRF52840 from 0x27000, each up to the
+  core's maximum size). **Other file...** takes `.uf2`, `.bin` and `.hex`.
+  The drive is recognized by its `Board-ID`; several boot loader versions
+  are accepted (Feather M0 before and after uf2-samdx1 7d17cf4, Feather
+  nRF52840 revD/revE, XIAO nRF52840 Seeed and upstream). The SAMD boards
+  restart into the boot loader on the 1200-baud reset. On the nRF52840
+  boards that reset starts serial DFU only (Adafruit_nRF52_Bootloader), so
+  press reset twice quickly before flashing.
+- MKR WiFi 1010, Nano 33 IoT: 1200-baud reset, wait for the boot loader
+  port (USB ID 2341:0054 or 2341:0057), bossac with `--offset=0x2000`
+  (bossac 1.9; the core's bossac 1.7 had it built in), then wait for the
+  sketch port.
+- Due: through the Programming Port; on the 1200-baud reset its ATmega16U2
+  erases the SAM3X and resets it (`Arduino-usbserial.c`), after 1 s bossac
+  writes the firmware (`-U false -e -w -v -b`, as `platform.txt`).
+- Black Pill: hold BOOT0, press and release NRST, release BOOT0; then
+  dfu-util writes to 0x08000000 and leaves DFU. WeAct notes that the ROM
+  DFU may fail when the chip is cold (below about 25 °C).
+- After flashing, OmniSpool waits for the port with the sketch's USB ID
+  (UF2 boards up to 30 s; MKR WiFi 1010, Nano 33 IoT and Black Pill up to
+  15 s) and connects to it; the Due keeps its port.
+- Native USB ports of these cores send only while DTR is set (their CDC
+  code); OmniSpool sets DTR on these ports when it opens them.
+
+Tested (2026-12-14): all 13 firmwares build without warnings; ctest covers
+the board and pin tables, the USB IDs, the flash arguments, the UF2
+conversion (valid and broken `.bin`, `.hex` and `.uf2` files, wrong
+family, data outside the application area), the drive search with other
+boards' Board-IDs, and the reset and port sequence on a pseudo terminal.
+Nothing is **tested** on hardware.
+
 ## Getting started
 
 ### 1. Flash the firmware
 
-**From the app** (ESP8266; ESP32 family and Raspberry Pi Pico
-experimental): build the program
+**From the app** (ESP8266; ESP32 family, Raspberry Pi Pico, Arduino and
+maker boards experimental): build the program
 first (step 2), pick the port in the sidebar and click **Flash firmware**.
 OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that
@@ -257,7 +369,11 @@ is not erased. For the ESP32 family they follow the arduino-esp32 upload
 (921600 baud, reset via DTR/RTS, flash mode, frequency and size kept); the
 image holds boot loader, partition table, `boot_app0` and program (the
 core's merge step without padding) and is written at 0x0. Flashing an ESP32
-chip from the app is **not tested**. The build ships esptool and the firmware next to the program
+chip from the app is **not tested**. If a board does not enter its boot
+loader by itself (no auto-reset circuit, or DTR/RTS not passed on), the
+flash question and the error message describe the BOOT and EN/RST buttons;
+if the reader has not reported about 5 s after flashing, the app reminds
+to press EN/RST. The build ships esptool and the firmware next to the program
 (see [Building](#building)). Tested on Linux x86_64 with the NodeMCU
 (2026-12-10): firmware 14 flashed from the app, the reader then reported
 v14; the same on 2026-12-11 with firmware 15 and 16 from the shared
@@ -730,7 +846,7 @@ For **Flash firmware** CMake prepares two more things next to the program
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
 | `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | Downloads avrdude 8.3, dfu-util 0.11-arduino6 and bossac 1.9.1-arduino7 release binaries, checks their SHA-256, adds their licenses and copies them to `avrdude/`, `dfu-util/` and `bossac/`. Without a binary for the platform (avrdude: no macOS arm64), the program uses the tool from `PATH`. |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR `.hex`, plus `.json` with firmware and protocol version). ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas, SAMD, SAM; Adafruit SAMD, nRF52; Seeed SAMD, nRF52; STM32) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR and nRF52 `.hex`, plus `.json` with firmware and protocol version). nRF52 builds stop after the `.hex`, without adafruit-nrfutil. ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
 
 Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
@@ -771,7 +887,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 23. It checks the protocol 3 frame
+- `tst_hardware` needs firmware 24. It checks the protocol 3 frame
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, the reader setting (`cfgget`,

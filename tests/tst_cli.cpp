@@ -1583,6 +1583,18 @@ void TestCli::firmwareCheck()
              int(cli::Ok));
     verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--mcu"_s, u"bogus"_s}),
                 cli::Usage, u"invalid_argument"_s);
+    // Level 7: maker boards
+    for (const QString &id : {u"samd21_xiao"_s, u"samd51_metro_m4"_s, u"nrf52840_feather"_s,
+                              u"sam3x8e"_s, u"stm32f411_blackpill"_s}) {
+        r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--mcu"_s, id});
+        QCOMPARE(r.exit, int(cli::Ok));
+        QCOMPARE(r.json.value(u"result"_s).toObject().value(u"mcu_id"_s).toString(), id);
+    }
+    // SAMD21 without USB IDs: board unknown
+    QJsonObject samd = object(Fw11);
+    samd.insert(u"mcu"_s, u"SAMD21"_s);
+    m_reader->identity = samd;
+    verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s}), cli::Usage, u"missing_argument"_s);
 }
 
 void TestCli::firmwareFlash()
@@ -1658,6 +1670,14 @@ void TestCli::firmwareFlashArguments_data()
         << u"invalid_argument"_s;
     QTest::newRow("no port")
         << QStringList{u"--mcu"_s, u"esp8266_d1mini"_s} << u"missing_argument"_s;
+    // Due and MKR: 1200-baud reset needs the port
+    QTest::newRow("due without port")
+        << QStringList{u"--mcu"_s, u"sam3x8e"_s, u"--file"_s, QCoreApplication::applicationFilePath()}
+        << u"missing_argument"_s;
+    QTest::newRow("mkr without port")
+        << QStringList{u"--mcu"_s, u"samd21_mkrwifi1010"_s} << u"missing_argument"_s;
+    QTest::newRow("board without firmware")
+        << QStringList{u"--mcu"_s, u"samd21"_s, u"--port"_s, u"X"_s} << u"invalid_argument"_s;
     QTest::newRow("extra word") << QStringList{u"now"_s} << u"invalid_argument"_s;
 }
 

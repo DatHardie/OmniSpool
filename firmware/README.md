@@ -12,7 +12,8 @@ firmware/
 ├── libraries/OmniSpoolReaders/          Reader chip drivers, SPI and I2C buses
 │   └── src/
 └── OmniSpool/                           the firmware
-    └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino
+    └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
+                                         SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4
 ```
 
 - Since firmware 19 it keeps one 301-byte line buffer per serial port,
@@ -33,14 +34,26 @@ firmware/
    `OmniSpool/OmniSpool.ino` (`SS_PIN`, `RST_PIN`, `UART_PORT`) and its name
    in `mcuName()`.
 2. **Platform notes**:
-   - ESP32 family (experimental, not tested on hardware): pins and serial
-     ports per chip are set with `#if` at the top of the sketch.
-   - RP2040/RP2350 (Pico, experimental, not tested on hardware):
+   - ESP32 family (experimental; on hardware only without reader): pins and
+     serial ports per chip are set with `#if` at the top of the sketch. A new
+     chip needs its `ESP_RESERVED` list, the same pins as `chipPins()` in
+     `src/core/hardware.cpp` (`tst_firmwareflasher` compares them).
+   - RP2040/RP2350 (Pico, experimental; RP2040 on hardware only without reader):
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
    - Arduino (experimental, not tested on hardware): global RAM of
      firmware 23 Uno/Nano 949 of 2048 bytes, Leonardo 912 of 2560 (254
      bytes of flash left), Mega 949 of 8192, Nano Every 810 of 6144.
+   - Maker boards (experimental, not tested on hardware): one image per
+     board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
+     `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
+     port and sends only with DTR; the Due listens on the Programming Port
+     (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
+     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 24 flash
+     use: SAMD21 35720–39752 bytes (XIAO 59804), SAMD51 39652–40040, Due
+     47676, Black Pill 58716/58960, Feather nRF52840 87868, XIAO nRF52840
+     78928; RAM where the core reports it: MKR WiFi 1010 4668, Nano 33 IoT
+     5236, Black Pill 5804, nRF52840 8296–9600 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
@@ -66,17 +79,24 @@ firmware/
    # Raspberry Pi Pico; Pico 2: rp2040:rp2040:rpipico2
    arduino-cli compile --fqbn rp2040:rp2040:rpipico \
        --libraries firmware/libraries firmware/OmniSpool
+
+   # nRF52 boards: stop after the .hex, without adafruit-nrfutil
+   arduino-cli compile --fqbn adafruit:nrf52:feather52840 \
+       --build-property "recipe.objcopy.zip.pattern=cmake -E true" \
+       --libraries firmware/libraries firmware/OmniSpool
    ```
 
    For the sidebar, add the board to `mcus()` and its pins to `chipPins()`
    or `arduinoPins()` in `src/core/hardware.cpp`. For **Flash firmware** in
    the app, add it to `cmake/firmware.cmake` (id and FQBN;
    `cmake/build_firmware.cmake` builds the shipped `.bin`, for `rp2040:`
-   FQBNs `.uf2`, for AVR `.hex`, and `.json`) and to
+   FQBNs `.uf2`, for AVR and nRF52 `.hex`, and `.json`) and to
    `FirmwareFlasher::tool()` and `arguments()` (the settings of the board's
-   Arduino core upload). Boards with a UF2 boot
-   loader drive go to `isUf2()` and `uf2Problem()` instead (Board-ID and
-   UF2 family).
+   Arduino core upload). Boards with a UF2 boot loader drive go to
+   `Uf2Boards` instead (Board-IDs, UF2 family, application area); boards
+   whose port changes around the flash (1200-baud reset, DFU) to
+   `PortBoards`. Maker boards keep their header pins and USB IDs in
+   `makerBoards()`.
 
 5. **Document the wiring** in the sketch's header comment (pins, voltage).
 6. **Verify**: Connect in the app; the log must show "Reader ready" with

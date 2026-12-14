@@ -64,8 +64,10 @@ QString pinLabel(const QString &mcuId, int gpio);
 // cfgset value; pins by role; empty if none
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);
-// "mcu" of ready/ping; USB product ID tells Uno R4 boards apart
-QString mcuForDevice(const QString &reported, quint16 usbProductId = 0);
+// "mcu" of ready/ping; USB IDs tell boards with one chip apart
+QString mcuForDevice(const QString &reported, quint16 usbProductId = 0, quint16 usbVendorId = 0);
+// Native USB boards that send only with DTR set
+bool needsDtr(quint16 usbVendorId, quint16 usbProductId);
 
 } // namespace hw
 

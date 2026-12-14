@@ -83,6 +83,35 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #define SS_PIN  10   // Uno layout, also Leonardo
 #define RST_PIN 9
 #define UART_PORT Serial
+#elif defined(ARDUINO_SAM_DUE)
+#define SS_PIN  10   // Uno layout
+#define RST_PIN 9
+#define UART_PORT Serial     // Programming Port
+#define USB_PORT SerialUSB   // Native USB port
+#elif defined(ADAFRUIT_FEATHER_M0_EXPRESS) || defined(ADAFRUIT_FEATHER_M4_EXPRESS) || \
+    defined(ARDUINO_NRF52840_FEATHER)
+#define SS_PIN  10   // Feather M0: D9 is battery sense
+#define RST_PIN 11
+#define UART_PORT Serial     // USB CDC
+#elif defined(ADAFRUIT_QTPY_M0) || defined(SEEED_XIAO_M0) || \
+    defined(ARDUINO_Seeed_XIAO_nRF52840)
+#define SS_PIN  3    // XIAO footprint; core SS is SDA
+#define RST_PIN 2
+#define UART_PORT Serial     // USB CDC
+#elif defined(ARDUINO_SAMD_MKRWIFI1010)
+#define SS_PIN  4    // core SS
+#define RST_PIN 5
+#define UART_PORT Serial     // SerialUSB
+#elif defined(ARDUINO_SAMD_NANO_33_IOT) || defined(ADAFRUIT_ITSYBITSY_M4_EXPRESS) || \
+    defined(ADAFRUIT_METRO_M4_EXPRESS)
+#define SS_PIN  10   // Uno layout
+#define RST_PIN 9
+#define UART_PORT Serial     // USB CDC
+#elif defined(ARDUINO_BLACKPILL_F401CC) || defined(ARDUINO_BLACKPILL_F411CE)
+// Index numbers: the PA0-PB1 macros are 192+
+#define SS_PIN  4    // PA4, core SS
+#define RST_PIN 16   // PB0
+#define UART_PORT Serial     // USB CDC (usb=CDCgen)
 #else
 #error "Unsupported platform"
 #endif
@@ -96,7 +125,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 23;
+static const int FW_VERSION = 24;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -755,6 +784,18 @@ static void mcuName(char out[16]) {
   strcpy_P(out, PSTR("ATMEGA4809"));
 #elif defined(ARDUINO_ARCH_RENESAS_UNO)
   strcpy(out, "RA4M1");
+#elif defined(__SAMD51__)
+  strcpy(out, "SAMD51");
+#elif defined(ARDUINO_ARCH_SAMD)
+  strcpy(out, "SAMD21");
+#elif defined(NRF52840_XXAA)
+  strcpy(out, "NRF52840");
+#elif defined(ARDUINO_ARCH_SAM)
+  strcpy(out, "SAM3X8E");
+#elif defined(STM32F401xC)
+  strcpy(out, "STM32F401");
+#elif defined(STM32F411xE)
+  strcpy(out, "STM32F411");
 #else
   size_t n = 0;
   for (const char *t = CONFIG_IDF_TARGET; *t && n < 14; t++) {
@@ -1602,12 +1643,54 @@ static void handleField() {
 static TwoWire *g_wire = &Wire;
 static bool g_wireOn = false;
 
+#if defined(ARDUINO_ARCH_ESP32)
+// As the app's chipPins(): flash, PSRAM, USB, UART0
+#if defined(CONFIG_IDF_TARGET_ESP32)
+static const uint8_t ESP_RESERVED[] = {1, 3, 6, 7, 8, 9, 10, 11, 16, 17, 20, 24, 28, 29,
+                                       30, 31, 34, 35, 36, 37, 38, 39};
+#elif defined(CONFIG_IDF_TARGET_ESP32S2)
+static const uint8_t ESP_RESERVED[] = {19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+                                       43, 44, 46};
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+static const uint8_t ESP_RESERVED[] = {19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+                                       33, 34, 35, 36, 37, 43, 44};
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+static const uint8_t ESP_RESERVED[] = {12, 13, 14, 15, 16, 17, 18, 19, 20, 21};
+#elif defined(CONFIG_IDF_TARGET_ESP32C5)
+static const uint8_t ESP_RESERVED[] = {11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22};
+#elif defined(CONFIG_IDF_TARGET_ESP32C6)
+static const uint8_t ESP_RESERVED[] = {12, 13, 14, 16, 17, 24, 25, 26, 27, 28, 29, 30};
+#elif defined(CONFIG_IDF_TARGET_ESP32H2)
+static const uint8_t ESP_RESERVED[] = {7, 15, 16, 17, 18, 19, 20, 21, 23, 24, 26, 27};
+#elif defined(CONFIG_IDF_TARGET_ESP32P4)
+static const uint8_t ESP_RESERVED[] = {24, 25, 37, 38};
+#elif defined(CONFIG_IDF_TARGET_ESP32S31)
+static const uint8_t ESP_RESERVED[] = {26, 27, 28, 29, 30, 31, 32, 41, 58, 59};
+#else
+#error "ESP_RESERVED missing for this chip"
+#endif
+
+static bool espReserved(long p) {
+  for (uint8_t r : ESP_RESERVED)
+    if (p == r) return true;
+  return false;
+}
+#endif
+
 // Usable as SS, RST, SDA or SCL
 static bool pinOk(long p) {
 #if defined(ESP8266)
   return p >= 0 && p <= 16 && (p < 6 || p > 11) && p != 1 && p != 3; // flash, UART0
 #elif defined(ARDUINO_ARCH_ESP32)
-  return p >= 0 && p < 64 && digitalPinCanOutput(p) && p != TX && p != RX;
+  return p >= 0 && p < 64 && digitalPinCanOutput(p) && !espReserved(p) && p != TX && p != RX;
+#elif defined(ARDUINO_ARCH_SAMD)
+  // USB pins are PIO_COM in the variants
+  return p >= 0 && p < (long)PINS_COUNT && g_APinDescription[p].ulPinType != PIO_COM &&
+         g_APinDescription[p].ulPinType != PIO_NOT_A_PIN;
+#elif defined(ARDUINO_ARCH_SAM)
+  return p > 1 && p < (long)PINS_COUNT; // 0/1: Programming Port
+#elif defined(ARDUINO_ARCH_STM32)
+  return p >= 0 && p < (long)NUM_DIGITAL_PINS && p != PA11 && p != PA12; // USB
 #elif defined(NUM_DIGITAL_PINS)
   return p >= 0 && p < (long)NUM_DIGITAL_PINS;
 #else
@@ -1623,6 +1706,7 @@ static bool i2cPinsOk(long sda, long scl) {
 #elif defined(ESP8266) || defined(ARDUINO_ARCH_ESP32)
   return sda != scl;
 #else
+  (void)sda; (void)scl;
   return false; // pins fixed by the core
 #endif
 }
@@ -1652,6 +1736,7 @@ static bool wireBegin() {
   }
   g_wire->begin();
 #else
+  (void)sda; (void)scl; // core pins only
   Wire.begin();
 #endif
   g_wireOn = true;
@@ -1794,9 +1879,11 @@ void setup() {
 #if defined(ARDUINO_ARCH_RP2040)
   Serial.ignoreFlowControl(true); // send without DTR, e.g. Windows
 #endif
-#ifdef USB_PORT
+#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
   USB_PORT.setRxBufferSize(MAX_LINE + 2); // core drops bytes when full
   USB_PORT.begin();
+#elif defined(USB_PORT)
+  USB_PORT.begin(115200);
 #endif
   SPI.begin();
   autoFind();

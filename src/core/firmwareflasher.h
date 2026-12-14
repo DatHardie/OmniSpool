@@ -34,6 +34,12 @@ public:
     static QString findTool(Tool tool);
     static QString findEsptool();
     static Firmware bundledFirmware(const QString &mcuId);
+    // UF2 boot loader drive or DFU: no serial port needed
+    static bool needsPort(const QString &mcuId);
+    // File dialog patterns, e.g. "*.uf2 *.bin *.hex"
+    static QString filePatterns(const QString &mcuId);
+    // What the user does before flashing; empty if nothing
+    static QString preparation(const QString &mcuId);
     static QString portLocation(const QString &portName);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
@@ -45,16 +51,22 @@ public:
     static QString stepText(const QString &line);
     // Empty if the UF2 image fits the chip
     static QString uf2Problem(const QString &mcuId, const QByteArray &image);
+    // UF2, .bin or Intel HEX to UF2; empty and error if impossible
+    static QByteArray toUf2(const QString &mcuId, const QByteArray &file, QString *error = nullptr);
     static QStringList uf2Drives();
     static QString findUf2Drive(const QString &mcuId);
 
     bool isRunning() const;
     bool start(const QString &program, const QStringList &arguments,
                const QStringList &fallback = {});
+    // Flashing tool with the board's resets and port changes
+    bool startTool(const QString &mcuId, const QString &port, const QString &file,
+                   const QString &program);
     // Boot loader drive: reset, copy, wait for the port
     bool startUf2(const QString &mcuId, const QString &port, const QString &file);
     void setUf2Timeout(int ms);
-    QString reconnectPort() const; // port after a UF2 flash
+    void setPortTimeout(int ms);   // boot loader and sketch port
+    QString reconnectPort() const; // port after the flash
 
 signals:
     void outputLine(const QString &line);
@@ -65,10 +77,14 @@ signals:
 
 private:
     enum class Uf2Step { Idle, Start, WaitDrive, Write, WaitPort };
+    enum class PortStep { Idle, WaitBoot, Tool, WaitApp };
 
     void readOutput();
     void uf2Tick();
     void finishUf2(bool ok, const QString &error);
+    void portTick();
+    void finishPort(bool ok, const QString &error);
+    void processDone(bool ok, const QString &error);
 
     QProcess *m_process = nullptr;
     QString m_program;
@@ -91,6 +107,16 @@ private:
     QStringList m_portsInBootLoader;
     QElapsedTimer m_uf2Clock;
     int m_uf2Timeout = 30000;
+
+    QTimer *m_portTimer = nullptr;
+    PortStep m_portStep = PortStep::Idle;
+    QString m_portMcu;
+    QString m_portFile;
+    QString m_portProgram;
+    QString m_portOriginal;
+    QString m_portSerial;
+    QElapsedTimer m_portClock;
+    int m_portTimeout = 15000;
 };
 
 #endif // FIRMWAREFLASHER_H

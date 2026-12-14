@@ -68,6 +68,7 @@ private:
     int m_process = 0; // status bar token
     bool m_running = false;
     bool m_checkPending = false;
+    int m_run = 0; // drops reminders of earlier runs
 };
 
 #endif // FIRMWAREUPDATE_H

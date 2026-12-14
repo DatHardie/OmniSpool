@@ -77,6 +77,7 @@ private slots:
     void configurationOutsideTabs();
     void plannedEntriesDisabled();
     void vendorListFiltersChips();
+    void makerBoardPins();
     void mcuFollowsReader();
     void mcuSearch();
     void defaultPinsAndBootPinNotes();
@@ -933,19 +934,18 @@ void TestMainWindow::vendorListFiltersChips()
     auto *view = qobject_cast<QListView *>(mcu->view());
     QVERIFY(view);
     // Makers with firmware, planned ones greyed
-    QCOMPARE(vendor->count(), 5);
+    QCOMPARE(vendor->count(), 6);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
     QCOMPARE(vendor->itemText(1), u"Raspberry Pi"_s);
-    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino Uno, Nano, Mega \u2026)"_s);
+    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino, Adafruit, Seeed XIAO \u2026)"_s);
     QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4)"_s);
-    QCOMPARE(vendor->itemText(4), u"STMicroelectronics (planned)"_s);
-    QVERIFY(enabled(vendor, u"espressif"_s));
-    QVERIFY(enabled(vendor, u"raspberrypi"_s));
-    QVERIFY(enabled(vendor, u"microchip"_s));
-    QVERIFY(enabled(vendor, u"renesas"_s));
-    QVERIFY(!enabled(vendor, u"st"_s));
+    QCOMPARE(vendor->itemText(4), u"Nordic Semiconductor (Adafruit, Seeed XIAO)"_s);
+    QCOMPARE(vendor->itemText(5), u"STMicroelectronics (Black Pill)"_s);
+    for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"microchip"_s, u"renesas"_s,
+                              u"nordic"_s, u"st"_s})
+        QVERIFY2(enabled(vendor, id), qPrintable(id));
     // "Planned" tooltip only for makers without firmware
-    for (int i : {2, 3, 4})
+    for (int i : {2, 3, 4, 5})
         QVERIFY2(vendor->itemData(i, Qt::ToolTipRole).isNull(), qPrintable(QString::number(i)));
     QVERIFY(vendor->itemData(0, Qt::ToolTipRole).isNull());
 
@@ -1020,6 +1020,15 @@ void TestMainWindow::mcuFollowsReader()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":22,"proto":9,"mcu":"RA4M1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
     QCOMPARE(vendor->currentData().toString(), u"renesas"_s);
+    // One board per chip; SAMD21 needs the USB ID
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32F411","fw":23,"proto":10,"mcu":"STM32F411"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"stm32f411_blackpill"_s);
+    QCOMPARE(vendor->currentData().toString(), u"st"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":23,"proto":10,"mcu":"SAMD21"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"stm32f411_blackpill"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAM3X8E","fw":23,"proto":10,"mcu":"SAM3X8E"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"sam3x8e"_s);
+    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
 
     // The ping answer counts as well
     m_window->connection()->scheduleGreeting(0);
@@ -1104,7 +1113,12 @@ void TestMainWindow::plannedEntriesDisabled()
                                    u"esp32c5"_s, u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s,
                                    u"esp32s31"_s, u"rp2040"_s, u"rp2350"_s, u"avr"_s,
                                    u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
-                                   u"ra4m1"_s, u"ra4m1_wifi"_s};
+                                   u"ra4m1"_s, u"ra4m1_wifi"_s, u"samd21_feather_m0"_s,
+                                   u"samd21_qtpy_m0"_s, u"samd21_xiao"_s, u"samd21_mkrwifi1010"_s,
+                                   u"samd21_nano33iot"_s, u"samd51_feather_m4"_s,
+                                   u"samd51_itsybitsy_m4"_s, u"samd51_metro_m4"_s, u"sam3x8e"_s,
+                                   u"nrf52840_feather"_s, u"nrf52840_xiao"_s,
+                                   u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s};
     for (const QString &id : experimental)
         QVERIFY2(enabled(mcu, id), qPrintable(id));
     QCOMPARE(mcu->findData(u"picow"_s), -1); // one entry per chip
@@ -1212,6 +1226,33 @@ void TestMainWindow::picoPinsAndConnections()
         QVERIFY(!panel->pinNote().contains(u"boot pin"_s));
         QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
     }
+}
+
+void TestMainWindow::makerBoardPins()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    // XIAO footprint: D3/D2, SPI on D8-D10
+    mcu->setCurrentIndex(mcu->findData(u"samd21_xiao"_s));
+    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 3);
+    QCOMPARE(panel->pinGpio(u"RST"_s), 2);
+    QCOMPARE(panel->pinGpio(u"SCK"_s), 8);
+    auto *rst = child<QComboBox>(u"pin_RST"_s);
+    QCOMPARE(rst->currentText(), u"D2 (2)"_s);
+    QVERIFY(rst->findData(11) < 0); // TX LED, not on the header
+    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
+    // Black Pill: index numbers, labels as printed
+    mcu->setCurrentIndex(mcu->findData(u"stm32f401_blackpill"_s));
+    QCOMPARE(vendor->currentData().toString(), u"st"_s);
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 4);
+    QCOMPARE(child<QComboBox>(u"pin_RST"_s)->currentText(), u"B0 (16)"_s);
+    QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(11) < 0); // USB D-
+    mcu->setCurrentIndex(mcu->findData(u"nrf52840_feather"_s));
+    QCOMPARE(vendor->currentData().toString(), u"nordic"_s);
+    QCOMPARE(panel->pinGpio(u"RST"_s), 11);
+    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
 }
 
 void TestMainWindow::feedFirmware23(const QByteArray &readers)

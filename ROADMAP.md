@@ -186,12 +186,27 @@ covered by automated tests against a simulated reader or server only.
   are skipped (no NTAG at hand). NTAG with firmware 19
   (page ranges, split writes) and reading an original Bambu tag with
   firmware 19 are not tested on hardware; RAM not measured on hardware.
+- **Firmware 24** (protocol 10): on the ESP32 family `cfgset` refuses the
+  pins the app does not offer (flash, PSRAM, USB, UART0) with
+  `invalid_argument`; firmware 23 accepted the flash pin GPIO6 on the ESP32
+  and the chip restarted through its watchdog. Tested in QEMU (ESP32, -S3,
+  -C3, -C5, -C6, -H2, -P4) and on two ESP32 boards and an ESP32-C3;
+  flashed and checked on the NodeMCU (ESP8266) and a Pico (RP2040); -S2 and
+  -S31 **not tested**.
 - **Firmware 23** (protocol 10): own reader drivers instead of the
   MFRC522 library; the firmware finds an MFRC522 on SPI or on I²C at 0x28
   (M5Stack RFID2), the app sends chip, bus and pins (`cfgget`, `cfgset`,
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **Maker boards** (firmware 24, experimental): Adafruit Feather M0
+  Express, QT Py M0, Feather M4 Express, ItsyBitsy M4, Metro M4, Feather
+  nRF52840 Express; Seeed XIAO SAMD21 and nRF52840; Arduino MKR WiFi 1010,
+  Nano 33 IoT and Due; WeAct Black Pill F401CC and F411CE. One image per
+  board; the app recognizes the board by chip and USB ID, makes UF2 files
+  from `.bin` and `.hex`, flashes with bossac (1200-baud reset, boot loader
+  port) or dfu-util (BOOT0). Builds and ctest only; **not tested** on
+  hardware.
 - **Arduino boards** (firmware 22, experimental): Uno, Nano, Mega 2560,
   Leonardo, Nano Every, Uno R4 Minima and WiFi; flashing with avrdude,
   dfu-util and bossac shipped next to the app. The AVR images pass
@@ -326,10 +341,11 @@ One sketch for all boards with a shared protocol library
 build tests:
 [docs/research/readers-and-controllers.md](docs/research/readers-and-controllers.md).
 
-- Microcontrollers: probably STMicroelectronics boards next. Further
-  boards that meet the requirements: SAMD21/SAMD51,
-  nRF52840, Arduino Due, Seeed XIAO MG24, LGT8F328P
+- Microcontrollers: toolhead boards with STM32G0B1, STM32G431, STM32H723
+  and RP2040 next. Further boards that meet the requirements: Seeed XIAO
+  MG24, LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
+- Maker boards (done, see above): test on hardware.
 - Readers with OmniSpool firmware: PN532, PN5180 and PN7150 (NFC-V for
   OpenPrintTag); further candidates PN7160, ST25R3916 and CLRC663
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).

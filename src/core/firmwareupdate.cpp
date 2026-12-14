@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QPointer>
+#include <QTimer>
 
 using namespace Qt::StringLiterals;
 
@@ -32,18 +33,25 @@ QString FirmwareUpdate::question(const Request &request)
                                                .arg(firmware.fw)
                                                .arg(firmware.proto)
                                          : QDir::toNativeSeparators(firmware.path);
-    return FirmwareFlasher::isUf2(request.mcu)
-               ? tr("Write %1 to the %2?\n\nThe board restarts into its boot loader and "
-                    "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
-                    "while plugging the board in. Tags are not touched.")
-                     .arg(what, request.mcuName)
-           : request.port.isEmpty()
-               ? tr("Write %1 to the %2?\n\nThe firmware on the controller is replaced. "
-                    "Tags are not touched.")
-                     .arg(what, request.mcuName)
-               : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
-                    "replaced. Tags are not touched.")
-                     .arg(what, request.mcuName, request.port);
+    const QString prepare = FirmwareFlasher::preparation(request.mcu);
+    const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
+    const QString text =
+        uf2 && prepare.isEmpty()
+            ? tr("Write %1 to the %2?\n\nThe board restarts into its boot loader and "
+                 "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
+                 "while plugging the board in. Tags are not touched.")
+                  .arg(what, request.mcuName)
+        : uf2 ? tr("Write %1 to the %2?\n\nThe firmware is copied to the drive of the "
+                   "board's boot loader. Tags are not touched.")
+                    .arg(what, request.mcuName)
+        : request.port.isEmpty()
+            ? tr("Write %1 to the %2?\n\nThe firmware on the controller is replaced. "
+                 "Tags are not touched.")
+                  .arg(what, request.mcuName)
+            : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
+                 "replaced. Tags are not touched.")
+                  .arg(what, request.mcuName, request.port);
+    return prepare.isEmpty() ? text : text + u"\n\n"_s + prepare;
 }
 
 void FirmwareUpdate::say(const QString &text)
@@ -64,10 +72,8 @@ void FirmwareUpdate::fail(const QString &code, const QString &message)
 bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
 {
     const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
-    // UF2 and DFU (Uno R4 Minima) find the board without a port
-    const bool portless = tool == FirmwareFlasher::Tool::Uf2
-                          || tool == FirmwareFlasher::Tool::DfuUtil;
-    if (port.isEmpty() && !portless) {
+    // UF2 and DFU find the board without a port
+    if (port.isEmpty() && FirmwareFlasher::needsPort(mcu)) {
         m_result.code = u"missing_port"_s;
         emit status(tr("No serial port selected."));
         say(tr("No serial port selected."));
@@ -143,6 +149,7 @@ void FirmwareUpdate::run()
     m_connection->close();
     m_result.port = m_request.port;
     m_checkPending = false;
+    ++m_run;
     const QString &path = m_request.firmware.path;
     bool started = false;
     if (FirmwareFlasher::isUf2(m_request.mcu)) {
@@ -151,18 +158,12 @@ void FirmwareUpdate::run()
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
         started = m_flasher->startUf2(m_request.mcu, m_request.port, path);
     } else {
-        const QString port = m_request.port.isEmpty()
-                                 ? QString()
-                                 : FirmwareFlasher::portLocation(m_request.port);
-        const QStringList args = FirmwareFlasher::arguments(m_request.mcu, port, path, m_program);
-        const QStringList fallback =
-            FirmwareFlasher::fallbackArguments(m_request.mcu, port, path, m_program);
         say(m_request.port.isEmpty()
                 ? tr("Flashing %1 ...").arg(QDir::toNativeSeparators(path))
                 : tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(path), m_request.port));
         emit status(tr("Flashing ..."));
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
-        started = m_flasher->start(m_program, args, fallback);
+        started = m_flasher->startTool(m_request.mcu, m_request.port, path, m_program);
     }
     if (!started) {
         m_connection->processes()->end(m_process);
@@ -175,10 +176,13 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
     m_connection->processes()->end(m_process);
     if (!ok) {
         emit status(tr("Flashing failed."));
-        fail(u"flash_failed"_s, tr("Flashing failed: %1").arg(error));
+        // Boot buttons, Programming Port
+        const QString prepare = FirmwareFlasher::preparation(m_request.mcu);
+        const QString text = tr("Flashing failed: %1").arg(error);
+        fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);
         return;
     }
-    // Pico: the port may come back under another name
+    // Pico, native USB: the port may come back under another name
     const QString again = m_flasher->reconnectPort();
     if (!again.isEmpty()) {
         m_result.port = again;
@@ -199,6 +203,17 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
         const QString text = tr("Could not open %1: %2").arg(m_result.port, openError);
         emit status(text);
         say(text);
+    } else if (FirmwareFlasher::tool(m_request.mcu) == FirmwareFlasher::Tool::Esptool) {
+        // ESP boards without auto reset stay in the boot loader
+        const int run = m_run;
+        QTimer::singleShot(ReaderConnection::GreetingDelayMs + ReaderConnection::GreetingTimeoutMs
+                               + 500,
+                           this, [this, run] {
+                               if (run == m_run && m_checkPending)
+                                   say(tr("The reader has not reported yet. If the controller "
+                                          "did not restart after flashing, press EN or RST "
+                                          "once."));
+                           });
     }
     m_running = false;
     emit finished(true);

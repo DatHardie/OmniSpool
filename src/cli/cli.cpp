@@ -697,7 +697,8 @@ Outcome Runner::info()
                    .arg(info.firmware())
                    .arg(info.protocol())
                    .arg(info.mcu());
-    const QString mcu = hw::mcuForDevice(info.mcu(), QSerialPortInfo(m_port).productIdentifier());
+    const QSerialPortInfo usb(m_port);
+    const QString mcu = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier());
     if (!mcu.isEmpty()) {
         const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(mcu);
         const bool newer = shipped.fw > info.firmware();
@@ -1401,7 +1402,8 @@ Outcome Runner::spoolmanFind()
 Outcome Runner::firmwareCheck()
 {
     const ReaderInfo info = m_conn.readerInfo();
-    QString mcu = hw::mcuForDevice(info.mcu(), QSerialPortInfo(m_port).productIdentifier());
+    const QSerialPortInfo usb(m_port);
+    QString mcu = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier());
     if (mcu.isEmpty())
         mcu = m_values.value(u"mcu"_s);
     if (mcu.isEmpty())
@@ -1442,8 +1444,9 @@ Outcome Runner::firmwareFlash()
         const Outcome connected = connectReader();
         if (!connected.code.isEmpty())
             return connected;
-        mcu = hw::mcuForDevice(m_conn.readerInfo().mcu(),
-                                QSerialPortInfo(m_port).productIdentifier());
+        const QSerialPortInfo usb(m_port);
+        mcu = hw::mcuForDevice(m_conn.readerInfo().mcu(), usb.productIdentifier(),
+                               usb.vendorIdentifier());
         if (mcu.isEmpty())
             return failure(Usage, u"missing_argument"_s,
                            tr("The reader does not report its microcontroller; give --mcu."));

@@ -13,6 +13,7 @@ file(GLOB _fw_inputs
 # id (esptool chip name), FQBN; ESP32: UART0 plus USB-Serial/JTAG
 # RP2040/RP2350: one build per chip, also for the W boards
 # avr: Uno and Nano share one image
+# Maker boards: one image per board; Due: Programming Port
 set(_fw_targets
     esp8266_d1mini esp8266:esp8266:d1_mini
     esp32 esp32:esp32:esp32
@@ -31,7 +32,20 @@ set(_fw_targets
     atmega32u4 arduino:avr:leonardo
     atmega4809 arduino:megaavr:nona4809
     ra4m1 arduino:renesas_uno:minima
-    ra4m1_wifi arduino:renesas_uno:unor4wifi)
+    ra4m1_wifi arduino:renesas_uno:unor4wifi
+    samd21_feather_m0 adafruit:samd:adafruit_feather_m0_express
+    samd21_qtpy_m0 adafruit:samd:adafruit_qtpy_m0
+    samd21_xiao Seeeduino:samd:seeed_XIAO_m0
+    samd21_mkrwifi1010 arduino:samd:mkrwifi1010
+    samd21_nano33iot arduino:samd:nano_33_iot
+    samd51_feather_m4 adafruit:samd:adafruit_feather_m4
+    samd51_itsybitsy_m4 adafruit:samd:adafruit_itsybitsy_m4
+    samd51_metro_m4 adafruit:samd:adafruit_metro_m4
+    nrf52840_feather adafruit:nrf52:feather52840
+    nrf52840_xiao Seeeduino:nrf52:xiaonRF52840
+    sam3x8e arduino:sam:arduino_due_x_dbg
+    stm32f401_blackpill STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F401CC,usb=CDCgen
+    stm32f411_blackpill STMicroelectronics:stm32:GenF4:pnum=BLACKPILL_F411CE,usb=CDCgen)
 execute_process(COMMAND ${OMNISPOOL_ARDUINO_CLI} core list
                 OUTPUT_VARIABLE _fw_cores ERROR_QUIET)
 set(_fw_stamps)

@@ -1,12 +1,14 @@
 #include "readerconnection.h"
 
 #include "bambudumpstore.h"
+#include "hardware.h"
 #include "protocol.h"
 
 #include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
+#include <QSerialPortInfo>
 
 #include <limits>
 
@@ -95,6 +97,10 @@ bool ReaderConnection::openSerial(const QString &portName, QString *errorText)
         delete serial;
         return false;
     }
+    // Linux and macOS set DTR on open, Windows not
+    const QSerialPortInfo usb(portName);
+    if (hw::needsDtr(usb.vendorIdentifier(), usb.productIdentifier()))
+        serial->setDataTerminalReady(true);
     m_serial = serial;
     connect(m_serial, &QSerialPort::errorOccurred, this, &ReaderConnection::onSerialError);
     attachDevice(m_serial);

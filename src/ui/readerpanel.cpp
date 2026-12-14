@@ -241,8 +241,10 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
-        const bool uf2 = FirmwareFlasher::isUf2(selectedMcu());
-        emit logMessage((uf2 ? u"UF2: "_s : u"esptool: "_s) + line);
+        const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(selectedMcu());
+        const QString prefix = tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s
+                                                                    : FirmwareFlasher::toolName(tool);
+        emit logMessage(prefix + u": "_s + line);
     });
     connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
         m_status->setText(tr("Flashing: %1 %").arg(percent));
@@ -608,8 +610,7 @@ void ReaderPanel::updateControls()
 
 void ReaderPanel::flashFirmware()
 {
-    // Pico: no port needed in BOOTSEL mode
-    const bool uf2 = FirmwareFlasher::isUf2(selectedMcu());
+    // UF2 and DFU: no port needed
     const QString port = m_port->currentData().toString();
     if (!m_firmware->canStart(selectedMcu(), port))
         return;
@@ -617,9 +618,10 @@ void ReaderPanel::flashFirmware()
     FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
     for (;;) {
         if (firmware.path.isEmpty()) {
+            //: %1 = file patterns, e.g. *.uf2 *.bin *.hex
             firmware.path = QFileDialog::getOpenFileName(
                 this, tr("Choose firmware file"), QString(),
-                uf2 ? tr("Firmware (*.uf2)") : tr("Firmware (*.bin)"));
+                tr("Firmware (%1)").arg(FirmwareFlasher::filePatterns(selectedMcu())));
             if (firmware.path.isEmpty())
                 return;
         }
@@ -708,8 +710,11 @@ void ReaderPanel::applyReaderSetting(bool changed)
 void ReaderPanel::selectReportedMcu(const QJsonObject &message)
 {
     const QJsonValue reported = message.value(proto::str(SP_KEY_MCU));
-    const quint16 pid = QSerialPortInfo(m_port->currentData().toString()).productIdentifier();
-    const QString id = reported.isString() ? hw::mcuForDevice(reported.toString(), pid) : QString();
+    const QSerialPortInfo usb(m_port->currentData().toString());
+    const QString id = reported.isString() ? hw::mcuForDevice(reported.toString(),
+                                                              usb.productIdentifier(),
+                                                              usb.vendorIdentifier())
+                                           : QString();
     const int idx = m_mcu->findData(id);
     if (id.isEmpty() || idx < 0 || id == selectedMcu())
         return;
@@ -727,8 +732,10 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
     const int protocol = message.value(proto::str(SP_KEY_PROTO)).toInt(1);
     // "mcu" since protocol 3; older readers: sidebar choice
     const QJsonValue mcu = message.value(proto::str(SP_KEY_MCU));
-    const quint16 pid = QSerialPortInfo(m_port->currentData().toString()).productIdentifier();
-    m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString(), pid) : selectedMcu();
+    const QSerialPortInfo usb(m_port->currentData().toString());
+    m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString(), usb.productIdentifier(),
+                                                    usb.vendorIdentifier())
+                                 : selectedMcu();
     if (m_updateMcu.isEmpty() || fw <= 0)
         return;
     const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(m_updateMcu);
@@ -786,11 +793,14 @@ void ReaderPanel::updateFirmware(bool confirmed)
         flashFirmware();
         return;
     }
-    const bool uf2 = FirmwareFlasher::isUf2(selectedMcu());
+    const QString mcu = selectedMcu();
     const QString port = m_port->currentData().toString();
-    const QString esptool = uf2 ? QString() : FirmwareFlasher::findEsptool();
-    const FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
-    if (((port.isEmpty() || esptool.isEmpty()) && !uf2) || firmware.path.isEmpty()) {
+    const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
+    const bool toolFound = tool == FirmwareFlasher::Tool::Uf2
+                           || !FirmwareFlasher::findTool(tool).isEmpty();
+    const FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(mcu);
+    if ((port.isEmpty() && FirmwareFlasher::needsPort(mcu)) || !toolFound
+        || firmware.path.isEmpty()) {
         flashFirmware(); // reports what is missing
         return;
     }

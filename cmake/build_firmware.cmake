@@ -13,14 +13,20 @@ file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
 set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
+# nRF52: stop after the .hex, no adafruit-nrfutil
+if(FQBN MATCHES "^[^:]+:nrf52:")
+    list(APPEND _cli
+         --build-property "recipe.objcopy.zip.pattern=\"${CMAKE_COMMAND}\" -E true"
+         --build-property "recipe.objcopy.uf2.pattern=\"${CMAKE_COMMAND}\" -E true")
+endif()
 execute_process(
     COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${_sketch}
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
-# AVR: avrdude writes the .hex
+# AVR: avrdude writes the .hex; nRF52: the app makes the UF2
 set(_ext bin)
-if(FQBN MATCHES "^arduino:(avr|megaavr):")
+if(FQBN MATCHES "^arduino:(avr|megaavr):" OR FQBN MATCHES "^[^:]+:nrf52:")
     set(_ext hex)
 endif()
 if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.${_ext})

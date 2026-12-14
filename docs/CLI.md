@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 6: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 7: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
 (the read-only commands) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
@@ -32,7 +32,14 @@ on a card set to SAK 00/ATQA 0044, `firmware flash`. Level 5 adds
 `atmega2560`, `atmega32u4`, `atmega4809`, `ra4m1`, `ra4m1_wifi`) and the
 error code `no_flash_tool`; not tested on hardware. Level 6 adds
 `--reader-setting` and `bus` in `info` (firmware 23); tested with a
-simulated reader only. Windows and macOS **not tested**.
+simulated reader only. Level 7 adds `firmware check` and `firmware flash`
+for the maker boards (`samd21_feather_m0`, `samd21_qtpy_m0`,
+`samd21_xiao`, `samd21_mkrwifi1010`, `samd21_nano33iot`,
+`samd51_feather_m4`, `samd51_itsybitsy_m4`, `samd51_metro_m4`,
+`nrf52840_feather`, `nrf52840_xiao`, `sam3x8e`, `stm32f401_blackpill`,
+`stm32f411_blackpill`); boards with several of one chip are recognized by
+the port's USB ID, otherwise `--mcu` is needed. Not tested on hardware.
+Windows and macOS **not tested**.
 
 ## Usage
 
@@ -99,7 +106,7 @@ command does not use are ignored.
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
 | `spoolman find` | without `--uid` (firmware 12+) | `uid`, `spool` (as in `spoolman spools`) or `null`, `filament` (`id`, `name`, `vendor`, `material`, `tags`) or `null` |
 | `firmware check` | yes | `mcu_id`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (0: none shipped), `update_available` |
-| `firmware flash` | port (not for `ra4m1`, flashed over DFU); reader only without `--mcu` | `mcu_id`, `file`, `firmware` (0: own file), `port`, `reader_firmware` (or `null`), `verified` |
+| `firmware flash` | port (not for UF2 boards, `ra4m1` and the Black Pill boards, flashed over their boot loader drive or DFU); reader only without `--mcu` | `mcu_id`, `file`, `firmware` (0: own file), `port`, `reader_firmware` (or `null`), `verified` |
 | `passwords list` | no | `passwords` (names only), `persistent` |
 | `passwords add <name>` | no | `name` |
 | `passwords remove <name>` | no | `name` |
