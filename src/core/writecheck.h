@@ -2,6 +2,7 @@
 #define WRITECHECK_H
 
 #include "taganalysis.h"
+#include "tagprotection.h"
 
 #include <QByteArray>
 #include <QStringList>
@@ -11,9 +12,13 @@
 // A new mode that writes tags adds its function here.
 namespace writecheck {
 
-QStringList openSpool(const taganalysis::Report &report, const QByteArray &ndefMessage);
+QStringList openSpool(const taganalysis::Report &report, const QByteArray &ndefMessage,
+                      TagProtection protection = TagProtection::Keep);
 QStringList openSpoolUnprotect(const taganalysis::Report &report);
 QStringList bambuClone(const taganalysis::Report &report);
+QStringList reset(const taganalysis::Report &report);
+// Writes the first block of each sector back
+QStringList sectorScan(const taganalysis::Report &report);
 
 } // namespace writecheck
 

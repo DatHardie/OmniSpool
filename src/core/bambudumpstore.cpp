@@ -64,6 +64,13 @@ QString printable(const QByteArray &bytes)
     return out.trimmed();
 }
 
+// UID as file name: no path
+bool isFileName(const QString &uid)
+{
+    static const QRegularExpression safe(u"^[0-9A-Za-z]{1,20}\\z"_s);
+    return safe.match(uid).hasMatch();
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -236,7 +243,6 @@ bool BambuDumpStore::load()
 // Older versions saved scans into the collection
 void BambuDumpStore::adoptOldScans()
 {
-    // UID becomes a file name
     static const QRegularExpression hexUid(u"^[0-9A-Fa-f]{8,20}$"_s);
     if (m_scanDir.isEmpty())
         return;
@@ -319,6 +325,8 @@ QString BambuDumpStore::collectionDate() const
 // Collection first, then own scans
 BambuDump BambuDumpStore::readDump(const QString &uid) const
 {
+    if (!isFileName(uid))
+        return {};
     const auto read = [&uid](const QString &dir) {
         const QJsonObject o = readJsonObject(QDir(dir).filePath(uid + u".json"_s));
         return BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
@@ -333,7 +341,7 @@ BambuDump BambuDumpStore::readDump(const QString &uid) const
 
 bool BambuDumpStore::saveScan(const BambuDump &dump, QString *path)
 {
-    if (!dump.isValid() || m_scanDir.isEmpty() || !QDir().mkpath(m_scanDir))
+    if (!dump.isValid() || !isFileName(dump.uid) || m_scanDir.isEmpty() || !QDir().mkpath(m_scanDir))
         return false;
     const QString file = QDir(m_scanDir).filePath(dump.uid + u".json"_s);
     const QJsonObject o{{u"uid"_s, dump.uid}, {u"blocks"_s, dump.toJsonBlocks()}};

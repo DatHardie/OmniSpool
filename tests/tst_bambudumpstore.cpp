@@ -41,6 +41,8 @@ private slots:
     void brokenScanIndexIgnored();
     void scanInCollectionListedOnce();
     void noScanFolderNoSave();
+    void uidIsNoPath_data();
+    void uidIsNoPath();
     void sameClone_data();
     void sameClone();
 
@@ -523,6 +525,34 @@ void TestBambuDumpStore::scanInCollectionListedOnce()
     QVERIFY(store.load());
     QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / Black"_s), (QStringList{u"U1"_s, u"U2"_s}));
     QCOMPARE(store.totalDumps(), 3);
+}
+
+void TestBambuDumpStore::uidIsNoPath_data()
+{
+    QTest::addColumn<QString>("uid");
+    QTest::newRow("parent folder") << u"../../x"_s;
+    QTest::newRow("windows parent folder") << u"..\\x"_s;
+    QTest::newRow("absolute") << u"/tmp/x"_s;
+    QTest::newRow("drive") << u"C:x"_s;
+    QTest::newRow("dot") << u"."_s;
+    QTest::newRow("empty") << QString();
+    QTest::newRow("too long") << QString(21, u'A');
+    QTest::newRow("line break") << u"0A0B0C0D\n"_s;
+}
+
+// The UID comes from the reader
+void TestBambuDumpStore::uidIsNoPath()
+{
+    QFETCH(QString, uid);
+    QTemporaryDir dir;
+    const QString scans = dir.filePath(u"a/b/scans"_s);
+    BambuDumpStore store(dir.filePath(u"a/b/dumps"_s), scans);
+    store.load();
+    QString path;
+    QVERIFY(!store.saveScan(BambuDump::fromJsonBlocks(uid, blocks("PLA", "PLA Basic", "000000FF")), &path));
+    QVERIFY(path.isEmpty());
+    QVERIFY(!QDir(dir.path()).exists(u"a"_s) || QDir(dir.filePath(u"a"_s)).entryList({u"*.json"_s}, QDir::Files).isEmpty());
+    QVERIFY(!store.readDump(uid).isValid());
 }
 
 void TestBambuDumpStore::noScanFolderNoSave()

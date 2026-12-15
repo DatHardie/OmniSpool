@@ -45,13 +45,24 @@ bool MfcNdefJob::start(const Request &request, QString *error)
     m_area.clear();
     m_writes.clear();
     m_protectionKnown = false;
+    m_protection = mfc::Protection::None;
+    m_formatted.clear();
+    m_firstKey.clear();
+    m_passwordKey.clear();
+    m_locking = false;
+    m_lockIncomplete = false;
+    m_keptMad.clear();
     if (!m_layout.isValid()) {
         *error = tr("NDEF needs a MIFARE Classic 1K or 4K tag.");
         return false;
     }
     if (request.kind == Kind::Write) {
-        m_writes = mfc::planNdef(request.tagBlocks, request.message, request.protection,
-                                 request.newKeyB, error);
+        // Lock: everything first, final trailers in startLock()
+        const mfc::Protection first = request.keepProtection
+                                              || request.protection == mfc::Protection::Lock
+                                          ? mfc::Protection::None
+                                          : request.protection;
+        m_writes = mfc::planNdef(request.tagBlocks, request.message, first, request.newKeyB, error);
     } else if (request.kind == Kind::Protect) {
         m_writes = mfc::planTrailers(request.tagBlocks, request.protection, request.newKeyB);
         if (m_writes.isEmpty())
@@ -120,6 +131,9 @@ QString MfcNdefJob::stepText(State state, const QJsonObject &command) const
     case State::CheckBlank:
         //: %1 = "Sector 1" or "Sectors 1–15"
         return tr("%1: check whether the tag is blank").arg(sectors);
+    case State::CheckFormatted:
+        //: %1 = "Sector 1" or "Sectors 1–15"
+        return tr("%1: check the format").arg(sectors);
     case State::ReadNdef:
         //: %1 = "Sector 1" or "Sectors 1–15"
         return tr("%1: read the NDEF data").arg(sectors);
@@ -130,7 +144,7 @@ QString MfcNdefJob::stepText(State state, const QJsonObject &command) const
         return tr("Find key B: try key %1 of %2").arg(m_candidate + 1).arg(m_candidates.size());
     case State::Write:
         //: %1 = "Sector 1" or "Sectors 1–15"
-        return tr("%1: write").arg(sectors);
+        return m_locking ? tr("%1: lock").arg(sectors) : tr("%1: write").arg(sectors);
     case State::Idle:
         break;
     }
@@ -156,7 +170,7 @@ void MfcNdefJob::onBusyChanged(bool busy)
     const int step = m_step;
     QTimer::singleShot(0, this, [this, step] {
         if (m_state != State::Idle && m_step == step && !m_answered)
-            fail(tr("The reader did not answer."));
+            writeFailed(tr("The reader did not answer."));
     });
 }
 
@@ -202,19 +216,23 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
         afterMad();
         return;
     case State::CheckBlank:
-        if (!ok) {
-            if (authFailed) {
-                //: %1 = sector number
-                fail(tr("The tag is neither blank nor NDEF formatted: sector %1 does not accept the "
-                        "transport key.")
-                         .arg(mfc::sectorOf(qMax(0, responseBlock(response)))));
-            } else {
-                fail(errorText(response));
-            }
-            return;
-        }
-        checkBlank(m_ranges.at(m_range).block, data);
+        if (ok)
+            checkBlank(m_ranges.at(m_range).block, data);
+        else if (authFailed)
+            onBlankAuthFailed();
+        else
+            fail(errorText(response));
         return;
+    case State::CheckFormatted: {
+        const int sector = mfc::sectorOf(m_ranges.at(m_range).block);
+        if (ok)
+            checkFormatted(sector, data.left(16));
+        else if (authFailed)
+            failNotBlank(sector);
+        else
+            fail(errorText(response));
+        return;
+    }
     case State::ReadNdef: {
         if (!ok) {
             const int block = responseBlock(response);
@@ -226,10 +244,17 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
                 fail(tr("An NDEF sector does not accept the NDEF key."));
             return;
         }
-        const int sector = mfc::sectorOf(m_ranges.first().block);
-        if (m_range == 0 && data.size() >= mfc::blocksInSector(sector) * 16) {
-            const QByteArray trailer = data.mid((mfc::blocksInSector(sector) - 1) * 16, 16);
-            m_protectionKnown = mfc::protectionOf(trailer.mid(6, 3), &m_protection);
+        // The strongest one counts, sectors may differ
+        if (m_range == 0)
+            m_protectionKnown = true;
+        for (qsizetype i = 0; i + 16 <= data.size(); i += 16) {
+            mfc::Protection p = mfc::Protection::None;
+            if (!mfc::isTrailer(m_ranges.at(m_range).block + int(i / 16)))
+                continue;
+            if (mfc::protectionOf(data.mid(i + 6, 3), &p))
+                m_protection = qMax(m_protection, p);
+            else
+                m_protectionKnown = false;
         }
         m_area.append(mfc::dataArea(data, m_ranges.at(m_range).block));
         ++m_range;
@@ -253,33 +278,21 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
         checkWritable(data.left(16));
         return;
     case State::FindKeyB:
-        if (ok) {
-            emit logMessage(tr("Key B found."));
-            // Found key first, others for partly written tags
-            QList<QByteArray> keys{m_candidates.at(m_candidate), m_request.newKeyB};
-            keys.append(m_candidates);
-            QList<QByteArray> unique;
-            for (const QByteArray &k : std::as_const(keys)) {
-                if (k.size() == 6 && !unique.contains(k))
-                    unique.append(k);
-            }
-            startWrites(unique, true);
-        } else if (authFailed) {
-            ++m_candidate;
-            tryNextKeyB();
-        } else {
+        if (ok || authFailed)
+            onKeyB(ok, data.left(16));
+        else
             fail(errorText(response));
-        }
         return;
     case State::Write:
         if (ok) {
             ++m_write;
             m_key = 0;
+            m_tried = 0;
             writeNext();
         } else if (authFailed && responseBlock(response) >= 0) {
             onWriteAuthFailed(responseBlock(response));
         } else {
-            fail(errorText(response));
+            writeFailed(errorText(response));
         }
         return;
     }
@@ -321,7 +334,7 @@ void MfcNdefJob::afterMad()
 
 void MfcNdefJob::readNextRange()
 {
-    const Range &r = m_ranges.at(m_range);
+    const Range r = m_ranges.at(m_range);
     const bool blank = m_mad1.isEmpty();
     const State state = blank ? State::CheckBlank : State::ReadNdef;
     if (!read(state, r.block, r.count, blank ? mfc::transportKey() : mfc::ndefKeyA()))
@@ -339,13 +352,70 @@ void MfcNdefJob::checkBlank(int block, const QByteArray &data)
             return;
         }
     }
+    nextBlankRange();
+}
+
+void MfcNdefJob::nextBlankRange()
+{
     ++m_range;
     if (m_range < m_ranges.size()) {
         readNextRange();
         return;
     }
-    emit logMessage(tr("Blank tag, formatting it for NDEF."));
-    startWrites({mfc::transportKey()}, false);
+    if (m_formatted.isEmpty()) {
+        emit logMessage(tr("Blank tag, formatting it for NDEF."));
+        startWrites({{mfc::transportKey(), false}});
+        return;
+    }
+    // An earlier run stopped before the MAD
+    emit logMessage(tr("The tag is only partly formatted; writing it completely."));
+    findKeysB(m_formatted);
+}
+
+void MfcNdefJob::onBlankAuthFailed()
+{
+    const Range r = m_ranges.at(m_range);
+    const int first = mfc::sectorOf(r.block);
+    const int last = mfc::sectorOf(r.block + r.count - 1);
+    if (first != last) {
+        // Again, sector by sector
+        m_ranges.removeAt(m_range);
+        for (int s = last; s >= first; --s)
+            m_ranges.insert(m_range, {mfc::firstBlock(s), mfc::blocksInSector(s)});
+        readNextRange();
+        return;
+    }
+    if (first == 0) {
+        failNotBlank(first); // neither MAD nor transport key
+        return;
+    }
+    if (!read(State::CheckFormatted, mfc::trailerBlock(first), 1,
+              first == 16 ? mfc::madKeyA() : mfc::ndefKeyA()))
+        fail(tr("The reader did not accept the command."));
+}
+
+void MfcNdefJob::checkFormatted(int sector, const QByteArray &trailer)
+{
+    const QByteArray access = trailer.mid(6, 3);
+    mfc::Protection current;
+    if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock) {
+        fail(tr("The tag is locked (read-only) for good."));
+        return;
+    }
+    if (!mfc::writableWithKeyB(access)) {
+        failNotBlank(sector);
+        return;
+    }
+    m_formatted.append(sector);
+    nextBlankRange();
+}
+
+void MfcNdefJob::failNotBlank(int sector)
+{
+    //: %1 = sector number
+    fail(tr("The tag is neither blank nor NDEF formatted: sector %1 does not accept the "
+            "transport key.")
+             .arg(sector));
 }
 
 void MfcNdefJob::checkWritable(const QByteArray &trailer)
@@ -360,39 +430,136 @@ void MfcNdefJob::checkWritable(const QByteArray &trailer)
         fail(tr("The access bits of the NDEF sectors do not allow writing with key B."));
         return;
     }
+    QList<int> sectors = m_layout.sectors;
+    sectors.append(0);
+    if (!m_mad2.isEmpty())
+        sectors.append(16);
+    findKeysB(sectors);
+}
+
+void MfcNdefJob::findKeysB(const QList<int> &sectors)
+{
     m_candidates = {mfc::transportKey()};
-    for (const QByteArray &k : std::as_const(m_request.keyBCandidates)) {
+    for (const QByteArray &k : m_request.keyBCandidates + QList<QByteArray>{m_request.newKeyB}) {
         if (k.size() == 6 && !m_candidates.contains(k))
             m_candidates.append(k);
     }
+    m_keySectors = sectors;
+    m_keySector = 0;
     m_candidate = 0;
+    m_tried = 0;
     tryNextKeyB();
 }
 
 void MfcNdefJob::tryNextKeyB()
 {
-    if (m_candidate >= m_candidates.size()) {
-        fail(tr("The tag is protected with a password that is not known. Enter the tag "
-                "password."));
-        return;
-    }
-    if (!read(State::FindKeyB, mfc::trailerBlock(m_layout.sectors.first()), 1,
+    if (!read(State::FindKeyB, mfc::trailerBlock(m_keySectors.at(m_keySector)), 1,
               m_candidates.at(m_candidate), true))
         fail(tr("The reader did not accept the command."));
 }
 
-void MfcNdefJob::startWrites(const QList<QByteArray> &keys, bool keyB)
+void MfcNdefJob::onKeyB(bool accepted, const QByteArray &trailer)
 {
-    m_keys = keys;
+    const int sector = m_keySectors.at(m_keySector);
+    if (!accepted && ++m_tried < m_candidates.size()) {
+        m_candidate = (m_candidate + 1) % int(m_candidates.size());
+        tryNextKeyB();
+        return;
+    }
+    const bool usable = accepted && mfc::writableWithKeyB(trailer.mid(6, 3));
+    if (usable) {
+        const QByteArray &key = m_candidates.at(m_candidate);
+        if (m_firstKey.isEmpty())
+            m_firstKey = key;
+        if (m_passwordKey.isEmpty() && key != mfc::transportKey())
+            m_passwordKey = key;
+    } else if ((sector == 0 && !m_mad1.isEmpty()) || (sector == 16 && !m_mad2.isEmpty())) {
+        m_keptMad.append(sector); // other tools set their own key
+    } else if (accepted) {
+        fail(tr("The access bits of the NDEF sectors do not allow writing with key B."));
+        return;
+    } else {
+        fail(tr("The tag is protected with a password that is not known. Enter the tag "
+                "password."));
+        return;
+    }
+    m_tried = 0;
+    if (++m_keySector < m_keySectors.size())
+        tryNextKeyB();
+    else
+        keysFound();
+}
+
+void MfcNdefJob::keysFound()
+{
+    emit logMessage(tr("Key B found."));
+    if (m_request.keepProtection && !m_passwordKey.isEmpty()) {
+        // Same key B again, data stays password protected
+        m_protection = mfc::Protection::Password;
+        m_writes = mfc::planNdef(m_request.tagBlocks, m_request.message, m_protection, m_passwordKey,
+                                 nullptr);
+    }
+    for (const int sector : std::as_const(m_keptMad)) {
+        const QByteArray &mad = sector == 0 ? m_mad1 : m_mad2;
+        for (qsizetype i = m_writes.size() - 1; i >= 0; --i) {
+            const mfc::Write &w = m_writes.at(i);
+            if (mfc::sectorOf(w.block) != sector)
+                continue;
+            if (w.data.size() > 16 && w.data.left(mad.size()) != mad) {
+                //: %1 = sector number
+                fail(tr("MAD sector %1 needs a change, but its key B is not known.").arg(sector));
+                return;
+            }
+            m_writes.removeAt(i);
+        }
+        //: %1 = sector number
+        emit logMessage(tr("MAD sector %1 is already correct; it keeps its keys and access bits "
+                           "(its key B is not known).")
+                            .arg(sector));
+    }
+    QList<Key> keys{{m_firstKey, true}};
+    if (m_mad1.isEmpty())
+        keys.prepend({mfc::transportKey(), false}); // partly blank
+    for (const QByteArray &k : std::as_const(m_candidates))
+        keys.append({k, true});
+    startWrites(keys);
+}
+
+void MfcNdefJob::startWrites(const QList<Key> &keys)
+{
+    m_keys.clear();
+    for (const Key &k : keys) {
+        if (k.key.size() == 6 && !m_keys.contains(k))
+            m_keys.append(k);
+    }
     m_key = 0;
-    m_keyB = keyB;
+    m_tried = 0;
     m_write = 0;
     writeNext();
+}
+
+// Data is written and read back by now
+void MfcNdefJob::startLock()
+{
+    m_locking = true;
+    m_writes = mfc::planTrailers(m_request.tagBlocks, mfc::Protection::Lock, {});
+    m_writes.removeIf([this](const mfc::Write &w) {
+        return m_keptMad.contains(mfc::sectorOf(w.block));
+    });
+    startWrites({{mfc::transportKey(), true}});
 }
 
 void MfcNdefJob::writeNext()
 {
     if (m_write >= m_writes.size()) {
+        if (m_request.kind == Kind::Write && !m_request.keepProtection
+            && m_request.protection == mfc::Protection::Lock && !m_locking) {
+            startLock();
+            return;
+        }
+        if (!m_request.keepProtection)
+            m_protection = m_request.protection;
+        m_protectionKnown = true;
         succeed();
         return;
     }
@@ -400,11 +567,38 @@ void MfcNdefJob::writeNext()
     QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_WRITE)},
                     {proto::str(SP_KEY_BLOCK), w.block},
                     {proto::str(SP_KEY_DATA), QString::fromLatin1(w.data.toHex().toUpper())},
-                    {proto::str(SP_KEY_KEY), QString::fromLatin1(m_keys.at(m_key).toHex().toUpper())}};
-    if (m_keyB)
+                    {proto::str(SP_KEY_KEY),
+                     QString::fromLatin1(m_keys.at(m_key).key.toHex().toUpper())}};
+    if (m_keys.at(m_key).b)
         cmd.insert(proto::str(SP_KEY_KEYB), true);
     if (!send(State::Write, cmd))
-        fail(tr("The reader did not accept the command."));
+        writeFailed(tr("The reader did not accept the command."));
+}
+
+void MfcNdefJob::writeFailed(const QString &error)
+{
+    if (!m_locking) {
+        fail(error);
+        return;
+    }
+    m_lockIncomplete = true;
+    //: %1 = sector number, %2 = reason
+    fail(tr("The data is written completely, but locking stopped at sector %1: %2 Sectors locked "
+            "before it stay locked for good, the others are still writable. The tag stays readable.")
+             .arg(mfc::sectorOf(m_writes.at(m_write).block))
+             .arg(error));
+}
+
+void MfcNdefJob::failSectorKey(int sector)
+{
+    if (m_locking) {
+        writeFailed(tr("The sector does not accept the key."));
+        return;
+    }
+    //: %1 = sector number
+    fail(tr("Sector %1 does not accept the key. The tag may be partly written; write it "
+            "again.")
+             .arg(sector));
 }
 
 void MfcNdefJob::onWriteAuthFailed(int block)
@@ -418,29 +612,14 @@ void MfcNdefJob::onWriteAuthFailed(int block)
     }
     w.data = w.data.mid(done * 16);
     w.block = block;
-    ++m_key;
-    const int sector = mfc::sectorOf(block);
-    const QByteArray &mad = sector == 0 ? m_mad1 : m_mad2;
-    if (m_key >= m_keys.size() && (sector == 0 || sector == 16) && !mad.isEmpty()
-        && w.data.left(mad.size()) == mad) {
-        // Other tools set their own MAD key B
-        //: %1 = sector number
-        emit logMessage(tr("MAD sector %1 is already correct; it keeps its keys and access bits "
-                           "(its key B is not known).")
-                            .arg(sector));
-        ++m_write;
-        m_key = 0;
+    // Every sector tries all keys, sectors may differ
+    m_tried = done > 0 ? 1 : m_tried + 1;
+    m_key = (m_key + 1) % int(m_keys.size());
+    if (m_tried < m_keys.size()) {
         writeNext();
         return;
     }
-    if (m_key >= m_keys.size()) {
-        //: %1 = sector number
-        fail(tr("Sector %1 does not accept the key. The tag may be partly written; write it "
-                "again.")
-                 .arg(mfc::sectorOf(block)));
-        return;
-    }
-    writeNext();
+    failSectorKey(mfc::sectorOf(block));
 }
 
 void MfcNdefJob::fail(const QString &error)

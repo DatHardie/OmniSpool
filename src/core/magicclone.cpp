@@ -148,4 +148,23 @@ QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks, const QByteArray
     return steps;
 }
 
+// Backdoors take any card
+QList<CommandSequence::Step> boundTo(const QString &uid, QList<CommandSequence::Step> steps,
+                                     const QString &newUid)
+{
+    QStringList uids{uid};
+    if (!newUid.isEmpty() && newUid != uid)
+        uids << newUid; // after block 0 is written
+    for (CommandSequence::Step &s : steps) {
+        if (s.command.value(proto::str(SP_KEY_WUPA)).toBool())
+            s.uids = uids;
+    }
+    steps.prepend({{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}},
+                   {},
+                   0,
+                   text(QT_TRANSLATE_NOOP("magicclone", "Check that the same tag is on the reader")),
+                   {uid}});
+    return steps;
+}
+
 } // namespace magicclone

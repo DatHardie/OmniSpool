@@ -3,6 +3,7 @@
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/hardware.h"
+#include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "uihelpers.h"
@@ -234,10 +235,16 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
                 m_connection->refreshIdentity();
             });
     connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
-    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        if (!busy && std::exchange(m_settingPending, false))
-            applyReaderSetting(true);
-    });
+    connect(m_connection->processes(), &ProcessTracker::changed, this, &ReaderPanel::updateControls);
+    // Never between two steps of a running task
+    const auto applyPending = [this] {
+        QTimer::singleShot(0, this, [this] {
+            if (std::exchange(m_settingPending, false))
+                applyReaderSetting(true); // waits again while a task runs
+        });
+    };
+    connect(m_connection, &ReaderConnection::busyChanged, this, applyPending);
+    connect(m_connection->processes(), &ProcessTracker::changed, this, applyPending);
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
@@ -505,6 +512,7 @@ void ReaderPanel::rebuildPins()
             applyReaderSetting(true);
         });
         m_pinCombos.insert(r.role, combo);
+        combo->setEnabled(m_bus->isEnabled());
         m_pinsLayout->addRow(r.role + u':', combo);
     }
     updatePinNote();
@@ -717,6 +725,11 @@ void ReaderPanel::onConnectionChanged(bool open)
     updateControls();
 }
 
+bool ReaderPanel::isTaskRunning() const
+{
+    return m_connection->isBusy() || m_connection->processes()->isActive();
+}
+
 void ReaderPanel::updateControls()
 {
     const hw::Reader *reader = findReader(selectedReader());
@@ -733,6 +746,12 @@ void ReaderPanel::updateControls()
     m_flash->setEnabled(!flashing && !pc && !m_connection->isBusy()
                         && FirmwareFlasher::canFlash(selectedMcu()));
     m_update->setEnabled(!flashing && !m_connection->isBusy());
+    // A change here reaches the reader at once
+    const bool wiring = !flashing && !isTaskRunning();
+    m_bus->setEnabled(wiring);
+    m_i2cAddress->setEnabled(wiring && m_i2cAddress->count() > 1); // else fixed
+    for (QComboBox *combo : std::as_const(m_pinCombos))
+        combo->setEnabled(wiring);
 }
 
 void ReaderPanel::flashFirmware()
@@ -862,7 +881,7 @@ void ReaderPanel::applyReaderSetting(bool changed)
             return;
         }
     }
-    if (m_connection->isBusy()) {
+    if (isTaskRunning()) {
         m_settingPending = true;
         return;
     }

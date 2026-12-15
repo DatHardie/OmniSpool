@@ -62,6 +62,8 @@ bool TagAnalyzer::start(QString *error)
     }
     m_report = Report();
     m_keys = tagkeys::Keys();
+    m_replyCode.clear();
+    m_errorCode.clear();
     ++m_run;
     m_process = m_connection->processes()->begin(m_processName.isEmpty() ? tr("Analyse tag")
                                                                            : m_processName);
@@ -155,6 +157,7 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
     m_answered = true;
     const bool ok = response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK);
     const QString code = ReaderConnection::errorCode(response);
+    m_replyCode = code;
     const bool refused = code == proto::str(SP_ERR_AUTH_FAILED)
                       || code == proto::str(SP_ERR_READ_FAILED);
     const QByteArray data = QByteArray::fromHex(
@@ -277,22 +280,32 @@ void TagAnalyzer::onSelected(const QJsonObject &response)
     const int sectors = blocks > 0 ? mfc::sectorCount(blocks) : 0;
     const BambuDump dump = sectors == 16 ? BambuDumpStore().readDump(uid) : BambuDump();
     m_keys = tagkeys::forUid(uid, sectors, dump);
-    const QString name = m_passwords ? m_passwords->passwordForUid(uid) : QString();
-    if (name.isEmpty()) {
+    // Stored passwords, also of a stopped write
+    QStringList names;
+    if (m_passwords)
+        names = {m_passwords->passwordForUid(uid), m_passwords->pendingPasswordForUid(uid)};
+    names.removeAll(QString());
+    names.removeDuplicates();
+    fetchPasswords(names);
+}
+
+void TagAnalyzer::fetchPasswords(QStringList names)
+{
+    if (names.isEmpty()) {
         startMemory();
         return;
     }
-    // Stored password of this UID
+    const QString name = names.takeFirst();
     m_state = State::Keys;
     m_connection->processes()->setStep(m_process, tr("Fetch the stored tag password"));
     QPointer<TagAnalyzer> self(this);
     const int run = m_run;
-    m_passwords->fetch(name, [self, run](bool ok, const NtagPassword &pw, const QString &) {
+    m_passwords->fetch(name, [self, run, names](bool ok, const NtagPassword &pw, const QString &) {
         if (!self || self->m_run != run || self->m_state != State::Keys)
             return;
         if (ok)
             tagkeys::addPassword(&self->m_keys, pw.pwd + pw.pack);
-        self->startMemory();
+        self->fetchPasswords(names);
     });
 }
 
@@ -440,6 +453,8 @@ void TagAnalyzer::finish()
 
 void TagAnalyzer::fail(const QString &error)
 {
+    m_errorCode = !m_answered ? QStringLiteral("no_answer")
+                  : m_replyCode.isEmpty() ? QStringLiteral("failed") : m_replyCode;
     m_state = State::Idle;
     m_connection->processes()->end(m_process);
     emit finished(false, error);

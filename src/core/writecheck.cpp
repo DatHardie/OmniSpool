@@ -3,6 +3,7 @@
 #include "mfc.h"
 #include "ntag.h"
 #include "tagidentity.h"
+#include "tagreset.h"
 
 #include <QCoreApplication>
 
@@ -94,14 +95,23 @@ QStringList classicNdef(const Report &report, const QByteArray &message)
 
 } // namespace
 
-QStringList openSpool(const Report &report, const QByteArray &ndefMessage)
+QStringList openSpool(const Report &report, const QByteArray &ndefMessage, TagProtection protection)
 {
     switch (report.family) {
     case Family::Ntag: {
         if (!report.ntag.isValid())
             return {tr("The NTAG memory could not be read, not even with the stored passwords.")};
         const QString error = ntag::planWrite(report.ntag, ndefMessage).error;
-        return error.isEmpty() ? QStringList() : QStringList{error};
+        if (!error.isEmpty())
+            return {error};
+        // Protection lives in the configuration pages
+        const bool changes = protection == TagProtection::Password || protection == TagProtection::Lock
+                             || (protection == TagProtection::None
+                                 && report.ntag.isPasswordProtected());
+        if (changes && (report.ntag.access & 0x40))
+            return {tr("The configuration is locked for good (CFGLCK); the protection of this tag "
+                       "cannot be changed.")};
+        return {};
     }
     case Family::Classic:
         return classicNdef(report, ndefMessage);
@@ -175,6 +185,20 @@ QStringList bambuClone(const Report &report)
                                    "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
                                    "blank card."))
                 .arg(sectorList(used))};
+}
+
+QStringList reset(const Report &report)
+{
+    return tagreset::plan(report).blockers;
+}
+
+QStringList sectorScan(const Report &report)
+{
+    if (report.family == Family::None)
+        return {tr("No tag identified.")};
+    if (report.family != Family::Classic)
+        return {tr("The sector scan needs a MIFARE Classic tag.")};
+    return {};
 }
 
 } // namespace writecheck

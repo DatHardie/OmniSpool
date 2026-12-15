@@ -8,11 +8,16 @@
 
 using namespace Qt::StringLiterals;
 
+QString SecretBackend::notFoundText()
+{
+    return QCoreApplication::translate("SecretBackend", "Entry not found.");
+}
+
 void MemorySecretBackend::read(const QString &key, Done done)
 {
     const auto it = m_data.constFind(key);
     if (it == m_data.cend())
-        done(false, {}, QCoreApplication::translate("SecretBackend", "Entry not found."));
+        done(false, {}, notFoundText());
     else
         done(true, *it, {});
 }
@@ -45,7 +50,8 @@ public:
         auto *job = new QKeychain::ReadPasswordJob(Service);
         job->setKey(key);
         QObject::connect(job, &QKeychain::Job::finished, job, [job, done] {
-            done(job->error() == QKeychain::NoError, job->binaryData(), job->errorString());
+            done(job->error() == QKeychain::NoError, job->binaryData(),
+                 job->error() == QKeychain::EntryNotFound ? notFoundText() : job->errorString());
         });
         job->start();
     }

@@ -44,7 +44,7 @@ OpenSpoolWrite::OpenSpoolWrite(ReaderConnection *connection, PasswordStore *stor
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
         if (!m_running)
             return;
-        m_result.code = u"refused"_s;
+        m_result.code = m_gate->code();
         m_result.message = text;
         m_running = false;
         emit finished(false);
@@ -114,9 +114,12 @@ void OpenSpoolWrite::selectTag()
 void OpenSpoolWrite::startGate()
 {
     const QByteArray message = m_request.message;
+    const Protection protection = m_request.protection;
     WriteGate::Check check = writecheck::openSpoolUnprotect;
     if (!m_request.removeOnly)
-        check = [message](const taganalysis::Report &r) { return writecheck::openSpool(r, message); };
+        check = [message, protection](const taganalysis::Report &r) {
+            return writecheck::openSpool(r, message, protection);
+        };
     const bool started = m_gate->start(u"OpenSpool"_s, check, [this] {
         if (!m_request.removeOnly && m_request.protection == Protection::Lock)
             askLock();
@@ -180,6 +183,7 @@ void OpenSpoolWrite::onReply(const QJsonObject &response)
     case Step::Protect:
         if (ok) {
             protectedWith(m_request.passwordName, m_tag.uid);
+            m_result.protection = Protection::Password;
             succeed();
         } else {
             fail(code, {}, true);
@@ -192,6 +196,7 @@ void OpenSpoolWrite::onReply(const QJsonObject &response)
             return;
         }
         m_store->clearUid(m_tag.uid);
+        m_result.protection = m_step == Step::Lock ? Protection::Lock : Protection::None;
         emit logMessage(m_step == Step::Lock ? tr("Tag locked permanently.")
                                              : tr("Password protection removed from the tag."));
         succeed();
@@ -233,8 +238,10 @@ void OpenSpoolWrite::onSelected(const QJsonObject &response)
 void OpenSpoolWrite::startMfc()
 {
     // Key B is PWD plus PACK
+    const QString uid = m_result.identity.uid;
     QStringList names;
-    for (const QString &n : {m_store->passwordForUid(m_result.identity.uid), m_request.passwordName}) {
+    for (const QString &n : {m_store->passwordForUid(uid), m_store->pendingPasswordForUid(uid),
+                             m_request.passwordName}) {
         if (!n.isEmpty() && !names.contains(n))
             names << n;
     }
@@ -253,12 +260,19 @@ void OpenSpoolWrite::startMfc()
             request.kind = MfcNdefJob::Kind::Write;
             request.message = self->m_request.message;
             switch (self->m_request.protection) {
+            case Protection::Keep:
+                request.keepProtection = true;
+                break;
             case Protection::None:
                 request.protection = mfc::Protection::None;
                 break;
             case Protection::Password:
                 request.protection = mfc::Protection::Password;
                 request.newKeyB = keys.value(self->m_request.passwordName);
+                // Known even if this write stops half way
+                if (self->m_store->contains(self->m_request.passwordName))
+                    self->m_store->setPendingPasswordForUid(request.uid,
+                                                            self->m_request.passwordName);
                 break;
             case Protection::Lock:
                 request.protection = mfc::Protection::Lock;
@@ -300,10 +314,17 @@ void OpenSpoolWrite::onMfcFinished(bool ok, const QString &error)
     if (!m_running)
         return;
     if (!ok) {
-        fail(u"write_failed"_s, error, true);
+        // A reset cannot undo locked sectors
+        if (m_mfc->lockIncomplete())
+            fail(u"lock_incomplete"_s, error);
+        else
+            fail(u"write_failed"_s, error, true);
         return;
     }
     const QString uid = m_result.identity.uid;
+    m_result.protection = m_mfc->protection() == mfc::Protection::Password ? Protection::Password
+                          : m_mfc->protection() == mfc::Protection::Lock   ? Protection::Lock
+                                                                           : Protection::None;
     if (m_request.removeOnly) {
         m_store->clearUid(uid);
         emit logMessage(tr("Password protection removed from the tag."));
@@ -312,12 +333,18 @@ void OpenSpoolWrite::onMfcFinished(bool ok, const QString &error)
     }
     emit logMessage(tr("OpenSpool data written to the MIFARE Classic tag (UID %1).").arg(uid));
     switch (m_request.protection) {
+    case Protection::Keep:
+        break;
     case Protection::None:
         m_store->clearUid(uid);
         break;
     case Protection::Lock:
         m_store->clearUid(uid);
-        emit logMessage(tr("Tag locked permanently."));
+        if (m_mfc->keptMadSectors().isEmpty())
+            emit logMessage(tr("Tag locked permanently."));
+        else
+            emit logMessage(tr("Data sectors locked permanently. The directory (MAD) is not "
+                               "locked: its key B is not known."));
         break;
     case Protection::Password:
         protectedWith(m_request.passwordName, uid);
@@ -404,6 +431,10 @@ void OpenSpoolWrite::sendProtectionStep()
     if (!m_tagPwd.isEmpty())
         cmd.insert(proto::str(SP_KEY_PWD), hex(m_tagPwd));
     switch (m_request.protection) {
+    case Protection::Keep:
+        m_result.protection = m_tag.isPasswordProtected() ? Protection::Password : Protection::None;
+        succeed();
+        return;
     case Protection::None:
         if (!m_tag.isPasswordProtected()) {
             succeed();
@@ -445,7 +476,7 @@ void OpenSpoolWrite::protectedWith(const QString &name, const QString &uid)
     } else {
         m_store->clearUid(uid);
         emit logMessage(tr("Tag protected with password \"%1\". It is not saved: "
-                           "write it down.").arg(name));
+                           "write down all 12 digits.").arg(name));
     }
 }
 

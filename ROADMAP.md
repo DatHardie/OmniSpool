@@ -18,6 +18,22 @@ covered by automated tests against a simulated reader or server only.
   (2026-12-11). The microcontroller is picked by chip maker and chip or
   found by board name; after connecting, the sidebar follows the chip the
   reader reports (2026-12-11, automated tests).
+- **Review of all write paths** (firmware 30, 2026-12-15): a permanent lock
+  of MIFARE Classic tags starts only after data and directory are written
+  and checked; a first formatting that stopped half way can be continued;
+  key B of every sector is checked before the first write;
+  passwords show their PACK, which MIFARE Classic needs; Gen 1a, UFUID and
+  Gen 4 writes check the UID again after the question; reset and sector
+  scan go through the write check; the sidebar and the raw console wait for
+  a running task; `openspool write` keeps the protection by default
+  (CLI). Firmware 30 refuses page and block numbers above 255 and an empty
+  or `null` `uid`. Tested on one NodeMCU v3 with RC522 and one Gen 2/CUID
+  tag (2026-12-15): number limits, password with 12 and 8 digits, keep and
+  remove it, writing without or with a wrong password (refused, content
+  unchanged), first formatting, unprotect and reset stopped between two
+  write commands and continued, Bambu clone, `tst_hardware` 8 passed, 3
+  skipped (no NTAG). **Not tested** on hardware: permanent lock, NTAG, a
+  foreign MAD key, the UID check on Gen 1a, UFUID and Gen 4 tags.
 - **Check before writing**: every mode that writes runs the read-only tag
   analysis first and refuses a tag it cannot write without sending a write
   command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.
@@ -313,7 +329,7 @@ covered by automated tests against a simulated reader or server only.
   app's flows (read, write, password, reset, Bambu clone and read, scan,
   refusals) pass again.
 - **Command-line interface** (level 1, 2026-12-12): `omnispool-cli` with the
-  read-only commands `version`, `capabilities`, `ports`, `info`, `tag info`,
+  commands that keep the content of a tag, `version`, `capabilities`, `ports`, `info`, `tag info`,
   `tag analyse`, `tag scan`, `ntag details`, `openspool read`, `bambu read`
   and `bambu keys`, text or JSON output, fixed exit codes and a compatibility
   rule like the protocol's ([docs/CLI.md](docs/CLI.md)). The reading flows,

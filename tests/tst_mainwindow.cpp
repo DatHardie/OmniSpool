@@ -18,6 +18,7 @@
 #include "ui/ntagprotectionbox.h"
 #include "ui/openspooltab.h"
 #include "ui/processstatus.h"
+#include "ui/passworddialogs.h"
 #include "ui/readerpanel.h"
 
 #include <QAbstractButton>
@@ -26,6 +27,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCompleter>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -55,6 +57,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+#include <utility>
 #include <QTimer>
 #include <QtEndian>
 #include <QToolButton>
@@ -164,6 +167,8 @@ private slots:
     void tagInfoDiagnostics();
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
+    void newPasswordDialog();
+    void wiringLockedDuringTasks();
     void openSpoolWriteWithSessionPassword();
     void openSpoolWriteWithSavedPassword();
     void openSpoolProtectedTagUsesSavedPassword();
@@ -229,7 +234,8 @@ private:
     void writeHexDumps();
     void reply(const QJsonObject &cmd, QJsonObject answer);
     void answerSelect(const char *uid, const char *type, const char *sak, const char *magic);
-    QJsonObject answerMagicSteps(int *answered);
+    // First the select with cardUid
+    QJsonObject answerMagicSteps(int *answered, QString cardUid = {});
     QJsonObject answerFake(FakeClassic &tag);
     // Answers the tag check before writing
     void answerCheck(FakeClassic &tag);
@@ -281,6 +287,7 @@ private:
     bool answerUpdateBox(const QString &button);
     void makeBambuTag(FakeClassic &tag, bool saveDump);
 
+    QString m_cardUid; // last answerSelect()
     QTemporaryDir m_settingsDir;
     QTemporaryDir m_dataDir;
     QString m_dumpDir;
@@ -318,6 +325,7 @@ void TestMainWindow::initTestCase()
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
     qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
+    qputenv("OMNISPOOL_NO_KEYCHAIN", "1"); // never the real keychain
 }
 
 void TestMainWindow::init()
@@ -539,6 +547,7 @@ void TestMainWindow::answerSelect(const char *uid, const char *type, const char 
 {
     const QJsonObject cmd = sent();
     QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
+    m_cardUid = QLatin1StringView(uid);
     QJsonObject a{{u"status"_s, u"ok"_s}, {u"cmd"_s, u"select"_s}, {u"uid"_s, QLatin1StringView(uid)},
                   {u"atqa"_s, u"0004"_s}, {u"sak"_s, QLatin1StringView(sak)}, {u"type"_s, QLatin1StringView(type)}};
     if (magic)
@@ -547,9 +556,15 @@ void TestMainWindow::answerSelect(const char *uid, const char *type, const char 
 }
 
 // Magic card answers; returns next other command
-QJsonObject TestMainWindow::answerMagicSteps(int *answered)
+QJsonObject TestMainWindow::answerMagicSteps(int *answered, QString cardUid)
 {
+    if (cardUid.isEmpty())
+        cardUid = m_cardUid;
     *answered = 0;
+    const QJsonObject bound = sent();
+    if (bound.value(u"cmd"_s).toString() != u"select"_s)
+        return {};
+    reply(bound, {{u"status"_s, u"ok"_s}, {u"uid"_s, cardUid}});
     for (;;) {
         const QJsonObject cmd = sent();
         const QString name = cmd.value(u"cmd"_s).toString();
@@ -557,8 +572,11 @@ QJsonObject TestMainWindow::answerMagicSteps(int *answered)
             reply(cmd, {{u"status"_s, u"ok"_s}, {u"on"_s, cmd.value(u"on"_s)}});
         } else if (name == u"raw"_s) {
             const bool gtu = cmd.value(u"data"_s).toString().startsWith(u"CF"_s);
-            reply(cmd, {{u"status"_s, u"ok"_s}, {u"data"_s, gtu ? u"9000FD07"_s : u"0A"_s},
-                        {u"bits"_s, gtu ? 0 : 4}});
+            QJsonObject a{{u"status"_s, u"ok"_s}, {u"data"_s, gtu ? u"9000FD07"_s : u"0A"_s},
+                          {u"bits"_s, gtu ? 0 : 4}};
+            if (cmd.value(u"wupa"_s).toBool())
+                a.insert(u"uid"_s, cardUid);
+            reply(cmd, a);
         } else {
             return cmd;
         }
@@ -1404,6 +1422,7 @@ void TestMainWindow::feedNewFirmware(int fw, int proto, const QByteArray &reader
 
 QList<QJsonObject> TestMainWindow::sentLines()
 {
+    QCoreApplication::processEvents(); // a waiting reader setting
     QList<QJsonObject> lines;
     for (const QByteArray &line : m_device->takeWritten().split('\n')) {
         if (!line.trimmed().isEmpty())
@@ -1658,7 +1677,7 @@ void TestMainWindow::clrc663Setting()
     // I2C: 01010xx, the module default 0x2B first
     bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     auto *address = child<QComboBox>(u"i2cAddressCombo"_s);
-    QVERIFY(address->isEnabled());
+    QVERIFY(!address->isEnabled()); // the setting is on its way
     QCOMPARE(address->count(), 4);
     QCOMPARE(address->currentData().toInt(), 0x2B);
     QVERIFY(note->text().contains(u"1 ON, 2 ON for I\u00B2C; address 0x2B"_s));
@@ -1669,6 +1688,7 @@ void TestMainWindow::clrc663Setting()
                    "\"message\":\"No reader chip answers with this setting\"}\n"_s
                        .arg(lines[0].value(u"id"_s).toInt())
                        .toUtf8());
+    QVERIFY(address->isEnabled());
     address->setCurrentIndex(address->findData(0x28));
     lines = sentLines();
     QCOMPARE(lines.size(), 1);
@@ -2116,8 +2136,13 @@ void TestMainWindow::sectorScanOutput()
 {
     QVERIFY(!child<QPushButton>(u"scanButton"_s)->isEnabled()); // needs a reader
     connectLoopback();
+    feedFirmware12();
+    FakeClassic tag(64);
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"scan","id":1})" "\n"));
+    answerCheck(tag); // checked like every command that writes
+    QCOMPARE(tag.writes, 0);
+    const QJsonObject scan = sent();
+    QCOMPARE(scan.value(u"cmd"_s).toString(), u"scan"_s);
     m_device->feed(R"({"status":"scan","uid":"AA","type":"MIFARE_1K","sectors":[)"
                    R"({"s":1,"key":"FFFFFFFFFFFF","slot":"A","read":true,"write":true},)"
                    R"({"s":2,"key":"-","slot":"-","read":false,"write":false}]})" "\n");
@@ -2261,9 +2286,21 @@ void TestMainWindow::bambuCloneVerifyFails()
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}});
     const QJsonObject first = sent();
-    reply(first, {{u"status"_s, u"ok"_s}, {u"data"_s, u""_s}, {u"bits"_s, 0}});
-    QVERIFY(logText().contains(u"Writing the clone failed: Step 1"_s));
+    reply(first, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}, {u"data"_s, u""_s}, {u"bits"_s, 0}});
+    QVERIFY(logText().contains(u"Writing the clone failed: Step 2"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Another card after the check: nothing written
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    const QJsonObject bound = sent();
+    QCOMPARE(bound.value(u"cmd"_s).toString(), u"select"_s);
+    reply(bound, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"11223344"_s}});
+    QVERIFY(logText().contains(
+        u"Tag 11223344 is on the reader instead of tag 3A1C6DAE; nothing written."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -2371,7 +2408,7 @@ void TestMainWindow::bambuCloneUfuidSeals()
     const QString uid = clonedUid();
     reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
     QVERIFY(logText().contains(u"sealing the UFUID card"_s));
-    const QJsonObject check = answerMagicSteps(&steps);
+    const QJsonObject check = answerMagicSteps(&steps, uid);
     QCOMPARE(steps, 7);
     reply(check, {{u"status"_s, u"ok"_s}, {u"uid"_s, uid}, {u"type"_s, u"MIFARE_1K"_s},
                   {u"magic"_s, QJsonArray{u"gen1a"_s}}});
@@ -2386,7 +2423,7 @@ void TestMainWindow::bambuCloneUfuidSeals()
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["uscuid"])");
     const QJsonObject verify2 = answerMagicSteps(&steps);
     reply(verify2, {{u"status"_s, u"bambu"_s}, {u"uid"_s, clonedUid()}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
-    const QJsonObject check2 = answerMagicSteps(&steps);
+    const QJsonObject check2 = answerMagicSteps(&steps, clonedUid());
     reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0A0B0C0D"_s}, {u"type"_s, u"MIFARE_1K"_s},
                    {u"magic"_s, QJsonArray{}}});
     QVERIFY(logText().contains(u"verified and sealed (UID 0A0B0C0D)"_s));
@@ -4435,6 +4472,79 @@ void TestMainWindow::openSpoolWriteBlankTag()
     QVERIFY(!m_window->connection()->isBusy());
 }
 
+// Written down digits give the same key
+void TestMainWindow::newPasswordDialog()
+{
+    NewPasswordDialog dialog({u"Taken"_s}, true);
+    auto *name = dialog.findChild<QLineEdit *>(u"newPasswordName"_s);
+    auto *hex = dialog.findChild<QLineEdit *>(u"newPasswordHex"_s);
+    auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    QCOMPARE(hex->text().size(), 12); // PWD and PACK
+    QVERIFY(!ok->isEnabled()); // no name
+    name->setText(u"Shelf"_s);
+    QVERIFY(ok->isEnabled());
+    QCOMPARE(dialog.password().digits(), hex->text());
+    QVERIFY(dialog.findChild<QLabel *>(u"newPasswordHint"_s)->text().contains(u"write down all digits"_s));
+    const QString before = hex->text();
+    dialog.findChild<QPushButton *>(u"newPasswordRandom"_s)->click();
+    QVERIFY(hex->text() != before);
+    QCOMPARE(dialog.password().digits(), hex->text());
+    const std::pair<const char *, const char *> typed[] = {
+        {"A1B2C3D4E5F6", "A1B2C3D4E5F6"}, {"A1B2C3D4", "A1B2C3D40000"}, {"A1B2C3D", ""}, {"A1B2C3D4E5", ""}};
+    for (const auto &[text, digits] : typed) {
+        hex->setText(QLatin1StringView(text));
+        QCOMPARE(ok->isEnabled(), *digits != '\0');
+        if (*digits)
+            QCOMPARE(dialog.password().digits(), QLatin1StringView(digits));
+    }
+    hex->setText(u"A1B2C3D4"_s);
+    name->setText(u"Taken"_s);
+    QVERIFY(!ok->isEnabled());
+}
+
+// No reader setting between two steps
+void TestMainWindow::wiringLockedDuringTasks()
+{
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    auto *ss = child<QComboBox>(u"pin_SDA / SS"_s);
+    connectLoopback();
+    feedFirmware23(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])");
+    for (const QJsonObject &line : sentLines())
+        reply(line, {{u"status"_s, u"ok"_s}});
+    QVERIFY(bus->isEnabled());
+    QVERIFY(ss->isEnabled());
+    ProcessTracker *tasks = m_window->connection()->processes();
+    const int task = tasks->begin(u"Write tag"_s);
+    QVERIFY(!bus->isEnabled());
+    QVERIFY(!ss->isEnabled());
+    // Changed anyway: waits for the task
+    ss->setCurrentIndex(ss->findData(4));
+    QVERIFY(sentLines().isEmpty());
+    QVERIFY(m_window->connection()->startAction(u"step"_s, u"Step"_s, {{u"cmd"_s, u"select"_s}}));
+    const QList<QJsonObject> step = sentLines();
+    QCOMPARE(step.size(), 1);
+    // The next step starts in actionFinished, after busyChanged
+    bool second = false;
+    const auto next = connect(m_window->connection(), &ReaderConnection::actionFinished, this, [&] {
+        if (!std::exchange(second, true))
+            QVERIFY(m_window->connection()->startAction(u"step"_s, u"Step"_s, {{u"cmd"_s, u"select"_s}}));
+    });
+    reply(step.first(), {{u"status"_s, u"ok"_s}});
+    const QList<QJsonObject> follow = sentLines();
+    disconnect(next);
+    QCOMPARE(follow.size(), 1);
+    QCOMPARE(follow.first().value(u"cmd"_s).toString(), u"select"_s);
+    reply(follow.first(), {{u"status"_s, u"ok"_s}});
+    QVERIFY(sentLines().isEmpty());
+    tasks->end(task);
+    const QList<QJsonObject> after = sentLines();
+    QCOMPARE(after.size(), 1);
+    QCOMPARE(after.first().value(u"cmd"_s).toString(), u"cfgset"_s);
+    QVERIFY(after.first().value(u"value"_s).toString().contains(u"ss=4"_s));
+    reply(after.first(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_reader"_s}});
+    QVERIFY(ss->isEnabled());
+}
+
 void TestMainWindow::openSpoolWriteWithSessionPassword()
 {
     connectLoopback();
@@ -4459,7 +4569,7 @@ void TestMainWindow::openSpoolWriteWithSessionPassword()
     QCOMPARE(p.value(u"auth0").toInt(), 2);
     QVERIFY(!p.contains(u"pwd"_s));
     m_device->feed(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
-    QVERIFY(logText().contains(u"It is not saved: write it down"_s));
+    QVERIFY(logText().contains(u"It is not saved: write down all 12 digits."_s));
     QVERIFY(m_window->passwordStore()->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
 }
 
@@ -4798,8 +4908,8 @@ void TestMainWindow::progressInStatusBar()
     QCOMPARE(status->percent(), -1);
     const int idleHeight = status->sizeHint().height();
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3,)"
-                   R"("cmds":["ping","subscribe","scan"],"events":["progress"]})" "\n");
+    m_device->feed(R"({"status":"ready","device":"D","fw":12,"proto":4,)"
+                   R"("cmds":["ping","subscribe","scan","select","mfcread"],"events":["progress"]})" "\n");
     QCOMPARE(m_device->takeWritten(),
              QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":1})" "\n"));
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
@@ -4807,7 +4917,9 @@ void TestMainWindow::progressInStatusBar()
     QTRY_COMPARE(status->text(), u"Ready"_s);
 
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"scan","id":2})" "\n"));
+    FakeClassic tag(64);
+    answerCheck(tag);
+    const QByteArray id = QByteArray::number(sent().value(u"id"_s).toInt());
     // Busy without known length
     QCOMPARE(status->text(), u"Sector scan"_s);
     QCOMPARE(status->percent(), 0);
@@ -4822,15 +4934,15 @@ void TestMainWindow::progressInStatusBar()
         m_device->feed(QByteArray(bad) + '\n');
         QVERIFY2(status->percent() == 0, bad);
     }
-    m_device->feed(R"({"status":"event","event":"progress","cmd":"scan","id":2,)"
-                   R"("done":3,"total":15})" "\n");
+    m_device->feed(R"({"status":"event","event":"progress","cmd":"scan","id":)" + id
+                   + R"(,"done":3,"total":15})" "\n");
     QVERIFY(m_window->connection()->isBusy());
     QCOMPARE(status->text(), u"Sector scan"_s);
     QCOMPARE(status->percent(), 20);
     // Same height with the bar shown
     QCOMPARE(status->sizeHint().height(), idleHeight);
-    m_device->feed(R"({"status":"scan","cmd":"scan","id":2,"uid":"AA","type":"MIFARE_1K",)"
-                   R"("sectors":[]})" "\n");
+    m_device->feed(R"({"status":"scan","cmd":"scan","id":)" + id
+                   + R"(,"uid":"AA","type":"MIFARE_1K","sectors":[]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
     QTRY_COMPARE(status->text(), u"Ready"_s);
     QCOMPARE(status->percent(), -1);

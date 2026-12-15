@@ -60,6 +60,11 @@ private slots:
     void generate();
     void addFetchRemove();
     void addRejects();
+    void fromHex_data();
+    void fromHex();
+    void addKeepsUnknownEntry();
+    void addNeedsReadableStore();
+    void pendingPassword();
     void uidMapping();
     void uniqueName_data();
     void uniqueName();
@@ -208,6 +213,112 @@ void TestPasswordStore::addRejects()
     QVERIFY(!dup.ok);
     QVERIFY(dup.error.contains(u"already exists"_s));
     QCOMPARE(fetch(store, u"x"_s).password.pwd, QByteArray::fromHex("11223344"));
+}
+
+void TestPasswordStore::fromHex_data()
+{
+    QTest::addColumn<QString>("digits");
+    QTest::addColumn<QString>("secret"); // empty: invalid
+    QTest::newRow("12 digits") << u"a1B2c3D4e5F6"_s << u"A1B2C3D4E5F6"_s;
+    QTest::newRow("8 digits: fixed PACK") << u"A1B2C3D4"_s << u"A1B2C3D40000"_s;
+    QTest::newRow("empty") << QString() << QString();
+    QTest::newRow("7 digits") << u"A1B2C3D"_s << QString();
+    QTest::newRow("10 digits") << u"A1B2C3D4E5"_s << QString();
+    QTest::newRow("13 digits") << u"A1B2C3D4E5F60"_s << QString();
+    QTest::newRow("no hex") << u"A1B2C3D4E5FG"_s << QString();
+    QTest::newRow("line break") << u"A1B2C3D4\n"_s << QString();
+}
+
+// Written down digits give the same key
+void TestPasswordStore::fromHex()
+{
+    QFETCH(QString, digits);
+    QFETCH(QString, secret);
+    const NtagPassword pw = NtagPassword::fromHex(u"x"_s, digits);
+    QCOMPARE(pw.isValid(), !secret.isEmpty());
+    if (secret.isEmpty())
+        return;
+    QCOMPARE(pw.digits(), secret);
+    const NtagPassword again = NtagPassword::fromHex(u"y"_s, digits);
+    QCOMPARE(again.pwd + again.pack, pw.pwd + pw.pack);
+    const NtagPassword random = NtagPassword::generate(u"z"_s);
+    QCOMPARE(NtagPassword::fromHex(u"z"_s, random.digits()).pack, random.pack);
+}
+
+// Settings lost, system store kept
+void TestPasswordStore::addKeepsUnknownEntry()
+{
+    auto backend = std::make_unique<AsyncPersistentBackend>();
+    AsyncPersistentBackend *raw = backend.get();
+    const QByteArray old = QByteArray::fromHex("010203040506");
+    raw->MemorySecretBackend::write(u"ntag-password/Shelf"_s, old, [](bool, const QByteArray &, const QString &) {});
+    PasswordStore store(std::move(backend));
+    QVERIFY(!store.contains(u"Shelf"_s));
+    Result r;
+    const auto done = [&r](bool ok, const QString &error) { r = {true, ok, error, {}, -1, -1}; };
+    store.add(NtagPassword::fromHex(u"Shelf"_s, u"A1B2C3D4E5F6"_s), done);
+    QTRY_VERIFY(r.finished);
+    QVERIFY(!r.ok);
+    QVERIFY2(r.error.contains(u"already holds another password named \"Shelf\""_s), qPrintable(r.error));
+    QVERIFY(!store.contains(u"Shelf"_s));
+    QByteArray kept;
+    raw->MemorySecretBackend::read(u"ntag-password/Shelf"_s,
+                                   [&kept](bool, const QByteArray &data, const QString &) { kept = data; });
+    QCOMPARE(kept, old);
+    // The same password again: known from now on
+    r = {};
+    store.add(NtagPassword::fromHex(u"Shelf"_s, u"010203040506"_s), done);
+    QTRY_VERIFY(r.finished);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QVERIFY(store.contains(u"Shelf"_s));
+}
+
+class UnreadableBackend : public MemorySecretBackend
+{
+public:
+    bool isPersistent() const override { return true; }
+    void read(const QString &, Done done) override { done(false, {}, u"access denied"_s); }
+    void write(const QString &, const QByteArray &, Done done) override
+    {
+        ++writes;
+        done(true, {}, {});
+    }
+    int writes = 0;
+};
+
+void TestPasswordStore::addNeedsReadableStore()
+{
+    auto backend = std::make_unique<UnreadableBackend>();
+    const UnreadableBackend *raw = backend.get();
+    PasswordStore store(std::move(backend));
+    Result r;
+    store.add(NtagPassword::fromHex(u"Shelf"_s, u"A1B2C3D4E5F6"_s),
+              [&r](bool ok, const QString &error) { r = {true, ok, error, {}, -1, -1}; });
+    QVERIFY(r.finished);
+    QVERIFY(!r.ok);
+    QVERIFY(r.error.contains(u"access denied"_s));
+    QCOMPARE(raw->writes, 0); // might replace an entry
+}
+
+void TestPasswordStore::pendingPassword()
+{
+    PasswordStore store(std::make_unique<MemorySecretBackend>());
+    for (const QString &name : {u"Old"_s, u"New"_s})
+        store.add(NtagPassword::generate(name), [](bool ok, const QString &) { QVERIFY(ok); });
+    const QString uid = u"3a1c6dae"_s;
+    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
+    store.setPasswordForUid(uid, u"Old"_s);
+    store.setPendingPasswordForUid(uid, u"New"_s);
+    QCOMPARE(store.passwordForUid(u"3A1C6DAE"_s), u"Old"_s); // both stay known
+    QCOMPARE(store.pendingPasswordForUid(u"3A1C6DAE"_s), u"New"_s);
+    store.setPasswordForUid(uid, u"New"_s); // the write succeeded
+    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
+    store.setPendingPasswordForUid(uid, u"Old"_s);
+    store.clearUid(uid);
+    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
+    store.setPendingPasswordForUid(uid, u"Old"_s);
+    store.remove(u"Old"_s, [](bool ok, const QString &) { QVERIFY(ok); });
+    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
 }
 
 void TestPasswordStore::uidMapping()

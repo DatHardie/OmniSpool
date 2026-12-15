@@ -6,8 +6,9 @@
 
 class ReaderAction;
 class ReaderConnection;
+class WriteGate;
 
-// Sector scan; protocol 8 tries Bambu keys first
+// Sector scan: writes each first block back unchanged
 class SectorScan : public QObject
 {
     Q_OBJECT
@@ -22,7 +23,7 @@ public:
     };
 
     explicit SectorScan(ReaderConnection *connection, QObject *parent = nullptr);
-    // false: not started, the connection logged why
+    // false: not started, the gate logged why
     bool start();
     bool isRunning() const { return m_running; }
     const Result &result() const { return m_result; }
@@ -33,13 +34,13 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    void onSelected(const QJsonObject &response);
+    void onCleared();
     void onScanned(const QJsonObject &response);
     bool sendScan(const QString &keys);
     void fail(const QJsonObject &response);
 
     ReaderConnection *m_connection;
-    ReaderAction *m_select;
+    WriteGate *m_gate;
     ReaderAction *m_scan;
     Result m_result;
     bool m_running = false;

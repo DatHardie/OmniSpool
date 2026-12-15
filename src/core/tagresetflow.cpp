@@ -1,7 +1,7 @@
 #include "tagresetflow.h"
-#include "writegate.h"
 
-#include "taganalyzer.h"
+#include "writecheck.h"
+#include "writegate.h"
 
 #include <QPointer>
 
@@ -10,11 +10,17 @@ using namespace Qt::StringLiterals;
 TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *passwords, Asker *asker,
                            QObject *parent)
     : QObject(parent)
-    , m_analyzer(new TagAnalyzer(connection, passwords, this))
+    , m_gate(new WriteGate(connection, passwords, this))
     , m_job(new TagResetJob(connection, this))
     , m_asker(asker)
 {
-    connect(m_analyzer, &TagAnalyzer::finished, this, &TagResetFlow::onAnalysed);
+    connect(m_gate, &WriteGate::logMessage, this, [this](const QString &text) { m_gateText = text; });
+    connect(m_gate, &WriteGate::refused, this, [this] {
+        // check() left its own code and text
+        if (m_running)
+            fail(m_result.code.isEmpty() ? m_gate->code() : m_result.code,
+                 m_result.message.isEmpty() ? m_gateText : m_result.message);
+    });
     connect(m_job, &TagResetJob::finished, this, &TagResetFlow::onReset);
 }
 
@@ -22,37 +28,46 @@ bool TagResetFlow::start(const QString &expectedUid, QString *error)
 {
     if (m_running)
         return false;
-    if (!m_analyzer->start(error))
-        return false;
     m_result = Result();
+    m_gateText.clear();
+    if (!m_gate->start(tr("Reset"), [this](const taganalysis::Report &r) { return check(r); },
+                       [this] { onCleared(); })) {
+        *error = m_gateText;
+        return false;
+    }
     m_expected = expectedUid;
     m_running = true;
     return true;
 }
 
-void TagResetFlow::onAnalysed(bool ok, const QString &error)
+// Reasons against it, each with code and text
+QStringList TagResetFlow::check(const taganalysis::Report &report)
+{
+    m_result.report = report;
+    m_result.plan = tagreset::plan(report);
+    emit analysed(m_result.report, m_result.plan);
+    const QString uid = report.identity.uid;
+    if (!m_expected.isEmpty() && uid.compare(m_expected, Qt::CaseInsensitive) != 0) {
+        m_result.code = u"tag_mismatch"_s;
+        //: %1 = UID on the reader, %2 = UID of the hint
+        m_result.message = tr("Tag %1 is on the reader, but the hint was for tag %2; nothing "
+                              "was reset.")
+                               .arg(uid, m_expected);
+        return {m_result.message};
+    }
+    const QStringList blockers = writecheck::reset(report);
+    if (!blockers.isEmpty()) {
+        m_result.code = u"not_possible"_s;
+        m_result.message = tr("Reset not possible: %1").arg(blockers.join(u' '));
+    }
+    return blockers;
+}
+
+void TagResetFlow::onCleared()
 {
     if (!m_running)
         return;
-    if (!ok) {
-        fail(u"failed"_s, error);
-        return;
-    }
-    m_result.report = m_analyzer->report();
-    m_result.plan = tagreset::plan(m_result.report);
-    emit analysed(m_result.report, m_result.plan);
     const QString uid = m_result.report.identity.uid;
-    if (!m_expected.isEmpty() && uid != m_expected) {
-        //: %1 = UID on the reader, %2 = UID of the hint
-        fail(u"tag_mismatch"_s, tr("Tag %1 is on the reader, but the hint was for tag %2; nothing "
-                                   "was reset.")
-                                    .arg(uid, m_expected));
-        return;
-    }
-    if (!m_result.plan.possible()) {
-        fail(u"not_possible"_s, tr("Reset not possible: %1").arg(m_result.plan.blockers.join(u' ')));
-        return;
-    }
     QPointer<TagResetFlow> self(this);
     m_asker->ask(question(), [self, uid](bool yes) {
         if (!self)

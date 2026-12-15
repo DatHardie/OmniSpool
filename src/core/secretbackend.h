@@ -20,6 +20,9 @@ public:
     virtual void write(const QString &key, const QByteArray &data, Done done) = 0;
     virtual void remove(const QString &key, Done done) = 0;
 
+    // Error text of read() for a missing entry
+    static QString notFoundText();
+
     // QtKeychain, falls vorhanden; OMNISPOOL_NO_KEYCHAIN=1 erzwingt Arbeitsspeicher
     static std::unique_ptr<SecretBackend> createSystemBackend();
 };

@@ -59,6 +59,7 @@ private:
     void onConnectionChanged(bool open);
     void onMessage(const QJsonObject &message);
     void updateControls();
+    bool isTaskRunning() const;
     void flashFirmware();
     void onReaderReady(const QJsonObject &message);
     void checkForUpdate(const QJsonObject &message);

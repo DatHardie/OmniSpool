@@ -29,6 +29,8 @@ public:
     bool start(const QString &mode, Check check, std::function<void()> cleared);
     bool isRunning() const;
     const taganalysis::Report &report() const;
+    // After refused(): "refused", or why the analysis failed
+    const QString &code() const { return m_code; }
     // Shown when writing starts
     static QString keepTagHint();
     // False and a log line if another tag lies there
@@ -46,6 +48,7 @@ private:
     ReaderConnection *m_connection;
     TagAnalyzer *m_analyzer;
     QString m_mode;
+    QString m_code;
     Check m_check;
     std::function<void()> m_cleared;
 };

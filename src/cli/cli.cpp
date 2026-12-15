@@ -431,7 +431,7 @@ int Runner::run(const QStringList &arguments)
         {u"weight"_s, tr("Weight in g.")},
         {u"diameter"_s, tr("Diameter in mm.")},
         {u"note"_s, tr("Note.")},
-        {u"protect"_s, tr("none, password or lock.")},
+        {u"protect"_s, tr("keep (default), none, password or lock.")},
         {u"password"_s, tr("Name of a saved password.")},
         {u"variant"_s, tr("Bambu filament/color as listed in the app.")},
         {u"dump"_s, tr("UID of the Bambu dump to clone.")},
@@ -733,7 +733,9 @@ Outcome Runner::tagAnalyse()
     if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SELECT)))
         return notSupported(tr("The reader firmware cannot identify tags yet; "
                                "firmware 12 and newer can."));
-    TagAnalyzer analyzer(&m_conn, nullptr);
+    // Same keys as the reset
+    PasswordStore store(systemSecrets());
+    TagAnalyzer analyzer(&m_conn, &store);
     bool done = false;
     bool ok = false;
     QString error;
@@ -958,14 +960,11 @@ bool Runner::readPassword(PasswordStore &store, NtagPassword *session, QString *
 {
     name->clear();
     if (m_values.contains(u"password-stdin"_s)) {
-        static const QRegularExpression hex12(u"^[0-9A-Fa-f]{12}$"_s);
-        const QString text = m_in->readLine().trimmed();
-        if (!hex12.match(text).hasMatch()) {
-            *error = tr("--password-stdin expects 12 hex digits (PWD and PACK).");
+        *session = NtagPassword::fromHex(u"stdin"_s, m_in->readLine().trimmed());
+        if (!session->isValid()) {
+            *error = tr("--password-stdin expects 12 hex digits (PWD and PACK), or 8 with PACK 0000.");
             return false;
         }
-        const QByteArray bytes = QByteArray::fromHex(text.toLatin1());
-        *session = {u"stdin"_s, bytes.left(4), bytes.mid(4, 2)};
         *name = session->name;
         return true;
     }
@@ -991,19 +990,18 @@ Outcome Runner::openSpoolWrite()
     if (m_values.value(u"data"_s) == u"-"_s && m_values.contains(u"password-stdin"_s))
         return failure(Usage, u"invalid_argument"_s,
                        tr("--data - and --password-stdin cannot both read stdin."));
-    const QString protect = m_values.value(u"protect"_s, u"none"_s);
-    static const QStringList modes{u"none"_s, u"password"_s, u"lock"_s};
+    const QString protect = m_values.value(u"protect"_s, u"keep"_s);
+    static const QStringList modes{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
     if (!modes.contains(protect))
-        return failure(Usage, u"invalid_argument"_s, tr("--protect must be none, password or lock."));
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("--protect must be keep, none, password or lock."));
     PasswordStore store(systemSecrets());
     NtagPassword session;
     OpenSpoolWrite::Request request;
     if (!readPassword(store, &session, &request.passwordName, &error))
         return failure(Usage, u"invalid_argument"_s, error);
     request.message = openspool::toNdefMessage(data);
-    request.protection = protect == u"lock"_s       ? OpenSpoolWrite::Protection::Lock
-                         : protect == u"password"_s ? OpenSpoolWrite::Protection::Password
-                                                    : OpenSpoolWrite::Protection::None;
+    request.protection = OpenSpoolWrite::Protection(modes.indexOf(protect)); // same order
     if (request.protection == OpenSpoolWrite::Protection::Password && request.passwordName.isEmpty())
         return failure(Usage, u"invalid_argument"_s,
                        tr("--protect password needs --password or --password-stdin."));
@@ -1037,7 +1035,7 @@ Outcome Runner::openSpoolWrite()
         return declined(asker, r.code, r.message);
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
-                {u"protection"_s, protect},
+                {u"protection"_s, modes.at(int(r.protection))},
                 {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
     o.lines << r.message;
     return o;
@@ -1557,17 +1555,11 @@ Outcome Runner::passwordsAdd()
         return failure(Usage, u"invalid_argument"_s, tr("This name is already used."));
     NtagPassword pw = NtagPassword::generate(name);
     if (!m_values.contains(u"generate"_s)) {
-        // PWD alone: random PACK, like the app
-        static const QRegularExpression hex(u"^([0-9A-Fa-f]{8}|[0-9A-Fa-f]{12})$"_s);
-        const QString text = m_in->readLine().trimmed();
-        if (!hex.match(text).hasMatch())
+        pw = NtagPassword::fromHex(name, m_in->readLine().trimmed());
+        if (!pw.isValid())
             return failure(Usage, u"invalid_argument"_s,
-                           tr("Expected on stdin: 8 hex digits (PWD) or 12 (PWD and PACK); "
-                              "or use --generate."));
-        const QByteArray bytes = QByteArray::fromHex(text.toLatin1());
-        pw.pwd = bytes.left(4);
-        if (bytes.size() == 6)
-            pw.pack = bytes.mid(4, 2);
+                           tr("Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK "
+                              "0000; or use --generate."));
     }
     if (!store.isPersistent())
         return failure(Failed, u"no_keychain"_s,

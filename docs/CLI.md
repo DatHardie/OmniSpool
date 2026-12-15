@@ -4,9 +4,9 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 8: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 9: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
-(the read-only commands) was tested on Linux x86_64 with the NodeMCU
+(the commands that keep the content of a tag) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
 including errors (no Bambu tag, no NTAG, wrong port); NTAG tags only
 simulated. Level 2 tested the same way (2026-12-12): OpenSpool write, read
@@ -48,7 +48,11 @@ Level 8 adds the toolhead boards (`stm32g0b1_fysetc_h36_v13`,
 `rp2040_mellow_sht36_v3`, `rp2040_ldo_nitehawk_sb_v1`,
 `rp2040_btt_sb2209_usb`, `rp2040_mks_thr`); where several boards share chip
 and USB ID, `missing_argument` names them and `--mcu` chooses. Not tested
-on hardware.
+on hardware. Level 9: `openspool write` keeps the protection unless
+`--protect` says otherwise, `tag analyse` uses the saved password, new code
+`lock_incomplete`; tested with firmware 30 and one Gen 2/CUID tag
+(2026-12-15) with passwords from stdin, saved passwords and
+`lock_incomplete` only simulated.
 Windows and macOS **not tested**.
 
 ## Usage
@@ -69,9 +73,9 @@ omnispool-cli --json passwords export backup.json --passphrase-stdin
 | `--confirm <id>` | Answer yes to this question; repeatable (see [Questions](#questions)) |
 | `--data <file\|->` | `openspool write`: OpenSpool data as JSON, `-` for stdin; the keys of `openspool read`, also its whole `--json` output |
 | `--type`, `--brand`, `--color`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`, `--diameter`, `--note` | `openspool write`: the fields; they win over `--data` |
-| `--protect none\|password\|lock` | `openspool write`: protection after writing (default `none`) |
+| `--protect keep\|none\|password\|lock` | `openspool write`: protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password |
 | `--password <name>` | A password saved in the system keychain (by the app) |
-| `--password-stdin` | Read a password (12 hex digits: PWD and PACK) from stdin, for this call only |
+| `--password-stdin` | Read a password (12 hex digits: PWD and PACK, or 8 with PACK `0000`) from stdin, for this call only |
 | `--material`, `--variant` | `bambu clone`: random dump of this filament, as in the app |
 | `--dump <uid>` | `bambu clone`: this dump |
 | `--uid <hex>` | `bambu keys`: the UID; `tag reset`: reset only if this tag lies on the reader |
@@ -100,10 +104,10 @@ command does not use are ignored.
 | `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
 | `info` | yes | `reader`: `device`, `firmware`, `protocol`, `mcu`, `max_line`, `commands`, `readers` (`chip`, `version`, `rf`, `raw`, `bus`), `encodings`, `events`, `options`; `update` (known chips only): `mcu_id`, `shipped_firmware`, `available` |
 | `tag info` | firmware 12+ | `uid`, `type`, `atqa`, `sak`, `chip`, `magic`, `magic_checked`, `modes`: `mode`, `possible`, `note` |
-| `tag analyse` | firmware 12+ | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b`, `access`), `sectors_open`, `block0_writable`; NTAG: `ntag`; magic MIFARE Classic tag whose block 0 claims another type (level 4, firmware 21): `type_mismatch` (`sak`, `atqa`) |
-| `tag scan` | yes | `uid`, `type`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `writable` (firmware 20: tries the Bambu keys derived from the UID first) |
+| `tag analyse` | firmware 12+ (uses the saved password linked to the UID, as `tag reset`) | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b` (`null`: a saved password, never printed), `access`), `sectors_open`, `block0_writable`; NTAG: `ntag`; magic MIFARE Classic tag whose block 0 claims another type (level 4, firmware 21): `type_mismatch` (`sak`, `atqa`) |
+| `tag scan` | yes | `uid`, `type`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `writable` (firmware 20: tries the Bambu keys derived from the UID first). Tests writing by writing the first block of each sector back unchanged; checked before like every write |
 | `ntag details` | yes | `uid`, `type`, `pages`, `cc`, `lock`, `auth0`, `access`, `formatted`, `password_protected`, `read_only`, `ndef_capacity`, `ndef`: `found`, `valid`, `size`, `records`; `data` |
-| `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, if set `color_name`, `material`, `weight`, `diameter`, `note` |
+| `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, if set `color_name`, `material`, `weight`, `diameter`, `note` |
 | `bambu read` | yes | `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64); `stored` (`not_saved`, `saved`, `already_stored`, `differs`, `save_failed`); `path` |
 | `bambu keys` | no | `uid`, `keys_a` (16) |
 | `openspool write` | yes | `tag`, `protection`, `warnings` |
@@ -131,8 +135,7 @@ type and material or of colour and colour code as warnings (stderr and
 `warnings`); they do not stop it. Passwords are never taken from the
 command line, where other users and the shell history would see them.
 
-`tag analyse` does not use stored tag passwords yet. `bambu read` saves a
-new dump to the own scans like the app.
+`bambu read` saves a new dump to the own scans like the app.
 
 The Spoolman commands use the server and user the app saved and the
 password from the keychain, like the app; `spoolman find` without a link
@@ -140,8 +143,8 @@ still ends with exit code 0 (`spool` and `filament` `null`). `firmware
 flash` closes the reader, writes the firmware, opens the port again and
 compares the reported version (code `version_mismatch` if it differs; no
 check for an own file). `passwords` never prints a password or PACK;
-`passwords add` reads 8 hex digits (PWD; the PACK is random, as in the app)
-or 12 (PWD and PACK) from stdin, `passwords export` never overwrites a file.
+`passwords add` reads 12 hex digits (PWD and PACK) or 8 (PWD; the PACK is
+then `0000`, as in the app) from stdin, `passwords export` never overwrites a file.
 `raw` sends the JSON as given, without any check of OmniSpool.
 
 ## JSON and exit codes
@@ -167,7 +170,8 @@ or 12 (PWD and PACK) from stdin, `passwords export` never overwrites a file.
   e.g. `no_tag`, `wrong_tag`, `read_failed`), `no_data`, `invalid_data`,
   `unexpected_reply`, `tag_changed`, `password`, `password_needed`,
   `write_failed`, `verify_failed`, `seal_failed`, `seal_unconfirmed`,
-  `reset_failed`, `failed`.
+  `reset_failed`, `lock_incomplete` (data written, permanent lock stopped half
+  way), `failed`.
 
 | Exit code | Meaning |
 |-----------|---------|

@@ -771,10 +771,12 @@ permanent lock, reading with ESPHome.
 |--------|----------------|--------------------------|------------|
 | None | Tag stays writable. Removes an existing password (the password is needed for that). | Key B `FFFFFFFFFFFF`, access bytes `7F 07 88` (as AN1304 and ESPHome) | – |
 | Password | 4-byte NTAG password (`PWD_AUTH`). Reading stays open, writing needs the password. | The password's 4 bytes plus its 2-byte PACK become key B; access bytes `78 77 88` allow writing only with key B. Reading with key A stays open. | yes |
-| Lock permanently | Sets the lock bits. The tag can never be written again. OmniSpool asks for confirmation. | Access bytes `07 8F 0F` (AN1304 read-only): no key can write again. OmniSpool asks for confirmation. | **no** |
+| Lock permanently | Sets the lock bits. The tag can never be written again. OmniSpool asks for confirmation. | Access bytes `07 8F 0F` (AN1304 read-only): no key can write again. Data and directory are written and checked first, then the sectors are locked; if locking stops half way, the tag stays readable. OmniSpool asks for confirmation. | **no** |
 
-Passwords have a name and are generated randomly or entered as 8 hex
-characters. With **Remember**, a password is stored in the system keychain
+Passwords have a name and are generated randomly or entered as 12 hex
+characters: 8 for the password, 4 for the PACK. MIFARE Classic needs all 12;
+with only 8 entered the PACK is `0000`. Write down all digits of a password
+you do not save. With **Remember**, a password is stored in the system keychain
 (Secret Service/KWallet, Windows Credential Manager, macOS Keychain) and the
 tag's UID is linked to it, so the next write to that tag picks it
 automatically. Without it, the password is kept only until OmniSpool is

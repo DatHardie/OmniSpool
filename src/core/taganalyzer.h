@@ -5,6 +5,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QStringList>
 
 class PasswordStore;
 class ReaderConnection;
@@ -25,6 +26,8 @@ public:
     bool isRunning() const { return m_state != State::Idle; }
     const taganalysis::Report &report() const { return m_report; }
     const tagkeys::Keys &keys() const { return m_keys; }
+    // After finished(false): reader code, no_answer or failed
+    const QString &errorCode() const { return m_errorCode; }
 
 signals:
     void finished(bool ok, const QString &error);
@@ -38,6 +41,7 @@ private:
     bool send(State state, QJsonObject command);
     QString stepText(State state) const;
     void onSelected(const QJsonObject &response);
+    void fetchPasswords(QStringList names);
     void startMemory();
     void readSector();
     void readTrailer();
@@ -55,6 +59,8 @@ private:
     ReaderConnection *m_connection;
     int m_process = 0; // status bar token
     QString m_processName;
+    QString m_replyCode;
+    QString m_errorCode;
     PasswordStore *m_passwords;
     State m_state = State::Idle;
     taganalysis::Report m_report;

@@ -4,6 +4,7 @@
 #include "frontend.h"
 #include "ntag.h"
 #include "passwordstore.h"
+#include "tagprotection.h"
 #include "tagidentity.h"
 
 #include <QMap>
@@ -22,19 +23,20 @@ class OpenSpoolWrite : public QObject
     Q_OBJECT
 
 public:
-    enum class Protection { None, Password, Lock };
+    using Protection = TagProtection;
     // Password by name; default: the store
     using Fetch = std::function<void(const QString &name, PasswordStore::Fetched done)>;
     struct Request
     {
         QByteArray message; // NDEF message, not for removeOnly
-        Protection protection = Protection::None;
+        Protection protection = Protection::Keep;
         QString passwordName; // new password; also tried as the current one
         bool removeOnly = false;
     };
     struct Result
     {
         tagid::Identity identity;
+        Protection protection = Protection::None; // on success: as left behind
         QString code;    // empty on success
         QString message; // last text, for the CLI
     };

@@ -35,6 +35,7 @@ bool WriteGate::start(const QString &mode, Check check, std::function<void()> cl
         return false;
     }
     m_mode = mode;
+    m_code.clear();
     m_check = std::move(check);
     m_cleared = std::move(cleared);
     //: %1 = mode, e.g. OpenSpool
@@ -73,6 +74,7 @@ void WriteGate::onFinished(bool ok, const QString &error)
     if (!ok) {
         //: %1 = mode, %2 = reason
         const QString text = tr("%1: tag check failed, nothing written: %2").arg(m_mode, error);
+        m_code = m_analyzer->errorCode();
         emit logMessage(text);
         emit refused(text);
         return;
@@ -81,6 +83,7 @@ void WriteGate::onFinished(bool ok, const QString &error)
     const QStringList reasons = m_check(report);
     if (!reasons.isEmpty()) {
         //: %1 = mode, %2 = reasons
+        m_code = QStringLiteral("refused");
         const QString text = tr("%1 cannot write this tag, nothing written: %2")
                                  .arg(m_mode, reasons.join(u' '));
         emit logMessage(text);

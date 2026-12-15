@@ -22,6 +22,9 @@ QList<CommandSequence::Step> cuidWrite(const QByteArray &blocks, const QString &
 QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks,
                                       const QByteArray &password = QByteArray(4, '\0'),
                                       int firstBlock = 0);
+// Same tag as checked: select and every wupa
+QList<CommandSequence::Step> boundTo(const QString &uid, QList<CommandSequence::Step> steps,
+                                     const QString &newUid = {});
 
 } // namespace magicclone
 

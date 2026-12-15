@@ -284,7 +284,11 @@ QJsonObject analysisJson(const taganalysis::Report &report)
         sectors.append(QJsonObject{{u"sector"_s, s.index},
                                    {u"kind"_s, kindKey(s.kind)},
                                    {u"key_a"_s, hex(s.keyA.key)},
-                                   {u"key_b"_s, hex(s.keyB.key)},
+                                   // null: a saved password, never printed
+                                   {u"key_b"_s, s.keyB.source == tagkeys::Source::Password
+                                                        && !s.keyB.isEmpty()
+                                                    ? QJsonValue(QJsonValue::Null)
+                                                    : QJsonValue(hex(s.keyB.key))},
                                    {u"access"_s, hex(s.access)}});
     }
     const tagreset::Plan plan = tagreset::plan(report);

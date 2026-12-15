@@ -9,8 +9,8 @@
 
 class PasswordStore;
 class ReaderConnection;
-class TagAnalyzer;
 class TagResetJob;
+class WriteGate;
 
 // Analysis, reset plan, question, reset
 class TagResetFlow : public QObject
@@ -41,15 +41,17 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    void onAnalysed(bool ok, const QString &error);
+    QStringList check(const taganalysis::Report &report);
+    void onCleared();
     void onReset(bool ok, const QString &error);
     Question question() const;
     void fail(const QString &code, const QString &message);
 
-    TagAnalyzer *m_analyzer;
+    WriteGate *m_gate;
     TagResetJob *m_job;
     Asker *m_asker;
     QString m_expected;
+    QString m_gateText; // last line of the gate
     Result m_result;
     bool m_running = false;
 };

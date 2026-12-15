@@ -25,7 +25,6 @@ private:
     void validate();
 
     QStringList m_taken;
-    QByteArray m_pack;
     QLineEdit *m_name;
     QLineEdit *m_hex;
     QCheckBox *m_remember;

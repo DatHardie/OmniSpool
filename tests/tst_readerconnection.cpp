@@ -32,6 +32,7 @@ private slots:
     void timeoutReleasesBusyState();
     void unknownLineIsLogged();
     void rawLineDoesNotStartAction();
+    void rawLineWaitsForRunningTasks();
     void closeWhileBusy();
     void greetingPingsWithoutReady();
     void greetingSkippedAfterReady();
@@ -294,6 +295,26 @@ void TestReaderConnection::unknownLineIsLogged()
     m_device->feed("garbage\n\n");
     QCOMPARE(lines.count(), 1);
     QVERIFY(logContains(u"Reader sent an unknown line: garbage"_s));
+}
+
+// No raw line between two steps
+void TestReaderConnection::rawLineWaitsForRunningTasks()
+{
+    m_conn->attachDevice(m_device);
+    QVERIFY(m_conn->startAction(u"x"_s, u"Write tag"_s, {{u"cmd"_s, u"mfcwrite"_s}}));
+    m_device->takeWritten();
+    QVERIFY(!m_conn->sendRaw(R"({"cmd":"ping"})"));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(logContains(u"Another action is still running (Write tag)."_s));
+    m_device->feed(R"({"status":"ok","id":1})" "\n");
+    QVERIFY(!m_conn->isBusy());
+    const int process = m_conn->processes()->begin(u"Reset tag"_s); // between steps
+    QVERIFY(!m_conn->sendRaw(R"({"cmd":"ping"})"));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(logContains(u"Another action is still running (Reset tag)."_s));
+    m_conn->processes()->end(process);
+    QVERIFY(m_conn->sendRaw(R"({"cmd":"ping"})"));
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping"})" "\n"));
 }
 
 void TestReaderConnection::rawLineDoesNotStartAction()

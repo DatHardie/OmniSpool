@@ -21,25 +21,22 @@ NewPasswordDialog::NewPasswordDialog(const QStringList &takenNames, bool storeAv
     , m_taken(takenNames)
 {
     setWindowTitle(tr("New NTAG password"));
-    const NtagPassword random = NtagPassword::generate(QString());
-    m_pack = random.pack;
-
     auto *root = new QVBoxLayout(this);
     auto *form = new QFormLayout;
     m_name = new QLineEdit(this);
     m_name->setObjectName(u"newPasswordName"_s);
     m_name->setPlaceholderText(tr("e.g. Workshop"));
-    m_hex = new QLineEdit(QString::fromLatin1(random.pwd.toHex().toUpper()), this);
+    m_hex = new QLineEdit(NtagPassword::generate(QString()).digits(), this);
     m_hex->setObjectName(u"newPasswordHex"_s);
     m_hex->setValidator(
-        new QRegularExpressionValidator(QRegularExpression(u"[0-9A-Fa-f]{0,8}"_s), m_hex));
+        new QRegularExpressionValidator(QRegularExpression(u"[0-9A-Fa-f]{0,12}"_s), m_hex));
     auto *generate = new QPushButton(tr("Random"), this);
     generate->setObjectName(u"newPasswordRandom"_s);
     auto *hexRow = new QHBoxLayout;
     hexRow->addWidget(m_hex, 1);
     hexRow->addWidget(generate);
     form->addRow(tr("Name:"), m_name);
-    form->addRow(tr("Password (8 hex digits):"), hexRow);
+    form->addRow(tr("Password (12 hex digits):"), hexRow);
     root->addLayout(form);
 
     m_remember = new QCheckBox(tr("Remember in the system password store"), this);
@@ -59,9 +56,7 @@ NewPasswordDialog::NewPasswordDialog(const QStringList &takenNames, bool storeAv
     root->addWidget(buttons);
 
     connect(generate, &QPushButton::clicked, this, [this] {
-        const NtagPassword pw = NtagPassword::generate(QString());
-        m_hex->setText(QString::fromLatin1(pw.pwd.toHex().toUpper()));
-        m_pack = pw.pack;
+        m_hex->setText(NtagPassword::generate(QString()).digits());
     });
     connect(m_name, &QLineEdit::textChanged, this, &NewPasswordDialog::validate);
     connect(m_hex, &QLineEdit::textChanged, this, &NewPasswordDialog::validate);
@@ -73,7 +68,7 @@ NewPasswordDialog::NewPasswordDialog(const QStringList &takenNames, bool storeAv
 
 NtagPassword NewPasswordDialog::password() const
 {
-    return {m_name->text().trimmed(), QByteArray::fromHex(m_hex->text().toLatin1()), m_pack};
+    return NtagPassword::fromHex(m_name->text().trimmed(), m_hex->text());
 }
 
 bool NewPasswordDialog::remember() const
@@ -89,15 +84,15 @@ void NewPasswordDialog::validate()
         problem = tr("Enter a name.");
     else if (m_taken.contains(name))
         problem = tr("This name is already used.");
-    else if (m_hex->text().size() != 8)
-        problem = tr("The password needs exactly 8 hex digits (4 bytes).");
+    else if (m_hex->text().size() != 8 && m_hex->text().size() != 12)
+        problem = tr("The password needs 12 hex digits; with 8 the last four count as 0000.");
     m_ok->setEnabled(problem.isEmpty());
     if (!problem.isEmpty())
         m_hint->setText(problem);
     else if (remember())
         m_hint->setText(tr("The password is stored in the system password store."));
     else
-        m_hint->setText(tr("Not remembered: write the password down. Without it a protected "
+        m_hint->setText(tr("Not remembered: write down all digits. Without them a protected "
                            "tag cannot be changed any more."));
 }
 

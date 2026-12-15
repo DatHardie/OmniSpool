@@ -24,6 +24,7 @@ public:
         int tagBlocks = 0;
         QByteArray message;                 // Write
         mfc::Protection protection = mfc::Protection::None;
+        bool keepProtection = false;        // Write: protection as found
         QByteArray newKeyB;                 // Password
         QList<QByteArray> keyBCandidates;   // current key B, tried in order
     };
@@ -33,9 +34,13 @@ public:
     // false: not started, see error
     bool start(const Request &request, QString *error);
     bool isRunning() const { return m_state != State::Idle; }
-    // After Read: protection of the NDEF sectors
+    // After Read, Write: protection of the NDEF sectors
     bool protectionKnown() const { return m_protectionKnown; }
     mfc::Protection protection() const { return m_protection; }
+    // MAD sectors that kept their own key B
+    const QList<int> &keptMadSectors() const { return m_keptMad; }
+    // A permanent lock began, then stopped
+    bool lockIncomplete() const { return m_lockIncomplete; }
 
 signals:
     void logMessage(const QString &text);
@@ -43,7 +48,15 @@ signals:
     void finished(bool ok, const QString &error, const QByteArray &message);
 
 private:
-    enum class State { Idle, ReadMad, ReadMad2, CheckBlank, ReadNdef, CheckLock, FindKeyB, Write };
+    enum class State {
+        Idle, ReadMad, ReadMad2, CheckBlank, CheckFormatted, ReadNdef, CheckLock, FindKeyB, Write
+    };
+    struct Key
+    {
+        QByteArray key;
+        bool b = false;
+        bool operator==(const Key &o) const { return b == o.b && key == o.key; }
+    };
 
     struct Range
     {
@@ -59,11 +72,22 @@ private:
     void afterMad();
     void readNextRange();
     void checkBlank(int block, const QByteArray &data);
+    void onBlankAuthFailed();
+    void checkFormatted(int sector, const QByteArray &trailer);
+    void nextBlankRange();
+    void failNotBlank(int sector);
     void checkWritable(const QByteArray &trailer);
+    // Every key B before the first write
+    void findKeysB(const QList<int> &sectors);
     void tryNextKeyB();
-    void startWrites(const QList<QByteArray> &keys, bool keyB);
+    void onKeyB(bool accepted, const QByteArray &trailer);
+    void keysFound();
+    void startWrites(const QList<Key> &keys);
+    void startLock();
     void writeNext();
     void onWriteAuthFailed(int block);
+    void writeFailed(const QString &error);
+    void failSectorKey(int sector);
     void fail(const QString &error);
     void succeed(const QByteArray &message = {});
     QString description() const;
@@ -80,11 +104,19 @@ private:
     QByteArray m_area;
     QList<QByteArray> m_candidates;
     int m_candidate = 0;
+    QList<int> m_keySectors; // sectors whose key B is needed
+    int m_keySector = 0;
+    QByteArray m_firstKey;    // key B of the first of them
+    QByteArray m_passwordKey; // first one that is no transport key
     QList<mfc::Write> m_writes;
     int m_write = 0;
-    QList<QByteArray> m_keys;
+    QList<Key> m_keys;
     int m_key = 0;
-    bool m_keyB = false;
+    int m_tried = 0;        // keys refused by the current sector
+    QList<int> m_formatted; // no MAD, but these are formatted
+    bool m_locking = false; // second pass: final trailers
+    bool m_lockIncomplete = false;
+    QList<int> m_keptMad;
     bool m_protectionKnown = false;
     mfc::Protection m_protection = mfc::Protection::None;
     int m_step = 0;

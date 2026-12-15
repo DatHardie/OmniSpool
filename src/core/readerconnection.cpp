@@ -353,6 +353,12 @@ bool ReaderConnection::sendRaw(const QByteArray &line)
         emit logMessage(tr("Connect to the reader first."));
         return false;
     }
+    // Never between two steps of a write
+    if (isBusy() || m_processes.isActive()) {
+        emit logMessage(tr("Another action is still running (%1).")
+                            .arg(isBusy() ? m_actionDescription : m_processes.name()));
+        return false;
+    }
     writeLine(line.trimmed());
     return true;
 }

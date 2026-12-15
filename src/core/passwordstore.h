@@ -18,6 +18,9 @@ struct NtagPassword
 
     bool isValid() const { return !name.trimmed().isEmpty() && pwd.size() == 4 && pack.size() == 2; }
     static NtagPassword generate(const QString &name);
+    // 12 hex digits, or 8 with PACK 0000
+    static NtagPassword fromHex(const QString &name, const QString &digits);
+    QString digits() const; // PWD and PACK, 12 digits
 };
 
 /*
@@ -47,6 +50,9 @@ public:
     QString passwordForUid(const QString &uid) const;
     void setPasswordForUid(const QString &uid, const QString &name);
     void clearUid(const QString &uid);
+    // Password of a possibly stopped write
+    QString pendingPasswordForUid(const QString &uid) const;
+    void setPendingPasswordForUid(const QString &uid, const QString &name);
 
     void exportTo(const QString &path, const QString &passphrase, Done done);
     void importFrom(const QString &path, const QString &passphrase, Imported done);
@@ -61,6 +67,7 @@ private:
     struct ImportState;
 
     void setNames(const QStringList &names);
+    void write(const NtagPassword &password, Done done);
     void exportNext(std::shared_ptr<ExportState> state);
     void importNext(std::shared_ptr<ImportState> state);
     void finishImport(const std::shared_ptr<ImportState> &state);

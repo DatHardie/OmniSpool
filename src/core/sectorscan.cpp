@@ -5,16 +5,27 @@
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "tagidentity.h"
+#include "writecheck.h"
+#include "writegate.h"
 
 using namespace Qt::StringLiterals;
 
 SectorScan::SectorScan(ReaderConnection *connection, QObject *parent)
     : QObject(parent)
     , m_connection(connection)
-    , m_select(new ReaderAction(connection, u"scan-select"_s, this))
+    , m_gate(new WriteGate(connection, nullptr, this))
     , m_scan(new ReaderAction(connection, u"scan"_s, this))
 {
-    connect(m_select, &ReaderAction::finished, this, &SectorScan::onSelected);
+    connect(m_gate, &WriteGate::logMessage, this, &SectorScan::logMessage);
+    connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
+        if (!m_running)
+            return;
+        // The reader's code for other tags
+        m_result.code = m_gate->code() == u"refused"_s ? proto::str(SP_ERR_WRONG_TAG) : m_gate->code();
+        m_result.message = text;
+        m_running = false;
+        emit finished(false, {});
+    });
     connect(m_scan, &ReaderAction::finished, this, &SectorScan::onScanned);
 }
 
@@ -23,34 +34,27 @@ bool SectorScan::start()
     if (m_running)
         return false;
     m_result = Result();
-    const ReaderInfo info = m_connection->readerInfo();
-    // Protocol 8: UID first, then keys from it
-    if (info.hasOption(proto::str(SP_KEY_KEYS)) && info.supports(proto::str(SP_CMD_SELECT))) {
-        const QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-        if (!m_select->start(tr("Identify tag"), select))
-            return false;
-    } else if (!sendScan({})) {
+    if (!m_gate->start(tr("Sector scan"), writecheck::sectorScan, [this] { onCleared(); }))
         return false;
-    }
     m_running = true;
     return true;
 }
 
-void SectorScan::onSelected(const QJsonObject &response)
+void SectorScan::onCleared()
 {
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
-        fail(response);
+    if (!m_running)
         return;
-    }
-    const tagid::Identity identity = tagid::fromResponse(response);
+    const tagid::Identity identity = m_gate->report().identity;
     QString keys;
-    if (identity.isClassic()) {
+    // Protocol 8: keys derived from the UID first
+    if (m_connection->readerInfo().hasOption(proto::str(SP_KEY_KEYS))) {
         // Keys A of sectors 0-15, as Bambu tags use
         for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(identity.uid.toLatin1())))
             keys += QString::fromLatin1(k.toHex().toUpper());
         if (!keys.isEmpty())
             emit logMessage(tr("Trying the Bambu keys derived from UID %1 first.").arg(identity.uid));
     }
+    emit logMessage(WriteGate::keepTagHint());
     if (!sendScan(keys)) {
         m_result.code = u"busy"_s;
         m_running = false;

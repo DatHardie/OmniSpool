@@ -606,6 +606,15 @@ void TestTagReset::gen1aBackdoor()
     QVERIFY(isTransport(tag));
     QCOMPARE(tag.block(0), block0);
     QCOMPARE(tagreset::transportImage(64).size(), 63 * 16);
+    // Another card after the question: left alone
+    FakeClassic other(64);
+    other.gen1a = true;
+    other.uid = u"11223344"_s;
+    const QByteArray before = other.memory;
+    QVERIFY(!reset(p, [&](const QJsonObject &c) { return other.handle(c); }, &error));
+    QVERIFY2(error.contains(u"instead of tag 3A1C6DAE; nothing written"_s), qPrintable(error));
+    QCOMPARE(other.memory, before);
+    QCOMPARE(other.writes, 0);
 }
 
 void TestTagReset::gen4Backdoor()
@@ -620,6 +629,11 @@ void TestTagReset::gen4Backdoor()
     QString error;
     QVERIFY2(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error), qPrintable(error));
     QVERIFY(isTransport(tag));
+    FakeClassic other(64);
+    other.gen4 = true;
+    other.uid = u"11223344"_s;
+    QVERIFY(!reset(p, [&](const QJsonObject &c) { return other.handle(c); }, &error));
+    QCOMPARE(other.writes, 0);
 }
 
 void TestTagReset::ntagDelivered()
@@ -839,6 +853,27 @@ void TestTagReset::writeCheckNtag()
     readOnly.cc = h("E1106D0F");
     QVERIFY(analyze([&](const QJsonObject &c) { return readOnly.handle(c); }));
     QVERIFY(writecheck::openSpool(m_analyzer->report(), message).join(u' ').contains(u"read-only"_s));
+
+    // Configuration locked: data yes, protection no
+    FakeNtag fixedConfig(u"NTAG215"_s);
+    fixedConfig.access = 0x40;
+    QVERIFY(analyze([&](const QJsonObject &c) { return fixedConfig.handle(c); }));
+    for (TagProtection p : {TagProtection::Keep, TagProtection::None})
+        QCOMPARE(writecheck::openSpool(m_analyzer->report(), message, p), QStringList());
+    for (TagProtection p : {TagProtection::Password, TagProtection::Lock})
+        QVERIFY(writecheck::openSpool(m_analyzer->report(), message, p).join(u' ').contains(u"CFGLCK"_s));
+    QVERIFY(!writecheck::sectorScan(m_analyzer->report()).isEmpty());
+    fixedConfig.auth0 = 4;
+    QVERIFY(analyze([&](const QJsonObject &c) { return fixedConfig.handle(c); }));
+    QVERIFY(writecheck::openSpool(m_analyzer->report(), message, TagProtection::None)
+                .join(u' ').contains(u"CFGLCK"_s)); // it has a password
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message, TagProtection::Keep), QStringList());
+
+    QVERIFY(!writecheck::sectorScan(Report()).isEmpty());
+    FakeClassic plain(64);
+    QVERIFY(analyze([&](const QJsonObject &c) { return plain.handle(c); }));
+    QCOMPARE(writecheck::sectorScan(m_analyzer->report()), QStringList());
+    QCOMPARE(writecheck::reset(m_analyzer->report()), tagreset::plan(m_analyzer->report()).blockers);
 
     const auto ultralight = [](const QJsonObject &c) {
         return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"ok"_s},

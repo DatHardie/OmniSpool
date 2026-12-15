@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 
@@ -18,6 +19,7 @@ namespace {
 
 const auto NamesKey = "ntag/passwordNames"_L1;
 const auto UidGroup = "ntag/uidPassword"_L1;
+const auto PendingGroup = "ntag/uidPending"_L1;
 const auto ExportFormat = "omnispool-ntag-passwords"_L1;
 
 QString secretKey(const QString &name)
@@ -28,6 +30,11 @@ QString secretKey(const QString &name)
 QString uidKey(const QString &uid)
 {
     return UidGroup + u'/' + uid.toUpper();
+}
+
+QString pendingKey(const QString &uid)
+{
+    return PendingGroup + u'/' + uid.toUpper();
 }
 
 QByteArray randomBytes(int count)
@@ -43,6 +50,21 @@ QByteArray randomBytes(int count)
 NtagPassword NtagPassword::generate(const QString &name)
 {
     return {name, randomBytes(4), randomBytes(2)};
+}
+
+// Fixed PACK: 8 digits give one key B
+NtagPassword NtagPassword::fromHex(const QString &name, const QString &digits)
+{
+    static const QRegularExpression hex(u"^([0-9A-Fa-f]{8}|[0-9A-Fa-f]{12})\\z"_s);
+    if (!hex.match(digits).hasMatch())
+        return {};
+    const QByteArray bytes = QByteArray::fromHex(digits.toLatin1());
+    return {name, bytes.left(4), bytes.size() == 6 ? bytes.mid(4) : QByteArray(2, '\0')};
+}
+
+QString NtagPassword::digits() const
+{
+    return QString::fromLatin1((pwd + pack).toHex().toUpper());
 }
 
 PasswordStore::PasswordStore(std::unique_ptr<SecretBackend> backend, QObject *parent)
@@ -92,6 +114,30 @@ void PasswordStore::add(const NtagPassword &password, Done done)
         done(false, tr("A password named \"%1\" already exists.").arg(password.name));
         return;
     }
+    // The settings may have lost this name
+    QPointer<PasswordStore> self(this);
+    m_backend->read(secretKey(password.name), [self, password, done](bool found, const QByteArray &data,
+                                                                     const QString &error) {
+        if (!self)
+            return;
+        if (!found && error != SecretBackend::notFoundText()) {
+            // Unreadable store: never write blindly
+            done(false, tr("Saving in the password store failed: %1").arg(error));
+            return;
+        }
+        const QByteArray secret = password.pwd + password.pack;
+        if (found && data != secret) {
+            done(false, tr("The system password store already holds another password named \"%1\" "
+                           "for OmniSpool. Choose another name; it stays unchanged.")
+                            .arg(password.name));
+            return;
+        }
+        self->write(password, done);
+    });
+}
+
+void PasswordStore::write(const NtagPassword &password, Done done)
+{
     QPointer<PasswordStore> self(this);
     m_backend->write(secretKey(password.name), password.pwd + password.pack,
                      [self, password, done](bool ok, const QByteArray &, const QString &error) {
@@ -133,12 +179,14 @@ void PasswordStore::remove(const QString &name, Done done)
         QStringList list = self->names();
         list.removeAll(name);
         QSettings settings;
-        settings.beginGroup(UidGroup);
-        for (const QString &uid : settings.childKeys()) {
-            if (settings.value(uid).toString() == name)
-                settings.remove(uid);
+        for (const auto group : {UidGroup, PendingGroup}) {
+            settings.beginGroup(group);
+            for (const QString &uid : settings.childKeys()) {
+                if (settings.value(uid).toString() == name)
+                    settings.remove(uid);
+            }
+            settings.endGroup();
         }
-        settings.endGroup();
         self->setNames(list);
         done(true, {});
     });
@@ -152,12 +200,27 @@ QString PasswordStore::passwordForUid(const QString &uid) const
 
 void PasswordStore::setPasswordForUid(const QString &uid, const QString &name)
 {
-    QSettings().setValue(uidKey(uid), name);
+    QSettings settings;
+    settings.setValue(uidKey(uid), name);
+    settings.remove(pendingKey(uid));
 }
 
 void PasswordStore::clearUid(const QString &uid)
 {
-    QSettings().remove(uidKey(uid));
+    QSettings settings;
+    settings.remove(uidKey(uid));
+    settings.remove(pendingKey(uid));
+}
+
+QString PasswordStore::pendingPasswordForUid(const QString &uid) const
+{
+    const QString name = QSettings().value(pendingKey(uid)).toString();
+    return contains(name) ? name : QString();
+}
+
+void PasswordStore::setPendingPasswordForUid(const QString &uid, const QString &name)
+{
+    QSettings().setValue(pendingKey(uid), name);
 }
 
 QString PasswordStore::uniqueName(const QString &name, const QStringList &taken)

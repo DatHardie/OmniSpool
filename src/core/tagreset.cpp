@@ -30,13 +30,14 @@ void planBackdoor(const Report &report, Plan *p)
     const QByteArray image = transportImage(blocks);
     if (report.identity.hasMagic(proto::str(SP_MAGIC_GEN4GTU))) {
         p->strategy = Strategy::Gen4Gtu;
-        p->sequence = magicclone::gtuWrite(image, QByteArray(4, '\0'), 1);
+        p->sequence = magicclone::boundTo(report.identity.uid,
+                                          magicclone::gtuWrite(image, QByteArray(4, '\0'), 1));
         p->steps << tr("Gen 4 GTU: blocks 1 to %1 through the CF commands (password 00000000): "
                        "keys FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.")
                         .arg(blocks - 1);
     } else {
         p->strategy = Strategy::Gen1Backdoor;
-        p->sequence = magicclone::ufuidWrite(image, 1);
+        p->sequence = magicclone::boundTo(report.identity.uid, magicclone::ufuidWrite(image, 1));
         p->steps << tr("Gen 1a/UFUID: blocks 1 to %1 through the backdoor commands 40/43: keys "
                        "FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.")
                         .arg(blocks - 1);

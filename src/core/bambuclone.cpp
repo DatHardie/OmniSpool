@@ -35,7 +35,7 @@ BambuClone::BambuClone(ReaderConnection *connection, Asker *asker, QObject *pare
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
         if (!m_running)
             return;
-        m_result.code = u"refused"_s;
+        m_result.code = m_gate->code();
         m_result.message = text;
         m_running = false;
         emit finished(false);
@@ -219,10 +219,11 @@ void BambuClone::onSelected(const QJsonObject &response)
                     "magic commands, and its content and UID stay as written for "
                     "good. The AMS ignores unsealed cards.\n\nWrite and seal?"),
                  {}, {}},
-                [this] {
+                [this, uid = identity.uid] {
                     m_sealing = false;
-                    if (!m_sequence->start(tr("Write Bambu clone (UFUID)"),
-                                           magicclone::ufuidWrite(m_result.dump.data))) {
+                    if (!m_sequence->start(
+                            tr("Write Bambu clone (UFUID)"),
+                            magicclone::boundTo(uid, magicclone::ufuidWrite(m_result.dump.data)))) {
                         fail(u"busy"_s, {});
                         return;
                     }
@@ -232,7 +233,9 @@ void BambuClone::onSelected(const QJsonObject &response)
                 });
         return;
     case tagid::ClonePath::Gen4Gtu:
-        if (!m_sequence->start(tr("Write Bambu clone (Gen 4)"), magicclone::gtuWrite(dump.data))) {
+        if (!m_sequence->start(tr("Write Bambu clone (Gen 4)"),
+                               magicclone::boundTo(identity.uid, magicclone::gtuWrite(dump.data),
+                                                   dump.uid))) {
             fail(u"busy"_s, {});
             return;
         }
@@ -322,7 +325,8 @@ void BambuClone::onVerified(const QJsonObject &response)
         return;
     }
     m_sealing = true;
-    if (!m_sequence->start(tr("Seal UFUID card"), magicclone::ufuidSeal())) {
+    if (!m_sequence->start(tr("Seal UFUID card"),
+                           magicclone::boundTo(m_result.dump.uid, magicclone::ufuidSeal()))) {
         fail(u"busy"_s, {});
         return;
     }

@@ -73,6 +73,15 @@ void CommandSequence::onActionFinished(const QString &actionId, const QJsonObjec
         finish(false, tr("Step %1 failed: %2").arg(m_index + 1).arg(text));
         return;
     }
+    const QString uid = response.value(proto::str(SP_KEY_UID)).toString();
+    if (!step.uids.isEmpty() && !step.uids.contains(uid, Qt::CaseInsensitive)) {
+        //: %1 = UID on the reader, %2 = expected UID
+        const QString text = m_index == 0
+                                 ? tr("Tag %1 is on the reader instead of tag %2; nothing written.")
+                                 : tr("Tag %1 is on the reader instead of tag %2; stopped.");
+        finish(false, text.arg(uid, step.uids.first()));
+        return;
+    }
     const QString data = response.value(proto::str(SP_KEY_DATA)).toString().toUpper();
     if (!step.expect.isEmpty() && data != step.expect) {
         //: %1 = step number, %2 = expected answer, %3 = received answer

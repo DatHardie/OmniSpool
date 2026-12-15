@@ -122,6 +122,9 @@ bool perSector(const tagkeys::Key &key)
 
 QString keyText(const tagkeys::Key &key, bool range)
 {
+    // Never print a saved password
+    if (key.source == tagkeys::Source::Password)
+        return tagkeys::sourceName(key.source);
     const QString value = range && perSector(key) ? tr("per sector") : hex(key.key);
     return value + u" ("_s + tagkeys::sourceName(key.source) + u')';
 }

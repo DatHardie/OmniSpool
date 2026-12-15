@@ -285,6 +285,9 @@ The `ntag` response contains:
 
 Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 
+- From firmware 30 a `uid` that is empty, `null` or not a string is
+  `invalid_argument` in every `ntag*` and `mfc*` command (before, it
+  counted as missing), and so is a `page`, `block` or `count` above 255.
 - `ntagwrite` writes from `page` ≥ 3 (page 3 = CC) up to the last user page
   and verifies by reading back. CC bits are one-time programmable, so page 3
   is compared bit by bit (written bits must be set).

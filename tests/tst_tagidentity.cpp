@@ -62,6 +62,7 @@ private slots:
     void sequenceRunsAllSteps();
     void sequenceStopsOnWrongAnswer();
     void sequenceStopsOnReaderError();
+    void sequenceBoundToTag();
     void sequenceReportsLostReader();
     void sequenceRefusesSecondStart();
 
@@ -370,6 +371,48 @@ void TestTagIdentity::sequenceStopsOnReaderError()
     QCOMPARE(finished.size(), 1);
     QVERIFY(finished.first().at(1).toString().contains(u"Step 1 failed: No tag detected"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+// Backdoor commands take any card: the UID decides
+void TestTagIdentity::sequenceBoundToTag()
+{
+    const QByteArray data = QByteArray::fromHex("0A0B0C0D") + QByteArray(28, '\0');
+    const auto steps = magicclone::boundTo(u"3A1C6DAE"_s, magicclone::gtuWrite(data), u"0A0B0C0D"_s);
+    QCOMPARE(steps.size(), 4); // select, two blocks, field off
+    QCOMPARE(steps.at(0).command.value(u"cmd"_s).toString(), u"select"_s);
+    QCOMPARE(steps.at(0).uids, QStringList{u"3A1C6DAE"_s});
+    QCOMPARE(steps.at(2).uids, (QStringList{u"3A1C6DAE"_s, u"0A0B0C0D"_s}));
+    QVERIFY(steps.at(3).uids.isEmpty());
+    CommandSequence seq(m_conn);
+    QSignalSpy finished(&seq, &CommandSequence::finished);
+    QVERIFY(seq.start(u"Write"_s, steps));
+    answer(takeCommand(), R"("status":"ok","uid":"3a1c6dae")");
+    answer(takeCommand(), R"("status":"ok","uid":"3A1C6DAE","data":"9000FD07")");
+    answer(takeCommand(), R"("status":"ok","uid":"0A0B0C0D","data":"9000FD07")");
+    answer(takeCommand(), R"("status":"ok","on":false)");
+    QCOMPARE(finished.size(), 1);
+    QVERIFY(finished.first().at(0).toBool());
+
+    // Another card before the first write
+    finished.clear();
+    QVERIFY(seq.start(u"Seal"_s, magicclone::boundTo(u"3A1C6DAE"_s, magicclone::ufuidSeal())));
+    answer(takeCommand(), R"("status":"ok","uid":"11223344")");
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(finished.first().at(1).toString(),
+             u"Tag 11223344 is on the reader instead of tag 3A1C6DAE; nothing written."_s);
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Another card later, or no UID
+    for (const char *uid : {R"("uid":"11223344",)", ""}) {
+        finished.clear();
+        QVERIFY(seq.start(u"Write"_s, steps));
+        answer(takeCommand(), R"("status":"ok","uid":"3A1C6DAE")");
+        answer(takeCommand(), QByteArray(R"("status":"ok",)") + uid + R"("data":"9000FD07")");
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().at(0).toBool());
+        QVERIFY(finished.first().at(1).toString().endsWith(u"stopped."_s));
+        QVERIFY(m_device->takeWritten().isEmpty());
+    }
 }
 
 void TestTagIdentity::sequenceReportsLostReader()

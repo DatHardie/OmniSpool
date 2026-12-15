@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QStringList>
 
 class ReaderConnection;
 
@@ -19,6 +20,7 @@ public:
         QString expect; // expected reply "data" in hex, empty: any
         int timeoutMs = 0;
         QString text; // status bar step
+        QStringList uids; // allowed reply "uid", empty: any
     };
 
     explicit CommandSequence(ReaderConnection *connection, QObject *parent = nullptr);

@@ -41,6 +41,8 @@ public:
         QJsonObject reply{{QStringLiteral("id"), cmd.value(QStringLiteral("id"))}};
         if (cmd.contains(QStringLiteral("uid")) && cmd.value(QStringLiteral("uid")).toString() != uid)
             return error(reply, "tag_mismatch", -1);
+        if (sectorsLeft == 0)
+            return error(reply, "no_tag", -1);
         if (name == QStringLiteral("select")) {
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             reply.insert(QStringLiteral("uid"), uid);
@@ -80,6 +82,8 @@ public:
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             return reply;
         }
+        if (name == QStringLiteral("raw") && cmd.value(QStringLiteral("wupa")).toBool())
+            reply.insert(QStringLiteral("uid"), uid);
         if (name == QStringLiteral("raw"))
             return backdoor(reply, QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1()));
         if (name == QStringLiteral("mfcwprobe")) {
@@ -149,6 +153,10 @@ public:
             }
             int i = 0;
             while (i < count) {
+                if (sectorsLeft == 0)
+                    return error(reply, "no_tag", -1);
+                if (sectorsLeft > 0)
+                    --sectorsLeft;
                 const int s = mfc::sectorOf(first + i);
                 if (!auth(s, key, useB))
                     return error(reply, "auth_failed", first + i);
@@ -198,6 +206,7 @@ public:
     bool probesMagic = true;     // false: reader without magic probes
     int reads = 0;
     int writes = 0;
+    int sectorsLeft = -1; // mfcwrite: tag gone after so many sectors
     QString scanKeys;  // "keys" of the last scan
     int scanAuths = 0; // authentications of all scans
 
@@ -270,6 +279,8 @@ private:
         } else if (gen4 && frame.size() == 23 && quint8(frame.at(0)) == 0xCF
                    && frame.mid(1, 4) == QByteArray(4, '\0') && quint8(frame.at(5)) == 0xCD) {
             memory.replace(quint8(frame.at(6)) * 16, 16, frame.mid(7, 16));
+            if (frame.at(6) == 0)
+                uid = QString::fromLatin1(frame.mid(7, 4).toHex().toUpper());
             answer = QStringLiteral("9000FD07");
         }
         ++writes;

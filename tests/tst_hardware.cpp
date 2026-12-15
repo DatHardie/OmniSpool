@@ -132,7 +132,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 29);
+    QCOMPARE(ping.value(u"fw").toInt(), 30);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const int blocks = tagid::fromResponse(sel).classicBlocks();
@@ -562,6 +562,22 @@ void TestHardware::firmwareProtocol4()
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, u"00"_s}, {u"key"_s, key}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, block}, {u"key"_s, key}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 7}, {u"data"_s, badTrailer}, {u"key"_s, key}},
+         "invalid_argument"_L1},
+        // Firmware 30: refused before any tag access
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 2147483618LL}, {u"data"_s, u"00"_s.repeated(124)}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 65540}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagread"_s}, {u"page"_s, 65540}, {u"count"_s, 1}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 65537}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key}, {u"uid"_s, QString()}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key}, {u"uid"_s, 5}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key},
+          {u"uid"_s, QJsonValue(QJsonValue::Null)}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}, {u"uid"_s, QString()}},
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"raw"_s}}, "missing_argument"_L1},
         {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"ABC"_s}}, "invalid_argument"_L1},

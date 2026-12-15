@@ -85,6 +85,18 @@ private slots:
     void jobRemovesPassword();
     void jobRecoversPartlyWrittenTag();
     void jobKeepsForeignMadKey();
+    void jobLockStopsAnywhere_data();
+    void jobLockStopsAnywhere();
+    void jobLockWithForeignMadKey();
+    void jobMadSectorGone();
+    void jobFirstFormatResumes_data();
+    void jobFirstFormatResumes();
+    void jobMixedSectorKeys();
+    void jobKeepsProtection();
+    void jobHalfProtectedTag();
+    void jobKeyMissingLater_data();
+    void jobKeyMissingLater();
+    void jobSectorNotWritable();
     void jobRefusesForeignTags();
     void jobRefusesOtherApplications();
     void jobInvalidRequests();
@@ -670,9 +682,374 @@ void TestMfc::jobKeepsForeignMadKey()
     QByteArray dir = tag.memory.mid(17, 31);
     dir[0] = '\0'; // info byte
     tag.memory.replace(16, 32, QByteArray(1, char(mfc::madCrc(dir))) + dir);
+    const QByteArray before = tag.memory;
+    tag.writes = 0;
     result = start(w, tag);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"Sector 0 does not accept the key"_s));
+    QVERIFY(result.at(1).toString().contains(u"MAD sector 0 needs a change"_s));
+    QCOMPARE(tag.writes, 0);
+    QCOMPARE(tag.memory, before);
+
+    // MAD2 of a 4K tag
+    FakeClassic big(256);
+    w = request(MfcNdefJob::Kind::Write, big);
+    w.message = h("D00000");
+    QVERIFY(start(w, big).at(0).toBool());
+    big.setTrailer(16, mfc::madKeyA(), h("787788"), 0x40, h("89ECA97F8C2A"));
+    w.message = h("D00001");
+    result = start(w, big);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_job->keptMadSectors(), QList<int>{16});
+    QCOMPARE(big.keyB(16), h("89ECA97F8C2A"));
+    QCOMPARE(big.block(4).left(6), h("0303D00001FE"));
+}
+
+void TestMfc::jobLockStopsAnywhere_data()
+{
+    QTest::addColumn<int>("blocks");
+    QTest::addColumn<int>("stopAfter");
+    for (int n = 0; n < 32; ++n)
+        QTest::addRow("1K, %d sectors", n) << 64 << n;
+    for (int n : {0, 1, 39, 40, 41, 60, 79})
+        QTest::addRow("4K, %d sectors", n) << 256 << n;
+}
+
+// No lock before data and MAD are complete
+void TestMfc::jobLockStopsAnywhere()
+{
+    QFETCH(int, blocks);
+    QFETCH(int, stopAfter);
+    FakeClassic tag(blocks);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = QByteArray(600, 'm');
+    w.protection = mfc::Protection::Lock;
+    tag.sectorsLeft = stopAfter;
+    QList<QVariant> result = start(w, tag);
+    tag.sectorsLeft = -1;
+    QVERIFY(!result.at(0).toBool());
+    const int sectors = mfc::sectorCount(blocks);
+    int locked = 0;
+    for (int s = 0; s < sectors; ++s)
+        locked += tag.access(s) == h("078F0F") ? 1 : 0;
+    QCOMPARE(locked, qMax(0, stopAfter - sectors));
+    QCOMPARE(m_job->lockIncomplete(), stopAfter >= sectors);
+    if (stopAfter >= sectors) {
+        // Readable with all data, honest message
+        QVERIFY2(result.at(1).toString().contains(u"written completely"_s), qPrintable(result.at(1).toString()));
+        result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+        QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+        QCOMPARE(result.at(2).toByteArray(), w.message);
+        return;
+    }
+    // Nothing is final: writing again completes it
+    result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 0; s < sectors; ++s)
+        QCOMPARE(tag.access(s), h("078F0F"));
+}
+
+void TestMfc::jobLockWithForeignMadKey()
+{
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QVERIFY(start(w, tag).at(0).toBool());
+    QVERIFY(m_job->keptMadSectors().isEmpty());
+    tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("89ECA97F8C2A"));
+    w.protection = mfc::Protection::Lock;
+    const QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 1; s < 16; ++s)
+        QCOMPARE(tag.access(s), h("078F0F"));
+    QCOMPARE(tag.access(0), h("787788")); // and the caller knows
+    QCOMPARE(m_job->keptMadSectors(), QList<int>{0});
+}
+
+// auth_failed may also mean: tag gone
+void TestMfc::jobMadSectorGone()
+{
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QVERIFY(start(w, tag).at(0).toBool());
+    QString error;
+    m_finished->clear();
+    QVERIFY(m_job->start(w, &error));
+    while (m_job->isRunning()) {
+        const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
+        QJsonObject reply = tag.handle(cmd);
+        const int block = cmd.value(u"block"_s).toInt(-1);
+        if (cmd.value(u"cmd"_s) == u"mfcwrite"_s && block == 1)
+            reply = {{u"id"_s, cmd.value(u"id"_s)}, {u"status"_s, u"error"_s},
+                     {u"code"_s, u"auth_failed"_s}, {u"block"_s, 1}};
+        else if (tag.writes > 2 && cmd.value(u"cmd"_s) == u"mfcread"_s)
+            reply = {{u"id"_s, cmd.value(u"id"_s)}, {u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}};
+        m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    }
+    QCOMPARE(m_finished->size(), 1);
+    QVERIFY(!m_finished->at(0).at(0).toBool());
+    QVERIFY(m_finished->at(0).at(1).toString().contains(u"Sector 0 does not accept the key"_s));
+    QVERIFY(m_job->keptMadSectors().isEmpty());
+}
+
+void TestMfc::jobFirstFormatResumes_data()
+{
+    QTest::addColumn<int>("blocks");
+    QTest::addColumn<int>("stopAfter");
+    QTest::addColumn<bool>("password");
+    QTest::addColumn<bool>("otherAfter"); // second run: another protection
+    for (bool password : {false, true}) {
+        for (bool other : {false, true}) {
+            for (int n : {1, 2, 7, 14, 15})
+                QTest::addRow("1K, %d sectors, %s%s", n, password ? "password" : "none",
+                              other ? ", then the other" : "")
+                    << 64 << n << password << other;
+            for (int n : {1, 15, 16, 31, 38, 39})
+                QTest::addRow("4K, %d sectors, %s%s", n, password ? "password" : "none",
+                              other ? ", then the other" : "")
+                    << 256 << n << password << other;
+        }
+    }
+}
+
+// A stopped first format: no MAD
+void TestMfc::jobFirstFormatResumes()
+{
+    QFETCH(int, blocks);
+    QFETCH(int, stopAfter);
+    QFETCH(bool, password);
+    QFETCH(bool, otherAfter);
+    const QByteArray key = h("A1B2C3D4E5F6");
+    FakeClassic tag(blocks);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = QByteArray(500, 'a');
+    w.protection = password ? mfc::Protection::Password : mfc::Protection::None;
+    w.newKeyB = password ? key : QByteArray();
+    tag.sectorsLeft = stopAfter;
+    QVERIFY(!start(w, tag).at(0).toBool());
+    tag.sectorsLeft = -1;
+
+    w.message = QByteArray(600, 'b');
+    w.keyBCandidates = {key};
+    const bool now = password != otherAfter;
+    w.protection = now ? mfc::Protection::Password : mfc::Protection::None;
+    w.newKeyB = now ? key : QByteArray();
+    QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 0; s < mfc::sectorCount(blocks); ++s)
+        QCOMPARE(tag.keyB(s), now ? key : mfc::transportKey());
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(result.at(2).toByteArray(), w.message);
+
+    // NDEF key A, foreign access bits
+    FakeClassic foreign(blocks);
+    foreign.setTrailer(3, mfc::ndefKeyA(), h("FF0780"), 0x69, mfc::transportKey());
+    result = start(w, foreign);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"neither blank nor NDEF formatted: sector 3"_s));
+    QCOMPARE(foreign.writes, 0);
+
+    // Unknown password: refused, nothing more written
+    if (password && stopAfter < mfc::sectorCount(blocks) - 1) {
+        FakeClassic lost(blocks);
+        w.newKeyB = key;
+        w.protection = mfc::Protection::Password;
+        w.keyBCandidates.clear();
+        lost.sectorsLeft = stopAfter;
+        QVERIFY(!start(w, lost).at(0).toBool());
+        lost.sectorsLeft = -1;
+        const QByteArray before = lost.memory;
+        w.newKeyB = h("000000000001");
+        result = start(w, lost);
+        QVERIFY(!result.at(0).toBool());
+        QVERIFY(result.at(1).toString().contains(u"password that is not known"_s));
+        QCOMPARE(lost.memory, before);
+    }
+}
+
+void TestMfc::jobMixedSectorKeys()
+{
+    // Sectors alternate between three key sets
+    FakeClassic tag(64);
+    const QByteArray a = h("111111111111");
+    const QByteArray b = h("222222222222");
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QVERIFY(start(w, tag).at(0).toBool());
+    for (int s = 1; s < 16; ++s) {
+        if (s % 3 != 0)
+            tag.setTrailer(s, mfc::ndefKeyA(), h("787788"), 0x40, s % 3 == 1 ? a : b);
+    }
+    w.keyBCandidates = {b, a};
+    const QList<QVariant> result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.keyB(s), mfc::transportKey());
+}
+
+void TestMfc::jobKeepsProtection()
+{
+    const QByteArray key = h("A1B2C3D4E5F6");
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    w.keepProtection = true;
+    QVERIFY(start(w, tag).at(0).toBool()); // blank: no protection
+    QCOMPARE(m_job->protection(), mfc::Protection::None);
+    QCOMPARE(tag.keyB(5), mfc::transportKey());
+    QVERIFY(start(w, tag).at(0).toBool()); // formatted, open: stays open
+    QCOMPARE(m_job->protection(), mfc::Protection::None);
+
+    w.keepProtection = false;
+    w.protection = mfc::Protection::Password;
+    w.newKeyB = key;
+    QVERIFY(start(w, tag).at(0).toBool());
+    MfcNdefJob::Request keep = request(MfcNdefJob::Kind::Write, tag);
+    keep.keepProtection = true;
+    keep.message = h("D00001");
+    QList<QVariant> result = start(keep, tag);
+    QVERIFY(!result.at(0).toBool()); // needs the password
+    QVERIFY(result.at(1).toString().contains(u"password that is not known"_s));
+    keep.keyBCandidates = {key};
+    result = start(keep, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_job->protection(), mfc::Protection::Password);
+    for (int s = 0; s < 16; ++s) {
+        QCOMPARE(tag.keyB(s), key);
+        QCOMPARE(tag.access(s), h("787788"));
+    }
+    QCOMPARE(tag.block(4).left(6), h("0303D00001FE"));
+}
+
+// Stopped unprotect: only sectors 1-3 are open
+void TestMfc::jobHalfProtectedTag()
+{
+    const QByteArray key = h("A1B2C3D4E5F6");
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    w.protection = mfc::Protection::Password;
+    w.newKeyB = key;
+    QVERIFY(start(w, tag).at(0).toBool());
+    for (int s = 1; s < 4; ++s)
+        tag.setTrailer(s, mfc::ndefKeyA(), h("7F0788"), 0x40, mfc::transportKey());
+    const QByteArray before = tag.memory;
+    tag.writes = 0;
+
+    QVERIFY(start(request(MfcNdefJob::Kind::Read, tag), tag).at(0).toBool());
+    QVERIFY(m_job->protectionKnown());
+    QCOMPARE(m_job->protection(), mfc::Protection::Password);
+
+    MfcNdefJob::Request keep = request(MfcNdefJob::Kind::Write, tag);
+    keep.keepProtection = true;
+    keep.message = h("D00001");
+    MfcNdefJob::Request none = keep;
+    none.keepProtection = false;
+    for (const MfcNdefJob::Request &r : {keep, none, request(MfcNdefJob::Kind::Protect, tag)}) {
+        for (const QList<QByteArray> &keys : {QList<QByteArray>{}, QList<QByteArray>{h("010203040506")}}) {
+            MfcNdefJob::Request wrong = r;
+            wrong.keyBCandidates = keys;
+            const QList<QVariant> result = start(wrong, tag);
+            QVERIFY(!result.at(0).toBool());
+            QVERIFY2(result.at(1).toString().contains(u"password that is not known"_s),
+                     qPrintable(result.at(1).toString()));
+            QCOMPARE(tag.writes, 0);
+            QCOMPARE(tag.memory, before);
+        }
+    }
+
+    // Keep: the open sectors get the password again
+    keep.keyBCandidates = {key};
+    const QList<QVariant> result = start(keep, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_job->protection(), mfc::Protection::Password);
+    for (int s = 0; s < 16; ++s) {
+        QCOMPARE(tag.keyB(s), key);
+        QCOMPARE(tag.access(s), h("787788"));
+    }
+}
+
+void TestMfc::jobKeyMissingLater_data()
+{
+    QTest::addColumn<int>("blocks");
+    QTest::addColumn<int>("sector");
+    QTest::addColumn<bool>("formatted");
+    for (int blocks : {64, 256}) {
+        for (int sector : {1, 2, blocks == 64 ? 15 : 39}) {
+            for (bool formatted : {true, false})
+                QTest::addRow("%d blocks, sector %d, %s", blocks, sector, formatted ? "formatted" : "partly")
+                    << blocks << sector << formatted;
+        }
+    }
+}
+
+// One unknown key B: nothing is written
+void TestMfc::jobKeyMissingLater()
+{
+    QFETCH(int, blocks);
+    QFETCH(int, sector);
+    QFETCH(bool, formatted);
+    FakeClassic tag(blocks);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    if (formatted)
+        QVERIFY(start(w, tag).at(0).toBool());
+    tag.setTrailer(sector, mfc::ndefKeyA(), h("787788"), 0x40, h("A1B2C3D4E5F6"));
+    const QByteArray before = tag.memory;
+    tag.writes = 0;
+    QList<QVariant> result = start(w, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY2(result.at(1).toString().contains(u"password that is not known"_s),
+             qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.writes, 0);
+    QCOMPARE(tag.memory, before);
+    w.keyBCandidates = {h("A1B2C3D4E5F6")};
+    result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.keyB(sector), mfc::transportKey());
+
+    // The new password alone is enough, too
+    tag.memory = before;
+    w.keyBCandidates.clear();
+    w.protection = mfc::Protection::Password;
+    w.newKeyB = h("A1B2C3D4E5F6");
+    result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(tag.keyB(mfc::sectorCount(blocks) - 1), w.newKeyB);
+}
+
+// Key B known, access bits forbid writing
+void TestMfc::jobSectorNotWritable()
+{
+    FakeClassic tag(64);
+    MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
+    w.message = h("D00000");
+    QVERIFY(start(w, tag).at(0).toBool());
+    tag.setTrailer(9, mfc::ndefKeyA(), h("078F0F"), 0x43, mfc::transportKey());
+    const QByteArray before = tag.memory;
+    tag.writes = 0;
+    QList<QVariant> result = start(w, tag);
+    QVERIFY(!result.at(0).toBool());
+    QVERIFY(result.at(1).toString().contains(u"do not allow writing with key B"_s));
+    QCOMPARE(tag.writes, 0);
+    QCOMPARE(tag.memory, before);
+    QVERIFY(start(request(MfcNdefJob::Kind::Read, tag), tag).at(0).toBool());
+    QCOMPARE(m_job->protection(), mfc::Protection::Lock);
+
+    // Same for the MAD alone: it is kept
+    tag.setTrailer(9, mfc::ndefKeyA(), h("7F0788"), 0x40, mfc::transportKey());
+    tag.setTrailer(0, mfc::madKeyA(), h("078F0F"), 0xC1, mfc::transportKey());
+    w.message = h("D00001");
+    result = start(w, tag);
+    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QCOMPARE(m_job->keptMadSectors(), QList<int>{0});
+    QCOMPARE(tag.block(4).left(6), h("0303D00001FE"));
+
+    // Unknown access bits in one sector: protection unknown
+    tag.setTrailer(9, mfc::ndefKeyA(), h("FF0780"), 0x40, mfc::transportKey());
+    QVERIFY(start(request(MfcNdefJob::Kind::Read, tag), tag).at(0).toBool());
+    QVERIFY(!m_job->protectionKnown());
 }
 
 void TestMfc::jobRefusesForeignTags()

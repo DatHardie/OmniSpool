@@ -212,6 +212,7 @@ private slots:
     void openSpoolWriteInvalid_data();
     void openSpoolWriteInvalid();
     void openSpoolWritePassword();
+    void openSpoolWriteStopped();
     void openSpoolWriteLock();
     void openSpoolWriteRefused();
     void openSpoolUnprotect();
@@ -661,9 +662,10 @@ void TestCli::tagInfoErrors()
 void TestCli::tagScan()
 {
     // The firmware answers with status "scan"
-    m_reader->tag = [](const QJsonObject &cmd) -> QJsonObject {
+    FakeClassic tag(64);
+    m_reader->tag = [&tag](const QJsonObject &cmd) -> QJsonObject {
         if (cmd.value(u"cmd"_s).toString() != u"scan"_s)
-            return {{u"status"_s, u"error"_s}, {u"code"_s, u"unknown_command"_s}};
+            return tag.handle(cmd);
         return QJsonDocument::fromJson(
                    R"({"status":"scan","uid":"3A1C6DAE","type":"MIFARE_1K","sectors":[)"
                    R"({"sector":1,"key":"FFFFFFFFFFFF","slot":"B","read":true,"write":true},)"
@@ -703,9 +705,11 @@ void TestCli::tagScanWithKeys()
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
     Run r = run({u"--json"_s, u"tag"_s, u"scan"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    // UID first, then the scan with its keys
+    // Checked first, then scanned with its keys
     const QStringList order = m_reader->commands.mid(m_reader->commands.indexOf(u"select"_s));
-    QCOMPARE(order, (QStringList{u"select"_s, u"scan"_s}));
+    QCOMPARE(order.last(), u"scan"_s);
+    QCOMPARE(order.count(u"scan"_s), 1);
+    QCOMPARE(tag.writes, 0);
     const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01"));
     QString expected;
     for (const QByteArray &k : keysA)
@@ -730,7 +734,6 @@ void TestCli::tagScanWithKeys()
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
     r = run({u"--json"_s, u"tag"_s, u"scan"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    QVERIFY(!m_reader->commands.contains(u"select"_s));
     QVERIFY(!m_reader->sent.last().contains(u"keys"_s));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"writable"_s).toInt(), 0);
     for (const QJsonValue &v : r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray())
@@ -759,13 +762,12 @@ void TestCli::tagScanKeysFallBack()
     QCOMPARE(big.scanKeys.size(), 192);
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray().size(), 39);
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"writable"_s).toInt(), 39);
-    // NTAG: no keys; the reader's error stays
+    // NTAG: refused before the scan is sent
     FakeNtag ntag(u"NTAG213"_s);
     m_reader->tag = [&](const QJsonObject &cmd) { return ntag.handle(cmd); };
-    r = run({u"--json"_s, u"tag"_s, u"scan"_s});
-    QCOMPARE(r.exit, int(cli::Failed));
-    QVERIFY(!m_reader->sent.last().contains(u"keys"_s));
-    QCOMPARE(m_reader->sent.last().value(u"cmd"_s).toString(), u"scan"_s);
+    m_reader->commands.clear();
+    verifyError(run({u"--json"_s, u"tag"_s, u"scan"_s}), cli::Failed, u"wrong_tag"_s);
+    QVERIFY(!m_reader->commands.contains(u"scan"_s));
     // No tag: the error of select
     m_reader->tag = nullptr;
     verifyError(run({u"--json"_s, u"tag"_s, u"scan"_s}), cli::Failed, u"no_tag"_s);
@@ -1072,12 +1074,82 @@ void TestCli::openSpoolWritePassword()
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
     QCOMPARE(tag.keyB(1), QByteArray::fromHex("5A6B7C8DE1F2"));
-    QVERIFY(r.err.contains(u"It is not saved: write it down."_s));
+    QVERIFY(r.err.contains(u"It is not saved: write down all 12 digits."_s));
     // Without the password: stopped, data kept
     const QByteArray before = tag.memory;
     r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s} + data);
     QCOMPARE(r.exit, int(cli::Failed));
     QCOMPARE(tag.memory, before);
+    // Default "keep": written, still protected
+    r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--password-stdin"_s, u"--note"_s,
+                        u"new"_s} + data,
+            true, u"5A6B7C8DE1F2\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(tag.memory != before);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.keyB(s), QByteArray::fromHex("5A6B7C8DE1F2"));
+    // Only "none" removes it
+    r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--protect"_s, u"none"_s,
+                        u"--password-stdin"_s} + data,
+            true, u"5A6B7C8DE1F2\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"none"_s);
+    QCOMPARE(tag.keyB(1), mfc::transportKey());
+    // 8 digits: PACK 0000, always the same key
+    for (int i = 0; i < 2; ++i) {
+        r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--protect"_s, u"password"_s,
+                            u"--password-stdin"_s} + data,
+                true, u"5A6B7C8D\n"_s);
+        QCOMPARE(r.exit, int(cli::Ok));
+        QCOMPARE(tag.keyB(9), QByteArray::fromHex("5A6B7C8D0000"));
+    }
+}
+
+// A stopped first format stays repairable
+void TestCli::openSpoolWriteStopped()
+{
+    QHash<QString, QByteArray> secrets{{u"ntag-password/Shelf"_s, QByteArray::fromHex("5A6B7C8DE1F2")}};
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"ntag"_s);
+    QSettings().setValue(u"ntag/passwordNames"_s, QStringList{u"Shelf"_s});
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color"_s,
+                           u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    FakeClassic tag(64);
+    tag.sectorsLeft = 9; // short lines: a sector takes several commands
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    Run r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--protect"_s, u"password"_s,
+                            u"--password"_s, u"Shelf"_s} + data);
+    verifyError(r, cli::Failed, u"write_failed"_s);
+    tag.sectorsLeft = -1;
+    int done = 0;
+    while (tag.keyB(done + 1) == QByteArray::fromHex("5A6B7C8DE1F2"))
+        ++done;
+    QVERIFY(done > 0 && done < 14);
+    QCOMPARE(tag.keyB(done + 1), mfc::transportKey());
+
+    // Key B known, but not printed
+    r = run({u"--json"_s, u"tag"_s, u"analyse"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonArray sectors = r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray();
+    QVERIFY(sectors.at(done).toObject().value(u"key_b"_s).isNull());
+    QCOMPARE(sectors.at(done + 1).toObject().value(u"key_b"_s).toString(), u"FFFFFFFFFFFF"_s);
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"reset"_s).toObject().value(u"possible"_s).toBool());
+    const Run text = run({u"tag"_s, u"analyse"_s});
+    QVERIFY(text.out.contains(u"password"_s));
+    for (const QString &out : {r.out, r.err, text.out, text.err})
+        QVERIFY(!out.contains(u"5A6B7C8D"_s, Qt::CaseInsensitive));
+
+    // Reset with the UID as typed
+    r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--uid"_s, u"3a1c6dae"_s, u"--confirm"_s, u"reset"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(!r.err.contains(u"5A6B7C8D"_s, Qt::CaseInsensitive));
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.keyB(s), mfc::transportKey());
 }
 
 void TestCli::openSpoolWriteLock()
@@ -1727,12 +1799,11 @@ void TestCli::passwords()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"passwords"_s).toArray(), QJsonArray());
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"persistent"_s).toBool(), true);
     QCOMPARE(run({u"passwords"_s, u"list"_s}, false).out, u"No saved passwords.\n"_s);
-    // PWD alone: random PACK
+    // PWD alone: PACK 0000
     r = run({u"--json"_s, u"passwords"_s, u"add"_s, u"Workshop"_s}, false, u"11223344\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"name"_s).toString(), u"Workshop"_s);
-    QCOMPARE(secrets.value(u"ntag-password/Workshop"_s).size(), 6);
-    QVERIFY(secrets.value(u"ntag-password/Workshop"_s).startsWith(QByteArray::fromHex("11223344")));
+    QCOMPARE(secrets.value(u"ntag-password/Workshop"_s), QByteArray::fromHex("112233440000"));
     // PWD and PACK
     QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"aabbccddeeff\n"_s).exit,
              int(cli::Ok));

@@ -297,7 +297,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 29;
+static const int FW_VERSION = 30;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -730,6 +730,8 @@ static bool reqIsNull(ReqKey k) { return g_req[k].t == JT_NONE || g_req[k].t == 
 static bool reqIsInt(ReqKey k) { return g_req[k].t == JT_INT; }
 static bool reqIsBool(ReqKey k) { return g_req[k].t == JT_TRUE || g_req[k].t == JT_FALSE; }
 static int32_t reqInt(ReqKey k, int32_t def) { return reqIsInt(k) ? g_req[k].i : def; }
+// Pages, blocks, counts: 0-255, else -1
+static int reqByte(ReqKey k) { return reqIsInt(k) && (uint32_t)g_req[k].i <= 255 ? (int)g_req[k].i : -1; }
 static bool reqBool(ReqKey k, bool def) { return reqIsBool(k) ? g_req[k].t == JT_TRUE : def; }
 static const char *reqStr(ReqKey k) { return g_req[k].t == JT_STR ? g_req[k].p : ""; }
 
@@ -1272,7 +1274,15 @@ static const NtagModel *ntagFail(const char *code, const __FlashStringHelper *ms
 }
 
 // Gemeinsamer Start: Tag, Modell, UID-Abgleich, Passwort
+// Empty or null uid: never "any tag"
+static bool uidArgOk() {
+  if (g_req[RK_UID].t == JT_NONE || reqStr(RK_UID)[0]) return true;
+  sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid uid"));
+  return false;
+}
+
 static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
+  if (!uidArgOk()) return nullptr;
   const char *pwdHex = reqStr(RK_PWD);
   const char *uid = reqStr(RK_UID);
   byte pwd[4];
@@ -1307,8 +1317,8 @@ static void handleNtagRead() {
     sendError(SP_ERR_MISSING_ARGUMENT, F("page and count required together"));
     return;
   }
-  const int first = ranged ? reqInt(RK_PAGE, -1) : 4;
-  const int count = ranged ? reqInt(RK_COUNT, -1) : 0;
+  const int first = ranged ? reqByte(RK_PAGE) : 4;
+  const int count = ranged ? reqByte(RK_COUNT) : 0;
   if (ranged && (count < 1 || count > maxPages)) {
     sendErrorNum(SP_ERR_INVALID_ARGUMENT, F("Invalid count (1-"), maxPages, F(")"));
     return;
@@ -1356,17 +1366,18 @@ static void handleNtagRead() {
 // Schreibt ab Seite 3 (CC) bis zur letzten Nutzerseite, prueft danach
 static void handleNtagWrite() {
   char *hex = (char *)reqStr(RK_DATA);
-  int page = reqInt(RK_PAGE, -1);
+  int page = reqByte(RK_PAGE);
   size_t len = strlen(hex) / 2;
   byte *data = (byte *)hex; // decoded in place
   if (len == 0 || len % 4 != 0 || len > (size_t)NTAG_MAX_BYTES || !parseHex(hex, data, len)) {
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, multiple of 4 bytes)"));
     return;
   }
+  if (page < 3) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid page")); return; }
   const NtagModel *m = ntagBegin(false, false);
   if (!m) return;
   int pages = len / 4;
-  if (page < 3 || page + pages - 1 > m->lastUser) {
+  if (page + pages - 1 > m->lastUser) {
     errorBegin(SP_ERR_INVALID_ARGUMENT);
     g_out->print(F("Page range outside the user memory of the "));
     g_out->print((const __FlashStringHelper *)m->name);
@@ -1407,9 +1418,9 @@ static void handleNtagWrite() {
 // PWD und PACK zuerst, AUTH0 zuletzt (Datenblatt 8.8)
 static void handleNtagProtect() {
   byte newPwd[4], pack[2];
-  int auth0 = reqInt(RK_AUTH0, -1);
+  int auth0 = reqByte(RK_AUTH0);
   if (!parseHex(reqStr(RK_NEWPWD), newPwd, 4) || !parseHex(reqStr(RK_PACK), pack, 2)
-      || auth0 < 0 || auth0 > 255) {
+      || auth0 < 0) {
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid newpwd, pack or auth0"));
     return;
   }
@@ -1637,6 +1648,7 @@ static bool accessBitsValid(const byte *trailer) {
 
 // Checks arguments, tag, range; false after error
 static bool mfcBegin(MfcRequest &r, int count) {
+  if (!uidArgOk()) return false;
   const char *keyHex = reqStr(RK_KEY);
   const char *uid = reqStr(RK_UID);
   if (strlen(keyHex) == 0 || reqIsNull(RK_BLOCK)) { sendError(SP_ERR_MISSING_ARGUMENT, F("block and key required")); return false; }
@@ -1667,7 +1679,7 @@ static int sectorsIn(int block, int count) {
 
 static void handleMfcRead() {
   if (reqIsNull(RK_COUNT)) { sendError(SP_ERR_MISSING_ARGUMENT, F("count required")); return; }
-  int count = reqInt(RK_COUNT, -1);
+  int count = reqByte(RK_COUNT);
   // Reply data in the line buffer
   const int maxBlocks = min((int)MFC_MAX_BLOCKS, (int)(MAX_LINE + 1) / 16);
   if (count < 1 || count > maxBlocks) {
@@ -1822,7 +1834,7 @@ static void handleRaw() {
   byte tx[64];
   if (strlen(hex) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, F("data required")); return; }
   if (strlen(hex) % 2 != 0 || len > 62 || !parseHex(hex, tx, len)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, 1-62 bytes)")); return; }
-  int bits = reqIsNull(RK_BITS) ? 0 : reqInt(RK_BITS, -1);
+  int bits = reqIsNull(RK_BITS) ? 0 : reqByte(RK_BITS);
   if (bits < 0 || bits > 7) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid bits (0-7)")); return; }
   if ((!reqIsNull(RK_CRC) && !reqIsBool(RK_CRC)) || (!reqIsNull(RK_WUPA) && !reqIsBool(RK_WUPA))) {
     sendError(SP_ERR_INVALID_ARGUMENT, F("crc and wupa must be true or false"));
