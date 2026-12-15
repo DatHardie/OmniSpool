@@ -53,14 +53,15 @@ void writeOpenSpool(FakeClassic &tag, mfc::Protection protection)
                                                    Password, &error);
     QVERIFY2(!writes.isEmpty(), qPrintable(error));
     for (const mfc::Write &w : writes) {
-        const QJsonObject r = tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, w.block},
+        const QJsonObject r = tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, tag.uid},
+                                          {u"block"_s, w.block},
                                           {u"data"_s, QString::fromLatin1(w.data.toHex())},
                                           {u"key"_s, u"FFFFFFFFFFFF"_s}});
         QCOMPARE(r.value(u"status"_s).toString(), u"ok"_s);
     }
 }
 
-// Clone as written by bambuwrite
+// Clone as written to a magic tag
 void makeBambuClone(FakeClassic &tag)
 {
     tag.uid = u"C0FFEE01"_s;
@@ -107,6 +108,7 @@ private slots:
     void resetTagRemoved();
     void wrongTypeRescue();
     void wrongTypeNeedsMagicCheck();
+    void block0ProbeNeedsFullRaw();
     void passwordClassic();
     void lockedClassic();
     void bambuClone();
@@ -161,9 +163,10 @@ void TestTagReset::init()
     m_conn = new ReaderConnection;
     m_device = new LoopbackDevice(m_conn);
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","device":"D","fw":14,"proto":5,)"
+    m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
                    R"("cmds":["ping","select","mfcread","mfcwrite","mfcwprobe","raw","field",)"
-                   R"("ntagread","ntagwrite","ntagprotect","ntagunprotect"],"maxline":8192})" "\n");
+                   R"("ntagread","ntagwrite","ntagprotect","ntagunprotect"],"maxline":8192,"maxdata":8192,)"
+                   R"("readers":[{"chip":"MFRC522","raw":["crc","bits","nocrc"]}]})" "\n");
     m_store = new PasswordStore(std::make_unique<MemorySecretBackend>(), m_conn);
     m_analyzer = new TagAnalyzer(m_conn, m_store, m_conn);
     m_reset = new TagResetJob(m_conn, m_conn);
@@ -422,7 +425,7 @@ void TestTagReset::resetTagRemoved()
              qPrintable(error));
 }
 
-// Protocol 9: magic tag whose block 0 claims another type
+// Magic tag whose block 0 claims another type
 void TestTagReset::wrongTypeRescue()
 {
     FakeClassic tag(64);
@@ -430,14 +433,6 @@ void TestTagReset::wrongTypeRescue()
     tag.sakFromBlock0 = true;
     tag.memory.replace(0, 16, h("3A1C6DAEE500440003EF37C33A19A090"));
     const auto serveTag = [&](const QJsonObject &c) { return tag.handle(c); };
-    // Without "anytype" the reader cannot look
-    QVERIFY(analyze(serveTag));
-    QCOMPARE(m_analyzer->report().family, Family::Other);
-    QVERIFY(!m_analyzer->report().wrongType());
-    QVERIFY(!tagreset::plan(m_analyzer->report()).possible());
-    m_device->feed(R"({"status":"ready","device":"D","fw":21,"proto":9,)"
-                   R"("cmds":["ping","select","mfcread","mfcwrite","mfcwprobe","raw","field"],)"
-                   R"("maxline":300,"opts":["block0","anytype"]})" "\n");
     QVERIFY(analyze(serveTag));
     const Report &r = m_analyzer->report();
     QVERIFY(r.wrongType());
@@ -480,9 +475,9 @@ void TestTagReset::wrongTypeNeedsMagicCheck()
     tag.sakFromBlock0 = true;
     tag.probesMagic = false;
     tag.memory.replace(0, 16, h("3A1C6DAEE500440003EF37C33A19A090"));
-    m_device->feed(R"({"status":"ready","device":"D","fw":25,"proto":11,)"
+    m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
                    R"("cmds":["ping","select","mfcread","mfcwrite","raw","field"],)"
-                   R"("maxline":300,"opts":["block0","anytype"]})" "\n");
+                   R"("maxline":300,"maxdata":300,"readers":[{"chip":"PN532","raw":["crc"]}]})" "\n");
     QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
     const Report &r = m_analyzer->report();
     QVERIFY(r.wrongType());
@@ -492,6 +487,26 @@ void TestTagReset::wrongTypeNeedsMagicCheck()
     QVERIFY(p.blockers.join(u'\n').contains(u"repairs block 0 only after that check"_s));
     QVERIFY(p.sequence.isEmpty());
     QCOMPARE(tag.writes, 0);
+}
+
+// Chips without short frames refuse mfcwprobe
+void TestTagReset::block0ProbeNeedsFullRaw()
+{
+    for (const bool full : {false, true}) {
+        m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
+                       R"("cmds":["ping","select","mfcread","mfcwrite","mfcwprobe","raw","field"],)"
+                       R"("maxline":300,"maxdata":300,"readers":[{"chip":"X","raw":["crc")"
+                       + QByteArray(full ? R"(,"bits","nocrc")" : "") + "]}]}\n");
+        FakeClassic tag(64);
+        QStringList commands;
+        QVERIFY(analyze([&](const QJsonObject &c) {
+            commands << c.value(u"cmd"_s).toString();
+            return tag.handle(c);
+        }));
+        QCOMPARE(commands.count(u"mfcwprobe"_s), full ? 1 : 0);
+        QCOMPARE(m_analyzer->report().block0Writable, full ? 0 : -1);
+        QCOMPARE(m_analyzer->report().content, Content::Empty);
+    }
 }
 
 void TestTagReset::passwordClassic()

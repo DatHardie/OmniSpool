@@ -34,6 +34,21 @@ covered by automated tests against a simulated reader or server only.
   write commands and continued, Bambu clone, `tst_hardware` 8 passed, 3
   skipped (no NTAG). **Not tested** on hardware: permanent lock, NTAG, a
   foreign MAD key, the UID check on Gen 1a, UFUID and Gen 4 tags.
+- **Protocol 16** (firmware 32, 2026-12-15), the level meant for the first
+  release: every command that writes needs the `uid`, replies are `ok` or
+  `error`, errors name block or page, `tag_lost` instead of a misleading
+  code when reading or writing, `locked` also when a password cannot be
+  removed. The reader names its slots, chips and data limit itself. Older
+  firmware was never released: the app and the CLI only offer the update.
+  Tested in rp2040js with an emulated RC522, MIFARE Classic 1K and
+  NTAG213/215/216: 109 checks, among them reading and writing with the tag
+  taken away after each frame, and the CLI with all three NTAG types, also
+  locking them. Tested on one NodeMCU v3 with RC522 and one Gen 2/CUID tag
+  (2026-12-15): firmware 31 refused and updated, commands without, with a
+  malformed and with another `uid` (content unchanged), sector scan,
+  OpenSpool with and without password, Bambu clone, `tst_hardware` 8
+  passed, 3 skipped (no NTAG). **Not tested** on hardware: NTAG, permanent
+  lock, a tag taken away during a command.
 - **Review of firmware and reader drivers** (firmware 31, 2026-12-15):
   `scan` no longer loses the first try as key A after every sector (with
   different keys A and B it missed sectors), knows the 5 sectors of a

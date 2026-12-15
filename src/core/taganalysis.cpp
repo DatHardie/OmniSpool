@@ -299,8 +299,8 @@ QList<Field> summary(const Report &report)
                           ? tr("writable (magic card)")
                       : report.block0Writable == 0
                           ? tr("not writable (original chip, sealed or write-once card)")
-                          : tr("not checked (needs reader firmware 14 and a known key A of "
-                               "sector 0)")}};
+                          : tr("not checked (needs a reader chip that can test it and a "
+                               "known key A of sector 0)")}};
     } else if (report.family == Family::Ntag) {
         if (!report.ntag.isValid())
             return out << Field{tr("Memory:"), {tr("NTAG memory could not be read.")}};

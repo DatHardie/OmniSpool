@@ -266,12 +266,13 @@ QJsonObject readerJson(const ReaderInfo &info)
             {u"firmware"_s, info.firmware()},
             {u"protocol"_s, info.protocol()},
             {u"mcu"_s, info.mcu()},
+            {u"supported"_s, info.isSupported()},
             {u"max_line"_s, info.maxLine()},
+            {u"max_data"_s, info.maxData()},
             {u"commands"_s, strings(info.commands())},
             {u"readers"_s, readers},
-            {u"encodings"_s, strings(info.encodings())},
-            {u"events"_s, strings(info.events())},
-            {u"options"_s, strings(info.options())}};
+            {u"chips"_s, strings(info.chips())},
+            {u"events"_s, strings(info.events())}};
 }
 
 QJsonObject analysisJson(const taganalysis::Report &report)

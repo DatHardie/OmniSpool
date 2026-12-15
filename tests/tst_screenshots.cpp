@@ -88,14 +88,14 @@ void TestScreenshots::init()
     port->clear();
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
-    // Same identification as firmware 31
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":31,"proto":15,)"
+    // Same identification as firmware 32
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":32,"proto":16,)"
                    R"("mcu":"ESP8266","cmds":["ping","subscribe","scan",)"
                    R"("ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe","cfgget","cfgset"],)"
-                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}],)"
-                   R"("maxline":300,"enc":["hex"],"events":["progress"],)"
-                   R"("opts":["reader","timeout","block0","page","count","keys","anytype"]})" "\n");
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}],)"
+                   R"("chips":["mfrc522","pn532","clrc663","pn5180","pn7150","pn7160","st25r3916"],)"
+                   R"("maxline":300,"maxdata":300,"events":["progress"]})" "\n");
     QVERIFY(m_window->connection()->isBusy()); // automatic subscription
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
@@ -167,8 +167,8 @@ QByteArray TestScreenshots::ntagLine(const QJsonObject &cmd)
     data.append(QByteArray(496 - data.size(), '\0'));
     if (cmd.contains(u"page"_s))
         data = data.mid((cmd.value(u"page"_s).toInt() - 4) * 4, cmd.value(u"count"_s).toInt() * 4);
-    QJsonObject o{{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s},
-                        {u"type"_s, u"NTAG215"_s}, {u"pages"_s, 135},
+    QJsonObject o{{u"status"_s, u"ok"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s},
+                        {u"type"_s, u"ULTRALIGHT_NTAG"_s}, {u"model"_s, u"NTAG215"_s}, {u"pages"_s, 135},
                         {u"cc"_s, QString::fromLatin1(ntag::defaultCc(u"NTAG215"_s).toHex().toUpper())},
                         {u"lock"_s, u"0000000000"_s}, {u"auth0"_s, 2}, {u"access"_s, 0},
                         {u"data"_s, QString::fromLatin1(data.toHex().toUpper())}};

@@ -138,21 +138,6 @@ void BambuClone::onReply(const QJsonObject &response)
     case Step::AmsB:
         onAmsProbe(m_step == Step::AmsB, response);
         return;
-    case Step::Clone: {
-        if (status(response) == proto::str(SP_ST_OK)) {
-            emit logMessage(tr("OK: Bambu clone written (UID %1).")
-                                .arg(response.value(proto::str(SP_KEY_UID)).toString()));
-            if (!startAms())
-                succeed();
-            return;
-        }
-        // Point to the analysis and reset
-        const QString code = response.isEmpty() ? u"no_answer"_s
-                                                : ReaderConnection::errorCode(response);
-        fail(code, {}, !code.isEmpty() && code != proto::str(SP_ERR_NO_TAG)
-                           && code != u"no_answer"_s);
-        return;
-    }
     }
 }
 
@@ -179,11 +164,11 @@ void BambuClone::onSelected(const QJsonObject &response)
         return;
     case tagid::ClonePath::Unknown:
         // PN532: frames for the probes not tested yet
-        if (!info.hasRaw(proto::str(SP_RAW_BITS)) || !info.hasRaw(proto::str(SP_RAW_NOCRC))) {
+        if (!info.hasFullRaw()) {
             //: %1 = reader chip, e.g. PN532
             fail(u"not_supported"_s,
                  tr("The %1 cannot check for magic cards yet; no clone is written.")
-                     .arg(info.readers().isEmpty() ? u"reader"_s : info.readers().first().chip));
+                     .arg(info.hasChip() ? info.readers().first().chip : u"reader"_s));
             return;
         }
         emit logMessage(tr("The reader did not check for magic features; writing as on a "
@@ -208,7 +193,7 @@ void BambuClone::onSelected(const QJsonObject &response)
                 [this, uid = identity.uid] { writeCuid(uid); });
         return;
     case tagid::ClonePath::Ufuid:
-        if (!info.hasRaw(proto::str(SP_RAW_BITS)) || !info.hasRaw(proto::str(SP_RAW_NOCRC))) {
+        if (!info.hasFullRaw()) {
             fail(u"not_supported"_s,
                  tr("The reader cannot send the short frames a UFUID card needs."));
             return;
@@ -264,36 +249,31 @@ void BambuClone::writeCuid(const QString &targetUid)
 {
     const ReaderInfo info = m_connection->readerInfo();
     const BambuDump &dump = m_result.dump;
-    // Protocol 6: checks BCC, reads every block back
-    if (info.hasOption(proto::str(SP_KEY_BLOCK0))) {
-        m_sealing = false;
-        if (!m_sequence->start(tr("Write Bambu clone"),
-                               magicclone::cuidWrite(dump.data, targetUid, info.maxLine()))) {
-            fail(u"busy"_s, {});
-            return;
-        }
-        emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...").arg(dump.uid));
-        emit logMessage(WriteGate::keepTagHint());
+    // The reader checks and verifies every block
+    m_sealing = false;
+    if (!m_sequence->start(tr("Write Bambu clone"),
+                           magicclone::cuidWrite(dump.data, targetUid, info.maxLine()))) {
+        fail(u"busy"_s, {});
         return;
     }
-    if (send(Step::Clone, tr("Write Bambu clone"),
-             {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_WRITE)},
-              {proto::str(SP_KEY_BLOCKS), dump.toHex()},
-              {proto::str(SP_KEY_KEEPUID), false}})) {
-        emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...").arg(dump.uid));
-        emit logMessage(WriteGate::keepTagHint());
-    }
+    emit logMessage(tr("Writing a full clone of UID %1 (including the UID) ...").arg(dump.uid));
+    emit logMessage(WriteGate::keepTagHint());
 }
 
 void BambuClone::onSequenceFinished(bool ok, const QString &error)
 {
     if (!m_running)
         return;
+    if (m_sealing && !ok) {
+        fail(u"seal_failed"_s, tr("Sealing failed: %1").arg(error), true);
+        return;
+    }
     if (!ok) {
-        fail(m_sealing ? u"seal_failed"_s : u"write_failed"_s,
-             m_sealing ? tr("Sealing failed: %1").arg(error)
-                       : tr("Writing the clone failed: %1").arg(error),
-             true);
+        // No tag at the first write: no reset
+        const bool noTag = m_sequence->failedStep() == 0
+                           && m_sequence->errorCode() == proto::str(SP_ERR_NO_TAG);
+        fail(noTag ? proto::str(SP_ERR_NO_TAG) : u"write_failed"_s,
+             tr("Writing the clone failed: %1").arg(error), !noTag);
         return;
     }
     if (m_sealing) {
@@ -302,7 +282,7 @@ void BambuClone::onSequenceFinished(bool ok, const QString &error)
         return;
     }
     if (send(Step::Verify, tr("Verify Bambu clone"),
-             {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_READ)}}))
+             {{proto::str(SP_KEY_CMD), proto::CmdBambuRead}}))
         emit logMessage(tr("Reading the clone back ..."));
 }
 
@@ -310,8 +290,8 @@ void BambuClone::onVerified(const QJsonObject &response)
 {
     const BambuDump read = BambuDump::fromJsonBlocks(
         response.value(proto::str(SP_KEY_UID)).toString(),
-        response.value(proto::str(SP_KEY_BLOCKS)).toArray());
-    if (status(response) != proto::str(SP_ST_BAMBU) || !read.isValid()
+        response.value(proto::KeyBlocks).toArray());
+    if (status(response) != proto::str(SP_ST_OK) || !read.isValid()
         || !BambuDump::sameClone(read, m_result.dump)) {
         fail(u"verify_failed"_s,
              tr("Verification failed: the card does not read back as the dump."), true);
@@ -349,14 +329,13 @@ bool BambuClone::startAms()
         emit logMessage(tr("No dump loaded: the AMS check uses the keys of the cloned dump."));
         return false;
     }
-    if (!m_connection->readerInfo().isValid()) {
-        emit logMessage(ReaderConnection::notIdentifiedMessage());
+    if (const QString reason = m_connection->notReadyMessage(); !reason.isEmpty()) {
+        emit logMessage(reason);
         return false;
     }
-    if (!m_connection->readerInfo().supports(proto::str(SP_CMD_MFC_WPROBE))) {
+    if (!m_connection->readerInfo().hasFullRaw()) {
         m_result.ams = Ams::Skipped;
-        emit logMessage(tr("AMS check skipped: the reader firmware cannot test block 0 "
-                           "(firmware 14 and newer can)."));
+        emit logMessage(tr("AMS check skipped: this reader chip cannot test block 0 yet."));
         return false;
     }
     emit logMessage(tr("Checking whether the AMS can overwrite block 0 of UID %1 ...")
@@ -365,7 +344,7 @@ bool BambuClone::startAms()
     return true;
 }
 
-// Keys as bambuwrite put them into sector 0
+// Keys of the clone in sector 0
 void BambuClone::probeBlock0(bool keyB)
 {
     const BambuDump &dump = m_result.dump;

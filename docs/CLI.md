@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-Interface level 9: reading, writing onto tags (OpenSpool, reset, Bambu
+Interface level 10: reading, writing onto tags (OpenSpool, reset, Bambu
 clone), Spoolman, firmware, saved passwords and the raw console. Level 1
 (the commands that keep the content of a tag) was tested on Linux x86_64 with the NodeMCU
 reader, firmware 19 and one Gen 2/CUID card (2026-12-12): every command,
@@ -52,7 +52,10 @@ on hardware. Level 9: `openspool write` keeps the protection unless
 `--protect` says otherwise, `tag analyse` uses the saved password, new code
 `lock_incomplete`; tested with firmware 30 and one Gen 2/CUID tag
 (2026-12-15) with passwords from stdin, saved passwords and
-`lock_incomplete` only simulated.
+`lock_incomplete` only simulated. Level 10: needs reader firmware 32 (code
+`firmware_too_old`, except for `info` and the `firmware` commands); `info`
+has `supported`, `max_data` and `chips`, no longer `encodings` and
+`options`; tested with firmware 32 and one Gen 2/CUID tag (2026-12-15).
 Windows and macOS **not tested**.
 
 ## Usage
@@ -86,7 +89,7 @@ omnispool-cli --json passwords export backup.json --passphrase-stdin
 | `--archived` | `spoolman spools`: include archived spools |
 | `--mcu <id>` | `firmware check`, `firmware flash`: microcontroller ID (e.g. `esp8266_d1mini`), when the reader does not report it |
 | `--file <path>` | `firmware flash`: this file instead of the shipped firmware |
-| `--reader-setting <value>` | Commands with a reader: send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, from firmware 25 `pn532,spi,ss=15`, from firmware 26 `clrc663,i2c,addr=43`, from firmware 27 `pn5180,spi,ss=15,busy=16,rst=0`, from firmware 28 `pn7160,i2c,addr=40,irq=16,rst=0`, from firmware 29 `st25r3916,i2c,addr=80`, see PROTOCOL.md); needs firmware 23 or newer, not on 8-bit AVR boards (`not_supported`) |
+| `--reader-setting <value>` | Commands with a reader: send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, `pn532,spi,ss=15`, `clrc663,i2c,addr=43`, `pn5180,spi,ss=15,busy=16,rst=0`, `pn7160,i2c,addr=40,irq=16,rst=0`, `st25r3916,i2c,addr=80`, see PROTOCOL.md); not on 8-bit AVR boards (`not_supported`) |
 | `--generate` | `passwords add`: random password |
 | `--passphrase-stdin` | `passwords export`, `passwords import`: read the export password from stdin |
 | `-h`, `--help` | Help |
@@ -102,10 +105,10 @@ command does not use are ignored.
 | `version` | no | `app`, `cli`, `protocol` |
 | `capabilities` | no | `cli`, `commands`, `options`, `questions`, `exit_codes` |
 | `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
-| `info` | yes | `reader`: `device`, `firmware`, `protocol`, `mcu`, `max_line`, `commands`, `readers` (`chip`, `version`, `rf`, `raw`, `bus`), `encodings`, `events`, `options`; `update` (known chips only): `mcu_id`, `shipped_firmware`, `available` |
-| `tag info` | firmware 12+ | `uid`, `type`, `atqa`, `sak`, `chip`, `magic`, `magic_checked`, `modes`: `mode`, `possible`, `note` |
-| `tag analyse` | firmware 12+ (uses the saved password linked to the UID, as `tag reset`) | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b` (`null`: a saved password, never printed), `access`), `sectors_open`, `block0_writable`; NTAG: `ntag`; magic MIFARE Classic tag whose block 0 claims another type (level 4, firmware 21): `type_mismatch` (`sak`, `atqa`) |
-| `tag scan` | yes | `uid`, `type`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `writable` (firmware 20: tries the Bambu keys derived from the UID first). Tests writing by writing the first block of each sector back unchanged; checked before like every write |
+| `info` | yes | `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `max_line`, `max_data`, `commands`, `readers` (`chip`, empty if none was found, `version`, `rf`, `raw`, `bus`), `chips`, `events`; `update` (known chips only): `mcu_id`, `shipped_firmware`, `available` |
+| `tag info` | yes | `uid`, `type`, `atqa`, `sak`, `chip`, `magic`, `magic_checked`, `modes`: `mode`, `possible`, `note` |
+| `tag analyse` | yes (uses the saved password linked to the UID, as `tag reset`) | `tag`, `family`, `content`, `content_detail`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`; MIFARE Classic: `sectors` (`sector`, `kind`, `key_a`, `key_b` (`null`: a saved password, never printed), `access`), `sectors_open`, `block0_writable`; NTAG: `ntag`; magic MIFARE Classic tag whose block 0 claims another type: `type_mismatch` (`sak`, `atqa`) |
+| `tag scan` | yes | `uid`, `type`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `writable` (tries the Bambu keys derived from the UID first). Tests writing by writing the first block of each sector back unchanged; checked before like every write |
 | `ntag details` | yes | `uid`, `type`, `pages`, `cc`, `lock`, `auth0`, `access`, `formatted`, `password_protected`, `read_only`, `ndef_capacity`, `ndef`: `found`, `valid`, `size`, `records`; `data` |
 | `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, if set `color_name`, `material`, `weight`, `diameter`, `note` |
 | `bambu read` | yes | `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64); `stored` (`not_saved`, `saved`, `already_stored`, `differs`, `save_failed`); `path` |
@@ -116,9 +119,9 @@ command does not use are ignored.
 | `bambu clone` | yes | `dump_uid`, `card` (as found before writing), `path` (`unknown`, `cuid`, `fuid`, `ufuid`, `gen4`), `verified`, `ams` (`safe`, `writable`, `no_result`, `skipped`, `not_checked`) |
 | `spoolman check` | no | `server`, `version`, `tags_supported`, `minimum_version` |
 | `spoolman spools` | no | `spools`: `id`, `filament`, `vendor`, `material`, `color_hex`, `remaining_weight` (or `null`), `archived`, `tags` |
-| `spoolman link` | without `--uid` (firmware 12+) | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
+| `spoolman link` | without `--uid` | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
-| `spoolman find` | without `--uid` (firmware 12+) | `uid`, `spool` (as in `spoolman spools`) or `null`, `filament` (`id`, `name`, `vendor`, `material`, `tags`) or `null` |
+| `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman spools`) or `null`, `filament` (`id`, `name`, `vendor`, `material`, `tags`) or `null` |
 | `firmware check` | yes | `mcu_id`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (0: none shipped), `update_available` |
 | `firmware flash` | port (not for UF2 boards, `ra4m1` and the Black Pill boards, flashed over their boot loader drive or DFU); reader only without `--mcu` | `mcu_id`, `file`, `firmware` (0: own file), `port`, `reader_firmware` (or `null`), `verified` |
 | `passwords list` | no | `passwords` (names only), `persistent` |

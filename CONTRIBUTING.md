@@ -58,9 +58,11 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 - **Protocol**: all command, status and key names come from
   `firmware/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`. Change
   [firmware/PROTOCOL.md](firmware/PROTOCOL.md) and the header first, then the
-  firmware, then the app. **Protocol changes must stay compatible in both
-  directions** (older app with newer firmware and the other way round); the
-  rule is in [PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule). Increase
+  firmware, then the app. **From the first release on, protocol changes must
+  stay compatible in both directions** (older app with newer firmware and the
+  other way round); the rule is in
+  [PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule). Commands that write
+  to a tag require its `uid`. Increase
   `FW_VERSION` for every firmware behavior change and `SP_PROTOCOL_VERSION`
   when commands, keys or status values are added. Firmware messages are
   English.

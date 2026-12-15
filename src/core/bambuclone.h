@@ -49,7 +49,7 @@ signals:
     void finished(bool ok);
 
 private:
-    enum class Step { Select, Clone, Verify, SealCheck, AmsA, AmsB };
+    enum class Step { Select, Verify, SealCheck, AmsA, AmsB };
     void onSelected(const QJsonObject &response);
     void confirm(const Question &question, std::function<void()> next);
     void writeCuid(const QString &targetUid);

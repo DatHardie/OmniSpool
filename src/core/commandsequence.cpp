@@ -70,7 +70,8 @@ void CommandSequence::onActionFinished(const QString &actionId, const QJsonObjec
     if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
         const QString text = response.value(proto::str(SP_KEY_ERROR)).toString();
         //: %1 = step number, %2 = reader error
-        finish(false, tr("Step %1 failed: %2").arg(m_index + 1).arg(text));
+        finish(false, tr("Step %1 failed: %2").arg(m_index + 1).arg(text),
+               ReaderConnection::errorCode(response));
         return;
     }
     const QString uid = response.value(proto::str(SP_KEY_UID)).toString();
@@ -99,8 +100,10 @@ void CommandSequence::onActionFinished(const QString &actionId, const QJsonObjec
         sendCurrent();
 }
 
-void CommandSequence::finish(bool ok, const QString &error)
+void CommandSequence::finish(bool ok, const QString &error, const QString &code)
 {
+    m_failedStep = ok ? -1 : m_index;
+    m_errorCode = code;
     m_index = -1;
     m_connection->processes()->end(m_process);
     emit finished(ok, error);

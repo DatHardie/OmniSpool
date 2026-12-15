@@ -11,40 +11,44 @@
 class ReaderInfo
 {
 public:
-    // One RF front end of the reader
+    // One reader slot
     struct Frontend
     {
-        QString chip;
+        QString chip; // empty: no reader chip found
         QString version;
         QStringList rf;
-        QStringList raw; // protocol 4: SP_RAW_*
-        QString bus;     // protocol 10: SP_BUS_*, empty if not sent
+        QStringList raw; // SP_RAW_*
+        QString bus;     // SP_BUS_*, empty if not sent
     };
 
-    // Line limit of protocol 1 and 2 firmware
-    static constexpr int LegacyMaxLine = 8192;
+    // Older firmware: only recognized and updated
+    static constexpr int MinProtocol = 16;
+    static constexpr int MinFirmware = 32;
+    // Both limits if the reader names none
+    static constexpr int DefaultLimit = 300;
 
     ReaderInfo() = default;
     static ReaderInfo fromMessage(const QJsonObject &message);
 
     bool isValid() const { return m_valid; }
+    bool isSupported() const { return m_valid && m_protocol >= MinProtocol; }
     int protocol() const { return m_protocol; }
     int firmware() const { return m_firmware; }
     QString device() const { return m_device; }
     QString mcu() const { return m_mcu; }
     QStringList commands() const { return m_commands; }
     QList<Frontend> readers() const { return m_readers; }
+    QStringList chips() const { return m_chips; } // accepted by the reader setting
     int maxLine() const { return m_maxLine; }
-    QStringList encodings() const { return m_encodings; }
+    int maxData() const { return m_maxData; } // data bytes per reply
     QStringList events() const { return m_events; }
-    QStringList options() const { return m_options; }
 
     bool supports(QLatin1StringView command) const;
     bool hasEvent(QLatin1StringView event) const;
-    bool hasOption(QLatin1StringView key) const;
-    bool hasEncoding(QLatin1StringView encoding) const;
+    bool hasChip(int reader = 0) const;
     bool hasRf(QLatin1StringView rf, int reader = 0) const;
     bool hasRaw(QLatin1StringView ability, int reader = 0) const;
+    bool hasFullRaw(int reader = 0) const; // short frames, frames without CRC
 
 private:
     bool m_valid = false;
@@ -54,10 +58,10 @@ private:
     QString m_mcu;
     QStringList m_commands;
     QList<Frontend> m_readers;
-    int m_maxLine = LegacyMaxLine;
-    QStringList m_encodings;
+    QStringList m_chips;
+    int m_maxLine = DefaultLimit;
+    int m_maxData = DefaultLimit;
     QStringList m_events;
-    QStringList m_options;
 };
 
 #endif // READERINFO_H

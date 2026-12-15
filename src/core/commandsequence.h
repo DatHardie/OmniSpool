@@ -27,6 +27,9 @@ public:
 
     bool start(const QString &description, const QList<Step> &steps);
     bool isRunning() const { return m_index >= 0; }
+    // After a failure: step, reader code
+    int failedStep() const { return m_failedStep; }
+    QString errorCode() const { return m_errorCode; }
 
 signals:
     void progress(int done, int total);
@@ -36,13 +39,15 @@ private:
     void sendCurrent();
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
-    void finish(bool ok, const QString &error);
+    void finish(bool ok, const QString &error, const QString &code = {});
 
     ReaderConnection *m_connection;
     int m_process = 0; // status bar token
     QString m_description;
     QList<Step> m_steps;
     int m_index = -1;
+    int m_failedStep = -1;
+    QString m_errorCode;
     int m_sent = 0;
     bool m_answered = false;
 };

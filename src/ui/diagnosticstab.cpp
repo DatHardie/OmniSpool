@@ -99,8 +99,7 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
 
     auto *hint = new QLabel(tr("Tag info identifies the chip and probes for magic card "
                                "features (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, "
-                               "Gen 4 GTU, GDM). The probes never write. Needs reader firmware "
-                               "12 or newer."), page);
+                               "Gen 4 GTU, GDM). The probes never write."), page);
     hint->setWordWrap(true);
     root->addWidget(hint);
 
@@ -223,13 +222,9 @@ QWidget *DiagnosticsTab::buildConsolePage()
 
 void DiagnosticsTab::tagInfo()
 {
-    if (m_connection->isOpen() && !m_connection->readerInfo().isValid()) {
-        m_analysisOut->appendPlainText(ReaderConnection::notIdentifiedMessage());
-        return;
-    }
-    if (m_connection->isOpen() && !m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
-        m_analysisOut->appendPlainText(tr("The reader firmware cannot identify tags yet; "
-                                          "firmware 12 and newer can."));
+    if (const QString reason = m_connection->notReadyMessage();
+        m_connection->isOpen() && !reason.isEmpty()) {
+        m_analysisOut->appendPlainText(reason);
         return;
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
@@ -283,7 +278,7 @@ void DiagnosticsTab::deriveBambuKeys()
         m_deviceOut->appendPlainText(tr("Invalid UID: enter 8 to 20 hex digits."));
         return;
     }
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_KDF)},
+    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::CmdBambuKeys},
                           {proto::str(SP_KEY_UID), uid.toUpper()}};
     m_connection->startAction(ActionKdf, tr("Derive Bambu keys"), cmd);
 }

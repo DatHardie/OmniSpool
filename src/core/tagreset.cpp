@@ -45,7 +45,7 @@ void planBackdoor(const Report &report, Plan *p)
     p->keeps << tr("Block 0 with the UID and the manufacturer data stays.");
 }
 
-// Protocol 9: block 0 back to MIFARE Classic 1K
+// Block 0 back to MIFARE Classic 1K
 void planWrongType(const Report &report, Plan *p)
 {
     QByteArray b = report.wrongTypeBlock0;

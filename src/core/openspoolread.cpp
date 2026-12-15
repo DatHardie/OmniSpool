@@ -27,19 +27,10 @@ bool OpenSpoolRead::start()
         return false;
     m_result = Result();
     const QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-    // Older firmware: NTAG only, as before
-    if (m_connection->isOpen() && m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
-        if (!m_select->start(tr("Identify tag"), select))
-            return false;
-        m_running = true;
-        emit logMessage(tr("Checking the tag ... (place the tag on the reader)"));
-        return true;
-    }
-    const QJsonObject read{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
-    if (!m_ntag->start(tr("Read OpenSpool tag"), read))
+    if (!m_select->start(tr("Identify tag"), select))
         return false;
     m_running = true;
-    emit logMessage(tr("Reading the NTAG ... (place the tag on the reader)"));
+    emit logMessage(tr("Checking the tag ... (place the tag on the reader)"));
     return true;
 }
 

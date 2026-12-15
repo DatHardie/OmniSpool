@@ -57,9 +57,10 @@ QJsonObject TestOpenSpool::response(const QString &type, const QByteArray &cc,
                                     const QByteArray &lock, int auth0, int dataBytes)
 {
     const int pages = type == "NTAG213"_L1 ? 45 : type == "NTAG215"_L1 ? 135 : 231;
-    return {{u"status"_s, u"ntag"_s},
+    return {{u"status"_s, u"ok"_s},
             {u"uid"_s, u"04A1B2C3D4E5F6"_s},
-            {u"type"_s, type},
+            {u"type"_s, u"ULTRALIGHT_NTAG"_s},
+            {u"model"_s, type},
             {u"pages"_s, pages},
             {u"cc"_s, QString::fromLatin1(cc.toHex())},
             {u"lock"_s, QString::fromLatin1(lock.toHex())},
@@ -176,8 +177,10 @@ void TestOpenSpool::tagInfoFromResponse()
 
     QJsonObject wrong = response(u"NTAG215"_s, QByteArray::fromHex("E1103E00"),
                                  QByteArray(5, '\0'), 255, 504);
-    wrong.insert(u"status"_s, u"ok"_s);
+    wrong.insert(u"status"_s, u"error"_s);
     QVERIFY(!ntag::fromResponse(wrong).isValid());
+    // Success of another command: no NTAG data
+    QVERIFY(!ntag::fromResponse({{u"status"_s, u"ok"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s}}).isValid());
     QVERIFY(!ntag::fromResponse(response(u"MIFARE_1K"_s, QByteArray::fromHex("E1103E00"),
                                          QByteArray(5, '\0'), 255, 504))
                  .isValid());

@@ -13,6 +13,11 @@ inline QLatin1StringView str(const char *name)
     return QLatin1StringView(name);
 }
 
+// Answered by ReaderConnection, never sent to a reader
+inline constexpr QLatin1StringView CmdBambuRead("bamburead");
+inline constexpr QLatin1StringView CmdBambuKeys("bambukeys");
+inline constexpr QLatin1StringView KeyBlocks("blocks"); // CmdBambuRead: 64 hex blocks
+
 } // namespace proto
 
 #endif // PROTOCOL_H

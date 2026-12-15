@@ -95,18 +95,18 @@ firmware/
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
    - Arduino (experimental, not tested on hardware): global RAM of
-     firmware 31 Uno/Nano 951 of 2048 bytes, Leonardo 914 of 2560 (132
-     bytes of flash left), Mega 951 of 8192, Nano Every 812 of 6144.
+     firmware 32 Uno/Nano 944 of 2048 bytes, Leonardo 907 of 2560 (220
+     bytes of flash left), Mega 944 of 8192, Nano Every 805 of 6144.
    - Maker boards (experimental, not tested on hardware): one image per
      board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
      port and sends only with DTR; the Due listens on the Programming Port
      (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
-     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 31 flash
-     use: SAMD21 54640–58484 bytes (XIAO 78196), SAMD51 58020–58392, Due
-     66796, Black Pill 77136/77380, Feather nRF52840 119648, XIAO nRF52840
-     110700; RAM where the core reports it: MKR WiFi 1010 4872, Nano 33 IoT
-     5444, Black Pill 6012, nRF52840 8504–9804 bytes.
+     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 32 flash
+     use: SAMD21 54456–58320 bytes (XIAO 78004), SAMD51 57828–58216, Due
+     66644, Black Pill 77560/77804, Feather nRF52840 121120, XIAO nRF52840
+     112180; RAM where the core reports it: MKR WiFi 1010 4864, Nano 33 IoT
+     5436, Black Pill 6004, nRF52840 8496–9796 bytes.
    - Toolhead boards (experimental, not tested on hardware): one image per
      board from the core's generic chip entry; `cmake/firmware.cmake` adds
      the board define as `FQBN+OMNISPOOL_BOARD_<name>`
@@ -116,14 +116,14 @@ firmware/
      other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
      gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
      indices of the core variant. `tst_firmwareflasher` checks the blocks
-     against `makerBoards()`. Firmware 31 flash use: G0B1 86852–87164 bytes
-     of 131072, G431 84376, H723 94084, RP2040 100868–101884; RAM G0B1 5664,
-     G431 5660, H723 8532, RP2040 10404 bytes.
+     against `makerBoards()`. Firmware 32 flash use: G0B1 87368–87652 bytes
+     of 131072, G431 84840, H723 94500, RP2040 101308–102252; RAM G0B1 5656,
+     G431 5652, H723 8524, RP2040 10396 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
-   the ping reply (`mcu`, `cmds`, `readers`, `maxline`, `enc`, `events`,
-   `opts`, see PROTOCOL.md); a reduced build simply lists fewer commands.
+   the ping reply (`mcu`, `cmds`, `readers`, `maxline`, `maxdata`, `chips`,
+   `events`, see PROTOCOL.md); a reduced build simply lists fewer commands.
    A front end that can send short frames or frames without CRC_A lists
    `bits` and `nocrc` in `readers[].raw`; the app needs both for UFUID
    clones.
@@ -168,10 +168,8 @@ firmware/
    device and firmware version (from `ready` or the automatic `ping`), then
    `select` and `scan` against a MIFARE Classic tag and `ntagread` against
    an NTAG215/216. The hardware test `tests/tst_hardware.cpp` covers the
-   NTAG commands, the protocol 3 frame and, with protocol 4, the argument
-   checks of `mfcread`, `mfcwrite`, `raw` and `field` plus `select`, with
-   protocol 5 also of `mfcwprobe`, with protocol 6 the refusals of
-   `mfcwrite` with `block0` (see the main README).
+   NTAG commands, the identification, the argument checks of all tag
+   commands, `select`, `scan` and the reader setting (see the main README).
 
 ## Rules for all platforms
 

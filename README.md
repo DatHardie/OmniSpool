@@ -84,27 +84,24 @@ the tag on the reader.
 MIFARE Classic tags; with a 7-byte UID only from ESPHome 2026.10.0 on.
 ² The AMS can write to block 0 of Gen 2 cards and make them unusable
 ([RFID Tag Guide issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
-With firmware 14 OmniSpool checks whether block 0 of the clone still
-accepts writes (see [Bambu Lab](#bambu-lab)).
+OmniSpool checks whether block 0 of the clone still accepts writes (see
+[Bambu Lab](#bambu-lab)).
 ³ The AMS checks whether a tag answers the Gen 1 backdoor command 0x40
 ([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
 
-Writing (every mode checks the tag first), tag info and reading the UID for
-Spoolman need reader firmware 12 (protocol 4), the AMS check of Bambu
-clones firmware 14 (protocol 5), Gen 2 and FUID clones that are read back
-block by block firmware 17 (protocol 6).
+OmniSpool needs reader firmware 32 (protocol 16) or newer; with older
+firmware it only offers the update.
 
 ## Hardware
 
 Working today: **ESP8266** with an **RC522
-(MFRC522, SPI)** module, connected over USB. From firmware 23 the reader
+(MFRC522, SPI)** module, connected over USB. The reader
 may also sit on I²C (M5Stack RFID2 with WS1850S, or an RC522 changed for
 I²C); for readers that offer both, the sidebar chooses the bus, and the app
-sends the chosen pins and I²C address (not tested on hardware). From
-firmware 25 a [PN532](#pn532), from firmware 26 a [CLRC663](#clrc663)
-module works on SPI or I²C, from firmware 27 a [PN5180](#pn5180) on SPI,
-from firmware 28 a [PN7150 or PN7160](#pn7150-and-pn7160) on I²C (PN7160
-also SPI), from firmware 29 an [ST25R3916](#st25r3916) on SPI or I²C, all
+sends the chosen pins and I²C address (not tested on hardware). A
+[PN532](#pn532) or [CLRC663](#clrc663) module works on SPI or I²C, a
+[PN5180](#pn5180) on SPI, a [PN7150 or PN7160](#pn7150-and-pn7160) on I²C
+(PN7160 also SPI) and an [ST25R3916](#st25r3916) on SPI or I²C, all
 listed as *(experimental)*. The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
@@ -136,7 +133,7 @@ Wiring NodeMCU / D1 mini ↔ RC522 (both boards label the pins D0–D8 the same 
 
 ### PN532
 
-**Experimental**, firmware 25 or newer, not on 8-bit AVR boards; tested
+**Experimental**, not on 8-bit AVR boards; tested
 with a chip model only, **not tested** on hardware. Same pins as the RC522
 without RST (SPI), or SDA and SCL (I²C, address 0x24, fixed). Elechouse
 PN532 V3: switch 1 OFF, 2 ON for SPI, 1 ON, 2 OFF for I²C; VCC
@@ -146,7 +143,7 @@ has not identified, block 0 repair) until it is tested on hardware.
 
 ### CLRC663
 
-**Experimental**, firmware 26 or newer, also MFRC630 and MFRC631, not on
+**Experimental**, also MFRC630 and MFRC631, not on
 8-bit AVR boards; tested with a chip model only, **not tested** on
 hardware. Same pins as the RC522 without RST (SPI), or SDA and SCL (I²C,
 address 0x28–0x2B). Elechouse CLRC663 V1: switch 1 OFF, 2 OFF for SPI,
@@ -159,7 +156,7 @@ the PN532.
 
 ### PN5180
 
-**Experimental**, firmware 27 or newer, not on 8-bit AVR boards; tested
+**Experimental**, not on 8-bit AVR boards; tested
 with a chip model only, **not tested** on hardware. SPI with two more
 lines: BUSY and RST (RESET_N, required, the module has no pull-up). The
 app proposes as BUSY the first pin that has no other role and is no boot
@@ -174,7 +171,7 @@ disagree). Magic card functions stay off as for the PN532.
 
 ### PN7150 and PN7160
 
-**Experimental**, firmware 28 or newer, not on 8-bit AVR boards; tested
+**Experimental**, not on 8-bit AVR boards; tested
 with a model of the chips only, **not tested** on hardware. Both speak
 NCI: PN7150 on I²C, PN7160 and PN7161 on I²C or SPI (two chip variants),
 I²C address 0x28–0x2B. Two more lines are required: IRQ and VEN (the
@@ -197,7 +194,7 @@ ACK (`ISO14443-3A_write_block.ino:50`).
 
 ### ST25R3916
 
-**Experimental**, firmware 29 or newer, not on 8-bit AVR boards; tested
+**Experimental**, not on 8-bit AVR boards; tested
 with a model of the chip only, **not tested** on hardware. ST25R3916 and
 ST25R3916B on SPI or I²C (address 0x50): the Elechouse modules (5 V
 supply, 3.3 V signals; SPI as delivered, I²C after closing the solder pad
@@ -539,7 +536,7 @@ OmniSpool closes the
 connection, writes the firmware with esptool, connects again and checks that
 the reader reports the new firmware version. After every connection OmniSpool
 compares the reader's firmware with the one it ships for that microcontroller
-(the reader's `mcu`, for readers before protocol 3 the sidebar choice). If
+(the reader's `mcu`). If
 the shipped one is newer, the sidebar shows the update with an **Update
 firmware** button; if the reader's protocol is too old for this program, a
 dialog offers the update right away. Tested on Linux x86_64 with the NodeMCU
@@ -627,22 +624,19 @@ See [Building](#building). There are no prebuilt binaries yet.
 Pick the serial port in the sidebar and click **Connect**. About 1.5 s later
 OmniSpool checks the reader with a ping and logs *Reader ready (device,
 firmware version)*; if the reader announces itself first, the ping is
-skipped. If the reader reports its chip (firmware 11 and newer), the
-sidebar switches to that chip and logs the change. An older firmware is
-reported in the log with a request to flash the current one; it keeps
-working with the functions it has. Buttons that
+skipped. The sidebar switches to the chip the reader reports and logs the
+change. Firmware before 32 is reported in the log with a request to flash
+the current one; tag functions are refused until then. Buttons that
 talk to the reader (read, write, analyse, clone, reset, ping, console) are
 disabled while no reader is connected or another action runs. The status bar
 shows the running action of every tab, with a progress bar where the
 length is known (tag check, analysis, reset, MIFARE Classic writes,
-flashing, and from firmware 11 on long reader commands). Next to the name
+flashing and long reader commands). Next to the name
 it shows the current step of multi-step actions, e.g. the sector and key
 being tried during an analysis or reset, or the esptool phase (connect,
 erase, write, restart) while flashing. Name, step and progress bar stand
 together at the right end of the status bar; a step too long for the
 window is shortened, the full text is in its tooltip.
-Firmware 12 (protocol 4) adds tag identification and raw access, which tag
-info, MIFARE Classic NDEF, magic clones, Spoolman and every write need.
 
 Linux: serial ports belong to the group `uucp` (Arch) or `dialout`
 (Debian/Ubuntu). Either join that group or give the logged-in user access
@@ -685,7 +679,7 @@ on; with an older server it says so and links nothing.
   without confirmation (asked again after a restart or for another address).
 - The spool list loads when the tab is opened and with **Refresh**. Archived
   spools are hidden unless **Show archived spools** is ticked.
-- **Read tag UID** reads the UID of the tag on the reader (firmware 12).
+- **Read tag UID** reads the UID of the tag on the reader.
 - **Link tag to selected spool** links it. If the tag already belongs to
   another spool or filament, OmniSpool names it and asks whether to move the
   tag there.
@@ -805,8 +799,8 @@ plain-text export.
 Original Bambu Lab tags (FM11RF08S) use keys derived from the UID. The
 derivation (HKDF-SHA256) is public
 ([Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide))
-and implemented in the app (up to firmware 18 also in the firmware), so the
-RC522 can read original tags. With firmware 19 the app reads them with one
+and implemented in the app, so the
+RC522 can read original tags. The app reads them with one
 `mfcread` per sector and the keys it derives; tested on the NodeMCU
 (2026-12-12) with a clone on a Gen 2/CUID card (16 of 16 sectors), with an
 original tag **not tested**.
@@ -850,19 +844,18 @@ a clone onto a magic card is **not tested**.
   | Gen 1a/1b | Refused: the AMS rejects cards that answer command 0x40. |
   | Gen 3, GDM | Not implemented. |
 
-  With firmware 17 (protocol 6) FUID and Gen 2/CUID clones are written with
+  FUID and Gen 2/CUID clones are written with
   `mfcwrite`: block 0 alone (the firmware checks its BCC first; a wrong one
   makes Gen 2 cards undetectable), then blocks 1–63; the firmware reads
   every block back, then OmniSpool reads the clone with the Bambu keys.
-  Older firmware writes them with `bambuwrite`, without reading back.
   Tested in an emulator (2026-12-11: firmware 17 for the RP2040 in
   rp2040js with an emulated RC522 and Gen 2 card): the card holds the same
   bytes as after a `bambuwrite` clone with firmware 16. Tested on the NodeMCU
   with firmware 17 (2026-12-11) on one Gen 2/CUID card: UID 7D40AA41 became
   0A0386AC, the clone read back like the dump, and the AMS check warned that
-  block 0 accepts writes with key A. FUID cards **not tested**. Firmware 19
-  no longer has `bambuwrite`; the app writes sector by sector, because a
-  line holds at most 300 characters. Tested in the emulator (firmware 19,
+  block 0 accepts writes with key A. FUID cards **not tested**. The app
+  writes sector by sector, because a line holds at most 300 characters.
+  Tested in the emulator (firmware 19,
   2026-12-11): the card holds the same bytes as after `bambuwrite` with
   firmware 16. Tested on the NodeMCU with firmware 19 (2026-12-12) on one
   Gen 2/CUID card: written, read back like the dump, AMS check warned.
@@ -877,7 +870,7 @@ a clone onto a magic card is **not tested**.
   Gen 2/CUID card (firmware 14, 2026-12-10): the clone reads back like the
   dump (all data blocks, key A, access bits; key B is not readable). Other
   magic cards **not tested**.
-- **Check AMS safety** (firmware 14, also run after every successful clone)
+- **Check AMS safety** (also run after every successful clone)
   tests whether block 0 of the card on the reader accepts writes with key A
   or key B of the loaded dump. The firmware sends only the first half of the
   write command and switches the field off, so nothing is written. A card
@@ -897,7 +890,7 @@ genuine dumps stay valid.
 
 ![Diagnostics tab](docs/screenshots/diagnostics.png)
 
-- **Tag info and magic card detection** (firmware 12) shows chip, UID,
+- **Tag info and magic card detection** shows chip, UID,
   ATQA, SAK, ATS and GET_VERSION, the magic card features found (Gen 1a/1b,
   USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM, magic NTAG) and
   which OmniSpool modes fit the tag, with the reason when one does not. The
@@ -906,7 +899,8 @@ genuine dumps stay valid.
   MIFARE Classic 1K (identified as such, no magic card features found);
   **not tested** on magic cards or NTAG.
 - **Sector scan** shows for every MIFARE Classic sector which key works and
-  whether it can be read and written. A factory-new tag shows key
+  whether it can be read and written. To test writing it writes the first
+  block of each sector back unchanged; the tag is checked before. A factory-new tag shows key
   `FFFFFFFFFFFF` (A), read and write for all sectors. Tested on a blank
   MIFARE Classic 1K. Firmware 18 tries every key of its list as key A and
   key B and selects the card again after each wrong one; firmware 17 and
@@ -916,14 +910,14 @@ genuine dumps stay valid.
   no sector (71 s), firmware 18 all 15 with key B `FFFFFFFFFFFF` (0.8 s).
   With keys that are not in the list it tries the whole list in every
   sector: on a Bambu clone (keys derived from the UID) firmware 19 found no
-  key in 78.9 s (2026-12-12). Firmware 20 (protocol 8) first tries the keys
+  key in 78.9 s (2026-12-12). It therefore first tries the keys
   the app derives from the UID. Tested on the NodeMCU (2026-12-12): on a
   Bambu clone all 15 sectors in 0.7 s (without the keys 77.2 s, none); on
   a blank card 1.62 s instead of 0.70 s, because the wrong keys are tried
   first; in the Diagnostics tab all 15 sectors of a second clone.
 - **NTAG details** shows type, UID, capability container, lock bytes,
   password configuration (AUTH0, ACCESS), the NDEF records and a hex dump.
-- **Analyse tag** (firmware 12; block 0 check with firmware 14) reads the
+- **Analyse tag** reads the
   tag with the keys OmniSpool knows and writes nothing. A summary comes
   first: chip and magic card features, content (empty, OpenSpool, other
   NDEF, Bambu Lab, partly reset), how many sectors open, whether block 0
@@ -962,10 +956,10 @@ genuine dumps stay valid.
     cwipe` and the Gen 4 wipe script; block 0 stays.
   - Gen 2/CUID card whose block 0 claims another type (SAK and ATQA of
     block 0 not MIFARE Classic; many of these cards answer with them):
-    with firmware 21 the analysis still reaches it (`anytype`), and the
+    the analysis still reaches it (`anytype`), and the
     reset writes SAK `08` and ATQA `0004` (MIFARE Classic 1K) back,
     keeping UID and manufacturer bytes; then the sectors are reset with a
-    second run. A 4K card gets the 1K values too. Firmware 21 refuses to
+    second run. A 4K card gets the 1K values too. The firmware refuses to
     write such a block 0 in the first place. Tested (firmware 21,
     2026-12-12) on one Gen 2/CUID card set to SAK `00`, ATQA `0044`.
   - NTAG213/215/216: user memory gets the delivery content of the NXP data
@@ -1079,7 +1073,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 
 - `tst_keychain` stores, reads and deletes a test entry in the real system
   keychain.
-- `tst_hardware` needs firmware 24. It checks the protocol 3 frame
+- `tst_hardware` needs the shipped firmware. It checks the protocol
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
   `block0`), `mfcwprobe`, `raw` and `field`, the reader setting (`cfgget`,

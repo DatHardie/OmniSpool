@@ -62,18 +62,20 @@ private slots:
     void processTracker();
     void splitsLongWrites_data();
     void splitsLongWrites();
+    void splitsLargeMfcRead_data();
     void splitsLargeMfcRead();
+    void readsNtagInRanges_data();
     void readsNtagInRanges();
-    void bambuReadWithMfcread();
+    void bambuReadSectorBySector();
     void bambuReadErrors();
-    void kdfWithoutFirmwareCommand();
+    void bambuKeysAnsweredLocally();
     void splitStopsAtError();
-    void oldReaderNotSplit();
+    void oldFirmwareRefused();
 
 private:
     static QJsonObject json(const char *text);
-    // Protocol 7 reader: maxline 300, no Bambu commands
-    void feedReader19();
+    // Current firmware; maxData: "maxdata"
+    void feedReader(int maxData = 300);
     // Answers every command until none follows
     QList<QByteArray> answerAll(const std::function<QJsonObject(const QJsonObject &)> &tag);
     bool logContains(const QString &text) const;
@@ -88,20 +90,21 @@ QJsonObject TestReaderConnection::json(const char *text)
     return QJsonDocument::fromJson(QByteArray(text)).object();
 }
 
-void TestReaderConnection::feedReader19()
+void TestReaderConnection::feedReader(int maxData)
 {
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":19,"proto":7,)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":32,"proto":16,)"
                    R"("cmds":["ping","scan","ntagread","ntagwrite","select","mfcread","mfcwrite",)"
-                   R"("raw","field","mfcwprobe"],"maxline":300,)"
-                   R"("opts":["reader","timeout","block0","page","count"]})" "\n");
+                   R"("raw","field","mfcwprobe"],"maxline":300,"maxdata":)"
+                   + QByteArray::number(maxData) + "}\n");
     QCOMPARE(m_conn->readerInfo().maxLine(), 300);
+    QCOMPARE(m_conn->readerInfo().maxData(), maxData);
 }
 
 QList<QByteArray> TestReaderConnection::answerAll(
     const std::function<QJsonObject(const QJsonObject &)> &tag)
 {
     QList<QByteArray> lines;
-    for (int guard = 0; guard < 200; ++guard) {
+    for (int guard = 0; guard < 1000; ++guard) {
         const QByteArray line = m_device->takeWritten().trimmed();
         if (line.isEmpty())
             break;
@@ -170,7 +173,7 @@ void TestReaderConnection::responseFinishesAction()
     QSignalSpy busy(m_conn, &ReaderConnection::busyChanged);
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     m_conn->startAction(u"scan"_s, u"Test"_s, json(R"({"cmd":"scan"})"));
-    m_device->feed(R"({"status":"scan","uid":"AA","sectors":[]})" "\n");
+    m_device->feed(R"({"status":"ok","uid":"AA","sectors":[]})" "\n");
     QCOMPARE(finished.count(), 1);
     QCOMPARE(finished.at(0).at(0).toString(), u"scan"_s);
     QCOMPARE(finished.at(0).at(1).toJsonObject().value(u"uid").toString(), u"AA"_s);
@@ -184,10 +187,9 @@ void TestReaderConnection::statusFinishesAction_data()
 {
     QTest::addColumn<QString>("status");
     QTest::addColumn<bool>("finishes");
-    for (const char *s : {"ok", "error", "scan", "ntag", "bambu", "bambukdf"})
+    for (const char *s : {"ok", "error"})
         QTest::newRow(s) << QString::fromLatin1(s) << true;
-    // "data" gehoerte zum entfallenen FTG1-Format
-    for (const char *s : {"data", "ready", "unknown", ""})
+    for (const char *s : {"scan", "ntag", "data", "ready", "unknown", ""})
         QTest::newRow(s[0] ? s : "empty") << QString::fromLatin1(s) << false;
 }
 
@@ -348,9 +350,9 @@ void TestReaderConnection::greetingPingsWithoutReady()
     m_conn->scheduleGreeting(10);
     QTRY_VERIFY(m_conn->isBusy());
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
-    m_device->feed(R"({"status":"ok","device":"X","fw":10,"proto":2})" "\n");
+    m_device->feed(R"({"status":"ok","device":"X","fw":32,"proto":16})" "\n");
     QCOMPARE(ready.count(), 1);
-    QCOMPARE(ready.at(0).at(0).toJsonObject().value(u"fw").toInt(), 10);
+    QCOMPARE(ready.at(0).at(0).toJsonObject().value(u"fw").toInt(), 32);
     QVERIFY(!m_conn->isBusy());
 }
 
@@ -359,7 +361,7 @@ void TestReaderConnection::greetingSkippedAfterReady()
     m_conn->attachDevice(m_device);
     QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
     m_conn->scheduleGreeting(50);
-    m_device->feed(R"({"status":"ready","device":"X","fw":10,"proto":2})" "\n");
+    m_device->feed(R"({"status":"ready","device":"X","fw":32,"proto":16})" "\n");
     QCOMPARE(ready.count(), 1);
     QTest::qWait(120);
     QVERIFY(m_device->takeWritten().isEmpty());
@@ -388,7 +390,7 @@ void TestReaderConnection::greetingRetriesAfterCutLine()
     // Rest of a line cut off by a crashed program
     m_device->feed(R"({"status":"error","code":"invalid_json","message":"Invalid JSON command"})" "\n");
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":2})" "\n"));
-    m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":20,"proto":8})" "\n");
+    m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":32,"proto":16})" "\n");
     QCOMPARE(ready.count(), 1);
     // Only one retry per greeting
     m_conn->scheduleGreeting(10);
@@ -445,13 +447,13 @@ void TestReaderConnection::readyAfterBootOutput()
 {
     m_conn->attachDevice(m_device);
     QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
-    const QByteArray message = R"({"status":"ready","device":"X","fw":30,"proto":15,"readers":[{"chip":"MFRC522"}]})";
+    const QByteArray message = R"({"status":"ready","device":"X","fw":32,"proto":16,"readers":[{"chip":"MFRC522"}]})";
     const QByteArray boot("{l\x03\x8c\xe3s\x92l\x04\xfe", 10);
     m_device->feed(boot + message + '\n');
     QCOMPARE(ready.count(), 1);
-    QCOMPARE(m_conn->readerInfo().firmware(), 30);
+    QCOMPARE(m_conn->readerInfo().firmware(), 32);
     QVERIFY(logContains(u"Reader sent an unknown line: {l"_s));
-    QVERIFY(!logContains(u"\"fw\":30"_s));
+    QVERIFY(!logContains(u"\"fw\":32"_s));
     // Reset in the middle of a reply
     m_device->feed(R"({"status":"ok","id":1,"data":"00)" + boot + message + '\n');
     QCOMPARE(ready.count(), 2);
@@ -489,9 +491,9 @@ void TestReaderConnection::greetingSkippedWhileBusy()
     QVERIFY(!logContains(u"Another action is still running"_s));
     // Made up for after the action
     QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
-    m_device->feed(R"({"status":"scan","id":1,"sectors":[]})" "\n");
+    m_device->feed(R"({"status":"ok","id":1,"sectors":[]})" "\n");
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":2})" "\n"));
-    m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":30,"proto":15})" "\n");
+    m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":32,"proto":16})" "\n");
     QCOMPARE(ready.count(), 1);
     QVERIFY(m_conn->readerInfo().isValid());
     // The same after a timeout
@@ -501,27 +503,27 @@ void TestReaderConnection::greetingSkippedWhileBusy()
     m_conn->scheduleGreeting(10);
     QTRY_VERIFY(logContains(u"Timeout: User"_s));
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":4})" "\n"));
-    m_device->feed(R"({"status":"ok","id":4,"device":"X","fw":30,"proto":15})" "\n");
+    m_device->feed(R"({"status":"ok","id":4,"device":"X","fw":32,"proto":16})" "\n");
     // "ready" meanwhile: no ping needed
     m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"scan"})"));
     m_device->takeWritten();
     m_conn->scheduleGreeting(10);
     QTest::qWait(30);
-    m_device->feed(R"({"status":"ready","device":"X","fw":30,"proto":15})" "\n");
-    m_device->feed(R"({"status":"scan","id":5,"sectors":[]})" "\n");
+    m_device->feed(R"({"status":"ready","device":"X","fw":32,"proto":16})" "\n");
+    m_device->feed(R"({"status":"ok","id":5,"sectors":[]})" "\n");
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
-// Protocol 3: raw replies have no "id"
+// Raw replies have no "id"
 void TestReaderConnection::replyWithoutId()
 {
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","device":"X","fw":30,"proto":15})" "\n");
+    m_device->feed(R"({"status":"ready","device":"X","fw":32,"proto":16})" "\n");
     QVERIFY(m_conn->sendRaw(R"({"cmd":"scan"})"));
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     QSignalSpy messages(m_conn, &ReaderConnection::messageReceived);
     QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"select"})")));
-    m_device->feed(R"({"status":"scan","sectors":[]})" "\n");
+    m_device->feed(R"({"status":"ok","sectors":[]})" "\n");
     m_device->feed(R"({"status":"error","code":"no_tag","message":"No tag"})" "\n");
     QCOMPARE(finished.count(), 0);
     QCOMPARE(messages.count(), 2); // shown in the console
@@ -566,7 +568,7 @@ void TestReaderConnection::replyMatchedById_data()
     QTest::newRow("same id") << QByteArray(R"({"status":"ok","id":1})") << true;
     QTest::newRow("same id, new status") << QByteArray(R"({"status":"ok","cmd":"x","id":1})")
                                          << true;
-    QTest::newRow("no id (protocol 2)") << QByteArray(R"({"status":"ok"})") << true;
+    QTest::newRow("no id, not identified") << QByteArray(R"({"status":"ok"})") << true;
     QTest::newRow("other id") << QByteArray(R"({"status":"ok","id":2})") << false;
     QTest::newRow("id as string") << QByteArray(R"({"status":"ok","id":"1"})") << false;
     QTest::newRow("id fraction") << QByteArray(R"({"status":"ok","id":1.5})") << false;
@@ -595,7 +597,7 @@ void TestReaderConnection::lateReplyIgnored()
     QTRY_VERIFY(!m_conn->isBusy());
     m_conn->setTimeout(5000);
     QVERIFY(m_conn->startAction(u"next"_s, u"Next"_s, json(R"({"cmd":"ping"})")));
-    m_device->feed(R"({"status":"scan","id":1,"sectors":[]})" "\n");
+    m_device->feed(R"({"status":"ok","id":1,"sectors":[]})" "\n");
     QCOMPARE(finished.count(), 0);
     QVERIFY(m_conn->isBusy());
     m_device->feed(R"({"status":"ok","id":2})" "\n");
@@ -624,12 +626,12 @@ void TestReaderConnection::subscribesAfterReady()
 {
     m_conn->attachDevice(m_device);
     QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
-    m_device->feed(R"({"status":"ready","device":"X","fw":11,"proto":3,"mcu":"ESP8266",)"
+    m_device->feed(R"({"status":"ready","device":"X","fw":32,"proto":16,"mcu":"ESP8266",)"
                    R"("cmds":["ping","subscribe","scan"],"events":["progress"],"maxline":8192})"
                    "\n");
     QCOMPARE(ready.count(), 1);
     QVERIFY(m_conn->readerInfo().isValid());
-    QCOMPARE(m_conn->readerInfo().protocol(), 3);
+    QCOMPARE(m_conn->readerInfo().protocol(), 16);
     QCOMPARE(m_device->takeWritten(),
              QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":1})" "\n"));
     QVERIFY(m_conn->isBusy());
@@ -642,14 +644,15 @@ void TestReaderConnection::subscribesAfterReady()
 void TestReaderConnection::noSubscription_data()
 {
     QTest::addColumn<QByteArray>("ready");
-    QTest::newRow("protocol 2")
-        << QByteArray(R"({"status":"ready","device":"X","fw":10,"proto":2})");
+    QTest::newRow("protocol 2") << QByteArray(R"({"status":"ready","device":"X","fw":10,"proto":2})");
+    QTest::newRow("protocol 15")
+        << QByteArray(R"({"status":"ready","proto":15,"cmds":["subscribe"],"events":["progress"]})");
     QTest::newRow("no subscribe command")
-        << QByteArray(R"({"status":"ready","proto":3,"cmds":["ping"],"events":["progress"]})");
+        << QByteArray(R"({"status":"ready","proto":16,"cmds":["ping"],"events":["progress"]})");
     QTest::newRow("no progress event")
-        << QByteArray(R"({"status":"ready","proto":3,"cmds":["subscribe"],"events":["tag"]})");
+        << QByteArray(R"({"status":"ready","proto":16,"cmds":["subscribe"],"events":["tag"]})");
     QTest::newRow("events not a list")
-        << QByteArray(R"({"status":"ready","proto":3,"cmds":["subscribe"],"events":"progress"})");
+        << QByteArray(R"({"status":"ready","proto":16,"cmds":["subscribe"],"events":"progress"})");
 }
 
 void TestReaderConnection::noSubscription()
@@ -660,6 +663,7 @@ void TestReaderConnection::noSubscription()
     QVERIFY(m_conn->readerInfo().isValid());
     QVERIFY(m_device->takeWritten().isEmpty());
     QVERIFY(!m_conn->isBusy());
+    QVERIFY(m_log->isEmpty()); // not even tried
 }
 
 void TestReaderConnection::subscriptionWaitsForRunningAction()
@@ -668,7 +672,7 @@ void TestReaderConnection::subscriptionWaitsForRunningAction()
     QVERIFY(m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"scan"})")));
     m_device->takeWritten();
     // Reader reset during the action
-    m_device->feed(R"({"status":"ready","proto":3,"cmds":["subscribe"],"events":["progress"]})"
+    m_device->feed(R"({"status":"ready","proto":16,"cmds":["subscribe"],"events":["progress"]})"
                    "\n");
     QVERIFY(m_device->takeWritten().isEmpty());
     QCOMPARE(m_conn->currentAction(), u"User"_s);
@@ -684,7 +688,7 @@ void TestReaderConnection::subscriptionAfterGreeting()
     m_conn->scheduleGreeting(10);
     QTRY_VERIFY(m_conn->isBusy());
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
-    m_device->feed(R"({"status":"ok","cmd":"ping","id":1,"proto":3,)"
+    m_device->feed(R"({"status":"ok","cmd":"ping","id":1,"proto":16,)"
                    R"("cmds":["ping","subscribe"],"events":["progress"]})" "\n");
     QCOMPARE(ready.count(), 1);
     QCOMPARE(m_device->takeWritten(),
@@ -694,7 +698,7 @@ void TestReaderConnection::subscriptionAfterGreeting()
 void TestReaderConnection::commandTooLongRefused()
 {
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","proto":3,"cmds":["ping"],"maxline":30})" "\n");
+    m_device->feed(R"({"status":"ready","proto":16,"cmds":["ping"],"maxline":30})" "\n");
     QCOMPARE(m_conn->readerInfo().maxLine(), 30);
     // {"cmd":"ping","id":1} has 21 characters
     QVERIFY(m_conn->startAction(u"a"_s, u"Short"_s, json(R"({"cmd":"ping"})")));
@@ -735,11 +739,11 @@ void TestReaderConnection::errorCodeOfReply()
 void TestReaderConnection::closeResetsReaderInfo()
 {
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","proto":3,"cmds":["ping"],"maxline":100})" "\n");
+    m_device->feed(R"({"status":"ready","proto":16,"cmds":["ping"],"maxline":100})" "\n");
     QVERIFY(m_conn->readerInfo().isValid());
     m_conn->close();
     QVERIFY(!m_conn->readerInfo().isValid());
-    QCOMPARE(m_conn->readerInfo().maxLine(), ReaderInfo::LegacyMaxLine);
+    QCOMPARE(m_conn->readerInfo().maxLine(), ReaderInfo::DefaultLimit);
 }
 
 void TestReaderConnection::processTracker()
@@ -826,7 +830,7 @@ void TestReaderConnection::splitsLongWrites()
     QFETCH(int, bytes);
     QFETCH(int, unit);
     m_conn->attachDevice(m_device);
-    feedReader19();
+    feedReader();
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     QSignalSpy progress(m_conn, &ReaderConnection::readerEvent);
     QByteArray data(bytes, '\0');
@@ -861,26 +865,38 @@ void TestReaderConnection::splitsLongWrites()
     QVERIFY(!m_conn->isBusy());
 }
 
+void TestReaderConnection::splitsLargeMfcRead_data()
+{
+    QTest::addColumn<int>("maxData");
+    QTest::addColumn<QList<int>>("counts");
+    QTest::newRow("300") << 300 << QList<int>{18, 18, 18, 10};
+    QTest::newRow("319") << 319 << QList<int>{19, 19, 19, 7};
+    QTest::newRow("320") << 320 << QList<int>{20, 20, 20, 4};
+    QTest::newRow("whole tag") << 1024 << QList<int>{64};
+    QTest::newRow("less than a block") << 15 << QList<int>{64}; // the reader answers
+}
+
 void TestReaderConnection::splitsLargeMfcRead()
 {
+    QFETCH(int, maxData);
+    QFETCH(QList<int>, counts);
     m_conn->attachDevice(m_device);
-    feedReader19();
+    feedReader(maxData);
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     QVERIFY(m_conn->startAction(u"r"_s, u"Read"_s,
                                 json(R"({"cmd":"mfcread","block":0,"count":64,"key":"FFFFFFFFFFFF"})")));
-    QList<int> counts;
+    QList<int> asked;
     answerAll([&](const QJsonObject &c) {
         const int b = c.value(u"block"_s).toInt();
         const int n = c.value(u"count"_s).toInt();
-        counts << n;
+        asked << n;
         QByteArray d;
         for (int i = b; i < b + n; ++i)
             d += QByteArray(16, char(i));
         return QJsonObject{{u"status"_s, u"ok"_s}, {u"block"_s, b}, {u"type"_s, u"MIFARE_1K"_s},
                            {u"data"_s, QString::fromLatin1(d.toHex().toUpper())}};
     });
-    // (300 + 1) / 16 = 18 blocks per reply
-    QCOMPARE(counts, (QList<int>{18, 18, 18, 10}));
+    QCOMPARE(asked, counts);
     QCOMPARE(finished.count(), 1);
     const QJsonObject reply = finished.at(0).at(1).toJsonObject();
     QCOMPARE(reply.value(u"block"_s).toInt(-1), 0);
@@ -890,14 +906,23 @@ void TestReaderConnection::splitsLargeMfcRead()
         QVERIFY2(data.mid(i * 16, 16) == QByteArray(16, char(i)), qPrintable(QString::number(i)));
 }
 
+void TestReaderConnection::readsNtagInRanges_data()
+{
+    QTest::addColumn<int>("maxData");
+    for (int n : {300, 200, 143, 1000, 7, 1})
+        QTest::addRow("%d", n) << n;
+}
+
 void TestReaderConnection::readsNtagInRanges()
 {
     m_conn->attachDevice(m_device);
-    feedReader19();
+    QFETCH(int, maxData);
+    feedReader(maxData);
+    const int perReply = qMax(1, maxData / 4);
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     for (const char *type : {"NTAG213", "NTAG215", "NTAG216"}) {
         FakeNtag tag{QString::fromLatin1(type)};
-        tag.replyLimit = 301;
+        tag.replyLimit = qMax(4, maxData);
         for (int i = 0; i < tag.data.size(); ++i)
             tag.data[i] = char(i * 13 + 5);
         QVERIFY(m_conn->startAction(u"n"_s, u"NTAG"_s, json(R"({"cmd":"ntagread"})")));
@@ -905,20 +930,20 @@ void TestReaderConnection::readsNtagInRanges()
         for (const QByteArray &l : lines)
             QVERIFY2(l.contains(R"("page":)"), l.constData());
         const QJsonObject reply = finished.last().at(1).toJsonObject();
-        QCOMPARE(reply.value(u"status"_s).toString(), u"ntag"_s);
-        QCOMPARE(reply.value(u"type"_s).toString(), QString::fromLatin1(type));
+        QCOMPARE(reply.value(u"status"_s).toString(), u"ok"_s);
+        QCOMPARE(reply.value(u"model"_s).toString(), QString::fromLatin1(type));
         QCOMPARE(QByteArray::fromHex(reply.value(u"data"_s).toString().toLatin1()), tag.data);
         QVERIFY(!reply.contains(u"page"_s));
-        // 36 pages first, then up to 75 per reply
-        const int userPages = int(tag.data.size() / 4);
-        QCOMPARE(lines.size(), 1 + (userPages - 36 + 74) / 75);
+        // 36 pages first, then as many as fit
+        const int rest = int(tag.data.size() / 4) - qMin(36, perReply);
+        QCOMPARE(lines.size(), 1 + (rest + perReply - 1) / perReply);
     }
 }
 
-void TestReaderConnection::bambuReadWithMfcread()
+void TestReaderConnection::bambuReadSectorBySector()
 {
     m_conn->attachDevice(m_device);
-    feedReader19();
+    feedReader();
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex("3A1C6DAE"));
     QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
@@ -941,7 +966,7 @@ void TestReaderConnection::bambuReadWithMfcread()
     QCOMPARE(lines.size(), 17);
     QCOMPARE(finished.count(), 1);
     const QJsonObject reply = finished.at(0).at(1).toJsonObject();
-    QCOMPARE(reply.value(u"status"_s).toString(), u"bambu"_s);
+    QCOMPARE(reply.value(u"status"_s).toString(), u"ok"_s);
     QCOMPARE(reply.value(u"uid"_s).toString(), u"3A1C6DAE"_s);
     QCOMPARE(reply.value(u"cmd"_s).toString(), u"bamburead"_s);
     const QJsonArray blocks = reply.value(u"blocks"_s).toArray();
@@ -953,9 +978,9 @@ void TestReaderConnection::bambuReadWithMfcread()
 void TestReaderConnection::bambuReadErrors()
 {
     m_conn->attachDevice(m_device);
-    feedReader19();
+    feedReader();
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
-    // Key not accepted: firmware 16 code and text
+    // Key not accepted: names the sector
     QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
     QList<QByteArray> lines = answerAll([](const QJsonObject &c) {
         if (c.value(u"cmd"_s).toString() == u"select"_s)
@@ -989,27 +1014,26 @@ void TestReaderConnection::bambuReadErrors()
     QVERIFY(!m_conn->isBusy());
 }
 
-void TestReaderConnection::kdfWithoutFirmwareCommand()
+void TestReaderConnection::bambuKeysAnsweredLocally()
 {
     m_conn->attachDevice(m_device);
-    feedReader19();
+    feedReader();
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
-    QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s, json(R"({"cmd":"bambukdf","uid":"3a1c6dae"})")));
+    QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s, json(R"({"cmd":"bambukeys","uid":"3a1c6dae"})")));
     QVERIFY(m_conn->isBusy());
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(m_device->takeWritten().isEmpty());
     QJsonObject reply = finished.at(0).at(1).toJsonObject();
-    QCOMPARE(reply.value(u"status"_s).toString(), u"bambukdf"_s);
+    QCOMPARE(reply.value(u"status"_s).toString(), u"ok"_s);
     QCOMPARE(reply.value(u"uid"_s).toString(), u"3a1c6dae"_s);
     const QJsonArray keys = reply.value(u"keys"_s).toArray();
     const QList<QByteArray> want = BambuDump::deriveKeysA(QByteArray::fromHex("3A1C6DAE"));
     QCOMPARE(keys.size(), 16);
     for (int i = 0; i < 16; ++i)
         QCOMPARE(keys.at(i).toString(), QString::fromLatin1(want.at(i).toHex().toUpper()));
-    // Same limits as the firmware
     for (const char *bad : {"XYZ1", "AB", "ABC", "00112233445566778899AABBCCDDEEFF00", ""}) {
         QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s,
-                                    {{u"cmd"_s, u"bambukdf"_s}, {u"uid"_s, QString::fromLatin1(bad)}}));
+                                    {{u"cmd"_s, u"bambukeys"_s}, {u"uid"_s, QString::fromLatin1(bad)}}));
         QTRY_VERIFY(!m_conn->isBusy());
         reply = finished.last().at(1).toJsonObject();
         QVERIFY2(reply.value(u"code"_s).toString() == u"invalid_argument"_s, bad);
@@ -1020,7 +1044,7 @@ void TestReaderConnection::kdfWithoutFirmwareCommand()
 void TestReaderConnection::splitStopsAtError()
 {
     m_conn->attachDevice(m_device);
-    feedReader19();
+    feedReader();
     QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
     QVERIFY(m_conn->startAction(u"r"_s, u"Read"_s,
                                 json(R"({"cmd":"mfcread","block":0,"count":64,"key":"FFFFFFFFFFFF"})")));
@@ -1054,26 +1078,31 @@ void TestReaderConnection::splitStopsAtError()
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
-void TestReaderConnection::oldReaderNotSplit()
+// Never released: only the greeting, then an update
+void TestReaderConnection::oldFirmwareRefused()
 {
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","fw":18,"proto":6,"cmds":["ping","bamburead","bambukdf",)"
-                   R"("ntagread","ntagwrite","mfcread","mfcwrite","select"],"maxline":2208,)"
-                   R"("opts":["reader","timeout","block0"]})" "\n");
-    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
-    const QString data = QString(u"00"_s).repeated(63 * 16);
-    const QList<QJsonObject> commands = {
-        {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 1}, {u"key"_s, u"FFFFFFFFFFFF"_s}, {u"data"_s, data}},
-        json(R"({"cmd":"mfcread","block":0,"count":64,"key":"FFFFFFFFFFFF"})"),
-        json(R"({"cmd":"ntagread"})"), json(R"({"cmd":"bamburead"})"),
-        json(R"({"cmd":"bambukdf","uid":"3A1C6DAE"})")};
-    for (const QJsonObject &c : commands) {
-        QVERIFY(m_conn->startAction(u"a"_s, u"Old"_s, c));
-        const QList<QByteArray> lines = answerAll([](const QJsonObject &) { return json(R"({"status":"ok"})"); });
-        QCOMPARE(lines.size(), 1);
-        QCOMPARE(QJsonDocument::fromJson(lines.at(0)).object().value(u"cmd"_s), c.value(u"cmd"_s));
+    m_device->feed(R"({"status":"ready","fw":31,"proto":15,"cmds":["ping","subscribe","scan","select",)"
+                   R"("ntagread","ntagwrite","mfcread","mfcwrite","cfgset"],"events":["progress"],)"
+                   R"("maxline":300})" "\n");
+    QVERIFY(m_conn->readerInfo().isValid());
+    QVERIFY(m_conn->notReadyMessage().contains(u"firmware 31"_s));
+    QVERIFY(m_conn->notReadyMessage().contains(u"version 32"_s));
+    for (const char *cmd : {"select", "scan", "ntagread", "ntagwrite", "mfcread", "mfcwrite", "raw",
+                            "cfgset", "subscribe", "bamburead"}) {
+        m_log->clear();
+        QVERIFY2(!m_conn->startAction(u"a"_s, u"Old"_s, {{u"cmd"_s, QString::fromLatin1(cmd)}}), cmd);
+        QVERIFY(!m_conn->isBusy());
+        QVERIFY(logContains(u"OmniSpool needs version 32"_s));
     }
-    QCOMPARE(finished.count(), commands.size());
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(m_conn->startAction(u"p"_s, u"Ping"_s, json(R"({"cmd":"ping"})")));
+    QVERIFY(!m_device->takeWritten().isEmpty());
+    // After the update everything works
+    m_device->feed(R"({"status":"ready","fw":32,"proto":16,"cmds":["select"]})" "\n");
+    m_device->feedReply(R"({"status":"ok"})");
+    QVERIFY(m_conn->notReadyMessage().isEmpty());
+    QVERIFY(m_conn->startAction(u"a"_s, u"New"_s, json(R"({"cmd":"select"})")));
 }
 
 QTEST_GUILESS_MAIN(TestReaderConnection)

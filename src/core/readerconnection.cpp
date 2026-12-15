@@ -154,6 +154,18 @@ QString ReaderConnection::notIdentifiedMessage()
               "firmware flashed?).");
 }
 
+QString ReaderConnection::notReadyMessage() const
+{
+    if (!m_info.isValid())
+        return notIdentifiedMessage();
+    if (m_info.isSupported())
+        return {};
+    return tr("The reader runs firmware %1; OmniSpool needs version %2 or newer. Please flash the "
+              "current firmware first.")
+        .arg(m_info.firmware())
+        .arg(ReaderInfo::MinFirmware);
+}
+
 void ReaderConnection::close()
 {
     if (!m_device)
@@ -230,7 +242,11 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
         emit logMessage(tr("Another action is still running (%1).").arg(m_actionDescription));
         return false;
     }
-    // Protocol 7: short lines, no Bambu shortcuts
+    // Older firmware: only the greeting, then the update
+    if (m_info.isValid() && !m_info.isSupported() && cmdOf(command) != proto::str(SP_CMD_PING)) {
+        emit logMessage(notReadyMessage());
+        return false;
+    }
     Split split;
     QString error;
     if (planSplit(command, &split, &error)) {
@@ -252,7 +268,6 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
         emit logMessage(error);
         return false;
     }
-    // Readers before protocol 3 ignore "id"
     QJsonObject request = command;
     request.insert(proto::str(SP_KEY_ID), m_nextRequestId);
     const QByteArray line = QJsonDocument(request).toJson(QJsonDocument::Compact);
@@ -288,17 +303,16 @@ bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
     return true;
 }
 
-// true: split (or local bambukdf); error: impossible
+// true: split (or local Bambu keys); error: impossible
 bool ReaderConnection::planSplit(const QJsonObject &command, Split *split, QString *error) const
 {
     const QString cmd = cmdOf(command);
     const int maxLine = m_info.maxLine();
     split->cmd = cmd;
     split->command = command;
-    if (cmd == proto::str(SP_CMD_BAMBU_KDF) && !m_info.supports(proto::str(SP_CMD_BAMBU_KDF)))
+    if (cmd == proto::CmdBambuKeys)
         return true; // Kind None: answered locally
-    if (cmd == proto::str(SP_CMD_BAMBU_READ) && !m_info.supports(proto::str(SP_CMD_BAMBU_READ))
-        && m_info.supports(proto::str(SP_CMD_MFC_READ)) && m_info.supports(proto::str(SP_CMD_SELECT))) {
+    if (cmd == proto::CmdBambuRead) {
         split->kind = Split::BambuRead;
         QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
         if (command.contains(proto::str(SP_KEY_TIMEOUT)))
@@ -307,16 +321,15 @@ bool ReaderConnection::planSplit(const QJsonObject &command, Split *split, QStri
         split->total = 17; // select, 16 sectors
         return true;
     }
-    if (cmd == proto::str(SP_CMD_NTAG_READ) && !command.contains(proto::str(SP_KEY_PAGE))
-        && m_info.hasOption(proto::str(SP_KEY_PAGE)) && m_info.hasOption(proto::str(SP_KEY_COUNT))) {
+    if (cmd == proto::str(SP_CMD_NTAG_READ) && !command.contains(proto::str(SP_KEY_PAGE))) {
         QJsonObject first = command;
         first.insert(proto::str(SP_KEY_PAGE), 4);
-        first.insert(proto::str(SP_KEY_COUNT), qMin(NtagSmallestUserPages, (maxLine + 1) / 4));
+        first.insert(proto::str(SP_KEY_COUNT), qMin(NtagSmallestUserPages, qMax(1, m_info.maxData() / 4)));
         split->kind = Split::NtagRead;
         split->pending = {first};
         return true;
     }
-    const int maxBlocks = qMin(MfcMaxBlocks, (maxLine + 1) / 16);
+    const int maxBlocks = qMin(MfcMaxBlocks, m_info.maxData() / 16);
     const QJsonValue count = command.value(proto::str(SP_KEY_COUNT));
     const QJsonValue block = command.value(proto::str(SP_KEY_BLOCK));
     if (cmd == proto::str(SP_CMD_MFC_READ) && count.isDouble() && block.isDouble()
@@ -457,7 +470,7 @@ void ReaderConnection::onReaderIdentified(const QJsonObject &message)
 {
     m_info = ReaderInfo::fromMessage(message);
     // A reset ends subscriptions, so subscribe again
-    m_subscribePending = m_info.supports(proto::str(SP_CMD_SUBSCRIBE))
+    m_subscribePending = m_info.isSupported() && m_info.supports(proto::str(SP_CMD_SUBSCRIBE))
                          && m_info.hasEvent(proto::str(SP_EV_PROGRESS));
     emit readerReady(message);
 }
@@ -490,13 +503,13 @@ void ReaderConnection::startSubscription()
 
 bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
 {
-    // Protocol 3 echoes "id"; older readers answer in order
+    // Readers echo "id"
     const QJsonValue id = message.value(proto::str(SP_KEY_ID));
     if (!id.isUndefined())
         return id.toInteger(-1) == m_actionRequestId;
     // Without: raw line, or an unreadable one
     const QString code = errorCode(message);
-    if (m_info.protocol() >= 3 && code != proto::str(SP_ERR_INVALID_JSON)
+    if (m_info.isValid() && code != proto::str(SP_ERR_INVALID_JSON)
         && code != proto::str(SP_ERR_LINE_TOO_LONG))
         return false;
     return isResponse(message);
@@ -506,9 +519,7 @@ bool ReaderConnection::isResponse(const QJsonObject &message)
 {
     // "ready" follows a reset, not a command
     const QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
-    return status == proto::str(SP_ST_OK) || status == proto::str(SP_ST_ERROR)
-        || status == proto::str(SP_ST_SCAN) || status == proto::str(SP_ST_NTAG)
-        || status == proto::str(SP_ST_BAMBU) || status == proto::str(SP_ST_BAMBU_KDF);
+    return status == proto::str(SP_ST_OK) || status == proto::str(SP_ST_ERROR);
 }
 
 void ReaderConnection::onSplitReply(const QJsonObject &message)
@@ -516,7 +527,7 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
     Split &s = m_split;
     const bool ok = message.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_ERROR);
     if (!ok && s.kind == Split::BambuRead && s.done > 0) {
-        // Same codes and texts as firmware 16 bamburead
+        // Names the sector and the likely reason
         const int b = message.value(proto::str(SP_KEY_BLOCK)).toInt(-1);
         if (errorCode(message) == proto::str(SP_ERR_AUTH_FAILED))
             return finishSplit(errorReply(SP_ERR_READ_FAILED,
@@ -575,7 +586,7 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
     if (s.kind == Split::NtagRead && s.done == 1) {
         // Remaining user memory from the page count
         const int userPages = s.base.value(proto::str(SP_KEY_PAGES)).toInt() - 9;
-        const int maxPages = (m_info.maxLine() + 1) / 4;
+        const int maxPages = qMax(1, m_info.maxData() / 4);
         for (int page = 4 + int(s.data.size() / 4); page < 4 + userPages; page += maxPages) {
             QJsonObject piece = s.command;
             piece.insert(proto::str(SP_KEY_PAGE), page);
@@ -602,9 +613,9 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
         else
             result.remove(proto::str(SP_KEY_PAGE));
     } else if (s.kind == Split::BambuRead) {
-        result = {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_BAMBU)},
+        result = {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_OK)},
                   {proto::str(SP_KEY_UID), s.uid},
-                  {proto::str(SP_KEY_BLOCKS), s.blocks}};
+                  {proto::KeyBlocks, s.blocks}};
     }
     finishSplit(result);
 }
@@ -623,19 +634,18 @@ void ReaderConnection::finishSplit(QJsonObject response)
     startSubscription();
 }
 
-// bambukdf without the firmware command (protocol 7)
+// Bambu keys from the UID
 QJsonObject ReaderConnection::localKdf(const QJsonObject &command) const
 {
     const QString uidHex = command.value(proto::str(SP_KEY_UID)).toString();
     const QByteArray uid = QByteArray::fromHex(uidHex.toLatin1());
-    // Same limits as firmware 16
     if (uidHex.size() < 4 || uidHex.size() > 32 || uidHex.size() % 2 != 0
         || hex(uid).compare(uidHex, Qt::CaseInsensitive) != 0)
         return errorReply(SP_ERR_INVALID_ARGUMENT, u"Invalid UID"_s);
     QJsonArray keys;
     for (const QByteArray &k : BambuDump::deriveKeysA(uid))
         keys.append(hex(k));
-    return {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_BAMBU_KDF)},
+    return {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_OK)},
             {proto::str(SP_KEY_UID), uidHex},
             {proto::str(SP_KEY_KEYS), keys}};
 }

@@ -25,6 +25,10 @@ public:
     {
         const QString name = cmd.value(QStringLiteral("cmd")).toString();
         QJsonObject reply{{QStringLiteral("id"), cmd.value(QStringLiteral("id"))}};
+        // Commands that write need the uid
+        if (!cmd.contains(QStringLiteral("uid")) && name.startsWith(QStringLiteral("ntag"))
+            && name != QStringLiteral("ntagread"))
+            return error(reply, "missing_argument");
         if (cmd.contains(QStringLiteral("uid")) && cmd.value(QStringLiteral("uid")).toString() != uid)
             return error(reply, "tag_mismatch");
         if (name == QStringLiteral("select")) {
@@ -33,7 +37,7 @@ public:
             reply.insert(QStringLiteral("uid"), uid);
             reply.insert(QStringLiteral("atqa"), QStringLiteral("0044"));
             reply.insert(QStringLiteral("sak"), QStringLiteral("00"));
-            reply.insert(QStringLiteral("type"), QStringLiteral("MIFARE_UL"));
+            reply.insert(QStringLiteral("type"), QStringLiteral("ULTRALIGHT_NTAG"));
             reply.insert(QStringLiteral("getver"),
                          QString::fromLatin1((QByteArray::fromHex("000404020100") + storage
                                               + QByteArray(1, char(0x03))).toHex().toUpper()));
@@ -51,7 +55,7 @@ public:
         if (name == QStringLiteral("ntagread")) {
             if ((access & 0x80) && auth0 < pages && !authed)
                 return error(reply, "read_failed");
-            // Protocol 7: page range, reply limit
+            // Page range, reply limit
             QByteArray out = data;
             if (cmd.contains(QStringLiteral("page"))) {
                 const int first = cmd.value(QStringLiteral("page")).toInt();
@@ -65,9 +69,10 @@ public:
             } else if (replyLimit > 0 && data.size() > replyLimit) {
                 return error(reply, "not_supported");
             }
-            reply.insert(QStringLiteral("status"), QStringLiteral("ntag"));
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             reply.insert(QStringLiteral("uid"), uid);
-            reply.insert(QStringLiteral("type"), type);
+            reply.insert(QStringLiteral("type"), QStringLiteral("ULTRALIGHT_NTAG"));
+            reply.insert(QStringLiteral("model"), type);
             reply.insert(QStringLiteral("pages"), pages);
             reply.insert(QStringLiteral("cc"), hex(cc));
             reply.insert(QStringLiteral("lock"), hex(lock));

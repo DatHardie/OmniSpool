@@ -30,7 +30,7 @@ QByteArray bambuKeyB(int sector)
     return QByteArray(6, char(0xB0 + sector));
 }
 
-// Clone as written by bambuwrite
+// Clone as written to a magic tag
 void makeBambuClone(FakeClassic &tag)
 {
     for (int s = 0; s < 16; ++s) {
@@ -137,8 +137,8 @@ void TestMfc::init()
     m_conn = new ReaderConnection;
     m_device = new LoopbackDevice(m_conn);
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","device":"D","fw":12,"proto":4,)"
-                   R"("cmds":["ping","select","mfcread","mfcwrite"],"maxline":8192})" "\n");
+    m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
+                   R"("cmds":["ping","select","mfcread","mfcwrite"],"maxline":8192,"maxdata":8192})" "\n");
     m_job = new MfcNdefJob(m_conn, m_conn);
     m_finished = new QSignalSpy(m_job, &MfcNdefJob::finished);
     m_log = new QSignalSpy(m_job, &MfcNdefJob::logMessage);

@@ -8,7 +8,7 @@
 #include <QString>
 #include <QStringList>
 
-// Tag identity from the "select" reply (protocol 4)
+// Tag identity from the "select" reply
 namespace tagid {
 
 struct Identity

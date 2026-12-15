@@ -162,7 +162,7 @@ void OpenSpoolWrite::onReply(const QJsonObject &response)
         const ntag::TagInfo tag = ntag::fromResponse(response);
         if (tag.isValid())
             onInspected(tag);
-        else if (status(response) == proto::str(SP_ST_NTAG))
+        else if (status(response) == proto::str(SP_ST_OK))
             fail(u"unexpected_reply"_s, tr("Unexpected answer from the reader (NTAG data)."));
         else
             fail(code, {});

@@ -13,9 +13,9 @@ for, given for that specific action:
 - open, comment on, label or close issues and pull requests, or post
   anywhere else;
 - send write commands to a real reader (`ntagwrite`, `ntagprotect`,
-  `ntagunprotect`, `ntaglock`, `bambuwrite`, `mfcwrite`, `raw`, or
-  `omnispool-cli openspool write`, `openspool unprotect`, `tag reset`,
-  `bambu clone`, `raw`, `firmware flash`), run
+  `ntagunprotect`, `ntaglock`, `mfcwrite`, `scan` (writes blocks back),
+  `raw`, or `omnispool-cli openspool write`, `openspool unprotect`,
+  `tag reset`, `tag scan`, `bambu clone`, `raw`, `firmware flash`), run
   `tst_hardware` or flash firmware. `ntaglock`, the MIFARE Classic
   read-only protection and sealing a UFUID card are **permanent**; a failed
   Bambu clone can ruin a magic card;
@@ -42,10 +42,11 @@ apply as well, not only ours:
 - Formats and protocols defined by other projects (e.g. OpenSpool) are used
   exactly as specified. Write only what existing readers understand; extend
   them only in ways that keep every known reader working.
-- Our own reader protocol changes only compatibly in both directions
-  ([PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule)). Never remove,
+- From the first release on, our own reader protocol changes only
+  compatibly in both directions
+  ([PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule)): never remove,
   rename or redefine a command, key, status value, error code or event
-  name.
+  name. Before it, an incompatible change needs the human's OK.
 
 ## Verify, do not guess
 

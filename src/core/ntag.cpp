@@ -58,10 +58,10 @@ int TagInfo::ndefCapacity() const
 TagInfo fromResponse(const QJsonObject &response)
 {
     TagInfo t;
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_NTAG))
+    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
         return t;
     t.uid = response.value(proto::str(SP_KEY_UID)).toString();
-    t.type = response.value(proto::str(SP_KEY_TYPE)).toString();
+    t.type = response.value(proto::str(SP_KEY_MODEL)).toString();
     t.pages = response.value(proto::str(SP_KEY_PAGES)).toInt();
     t.cc = QByteArray::fromHex(response.value(proto::str(SP_KEY_CC)).toString().toLatin1());
     t.lock = QByteArray::fromHex(response.value(proto::str(SP_KEY_LOCK)).toString().toLatin1());

@@ -46,14 +46,11 @@ void SectorScan::onCleared()
         return;
     const tagid::Identity identity = m_gate->report().identity;
     QString keys;
-    // Protocol 8: keys derived from the UID first
-    if (m_connection->readerInfo().hasOption(proto::str(SP_KEY_KEYS))) {
-        // Keys A of sectors 0-15, as Bambu tags use
-        for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(identity.uid.toLatin1())))
-            keys += QString::fromLatin1(k.toHex().toUpper());
-        if (!keys.isEmpty())
-            emit logMessage(tr("Trying the Bambu keys derived from UID %1 first.").arg(identity.uid));
-    }
+    // Bambu keys A of sectors 0-15
+    for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(identity.uid.toLatin1())))
+        keys += QString::fromLatin1(k.toHex().toUpper());
+    if (!keys.isEmpty())
+        emit logMessage(tr("Trying the Bambu keys derived from UID %1 first.").arg(identity.uid));
     emit logMessage(WriteGate::keepTagHint());
     if (!sendScan(keys)) {
         m_result.code = u"busy"_s;
@@ -64,7 +61,9 @@ void SectorScan::onCleared()
 
 bool SectorScan::sendScan(const QString &keys)
 {
-    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SCAN)}};
+    // Writes blocks back: only on the checked tag
+    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SCAN)},
+                    {proto::str(SP_KEY_UID), m_gate->report().identity.uid}};
     if (!keys.isEmpty())
         cmd.insert(proto::str(SP_KEY_KEYS), keys);
     m_result.keysSent = !keys.isEmpty();

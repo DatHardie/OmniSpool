@@ -571,8 +571,8 @@ void ReaderPanel::updatePinNote()
     if (selectedReader() == u"pn532"_s && !roles.isEmpty()) {
         lines << (i2c ? tr("PN532 module switches: 1 ON, 2 OFF for I\u00B2C.")
                       : tr("PN532 module switches: 1 OFF, 2 ON for SPI."));
-        lines << tr("The PN532 needs reader firmware 25 or newer and is not tested on "
-                    "hardware yet; magic card functions stay off.");
+        lines << tr("The PN532 is not tested on hardware yet; magic card functions stay "
+                    "off.");
     }
     // Elechouse CLRC663 V1 manual and schematic
     if (selectedReader() == u"clrc663"_s && !roles.isEmpty()) {
@@ -582,15 +582,14 @@ void ReaderPanel::updatePinNote()
         lines << tr("The CLRC663 module documents disagree on pin 3V3 (logic supply input "
                     "or regulator output): measure it with only 5 V connected before wiring "
                     "it.");
-        lines << tr("The CLRC663 needs reader firmware 26 or newer and is not tested on "
-                    "hardware yet; magic card functions stay off.");
+        lines << tr("The CLRC663 is not tested on hardware yet; magic card functions stay "
+                    "off.");
     }
     if (i2c && !roles.isEmpty())
-        lines << tr("Only firmware 23 or newer drives a reader on I\u00B2C; it gets these "
-                    "settings when the app connects.");
+        lines << tr("The reader gets these settings when the app connects.");
     else if (!defaults.isEmpty())
-        lines << tr("Firmware 23 or newer gets these pins when the app connects; older "
-                    "firmware and 8-bit AVR boards use %1.").arg(defaults.join(u", "_s));
+        lines << tr("The reader gets these pins when the app connects; 8-bit AVR boards "
+                    "always use %1.").arg(defaults.join(u", "_s));
     // Toolhead boards: connector, supply, power
     const hw::BoardInfo board = hw::boardInfo(mcu);
     if (i2c && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
@@ -630,8 +629,8 @@ void ReaderPanel::updatePinNote()
             //: %1 = connector pins, e.g. P3-1
             lines << tr("5 V for the module: %1.").arg(board.fiveVolt);
         lines << tr("IRQ is optional: without it the firmware asks the chip over the bus.");
-        lines << tr("The ST25R3916 needs reader firmware 29 or newer and is not tested on "
-                    "hardware yet; magic card functions stay off.");
+        lines << tr("The ST25R3916 is not tested on hardware yet; magic card functions "
+                    "stay off.");
     }
     // PN5180 data sheet Tables 124, 128
     if (selectedReader() == u"pn5180"_s && !roles.isEmpty()) {
@@ -650,8 +649,8 @@ void ReaderPanel::updatePinNote()
                         "about 290 mA of it.");
         if (pinGpio(u"BUSY"_s) < 0)
             lines << tr("Choose a free pin for BUSY.");
-        lines << tr("The PN5180 needs reader firmware 27 or newer and is not tested on "
-                    "hardware yet; magic card functions stay off.");
+        lines << tr("The PN5180 is not tested on hardware yet; magic card functions stay "
+                    "off.");
     }
     // Elechouse module schematics; UM10936, UM11495
     const bool pn7150 = selectedReader() == u"pn7150"_s, pn7160 = selectedReader() == u"pn7160"_s;
@@ -672,8 +671,8 @@ void ReaderPanel::updatePinNote()
             lines << tr("OmniSpool never changes the chip's stored settings; its RF supply "
                         "setting must fit the VANT voltage.");
         //: %1 = reader chip, PN7150 or PN7160
-        lines << tr("The %1 needs reader firmware 28 or newer and is not tested on hardware "
-                    "yet; this chip cannot send the frames for magic card functions.")
+        lines << tr("The %1 is not tested on hardware yet; this chip cannot send the frames "
+                    "for magic card functions.")
                      .arg(pn7150 ? u"PN7150"_s : u"PN7160"_s);
     }
     m_pinNote->setText(lines.join(u'\n'));
@@ -831,7 +830,6 @@ void ReaderPanel::selectReportedReader()
     const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
     if (fronts.isEmpty() || fronts.first().bus.isEmpty())
         return;
-    // readers[].chip; empty: MFRC522 family
     const QString chip = fronts.first().chip;
     QString wanted;
     if (chip == u"PN532"_s)
@@ -877,33 +875,21 @@ void ReaderPanel::selectReportedReader()
 void ReaderPanel::applyReaderSetting(bool changed)
 {
     const ReaderInfo info = m_connection->readerInfo();
-    if (!m_connection->isOpen() || !info.isValid() || !info.supports(proto::str(SP_CMD_CFG_SET)))
+    if (!m_connection->isOpen() || !info.isSupported() || !info.supports(proto::str(SP_CMD_CFG_SET)))
         return;
     QHash<QString, int> pins;
     for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus()))
         pins.insert(r.role, pinGpio(r.role));
     const QString value = hw::readerSetting(selectedMcu(), selectedReader(), selectedBus(),
                                             m_i2cAddress->currentData().toInt(), pins);
-    if (value.isEmpty() || value == m_sentSetting || (!changed && !info.readers().isEmpty()))
+    if (value.isEmpty() || value == m_sentSetting || (!changed && info.hasChip()))
         return;
-    // Older firmware rejects the chip name
-    // Protocol and firmware of the chip name
-    struct Needs { const char16_t *id, *chip; int protocol, firmware; };
-    static const Needs needs[] = {{u"pn532", u"PN532", 11, 25},
-                                  {u"clrc663", u"CLRC663", 12, 26},
-                                  {u"pn5180", u"PN5180", 13, 27},
-                                  {u"pn7150", u"PN7150", 14, 28},
-                                  {u"pn7160", u"PN7160", 14, 28},
-                                  {u"st25r3916", u"ST25R3916", 15, 29}};
-    for (const Needs &n : needs) {
-        if (selectedReader() == QStringView(n.id) && info.protocol() < n.protocol) {
-            m_sentSetting = value; // said once per connection
-            //: %1 = reader chip, %2 = firmware version
-            emit logMessage(tr("The %1 needs reader firmware %2 or newer.")
-                                .arg(QStringView(n.chip))
-                                .arg(n.firmware));
-            return;
-        }
+    // "mfrc522,spi,...": the chip comes first
+    if (const QString chip = value.section(u',', 0, 0); !info.chips().contains(chip)) {
+        m_sentSetting = value; // said once per connection
+        //: %1 = reader, e.g. PN5180
+        emit logMessage(tr("This board cannot use the %1.").arg(m_reader->currentText()));
+        return;
     }
     if (isTaskRunning()) {
         m_settingPending = true;
@@ -944,7 +930,7 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
     hideUpdate();
     const int fw = message.value(proto::str(SP_KEY_FW)).toInt(0);
     const int protocol = message.value(proto::str(SP_KEY_PROTO)).toInt(1);
-    // "mcu" since protocol 3; older readers: sidebar choice
+    // No "mcu" reported: sidebar choice
     const QJsonValue mcu = message.value(proto::str(SP_KEY_MCU));
     const QSerialPortInfo usb(m_port->currentData().toString());
     m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString(), usb.productIdentifier(),
@@ -977,8 +963,8 @@ void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firm
         return;
     auto *box = new QMessageBox(
         QMessageBox::Warning, tr("Firmware update needed"),
-        tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3, so "
-           "some functions do not work.\n\nWrite firmware v%4 now? The firmware on the "
+        tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3 "
+           "to work with the reader.\n\nWrite firmware v%4 now? The firmware on the "
            "controller is replaced. Tags are not touched.")
             .arg(fw)
             .arg(protocol)

@@ -51,13 +51,9 @@ bool TagAnalyzer::start(QString *error)
         *error = tr("Another tag analysis is still running.");
         return false;
     }
-    if (m_connection->isOpen() && !m_connection->readerInfo().isValid()) {
-        *error = ReaderConnection::notIdentifiedMessage();
-        return false;
-    }
-    if (m_connection->isOpen()
-        && !m_connection->readerInfo().supports(proto::str(SP_CMD_SELECT))) {
-        *error = tr("The tag analysis needs reader firmware 12 or newer.");
+    if (const QString reason = m_connection->notReadyMessage();
+        m_connection->isOpen() && !reason.isEmpty()) {
+        *error = reason;
         return false;
     }
     m_report = Report();
@@ -219,7 +215,7 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
         finish();
         return;
     case State::NtagRead:
-        onNtag(response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_NTAG),
+        onNtag(response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK),
                response);
         return;
     case State::ProbeType:
@@ -266,9 +262,8 @@ void TagAnalyzer::onSelected(const QJsonObject &response)
     else
         m_report.family = Family::Other;
     if (m_report.family == Family::Other) {
-        // Protocol 9: magic Classic with a wrong SAK
-        if (m_report.identity.uid.size() == 8
-            && m_connection->readerInfo().hasOption(proto::str(SP_KEY_ANYTYPE))) {
+        // Magic Classic with a wrong SAK
+        if (m_report.identity.uid.size() == 8) {
             m_typeProbe = 0;
             probeType();
             return;
@@ -400,7 +395,7 @@ void TagAnalyzer::nextSector()
         return;
     }
     const Sector &first = m_report.sectors.at(0);
-    if (!first.opened() || !m_connection->readerInfo().supports(proto::str(SP_CMD_MFC_WPROBE))) {
+    if (!first.opened() || !m_connection->readerInfo().hasFullRaw()) {
         finish();
         return;
     }

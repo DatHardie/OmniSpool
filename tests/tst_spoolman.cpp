@@ -30,7 +30,7 @@ namespace {
 const auto Uid = "04A1B2C3D4E5F6"_L1;
 const QByteArray Info027 = R"({"version":"0.27.1","debug_mode":false})"_ba;
 const QByteArray ReadyWithSelect =
-    R"({"status":"ready","device":"T","fw":12,"proto":4,"cmds":["ping","select"]})"_ba;
+    R"({"status":"ready","device":"T","fw":32,"proto":16,"cmds":["ping","select"]})"_ba;
 
 // Two spools; the second is archived
 const QByteArray SpoolList = R"([
@@ -1190,14 +1190,14 @@ void TestSpoolman::tabReadUidWithoutReader()
 
 void TestSpoolman::tabReadUidNeedsFirmware()
 {
-    attachReader(R"({"status":"ready","device":"T","fw":11,"proto":3,"cmds":["ping","scan"]})"_ba);
+    attachReader(R"({"status":"ready","device":"T","fw":31,"proto":15,"cmds":["ping","scan","select"]})"_ba);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     tab.findChild<QPushButton *>(u"spoolmanReadUid"_s)->click();
     tab.findChild<QPushButton *>(u"spoolmanFind"_s)->click();
     QCOMPARE(m_device->takeWritten(), QByteArray());
     QCOMPARE(log.size(), 2);
-    QCOMPARE(log.at(0).at(0).toString(), u"This needs reader firmware 12 or newer."_s);
+    QVERIFY(log.at(0).at(0).toString().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(!m_reader->isBusy());
 }
 

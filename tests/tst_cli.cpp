@@ -27,26 +27,14 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// Identification of the tested reader, firmware 19
-const char *const Fw19 =
-    R"({"device":"OmniSpool-ESP8266","fw":19,"proto":7,"mcu":"ESP8266",)"
+// Identification of firmware 32 with an RC522
+const char *const Fw32 =
+    R"({"device":"OmniSpool-ESP8266","fw":32,"proto":16,"mcu":"ESP8266",)"
     R"("cmds":["ping","subscribe","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
     R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
-    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
-    R"("maxline":300,"enc":["hex"],"events":["progress"],)"
-    R"("opts":["reader","timeout","block0","page","count"]})";
-// Protocol 8: scan takes keys
-QJsonObject fw20()
-{
-    QJsonObject o = QJsonDocument::fromJson(Fw19).object();
-    o.insert(u"fw"_s, 20);
-    o.insert(u"proto"_s, 8);
-    QJsonArray opts = o.value(u"opts"_s).toArray();
-    opts.append(u"keys"_s);
-    o.insert(u"opts"_s, opts);
-    return o;
-}
-// Before select and scan
+    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
+    R"("maxline":300,"maxdata":300,"events":["progress"]})";
+// Never released: only recognized and updated
 const char *const Fw11 = R"({"device":"OmniSpool","fw":11,"proto":2,"cmds":["ping","ntagread"]})";
 
 QJsonObject object(const char *json)
@@ -191,6 +179,8 @@ private slots:
     void bambuKeys_data();
     void bambuKeys();
     void info();
+    void oldFirmwareRefused_data();
+    void oldFirmwareRefused();
     void readerSetting();
     void tagInfo();
     void tagInfoErrors();
@@ -277,7 +267,7 @@ void TestCli::init()
     QDir(m_dir.filePath(u"scans"_s)).removeRecursively();
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", m_dir.filePath(u"scans"_s).toUtf8());
     m_device = new LoopbackDevice;
-    m_reader = new Responder(m_device, object(Fw19));
+    m_reader = new Responder(m_device, object(Fw32));
 }
 
 void TestCli::cleanup()
@@ -341,7 +331,7 @@ FakeClassic TestCli::openSpoolCard()
     QString error;
     for (const mfc::Write &w : mfc::planNdef(64, openspool::toNdefMessage(d), mfc::Protection::None,
                                              {}, &error)) {
-        tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, w.block},
+        tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, tag.uid}, {u"block"_s, w.block},
                     {u"data"_s, QString::fromLatin1(w.data.toHex())}, {u"key"_s, u"FFFFFFFFFFFF"_s}});
     }
     return tag;
@@ -544,11 +534,14 @@ void TestCli::info()
     QCOMPARE(r.exit, int(cli::Ok));
     const QJsonObject res = r.json.value(u"result"_s).toObject();
     const QJsonObject reader = res.value(u"reader"_s).toObject();
-    verifyKeys(reader, {u"device"_s, u"firmware"_s, u"protocol"_s, u"mcu"_s, u"max_line"_s,
-                        u"commands"_s, u"readers"_s, u"encodings"_s, u"events"_s, u"options"_s});
-    QCOMPARE(reader.value(u"firmware"_s).toInt(), 19);
-    QCOMPARE(reader.value(u"protocol"_s).toInt(), 7);
+    verifyKeys(reader, {u"device"_s, u"firmware"_s, u"protocol"_s, u"supported"_s, u"mcu"_s,
+                        u"max_line"_s, u"max_data"_s, u"commands"_s, u"readers"_s, u"chips"_s,
+                        u"events"_s});
+    QCOMPARE(reader.value(u"firmware"_s).toInt(), 32);
+    QCOMPARE(reader.value(u"protocol"_s).toInt(), 16);
+    QCOMPARE(reader.value(u"supported"_s).toBool(), true);
     QCOMPARE(reader.value(u"max_line"_s).toInt(), 300);
+    QCOMPARE(reader.value(u"max_data"_s).toInt(), 300);
     QCOMPARE(reader.value(u"readers"_s).toArray().first().toObject().value(u"chip"_s).toString(),
              u"MFRC522"_s);
     // No shipped firmware: no update
@@ -556,35 +549,71 @@ void TestCli::info()
     verifyKeys(update, {u"mcu_id"_s, u"shipped_firmware"_s, u"available"_s});
     QCOMPARE(update.value(u"available"_s).toBool(), false);
     // Unknown chip: no update block
-    QJsonObject other = object(Fw19);
+    QJsonObject other = object(Fw32);
     other.insert(u"mcu"_s, u"Z80"_s);
     delete m_reader;
     m_reader = new Responder(m_device, other);
     r = run({u"--json"_s, u"info"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     QVERIFY(!r.json.value(u"result"_s).toObject().contains(u"update"_s));
-    QVERIFY(run({u"info"_s}).out.startsWith(u"Reader OmniSpool-ESP8266, firmware v19"_s));
+    QVERIFY(run({u"info"_s}).out.startsWith(u"Reader OmniSpool-ESP8266, firmware v32"_s));
+    // Old firmware: shown, nothing else
+    m_reader->identity = object(Fw11);
+    r = run({u"--json"_s, u"info"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject old = r.json.value(u"result"_s).toObject().value(u"reader"_s).toObject();
+    QCOMPARE(old.value(u"firmware"_s).toInt(), 11);
+    QCOMPARE(old.value(u"supported"_s).toBool(true), false);
+}
+
+// Only info and firmware work without firmware 32
+void TestCli::oldFirmwareRefused_data()
+{
+    QTest::addColumn<QStringList>("args");
+    for (const char *c : {"tag info", "tag analyse", "tag scan", "tag reset", "ntag details",
+                          "openspool read", "openspool unprotect", "bambu read"})
+        QTest::newRow(c) << QString::fromLatin1(c).split(u' ');
+    QTest::newRow("raw") << QStringList{u"raw"_s, u"{\"cmd\":\"ping\"}"_s};
+    QTest::newRow("reader setting")
+        << QStringList{u"--reader-setting"_s, u"auto"_s, u"tag"_s, u"info"_s};
+}
+
+void TestCli::oldFirmwareRefused()
+{
+    QFETCH(QStringList, args);
+    // The last one never released
+    QJsonObject fw31 = object(Fw32);
+    fw31.insert(u"fw"_s, 31);
+    fw31.insert(u"proto"_s, 15);
+    for (const QJsonObject &identity : {object(Fw11), fw31}) {
+        m_reader->identity = identity;
+        m_reader->commands.clear();
+        const Run r = run(QStringList{u"--json"_s} + args);
+        verifyError(r, cli::ReaderProblem, u"firmware_too_old"_s);
+        QVERIFY(r.json.value(u"message"_s).toString().contains(u"OmniSpool needs version 32"_s));
+        for (const QString &command : std::as_const(m_reader->commands))
+            QCOMPARE(command, u"ping"_s);
+    }
 }
 
 // Level 6: cfgset before the command
 void TestCli::readerSetting()
 {
     const QStringList args{u"--json"_s, u"--reader-setting"_s, u"mfrc522,i2c,addr=40"_s, u"info"_s};
-    // Firmware 19: no cfgset
+    // 8-bit AVR: no cfgset
     Run r = run(args);
     verifyError(r, cli::ReaderProblem, u"not_supported"_s);
     QVERIFY(!m_reader->commands.contains(u"cfgset"_s));
 
-    // Firmware 23 found no reader; cfgset finds it
-    QJsonObject fw23 = object(Fw19);
-    fw23.insert(u"fw"_s, 23);
-    fw23.insert(u"proto"_s, 10);
-    QJsonArray cmds = fw23.value(u"cmds"_s).toArray();
+    // No reader chip found; cfgset finds it
+    const QJsonArray empty{QJsonObject()};
+    QJsonObject identity = object(Fw32);
+    QJsonArray cmds = identity.value(u"cmds"_s).toArray();
     cmds << u"cfgget"_s << u"cfgset"_s;
-    fw23.insert(u"cmds"_s, cmds);
-    fw23.insert(u"readers"_s, QJsonArray());
+    identity.insert(u"cmds"_s, cmds);
+    identity.insert(u"readers"_s, empty);
     delete m_reader;
-    m_reader = new Responder(m_device, fw23);
+    m_reader = new Responder(m_device, identity);
     Responder *reader = m_reader;
     reader->tag = [reader](const QJsonObject &cmd) -> QJsonObject {
         if (cmd.value(u"cmd"_s).toString() != u"cfgset"_s)
@@ -610,9 +639,13 @@ void TestCli::readerSetting()
         return {{u"status"_s, u"error"_s}, {u"code"_s, u"no_reader"_s},
                 {u"message"_s, u"No reader chip answers with this setting"_s}};
     };
-    reader->identity.insert(u"readers"_s, QJsonArray());
+    reader->identity.insert(u"readers"_s, empty);
     r = run(args);
     verifyError(r, cli::Failed, u"no_reader"_s);
+
+    // Accepted, but still no chip
+    reader->tag = [](const QJsonObject &) { return QJsonObject{{u"status"_s, u"ok"_s}}; };
+    verifyError(run(args), cli::ReaderProblem, u"not_identified"_s);
 }
 
 void TestCli::tagInfo()
@@ -651,23 +684,16 @@ void TestCli::tagInfoErrors()
     r = run({u"tag"_s, u"info"_s});
     QCOMPARE(r.exit, int(cli::Failed));
     QCOMPARE(r.err.count(u"No tag found"_s), 1);
-    // Firmware before select
-    delete m_reader;
-    m_reader = new Responder(m_device, object(Fw11));
-    r = run({u"--json"_s, u"tag"_s, u"info"_s});
-    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
-    QVERIFY(!m_reader->commands.contains(u"select"_s));
 }
 
 void TestCli::tagScan()
 {
-    // The firmware answers with status "scan"
     FakeClassic tag(64);
     m_reader->tag = [&tag](const QJsonObject &cmd) -> QJsonObject {
         if (cmd.value(u"cmd"_s).toString() != u"scan"_s)
             return tag.handle(cmd);
         return QJsonDocument::fromJson(
-                   R"({"status":"scan","uid":"3A1C6DAE","type":"MIFARE_1K","sectors":[)"
+                   R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K","sectors":[)"
                    R"({"sector":1,"key":"FFFFFFFFFFFF","slot":"B","read":true,"write":true},)"
                    R"({"sector":2,"key":"D3F7D3F7D3F7","slot":"A","read":true,"write":false},)"
                    R"({"sector":3,"key":"-","slot":"-","read":false,"write":false}]})")
@@ -690,17 +716,13 @@ void TestCli::tagScanErrors()
 {
     Run r = run({u"--json"_s, u"tag"_s, u"scan"_s});
     verifyError(r, cli::Failed, u"no_tag"_s);
-    delete m_reader;
-    m_reader = new Responder(m_device, object(Fw11));
-    r = run({u"--json"_s, u"tag"_s, u"scan"_s});
-    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
     QVERIFY(!m_reader->commands.contains(u"scan"_s));
 }
 
 void TestCli::tagScanWithKeys()
 {
     delete m_reader;
-    m_reader = new Responder(m_device, fw20());
+    m_reader = new Responder(m_device, object(Fw32));
     FakeClassic tag = bambuCard();
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
     Run r = run({u"--json"_s, u"tag"_s, u"scan"_s});
@@ -726,25 +748,14 @@ void TestCli::tagScanWithKeys()
         QCOMPARE(e.value(u"write"_s).toBool(), false);
     }
     QVERIFY(r.err.contains(u"Trying the Bambu keys derived from UID C0FFEE01 first."_s));
-    const int withKeys = tag.scanAuths;
-    // Firmware 19: no keys, nothing found
-    tag.scanAuths = 0;
-    delete m_reader;
-    m_reader = new Responder(m_device, object(Fw19));
-    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
-    r = run({u"--json"_s, u"tag"_s, u"scan"_s});
-    QCOMPARE(r.exit, int(cli::Ok));
-    QVERIFY(!m_reader->sent.last().contains(u"keys"_s));
-    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"writable"_s).toInt(), 0);
-    for (const QJsonValue &v : r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray())
-        QCOMPARE(v.toObject().value(u"key"_s).toString(), u"-"_s);
-    QVERIFY(tag.scanAuths > withKeys);
+    // Writes blocks back: only to the checked tag
+    QCOMPARE(m_reader->sent.last().value(u"uid"_s).toString(), tag.uid);
 }
 
 void TestCli::tagScanKeysFallBack()
 {
     delete m_reader;
-    m_reader = new Responder(m_device, fw20());
+    m_reader = new Responder(m_device, object(Fw32));
     // Wrong keys: the dictionary still finds the transport key
     FakeClassic plain(64);
     m_reader->tag = [&](const QJsonObject &cmd) { return plain.handle(cmd); };
@@ -792,7 +803,7 @@ void TestCli::ntagDetails()
 
 void TestCli::ntagDetailsSplitRead()
 {
-    // Firmware 19: NTAG216 only in page ranges
+    // NTAG216: only in page ranges
     FakeNtag tag(u"NTAG216"_s);
     tag.replyLimit = 300;
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
@@ -809,7 +820,7 @@ void TestCli::ntagDetailsErrors()
     verifyError(r, cli::Failed, u"no_tag"_s);
     // A reply without NTAG data
     m_reader->tag = [](const QJsonObject &) -> QJsonObject {
-        return {{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s}};
+        return {{u"status"_s, u"ok"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s}};
     };
     r = run({u"--json"_s, u"ntag"_s, u"details"_s});
     verifyError(r, cli::Failed, u"unexpected_reply"_s);
@@ -1313,7 +1324,7 @@ void TestCli::bambuCloneDumpBlock0()
     storeBambuDump(dumpTag);
     FakeClassic card(64);
     card.block0Writable = true;
-    m_reader->identity = fw20();
+    m_reader->identity = object(Fw32);
     m_reader->tag = [&](const QJsonObject &cmd) { return card.handle(cmd); };
     const Run r = run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s, u"--confirm"_s,
                        u"magic-cuid"_s});
@@ -1622,7 +1633,7 @@ void TestCli::spoolmanKeychain()
 void TestCli::firmwareCheck()
 {
     QTemporaryDir dir;
-    shipFirmware(dir.path(), 21, 8);
+    shipFirmware(dir.path(), 33, 16);
     qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
     const auto restore = qScopeGuard([this] {
         qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
@@ -1633,15 +1644,15 @@ void TestCli::firmwareCheck()
     verifyKeys(res, {u"mcu_id"_s, u"reader_firmware"_s, u"reader_protocol"_s,
                      u"shipped_firmware"_s, u"shipped_protocol"_s, u"update_available"_s});
     QCOMPARE(res.value(u"mcu_id"_s).toString(), u"esp8266_d1mini"_s);
-    QCOMPARE(res.value(u"reader_firmware"_s).toInt(), 19);
-    QCOMPARE(res.value(u"shipped_firmware"_s).toInt(), 21);
+    QCOMPARE(res.value(u"reader_firmware"_s).toInt(), 32);
+    QCOMPARE(res.value(u"shipped_firmware"_s).toInt(), 33);
     QCOMPARE(res.value(u"update_available"_s).toBool(), true);
     QCOMPARE(run({u"firmware"_s, u"check"_s}).out,
-             u"Firmware update available: the reader runs v19, this program ships v21.\n"_s);
+             u"Firmware update available: the reader runs v32, this program ships v33.\n"_s);
     // Same version: nothing to do
-    shipFirmware(dir.path(), 19, 7);
+    shipFirmware(dir.path(), 32, 16);
     QCOMPARE(run({u"firmware"_s, u"check"_s}).out,
-             u"The reader runs v19, this program ships v19: no update needed.\n"_s);
+             u"The reader runs v32, this program ships v32: no update needed.\n"_s);
     // Nothing shipped
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
     r = run({u"--json"_s, u"firmware"_s, u"check"_s});
@@ -1694,7 +1705,7 @@ void TestCli::firmwareCheck()
 void TestCli::firmwareFlash()
 {
     QTemporaryDir dir;
-    shipFirmware(dir.path(), 21, 8);
+    shipFirmware(dir.path(), 33, 16);
     const QString argsFile = dir.filePath(u"args.txt"_s);
     qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
     qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
@@ -1717,6 +1728,14 @@ void TestCli::firmwareFlash()
     Run r = run(base, false);
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm firmware-flash"_s));
+    QVERIFY(!QFile::exists(argsFile));
+    // Firmware too old for tags still names its chip
+    QJsonObject fw31 = object(Fw32);
+    fw31.insert(u"fw"_s, 31);
+    fw31.insert(u"proto"_s, 15);
+    m_reader->identity = fw31;
+    r = run(base.mid(0, base.size() - 2));
+    verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(!QFile::exists(argsFile));
     // Written; the test port cannot be opened
     r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false);

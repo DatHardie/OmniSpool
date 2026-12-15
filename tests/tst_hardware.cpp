@@ -41,11 +41,11 @@ private slots:
     void appMfcWriteProtectRead();
     void firmwareNtagCommands();
     void firmwareRejectsInvalidInput();
-    void firmwareProtocol3();
-    void firmwareProtocol4();
-    void firmwareProtocol8();
-    void firmwareProtocol9();
-    void firmwareProtocol10();
+    void firmwareEnvelope();
+    void firmwareTagAccess();
+    void firmwareScan();
+    void firmwareWrongType();
+    void firmwareReaderSetting();
 
 private:
     bool open(ReaderConnection &conn);
@@ -132,14 +132,15 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 31);
+    QCOMPARE(ping.value(u"fw").toInt(), 32);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
-    const int blocks = tagid::fromResponse(sel).classicBlocks();
+    const tagid::Identity id = tagid::fromResponse(sel);
+    const int blocks = id.classicBlocks();
     if (blocks != 64 && blocks != 256)
         m_mfcSkip = u"No MIFARE Classic 1K/4K on the reader: use a blank one"_s;
     // Reste eines abgebrochenen Laufs entfernen
-    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
+    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, id.uid}, {u"pwd"_s, TestPwd}});
     const QJsonObject r = call(conn, {{u"cmd"_s, u"ntagread"_s}});
     if (code(r) == proto::str(SP_ERR_NO_TAG) || code(r) == proto::str(SP_ERR_WRONG_TAG)) {
         m_ntagSkip = u"No NTAG on the reader: use a free NTAG215/216"_s;
@@ -164,8 +165,8 @@ void TestHardware::cleanupTestCase()
         return;
     ReaderConnection conn;
     QVERIFY(open(conn));
-    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
-    const QJsonObject w = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4},
+    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, m_original.uid}, {u"pwd"_s, TestPwd}});
+    const QJsonObject w = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, m_original.uid}, {u"page"_s, 4},
                                       {u"data"_s, QString::fromLatin1(m_original.data.toHex())}});
     QVERIFY2(status(w) == "ok"_L1, qPrintable(error(w)));
     const ntag::TagInfo back = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
@@ -288,7 +289,8 @@ void TestHardware::firmwareNtagCommands()
     while (image.size() % 4)
         image.append('\0');
     const QString hex = QString::fromLatin1(image.toHex());
-    const QJsonObject write{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, hex}};
+    const QString uid = m_original.uid;
+    const QJsonObject write{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, hex}};
 
     QJsonObject r = call(conn, write);
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
@@ -297,17 +299,17 @@ void TestHardware::firmwareNtagCommands()
     QCOMPARE(t.data.left(image.size()), image);
 
     // Passwort setzen: Lesen bleibt frei, Schreiben nur mit Passwort
-    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, TestPwd},
+    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"newpwd"_s, TestPwd},
                     {u"pack"_s, TestPack}, {u"auth0"_s, 2}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
     t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.auth0, 2);
     QCOMPARE(t.access & 0x80, 0);
     r = call(conn, write);
-    QVERIFY2(error(r).contains(u"Write failed at page 4"_s), qPrintable(error(r)));
+    QVERIFY2(code(r) == "write_failed"_L1 && r.value(u"page").toInt() == 4, qPrintable(compact(r)));
     // Seite 3 (CC) mit Nullen: aendert nichts, muss aber abgelehnt werden
-    r = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 3}, {u"data"_s, u"00000000"_s}});
-    QVERIFY2(error(r).contains(u"Write failed at page 3"_s), qPrintable(error(r)));
+    r = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 3}, {u"data"_s, u"00000000"_s}});
+    QVERIFY2(code(r) == "write_failed"_L1 && r.value(u"page").toInt() == 3, qPrintable(compact(r)));
     QJsonObject withPwd = write;
     withPwd.insert(u"pwd"_s, u"99999999"_s);
     r = call(conn, withPwd);
@@ -317,12 +319,12 @@ void TestHardware::firmwareNtagCommands()
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
 
     // Passwort wechseln, dann Schutz entfernen
-    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"pwd"_s, TestPwd}, {u"newpwd"_s, u"55667788"_s},
+    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, TestPwd}, {u"newpwd"_s, u"55667788"_s},
                     {u"pack"_s, u"CCDD"_s}, {u"auth0"_s, 2}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
-    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}});
+    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, TestPwd}});
     QVERIFY2(error(r).contains(u"Password authentication failed"_s), qPrintable(error(r)));
-    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, u"55667788"_s}});
+    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, u"55667788"_s}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
     t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.auth0, 255);
@@ -336,6 +338,7 @@ void TestHardware::firmwareRejectsInvalidInput()
         QSKIP(qPrintable(m_ntagSkip));
     ReaderConnection conn;
     QVERIFY(open(conn));
+    const QString uid = m_original.uid;
     const int last = m_original.type == "NTAG215"_L1 ? 0x81 : 0xE1;
     const struct
     {
@@ -343,31 +346,25 @@ void TestHardware::firmwareRejectsInvalidInput()
         QString part;
         QLatin1StringView code;
     } cases[] = {
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, u"Page range"_s,
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, u"Page range"_s,
          "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, last}, {u"data"_s, u"0000000000000000"_s}},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, last}, {u"data"_s, u"0000000000000000"_s}},
          u"Page range"_s, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"XYZ0"_s}}, u"Invalid data"_s,
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, u"XYZ0"_s}}, u"Invalid data"_s,
          "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"AABBCC"_s}}, u"Invalid data"_s,
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, u"AABBCC"_s}}, u"Invalid data"_s,
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s},
           {u"uid"_s, u"00000000000000"_s}}, u"Another tag"_s, "tag_mismatch"_L1},
-        {{{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, u"123"_s}, {u"pack"_s, TestPack},
+        {{{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"newpwd"_s, u"123"_s}, {u"pack"_s, TestPack},
           {u"auth0"_s, 2}}, u"Invalid newpwd"_s, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, TestPwd}, {u"pack"_s, TestPack},
+        {{{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"newpwd"_s, TestPwd}, {u"pack"_s, TestPack},
           {u"auth0"_s, 300}}, u"Invalid newpwd"_s, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagunprotect"_s}}, u"Password required"_s, "missing_argument"_L1},
-        {{{u"cmd"_s, u"ntaglock"_s}}, u"UID required"_s, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, uid}}, u"Password required"_s, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntaglock"_s}}, u"uid required"_s, "missing_argument"_L1},
         {{{u"cmd"_s, u"ntagread"_s}, {u"pwd"_s, u"XYZ"_s}}, u"Invalid password"_s,
          "invalid_argument"_L1},
-        {{{u"cmd"_s, u"scan"_s}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
-        {{{u"cmd"_s, u"bamburead"_s}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
-        // UID longer than 16 bytes (firmware 16)
-        {{{u"cmd"_s, u"bambukdf"_s}, {u"uid"_s, u"AB"_s.repeated(17)}}, u"Invalid UID"_s,
-         "invalid_argument"_L1},
-        {{{u"cmd"_s, u"bambukdf"_s}, {u"uid"_s, u"CD"_s.repeated(2000)}}, u"Invalid UID"_s,
-         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"scan"_s}, {u"uid"_s, uid}}, u"Not a MIFARE Classic tag"_s, "wrong_tag"_L1},
         {{{u"cmd"_s, u"gibtsnicht"_s}}, u"Unknown command"_s, "unknown_command"_L1},
     };
     for (const auto &c : cases) {
@@ -381,8 +378,8 @@ void TestHardware::firmwareRejectsInvalidInput()
     QVERIFY(!t.isReadOnly());
 }
 
-// Envelope, options and errors of protocol 3; no tag writes
-void TestHardware::firmwareProtocol3()
+// Envelope, identification, options, errors; no tag writes
+void TestHardware::firmwareEnvelope()
 {
     ReaderConnection conn;
     QVERIFY(open(conn));
@@ -396,7 +393,9 @@ void TestHardware::firmwareProtocol3()
     qInfo("MFRC522 version register: %s", qPrintable(info.readers().at(0).version));
     QVERIFY(info.hasRf(proto::str(SP_RF_14A)));
     QCOMPARE(info.maxLine(), 300);
-    QCOMPARE(info.encodings(), QStringList{u"hex"_s});
+    QCOMPARE(info.maxData(), 300);
+    QCOMPARE(info.chips().size(), 7);
+    QVERIFY(info.hasFullRaw());
     QCOMPARE(info.events(), QStringList{u"progress"_s});
 
     // Replies echo "cmd" and "id"
@@ -405,8 +404,7 @@ void TestHardware::firmwareProtocol3()
     QVERIFY(ping.value(u"id").toInt() > 0);
 
     // Valid options
-    QJsonObject r = call(conn, {{u"cmd"_s, u"ping"_s}, {u"reader"_s, 0}, {u"timeout"_s, 100},
-                                {u"enc"_s, u"hex"_s}});
+    QJsonObject r = call(conn, {{u"cmd"_s, u"ping"_s}, {u"reader"_s, 0}, {u"timeout"_s, 100}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(compact(r)));
     r = call(conn, {{u"cmd"_s, u"subscribe"_s},
                     {u"events"_s, QJsonArray{u"progress"_s, u"nonsense"_s}}});
@@ -425,8 +423,6 @@ void TestHardware::firmwareProtocol3()
         {{{u"cmd"_s, u"ping"_s}, {u"timeout"_s, 99}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ping"_s}, {u"timeout"_s, 60001}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ping"_s}, {u"timeout"_s, 1.5}}, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ping"_s}, {u"enc"_s, u"b64"_s}}, "not_supported"_L1},
-        {{{u"cmd"_s, u"ping"_s}, {u"enc"_s, 1}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"subscribe"_s}}, "missing_argument"_L1},
         {{{u"cmd"_s, u"subscribe"_s}, {u"events"_s, u"progress"_s}}, "invalid_argument"_L1},
     };
@@ -452,12 +448,10 @@ void TestHardware::firmwareProtocol3()
 }
 
 // Refused before any tag access; uid of no tag as a second guard
-void TestHardware::firmwareProtocol9()
+void TestHardware::firmwareWrongType()
 {
     ReaderConnection conn;
     QVERIFY(open(conn));
-    if (!conn.readerInfo().hasOption(proto::str(SP_KEY_ANYTYPE)))
-        QSKIP("Firmware 21 or newer needed");
     const QString key = u"FFFFFFFFFFFF"_s;
     for (const QJsonValue &v : {QJsonValue(1), QJsonValue(u"yes"_s), QJsonValue(QJsonArray())}) {
         const QJsonObject cmd{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 0}, {u"count"_s, 1},
@@ -478,12 +472,10 @@ void TestHardware::firmwareProtocol9()
     }
 }
 
-void TestHardware::firmwareProtocol8()
+void TestHardware::firmwareScan()
 {
     ReaderConnection conn;
     QVERIFY(open(conn));
-    if (!conn.readerInfo().hasOption(proto::str(SP_KEY_KEYS)))
-        QSKIP("Firmware 20 or newer needed");
     // Invalid keys: refused before tag access
     const QString key = u"FFFFFFFFFFFF"_s;
     const QJsonValue bad[] = {QJsonValue(123), QJsonValue(QJsonArray{key}), QJsonValue(QString()),
@@ -491,7 +483,7 @@ void TestHardware::firmwareProtocol8()
                               QJsonValue(key.repeated(17)), QJsonValue(u"G"_s + key.mid(1)),
                               QJsonValue(true)};
     for (const QJsonValue &v : bad) {
-        const QJsonObject cmd{{u"cmd"_s, u"scan"_s}, {u"keys"_s, v}};
+        const QJsonObject cmd{{u"cmd"_s, u"scan"_s}, {u"uid"_s, u"00000000"_s}, {u"keys"_s, v}};
         const QJsonObject r = call(conn, cmd);
         QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
                  qPrintable(compact(cmd) + u" -> "_s + compact(r)));
@@ -506,12 +498,12 @@ void TestHardware::firmwareProtocol8()
     // Keyed scan finds at least what the plain one finds
     QElapsedTimer t;
     t.start();
-    const QJsonObject plain = call(conn, {{u"cmd"_s, u"scan"_s}}, 120000);
+    const QJsonObject plain = call(conn, {{u"cmd"_s, u"scan"_s}, {u"uid"_s, id.uid}}, 120000);
     const qint64 plainMs = t.restart();
-    const QJsonObject keyed = call(conn, {{u"cmd"_s, u"scan"_s}, {u"keys"_s, keys}}, 120000);
+    const QJsonObject keyed = call(conn, {{u"cmd"_s, u"scan"_s}, {u"uid"_s, id.uid}, {u"keys"_s, keys}}, 120000);
     const qint64 keyedMs = t.elapsed();
-    QCOMPARE(status(plain), u"scan"_s);
-    QCOMPARE(status(keyed), u"scan"_s);
+    QCOMPARE(status(plain), u"ok"_s);
+    QCOMPARE(status(keyed), u"ok"_s);
     const QJsonArray a = plain.value(u"sectors"_s).toArray();
     const QJsonArray b = keyed.value(u"sectors"_s).toArray();
     QCOMPARE(a.size(), b.size());
@@ -525,7 +517,7 @@ void TestHardware::firmwareProtocol8()
         }
         QVERIFY2(y.value(u"key"_s).toString() != u"-"_s, qPrintable(compact(y)));
         QCOMPARE(y.value(u"read"_s).toBool(), x.value(u"read"_s).toBool());
-        // Firmware 31: key A keeps its try
+        // Key A keeps its try
         if (x.value(u"key"_s) == y.value(u"key"_s))
             QCOMPARE(x.value(u"slot"_s).toString(), y.value(u"slot"_s).toString());
     }
@@ -533,20 +525,17 @@ void TestHardware::firmwareProtocol8()
                       << "ms, sectors found only with keys:" << extra;
 }
 
-void TestHardware::firmwareProtocol4()
+void TestHardware::firmwareTagAccess()
 {
     ReaderConnection conn;
     QVERIFY(open(conn));
     const ReaderInfo info = conn.readerInfo();
-    if (info.protocol() < 4)
-        QSKIP("Firmware 12 or newer needed");
     for (const char *cmd : {SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD})
         QVERIFY2(info.supports(proto::str(cmd)), cmd);
-    QVERIFY(info.hasRaw(proto::str(SP_RAW_BITS)));
-    QVERIFY(info.hasRaw(proto::str(SP_RAW_NOCRC)));
 
     // Rejected before any tag access
     const QString key = u"FFFFFFFFFFFF"_s;
+    const QString none = u"00000000"_s; // uid of no tag
     const QString block = u"00"_s.repeated(16);
     const QString badTrailer = u"FFFFFFFFFFFFFF078169FFFFFFFFFFFF"_s;
     const struct
@@ -562,15 +551,14 @@ void TestHardware::firmwareProtocol4()
         {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 256}, {u"count"_s, 1}, {u"key"_s, key}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, key}, {u"keyb"_s, u"yes"_s}},
          "invalid_argument"_L1},
-        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, u"00"_s}, {u"key"_s, key}}, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, block}, {u"key"_s, key}}, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 7}, {u"data"_s, badTrailer}, {u"key"_s, key}},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"data"_s, u"00"_s}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 0}, {u"data"_s, block}, {u"key"_s, key}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 7}, {u"data"_s, badTrailer}, {u"key"_s, key}},
          "invalid_argument"_L1},
-        // Firmware 30: refused before any tag access
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 2147483618LL}, {u"data"_s, u"00"_s.repeated(124)}},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 2147483618LL}, {u"data"_s, u"00"_s.repeated(124)}},
          "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 65540}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 65540}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagread"_s}, {u"page"_s, 65540}, {u"count"_s, 1}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 65537}, {u"key"_s, key}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key}, {u"uid"_s, QString()}},
@@ -582,6 +570,22 @@ void TestHardware::firmwareProtocol4()
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}, {u"uid"_s, QString()}},
          "invalid_argument"_L1},
+        // Writing without uid
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagprotect"_s}, {u"newpwd"_s, TestPwd}, {u"pack"_s, TestPack}, {u"auth0"_s, 4}},
+         "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagunprotect"_s}, {u"pwd"_s, TestPwd}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntaglock"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"scan"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"scan"_s}, {u"uid"_s, u"zz"_s}}, "invalid_argument"_L1},
+        // Missing keys
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"key"_s, key}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 4}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"data"_s, u"00000000"_s}}, "missing_argument"_L1},
+        {{{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, none}, {u"newpwd"_s, TestPwd}, {u"pack"_s, TestPack}},
+         "missing_argument"_L1},
+        {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, 5}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"raw"_s}}, "missing_argument"_L1},
         {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"ABC"_s}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"raw"_s}, {u"data"_s, u"00"_s.repeated(63)}}, "invalid_argument"_L1},
@@ -603,29 +607,27 @@ void TestHardware::firmwareProtocol4()
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
     // 65 blocks: the app refuses, the raw line is too long
-    QVERIFY(call(conn, {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
+    QVERIFY(call(conn, {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
                         {u"key"_s, key}}).isEmpty());
     const QJsonObject longLine = rawCall(conn, QJsonDocument(QJsonObject{
         {u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
         {u"key"_s, key}}).toJson(QJsonDocument::Compact));
     QCOMPARE(code(longLine), u"line_too_long"_s);
-    // Protocol 6: block 0 refused before tag access
-    if (info.hasOption(proto::str(SP_KEY_BLOCK0))) {
-        const QString good = u"11223344440804006263646566676869"_s; // BCC 44
-        const QString badBcc = u"11223344000804006263646566676869"_s;
-        const QJsonObject b0cases[] = {
-            {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, good}, {u"key"_s, key},
-             {u"block0"_s, u"yes"_s}},
-            {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, good + block}, {u"key"_s, key},
-             {u"block0"_s, true}},
-            {{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"data"_s, badBcc}, {u"key"_s, key},
-             {u"block0"_s, true}},
-        };
-        for (const QJsonObject &c : b0cases) {
-            const QJsonObject r = call(conn, c);
-            QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
-                     qPrintable(compact(c) + u" -> "_s + compact(r)));
-        }
+    // Block 0 refused before tag access
+    const QString good = u"11223344440804006263646566676869"_s; // BCC 44
+    const QString badBcc = u"11223344000804006263646566676869"_s;
+    const QJsonObject b0cases[] = {
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 0}, {u"data"_s, good}, {u"key"_s, key},
+         {u"block0"_s, u"yes"_s}},
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 0}, {u"data"_s, good + block}, {u"key"_s, key},
+         {u"block0"_s, true}},
+        {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 0}, {u"data"_s, badBcc}, {u"key"_s, key},
+         {u"block0"_s, true}},
+    };
+    for (const QJsonObject &c : b0cases) {
+        const QJsonObject r = call(conn, c);
+        QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
+                 qPrintable(compact(c) + u" -> "_s + compact(r)));
     }
 
     QJsonObject r = call(conn, {{u"cmd"_s, u"field"_s}, {u"on"_s, false}});
@@ -652,7 +654,7 @@ void TestHardware::firmwareProtocol4()
 }
 
 // cfgget/cfgset; no tag needed, nothing written
-void TestHardware::firmwareProtocol10()
+void TestHardware::firmwareReaderSetting()
 {
     ReaderConnection conn;
     QVERIFY(open(conn));
@@ -675,18 +677,20 @@ void TestHardware::firmwareProtocol10()
                              u"mfrc522,spi,irq=16"_s, u"st25r3916,spi,rst=0"_s,
                              u"st25r3916,spi,irq=15"_s, u"st25r3916,i2c,addr=40"_s,
                              u"st25r3916,i2c,sda=4,scl=5,irq=4"_s, u"st25r3916,spi,busy=16"_s,
-                             u"st25r3917,spi"_s}) {
+                             u"mfrc522,uart"_s}) {
         r = set(v);
         QVERIFY2(code(r) == proto::str(SP_ERR_INVALID_ARGUMENT), qPrintable(v + u' ' + compact(r)));
     }
+    r = set(u"st25r3917,spi"_s);
+    QVERIFY2(code(r) == proto::str(SP_ERR_NOT_SUPPORTED), qPrintable(compact(r)));
     // A wrong SS: no chip, tag commands refused
     r = set(u"mfrc522,spi,ss=4,rst=-1"_s);
     QCOMPARE(code(r), proto::str(SP_ERR_NO_READER));
     r = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 500}});
     QCOMPARE(code(r), proto::str(SP_ERR_NO_READER));
     r = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QVERIFY(r.value(u"readers").toArray().isEmpty());
-    // Protocol 11-15: none of the other chips here
+    QCOMPARE(r.value(u"readers").toArray(), QJsonArray{QJsonObject()}); // the slot stays
+    // None of the other chips here
     for (const QString &v : {u"st25r3916,i2c"_s, u"st25r3916,i2c,irq=16"_s, u"st25r3916,spi,ss=4"_s,
                              u"pn7150,i2c,irq=16,rst=2"_s, u"pn7160,spi,ss=15,irq=16,rst=2"_s,
                              u"pn5180,spi,busy=16,rst=0"_s, u"clrc663,spi"_s, u"clrc663,i2c"_s,

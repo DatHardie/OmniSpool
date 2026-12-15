@@ -23,7 +23,7 @@ bool BambuRead::start(bool save)
         return false;
     m_result = Result();
     m_save = save;
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_BAMBU_READ)}};
+    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::CmdBambuRead}};
     if (!m_read->start(tr("Read Bambu tag"), cmd))
         return false;
     m_running = true;
@@ -46,8 +46,8 @@ void BambuRead::onRead(const QJsonObject &response)
         return;
     }
     BambuDump dump = BambuDump::fromJsonBlocks(response.value(proto::str(SP_KEY_UID)).toString(),
-                                               response.value(proto::str(SP_KEY_BLOCKS)).toArray());
-    if (status != proto::str(SP_ST_BAMBU) || !dump.isValid()) {
+                                               response.value(proto::KeyBlocks).toArray());
+    if (status != proto::str(SP_ST_OK) || !dump.isValid()) {
         fail(u"unexpected_reply"_s, tr("Unexpected Bambu response (block data)."));
         return;
     }

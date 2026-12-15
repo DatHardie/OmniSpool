@@ -18,20 +18,20 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":20,"proto":8,...}
- *   {"cmd":"subscribe","events":["progress"]} -> progress events (protocol 3)
- *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes (protocol 4)
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":32,"proto":16,...}
+ *   {"cmd":"subscribe","events":["progress"]} -> progress events
+ *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
  *   {"cmd":"raw",...}, {"cmd":"field",...} -> raw ISO 14443-A frames, RF field
- *   {"cmd":"scan"}                       -> je Sektor Lesen/Schreiben pruefen
+ *   {"cmd":"scan","uid":"..."}           -> je Sektor Lesen/Schreiben pruefen
  *     optional "keys": 12 Hex je Sektor ab 0, zuerst probiert
  *   {"cmd":"ntagread","page":4,"count":32} -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
- *   {"cmd":"ntagwrite","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
+ *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
  *
- * Bambu Lab tags (protocol 7): the app derives the keys from the
- * UID and uses mfcread and mfcwrite; bambukdf, bamburead and
- * bambuwrite are gone (one-time exception, ../PROTOCOL.md).
+ * Commands that write to a tag need its "uid".
+ * Bambu Lab tags: the app derives the keys from the UID and
+ * uses mfcread and mfcwrite.
  *
  * RAM: one line buffer per port holds the request and, after
  * parsing, the tag data of the reply. Requests are parsed in
@@ -297,12 +297,17 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 31;
+static const int FW_VERSION = 32;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
 enum PiccType : byte { PT_UNKNOWN, PT_MINI, PT_1K, PT_4K, PT_UL };
+// One page of a multi-page write
+struct NtagStep {
+  byte page;
+  const byte *data;
+};
 // mfcread/mfcwrite arguments
 struct MfcRequest {
   byte key[6];
@@ -329,10 +334,13 @@ static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28
 static const ReaderCfg DEFAULT_CFG = { true, false, SS_PIN, RST_PIN, -1, -1, 0x28, CHIP_MFRC522, -1 };
 #endif
 static ReaderCfg g_cfg = DEFAULT_CFG;
+static const char *const CHIP_NAMES[] PROGMEM = { SP_CHIP_MFRC522, SP_CHIP_PN532, SP_CHIP_CLRC663,
+                                                  SP_CHIP_PN5180, SP_CHIP_PN7150, SP_CHIP_PN7160,
+                                                  SP_CHIP_ST25R3916 };
 #endif
 // Request keys the firmware reads
 enum ReqKey : uint8_t {
-  RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_ENC, RK_UID, RK_PWD, RK_NEWPWD,
+  RK_CMD, RK_ID, RK_READER, RK_TIMEOUT, RK_UID, RK_PWD, RK_NEWPWD,
   RK_PACK, RK_AUTH0, RK_DATA, RK_PAGE, RK_BLOCK,
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
   RK_BLOCK0, RK_KEYS, RK_ANYTYPE,
@@ -351,7 +359,7 @@ struct JVal {
 };
 
 static const char *const REQ_KEYS[RK_N] PROGMEM = {
-  SP_KEY_CMD, SP_KEY_ID, SP_KEY_READER, SP_KEY_TIMEOUT, SP_KEY_ENC, SP_KEY_UID,
+  SP_KEY_CMD, SP_KEY_ID, SP_KEY_READER, SP_KEY_TIMEOUT, SP_KEY_UID,
   SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_AUTH0, SP_KEY_DATA, SP_KEY_PAGE,
   SP_KEY_BLOCK, SP_KEY_COUNT, SP_KEY_KEY,
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
@@ -361,7 +369,7 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
 #endif
 };
 
-// Protocol 3: commands listed in "cmds"
+// Commands listed in "cmds"
 static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_PING, SP_CMD_SUBSCRIBE, SP_CMD_SCAN, SP_CMD_NTAG_READ, SP_CMD_NTAG_WRITE,
   SP_CMD_NTAG_PROTECT, SP_CMD_NTAG_UNPROTECT, SP_CMD_NTAG_LOCK,
@@ -372,7 +380,7 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
 #endif
 };
 
-// Protocol 4: raw frame wait times
+// Raw frame wait times
 static const uint32_t RAW_DEFAULT_MS = 100;
 static const uint32_t RAW_MAX_MS = 1600;   // 16-bit timer at 25 us
 static const uint32_t PROBE_MS = 30;
@@ -949,6 +957,15 @@ static void sendError(const char *code, const __FlashStringHelper *msg, bool wit
   errorEnd(withTag);
 }
 
+// Check before reusing the line buffer
+static bool wrongUid() {
+  const char *uid = reqStr(RK_UID);
+  if (!uid[0] || uidMatches(uid)) return false;
+  sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true);
+  rdr->halt();
+  return true;
+}
+
 // Message "<a><n1><b><n2><c>"; parts may be missing
 static void sendErrorNum(const char *code, const __FlashStringHelper *a, long n1,
                          const __FlashStringHelper *b = nullptr, long n2 = 0,
@@ -960,11 +977,12 @@ static void sendErrorNum(const char *code, const __FlashStringHelper *a, long n1
   errorEnd(false);
 }
 
-static void sendErrorAt(const char *code, const __FlashStringHelper *msg, int block) {
+static void sendErrorAt(const char *code, const __FlashStringHelper *msg, int at,
+                        const char *key = SP_KEY_BLOCK) {
   errorBegin(code);
   g_out->print(msg);
   g_out->write('"');
-  jInt(SP_KEY_BLOCK, block);
+  jInt(key, at);
   jEnd();
 }
 
@@ -1036,39 +1054,44 @@ static void addIdentity() {
   jStr(SP_KEY_MCU, mcu);
   jArr(SP_KEY_CMDS);
   for (const char *const &c : SUPPORTED_CMDS) {
-    PGM_P cmd = (PGM_P)pgm_read_ptr(&c);
-    if (cmd != SP_CMD_MFC_WPROBE || fullRaw()) jItem(cmd);
+    jItem((PGM_P)pgm_read_ptr(&c));
   }
   jClose(']');
   jArr(SP_KEY_READERS);
+  jSep(); jOpen('{'); // slot 0; without "chip": none found
   if (rdr) {
-    jSep(); jOpen('{');
     jStrP(SP_KEY_CHIP, chipName());
     byte ver = rdr->version();
     jHex(SP_KEY_VER, &ver, 1);
     jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
 #if WITH_CFG
     const uint8_t raw = rdr->raw();
-    if (raw) {
-      jArr(SP_KEY_RAW);
-      if (raw & OSR_RAW_BITS) jItem(SP_RAW_BITS);
-      if (raw & OSR_RAW_NOCRC) jItem(SP_RAW_NOCRC);
-      jClose(']');
-    }
 #else
-    jArr(SP_KEY_RAW); jItem(SP_RAW_BITS); jItem(SP_RAW_NOCRC); jClose(']');
+    const uint8_t raw = OSR_RAW_BITS | OSR_RAW_NOCRC;
 #endif
+    jArr(SP_KEY_RAW); jItem(SP_RAW_CRC);
+    if (raw & OSR_RAW_BITS) jItem(SP_RAW_BITS);
+    if (raw & OSR_RAW_NOCRC) jItem(SP_RAW_NOCRC);
+    jClose(']');
 #if WITH_CFG
     jStrP(SP_KEY_BUS, g_cfg.i2c ? SP_BUS_I2C : SP_BUS_SPI);
 #endif
-    jClose('}');
+  }
+  jClose('}');
+  jClose(']');
+#if WITH_CFG
+  jArr(SP_KEY_CHIPS);
+  for (byte i = 0; i < sizeof(CHIP_NAMES) / sizeof(CHIP_NAMES[0]); i++) {
+#if defined(OMNI_NO_SPI)
+    if (i == CHIP_PN5180) continue; // SPI only
+#endif
+    jItem((PGM_P)pgm_read_ptr(&CHIP_NAMES[i]));
   }
   jClose(']');
+#endif
   jInt(SP_KEY_MAXLINE, MAX_LINE);
-  jArr(SP_KEY_ENC); jItem(SP_ENC_HEX); jClose(']');
+  jInt(SP_KEY_MAXDATA, MAX_LINE);
   jArr(SP_KEY_EVENTS); jItem(SP_EV_PROGRESS); jClose(']');
-  jArr(SP_KEY_OPTS); jItem(SP_KEY_READER); jItem(SP_KEY_TIMEOUT); jItem(SP_KEY_BLOCK0);
-  jItem(SP_KEY_PAGE); jItem(SP_KEY_COUNT); jItem(SP_KEY_KEYS); jItem(SP_KEY_ANYTYPE); jClose(']');
 }
 
 // ---------------------------------------------------------------------------
@@ -1097,7 +1120,7 @@ static bool tryKeyAB(byte blockAddr, const byte *k) {
   return false;
 }
 
-// Protocol 8: first key, then the dictionary
+// First key, then the dictionary
 static bool tryKeys(byte blockAddr, const byte *first) {
   byte k[6];
   if (first) {
@@ -1140,12 +1163,20 @@ static void resetAuth() {
   rdr->mfcStop();
 }
 
-// Ends a MIFARE Classic command with an error
-static void mfcFail(const char *code, const __FlashStringHelper *msg, int block) {
-  if (g_lost) sendErrorAt(SP_ERR_TAG_LOST, F("Tag lost"), block);
-  else sendErrorAt(code, msg, block);
+// Ends a tag command with an error
+static void failAt(const char *code, const __FlashStringHelper *msg, int at, const char *key) {
+  if (g_lost || !reselectCard()) {
+    code = SP_ERR_TAG_LOST;
+    msg = F("Tag lost");
+  }
+  if (at < 0) sendError(code, msg);
+  else sendErrorAt(code, msg, at, key);
   resetAuth();
   rdr->halt();
+}
+
+static void mfcFail(const char *code, const __FlashStringHelper *msg, int block) {
+  failAt(code, msg, block, SP_KEY_BLOCK);
 }
 
 // ---------------------------------------------------------------------------
@@ -1181,13 +1212,14 @@ struct ScanEntry {
 static const byte SCAN_AUTH = 1, SCAN_KEYB = 2, SCAN_READ = 4, SCAN_WRITE = 8;
 static_assert(39 * sizeof(ScanEntry) <= MAX_LINE + 1, "scan results: 4K, 39 sectors");
 static bool parseHex(const char *hex, byte *out, size_t len);
-// Protocol 8: keys for sectors 0-15 at the line end
+// Keys for sectors 0-15 at the line end
 static const byte SCAN_MAX_KEYS = 16;
 static_assert(SCAN_MAX_KEYS * sizeof(ScanEntry) <= MAX_LINE + 1 - SCAN_MAX_KEYS * 6,
               "results reach the keys only after their last use");
 
 static void handleScan() {
   // Checked before the tag is touched
+  if (!uidArgOk(true)) return;
   char *keyHex = (char *)reqStr(RK_KEYS);
   const size_t keyCount = strlen(keyHex) / 12;
   if (!reqIsNull(RK_KEYS)
@@ -1196,11 +1228,12 @@ static void handleScan() {
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keys (12 hex characters per sector, 1-16 sectors)"));
     return;
   }
+  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return; }
+  if (wrongUid()) return;
   // Moved behind the results, request no longer needed
   byte *keys = (byte *)g_line + (MAX_LINE + 1) - SCAN_MAX_KEYS * 6;
   if (keyCount) memmove(keys, keyHex, keyCount * 6);
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag (sector scan)"), true); rdr->halt(); return; }
 
   const OsrTag tag = g_tag;
   ScanEntry *res = (ScanEntry *)g_line;
@@ -1220,7 +1253,7 @@ static void handleScan() {
 
   rdr->halt();
   resetAuth();
-  jBegin(SP_ST_SCAN);
+  jBegin(SP_ST_OK);
   jUid(tag);
   jStrP(SP_KEY_TYPE, typeName(tag.sak));
   jArr(SP_KEY_SECTORS);
@@ -1291,35 +1324,65 @@ static bool ntagReadPages(byte start, int count, byte *out) {
 
 static bool ntagWritePage(byte page, const byte *data) { return rdr->ulWrite(page, data); }
 
-static const NtagModel *ntagFail(const char *code, const __FlashStringHelper *msg, bool withTag = false) {
-  sendError(code, msg, withTag);
-  rdr->halt();
+static void ntagFailAt(const char *code, const __FlashStringHelper *msg, int page) {
+  failAt(code, msg, page, SP_KEY_PAGE);
+}
+
+// Returns the failed page or -1
+static int ntagSteps(const NtagStep *s, byte n) {
+  for (byte i = 0; i < n; i++)
+    if (!ntagWritePage(s[i].page, s[i].data)) return s[i].page;
+  return -1;
+}
+
+static const NtagModel *ntagFail(const char *code, const __FlashStringHelper *msg) {
+  failAt(code, msg, -1, nullptr);
   return nullptr;
 }
 
-// Gemeinsamer Start: Tag, Modell, UID-Abgleich, Passwort
+// CFG0 and CFG1; false after an error reply
+static bool ntagReadCfg(const NtagModel *m, byte cfg[8]) {
+  if (ntagReadPages(m->cfg0, 2, cfg)) return true;
+  ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed"));
+  return false;
+}
+
+// False after an error reply naming the key
+static bool need(ReqKey k) {
+  if (!reqIsNull(k)) return true;
+  errorBegin(SP_ERR_MISSING_ARGUMENT);
+  g_out->print((const __FlashStringHelper *)pgm_read_ptr(&REQ_KEYS[k]));
+  g_out->print(F(" required"));
+  errorEnd(false);
+  return false;
+}
+
 // Empty or null uid: never "any tag"
-static bool uidArgOk() {
-  if (g_req[RK_UID].t == JT_NONE || reqStr(RK_UID)[0]) return true;
+static bool uidArgOk(bool required) {
+  if (g_req[RK_UID].t == JT_NONE) return !required || need(RK_UID);
+  const char *u = reqStr(RK_UID);
+  const size_t n = strlen(u);
+  size_t k = 0;
+  while (k < n && hexVal(u[k]) >= 0) k++;
+  if (k == n && (n == 8 || n == 14 || n == 20)) return true;
   sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid uid"));
   return false;
 }
 
+// Gemeinsamer Start: Tag, Modell, UID-Abgleich, Passwort
 static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
-  if (!uidArgOk()) return nullptr;
-  const char *pwdHex = reqStr(RK_PWD);
-  const char *uid = reqStr(RK_UID);
+  if (!uidArgOk(needUid)) return nullptr;
   byte pwd[4];
-  bool hasPwd = strlen(pwdHex) > 0;
-  if (hasPwd && !parseHex(pwdHex, pwd, 4)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid password (expected 8 hex characters)")); return nullptr; }
+  const bool hasPwd = !reqIsNull(RK_PWD);
+  if (hasPwd && !parseHex(reqStr(RK_PWD), pwd, 4)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid password (expected 8 hex characters)")); return nullptr; }
   if (needPwd && !hasPwd) { sendError(SP_ERR_MISSING_ARGUMENT, F("Password required")); return nullptr; }
-  if (needUid && strlen(uid) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, F("UID required")); return nullptr; }
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return nullptr; }
 
   const NtagModel *m = nullptr;
   if (piccType(g_tag.sak) == PT_UL) m = ntagDetect();
-  if (!m) return ntagFail(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag"), true);
-  if (strlen(uid) > 0 && !uidMatches(uid)) return ntagFail(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true);
+  if (!m && !reselectCard()) return ntagFail(nullptr, nullptr);
+  if (!m) { sendError(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag"), true); rdr->halt(); return nullptr; }
+  if (wrongUid()) return nullptr;
   byte pack[2];
   if (hasPwd && !ntagAuth(pwd, pack)) return ntagFail(SP_ERR_AUTH_FAILED, F("Password authentication failed"));
   return m;
@@ -1328,12 +1391,13 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
 static void sendNtagOk(const NtagModel *m) {
   jBegin(SP_ST_OK);
   jUid(g_tag);
-  jStrP(SP_KEY_TYPE, m->name);
+  jStrP(SP_KEY_TYPE, tagTypeName());
+  jStrP(SP_KEY_MODEL, m->name);
   jEnd();
   rdr->halt();
 }
 
-// Protocol 7: optional page range
+// Optional page range
 static void handleNtagRead() {
   const bool ranged = !reqIsNull(RK_PAGE) || !reqIsNull(RK_COUNT);
   const int maxPages = (MAX_LINE + 1) / 4; // reply data in the line buffer
@@ -1363,7 +1427,7 @@ static void handleNtagRead() {
     return;
   }
   if (userPages > maxPages) {
-    ntagFail(SP_ERR_NOT_SUPPORTED, F("Too much data for one reply; read with page and count"), true);
+    ntagFail(SP_ERR_NOT_SUPPORTED, F("Too much data for one reply; read with page and count"));
     return;
   }
   if (!ntagReadPages(0, 4, head) || !ntagReadPages(first, userPages, user)
@@ -1373,9 +1437,10 @@ static void handleNtagRead() {
   }
   byte lock[5] = { head[10], head[11], cfg[0], cfg[1], cfg[2] };
 
-  jBegin(SP_ST_NTAG);
+  jBegin(SP_ST_OK);
   jUid(g_tag);
-  jStrP(SP_KEY_TYPE, m->name);
+  jStrP(SP_KEY_TYPE, tagTypeName());
+  jStrP(SP_KEY_MODEL, m->name);
   jInt(SP_KEY_PAGES, m->cfg0 + 4);
   jHex(SP_KEY_CC, head + 12, 4);
   jHex(SP_KEY_LOCK, lock, sizeof(lock));
@@ -1389,6 +1454,7 @@ static void handleNtagRead() {
 
 // Schreibt ab Seite 3 (CC) bis zur letzten Nutzerseite, prueft danach
 static void handleNtagWrite() {
+  if (!need(RK_PAGE) || !need(RK_DATA)) return;
   char *hex = (char *)reqStr(RK_DATA);
   int page = reqByte(RK_PAGE);
   size_t len = strlen(hex) / 2;
@@ -1398,7 +1464,7 @@ static void handleNtagWrite() {
     return;
   }
   if (page < 3) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid page")); return; }
-  const NtagModel *m = ntagBegin(false, false);
+  const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
   int pages = len / 4;
   if (page + pages - 1 > m->lastUser) {
@@ -1411,36 +1477,43 @@ static void handleNtagWrite() {
   }
   for (int i = 0; i < pages; i++) {
     if (!ntagWritePage(page + i, data + i * 4)) {
-      sendErrorNum(SP_ERR_WRITE_FAILED, F("Write failed at page "), page + i, F(" (write-protected or locked?)"));
-      rdr->halt();
+      ntagFailAt(SP_ERR_WRITE_FAILED, F("Write failed (write-protected or locked?)"), page + i);
       return;
     }
   }
   for (int i = 0; i < pages; i += 4) {
     byte back[16];
     int n = (pages - i < 4) ? (pages - i) : 4;
-    if (!ntagReadPages(page + i, n, back)) { ntagFail(SP_ERR_READ_FAILED, F("Read-back failed")); return; }
+    if (!ntagReadPages(page + i, n, back)) { ntagFailAt(SP_ERR_READ_FAILED, F("Read-back failed"), page + i); return; }
     for (int j = 0; j < n * 4; j++) {
       byte want = data[i * 4 + j];
       // CC-Bits werden verodert (OTP)
       bool ok = (page + i + j / 4 == 3) ? ((back[j] & want) == want) : (back[j] == want);
       if (!ok) {
-        sendErrorNum(SP_ERR_VERIFY_FAILED, F("Verification failed at page "), page + i + j / 4);
-        rdr->halt();
+        ntagFailAt(SP_ERR_VERIFY_FAILED, F("Verification failed"), page + i + j / 4);
         return;
       }
     }
   }
   jBegin(SP_ST_OK);
   jUid(g_tag);
-  jStrP(SP_KEY_TYPE, m->name);
+  jStrP(SP_KEY_TYPE, tagTypeName());
+  jStrP(SP_KEY_MODEL, m->name);
   jInt(SP_KEY_BYTES, (int)len);
   jEnd();
   rdr->halt();
 }
 
+// True after an error reply
+static bool ntagCfgLocked(const byte cfg[8]) {
+  if (!(cfg[4] & NTAG_ACCESS_CFGLCK)) return false;
+  ntagFail(SP_ERR_LOCKED, F("Configuration is permanently locked (CFGLCK)"));
+  return true;
+}
+
 // PWD und PACK zuerst, AUTH0 zuletzt (Datenblatt 8.8)
 static void handleNtagProtect() {
+  if (!need(RK_NEWPWD) || !need(RK_PACK) || !need(RK_AUTH0)) return;
   byte newPwd[4], pack[2];
   int auth0 = reqByte(RK_AUTH0);
   if (!parseHex(reqStr(RK_NEWPWD), newPwd, 4) || !parseHex(reqStr(RK_PACK), pack, 2)
@@ -1448,20 +1521,18 @@ static void handleNtagProtect() {
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid newpwd, pack or auth0"));
     return;
   }
-  const NtagModel *m = ntagBegin(false, false);
+  const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
-  byte cfg[8]; // CFG0, CFG1
-  if (!ntagReadPages(m->cfg0, 2, cfg)) { ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed")); return; }
-  if (cfg[4] & NTAG_ACCESS_CFGLCK) { ntagFail(SP_ERR_LOCKED, F("Configuration is permanently locked (CFGLCK)")); return; }
+  byte cfg[8];
+  if (!ntagReadCfg(m, cfg) || ntagCfgLocked(cfg)) return;
 
   byte packPage[4] = { pack[0], pack[1], 0, 0 };
   byte cfg1[4] = { (byte)(cfg[4] & ~NTAG_ACCESS_PROT), 0, 0, 0 };
   byte cfg0[4] = { cfg[0], 0, cfg[2], (byte)auth0 };
-  if (!ntagWritePage(m->cfg0 + 2, newPwd) || !ntagWritePage(m->cfg0 + 3, packPage)
-      || !ntagWritePage(m->cfg0 + 1, cfg1) || !ntagWritePage(m->cfg0, cfg0)) {
-    ntagFail(SP_ERR_WRITE_FAILED, F("Writing the configuration failed (wrong password?)"));
-    return;
-  }
+  const NtagStep steps[4] = { { (byte)(m->cfg0 + 2), newPwd }, { (byte)(m->cfg0 + 3), packPage },
+                              { (byte)(m->cfg0 + 1), cfg1 }, { m->cfg0, cfg0 } };
+  const int bad = ntagSteps(steps, 4);
+  if (bad >= 0) { ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), bad); return; }
   // Pruefen: neu anwaehlen, Passwort und PACK testen
   byte answer[2];
   if (!reselectCard() || !ntagAuth(newPwd, answer) || answer[0] != pack[0] || answer[1] != pack[1]) {
@@ -1472,13 +1543,13 @@ static void handleNtagProtect() {
 }
 
 static void handleNtagUnprotect() {
-  const NtagModel *m = ntagBegin(false, true);
+  const NtagModel *m = ntagBegin(true, true);
   if (!m) return;
-  byte cfg[4];
-  if (!ntagReadPages(m->cfg0, 1, cfg)) { ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed")); return; }
+  byte cfg[8];
+  if (!ntagReadCfg(m, cfg) || ntagCfgLocked(cfg)) return;
   byte cfg0[4] = { cfg[0], 0, cfg[2], 0xFF };
   if (!ntagWritePage(m->cfg0, cfg0)) {
-    ntagFail(SP_ERR_WRITE_FAILED, F("Writing the configuration failed (configuration locked?)"));
+    ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), m->cfg0);
     return;
   }
   sendNtagOk(m);
@@ -1489,16 +1560,15 @@ static void handleNtagLock() {
   const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
   byte cfg[8];
-  if (!ntagReadPages(m->cfg0, 2, cfg)) { ntagFail(SP_ERR_READ_FAILED, F("Reading the configuration failed")); return; }
+  if (!ntagReadCfg(m, cfg)) return;
   static const byte ccReadOnly[4] = { 0, 0, 0, 0x0F };
   static const byte staticLock[4] = { 0, 0, 0xFF, 0xFF };
   byte dynLock[4] = { m->dynBits[0], m->dynBits[1], m->dynBits[2], 0 };
   byte cfg1[4] = { (byte)(cfg[4] | NTAG_ACCESS_CFGLCK), 0, 0, 0 };
-  if (!ntagWritePage(3, ccReadOnly) || !ntagWritePage(m->dynLock, dynLock)
-      || !ntagWritePage(m->cfg0 + 1, cfg1) || !ntagWritePage(2, staticLock)) {
-    ntagFail(SP_ERR_WRITE_FAILED, F("Locking failed (password protected?)"));
-    return;
-  }
+  const NtagStep steps[4] = { { 3, ccReadOnly }, { m->dynLock, dynLock },
+                              { (byte)(m->cfg0 + 1), cfg1 }, { 2, staticLock } };
+  const int bad = ntagSteps(steps, 4);
+  if (bad >= 0) { ntagFailAt(SP_ERR_WRITE_FAILED, F("Locking failed (password protected?)"), bad); return; }
   byte head[16], dyn[4];
   if (!ntagReadPages(0, 4, head) || !ntagReadPages(m->dynLock, 1, dyn)
       || head[10] != 0xFF || head[11] != 0xFF || (head[15] & 0x0F) != 0x0F
@@ -1510,7 +1580,7 @@ static void handleNtagLock() {
 }
 
 // ---------------------------------------------------------------------------
-// Protocol 4: select, mfcread, mfcwrite, raw, field
+// select, mfcread, mfcwrite, mfcwprobe, raw, field
 // ---------------------------------------------------------------------------
 // Frame as sent, no CRC check; no answer: empty
 static bool rawTransceive(const byte *tx, byte txLen, byte txBits, byte *rx, byte *rxLen,
@@ -1671,22 +1741,20 @@ static bool accessBitsValid(const byte *trailer) {
 }
 
 // Checks arguments, tag, range; false after error
-static bool mfcBegin(MfcRequest &r, int count) {
-  if (!uidArgOk()) return false;
-  const char *keyHex = reqStr(RK_KEY);
-  const char *uid = reqStr(RK_UID);
-  if (strlen(keyHex) == 0 || reqIsNull(RK_BLOCK)) { sendError(SP_ERR_MISSING_ARGUMENT, F("block and key required")); return false; }
-  if (!parseHex(keyHex, r.key, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
+static bool mfcBegin(MfcRequest &r, int count, bool needUid = false) {
+  if (!uidArgOk(needUid)) return false;
+  if (!need(RK_BLOCK) || !need(RK_KEY)) return false;
+  if (!parseHex(reqStr(RK_KEY), r.key, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
   if (!reqIsInt(RK_BLOCK) || g_req[RK_BLOCK].i < 0 || g_req[RK_BLOCK].i > 255) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid block (0-255)")); return false; }
   if (!reqIsNull(RK_KEYB) && !reqIsBool(RK_KEYB)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keyb (expected true or false)")); return false; }
-  // Protocol 9: reach a magic tag with a wrong SAK
+  // Reach a magic tag with a wrong SAK
   if (!reqIsNull(RK_ANYTYPE) && !reqIsBool(RK_ANYTYPE)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid anytype (expected true or false)")); return false; }
   r.keyB = reqBool(RK_KEYB, false);
   r.block = g_req[RK_BLOCK].i;
   r.count = count;
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return false; }
   if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return false; }
-  if (strlen(uid) > 0 && !uidMatches(uid)) { sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true); rdr->halt(); return false; }
+  if (wrongUid()) return false;
   if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
   resetAuth();
   return true;
@@ -1702,7 +1770,7 @@ static int sectorsIn(int block, int count) {
 }
 
 static void handleMfcRead() {
-  if (reqIsNull(RK_COUNT)) { sendError(SP_ERR_MISSING_ARGUMENT, F("count required")); return; }
+  if (!need(RK_COUNT)) return;
   int count = reqByte(RK_COUNT);
   // Reply data in the line buffer
   const int maxBlocks = min((int)MFC_MAX_BLOCKS, (int)(MAX_LINE + 1) / 16);
@@ -1767,6 +1835,7 @@ static void handleMfcWProbe() {
 
 // Per sector: data blocks, read-back, then trailer
 static void handleMfcWrite() {
+  if (!need(RK_DATA)) return;
   char *hex = (char *)reqStr(RK_DATA);
   size_t len = strlen(hex) / 2;
   byte *data = (byte *)hex; // decoded in place
@@ -1775,7 +1844,7 @@ static void handleMfcWrite() {
     return;
   }
   int count = len / 16;
-  // Protocol 6: "block0" allows block 0 alone
+  // "block0" allows block 0 alone
   if (!reqIsNull(RK_BLOCK0) && !reqIsBool(RK_BLOCK0)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid block0 (expected true or false)")); return; }
   const bool block0 = reqIsInt(RK_BLOCK) && g_req[RK_BLOCK].i == 0;
   if (block0 && !reqBool(RK_BLOCK0, false)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block 0 is not written by mfcwrite")); return; }
@@ -1800,7 +1869,7 @@ static void handleMfcWrite() {
     }
   }
   MfcRequest r;
-  if (!mfcBegin(r, count)) return;
+  if (!mfcBegin(r, count, true)) return;
   if (block0 && g_tag.uidLen != 4) {
     sendError(SP_ERR_WRONG_TAG, F("Block 0 is written only on tags with a 4-byte UID"), true);
     rdr->halt();
@@ -1852,8 +1921,8 @@ static void handleRaw() {
   const char *hex = reqStr(RK_DATA);
   size_t len = strlen(hex) / 2;
   byte tx[64];
-  if (strlen(hex) == 0) { sendError(SP_ERR_MISSING_ARGUMENT, F("data required")); return; }
-  if (strlen(hex) % 2 != 0 || len > 62 || !parseHex(hex, tx, len)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, 1-62 bytes)")); return; }
+  if (!need(RK_DATA)) return;
+  if (len == 0 || strlen(hex) % 2 != 0 || len > 62 || !parseHex(hex, tx, len)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, 1-62 bytes)")); return; }
   int bits = reqIsNull(RK_BITS) ? 0 : reqByte(RK_BITS);
   if (bits < 0 || bits > 7) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid bits (0-7)")); return; }
   if ((!reqIsNull(RK_CRC) && !reqIsBool(RK_CRC)) || (!reqIsNull(RK_WUPA) && !reqIsBool(RK_WUPA))) {
@@ -1892,7 +1961,7 @@ static void handleRaw() {
 }
 
 static void handleField() {
-  if (reqIsNull(RK_ON)) { sendError(SP_ERR_MISSING_ARGUMENT, F("on required")); return; }
+  if (!need(RK_ON)) return;
   if (!reqIsBool(RK_ON)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid on (expected true or false)")); return; }
   resetAuth();
   if (reqBool(RK_ON, false)) fieldOn();
@@ -2145,7 +2214,8 @@ static bool refindReader() {
 
 #if WITH_CFG
 // "mfrc522,spi,ss=15,rst=0"; value split in place
-static bool parseReaderCfg(char *v, ReaderCfg &c) {
+static bool parseReaderCfg(char *v, ReaderCfg &c, bool &supported) {
+  supported = true;
   if (strcmp_P(v, SP_CFG_AUTO) == 0) { c = DEFAULT_CFG; return true; }
   c = DEFAULT_CFG;
   c.autoFind = false;
@@ -2157,7 +2227,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
   else if (strcmp_P(tok, SP_CHIP_PN7150) == 0) c.chip = CHIP_PN7150;
   else if (strcmp_P(tok, SP_CHIP_PN7160) == 0) c.chip = CHIP_PN7160;
   else if (strcmp_P(tok, SP_CHIP_ST25R3916) == 0) { c.chip = CHIP_ST25R3916; c.rst = -1; }
-  else if (strcmp_P(tok, SP_CHIP_MFRC522) != 0) return false;
+  else if (strcmp_P(tok, SP_CHIP_MFRC522) != 0) return supported = false;
   tok = strtok(nullptr, ",");
   if (!tok) return false;
   const bool nci = c.chip == CHIP_PN7150 || c.chip == CHIP_PN7160;
@@ -2170,7 +2240,10 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
     if (c.chip == CHIP_ST25R3916) c.addr = OsrSt25rI2c::ADDR;
   }
 #if defined(OMNI_NO_SPI)
-  else return false; // no SPI at the connectors
+  else { // no SPI at the connectors
+    supported = strcmp_P(tok, SP_BUS_SPI) != 0;
+    return false;
+  }
 #else
   else if (strcmp_P(tok, SP_BUS_SPI) != 0) return false;
 #endif
@@ -2212,10 +2285,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
 
 static void printReaderCfg() {
   if (g_cfg.autoFind && !rdr) { g_out->print((const __FlashStringHelper *)SP_CFG_AUTO); return; }
-  static const char *const names[] PROGMEM = { SP_CHIP_MFRC522, SP_CHIP_PN532, SP_CHIP_CLRC663,
-                                              SP_CHIP_PN5180, SP_CHIP_PN7150, SP_CHIP_PN7160,
-                                              SP_CHIP_ST25R3916 };
-  g_out->print((const __FlashStringHelper *)pgm_read_ptr(&names[g_cfg.chip]));
+  g_out->print((const __FlashStringHelper *)pgm_read_ptr(&CHIP_NAMES[g_cfg.chip]));
   g_out->write(',');
   if (g_cfg.i2c) {
     g_out->print(F("i2c"));
@@ -2237,7 +2307,7 @@ static void printReaderCfg() {
 }
 
 static bool cfgName() {
-  if (reqIsNull(RK_NAME)) { sendError(SP_ERR_MISSING_ARGUMENT, F("name required")); return false; }
+  if (!need(RK_NAME)) return false;
   if (strcmp_P(reqStr(RK_NAME), SP_CFG_READER) != 0) { sendError(SP_ERR_INVALID_ARGUMENT, F("Unknown setting (known: reader)")); return false; }
   return true;
 }
@@ -2259,9 +2329,11 @@ static void handleCfgGet() {
 // Applies at once; not kept over a restart
 static void handleCfgSet() {
   if (!cfgName()) return;
-  if (reqIsNull(RK_VALUE)) { sendError(SP_ERR_MISSING_ARGUMENT, F("value required")); return; }
+  if (!need(RK_VALUE)) return;
   ReaderCfg c;
-  if (g_req[RK_VALUE].t != JT_STR || !parseReaderCfg(g_req[RK_VALUE].p, c)) {
+  bool supported = true;
+  if (g_req[RK_VALUE].t != JT_STR || !parseReaderCfg(g_req[RK_VALUE].p, c, supported)) {
+    if (!supported) { sendError(SP_ERR_NOT_SUPPORTED, F("Reader chip or bus not supported")); return; }
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid reader setting (e.g. mfrc522,spi,ss=15,rst=0)"));
     return;
   }
@@ -2331,7 +2403,7 @@ void setup() {
 
 // Events: only "progress" so far
 static void handleSubscribe() {
-  if (reqIsNull(RK_EVENTS)) { sendError(SP_ERR_MISSING_ARGUMENT, F("events required (list of event names)")); return; }
+  if (!need(RK_EVENTS)) return;
   if (g_req[RK_EVENTS].t != JT_ARR) { sendError(SP_ERR_INVALID_ARGUMENT, F("events must be a list")); return; }
   bool progress = false;
   // Walk the list again, strings decoded in place
@@ -2362,10 +2434,6 @@ static bool applyOptions() {
     int32_t t = reqInt(RK_TIMEOUT, -1);
     if (t < 100 || t > 60000) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid timeout (100-60000 ms)")); return false; }
     g_cardTimeoutMs = (uint32_t)t;
-  }
-  if (!reqIsNull(RK_ENC)) {
-    if (g_req[RK_ENC].t != JT_STR) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid enc (expected a string)")); return false; }
-    if (strcmp_P(g_req[RK_ENC].p, SP_ENC_HEX) != 0) { sendError(SP_ERR_NOT_SUPPORTED, F("Encoding not supported")); return false; }
   }
   return true;
 }

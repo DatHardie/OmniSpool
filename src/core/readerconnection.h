@@ -35,6 +35,8 @@ public:
     static QString errorText(const QJsonObject &message);
     // Before "ready" or the ping reply
     static QString notIdentifiedMessage();
+    // Why tag commands cannot run; empty: ready
+    QString notReadyMessage() const;
 
     bool openSerial(const QString &portName, QString *errorText = nullptr);
     void attachDevice(QIODevice *device);

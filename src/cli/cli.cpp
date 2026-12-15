@@ -112,8 +112,9 @@ Outcome failure(int exit, const QString &code, const QString &message, bool logg
 // Codes that point at the reader, not the tag
 int exitFor(const QString &code)
 {
-    static const QStringList reader{u"connect_failed"_s, u"not_identified"_s, u"not_supported"_s,
-                                    u"no_answer"_s, u"busy"_s, u"not_ready"_s};
+    static const QStringList reader{u"connect_failed"_s, u"not_identified"_s,
+                                    u"firmware_too_old"_s, u"not_supported"_s, u"no_answer"_s,
+                                    u"busy"_s, u"not_ready"_s};
     // Nothing written: check, question or plan said no
     static const QStringList refused{u"refused"_s, u"declined"_s, u"tag_mismatch"_s,
                                      u"not_possible"_s, u"not_protected"_s, u"not_linked"_s};
@@ -270,6 +271,7 @@ private:
         bool reader;
         Outcome (Runner::*handler)();
         int args = 0; // positional arguments after the name
+        bool anyFirmware = false; // also with firmware too old for tags
     };
     static const QList<Command> &commands();
     static QStringList optionNames();
@@ -280,7 +282,7 @@ private:
         m_err.flush();
     }
     int finish(const QString &command, const Outcome &outcome);
-    Outcome connectReader();
+    Outcome connectReader(bool anyFirmware = false);
     QJsonObject send(const QString &description, const QJsonObject &command);
     Outcome readerError(const QJsonObject &response);
     Outcome notSupported(const QString &message);
@@ -351,7 +353,7 @@ const QList<Runner::Command> &Runner::commands()
         {u"version"_s, false, &Runner::version},
         {u"capabilities"_s, false, &Runner::capabilities},
         {u"ports"_s, false, &Runner::ports},
-        {u"info"_s, true, &Runner::info},
+        {u"info"_s, true, &Runner::info, 0, true},
         {u"tag info"_s, true, &Runner::tagInfo},
         {u"tag analyse"_s, true, &Runner::tagAnalyse},
         {u"tag scan"_s, true, &Runner::tagScan},
@@ -368,7 +370,7 @@ const QList<Runner::Command> &Runner::commands()
         {u"spoolman link"_s, false, &Runner::spoolmanLink},
         {u"spoolman unlink"_s, false, &Runner::spoolmanUnlink},
         {u"spoolman find"_s, false, &Runner::spoolmanFind},
-        {u"firmware check"_s, true, &Runner::firmwareCheck},
+        {u"firmware check"_s, true, &Runner::firmwareCheck, 0, true},
         {u"firmware flash"_s, false, &Runner::firmwareFlash},
         {u"passwords list"_s, false, &Runner::passwordsList},
         {u"passwords add"_s, false, &Runner::passwordsAdd, 1},
@@ -441,7 +443,7 @@ int Runner::run(const QStringList &arguments)
         {u"mcu"_s, tr("Microcontroller ID, e.g. esp8266_d1mini; default: as the reader reports.")},
         {u"file"_s, tr("Firmware file instead of the shipped one.")},
         {u"reader-setting"_s, tr("Reader chip, bus and pins before the command, e.g. "
-                                 "mfrc522,i2c,addr=40 (firmware 23 or newer).")},
+                                 "mfrc522,i2c,addr=40.")},
     };
     QList<QCommandLineOption> valueOptions;
     for (const auto &[name, text] : valued)
@@ -523,7 +525,7 @@ int Runner::run(const QStringList &arguments)
                                                  .arg(command->name)));
     m_args = words.mid(used);
     if (command->reader) {
-        const Outcome connected = connectReader();
+        const Outcome connected = connectReader(command->anyFirmware);
         if (!connected.code.isEmpty())
             return finish(command->name, connected);
     }
@@ -555,7 +557,7 @@ int Runner::finish(const QString &command, const Outcome &outcome)
     return outcome.exit;
 }
 
-Outcome Runner::connectReader()
+Outcome Runner::connectReader(bool anyFirmware)
 {
     if (m_device) {
         m_conn.attachDevice(m_device);
@@ -573,11 +575,15 @@ Outcome Runner::connectReader()
     if (!waitUntil([this] { return m_conn.readerInfo().isValid() && !m_conn.isBusy(); },
                    ConnectLimitMs))
         return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage());
+    if (!m_conn.readerInfo().isSupported()) {
+        if (anyFirmware)
+            return {};
+        return failure(ReaderProblem, u"firmware_too_old"_s, m_conn.notReadyMessage());
+    }
     if (!m_values.contains(u"reader-setting"_s))
         return {};
     if (!m_conn.readerInfo().supports(proto::str(SP_CMD_CFG_SET)))
-        return notSupported(tr("This reader firmware takes no reader setting (firmware 23 or "
-                               "newer, not on 8-bit AVR boards)."));
+        return notSupported(tr("This board takes no reader setting (8-bit AVR)."));
     const QJsonObject reply = send(tr("Reader setting"),
                                    {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_CFG_SET)},
                                     {proto::str(SP_KEY_NAME), proto::str(SP_CFG_READER)},
@@ -586,7 +592,7 @@ Outcome Runner::connectReader()
         return readerError(reply);
     // The ping brings the reader found
     m_conn.refreshIdentity();
-    if (!waitUntil([this] { return !m_conn.isBusy() && !m_conn.readerInfo().readers().isEmpty(); },
+    if (!waitUntil([this] { return !m_conn.isBusy() && m_conn.readerInfo().hasChip(); },
                    ConnectLimitMs))
         return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage());
     return {};
@@ -715,9 +721,6 @@ Outcome Runner::info()
 
 Outcome Runner::tagInfo()
 {
-    if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SELECT)))
-        return notSupported(tr("The reader firmware cannot identify tags yet; "
-                               "firmware 12 and newer can."));
     const QJsonObject r = send(tr("Tag info"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
     if (isError(r))
         return readerError(r);
@@ -730,9 +733,6 @@ Outcome Runner::tagInfo()
 
 Outcome Runner::tagAnalyse()
 {
-    if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SELECT)))
-        return notSupported(tr("The reader firmware cannot identify tags yet; "
-                               "firmware 12 and newer can."));
     // Same keys as the reset
     PasswordStore store(systemSecrets());
     TagAnalyzer analyzer(&m_conn, &store);
@@ -760,9 +760,6 @@ Outcome Runner::tagAnalyse()
 
 Outcome Runner::tagScan()
 {
-    if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SCAN)))
-        return notSupported(tr("The reader firmware cannot scan sectors; please flash the "
-                               "current firmware."));
     SectorScan flow(&m_conn);
     QObject::connect(&flow, &SectorScan::logMessage, [this](const QString &t) { log(t); });
     bool done = false;
@@ -789,7 +786,7 @@ Outcome Runner::ntagDetails()
                                {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}});
     const ntag::TagInfo tag = ntag::fromResponse(r);
     if (!tag.isValid()) {
-        if (r.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_NTAG))
+        if (r.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK))
             return failure(Failed, u"unexpected_reply"_s,
                            tr("Unexpected answer from the reader (NTAG data)."));
         return readerError(r);
@@ -1190,11 +1187,6 @@ QString Runner::tagUid(Outcome *failed)
         *failed = connected;
         return {};
     }
-    if (!m_conn.readerInfo().supports(proto::str(SP_CMD_SELECT))) {
-        *failed = notSupported(tr("The reader firmware cannot identify tags yet; "
-                                  "firmware 12 and newer can."));
-        return {};
-    }
     const QJsonObject r = send(tr("Read tag UID"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
     if (isError(r)) {
         *failed = readerError(r);
@@ -1445,7 +1437,7 @@ Outcome Runner::firmwareFlash()
             return failure(Usage, u"missing_argument"_s,
                            tr("firmware flash needs --mcu, or --port of a reader that reports "
                               "its microcontroller."));
-        const Outcome connected = connectReader();
+        const Outcome connected = connectReader(true);
         if (!connected.code.isEmpty())
             return connected;
         const QSerialPortInfo usb(m_port);

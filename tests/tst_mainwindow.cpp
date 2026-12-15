@@ -96,18 +96,15 @@ private slots:
     void rfid2Pins();
     void pn532Pins();
     void pn532Setting();
-    void pn532NeedsFirmware25();
+    void chipNotOnThisBoard_data();
+    void chipNotOnThisBoard();
     void readerFollowsReportedPn532();
     void clrc663Setting();
-    void clrc663NeedsFirmware26();
     void readerFollowsReportedClrc663();
     void pn5180Setting();
-    void pn5180NeedsFirmware27();
     void pn71xxSetting();
-    void pn71xxNeedsFirmware28();
     void readerFollowsReportedPn71xx();
     void st25rSetting();
-    void st25rNeedsFirmware29();
     void readerFollowsReportedSt25r();
     void pn5180SupplyNotes_data();
     void pn5180SupplyNotes();
@@ -139,9 +136,9 @@ private slots:
     void bambuAmsCheckAfterClone();
     void bambuCloneMfcwrite();
     void bambuCloneMfcwriteShortLines();
-    void bambuReadFirmware19();
-    void openSpoolNtagFirmware19();
-    void openSpoolMfcFirmware19();
+    void bambuReadSplit();
+    void openSpoolNtagShortLines();
+    void openSpoolMfcShortLines();
     void bambuAmsCheckButton();
     void flashFirmwareFlow();
     void boardChangesDuringFlashQuestion();
@@ -207,25 +204,18 @@ private:
     void connectLoopback();
     void fillOpenSpoolForm();
     QJsonObject sent();
-    void feedFirmware12();
-    void feedFirmware14();
-    // Protocol 6 with the mfcwrite option "block0"
-    void feedFirmware17(int maxLine = 2208);
-    // Protocol 7: maxline 300, no Bambu commands
-    void feedFirmware19();
-    // Protocol 10 with cfgget/cfgset; readers as JSON
-    void feedFirmware23(const QByteArray &readers);
-    // Protocol 11, PN532 driver; no mfcwprobe for the PN532
-    void feedFirmware25(const QByteArray &readers, bool writeProbe = false);
-    // Protocol 12, CLRC663 driver
-    void feedFirmware26(const QByteArray &readers, bool writeProbe = false);
-    // Protocol 13, PN5180 driver
-    void feedFirmware27(const QByteArray &readers, bool writeProbe = false);
-    // Protocol 14, PN7150/PN7160 driver
-    void feedFirmware28(const QByteArray &readers, bool writeProbe = false);
-    // Protocol 15, ST25R3916 driver
-    void feedFirmware29(const QByteArray &readers, bool writeProbe = false);
-    void feedNewFirmware(int fw, int proto, const QByteArray &readers, bool writeProbe);
+    // RC522, current firmware; limit: maxline and maxdata
+    void feedReader(int limit = 8192);
+    // The last firmware before protocol 16
+    void feedOldFirmware();
+    // With cfgget/cfgset; readers and chips as JSON
+    void feedReaderSetting(const QByteArray &readers,
+                           const QByteArray &chips = R"(["mfrc522","pn532","clrc663","pn5180",)"
+                                                     R"("pn7150","pn7160","st25r3916"])");
+    // Answers a Bambu read: select, then 16 sectors
+    void answerBambuRead(const QString &uid, const QJsonArray &blocks, QJsonObject first = {});
+    // Both keys refused, or key A accepted
+    void answerAmsCheck(bool writable);
     // Every line sent since the last call
     QList<QJsonObject> sentLines();
     // Answers every command; returns the lines sent
@@ -435,51 +425,56 @@ QJsonObject TestMainWindow::sent()
     return QJsonDocument::fromJson(m_device->takeWritten()).object();
 }
 
-void TestMainWindow::feedFirmware12()
+void TestMainWindow::feedReader(int limit)
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4,)"
-                   R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
-                   R"("select","mfcread","mfcwrite","raw","field"],"maxline":8192,)"
-                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
-    // Protocol 4 is older than 5
-    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
-}
-
-void TestMainWindow::feedFirmware14()
-{
-    const qsizetype warnings = logText().count(u"older than this program"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5,"mcu":"ESP8266",)"
-                   R"("cmds":["ping","scan","bambukdf","bamburead","bambuwrite","ntagread","ntagwrite",)"
-                   R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":8192,)"
-                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
-    // Protocol 5 is older than 6
-    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
-}
-
-void TestMainWindow::feedFirmware17(int maxLine)
-{
-    const qsizetype warnings = logText().count(u"older than this program"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6,)"
-                   R"("cmds":["ping","scan","bamburead","bambuwrite","ntagread","ntagwrite",)"
-                   R"("select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":)"
-                   + QByteArray::number(maxLine)
-                   + R"(,"readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
-                     R"("opts":["reader","timeout","block0"]})" "\n");
-    // Protocol 6 is older than 7
-    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
-}
-
-void TestMainWindow::feedFirmware19()
-{
-    const qsizetype warnings = logText().count(u"older than this program"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7,"mcu":"ESP8266",)"
+    const QByteArray n = QByteArray::number(limit);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":32,"proto":16,"mcu":"ESP8266",)"
                    R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
-                   R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],"maxline":300,)"
-                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}],)"
-                   R"("opts":["reader","timeout","block0","page","count"]})" "\n");
-    // Protocol 7 is older than 8
+                   R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
+                   R"("maxline":)" + n + R"(,"maxdata":)" + n + "}\n");
+    QVERIFY(m_window->connection()->readerInfo().isSupported());
+    QCOMPARE(logText().count(u"older than this program"_s), warnings);
+}
+
+void TestMainWindow::feedOldFirmware()
+{
+    const qsizetype warnings = logText().count(u"older than this program"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":31,"proto":15,"mcu":"ESP8266",)"
+                   R"("cmds":["ping","subscribe","scan","ntagread","select","mfcread","mfcwrite","cfgset"],)"
+                   R"("readers":[],"maxline":300,"events":["progress"]})" "\n");
     QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
+}
+
+void TestMainWindow::answerBambuRead(const QString &uid, const QJsonArray &blocks, QJsonObject first)
+{
+    if (first.isEmpty())
+        first = sent();
+    QCOMPARE(first.value(u"cmd"_s).toString(), u"select"_s);
+    reply(first, {{u"status"_s, u"ok"_s}, {u"uid"_s, uid}, {u"type"_s, u"MIFARE_1K"_s}});
+    for (int sector = 0; sector < 16; ++sector) {
+        const QJsonObject cmd = sent();
+        QCOMPARE(cmd.value(u"cmd"_s).toString(), u"mfcread"_s);
+        QCOMPARE(cmd.value(u"block"_s).toInt(-1), sector * 4);
+        QCOMPARE(cmd.value(u"uid"_s).toString(), uid);
+        QString data;
+        for (int b = 0; b < 4; ++b)
+            data += blocks.at(sector * 4 + b).toString();
+        reply(cmd, {{u"status"_s, u"ok"_s}, {u"data"_s, data}});
+    }
+}
+
+void TestMainWindow::answerAmsCheck(bool writable)
+{
+    if (writable)
+        answerNextMessageBox(QMessageBox::Ok);
+    for (int key = 0; key < (writable ? 1 : 2); ++key) {
+        const QJsonObject cmd = sent();
+        QCOMPARE(cmd.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
+        QCOMPARE(cmd.value(u"keyb"_s).toBool(), key == 1);
+        reply(cmd, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, writable}});
+    }
 }
 
 QList<QByteArray> TestMainWindow::answerAllLines(const std::function<QJsonObject(const QJsonObject &)> &tag)
@@ -647,8 +642,8 @@ QByteArray TestMainWindow::ntagLine(const char *type, const char *cc, int auth0,
 {
     const QString t = QString::fromLatin1(type);
     const int pages = t == "NTAG213"_L1 ? 45 : t == "NTAG215"_L1 ? 135 : 231;
-    const QJsonObject o{{u"status"_s, u"ntag"_s}, {u"uid"_s, u"04AABBCCDDEEFF"_s},
-                        {u"type"_s, t}, {u"pages"_s, pages},
+    const QJsonObject o{{u"status"_s, u"ok"_s}, {u"uid"_s, u"04AABBCCDDEEFF"_s},
+                        {u"type"_s, u"ULTRALIGHT_NTAG"_s}, {u"model"_s, t}, {u"pages"_s, pages},
                         {u"cc"_s, QString::fromLatin1(cc)}, {u"lock"_s, QString::fromLatin1(lock)},
                         {u"auth0"_s, auth0}, {u"access"_s, 0},
                         {u"data"_s, QString::fromLatin1(data.toHex().toUpper())}};
@@ -774,7 +769,7 @@ bool TestMainWindow::typeKeys(QWidget *widget, const QString &text)
 void TestMainWindow::connectReader()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     m_device->takeWritten();
 }
 
@@ -1037,11 +1032,11 @@ void TestMainWindow::mcuFollowsReader()
     QVERIFY(!vendor->isEnabled());
     QVERIFY(!mcu->isEnabled());
     // Reported chip: both lists follow
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":17,"proto":6,"mcu":"ESP32-S3"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":32,"proto":16,"mcu":"ESP32-S3"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
     QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
     QVERIFY(logText().contains(u"Microcontroller set to ESP32-S3, as reported by the reader."_s));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":17,"proto":6,"mcu":"RP2040"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":32,"proto":16,"mcu":"RP2040"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"rp2040"_s);
     QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
     QCOMPARE(QSettings().value(u"reader/mcu"_s).toString(), u"rp2040"_s);
@@ -1050,10 +1045,10 @@ void TestMainWindow::mcuFollowsReader()
 
     // Same, unknown, planned or no chip: unchanged
     const char *keep[] = {
-        R"({"status":"ready","device":"OmniSpool-RP2040","fw":17,"proto":6,"mcu":"RP2040"})",
-        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":"XYZ"})",
-        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":""})",
-        R"({"status":"ready","device":"X","fw":17,"proto":6,"mcu":5})",
+        R"({"status":"ready","device":"OmniSpool-RP2040","fw":32,"proto":16,"mcu":"RP2040"})",
+        R"({"status":"ready","device":"X","fw":32,"proto":16,"mcu":"XYZ"})",
+        R"({"status":"ready","device":"X","fw":32,"proto":16,"mcu":""})",
+        R"({"status":"ready","device":"X","fw":32,"proto":16,"mcu":5})",
         R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})",
     };
     for (const char *line : keep) {
@@ -1064,33 +1059,33 @@ void TestMainWindow::mcuFollowsReader()
     QCOMPARE(logText().count(u"as reported by the reader"_s), changes);
 
     // Arduino chips; Uno R4 without USB IDs: Minima
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-AVR","fw":22,"proto":9,"mcu":"ATMEGA328P"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-AVR","fw":32,"proto":16,"mcu":"ATMEGA328P"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"avr"_s);
     QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":22,"proto":9,"mcu":"RA4M1"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":32,"proto":16,"mcu":"RA4M1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
     QCOMPARE(vendor->currentData().toString(), u"renesas"_s);
     // One board per chip; SAMD21 needs the USB ID
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32F411","fw":23,"proto":10,"mcu":"STM32F411"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32F411","fw":32,"proto":16,"mcu":"STM32F411"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"stm32f411_blackpill"_s);
     QCOMPARE(vendor->currentData().toString(), u"st"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":23,"proto":10,"mcu":"SAMD21"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":32,"proto":16,"mcu":"SAMD21"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"stm32f411_blackpill"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAM3X8E","fw":23,"proto":10,"mcu":"SAM3X8E"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAM3X8E","fw":32,"proto":16,"mcu":"SAM3X8E"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"sam3x8e"_s);
     QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
     // Toolhead boards: one per chip follows, several keep the choice
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G431","fw":24,"proto":10,"mcu":"STM32G431"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G431","fw":32,"proto":16,"mcu":"STM32G431"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"stm32g431_fysetc_h36_v2"_s);
     mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_sb2240"_s));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G0B1","fw":24,"proto":10,"mcu":"STM32G0B1"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G0B1","fw":32,"proto":16,"mcu":"STM32G0B1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"stm32g0b1_btt_sb2240"_s);
 
     // The ping answer counts as well
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->takeWritten();
-    m_device->feedReply(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":17,"proto":6,"mcu":"ESP8266"})" "\n");
+    m_device->feedReply(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":32,"proto":16,"mcu":"ESP8266"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
 
@@ -1373,53 +1368,13 @@ void TestMainWindow::toolheadBoards()
     QVERIFY(!panel->pinNote().contains(u"supplies"_s));
 }
 
-void TestMainWindow::feedFirmware23(const QByteArray &readers)
+void TestMainWindow::feedReaderSetting(const QByteArray &readers, const QByteArray &chips)
 {
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":23,"proto":10,"mcu":"ESP8266",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":32,"proto":16,"mcu":"ESP8266",)"
                    R"("cmds":["ping","subscribe","scan","ntagread","ntagwrite","ntagprotect",)"
                    R"("ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw","field",)"
-                   R"("mfcwprobe","cfgget","cfgset"],"maxline":300,"readers":)"
-                   + readers
-                   + R"(,"enc":["hex"],"events":["progress"],)"
-                     R"("opts":["reader","timeout","block0","page","count","keys","anytype"]})" "\n");
-}
-
-void TestMainWindow::feedFirmware25(const QByteArray &readers, bool writeProbe)
-{
-    feedNewFirmware(25, 11, readers, writeProbe);
-}
-
-void TestMainWindow::feedFirmware26(const QByteArray &readers, bool writeProbe)
-{
-    feedNewFirmware(26, 12, readers, writeProbe);
-}
-
-void TestMainWindow::feedFirmware27(const QByteArray &readers, bool writeProbe)
-{
-    feedNewFirmware(27, 13, readers, writeProbe);
-}
-
-void TestMainWindow::feedFirmware28(const QByteArray &readers, bool writeProbe)
-{
-    feedNewFirmware(28, 14, readers, writeProbe);
-}
-
-void TestMainWindow::feedFirmware29(const QByteArray &readers, bool writeProbe)
-{
-    feedNewFirmware(29, 15, readers, writeProbe);
-}
-
-void TestMainWindow::feedNewFirmware(int fw, int proto, const QByteArray &readers, bool writeProbe)
-{
-    m_device->feed(QByteArray(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":)")
-                   + QByteArray::number(fw) + R"(,"proto":)" + QByteArray::number(proto)
-                   + R"(,"mcu":"ESP8266",)"
-                   R"("cmds":["ping","subscribe","scan","ntagread","ntagwrite","ntagprotect",)"
-                   R"("ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw","field",)"
-                   + QByteArray(writeProbe ? R"("mfcwprobe",)" : "")
-                   + R"("cfgget","cfgset"],"maxline":300,"readers":)" + readers
-                   + R"(,"enc":["hex"],"events":["progress"],)"
-                     R"("opts":["reader","timeout","block0","page","count","keys","anytype"]})" "\n");
+                   R"("mfcwprobe","cfgget","cfgset"],"maxline":300,"maxdata":300,"readers":)"
+                   + readers + R"(,"chips":)" + chips + R"(,"events":["progress"]})" "\n");
 }
 
 QList<QJsonObject> TestMainWindow::sentLines()
@@ -1436,7 +1391,7 @@ QList<QJsonObject> TestMainWindow::sentLines()
 void TestMainWindow::readerSettingWhenNoneFound()
 {
     connectLoopback();
-    feedFirmware23("[]");
+    feedReaderSetting("[{}]");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1); // subscribe waits
     QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"cfgset"_s);
@@ -1450,7 +1405,7 @@ void TestMainWindow::readerSettingWhenNoneFound()
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"ping"_s);
     m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"ping\",\"id\":%1,\"device\":\"OmniSpool-ESP8266\","
-                   "\"fw\":23,\"proto\":10,\"mcu\":\"ESP8266\",\"cmds\":[\"ping\",\"subscribe\","
+                   "\"fw\":32,\"proto\":16,\"mcu\":\"ESP8266\",\"cmds\":[\"ping\",\"subscribe\","
                    "\"cfgget\",\"cfgset\"],\"readers\":[{\"chip\":\"MFRC522\",\"ver\":\"92\","
                    "\"rf\":[\"14a\"],\"bus\":\"spi\"}],\"events\":[\"progress\"]}\n"_s
                        .arg(lines[0].value(u"id"_s).toInt())
@@ -1470,7 +1425,7 @@ void TestMainWindow::readerFollowsReportedBus()
     QCOMPARE(bus->currentText(), u"SPI"_s);
     connectLoopback();
     // RC522 offers I2C: only the bus follows
-    feedFirmware23(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"i2c"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     QCOMPARE(bus->currentText(), u"I\u00B2C"_s);
     QVERIFY(logText().contains(u"Bus set to I\u00B2C, as reported by the reader."_s));
@@ -1480,7 +1435,7 @@ void TestMainWindow::readerFollowsReportedBus()
     // RFID2 has no SPI: the reader follows
     reader->setCurrentIndex(reader->findData(u"rfid2"_s));
     sentLines();
-    feedFirmware23(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     QCOMPARE(bus->currentText(), u"SPI"_s);
     QVERIFY(logText().contains(u"Reader set to RC522 (MFRC522), as reported by the reader."_s));
@@ -1489,7 +1444,7 @@ void TestMainWindow::readerFollowsReportedBus()
 void TestMainWindow::readerSettingAfterPinChange()
 {
     connectLoopback();
-    feedFirmware23(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"spi"}])");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1); // found: no cfgset
     QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"subscribe"_s);
@@ -1533,15 +1488,15 @@ void TestMainWindow::readerSettingAfterRestart()
     };
     // No chip found: setting sent
     connectLoopback();
-    feedFirmware23("[]");
+    feedReaderSetting("[{}]");
     QJsonObject setting = takeSetting();
     QCOMPARE(setting.value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=0"_s);
     // Restart before the reply: not again
-    feedFirmware23("[]");
+    feedReaderSetting("[{}]");
     QVERIFY(takeSetting().isEmpty());
     answer(setting, R"("status":"error","code":"no_reader","message":"No reader chip")");
     // Restart later: the firmware has forgotten it
-    feedFirmware23("[]");
+    feedReaderSetting("[{}]");
     setting = takeSetting();
     QCOMPARE(setting.value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=0"_s);
     answer(setting, R"("status":"ok","name":"reader","value":"mfrc522,spi,ss=15,rst=0")");
@@ -1549,29 +1504,30 @@ void TestMainWindow::readerSettingAfterRestart()
     m_window->connection()->close();
     connectLoopback();
     const QByteArray found = R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"spi"}])";
-    feedFirmware23(found);
+    feedReaderSetting(found);
     QVERIFY(takeSetting().isEmpty());
-    feedFirmware23(found); // restart, nothing was ever sent
+    feedReaderSetting(found); // restart, nothing was ever sent
     QVERIFY(takeSetting().isEmpty());
     auto *rst = child<QComboBox>(u"pin_RST"_s);
     rst->setCurrentIndex(rst->findData(5));
     setting = takeSetting();
     QCOMPARE(setting.value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=5"_s);
     answer(setting, R"("status":"ok","name":"reader","value":"mfrc522,spi,ss=15,rst=5")");
-    feedFirmware23(found);
+    feedReaderSetting(found);
     QCOMPARE(takeSetting().value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=5"_s);
 }
 
 void TestMainWindow::noReaderSettingForOldFirmware()
 {
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":22,"proto":9,"mcu":"ESP8266",)"
-                   R"("cmds":["ping","scan","ntagread"],"readers":[]})" "\n");
+    feedOldFirmware();
     for (const QJsonObject &line : sentLines())
         QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
     auto *rst = child<QComboBox>(u"pin_RST"_s);
     rst->setCurrentIndex(rst->findData(5));
     QVERIFY(sentLines().isEmpty());
+    QVERIFY(!logText().contains(u"OmniSpool needs version"_s)); // not even tried
+    QVERIFY(!logText().contains(u"This board cannot use"_s));
 }
 
 void TestMainWindow::rfid2Pins()
@@ -1620,7 +1576,7 @@ void TestMainWindow::pn532Pins()
     QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 15);
     QVERIFY(!m_window->findChild<QComboBox *>(u"pin_RST"_s)); // RSTPD_N not wired
     QVERIFY(note->text().contains(u"PN532 module switches: 1 OFF, 2 ON for SPI."_s));
-    QVERIFY(note->text().contains(u"firmware 25 or newer"_s));
+    QVERIFY(note->text().contains(u"The PN532 is not tested on hardware yet"_s));
     bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     QCOMPARE(panel->pinGpio(u"SDA"_s), 4);
     QCOMPARE(panel->pinGpio(u"SCL"_s), 5);
@@ -1645,7 +1601,7 @@ void TestMainWindow::pn532Setting()
     reader->setCurrentIndex(reader->findData(u"pn532"_s));
     bus->setCurrentIndex(bus->findData(int(hw::BusSpi)));
     connectLoopback();
-    feedFirmware25("[]");
+    feedReaderSetting("[{}]");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"cfgset"_s);
@@ -1666,20 +1622,42 @@ void TestMainWindow::pn532Setting()
     QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn532,i2c,addr=36"_s);
 }
 
-void TestMainWindow::pn532NeedsFirmware25()
+// The firmware names the chips its setting accepts
+void TestMainWindow::chipNotOnThisBoard_data()
 {
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<QByteArray>("chips");
+    QTest::addColumn<bool>("accepted");
+    const QByteArray noSpi = R"(["mfrc522","pn532","clrc663","pn7150","pn7160","st25r3916"])";
+    QTest::newRow("pn5180, board without SPI") << u"pn5180"_s << noSpi << false;
+    QTest::newRow("pn7160, board without SPI") << u"pn7160"_s << noSpi << true;
+    for (const char *id : {"pn532", "clrc663", "pn5180", "pn7150", "pn7160", "st25r3916"})
+        QTest::addRow("%s, mfrc522 only", id) << QString::fromLatin1(id) << R"(["mfrc522"])"_ba << false;
+    QTest::newRow("no list") << u"pn532"_s << "null"_ba << false;
+    QTest::newRow("rc522") << u"rc522"_s << R"(["mfrc522"])"_ba << true;
+}
+
+void TestMainWindow::chipNotOnThisBoard()
+{
+    QFETCH(QString, id);
+    QFETCH(QByteArray, chips);
+    QFETCH(bool, accepted);
     auto *reader = child<QComboBox>(u"readerCombo"_s);
-    reader->setCurrentIndex(reader->findData(u"pn532"_s));
+    reader->setCurrentIndex(reader->findData(id));
+    const QString note = u"This board cannot use the %1."_s.arg(reader->currentText());
     connectLoopback();
-    feedFirmware23("[]");
-    for (const QJsonObject &line : sentLines())
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-    QCOMPARE(logText().count(u"The PN532 needs reader firmware 25 or newer."_s), 1);
-    // Once per connection
-    feedFirmware23("[]");
-    for (const QJsonObject &line : sentLines())
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-    QCOMPARE(logText().count(u"The PN532 needs reader firmware 25 or newer."_s), 1);
+    // Said once per connection
+    for (int i = 0; i < 2; ++i) {
+        feedReaderSetting("[{}]", chips);
+        bool setting = false;
+        for (const QJsonObject &line : sentLines()) {
+            setting = setting || line.value(u"cmd"_s).toString() == u"cfgset"_s;
+            reply(line, {{u"status"_s, u"error"_s}, {u"code"_s, u"no_reader"_s}});
+        }
+        if (i == 0)
+            QCOMPARE(setting, accepted);
+        QCOMPARE(logText().count(note), accepted ? 0 : 1);
+    }
 }
 
 void TestMainWindow::readerFollowsReportedPn532()
@@ -1688,7 +1666,7 @@ void TestMainWindow::readerFollowsReportedPn532()
     auto *bus = child<QComboBox>(u"busCombo"_s);
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     connectLoopback();
-    feedFirmware25(R"([{"chip":"PN532","ver":"16","rf":["14a"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"PN532","ver":"16","rf":["14a"],"bus":"i2c"}])");
     QCOMPARE(reader->currentData().toString(), u"pn532"_s);
     QCOMPARE(bus->currentText(), u"I\u00B2C"_s);
     QVERIFY(logText().contains(u"Reader set to PN532 (experimental), as reported by the reader."_s));
@@ -1696,8 +1674,7 @@ void TestMainWindow::readerFollowsReportedPn532()
     QCOMPARE(lines.size(), 1); // found: no cfgset
     QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"subscribe"_s);
     // Back to an MFRC522 on SPI
-    feedFirmware25(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])",
-                   true);
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     QCOMPARE(bus->currentText(), u"SPI"_s);
 }
@@ -1713,7 +1690,7 @@ void TestMainWindow::clrc663Setting()
     QVERIFY(note->text().contains(u"CLRC663 module switches: 1 OFF, 2 OFF for SPI."_s));
     QVERIFY(note->text().contains(u"pin 3V3"_s));
     connectLoopback();
-    feedFirmware26("[]");
+    feedReaderSetting("[{}]");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"value"_s).toString(), u"clrc663,spi,ss=15,rst=-1"_s);
@@ -1748,52 +1725,22 @@ void TestMainWindow::clrc663Setting()
     QCOMPARE(lines[0].value(u"value"_s).toString(), u"clrc663,i2c,addr=40"_s);
 }
 
-void TestMainWindow::clrc663NeedsFirmware26()
-{
-    auto *reader = child<QComboBox>(u"readerCombo"_s);
-    reader->setCurrentIndex(reader->findData(u"clrc663"_s));
-    connectLoopback();
-    feedFirmware25("[]");
-    for (const QJsonObject &line : sentLines()) {
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
-                           .arg(line.value(u"id"_s).toInt())
-                           .toUtf8());
-    }
-    QCOMPARE(logText().count(u"The CLRC663 needs reader firmware 26 or newer."_s), 1);
-    feedFirmware25("[]");
-    for (const QJsonObject &line : sentLines()) {
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-        m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
-                           .arg(line.value(u"id"_s).toInt())
-                           .toUtf8());
-    }
-    QCOMPARE(logText().count(u"The CLRC663 needs reader firmware 26 or newer."_s), 1);
-    // The PN532 works with firmware 25
-    reader->setCurrentIndex(reader->findData(u"pn532"_s));
-    bool sent = false;
-    for (const QJsonObject &line : sentLines())
-        sent = sent || line.value(u"cmd"_s).toString() == u"cfgset"_s;
-    QVERIFY(sent);
-}
-
 void TestMainWindow::readerFollowsReportedClrc663()
 {
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     auto *bus = child<QComboBox>(u"busCombo"_s);
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     connectLoopback();
-    feedFirmware26(R"([{"chip":"MFRC630","ver":"1A","rf":["14a"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"MFRC630","ver":"1A","rf":["14a"],"bus":"i2c"}])");
     QCOMPARE(reader->currentData().toString(), u"clrc663"_s);
     QCOMPARE(bus->currentText(), u"I\u00B2C"_s);
     QVERIFY(logText().contains(u"Reader set to CLRC663 / MFRC630 (experimental), as reported by the reader."_s));
     // An MFRC522 while the CLRC663 is chosen
-    feedFirmware26(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])",
-                   true);
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
     QCOMPARE(bus->currentText(), u"SPI"_s);
     // Unknown chip: the choice stays
-    feedFirmware26(R"([{"chip":"TRF7970A","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"TRF7970A","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
 }
 
@@ -1807,9 +1754,9 @@ void TestMainWindow::pn5180Setting()
     QCOMPARE(panel->pinGpio(u"BUSY"_s), 16); // D0, first free pin
     QCOMPARE(panel->pinGpio(u"RST"_s), 0);
     QVERIFY(note->text().contains(u"needs 5 V (RF driver, up to 250 mA) and 3.3 V"_s));
-    QVERIFY(note->text().contains(u"firmware 27 or newer"_s));
+    QVERIFY(note->text().contains(u"The PN5180 is not tested on hardware yet"_s));
     connectLoopback();
-    feedFirmware27("[]");
+    feedReaderSetting("[{}]");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn5180,spi,ss=15,busy=16,rst=0"_s);
@@ -1830,20 +1777,9 @@ void TestMainWindow::pn5180Setting()
     // Reported by the reader while the RC522 is chosen
     reader->setCurrentIndex(reader->findData(u"rc522"_s));
     sentLines();
-    feedFirmware27(R"([{"chip":"PN5180","ver":"41","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"PN5180","ver":"41","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"pn5180"_s);
     QVERIFY(logText().contains(u"Reader set to PN5180 (experimental), as reported by the reader."_s));
-}
-
-void TestMainWindow::pn5180NeedsFirmware27()
-{
-    auto *reader = child<QComboBox>(u"readerCombo"_s);
-    reader->setCurrentIndex(reader->findData(u"pn5180"_s));
-    connectLoopback();
-    feedFirmware26("[]");
-    for (const QJsonObject &line : sentLines())
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-    QCOMPARE(logText().count(u"The PN5180 needs reader firmware 27 or newer."_s), 1);
 }
 
 void TestMainWindow::pn71xxSetting()
@@ -1862,9 +1798,9 @@ void TestMainWindow::pn71xxSetting()
     QCOMPARE(address->currentData().toInt(), 0x28);
     QVERIFY(note->text().contains(u"IRQ and VEN must both be connected"_s));
     QVERIFY(note->text().contains(u"no I\u00B2C pull-ups"_s));
-    QVERIFY(note->text().contains(u"The PN7160 needs reader firmware 28 or newer"_s));
+    QVERIFY(note->text().contains(u"The PN7160 is not tested on hardware yet"_s));
     connectLoopback();
-    feedFirmware28("[]");
+    feedReaderSetting("[{}]");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"value"_s).toString(), u"pn7160,i2c,addr=40,irq=16,rst=0"_s);
@@ -1897,27 +1833,16 @@ void TestMainWindow::pn71xxSetting()
     QVERIFY(note->text().contains(u"cannot send the frames for magic card functions"_s));
 }
 
-void TestMainWindow::pn71xxNeedsFirmware28()
-{
-    auto *reader = child<QComboBox>(u"readerCombo"_s);
-    reader->setCurrentIndex(reader->findData(u"pn7150"_s));
-    connectLoopback();
-    feedFirmware27("[]");
-    for (const QJsonObject &line : sentLines())
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-    QCOMPARE(logText().count(u"The PN7150 needs reader firmware 28 or newer."_s), 1);
-}
-
 void TestMainWindow::readerFollowsReportedPn71xx()
 {
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     connectLoopback();
-    feedFirmware28(R"([{"chip":"PN7161","ver":"05","rf":["14a"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"PN7161","ver":"05","rf":["14a"],"bus":"i2c"}])");
     QCOMPARE(reader->currentData().toString(), u"pn7160"_s);
     QVERIFY(logText().contains(u"Reader set to PN7160 / PN7161 (experimental), as reported by the reader."_s));
-    feedFirmware28(R"([{"chip":"PN7150","ver":"A0","rf":["14a"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"PN7150","ver":"A0","rf":["14a"],"bus":"i2c"}])");
     QCOMPARE(reader->currentData().toString(), u"pn7150"_s);
-    feedFirmware28(R"([{"chip":"PN7160","ver":"11","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"PN7160","ver":"11","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"pn7160"_s);
     QCOMPARE(child<QComboBox>(u"busCombo"_s)->currentText(), u"SPI"_s);
 }
@@ -1941,11 +1866,11 @@ void TestMainWindow::st25rSetting()
     QVERIFY(note->text().contains(u"IRQ is optional"_s));
     QVERIFY(note->text().contains(u"ST25R3916 on SPI: the Elechouse module as delivered."_s));
     QVERIFY(note->text().contains(u"The Elechouse module needs 5 V"_s));
-    QVERIFY(note->text().contains(u"The ST25R3916 needs reader firmware 29 or newer"_s));
+    QVERIFY(note->text().contains(u"The ST25R3916 is not tested on hardware yet"_s));
     QVERIFY(!note->text().contains(u"use the same pin"_s));
     QVERIFY(!note->text().contains(u"IRQ ="_s)); // no default pin to fall back to
     connectLoopback();
-    feedFirmware29("[]");
+    feedReaderSetting("[{}]");
     QList<QJsonObject> lines = sentLines();
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"value"_s).toString(), u"st25r3916,spi,ss=15,rst=-1"_s);
@@ -1992,37 +1917,24 @@ void TestMainWindow::st25rSetting()
     QVERIFY(note->text().contains(u"magic card functions stay off"_s));
 }
 
-void TestMainWindow::st25rNeedsFirmware29()
-{
-    auto *reader = child<QComboBox>(u"readerCombo"_s);
-    reader->setCurrentIndex(reader->findData(u"st25r3916"_s));
-    connectLoopback();
-    feedFirmware28("[]");
-    for (const QJsonObject &line : sentLines())
-        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
-    QCOMPARE(logText().count(u"The ST25R3916 needs reader firmware 29 or newer."_s), 1);
-}
-
 void TestMainWindow::readerFollowsReportedSt25r()
 {
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     auto *bus = child<QComboBox>(u"busCombo"_s);
     connectLoopback();
-    feedFirmware29(R"([{"chip":"ST25R3916B","ver":"31","rf":["14a"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"ST25R3916B","ver":"31","rf":["14a"],"bus":"i2c"}])");
     QCOMPARE(reader->currentData().toString(), u"st25r3916"_s);
     QCOMPARE(bus->currentText(), u"I\u00B2C"_s);
     QVERIFY(logText().contains(
         u"Reader set to ST25R3916 / ST25R3916B (experimental), as reported by the reader."_s));
-    feedFirmware29(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])",
-                   true);
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
-    feedFirmware29(R"([{"chip":"ST25R3916","ver":"2A","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"ST25R3916","ver":"2A","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"st25r3916"_s);
     QCOMPARE(bus->currentText(), u"SPI"_s);
     // Another chip of the family: unknown
-    feedFirmware29(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])",
-                   true);
-    feedFirmware29(R"([{"chip":"ST25R3917","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"ST25R3917","rf":["14a"],"bus":"spi"}])");
     QCOMPARE(reader->currentData().toString(), u"rc522"_s);
 }
 
@@ -2078,7 +1990,7 @@ void TestMainWindow::busSelection()
 
     // Connected: every change goes to the reader
     connectLoopback();
-    feedFirmware23(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"i2c"}])");
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"i2c"}])");
     QList<QJsonObject> lines = sentLines();
     m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
                        .arg(lines.last().value(u"id"_s).toInt())
@@ -2095,8 +2007,9 @@ void TestMainWindow::busSelection()
     QCOMPARE(lines.size(), 1);
     QCOMPARE(lines[0].value(u"cmd"_s).toString(), u"ping"_s);
     m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"ping\",\"id\":%1,\"device\":\"OmniSpool-ESP8266\","
-                   "\"fw\":23,\"proto\":10,\"mcu\":\"ESP8266\",\"cmds\":[\"ping\",\"subscribe\","
-                   "\"cfgset\"],\"events\":[\"progress\"],\"readers\":[{\"chip\":\"MFRC522\","
+                   "\"fw\":32,\"proto\":16,\"mcu\":\"ESP8266\",\"cmds\":[\"ping\",\"subscribe\","
+                   "\"cfgset\"],\"events\":[\"progress\"],\"chips\":[\"mfrc522\"],"
+                   "\"readers\":[{\"chip\":\"MFRC522\","
                    "\"rf\":[\"14a\"],\"bus\":\"i2c\"}]}\n"_s
                        .arg(lines[0].value(u"id"_s).toInt())
                        .toUtf8());
@@ -2189,14 +2102,14 @@ void TestMainWindow::sectorScanOutput()
 {
     QVERIFY(!child<QPushButton>(u"scanButton"_s)->isEnabled()); // needs a reader
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     FakeClassic tag(64);
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
     answerCheck(tag); // checked like every command that writes
     QCOMPARE(tag.writes, 0);
     const QJsonObject scan = sent();
     QCOMPARE(scan.value(u"cmd"_s).toString(), u"scan"_s);
-    m_device->feedReply(R"({"status":"scan","uid":"AA","type":"MIFARE_1K","sectors":[)"
+    m_device->feedReply(R"({"status":"ok","uid":"AA","type":"MIFARE_1K","sectors":[)"
                    R"({"s":1,"key":"FFFFFFFFFFFF","slot":"A","read":true,"write":true},)"
                    R"({"s":2,"key":"-","slot":"-","read":false,"write":false}]})" "\n");
     const QString out = child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText();
@@ -2225,17 +2138,9 @@ void TestMainWindow::kdfValidatesUid()
     QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
     QVERIFY(out->toPlainText().contains(u"Invalid UID"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
-    // Firmware with bambukdf: the reader derives
-    feedFirmware14();
+    // Derived by the app, nothing is sent
+    feedReader();
     uid->setText(u"4d:d3:64:f4"_s);
-    QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(),
-             QByteArray(R"({"cmd":"bambukdf","id":1,"uid":"4DD364F4"})" "\n"));
-    m_device->feedReply(R"({"status":"bambukdf","uid":"4DD364F4",)"
-                   R"("keys":["AAAAAAAAAAAA","BBBBBBBBBBBB"]})" "\n");
-    QVERIFY(out->toPlainText().contains(u"Sector  1: BBBBBBBBBBBB"_s));
-    // Firmware 19 has none: the app derives
-    feedFirmware19();
     QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
     const QByteArray key1 = BambuDump::deriveKeysA(QByteArray::fromHex("4DD364F4")).at(1);
     QTRY_VERIFY(out->toPlainText().contains(u"Sector  1: "_s + QString::fromLatin1(key1.toHex().toUpper())));
@@ -2274,36 +2179,28 @@ void TestMainWindow::bambuCloneFlow()
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     QVERIFY(logText().contains(u"The reader has not identified itself yet"_s));
-    QVERIFY(!logText().contains(u"Writing needs reader firmware 12 or newer"_s));
+    QVERIFY(!logText().contains(u"OmniSpool needs version 32"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
     // Old firmware: no check, no write
-    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3})" "\n");
+    feedOldFirmware();
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    QVERIFY(logText().contains(u"Writing needs reader firmware 12 or newer"_s));
+    QVERIFY(logText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
-    feedFirmware12();
+    feedReader();
     FakeClassic card(64);
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
     QVERIFY(logText().contains(u"Tag 3A1C6DAE checked (MIFARE Classic 1K, content empty)."_s));
     QCOMPARE(card.writes, 0);
-    answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
-    const QByteArray sent = m_device->takeWritten();
-    QVERIFY(sent.startsWith(R"({"blocks":")"));
-    QVERIFY(sent.contains(R"("cmd":"bambuwrite")"));
-    QVERIFY(sent.contains(R"("keepuid":false)"));
-    m_device->feedReply(R"({"status":"ok","uid":"U1","mode":"clone"})" "\n");
-    QVERIFY(logText().contains(u"OK: Bambu clone written (UID U1)."_s));
 }
 
 void TestMainWindow::bambuCloneGen4()
 {
     selectBambuVariant();
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     FakeClassic card(64);
     card.gen4 = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -2312,11 +2209,11 @@ void TestMainWindow::bambuCloneGen4()
     int steps = 0;
     const QJsonObject verify = answerMagicSteps(&steps);
     QCOMPARE(steps, 65);
-    QCOMPARE(verify.value(u"cmd"_s).toString(), u"bamburead"_s);
     const QString uid = clonedUid();
     QVERIFY(!uid.isEmpty());
-    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    answerBambuRead(uid, blocks("PLA", "PLA Basic"), verify);
     QVERIFY(logText().contains(u"OK: Bambu clone written and verified (UID %1)."_s.arg(uid)));
+    answerAmsCheck(false);
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -2324,7 +2221,7 @@ void TestMainWindow::bambuCloneVerifyFails()
 {
     selectBambuVariant();
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     FakeClassic card(64);
     card.gen4 = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -2332,7 +2229,7 @@ void TestMainWindow::bambuCloneVerifyFails()
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
     int steps = 0;
     QJsonObject verify = answerMagicSteps(&steps);
-    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, clonedUid()}, {u"blocks"_s, blocks("PETG", "PLA Basic")}});
+    answerBambuRead(clonedUid(), blocks("PETG", "PLA Basic"), verify);
     QVERIFY(logText().contains(u"Verification failed"_s));
 
     // Writing stops at the first wrong answer
@@ -2361,7 +2258,7 @@ void TestMainWindow::bambuCloneRefusesGen1()
 {
     selectBambuVariant();
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     // The check refuses before writing
     FakeClassic gen1(64);
     gen1.gen1a = true;
@@ -2393,9 +2290,10 @@ void TestMainWindow::bambuCloneRefusesGen1()
 
 void TestMainWindow::bambuCloneCuidAsksFirst()
 {
+    writeHexDumps();
     selectBambuVariant();
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     FakeClassic card(64);
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -2410,16 +2308,17 @@ void TestMainWindow::bambuCloneCuidAsksFirst()
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     const QJsonObject write = sent();
-    QCOMPARE(write.value(u"cmd"_s).toString(), u"bambuwrite"_s);
-    QCOMPARE(write.value(u"keepuid"_s).toBool(true), false);
+    QCOMPARE(write.value(u"cmd"_s).toString(), u"mfcwrite"_s);
+    QCOMPARE(write.value(u"block0"_s).toBool(), true);
+    reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}, {u"block"_s, 0}});
+    QVERIFY(m_device->takeWritten().isEmpty());
 
-    // No "magic": unprobed, old behavior
-    reply(write, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"U1"_s}});
+    // No "magic": unprobed, written as Gen 2
     card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
-    QCOMPARE(sent().value(u"cmd"_s).toString(), u"bambuwrite"_s);
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"mfcwrite"_s);
     QVERIFY(logText().contains(u"did not check for magic features"_s));
 }
 
@@ -2427,7 +2326,7 @@ void TestMainWindow::bambuCloneNeedsMagicProbes()
 {
     selectBambuVariant();
     connectLoopback();
-    feedFirmware25(R"([{"chip":"PN532","ver":"16","rf":["14a"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"PN532","ver":"16","rf":["14a"],"raw":["crc"],"bus":"spi"}])");
     for (const QJsonObject &line : sentLines())
         m_device->feed(u"{\"status\":\"ok\",\"cmd\":\"subscribe\",\"id\":%1,\"events\":[\"progress\"]}\n"_s
                            .arg(line.value(u"id"_s).toInt())
@@ -2447,7 +2346,7 @@ void TestMainWindow::bambuCloneUfuidSeals()
 {
     selectBambuVariant();
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     FakeClassic card(64);
     card.extraMagic = {u"gen1a"_s, u"uscuid"_s};
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -2457,9 +2356,8 @@ void TestMainWindow::bambuCloneUfuidSeals()
     int steps = 0;
     const QJsonObject verify = answerMagicSteps(&steps);
     QCOMPARE(steps, 4 + 128 + 1);
-    QCOMPARE(verify.value(u"cmd"_s).toString(), u"bamburead"_s);
     const QString uid = clonedUid();
-    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    answerBambuRead(uid, blocks("PLA", "PLA Basic"), verify);
     QVERIFY(logText().contains(u"sealing the UFUID card"_s));
     const QJsonObject check = answerMagicSteps(&steps, uid);
     QCOMPARE(steps, 7);
@@ -2475,11 +2373,24 @@ void TestMainWindow::bambuCloneUfuidSeals()
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["uscuid"])");
     const QJsonObject verify2 = answerMagicSteps(&steps);
-    reply(verify2, {{u"status"_s, u"bambu"_s}, {u"uid"_s, clonedUid()}, {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    answerBambuRead(clonedUid(), blocks("PLA", "PLA Basic"), verify2);
     const QJsonObject check2 = answerMagicSteps(&steps, clonedUid());
     reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0A0B0C0D"_s}, {u"type"_s, u"MIFARE_1K"_s},
                    {u"magic"_s, QJsonArray{}}});
     QVERIFY(logText().contains(u"verified and sealed (UID 0A0B0C0D)"_s));
+}
+
+// 64 blocks as a reader returns them
+static QJsonArray readBack(const FakeClassic &card)
+{
+    QJsonArray read;
+    for (int b = 0; b < 64; ++b) {
+        QByteArray block = card.block(b);
+        if (b % 4 == 3)
+            block.replace(0, 6, QByteArray(6, '\0')); // key A reads 00
+        read.append(QString::fromLatin1(block.toHex().toUpper()));
+    }
+    return read;
 }
 
 void TestMainWindow::bambuCloneMfcwrite()
@@ -2487,7 +2398,7 @@ void TestMainWindow::bambuCloneMfcwrite()
     writeHexDumps();
     selectBambuVariant();
     connectLoopback();
-    feedFirmware17();
+    feedReader();
     FakeClassic card(64);
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -2518,15 +2429,7 @@ void TestMainWindow::bambuCloneMfcwrite()
 
     // Read back, then the AMS check
     const QJsonObject verify = sent();
-    QCOMPARE(verify.value(u"cmd"_s).toString(), u"bamburead"_s);
-    QJsonArray read;
-    for (int b = 0; b < 64; ++b) {
-        QByteArray block = card.block(b);
-        if (b % 4 == 3)
-            block.replace(0, 6, QByteArray(6, '\0')); // key A reads 00
-        read.append(QString::fromLatin1(block.toHex().toUpper()));
-    }
-    reply(verify, {{u"status"_s, u"bambu"_s}, {u"uid"_s, uid}, {u"blocks"_s, read}});
+    answerBambuRead(uid, readBack(card), verify);
     QVERIFY(logText().contains(u"OK: Bambu clone written and verified (UID %1)."_s.arg(uid)));
     const QJsonObject probe = sent();
     QCOMPARE(probe.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
@@ -2541,7 +2444,7 @@ void TestMainWindow::bambuCloneMfcwriteShortLines()
     writeHexDumps();
     selectBambuVariant();
     connectLoopback();
-    feedFirmware17(650);
+    feedReader(650);
     // Block 0 refused: nothing else is sent
     FakeClassic refusing(64);
     refusing.extraMagic = {u"fuid"_s};
@@ -2583,14 +2486,14 @@ void TestMainWindow::bambuCloneMfcwriteShortLines()
     }
     QCOMPARE(next, 64);
     QCOMPARE(lines, 4);
-    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"bamburead"_s);
+    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s); // read back
     QCOMPARE(card.memory, hexDump(card.uid));
 }
 
-void TestMainWindow::bambuReadFirmware19()
+void TestMainWindow::bambuReadSplit()
 {
     connectLoopback();
-    feedFirmware19();
+    feedReader(300);
     FakeClassic tag(64);
     makeBambuTag(tag, false);
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
@@ -2611,7 +2514,7 @@ void TestMainWindow::bambuReadFirmware19()
     }
     QVERIFY(!m_window->connection()->isBusy());
 
-    // Not a Bambu tag: firmware 16 text, analysis hint
+    // Not a Bambu tag: analysis hint
     FakeClassic other(64);
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerAllLines([&other](const QJsonObject &c) { return other.handle(c); });
@@ -2619,10 +2522,10 @@ void TestMainWindow::bambuReadFirmware19()
     QVERIFY(!m_window->connection()->isBusy());
 }
 
-void TestMainWindow::openSpoolNtagFirmware19()
+void TestMainWindow::openSpoolNtagShortLines()
 {
     connectLoopback();
-    feedFirmware19();
+    feedReader(300);
     fillOpenSpoolForm();
     FakeNtag tag = ntagFake("NTAG216", "00000000", 255, QByteArray(888, '\0'));
     tag.replyLimit = 301;
@@ -2654,10 +2557,10 @@ void TestMainWindow::openSpoolNtagFirmware19()
     QVERIFY(!m_window->connection()->isBusy());
 }
 
-void TestMainWindow::openSpoolMfcFirmware19()
+void TestMainWindow::openSpoolMfcShortLines()
 {
     connectLoopback();
-    feedFirmware19();
+    feedReader(300);
     fillOpenSpoolForm();
     FakeClassic tag(64);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -2677,36 +2580,31 @@ void TestMainWindow::openSpoolMfcFirmware19()
 void TestMainWindow::bambuAmsCheckAfterClone()
 {
     // Dumps with known sector 0 keys
-    const QByteArray trailer = QByteArray::fromHex("A1A2A3A4A5A6") + QByteArray(4, '\0')
-                               + QByteArray::fromHex("B1B2B3B4B5B6");
-    for (const char *uid : {"U1", "U2"}) {
-        QJsonArray b = blocks("PLA", "PLA Basic");
-        b[3] = QString::fromLatin1(trailer.toHex().toUpper());
-        QFile f(QDir(m_dumpDir).filePath(QString::fromLatin1(uid) + u".json"_s));
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(QJsonDocument(QJsonObject{{u"uid"_s, QString::fromLatin1(uid)}, {u"blocks"_s, b}})
-                    .toJson());
-    }
+    writeHexDumps();
     selectBambuVariant();
     connectLoopback();
-    feedFirmware14();
+    feedReader();
+    // Clones, returns the first write probe
+    const auto clone = [this](FakeClassic &card) {
+        QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+        answerCheck(card);
+        answerNextMessageBox(QMessageBox::Yes);
+        answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+        QJsonObject cmd = sent();
+        for (; cmd.value(u"cmd"_s).toString() == u"mfcwrite"_s; cmd = sent())
+            m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+        answerBambuRead(card.uid, readBack(card), cmd);
+        return sent();
+    };
     FakeClassic card(64);
     card.block0Writable = true;
-    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
-    answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
-    const QJsonObject write = sent();
-    QCOMPARE(write.value(u"cmd"_s).toString(), u"bambuwrite"_s);
-    const QString uid = clonedUid();
-    reply(write, {{u"status"_s, u"ok"_s}, {u"uid"_s, uid}});
 
     // Key A, then key B: both refused
-    const QJsonObject probeA = sent();
+    const QJsonObject probeA = clone(card);
     QCOMPARE(probeA.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
     QCOMPARE(probeA.value(u"block"_s).toInt(-1), 0);
     QCOMPARE(probeA.value(u"key"_s).toString(), u"A1A2A3A4A5A6"_s);
-    QCOMPARE(probeA.value(u"uid"_s).toString(), uid);
+    QCOMPARE(probeA.value(u"uid"_s).toString(), card.uid);
     QVERIFY(!probeA.contains(u"keyb"_s));
     reply(probeA, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
     const QJsonObject probeB = sent();
@@ -2717,12 +2615,9 @@ void TestMainWindow::bambuAmsCheckAfterClone()
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Second card: key A may write block 0
-    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
-    answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
-    reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, clonedUid()}});
-    const QJsonObject probe2 = sent();
+    FakeClassic second(64);
+    second.block0Writable = true;
+    const QJsonObject probe2 = clone(second);
     QCOMPARE(probe2.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
     answerNextMessageBox(QMessageBox::Ok);
     reply(probe2, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, true}});
@@ -2735,17 +2630,14 @@ void TestMainWindow::bambuAmsCheckButton()
     auto *check = child<QPushButton>(u"bambuAmsCheck"_s);
     QVERIFY(!check->isEnabled()); // needs a reader
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     QTest::mouseClick(check, Qt::LeftButton);
     QVERIFY(logText().contains(u"No dump loaded"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Read tag: key A derived, key B as read
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    const QJsonObject read = sent();
-    QCOMPARE(read.value(u"cmd"_s).toString(), u"bamburead"_s);
-    reply(read, {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE01"_s},
-                 {u"blocks"_s, blocks("PLA", "PLA Basic")}});
+    answerBambuRead(u"C0FFEE01"_s, blocks("PLA", "PLA Basic"));
     QTest::mouseClick(check, Qt::LeftButton);
     const QJsonObject probe = sent();
     QCOMPARE(probe.value(u"key"_s).toString(),
@@ -2768,10 +2660,12 @@ void TestMainWindow::bambuAmsCheckButton()
     QVERIFY(logText().contains(u"AMS check without result (key B)"_s));
     QVERIFY(!logText().contains(u"refuses writes"_s));
 
-    // Older firmware: nothing is sent
-    feedFirmware12();
+    // Chip without write probe: nothing is sent
+    feedReaderSetting(R"([{"chip":"PN532","ver":"16","rf":["14a"],"raw":["crc"],"bus":"spi"}])");
+    for (const QJsonObject &line : sentLines())
+        reply(line, {{u"status"_s, u"ok"_s}});
     QTest::mouseClick(check, Qt::LeftButton);
-    QVERIFY(logText().contains(u"AMS check skipped"_s));
+    QVERIFY(logText().contains(u"AMS check skipped: this reader chip"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -2794,7 +2688,7 @@ void TestMainWindow::flashFirmwareFlow()
     auto *flash = child<QPushButton>(u"flashButton"_s);
     QVERIFY(flash->isEnabled());
     connectLoopback();
-    feedFirmware14();
+    feedReader();
 
     // Cancel: nothing runs
     answerNextMessageBox(QMessageBox::Cancel);
@@ -2844,16 +2738,16 @@ void TestMainWindow::flashFirmwareFlow()
                    + QByteArray::number(SP_PROTOCOL_VERSION) + "}\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v14."_s));
     // Only the first identification counts
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":15})" "\n");
     QVERIFY(!logText().contains(u"Warning: the reader reports"_s));
-    QVERIFY(answerUpdateBox(u"Later"_s)); // protocol 4 is too old
+    QVERIFY(answerUpdateBox(u"Later"_s)); // protocol 15 is too old
 
     // Different version after flashing
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(flash, Qt::LeftButton);
     QTRY_COMPARE(logText().count(u"Firmware written."_s), 2);
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":15})" "\n");
     QVERIFY(logText().contains(u"Warning: the reader reports firmware v12, expected v14."_s));
     QVERIFY(answerUpdateBox(u"Later"_s));
 
@@ -2869,7 +2763,7 @@ void TestMainWindow::flashFirmwareFlow()
     args = writtenArgs();
     QCOMPARE(QFileInfo(args.last()).canonicalFilePath(), QFileInfo(own).canonicalFilePath());
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":13,"proto":4})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":13,"proto":15})" "\n");
     QCOMPARE(logText().count(u"runs the new firmware"_s), 1);
     QCOMPARE(logText().count(u"Warning: the reader reports"_s), 1);
     QVERIFY(answerUpdateBox(u"Later"_s));
@@ -2911,7 +2805,7 @@ void TestMainWindow::flashPicoFlow()
     uf2.close();
     QFile json(dir.filePath(u"OmniSpool-rp2040.json"_s));
     QVERIFY(json.open(QIODevice::WriteOnly));
-    json.write(R"({"mcu":"rp2040","fw":16,"proto":5})");
+    json.write(R"({"mcu":"rp2040","fw":33,"proto":16})");
     json.close();
     m_window->findChild<FirmwareFlasher *>()->setUf2Timeout(300);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
@@ -2931,7 +2825,7 @@ void TestMainWindow::flashPicoFlow()
         }
     });
     QTest::mouseClick(flash, Qt::LeftButton);
-    QVERIFY(question.startsWith(u"Write the OmniSpool firmware v16 (protocol 5) to the "
+    QVERIFY(question.startsWith(u"Write the OmniSpool firmware v33 (protocol 16) to the "
                                 "RP2040 (Pico / Pico W) (experimental)?"_s));
     QVERIFY(question.contains(u"hold BOOTSEL"_s));
     QVERIFY(!question.contains(u"OMNISPOOL_TEST_NO_PORT"_s));
@@ -2961,9 +2855,9 @@ void TestMainWindow::flashPicoFlow()
 
     // Reader reports RP2040 with older firmware: offer
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":15,"proto":5,"mcu":"RP2040"})" "\n");
-    QCOMPARE(child<QLabel>(u"updateNote"_s)->text(), u"Firmware update available: v15 → v16"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2350","fw":15,"proto":5,"mcu":"RP2350"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":32,"proto":16,"mcu":"RP2040"})" "\n");
+    QCOMPARE(child<QLabel>(u"updateNote"_s)->text(), u"Firmware update available: v32 → v33"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2350","fw":32,"proto":16,"mcu":"RP2350"})" "\n");
     QVERIFY(child<QLabel>(u"updateNote"_s)->isHidden()); // nothing shipped for it
 }
 
@@ -2976,7 +2870,7 @@ void TestMainWindow::firmwareUpdateNotice()
         for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
             qunsetenv(name);
     });
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 5);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
     auto *note = child<QLabel>(u"updateNote"_s);
     auto *update = child<QPushButton>(u"updateButton"_s);
     QVERIFY(note->isHidden());
@@ -2984,26 +2878,26 @@ void TestMainWindow::firmwareUpdateNotice()
 
     // Older firmware, current protocol: notice, no question
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     QVERIFY(!note->isHidden());
-    QCOMPARE(note->text(), u"Firmware update available: v14 → v15"_s);
+    QCOMPARE(note->text(), u"Firmware update available: v32 → v33"_s);
     QVERIFY(!update->isHidden());
     QVERIFY(update->isEnabled());
     QVERIFY(!updateBoxShown());
-    QVERIFY(logText().contains(u"the reader runs v14, this program ships v15."_s));
+    QVERIFY(logText().contains(u"the reader runs v32, this program ships v33."_s));
 
     // Same or newer, unknown chip, no or bad version: none
     const char *noOffer[] = {
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":5,"mcu":"ESP8266"})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":16,"proto":5})",
-        R"({"status":"ready","device":"Other","fw":3,"proto":5,"mcu":"RP2040"})",
-        R"({"status":"ready","device":"Other","fw":3,"proto":5,"mcu":""})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":5})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"14","proto":5})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":5})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":16,"mcu":"ESP8266"})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":16})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":16,"mcu":"RP2040"})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":16,"mcu":""})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":16})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"32","proto":16})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":16})",
     };
     for (const char *line : noOffer) {
-        feedFirmware14();
+        feedReader();
         QVERIFY(!note->isHidden());
         m_device->feed(QByteArray(line) + '\n');
         QVERIFY2(note->isHidden(), line);
@@ -3011,14 +2905,14 @@ void TestMainWindow::firmwareUpdateNotice()
     }
 
     // Disconnecting hides it
-    feedFirmware14();
+    feedReader();
     m_window->connection()->close();
     QVERIFY(note->isHidden());
     QVERIFY(update->isHidden());
 
     // Button: same question as "Flash firmware"; cancel writes nothing
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     answerNextMessageBox(QMessageBox::Cancel);
     QTest::mouseClick(update, Qt::LeftButton);
     QVERIFY(logText().contains(u"Cancelled."_s));
@@ -3033,15 +2927,15 @@ void TestMainWindow::firmwareUpdateNotice()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":5,"mcu":"ESP8266"})" "\n");
-    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v15."_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":16,"mcu":"ESP8266"})" "\n");
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
     QVERIFY(note->isHidden());
 
     // Reader reports another chip: its firmware, its MCU
-    shipFirmware(dir, u"esp32s3"_s, 15, 5);
+    shipFirmware(dir, u"esp32s3"_s, 33, SP_PROTOCOL_VERSION);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":14,"proto":5,"mcu":"ESP32-S3"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":32,"proto":16,"mcu":"ESP32-S3"})" "\n");
     QVERIFY(!note->isHidden());
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(update, Qt::LeftButton);
@@ -3061,12 +2955,12 @@ void TestMainWindow::firmwareUpdateNeeded()
         for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
             qunsetenv(name);
     });
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, SP_PROTOCOL_VERSION);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
     auto *note = child<QLabel>(u"updateNote"_s);
 
-    // Protocol 4 < 7: question; later writes nothing
+    // Protocol 15: question; later writes nothing
     connectLoopback();
-    feedFirmware12();
+    feedOldFirmware();
     QVERIFY(updateBoxShown());
     QVERIFY(!note->isHidden());
     QVERIFY(answerUpdateBox(u"Later"_s));
@@ -3076,21 +2970,21 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(m_window->connection()->isOpen());
 
     // Shipped firmware no newer in protocol: notice only
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, 4);
-    feedFirmware12();
+    shipFirmware(dir, u"esp8266_d1mini"_s, 33, 15);
+    feedOldFirmware();
     QVERIFY(!updateBoxShown());
     QVERIFY(!note->isHidden());
 
     // Disconnecting closes the question
-    shipFirmware(dir, u"esp8266_d1mini"_s, 15, SP_PROTOCOL_VERSION);
-    feedFirmware12();
+    shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
+    feedOldFirmware();
     QVERIFY(updateBoxShown());
     m_window->connection()->close();
     QVERIFY(!updateBoxShown());
 
     // Update now: flashes without a second question
     connectLoopback();
-    feedFirmware12();
+    feedOldFirmware();
     QVERIFY(answerUpdateBox(u"Update now"_s));
     QVERIFY(!m_window->connection()->isOpen());
     QTRY_VERIFY(logText().contains(u"Firmware written."_s));
@@ -3098,9 +2992,9 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":15,"proto":)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":)"
                    + QByteArray::number(SP_PROTOCOL_VERSION) + R"(,"mcu":"ESP8266"})" "\n");
-    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v15."_s));
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
     QVERIFY(!updateBoxShown());
     QVERIFY(note->isHidden());
 }
@@ -3133,7 +3027,7 @@ void TestMainWindow::boardChangesDuringFlashQuestion()
         QFAIL("button missing");
     };
     QTimer::singleShot(0, this, [&] {
-        feedFirmware14(); // an ESP8266
+        feedReader(); // an ESP8266
         QTimer::singleShot(0, this, [&] { click(u"Cancel"_s); });
         click(u"Flash"_s);
     });
@@ -3188,7 +3082,7 @@ void TestMainWindow::flashFirmwareErrors()
 void TestMainWindow::openSpoolMfcWriteAndRead()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     FakeClassic tag(64);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -3210,7 +3104,7 @@ void TestMainWindow::openSpoolMfcWriteAndRead()
 void TestMainWindow::openSpoolMfcPasswordAndRemove()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     FakeClassic tag(64);
     auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
@@ -3234,7 +3128,7 @@ void TestMainWindow::openSpoolMfcPasswordAndRemove()
 void TestMainWindow::openSpoolMfcSevenByteUid()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     FakeClassic tag(64);
     tag.uid = u"04AABBCCDDEEFF"_s;
@@ -3279,7 +3173,7 @@ void TestMainWindow::readerPanelShowsAllText()
 void TestMainWindow::openSpoolMaterialRoundTrip()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     QCOMPARE(child<QComboBox>(u"materialCombo"_s)->currentText(), u"PLA+"_s);
     QVERIFY(dialogDuring([this] { typeIn(child<QComboBox>(u"materialCombo"_s), u"TPU-95A"_s); },
@@ -3424,6 +3318,7 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
     data.resize(504, '\0');
     QVERIFY(dialogDuring([this, &data] {
         child<QPushButton>(u"openSpoolRead"_s)->click();
+        answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
         m_device->takeWritten();
         m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, data));
     }, {}).isEmpty());
@@ -3436,6 +3331,7 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
     data = ndef::wrapTlv(openspool::toNdefMessage(d));
     data.resize(504, '\0');
     child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
     m_device->takeWritten();
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, data));
     QCOMPARE(material->currentText(), u"PETG-CF"_s);
@@ -3842,7 +3738,7 @@ void TestMainWindow::disconnectDuringActions()
     fillOpenSpoolForm();
     for (const QString &name : readerActions()) {
         connectLoopback();
-        feedFirmware12();
+        feedReader();
         m_device->takeWritten();
         auto *button = child<QPushButton>(name);
         reveal(button);
@@ -3858,7 +3754,7 @@ void TestMainWindow::disconnectDuringActions()
                  qPrintable(name));
         // A new action starts normally
         connectLoopback();
-        feedFirmware12();
+        feedReader();
         m_device->takeWritten();
         QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
         QVERIFY2(!m_device->takeWritten().isEmpty(), qPrintable(name + u": stuck"_s));
@@ -3873,7 +3769,7 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     const QString analysis = u"Hint: Diagnostics → Tag analysis → Analyse tag"_s;
     const QString toAnalysis = u"omnispool:analyse"_s;
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
 
     // MIFARE Classic with a foreign key
@@ -3951,7 +3847,7 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
     auto *tabs = child<QTabWidget>(u"formatTabs"_s);
     auto *tools = child<QPlainTextEdit>(u"toolsOutput"_s);
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     fillOpenSpoolForm();
 
     // Readable foreign data: reset possible
@@ -4035,7 +3931,7 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
 void TestMainWindow::openSpoolSelectRoutesTags()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     child<QPushButton>(u"openSpoolRead"_s)->click();
     answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
     QCOMPARE(sent().value(u"cmd"_s).toString(), u"ntagread"_s);
@@ -4063,12 +3959,12 @@ void TestMainWindow::tagInfoDiagnostics()
 {
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
+    feedOldFirmware();
     QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
-    QVERIFY(out->toPlainText().contains(u"firmware 12 and newer"_s));
+    QVERIFY(out->toPlainText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
-    feedFirmware12();
+    feedReader();
     QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
     const QString text = out->toPlainText();
@@ -4088,14 +3984,11 @@ void TestMainWindow::bambuReadSavesDump()
 {
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":1})" "\n"));
-    const QJsonObject response{{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE01"_s},
-                               {u"blocks"_s, blocks("PETG", "PETG HF")}};
     const QByteArray collectionIndex = [this] {
         QFile in(QDir(m_dumpDir).filePath(u"index.json"_s));
         return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
     }();
-    m_device->feedReply(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    answerBambuRead(u"C0FFEE01"_s, blocks("PETG", "PETG HF"));
     // Own scans: own folder, collection untouched
     QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"C0FFEE01.json"_s)));
     QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"index.json"_s)));
@@ -4134,13 +4027,13 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     };
     const QByteArray before = fileBytes();
     connectLoopback();
-    feedFirmware14();
+    feedReader();
 
     // Same tag, key B not readable
     QJsonArray scan = stored;
     scan[3] = u"00000000000087878769000000000000"_s;
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, scan}});
+    answerBambuRead(u"0E8976BB"_s, scan);
     QVERIFY(logText().contains(u"Dump 0E8976BB is already stored"_s));
     QVERIFY(!logText().contains(u"Dump saved:"_s));
     QCOMPARE(fileBytes(), before);
@@ -4154,8 +4047,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
 
     // Different content: stored file kept
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s},
-                   {u"blocks"_s, blocks("PETG", "PETG HF")}});
+    answerBambuRead(u"0E8976BB"_s, blocks("PETG", "PETG HF"));
     QVERIFY(logText().contains(u"Warning: the tag differs from the stored dump 0E8976BB"_s));
     QCOMPARE(fileBytes(), before);
     QVERIFY(child<QLabel>(u"bambuDumpInfo"_s)->text().contains(u"PETG HF"_s));
@@ -4165,7 +4057,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     f.write("{\"uid\":");
     f.close();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    reply(sent(), {{u"status"_s, u"bambu"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"blocks"_s, scan}});
+    answerBambuRead(u"0E8976BB"_s, scan);
     QVERIFY(logText().contains(u"Dump saved:"_s));
     QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"0E8976BB.json"_s)));
     QCOMPARE(fileBytes(), QByteArray("{\"uid\":"));
@@ -4207,11 +4099,11 @@ void TestMainWindow::resetOpenSpoolCard()
     d.maxTemp = 220;
     for (const mfc::Write &w : mfc::planNdef(64, openspool::toNdefMessage(d), mfc::Protection::None,
                                              {}, &error)) {
-        tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, w.block},
+        tag.handle({{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, tag.uid}, {u"block"_s, w.block},
                     {u"data"_s, QString::fromLatin1(w.data.toHex())}, {u"key"_s, u"FFFFFFFFFFFF"_s}});
     }
     connectLoopback();
-    feedFirmware14();
+    feedReader();
 
     // Analysis only: nothing written
     auto *view = child<QPlainTextEdit>(u"analysisOutput"_s);
@@ -4259,7 +4151,7 @@ void TestMainWindow::resetOriginalNeedsCheckBox()
     makeBambuTag(tag, true);
     const QByteArray before = tag.memory;
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
 
     // Reset stays disabled without the check box
@@ -4282,7 +4174,7 @@ void TestMainWindow::resetRefusals()
     auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     auto *button = child<QPushButton>(u"resetTagButton"_s);
     connectLoopback();
-    feedFirmware14();
+    feedReader();
 
     // Original without key B: no dialog
     FakeClassic original(64);
@@ -4305,11 +4197,14 @@ void TestMainWindow::resetRefusals()
 
 void TestMainWindow::bambuErrorsPointToReset()
 {
+    writeHexDumps();
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"read_failed"_s},
-                   {u"message"_s, u"Bambu key not accepted at sector 0"_s}});
+    reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"type"_s, u"MIFARE_1K"_s}});
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                   {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
+    QVERIFY(logText().contains(u"Bambu key not accepted at sector 0"_s));
     QVERIFY(logText().contains(u"Hint: Diagnostics → Tag analysis → Analyse tag"_s));
 
     selectBambuVariant();
@@ -4323,9 +4218,9 @@ void TestMainWindow::bambuErrorsPointToReset()
     answerCheck(card);
     answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
     const QJsonObject clone = sent();
-    QCOMPARE(clone.value(u"cmd"_s).toString(), u"bambuwrite"_s);
-    reply(clone, {{u"status"_s, u"error"_s}, {u"code"_s, u"wrong_tag"_s},
-                  {u"message"_s, u"Target tag has no transport key"_s}});
+    QCOMPARE(clone.value(u"cmd"_s).toString(), u"mfcwrite"_s);
+    reply(clone, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                  {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
     QCOMPARE(logText().count(hint), 1);
 
     // No magic card: refused by the check
@@ -4352,6 +4247,15 @@ void TestMainWindow::bambuErrorsPointToReset()
                    {u"message"_s, u"No tag detected"_s}});
     QCOMPARE(logText().count(hint), 2);
 
+    // Tag gone after block 0: half written, hint
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
+    reply(sent(), {{u"status"_s, u"ok"_s}, {u"bytes"_s, 16}});
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
+                   {u"message"_s, u"No tag detected"_s}});
+    QCOMPARE(logText().count(hint), 3);
+
     // Tag gone before the check
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck([](const QJsonObject &c) {
@@ -4360,7 +4264,7 @@ void TestMainWindow::bambuErrorsPointToReset()
     });
     QVERIFY(logText().contains(u"Bambu Lab: tag check failed, nothing written: No tag on the "
                                "reader."_s));
-    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logText().count(hint), 3);
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -4409,10 +4313,7 @@ void TestMainWindow::bambuDumpInfoShowsColor()
     connectLoopback();
     auto *info = child<QLabel>(u"bambuDumpInfo"_s);
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":1})" "\n"));
-    QJsonObject response{{u"status"_s, u"bambu"_s}, {u"uid"_s, u"C0FFEE02"_s},
-                         {u"blocks"_s, blocks("PETG", "PETG HF", "12AB34FF")}};
-    m_device->feedReply(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    answerBambuRead(u"C0FFEE02"_s, blocks("PETG", "PETG HF", "12AB34FF"));
     QVERIFY(info->text().contains(u"<img src=\"data:image/png;base64,"_s));
     QVERIFY(info->text().contains(u"#12AB34FF"_s));
     // The rich text really draws the box
@@ -4430,10 +4331,7 @@ void TestMainWindow::bambuDumpInfoShowsColor()
 
     // Markup in tag text is shown, not interpreted
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"bamburead","id":2})" "\n"));
-    response[u"uid"_s] = u"C0FFEE03"_s;
-    response[u"blocks"_s] = blocks("PETG", "A<b>&", "12AB34FF");
-    m_device->feedReply(QJsonDocument(response).toJson(QJsonDocument::Compact) + '\n');
+    answerBambuRead(u"C0FFEE03"_s, blocks("PETG", "A<b>&", "12AB34FF"));
     QVERIFY(info->text().contains(u"A&lt;b&gt;&amp;"_s));
 }
 
@@ -4548,7 +4446,7 @@ void TestMainWindow::openSpoolFormFromDatabase()
 void TestMainWindow::openSpoolWriteBlankTag()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     FakeNtag tag = ntagFake("NTAG215", "00000000", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -4571,7 +4469,7 @@ void TestMainWindow::openSpoolWriteBlankTag()
     QCOMPARE(d.minTemp, 190);
     QCOMPARE(d.maxTemp, 240);
     QVERIFY(logText().contains(u"capability container"_s));
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215","bytes":140})" "\n");
     QVERIFY(logText().contains(u"OpenSpool data written (140 bytes"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
     QVERIFY(!m_window->connection()->isBusy());
@@ -4613,7 +4511,7 @@ void TestMainWindow::wiringLockedDuringTasks()
     auto *bus = child<QComboBox>(u"busCombo"_s);
     auto *ss = child<QComboBox>(u"pin_SDA / SS"_s);
     connectLoopback();
-    feedFirmware23(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"],"bus":"spi"}])");
+    feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])");
     for (const QJsonObject &line : sentLines())
         reply(line, {{u"status"_s, u"ok"_s}});
     QVERIFY(bus->isEnabled());
@@ -4653,7 +4551,7 @@ void TestMainWindow::wiringLockedDuringTasks()
 void TestMainWindow::openSpoolWriteWithSessionPassword()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
     box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
@@ -4666,14 +4564,14 @@ void TestMainWindow::openSpoolWriteWithSessionPassword()
     const QJsonObject w = sent();
     QCOMPARE(w.value(u"page").toInt(), 4);
     QVERIFY(!w.contains(u"pwd"_s));
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215","bytes":140})" "\n");
     const QJsonObject p = sent();
     QCOMPARE(p.value(u"cmd").toString(), u"ntagprotect"_s);
     QCOMPARE(p.value(u"newpwd").toString(), u"11223344"_s);
     QCOMPARE(p.value(u"pack").toString(), u"AABB"_s);
     QCOMPARE(p.value(u"auth0").toInt(), 2);
     QVERIFY(!p.contains(u"pwd"_s));
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215"})" "\n");
     QVERIFY(logText().contains(u"It is not saved: write down all 12 digits."_s));
     QVERIFY(m_window->passwordStore()->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
 }
@@ -4686,7 +4584,7 @@ void TestMainWindow::openSpoolWriteWithSavedPassword()
                [&added](bool ok, const QString &) { added = ok; });
     QTRY_VERIFY(added);
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Werkstatt"_s));
     child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
@@ -4696,10 +4594,10 @@ void TestMainWindow::openSpoolWriteWithSavedPassword()
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feedReply(ntagLine("NTAG216", "E1106D00", 255, QByteArray(888, '\0')));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG216","bytes":140})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG216","bytes":140})" "\n");
     const QJsonObject p = sent();
     QCOMPARE(p.value(u"newpwd").toString(), u"55667788"_s);
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG216"})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG216"})" "\n");
     QVERIFY(logText().contains(u"Tag protected with password \"Werkstatt\" (saved)"_s));
     QCOMPARE(store->passwordForUid(u"04AABBCCDDEEFF"_s), u"Werkstatt"_s);
 }
@@ -4713,7 +4611,7 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
     QTRY_VERIFY(added);
     store->setPasswordForUid(u"04AABBCCDDEEFF"_s, u"Regal"_s);
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm(); // Schutz "keiner": vorhandener Schutz wird entfernt
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
     tag.pwd = QByteArray::fromHex("11223344");
@@ -4726,11 +4624,11 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
     QCOMPARE(w.value(u"cmd").toString(), u"ntagwrite"_s);
     QCOMPARE(w.value(u"pwd").toString(), u"11223344"_s);
     QVERIFY(logText().contains(u"using password \"Regal\""_s));
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215","bytes":140})" "\n");
     const QJsonObject u = sent();
     QCOMPARE(u.value(u"cmd").toString(), u"ntagunprotect"_s);
     QCOMPARE(u.value(u"pwd").toString(), u"11223344"_s);
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215"})" "\n");
     QVERIFY(logText().contains(u"Password protection removed"_s));
     QVERIFY(store->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
 }
@@ -4738,7 +4636,7 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
 void TestMainWindow::openSpoolProtectedTagWithoutPassword()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
     tag.pwd = QByteArray::fromHex("11223344");
@@ -4754,7 +4652,7 @@ void TestMainWindow::openSpoolProtectedTagWithoutPassword()
 void TestMainWindow::openSpoolLockNeedsConfirmation()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     child<QRadioButton>(u"protectLock"_s)->setChecked(true);
     // Asked after the read-only check; no: nothing more
@@ -4773,11 +4671,11 @@ void TestMainWindow::openSpoolLockNeedsConfirmation()
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215","bytes":140})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215","bytes":140})" "\n");
     const QJsonObject l = sent();
     QCOMPARE(l.value(u"cmd").toString(), u"ntaglock"_s);
     QCOMPARE(l.value(u"uid").toString(), u"04AABBCCDDEEFF"_s);
-    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"NTAG215"})" "\n");
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215"})" "\n");
     QVERIFY(logText().contains(u"Tag locked permanently."_s));
 }
 
@@ -4785,7 +4683,7 @@ void TestMainWindow::openSpoolLockNeedsConfirmation()
 void TestMainWindow::openSpoolLockMagicNote()
 {
     connectLoopback();
-    feedFirmware14();
+    feedReader();
     fillOpenSpoolForm();
     child<QRadioButton>(u"protectLock"_s)->setChecked(true);
     QString question;
@@ -4817,7 +4715,7 @@ void TestMainWindow::openSpoolLockMagicNote()
 void TestMainWindow::openSpoolTooLargeForTag()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     // The check refuses, nothing is written
     FakeNtag small = ntagFake("NTAG213", "E1101200", 255, QByteArray(144, '\0'));
@@ -4839,9 +4737,9 @@ void TestMainWindow::openSpoolTooLargeForTag()
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Old firmware: no check, so no write
-    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3})" "\n");
+    feedOldFirmware();
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    QVERIFY(logText().contains(u"Writing needs reader firmware 12 or newer"_s));
+    QVERIFY(logText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Ungueltige Formulardaten: gar kein Kommando
@@ -4864,6 +4762,7 @@ void TestMainWindow::openSpoolReadFillsForm()
     QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
     data.resize(504, '\0');
     child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, data));
     QCOMPARE(child<QComboBox>(u"brandCombo"_s)->currentText(), u"Prusament"_s);
@@ -4880,6 +4779,7 @@ void TestMainWindow::openSpoolReadRejectsOtherContent()
 {
     connectLoopback();
     child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
     m_device->takeWritten();
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, QByteArray::fromHex("0300FE") + QByteArray(501, '\0')));
     QVERIFY(logText().contains(u"No NDEF data on the tag"_s));
@@ -4887,6 +4787,7 @@ void TestMainWindow::openSpoolReadRejectsOtherContent()
     QByteArray text = ndef::wrapTlv(ndef::encodeMessage({{0x01, "T"_ba, "\x02" "enHallo"_ba}}));
     text.resize(504, '\0');
     child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
     m_device->takeWritten();
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, text));
     QVERIFY(logText().contains(u"not an OpenSpool tag"_s));
@@ -4896,7 +4797,7 @@ void TestMainWindow::openSpoolReadRejectsOtherContent()
 void TestMainWindow::removeProtectionFromUnprotectedTag()
 {
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"removeProtection"_s)->click();
     answerCheck(tag);
@@ -4935,39 +4836,23 @@ void TestMainWindow::oldFirmwareWarning()
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
     QVERIFY(logText().contains(older(1)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":2})" "\n");
-    QVERIFY(logText().contains(older(2)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":11,"proto":3})" "\n");
-    QVERIFY(logText().contains(older(3)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":12,"proto":4})" "\n");
-    QVERIFY(logText().contains(older(4)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":14,"proto":5})" "\n");
-    QVERIFY(logText().contains(older(5)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":17,"proto":6})" "\n");
-    QVERIFY(logText().contains(older(6)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":19,"proto":7})" "\n");
-    QVERIFY(logText().contains(older(7)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":20,"proto":8})" "\n");
-    QVERIFY(logText().contains(older(8)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":22,"proto":9})" "\n");
-    QVERIFY(logText().contains(older(9)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":23,"proto":10})" "\n");
-    QVERIFY(logText().contains(older(10)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":25,"proto":11})" "\n");
-    QVERIFY(logText().contains(older(11)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":26,"proto":12})" "\n");
-    QVERIFY(logText().contains(older(12)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":27,"proto":13})" "\n");
-    QVERIFY(logText().contains(older(13)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":28,"proto":14})" "\n");
-    QVERIFY(logText().contains(older(14)));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":29,"proto":15})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 14);
+    for (int protocol = 2; protocol < SP_PROTOCOL_VERSION; ++protocol) {
+        m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":10,"proto":)"
+                       + QByteArray::number(protocol) + "}\n");
+        QVERIFY(logText().contains(older(protocol)));
+    }
+    const qsizetype warnings = SP_PROTOCOL_VERSION - 1;
+    QCOMPARE(logText().count(u"older than this program"_s), warnings);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":32,"proto":)"
+                   + QByteArray::number(SP_PROTOCOL_VERSION) + "}\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":40,"proto":)"
+                   + QByteArray::number(SP_PROTOCOL_VERSION + 1) + "}\n");
+    QCOMPARE(logText().count(u"older than this program"_s), warnings);
     // Same check via the automatic ping
     m_window->connection()->scheduleGreeting(0);
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feedReply(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
-    QCOMPARE(logText().count(u"older than this program"_s), 15);
+    QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
     QCOMPARE(logText().count(u"Reader ready (OmniSpool-ESP8266, firmware v9)."_s), 2);
 }
 
@@ -4984,21 +4869,21 @@ void TestMainWindow::actionsBeforeIdentification()
     QCOMPARE(analysis->toPlainText().count(u"has not identified itself yet"_s), 2);
     child<QPushButton>(u"spoolmanReadUid"_s)->click();
     QVERIFY(logText().contains(u"has not identified itself yet"_s));
-    QVERIFY(!logText().contains(u"firmware 12"_s));
-    QVERIFY(!tools->toPlainText().contains(u"firmware 12"_s));
-    QVERIFY(!analysis->toPlainText().contains(u"firmware 12"_s));
+    QVERIFY(!logText().contains(u"needs version"_s));
+    QVERIFY(!tools->toPlainText().contains(u"needs version"_s));
+    QVERIFY(!analysis->toPlainText().contains(u"needs version"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Old firmware: the firmware messages
-    m_device->feed(R"({"status":"ready","device":"D","fw":11,"proto":3})" "\n");
+    feedOldFirmware();
     child<QPushButton>(u"resetTagButton"_s)->click();
-    QVERIFY(tools->toPlainText().contains(u"needs reader firmware 12 or newer"_s));
+    QVERIFY(tools->toPlainText().contains(u"OmniSpool needs version 32 or newer"_s));
     child<QPushButton>(u"spoolmanReadUid"_s)->click();
-    QVERIFY(logText().contains(u"This needs reader firmware 12 or newer."_s));
+    QVERIFY(logText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Current firmware: the reset starts with "select"
-    feedFirmware17();
+    feedReader();
     child<QPushButton>(u"resetTagButton"_s)->click();
     QCOMPARE(sent().value(u"cmd"_s).toString(), u"select"_s);
 }
@@ -5013,7 +4898,7 @@ void TestMainWindow::progressInStatusBar()
     QCOMPARE(status->percent(), -1);
     const int idleHeight = status->sizeHint().height();
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"D","fw":12,"proto":4,)"
+    m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
                    R"("cmds":["ping","subscribe","scan","select","mfcread"],"events":["progress"]})" "\n");
     QCOMPARE(m_device->takeWritten(),
              QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":1})" "\n"));
@@ -5046,7 +4931,7 @@ void TestMainWindow::progressInStatusBar()
     QCOMPARE(status->percent(), 20);
     // Same height with the bar shown
     QCOMPARE(status->sizeHint().height(), idleHeight);
-    m_device->feed(R"({"status":"scan","cmd":"scan","id":)" + id
+    m_device->feed(R"({"status":"ok","cmd":"scan","id":)" + id
                    + R"(,"uid":"AA","type":"MIFARE_1K","sectors":[]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
     QTRY_COMPARE(status->text(), u"Ready"_s);
@@ -5165,7 +5050,7 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
     QVERIFY(status);
     connectLoopback();
-    feedFirmware12();
+    feedReader();
     fillOpenSpoolForm();
     FakeClassic card(64);
     child<QPushButton>(u"openSpoolWrite"_s)->click();

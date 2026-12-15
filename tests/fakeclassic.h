@@ -39,6 +39,10 @@ public:
         const QByteArray key = QByteArray::fromHex(cmd.value(QStringLiteral("key")).toString().toLatin1());
         const bool useB = cmd.value(QStringLiteral("keyb")).toBool();
         QJsonObject reply{{QStringLiteral("id"), cmd.value(QStringLiteral("id"))}};
+        // Commands that write need the uid
+        if (!cmd.contains(QStringLiteral("uid"))
+            && (name == QStringLiteral("mfcwrite") || name == QStringLiteral("scan")))
+            return error(reply, "missing_argument", -1);
         if (cmd.contains(QStringLiteral("uid")) && cmd.value(QStringLiteral("uid")).toString() != uid)
             return error(reply, "tag_mismatch", -1);
         if (sectorsLeft == 0)
@@ -129,12 +133,12 @@ public:
             ++writes;
             const QByteArray data = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
             const int count = int(data.size() / 16);
-            // Protocol 6: block 0 alone, valid BCC
+            // Block 0 alone, valid BCC
             if (first == 0) {
                 if (!cmd.value(QStringLiteral("block0")).toBool() || count != 1
                     || (data[0] ^ data[1] ^ data[2] ^ data[3]) != data[4])
                     return error(reply, "invalid_argument", 0);
-                // Protocol 9: SAK and ATQA of MIFARE Classic
+                // SAK and ATQA of MIFARE Classic
                 if ((quint8(data[5]) & 0x08) == 0 || (quint8(data[6]) & 0xC0) != 0)
                     return error(reply, "invalid_argument", 0);
                 if (!auth(0, key, useB))
@@ -211,7 +215,7 @@ public:
     int scanAuths = 0; // authentications of all scans
 
 private:
-    // Protocol 8: given key, then a small dictionary
+    // Given key, then a small dictionary
     QJsonObject scan(QJsonObject reply, const QJsonObject &cmd)
     {
         const QJsonValue keysValue = cmd.value(QStringLiteral("keys"));
@@ -251,7 +255,7 @@ private:
             }
             sectors.append(entry);
         }
-        reply.insert(QStringLiteral("status"), QStringLiteral("scan"));
+        reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
         reply.insert(QStringLiteral("uid"), uid);
         reply.insert(QStringLiteral("type"), blocks() == 64 ? QStringLiteral("MIFARE_1K")
                                                             : QStringLiteral("MIFARE_4K"));

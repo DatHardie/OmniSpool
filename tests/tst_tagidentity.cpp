@@ -79,9 +79,9 @@ void TestTagIdentity::init()
     m_conn = new ReaderConnection;
     m_device = new LoopbackDevice(m_conn);
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","device":"D","fw":12,"proto":4,)"
-                   R"("cmds":["ping","select","raw","field"],"maxline":8192,)"
-                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["bits","nocrc"]}]})" "\n");
+    m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
+                   R"("cmds":["ping","select","raw","field"],"maxline":8192,"maxdata":8192,)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}]})" "\n");
 }
 
 void TestTagIdentity::cleanup()
