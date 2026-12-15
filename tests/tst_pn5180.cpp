@@ -1,5 +1,6 @@
 // PN5180 driver against the instruction model
 #include "fakepn5180.h"
+#include "readerchecks.h"
 
 #include <QTest>
 
@@ -388,6 +389,96 @@ private slots:
         QVERIFY(m_pn->mfcAuth(0, ffKey(), false, t));
         const uint8_t halfWrite[2] = {0xA0, 0x00};
         QCOMPARE(int(m_pn->ack(halfWrite, 2)), answer);
+    }
+
+    void everyDriver_data()
+    {
+        QTest::addColumn<int>("check");
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "slow tag",
+                                     "odd answers"};
+        for (int i = 0; i < 5; i++)
+            QTest::newRow(names[i]) << i;
+    }
+    void everyDriver()
+    {
+        QFETCH(int, check);
+        if (check == 0)
+            checks::classicKeys(*m_pn, m_bus.chip);
+        else if (check == 1)
+            checks::classicSevenByteUid(*m_pn, m_bus.chip);
+        else if (check == 2)
+            checks::wakeupInSession(*m_pn, m_bus.chip);
+        else if (check == 3)
+            checks::slowTag(*m_pn, m_bus.chip);
+        else
+            checks::oddAnswers(*m_pn, m_bus.chip);
+    }
+
+    // Long answer, started just in time
+    void timerStopsWithTheAnswer()
+    {
+        auto tag = ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        tag->replyMs = 24;
+        m_bus.chip.airMs = 3;
+        uint8_t out[16];
+        QVERIFY(m_pn->read16(0, out));
+    }
+
+    void muteTagEndsWithTheTimer()
+    {
+        QVERIFY(m_pn->begin());
+        const uint8_t cmd[2] = {0x30, 0x00};
+        for (int ms : {1, 25, 100, 600}) {
+            uint8_t rx[18], n = sizeof(rx), bits = 0;
+            const uint32_t start = m_bus.now;
+            QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, uint16_t(ms)), OSR_TIMEOUT);
+            QVERIFY(m_bus.now - start >= uint32_t(ms) && m_bus.now - start <= uint32_t(ms + 2));
+        }
+    }
+
+    void errorFlags_data()
+    {
+        QTest::addColumn<int>("bit");
+        QTest::newRow("data integrity") << 16;
+        QTest::newRow("protocol") << 17;
+    }
+    void errorFlags()
+    {
+        QFETCH(int, bit);
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_bus.chip.nextStatus = 1u << bit;
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[18], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        uint8_t out[16];
+        QVERIFY(m_pn->read16(0, out));
+        QCOMPARE(m_bus.chip.reg(0x00) & 7, 0u); // back to Idle after a frame
+    }
+
+    void sendsOnlyInWaitTransmit()
+    {
+        ntag215();
+        QVERIFY(m_pn->begin());
+        m_bus.chip.stuckState = true;
+        OsrTag t{};
+        QVERIFY(!m_pn->wakeup(t));
+        QCOMPARE(m_bus.chip.earlySends, 0);
+    }
+
+    void authenticationNeedsCrypto()
+    {
+        mfc();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_bus.chip.authLies = true;
+        QVERIFY(!m_pn->mfcAuth(4, ffKey(), false, t));
     }
 
     void noAnswerIsNoAck()

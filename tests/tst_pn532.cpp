@@ -1,9 +1,28 @@
 // PN532 driver against the host link model
 #include "fakepn532.h"
+#include "readerchecks.h"
 
 #include <QTest>
 
 using fake::Bytes;
+
+// Notes the bit count of the last byte
+class BitTag : public fake::Ntag
+{
+public:
+    explicit BitTag(std::vector<uint8_t> *seen)
+        : Ntag({0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11), m_seen(seen)
+    {
+    }
+    fake::Reply handle(const Bytes &frame, uint8_t txBits, bool crypto) override
+    {
+        m_seen->push_back(txBits);
+        return Ntag::handle(frame, txBits, crypto);
+    }
+
+private:
+    std::vector<uint8_t> *m_seen;
+};
 
 class TestPn532 : public QObject
 {
@@ -320,7 +339,85 @@ private slots:
         const uint32_t before = m_bus.now;
         QVERIFY(!m_pn->mfcAuth(4, ffKey(), false, t));
         QVERIFY(m_bus.now - before >= OSR_FRAME_MS); // waited, then gave up
+        QCOMPARE(m_bus.chip.aborts, 1);
         QVERIFY(!m_bus.chip.ready()); // abort cleared the output
+    }
+
+    void everyDriver_data()
+    {
+        QTest::addColumn<int>("check");
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "slow tag"};
+        for (int i = 0; i < 4; i++)
+            QTest::newRow(names[i]) << i;
+    }
+    void everyDriver()
+    {
+        QFETCH(int, check);
+        if (check == 0)
+            checks::classicKeys(*m_pn, m_bus.chip);
+        else if (check == 1)
+            checks::classicSevenByteUid(*m_pn, m_bus.chip);
+        else if (check == 2)
+            checks::wakeupInSession(*m_pn, m_bus.chip);
+        else
+            checks::slowTag(*m_pn, m_bus.chip);
+    }
+
+    void beginConfiguration()
+    {
+        QVERIFY(m_pn->begin());
+        QCOMPARE(int(m_bus.chip.parameters), 0x24); // no automatic RATS
+        QVERIFY(!m_bus.chip.endlessList);
+        QCOMPARE(m_bus.chip.retryCode, 9); // 25.6 ms
+    }
+
+    // The chip rounds up its timeout
+    void muteTagIsATimeout()
+    {
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        for (int ms = 1; ms <= 1600; ms = ms < 100 ? ms + 7 : ms + 13) {
+            QVERIFY(m_pn->wakeup(t));
+            const uint8_t cmd[2] = {0x3F, 0x00}; // unknown command: no answer
+            uint8_t rx[18], n = sizeof(rx), bits = 0;
+            const uint32_t start = m_bus.now;
+            const OsrStatus st = m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, uint16_t(ms));
+            QVERIFY2(st == OSR_TIMEOUT, qPrintable(QString::number(ms)));
+            QVERIFY(m_bus.now - start >= uint32_t(ms));
+        }
+        QCOMPARE(m_bus.chip.aborts, 0);
+    }
+
+    // Address NACK after an exchange (UM0701-02)
+    void addressNackIsRepeated()
+    {
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        m_bus.nackWrites = 2;
+        QVERIFY(m_pn->wakeup(t));
+        uint8_t out[16];
+        m_bus.nackWrites = 2;
+        QVERIFY(m_pn->read16(4, out));
+    }
+
+    void shortFrameBits()
+    {
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_bus.chip.m_regs[0x633D] = 0;
+        std::vector<uint8_t> seen;
+        auto tag = std::make_shared<BitTag>(&seen);
+        m_bus.chip.setTag(tag);
+        QVERIFY(m_pn->wakeup(t));
+        const uint8_t cmd = 0x40;
+        uint8_t rx[4], n = sizeof(rx), bits = 0;
+        m_pn->transceive(&cmd, 1, 7, false, rx, &n, &bits, OSR_FRAME_MS);
+        QVERIFY(!seen.empty());
+        QCOMPARE(int(seen.back()), 7);
     }
 
     void slowResponse()

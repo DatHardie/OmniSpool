@@ -229,8 +229,11 @@ first tries the key given for that sector, as key A and then as key B, and
 only then the built-in list. `keys` holds 12 hex characters per sector, in
 order from sector 0 (sector 0 is not scanned), for 1 to 16 sectors; the
 app sends the keys A it derives from the UID for Bambu Lab tags. Any other
-value is refused with `invalid_argument` before the tag is touched. In
-replies of `bambukdf` (up to protocol 6), `keys` is a list of 16 keys.
+value is refused with `invalid_argument` before the tag is touched.
+`"read":false` next to a key: the key fits, but the access bits deny
+reading with it (from firmware 31, before the key was missing). If the tag
+leaves or another one answers, `scan` ends with `tag_lost` (from firmware
+31). In replies of `bambukdf` (up to protocol 6), `keys` is a list of 16 keys.
 
 `bambukdf` takes a UID of 2 to 16 bytes (4 to 32 hex digits) and answers
 `invalid_argument` otherwise. Before firmware 16 a UID longer than 16 bytes
@@ -407,7 +410,11 @@ another type); `anytype` must be `true` or `false`, else
 
 `data` has 32 hex digits per block. Sector trailers come back as the tag
 sends them: key A always and key B when not readable are `00`. Errors:
-`wrong_tag`, `auth_failed` and `read_failed` with `block`.
+`wrong_tag`, `auth_failed` and `read_failed` with `block`. After a failed
+step the reader selects the tag again; from firmware 31 it compares the UID
+and answers `tag_lost` with `block` if no or another tag answers (also in
+`mfcwrite` and `mfcwprobe`; before, `auth_failed`, or the command went on
+with the other tag).
 
 ### mfcwrite
 

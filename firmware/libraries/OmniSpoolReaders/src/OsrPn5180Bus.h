@@ -11,6 +11,7 @@ public:
   void setPins(uint8_t ss, int8_t busy, int8_t rst) { ss_ = ss; busy_ = busy; rst_ = rst; }
 
   // RESET_N low >= 10 us, boot 2.5 ms typ (Tables 129, 141)
+  // ESP32: delay(n) may end 1 ms early
   bool begin() override {
     pinMode(ss_, OUTPUT);
     digitalWrite(ss_, HIGH);
@@ -20,7 +21,7 @@ public:
     digitalWrite(rst_, LOW);
     delayMicroseconds(20);
     digitalWrite(rst_, HIGH);
-    delay(3);
+    delay(4);
     return true;
   }
   // BUSY low, frame, BUSY high, NSS high (section 11.4.1)

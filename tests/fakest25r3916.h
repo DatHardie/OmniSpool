@@ -40,6 +40,9 @@ public:
     int badParityIn = 0;        // n-th answer: wrong parity bit
     int truncateIn = 0;         // n-th answer: last byte missing
     int answerDelayMs = 0;      // tag thinks before it answers
+    int stallMs = 0;            // the answer stops half way
+    bool colEarly = false;      // I_col before the FIFO is complete
+    int overflowIn = 0;         // n-th answer: FIFO overflow
     uint8_t ackFlags = 0x60;    // I_par, I_err2 with a 4-bit answer
     bool collisionInParity = false; // c_pb with the next collision
     bool lineUsed = false;      // the host waits on the IRQ line
@@ -559,13 +562,16 @@ private:
         const Bytes data = r.bytes;
         const uint8_t lastBits = r.lastBits;
         const size_t early = full >= 2 ? full / 2 : 0;
-        after(txMs + 1 + answerDelayMs, Frame_, [this, data, early] {
-            m_irq[0] |= 0x20; // I_rxs
+        const bool over = due(overflowIn);
+        const uint8_t colNow = colEarly ? uint8_t(main & 0x04) : uint8_t(0);
+        after(txMs + 1 + answerDelayMs, Frame_, [this, data, early, colNow] {
+            m_irq[0] |= uint8_t(0x20 | colNow); // I_rxs
             m_waitRx = false;
             m_fifo.assign(data.begin(), data.begin() + early);
         });
-        after(txMs + 2 + answerDelayMs, Frame_, [this, data, lastBits, error, main] {
+        after(txMs + 2 + answerDelayMs + stallMs, Frame_, [this, data, lastBits, error, main, over] {
             m_fifo = data;
+            m_overflow = over;
             m_lastBits = lastBits;
             m_busy = false;
             m_irq[2] |= error;
@@ -641,9 +647,16 @@ public:
             badAccess++;
     }
     uint32_t ms() override { return now; }
-    void sleep(uint16_t ms) override { now += ms ? ms : 1; }
+    // FreeRTOS: the first tick is shorter
+    void sleep(uint16_t ms) override
+    {
+        const bool early = shortSleeps && m_active && (m_toggle = !m_toggle);
+        now += !ms ? 1 : ms - (early ? 1 : 0);
+        m_active = false;
+    }
 
     St25r3916 chip;
+    bool shortSleeps = false;
     uint32_t now = 0;
     bool onI2c = false;
     bool lineWired = false; // IRQ pin given to the driver
@@ -653,8 +666,11 @@ public:
     int badAccess = 0;      // bus use outside Table 11
 
 private:
+    bool m_active = false; // bus used since the last sleep
+    bool m_toggle = false;
     void sync()
     {
+        m_active = true;
         chip.lineUsed = lineWired;
         chip.tick(now);
     }

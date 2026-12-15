@@ -1,5 +1,6 @@
 // CLRC663 driver against the register model
 #include "fakeclrc663.h"
+#include "readerchecks.h"
 
 #include <QTest>
 
@@ -394,6 +395,127 @@ private slots:
         QVERIFY(m_rc->mfcAuth(0, ffKey(), false, t));
         const uint8_t halfWrite[2] = {0xA0, 0x00};
         QCOMPARE(int(m_rc->ack(halfWrite, 2)), answer);
+    }
+
+    void everyDriver_data()
+    {
+        QTest::addColumn<int>("check");
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "slow tag",
+                                     "odd answers"};
+        for (int i = 0; i < 5; i++)
+            QTest::newRow(names[i]) << i;
+    }
+    void everyDriver()
+    {
+        QFETCH(int, check);
+        if (check == 0)
+            checks::classicKeys(*m_rc, m_bus.chip);
+        else if (check == 1)
+            checks::classicSevenByteUid(*m_rc, m_bus.chip);
+        else if (check == 2)
+            checks::wakeupInSession(*m_rc, m_bus.chip);
+        else if (check == 3)
+            checks::slowTag(*m_rc, m_bus.chip);
+        else
+            checks::oddAnswers(*m_rc, m_bus.chip);
+    }
+
+    // Table 278, field on
+    void antennaConfiguration()
+    {
+        QVERIFY(m_rc->begin());
+        const Bytes expected{0x8E, 0x12, 0x39, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
+                             0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x5C, 0x12, 0x0A};
+        for (int i = 0; i < 18; i++)
+            QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
+    }
+
+    // The chip's timer ends the wait
+    void muteTagEndsWithTheTimer()
+    {
+        QVERIFY(m_rc->begin());
+        const uint8_t cmd[2] = {0x30, 0x00};
+        for (int ms : {1, 25, 100, 600}) {
+            uint8_t rx[18], n = sizeof(rx), bits = 0;
+            const uint32_t start = m_bus.now;
+            QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &bits, uint16_t(ms)), OSR_TIMEOUT);
+            QVERIFY(m_bus.now - start >= uint32_t(ms));
+            QVERIFY2(m_bus.now - start <= uint32_t(ms + 2), qPrintable(QString::number(m_bus.now - start)));
+        }
+    }
+
+    // ErrIRQ before RxIRQ (data sheet 8.1)
+    void errorBeforeEndOfFrame()
+    {
+        m_bus.chip.errFirst = true;
+        m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x00, 0x22, 0x33}, 0x0004, 0x08));
+        m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x08, 0x22, 0x33}, 0x0004, 0x08));
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QCOMPARE(Bytes(t.uid, t.uid + 4), (Bytes{0x11, 0x08, 0x22, 0x33}));
+        // Any other error stays one
+        ntag215();
+        QVERIFY(m_rc->wakeup(t));
+        m_bus.chip.nextError = 0x01;
+        uint8_t rx[18], n = sizeof(rx), bits = 0;
+        const uint8_t cmd[2] = {0x30, 0x00};
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+    }
+
+    void errorRegister_data()
+    {
+        QTest::addColumn<int>("bits");
+        QTest::newRow("IntegErr") << 0x01;
+        QTest::newRow("ProtErr") << 0x02;
+        QTest::newRow("NoDataErr") << 0x08;
+        QTest::newRow("FIFOOvl") << 0x20;
+        QTest::newRow("FIFOWrErr") << 0x40;
+    }
+    void errorRegister()
+    {
+        QFETCH(int, bits);
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        m_bus.chip.nextError = uint8_t(bits);
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[18], n = sizeof(rx), rxBits = 0;
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &rxBits, OSR_FRAME_MS), OSR_ERROR);
+        uint8_t out[16];
+        QVERIFY(m_rc->read16(0, out));
+        if (bits != 0x02)
+            return;
+        mfc();
+        QVERIFY(m_rc->wakeup(t));
+        m_bus.chip.nextError = uint8_t(bits);
+        QVERIFY(!m_rc->mfcAuth(4, ffKey(), false, t));
+    }
+
+    void collisionWithoutPosition()
+    {
+        m_bus.chip.noCollPos = true;
+        m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{0x10, 0x00, 0x22, 0x33}, 0x0004, 0x08));
+        m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x00, 0x22, 0x33}, 0x0004, 0x08));
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(!m_rc->wakeup(t));
+    }
+
+    // The FIFO holds an answer too long
+    void leftoversAreFlushed()
+    {
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[4], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        uint8_t out[16];
+        QVERIFY(m_rc->read16(0, out));
+        QCOMPARE(out[0], uint8_t(0x04));
     }
 
     void noAnswerIsNoAck()

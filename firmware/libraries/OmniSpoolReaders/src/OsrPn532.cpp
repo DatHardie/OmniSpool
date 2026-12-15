@@ -58,7 +58,11 @@ int OsrPn532::cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respM
   }
   f[6 + len] = (uint8_t)(0x100 - sum);
   f[7 + len] = 0x00;
-  if (!bus_->write(f, (uint8_t)(len + 8))) return -1;
+  // I2C address NACK: busy (UM0701-02 p. 42)
+  for (uint8_t tries = 0; !bus_->write(f, (uint8_t)(len + 8)); tries++) {
+    if (!ver_ || tries == 4) return -1;
+    bus_->sleep(1);
+  }
 
   uint8_t a[sizeof(Ack)];
   if (!waitReady(AckMs)) return -1;
@@ -258,8 +262,11 @@ OsrStatus OsrPn532::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits,
   };
   if (!writeRegs(set, 3)) return OSR_ERROR;
   setTimeout(timeoutMs);
+  // The chip rounds up, the host waits longer
+  const uint16_t chipMs = (uint16_t)((1UL << (timeoutCode_ ? timeoutCode_ - 1 : 0)) / 10 + 1);
   uint8_t r[FRAME_MAX];
-  const int got = cmd(c, n, r, sizeof(r), (uint16_t)(timeoutMs + AckMs));
+  const int got = cmd(c, n, r, sizeof(r),
+                      (uint16_t)((chipMs > timeoutMs ? chipMs : timeoutMs) + AckMs));
   uint8_t control = 0;
   const bool bitsOk = got >= 1 && readReg(RegControl, &control);
   const uint8_t restore[9] = {

@@ -198,6 +198,18 @@ public:
 
     void push(const Bytes &packet) { m_queue.push_back(packet); }
 
+    // Restart by itself: A0h assert, A3h watchdog
+    void selfReset(uint8_t reason)
+    {
+        m_queue.clear();
+        m_pos = 0;
+        setState(Idle);
+        m_init = false;
+        m_propAct = false;
+        m_map.clear();
+        m_queue.push_back({0x60, 0x00, 0x09, reason, 0x00, 0x20, 0x04, 0x04, modelId, 0x12, 0x50, fwMinor});
+    }
+
     State state = Boot;
     std::vector<Bytes> sent;
     // Settings of a test

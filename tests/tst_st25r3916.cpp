@@ -67,6 +67,81 @@ private:
     }
 
 private slots:
+    // FreeRTOS: sleep(n) may end early
+    void shortSleeps_data()
+    {
+        QTest::addColumn<bool>("line");
+        QTest::newRow("no IRQ line") << false;
+        QTest::newRow("IRQ line") << true;
+    }
+    void shortSleeps()
+    {
+        QFETCH(bool, line);
+        lineMode(line);
+        m_bus.shortSleeps = true;
+        auto tag = ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        uint8_t out[16];
+        for (int i = 0; i < 20; i++) {
+            m_rc->halt();
+            QVERIFY(m_rc->wakeup(t));
+            QVERIFY(m_rc->read16(0, out));
+        }
+        mfc();
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_rc->mfcAuth(4, ffKey(), false, t));
+        QVERIFY(m_rc->read16(4, out));
+        m_bus.shortSleeps = false;
+    }
+
+    // Answer with a gap, no I_rxe
+    void answerWithGap_data() { shortSleeps_data(); }
+    void answerWithGap()
+    {
+        QFETCH(bool, line);
+        lineMode(line);
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        chip().noRxe = !line;
+        chip().stallMs = 1;
+        uint8_t out[16];
+        QVERIFY(m_rc->read16(0, out));
+        QCOMPARE(out[0], uint8_t(0x04));
+    }
+
+    // I_col before the FIFO is complete
+    void earlyCollision_data() { shortSleeps_data(); }
+    void earlyCollision()
+    {
+        QFETCH(bool, line);
+        lineMode(line);
+        chip().colEarly = true;
+        chip().addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x22, 0x00, 0x33}, 0x0004, 0x08));
+        chip().addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x22, 0x08, 0x33}, 0x0004, 0x08));
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QCOMPARE(Bytes(t.uid, t.uid + 4), (Bytes{0x11, 0x22, 0x08, 0x33}));
+    }
+
+    void fifoOverflowIsAnError_data() { shortSleeps_data(); }
+    void fifoOverflowIsAnError()
+    {
+        QFETCH(bool, line);
+        lineMode(line);
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        chip().overflowIn = 1;
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[18], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+    }
+
     void init()
     {
         m_bus = fake::St25rBus();

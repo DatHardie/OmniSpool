@@ -34,6 +34,25 @@ covered by automated tests against a simulated reader or server only.
   write commands and continued, Bambu clone, `tst_hardware` 8 passed, 3
   skipped (no NTAG). **Not tested** on hardware: permanent lock, NTAG, a
   foreign MAD key, the UID check on Gen 1a, UFUID and Gen 4 tags.
+- **Review of firmware and reader drivers** (firmware 31, 2026-12-15):
+  `scan` no longer loses the first try as key A after every sector (with
+  different keys A and B it missed sectors), knows the 5 sectors of a
+  MIFARE Mini and reports a lost tag; a tag swapped during `mfcread`,
+  `mfcwrite` or `scan` ends the command (`tag_lost`) instead of being
+  written. Uno, Nano, Mega, Nano Every and Due no longer pause between
+  reads of their small receive buffers. STM32 boards with shared pins give
+  them back to SPI. ST25R3916: send time by the clock, collisions with the
+  IRQ line; CLRC663: collisions with an early error interrupt; PN532:
+  timeouts above 100 ms, repeated address; PN7160: restart of the chip.
+  The chip models now have timers, answer times and several tags; of 116
+  faults built into the drivers the tests miss 4, which change nothing.
+  Emulators with an RC522 model: the `scan` and swap cases (rp2040js);
+  Uno image at 115200 baud (avr8js 0.21.1), six commands at 21 start times
+  each: firmware 30 answered none of the writes of 181 and 296 characters,
+  firmware 31 all. One NodeMCU v3 with RC522 and one Gen 2/CUID tag
+  (2026-12-15): `scan` reports key A for 15 sectors instead of 1,
+  OpenSpool, password, Bambu clone, `tst_hardware` 8 passed, 3 skipped (no
+  NTAG). **Not tested** on hardware: all other reader chips and boards.
 - **Review of flashing, connection and data tools** (2026-12-15): UF2 and
   DFU boards no longer reset or reopen another device on the selected port,
   nor use the boot loader drive of another board; the flash question is

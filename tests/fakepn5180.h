@@ -63,6 +63,16 @@ public:
                 return error();
             if (f[1] == 0x26)
                 forbidden++; // starts an LPCD calibration
+            if (f[1] == 0x02) { // IRQ_STATUS: events up to now
+                if (m_rxAt >= 0 && now >= m_rxAt) {
+                    m_regs[0x02] |= 1; // RX_IRQ
+                    m_rxAt = -1;
+                }
+                if (m_timerAt >= 0 && now >= m_timerAt) {
+                    m_regs[0x02] |= 1u << 12; // TIMER1_IRQ
+                    m_timerAt = -1;
+                }
+            }
             return put32(reg(f[1]));
         case 0x07: {
             if (f.size() != 3)
@@ -125,6 +135,21 @@ public:
     int txConfig = -1, rxConfig = -1;
     uint8_t fwMajor = 0x04, fwMinor = 0x01;
     bool corruptNext = false;
+    uint32_t nextStatus = 0;  // RX_STATUS bits with the next reply
+    bool authLies = false;    // status 0 without MFC_CRYPTO_ON
+    bool stuckState = false;  // transceive state stays Idle
+    int earlySends = 0;       // SEND_DATA outside WaitTransmit
+    int airMs = 0;            // length of an answer
+    uint32_t now = 0;
+
+    // TIMER1 in ms (Table 89); -1: never
+    double timerMs() const
+    {
+        const uint32_t c = reg(0x0F);
+        if (!(c & 0x01) || !(c & (1u << 11))) // enabled, start after TX
+            return -1;
+        return reg(0x0C) / 424.0;
+    }
 
 private:
     uint8_t eeprom(int a) const
@@ -155,7 +180,9 @@ private:
             const uint32_t cmd = v & 7;
             uint32_t rf = reg(0x1D) & ~(7u << 24);
             // Transceive: WaitTransmit only as initiator (Fig. 37)
-            if (cmd == 3)
+            if (cmd != 3)
+                m_rxAt = m_timerAt = -1;
+            if (cmd == 3 && !stuckState)
                 rf |= (reg(0x04) & 1 ? 1u : 3u) << 24;
             m_regs[0x1D] = rf;
         }
@@ -184,8 +211,12 @@ private:
 
     void sendData(const Bytes &f)
     {
-        if (f.size() < 3 || f[1] > 7 || (reg(0x00) & 7) != 3 || ((reg(0x1D) >> 24) & 7) != 1)
+        if (f.size() < 3 || f[1] > 7 || (reg(0x00) & 7) != 3 || ((reg(0x1D) >> 24) & 7) != 1) {
+            earlySends++;
             return error();
+        }
+        const double timer = timerMs();
+        int replyMs = 0;
         Bytes frame(f.begin() + 2, f.end());
         const uint8_t txBits = f[1];
         m_rx.clear();
@@ -195,16 +226,18 @@ private:
         std::vector<Frame> replies;
         if (field() && m_loaded) {
             for (auto &t : m_tags) {
-                if (Reply r = t->handle(frame, txBits, crypto()))
+                const Reply r = t->handle(frame, txBits, crypto());
+                if (r && (timer < 0 || t->replyMs < timer)) {
                     replies.push_back(*r);
+                    replyMs = t->replyMs;
+                }
             }
         }
         // EMD suppression drops short frames (11.8.9.4)
         if ((reg(0x28) & 1) && !replies.empty() && replies.front().lastBits)
             replies.clear();
         if (replies.empty()) {
-            if (reg(0x0F) & 1) // TIMER1 enabled
-                m_regs[0x02] |= 1u << 12;
+            m_timerAt = timer < 0 ? -1 : now + timer;
             return;
         }
         Frame r = replies.front();
@@ -234,7 +267,11 @@ private:
         }
         m_rx = r.bytes;
         m_regs[0x13] = status | uint32_t(r.lastBits & 7) << 13 | uint32_t(r.bytes.size());
-        m_regs[0x02] |= 1; // RX_IRQ
+        m_regs[0x13] |= nextStatus;
+        nextStatus = 0;
+        m_rxAt = now + replyMs + airMs;
+        // T1_STOP_ON_RX_STARTED, else it runs on
+        m_timerAt = timer < 0 || (reg(0x0F) & (1u << 20)) ? -1 : now + timer;
     }
 
     void authenticate(const Bytes &f)
@@ -252,7 +289,7 @@ private:
         const bool ok = crypto() == (tag->authSector >= 0) && tag->auth(d);
         if (!ok)
             tag->toIdle();
-        m_regs[0x00] = ok ? reg(0x00) | 0x40 : reg(0x00) & ~0x40u; // assumed
+        m_regs[0x00] = ok && !authLies ? reg(0x00) | 0x40 : reg(0x00) & ~0x40u; // assumed
         m_out = {uint8_t(ok ? 0x00 : 0x01)};
     }
 
@@ -261,6 +298,7 @@ private:
     Bytes m_out, m_rx;
     bool m_loaded = false;
     int m_busy = 0;
+    double m_rxAt = -1, m_timerAt = -1;
 };
 
 class Pn5180Bus : public OsrFrameBus
@@ -275,6 +313,7 @@ public:
     {
         if (absent || stuckBusy)
             return false; // BUSY never rises
+        chip.now = now;
         chip.receive(Bytes(frame, frame + len));
         return true;
     }

@@ -1,5 +1,6 @@
 // Firmware reader drivers against chip models
 #include "fakerc522.h"
+#include "readerchecks.h"
 
 #include <OsrMfrc522.h>
 
@@ -315,6 +316,109 @@ private slots:
         QVERIFY(m_rc->mfcAuth(0, ffKey(), false, t));
         const uint8_t halfWrite[2] = {0xA0, 0x00};
         QCOMPARE(int(m_rc->ack(halfWrite, 2)), answer);
+    }
+
+    void everyDriver_data()
+    {
+        QTest::addColumn<int>("check");
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "slow tag",
+                                     "odd answers"};
+        for (int i = 0; i < 5; i++)
+            QTest::newRow(names[i]) << i;
+    }
+    void everyDriver()
+    {
+        QFETCH(int, check);
+        if (check == 0)
+            checks::classicKeys(*m_rc, m_bus.chip);
+        else if (check == 1)
+            checks::classicSevenByteUid(*m_rc, m_bus.chip);
+        else if (check == 2)
+            checks::wakeupInSession(*m_rc, m_bus.chip);
+        else if (check == 3)
+            checks::slowTag(*m_rc, m_bus.chip);
+        else
+            checks::oddAnswers(*m_rc, m_bus.chip);
+    }
+
+    // begin() sets these, resets the rest
+    void beginConfiguration()
+    {
+        m_bus.chip.write(0x26, 0x00); // RFCfgReg of an earlier user
+        m_bus.chip.write(0x0E, 0xFF);
+        QVERIFY(m_rc->begin());
+        const std::pair<int, int> expected[] = {{0x11, 0x3D}, {0x12, 0x00}, {0x13, 0x00}, {0x14, 0x83},
+                                                {0x15, 0x40}, {0x24, 0x26}, {0x26, 0x48}, {0x2A, 0x80},
+                                                {0x2B, 0xA9}};
+        for (const auto &e : expected)
+            QCOMPARE(int(m_bus.chip.regValue(uint8_t(e.first))), e.second);
+    }
+
+    // Several tags: a 1 at the collision wins
+    void severalTags_data()
+    {
+        QTest::addColumn<QByteArray>("a");
+        QTest::addColumn<QByteArray>("b");
+        QTest::addColumn<bool>("first");
+        const auto row = [](const char *name, const char *a, const char *b, bool first) {
+            QTest::newRow(name) << QByteArray::fromHex(a) << QByteArray::fromHex(b) << first;
+        };
+        row("bit 1", "DEADBEE1", "DFADBEE0", false);
+        row("bit 12", "11002233", "11082233", false);
+        row("bit 12, other order", "11082233", "11002233", true);
+        row("bit 32", "11223344", "112233C4", false);
+        row("second cascade level", "04112233445566", "04112233C45566", false);
+        row("4 and 7 bytes, other ATQA", "04112233445566", "DEADBEEF", false);
+    }
+    void severalTags()
+    {
+        QFETCH(QByteArray, a);
+        QFETCH(QByteArray, b);
+        QFETCH(bool, first);
+        for (const QByteArray &uid : {a, b})
+            m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes(uid.begin(), uid.end()),
+                                                             uid.size() == 7 ? 0x0044 : 0x0004, 0x08));
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QCOMPARE(QByteArray(reinterpret_cast<const char *>(t.uid), t.uidLen), first ? a : b);
+    }
+
+    void errorRegister_data()
+    {
+        QTest::addColumn<int>("bits");
+        QTest::newRow("parity") << 0x02;
+        QTest::newRow("protocol") << 0x01;
+        QTest::newRow("buffer overflow") << 0x10;
+    }
+    void errorRegister()
+    {
+        QFETCH(int, bits);
+        ntag215();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        uint8_t out[16];
+        m_bus.chip.nextError = uint8_t(bits);
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[18], n = sizeof(rx), rxBits = 0;
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &rxBits, OSR_FRAME_MS), OSR_ERROR);
+        QVERIFY(m_rc->read16(0, out));
+        mfc();
+        QVERIFY(m_rc->wakeup(t));
+        m_bus.chip.nextError = uint8_t(bits);
+        QVERIFY(!m_rc->mfcAuth(4, ffKey(), false, t));
+    }
+
+    // The third reply is the SAK
+    void corruptSak()
+    {
+        mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        m_bus.chip.corruptIn = 3;
+        QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_rc->wakeup(t) || m_rc->wakeup(t));
     }
 
     void noAnswerIsNoAck()

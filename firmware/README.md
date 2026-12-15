@@ -95,18 +95,18 @@ firmware/
      arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
    - Arduino (experimental, not tested on hardware): global RAM of
-     firmware 30 Uno/Nano 949 of 2048 bytes, Leonardo 912 of 2560 (304
-     bytes of flash left), Mega 949 of 8192, Nano Every 810 of 6144.
+     firmware 31 Uno/Nano 951 of 2048 bytes, Leonardo 914 of 2560 (132
+     bytes of flash left), Mega 951 of 8192, Nano Every 812 of 6144.
    - Maker boards (experimental, not tested on hardware): one image per
      board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
      port and sends only with DTR; the Due listens on the Programming Port
      (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
-     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 30 flash
-     use: SAMD21 54224–58148 bytes (XIAO 77780), SAMD51 57628–58000, Due
-     66476, Black Pill 76656/76900, Feather nRF52840 119056, XIAO nRF52840
-     110108; RAM where the core reports it: MKR WiFi 1010 4860, Nano 33 IoT
-     5432, Black Pill 6004, nRF52840 8492–9800 bytes.
+     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 31 flash
+     use: SAMD21 54640–58484 bytes (XIAO 78196), SAMD51 58020–58392, Due
+     66796, Black Pill 77136/77380, Feather nRF52840 119648, XIAO nRF52840
+     110700; RAM where the core reports it: MKR WiFi 1010 4872, Nano 33 IoT
+     5444, Black Pill 6012, nRF52840 8504–9804 bytes.
    - Toolhead boards (experimental, not tested on hardware): one image per
      board from the core's generic chip entry; `cmake/firmware.cmake` adds
      the board define as `FQBN+OMNISPOOL_BOARD_<name>`
@@ -116,9 +116,9 @@ firmware/
      other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
      gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
      indices of the core variant. `tst_firmwareflasher` checks the blocks
-     against `makerBoards()`. Firmware 30 flash use: G0B1 86456–86744 bytes
-     of 131072, G431 83948, H723 93612, RP2040 100508–101556; RAM G0B1 5656,
-     G431 5652, H723 8524, RP2040 10404 bytes.
+     against `makerBoards()`. Firmware 31 flash use: G0B1 86852–87164 bytes
+     of 131072, G431 84376, H723 94084, RP2040 100868–101884; RAM G0B1 5664,
+     G431 5660, H723 8532, RP2040 10404 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

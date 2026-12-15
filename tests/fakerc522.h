@@ -77,7 +77,7 @@ public:
         return {{0x88, u[0], u[1], u[2]}, {0x88, u[3], u[4], u[5]}, {u[6], u[7], u[8], u[9]}};
     }
 
-    Reply handle(const Bytes &frame, uint8_t txBits, bool readerCrypto)
+    virtual Reply handle(const Bytes &frame, uint8_t txBits, bool readerCrypto)
     {
         if (state == Off)
             return std::nullopt;
@@ -96,7 +96,7 @@ public:
                 onWake();
                 return Frame{{uint8_t(m_atqa & 0xFF), uint8_t(m_atqa >> 8)}, 0};
             }
-            if (state == Ready)
+            if (state == Ready || state == Active)
                 toIdle();
             return std::nullopt;
         }
@@ -154,6 +154,7 @@ public:
 
     State state = Off;
     int authSector = -1;
+    int replyMs = 0; // answer delay, against the readers' timers
 
 protected:
     Bytes m_uid;
@@ -250,10 +251,13 @@ private:
 class Mfc1k : public Tag14A
 {
 public:
-    Mfc1k(Bytes uid4, bool gen2 = false) : Tag14A(uid4, 0x0004, 0x08), blocks(64 * 16, 0), m_gen2(gen2)
+    // UID of 4 or 7 bytes
+    Mfc1k(Bytes uid, bool gen2 = false)
+        : Tag14A(uid, uid.size() == 7 ? 0x0044 : 0x0004, 0x08), blocks(64 * 16, 0), m_gen2(gen2)
     {
-        std::copy(uid4.begin(), uid4.end(), blocks.begin());
-        blocks[4] = uid4[0] ^ uid4[1] ^ uid4[2] ^ uid4[3];
+        std::copy(uid.begin(), uid.end(), blocks.begin());
+        if (uid.size() == 4)
+            blocks[4] = uid[0] ^ uid[1] ^ uid[2] ^ uid[3];
         for (int s = 0; s < 16; s++) {
             uint8_t *t = blocks.data() + s * 64 + 48;
             std::fill(t, t + 6, 0xFF);
@@ -261,7 +265,11 @@ public:
             std::fill(t + 10, t + 16, 0xFF);
         }
     }
-    Bytes uid() const override { return Bytes(blocks.begin(), blocks.begin() + 4); }
+    Bytes uid() const override { return Bytes(blocks.begin(), blocks.begin() + int(m_uid.size())); }
+    void setKeyB(int sector, const Bytes &key)
+    {
+        std::copy(key.begin(), key.end(), blocks.begin() + sector * 64 + 58);
+    }
     void onPower() override { m_pending = -1; }
     void toIdle() override { Tag14A::toIdle(); m_pending = -1; }
 
@@ -345,13 +353,29 @@ public:
 
     void setTag(std::shared_ptr<Tag14A> tag)
     {
-        if (m_tag)
-            m_tag->powerOff();
-        m_tag = std::move(tag);
-        if (m_tag && antenna())
-            m_tag->powerOn();
+        for (auto &t : m_tags)
+            t->powerOff();
+        m_tags.clear();
+        if (tag)
+            addTag(std::move(tag));
+    }
+    void addTag(std::shared_ptr<Tag14A> tag)
+    {
+        m_tags.push_back(std::move(tag));
+        if (antenna())
+            m_tags.back()->powerOn();
     }
     bool antenna() const { return (m_regs[0x14] & 3) == 3; }
+    uint8_t regValue(uint8_t r) const { return m_regs[r & 0x3F]; }
+    // TModeReg, TPrescalerReg, TReloadReg (section 8.5); -1: not started
+    double timerMs() const
+    {
+        if (!(m_regs[0x2A] & 0x80)) // TAuto
+            return -1;
+        const int prescaler = (m_regs[0x2A] & 0x0F) << 8 | m_regs[0x2B];
+        const int reload = m_regs[0x2C] << 8 | m_regs[0x2D];
+        return (2.0 * prescaler + 1) * (reload + 1) / 13560.0;
+    }
     bool crypto() const { return m_crypto; }
 
     uint8_t read(uint8_t r)
@@ -404,10 +428,10 @@ public:
         case 0x14: {
             const bool was = antenna();
             m_regs[0x14] = v;
-            if (m_tag && was && !antenna())
-                m_tag->powerOff();
-            if (m_tag && !was && antenna())
-                m_tag->powerOn();
+            if (was != antenna()) {
+                for (auto &t : m_tags)
+                    was ? t->powerOff() : t->powerOn();
+            }
             return;
         }
         default:
@@ -417,16 +441,28 @@ public:
 
     int frames = 0;
     bool corruptNext = false; // flips the next reply's last byte
+    int corruptIn = 0;        // the same for the n-th reply
+    uint8_t nextError = 0;    // ErrorReg bits with the next reply
 
 private:
     void softReset()
     {
         std::fill(std::begin(m_regs), std::end(m_regs), 0);
-        m_regs[0x01] = 0x20; m_regs[0x11] = 0x3F; m_regs[0x14] = 0x80; m_regs[0x37] = 0x92;
+        m_regs[0x01] = 0x20; m_regs[0x0E] = 0xA0; m_regs[0x11] = 0x3F; m_regs[0x14] = 0x80;
+        m_regs[0x26] = 0x48; m_regs[0x37] = 0x92;
         m_fifo.clear();
         m_crypto = false;
-        if (m_tag)
-            m_tag->powerOff();
+        for (auto &t : m_tags)
+            t->powerOff();
+    }
+
+    Tag14A *active()
+    {
+        for (auto &t : m_tags) {
+            if (t->state == Tag14A::Active)
+                return t.get();
+        }
+        return nullptr;
     }
 
     void exec(uint8_t cmd)
@@ -439,12 +475,14 @@ private:
             const Bytes data(m_fifo.begin(), m_fifo.end());
             m_fifo.clear();
             frames++;
+            m_regs[6] = nextError;
+            nextError = 0;
+            Tag14A *tag = active();
             bool ok = false;
-            if (antenna() && m_tag && m_tag->state != Tag14A::Off
-                && m_crypto == (m_tag->authSector >= 0))
-                ok = m_tag->auth(data);
-            else if (m_tag)
-                m_tag->toIdle();
+            if (antenna() && tag && m_crypto == (tag->authSector >= 0))
+                ok = tag->auth(data);
+            else if (tag)
+                tag->toIdle();
             m_crypto = ok;
             m_regs[4] |= ok ? 0x10 : 0x01;
             m_regs[1] &= 0xF0;
@@ -459,12 +497,43 @@ private:
         frames++;
         m_regs[6] = 0;
         m_regs[0x0C] &= ~7;
-        Reply resp = antenna() && m_tag ? m_tag->handle(frame, txBits, m_crypto) : std::nullopt;
-        if (!resp) {
-            m_regs[4] |= 0x41; // TxIRq, TimerIRq
+        m_regs[0x0E] = uint8_t((m_regs[0x0E] & 0x80) | 0x20); // CollPosNotValid
+        const double timer = timerMs();
+        std::vector<Frame> replies;
+        if (antenna() && (m_regs[0x15] & 0x40)) { // type A needs 100 % ASK
+            for (auto &t : m_tags) {
+                const Reply r = t->handle(frame, txBits, m_crypto);
+                if (r && (timer < 0 || t->replyMs < timer))
+                    replies.push_back(*r);
+            }
+        }
+        if (replies.empty()) {
+            m_regs[4] |= timer < 0 ? 0x40 : 0x41; // TxIRq, TimerIRq
             return;
         }
-        if (corruptNext && !resp->bytes.empty()) {
+        Reply resp = replies.front();
+        // CollReg (Table 50): 32nd bit reads 0
+        const int align = (m_regs[0x0D] >> 4) & 7;
+        for (size_t k = 1; k < replies.size() && !(m_regs[6] & 0x08); k++) {
+            const Bytes &o = replies[k].bytes;
+            for (int i = align; i < int(std::min(resp->bytes.size(), o.size()) * 8); i++) {
+                if (!(((resp->bytes[i / 8] ^ o[i / 8]) >> (i % 8)) & 1))
+                    continue;
+                for (int j = i; j < int(resp->bytes.size() * 8); j++) { // ValuesAfterColl
+                    if (m_regs[0x0E] & 0x80)
+                        resp->bytes[j / 8] |= uint8_t(1 << (j % 8));
+                    else
+                        resp->bytes[j / 8] &= uint8_t(~(1 << (j % 8)));
+                }
+                m_regs[6] |= 0x08; // CollErr
+                if (i < 32)
+                    m_regs[0x0E] = uint8_t((m_regs[0x0E] & 0x80) | (i + 1) % 32);
+                break;
+            }
+        }
+        m_regs[6] |= nextError;
+        nextError = 0;
+        if ((corruptNext || (corruptIn > 0 && --corruptIn == 0)) && !resp->bytes.empty()) {
             resp->bytes.back() ^= 0xFF;
             corruptNext = false;
         }
@@ -476,7 +545,7 @@ private:
     uint8_t m_regs[64];
     std::deque<uint8_t> m_fifo;
     bool m_crypto = false;
-    std::shared_ptr<Tag14A> m_tag;
+    std::vector<std::shared_ptr<Tag14A>> m_tags;
 };
 
 // The model behind the driver's register bus

@@ -34,9 +34,29 @@ public:
     bool crypto() const { return m_crypto; }
     uint8_t regValue(uint8_t r) const { return m_regs[r & 0x7F]; }
 
+    // T1 counts T0 (Tables 82, 92); -1: never
+    double timerMs() const
+    {
+        if ((m_regs[0x0F] & 0xBB) != 0x99 || (m_regs[0x14] & 0xB3) != 0x92)
+            return -1;
+        const int t0 = m_regs[0x10] << 8 | m_regs[0x11], t1 = m_regs[0x15] << 8 | m_regs[0x16];
+        return (t0 + 1.0) * (t1 + 1.0) / 211.875;
+    }
+
     uint8_t read(uint8_t r)
     {
         r &= 0x7F;
+        if (r == 0x07 && m_timerAt >= 0 && now >= m_timerAt) {
+            m_regs[7] |= 0x02; // Timer1IRQ
+            m_timerAt = -1;
+        }
+        if (r == 0x06 && m_late) { // the end of the frame comes later
+            const uint8_t v = m_regs[6];
+            m_fifo.assign(m_lateData.begin(), m_lateData.end());
+            m_regs[6] |= 0x04;
+            m_late = false;
+            return v;
+        }
         switch (r) {
         case 0x04: return uint8_t(m_fifo.size());
         case 0x05: {
@@ -60,7 +80,13 @@ public:
         switch (r) {
         case 0x00:
             m_regs[0] = v;
+            m_late = false;
             exec(v & 0x1F);
+            break;
+        case 0x0E:
+            if (v & 0x03)
+                m_timerAt = -1; // T0, T1 stopped
+            m_regs[r] = v;
             break;
         case 0x02:
             if (v & 0x10)
@@ -100,6 +126,10 @@ public:
     int eepromWrites = 0;    // WriteE2, WriteE2Page, StoreKeyE2
     int frames = 0;
     bool corruptNext = false;
+    uint8_t nextError = 0;   // Error bits with the next reply
+    bool noCollPos = false;  // CollPosValid stays 0
+    bool errFirst = false;   // ErrIRQ before RxIRQ (section 8.1)
+    uint32_t now = 0;
     int rxProto = -1, txProto = -1;
 
 private:
@@ -148,7 +178,7 @@ private:
             m_regs[0x0A] = 0;
             Tag14A *tag = active();
             if (p.size() != 6 || !antenna() || !tag) {
-                m_regs[7] |= 0x02; // Timer1IRQ, command keeps running
+                startTimer(); // the command keeps running
                 return;
             }
             Bytes d{p[0], p[1]};
@@ -160,6 +190,8 @@ private:
             m_crypto = ok;
             if (!ok)
                 m_regs[0x0A] |= 0x02; // ProtErr
+            m_regs[0x0A] |= nextError;
+            nextError = 0;
             return done(ok ? 0x10 : 0x12);
         }
         case 0x07:
@@ -204,6 +236,8 @@ private:
         return nullptr;
     }
 
+    void startTimer() { m_timerAt = timerMs() < 0 ? -1 : now + timerMs(); }
+
     void transceive()
     {
         frames++;
@@ -217,13 +251,14 @@ private:
         std::vector<Frame> replies;
         if (antenna() && (m_regs[0x2E] & 0x08) && rxProto == 0 && txProto == 0) {
             for (auto &t : m_tags) {
-                if (Reply r = t->handle(frame, txBits, m_crypto))
+                const Reply r = t->handle(frame, txBits, m_crypto);
+                if (r && (timerMs() < 0 || t->replyMs < timerMs()))
                     replies.push_back(*r);
             }
         }
         if (replies.empty()) {
             m_regs[6] |= 0x08; // TxIRQ
-            m_regs[7] |= 0x02; // Timer1IRQ
+            startTimer();
             return;
         }
         Frame r = replies.front();
@@ -235,7 +270,7 @@ private:
                     for (int j = i; j < int(r.bytes.size() * 8); j++) // ValuesAfterColl 0
                         r.bytes[j / 8] &= uint8_t(~(1 << (j % 8)));
                     m_regs[0x0A] |= 0x04; // CollDet
-                    if (i < 64)
+                    if (i < 64 && !noCollPos)
                         m_regs[0x0D] = uint8_t(0x80 | i); // incl. RxAlign (Table 78)
                     break;
                 }
@@ -254,15 +289,24 @@ private:
                 r.bytes = *body;
             }
         }
-        m_fifo.assign(r.bytes.begin(), r.bytes.end());
+        m_regs[0x0A] |= nextError;
+        nextError = 0;
         m_regs[0x0C] = uint8_t((m_regs[0x0C] & 0xF8) | (r.lastBits & 0x07));
+        if (errFirst && m_regs[0x0A]) {
+            m_regs[6] |= 0x0A; // TxIRQ, ErrIRQ
+            m_late = true;
+            m_lateData = r.bytes;
+            return;
+        }
+        m_fifo.insert(m_fifo.end(), r.bytes.begin(), r.bytes.end());
         m_regs[6] |= 0x0C; // TxIRQ, RxIRQ
     }
 
     uint8_t m_regs[128];
     std::deque<uint8_t> m_fifo;
-    Bytes m_key;
-    bool m_crypto = false;
+    Bytes m_key, m_lateData;
+    bool m_crypto = false, m_late = false;
+    double m_timerAt = -1;
     std::vector<std::shared_ptr<Tag14A>> m_tags;
 };
 
@@ -272,12 +316,14 @@ public:
     bool begin() override { return pdown; }
     void write(uint8_t reg, const uint8_t *data, uint8_t len) override
     {
+        chip.now = now;
         if (!absent)
             for (uint8_t i = 0; i < len; i++)
                 chip.write(reg, data[i]);
     }
     void read(uint8_t reg, uint8_t *data, uint8_t len) override
     {
+        chip.now = now;
         const bool irq = reg == 0x06 || reg == 0x07;
         for (uint8_t i = 0; i < len; i++)
             data[i] = absent ? absentValue : (stuckIrq && irq) ? 0 : chip.read(reg);

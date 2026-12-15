@@ -151,7 +151,7 @@ OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint
       } else {
         res = coll ? OSR_COLLISION : OSR_OK;
         if (n) {
-          const uint8_t known = rx[0];
+          const uint8_t known = rxAlign ? rx[0] : 0;
           const uint8_t rd[2] = { ReadData, 0x00 };
           if (!get(rd, sizeof(rd), rx, (uint8_t)n, CmdMs)) res = OSR_ERROR;
           // First byte: keep the bits sent before rxAlign

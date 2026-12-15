@@ -126,7 +126,7 @@ OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   const uint32_t start = bus_->ms();
   while (bus_->ms() - start < (uint32_t)timeoutMs + 11) {
     irq0 = reg(IRQ0);
-    if (irq0 & 0x06) break;           // RxIRQ, ErrIRQ
+    if (irq0 & 0x04) break;           // RxIRQ; ErrIRQ may come earlier
     if (reg(IRQ1) & 0x02) break;      // Timer1IRQ: no answer
     bus_->sleep(0);
   }
@@ -140,7 +140,7 @@ OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   const uint8_t n = reg(FIFOLength);
   if (n > max) return OSR_ERROR;
   if (n) {
-    const uint8_t known = rx[0];
+    const uint8_t known = rxAlign ? rx[0] : 0;
     bus_->read(FIFOData, rx, n);
     // First byte: keep the bits sent before rxAlign
     const uint8_t mask = (uint8_t)(0xFF << rxAlign);

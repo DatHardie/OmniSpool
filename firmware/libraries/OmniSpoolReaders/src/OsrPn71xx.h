@@ -43,6 +43,7 @@ private:
   bool ok(const uint8_t *cmd, uint8_t len);
   bool discover();
   void restart();
+  void lost();
   bool select();
   void waitFirstPoll();
   OsrStatus exchange(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
@@ -61,6 +62,7 @@ private:
   bool used_ = false;     // activation spent: re-activate first
   bool authed_ = false;   // Crypto1 on in the chip
   bool failed_ = false;   // activation failed (status A1)
+  bool restarted_ = false; // the chip restarted by itself
 };
 
 #endif // __AVR__

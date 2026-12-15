@@ -21,6 +21,7 @@ public:
     void receive(const Bytes &f)
     {
         if (f == Bytes{0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00}) { // abort
+            aborts++;
             m_out.clear();
             return;
         }
@@ -42,8 +43,10 @@ public:
         m_out.clear();
         if (!dropAck)
             m_out.push_back({0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00});
+        m_respAt = now;
+        m_never = false;
         Bytes resp = run(cmd);
-        if (silent)
+        if (silent || m_never)
             return;
         m_out.push_back(frame(uint8_t(cmd[0] + 1), resp));
         m_busy = busyPolls;
@@ -53,6 +56,8 @@ public:
     {
         if (m_out.empty())
             return false;
+        if (m_out.size() == 1 && now < m_respAt)
+            return false; // still waiting for the tag
         if (m_out.size() == 1 && m_busy > 0) {
             m_busy--;
             return false;
@@ -92,6 +97,13 @@ public:
     std::map<uint16_t, uint8_t> m_regs{{0x6302, 0x80}, {0x6303, 0x80}, {0x6304, 0x80},
                                        {0x6338, 0x00}, {0x633C, 0x00}, {0x633D, 0x00}};
     int commands = 0;
+    int aborts = 0;
+    uint32_t now = 0;
+    uint8_t parameters = 0x34; // SetParameters flags
+    int retryCode = 0x0A;      // fRetryTimeout: 100 us * 2^(n-1)
+    bool endlessList = true;   // MxRtyPassiveActivation FFh
+    // Off time that resets a tag
+    uint32_t tagOffMs = 5;
     int listed = 0;      // InListPassiveTarget calls
     int busyPolls = 0;   // RDY = 0 this often before a response
     uint8_t ic = 0x32;   // GetFirmwareVersion IC
@@ -108,8 +120,19 @@ private:
         m_regs[0x6304] = uint8_t((m_regs[0x6304] & ~0x03) | (on ? 0x03 : 0));
         m_target = false;
         crypto(false);
-        if (m_tag)
-            on ? m_tag->powerOn() : m_tag->powerOff();
+        if (!on)
+            m_offAt = now;
+        else if (m_tag && (m_tag->state == Tag14A::Off || now - m_offAt >= tagOffMs))
+            m_tag->powerOn();
+    }
+
+    // The status comes after fRetryTimeout
+    void mute()
+    {
+        if (retryCode)
+            m_respAt = now + (1u << (retryCode - 1)) / 10;
+        else
+            m_never = true;
     }
 
     void crypto(bool on)
@@ -122,7 +145,10 @@ private:
     {
         if (!m_tag || !fieldOn())
             return std::nullopt;
-        return m_tag->handle(frame, bits, crypto());
+        const Reply r = m_tag->handle(frame, bits, crypto());
+        if (r && m_tag->replyMs && retryCode && m_tag->replyMs * 10 >= (1 << (retryCode - 1)))
+            return std::nullopt;
+        return r;
     }
 
     // REQA, anticollision and select (UM0701-02 7.3.5)
@@ -132,6 +158,7 @@ private:
         setField(true);
         const Reply atqa = tagFrame({0x26}, 7);
         if (!atqa || atqa->bytes.size() != 2) {
+            m_never = endlessList;
             setField(false); // no target: field off (UM0701-02 7.3.5)
             return {0x00};
         }
@@ -164,8 +191,10 @@ private:
     uint8_t ackStep(const Bytes &frame)
     {
         const Reply r = tagFrame(withCrc(frame), 0);
-        if (!r)
+        if (!r) {
+            mute();
             return 0x01;
+        }
         return r->lastBits == 4 && (r->bytes[0] & 0x0F) == 0x0A ? 0x00 : 0x14;
     }
 
@@ -182,6 +211,8 @@ private:
         if (c[0] == 0x30 && c.size() == 2) {
             const Reply r = tagFrame(withCrc(c), 0);
             const auto body = r && r->lastBits == 0 ? stripCrc(r->bytes) : std::nullopt;
+            if (!r)
+                mute();
             if (!body || body->size() != 16)
                 return {uint8_t(r ? 0x14 : 0x01)};
             Bytes out{0x00};
@@ -206,8 +237,10 @@ private:
         if (m_regs[0x6302] & 0x80)
             f = withCrc(f);
         const Reply r = tagFrame(f, m_regs[0x633D] & 0x07);
-        if (!r)
+        if (!r) {
+            mute();
             return {0x01};
+        }
         Bytes data = r->bytes;
         if (m_regs[0x6303] & 0x80) {
             const auto body = r->lastBits == 0 ? stripCrc(data) : std::nullopt;
@@ -231,10 +264,16 @@ private:
             sam = a.size() >= 1 && a[0] == 0x01;
             return {};
         case 0x12:
+            if (a.size() == 1)
+                parameters = a[0];
             return {};
         case 0x32:
-            if (!a.empty() && a[0] == 0x01 && a.size() == 2)
+            if (a.size() == 2 && a[0] == 0x01)
                 setField(a[1] & 0x01);
+            if (a.size() == 4 && a[0] == 0x02)
+                retryCode = a[3];
+            if (a.size() == 4 && a[0] == 0x05)
+                endlessList = a[3] == 0xFF;
             return {};
         case 0x4A:
             return a.size() == 2 && a[0] == 0x01 && a[1] == 0x00 ? list() : Bytes{0x10};
@@ -265,8 +304,9 @@ private:
 
     std::deque<Bytes> m_out;
     std::shared_ptr<Tag14A> m_tag;
-    bool m_target = false;
+    bool m_target = false, m_never = false;
     int m_busy = 0;
+    uint32_t m_offAt = 0, m_respAt = 0;
 };
 
 class Pn532Bus : public OsrFrameBus
@@ -277,10 +317,19 @@ public:
     {
         if (absent)
             return !nack;
+        if (nackWrites > 0) { // I2C: busy after an exchange
+            nackWrites--;
+            return false;
+        }
+        chip.now = now;
         chip.receive(Bytes(frame, frame + len));
         return true;
     }
-    bool ready() override { return absent ? absentReady : chip.ready(); }
+    bool ready() override
+    {
+        chip.now = now;
+        return absent ? absentReady : chip.ready();
+    }
     void read(uint8_t *data, uint8_t len) override
     {
         const Bytes b = absent ? Bytes(len, 0xFF) : chip.read(len);
@@ -294,6 +343,7 @@ public:
     bool absent = false;
     bool absentReady = true; // MISO pulled up: RDY reads 1
     bool nack = false;       // I2C: nobody acknowledges the address
+    int nackWrites = 0;      // address not acknowledged this often
 };
 
 } // namespace fake

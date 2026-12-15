@@ -81,11 +81,19 @@ void OsrPn71xx::activated(const uint8_t *p) {
   used_ = false;
 }
 
+// Watchdog, temperature: begin() comes next
+void OsrPn71xx::lost() {
+  st_ = Idle;
+  authed_ = false;
+  restarted_ = true;
+}
+
 // Notifications and stray packets
 void OsrPn71xx::async(const uint8_t *p) {
   const uint8_t n = p[2];
   if (p[0] == 0x60) {
-    if (p[1] == 0x06) credit_ = true;                                 // CORE_CONN_CREDITS_NTF
+    if (p[1] == 0x00) lost();                                        // CORE_RESET_NTF
+    else if (p[1] == 0x06) credit_ = true;                            // CORE_CONN_CREDITS_NTF
     else if (p[1] == 0x07 && n >= 1 && p[3] == 0xA1) failed_ = true;  // activation failed
     else if (p[1] == 0x08 && n >= 1) ifErr_ = p[3];                   // CORE_INTERFACE_ERROR_NTF
     return;
@@ -165,7 +173,7 @@ bool OsrPn71xx::begin() {
   ver_ = 0;
   proto_ = 0;
   tag_.uidLen = 0;
-  nci2_ = used_ = authed_ = failed_ = credit_ = false;
+  nci2_ = used_ = authed_ = failed_ = credit_ = restarted_ = false;
   bus_->begin(); // VEN pulse: also clears what other probes sent
   uint8_t r[PKT];
   for (uint8_t guard = 0; guard < 8 && bus_->ready(); guard++)
@@ -207,6 +215,7 @@ bool OsrPn71xx::begin() {
   if (!ok(Map, sizeof(Map))) return false;
   model_ = model;
   ver_ = ver;
+  restarted_ = false; // a late notification of this start
   return discover();
 }
 
@@ -214,6 +223,7 @@ bool OsrPn71xx::begin() {
 void OsrPn71xx::field(bool on) {
   pump();
   if (on) {
+    if (restarted_ && begin()) return;
     if (st_ == Idle) discover();
     return;
   }
@@ -259,6 +269,7 @@ bool OsrPn71xx::select() {
 
 bool OsrPn71xx::wakeup(OsrTag &tag) {
   pump();
+  if (restarted_ && !begin()) return false;
   for (uint8_t round = 0; round < 3; round++) {
     if (st_ == Idle) return false;
     if (st_ == Disc) waitFirstPoll();

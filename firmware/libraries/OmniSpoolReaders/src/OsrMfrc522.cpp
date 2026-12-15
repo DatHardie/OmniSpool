@@ -93,7 +93,7 @@ OsrStatus OsrMfrc522::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   const uint8_t n = reg(FIFOLevelReg);
   if (n > max) return OSR_ERROR;
   if (n) {
-    const uint8_t known = rx[0];
+    const uint8_t known = rxAlign ? rx[0] : 0;
     bus_->read(FIFODataReg, rx, n);
     // First byte: keep the bits sent before rxAlign
     const uint8_t mask = (uint8_t)(0xFF << rxAlign);

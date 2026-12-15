@@ -297,7 +297,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 30;
+static const int FW_VERSION = 31;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -468,6 +468,8 @@ static const byte KEYS[KEY_COUNT][6] PROGMEM = {
 static byte g_foundKey[6];
 static bool g_foundKeyIsB = false;
 static byte g_authedSector = 0xFF;
+static bool g_session = false; // authenticated since the last select
+static bool g_lost = false;    // no or another tag after a reselect
 
 // ---------------------------------------------------------------------------
 // Serielle Zeile lesen
@@ -899,9 +901,13 @@ static void fieldReset() {
 }
 
 // WUPA also wakes halted tags
-static bool selectCard() { return rdr->wakeup(g_tag); }
+static bool selectCard() {
+  g_session = false;
+  return rdr->wakeup(g_tag);
+}
 
 static bool waitForCard(unsigned long timeoutMs) {
+  g_lost = false;
   fieldOn();
   unsigned long start = millis();
   while (millis() - start < timeoutMs) {
@@ -913,7 +919,7 @@ static bool waitForCard(unsigned long timeoutMs) {
 
 static byte sectorCount() {
   PiccType t = piccType(g_tag.sak);
-  return (t == PT_1K) ? 16 : (t == PT_4K) ? 40 : 20;
+  return (t == PT_1K) ? 16 : (t == PT_4K) ? 40 : 5;
 }
 
 static byte sectorOf(byte blockAddr) {
@@ -1073,44 +1079,53 @@ static bool authWithKey(byte blockAddr, const byte *k, bool useKeyB = false) {
   memcpy(g_foundKey, k, 6);
   g_foundKeyIsB = useKeyB;
   g_authedSector = sectorOf(blockAddr);
+  g_session = true;
   return true;
 }
 
 static bool reselectCard();
 
-// Key as A, then B; gone: card lost
-static bool tryKeyAB(byte blockAddr, const byte *k, bool *gone) {
-  for (byte useB = 0; useB < 2; useB++) {
+// Key as A, then B; g_lost: card gone
+static bool tryKeyAB(byte blockAddr, const byte *k) {
+  for (byte useB = 0; useB < 2;) {
+    const bool used = g_session; // an older session spoils this try
     if (authWithKey(blockAddr, k, useB == 1)) return true;
     // A failed auth drops the card (found 2026-12-10)
-    if (!reselectCard()) { *gone = true; return false; }
+    if (!reselectCard()) return false;
+    if (!used) useB++;
   }
   return false;
 }
 
 // Protocol 8: first key, then the dictionary
 static bool tryKeys(byte blockAddr, const byte *first) {
-  bool gone = false;
   byte k[6];
   if (first) {
-    if (tryKeyAB(blockAddr, first, &gone)) return true;
-    if (gone) return false;
+    if (tryKeyAB(blockAddr, first)) return true;
+    if (g_lost) return false;
   }
   for (byte i = 0; i < KEY_COUNT; i++) {
     for (byte j = 0; j < 6; j++) k[j] = pgm_read_byte(&KEYS[i][j]);
-    if (tryKeyAB(blockAddr, k, &gone)) return true;
-    if (gone) return false;
+    if (tryKeyAB(blockAddr, k)) return true;
+    if (g_lost) return false;
   }
   return false;
 }
 
 // Karte halt + wakeup + neu selektieren - noetig bei vielen Karten-Klonen,
 // bevor ein NEUER Sektor authentifiziert werden kann.
+// Only the same UID counts
 static bool reselectCard() {
+  const OsrTag before = g_tag;
   rdr->halt();
   rdr->mfcStop();
   g_authedSector = 0xFF;
-  return selectCard();
+  if (selectCard() && g_tag.uidLen == before.uidLen
+      && memcmp(g_tag.uid, before.uid, before.uidLen) == 0)
+    return true;
+  g_tag = before;
+  g_lost = true;
+  return false;
 }
 
 static bool authBlock(byte blockAddr, const byte *first) {
@@ -1123,6 +1138,14 @@ static bool authBlock(byte blockAddr, const byte *first) {
 static void resetAuth() {
   g_authedSector = 0xFF;
   rdr->mfcStop();
+}
+
+// Ends a MIFARE Classic command with an error
+static void mfcFail(const char *code, const __FlashStringHelper *msg, int block) {
+  if (g_lost) sendErrorAt(SP_ERR_TAG_LOST, F("Tag lost"), block);
+  else sendErrorAt(code, msg, block);
+  resetAuth();
+  rdr->halt();
 }
 
 // ---------------------------------------------------------------------------
@@ -1145,9 +1168,9 @@ static bool probeBlock(byte blockAddr, const byte *first, byte *content, bool *r
       return true;
     }
     resetAuth();
-    if (attempt == 0 && !reselectCard()) return false;
+    if (!reselectCard()) return false;
   }
-  return false;
+  return true; // the key fits, the access bits deny reading
 }
 
 // Result per sector, kept in the line buffer
@@ -1187,6 +1210,7 @@ static void handleScan() {
     byte content[16];
     bool readOk = false, writeOk = false;
     bool authOk = probeBlock(block, s < keyCount ? keys + 6 * s : nullptr, content, &readOk, &writeOk);
+    if (g_lost) { mfcFail(nullptr, nullptr, block); return; }
     memcpy(res[n].key, g_foundKey, 6);
     res[n].flags = (authOk ? SCAN_AUTH : 0) | (g_foundKeyIsB ? SCAN_KEYB : 0)
                  | (readOk ? SCAN_READ : 0) | (writeOk ? SCAN_WRITE : 0);
@@ -1695,14 +1719,13 @@ static void handleMfcRead() {
     if (i == 0 || sectorOf(b) != sectorOf(b - 1)) {
       if (i > 0) sendProgress(++done, total);
       resetAuth();
-      if (!mfcAuth(r, b)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); rdr->halt(); return; }
+      if (!mfcAuth(r, b)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); return; }
     }
     byte buf[16];
     if (!rdr->read16(b, buf)) {
       resetAuth();
       if (!mfcAuth(r, b) || !rdr->read16(b, buf)) {
-        sendErrorAt(SP_ERR_READ_FAILED, F("Read failed"), b);
-        resetAuth(); rdr->halt();
+        mfcFail(SP_ERR_READ_FAILED, F("Read failed"), b);
         return;
       }
     }
@@ -1724,7 +1747,7 @@ static void handleMfcWProbe() {
   if (!fullRaw()) { sendError(SP_ERR_NOT_SUPPORTED, F("Write probe not tested on this reader chip")); return; }
   MfcRequest r;
   if (!mfcBegin(r, 1)) return;
-  if (!mfcAuth(r, r.block)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); rdr->halt(); return; }
+  if (!mfcAuth(r, r.block)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); return; }
   byte cmd[2] = { 0xA0, (byte)r.block };
   int8_t answer = rdr->ack(cmd, 2);
   rdr->field(false); // no data part is ever sent
@@ -1790,14 +1813,13 @@ static void handleMfcWrite() {
     int end = i;
     while (end < r.count && sectorOf(r.block + end) == sectorOf(first)) end++;
     resetAuth();
-    if (!mfcAuth(r, first)) { sendErrorAt(SP_ERR_AUTH_FAILED, F("Authentication failed"), first); rdr->halt(); return; }
+    if (!mfcAuth(r, first)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), first); return; }
     int trailer = -1;
     for (int j = i; j < end; j++) {
       int b = r.block + j;
       if (isTrailer(b)) { trailer = j; continue; }
       if (!rdr->mfcWrite(b, data + j * 16)) {
-        sendErrorAt(SP_ERR_WRITE_FAILED, F("Write failed"), b);
-        resetAuth(); rdr->halt();
+        mfcFail(SP_ERR_WRITE_FAILED, F("Write failed"), b);
         return;
       }
     }
@@ -1806,14 +1828,12 @@ static void handleMfcWrite() {
       if (j == trailer) continue;
       byte buf[16];
       if (!rdr->read16(b, buf) || memcmp(buf, data + j * 16, 16) != 0) {
-        sendErrorAt(SP_ERR_VERIFY_FAILED, F("Verification failed"), b);
-        resetAuth(); rdr->halt();
+        mfcFail(SP_ERR_VERIFY_FAILED, F("Verification failed"), b);
         return;
       }
     }
     if (trailer >= 0 && !rdr->mfcWrite(r.block + trailer, data + trailer * 16)) {
-      sendErrorAt(SP_ERR_WRITE_FAILED, F("Writing the sector trailer failed"), r.block + trailer);
-      resetAuth(); rdr->halt();
+      mfcFail(SP_ERR_WRITE_FAILED, F("Writing the sector trailer failed"), r.block + trailer);
       return;
     }
     i = end;
@@ -1966,8 +1986,11 @@ static bool i2cPinsOk(long sda, long scl) {
 }
 
 static void wireEnd() {
-#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040)
+#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ARCH_STM32)
   if (g_wireOn) g_wire->end();
+#endif
+#if defined(ARDUINO_ARCH_STM32) && !defined(OMNI_NO_SPI)
+  if (g_wireOn) SPI.begin(); // shared pins: back to SPI
 #endif
   g_wireOn = false;
 }
@@ -2296,6 +2319,9 @@ void setup() {
 
   for (SerialIn &in : g_inputs) {
     g_out = in.port;
+#if defined(ESP8266)
+    g_out->write('\n'); // ends the boot ROM's output
+#endif
     jBegin(SP_ST_READY);
     addIdentity();
     jEnd();
@@ -2409,7 +2435,13 @@ static void handleRequest() {
 
 void loop() {
   LineResult r = readLine();
-  if (r == LINE_NONE) { delay(10); return; }
+  if (r == LINE_NONE) {
+    // AVR, Due: 115 bytes in 10 ms
+#if !defined(__AVR__) && !defined(ARDUINO_ARCH_SAM)
+    delay(10);
+#endif
+    return;
+  }
 
   g_inRequest = true;
   g_reqId = 0;

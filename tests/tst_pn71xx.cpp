@@ -1,5 +1,6 @@
 // PN7150/PN7160 NCI driver against the NCI model
 #include "fakepn71xx.h"
+#include "readerchecks.h"
 
 #include <QTest>
 
@@ -585,6 +586,99 @@ private slots:
     }
 
     // Crypto1 ends only with a new activation
+    void everyDriver_data()
+    {
+        QTest::addColumn<bool>("nci2");
+        QTest::addColumn<int>("check");
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session"};
+        for (int i = 0; i < 6; i++)
+            QTest::addRow("%s, %s", i / 3 ? "PN7160" : "PN7150", names[i % 3]) << (i / 3 == 1) << i % 3;
+    }
+    void everyDriver()
+    {
+        QFETCH(int, check);
+        useChip();
+        if (check == 0)
+            checks::classicKeys(*m_pn, m_bus.chip);
+        else if (check == 1)
+            checks::classicSevenByteUid(*m_pn, m_bus.chip);
+        else
+            checks::wakeupInSession(*m_pn, m_bus.chip);
+    }
+
+    // CORE_RESET_NTF without a command: watchdog, temperature
+    void chipRestartsByItself_data()
+    {
+        QTest::addColumn<int>("reason");
+        QTest::addColumn<bool>("selected");
+        for (int reason : {0xA0, 0xA1, 0xA3}) {
+            for (bool selected : {false, true})
+                QTest::addRow("%02X, %s", reason, selected ? "tag selected" : "searching") << reason << selected;
+        }
+    }
+    void chipRestartsByItself()
+    {
+        QFETCH(int, reason);
+        QFETCH(bool, selected);
+        m_bus.chip.nci2 = true;
+        m_bus.chip.ackStatus = 0x14;
+        auto tag = ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        uint8_t out[16];
+        if (selected) {
+            QVERIFY(m_pn->wakeup(t));
+            QVERIFY(m_pn->read16(0, out));
+        }
+        m_bus.chip.selfReset(uint8_t(reason));
+        if (selected)
+            QVERIFY(!m_pn->read16(0, out));
+        int tries = 0;
+        while (!m_pn->wakeup(t) && ++tries < 5) { }
+        QVERIFY2(tries < 5, "chip not started again");
+        QVERIFY(m_pn->read16(0, out));
+        QCOMPARE(out[0], uint8_t(0x04));
+        // The field command does it, too
+        m_bus.chip.selfReset(uint8_t(reason));
+        m_pn->field(true);
+        QVERIFY(m_pn->fieldIsOn());
+        QVERIFY(m_pn->wakeup(t) || m_pn->wakeup(t));
+    }
+
+    // No credit: nothing may be sent
+    void creditIsAwaited()
+    {
+        ntag215();
+        m_bus.chip.creditOnMute = false;
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        const uint8_t cmd[2] = {0x3F, 0x00}; // no answer, no credit
+        uint8_t rx[18], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_TIMEOUT);
+        n = sizeof(rx);
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        // Other notifications are no credit
+        for (int i = 0; i < 24; i++)
+            m_bus.chip.push({0x60, 0x0A, 0x00});
+        n = sizeof(rx);
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        QCOMPARE(m_bus.chip.creditViolations, 0);
+    }
+
+    // TAG-CMD status B2: RF timeout
+    void classicMuteTag()
+    {
+        auto tag = std::make_shared<checks::OddTag>([](const Bytes &) { return fake::Reply(); });
+        m_bus.chip.setTag(tag);
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[18], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_TIMEOUT);
+    }
+
     void classicStop()
     {
         auto tag = mfc();

@@ -150,13 +150,19 @@ OsrStatus OsrSt25r3916::xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, u
   uint16_t got = 0;
   if (bus_->irq() >= 0) {
     // IRQ line: status only while it is high
-    while (!(irq & (Rxe | Col | Err1 | Nre)) && bus_->ms() - start < limit + NoRxe) {
+    uint32_t last = start;
+    while (!(irq & (Rxe | Err1 | Nre)) && bus_->ms() - start < limit + NoRxe) {
+      // I_col may be early, I_rxe missing
+      if (!(irq & Col)) last = bus_->ms();
+      else if (bus_->ms() - last >= Quiet) break;
       if (bus_->irq() > 0) irq |= status();
       else bus_->sleep(0);
     }
   } else {
     // No line: the frame leaves the FIFO, 9.44 us a bit
-    bus_->sleep((uint16_t)((bits + bits / 8) / 100 + 1));
+    // delay(n) may end 1 ms early
+    const uint32_t send = (uint32_t)((bits + bits / 8) / 100 + 1);
+    while (bus_->ms() - start <= send) bus_->sleep(0);
     // Then the FIFO level, status later (DS13541 4.3.1)
     while (!(got = fifoCount(&flags)) && bus_->ms() - start < limit) bus_->sleep(0);
     uint32_t last = bus_->ms();
