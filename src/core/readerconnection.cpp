@@ -208,9 +208,12 @@ void ReaderConnection::scheduleGreeting(int delayMs, int timeoutMs)
 
 void ReaderConnection::sendGreeting()
 {
-    // A running action already talks to the reader
-    if (!isOpen() || isBusy())
+    if (!isOpen())
         return;
+    if (isBusy()) {
+        m_identifyPending = true; // after the running action
+        return;
+    }
     startAction(GreetingAction, tr("Reader check"),
                 {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_PING)}}, m_greetingTimeoutMs);
 }
@@ -395,16 +398,20 @@ void ReaderConnection::processLine(const QByteArray &line)
 {
     emit lineReceived(line);
     QJsonParseError err{};
-    const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
+    QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        // ESP8266: boot output without line end before "ready"
+        const qsizetype start = line.lastIndexOf("{\"status\":");
+        doc = start > 0 ? QJsonDocument::fromJson(line.mid(start)) : QJsonDocument();
         // Boot output: no control characters in the log
-        QString text = QString::fromUtf8(line);
+        QString text = QString::fromUtf8(doc.isObject() ? line.left(start) : line);
         for (QChar &c : text) {
             if (c.unicode() < 0x20 || c.unicode() == 0x7F || c == QChar::ReplacementCharacter)
                 c = u'?';
         }
         emit logMessage(tr("Reader sent an unknown line: %1").arg(text));
-        return;
+        if (!doc.isObject())
+            return;
     }
     const QJsonObject message = doc.object();
     const QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
@@ -416,6 +423,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     }
     if (status == proto::str(SP_ST_READY)) {
         m_greetingTimer.stop();
+        m_identifyPending = false;
         onReaderIdentified(message);
     }
     const bool reply = isBusy() && isReplyToAction(message);
@@ -486,6 +494,11 @@ bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
     const QJsonValue id = message.value(proto::str(SP_KEY_ID));
     if (!id.isUndefined())
         return id.toInteger(-1) == m_actionRequestId;
+    // Without: raw line, or an unreadable one
+    const QString code = errorCode(message);
+    if (m_info.protocol() >= 3 && code != proto::str(SP_ERR_INVALID_JSON)
+        && code != proto::str(SP_ERR_LINE_TOO_LONG))
+        return false;
     return isResponse(message);
 }
 

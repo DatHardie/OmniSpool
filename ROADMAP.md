@@ -34,6 +34,21 @@ covered by automated tests against a simulated reader or server only.
   write commands and continued, Bambu clone, `tst_hardware` 8 passed, 3
   skipped (no NTAG). **Not tested** on hardware: permanent lock, NTAG, a
   foreign MAD key, the UID check on Gen 1a, UFUID and Gen 4 tags.
+- **Review of flashing, connection and data tools** (2026-12-15): UF2 and
+  DFU boards no longer reset or reopen another device on the selected port,
+  nor use the boot loader drive of another board; the flash question is
+  asked again if the reader reports another board meanwhile; Due, Leonardo
+  and Nano Every get arguments that the shipped bossac and avrdude accept.
+  The reader check is made up for after a running action, the reader setting
+  is sent again after a restart of the reader, and replies without `id` no
+  longer end a command (protocol 3 and newer). A `ready` behind the
+  ESP8266's boot output is recognized; before, the app missed every restart
+  of the board. The data parsers and the app's refresh refuse an empty
+  result instead of replacing the data. Automated tests; on one NodeMCU v3
+  (2026-12-15): connection part (board reset through RTS), flashing, a Pico
+  and a Black Pill flash leave the reader on the selected port alone,
+  OpenSpool, Bambu clone, `tst_hardware` as before. Flashing the other
+  boards: only the real tools without a board, **not tested** on hardware.
 - **Check before writing**: every mode that writes runs the read-only tag
   analysis first and refuses a tag it cannot write without sending a write
   command, with the reason and a hint to *Diagnostics → Tools → Reset tag*.

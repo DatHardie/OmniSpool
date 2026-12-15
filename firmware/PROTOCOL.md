@@ -97,7 +97,8 @@ Unsolicited messages are `ready` (after boot) and `event` (only after
   timeout. Exceptions are reserved: `cancel` (planned) and readers that
   announce `queue` greater than 1 (planned).
 - Replies arriving after a timeout are recognized by their `id` and
-  ignored.
+  ignored. From protocol 3 on the app takes a reply without `id` only if it
+  is `invalid_json` or `line_too_long` (the reader could not read the `id`).
 
 ## Identification and capabilities
 
@@ -513,7 +514,9 @@ Protocol 10. A reader without `cfgget` and `cfgset` in `cmds` (firmware
 Setting `reader`: chip, bus and pins of the reader chip, a comma-separated
 string. The firmware applies it at once and forgets it on restart; the app
 sends it after connecting when the reader found no chip or the user chose
-other pins.
+other pins, and again after a `ready` in the same connection. On the
+ESP8266 that `ready` follows the boot ROM's output (another baud rate)
+without a line end; the app finds it there.
 
 - `auto` (after boot): the board's SPI pins, then I²C at 0x28. From
   protocol 11 an MFRC522, then a PN532 on each bus (PN532 on I²C at

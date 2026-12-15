@@ -77,6 +77,9 @@ def parse(src_dir, out_dir, source):
             meta[uid] = {"material": material, "name": name, "color": color}
             ok += 1
 
+    if not ok:  # falscher Pfad oder neuer Aufbau: nichts loeschen
+        raise ValueError(f"keine gueltigen Dumps in {src_dir} ({skipped} uebersprungen)")
+
     scans = 0
     for uid, m in old_meta.items():
         if m.get("source") != "scan" or uid in meta or not (out_dir / f"{uid}.json").exists():

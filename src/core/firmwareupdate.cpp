@@ -35,16 +35,25 @@ QString FirmwareUpdate::question(const Request &request)
                                          : QDir::toNativeSeparators(firmware.path);
     const QString prepare = FirmwareFlasher::preparation(request.mcu);
     const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
+    const bool port = !request.port.isEmpty();
     const QString text =
-        uf2 && prepare.isEmpty()
-            ? tr("Write %1 to the %2?\n\nThe board restarts into its boot loader and "
+        uf2 && prepare.isEmpty() && port
+            ? tr("Write %1 to the %2 on %3?\n\nThe board restarts into its boot loader and "
                  "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
                  "while plugging the board in. Tags are not touched.")
+                  .arg(what, request.mcuName, request.port)
+        : uf2 && prepare.isEmpty()
+            ? tr("Write %1 to the %2?\n\nThe firmware is copied to the drive of its boot "
+                 "loader: hold BOOTSEL while plugging the board in. Tags are not touched.")
                   .arg(what, request.mcuName)
+        : uf2 && port
+            ? tr("Write %1 to the %2 on %3?\n\nThe firmware is copied to the drive of the "
+                 "board's boot loader. Tags are not touched.")
+                  .arg(what, request.mcuName, request.port)
         : uf2 ? tr("Write %1 to the %2?\n\nThe firmware is copied to the drive of the "
                    "board's boot loader. Tags are not touched.")
                     .arg(what, request.mcuName)
-        : request.port.isEmpty()
+        : !port
             ? tr("Write %1 to the %2?\n\nThe firmware on the controller is replaced. "
                  "Tags are not touched.")
                   .arg(what, request.mcuName)
@@ -116,6 +125,10 @@ bool FirmwareUpdate::start(const Request &request)
         return false;
     }
     m_request = request;
+    m_request.port = FirmwareFlasher::usablePort(request.mcu, request.port);
+    if (m_request.port != request.port)
+        //: %1 = serial port, %2 = board
+        say(tr("%1 is not used to flash the %2.").arg(request.port, request.mcuName));
     m_running = true;
     if (request.confirmed) {
         run();
@@ -127,7 +140,7 @@ bool FirmwareUpdate::start(const Request &request)
     }
     QPointer<FirmwareUpdate> self(this);
     m_asker->ask({u"firmware-flash"_s, Question::Kind::Question, tr("Flash firmware"),
-                  question(request), tr("Flash"), {}},
+                  question(m_request), tr("Flash"), {}},
                  [self](bool yes) {
                      if (!self)
                          return;
@@ -187,6 +200,8 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
     if (!again.isEmpty()) {
         m_result.port = again;
         emit portChanged(again);
+    } else if (FirmwareFlasher::isUf2(m_request.mcu)) {
+        m_result.port.clear(); // not back
     }
     if (m_result.port.isEmpty()) {
         emit status(tr("Firmware written."));

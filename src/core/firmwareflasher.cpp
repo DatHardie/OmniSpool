@@ -53,20 +53,19 @@ const auto Rp2350 = "rp2350"_L1;
 const auto Ra4m1 = "ra4m1"_L1;
 const auto Ra4m1Wifi = "ra4m1_wifi"_L1;
 
-// avrdude part, programmer, speed, 1200-baud touches (boards.txt)
+// avrdude part, programmer, speed (boards.txt)
 struct AvrBoard
 {
     QLatin1StringView id;
     QLatin1StringView part;
     QLatin1StringView programmer;
     int speed;
-    int touches;
 };
 const AvrBoard AvrBoards[] = {
-    {"avr"_L1, "atmega328p"_L1, "arduino"_L1, 115200, 0},
-    {"atmega2560"_L1, "atmega2560"_L1, "wiring"_L1, 115200, 0},
-    {"atmega32u4"_L1, "atmega32u4"_L1, "avr109"_L1, 57600, 2},
-    {"atmega4809"_L1, "atmega4809"_L1, "jtag2updi"_L1, 115200, 1},
+    {"avr"_L1, "atmega328p"_L1, "arduino"_L1, 115200},
+    {"atmega2560"_L1, "atmega2560"_L1, "wiring"_L1, 115200},
+    {"atmega32u4"_L1, "atmega32u4"_L1, "avr109"_L1, 57600},
+    {"atmega4809"_L1, "atmega4809"_L1, "jtag2updi"_L1, 115200},
 };
 
 const AvrBoard *findAvr(const QString &mcuId)
@@ -91,8 +90,6 @@ QStringList avrdudeArguments(const AvrBoard &b, const QString &port, const QStri
         args << u"-C"_s << conf;
     args << u"-p"_s << b.part << u"-c"_s << b.programmer << u"-P"_s << port << u"-b"_s
          << QString::number(speed > 0 ? speed : b.speed);
-    for (int i = 0; i < b.touches; ++i)
-        args << u"-r"_s;
     // Nano Every: erase, then the fuses of the core
     const bool every = b.id == "atmega4809"_L1;
     if (every)
@@ -125,6 +122,7 @@ constexpr quint16 AdafruitVid = 0x239a;
 constexpr quint16 SeeedVid = 0x2886;
 constexpr quint16 ArduinoVid = 0x2341;
 constexpr quint16 StVid = 0x0483;
+constexpr quint16 Ra4m1Pid = 0x0069; // Minima sketch, boards.txt
 
 // Maker boards with a UF2 boot loader; flash from boards.txt
 struct Uf2Board
@@ -183,10 +181,14 @@ struct PortBoard
     quint16 bootPid; // boot loader port; 0: same port
     quint16 appPid;  // sketch port afterwards; 0: same port
 };
+constexpr quint16 AnyPid = 0xffff; // whatever port comes next
 const PortBoard PortBoards[] = {
     {"samd21_mkrwifi1010"_L1, true, ArduinoVid, 0x0054, 0x8054},
     {"samd21_nano33iot"_L1, true, ArduinoVid, 0x0057, 0x8057},
     {"sam3x8e"_L1, true, ArduinoVid, 0, 0},
+    // avrdude -r needs libserialport, its releases lack it
+    {"atmega32u4"_L1, true, ArduinoVid, AnyPid, AnyPid}, // clones: own IDs
+    {"atmega4809"_L1, true, ArduinoVid, 0, 0},
     {"stm32f401_blackpill"_L1, false, StVid, 0, 0x5740},
     {"stm32f411_blackpill"_L1, false, StVid, 0, 0x5740},
     // Toolhead boards: ROM DFU, BOOT0 and reset
@@ -242,12 +244,56 @@ QString touch1200(const QString &port)
     return {};
 }
 
+std::function<QList<FirmwareFlasher::Port>()> portSource;
+
+QList<FirmwareFlasher::Port> ports()
+{
+    if (portSource)
+        return portSource();
+    QList<FirmwareFlasher::Port> list;
+    for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts())
+        list.append({p.portName(), p.systemLocation(), p.vendorIdentifier(), p.productIdentifier(),
+                     p.serialNumber()});
+    return list;
+}
+
+// By name, device file or link (/dev/serial/by-id)
+FirmwareFlasher::Port findPort(const QString &port)
+{
+    if (port.isEmpty())
+        return {};
+#ifdef Q_OS_UNIX
+    const QString file = QFileInfo(port).canonicalFilePath();
+#else
+    const QString file;
+#endif
+    for (const FirmwareFlasher::Port &p : ports()) {
+        if (p.name == port || p.location == port || (!file.isEmpty() && p.location == file))
+            return p;
+    }
+    return {};
+}
+
 QStringList portNames()
 {
     QStringList names;
-    for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts())
-        names << p.portName();
+    for (const FirmwareFlasher::Port &p : ports())
+        names << p.name;
     return names;
+}
+
+// Name and USB ID: names may stay
+QString portKey(const FirmwareFlasher::Port &p)
+{
+    return u"%1|%2|%3"_s.arg(p.name).arg(p.vid).arg(p.pid);
+}
+
+QStringList portKeys()
+{
+    QStringList keys;
+    for (const FirmwareFlasher::Port &p : ports())
+        keys << portKey(p);
+    return keys;
 }
 
 // Intel HEX: data, EOF, segment and linear addresses
@@ -443,6 +489,28 @@ bool FirmwareFlasher::needsPort(const QString &mcuId)
     return t != Tool::None && t != Tool::Uf2 && t != Tool::DfuUtil;
 }
 
+void FirmwareFlasher::setPortSource(std::function<QList<Port>()> source)
+{
+    portSource = std::move(source);
+}
+
+// Other devices on the chosen port stay untouched
+QString FirmwareFlasher::usablePort(const QString &mcuId, const QString &port)
+{
+    if (port.isEmpty() || needsPort(mcuId))
+        return port;
+    const Port p = findPort(port);
+    bool fits = false;
+    if (const Uf2Board *b = findUf2Board(mcuId))
+        fits = p.vid == b->vid && p.pid == b->pid;
+    else if (isPico(mcuId))
+        fits = p.vid == RaspberryPiVid;
+    else if (mcuId == Ra4m1)
+        fits = p.vid == ArduinoVid && p.pid == Ra4m1Pid;
+    // STM32 with a port: not in DFU
+    return fits ? port : QString();
+}
+
 QString FirmwareFlasher::filePatterns(const QString &mcuId)
 {
     if (findUf2Board(mcuId))
@@ -522,7 +590,7 @@ QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port
         return avrdudeArguments(*findAvr(mcuId), port, file, program, 0);
     // Due: Programming Port, after the touch (sam platform.txt)
     if (mcuId == "sam3x8e"_L1)
-        return {u"--port="_s + port, u"-U"_s, u"false"_s, u"-e"_s, u"-w"_s, u"-v"_s, u"-b"_s,
+        return {u"--port="_s + port, u"-U0"_s, u"-e"_s, u"-w"_s, u"-v"_s, u"-b"_s,
                 file, u"-R"_s};
     // MKR, Nano 33 IoT: boot loader port; bossac 1.8+ needs the offset
     if (t == Tool::Bossac && mcuId != Ra4m1Wifi)
@@ -701,19 +769,27 @@ QStringList FirmwareFlasher::uf2Drives()
 
 QString FirmwareFlasher::findUf2Drive(const QString &mcuId)
 {
+    return findUf2Drives(mcuId).value(0);
+}
+
+QStringList FirmwareFlasher::findUf2Drives(const QString &mcuId)
+{
+    QStringList found;
     if (!isUf2(mcuId))
-        return {};
+        return found;
     for (const QString &root : uf2Drives()) {
         QFile info(QDir(root).filePath(u"INFO_UF2.TXT"_s));
         if (!QFileInfo(root).isWritable() || !info.open(QIODevice::ReadOnly | QIODevice::Text))
             continue;
         const QStringList lines = QString::fromLatin1(info.read(4096)).split(u'\n');
         for (const QString &line : lines) {
-            if (line.startsWith(u"Board-ID:"_s) && boardIds(mcuId).contains(line.mid(9).trimmed()))
-                return root;
+            if (line.startsWith(u"Board-ID:"_s) && boardIds(mcuId).contains(line.mid(9).trimmed())) {
+                found << root;
+                break;
+            }
         }
     }
-    return {};
+    return found;
 }
 
 bool FirmwareFlasher::isRunning() const
@@ -741,9 +817,10 @@ bool FirmwareFlasher::startUf2(const QString &mcuId, const QString &port, const 
     if (isRunning() || !isUf2(mcuId) || file.isEmpty())
         return false;
     m_uf2Mcu = mcuId;
-    m_uf2Port = port;
+    m_uf2Port = usablePort(mcuId, port);
     m_uf2File = file;
-    m_uf2Serial = port.isEmpty() ? QString() : QSerialPortInfo(port).serialNumber();
+    m_uf2Serial = findPort(m_uf2Port).serial;
+    m_uf2OtherDrives.clear();
     m_reconnectPort.clear();
     m_uf2Image.clear();
     m_uf2Written = 0;
@@ -776,9 +853,16 @@ void FirmwareFlasher::uf2Tick()
             finishUf2(false, problem);
             return;
         }
-        // Already in the boot loader: no reset
+        // Board on the port still runs: foreign drives
+        if (!m_uf2Port.isEmpty())
+            m_uf2OtherDrives = findUf2Drives(m_uf2Mcu);
+        for (const QString &other : std::as_const(m_uf2OtherDrives))
+            //: %1 = drive, %2 = serial port
+            emit outputLine(tr("Boot loader drive %1 belongs to another board than the one on "
+                               "%2; it is not used.")
+                                .arg(QDir::toNativeSeparators(other), m_uf2Port));
         const Uf2Board *board = findUf2Board(m_uf2Mcu);
-        if (findUf2Drive(m_uf2Mcu).isEmpty() && !m_uf2Port.isEmpty() && (!board || board->touch)) {
+        if (!m_uf2Port.isEmpty() && (!board || board->touch)) {
             emit step(tr("Restart the controller into its boot loader"));
             // arduino-pico, ArduinoCore-samd: 1200 baud with DTR off
             if (const QString error = touch1200(m_uf2Port); !error.isEmpty())
@@ -792,7 +876,16 @@ void FirmwareFlasher::uf2Tick()
         return;
     }
     case Uf2Step::WaitDrive: {
-        const QString drive = findUf2Drive(m_uf2Mcu);
+        QStringList drives = findUf2Drives(m_uf2Mcu);
+        drives.removeIf([this](const QString &d) { return m_uf2OtherDrives.contains(d); });
+        if (drives.size() > 1) {
+            //: %1 = drives
+            finishUf2(false, tr("Several boot loader drives fit: %1. Leave only the board to be "
+                                "flashed in its boot loader.")
+                                 .arg(QDir::toNativeSeparators(drives.join(u", "_s))));
+            return;
+        }
+        const QString drive = drives.value(0);
         if (drive.isEmpty()) {
             if (m_uf2Clock.elapsed() <= m_uf2Timeout)
                 return;
@@ -864,20 +957,17 @@ void FirmwareFlasher::uf2Tick()
     }
     case Uf2Step::WaitPort: {
         const Uf2Board *board = findUf2Board(m_uf2Mcu);
-        for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts()) {
-            const bool fresh = !m_portsInBootLoader.contains(p.portName());
+        for (const Port &p : ports()) {
+            const bool fresh = !m_portsInBootLoader.contains(p.name);
             // Maker boards: boot loader port has its own PID
-            const bool sketch = !board
-                                || (p.vendorIdentifier() == board->vid
-                                    && p.productIdentifier() == board->pid);
+            const bool sketch = !board || (p.vid == board->vid && p.pid == board->pid);
             const bool same = !sketch ? false
                               : m_uf2Serial.isEmpty()
-                                  ? fresh && (p.portName() == m_uf2Port
-                                              || p.vendorIdentifier()
-                                                     == (board ? board->vid : RaspberryPiVid))
-                                  : p.serialNumber() == m_uf2Serial && (fresh || !board);
+                                  ? fresh && (p.name == m_uf2Port
+                                              || p.vid == (board ? board->vid : RaspberryPiVid))
+                                  : p.serial == m_uf2Serial && (fresh || !board);
             if (same) {
-                m_reconnectPort = p.portName();
+                m_reconnectPort = p.name;
                 finishUf2(true, {});
                 return;
             }
@@ -917,8 +1007,10 @@ bool FirmwareFlasher::startTool(const QString &mcuId, const QString &port, const
     m_portMcu = mcuId;
     m_portFile = file;
     m_portProgram = program;
-    m_portOriginal = port;
-    m_portSerial = port.isEmpty() ? QString() : QSerialPortInfo(port).serialNumber();
+    m_portOriginal = usablePort(mcuId, port);
+    m_portSerial = findPort(m_portOriginal).serial;
+    m_portsInBootLoader = b->bootPid == AnyPid ? portKeys() : portNames();
+    m_bootKey.clear();
     m_reconnectPort.clear();
     if (!m_portTimer) {
         m_portTimer = new QTimer(this);
@@ -950,11 +1042,30 @@ void FirmwareFlasher::portTick()
     case PortStep::WaitBoot:
     case PortStep::Tool: {
         QString port = m_portOriginal;
-        if (m_portStep == PortStep::WaitBoot && b->bootPid) {
+        if (m_portStep == PortStep::WaitBoot && b->bootPid == AnyPid) {
+            const QStringList now = portKeys();
+            if (m_bootKey.isEmpty() || !now.contains(m_bootKey)) {
+                m_bootKey.clear();
+                for (const QString &key : now) {
+                    if (!m_portsInBootLoader.contains(key))
+                        m_bootKey = key;
+                }
+                m_portsInBootLoader = now;
+                m_bootClock.start();
+                if (!m_bootKey.isEmpty() || m_portClock.elapsed() <= m_portTimeout)
+                    return;
+                emit outputLine(tr("No boot loader port appeared; trying %1.").arg(port));
+            } else if (m_bootClock.elapsed() < 1000) { // may vanish again
+                return;
+            } else {
+                port = m_bootKey.section(u'|', 0, 0);
+                emit outputLine(tr("Boot loader port: %1").arg(port));
+            }
+        } else if (m_portStep == PortStep::WaitBoot && b->bootPid) {
             port.clear();
-            for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts()) {
-                if (p.vendorIdentifier() == b->vid && p.productIdentifier() == b->bootPid)
-                    port = p.portName();
+            for (const Port &p : ports()) {
+                if (p.vid == b->vid && p.pid == b->bootPid)
+                    port = p.name;
             }
             if (port.isEmpty()) {
                 if (m_portClock.elapsed() > m_portTimeout)
@@ -974,10 +1085,15 @@ void FirmwareFlasher::portTick()
         return;
     }
     case PortStep::WaitApp:
-        for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts()) {
-            if (p.vendorIdentifier() == b->vid && p.productIdentifier() == b->appPid
-                && (m_portSerial.isEmpty() || p.serialNumber() == m_portSerial)) {
-                m_reconnectPort = p.portName();
+        for (const Port &p : ports()) {
+            // DFU: only a new port
+            const bool same = m_portOriginal.isEmpty() ? !m_portsInBootLoader.contains(p.name)
+                                                       : m_portSerial.isEmpty() || p.serial == m_portSerial;
+            const bool next = b->appPid == AnyPid
+                                  ? !m_portsInBootLoader.contains(portKey(p))
+                                  : p.vid == b->vid && p.pid == b->appPid && same;
+            if (next) {
+                m_reconnectPort = p.name;
                 finishPort(true, {});
                 return;
             }

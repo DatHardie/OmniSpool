@@ -50,8 +50,10 @@ def parse(src_dir, out_path, source):
             data = json.loads(path.read_text(encoding="utf-8"))
         except ValueError as e:
             raise ValueError(f"{path.name}: ungueltiges JSON ({e})") from None
+        if not isinstance(data, dict) or not isinstance(data.get("filaments"), list):
+            raise ValueError(f"{path.name}: keine Liste 'filaments'")
         maker = (data.get("manufacturer") or "Unknown").strip()
-        for fil in data.get("filaments", []):
+        for fil in data["filaments"]:
             material = (fil.get("material") or "Unknown").strip()
             variants = max(1, len(fil.get("weights") or [])) * max(1, len(fil.get("diameters") or []))
             extras = _extras(fil)
@@ -65,6 +67,9 @@ def parse(src_dir, out_path, source):
                 m["materials"][material] = m["materials"].get(material, 0) + variants
                 m["filaments"][(name, material, hexcode)] = {"name": name, "material": material, "hex": hexcode,
                                                              **extras}
+
+    if not makers:
+        raise ValueError(f"keine Farben in {src_dir / 'filaments'}")
 
     out = {
         "source": f"SpoolmanDB (https://github.com/{source['repo']}, {source['commit'][:7]})",

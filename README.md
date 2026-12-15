@@ -338,7 +338,10 @@ tested** on hardware.
 **Experimental**, not tested on hardware: Uno and Nano (ATmega328P), Mega
 2560, Leonardo (ATmega32U4), Nano Every (ATmega4809), Uno R4 Minima and Uno
 R4 WiFi (RA4M1). The app flashes them with avrdude, dfu-util (R4 Minima)
-or bossac (R4 WiFi), shipped next to it.
+or bossac (R4 WiFi), shipped next to it. Leonardo and Nano Every need a
+1200-baud reset first; the app does it itself, since avrdude's `-r` needs
+libserialport, which the Linux release of avrdude 8.3 lacks. For the
+Leonardo it then waits for the boot loader's port.
 
 | Board | SDA (SS) | SCK | MOSI | MISO | RST |
 |-------|---------:|----:|-----:|-----:|----:|
@@ -413,9 +416,12 @@ Flashing from the app:
   port (USB ID 2341:0054 or 2341:0057), bossac with `--offset=0x2000`
   (bossac 1.9; the core's bossac 1.7 had it built in), then wait for the
   sketch port.
+- UF2 and DFU boards: the selected port is used only if its USB ID fits the
+  board, STM32 boards never use it; see the Pico above for the drives.
 - Due: through the Programming Port; on the 1200-baud reset its ATmega16U2
   erases the SAM3X and resets it (`Arduino-usbserial.c`), after 1 s bossac
-  writes the firmware (`-U false -e -w -v -b`, as `platform.txt`).
+  writes the firmware (`-U0 -e -w -v -b`; `platform.txt` has `-U false`,
+  which bossac 1.9 refuses).
 - Black Pill: hold BOOT0, press and release NRST, release BOOT0; then
   dfu-util writes to 0x08000000 and leaves DFU. WeAct notes that the ROM
   DFU may fail when the chip is cold (below about 25 °C).
@@ -559,9 +565,13 @@ v14; the same on 2026-12-11 with firmware 15 and 16 from the shared
 ESP8266/ESP32 sketch. Windows and macOS **not tested**.
 
 The Raspberry Pi Pico is flashed through its boot loader drive, without
-esptool. OmniSpool sets the port to 1200 baud and drops DTR, which restarts
-a running arduino-pico sketch into the boot loader (`SerialUSB.cpp`). It
-waits up to 30 s for the drive (`RPI-RP2` or `RP2350`, recognized by the
+esptool. If the selected port belongs to such a board (USB vendor ID
+2E8A), the question names it, and OmniSpool sets the port to 1200 baud and
+drops DTR, which restarts a running arduino-pico sketch into the boot loader
+(`SerialUSB.cpp`); another device on the port is left alone. A drive that
+was there before the restart belongs to another board and is not used;
+several fitting drives are refused. OmniSpool waits up to 30 s for the
+drive (`RPI-RP2` or `RP2350`, recognized by the
 `Board-ID` in `INFO_UF2.TXT`), checks that every block of the UF2 file is
 for that chip, copies the file and waits for the board's serial port. If no
 drive appears (new board, other firmware), hold BOOTSEL while plugging the
@@ -1054,7 +1064,8 @@ scan folder and filament database (`OMNISPOOL_BAMBU_DUMPS_DIR`,
 them too), so the copies next to the program and own scans stay
 untouched; ctest sets `OMNISPOOL_BAMBU_SCANS_DIR` for every test. Flashing runs `fake_esptool` instead of esptool
 (`OMNISPOOL_ESPTOOL`, `OMNISPOOL_FIRMWARE_DIR`; the program honors them too)
-and never opens a port; UF2 files go to a folder in place of the boot loader
+and never opens a real port; only `shippedToolsAcceptArguments` starts the
+shipped tools, with a port that does not exist. UF2 files go to a folder in place of the boot loader
 drive (`OMNISPOOL_UF2_DRIVES`, honored by the program too). The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and
 `tst_spoolman` a Spoolman server. `tst_cli` runs every command of
@@ -1101,6 +1112,7 @@ the compact data into `data/`. Python 3.12 or newer, no extra packages.
 python tools/update_sources.py               # regenerate data/ from the pinned commits
 python tools/update_sources.py --bump        # move all sources to their newest commit first
 python tools/update_sources.py --only bambu  # one source only
+python tests/tst_sources.py                  # test the parsers
 ```
 
 | Source | Data | License |

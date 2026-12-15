@@ -224,6 +224,8 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         });
         result.append(m);
     }
+    if (result.isEmpty()) // keep the data we have
+        return false;
 
     m_manufacturers = result;
     m_source = u"SpoolmanDB (https://donkie.github.io/SpoolmanDB/)"_s;

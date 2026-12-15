@@ -5,6 +5,8 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -17,6 +19,7 @@
 
 #ifdef Q_OS_LINUX
 #include <fcntl.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <unistd.h>
 #endif
@@ -94,6 +97,16 @@ private slots:
     void startToolDfu();
     void startToolTouch();
     void startToolRejectsInvalid();
+    void usablePort_data();
+    void usablePort();
+    void flashUf2OnlyOwnDrive();
+    void flashUf2LeavesOtherPort();
+    void flashUf2SeveralDrives();
+    void dfuReconnectsToNewPort();
+    void leonardoBootLoaderPort();
+    void updateIgnoresForeignPort();
+    void shippedToolsAcceptArguments_data();
+    void shippedToolsAcceptArguments();
     void questionShowsPreparation();
     void resetReminderAfterFlash();
 
@@ -126,6 +139,7 @@ void TestFirmwareFlasher::cleanup()
                              "FAKE_ESPTOOL_MODE", "OMNISPOOL_UF2_DRIVES", "OMNISPOOL_AVRDUDE",
                              "OMNISPOOL_DFU_UTIL", "OMNISPOOL_BOSSAC"})
         qunsetenv(name);
+    FirmwareFlasher::setPortSource({});
 }
 
 // One block as pico-sdk boot/uf2.h describes it
@@ -268,14 +282,14 @@ void TestFirmwareFlasher::argumentsForAvr()
     QCOMPARE(FirmwareFlasher::arguments(u"atmega2560"_s, port, u"fw.hex"_s),
              (QStringList{u"-p"_s, u"atmega2560"_s, u"-c"_s, u"wiring"_s, u"-P"_s, port, u"-b"_s,
                           u"115200"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s}));
-    // Leonardo: 1200-baud reset, longer wait
+    // Leonardo, Nano Every: no avrdude -r
     QCOMPARE(FirmwareFlasher::arguments(u"atmega32u4"_s, port, u"fw.hex"_s),
              (QStringList{u"-p"_s, u"atmega32u4"_s, u"-c"_s, u"avr109"_s, u"-P"_s, port, u"-b"_s,
-                          u"57600"_s, u"-r"_s, u"-r"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s}));
-    // Nano Every: reset, erase, fuses of the core
+                          u"57600"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s}));
+    // Nano Every: erase, fuses of the core
     QCOMPARE(FirmwareFlasher::arguments(u"atmega4809"_s, port, u"fw.hex"_s),
              (QStringList{u"-p"_s, u"atmega4809"_s, u"-c"_s, u"jtag2updi"_s, u"-P"_s, port, u"-b"_s,
-                          u"115200"_s, u"-r"_s, u"-e"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s,
+                          u"115200"_s, u"-e"_s, u"-D"_s, u"-U"_s, u"flash:w:fw.hex:i"_s,
                           u"-U"_s, u"fuse2:w:0x01:m"_s, u"-U"_s, u"fuse5:w:0xC9:m"_s, u"-U"_s,
                           u"fuse8:w:0x00:m"_s}));
     QVERIFY(FirmwareFlasher::arguments(u"avr"_s, QString(), u"fw.hex"_s).isEmpty());
@@ -1295,9 +1309,9 @@ void TestFirmwareFlasher::argumentsForMakerBoards()
              samba);
     QCOMPARE(FirmwareFlasher::arguments(u"samd21_nano33iot"_s, u"/dev/ttyACM1"_s, u"fw.bin"_s),
              samba);
-    // Due: sam platform.txt
+    // Due: bossac 1.9 takes -U0 as one word
     QCOMPARE(FirmwareFlasher::arguments(u"sam3x8e"_s, u"COM4"_s, u"fw.bin"_s),
-             (QStringList{u"--port=COM4"_s, u"-U"_s, u"false"_s, u"-e"_s, u"-w"_s, u"-v"_s,
+             (QStringList{u"--port=COM4"_s, u"-U0"_s, u"-e"_s, u"-w"_s, u"-v"_s,
                           u"-b"_s, u"fw.bin"_s, u"-R"_s}));
     // Black Pill: DfuSe, port not used
     const QStringList dfu{u"--device"_s, u"0483:df11"_s, u"-a"_s, u"0"_s, u"-s"_s,
@@ -1821,6 +1835,320 @@ void TestFirmwareFlasher::startToolRejectsInvalid()
                                                 u"fw.hex"_s, program));
 }
 
+void TestFirmwareFlasher::usablePort_data()
+{
+    QTest::addColumn<QString>("mcu");
+    QTest::addColumn<int>("vid");
+    QTest::addColumn<int>("pid");
+    QTest::addColumn<bool>("usable");
+    const auto row = [](const char *name, const char *mcu, int vid, int pid, bool usable) {
+        QTest::newRow(name) << QString::fromLatin1(mcu) << vid << pid << usable;
+    };
+    row("Pico", "rp2040", 0x2e8a, 0x000a, true);
+    row("Pico 2", "rp2350", 0x2e8a, 0x000f, true);
+    row("RP2040 toolhead board", "rp2040_mks_thr", 0x2e8a, 0xf00a, true);
+    row("Pico, CH340 on the port", "rp2040", 0x1a86, 0x7523, false);
+    row("Pico, no USB ID", "rp2040", 0, 0, false);
+    row("Pico, STM32 on the port", "rp2040", 0x0483, 0x5740, false);
+    row("Feather M0", "samd21_feather_m0", 0x239a, 0x801b, true);
+    row("Feather M0, boot loader port", "samd21_feather_m0", 0x239a, 0x001b, false);
+    row("Feather M0, Feather M4 on the port", "samd21_feather_m0", 0x239a, 0x8022, false);
+    row("XIAO nRF52840", "nrf52840_xiao", 0x2886, 0x8044, true);
+    row("Uno R4 Minima", "ra4m1", 0x2341, 0x0069, true);
+    row("Uno R4 Minima, Mega on the port", "ra4m1", 0x2341, 0x0042, false);
+    // DFU by buttons: no port then
+    row("Black Pill", "stm32f411_blackpill", 0x0483, 0x5740, false);
+    row("STM32 toolhead board", "stm32g0b1_btt_sb2209", 0x0483, 0x5740, false);
+    // The tool needs the port: never dropped
+    row("ESP8266", "esp8266_d1mini", 0x1a86, 0x7523, true);
+    row("Due", "sam3x8e", 0x2341, 0x003d, true);
+    row("Uno, unknown adapter", "avr", 0, 0, true);
+}
+
+void TestFirmwareFlasher::usablePort()
+{
+    QFETCH(QString, mcu);
+    QFETCH(int, vid);
+    QFETCH(int, pid);
+    QFETCH(bool, usable);
+    FirmwareFlasher::setPortSource([=] {
+        return QList<FirmwareFlasher::Port>{{u"other"_s, u"/dev/other"_s, 0x2e8a, 0x000a, u"X"_s},
+                                            {u"p1"_s, u"/dev/p1"_s, quint16(vid), quint16(pid), u"S"_s}};
+    });
+    for (const QString &port : {u"p1"_s, u"/dev/p1"_s})
+        QCOMPARE(FirmwareFlasher::usablePort(mcu, port), usable ? port : QString());
+    QCOMPARE(FirmwareFlasher::usablePort(mcu, QString()), QString());
+    // Unplugged meanwhile
+    QCOMPARE(FirmwareFlasher::usablePort(mcu, u"p2"_s),
+             FirmwareFlasher::needsPort(mcu) ? u"p2"_s : QString());
+#ifdef Q_OS_UNIX
+    // Link such as /dev/serial/by-id
+    const QString link = m_dir.filePath(u"by-id"_s);
+    const QString file = QFileInfo(m_dir.path()).canonicalFilePath() + u"/device"_s;
+    QFile device(file);
+    QVERIFY(device.open(QIODevice::WriteOnly));
+    QVERIFY(QFile::link(file, link));
+    FirmwareFlasher::setPortSource([=] {
+        return QList<FirmwareFlasher::Port>{{u"p1"_s, file, quint16(vid), quint16(pid), u"S"_s}};
+    });
+    QCOMPARE(FirmwareFlasher::usablePort(mcu, link), usable ? link : QString());
+#endif
+}
+
+#ifdef Q_OS_LINUX
+// Pseudo terminal; notices open and close
+struct FakePort
+{
+    FakePort()
+        : master(::posix_openpt(O_RDWR | O_NOCTTY))
+    {
+        if (master >= 0 && ::grantpt(master) == 0 && ::unlockpt(master) == 0)
+            name = QString::fromLocal8Bit(::ptsname(master));
+    }
+    ~FakePort() { ::close(master); }
+    bool touched() const
+    {
+        pollfd p{master, POLLIN, 0};
+        return ::poll(&p, 1, 0) > 0 && (p.revents & POLLHUP);
+    }
+    int master;
+    QString name;
+};
+#endif
+
+// Another Pico waits in its boot loader
+void TestFirmwareFlasher::flashUf2OnlyOwnDrive()
+{
+#ifdef Q_OS_LINUX
+    const FakePort reader;
+    QVERIFY(!reader.name.isEmpty() && !reader.touched());
+    const FirmwareFlasher::Port port{reader.name, reader.name, 0x2e8a, 0x000a, u"E6"_s};
+    bool running = true;
+    FirmwareFlasher::setPortSource([&] {
+        return running ? QList<FirmwareFlasher::Port>{port} : QList<FirmwareFlasher::Port>{};
+    });
+    const QString other = makeDrive(u"other"_s, "RPI-RP2");
+    qputenv("OMNISPOOL_UF2_DRIVES", other.toUtf8());
+    FirmwareFlasher flasher;
+    flasher.setUf2Timeout(400);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    QSignalSpy steps(&flasher, &FirmwareFlasher::step);
+    // Only the foreign drive: nothing is written
+    const QString image = writeImage(uf2Block(0xe48bff56u));
+    QVERIFY(flasher.startUf2(u"rp2040"_s, reader.name, image));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QVERIFY(reader.touched());
+    QCOMPARE(steps.at(0).at(0).toString(), u"Restart the controller into its boot loader"_s);
+    QVERIFY(lines.at(0).at(0).toString().contains(u"belongs to another board"_s));
+    QVERIFY(!QFile::exists(QDir(other).filePath(u"OmniSpool.uf2"_s)));
+
+    // The reader's own drive appears after the reset
+    flasher.setUf2Timeout(5000);
+    QVERIFY(flasher.startUf2(u"rp2040"_s, reader.name, image));
+    QTest::qWait(300);
+    QVERIFY(flasher.isRunning());
+    running = false;
+    const QString own = makeDrive(u"own"_s, "RPI-RP2");
+    qputenv("OMNISPOOL_UF2_DRIVES", (other + QDir::listSeparator() + own).toUtf8());
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(QDir(own).filePath(u"OmniSpool.uf2"_s)), 5000);
+    QTest::qWait(300);
+    QCOMPARE(finished.count(), 1); // waits for the port
+    running = true;
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
+    QCOMPARE(finished.at(1).at(0).toBool(), true);
+    QCOMPARE(flasher.reconnectPort(), reader.name);
+    QVERIFY(!QFile::exists(QDir(other).filePath(u"OmniSpool.uf2"_s)));
+#endif
+}
+
+// Another device on the port: left alone
+void TestFirmwareFlasher::flashUf2LeavesOtherPort()
+{
+#ifdef Q_OS_LINUX
+    const FakePort device;
+    const FirmwareFlasher::Port port{device.name, device.name, 0x0483, 0x5740, u"S1"_s};
+    FirmwareFlasher::setPortSource([=] { return QList<FirmwareFlasher::Port>{port}; });
+    const QString drive = makeDrive(u"d2040"_s, "RPI-RP2");
+    qputenv("OMNISPOOL_UF2_DRIVES", drive.toUtf8());
+    FirmwareFlasher flasher;
+    flasher.setUf2Timeout(300);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QVERIFY(flasher.startUf2(u"rp2040"_s, device.name, writeImage(uf2Block(0xe48bff56u))));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QVERIFY(QFile::exists(QDir(drive).filePath(u"OmniSpool.uf2"_s)));
+    QVERIFY(!device.touched());
+    QVERIFY(flasher.reconnectPort().isEmpty());
+#endif
+}
+
+void TestFirmwareFlasher::flashUf2SeveralDrives()
+{
+    const QString a = makeDrive(u"a"_s, "RPI-RP2");
+    const QString b = makeDrive(u"b"_s, "RPI-RP2");
+    qputenv("OMNISPOOL_UF2_DRIVES", (a + QDir::listSeparator() + b).toUtf8());
+    QCOMPARE(FirmwareFlasher::findUf2Drives(u"rp2040"_s), (QStringList{a, b}));
+    FirmwareFlasher flasher;
+    flasher.setUf2Timeout(300);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QVERIFY(flasher.startUf2(u"rp2040"_s, QString(), writeImage(uf2Block(0xe48bff56u))));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    const QString error = finished.at(0).at(1).toString();
+    QVERIFY(error.startsWith(u"Several boot loader drives fit"_s));
+    QVERIFY(error.contains(QDir::toNativeSeparators(a)) && error.contains(QDir::toNativeSeparators(b)));
+    for (const QString &d : {a, b})
+        QVERIFY(!QFile::exists(QDir(d).filePath(u"OmniSpool.uf2"_s)));
+}
+
+// Same board already connected: not the flashed one
+void TestFirmwareFlasher::dfuReconnectsToNewPort()
+{
+    qputenv("OMNISPOOL_DFU_UTIL", FAKE_ESPTOOL);
+    const FirmwareFlasher::Port old{u"p1"_s, u"/dev/p1"_s, 0x0483, 0x5740, u"S1"_s};
+    const FirmwareFlasher::Port fresh{u"p2"_s, u"/dev/p2"_s, 0x0483, 0x5740, u"S2"_s};
+    QList<FirmwareFlasher::Port> list{old};
+    FirmwareFlasher::setPortSource([&list] { return list; });
+    FirmwareFlasher flasher;
+    flasher.setPortTimeout(300);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    const QString program = FirmwareFlasher::findTool(FirmwareFlasher::Tool::DfuUtil);
+    QVERIFY(flasher.startTool(u"stm32f411_blackpill"_s, u"p1"_s, u"fw.bin"_s, program));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QVERIFY(flasher.reconnectPort().isEmpty());
+    flasher.setPortTimeout(5000);
+    QVERIFY(flasher.startTool(u"stm32f411_blackpill"_s, u"p1"_s, u"fw.bin"_s, program));
+    QTest::qWait(500);
+    list = {old, fresh};
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
+    QCOMPARE(flasher.reconnectPort(), u"p2"_s);
+}
+
+// Leonardo: boot loader with another USB ID
+void TestFirmwareFlasher::leonardoBootLoaderPort()
+{
+#ifdef Q_OS_LINUX
+    const FakePort board;
+    using Ports = QList<FirmwareFlasher::Port>;
+    const FirmwareFlasher::Port other{u"p9"_s, u"/dev/p9"_s, 0x2341, 0x8036, u"X"_s};
+    const FirmwareFlasher::Port sketch{board.name, board.name, 0x2341, 0x8036, {}};
+    const FirmwareFlasher::Port boot{board.name, board.name, 0x2341, 0x0036, {}};
+    Ports list{other, sketch};
+    FirmwareFlasher::setPortSource([&list] { return list; });
+    FirmwareFlasher flasher;
+    flasher.setPortTimeout(5000);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    const QString program = QString::fromUtf8(FAKE_ESPTOOL);
+    QVERIFY(flasher.startTool(u"atmega32u4"_s, board.name, u"fw.hex"_s, program));
+    QVERIFY(board.touched());
+    QTest::qWait(500);
+    QVERIFY(writtenArguments().isEmpty()); // still the sketch
+    list = {other};
+    QTest::qWait(300);
+    list = {other, boot};
+    QTest::qWait(500);
+    list = {other}; // appears, vanishes, stays
+    QTest::qWait(300);
+    QVERIFY(writtenArguments().isEmpty());
+    list = {other, boot};
+    QTRY_VERIFY_WITH_TIMEOUT(!writtenArguments().isEmpty(), 4000);
+    QCOMPARE(writtenArguments(),
+             FirmwareFlasher::arguments(u"atmega32u4"_s, board.name, u"fw.hex"_s, program));
+    QVERIFY(lines.at(0).at(0).toString().contains(board.name));
+    QTest::qWait(500);
+    QCOMPARE(finished.count(), 0); // waits for the sketch
+    list = {other, sketch};
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 3000);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QCOMPARE(flasher.reconnectPort(), board.name);
+
+    // Nothing new: the chosen port
+    QFile::remove(m_dir.filePath(u"args.txt"_s));
+    flasher.setPortTimeout(400);
+    QVERIFY(flasher.startTool(u"atmega32u4"_s, board.name, u"fw.hex"_s, program));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
+    QVERIFY(!writtenArguments().isEmpty());
+    QVERIFY(flasher.reconnectPort().isEmpty());
+
+    // Nano Every: reset, then the same port
+    const FakePort every;
+    QVERIFY(flasher.startTool(u"atmega4809"_s, every.name, u"fw.hex"_s, program));
+    QVERIFY(every.touched());
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 5000);
+    QCOMPARE(writtenArguments(),
+             FirmwareFlasher::arguments(u"atmega4809"_s, every.name, u"fw.hex"_s, program));
+#endif
+}
+
+void TestFirmwareFlasher::updateIgnoresForeignPort()
+{
+    const QString drive = makeDrive(u"d2040"_s, "RPI-RP2");
+    qputenv("OMNISPOOL_UF2_DRIVES", drive.toUtf8());
+    const FirmwareFlasher::Port foreign{u"p1"_s, u"/dev/p1"_s, 0x1a86, 0x7523, {}};
+    FirmwareFlasher::setPortSource([=] { return QList<FirmwareFlasher::Port>{foreign}; });
+    ReaderConnection connection;
+    FirmwareUpdate update(&connection, nullptr);
+    update.flasher()->setUf2Timeout(300);
+    QStringList log;
+    connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    const QString image = writeImage(uf2Block(0xe48bff56u));
+    QVERIFY(update.start({u"rp2040"_s, u"Pico"_s, u"p1"_s, {image, 30, 15}, true}));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QCOMPARE(log.first(), u"p1 is not used to flash the Pico."_s);
+    QCOMPARE(log.last(), u"Firmware written. Connect the reader to check its version."_s);
+    QVERIFY(update.result().port.isEmpty());
+    QVERIFY(!update.result().reopened);
+    QVERIFY(!connection.isOpen());
+}
+
+void TestFirmwareFlasher::shippedToolsAcceptArguments_data()
+{
+    QTest::addColumn<QString>("mcu");
+    for (const char *mcu : {"sam3x8e", "samd21_mkrwifi1010", "samd21_nano33iot", "ra4m1_wifi", "avr",
+                            "atmega2560", "atmega32u4", "atmega4809", "ra4m1", "stm32f411_blackpill",
+                            "esp8266_d1mini", "esp32s3"})
+        QTest::newRow(mcu) << QString::fromLatin1(mcu);
+}
+
+// The real tools, without a board
+void TestFirmwareFlasher::shippedToolsAcceptArguments()
+{
+    QFETCH(QString, mcu);
+    const QString name = FirmwareFlasher::toolName(FirmwareFlasher::tool(mcu));
+    // Tests run in a folder below the program
+    const QString program = QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(name + u'/' + name);
+    if (!QFileInfo(program).isExecutable())
+        QSKIP("Tool not shipped with this build");
+    const QString file = m_dir.filePath(u"fw.hex"_s);
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(":00000001FF\n");
+    f.close();
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    QStringList args = FirmwareFlasher::arguments(mcu, u"/dev/OMNISPOOL_NO_PORT"_s, file, program);
+    const bool dfu = FirmwareFlasher::tool(mcu) == FirmwareFlasher::Tool::DfuUtil;
+    if (dfu) // never a DFU device that is really there
+        args << u"-S"_s << u"OMNISPOOL_NO_BOARD"_s;
+    p.start(program, args);
+    QVERIFY(p.waitForFinished(30000));
+    const QString output = QString::fromUtf8(p.readAll());
+    // Fails at the board, not the options
+    QVERIFY2(p.exitCode() != 0, qPrintable(output));
+    const QString expected = dfu                         ? u"No DFU capable USB device"_s
+                             : mcu == u"ra4m1_wifi"_s ? u"Failed to open port at 1200bps"_s
+                                                      : u"OMNISPOOL_NO_PORT"_s;
+    QVERIFY2(output.contains(expected), qPrintable(output));
+    for (const QString &bad : {u"extra arguments"_s, u"--help"_s, u"invalid option"_s, u"Usage"_s})
+        QVERIFY2(!output.contains(bad, Qt::CaseInsensitive), qPrintable(output));
+}
+
 void TestFirmwareFlasher::questionShowsPreparation()
 {
     FirmwareUpdate::Request r{u"esp32"_s, u"ESP32"_s, u"COM3"_s, {u"fw.bin"_s, 23, 10}};
@@ -1831,6 +2159,12 @@ void TestFirmwareFlasher::questionShowsPreparation()
     r = {u"rp2040"_s, u"RP2040"_s, QString(), {u"fw.uf2"_s, 23, 10}};
     QVERIFY(FirmwareUpdate::question(r).contains(u"hold BOOTSEL"_s));
     QVERIFY(!FirmwareUpdate::question(r).contains(u"EN or RST"_s));
+    // A port is used: the question names it
+    r.port = u"COM7"_s;
+    QVERIFY(FirmwareUpdate::question(r).startsWith(
+        u"Write the OmniSpool firmware v23 (protocol 10) to the RP2040 on COM7?"_s));
+    r = {u"nrf52840_xiao"_s, u"nRF52840"_s, u"COM7"_s, {u"fw.hex"_s, 23, 10}};
+    QVERIFY(FirmwareUpdate::question(r).contains(u"nRF52840 on COM7?"_s));
     r = {u"nrf52840_xiao"_s, u"nRF52840"_s, QString(), {u"fw.hex"_s, 23, 10}};
     q = FirmwareUpdate::question(r);
     QVERIFY(q.contains(u"drive of the board's boot loader"_s));

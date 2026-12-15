@@ -2,13 +2,13 @@
 #define READERPANEL_H
 
 #include "core/firmwareflasher.h"
+#include "core/firmwareupdate.h"
 
 #include <QJsonObject>
 #include <QMap>
 #include <QPointer>
 #include <QWidget>
 
-class FirmwareUpdate;
 class QComboBox;
 class QFormLayout;
 class QGroupBox;
@@ -61,6 +61,7 @@ private:
     void updateControls();
     bool isTaskRunning() const;
     void flashFirmware();
+    FirmwareUpdate::Request flashRequest() const;
     void onReaderReady(const QJsonObject &message);
     void checkForUpdate(const QJsonObject &message);
     void askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped);
@@ -94,6 +95,7 @@ private:
     FirmwareUpdate *m_firmware;
     FirmwareFlasher *m_flasher; // owned by m_firmware
     QString m_sentSetting;      // last cfgset value this connection
+    bool m_settingAnswered = false;
     bool m_syncingReader = false;
     bool m_settingPending = false; // changed while the reader was busy
 };

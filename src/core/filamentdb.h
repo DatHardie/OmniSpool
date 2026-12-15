@@ -39,6 +39,8 @@ public:
     bool load();
     bool save();
     void refreshFromInternet(); // asynchron, Ergebnis per refreshed()
+    // SpoolmanDB filaments.json; false: nothing usable, data kept
+    bool compileAndApply(const QByteArray &rawSpoolmanJson);
 
     const QList<Manufacturer> &manufacturers() const { return m_manufacturers; }
     QString updated() const { return m_updated; }
@@ -49,7 +51,6 @@ signals:
     void refreshed(bool ok, const QString &message);
 
 private:
-    bool compileAndApply(const QByteArray &rawSpoolmanJson);
     QString dbPath() const;
 
     QNetworkAccessManager *m_network = nullptr;

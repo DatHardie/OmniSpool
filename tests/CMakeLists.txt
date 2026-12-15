@@ -57,6 +57,12 @@ target_sources(tst_st25r3916 PRIVATE fakerc522.h fakecrypto1.h fakest25r3916.h $
     ${_osr}/OsrCrypto1.cpp ${_osr}/OsrSt25r3916.cpp)
 target_include_directories(tst_st25r3916 PRIVATE ${_osr})
 
+# Data parsers of tools/update_sources.py
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME tst_sources COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
+endif()
+
 # Stand-in for esptool, never touches a port
 add_executable(fake_esptool fake_esptool.cpp)
 foreach(test tst_mainwindow tst_firmwareflasher)

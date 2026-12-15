@@ -39,10 +39,12 @@ private slots:
     void greetingErrorIsNotReady();
     void greetingTimeout();
     void greetingSkippedWhileBusy();
+    void replyWithoutId();
     void greetingStopsOnClose();
     void greetingRetriesAfterCutLine();
     void errorTexts();
     void unknownLineHasNoControlCharacters();
+    void readyAfterBootOutput();
     void requestIdsIncrease();
     void replyMatchedById_data();
     void replyMatchedById();
@@ -438,6 +440,28 @@ void TestReaderConnection::unknownLineHasNoControlCharacters()
     }
 }
 
+// ESP8266 reset: boot output and "ready" in one line
+void TestReaderConnection::readyAfterBootOutput()
+{
+    m_conn->attachDevice(m_device);
+    QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
+    const QByteArray message = R"({"status":"ready","device":"X","fw":30,"proto":15,"readers":[{"chip":"MFRC522"}]})";
+    const QByteArray boot("{l\x03\x8c\xe3s\x92l\x04\xfe", 10);
+    m_device->feed(boot + message + '\n');
+    QCOMPARE(ready.count(), 1);
+    QCOMPARE(m_conn->readerInfo().firmware(), 30);
+    QVERIFY(logContains(u"Reader sent an unknown line: {l"_s));
+    QVERIFY(!logContains(u"\"fw\":30"_s));
+    // Reset in the middle of a reply
+    m_device->feed(R"({"status":"ok","id":1,"data":"00)" + boot + message + '\n');
+    QCOMPARE(ready.count(), 2);
+    // Cut off, or nothing behind the boot output
+    m_device->feed(boot + message.chopped(1) + '\n');
+    m_device->feed(boot + '\n');
+    m_device->feed(boot + R"({"status":)" + '\n');
+    QCOMPARE(ready.count(), 2);
+}
+
 void TestReaderConnection::greetingTimeout()
 {
     m_conn->attachDevice(m_device);
@@ -463,6 +487,55 @@ void TestReaderConnection::greetingSkippedWhileBusy()
     QTest::qWait(60);
     QVERIFY(m_device->takeWritten().isEmpty());
     QVERIFY(!logContains(u"Another action is still running"_s));
+    // Made up for after the action
+    QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
+    m_device->feed(R"({"status":"scan","id":1,"sectors":[]})" "\n");
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":2})" "\n"));
+    m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":30,"proto":15})" "\n");
+    QCOMPARE(ready.count(), 1);
+    QVERIFY(m_conn->readerInfo().isValid());
+    // The same after a timeout
+    m_conn->setTimeout(40);
+    m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"scan"})"));
+    m_device->takeWritten();
+    m_conn->scheduleGreeting(10);
+    QTRY_VERIFY(logContains(u"Timeout: User"_s));
+    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":4})" "\n"));
+    m_device->feed(R"({"status":"ok","id":4,"device":"X","fw":30,"proto":15})" "\n");
+    // "ready" meanwhile: no ping needed
+    m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"scan"})"));
+    m_device->takeWritten();
+    m_conn->scheduleGreeting(10);
+    QTest::qWait(30);
+    m_device->feed(R"({"status":"ready","device":"X","fw":30,"proto":15})" "\n");
+    m_device->feed(R"({"status":"scan","id":5,"sectors":[]})" "\n");
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+// Protocol 3: raw replies have no "id"
+void TestReaderConnection::replyWithoutId()
+{
+    m_conn->attachDevice(m_device);
+    m_device->feed(R"({"status":"ready","device":"X","fw":30,"proto":15})" "\n");
+    QVERIFY(m_conn->sendRaw(R"({"cmd":"scan"})"));
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QSignalSpy messages(m_conn, &ReaderConnection::messageReceived);
+    QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"select"})")));
+    m_device->feed(R"({"status":"scan","sectors":[]})" "\n");
+    m_device->feed(R"({"status":"error","code":"no_tag","message":"No tag"})" "\n");
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(messages.count(), 2); // shown in the console
+    QVERIFY(m_conn->isBusy());
+    m_device->feed(R"({"status":"ok","uid":"3A1C6DAE","id":1})" "\n");
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(1).toJsonObject().value(u"uid").toString(), u"3A1C6DAE"_s);
+    // An unreadable line has no id to echo
+    for (const char *code : {"invalid_json", "line_too_long"}) {
+        finished.clear();
+        QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"select"})")));
+        m_device->feed(QByteArray(R"({"status":"error","code":")") + code + "\"}\n");
+        QCOMPARE(finished.count(), 1);
+    }
 }
 
 void TestReaderConnection::greetingStopsOnClose()

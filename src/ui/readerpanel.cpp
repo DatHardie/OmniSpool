@@ -226,8 +226,10 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::readerReady, this, &ReaderPanel::onReaderReady);
     connect(m_connection, &ReaderConnection::actionFinished, this,
             [this](const QString &id, const QJsonObject &reply) {
-                if (id != u"readerSetting"_s
-                    || reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
+                if (id != u"readerSetting"_s)
+                    return;
+                m_settingAnswered = true;
+                if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
                     return;
                 //: %1 = setting, e.g. mfrc522,spi,ss=15,rst=0
                 emit logMessage(tr("Reader setting sent: %1")
@@ -721,6 +723,8 @@ void ReaderPanel::onConnectionChanged(bool open)
         m_device->setText(tr("Device: -"));
         hideUpdate();
         m_sentSetting.clear();
+        m_settingAnswered = false;
+        m_settingPending = false;
     }
     updateControls();
 }
@@ -756,23 +760,28 @@ void ReaderPanel::updateControls()
 
 void ReaderPanel::flashFirmware()
 {
-    // UF2 and DFU: no port needed
-    const QString port = m_port->currentData().toString();
-    if (!m_firmware->canStart(selectedMcu(), port))
-        return;
-    // Shipped firmware first, other file on request
-    FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(selectedMcu());
+    FirmwareUpdate::Request request;
     for (;;) {
-        if (firmware.path.isEmpty()) {
-            //: %1 = file patterns, e.g. *.uf2 *.bin *.hex
-            firmware.path = QFileDialog::getOpenFileName(
-                this, tr("Choose firmware file"), QString(),
-                tr("Firmware (%1)").arg(FirmwareFlasher::filePatterns(selectedMcu())));
-            if (firmware.path.isEmpty())
+        // The reader may report another board meanwhile
+        if (request.mcu != selectedMcu()) {
+            if (!request.mcu.isEmpty())
+                //: %1 = microcontroller, e.g. ESP32-S3
+                emit logMessage(tr("The board is now %1; please confirm again.")
+                                    .arg(m_mcu->currentText()));
+            // Shipped firmware first, other file on request
+            request = flashRequest();
+            if (!m_firmware->canStart(request.mcu, request.port))
                 return;
         }
-        const QString question =
-            FirmwareUpdate::question({selectedMcu(), m_mcu->currentText(), port, firmware});
+        if (request.firmware.path.isEmpty()) {
+            //: %1 = file patterns, e.g. *.uf2 *.bin *.hex
+            request.firmware.path = QFileDialog::getOpenFileName(
+                this, tr("Choose firmware file"), QString(),
+                tr("Firmware (%1)").arg(FirmwareFlasher::filePatterns(request.mcu)));
+            if (request.firmware.path.isEmpty())
+                return;
+        }
+        const QString question = FirmwareUpdate::question(request);
         QMessageBox box(QMessageBox::Question, tr("Flash firmware"), question,
                         QMessageBox::Cancel, this);
         QPushButton *flash = box.addButton(tr("Flash"), QMessageBox::AcceptRole);
@@ -780,16 +789,26 @@ void ReaderPanel::flashFirmware()
         box.setDefaultButton(flash);
         box.exec();
         if (box.clickedButton() == other) {
-            firmware = {};
+            request.firmware = {};
             continue;
         }
         if (box.clickedButton() != flash) {
             emit logMessage(tr("Cancelled."));
             return;
         }
-        break;
+        if (request.mcu == selectedMcu())
+            break;
     }
-    m_firmware->start({selectedMcu(), m_mcu->currentText(), port, firmware, true});
+    m_firmware->start(request);
+}
+
+// Sidebar choice, shipped firmware, confirmed
+FirmwareUpdate::Request ReaderPanel::flashRequest() const
+{
+    const QString mcu = selectedMcu();
+    return {mcu, m_mcu->currentText(),
+            FirmwareFlasher::usablePort(mcu, m_port->currentData().toString()),
+            FirmwareFlasher::bundledFirmware(mcu), true};
 }
 
 // After the flash check: chip and update
@@ -797,7 +816,12 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
 {
     selectReportedMcu(message);
     selectReportedReader();
-    applyReaderSetting(false);
+    // Restarted: setting forgotten; unanswered: perhaps its cause
+    const bool again = m_settingAnswered
+                       && message.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_READY);
+    if (again)
+        m_sentSetting.clear();
+    applyReaderSetting(again);
     checkForUpdate(message);
 }
 
@@ -886,6 +910,7 @@ void ReaderPanel::applyReaderSetting(bool changed)
         return;
     }
     m_sentSetting = value;
+    m_settingAnswered = false;
     const QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_CFG_SET)},
                               {proto::str(SP_KEY_NAME), proto::str(SP_CFG_READER)},
                               {proto::str(SP_KEY_VALUE), value}};
@@ -987,18 +1012,16 @@ void ReaderPanel::updateFirmware(bool confirmed)
         flashFirmware();
         return;
     }
-    const QString mcu = selectedMcu();
-    const QString port = m_port->currentData().toString();
-    const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
+    const FirmwareUpdate::Request request = flashRequest();
+    const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(request.mcu);
     const bool toolFound = tool == FirmwareFlasher::Tool::Uf2
                            || !FirmwareFlasher::findTool(tool).isEmpty();
-    const FirmwareFlasher::Firmware firmware = FirmwareFlasher::bundledFirmware(mcu);
-    if ((port.isEmpty() && FirmwareFlasher::needsPort(mcu)) || !toolFound
-        || firmware.path.isEmpty()) {
+    if ((request.port.isEmpty() && FirmwareFlasher::needsPort(request.mcu)) || !toolFound
+        || request.firmware.path.isEmpty()) {
         flashFirmware(); // reports what is missing
         return;
     }
-    m_firmware->start({selectedMcu(), m_mcu->currentText(), port, firmware, true});
+    m_firmware->start(request);
 }
 
 void ReaderPanel::hideUpdate()

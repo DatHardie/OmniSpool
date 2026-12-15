@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QStringList>
 
+#include <functional>
+
 class QFile;
 class QProcess;
 class QTimer;
@@ -25,6 +27,15 @@ public:
         int proto = 0;
     };
 
+    struct Port
+    {
+        QString name;
+        QString location;
+        quint16 vid = 0;
+        quint16 pid = 0;
+        QString serial;
+    };
+
     explicit FirmwareFlasher(QObject *parent = nullptr);
 
     static bool canFlash(const QString &mcuId);
@@ -36,6 +47,10 @@ public:
     static Firmware bundledFirmware(const QString &mcuId);
     // UF2 boot loader drive or DFU: no serial port needed
     static bool needsPort(const QString &mcuId);
+    // Empty if this flash must not touch it
+    static QString usablePort(const QString &mcuId, const QString &port);
+    // Tests: another port list; null: the system's
+    static void setPortSource(std::function<QList<Port>()> source);
     // File dialog patterns, e.g. "*.uf2 *.bin *.hex"
     static QString filePatterns(const QString &mcuId);
     // What the user does before flashing; empty if nothing
@@ -54,7 +69,8 @@ public:
     // UF2, .bin or Intel HEX to UF2; empty and error if impossible
     static QByteArray toUf2(const QString &mcuId, const QByteArray &file, QString *error = nullptr);
     static QStringList uf2Drives();
-    static QString findUf2Drive(const QString &mcuId);
+    static QString findUf2Drive(const QString &mcuId); // the first one
+    static QStringList findUf2Drives(const QString &mcuId);
 
     bool isRunning() const;
     bool start(const QString &program, const QStringList &arguments,
@@ -104,6 +120,7 @@ private:
     QFile *m_uf2Out = nullptr;
     QByteArray m_uf2Image;
     qsizetype m_uf2Written = 0;
+    QStringList m_uf2OtherDrives; // there before the reset
     QStringList m_portsInBootLoader;
     QElapsedTimer m_uf2Clock;
     int m_uf2Timeout = 30000;
@@ -115,6 +132,8 @@ private:
     QString m_portProgram;
     QString m_portOriginal;
     QString m_portSerial;
+    QString m_bootKey; // port, vid, pid of the boot loader
+    QElapsedTimer m_bootClock;
     QElapsedTimer m_portClock;
     int m_portTimeout = 15000;
 };
