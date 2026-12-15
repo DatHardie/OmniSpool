@@ -22,6 +22,7 @@ components and data.
 | [avrdude](https://github.com/avrdudes/avrdude) 8.3 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
 | [dfu-util](https://dfu-util.sourceforge.net/) 0.11, build [arduino/dfu-util](https://github.com/arduino/dfu-util) v0.11-arduino6 with [libusb](https://github.com/libusb/libusb) 1.0.30 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later; libusb LGPL-2.1-or-later |
 | [BOSSA](https://github.com/shumatech/BOSSA) (bossac), fork [arduino/BOSSA](https://github.com/arduino/BOSSA) 1.9.1-arduino7 | release binary shipped next to the app for "Flash firmware" (separate program) | BSD-3-Clause |
+| [M5Unit-NFC](https://github.com/m5stack/M5Unit-NFC) 0.2.0 and [M5Utility](https://github.com/m5stack/M5Utility) 0.3.1 | MIFARE Classic Crypto1 in `firmware/libraries/OmniSpoolReaders/src/OsrCrypto1.cpp` (adapted), reader firmware binary | MIT |
 
 ## Bambu-Lab-RFID-Library
 
@@ -237,6 +238,46 @@ f9a537c93935d9d536b5ea29b54a226160b2b111 of
 https://sourceforge.net/p/dfu-util/dfu-util/, libusb
 https://github.com/libusb/libusb/tree/v1.0.30),
 https://github.com/arduino/BOSSA/tree/1.9.1-arduino7
+
+## M5Unit-NFC and M5Utility
+
+`OsrCrypto1.h` and `OsrCrypto1.cpp` (MIFARE Classic Crypto1 for reader
+chips without it) are adapted from `src/nfc/crypto/mifare_classic_crypto1.hpp`
+of M5Unit-NFC 0.2.0 and `src/m5_utility/lfsr.hpp` of M5Utility 0.3.1: the
+48-bit shift register with its taps and the filter functions, rewritten
+without templates and the standard library.
+Sources: https://github.com/m5stack/M5Unit-NFC, https://github.com/m5stack/M5Utility
+
+```
+MIT License
+
+Copyright (c) 2025 M5Stack Technology CO LTD
+Copyright (c) 2024 M5Stack Technology CO LTD
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+The tests in `tests/tst_st25r3916.cpp` check the cipher against four
+recorded authentications from the self-test of
+[Proxmark3](https://github.com/RfidResearchGroup/proxmark3)
+(`tools/pm3_tests.sh`, lines 329 to 332, commit a40cdad; GPL-3.0-or-later).
+Only these numbers are used, no code.
 
 ## Bambu key derivation
 

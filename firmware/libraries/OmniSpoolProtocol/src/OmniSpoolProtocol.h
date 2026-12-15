@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 14
+#define SP_PROTOCOL_VERSION 15
 
 // Arduino: names stay in flash, not RAM
 #ifdef ARDUINO
@@ -109,6 +109,7 @@ static const char SP_CHIP_CLRC663[] SP_PROGMEM = "clrc663"; // reader value, pro
 static const char SP_CHIP_PN5180[] SP_PROGMEM  = "pn5180";  // reader value, protocol 13
 static const char SP_CHIP_PN7150[] SP_PROGMEM  = "pn7150";  // reader value, protocol 14
 static const char SP_CHIP_PN7160[] SP_PROGMEM  = "pn7160";  // reader value, protocol 14
+static const char SP_CHIP_ST25R3916[] SP_PROGMEM = "st25r3916"; // reader value, protocol 15
 
 // Reserved keys for planned commands (not implemented)
 static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // ISO 15693 request flags

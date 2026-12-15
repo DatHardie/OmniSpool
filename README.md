@@ -104,7 +104,8 @@ sends the chosen pins and I²C address (not tested on hardware). From
 firmware 25 a [PN532](#pn532), from firmware 26 a [CLRC663](#clrc663)
 module works on SPI or I²C, from firmware 27 a [PN5180](#pn5180) on SPI,
 from firmware 28 a [PN7150 or PN7160](#pn7150-and-pn7160) on I²C (PN7160
-also SPI), all listed as *(experimental)*. The same firmware is built for
+also SPI), from firmware 29 an [ST25R3916](#st25r3916) on SPI or I²C, all
+listed as *(experimental)*. The same firmware is built for
 the [ESP32 family](#esp32-family), the
 [Raspberry Pi Pico](#raspberry-pi-pico), [Arduino boards](#arduino-boards)
 [maker boards](#maker-boards) (SAMD21, SAMD51, nRF52840, Due, Black
@@ -193,6 +194,27 @@ library 3.1.1 and are not checked against the NCI 2.0 specification: the
 CORE_INIT command (`Electroniccats_PN7150.cpp:222`), the layout of the activation
 notification (`Electroniccats_PN7150.cpp:1308-1317`) and status 0x14 after a 4-bit
 ACK (`ISO14443-3A_write_block.ino:50`).
+
+### ST25R3916
+
+**Experimental**, firmware 29 or newer, not on 8-bit AVR boards; tested
+with a model of the chip only, **not tested** on hardware. ST25R3916 and
+ST25R3916B on SPI or I²C (address 0x50): the Elechouse modules (5 V
+supply, 3.3 V signals; SPI as delivered, I²C after closing the solder pad
+"I2C") and the M5Stack NFC Unit (I²C, 5 V, no IRQ pin). The firmware
+finds the chip by itself, as the last one on each bus. The IRQ line is
+optional: without it the firmware asks the chip over the bus. The
+firmware lets the chip measure its supply and switches to 3.3 V operation
+only for a reading of 2.4 to 3.6 V. The chip has no MIFARE Classic
+cipher: Crypto1 runs in the firmware (adapted from M5Unit-NFC, MIT, see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Magic card functions
+stay off as for the PN532.
+
+After the ST data sheets DS12484 Rev 8 and DS13541 Rev 11. Two details
+are not in them and follow M5Unit-NFC 0.2.0
+(`unit_ST25R3916_nfca.cpp:342-372`): from where the chip counts a
+collision position and how it aligns the first byte after a split byte.
+They matter only with two tags on the reader.
 
 ### ESP32 family
 

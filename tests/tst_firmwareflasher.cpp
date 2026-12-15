@@ -50,6 +50,7 @@ private slots:
     void pinsWithoutReset();
     void pn5180BusyPin();
     void pn71xxPins();
+    void st25rPins();
     void readerSetting_data();
     void readerSetting();
     void progressPercent_data();
@@ -606,6 +607,59 @@ void TestFirmwareFlasher::pn71xxPins()
     QCOMPARE(thr[3].defaultGpio, 17);
 }
 
+// ST25R3916: the PN532 pins and an optional IRQ
+void TestFirmwareFlasher::st25rPins()
+{
+    const QStringList avr{u"avr"_s, u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s};
+    int spiBoards = 0, i2cBoards = 0;
+    for (const hw::Mcu &m : hw::mcus()) {
+        for (int bus : {hw::BusSpi, hw::BusI2c}) {
+            QList<hw::PinRole> roles = hw::readerPins(m.id, u"st25r3916"_s, bus);
+            const QList<hw::PinRole> pn532 = hw::readerPins(m.id, u"pn532"_s, bus);
+            if (avr.contains(m.id)) { // firmware: MFRC522 on SPI only
+                QVERIFY2(roles.isEmpty(), qPrintable(m.id));
+                continue;
+            }
+            QCOMPARE(roles.isEmpty(), pn532.isEmpty());
+            if (roles.isEmpty())
+                continue;
+            ++(bus == hw::BusSpi ? spiBoards : i2cBoards);
+            int irqs = 0;
+            for (const hw::PinRole &r : roles) {
+                if (r.role != u"IRQ"_s) {
+                    QVERIFY2(!r.optional && r.defaultGpio >= 0, qPrintable(m.id + u' ' + r.role));
+                    continue;
+                }
+                ++irqs;
+                QVERIFY2(r.optional && !r.fixed && r.defaultGpio == -1, qPrintable(m.id));
+            }
+            QCOMPARE(irqs, 1);
+            roles.removeIf([](const hw::PinRole &r) { return r.role == u"IRQ"_s; });
+            QCOMPARE(roles.size(), pn532.size());
+            for (qsizetype i = 0; i < roles.size(); ++i) {
+                QCOMPARE(roles[i].role, pn532[i].role);
+                QCOMPARE(roles[i].defaultGpio, pn532[i].defaultGpio);
+                QCOMPARE(roles[i].fixed, pn532[i].fixed);
+            }
+        }
+    }
+    QVERIFY(spiBoards > 25);
+    QVERIFY(i2cBoards > 25);
+    // SPI first, IRQ after SS; I2C: IRQ last
+    const QList<hw::PinRole> spi = hw::readerPins(u"esp32s3"_s, u"st25r3916"_s);
+    QCOMPARE(spi[0].role, u"SDA / SS"_s);
+    QCOMPARE(spi[1].role, u"IRQ"_s);
+    QCOMPARE(hw::readerPins(u"esp8266_d1mini"_s, u"st25r3916"_s, hw::BusI2c).last().role, u"IRQ"_s);
+    // I2C-only toolhead connector: works without the IRQ
+    QVERIFY(hw::readerPins(u"stm32g0b1_btt_ebb36_gen2"_s, u"st25r3916"_s, hw::BusSpi).isEmpty());
+    QCOMPARE(hw::readerPins(u"stm32g0b1_btt_ebb36_gen2"_s, u"st25r3916"_s, hw::BusI2c).size(), 3);
+    // No other reader has an optional pin
+    for (const hw::Reader &r : hw::readers()) {
+        for (const hw::PinRole &p : hw::readerPins(u"esp32s3"_s, r.id, hw::BusSpi))
+            QCOMPARE(p.optional, r.id == u"st25r3916" && p.role == u"IRQ"_s);
+    }
+}
+
 void TestFirmwareFlasher::readerSetting_data()
 {
     QTest::addColumn<QString>("mcu");
@@ -685,6 +739,25 @@ void TestFirmwareFlasher::readerSetting_data()
                                         << QStringList{u"SDA / SS=10"_s, u"IRQ=5"_s} << QString();
     QTest::newRow("PN7150, Uno: no driver") << u"avr"_s << u"pn7150"_s << i2c << 0x28
                                             << QStringList{u"IRQ=2"_s, u"VEN=3"_s} << QString();
+    QTest::newRow("ST25R3916 SPI") << u"esp32s3"_s << u"st25r3916"_s << spi << 0x50
+                                   << QStringList{u"SDA / SS=10"_s, u"IRQ=-1"_s}
+                                   << u"st25r3916,spi,ss=10,rst=-1"_s;
+    QTest::newRow("ST25R3916 SPI, IRQ") << u"esp32s3"_s << u"st25r3916"_s << spi << 0x50
+                                        << QStringList{u"SDA / SS=10"_s, u"IRQ=5"_s}
+                                        << u"st25r3916,spi,ss=10,irq=5,rst=-1"_s;
+    QTest::newRow("ST25R3916 SPI, IRQ on GPIO 0") << u"esp8266_d1mini"_s << u"st25r3916"_s << spi << 0x50
+                                                  << QStringList{u"SDA / SS=15"_s, u"IRQ=0"_s}
+                                                  << u"st25r3916,spi,ss=15,irq=0,rst=-1"_s;
+    QTest::newRow("ST25R3916 I2C") << u"esp32s3"_s << u"st25r3916"_s << i2c << 0x50
+                                   << QStringList{u"SDA=8"_s, u"SCL=9"_s} << u"st25r3916,i2c,addr=80"_s;
+    QTest::newRow("ST25R3916 I2C, moved, IRQ") << u"esp8266_d1mini"_s << u"st25r3916"_s << i2c << 0x50
+                                               << QStringList{u"SDA=12"_s, u"SCL=14"_s, u"IRQ=16"_s}
+                                               << u"st25r3916,i2c,sda=12,scl=14,addr=80,irq=16"_s;
+    QTest::newRow("ST25R3916, Uno: no driver") << u"avr"_s << u"st25r3916"_s << spi << 0x50
+                                               << QStringList{u"SDA / SS=10"_s} << QString();
+    QTest::newRow("IRQ of another reader ignored") << u"esp32s3"_s << u"pn532"_s << spi << 0x24
+                                                   << QStringList{u"SDA / SS=10"_s, u"IRQ=5"_s}
+                                                   << u"pn532,spi,ss=10,rst=-1"_s;
     QTest::newRow("USB reader") << u"esp32s3"_s << u"acr122u"_s << 0 << 0 << QStringList{}
                                 << QString();
 }

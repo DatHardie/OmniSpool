@@ -61,6 +61,25 @@ firmware/
   0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Tested with
   an NCI model in `tst_pn71xx`; **not tested** on hardware. Not built on
   8-bit AVR.
+- Since firmware 29 also the ST25R3916 and ST25R3916B (`OsrSt25r3916`,
+  `OsrSt25r3916Bus.h`; SPI mode 1 or I²C 0x50, IRQ line optional), in
+  `auto` as the last chip per bus. It identifies the chip by reading the
+  IC identity register before it writes anything, lets it measure the
+  supply (Measure Power Supply) and sets `sup3V` only for 2.4 to 3.6 V.
+  CRC_A is computed on the host. Without the IRQ line it waits the send
+  time of the frame, then polls the FIFO level and reads the interrupt
+  registers only once data is there (DS13541 4.3.1). The chip has no Crypto1: `OsrCrypto1` (adapted from
+  M5Unit-NFC 0.2.0 and M5Utility 0.3.1, MIT) computes it, frames go out
+  with parity bits from the host (`no_tx_par`), nested authentication
+  included. After DS12484 Rev 8 and DS13541 Rev 11; from the behaviour of
+  M5Unit-NFC 0.2.0, no code copied: the collision position counted from
+  the first bit of SEL and the alignment of the first received byte
+  after a split byte (`unit_ST25R3916_nfca.cpp:342-372`), and received
+  parity left to the chip inside a session (`:616`, `:761-762`). No `raw`
+  abilities yet. Tested with a chip model in `tst_st25r3916`, the cipher
+  also against four traces of the Proxmark3 self-test
+  (`tools/pm3_tests.sh:329-332`); **not tested** on hardware. Not built
+  on 8-bit AVR.
 
 ## Adding a new platform (checklist)
 
@@ -83,11 +102,11 @@ firmware/
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
      port and sends only with DTR; the Due listens on the Programming Port
      (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
-     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 28 flash
-     use: SAMD21 48568–52556 bytes (XIAO 72612), SAMD51 52512–52900, Due
-     61116, Black Pill 71628/71872, Feather nRF52840 111472, XIAO nRF52840
-     102524; RAM where the core reports it: MKR WiFi 1010 4816, Nano 33 IoT
-     5388, Black Pill 5956, nRF52840 8448–9752 bytes.
+     indices (A4 = 4), since `PA0`–`PB1` are 192 and up. Firmware 29 flash
+     use: SAMD21 54148–58056 bytes (XIAO 77708), SAMD51 57536–57908, Due
+     66468, Black Pill 76560/76804, Feather nRF52840 118896, XIAO nRF52840
+     109948; RAM where the core reports it: MKR WiFi 1010 4860, Nano 33 IoT
+     5432, Black Pill 6004, nRF52840 8492–9800 bytes.
    - Toolhead boards (experimental, not tested on hardware): one image per
      board from the core's generic chip entry; `cmake/firmware.cmake` adds
      the board define as `FQBN+OMNISPOOL_BOARD_<name>`
@@ -97,9 +116,9 @@ firmware/
      other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
      gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
      indices of the core variant. `tst_firmwareflasher` checks the blocks
-     against `makerBoards()`. Firmware 28 flash use: G0B1 80848–81156 bytes
-     of 131072, G431 78896, H723 88572, RP2040 95428–96412; RAM G0B1 5608,
-     G431 5604, H723 8476, RP2040 10360 bytes.
+     against `makerBoards()`. Firmware 29 flash use: G0B1 86404–86692 bytes
+     of 131072, G431 83856, H723 93512, RP2040 100468–101468; RAM G0B1 5656,
+     G431 5652, H723 8524, RP2040 10404 bytes.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

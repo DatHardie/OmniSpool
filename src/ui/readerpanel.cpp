@@ -489,6 +489,8 @@ void ReaderPanel::rebuildPins()
         combo->setObjectName(u"pin_"_s + r.role);
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(10);
+        if (r.optional)
+            combo->addItem(tr("not used"), -1);
         for (const hw::BoardPin &p : hw::boardPins(mcu)) {
             if (!fixedPins.contains(p.gpio))
                 combo->addItem(hw::pinLabel(mcu, p.gpio), p.gpio);
@@ -532,7 +534,7 @@ void ReaderPanel::updatePinNote()
         if (used.contains(gpio))
             lines << tr("%1 and %2 use the same pin.").arg(used.value(gpio), r.role);
         used.insert(gpio, r.role);
-        if (!r.fixed)
+        if (!r.fixed && !r.optional)
             defaults << u"%1 = %2"_s.arg(r.role, hw::pinLabel(mcu, r.defaultGpio));
         for (const hw::BoardPin &p : hw::boardPins(mcu)) {
             if (p.gpio != gpio || r.fixed)
@@ -608,6 +610,19 @@ void ReaderPanel::updatePinNote()
     else if (!board.usbJumper.isEmpty())
         //: %1 = jumper name on the board, e.g. "JP3 VUSB"
         lines << tr("Powered over USB only with the jumper %1 set.").arg(board.usbJumper);
+    // Elechouse ST25R3916B module data sheet, M5Stack U216 page
+    if (selectedReader() == u"st25r3916"_s && !roles.isEmpty()) {
+        lines << (i2c ? tr("ST25R3916 on I\u00B2C: M5Stack NFC Unit (5 V, no IRQ pin), or the "
+                           "Elechouse module with its solder pad I2C closed.")
+                      : tr("ST25R3916 on SPI: the Elechouse module as delivered."));
+        lines << tr("The Elechouse module needs 5 V; its signals are 3.3 V.");
+        if (!board.fiveVolt.isEmpty())
+            //: %1 = connector pins, e.g. P3-1
+            lines << tr("5 V for the module: %1.").arg(board.fiveVolt);
+        lines << tr("IRQ is optional: without it the firmware asks the chip over the bus.");
+        lines << tr("The ST25R3916 needs reader firmware 29 or newer and is not tested on "
+                    "hardware yet; magic card functions stay off.");
+    }
     // PN5180 data sheet Tables 124, 128
     if (selectedReader() == u"pn5180"_s && !roles.isEmpty()) {
         lines << tr("The PN5180 module needs 5 V (RF driver, up to 250 mA) and 3.3 V (logic, "
@@ -786,6 +801,8 @@ void ReaderPanel::selectReportedReader()
         wanted = u"pn7150"_s;
     else if (chip == u"PN7160"_s || chip == u"PN7161"_s)
         wanted = u"pn7160"_s;
+    else if (chip == u"ST25R3916"_s || chip == u"ST25R3916B"_s)
+        wanted = u"st25r3916"_s;
     else if (chip != u"MFRC522"_s)
         return;
     const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
@@ -833,7 +850,8 @@ void ReaderPanel::applyReaderSetting(bool changed)
                                   {u"clrc663", u"CLRC663", 12, 26},
                                   {u"pn5180", u"PN5180", 13, 27},
                                   {u"pn7150", u"PN7150", 14, 28},
-                                  {u"pn7160", u"PN7160", 14, 28}};
+                                  {u"pn7160", u"PN7160", 14, 28},
+                                  {u"st25r3916", u"ST25R3916", 15, 29}};
     for (const Needs &n : needs) {
         if (selectedReader() == QStringView(n.id) && info.protocol() < n.protocol) {
             m_sentSetting = value; // said once per connection

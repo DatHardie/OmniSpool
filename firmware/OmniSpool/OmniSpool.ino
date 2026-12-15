@@ -60,6 +60,8 @@
 #include <OsrPn5180Bus.h>
 #include <OsrPn71xx.h>
 #include <OsrPn71xxBus.h>
+#include <OsrSt25r3916.h>
+#include <OsrSt25r3916Bus.h>
 #endif
 
 // Toolhead boards: one image each (FQBN+define)
@@ -286,13 +288,16 @@ static OsrPn5180 g_pn5180(&g_p5Spi);
 static OsrPn71xxI2c g_ncI2c(Wire, 0x28, -1, -1);
 static OsrPn71xxSpi g_ncSpi(SS_PIN, -1, -1);
 static OsrPn71xx g_pn71(&g_ncI2c);
+static OsrSt25rSpi g_stSpi(SS_PIN, -1);
+static OsrSt25rI2c g_stI2c(Wire, -1);
+static OsrSt25r3916 g_st25(&g_stSpi);
 #endif
 static OsrMfrc522 g_mfrc(&g_spiBus);
 static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 28;
+static const int FW_VERSION = 29;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -308,7 +313,7 @@ struct MfcRequest {
 #if WITH_CFG
 // Reader setting (cfgset "reader")
 enum ReaderChip : uint8_t {
-  CHIP_MFRC522, CHIP_PN532, CHIP_CLRC663, CHIP_PN5180, CHIP_PN7150, CHIP_PN7160
+  CHIP_MFRC522, CHIP_PN532, CHIP_CLRC663, CHIP_PN5180, CHIP_PN7150, CHIP_PN7160, CHIP_ST25R3916
 };
 struct ReaderCfg {
   bool autoFind;              // default pins: SPI, then I2C
@@ -316,7 +321,7 @@ struct ReaderCfg {
   int8_t ss, rst, sda, scl;   // -1: none or core default
   uint8_t addr;
   uint8_t chip;               // ReaderChip
-  int8_t busy;                // PN5180 BUSY, PN71xx IRQ; -1: none
+  int8_t busy;                // PN5180 BUSY, PN71xx or ST25R3916 IRQ; -1: none
 };
 #if defined(OMNI_NO_SPI)
 static const ReaderCfg DEFAULT_CFG = { true, true, SS_PIN, RST_PIN, -1, -1, 0x28, CHIP_MFRC522, -1 };
@@ -864,6 +869,7 @@ static bool fullRaw() {
 static PGM_P chipName() {
   if (rdr == &g_pn532) return PSTR("PN532");
   if (rdr == &g_pn5180) return PSTR("PN5180");
+  if (rdr == &g_st25) return g_st25.isB() ? PSTR("ST25R3916B") : PSTR("ST25R3916");
   // Model from the chip's reset answer
   if (rdr == &g_pn71)
     return g_pn71.model() == 0x50 ? PSTR("PN7150") : g_pn71.model() == 0x71 ? PSTR("PN7161") : PSTR("PN7160");
@@ -2035,6 +2041,17 @@ static bool findReader() {
     if (g_pn532.begin()) rdr = &g_pn532;
     return rdr != nullptr;
   }
+  if (g_cfg.chip == CHIP_ST25R3916) { // no reset pin, IRQ optional
+    if (g_cfg.i2c) {
+      g_stI2c.setPins(*g_wire, g_cfg.busy);
+      g_st25.setBus(&g_stI2c);
+    } else {
+      g_stSpi.setPins(g_cfg.ss, g_cfg.busy);
+      g_st25.setBus(&g_stSpi);
+    }
+    if (g_st25.begin()) rdr = &g_st25;
+    return rdr != nullptr;
+  }
 #endif
   if (g_mfrc.begin()) rdr = &g_mfrc;
   return rdr != nullptr;
@@ -2057,11 +2074,15 @@ static bool findEither() {
   g_cfg.chip = CHIP_PN532;
   g_cfg.addr = OsrPn532I2c::ADDR;
   g_cfg.rst = -1; // modules leave RSTPD_N open
+  if (findReader()) return true;
+  // Last: its probe byte writes to an MFRC522
+  g_cfg.chip = CHIP_ST25R3916;
+  g_cfg.addr = OsrSt25rI2c::ADDR;
   return findReader();
 }
 #endif
 
-// Boot and "auto": SPI, then I2C (CLRC663, MFRC522, PN532)
+// Boot and "auto": SPI, then I2C
 static bool autoFind() {
 #if WITH_CFG
   g_cfg = DEFAULT_CFG;
@@ -2100,6 +2121,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
   else if (strcmp_P(tok, SP_CHIP_PN5180) == 0) c.chip = CHIP_PN5180;
   else if (strcmp_P(tok, SP_CHIP_PN7150) == 0) c.chip = CHIP_PN7150;
   else if (strcmp_P(tok, SP_CHIP_PN7160) == 0) c.chip = CHIP_PN7160;
+  else if (strcmp_P(tok, SP_CHIP_ST25R3916) == 0) { c.chip = CHIP_ST25R3916; c.rst = -1; }
   else if (strcmp_P(tok, SP_CHIP_MFRC522) != 0) return false;
   tok = strtok(nullptr, ",");
   if (!tok) return false;
@@ -2110,6 +2132,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
     c.rst = -1;
     if (c.chip == CHIP_PN532) c.addr = OsrPn532I2c::ADDR;
     if (c.chip == CHIP_CLRC663) c.addr = 0x2B; // Elechouse module default
+    if (c.chip == CHIP_ST25R3916) c.addr = OsrSt25rI2c::ADDR;
   }
 #if defined(OMNI_NO_SPI)
   else return false; // no SPI at the connectors
@@ -2125,12 +2148,13 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
     if (*end || end == eq + 1) return false;
     if (strcmp_P(tok, PSTR("rst")) == 0 && (n == -1 || pinOk(n))) c.rst = n;
     else if (strcmp_P(tok, PSTR("busy")) == 0 && c.chip == CHIP_PN5180 && pinOk(n)) c.busy = n;
-    else if (strcmp_P(tok, PSTR("irq")) == 0 && nci && pinOk(n)) c.busy = n;
+    else if (strcmp_P(tok, PSTR("irq")) == 0 && (nci || c.chip == CHIP_ST25R3916) && pinOk(n)) c.busy = n;
     else if (strcmp_P(tok, PSTR("ss")) == 0 && !c.i2c && pinOk(n)) c.ss = n;
     else if (strcmp_P(tok, PSTR("sda")) == 0 && c.i2c && pinOk(n)) c.sda = n;
     else if (strcmp_P(tok, PSTR("scl")) == 0 && c.i2c && pinOk(n)) c.scl = n;
     else if (strcmp_P(tok, PSTR("addr")) == 0 && c.i2c && n >= 0x08 && n <= 0x77
              && (c.chip != CHIP_PN532 || n == OsrPn532I2c::ADDR)       // PN532: fixed
+             && (c.chip != CHIP_ST25R3916 || n == OsrSt25rI2c::ADDR)   // ST25R3916: fixed
              && ((c.chip != CHIP_CLRC663 && !nci) || (n >= 0x28 && n <= 0x2B))) c.addr = n; // 01010xx
     else return false;
   }
@@ -2144,13 +2168,18 @@ static bool parseReaderCfg(char *v, ReaderCfg &c) {
               || (c.i2c ? c.busy == c.sda || c.busy == c.scl
                         : c.chip != CHIP_PN7160 || c.busy == c.ss)))
     return false;
+  // ST25R3916: no reset pin, IRQ off the bus
+  if (c.chip == CHIP_ST25R3916
+      && (c.rst >= 0 || (c.busy >= 0 && (c.i2c ? c.busy == c.sda || c.busy == c.scl : c.busy == c.ss))))
+    return false;
   return c.i2c ? (c.rst < 0 || (c.rst != c.sda && c.rst != c.scl)) : c.rst != c.ss;
 }
 
 static void printReaderCfg() {
   if (g_cfg.autoFind && !rdr) { g_out->print((const __FlashStringHelper *)SP_CFG_AUTO); return; }
   static const char *const names[] PROGMEM = { SP_CHIP_MFRC522, SP_CHIP_PN532, SP_CHIP_CLRC663,
-                                              SP_CHIP_PN5180, SP_CHIP_PN7150, SP_CHIP_PN7160 };
+                                              SP_CHIP_PN5180, SP_CHIP_PN7150, SP_CHIP_PN7160,
+                                              SP_CHIP_ST25R3916 };
   g_out->print((const __FlashStringHelper *)pgm_read_ptr(&names[g_cfg.chip]));
   g_out->write(',');
   if (g_cfg.i2c) {
@@ -2168,6 +2197,7 @@ static void printReaderCfg() {
     if (g_cfg.chip == CHIP_PN5180) { g_out->print(F(",busy=")); g_out->print(g_cfg.busy); }
     if (g_cfg.chip == CHIP_PN7160) { g_out->print(F(",irq=")); g_out->print(g_cfg.busy); }
   }
+  if (g_cfg.chip == CHIP_ST25R3916 && g_cfg.busy >= 0) { g_out->print(F(",irq=")); g_out->print(g_cfg.busy); }
   g_out->print(F(",rst=")); g_out->print(g_cfg.rst);
 }
 

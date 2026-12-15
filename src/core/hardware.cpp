@@ -368,6 +368,8 @@ const QList<Reader> &readers()
         {u"pn7150"_s, u"PN7150"_s, true, false, BusI2c, {0x28, 0x29, 0x2A, 0x2B}, true},
         {u"pn7160"_s, u"PN7160 / PN7161"_s, true, false, BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B}, true, true},
+        // I2C address fixed (DS12484 4.3.4)
+        {u"st25r3916"_s, u"ST25R3916 / ST25R3916B"_s, true, false, BusSpi | BusI2c, {0x50}, true},
         {u"acr122u"_s, u"ACR122U (USB)"_s, false, true, 0},
         {u"proxmark3"_s, u"Proxmark3 Easy (USB)"_s, false, true, 0},
         {u"chameleon"_s, u"Chameleon Ultra (USB/BLE)"_s, false, true, 0},
@@ -425,7 +427,9 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     }
     const bool mfrc522 = readerId == u"rc522" || readerId == u"rfid2";
     // No reset pin: PN532 RSTPD_N open, CLRC663 PDOWN pulled low
-    const bool noReset = readerId == u"pn532" || readerId == u"clrc663";
+    // ST25R3916: no reset pin at all, IRQ optional
+    const bool st25 = readerId == u"st25r3916";
+    const bool noReset = readerId == u"pn532" || readerId == u"clrc663" || st25;
     const bool pn5180 = readerId == u"pn5180";
     // NCI chips: IRQ and VEN
     const bool nci = readerId == u"pn7150" || readerId == u"pn7160";
@@ -463,12 +467,15 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return irq < 0 || ven < 0 ? QList<PinRole>()
                                   : QList<PinRole>{{u"IRQ"_s, irq, false}, {u"VEN"_s, ven, false}};
     };
-    const auto spiRoles = [noReset, pn5180, nci, &freePin, &nciRoles](int ss, int rst, int sck, int mosi,
-                                                                    int miso, int sda, int scl) {
+    const auto spiRoles = [noReset, st25, pn5180, nci, &freePin, &nciRoles](int ss, int rst, int sck,
+                                                                          int mosi, int miso, int sda,
+                                                                          int scl) {
         QList<PinRole> roles{{u"SDA / SS"_s, ss, false}, {u"RST"_s, rst, false},
                              {u"SCK"_s, sck, true}, {u"MOSI"_s, mosi, true}, {u"MISO"_s, miso, true}};
         if (noReset || nci)
             roles.removeAt(1);
+        if (st25)
+            roles.insert(1, {u"IRQ"_s, -1, false, true});
         if (pn5180) {
             const int busy = freePin({ss, rst, sck, mosi, miso, sda, scl});
             if (busy < 0)
@@ -494,6 +501,8 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         QList<PinRole> roles{{u"SDA"_s, m->sda, true}, {u"SCL"_s, m->scl, true}};
         if (readerId == u"rc522" && m->rst >= 0)
             roles.append({u"RST"_s, m->rst, false});
+        if (st25)
+            roles.append({u"IRQ"_s, -1, false, true});
         if (nci) {
             const QList<PinRole> extra = nciRoles({m->sda, m->scl}, m->rst);
             if (extra.isEmpty())
@@ -521,6 +530,8 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     const int rst = d1mini ? 0 : c ? c->rst : a->rst;
     if (readerId == u"rc522")
         roles.append({u"RST"_s, rst, false});
+    if (st25)
+        roles.append({u"IRQ"_s, -1, false, true});
     if (nci) {
         const QList<PinRole> extra = nciRoles({sda, scl}, rst);
         if (extra.isEmpty())
@@ -552,7 +563,11 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
                                     : readerId == u"pn5180"  ? SP_CHIP_PN5180
                                     : readerId == u"pn7150"  ? SP_CHIP_PN7150
                                     : readerId == u"pn7160"  ? SP_CHIP_PN7160
+                                    : readerId == u"st25r3916" ? SP_CHIP_ST25R3916
                                                              : SP_CHIP_MFRC522);
+    // ST25R3916: IRQ only when a pin is chosen
+    const int irq = readerId == u"st25r3916" ? pins.value(u"IRQ"_s, -1) : -1;
+    const QString irqPart = irq >= 0 ? u",irq=%1"_s.arg(irq) : QString();
     // PN71xx: no setting without IRQ and VEN
     const bool nci = readerId == u"pn7150" || readerId == u"pn7160";
     const QString nciPins = u",irq=%1,rst=%2"_s.arg(pins.value(u"IRQ"_s, -1)).arg(pins.value(u"VEN"_s, -1));
@@ -569,8 +584,8 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
                          .arg(pins.value(u"BUSY"_s))
                          .arg(pins.value(u"RST"_s));
     if (bus == BusSpi)
-        return u"%1,spi,ss=%2,rst=%3"_s.arg(chip).arg(pins.value(u"SDA / SS"_s, -1))
-            .arg(pins.value(u"RST"_s, -1));
+        return u"%1,spi,ss=%2"_s.arg(chip).arg(pins.value(u"SDA / SS"_s, -1)) + irqPart
+               + u",rst=%1"_s.arg(pins.value(u"RST"_s, -1));
     QString value = chip + u",i2c"_s;
     // The core's pins need no mention
     int sda = -1, scl = -1;
@@ -585,6 +600,7 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
     value += u",addr=%1"_s.arg(i2cAddress);
     if (nci)
         return value + nciPins;
+    value += irqPart;
     if (pins.contains(u"RST"_s))
         value += u",rst=%1"_s.arg(pins.value(u"RST"_s));
     return value;

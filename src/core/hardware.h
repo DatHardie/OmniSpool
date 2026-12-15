@@ -55,6 +55,7 @@ struct PinRole
     QString role;    // z. B. "SDA / SS"
     int defaultGpio;
     bool fixed;      // Hardware-SPI, nicht waehlbar
+    bool optional = false; // may stay unused (-1)
 };
 
 const QList<Vendor> &vendors();

@@ -199,6 +199,17 @@ covered by automated tests against a simulated reader or server only.
   not stored on the device); CLI `--reader-setting`. Tested in the RC522
   emulator (SPI and I²C) and with chip models in `tst_readers`; **not
   tested** on hardware.
+- **ST25R3916, ST25R3916B** (firmware 29, protocol 15, experimental): own
+  driver for SPI and I²C (0x50), IRQ line optional; `auto` finds it as
+  the last chip per bus. Crypto1 for MIFARE Classic runs in the firmware
+  (adapted from M5Unit-NFC, MIT); the supply mode follows the chip's own
+  measurement. Magic card functions stay off for it. To be checked on a
+  module: waiting without the IRQ line, collisions with two tags, 4-bit
+  answers, the supply measurement at 3.3 V. Tested with a chip model in
+  `tst_st25r3916`; **not tested** on hardware. MFRC522 on the NodeMCU with
+  firmware 29 as before (2026-12-15: `tst_hardware` 8 passed, 3 skipped
+  without NTAG; OpenSpool and Bambu clone, also without a reset in
+  between; reader settings with `st25r3916`).
 - **PN7150, PN7160, PN7161** (firmware 28, protocol 14, experimental):
   one NCI driver for I²C and, for the PN7160, SPI, with IRQ and VEN; used
   only when the reader setting names the chip. It sends no configuration
@@ -394,7 +405,7 @@ build tests:
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
 - Readers with OmniSpool firmware: NFC-V (ISO 15693, for OpenPrintTag)
-  on the CLRC663, PN5180, PN7150 and PN7160; further candidate ST25R3916
+  on the CLRC663, PN5180, PN7150, PN7160 and ST25R3916
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U
   (PC/SC), Proxmark3 Easy and Chameleon Ultra (their own firmware and

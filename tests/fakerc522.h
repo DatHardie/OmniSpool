@@ -274,7 +274,7 @@ public:
         const int s = d[1] >> 2;
         const uint8_t *t = blocks.data() + s * 64 + 48 + (d[0] == 0x61 ? 10 : 0);
         const Bytes u = uid();
-        if (!std::equal(d.begin() + 2, d.begin() + 8, t) || !std::equal(u.begin(), u.end(), d.begin() + 8)) {
+        if (!std::equal(d.begin() + 2, d.begin() + 8, t) || !std::equal(u.end() - 4, u.end(), d.begin() + 8)) {
             authFails++;
             toIdle();
             return false;
