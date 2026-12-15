@@ -1,6 +1,8 @@
 #ifndef SECTORSCAN_H
 #define SECTORSCAN_H
 
+#include "tagidentity.h"
+
 #include <QJsonObject>
 #include <QObject>
 
@@ -16,6 +18,7 @@ class SectorScan : public QObject
 public:
     struct Result
     {
+        tagid::Identity identity;
         QJsonObject response; // the reader's scan reply
         bool keysSent = false;
         QString code;    // error code, empty on success

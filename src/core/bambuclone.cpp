@@ -77,7 +77,7 @@ bool BambuClone::start(const BambuDump &dump)
             emit logMessage(tr("Detecting the card type ..."));
     });
     if (!started) {
-        m_result.code = u"not_ready"_s; // the gate logged why
+        m_result.code = u"busy"_s; // the gate logged why
         m_running = false;
     }
     return started;
@@ -151,7 +151,7 @@ void BambuClone::onSelected(const QJsonObject &response)
     m_result.card = identity;
     emit logMessage(tagid::describe(identity));
     if (!m_gate->isCheckedTag(identity.uid)) {
-        fail(u"tag_changed"_s, {});
+        fail(proto::str(SP_ERR_TAG_MISMATCH), {});
         return;
     }
     QString reason;
@@ -269,11 +269,13 @@ void BambuClone::onSequenceFinished(bool ok, const QString &error)
         return;
     }
     if (!ok) {
-        // No tag at the first write: no reset
-        const bool noTag = m_sequence->failedStep() == 0
-                           && m_sequence->errorCode() == proto::str(SP_ERR_NO_TAG);
-        fail(noTag ? proto::str(SP_ERR_NO_TAG) : u"write_failed"_s,
-             tr("Writing the clone failed: %1").arg(error), !noTag);
+        // No or another tag: nothing written yet
+        const QString code = m_sequence->errorCode();
+        const bool nothing = m_sequence->failedStep() == 0
+                             && (code == proto::str(SP_ERR_NO_TAG)
+                                 || code == proto::str(SP_ERR_TAG_MISMATCH));
+        fail(nothing ? code : u"write_failed"_s, tr("Writing the clone failed: %1").arg(error),
+             !nothing);
         return;
     }
     if (m_sealing) {

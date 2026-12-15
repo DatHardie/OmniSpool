@@ -41,6 +41,8 @@ public:
     const QList<int> &keptMadSectors() const { return m_keptMad; }
     // A permanent lock began, then stopped
     bool lockIncomplete() const { return m_lockIncomplete; }
+    // After a failure; write_failed: something was sent
+    const QString &errorCode() const { return m_errorCode; }
 
 signals:
     void logMessage(const QString &text);
@@ -82,19 +84,24 @@ private:
     void tryNextKeyB();
     void onKeyB(bool accepted, const QByteArray &trailer);
     void keysFound();
+    void splitAtBlankSectors();
     void startWrites(const QList<Key> &keys);
     void startLock();
     void writeNext();
     void onWriteAuthFailed(int block);
     void writeFailed(const QString &error);
     void failSectorKey(int sector);
-    void fail(const QString &error);
+    // No code: the one of the reader
+    void fail(const QString &error, const QString &code = {});
     void succeed(const QByteArray &message = {});
     QString description() const;
 
     ReaderConnection *m_connection;
     int m_process = 0; // status bar token
     Request m_request;
+    QString m_replyCode; // last error of the reader
+    QString m_errorCode;
+    bool m_written = false; // a write was sent
     State m_state = State::Idle;
     mfc::Layout m_layout;
     QByteArray m_mad1;

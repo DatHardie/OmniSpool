@@ -31,35 +31,43 @@ QJsonArray strings(const QStringList &list)
     return QJsonArray::fromStringList(list);
 }
 
+// null: nothing there
+QJsonValue hexJson(const QByteArray &bytes)
+{
+    return bytes.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(hex(bytes));
+}
+
+// Command group and object of the tag family
+QJsonValue familyJson(const tagid::Identity &identity)
+{
+    if (identity.isClassic())
+        return u"classic"_s;
+    return identity.type == u"ULTRALIGHT_NTAG"_s ? QJsonValue(u"type2"_s)
+                                                 : QJsonValue(QJsonValue::Null);
+}
+
+// Number on the tag, else null
+QJsonValue numberJson(const QString &text)
+{
+    bool ok = false;
+    const double value = text.toDouble(&ok);
+    return ok ? QJsonValue(value) : QJsonValue(QJsonValue::Null);
+}
+
 // Stable JSON names, never translated
 QString modeKey(tagid::Mode mode)
 {
     switch (mode) {
     case tagid::Mode::Spoolman:
-        return u"spoolman"_s;
+        return u"spoolman_link"_s;
     case tagid::Mode::OpenSpool:
-        return u"openspool"_s;
+        return u"openspool_write"_s;
     case tagid::Mode::OpenPrintTag:
-        return u"openprinttag"_s;
+        return u"openprinttag_write"_s;
     case tagid::Mode::BambuRead:
         return u"bambu_read"_s;
     case tagid::Mode::BambuClone:
         return u"bambu_clone"_s;
-    }
-    return {};
-}
-
-QString familyKey(taganalysis::Family family)
-{
-    switch (family) {
-    case taganalysis::Family::None:
-        return u"none"_s;
-    case taganalysis::Family::Classic:
-        return u"classic"_s;
-    case taganalysis::Family::Ntag:
-        return u"ntag"_s;
-    case taganalysis::Family::Other:
-        return u"other"_s;
     }
     return {};
 }
@@ -121,15 +129,25 @@ QStringList tagInfoLines(const tagid::Identity &identity)
     return lines;
 }
 
+QJsonValue textJson(const QString &text)
+{
+    return text.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(text);
+}
+
 QJsonObject identityJson(const tagid::Identity &identity)
 {
+    const QString model = identity.ntagModel();
     return {{u"uid"_s, identity.uid},
-            {u"type"_s, identity.type},
-            {u"atqa"_s, identity.atqa},
-            {u"sak"_s, identity.sak},
+            {u"rf"_s, proto::str(SP_RF_14A)},
+            {u"family"_s, familyJson(identity)},
+            {u"type"_s, model.isEmpty() ? identity.type : model},
             {u"chip"_s, identity.chipName()},
             {u"magic"_s, strings(identity.magic)},
-            {u"magic_checked"_s, identity.magicChecked}};
+            {u"magic_checked"_s, identity.magicChecked},
+            {u"iso14443a"_s, QJsonObject{{u"atqa"_s, textJson(identity.atqa)},
+                                         {u"sak"_s, textJson(identity.sak)},
+                                         {u"ats"_s, hexJson(identity.ats)},
+                                         {u"getver"_s, hexJson(identity.getver)}}}};
 }
 
 QJsonObject tagInfoJson(const tagid::Identity &identity)
@@ -138,11 +156,9 @@ QJsonObject tagInfoJson(const tagid::Identity &identity)
     for (const tagid::ModeFit &fit : tagid::modes(identity)) {
         modes.append(QJsonObject{{u"mode"_s, modeKey(fit.mode)},
                                  {u"possible"_s, fit.possible},
-                                 {u"note"_s, fit.note}});
+                                 {u"note"_s, textJson(fit.note)}});
     }
-    QJsonObject o = identityJson(identity);
-    o.insert(u"modes"_s, modes);
-    return o;
+    return {{u"tag"_s, identityJson(identity)}, {u"modes"_s, modes}};
 }
 
 QStringList scanLines(const QJsonObject &response)
@@ -174,21 +190,22 @@ int scanWritable(const QJsonObject &response)
     return writable;
 }
 
-QJsonObject scanJson(const QJsonObject &response)
+QJsonObject scanJson(const tagid::Identity &identity, const QJsonObject &response)
 {
+    // "-": no key fits
+    const auto found = [](const QString &text) { return textJson(text == u"-"_s ? QString() : text); };
     QJsonArray sectors;
     for (const QJsonValue &v : response.value(proto::str(SP_KEY_SECTORS)).toArray()) {
         const QJsonObject s = v.toObject();
         sectors.append(QJsonObject{{u"sector"_s, s.value(proto::str(SP_KEY_SECTOR)).toInt()},
-                                   {u"key"_s, s.value(proto::str(SP_KEY_KEY)).toString()},
-                                   {u"slot"_s, s.value(proto::str(SP_KEY_SLOT)).toString()},
+                                   {u"key"_s, found(s.value(proto::str(SP_KEY_KEY)).toString())},
+                                   {u"slot"_s, found(s.value(proto::str(SP_KEY_SLOT)).toString())},
                                    {u"read"_s, s.value(proto::str(SP_KEY_READ)).toBool()},
                                    {u"write"_s, s.value(proto::str(SP_KEY_WRITE)).toBool()}});
     }
-    return {{u"uid"_s, response.value(proto::str(SP_KEY_UID)).toString()},
-            {u"type"_s, response.value(proto::str(SP_KEY_TYPE)).toString()},
+    return {{u"tag"_s, identityJson(identity)},
             {u"sectors"_s, sectors},
-            {u"writable"_s, scanWritable(response)}};
+            {u"sectors_writable"_s, scanWritable(response)}};
 }
 
 QStringList ntagLines(const ntag::TagInfo &tag)
@@ -234,13 +251,11 @@ QJsonObject ntagJson(const ntag::TagInfo &tag)
                                    {u"type"_s, QString::fromUtf8(r.type)},
                                    {u"size"_s, int(r.payload.size())}});
     }
-    return {{u"uid"_s, tag.uid},
-            {u"type"_s, tag.type},
-            {u"pages"_s, tag.pages},
+    return {{u"pages"_s, tag.pages},
             {u"cc"_s, hex(tag.cc)},
             {u"lock"_s, hex(tag.lock)},
             {u"auth0"_s, tag.auth0},
-            {u"access"_s, tag.access},
+            {u"access"_s, hex(QByteArray(1, char(tag.access)))},
             {u"formatted"_s, tag.isFormatted()},
             {u"password_protected"_s, tag.isPasswordProtected()},
             {u"read_only"_s, tag.isReadOnly()},
@@ -256,16 +271,16 @@ QJsonObject readerJson(const ReaderInfo &info)
 {
     QJsonArray readers;
     for (const ReaderInfo::Frontend &f : info.readers()) {
-        readers.append(QJsonObject{{u"chip"_s, f.chip},
-                                   {u"version"_s, f.version},
+        readers.append(QJsonObject{{u"chip"_s, textJson(f.chip)},
+                                   {u"version"_s, textJson(f.version)},
                                    {u"rf"_s, strings(f.rf)},
                                    {u"raw"_s, strings(f.raw)},
-                                   {u"bus"_s, f.bus}});
+                                   {u"bus"_s, textJson(f.bus)}});
     }
     return {{u"device"_s, info.device()},
             {u"firmware"_s, info.firmware()},
             {u"protocol"_s, info.protocol()},
-            {u"mcu"_s, info.mcu()},
+            {u"mcu"_s, textJson(info.mcu())},
             {u"supported"_s, info.isSupported()},
             {u"max_line"_s, info.maxLine()},
             {u"max_data"_s, info.maxData()},
@@ -277,45 +292,50 @@ QJsonObject readerJson(const ReaderInfo &info)
 
 QJsonObject analysisJson(const taganalysis::Report &report)
 {
-    QJsonArray sectors;
-    int open = 0;
-    for (const taganalysis::Sector &s : report.sectors) {
-        if (s.opened())
-            ++open;
-        sectors.append(QJsonObject{{u"sector"_s, s.index},
-                                   {u"kind"_s, kindKey(s.kind)},
-                                   {u"key_a"_s, hex(s.keyA.key)},
-                                   // null: a saved password, never printed
-                                   {u"key_b"_s, s.keyB.source == tagkeys::Source::Password
-                                                        && !s.keyB.isEmpty()
-                                                    ? QJsonValue(QJsonValue::Null)
-                                                    : QJsonValue(hex(s.keyB.key))},
-                                   {u"access"_s, hex(s.access)}});
-    }
     const tagreset::Plan plan = tagreset::plan(report);
-    QJsonObject o{{u"tag"_s, identityJson(report.identity)},
-                  {u"family"_s, familyKey(report.family)},
+    QJsonValue mismatch(QJsonValue::Null);
+    if (report.wrongType()) {
+        const QByteArray &b = report.wrongTypeBlock0;
+        mismatch = QJsonObject{{u"sak"_s, hex(b.mid(5, 1))},
+                               {u"atqa"_s, hex(QByteArray().append(b.at(7)).append(b.at(6)))}};
+    }
+    const QJsonObject tag = identityJson(report.identity);
+    QJsonObject o{{u"tag"_s, tag},
                   {u"content"_s, contentKey(report.content)},
-                  {u"content_detail"_s, report.contentDetail},
+                  {u"content_detail"_s, textJson(report.contentDetail)},
+                  {u"type_mismatch"_s, mismatch},
                   {u"reset"_s, QJsonObject{{u"possible"_s, plan.possible()},
                                            {u"steps"_s, strings(plan.steps)},
                                            {u"keeps"_s, strings(plan.keeps)},
                                            {u"blockers"_s, strings(plan.blockers)}}},
                   {u"text"_s, strings(taganalysis::describe(report, {tagreset::summary(plan)}))}};
-    if (report.wrongType()) {
-        const QByteArray &b = report.wrongTypeBlock0;
-        o.insert(u"type_mismatch"_s, QJsonObject{{u"sak"_s, hex(b.mid(5, 1))},
-                                                 {u"atqa"_s, hex(QByteArray().append(b.at(7)).append(b.at(6)))}});
-    }
+    // Details under the name of the family
+    QJsonValue details(QJsonValue::Null);
     if (report.family == taganalysis::Family::Classic) {
-        o.insert(u"sectors"_s, sectors);
-        o.insert(u"sectors_open"_s, open);
-        o.insert(u"block0_writable"_s, report.block0Writable < 0
-                                           ? QJsonValue(QJsonValue::Null)
-                                           : QJsonValue(report.block0Writable == 1));
+        QJsonArray sectors;
+        int open = 0;
+        for (const taganalysis::Sector &s : report.sectors) {
+            open += s.opened() ? 1 : 0;
+            // A saved password is never printed
+            const bool saved = s.keyB.source == tagkeys::Source::Password && !s.keyB.isEmpty();
+            sectors.append(QJsonObject{{u"sector"_s, s.index},
+                                       {u"kind"_s, kindKey(s.kind)},
+                                       {u"key_a"_s, hexJson(s.keyA.key)},
+                                       {u"key_b"_s, hexJson(saved ? QByteArray() : s.keyB.key)},
+                                       {u"key_b_from_password"_s, saved},
+                                       {u"access_bits"_s, hexJson(s.access)}});
+        }
+        details = QJsonObject{{u"sectors"_s, sectors},
+                              {u"sectors_open"_s, open},
+                              {u"block0_writable"_s, report.block0Writable < 0
+                                                         ? QJsonValue(QJsonValue::Null)
+                                                         : QJsonValue(report.block0Writable == 1)}};
+    } else if (report.ntag.isValid()) {
+        details = ntagJson(report.ntag);
     }
-    if (report.family == taganalysis::Family::Ntag && report.ntag.isValid())
-        o.insert(u"ntag"_s, ntagJson(report.ntag));
+    const QString family = tag.value(u"family"_s).toString();
+    if (!family.isEmpty())
+        o.insert(family, details);
     return o;
 }
 
@@ -326,16 +346,11 @@ QJsonObject openSpoolJson(const OpenSpoolData &d)
                   {u"color_hex"_s, d.colorHex},
                   {u"min_temp"_s, d.minTemp},
                   {u"max_temp"_s, d.maxTemp}};
-    // Optional fields only when set
-    const QList<std::pair<QString, QString>> optional{{u"color_name"_s, d.colorName},
-                                                      {u"material"_s, d.material},
-                                                      {u"weight"_s, d.weight},
-                                                      {u"diameter"_s, d.diameter},
-                                                      {u"note"_s, d.note}};
-    for (const auto &[key, value] : optional) {
-        if (!value.isEmpty())
-            o.insert(key, value);
-    }
+    o.insert(u"color_name"_s, textJson(d.colorName));
+    o.insert(u"material"_s, textJson(d.material));
+    o.insert(u"weight"_s, numberJson(d.weight));
+    o.insert(u"diameter"_s, numberJson(d.diameter));
+    o.insert(u"note"_s, textJson(d.note));
     return o;
 }
 
@@ -345,11 +360,11 @@ QJsonObject bambuJson(const BambuDump &dump)
     for (int b = 0; b < BambuDump::BlockCount; ++b)
         blocks.append(hex(dump.data.mid(b * BambuDump::BlockSize, BambuDump::BlockSize)));
     return {{u"uid"_s, dump.uid},
-            {u"material"_s, dump.material()},
-            {u"filament_name"_s, dump.filamentName()},
-            {u"variant_id"_s, dump.variantId()},
-            {u"color_rgba"_s, dump.colorRgba()},
-            {u"production_date"_s, dump.productionDate()},
+            {u"material"_s, textJson(dump.material())},
+            {u"filament_name"_s, textJson(dump.filamentName())},
+            {u"variant_id"_s, textJson(dump.variantId())},
+            {u"color_rgba"_s, dump.colorRgba().remove(u'#')},
+            {u"production_date"_s, textJson(dump.productionDate())},
             {u"blocks"_s, blocks}};
 }
 

@@ -74,6 +74,18 @@ bool parseTags(const QJsonValue &tags, QStringList *out)
     return true;
 }
 
+// One color, else the multi-color list
+bool parseColor(const QJsonObject &filament, QString *color)
+{
+    QString multiColor;
+    if (!optionalString(filament, "color_hex"_L1, color)
+        || !optionalString(filament, "multi_color_hexes"_L1, &multiColor))
+        return false;
+    if (color->isEmpty())
+        *color = multiColor;
+    return true;
+}
+
 bool parseFilament(const QJsonValue &value, SpoolmanFilament *filament)
 {
     if (!value.isObject())
@@ -82,6 +94,7 @@ bool parseFilament(const QJsonValue &value, SpoolmanFilament *filament)
     filament->id = positiveId(o.value("id"_L1));
     return filament->id != 0 && optionalString(o, "name"_L1, &filament->name)
         && optionalString(o, "material"_L1, &filament->material)
+        && parseColor(o, &filament->colorHex)
         && parseVendor(o, &filament->vendor) && parseTags(o.value("tags"_L1), &filament->tags);
 }
 
@@ -99,15 +112,12 @@ bool parseSpool(const QJsonValue &value, SpoolmanSpool *spool)
         if (!filament.isObject())
             return false;
         const QJsonObject f = filament.toObject();
-        QString multiColor;
+        spool->filamentId = positiveId(f.value("id"_L1));
         if (!optionalString(f, "name"_L1, &spool->filament)
             || !optionalString(f, "material"_L1, &spool->material)
-            || !optionalString(f, "color_hex"_L1, &spool->colorHex)
-            || !optionalString(f, "multi_color_hexes"_L1, &multiColor)) {
+            || !parseColor(f, &spool->colorHex)) {
             return false;
         }
-        if (spool->colorHex.isEmpty())
-            spool->colorHex = multiColor;
         if (!parseVendor(f, &spool->vendor))
             return false;
     }

@@ -57,6 +57,11 @@ constexpr int FlowLimitMs = 30 * 60 * 1000;
 constexpr int ConnectLimitMs = ReaderConnection::GreetingDelayMs
                                + 2 * ReaderConnection::GreetingTimeoutMs + 2000;
 
+// Wait for a tag unless told otherwise, PROTOCOL.md
+constexpr int DefaultTagWaitMs = 10000;
+// Below the limit of a flow
+constexpr int MaxReplyTimeoutMs = 10 * 60 * 1000;
+
 struct Outcome
 {
     int exit = Ok;
@@ -103,21 +108,22 @@ Outcome failure(int exit, const QString &code, const QString &message, bool logg
 {
     Outcome o;
     o.exit = exit;
-    o.code = code;
+    o.code = code.isEmpty() ? u"failed"_s : code; // empty means success
     o.message = message;
     o.logged = logged;
     return o;
 }
 
-// Codes that point at the reader, not the tag
 int exitFor(const QString &code)
 {
+    // The reader is the problem, not the tag
     static const QStringList reader{u"connect_failed"_s, u"not_identified"_s,
-                                    u"firmware_too_old"_s, u"not_supported"_s, u"no_answer"_s,
-                                    u"busy"_s, u"not_ready"_s};
-    // Nothing written: check, question or plan said no
-    static const QStringList refused{u"refused"_s, u"declined"_s, u"tag_mismatch"_s,
-                                     u"not_possible"_s, u"not_protected"_s, u"not_linked"_s};
+                                    u"firmware_too_old"_s, u"not_supported"_s, u"no_reader"_s,
+                                    u"no_answer"_s, u"unexpected_reply"_s, u"busy"_s};
+    // Flows use these only before the first write
+    static const QStringList refused{u"refused"_s,       u"declined"_s,        u"tag_mismatch"_s,
+                                     u"not_possible"_s,  u"password_needed"_s, u"not_protected"_s,
+                                     u"not_linked"_s};
     if (refused.contains(code))
         return Refused;
     if (code == u"invalid_argument"_s)
@@ -129,7 +135,7 @@ int exitFor(const QString &code)
 const QStringList &alwaysConfirm()
 {
     static const QStringList ids{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                                 u"reset-unrecoverable"_s, u"raw"_s};
+                                 u"reset-unrecoverable"_s, u"reader-send"_s};
     return ids;
 }
 
@@ -139,7 +145,8 @@ const QStringList &questionIds()
     static const QStringList ids{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s,
                                  u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s,
                                  u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
-                                 u"firmware-flash"_s, u"password-remove"_s, u"raw"_s};
+                                 u"firmware-flash"_s, u"password-remove"_s,
+                                 u"reader-send"_s};
     return ids;
 }
 
@@ -200,6 +207,14 @@ QStringList keyLines(const QJsonObject &o)
     return lines;
 }
 
+// Upper case without separators; empty: no tag UID
+QString tagUidOf(const QString &text)
+{
+    const QString uid = SpoolmanClient::normalizeUid(text);
+    static const QList<qsizetype> digits{8, 14, 16, 20};
+    return digits.contains(uid.size()) ? uid : QString();
+}
+
 const hw::Mcu *findMcu(const QString &id)
 {
     for (const hw::Mcu &m : hw::mcus()) {
@@ -209,13 +224,26 @@ const hw::Mcu *findMcu(const QString &id)
     return nullptr;
 }
 
+// null: nothing known
+QJsonValue countJson(int value)
+{
+    return value > 0 ? QJsonValue(value) : QJsonValue(QJsonValue::Null);
+}
+
+QJsonObject filamentJson(int id, const QString &name, const QString &vendor, const QString &material,
+                         const QString &colorHex)
+{
+    return {{u"id"_s, countJson(id)},
+            {u"name"_s, tagreport::textJson(name)},
+            {u"vendor"_s, tagreport::textJson(vendor)},
+            {u"material"_s, tagreport::textJson(material)},
+            {u"color_hex"_s, tagreport::textJson(colorHex)}};
+}
+
 QJsonObject spoolJson(const SpoolmanSpool &s)
 {
     return {{u"id"_s, s.id},
-            {u"filament"_s, s.filament},
-            {u"vendor"_s, s.vendor},
-            {u"material"_s, s.material},
-            {u"color_hex"_s, s.colorHex},
+            {u"filament"_s, filamentJson(s.filamentId, s.filament, s.vendor, s.material, s.colorHex)},
             {u"remaining_weight"_s, s.remainingWeight ? QJsonValue(*s.remainingWeight)
                                                       : QJsonValue(QJsonValue::Null)},
             {u"archived"_s, s.archived},
@@ -254,26 +282,30 @@ public:
         , m_in(in)
     {
         QObject::connect(&m_conn, &ReaderConnection::logMessage, [this](const QString &t) { log(t); });
-        // Prompts only on a real terminal
+        // Prompts only if seen and answered
         if (!m_in) {
             m_stdin.reset(new QTextStream(stdin));
             m_in = m_stdin.get();
-            m_tty = OMNISPOOL_ISATTY(fileno(stdin));
+            m_tty = OMNISPOOL_ISATTY(fileno(stdin)) && OMNISPOOL_ISATTY(fileno(stderr));
         }
     }
 
     int run(const QStringList &arguments);
 
 private:
+    // Later: connects after checking its arguments
+    enum class Reader { No, Yes, AnyFirmware, Later };
     struct Command
     {
         QString name;
-        bool reader;
+        Reader reader;
         Outcome (Runner::*handler)();
-        int args = 0; // positional arguments after the name
-        bool anyFirmware = false; // also with firmware too old for tags
+        QStringList options; // besides generalOptions()
+        QString argument;    // placeholder of the positional argument
     };
     static const QList<Command> &commands();
+    // Valid for every command
+    static const QStringList &generalOptions();
     static QStringList optionNames();
 
     void log(const QString &text)
@@ -286,6 +318,8 @@ private:
     QJsonObject send(const QString &description, const QJsonObject &command);
     Outcome readerError(const QJsonObject &response);
     Outcome notSupported(const QString &message);
+    // Same text for the same situation
+    static QString failureText(const QString &code, const QString &text);
     // error empty: the connection logged it
     Outcome flowFailure(const QString &code, const QString &message, const QString &error);
     // Not confirmed: which --confirm is missing
@@ -293,7 +327,7 @@ private:
     void logHint(const Hint &hint);
     bool readData(OpenSpoolData *data, QString *error);
     // Password from --password or --password-stdin
-    bool readPassword(PasswordStore &store, NtagPassword *session, QString *name, QString *error);
+    Outcome readPassword(PasswordStore &store, NtagPassword *session, QString *name);
     // UID from --uid or the reader's tag
     QString tagUid(Outcome *failed);
     // Server, user, password as saved by the app
@@ -304,11 +338,11 @@ private:
     Outcome version();
     Outcome capabilities();
     Outcome ports();
-    Outcome info();
+    Outcome readerInfo();
     Outcome tagInfo();
     Outcome tagAnalyse();
-    Outcome tagScan();
-    Outcome ntagDetails();
+    Outcome classicScan();
+    Outcome type2Details();
     Outcome openSpoolRead();
     Outcome bambuRead();
     Outcome bambuKeys();
@@ -317,18 +351,20 @@ private:
     Outcome tagReset();
     Outcome bambuClone();
     Outcome spoolmanCheck();
-    Outcome spoolmanSpools();
+    Outcome spoolmanList();
     Outcome spoolmanLink();
     Outcome spoolmanUnlink();
     Outcome spoolmanFind();
     Outcome firmwareCheck();
     Outcome firmwareFlash();
+    // Several or no board fits
+    Outcome boardNeeded(const QStringList &ids);
     Outcome passwordsList();
     Outcome passwordsAdd();
     Outcome passwordsRemove();
     Outcome passwordsExport();
     Outcome passwordsImport();
-    Outcome raw();
+    Outcome readerSend();
 
     QTextStream &m_out;
     QTextStream &m_err;
@@ -339,7 +375,7 @@ private:
     ReaderConnection m_conn;
     bool m_json = false;
     QString m_port;
-    QString m_uid;
+    QString m_uid; // normalized, empty: any tag
     bool m_save = true;
     QStringList m_confirm;
     QMap<QString, QString> m_values; // other options by name
@@ -348,49 +384,65 @@ private:
 
 const QList<Runner::Command> &Runner::commands()
 {
+    static const QStringList reader{u"reader-setting"_s};
+    static const QStringList tag = reader + QStringList{u"uid"_s, u"wait"_s};
+    static const QStringList password{u"password"_s, u"password-stdin"_s};
+    static const QStringList data{u"data"_s,     u"type"_s,     u"brand"_s,      u"color-hex"_s,
+                                  u"min-temp"_s, u"max-temp"_s, u"color-name"_s, u"material"_s,
+                                  u"weight"_s,   u"diameter"_s, u"note"_s,       u"protect"_s};
+    static const QStringList server{u"server"_s, u"user"_s, u"spoolman-password-stdin"_s};
+    static const QStringList passphrase{u"passphrase-stdin"_s};
     // Names are part of the interface
     static const QList<Command> list{
-        {u"version"_s, false, &Runner::version},
-        {u"capabilities"_s, false, &Runner::capabilities},
-        {u"ports"_s, false, &Runner::ports},
-        {u"info"_s, true, &Runner::info, 0, true},
-        {u"tag info"_s, true, &Runner::tagInfo},
-        {u"tag analyse"_s, true, &Runner::tagAnalyse},
-        {u"tag scan"_s, true, &Runner::tagScan},
-        {u"ntag details"_s, true, &Runner::ntagDetails},
-        {u"openspool read"_s, true, &Runner::openSpoolRead},
-        {u"bambu read"_s, true, &Runner::bambuRead},
-        {u"bambu keys"_s, false, &Runner::bambuKeys},
-        {u"openspool write"_s, true, &Runner::openSpoolWrite},
-        {u"openspool unprotect"_s, true, &Runner::openSpoolUnprotect},
-        {u"tag reset"_s, true, &Runner::tagReset},
-        {u"bambu clone"_s, true, &Runner::bambuClone},
-        {u"spoolman check"_s, false, &Runner::spoolmanCheck},
-        {u"spoolman spools"_s, false, &Runner::spoolmanSpools},
-        {u"spoolman link"_s, false, &Runner::spoolmanLink},
-        {u"spoolman unlink"_s, false, &Runner::spoolmanUnlink},
-        {u"spoolman find"_s, false, &Runner::spoolmanFind},
-        {u"firmware check"_s, true, &Runner::firmwareCheck, 0, true},
-        {u"firmware flash"_s, false, &Runner::firmwareFlash},
-        {u"passwords list"_s, false, &Runner::passwordsList},
-        {u"passwords add"_s, false, &Runner::passwordsAdd, 1},
-        {u"passwords remove"_s, false, &Runner::passwordsRemove, 1},
-        {u"passwords export"_s, false, &Runner::passwordsExport, 1},
-        {u"passwords import"_s, false, &Runner::passwordsImport, 1},
-        {u"raw"_s, true, &Runner::raw, 1},
+        {u"version"_s, Reader::No, &Runner::version, {}, {}},
+        {u"capabilities"_s, Reader::No, &Runner::capabilities, {}, {}},
+        {u"ports"_s, Reader::No, &Runner::ports, {}, {}},
+        {u"reader info"_s, Reader::AnyFirmware, &Runner::readerInfo, reader, {}},
+        {u"reader send"_s, Reader::Later, &Runner::readerSend, reader, u"<json|->"_s},
+        {u"tag info"_s, Reader::Yes, &Runner::tagInfo, tag, {}},
+        {u"tag analyse"_s, Reader::Yes, &Runner::tagAnalyse, tag, {}},
+        {u"tag reset"_s, Reader::Yes, &Runner::tagReset, tag, {}},
+        {u"classic scan"_s, Reader::Yes, &Runner::classicScan, tag, {}},
+        {u"type2 details"_s, Reader::Yes, &Runner::type2Details, tag, {}},
+        {u"openspool read"_s, Reader::Yes, &Runner::openSpoolRead, tag, {}},
+        {u"openspool write"_s, Reader::Later, &Runner::openSpoolWrite, tag + data + password, {}},
+        {u"openspool unprotect"_s, Reader::Later, &Runner::openSpoolUnprotect, tag + password, {}},
+        {u"bambu read"_s, Reader::Yes, &Runner::bambuRead, tag + QStringList{u"no-save"_s}, {}},
+        {u"bambu clone"_s, Reader::Later, &Runner::bambuClone,
+         tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}, {}},
+        {u"bambu keys"_s, Reader::No, &Runner::bambuKeys, {u"uid"_s}, {}},
+        {u"spoolman check"_s, Reader::No, &Runner::spoolmanCheck, server, {}},
+        {u"spoolman list"_s, Reader::No, &Runner::spoolmanList,
+         server + QStringList{u"archived"_s}, {}},
+        {u"spoolman link"_s, Reader::Later, &Runner::spoolmanLink,
+         server + tag + QStringList{u"spool"_s}, {}},
+        {u"spoolman unlink"_s, Reader::No, &Runner::spoolmanUnlink,
+         server + QStringList{u"spool"_s}, {}},
+        {u"spoolman find"_s, Reader::Later, &Runner::spoolmanFind, server + tag, {}},
+        {u"firmware check"_s, Reader::AnyFirmware, &Runner::firmwareCheck, {u"board"_s}, {}},
+        {u"firmware flash"_s, Reader::Later, &Runner::firmwareFlash, {u"board"_s, u"file"_s}, {}},
+        {u"passwords list"_s, Reader::No, &Runner::passwordsList, {}, {}},
+        {u"passwords add"_s, Reader::No, &Runner::passwordsAdd, {u"generate"_s}, u"<name>"_s},
+        {u"passwords remove"_s, Reader::No, &Runner::passwordsRemove, {}, u"<name>"_s},
+        {u"passwords export"_s, Reader::No, &Runner::passwordsExport, passphrase, u"<file>"_s},
+        {u"passwords import"_s, Reader::No, &Runner::passwordsImport, passphrase, u"<file>"_s},
     };
     return list;
 }
 
+const QStringList &Runner::generalOptions()
+{
+    static const QStringList names{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
+    return names;
+}
+
 QStringList Runner::optionNames()
 {
-    return {u"help"_s,     u"port"_s,      u"json"_s,           u"timeout"_s,  u"uid"_s,
-            u"no-save"_s,  u"confirm"_s,   u"data"_s,           u"type"_s,     u"brand"_s,
-            u"color"_s,    u"min-temp"_s,  u"max-temp"_s,       u"color-name"_s, u"material"_s,
-            u"weight"_s,   u"diameter"_s,  u"note"_s,           u"protect"_s,  u"password"_s,
-            u"password-stdin"_s, u"variant"_s, u"dump"_s, u"server"_s, u"user"_s,
-            u"spoolman-password-stdin"_s, u"spool"_s, u"archived"_s, u"mcu"_s, u"file"_s,
-            u"generate"_s, u"passphrase-stdin"_s, u"reader-setting"_s};
+    QStringList names = generalOptions();
+    for (const Command &c : commands())
+        names << c.options;
+    names.removeDuplicates();
+    return names;
 }
 
 int Runner::run(const QStringList &arguments)
@@ -404,28 +456,33 @@ int Runner::run(const QStringList &arguments)
                                   tr("Serial port of the reader, e.g. /dev/ttyUSB0 or COM3."),
                                   tr("name"));
     const QCommandLineOption json(u"json"_s, tr("Print the result as one JSON object."));
-    const QCommandLineOption timeout(u"timeout"_s,
-                                     tr("Milliseconds to wait for each reader reply."), tr("ms"));
-    const QCommandLineOption uid(u"uid"_s, tr("Tag UID in hex (bambu keys, spoolman)."), tr("hex"));
+    const QCommandLineOption timeout(u"reply-timeout"_s,
+                                     tr("Milliseconds to wait for each reader reply, besides the "
+                                        "wait for a tag (default 120000)."), tr("ms"));
+    const QCommandLineOption wait(u"wait"_s, tr("Milliseconds to wait for a tag, 100 to 60000 "
+                                                "(default 10000)."), tr("ms"));
+    const QCommandLineOption uid(u"uid"_s, tr("UID in hex: only this tag, any other one is refused."),
+                                 tr("hex"));
     const QCommandLineOption noSave(u"no-save"_s, tr("Do not save the dump (bambu read)."));
     const QCommandLineOption confirm(u"confirm"_s, tr("Answer yes to this question (ID, repeatable)."),
                                      tr("id"));
     const QCommandLineOption passwordStdin(u"password-stdin"_s,
-                                           tr("Read a password (12 hex: PWD and PACK) from stdin."));
+                                           tr("Read a password from stdin (12 hex: PWD and "
+                                              "PACK, or 8 with PACK 0000)."));
     const QCommandLineOption spoolmanPasswordStdin(
         u"spoolman-password-stdin"_s, tr("Read the Spoolman password from stdin."));
     const QCommandLineOption archived(u"archived"_s, tr("Include archived spools."));
     const QCommandLineOption generate(u"generate"_s, tr("Create a random password (passwords add)."));
     const QCommandLineOption passphraseStdin(
         u"passphrase-stdin"_s, tr("Read the export password from stdin (passwords export/import)."));
-    parser.addOptions({help, port, json, timeout, uid, noSave, confirm, passwordStdin,
+    parser.addOptions({help, port, json, timeout, wait, uid, noSave, confirm, passwordStdin,
                        spoolmanPasswordStdin, archived, generate, passphraseStdin});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
         {u"data"_s, tr("OpenSpool data as JSON file, - for stdin.")},
         {u"type"_s, tr("Filament type (OpenSpool \"type\").")},
         {u"brand"_s, tr("Brand.")},
-        {u"color"_s, tr("Color code, 6 or 8 hex digits.")},
+        {u"color-hex"_s, tr("Color code, 6 hex digits.")},
         {u"min-temp"_s, tr("Lowest nozzle temperature in °C.")},
         {u"max-temp"_s, tr("Highest nozzle temperature in °C.")},
         {u"color-name"_s, tr("Color name.")},
@@ -440,7 +497,7 @@ int Runner::run(const QStringList &arguments)
         {u"server"_s, tr("Spoolman server; default: as saved by the app.")},
         {u"user"_s, tr("Spoolman user name; default: as saved by the app.")},
         {u"spool"_s, tr("Spoolman spool ID.")},
-        {u"mcu"_s, tr("Microcontroller ID, e.g. esp8266_d1mini; default: as the reader reports.")},
+        {u"board"_s, tr("Board ID, e.g. esp8266_d1mini; default: as the reader reports.")},
         {u"file"_s, tr("Firmware file instead of the shipped one.")},
         {u"reader-setting"_s, tr("Reader chip, bus and pins before the command, e.g. "
                                  "mfrc522,i2c,addr=40.")},
@@ -454,7 +511,7 @@ int Runner::run(const QStringList &arguments)
                                                    "takes one."), u"[argument]"_s);
     QStringList names;
     for (const Command &c : commands())
-        names << (c.args > 0 ? c.name + u" <argument>"_s : c.name);
+        names << (c.name + u' ' + c.argument).trimmed();
     parser.setApplicationDescription(parser.applicationDescription() + names.join(u"\n  "_s));
 
     if (!parser.parse(arguments)) {
@@ -467,38 +524,6 @@ int Runner::run(const QStringList &arguments)
         m_out.flush();
         return Ok;
     }
-    m_port = parser.value(port);
-    m_uid = parser.value(uid);
-    m_save = !parser.isSet(noSave);
-    m_confirm = parser.values(confirm);
-    for (const QString &id : m_confirm) {
-        if (!questionIds().contains(id))
-            return finish({}, failure(Usage, u"invalid_argument"_s,
-                                      tr("Unknown question ID: %1").arg(id)));
-    }
-    for (const QCommandLineOption &o : valueOptions) {
-        if (parser.isSet(o))
-            m_values.insert(o.names().first(), parser.value(o));
-    }
-    if (parser.isSet(passwordStdin))
-        m_values.insert(u"password-stdin"_s, u"1"_s);
-    if (parser.isSet(spoolmanPasswordStdin))
-        m_values.insert(u"spoolman-password-stdin"_s, u"1"_s);
-    if (parser.isSet(archived))
-        m_values.insert(u"archived"_s, u"1"_s);
-    if (parser.isSet(generate))
-        m_values.insert(u"generate"_s, u"1"_s);
-    if (parser.isSet(passphraseStdin))
-        m_values.insert(u"passphrase-stdin"_s, u"1"_s);
-    if (parser.isSet(timeout)) {
-        bool ok = false;
-        const int ms = parser.value(timeout).toInt(&ok);
-        if (!ok || ms <= 0)
-            return finish({}, failure(Usage, u"invalid_argument"_s,
-                                      tr("Invalid timeout: %1").arg(parser.value(timeout))));
-        m_conn.setTimeout(ms);
-    }
-
     // Two-word commands first
     const QStringList words = parser.positionalArguments();
     const Command *command = nullptr;
@@ -515,17 +540,72 @@ int Runner::run(const QStringList &arguments)
     if (!command)
         return finish({}, failure(Usage, u"unknown_command"_s,
                                   tr("Unknown command: %1").arg(words.join(u' '))));
-    if (words.size() > used + command->args)
-        return finish(command->name,
-                      failure(Usage, u"invalid_argument"_s,
-                              tr("Unexpected argument: %1").arg(words.at(used + command->args))));
-    if (words.size() < used + command->args)
+    const auto invalid = [&](const QString &text) {
+        return finish(command->name, failure(Usage, u"invalid_argument"_s, text));
+    };
+    // Never ignored: a guard would seem to work
+    for (const QString &name : optionNames()) {
+        if (parser.isSet(name) && !generalOptions().contains(name) && !command->options.contains(name))
+            //: %1 = command, %2 = option
+            return invalid(tr("%1 does not use --%2.").arg(command->name, name));
+    }
+    const QList<std::pair<QString, QString>> exclusive{{u"password"_s, u"password-stdin"_s},
+                                                       {u"dump"_s, u"material"_s},
+                                                       {u"dump"_s, u"variant"_s}};
+    for (const auto &[one, other] : exclusive) {
+        if (parser.isSet(one) && parser.isSet(other))
+            return invalid(tr("Give either --%1 or --%2.").arg(one, other));
+    }
+    const qsizetype count = command->argument.isEmpty() ? 0 : 1;
+    if (words.size() > used + count)
+        return invalid(tr("Unexpected argument: %1").arg(words.at(used + count)));
+    if (words.size() < used + count)
         return finish(command->name, failure(Usage, u"missing_argument"_s,
-                                             tr("%1 needs %n argument(s).", nullptr, command->args)
-                                                 .arg(command->name)));
+                                             //: %1 = command, %2 = argument, e.g. <file>
+                                             tr("%1 needs %2.").arg(command->name, command->argument)));
     m_args = words.mid(used);
-    if (command->reader) {
-        const Outcome connected = connectReader(command->anyFirmware);
+
+    m_port = parser.value(port);
+    m_save = !parser.isSet(noSave);
+    m_confirm = parser.values(confirm);
+    for (const QString &id : m_confirm) {
+        if (!questionIds().contains(id))
+            return invalid(tr("Unknown question ID: %1").arg(id));
+    }
+    if (parser.isSet(uid)) {
+        m_uid = tagUidOf(parser.value(uid));
+        if (m_uid.isEmpty())
+            return invalid(tr("Invalid UID: %1").arg(parser.value(uid)));
+        m_conn.setExpectedUid(m_uid);
+    }
+    for (const QCommandLineOption &o : valueOptions) {
+        if (parser.isSet(o))
+            m_values.insert(o.names().first(), parser.value(o));
+    }
+    for (const QCommandLineOption &o : {passwordStdin, spoolmanPasswordStdin, archived, generate,
+                                        passphraseStdin}) {
+        if (parser.isSet(o))
+            m_values.insert(o.names().first(), u"1"_s);
+    }
+    int replyMs = m_conn.timeout();
+    int waitMs = DefaultTagWaitMs;
+    bool ok = true;
+    if (parser.isSet(timeout)) {
+        replyMs = parser.value(timeout).toInt(&ok);
+        if (!ok || replyMs <= 0 || replyMs > MaxReplyTimeoutMs)
+            return invalid(tr("Invalid timeout: %1").arg(parser.value(timeout)));
+    }
+    if (parser.isSet(wait)) {
+        waitMs = parser.value(wait).toInt(&ok);
+        if (!ok || waitMs < 100 || waitMs > 60000) // PROTOCOL.md, "timeout"
+            return invalid(tr("Invalid wait time (100 to 60000 ms): %1").arg(parser.value(wait)));
+        m_conn.setTagWait(waitMs);
+    }
+    // The reader answers only after its wait
+    m_conn.setTimeout(replyMs + waitMs);
+
+    if (command->reader == Reader::Yes || command->reader == Reader::AnyFirmware) {
+        const Outcome connected = connectReader(command->reader == Reader::AnyFirmware);
         if (!connected.code.isEmpty())
             return finish(command->name, connected);
     }
@@ -576,7 +656,8 @@ Outcome Runner::connectReader(bool anyFirmware)
                    ConnectLimitMs))
         return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage());
     if (!m_conn.readerInfo().isSupported()) {
-        if (anyFirmware)
+        // The setting would not reach the reader
+        if (anyFirmware && !m_values.contains(u"reader-setting"_s))
             return {};
         return failure(ReaderProblem, u"firmware_too_old"_s, m_conn.notReadyMessage());
     }
@@ -613,21 +694,25 @@ QJsonObject Runner::send(const QString &description, const QJsonObject &command)
     return reply;
 }
 
+QString Runner::failureText(const QString &code, const QString &text)
+{
+    if (code == u"no_answer"_s)
+        return tr("The reader did not answer.");
+    if (code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_LOST))
+        return ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}});
+    return text;
+}
+
 Outcome Runner::readerError(const QJsonObject &response)
 {
-    if (response.isEmpty())
-        return failure(ReaderProblem, u"no_answer"_s, tr("The reader did not answer."), true);
-    const QString code = ReaderConnection::errorCode(response);
-    return failure(exitFor(code), code.isEmpty() ? u"failed"_s : code,
-                   response.value(proto::str(SP_KEY_ERROR)).toString(), true);
+    const QString code = response.isEmpty() ? u"no_answer"_s : ReaderConnection::errorCode(response);
+    return failure(exitFor(code), code,
+                   failureText(code, response.value(proto::str(SP_KEY_ERROR)).toString()), true);
 }
 
 Outcome Runner::flowFailure(const QString &code, const QString &message, const QString &error)
 {
-    QString text = message;
-    if (text.isEmpty() && code == u"no_answer"_s)
-        text = tr("The reader did not answer.");
-    return failure(exitFor(code), code, text, error.isEmpty());
+    return failure(exitFor(code), code, failureText(code, message), error.isEmpty());
 }
 
 Outcome Runner::notSupported(const QString &message)
@@ -651,8 +736,11 @@ Outcome Runner::version()
 Outcome Runner::capabilities()
 {
     QStringList names;
-    for (const Command &c : commands())
+    QJsonObject options;
+    for (const Command &c : commands()) {
         names << c.name;
+        options.insert(c.name, QJsonArray::fromStringList(c.options));
+    }
     const QJsonObject exits{{u"ok"_s, Ok},
                             {u"failed"_s, Failed},
                             {u"usage"_s, Usage},
@@ -662,6 +750,7 @@ Outcome Runner::capabilities()
     o.result = {{u"cli"_s, Level},
                 {u"commands"_s, QJsonArray::fromStringList(names)},
                 {u"options"_s, QJsonArray::fromStringList(optionNames())},
+                {u"command_options"_s, options},
                 {u"questions"_s, QJsonArray::fromStringList(questionIds())},
                 {u"confirm_required"_s, QJsonArray::fromStringList(alwaysConfirm())},
                 {u"exit_codes"_s, exits}};
@@ -681,8 +770,8 @@ Outcome Runner::ports()
         };
         list.append(QJsonObject{{u"name"_s, p.portName()},
                                 {u"location"_s, p.systemLocation()},
-                                {u"description"_s, p.description()},
-                                {u"manufacturer"_s, p.manufacturer()},
+                                {u"description"_s, tagreport::textJson(p.description())},
+                                {u"manufacturer"_s, tagreport::textJson(p.manufacturer())},
                                 {u"vendor_id"_s, id(p.hasVendorIdentifier(), p.vendorIdentifier())},
                                 {u"product_id"_s, id(p.hasProductIdentifier(), p.productIdentifier())}});
         o.lines << u"%1\t%2"_s.arg(p.systemLocation(), p.description());
@@ -693,29 +782,28 @@ Outcome Runner::ports()
     return o;
 }
 
-Outcome Runner::info()
+Outcome Runner::readerInfo()
 {
     const ReaderInfo info = m_conn.readerInfo();
     Outcome o;
-    o.result = {{u"reader"_s, tagreport::readerJson(info)}};
     o.lines << tr("Reader %1, firmware v%2, protocol %3, %4")
                    .arg(info.device())
                    .arg(info.firmware())
                    .arg(info.protocol())
                    .arg(info.mcu());
     const QSerialPortInfo usb(m_port);
-    const QString mcu = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier());
-    if (!mcu.isEmpty()) {
-        const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(mcu);
-        const bool newer = shipped.fw > info.firmware();
-        o.result.insert(u"update"_s, QJsonObject{{u"mcu_id"_s, mcu},
-                                                 {u"shipped_firmware"_s, shipped.fw},
-                                                 {u"available"_s, newer}});
-        if (newer)
-            o.lines << tr("Firmware update available: the reader runs v%1, this program ships v%2.")
-                           .arg(info.firmware())
-                           .arg(shipped.fw);
-    }
+    const QString board = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier());
+    const FirmwareFlasher::Firmware shipped =
+        board.isEmpty() ? FirmwareFlasher::Firmware() : FirmwareFlasher::bundledFirmware(board);
+    const bool newer = shipped.fw > info.firmware();
+    o.result = {{u"reader"_s, tagreport::readerJson(info)},
+                {u"board"_s, tagreport::textJson(board)},
+                {u"shipped_firmware"_s, countJson(shipped.fw)},
+                {u"update_available"_s, newer}};
+    if (newer)
+        o.lines << tr("Firmware update available: the reader runs v%1, this program ships v%2.")
+                       .arg(info.firmware())
+                       .arg(shipped.fw);
     return o;
 }
 
@@ -750,7 +838,8 @@ Outcome Runner::tagAnalyse()
     log(tr("Analysing tag (reads with the known keys, writes nothing) ..."));
     waitUntil([&] { return done; }, FlowLimitMs);
     if (!ok)
-        return failure(Failed, u"failed"_s, error);
+        return failure(exitFor(analyzer.errorCode()), analyzer.errorCode(),
+                       failureText(analyzer.errorCode(), error));
     const taganalysis::Report &report = analyzer.report();
     Outcome o;
     o.result = tagreport::analysisJson(report);
@@ -758,7 +847,7 @@ Outcome Runner::tagAnalyse()
     return o;
 }
 
-Outcome Runner::tagScan()
+Outcome Runner::classicScan()
 {
     SectorScan flow(&m_conn);
     QObject::connect(&flow, &SectorScan::logMessage, [this](const QString &t) { log(t); });
@@ -775,24 +864,30 @@ Outcome Runner::tagScan()
     if (!ok)
         return flowFailure(r.code, r.message, {});
     Outcome o;
-    o.result = tagreport::scanJson(r.response);
+    o.result = tagreport::scanJson(r.identity, r.response);
     o.lines = tagreport::scanLines(r.response);
     return o;
 }
 
-Outcome Runner::ntagDetails()
+Outcome Runner::type2Details()
 {
+    const QJsonObject selected =
+        send(tr("Tag info"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
+    if (isError(selected))
+        return readerError(selected);
+    const tagid::Identity identity = tagid::fromResponse(selected);
     const QJsonObject r = send(tr("NTAG details"),
-                               {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}});
-    const ntag::TagInfo tag = ntag::fromResponse(r);
-    if (!tag.isValid()) {
-        if (r.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK))
-            return failure(Failed, u"unexpected_reply"_s,
-                           tr("Unexpected answer from the reader (NTAG data)."));
+                               {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)},
+                                {proto::str(SP_KEY_UID), identity.uid}});
+    if (isError(r))
         return readerError(r);
-    }
+    const ntag::TagInfo tag = ntag::fromResponse(r);
+    if (!tag.isValid())
+        return failure(ReaderProblem, u"unexpected_reply"_s,
+                       tr("Unexpected answer from the reader (NTAG data)."));
     Outcome o;
     o.result = tagreport::ntagJson(tag);
+    o.result.insert(u"tag"_s, tagreport::identityJson(identity));
     o.lines = tagreport::ntagLines(tag);
     return o;
 }
@@ -816,11 +911,6 @@ Outcome Runner::openSpoolRead()
     if (!ok)
         return flowFailure(r.code, r.message, error);
     Outcome o;
-    QJsonObject tag;
-    if (r.identity.isValid())
-        tag = tagreport::identityJson(r.identity);
-    else
-        tag = {{u"uid"_s, r.ntag.uid}, {u"type"_s, r.ntag.type}};
     QJsonValue protection(QJsonValue::Null);
     if (r.ntag.isValid())
         protection = r.ntag.isReadOnly() ? u"lock"_s
@@ -830,7 +920,9 @@ Outcome Runner::openSpoolRead()
                      : r.protection == mfc::Protection::Password ? u"password"_s
                                                                  : u"none"_s;
     const QJsonObject data = tagreport::openSpoolJson(r.data);
-    o.result = {{u"tag"_s, tag}, {u"protection"_s, protection}, {u"data"_s, data}};
+    o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
+                {u"protection"_s, protection},
+                {u"data"_s, data}};
     o.lines = keyLines(data);
     return o;
 }
@@ -859,22 +951,22 @@ Outcome Runner::bambuRead()
                                          u"differs"_s, u"save_failed"_s};
     const QJsonObject dump = tagreport::bambuJson(r.dump);
     Outcome o;
-    o.result = {{u"dump"_s, dump},
+    o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
+                {u"dump"_s, dump},
                 {u"stored"_s, storedNames.value(int(r.stored))},
-                {u"path"_s, r.path}};
+                {u"file"_s, tagreport::textJson(r.path)}};
     o.lines = keyLines(dump);
     o.lines << u"stored: %1"_s.arg(storedNames.value(int(r.stored)));
     if (!r.path.isEmpty())
-        o.lines << u"path: %1"_s.arg(r.path);
+        o.lines << u"file: %1"_s.arg(r.path);
     return o;
 }
 
 Outcome Runner::bambuKeys()
 {
-    static const QRegularExpression hexUid(u"^([0-9A-Fa-f]{2}){4,10}$"_s);
-    const QString uid = QString(m_uid).remove(u':').remove(u' ').toUpper();
-    if (!hexUid.match(uid).hasMatch())
-        return failure(Usage, u"invalid_argument"_s, tr("Invalid UID: enter 8 to 20 hex digits."));
+    const QString uid = m_uid;
+    if (uid.isEmpty())
+        return failure(Usage, u"missing_argument"_s, tr("bambu keys needs --uid."));
     QStringList keys;
     for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(uid.toLatin1())))
         keys << QString::fromLatin1(k.toHex().toUpper());
@@ -890,7 +982,7 @@ Outcome Runner::declined(const CliAsker &asker, const QString &code, const QStri
         const QString id = asker.declined.last();
         return failure(Refused, code, tr("Not confirmed: %1. Confirm with --confirm %1.").arg(id));
     }
-    return failure(exitFor(code), code, message, true);
+    return failure(exitFor(code), code, failureText(code, message), true);
 }
 
 void Runner::logHint(const Hint &hint)
@@ -933,7 +1025,7 @@ bool Runner::readData(OpenSpoolData *data, QString *error)
     // Options win over --data
     const QList<std::pair<QString, QString>> keys{
         {u"type"_s, u"type"_s},         {u"brand"_s, u"brand"_s},
-        {u"color"_s, u"color_hex"_s},   {u"min-temp"_s, u"min_temp"_s},
+        {u"color-hex"_s, u"color_hex"_s}, {u"min-temp"_s, u"min_temp"_s},
         {u"max-temp"_s, u"max_temp"_s}, {u"color-name"_s, u"color_name"_s},
         {u"material"_s, u"material"_s}, {u"weight"_s, u"weight"_s},
         {u"diameter"_s, u"diameter"_s}, {u"note"_s, u"note"_s}};
@@ -953,26 +1045,23 @@ bool Runner::readData(OpenSpoolData *data, QString *error)
     return openspool::fromJson(o, data, error);
 }
 
-bool Runner::readPassword(PasswordStore &store, NtagPassword *session, QString *name, QString *error)
+Outcome Runner::readPassword(PasswordStore &store, NtagPassword *session, QString *name)
 {
     name->clear();
     if (m_values.contains(u"password-stdin"_s)) {
-        *session = NtagPassword::fromHex(u"stdin"_s, m_in->readLine().trimmed());
-        if (!session->isValid()) {
-            *error = tr("--password-stdin expects 12 hex digits (PWD and PACK), or 8 with PACK 0000.");
-            return false;
-        }
+        // No saved password has this name
+        *session = NtagPassword::fromHex(u"--password-stdin"_s, m_in->readLine().trimmed());
+        if (!session->isValid())
+            return failure(Usage, u"invalid_argument"_s,
+                           tr("--password-stdin expects 12 hex digits (PWD and PACK), or 8 with "
+                              "PACK 0000."));
         *name = session->name;
-        return true;
-    }
-    if (m_values.contains(u"password"_s)) {
+    } else if (m_values.contains(u"password"_s)) {
         *name = m_values.value(u"password"_s);
-        if (!store.contains(*name)) {
-            *error = tr("Unknown password: %1").arg(*name);
-            return false;
-        }
+        if (!store.contains(*name))
+            return failure(Failed, u"not_found"_s, tr("Unknown password: %1").arg(*name));
     }
-    return true;
+    return {};
 }
 
 Outcome Runner::openSpoolWrite()
@@ -995,8 +1084,9 @@ Outcome Runner::openSpoolWrite()
     PasswordStore store(systemSecrets());
     NtagPassword session;
     OpenSpoolWrite::Request request;
-    if (!readPassword(store, &session, &request.passwordName, &error))
-        return failure(Usage, u"invalid_argument"_s, error);
+    const Outcome password = readPassword(store, &session, &request.passwordName);
+    if (!password.code.isEmpty())
+        return password;
     request.message = openspool::toNdefMessage(data);
     request.protection = OpenSpoolWrite::Protection(modes.indexOf(protect)); // same order
     if (request.protection == OpenSpoolWrite::Protection::Password && request.passwordName.isEmpty())
@@ -1007,6 +1097,9 @@ Outcome Runner::openSpoolWrite()
     const QStringList warnings = filamentcheck::warnings(data, db);
     for (const QString &w : warnings)
         log(tr("Warning: %1").arg(w));
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
 
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     OpenSpoolWrite flow(&m_conn, &store, &asker);
@@ -1044,9 +1137,12 @@ Outcome Runner::openSpoolUnprotect()
     NtagPassword session;
     OpenSpoolWrite::Request request;
     request.removeOnly = true;
-    QString error;
-    if (!readPassword(store, &session, &request.passwordName, &error))
-        return failure(Usage, u"invalid_argument"_s, error);
+    const Outcome password = readPassword(store, &session, &request.passwordName);
+    if (!password.code.isEmpty())
+        return password;
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     OpenSpoolWrite flow(&m_conn, &store, &asker);
     flow.setFetch([&store, session](const QString &name, PasswordStore::Fetched done) {
@@ -1101,7 +1197,7 @@ Outcome Runner::tagReset()
     if (!ok) {
         Outcome o = r.code == u"declined"_s && !asker.declined.isEmpty()
                         ? declined(asker, r.code, r.message)
-                        : failure(exitFor(r.code), r.code, r.message);
+                        : failure(exitFor(r.code), r.code, failureText(r.code, r.message));
         o.lines = analysis;
         return o;
     }
@@ -1120,16 +1216,19 @@ Outcome Runner::bambuClone()
     store.load();
     BambuDump dump;
     if (m_values.contains(u"dump"_s)) {
-        dump = store.readDump(m_values.value(u"dump"_s));
-        if (!dump.isValid())
+        const QString uid = tagUidOf(m_values.value(u"dump"_s));
+        if (uid.isEmpty())
             return failure(Usage, u"invalid_argument"_s,
-                           tr("Unknown dump: %1").arg(m_values.value(u"dump"_s)));
+                           tr("Invalid UID: %1").arg(m_values.value(u"dump"_s)));
+        dump = store.readDump(uid);
+        if (!dump.isValid())
+            return failure(Failed, u"not_found"_s, tr("Unknown dump: %1").arg(uid));
     } else if (m_values.contains(u"material"_s) && m_values.contains(u"variant"_s)) {
         const QString material = m_values.value(u"material"_s);
         const QString variant = m_values.value(u"variant"_s);
         const QStringList uids = store.uids(material, variant);
         if (uids.isEmpty())
-            return failure(Usage, u"invalid_argument"_s,
+            return failure(Failed, u"not_found"_s,
                            tr("No dump available for this material and filament/color."));
         const int idx = int(QRandomGenerator::global()->bounded(uids.size()));
         dump = store.readDump(uids.at(idx));
@@ -1144,6 +1243,9 @@ Outcome Runner::bambuClone()
         return failure(Usage, u"missing_argument"_s,
                        tr("bambu clone needs --dump, or --material and --variant."));
     }
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     BambuClone flow(&m_conn, &asker);
     QObject::connect(&flow, &BambuClone::logMessage, [this](const QString &t) { log(t); });
@@ -1160,14 +1262,14 @@ Outcome Runner::bambuClone()
     const BambuClone::Result &r = flow.result();
     if (!ok)
         return declined(asker, r.code, r.message);
-    static const QStringList paths{u"none"_s, u"unknown"_s, u"cuid"_s, u"fuid"_s, u"ufuid"_s,
+    static const QStringList methods{u"none"_s, u"unknown"_s, u"cuid"_s, u"fuid"_s, u"ufuid"_s,
                                    u"gen4"_s};
     static const QStringList ams{u"not_checked"_s, u"safe"_s, u"writable"_s, u"no_result"_s,
                                  u"skipped"_s};
     Outcome o;
     o.result = {{u"dump_uid"_s, dump.uid},
-                {u"card"_s, tagreport::identityJson(r.card)},
-                {u"path"_s, paths.value(int(r.path))},
+                {u"tag"_s, tagreport::identityJson(r.card)},
+                {u"method"_s, methods.value(int(r.path))},
                 {u"verified"_s, r.verified},
                 {u"ams"_s, ams.value(int(r.ams))}};
     o.lines << r.message;
@@ -1176,12 +1278,8 @@ Outcome Runner::bambuClone()
 
 QString Runner::tagUid(Outcome *failed)
 {
-    if (!m_uid.isEmpty()) {
-        const QString uid = SpoolmanClient::normalizeUid(m_uid);
-        if (uid.isEmpty())
-            *failed = failure(Usage, u"invalid_argument"_s, tr("Invalid UID: %1").arg(m_uid));
-        return uid;
-    }
+    if (!m_uid.isEmpty())
+        return m_uid;
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty()) {
         *failed = connected;
@@ -1234,7 +1332,10 @@ SpoolmanLink::Result Runner::waitFor(const std::function<void(SpoolmanLink::Done
         result = r;
         done = true;
     });
-    waitUntil([&] { return done; }, FlowLimitMs);
+    if (!waitUntil([&] { return done; }, FlowLimitMs)) {
+        result.code = u"timeout"_s;
+        result.message = tr("No answer within the time limit.");
+    }
     return result;
 }
 
@@ -1283,7 +1384,7 @@ Outcome Runner::spoolmanCheck()
     return o;
 }
 
-Outcome Runner::spoolmanSpools()
+Outcome Runner::spoolmanList()
 {
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     const std::unique_ptr<SecretBackend> secrets = systemSecrets();
@@ -1374,11 +1475,9 @@ Outcome Runner::spoolmanFind()
     QJsonValue filament = QJsonValue::Null;
     if (!r.filaments.isEmpty()) {
         const SpoolmanFilament &f = r.filaments.first();
-        filament = QJsonObject{{u"id"_s, f.id},
-                               {u"name"_s, f.name},
-                               {u"vendor"_s, f.vendor},
-                               {u"material"_s, f.material},
-                               {u"tags"_s, QJsonArray::fromStringList(f.tags)}};
+        QJsonObject found = filamentJson(f.id, f.name, f.vendor, f.material, f.colorHex);
+        found.insert(u"tags"_s, QJsonArray::fromStringList(f.tags));
+        filament = found;
     }
     Outcome o;
     o.result = {{u"uid"_s, uid},
@@ -1393,31 +1492,27 @@ Outcome Runner::firmwareCheck()
 {
     const ReaderInfo info = m_conn.readerInfo();
     const QSerialPortInfo usb(m_port);
-    QString mcu = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier());
-    if (mcu.isEmpty())
-        mcu = m_values.value(u"mcu"_s);
-    if (mcu.isEmpty()) {
-        // Toolhead boards share chip and USB ID
-        const QStringList ids = hw::mcuCandidates(info.mcu(), usb.productIdentifier(),
-                                                  usb.vendorIdentifier());
-        return failure(Usage, u"missing_argument"_s,
-                       ids.size() > 1
-                           ? tr("Several boards fit (%1); give --mcu.").arg(ids.join(u", "_s))
-                           : tr("The reader does not report its microcontroller; give --mcu."));
-    }
-    if (!findMcu(mcu))
-        return failure(Usage, u"invalid_argument"_s, tr("Unknown microcontroller: %1").arg(mcu));
-    const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(mcu);
+    // Toolhead boards share chip and USB ID
+    const QStringList ids = hw::mcuCandidates(info.mcu(), usb.productIdentifier(),
+                                              usb.vendorIdentifier());
+    QString board = m_values.value(u"board"_s);
+    if (!board.isEmpty() && !findMcu(board))
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown board: %1").arg(board));
+    if (board.isEmpty() && ids.size() == 1)
+        board = ids.first();
+    if (board.isEmpty())
+        return boardNeeded(ids);
+    const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(board);
     const bool newer = shipped.fw > info.firmware();
     Outcome o;
-    o.result = {{u"mcu_id"_s, mcu},
-                {u"reader_firmware"_s, info.firmware()},
+    o.result = {{u"board"_s, board},
+                {u"reader_firmware"_s, countJson(info.firmware())},
                 {u"reader_protocol"_s, info.protocol()},
-                {u"shipped_firmware"_s, shipped.fw},
-                {u"shipped_protocol"_s, shipped.proto},
+                {u"shipped_firmware"_s, countJson(shipped.fw)},
+                {u"shipped_protocol"_s, countJson(shipped.proto)},
                 {u"update_available"_s, newer}};
     if (shipped.fw <= 0)
-        o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(mcu)->name);
+        o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(board)->name);
     else if (newer)
         o.lines << tr("Firmware update available: the reader runs v%1, this program ships v%2.")
                        .arg(info.firmware())
@@ -1429,13 +1524,21 @@ Outcome Runner::firmwareCheck()
     return o;
 }
 
+Outcome Runner::boardNeeded(const QStringList &ids)
+{
+    return failure(Usage, u"missing_argument"_s,
+                   ids.size() > 1
+                       ? tr("Several boards fit (%1); give --board.").arg(ids.join(u", "_s))
+                       : tr("The reader does not report its microcontroller; give --board."));
+}
+
 Outcome Runner::firmwareFlash()
 {
-    QString mcu = m_values.value(u"mcu"_s);
+    QString mcu = m_values.value(u"board"_s);
     if (mcu.isEmpty()) {
         if (m_port.isEmpty() && !m_device)
             return failure(Usage, u"missing_argument"_s,
-                           tr("firmware flash needs --mcu, or --port of a reader that reports "
+                           tr("firmware flash needs --board, or --port of a reader that reports "
                               "its microcontroller."));
         const Outcome connected = connectReader(true);
         if (!connected.code.isEmpty())
@@ -1443,17 +1546,13 @@ Outcome Runner::firmwareFlash()
         const QSerialPortInfo usb(m_port);
         const QStringList ids = hw::mcuCandidates(m_conn.readerInfo().mcu(),
                                                   usb.productIdentifier(), usb.vendorIdentifier());
-        mcu = ids.size() == 1 ? ids.first() : QString();
-        if (mcu.isEmpty())
-            return failure(Usage, u"missing_argument"_s,
-                           ids.size() > 1
-                               ? tr("Several boards fit (%1); give --mcu.").arg(ids.join(u", "_s))
-                               : tr("The reader does not report its microcontroller; give "
-                                    "--mcu."));
+        if (ids.size() != 1)
+            return boardNeeded(ids);
+        mcu = ids.first();
     }
     const hw::Mcu *chip = findMcu(mcu);
     if (!chip)
-        return failure(Usage, u"invalid_argument"_s, tr("Unknown microcontroller: %1").arg(mcu));
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown board: %1").arg(mcu));
     if (!FirmwareFlasher::canFlash(mcu))
         return failure(Usage, u"invalid_argument"_s,
                        tr("OmniSpool cannot flash the %1.").arg(chip->name));
@@ -1477,12 +1576,10 @@ Outcome Runner::firmwareFlash()
     });
     bool done = false;
     bool ok = false;
-    int readerFw = -1;
     QObject::connect(&flow, &FirmwareUpdate::finished, [&](bool success) {
         ok = success;
         done = true;
     });
-    QObject::connect(&flow, &FirmwareUpdate::verified, [&](int fw) { readerFw = fw; });
     if (!flow.start({mcu, chip->name, m_port, firmware, false})) {
         const FirmwareUpdate::Result &r = flow.result();
         if (r.code == u"missing_port"_s)
@@ -1494,24 +1591,24 @@ Outcome Runner::firmwareFlash()
     const FirmwareUpdate::Result &r = flow.result();
     if (!ok)
         return declined(asker, r.code, r.message);
-    if (!r.port.isEmpty() && !r.reopened)
-        return failure(ReaderProblem, u"connect_failed"_s, r.message, true);
-    // Version check needs the first identification
-    if (r.reopened && firmware.fw > 0) {
-        if (!waitUntil([&] { return readerFw >= 0; }, ConnectLimitMs))
-            return failure(ReaderProblem, u"not_identified"_s,
-                           ReaderConnection::notIdentifiedMessage());
-        if (readerFw != firmware.fw)
-            return failure(Failed, u"version_mismatch"_s, flow.result().message, true);
-    }
+    // Written; an unreachable reader is only not verified
+    if (r.reopened)
+        waitUntil([&] { return r.readerFw >= 0; }, ConnectLimitMs);
+    const bool ownFile = firmware.fw <= 0;
+    if (!ownFile && r.readerFw >= 0 && r.readerFw != firmware.fw)
+        return failure(Failed, u"version_mismatch"_s, r.message, true);
+    QJsonValue verified(r.readerFw >= 0);
+    if (ownFile)
+        verified = QJsonValue::Null; // its version is not known
     Outcome o;
-    o.result = {{u"mcu_id"_s, mcu},
+    o.result = {{u"board"_s, mcu},
                 {u"file"_s, firmware.path},
-                {u"firmware"_s, firmware.fw},
-                {u"port"_s, r.port},
-                {u"reader_firmware"_s, readerFw >= 0 ? QJsonValue(readerFw) : QJsonValue(QJsonValue::Null)},
-                {u"verified"_s, readerFw >= 0 && readerFw == firmware.fw}};
-    o.lines << flow.result().message;
+                {u"shipped_firmware"_s, countJson(firmware.fw)},
+                {u"port"_s, tagreport::textJson(r.port)},
+                {u"reader_firmware"_s, r.readerFw >= 0 ? QJsonValue(r.readerFw)
+                                                       : QJsonValue(QJsonValue::Null)},
+                {u"verified"_s, verified}};
+    o.lines << r.message;
     return o;
 }
 
@@ -1578,7 +1675,7 @@ Outcome Runner::passwordsRemove()
     const QString name = m_args.value(0);
     PasswordStore store(systemSecrets());
     if (!store.contains(name))
-        return failure(Usage, u"invalid_argument"_s, tr("Unknown password: %1").arg(name));
+        return failure(Failed, u"not_found"_s, tr("Unknown password: %1").arg(name));
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     bool yes = false;
     asker.ask({u"password-remove"_s, Question::Kind::Question, tr("Delete password"),
@@ -1670,9 +1767,11 @@ Outcome Runner::passwordsImport()
     return o;
 }
 
-Outcome Runner::raw()
+Outcome Runner::readerSend()
 {
-    const QByteArray line = m_args.value(0).trimmed().toUtf8();
+    // "-": keeps passwords off the command line
+    const QString text = m_args.value(0) == u"-"_s ? m_in->readLine() : m_args.value(0);
+    const QByteArray line = text.trimmed().toUtf8();
     QJsonParseError parseError{};
     const QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject())
@@ -1680,7 +1779,7 @@ Outcome Runner::raw()
                        tr("Not a JSON object: %1").arg(parseError.errorString()));
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     bool yes = false;
-    asker.ask({u"raw"_s, Question::Kind::Warning, tr("Raw command"),
+    asker.ask({u"reader-send"_s, Question::Kind::Warning, tr("Raw command"),
                tr("Send %1 to the reader as it is? Raw commands skip every check of OmniSpool "
                   "and can change or lock tags.")
                    .arg(QString::fromUtf8(line)),
@@ -1688,6 +1787,9 @@ Outcome Runner::raw()
               [&yes](bool answer) { yes = answer; });
     if (!yes)
         return declined(asker, u"declined"_s, {});
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
     // First reply, events skipped
     QJsonObject reply;
     const QMetaObject::Connection watch = QObject::connect(

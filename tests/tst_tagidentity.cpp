@@ -400,6 +400,8 @@ void TestTagIdentity::sequenceBoundToTag()
     QCOMPARE(finished.size(), 1);
     QCOMPARE(finished.first().at(1).toString(),
              u"Tag 11223344 is on the reader instead of tag 3A1C6DAE; nothing written."_s);
+    QCOMPARE(seq.failedStep(), 0);
+    QCOMPARE(seq.errorCode(), u"tag_mismatch"_s);
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Another card later, or no UID
@@ -411,6 +413,7 @@ void TestTagIdentity::sequenceBoundToTag()
         QCOMPARE(finished.size(), 1);
         QVERIFY(!finished.first().at(0).toBool());
         QVERIFY(finished.first().at(1).toString().endsWith(u"stopped."_s));
+        QCOMPARE(seq.failedStep(), 1);
         QVERIFY(m_device->takeWritten().isEmpty());
     }
 }

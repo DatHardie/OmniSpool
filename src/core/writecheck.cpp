@@ -122,13 +122,18 @@ QStringList openSpool(const Report &report, const QByteArray &ndefMessage, TagPr
     return wrongFamily(report);
 }
 
+QString noPassword()
+{
+    return tr("The tag has no password protection.");
+}
+
 QStringList openSpoolUnprotect(const Report &report)
 {
     if (report.family == Family::Ntag) {
         if (!report.ntag.isValid())
             return {tr("The NTAG memory could not be read, not even with the stored passwords.")};
         if (!report.ntag.isPasswordProtected())
-            return {tr("The tag has no password protection.")};
+            return {noPassword()};
         if (report.ntag.access & 0x40)
             return {tr("The configuration is locked for good (CFGLCK).")};
         return {};
@@ -151,7 +156,7 @@ QStringList openSpoolUnprotect(const Report &report)
     if (locked)
         return {tr("The tag is locked for good.")};
     if (!password)
-        return {tr("The tag has no password protection.")};
+        return {noPassword()};
     return {};
 }
 

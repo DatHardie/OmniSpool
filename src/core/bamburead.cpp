@@ -40,11 +40,13 @@ void BambuRead::onRead(const QJsonObject &response)
     const QString status = response.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_ERROR)) {
         // Point to the analysis
-        if (ReaderConnection::errorCode(response) == proto::str(SP_ERR_READ_FAILED))
+        const QString code = ReaderConnection::errorCode(response);
+        if (code == proto::str(SP_ERR_READ_FAILED) || code == u"no_data"_s)
             emit hint({Hint::Kind::Analyse, {}});
         failReader(response);
         return;
     }
+    m_result.identity = tagid::fromResponse(response);
     BambuDump dump = BambuDump::fromJsonBlocks(response.value(proto::str(SP_KEY_UID)).toString(),
                                                response.value(proto::KeyBlocks).toArray());
     if (status != proto::str(SP_ST_OK) || !dump.isValid()) {

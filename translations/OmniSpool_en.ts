@@ -2,17 +2,6 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
-    <name>Cli</name>
-    <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="524"/>
-        <source>%1 needs %n argument(s).</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
-        </translation>
-    </message>
-</context>
-<context>
     <name>SpoolmanLink</name>
     <message numerus="yes">
         <location filename="../src/core/spoolmanlink.cpp" line="227"/>

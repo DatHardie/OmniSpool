@@ -80,7 +80,7 @@ void CommandSequence::onActionFinished(const QString &actionId, const QJsonObjec
         const QString text = m_index == 0
                                  ? tr("Tag %1 is on the reader instead of tag %2; nothing written.")
                                  : tr("Tag %1 is on the reader instead of tag %2; stopped.");
-        finish(false, text.arg(uid, step.uids.first()));
+        finish(false, text.arg(uid, step.uids.first()), proto::str(SP_ERR_TAG_MISMATCH));
         return;
     }
     const QString data = response.value(proto::str(SP_KEY_DATA)).toString().toUpper();

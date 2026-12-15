@@ -294,6 +294,10 @@ void ReaderConnection::beginAction(const QString &actionId, const QString &descr
 bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
 {
     QJsonObject request = command;
+    m_sentCommand = cmdOf(command);
+    if (m_tagWaitMs > 0 && m_sentCommand == proto::str(SP_CMD_SELECT)
+        && !request.contains(proto::str(SP_KEY_TIMEOUT)))
+        request.insert(proto::str(SP_KEY_TIMEOUT), m_tagWaitMs);
     const int requestId = m_nextRequestId;
     request.insert(proto::str(SP_KEY_ID), requestId);
     m_nextRequestId = requestId == std::numeric_limits<int>::max() ? 1 : requestId + 1;
@@ -426,8 +430,8 @@ void ReaderConnection::processLine(const QByteArray &line)
         if (!doc.isObject())
             return;
     }
-    const QJsonObject message = doc.object();
-    const QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
+    QJsonObject message = doc.object();
+    QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_EVENT)) {
         // During a split the progress comes from the split
         if (m_split.kind == Split::None)
@@ -440,6 +444,17 @@ void ReaderConnection::processLine(const QByteArray &line)
         onReaderIdentified(message);
     }
     const bool reply = isBusy() && isReplyToAction(message);
+    if (reply && isOtherTag(message)) {
+        const QString uid = message.value(proto::str(SP_KEY_UID)).toString();
+        //: %1 = UID on the reader, %2 = expected UID
+        QJsonObject other = errorReply(SP_ERR_TAG_MISMATCH,
+                                       tr("Tag %1 is on the reader instead of tag %2.")
+                                           .arg(uid, m_expectedUid));
+        for (const char *key : {SP_KEY_CMD, SP_KEY_ID, SP_KEY_UID, SP_KEY_TYPE})
+            other.insert(proto::str(key), message.value(proto::str(key)));
+        message = other;
+        status = proto::str(SP_ST_ERROR);
+    }
     const bool split = reply && m_split.kind != Split::None;
     if (status == proto::str(SP_ST_ERROR) && !split
         && !(reply && m_actionQuietErrors.contains(errorCode(message))))
@@ -515,6 +530,18 @@ bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
     return isResponse(message);
 }
 
+// Later selects are checked by the flows
+bool ReaderConnection::isOtherTag(const QJsonObject &message)
+{
+    if (m_expectedUid.isEmpty() || m_sentCommand != proto::str(SP_CMD_SELECT)
+        || message.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
+        return false;
+    if (message.value(proto::str(SP_KEY_UID)).toString().compare(m_expectedUid, Qt::CaseInsensitive))
+        return true;
+    m_expectedUid.clear(); // a clone gets a new UID
+    return false;
+}
+
 bool ReaderConnection::isResponse(const QJsonObject &message)
 {
     // "ready" follows a reset, not a command
@@ -530,12 +557,22 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
         // Names the sector and the likely reason
         const int b = message.value(proto::str(SP_KEY_BLOCK)).toInt(-1);
         if (errorCode(message) == proto::str(SP_ERR_AUTH_FAILED))
-            return finishSplit(errorReply(SP_ERR_READ_FAILED,
+            return finishSplit(errorReply(b == 0 ? "no_data" : SP_ERR_READ_FAILED,
                                           u"Bambu key not accepted at sector %1 (not an original "
                                           "Bambu tag?)"_s.arg(b / 4)));
         if (errorCode(message) == proto::str(SP_ERR_READ_FAILED) && b >= 0)
             return finishSplit(errorReply(SP_ERR_READ_FAILED,
                                           u"Read error at block %1 (sector %2)"_s.arg(b).arg(b / 4)));
+    }
+    // MIFARE Classic goes on with another key
+    const bool nextKey = cmdOf(s.command) == proto::str(SP_CMD_MFC_WRITE)
+                         && errorCode(message) == proto::str(SP_ERR_AUTH_FAILED);
+    if (!ok && s.kind == Split::Write && s.done > 0 && !nextKey
+        && errorCode(message) != proto::str(SP_ERR_VERIFY_FAILED)) {
+        // "no_tag" would mean nothing was written
+        QJsonObject partly = message;
+        partly.insert(proto::str(SP_KEY_CODE), proto::str(SP_ERR_WRITE_FAILED));
+        return finishSplit(partly);
     }
     if (!ok)
         return finishSplit(message);
@@ -554,6 +591,7 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
     case Split::BambuRead:
         if (s.done == 0) {
             // UID, then 16 sectors with keys from the UID
+            s.base = message;
             s.uid = message.value(proto::str(SP_KEY_UID)).toString();
             const QString type = message.value(proto::str(SP_KEY_TYPE)).toString();
             if (type != u"MIFARE_1K"_s && type != u"MIFARE_4K"_s) {
@@ -613,9 +651,7 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
         else
             result.remove(proto::str(SP_KEY_PAGE));
     } else if (s.kind == Split::BambuRead) {
-        result = {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_OK)},
-                  {proto::str(SP_KEY_UID), s.uid},
-                  {proto::KeyBlocks, s.blocks}};
+        result.insert(proto::KeyBlocks, s.blocks); // select reply and blocks
     }
     finishSplit(result);
 }

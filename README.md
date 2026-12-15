@@ -509,7 +509,7 @@ Board notes:
   (`invalid_argument`) and look for the reader on I²C only.
 - The eight G0B1 boards and the six RP2040 boards report the same chip and
   USB ID: the app keeps the sidebar choice, `omnispool-cli` asks for
-  `--mcu`.
+  `--board`.
 
 Flashing from the app:
 - STM32 boards: hold BOOT (BOOT0), press and release RESET, release BOOT;
@@ -984,7 +984,7 @@ genuine dumps stay valid.
 
 ## Command line
 
-`omnispool-cli` runs the reading flows of the app without the window, e.g.
+`omnispool-cli` runs the flows of the app without the window, e.g.
 for scripts or another front end. It shares the core, settings and data
 with the app and prints text or, with `--json`, one JSON object:
 

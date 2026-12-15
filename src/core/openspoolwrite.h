@@ -75,6 +75,8 @@ private:
     void succeed();
     // Logs text, adds the reset hint if asked
     void fail(const QString &code, const QString &text, bool resetHint = false);
+    // Data is written, the protection is not changed
+    void failProtection(const QString &reason);
 
     ReaderConnection *m_connection;
     PasswordStore *m_store;

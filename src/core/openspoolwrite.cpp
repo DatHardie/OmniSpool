@@ -46,6 +46,12 @@ OpenSpoolWrite::OpenSpoolWrite(ReaderConnection *connection, PasswordStore *stor
             return;
         m_result.code = m_gate->code();
         m_result.message = text;
+        if (m_request.removeOnly && m_gate->code() == u"refused"_s
+            && writecheck::openSpoolUnprotect(m_gate->report())
+                   == QStringList{writecheck::noPassword()}) {
+            m_result.code = u"not_protected"_s;
+            m_result.message = writecheck::noPassword();
+        }
         m_running = false;
         emit finished(false);
     });
@@ -127,7 +133,7 @@ void OpenSpoolWrite::startGate()
             selectTag();
     });
     if (!started) {
-        m_result.code = u"not_ready"_s; // the gate logged why
+        m_result.code = u"busy"_s; // the gate logged why
         m_running = false;
         emit finished(false);
     }
@@ -174,10 +180,13 @@ void OpenSpoolWrite::onReply(const QJsonObject &response)
                                 .arg(response.value(proto::str(SP_KEY_BYTES)).toInt())
                                 .arg(m_tag.uid));
             sendProtectionStep();
-        } else if (!response.isEmpty()) {
-            fail(code, tr("Writing failed. The tag may be partly written; write it again."), true);
+        } else if (code == proto::str(SP_ERR_AUTH_FAILED)) {
+            fail(u"password_needed"_s, tr("The password does not fit this tag; nothing written."));
+        } else if (code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_MISMATCH)) {
+            fail(code, ReaderConnection::errorText(response)); // nothing written
         } else {
-            fail(code, {});
+            fail(code == proto::str(SP_ERR_VERIFY_FAILED) ? code : u"write_failed"_s,
+                 tr("Writing failed. The tag may be partly written; write it again."), true);
         }
         return;
     case Step::Protect:
@@ -186,13 +195,26 @@ void OpenSpoolWrite::onReply(const QJsonObject &response)
             m_result.protection = Protection::Password;
             succeed();
         } else {
-            fail(code, {}, true);
+            failProtection(response.isEmpty() ? tr("The reader did not answer.")
+                                              : ReaderConnection::errorText(response));
         }
         return;
     case Step::Unprotect:
     case Step::Lock:
+        if (!ok && !m_request.removeOnly) {
+            failProtection(response.isEmpty() ? tr("The reader did not answer.")
+                                              : ReaderConnection::errorText(response));
+            return;
+        }
+        if (!ok && code == proto::str(SP_ERR_AUTH_FAILED)) {
+            fail(u"password_needed"_s, tr("The password does not fit this tag; nothing written."));
+            return;
+        }
         if (!ok) {
-            fail(code, {}, true);
+            // Sent: the tag may be half changed
+            const bool open = response.isEmpty() || code == proto::str(SP_ERR_TAG_LOST);
+            fail(open ? u"write_failed"_s : code,
+                 response.isEmpty() ? tr("The reader did not answer.") : QString(), true);
             return;
         }
         m_store->clearUid(m_tag.uid);
@@ -210,7 +232,7 @@ void OpenSpoolWrite::onSelected(const QJsonObject &response)
     const tagid::Identity &id = m_result.identity;
     emit logMessage(tagid::describe(id));
     if (!m_gate->isCheckedTag(id.uid)) {
-        fail(u"tag_changed"_s, {}); // the gate logged it
+        fail(proto::str(SP_ERR_TAG_MISMATCH), {}); // the gate logged it
         return;
     }
     if (id.sak == u"00"_s) {
@@ -318,7 +340,7 @@ void OpenSpoolWrite::onMfcFinished(bool ok, const QString &error)
         if (m_mfc->lockIncomplete())
             fail(u"lock_incomplete"_s, error);
         else
-            fail(u"write_failed"_s, error, true);
+            fail(m_mfc->errorCode(), error, m_mfc->errorCode() != u"no_answer"_s);
         return;
     }
     const QString uid = m_result.identity.uid;
@@ -359,7 +381,7 @@ void OpenSpoolWrite::onInspected(const ntag::TagInfo &tag)
     emit logMessage(ntag::describe(tag));
     if (m_request.removeOnly) {
         if (!tag.isPasswordProtected()) {
-            fail(u"not_protected"_s, tr("The tag has no password protection."));
+            fail(u"not_protected"_s, writecheck::noPassword());
             return;
         }
         withTagPassword([this] {
@@ -456,7 +478,7 @@ void OpenSpoolWrite::sendProtectionStep()
         if (!self)
             return;
         if (!ok) {
-            self->fail(u"password"_s, error);
+            self->failProtection(error);
             return;
         }
         QJsonObject protect = cmd;
@@ -484,6 +506,13 @@ void OpenSpoolWrite::succeed()
 {
     m_running = false;
     emit finished(true);
+}
+
+void OpenSpoolWrite::failProtection(const QString &reason)
+{
+    //: %1 = reason
+    fail(u"protect_failed"_s,
+         tr("The data is written, but the protection could not be changed: %1").arg(reason), true);
 }
 
 void OpenSpoolWrite::fail(const QString &code, const QString &text, bool resetHint)

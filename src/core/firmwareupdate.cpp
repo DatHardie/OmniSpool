@@ -240,10 +240,10 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
     if (!m_checkPending)
         return;
     m_checkPending = false;
-    if (m_request.firmware.fw <= 0)
-        return;
     const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
     m_result.readerFw = fw;
+    if (m_request.firmware.fw <= 0)
+        return; // own file: nothing to compare
     if (fw == m_request.firmware.fw)
         say(tr("OK: the reader runs the new firmware v%1.").arg(fw));
     else

@@ -48,7 +48,8 @@ void OpenSpoolRead::onSelected(const QJsonObject &response)
     emit logMessage(tagid::describe(m_result.identity));
     if (m_result.identity.sak == u"00"_s) {
         // Type 2: NTAG flow
-        const QJsonObject read{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
+        const QJsonObject read{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)},
+                               {proto::str(SP_KEY_UID), m_result.identity.uid}};
         if (!m_ntag->start(tr("Read OpenSpool tag"), read))
             fail(u"busy"_s, {});
         return;
@@ -74,6 +75,8 @@ void OpenSpoolRead::onNtag(const QJsonObject &response)
     if (!tag.isValid()) {
         if (response.isEmpty())
             fail(u"no_answer"_s, {});
+        else if (response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK))
+            fail(u"unexpected_reply"_s, tr("Unexpected answer from the reader (NTAG data)."));
         else
             failReader(response);
         return;
@@ -94,7 +97,7 @@ void OpenSpoolRead::onMfcFinished(bool ok, const QString &error, const QByteArra
     if (!m_running)
         return;
     if (!ok) {
-        fail(u"read_failed"_s, error);
+        fail(m_mfc->errorCode(), error);
         return;
     }
     m_result.protectionKnown = m_mfc->protectionKnown();

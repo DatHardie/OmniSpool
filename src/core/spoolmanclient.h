@@ -19,6 +19,7 @@ class QNetworkReply;
 struct SpoolmanSpool
 {
     int id = 0;
+    int filamentId = 0; // 0: not sent
     QString filament;
     QString vendor;
     QString material;
@@ -35,6 +36,7 @@ struct SpoolmanFilament
     QString name;
     QString vendor;
     QString material;
+    QString colorHex; // several: comma separated
     QStringList tags;
 };
 

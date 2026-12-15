@@ -114,6 +114,8 @@ public:
                 const int s = mfc::sectorOf(b);
                 if ((b == first || mfc::sectorOf(b - 1) != s) && !auth(s, key, useB))
                     return error(reply, "auth_failed", b);
+                if (uselessKeyB(s, useB))
+                    return error(reply, "read_failed", b);
                 if (mfc::isTrailer(b)) {
                     const QByteArray t = block(b);
                     out += QByteArray(6, '\0') + t.mid(6, 4)
@@ -309,15 +311,17 @@ private:
     }
     bool auth(int s, const QByteArray &key, bool useB) const
     {
-        if (useB)
-            return !keyBReadable(s) && key == keyB(s);
-        return key == keyA(s);
+        return key == (useB ? keyB(s) : keyA(s));
     }
+    // Readable key B: authenticates, then nothing works
+    bool uselessKeyB(int s, bool useB) const { return useB && keyBReadable(s); }
     bool dataAllowed(int b, bool useB, bool write) const
     {
         const int s = mfc::sectorOf(b);
         const int offset = b - mfc::firstBlock(s);
         const quint8 c = conditions(s)[s < 32 ? offset : qMin(offset / 5, 2)];
+        if (uselessKeyB(s, useB))
+            return false;
         if (!write)
             return c == 7 ? false : (c == 3 || c == 5) ? useB : true;
         if (c == 0)
@@ -333,6 +337,8 @@ private:
     };
     TrailerAccess trailerAccess(int s, bool useB) const
     {
+        if (uselessKeyB(s, useB))
+            return {};
         switch (conditions(s)[3]) {
         case 0:
             return {!useB, false, !useB};

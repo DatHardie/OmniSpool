@@ -45,6 +45,7 @@ void SectorScan::onCleared()
     if (!m_running)
         return;
     const tagid::Identity identity = m_gate->report().identity;
+    m_result.identity = identity;
     QString keys;
     // Bambu keys A of sectors 0-15
     for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(identity.uid.toLatin1())))

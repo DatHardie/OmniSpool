@@ -115,6 +115,16 @@ public:
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             return reply;
         }
+        if (name == QStringLiteral("ntagunprotect")) {
+            ++writes;
+            if (access & 0x40)
+                return error(reply, "locked");
+            if (auth0 < pages && !authed)
+                return error(reply, "auth_failed");
+            auth0 = 0xFF;
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            return reply;
+        }
         return error(reply, "unknown_command");
     }
 

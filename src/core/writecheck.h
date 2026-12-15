@@ -15,6 +15,8 @@ namespace writecheck {
 QStringList openSpool(const taganalysis::Report &report, const QByteArray &ndefMessage,
                       TagProtection protection = TagProtection::Keep);
 QStringList openSpoolUnprotect(const taganalysis::Report &report);
+// The reason of openSpoolUnprotect for unprotected tags
+QString noPassword();
 QStringList bambuClone(const taganalysis::Report &report);
 QStringList reset(const taganalysis::Report &report);
 // Writes the first block of each sector back

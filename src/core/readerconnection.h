@@ -59,6 +59,10 @@ public:
                      const QJsonObject &command, int timeoutMs = 0,
                      const QStringList &quietErrors = {});
     bool sendRaw(const QByteArray &line);
+    // The next select must find it; empty: any
+    void setExpectedUid(const QString &uid) { m_expectedUid = uid; }
+    // How long select waits; 0: reader default
+    void setTagWait(int milliseconds) { m_tagWaitMs = milliseconds; }
 
 signals:
     void connectionChanged(bool open);
@@ -109,6 +113,7 @@ private:
     void onReaderIdentified(const QJsonObject &message);
     void startSubscription();
     bool isReplyToAction(const QJsonObject &message) const;
+    bool isOtherTag(const QJsonObject &message);
     static bool isResponse(const QJsonObject &message);
 
     QPointer<QIODevice> m_device;
@@ -124,6 +129,9 @@ private:
     QString m_actionDescription;
     QStringList m_actionQuietErrors;
     qint64 m_actionRequestId = 0;
+    QString m_sentCommand; // last request, also of a split
+    QString m_expectedUid;
+    int m_tagWaitMs = 0;
     int m_nextRequestId = 1;
     ReaderInfo m_info;
     bool m_subscribePending = false;

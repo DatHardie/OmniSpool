@@ -6,6 +6,8 @@
 
 #include <QTimer>
 
+using namespace Qt::StringLiterals;
+
 namespace {
 
 const QString ActionId = QStringLiteral("mfcndef");
@@ -51,6 +53,9 @@ bool MfcNdefJob::start(const Request &request, QString *error)
     m_passwordKey.clear();
     m_locking = false;
     m_lockIncomplete = false;
+    m_replyCode.clear();
+    m_errorCode.clear();
+    m_written = false;
     m_keptMad.clear();
     if (!m_layout.isValid()) {
         *error = tr("NDEF needs a MIFARE Classic 1K or 4K tag.");
@@ -169,8 +174,10 @@ void MfcNdefJob::onBusyChanged(bool busy)
     // Timeout or close: no reply follows
     const int step = m_step;
     QTimer::singleShot(0, this, [this, step] {
-        if (m_state != State::Idle && m_step == step && !m_answered)
-            writeFailed(tr("The reader did not answer."));
+        if (m_state == State::Idle || m_step != step || m_answered)
+            return;
+        m_replyCode = u"no_answer"_s;
+        writeFailed(tr("The reader did not answer."));
     });
 }
 
@@ -180,7 +187,8 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
         return;
     m_answered = true;
     const bool ok = response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK);
-    const bool authFailed = ReaderConnection::errorCode(response) == proto::str(SP_ERR_AUTH_FAILED);
+    m_replyCode = ReaderConnection::errorCode(response);
+    const bool authFailed = m_replyCode == proto::str(SP_ERR_AUTH_FAILED);
     const QByteArray data = QByteArray::fromHex(response.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
 
     switch (m_state) {
@@ -191,7 +199,7 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
             m_mad1 = data;
             if (m_request.tagBlocks == 256) {
                 if (!read(State::ReadMad2, 64, 3, mfc::madKeyA()))
-                    fail(tr("The reader did not accept the command."));
+                    fail(tr("The reader did not accept the command."), u"busy"_s);
             } else {
                 afterMad();
             }
@@ -202,7 +210,7 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
             m_range = 0;
             readNextRange();
         } else if (authFailed) {
-            fail(tr("The tag is not NDEF formatted (the MAD key was not accepted)."));
+            fail(tr("The tag is not NDEF formatted (the MAD key was not accepted)."), u"no_data"_s);
         } else {
             fail(errorText(response));
         }
@@ -266,7 +274,7 @@ void MfcNdefJob::onActionFinished(const QString &actionId, const QJsonObject &re
             if (found)
                 succeed(message);
             else
-                fail(tr("No NDEF message on the tag."));
+                fail(tr("No NDEF message on the tag."), u"no_data"_s);
         }
         return;
     }
@@ -302,7 +310,7 @@ void MfcNdefJob::afterMad()
 {
     const mfc::Mad mad = mfc::parseMad(m_mad1, m_mad2);
     if (!mad.ok) {
-        fail(mad.error);
+        fail(mad.error, m_request.kind == Kind::Read ? u"invalid_data"_s : u"not_possible"_s);
         return;
     }
     if (m_request.kind == Kind::Read) {
@@ -320,16 +328,17 @@ void MfcNdefJob::afterMad()
         return;
     }
     if (mad.otherApplications) {
-        fail(tr("The MAD lists other applications. OmniSpool does not overwrite them."));
+        fail(tr("The MAD lists other applications. OmniSpool does not overwrite them."), u"not_possible"_s);
         return;
     }
     if (mad.ndefSectors != m_layout.sectors) {
         fail(tr("The tag uses a different NDEF sector layout. OmniSpool needs every sector "
-                "for NDEF."));
+                "for NDEF."),
+             u"not_possible"_s);
         return;
     }
     if (!read(State::CheckLock, mfc::trailerBlock(m_layout.sectors.first()), 1, mfc::ndefKeyA()))
-        fail(tr("The reader did not accept the command."));
+        fail(tr("The reader did not accept the command."), u"busy"_s);
 }
 
 void MfcNdefJob::readNextRange()
@@ -338,7 +347,7 @@ void MfcNdefJob::readNextRange()
     const bool blank = m_mad1.isEmpty();
     const State state = blank ? State::CheckBlank : State::ReadNdef;
     if (!read(state, r.block, r.count, blank ? mfc::transportKey() : mfc::ndefKeyA()))
-        fail(tr("The reader did not accept the command."));
+        fail(tr("The reader did not accept the command."), u"busy"_s);
 }
 
 void MfcNdefJob::checkBlank(int block, const QByteArray &data)
@@ -348,7 +357,8 @@ void MfcNdefJob::checkBlank(int block, const QByteArray &data)
         if (mfc::isTrailer(b) && !mfc::writableWithKeyA(data.mid(i + 6, 3))) {
             //: %1 = sector number
             fail(tr("Sector %1 is not in transport configuration; OmniSpool cannot format it.")
-                     .arg(mfc::sectorOf(b)));
+                     .arg(mfc::sectorOf(b)),
+                 u"not_possible"_s);
             return;
         }
     }
@@ -391,7 +401,7 @@ void MfcNdefJob::onBlankAuthFailed()
     }
     if (!read(State::CheckFormatted, mfc::trailerBlock(first), 1,
               first == 16 ? mfc::madKeyA() : mfc::ndefKeyA()))
-        fail(tr("The reader did not accept the command."));
+        fail(tr("The reader did not accept the command."), u"busy"_s);
 }
 
 void MfcNdefJob::checkFormatted(int sector, const QByteArray &trailer)
@@ -399,7 +409,7 @@ void MfcNdefJob::checkFormatted(int sector, const QByteArray &trailer)
     const QByteArray access = trailer.mid(6, 3);
     mfc::Protection current;
     if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock) {
-        fail(tr("The tag is locked (read-only) for good."));
+        fail(tr("The tag is locked (read-only) for good."), u"not_possible"_s);
         return;
     }
     if (!mfc::writableWithKeyB(access)) {
@@ -415,7 +425,8 @@ void MfcNdefJob::failNotBlank(int sector)
     //: %1 = sector number
     fail(tr("The tag is neither blank nor NDEF formatted: sector %1 does not accept the "
             "transport key.")
-             .arg(sector));
+             .arg(sector),
+         u"not_possible"_s);
 }
 
 void MfcNdefJob::checkWritable(const QByteArray &trailer)
@@ -423,11 +434,12 @@ void MfcNdefJob::checkWritable(const QByteArray &trailer)
     const QByteArray access = trailer.mid(6, 3);
     mfc::Protection current;
     if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock) {
-        fail(tr("The tag is locked (read-only) for good."));
+        fail(tr("The tag is locked (read-only) for good."), u"not_possible"_s);
         return;
     }
     if (!mfc::writableWithKeyB(access)) {
-        fail(tr("The access bits of the NDEF sectors do not allow writing with key B."));
+        fail(tr("The access bits of the NDEF sectors do not allow writing with key B."),
+             u"not_possible"_s);
         return;
     }
     QList<int> sectors = m_layout.sectors;
@@ -455,7 +467,7 @@ void MfcNdefJob::tryNextKeyB()
 {
     if (!read(State::FindKeyB, mfc::trailerBlock(m_keySectors.at(m_keySector)), 1,
               m_candidates.at(m_candidate), true))
-        fail(tr("The reader did not accept the command."));
+        fail(tr("The reader did not accept the command."), u"busy"_s);
 }
 
 void MfcNdefJob::onKeyB(bool accepted, const QByteArray &trailer)
@@ -476,11 +488,13 @@ void MfcNdefJob::onKeyB(bool accepted, const QByteArray &trailer)
     } else if ((sector == 0 && !m_mad1.isEmpty()) || (sector == 16 && !m_mad2.isEmpty())) {
         m_keptMad.append(sector); // other tools set their own key
     } else if (accepted) {
-        fail(tr("The access bits of the NDEF sectors do not allow writing with key B."));
+        fail(tr("The access bits of the NDEF sectors do not allow writing with key B."),
+             u"not_possible"_s);
         return;
     } else {
         fail(tr("The tag is protected with a password that is not known. Enter the tag "
-                "password."));
+                "password."),
+             u"password_needed"_s);
         return;
     }
     m_tried = 0;
@@ -507,7 +521,8 @@ void MfcNdefJob::keysFound()
                 continue;
             if (w.data.size() > 16 && w.data.left(mad.size()) != mad) {
                 //: %1 = sector number
-                fail(tr("MAD sector %1 needs a change, but its key B is not known.").arg(sector));
+                fail(tr("MAD sector %1 needs a change, but its key B is not known.").arg(sector),
+                     u"not_possible"_s);
                 return;
             }
             m_writes.removeAt(i);
@@ -518,11 +533,31 @@ void MfcNdefJob::keysFound()
                             .arg(sector));
     }
     QList<Key> keys{{m_firstKey, true}};
-    if (m_mad1.isEmpty())
+    if (m_mad1.isEmpty()) {
         keys.prepend({mfc::transportKey(), false}); // partly blank
+        splitAtBlankSectors();
+    }
     for (const QByteArray &k : std::as_const(m_candidates))
         keys.append({k, true});
     startWrites(keys);
+}
+
+// Blank sectors accept key B, then refuse writing
+void MfcNdefJob::splitAtBlankSectors()
+{
+    QList<mfc::Write> parts;
+    for (const mfc::Write &w : std::as_const(m_writes)) {
+        const int count = int(w.data.size() / 16);
+        for (int i = 0; i < count; ++i) {
+            const int sector = mfc::sectorOf(w.block + i);
+            if (i == 0
+                || m_formatted.contains(sector)
+                       != m_formatted.contains(mfc::sectorOf(w.block + i - 1)))
+                parts.append(mfc::Write{w.block + i, {}});
+            parts.last().data += w.data.mid(i * 16, 16);
+        }
+    }
+    m_writes = parts;
 }
 
 void MfcNdefJob::startWrites(const QList<Key> &keys)
@@ -571,6 +606,7 @@ void MfcNdefJob::writeNext()
                      QString::fromLatin1(m_keys.at(m_key).key.toHex().toUpper())}};
     if (m_keys.at(m_key).b)
         cmd.insert(proto::str(SP_KEY_KEYB), true);
+    m_written = true;
     if (!send(State::Write, cmd))
         writeFailed(tr("The reader did not accept the command."));
 }
@@ -622,8 +658,11 @@ void MfcNdefJob::onWriteAuthFailed(int block)
     failSectorKey(mfc::sectorOf(block));
 }
 
-void MfcNdefJob::fail(const QString &error)
+void MfcNdefJob::fail(const QString &error, const QString &code)
 {
+    m_errorCode = m_written          ? u"write_failed"_s
+                  : !code.isEmpty()  ? code
+                  : !m_replyCode.isEmpty() ? m_replyCode : u"failed"_s;
     m_state = State::Idle;
     m_connection->processes()->end(m_process);
     emit finished(false, error, {});

@@ -49,6 +49,26 @@ covered by automated tests against a simulated reader or server only.
   OpenSpool with and without password, Bambu clone, `tst_hardware` 8
   passed, 3 skipped (no NTAG). **Not tested** on hardware: NTAG, permanent
   lock, a tag taken away during a command.
+- **CLI level 10** (2026-12-15), the level meant for the first release:
+  commands grouped by what they work on (`classic scan`, `type2 details`,
+  `reader info`, `reader send`), the same `tag` object in every result,
+  `null` for what is not known, the same code and exit code for the same
+  situation. `--uid` guards every command that reads a tag, `--wait` sets
+  how long to wait for one, and an option a command does not use is refused.
+  After the first write command the exit code is never "nothing written".
+  Fixed on the way (app and CLI): a long write that stopped after its first
+  part reported "no tag" or "another tag"; a first MIFARE Classic format
+  that stopped half way could not be continued on tags that refuse writing
+  with a readable key B. Tested in rp2040js with the CLI: every tag command
+  with NTAG213/215/216 and MIFARE Classic 1K, the tag taken away at 338
+  points of reading, writing, locking, scan, reset and clone, and stopped
+  MIFARE Classic writes run again. Tested on one NodeMCU v3 with RC522 and
+  one Gen 2/CUID tag (2026-12-15): every tag command with `--uid` of another
+  tag (content unchanged), sector scan, OpenSpool with and without password,
+  Bambu clone, two writes and a reset stopped between two commands and
+  continued, `firmware flash`, `tst_hardware` 8 passed, 3 skipped (no NTAG).
+  **Not tested** on hardware: NTAG, permanent lock, `--wait` without a tag,
+  a tag taken away during a command.
 - **Review of firmware and reader drivers** (firmware 31, 2026-12-15):
   `scan` no longer loses the first try as key A after every sector (with
   different keys A and B it missed sectors), knows the 5 sectors of a

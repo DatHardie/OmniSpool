@@ -62,6 +62,8 @@ private slots:
     void processTracker();
     void splitsLongWrites_data();
     void splitsLongWrites();
+    void splitWriteStopsHalfWay_data();
+    void splitWriteStopsHalfWay();
     void splitsLargeMfcRead_data();
     void splitsLargeMfcRead();
     void readsNtagInRanges_data();
@@ -71,6 +73,8 @@ private slots:
     void bambuKeysAnsweredLocally();
     void splitStopsAtError();
     void oldFirmwareRefused();
+    void expectedUid();
+    void tagWait();
 
 private:
     static QJsonObject json(const char *text);
@@ -865,6 +869,52 @@ void TestReaderConnection::splitsLongWrites()
     QVERIFY(!m_conn->isBusy());
 }
 
+void TestReaderConnection::splitWriteStopsHalfWay_data()
+{
+    QTest::addColumn<int>("goodParts");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("expected");
+    for (const char *code : {"no_tag", "tag_mismatch", "tag_lost", "auth_failed", "write_failed"}) {
+        const QString c = QString::fromLatin1(code);
+        QTest::addRow("%s at once", code) << 0 << c << c;
+        QTest::addRow("%s later", code) << 1 << c << u"write_failed"_s;
+    }
+    QTest::newRow("auth_failed much later") << 3 << u"auth_failed"_s << u"write_failed"_s;
+    QTest::newRow("verify_failed later") << 2 << u"verify_failed"_s << u"verify_failed"_s;
+}
+
+// Earlier parts are written: never "no_tag"
+void TestReaderConnection::splitWriteStopsHalfWay()
+{
+    QFETCH(int, goodParts);
+    QFETCH(QString, code);
+    QFETCH(QString, expected);
+    m_conn->attachDevice(m_device);
+    feedReader();
+    for (const char *command : {R"({"cmd":"ntagwrite","page":4})", R"({"cmd":"mfcwrite","block":4})"}) {
+        QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+        QJsonObject cmd = json(command);
+        cmd.insert(u"data"_s, QString(u"00"_s).repeated(480));
+        QVERIFY(m_conn->startAction(u"w"_s, u"Write"_s, cmd));
+        int part = 0;
+        const QList<QByteArray> lines = answerAll([&](const QJsonObject &) {
+            if (part++ < goodParts)
+                return json(R"({"status":"ok","bytes":48})");
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, code},
+                               {u"message"_s, u"Reason"_s}, {u"page"_s, 9}};
+        });
+        QCOMPARE(lines.size(), goodParts + 1);
+        QCOMPARE(finished.count(), 1);
+        const QJsonObject reply = finished.first().at(1).toJsonObject();
+        QCOMPARE(reply.value(u"status"_s).toString(), u"error"_s);
+        // MIFARE Classic goes on with another key
+        const bool nextKey = code == u"auth_failed"_s && cmd.value(u"cmd"_s) == u"mfcwrite"_s;
+        QCOMPARE(reply.value(u"code"_s).toString(), nextKey ? code : expected);
+        QCOMPARE(reply.value(u"message"_s).toString(), u"Reason"_s);
+        QCOMPARE(reply.value(u"page"_s).toInt(), 9);
+    }
+}
+
 void TestReaderConnection::splitsLargeMfcRead_data()
 {
     QTest::addColumn<int>("maxData");
@@ -1103,6 +1153,70 @@ void TestReaderConnection::oldFirmwareRefused()
     m_device->feedReply(R"({"status":"ok"})");
     QVERIFY(m_conn->notReadyMessage().isEmpty());
     QVERIFY(m_conn->startAction(u"a"_s, u"New"_s, json(R"({"cmd":"select"})")));
+}
+
+// The first select must find the named tag
+void TestReaderConnection::expectedUid()
+{
+    m_conn->attachDevice(m_device);
+    feedReader();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    const auto select = [&](const char *uid) {
+        finished.clear();
+        m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})"));
+        m_device->feedReply(QByteArray(R"({"status":"ok","cmd":"select","type":"MIFARE_1K","uid":")")
+                            + uid + "\"}");
+        return finished.isEmpty() ? QJsonObject() : finished.first().at(1).toJsonObject();
+    };
+    m_conn->setExpectedUid(u"3A1C6DAE"_s);
+    // Again and again, until the tag is there
+    for (const char *uid : {"11223344", "3A1C6DAE00", ""}) {
+        const QJsonObject other = select(uid);
+        QCOMPARE(other.value(u"status"_s).toString(), u"error"_s);
+        QCOMPARE(other.value(u"code"_s).toString(), u"tag_mismatch"_s);
+        QCOMPARE(other.value(u"uid"_s).toString(), QString::fromLatin1(uid));
+        QCOMPARE(other.value(u"type"_s).toString(), u"MIFARE_1K"_s);
+        QCOMPARE(other.value(u"cmd"_s).toString(), u"select"_s);
+    }
+    QVERIFY(logContains(u"Tag 11223344 is on the reader instead of tag 3A1C6DAE."_s));
+    // Other commands and errors are not touched
+    m_conn->startAction(u"r"_s, u"Read"_s, json(R"({"cmd":"mfcread","block":4,"count":1})"));
+    m_device->feedReply(R"({"status":"ok","uid":"11223344","data":"00"})");
+    QCOMPARE(finished.last().at(1).toJsonObject().value(u"status"_s).toString(), u"ok"_s);
+    m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})"));
+    m_device->feedReply(R"({"status":"error","code":"no_tag","message":"No tag"})");
+    QCOMPARE(finished.last().at(1).toJsonObject().value(u"code"_s).toString(), u"no_tag"_s);
+    // The select of a Bambu read
+    finished.clear();
+    m_device->takeWritten();
+    QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
+    QCOMPARE(answerAll([](const QJsonObject &) {
+                 return json(R"({"status":"ok","uid":"11223344","type":"MIFARE_1K"})");
+             }).size(),
+             1);
+    QCOMPARE(finished.first().at(1).toJsonObject().value(u"code"_s).toString(), u"tag_mismatch"_s);
+    // Found: a clone may change its UID
+    QCOMPARE(select("3a1c6dae").value(u"status"_s).toString(), u"ok"_s);
+    QCOMPARE(select("0A0B0C0D").value(u"status"_s).toString(), u"ok"_s);
+}
+
+void TestReaderConnection::tagWait()
+{
+    m_conn->attachDevice(m_device);
+    feedReader();
+    const auto sent = [this](const char *command) {
+        m_conn->startAction(u"a"_s, u"Test"_s, json(command));
+        const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
+        m_device->feedReply(R"({"status":"error","code":"no_tag"})");
+        return cmd.value(u"timeout"_s);
+    };
+    QVERIFY(sent(R"({"cmd":"select"})").isUndefined());
+    m_conn->setTagWait(2500);
+    QCOMPARE(sent(R"({"cmd":"select"})").toInt(), 2500);
+    QCOMPARE(sent(R"({"cmd":"bamburead"})").toInt(), 2500);
+    QCOMPARE(sent(R"({"cmd":"select","timeout":300})").toInt(), 300);
+    QVERIFY(sent(R"({"cmd":"mfcread","block":4,"count":1})").isUndefined());
+    QVERIFY(sent(R"({"cmd":"ping"})").isUndefined());
 }
 
 QTEST_GUILESS_MAIN(TestReaderConnection)

@@ -220,11 +220,16 @@ QList<QVariant> TestMfc::start(const MfcNdefJob::Request &req, FakeClassic &tag)
 {
     m_finished->clear();
     QString error;
+    const int writes = tag.writes;
     if (!m_job->start(req, &error))
         return {false, error, QByteArray()};
     run(tag);
     if (m_finished->size() != 1)
         return {false, u"finished %1 times"_s.arg(m_finished->size()), QByteArray()};
+    const bool ok = m_finished->first().at(0).toBool();
+    // write_failed exactly when a write was sent
+    if (!ok && (m_job->errorCode() == u"write_failed"_s) != (tag.writes > writes))
+        QTest::qFail(qPrintable(u"code "_s + m_job->errorCode()), __FILE__, __LINE__);
     return m_finished->takeFirst();
 }
 
@@ -572,6 +577,7 @@ void TestMfc::jobPasswordNeedsKey()
     result = start(plain, tag);
     QVERIFY(!result.at(0).toBool());
     QVERIFY(result.at(1).toString().contains(u"password that is not known"_s));
+    QCOMPARE(m_job->errorCode(), u"password_needed"_s);
     QCOMPARE(tag.block(4).left(6), h("0303D00000FE"));
 
     plain.keyBCandidates = {h("000000000000"), key};
@@ -586,6 +592,7 @@ void TestMfc::jobPasswordNeedsKey()
     result = start(plain, tag);
     QVERIFY(!result.at(0).toBool());
     QCOMPARE(result.at(1).toString(), u"Another tag is on the reader."_s);
+    QCOMPARE(m_job->errorCode(), u"tag_mismatch"_s);
     QCOMPARE(readerErrors(), 1);
 }
 
@@ -1058,6 +1065,7 @@ void TestMfc::jobRefusesForeignTags()
     QList<QVariant> result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QVERIFY(!result.at(0).toBool());
     QVERIFY(result.at(1).toString().contains(u"not NDEF formatted"_s));
+    QCOMPARE(m_job->errorCode(), u"no_data"_s);
 
     // Bambu-like: other keys in sector 5
     tag.setTrailer(5, h("0123456789AB"), h("FF0780"), 0x69, h("0123456789AB"));
@@ -1066,6 +1074,7 @@ void TestMfc::jobRefusesForeignTags()
     result = start(w, tag);
     QVERIFY(!result.at(0).toBool());
     QVERIFY(result.at(1).toString().contains(u"sector 5"_s));
+    QCOMPARE(m_job->errorCode(), u"not_possible"_s);
     QCOMPARE(tag.writes, 0);
 
     FakeClassic locked(64);
@@ -1073,6 +1082,7 @@ void TestMfc::jobRefusesForeignTags()
     result = start(w, locked);
     QVERIFY(!result.at(0).toBool());
     QVERIFY(result.at(1).toString().contains(u"Sector 9"_s));
+    QCOMPARE(m_job->errorCode(), u"not_possible"_s);
     QCOMPARE(locked.writes, 0);
 
     FakeClassic other(64);
@@ -1094,6 +1104,7 @@ void TestMfc::jobRefusesOtherApplications()
     QList<QVariant> result = start(w, tag);
     QVERIFY(!result.at(0).toBool());
     QVERIFY(result.at(1).toString().contains(u"other applications"_s));
+    QCOMPARE(m_job->errorCode(), u"not_possible"_s);
     result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
     QCOMPARE(result.at(2).toByteArray(), h("D00000"));
@@ -1132,6 +1143,7 @@ void TestMfc::jobReportsLostReader()
     QTRY_COMPARE(m_finished->size(), 1);
     QCOMPARE(m_finished->at(0).at(0).toBool(), false);
     QVERIFY(m_finished->at(0).at(1).toString().contains(u"did not answer"_s));
+    QCOMPARE(m_job->errorCode(), u"no_answer"_s);
     QVERIFY(!m_job->isRunning());
 }
 

@@ -16,16 +16,20 @@ namespace tagreport {
 
 // Tag info: chip, magic features, modes
 QStringList tagInfoLines(const tagid::Identity &identity);
+// null: nothing there
+QJsonValue textJson(const QString &text);
+// The same object in every result
 QJsonObject identityJson(const tagid::Identity &identity);
 QJsonObject tagInfoJson(const tagid::Identity &identity);
 
 // Sector scan reply of the firmware
 QStringList scanLines(const QJsonObject &response);
 int scanWritable(const QJsonObject &response);
-QJsonObject scanJson(const QJsonObject &response);
+QJsonObject scanJson(const tagid::Identity &identity, const QJsonObject &response);
 
 // NTAG memory, configuration and NDEF records
 QStringList ntagLines(const ntag::TagInfo &tag);
+// Object "type2", without the identity
 QJsonObject ntagJson(const ntag::TagInfo &tag);
 
 QJsonObject readerJson(const ReaderInfo &info);

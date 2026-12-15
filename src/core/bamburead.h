@@ -3,6 +3,7 @@
 
 #include "bambudumpstore.h"
 #include "frontend.h"
+#include "tagidentity.h"
 
 #include <QObject>
 
@@ -18,6 +19,7 @@ public:
     enum class Stored { NotSaved, Saved, AlreadyStored, Differs, SaveFailed };
     struct Result
     {
+        tagid::Identity identity;
         BambuDump dump; // the stored one if it matches
         Stored stored = Stored::NotSaved;
         QString path;   // file of a new scan
