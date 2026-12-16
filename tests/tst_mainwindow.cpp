@@ -11,6 +11,7 @@
 #include "core/readerconnection.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
+#include "fakereaderv.h"
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "ui/bambutab.h"
@@ -123,6 +124,8 @@ private slots:
     void resetOpenSpoolCard();
     void resetOriginalNeedsCheckBox();
     void resetRefusals();
+    void nfcVBox();
+    void nfcVOtherTabs();
     void bambuErrorsPointToReset();
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
@@ -429,7 +432,7 @@ void TestMainWindow::feedReader(int limit)
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
     const QByteArray n = QByteArray::number(limit);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":32,"proto":16,"mcu":"ESP8266",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":17,"mcu":"ESP8266",)"
                    R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
@@ -784,7 +787,8 @@ QStringList TestMainWindow::readerActions()
     return {u"openSpoolWrite"_s, u"openSpoolRead"_s, u"removeProtection"_s, u"bambuRead"_s,
             u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanReadUid"_s, u"spoolmanFind"_s,
             u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
-            u"resetTagButton"_s, u"pingButton"_s, u"kdfButton"_s, u"consoleSend"_s};
+            u"resetTagButton"_s, u"nfcVReadButton"_s, u"nfcVWriteButton"_s, u"pingButton"_s,
+            u"kdfButton"_s, u"consoleSend"_s};
 }
 
 void TestMainWindow::reactivate()
@@ -2870,7 +2874,7 @@ void TestMainWindow::firmwareUpdateNotice()
         for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
             qunsetenv(name);
     });
-    shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 34, SP_PROTOCOL_VERSION);
     auto *note = child<QLabel>(u"updateNote"_s);
     auto *update = child<QPushButton>(u"updateButton"_s);
     QVERIFY(note->isHidden());
@@ -2880,21 +2884,21 @@ void TestMainWindow::firmwareUpdateNotice()
     connectLoopback();
     feedReader();
     QVERIFY(!note->isHidden());
-    QCOMPARE(note->text(), u"Firmware update available: v32 → v33"_s);
+    QCOMPARE(note->text(), u"Firmware update available: v33 → v34"_s);
     QVERIFY(!update->isHidden());
     QVERIFY(update->isEnabled());
     QVERIFY(!updateBoxShown());
-    QVERIFY(logText().contains(u"the reader runs v32, this program ships v33."_s));
+    QVERIFY(logText().contains(u"the reader runs v33, this program ships v34."_s));
 
     // Same or newer, unknown chip, no or bad version: none
     const char *noOffer[] = {
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":16,"mcu":"ESP8266"})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":16})",
-        R"({"status":"ready","device":"Other","fw":3,"proto":16,"mcu":"RP2040"})",
-        R"({"status":"ready","device":"Other","fw":3,"proto":16,"mcu":""})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":16})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"32","proto":16})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":16})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":17,"mcu":"ESP8266"})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":35,"proto":17})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":17,"mcu":"RP2040"})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":17,"mcu":""})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":17})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"33","proto":17})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":17})",
     };
     for (const char *line : noOffer) {
         feedReader();
@@ -2927,15 +2931,15 @@ void TestMainWindow::firmwareUpdateNotice()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":16,"mcu":"ESP8266"})" "\n");
-    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":17,"mcu":"ESP8266"})" "\n");
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v34."_s));
     QVERIFY(note->isHidden());
 
     // Reader reports another chip: its firmware, its MCU
-    shipFirmware(dir, u"esp32s3"_s, 33, SP_PROTOCOL_VERSION);
+    shipFirmware(dir, u"esp32s3"_s, 34, SP_PROTOCOL_VERSION);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":32,"proto":16,"mcu":"ESP32-S3"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":33,"proto":17,"mcu":"ESP32-S3"})" "\n");
     QVERIFY(!note->isHidden());
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(update, Qt::LeftButton);
@@ -3717,6 +3721,8 @@ void TestMainWindow::buttonsWithoutReader()
     // Clicks do nothing
     for (const QString &name : readerActions()) {
         auto *button = child<QPushButton>(name);
+        if (name.startsWith(u"nfcV"_s)) // box hidden without a reader
+            continue;
         reveal(button);
         QVERIFY2(button->isVisible(), qPrintable(name));
         const QString before = logText();
@@ -4167,6 +4173,107 @@ void TestMainWindow::resetOriginalNeedsCheckBox()
     QVERIFY(answerFake(tag).isEmpty());
     QVERIFY2(out->toPlainText().contains(u"Tag C0FFEE01 reset."_s), qPrintable(out->toPlainText()));
     QCOMPARE(tag.keyB(5), mfc::transportKey());
+}
+
+void TestMainWindow::nfcVBox()
+{
+    auto *box = child<QGroupBox>(u"nfcVBox"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
+    QVERIFY(box->isHidden());
+    connectLoopback();
+    feedReader(); // RC522
+    QVERIFY(box->isHidden());
+    auto tag = fake::slix2();
+    tag->locked = {1};
+    FakeReaderV reader({tag});
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(!box->isHidden());
+    const auto answer = [&] {
+        answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); });
+    };
+    answer(); // subscribe
+
+    child<QPushButton>(u"nfcVReadButton"_s)->click();
+    QVERIFY(!child<QPushButton>(u"nfcVWriteButton"_s)->isEnabled());
+    answer();
+    QVERIFY(out->toPlainText().contains(u"ICODE SLIX2, UID E0040108662F6FBC"_s));
+    QVERIFY(out->toPlainText().contains(u"\n    1: 00 00 00 00 (locked)"_s));
+    QCOMPARE(tag->writes, 0);
+
+    auto *block = child<QSpinBox>(u"nfcVBlock"_s);
+    auto *hex = child<QLineEdit>(u"nfcVHex"_s);
+    auto *write = child<QPushButton>(u"nfcVWriteButton"_s);
+    for (const char *bad : {"", "CAFE000"}) {
+        out->clear();
+        hex->setText(QString::fromLatin1(bad));
+        write->click();
+        QCOMPARE(out->toPlainText(), u"Enter the new bytes as hex digits, two per byte."_s);
+        QVERIFY(sent().isEmpty());
+    }
+    QTest::keyClicks(hex, u"xyz"_s); // only hex and separators
+    QCOMPARE(hex->text(), u"CAFE000"_s);
+    // No, then yes
+    block->setValue(5);
+    hex->setText(u"CA FE 00 01"_s);
+    answerDialogs({u"Cancel"_s});
+    write->click();
+    answer();
+    QCOMPARE(tag->writes, 0);
+    QVERIFY(out->toPlainText().contains(u"Cancelled; nothing written."_s));
+    answerDialogs({u"Write"_s});
+    write->click();
+    answer();
+    QCOMPARE(tag->writes, 1);
+    QVERIFY(tag->blocks[5] == (fake::Bytes{0xCA, 0xFE, 0x00, 0x01}));
+    const QString done = u"Block 5 of tag E0040108662F6FBC written and read back: CA FE 00 01."_s;
+    QVERIFY(out->toPlainText().contains(done));
+    QVERIFY(logText().contains(done));
+    // Once more with the same widgets
+    block->setValue(6);
+    answerDialogs({u"Write"_s});
+    write->click();
+    answer();
+    QVERIFY(tag->blocks[6] == tag->blocks[5]);
+    // Refused without a question
+    block->setValue(1);
+    write->click();
+    answer();
+    QCOMPARE(tag->writes, 2);
+    QVERIFY(out->toPlainText().contains(u"Block 1 is locked."_s));
+    QVERIFY(write->isEnabled());
+
+    m_window->connection()->close();
+    QVERIFY(box->isHidden());
+}
+
+// Other tabs: a reason, no write
+void TestMainWindow::nfcVOtherTabs()
+{
+    auto tag = fake::slix2();
+    FakeReaderV reader({tag});
+    connectLoopback();
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    const auto click = [&](const QString &button) {
+        child<QPlainTextEdit>(u"log"_s)->clear();
+        child<QPushButton>(button)->click();
+        answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); });
+        return logText();
+    };
+    answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); }); // subscribe
+    fillOpenSpoolForm();
+    const QString needs = u"OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."_s;
+    QVERIFY2(click(u"openSpoolRead"_s).contains(needs), qPrintable(logText()));
+    QVERIFY2(click(u"openSpoolWrite"_s).contains(needs), qPrintable(logText()));
+    QVERIFY2(click(u"bambuRead"_s).contains(u"Not a MIFARE Classic tag"_s), qPrintable(logText()));
+    QVERIFY2(click(u"spoolmanReadUid"_s).contains(u"Tag UID read: E0040108662F6FBC"_s), qPrintable(logText()));
+    QVERIFY2(click(u"tagInfoButton"_s).contains(u"Tag info: ICODE SLIX2, UID E0040108662F6FBC"_s),
+             qPrintable(logText()));
+    QVERIFY2(click(u"analyseButton"_s).contains(u"content empty"_s), qPrintable(logText()));
+    QCOMPARE(tag->writes + tag->others, 0);
 }
 
 void TestMainWindow::resetRefusals()

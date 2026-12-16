@@ -21,6 +21,9 @@ enum : uint8_t {
 const uint32_t Timer1Cfg = 0x00100825;
 const uint32_t TicksPerMs = 424;
 const uint16_t CmdMs = 10; // own choice; BUSY times not documented
+// LOAD_RF_CONFIG pairs, Table 32
+const uint8_t Tx14A = 0x00, Rx14A = 0x80;   // 106 kBd
+const uint8_t Tx15693 = 0x0D, Rx15693 = 0x8D; // ASK100, 26 kbit/s
 } // namespace
 
 bool OsrPn5180::waitIdle(uint16_t ms) {
@@ -59,12 +62,12 @@ bool OsrPn5180::readReg(uint8_t addr, uint32_t *value) {
   return true;
 }
 
-// 14443-A 106 kBd; repeated before RF on (section 11.8.9.2)
-bool OsrPn5180::configure() {
-  const uint8_t load[3] = { LoadRfConfig, 0x00, 0x80 }; // Table 32
+// Repeated before RF on (section 11.8.9.2)
+bool OsrPn5180::configure(uint8_t txConf, uint8_t rxConf) {
+  const uint8_t load[3] = { LoadRfConfig, txConf, rxConf };
   return send(load, sizeof(load), CmdMs)
          && reg(AndReg, SystemConfig, 0xFFFFFFB8)   // Idle, Crypto1 off
-         && reg(AndReg, CrcTxConfig, 0xFFFFFFFE)    // CRC_A by the host
+         && reg(AndReg, CrcTxConfig, 0xFFFFFFFE)    // CRC by the host
          && reg(AndReg, CrcRxConfig, 0xFFFFFC3E)    // CRC, alignment, ValuesAfterColl
          && reg(AndReg, EmdControl, 0xFFFFFFFE)     // EMD drops 4-bit ACKs
          && reg(OrReg, TransceiveControl, 0x01)     // INITIATOR
@@ -85,7 +88,7 @@ bool OsrPn5180::begin() {
     ones = ones && b == 0xFF;
   }
   if (zero || ones || (v[3] != 0x03 && v[3] != 0x04)) return false; // firmware 3.x, 4.x
-  if (!reg(WriteReg, IrqEnable, 0) || !configure()) return false;
+  if (!reg(WriteReg, IrqEnable, 0) || !configure(Tx14A, Rx14A)) return false;
   ver_ = (uint8_t)((v[3] << 4) | (v[2] & 0x0F));
   field(true);
   return true;
@@ -97,9 +100,15 @@ void OsrPn5180::field(bool on) {
     send(off, sizeof(off), CmdMs);
     return;
   }
-  if (!configure()) return;
+  if (!configure(Tx14A, Rx14A)) return;
   const uint8_t rfOn[2] = { RfOn, 0x00 }; // collision avoidance (Table 37)
   send(rfOn, sizeof(rfOn), CmdMs);
+}
+
+bool OsrPn5180::i15Field() {
+  if (!configure(Tx15693, Rx15693)) return false;
+  const uint8_t rfOn[2] = { RfOn, 0x00 };
+  return send(rfOn, sizeof(rfOn), CmdMs) && fieldIsOn();
 }
 
 // RF_STATUS TX_RF_STATUS (Table 103)
@@ -109,7 +118,8 @@ bool OsrPn5180::fieldIsOn() {
 }
 
 OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign,
-                          uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) {
+                          uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs,
+                          uint16_t airMs) {
   const uint8_t max = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
@@ -135,7 +145,7 @@ OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint
   if (readReg(RfStatus, &v) && ((v >> 24) & 0x07) == 1 && send(f, (uint8_t)(txLen + 2), CmdMs)) {
     uint32_t irq = 0;
     const uint32_t start = bus_->ms();
-    while (bus_->ms() - start < (uint32_t)timeoutMs + 11) {
+    while (bus_->ms() - start < (uint32_t)timeoutMs + airMs) {
       if (!readReg(IrqStatus, &irq)) break;
       if (irq & ((1UL << 0) | (1UL << 12) | (1UL << 17))) break; // RX, TIMER1, GENERAL_ERROR
       bus_->sleep(0);
@@ -192,6 +202,29 @@ OsrStatus OsrPn5180::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits
   if (*rxLen < 3 || *rxBits) return OSR_ERROR;
   uint8_t c[2];
   osrCrcA(rx, *rxLen - 2, c);
+  if (c[0] != rx[*rxLen - 2] || c[1] != rx[*rxLen - 1]) return OSR_ERROR;
+  *rxLen -= 2;
+  return OSR_OK;
+}
+
+// CRC by the host, as for ISO 14443-A
+OsrStatus OsrPn5180::i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
+                              uint16_t timeoutMs) {
+  uint8_t buf[64], bits = 0;
+  if (!txLen || txLen > sizeof(buf) - 2) {
+    *rxLen = 0;
+    return OSR_ERROR;
+  }
+  memcpy(buf, tx, txLen);
+  osrCrc15(buf, txLen, buf + txLen);
+  txLen += 2;
+  // 302 us per byte (Tables 64, 65)
+  const uint16_t airMs = 11 + ((uint16_t)txLen + *rxLen) / 3;
+  const OsrStatus st = xfer(buf, txLen, 0, 0, rx, rxLen, &bits, timeoutMs, airMs);
+  if (st != OSR_OK) return st;
+  if (*rxLen < 3 || bits) return OSR_ERROR;
+  uint8_t c[2];
+  osrCrc15(rx, *rxLen - 2, c);
   if (c[0] != rx[*rxLen - 2] || c[1] != rx[*rxLen - 1]) return OSR_ERROR;
   *rxLen -= 2;
   return OSR_OK;

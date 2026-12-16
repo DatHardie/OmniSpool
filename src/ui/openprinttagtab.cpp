@@ -15,8 +15,9 @@ OpenPrintTagTab::OpenPrintTagTab(QWidget *parent)
                      "openprinttag.org</a>) is not implemented yet.<br><br>"
                      "These tags use ISO/IEC 15693 (NFC-V, e.g. ICODE SLIX2). The RC522 only "
                      "supports ISO 14443A and can neither read nor write them. A reader with "
-                     "NFC-V support is needed, e.g. PN5180 or PN7150; the app's serial "
-                     "protocol stays the same."));
+                     "NFC-V support is needed: so far the PN5180 (not tested on hardware yet).<br><br>"
+                     "With such a reader, Diagnostics already recognizes these tags and shows "
+                     "their memory."));
     root->addWidget(info);
     root->addStretch(1);
 }

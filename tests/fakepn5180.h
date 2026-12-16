@@ -4,6 +4,7 @@
 #ifndef FAKEPN5180_H
 #define FAKEPN5180_H
 
+#include "fakenfcv.h"
 #include "fakerc522.h"
 
 #include <OsrPn5180.h>
@@ -28,6 +29,14 @@ public:
         m_tags.push_back(std::move(tag));
         if (field())
             m_tags.back()->powerOn();
+    }
+
+    AirV v; // ISO 15693 tags
+    void addTag(std::shared_ptr<TagV> tag)
+    {
+        v.tags.push_back(std::move(tag));
+        if (field())
+            v.tags.back()->powerOn();
     }
 
     bool field() const { return reg(0x1D) & (1u << 17); }
@@ -94,18 +103,19 @@ public:
             txConfig = f[1];
             rxConfig = f[2];
             m_loaded = txConfig == 0x00 && rxConfig == 0x80;
+            m_loadedV = txConfig == 0x0D && rxConfig == 0x8D;
             // Assumed: the load turns CRC and EMD on
             m_regs[0x19] |= 1;
             m_regs[0x12] |= 1;
             m_regs[0x28] |= 1;
             return;
         case 0x16:
-            if (m_loaded)
+            if ((m_loaded || m_loadedV) && !fieldBlocked)
                 setField(true);
             return;
         case 0x17:
             setField(false);
-            m_loaded = false; // RF off resets the AGC (11.8.9.2)
+            m_loaded = m_loadedV = false; // RF off resets the AGC (11.8.9.2)
             return;
         default:
             forbidden++; // EEPROM writes, SWITCH_MODE, test bus, unknown
@@ -140,6 +150,8 @@ public:
     bool stuckState = false;  // transceive state stays Idle
     int earlySends = 0;       // SEND_DATA outside WaitTransmit
     int airMs = 0;            // length of an answer
+    bool fieldBlocked = false; // external field: RF_ON fails
+    bool collisionBit = true; // ISO 15693: RX_COLLISION_DETECTED (assumed)
     uint32_t now = 0;
 
     // TIMER1 in ms (Table 89); -1: never
@@ -198,6 +210,7 @@ private:
         m_regs[0x00] &= ~0x40u;
         for (auto &t : m_tags)
             on ? t->powerOn() : t->powerOff();
+        v.power(on);
     }
 
     Tag14A *active()
@@ -221,6 +234,8 @@ private:
         const uint8_t txBits = f[1];
         m_rx.clear();
         m_regs[0x13] = 0;
+        if (m_loadedV)
+            return sendV(frame, txBits);
         if (reg(0x19) & 1) // TX_CRC_ENABLE
             frame = withCrc(frame);
         std::vector<Frame> replies;
@@ -274,6 +289,42 @@ private:
         m_timerAt = timer < 0 || (reg(0x0F) & (1u << 20)) ? -1 : now + timer;
     }
 
+    // 302 us per byte in both directions
+    void sendV(Bytes frame, uint8_t txBits)
+    {
+        const double timer = timerMs();
+        if (reg(0x19) & 1)
+            frame = withCrc15(frame);
+        const double sent = now + double(frame.size()) * 0.302;
+        int replies = 0, waitMs = 0;
+        std::optional<Bytes> r;
+        if (field() && !txBits)
+            r = v.send(frame, &replies, &waitMs);
+        if (!r || (timer >= 0 && waitMs >= timer)) {
+            m_timerAt = timer < 0 ? -1 : sent + timer;
+            return;
+        }
+        uint32_t status = 0;
+        if (replies > 1)
+            status |= collisionBit ? 1u << 18 : 1u << 16;
+        if (corruptNext) {
+            r->back() ^= 0xFF;
+            corruptNext = false;
+        }
+        if (reg(0x12) & 1) {
+            const auto body = stripCrc15(*r);
+            if (body)
+                r = body;
+            else
+                status |= 1u << 16;
+        }
+        m_rx = *r;
+        m_regs[0x13] = status | nextStatus | uint32_t(r->size() & 0x1FF);
+        nextStatus = 0;
+        m_rxAt = sent + waitMs + double(r->size()) * 0.302;
+        m_timerAt = timer < 0 || (reg(0x0F) & (1u << 20)) ? -1 : sent + timer;
+    }
+
     void authenticate(const Bytes &f)
     {
         if (f.size() != 13)
@@ -297,6 +348,7 @@ private:
     std::vector<std::shared_ptr<Tag14A>> m_tags;
     Bytes m_out, m_rx;
     bool m_loaded = false;
+    bool m_loadedV = false;
     int m_busy = 0;
     double m_rxAt = -1, m_timerAt = -1;
 };

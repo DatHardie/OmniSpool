@@ -481,6 +481,68 @@ private slots:
         QVERIFY(!m_pn->mfcAuth(4, ffKey(), false, t));
     }
 
+    void i15Checks_data()
+    {
+        QTest::addColumn<int>("check");
+        QTest::newRow("both kinds of tags") << 0;
+        QTest::newRow("memory") << 1;
+        QTest::newRow("several tags") << 2;
+        QTest::newRow("several tags, only a CRC error") << 3;
+    }
+    void i15Checks()
+    {
+        QFETCH(int, check);
+        m_bus.chip.collisionBit = check != 3;
+        if (check == 0)
+            checks::i15Both(*m_pn, m_bus.chip);
+        else if (check == 1)
+            checks::i15Memory(*m_pn, m_bus.chip);
+        else
+            checks::i15Several(*m_pn, m_bus.chip);
+        QCOMPARE(m_bus.chip.forbidden, 0);
+        QCOMPARE(m_bus.chip.earlySends, 0);
+    }
+
+    void i15Settings()
+    {
+        QVERIFY(m_pn->begin());
+        m_pn->field(false);
+        QVERIFY(m_pn->i15Field());
+        QCOMPARE(m_bus.chip.txConfig, 0x0D); // Table 32
+        QCOMPARE(m_bus.chip.rxConfig, 0x8D);
+        QVERIFY(chipCrcOff());
+        m_pn->field(false);
+        m_pn->field(true);
+        QCOMPARE(m_bus.chip.txConfig, 0x00);
+        QVERIFY(chipCrcOff());
+        // Field that never comes on
+        m_pn->field(false);
+        m_bus.chip.fieldBlocked = true;
+        QVERIFY(!m_pn->i15Field());
+        m_bus.absent = true;
+        m_bus.chip.frames.clear();
+        QVERIFY(!m_pn->i15Field());
+    }
+
+    void i15BadFrames()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        uint8_t rx[255], n = sizeof(rx), tx[64] = {0x02, 0x2B};
+        m_bus.chip.corruptNext = true;
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        n = sizeof(rx);
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(int(n), 15);
+        const int before = sent(0x09);
+        QCOMPARE(m_pn->i15Frame(tx, 63, rx, &n, OSR_FRAME_MS), OSR_ERROR); // no room for the CRC
+        QCOMPARE(int(n), 0);
+        QCOMPARE(m_pn->i15Frame(tx, 0, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        QCOMPARE(sent(0x09), before);
+    }
+
     void noAnswerIsNoAck()
     {
         QVERIFY(m_pn->begin());

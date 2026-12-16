@@ -2,6 +2,7 @@
 #ifndef READERCHECKS_H
 #define READERCHECKS_H
 
+#include "fakenfcv.h"
 #include "fakerc522.h"
 
 #include <QTest>
@@ -136,6 +137,77 @@ void oddAnswers(Reader &rc, Chip &chip)
     const uint8_t data[16] = {};
     QVERIFY(!rc.mfcWrite(4, data));
     QCOMPARE(int(picky->commands.size()), 1);
+}
+
+// ISO 15693 and back, both tag kinds
+template<class Reader, class Chip>
+void i15Both(Reader &rc, Chip &chip)
+{
+    auto a = std::make_shared<fake::Ntag>(Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11);
+    auto v = fake::slix2();
+    chip.setTag(a);
+    chip.addTag(v);
+    QVERIFY(rc.begin());
+    QVERIFY(rc.i15());
+    OsrTag t{};
+    OsrI15Tag i[2];
+    for (int round = 0; round < 2; round++) {
+        QVERIFY(rc.wakeup(t));
+        QCOMPARE(int(t.uidLen), 7);
+        rc.field(false);
+        QVERIFY(rc.i15Field());
+        QVERIFY(rc.fieldIsOn());
+        QCOMPARE(int(osrI15Inventory(rc, i, 2)), 1);
+        QCOMPARE(Bytes(i[0].uid, i[0].uid + 8), v->uid);
+        rc.field(false);
+        rc.field(true);
+    }
+}
+
+// Reading, writing, tag errors, a slow write
+template<class Reader, class Chip>
+void i15Memory(Reader &rc, Chip &chip)
+{
+    auto v = fake::slix2();
+    v->slowMs = 20; // longest write (ISO 15693-3)
+    chip.addTag(v);
+    QVERIFY(rc.begin());
+    rc.field(false);
+    QVERIFY(rc.i15Field());
+    uint8_t rx[255], n = sizeof(rx);
+    const uint8_t write[6] = {0x21, 7, 0xCA, 0xFE, 0x00, 0x01};
+    QCOMPARE(osrI15Request(rc, v->uid.data(), write, 6, false, rx, &n), OSR_OK);
+    QCOMPARE(Bytes(rx, rx + n), Bytes{0x00});
+    QCOMPARE(v->blocks[7], (Bytes{0xCA, 0xFE, 0x00, 0x01}));
+    // Longest answer: 49 blocks with lock status
+    const uint8_t read[3] = {0x23, 0, 48};
+    n = sizeof(rx);
+    QCOMPARE(osrI15Request(rc, v->uid.data(), read, 3, true, rx, &n), OSR_OK);
+    QCOMPARE(int(n), 1 + 49 * 5);
+    QCOMPARE(Bytes(rx + 1 + 7 * 5, rx + 1 + 8 * 5), (Bytes{0x00, 0xCA, 0xFE, 0x00, 0x01}));
+    // Longer than the buffer
+    const uint8_t all[3] = {0x23, 0, 79};
+    n = sizeof(rx);
+    QCOMPARE(osrI15Request(rc, v->uid.data(), all, 3, false, rx, &n), OSR_ERROR);
+    const uint8_t beyond[2] = {0x20, 200};
+    n = sizeof(rx);
+    QCOMPARE(osrI15Request(rc, v->uid.data(), beyond, 2, false, rx, &n), OSR_OK);
+    QCOMPARE(Bytes(rx, rx + n), (Bytes{0x01, 0x0F}));
+    v->gone = true;
+    n = sizeof(rx);
+    QCOMPARE(osrI15Request(rc, v->uid.data(), read, 3, true, rx, &n), OSR_TIMEOUT);
+    QCOMPARE(int(n), 0);
+}
+
+template<class Reader, class Chip>
+void i15Several(Reader &rc, Chip &chip)
+{
+    for (uint8_t i = 0; i < 4; i++)
+        chip.addTag(fake::slix2({0xE0, 0x04, 0x01, 0x10, i, 0, 0, uint8_t(i / 2)}));
+    QVERIFY(rc.begin());
+    QVERIFY(rc.i15Field());
+    OsrI15Tag t[8];
+    QCOMPARE(int(osrI15Inventory(rc, t, 8)), 4);
 }
 
 } // namespace checks

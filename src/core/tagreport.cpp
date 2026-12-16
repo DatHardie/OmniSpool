@@ -42,6 +42,8 @@ QJsonValue familyJson(const tagid::Identity &identity)
 {
     if (identity.isClassic())
         return u"classic"_s;
+    if (identity.isNfcV())
+        return u"type5"_s;
     return identity.type == u"ULTRALIGHT_NTAG"_s ? QJsonValue(u"type2"_s)
                                                  : QJsonValue(QJsonValue::Null);
 }
@@ -87,6 +89,8 @@ QString contentKey(taganalysis::Content content)
         return u"bambu"_s;
     case taganalysis::Content::Partial:
         return u"partial"_s;
+    case taganalysis::Content::OpenPrintTag:
+        return u"openprinttag"_s;
     }
     return {};
 }
@@ -108,6 +112,48 @@ QString kindKey(taganalysis::SectorKind kind)
         return u"other"_s;
     }
     return {};
+}
+
+QJsonArray numbers(const QList<int> &list)
+{
+    QJsonArray out;
+    for (int n : list)
+        out.append(n);
+    return out;
+}
+
+// Lines of an NDEF message
+QStringList ndefLines(const QByteArray &message, bool found)
+{
+    bool ok = false;
+    const QList<ndef::Record> records = ndef::decodeMessage(message, &ok);
+    if (!found)
+        return {tr("  No NDEF message.")};
+    if (!ok)
+        return {tr("  NDEF message (%1 bytes) is empty or damaged.").arg(message.size())};
+    QStringList lines;
+    for (const ndef::Record &r : records) {
+        lines << tr("  NDEF record: TNF %1, type \"%2\", %3 bytes")
+                     .arg(r.tnf)
+                     .arg(QString::fromUtf8(r.type))
+                     .arg(r.payload.size());
+    }
+    return lines;
+}
+
+QJsonObject ndefJson(const QByteArray &message, bool found)
+{
+    bool ok = false;
+    QJsonArray records;
+    for (const ndef::Record &r : ndef::decodeMessage(message, &ok)) {
+        records.append(QJsonObject{{u"tnf"_s, int(r.tnf)},
+                                   {u"type"_s, QString::fromUtf8(r.type)},
+                                   {u"size"_s, int(r.payload.size())}});
+    }
+    return {{u"found"_s, found},
+            {u"valid"_s, found && ok},
+            {u"size"_s, int(message.size())},
+            {u"records"_s, records}};
 }
 
 } // namespace
@@ -137,17 +183,31 @@ QJsonValue textJson(const QString &text)
 QJsonObject identityJson(const tagid::Identity &identity)
 {
     const QString model = identity.ntagModel();
-    return {{u"uid"_s, identity.uid},
-            {u"rf"_s, proto::str(SP_RF_14A)},
-            {u"family"_s, familyJson(identity)},
-            {u"type"_s, model.isEmpty() ? identity.type : model},
-            {u"chip"_s, identity.chipName()},
-            {u"magic"_s, strings(identity.magic)},
-            {u"magic_checked"_s, identity.magicChecked},
-            {u"iso14443a"_s, QJsonObject{{u"atqa"_s, textJson(identity.atqa)},
-                                         {u"sak"_s, textJson(identity.sak)},
-                                         {u"ats"_s, hexJson(identity.ats)},
-                                         {u"getver"_s, hexJson(identity.getver)}}}};
+    const bool nfcV = identity.isNfcV();
+    QJsonObject o{{u"uid"_s, identity.uid},
+                  {u"rf"_s, proto::str(nfcV ? SP_RF_15693 : SP_RF_14A)},
+                  {u"family"_s, familyJson(identity)},
+                  {u"type"_s, model.isEmpty() ? identity.type : model},
+                  {u"chip"_s, identity.chipName()},
+                  {u"magic"_s, strings(identity.magic)},
+                  {u"magic_checked"_s, identity.magicChecked}};
+    if (nfcV) {
+        const type5::SystemInfo &info = identity.system;
+        const auto count = [](int n) { return n > 0 ? QJsonValue(n) : QJsonValue(QJsonValue::Null); };
+        o.insert(u"iso15693"_s,
+                 QJsonObject{{u"dsfid"_s, hexJson(identity.dsfid)},
+                             {u"afi"_s, hexJson(info.afi)},
+                             {u"ic_reference"_s, hexJson(info.icRef)},
+                             {u"manufacturer"_s, textJson(type5::manufacturer(identity.uid))},
+                             {u"block_count"_s, count(info.blocks)},
+                             {u"block_size"_s, count(info.blockSize)}});
+    } else {
+        o.insert(u"iso14443a"_s, QJsonObject{{u"atqa"_s, textJson(identity.atqa)},
+                                             {u"sak"_s, textJson(identity.sak)},
+                                             {u"ats"_s, hexJson(identity.ats)},
+                                             {u"getver"_s, hexJson(identity.getver)}});
+    }
+    return o;
 }
 
 QJsonObject tagInfoJson(const tagid::Identity &identity)
@@ -222,18 +282,7 @@ QStringList ntagLines(const ntag::TagInfo &tag)
                  .arg(tag.access & 7);
     bool found = false;
     const QByteArray message = ndef::findTlvMessage(tag.data, &found);
-    bool ok = false;
-    const QList<ndef::Record> records = ndef::decodeMessage(message, &ok);
-    if (!found)
-        lines << tr("  No NDEF message.");
-    else if (!ok)
-        lines << tr("  NDEF message (%1 bytes) is empty or damaged.").arg(message.size());
-    for (const ndef::Record &r : records) {
-        lines << tr("  NDEF record: TNF %1, type \"%2\", %3 bytes")
-                     .arg(r.tnf)
-                     .arg(QString::fromUtf8(r.type))
-                     .arg(r.payload.size());
-    }
+    lines << ndefLines(message, found);
     // Memory by page, from page 4
     for (qsizetype i = 0; i + 4 <= tag.data.size(); i += 16)
         lines << u"  %1: %2"_s.arg(4 + i / 4, 3).arg(hexSpaced(tag.data.mid(i, 16)));
@@ -244,13 +293,6 @@ QJsonObject ntagJson(const ntag::TagInfo &tag)
 {
     bool found = false;
     const QByteArray message = ndef::findTlvMessage(tag.data, &found);
-    bool ok = false;
-    QJsonArray records;
-    for (const ndef::Record &r : ndef::decodeMessage(message, &ok)) {
-        records.append(QJsonObject{{u"tnf"_s, int(r.tnf)},
-                                   {u"type"_s, QString::fromUtf8(r.type)},
-                                   {u"size"_s, int(r.payload.size())}});
-    }
     return {{u"pages"_s, tag.pages},
             {u"cc"_s, hex(tag.cc)},
             {u"lock"_s, hex(tag.lock)},
@@ -260,11 +302,50 @@ QJsonObject ntagJson(const ntag::TagInfo &tag)
             {u"password_protected"_s, tag.isPasswordProtected()},
             {u"read_only"_s, tag.isReadOnly()},
             {u"ndef_capacity"_s, tag.ndefCapacity()},
-            {u"ndef"_s, QJsonObject{{u"found"_s, found},
-                                    {u"valid"_s, found && ok},
-                                    {u"size"_s, int(message.size())},
-                                    {u"records"_s, records}}},
+            {u"ndef"_s, ndefJson(message, found)},
             {u"data"_s, hex(tag.data)}};
+}
+
+QStringList type5Lines(const taganalysis::Report &report)
+{
+    QStringList lines{tagid::describe(report.identity)};
+    const type5::Memory &memory = report.type5;
+    if (!memory.isRead())
+        return lines << tr("  The memory could not be read.");
+    bool found = false;
+    const QByteArray message = type5::ndefMessage(memory.data(report.identity.uid), &found);
+    lines << ndefLines(message, found);
+    for (int i = 0; i < memory.blocks.size(); ++i) {
+        const type5::Block &b = memory.blocks.at(i);
+        QString line = u"  %1: %2"_s.arg(i, 3).arg(b.data.isEmpty() ? tr("not readable")
+                                                                    : hexSpaced(b.data));
+        if (b.locked == 1)
+            line += u' ' + tr("(locked)");
+        if (type5::isCounterBlock(report.identity.uid, i))
+            line += u' ' + tr("(counter)");
+        lines << line;
+    }
+    return lines;
+}
+
+QJsonValue type5Json(const taganalysis::Report &report)
+{
+    const type5::Memory &memory = report.type5;
+    if (!memory.isRead())
+        return QJsonValue::Null;
+    bool found = false;
+    const QByteArray message = type5::ndefMessage(memory.data(report.identity.uid), &found);
+    QJsonArray data;
+    bool lockKnown = true;
+    for (const type5::Block &b : memory.blocks) {
+        data.append(hexJson(b.data));
+        lockKnown = lockKnown && (b.locked >= 0 || b.data.isEmpty());
+    }
+    return QJsonObject{{u"block_size"_s, memory.blockSize},
+                       {u"blocks"_s, data},
+                       {u"locked"_s, lockKnown ? QJsonValue(numbers(memory.lockedBlocks()))
+                                               : QJsonValue(QJsonValue::Null)},
+                       {u"ndef"_s, ndefJson(message, found)}};
 }
 
 QJsonObject readerJson(const ReaderInfo &info)
@@ -330,6 +411,8 @@ QJsonObject analysisJson(const taganalysis::Report &report)
                               {u"block0_writable"_s, report.block0Writable < 0
                                                          ? QJsonValue(QJsonValue::Null)
                                                          : QJsonValue(report.block0Writable == 1)}};
+    } else if (report.family == taganalysis::Family::Type5) {
+        details = type5Json(report);
     } else if (report.ntag.isValid()) {
         details = ntagJson(report.ntag);
     }

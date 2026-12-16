@@ -13,7 +13,7 @@
 // What is on a tag: chip, keys, content
 namespace taganalysis {
 
-enum class Family { None, Classic, Ntag, Other };
+enum class Family { None, Classic, Ntag, Type5, Other };
 
 enum class SectorKind { Unread, Transport, Mad, Ndef, Bambu, Other };
 
@@ -33,7 +33,7 @@ struct Sector
     int trailerCondition() const;
 };
 
-enum class Content { Unknown, Empty, OpenSpool, Ndef, Bambu, Partial };
+enum class Content { Unknown, Empty, OpenSpool, Ndef, Bambu, Partial, OpenPrintTag };
 
 struct Report
 {
@@ -50,6 +50,8 @@ struct Report
     // NTAG213/215/216
     ntag::TagInfo ntag;
     QByteArray ntagPassword; // verified PWD+PACK, if needed
+    // NFC-V
+    type5::Memory type5;
     // Content found
     Content content = Content::Unknown;
     QString contentDetail;

@@ -34,7 +34,7 @@ signals:
 
 private:
     enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
-                       ProbeType };
+                       ProbeType, Type5Info, Type5Size, Type5Read };
 
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
@@ -53,6 +53,9 @@ private:
     QList<tagkeys::Key> ordered(const QList<tagkeys::Key> &keys, tagkeys::Source preferred) const;
     void proceed(bool sent);
     void probeType();
+    void startType5();
+    void readType5();
+    void onType5(const QByteArray &data);
     void finish();
     void fail(const QString &error);
 
@@ -70,6 +73,14 @@ private:
     int m_candidate = 0;
     int m_typeProbe = 0; // key of the wrong-type probe
     int m_password = -1; // NTAG: -1 without password
+    // NFC-V: request, abilities of the tag
+    int m_count = 0;       // blocks asked for
+    int m_singles = 0;     // blocks left to read one by one
+    bool m_singleFailed = false;
+    bool m_multiple = true; // READ MULTIPLE BLOCKS
+    bool m_option = true;   // lock status with the data
+    bool m_optionWorks = false;
+    bool m_plainWorks = false;
     tagkeys::Source m_preferA = tagkeys::Source::Transport;
     tagkeys::Source m_preferB = tagkeys::Source::Transport;
     int m_step = 0;

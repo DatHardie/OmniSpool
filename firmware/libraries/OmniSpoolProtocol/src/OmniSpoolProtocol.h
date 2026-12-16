@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 16
+#define SP_PROTOCOL_VERSION 17
 
 // Arduino: names stay in flash, not RAM
 #ifdef ARDUINO
@@ -88,6 +88,12 @@ static const char SP_KEY_WRITABLE[] SP_PROGMEM = "writable"; // mfcwprobe: block
 static const char SP_KEY_BLOCK0[] SP_PROGMEM = "block0"; // mfcwrite: allow block 0 alone
 static const char SP_KEY_ANYTYPE[] SP_PROGMEM = "anytype"; // skip the MIFARE Classic type check (magic tag with a wrong SAK)
 
+// i15inv, i15xfer
+static const char SP_KEY_TAGS[] SP_PROGMEM    = "tags";    // i15inv: list of uid and dsfid
+static const char SP_KEY_DSFID[] SP_PROGMEM   = "dsfid";   // data storage format identifier as hex
+static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // i15xfer: option bit 64 or 0
+static const char SP_KEY_TAGCODE[] SP_PROGMEM = "tagcode"; // tag_error: the tag's error code as hex
+
 // cfgget/cfgset, reader bus
 static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name
 static const char SP_KEY_VALUE[] SP_PROGMEM = "value"; // cfgget/cfgset: setting value
@@ -105,8 +111,6 @@ static const char SP_CHIP_PN7160[] SP_PROGMEM  = "pn7160";  // reader value
 static const char SP_CHIP_ST25R3916[] SP_PROGMEM = "st25r3916"; // reader value
 
 // Reserved keys for planned commands (not implemented)
-static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // ISO 15693 request flags
-static const char SP_KEY_TAGS[] SP_PROGMEM    = "tags";    // inventory result list
 static const char SP_KEY_PRESENT[] SP_PROGMEM = "present"; // tag event: tag on reader
 static const char SP_KEY_BUTTON[] SP_PROGMEM  = "button";  // button event: button index
 static const char SP_KEY_PRESSED[] SP_PROGMEM = "pressed"; // button event: pressed or released
@@ -129,13 +133,13 @@ static const char SP_CMD_FIELD[] SP_PROGMEM    = "field";    // RF field on or o
 static const char SP_CMD_MFC_WPROBE[] SP_PROGMEM = "mfcwprobe"; // WRITE probe, no data
 static const char SP_CMD_CFG_GET[] SP_PROGMEM  = "cfgget";   // read device setting
 static const char SP_CMD_CFG_SET[] SP_PROGMEM  = "cfgset";   // change device setting
+static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: find tags
+static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: one request to a tag
 
 // Reserved commands (planned, not implemented)
 static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running command
 static const char SP_CMD_T2_READ[] SP_PROGMEM  = "t2read";   // Type 2: read pages
 static const char SP_CMD_T2_WRITE[] SP_PROGMEM = "t2write";  // Type 2: write pages
-static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: inventory
-static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: raw request
 static const char SP_CMD_SELFTEST[] SP_PROGMEM = "selftest"; // reader chip self-test
 
 // --- Statuswerte (Reader -> App) ------------------------------------------
@@ -164,6 +168,7 @@ static const char SP_ERR_BUSY[] SP_PROGMEM             = "busy";
 static const char SP_ERR_CANCELLED[] SP_PROGMEM        = "cancelled";
 static const char SP_ERR_INTERNAL[] SP_PROGMEM         = "internal";
 static const char SP_ERR_NO_READER[] SP_PROGMEM        = "no_reader"; // no reader chip answers
+static const char SP_ERR_TAG_ERROR[] SP_PROGMEM        = "tag_error"; // the tag refused the request
 
 // --- Event names (SP_KEY_EVENT) -------------------------------
 static const char SP_EV_PROGRESS[] SP_PROGMEM = "progress"; // step of the running command

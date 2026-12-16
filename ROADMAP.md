@@ -69,6 +69,21 @@ covered by automated tests against a simulated reader or server only.
   continued, `firmware flash`, `tst_hardware` 8 passed, 3 skipped (no NTAG).
   **Not tested** on hardware: NTAG, permanent lock, `--wait` without a tag,
   a tag taken away during a command.
+- **NFC-V tags** (ISO 15693; firmware 33, protocol 17, CLI level 11,
+  2026-12-15, experimental) with a PN5180: tag info and analysis show chip,
+  memory, locked blocks and content (NDEF, OpenPrintTag recognized only);
+  *Diagnostics → Tools* and `type5 write` write one block after the write
+  check and read it back, no lock or password commands. Other modes refuse
+  these tags with a reason; Spoolman links work with their UID. Tested with
+  tag models of ICODE SLIX2 and ST25DVxxKC, and in rp2040js with an emulated
+  PN5180: the firmware commands with valid and invalid values and the CLI,
+  also with the tag taken away at every frame of a write and at 25 points
+  of reading. **Not tested** on hardware with an NFC-V tag. MFRC522 on the
+  NodeMCU with firmware 33 as before (2026-12-15: `firmware flash`, every
+  tag command with `--uid` of another tag, sector scan, OpenSpool with and
+  without password, Bambu clone read back, two writes and a reset stopped
+  and continued; the `type5` commands end with `not_supported`; 2026-12-16:
+  `tst_hardware` 9 passed, 3 skipped without NTAG).
 - **Review of firmware and reader drivers** (firmware 31, 2026-12-15):
   `scan` no longer loses the first try as key A after every sector (with
   different keys A and B it missed sectors), knows the 5 sectors of a
@@ -489,8 +504,8 @@ build tests:
   LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
-- Readers with OmniSpool firmware: NFC-V (ISO 15693, for OpenPrintTag)
-  on the CLRC663, PN5180, PN7150, PN7160 and ST25R3916
+- NFC-V (ISO 15693) also on the CLRC663, then PN7150 and PN7160.
+- NFC-V on the ST25R3916
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U
   (PC/SC), Proxmark3 Easy and Chameleon Ultra (their own firmware and
@@ -502,8 +517,8 @@ build tests:
 ## 7. OpenPrintTag
 
 Read and write [OpenPrintTag](https://openprinttag.org) tags (ISO/IEC 15693,
-NFC-V) once a PN5180 or PN7150 reader is supported (commands `i15inv` and
-`i15xfer`, reserved in protocol 3).
+NFC-V) with a reader chip that supports them (commands `i15inv` and
+`i15xfer`, see "NFC-V tags" above).
 
 ## 8. Builds and releases for all platforms
 

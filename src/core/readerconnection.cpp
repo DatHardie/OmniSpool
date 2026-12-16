@@ -3,6 +3,7 @@
 #include "bambudumpstore.h"
 #include "hardware.h"
 #include "protocol.h"
+#include "type5.h"
 
 #include <QIODevice>
 #include <QJsonArray>
@@ -20,6 +21,11 @@ const auto SubscribeAction = "reader_subscribe"_L1;
 constexpr int NtagSmallestUserPages = 36; // NTAG213, pages 4-39
 constexpr int MfcMaxBlocks = 64;          // per mfcread/mfcwrite, PROTOCOL.md
 constexpr int NtagMaxBytes = 892;         // ntagwrite: CC and 888 user bytes
+constexpr int TagWaitMs = 10000;          // default of "timeout", PROTOCOL.md
+constexpr int MinTagWaitMs = 100;
+// Search in turns: ISO 14443-A, then ISO 15693
+constexpr int SelectTurnMs = 500;
+constexpr int InventoryTurnMs = 300;
 
 QString hex(const QByteArray &bytes)
 {
@@ -261,6 +267,11 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
             });
             return true;
         }
+        if (m_split.findMs > 0) {
+            m_split.pending.clear();
+            m_split.findTime.start();
+            m_split.pending.append(findRequest(proto::str(SP_CMD_SELECT)));
+        }
         sendRequest(m_split.pending.takeFirst(), timeoutMs);
         return true;
     }
@@ -316,6 +327,15 @@ bool ReaderConnection::planSplit(const QJsonObject &command, Split *split, QStri
     split->command = command;
     if (cmd == proto::CmdBambuKeys)
         return true; // Kind None: answered locally
+    if ((cmd == proto::CmdBambuRead || cmd == proto::str(SP_CMD_SELECT))
+        && m_info.supports(proto::str(SP_CMD_I15_INV)) && m_info.hasRf(proto::str(SP_RF_15693))) {
+        split->findMs = command.value(proto::str(SP_KEY_TIMEOUT))
+                            .toInt(m_tagWaitMs > 0 ? m_tagWaitMs : TagWaitMs);
+    }
+    if (cmd == proto::str(SP_CMD_SELECT) && split->findMs > 0) {
+        split->kind = Split::Find;
+        return true;
+    }
     if (cmd == proto::CmdBambuRead) {
         split->kind = Split::BambuRead;
         QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
@@ -445,14 +465,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     }
     const bool reply = isBusy() && isReplyToAction(message);
     if (reply && isOtherTag(message)) {
-        const QString uid = message.value(proto::str(SP_KEY_UID)).toString();
-        //: %1 = UID on the reader, %2 = expected UID
-        QJsonObject other = errorReply(SP_ERR_TAG_MISMATCH,
-                                       tr("Tag %1 is on the reader instead of tag %2.")
-                                           .arg(uid, m_expectedUid));
-        for (const char *key : {SP_KEY_CMD, SP_KEY_ID, SP_KEY_UID, SP_KEY_TYPE})
-            other.insert(proto::str(key), message.value(proto::str(key)));
-        message = other;
+        message = otherTag(message);
         status = proto::str(SP_ST_ERROR);
     }
     const bool split = reply && m_split.kind != Split::None;
@@ -530,6 +543,18 @@ bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
     return isResponse(message);
 }
 
+QJsonObject ReaderConnection::otherTag(const QJsonObject &found) const
+{
+    const QString uid = found.value(proto::str(SP_KEY_UID)).toString();
+    //: %1 = UID on the reader, %2 = expected UID
+    QJsonObject other = errorReply(SP_ERR_TAG_MISMATCH,
+                                   tr("Tag %1 is on the reader instead of tag %2.")
+                                       .arg(uid, m_expectedUid));
+    for (const char *key : {SP_KEY_CMD, SP_KEY_ID, SP_KEY_UID, SP_KEY_TYPE})
+        other.insert(proto::str(key), found.value(proto::str(key)));
+    return other;
+}
+
 // Later selects are checked by the flows
 bool ReaderConnection::isOtherTag(const QJsonObject &message)
 {
@@ -549,9 +574,77 @@ bool ReaderConnection::isResponse(const QJsonObject &message)
     return status == proto::str(SP_ST_OK) || status == proto::str(SP_ST_ERROR);
 }
 
-void ReaderConnection::onSplitReply(const QJsonObject &message)
+QJsonObject ReaderConnection::findRequest(QLatin1StringView cmd) const
+{
+    const int left = int(m_split.findMs - m_split.findTime.elapsed());
+    const int turn = cmd == proto::str(SP_CMD_SELECT) ? SelectTurnMs : InventoryTurnMs;
+    return {{proto::str(SP_KEY_CMD), cmd},
+            {proto::str(SP_KEY_TIMEOUT), qBound(MinTagWaitMs, left, turn)}};
+}
+
+bool ReaderConnection::findTag(QJsonObject *message)
 {
     Split &s = m_split;
+    const bool ok = message->value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK);
+    const QString code = errorCode(*message);
+    const bool none = !ok && code == proto::str(SP_ERR_NO_TAG);
+    if (m_sentCommand == proto::str(SP_CMD_SELECT)) {
+        if (!none)
+            return true;
+        sendRequest(findRequest(proto::str(SP_CMD_I15_INV)), s.timeoutMs);
+        return false;
+    }
+    if (m_sentCommand == proto::str(SP_CMD_I15_INV)) {
+        const QJsonArray tags = message->value(proto::str(SP_KEY_TAGS)).toArray();
+        if ((none || (ok && tags.isEmpty())) && s.findTime.elapsed() < s.findMs) {
+            sendRequest(findRequest(proto::str(SP_CMD_SELECT)), s.timeoutMs);
+            return false;
+        }
+        if (!ok)
+            return true;
+        if (tags.isEmpty()) {
+            *message = errorReply(SP_ERR_NO_TAG, tr("No tag on the reader."));
+            return true;
+        }
+        QJsonObject tag = tags.first().toObject();
+        for (const QJsonValue &v : tags) {
+            if (!v[proto::str(SP_KEY_UID)].toString().compare(m_expectedUid, Qt::CaseInsensitive))
+                tag = v.toObject();
+        }
+        const QString uid = tag.value(proto::str(SP_KEY_UID)).toString();
+        if (!m_expectedUid.isEmpty() && uid.compare(m_expectedUid, Qt::CaseInsensitive)) {
+            *message = otherTag(tag);
+            return true;
+        }
+        m_expectedUid.clear();
+        if (tags.size() > 1)
+            //: %1 = number of tags, %2 = UID
+            emit logMessage(tr("%1 NFC-V tags are on the reader; using %2.").arg(tags.size()).arg(uid));
+        s.nfcV = {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_OK)},
+                  {proto::str(SP_KEY_UID), uid},
+                  {proto::str(SP_KEY_TYPE), proto::TypeIso15693},
+                  {proto::str(SP_KEY_DSFID), tag.value(proto::str(SP_KEY_DSFID))}};
+        sendRequest(type5::request(uid, QByteArray(1, char(type5::SystemInformation))), s.timeoutMs);
+        return false;
+    }
+    // Optional command: a refusal is an answer
+    if (!ok && code != proto::str(SP_ERR_TAG_ERROR) && code != proto::str(SP_ERR_READ_FAILED))
+        return true;
+    if (ok)
+        s.nfcV.insert(proto::KeySystemInfo, message->value(proto::str(SP_KEY_DATA)));
+    *message = s.nfcV;
+    return true;
+}
+
+void ReaderConnection::onSplitReply(QJsonObject message)
+{
+    Split &s = m_split;
+    if (s.findMs > 0 && s.done == 0) {
+        if (!findTag(&message))
+            return;
+        if (s.kind == Split::Find)
+            return finishSplit(message);
+    }
     const bool ok = message.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_ERROR);
     if (!ok && s.kind == Split::BambuRead && s.done > 0) {
         // Names the sector and the likely reason
@@ -618,6 +711,7 @@ void ReaderConnection::onSplitReply(const QJsonObject &message)
         }
         break;
     case Split::None:
+    case Split::Find:
         break;
     }
     ++s.done;

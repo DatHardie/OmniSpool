@@ -21,6 +21,8 @@ QStringList bambuClone(const taganalysis::Report &report);
 QStringList reset(const taganalysis::Report &report);
 // Writes the first block of each sector back
 QStringList sectorScan(const taganalysis::Report &report);
+// One block of an NFC-V tag
+QStringList type5Block(const taganalysis::Report &report, int block, const QByteArray &data);
 
 } // namespace writecheck
 

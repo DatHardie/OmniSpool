@@ -42,6 +42,11 @@ bool Identity::isClassic() const
     return classicBlocks() > 0;
 }
 
+bool Identity::isNfcV() const
+{
+    return type == proto::TypeIso15693;
+}
+
 int Identity::classicBlocks() const
 {
     if (type == proto::str("MIFARE_MINI"))
@@ -72,6 +77,8 @@ QString Identity::ntagModel() const
 
 QString Identity::chipName() const
 {
+    if (isNfcV())
+        return type5::chipName(uid, system.icRef);
     const QString model = ntagModel();
     if (!model.isEmpty()) {
         const quint8 vendor = quint8(getver.at(1));
@@ -114,6 +121,8 @@ Identity fromResponse(const QJsonObject &response)
     id.type = response.value(proto::str(SP_KEY_TYPE)).toString();
     id.getver = hexBytes(response.value(proto::str(SP_KEY_GETVER)));
     id.ats = hexBytes(response.value(proto::str(SP_KEY_ATS)));
+    id.dsfid = hexBytes(response.value(proto::str(SP_KEY_DSFID)));
+    id.system = type5::parseSystemInfo(hexBytes(response.value(proto::KeySystemInfo)), false);
     const QJsonValue magic = response.value(proto::str(SP_KEY_MAGIC));
     id.magicChecked = magic.isArray();
     for (const QJsonValue &v : magic.toArray()) {
@@ -125,6 +134,18 @@ Identity fromResponse(const QJsonObject &response)
 
 QString describe(const Identity &identity)
 {
+    if (identity.isNfcV()) {
+        //: %1 = chip, %2 = UID, %3 = DSFID
+        QString text = QCoreApplication::translate("tagid", "%1, UID %2, DSFID %3")
+                           .arg(identity.chipName(), identity.uid, hex(identity.dsfid));
+        if (!identity.system.afi.isEmpty())
+            text += QCoreApplication::translate("tagid", ", AFI %1").arg(hex(identity.system.afi));
+        if (identity.system.blocks > 0)
+            text += QCoreApplication::translate("tagid", ", %1 blocks of %2 bytes")
+                        .arg(identity.system.blocks)
+                        .arg(identity.system.blockSize);
+        return text;
+    }
     //: %1 = chip, %2 = UID, %3 = ATQA, %4 = SAK
     QString text = QCoreApplication::translate("tagid", "%1, UID %2, ATQA %3, SAK %4")
                        .arg(identity.chipName(), identity.uid, identity.atqa, identity.sak);
@@ -135,6 +156,8 @@ QString describe(const Identity &identity)
 
 QStringList magicDescriptions(const Identity &identity)
 {
+    if (identity.isNfcV())
+        return {};
     if (!identity.magicChecked)
         return {QCoreApplication::translate("tagid", "Magic card features not checked (the reader cannot probe).")};
     if (identity.magic.isEmpty())
@@ -239,6 +262,8 @@ QList<ModeFit> modes(const Identity &identity)
             openSpool.note += QCoreApplication::translate("tagid", "; with a 7-byte UID only if built with ESPHome 2026.10.0 or newer");
     } else if (identity.classicBlocks() == 20) {
         openSpool.note = QCoreApplication::translate("tagid", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K");
+    } else if (identity.isNfcV()) {
+        openSpool.note = QCoreApplication::translate("tagid", "needs an NTAG21x or a MIFARE Classic 1K/4K tag");
     } else if (identity.type == proto::str("ULTRALIGHT_NTAG")) {
         openSpool.note = QCoreApplication::translate("tagid", "other NFC Forum Type 2 tags are planned (ROADMAP)");
     } else {
@@ -247,7 +272,9 @@ QList<ModeFit> modes(const Identity &identity)
     out.append(openSpool);
 
     out.append({Mode::OpenPrintTag, false,
-                QCoreApplication::translate("tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2")});
+                identity.isNfcV()
+                    ? QCoreApplication::translate("tagid", "the tag fits; reading and writing this format is planned (ROADMAP)")
+                    : QCoreApplication::translate("tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2")});
 
     if (identity.classicBlocks() == 64)
         out.append({Mode::BambuRead, true, QCoreApplication::translate("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")});

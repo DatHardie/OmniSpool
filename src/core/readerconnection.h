@@ -4,6 +4,7 @@
 #include "processtracker.h"
 #include "readerinfo.h"
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
@@ -80,7 +81,7 @@ private:
     // One caller action as several reader commands
     struct Split
     {
-        enum Kind { None, Write, MfcRead, NtagRead, BambuRead };
+        enum Kind { None, Write, MfcRead, NtagRead, BambuRead, Find };
         Kind kind = None;
         QString cmd;                // name the caller sent
         QJsonObject command;        // caller's command
@@ -93,6 +94,10 @@ private:
         int total = 0;
         int bytes = 0;
         int timeoutMs = 0;
+        // Tag search with both air interfaces
+        int findMs = 0; // 0: ISO 14443-A only
+        QElapsedTimer findTime;
+        QJsonObject nfcV; // reply for the tag found
     };
 
     ProcessTracker m_processes;
@@ -100,7 +105,10 @@ private:
     bool sendRequest(const QJsonObject &command, int timeoutMs);
     void beginAction(const QString &actionId, const QString &description,
                      const QStringList &quietErrors);
-    void onSplitReply(const QJsonObject &message);
+    void onSplitReply(QJsonObject message);
+    // true: "select" answered, false: next request sent
+    bool findTag(QJsonObject *message);
+    QJsonObject findRequest(QLatin1StringView cmd) const;
     void finishSplit(QJsonObject response);
     QJsonObject localKdf(const QJsonObject &command) const;
     void onReadyRead();
@@ -114,6 +122,8 @@ private:
     void startSubscription();
     bool isReplyToAction(const QJsonObject &message) const;
     bool isOtherTag(const QJsonObject &message);
+    // Reply for a tag other than expected
+    QJsonObject otherTag(const QJsonObject &found) const;
     static bool isResponse(const QJsonObject &message);
 
     QPointer<QIODevice> m_device;

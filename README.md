@@ -36,9 +36,9 @@ Each tag system has its own tab:
 |-----|--------------|-------|
 | **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | works with Spoolman 0.27.1 (tested 2026-12-12 against a local container: link, move, unlink, find); 0.26.1 is refused as too old |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
-| **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs a different reader. | planned |
+| **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs another reader chip than the RC522. | planned; Diagnostics recognizes the tags with a PN5180 (not tested on hardware) |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
-| **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, ping, key derivation, raw console. | ping, sector scan, tag info with magic card detection, tag analysis and reset of MIFARE Classic 1K work (tested; magic cards: one Gen 2/CUID card); other magic cards, NTAG details, NTAG reset and the rest implemented, not tested; more planned |
+| **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, reading NFC-V tags and writing single blocks, ping, key derivation, raw console. | ping, sector scan, tag info with magic card detection, tag analysis and reset of MIFARE Classic 1K work (tested; magic cards: one Gen 2/CUID card); other magic cards, NTAG details, NTAG reset, NFC-V and the rest implemented, not tested; more planned |
 
 "Tested" means: run by us on an AZ-Delivery NodeMCU Lolin V3 (ESP8266MOD 12-F, CH340) with an RC522 (firmware 11 on
 2026-12-03, firmware 12 on 2026-12-04, firmware 14 on 2026-12-10). Everything else is covered by automated tests against a
@@ -78,7 +78,7 @@ the tag on the reader.
 | Magic Gen 1a/1b (1K) | ☑️ UID | ☑️ as MIFARE Classic¹ | ❌ the AMS rejects them³ | ☑️ tag info |
 | Magic Gen 3, GDM | ☑️ UID | ☑️ as MIFARE Classic¹ | ⏳ not implemented | ☑️ tag info |
 | MIFARE Ultralight, other Type 2 tags | ☑️ UID | ⏳ | ❌ | ☑️ tag info |
-| NFC-V / ISO 15693 (OpenPrintTag) | ⏳ | ❌ | ❌ | ⏳ needs PN5180 or PN7150 |
+| NFC-V / ISO 15693 (ICODE SLIX2, ST25DV, OpenPrintTag)⁴ | ☑️ UID | ❌ not NTAG or MIFARE Classic | ❌ | ☑️ tag info, memory, write a block |
 
 ¹ Of the known OpenSpool readers, only OpenSpool's ESPHome firmware reads
 MIFARE Classic tags; with a 7-byte UID only from ESPHome 2026.10.0 on.
@@ -88,6 +88,8 @@ OmniSpool checks whether block 0 of the clone still accepts writes (see
 [Bambu Lab](#bambu-lab)).
 ³ The AMS checks whether a tag answers the Gen 1 backdoor command 0x40
 ([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
+⁴ Not with an RC522: needs a reader chip with ISO 15693, so far the PN5180
+(firmware 33).
 
 OmniSpool needs reader firmware 32 (protocol 16) or newer; with older
 firmware it only offers the update.
@@ -167,7 +169,8 @@ about 40 mA; signals at 3.3 V, so 5 V boards need a level shifter. The
 sidebar names the board's 5 V pin where it differs from the connector
 (FYSETC H36 V1.3: P3-1) and what a board needs first (Nano 33 IoT:
 solder bridge SJ1; MKR WiFi 1010: measure pin 5V, its documents
-disagree). Magic card functions stay off as for the PN532.
+disagree). Magic card functions stay off as for the PN532. Since firmware
+33 it also reads and writes NFC-V tags (ISO 15693).
 
 ### PN7150 and PN7160
 
@@ -932,6 +935,12 @@ genuine dumps stay valid.
   stored Bambu dump, `000000000000` and the OmniSpool password linked to
   the UID. Tested (firmware 14, 2026-12-10) on one Gen 2/CUID card with
   OpenSpool data.
+- **Tools → NFC-V tags**, only shown with a reader chip that supports
+  ISO 15693: reads the memory with the lock status of every block and
+  writes one block. Before writing it checks the tag, shows the old and the
+  new bytes and asks; locked blocks and the counter of an ICODE SLIX2
+  (block 79) are refused. The block is read back. OmniSpool never sends lock
+  or password commands. **Not tested** on hardware.
 - **Tools → Reset tag** runs the same analysis, shows the plan, asks for
   confirmation and then uses the procedure for the tag on the reader:
   - MIFARE Classic with known keys (plain cards, Gen 2/CUID, FUID, sealed
@@ -1062,7 +1071,8 @@ and never opens a real port; only `shippedToolsAcceptArguments` starts the
 shipped tools, with a port that does not exist. UF2 files go to a folder in place of the boot loader
 drive (`OMNISPOOL_UF2_DRIVES`, honored by the program too). The reader is simulated; `tst_mfc` includes a MIFARE Classic
 model that applies the access conditions of the data sheet, and
-`tst_spoolman` a Spoolman server. `tst_cli` runs every command of
+`tst_spoolman` a Spoolman server; `tst_i15` and `tst_type5` use models of
+NFC-V tags. `tst_cli` runs every command of
 `omnispool-cli` against a simulated reader and checks that the promised
 commands, options and JSON keys are still there. Two programs run only on request:
 
@@ -1076,8 +1086,9 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 - `tst_hardware` needs the shipped firmware. It checks the protocol
   (capabilities, `id` echo, options, error codes) with any tag or none. It
   also checks the argument checks of `mfcread`, `mfcwrite` (also with
-  `block0`), `mfcwprobe`, `raw` and `field`, the reader setting (`cfgget`,
-  `cfgset`, wrong pins and back), switches the field and
+  `block0`), `mfcwprobe`, `raw`, `field`, `i15inv` and `i15xfer`, the
+  reader setting (`cfgget`, `cfgset`, wrong pins and back), switches the
+  field and
   identifies the tag on the reader twice with `select` (nothing is
   written). The NTAG tests need a free NTAG215/216 on the reader for about
   a minute. They write OpenSpool data,
@@ -1138,6 +1149,7 @@ OmniSpool/
 │   │   ├── ndef.*, ntag.*      NDEF messages, NTAG memory layout
 │   │   ├── mfc.*, mfcndefjob.* MIFARE Classic access bits, MAD, NDEF
 │   │   ├── mfcresetjob.*       MIFARE Classic reset to transport state
+│   │   ├── type5.*, type5write.*  NFC-V tags: memory, writing a block
 │   │   ├── tagkeys.*, taganalysis.*, taganalyzer.*  Tag analysis
 │   │   ├── tagreset.*          Reset plan and procedure per tag family
 │   │   ├── tagidentity.*       Tag identification, fitting modes

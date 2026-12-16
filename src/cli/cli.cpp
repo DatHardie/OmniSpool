@@ -19,6 +19,7 @@
 #include "core/tagreport.h"
 #include "core/tagreset.h"
 #include "core/tagresetflow.h"
+#include "core/type5write.h"
 
 #include <QCommandLineParser>
 #include <QFile>
@@ -146,7 +147,7 @@ const QStringList &questionIds()
                                  u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s,
                                  u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
                                  u"firmware-flash"_s, u"password-remove"_s,
-                                 u"reader-send"_s};
+                                 u"reader-send"_s, u"block-write"_s};
     return ids;
 }
 
@@ -213,6 +214,15 @@ QString tagUidOf(const QString &text)
     const QString uid = SpoolmanClient::normalizeUid(text);
     static const QList<qsizetype> digits{8, 14, 16, 20};
     return digits.contains(uid.size()) ? uid : QString();
+}
+
+// Hex with or without separators; empty: invalid
+QByteArray bytesOf(QString text)
+{
+    static const QRegularExpression separators(u"[\\s:-]"_s);
+    static const QRegularExpression digits(u"^([0-9A-Fa-f]{2})+$"_s);
+    text.remove(separators);
+    return digits.match(text).hasMatch() ? QByteArray::fromHex(text.toLatin1()) : QByteArray();
 }
 
 const hw::Mcu *findMcu(const QString &id)
@@ -343,6 +353,10 @@ private:
     Outcome tagAnalyse();
     Outcome classicScan();
     Outcome type2Details();
+    Outcome type5Details();
+    Outcome type5Write();
+    // Empty code: this reader knows NFC-V
+    Outcome needsNfcV();
     Outcome openSpoolRead();
     Outcome bambuRead();
     Outcome bambuKeys();
@@ -404,6 +418,9 @@ const QList<Runner::Command> &Runner::commands()
         {u"tag reset"_s, Reader::Yes, &Runner::tagReset, tag, {}},
         {u"classic scan"_s, Reader::Yes, &Runner::classicScan, tag, {}},
         {u"type2 details"_s, Reader::Yes, &Runner::type2Details, tag, {}},
+        {u"type5 details"_s, Reader::Yes, &Runner::type5Details, tag, {}},
+        {u"type5 write"_s, Reader::Later, &Runner::type5Write,
+         tag + QStringList{u"block"_s, u"hex"_s}, {}},
         {u"openspool read"_s, Reader::Yes, &Runner::openSpoolRead, tag, {}},
         {u"openspool write"_s, Reader::Later, &Runner::openSpoolWrite, tag + data + password, {}},
         {u"openspool unprotect"_s, Reader::Later, &Runner::openSpoolUnprotect, tag + password, {}},
@@ -499,6 +516,8 @@ int Runner::run(const QStringList &arguments)
         {u"spool"_s, tr("Spoolman spool ID.")},
         {u"board"_s, tr("Board ID, e.g. esp8266_d1mini; default: as the reader reports.")},
         {u"file"_s, tr("Firmware file instead of the shipped one.")},
+        {u"block"_s, tr("Block number (type5 write).")},
+        {u"hex"_s, tr("New bytes of the block in hex (type5 write).")},
         {u"reader-setting"_s, tr("Reader chip, bus and pins before the command, e.g. "
                                  "mfrc522,i2c,addr=40.")},
     };
@@ -876,6 +895,9 @@ Outcome Runner::type2Details()
     if (isError(selected))
         return readerError(selected);
     const tagid::Identity identity = tagid::fromResponse(selected);
+    if (identity.isNfcV())
+        return failure(Failed, proto::str(SP_ERR_WRONG_TAG),
+                       tr("This is no NTAG213/215/216 tag: %1").arg(tagid::describe(identity)));
     const QJsonObject r = send(tr("NTAG details"),
                                {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)},
                                 {proto::str(SP_KEY_UID), identity.uid}});
@@ -889,6 +911,103 @@ Outcome Runner::type2Details()
     o.result = tagreport::ntagJson(tag);
     o.result.insert(u"tag"_s, tagreport::identityJson(identity));
     o.lines = tagreport::ntagLines(tag);
+    return o;
+}
+
+Outcome Runner::needsNfcV()
+{
+    const ReaderInfo info = m_conn.readerInfo();
+    // Without a chip the reader itself answers
+    if (info.hasChip() && !info.hasRf(proto::str(SP_RF_15693)))
+        return notSupported(tr("The reader chip %1 has no NFC-V support (ISO 15693) in this "
+                               "firmware.").arg(info.readers().first().chip));
+    return {};
+}
+
+Outcome Runner::type5Details()
+{
+    const Outcome able = needsNfcV();
+    if (!able.code.isEmpty())
+        return able;
+    const QJsonObject selected =
+        send(tr("Tag info"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
+    if (isError(selected))
+        return readerError(selected);
+    const tagid::Identity identity = tagid::fromResponse(selected);
+    if (!identity.isNfcV())
+        return failure(Failed, proto::str(SP_ERR_WRONG_TAG),
+                       tr("This is no NFC-V tag (ISO 15693): %1").arg(tagid::describe(identity)));
+    m_conn.setExpectedUid(identity.uid);
+    TagAnalyzer analyzer(&m_conn, nullptr);
+    bool done = false;
+    bool ok = false;
+    QString error;
+    QObject::connect(&analyzer, &TagAnalyzer::finished, [&](bool success, const QString &text) {
+        ok = success;
+        error = text;
+        done = true;
+    });
+    QString startError;
+    if (!analyzer.start(&startError))
+        return failure(ReaderProblem, u"busy"_s, startError);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    if (!ok)
+        return failure(exitFor(analyzer.errorCode()), analyzer.errorCode(),
+                       failureText(analyzer.errorCode(), error));
+    const taganalysis::Report &report = analyzer.report();
+    const QJsonValue memory = tagreport::type5Json(report);
+    if (memory.isNull())
+        return failure(Failed, proto::str(SP_ERR_READ_FAILED),
+                       tr("The memory of the tag could not be read."));
+    Outcome o;
+    o.result = memory.toObject();
+    o.result.insert(u"tag"_s, tagreport::identityJson(report.identity));
+    o.lines = tagreport::type5Lines(report);
+    return o;
+}
+
+Outcome Runner::type5Write()
+{
+    if (!m_values.contains(u"block"_s) || !m_values.contains(u"hex"_s))
+        return failure(Usage, u"missing_argument"_s, tr("type5 write needs --block and --hex."));
+    bool number = false;
+    const int block = m_values.value(u"block"_s).toInt(&number);
+    if (!number || block < 0)
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("Invalid block: %1").arg(m_values.value(u"block"_s)));
+    const QByteArray data = bytesOf(m_values.value(u"hex"_s));
+    if (data.isEmpty())
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("--hex expects hex digits, two per byte: %1").arg(m_values.value(u"hex"_s)));
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    const Outcome able = needsNfcV();
+    if (!able.code.isEmpty())
+        return able;
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    Type5Write flow(&m_conn, &asker);
+    QObject::connect(&flow, &Type5Write::logMessage, [this](const QString &t) { log(t); });
+    QObject::connect(&flow, &Type5Write::hint, [this](const Hint &h) { logHint(h); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &Type5Write::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    if (!flow.start(block, data))
+        return failure(exitFor(flow.result().code), flow.result().code, flow.result().message, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const Type5Write::Result &r = flow.result();
+    if (!ok)
+        return declined(asker, r.code, r.message);
+    const auto hexJson = [](const QByteArray &b) { return QString::fromLatin1(b.toHex().toUpper()); };
+    Outcome o;
+    o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
+                {u"block"_s, block},
+                {u"before"_s, hexJson(r.before)},
+                {u"data"_s, hexJson(data)}};
+    o.lines << r.message;
     return o;
 }
 

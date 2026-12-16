@@ -382,619 +382,665 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>Cli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="171"/>
+        <location filename="../src/cli/cli.cpp" line="172"/>
         <source>Answer y for yes: </source>
         <translation>Mit j bestätigen: </translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="175"/>
+        <location filename="../src/cli/cli.cpp" line="176"/>
         <source>y</source>
         <translation>j</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="452"/>
+        <location filename="../src/cli/cli.cpp" line="469"/>
         <source>Command-line interface of OmniSpool. Commands:</source>
         <translation>Kommandozeile von OmniSpool. Befehle:</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="454"/>
+        <location filename="../src/cli/cli.cpp" line="471"/>
         <source>Show this help.</source>
         <translation>Diese Hilfe zeigen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="456"/>
+        <location filename="../src/cli/cli.cpp" line="473"/>
         <source>Serial port of the reader, e.g. /dev/ttyUSB0 or COM3.</source>
         <translation>Serieller Port des Readers, z. B. /dev/ttyUSB0 oder COM3.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="457"/>
+        <location filename="../src/cli/cli.cpp" line="474"/>
         <source>name</source>
         <translation>Name</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="458"/>
+        <location filename="../src/cli/cli.cpp" line="475"/>
         <source>Print the result as one JSON object.</source>
         <translation>Ergebnis als ein JSON-Objekt ausgeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="461"/>
-        <location filename="../src/cli/cli.cpp" line="463"/>
+        <location filename="../src/cli/cli.cpp" line="478"/>
+        <location filename="../src/cli/cli.cpp" line="480"/>
         <source>ms</source>
         <translation>ms</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="465"/>
+        <location filename="../src/cli/cli.cpp" line="482"/>
         <source>hex</source>
         <translation>hex</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="466"/>
+        <location filename="../src/cli/cli.cpp" line="483"/>
         <source>Do not save the dump (bambu read).</source>
         <translation>Dump nicht speichern (bambu read).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="467"/>
+        <location filename="../src/cli/cli.cpp" line="484"/>
         <source>Answer yes to this question (ID, repeatable).</source>
         <translation>Diese Frage mit Ja beantworten (ID, mehrfach möglich).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="468"/>
+        <location filename="../src/cli/cli.cpp" line="485"/>
         <source>id</source>
         <translation>id</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="473"/>
+        <location filename="../src/cli/cli.cpp" line="490"/>
         <source>Read the Spoolman password from stdin.</source>
         <translation>Spoolman-Passwort von stdin lesen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="474"/>
+        <location filename="../src/cli/cli.cpp" line="491"/>
         <source>Include archived spools.</source>
         <translation>Archivierte Spulen einschließen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="475"/>
+        <location filename="../src/cli/cli.cpp" line="492"/>
         <source>Create a random password (passwords add).</source>
         <translation>Zufälliges Passwort erzeugen (passwords add).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="477"/>
+        <location filename="../src/cli/cli.cpp" line="494"/>
         <source>Read the export password from stdin (passwords export/import).</source>
         <translation>Export-Passwort von stdin lesen (passwords export/import).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="482"/>
+        <location filename="../src/cli/cli.cpp" line="499"/>
         <source>OpenSpool data as JSON file, - for stdin.</source>
         <translation>OpenSpool-Daten als JSON-Datei, - für stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="483"/>
+        <location filename="../src/cli/cli.cpp" line="500"/>
         <source>Filament type (OpenSpool &quot;type&quot;).</source>
         <translation>Filamenttyp (OpenSpool „type“).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="484"/>
+        <location filename="../src/cli/cli.cpp" line="501"/>
         <source>Brand.</source>
         <translation>Hersteller.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="486"/>
+        <location filename="../src/cli/cli.cpp" line="503"/>
         <source>Lowest nozzle temperature in °C.</source>
         <translation>Niedrigste Düsentemperatur in °C.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="487"/>
+        <location filename="../src/cli/cli.cpp" line="504"/>
         <source>Highest nozzle temperature in °C.</source>
         <translation>Höchste Düsentemperatur in °C.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="488"/>
+        <location filename="../src/cli/cli.cpp" line="505"/>
         <source>Color name.</source>
         <translation>Farbname.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="489"/>
+        <location filename="../src/cli/cli.cpp" line="506"/>
         <source>SpoolmanDB material (openspool write) or Bambu material (bambu clone).</source>
         <translation>SpoolmanDB-Material (openspool write) oder Bambu-Material (bambu clone).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="490"/>
+        <location filename="../src/cli/cli.cpp" line="507"/>
         <source>Weight in g.</source>
         <translation>Gewicht in g.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="491"/>
+        <location filename="../src/cli/cli.cpp" line="508"/>
         <source>Diameter in mm.</source>
         <translation>Durchmesser in mm.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="492"/>
+        <location filename="../src/cli/cli.cpp" line="509"/>
         <source>Note.</source>
         <translation>Notiz.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="493"/>
+        <location filename="../src/cli/cli.cpp" line="510"/>
         <source>keep (default), none, password or lock.</source>
         <translation>keep (Voreinstellung), none, password oder lock.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="494"/>
+        <location filename="../src/cli/cli.cpp" line="511"/>
         <source>Name of a saved password.</source>
         <translation>Name eines gespeicherten Passworts.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="495"/>
+        <location filename="../src/cli/cli.cpp" line="512"/>
         <source>Bambu filament/color as listed in the app.</source>
         <translation>Bambu-Filament/Farbe wie in der App aufgeführt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="496"/>
+        <location filename="../src/cli/cli.cpp" line="513"/>
         <source>UID of the Bambu dump to clone.</source>
         <translation>UID des zu klonenden Bambu-Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="497"/>
+        <location filename="../src/cli/cli.cpp" line="514"/>
         <source>Spoolman server; default: as saved by the app.</source>
         <translation>Spoolman-Server; Standard: wie in der App gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="498"/>
+        <location filename="../src/cli/cli.cpp" line="515"/>
         <source>Spoolman user name; default: as saved by the app.</source>
         <translation>Spoolman-Benutzername; Standard: wie in der App gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="499"/>
+        <location filename="../src/cli/cli.cpp" line="516"/>
         <source>Spoolman spool ID.</source>
         <translation>Spoolman-Spulen-ID.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="501"/>
+        <location filename="../src/cli/cli.cpp" line="518"/>
         <source>Firmware file instead of the shipped one.</source>
         <translation>Firmware-Datei statt der mitgelieferten.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="507"/>
+        <location filename="../src/cli/cli.cpp" line="519"/>
+        <source>Block number (type5 write).</source>
+        <translation>Blocknummer (type5 write).</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="520"/>
+        <source>New bytes of the block in hex (type5 write).</source>
+        <translation>Neue Bytes des Blocks in Hex (type5 write).</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="526"/>
         <source>value</source>
         <translation>Wert</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="509"/>
+        <location filename="../src/cli/cli.cpp" line="528"/>
         <source>One of the commands above.</source>
         <translation>Einer der Befehle oben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="510"/>
+        <location filename="../src/cli/cli.cpp" line="529"/>
         <source>Name, file or JSON command, if the command takes one.</source>
         <translation>Name, Datei oder JSON-Befehl, falls der Befehl eines braucht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="557"/>
+        <location filename="../src/cli/cli.cpp" line="576"/>
         <source>Give either --%1 or --%2.</source>
         <translation>Entweder --%1 oder --%2 angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="573"/>
+        <location filename="../src/cli/cli.cpp" line="592"/>
         <source>Unknown question ID: %1</source>
         <translation>Unbekannte Frage-ID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="596"/>
+        <location filename="../src/cli/cli.cpp" line="615"/>
         <source>Invalid timeout: %1</source>
         <translation>Ungültige Wartezeit: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="539"/>
+        <location filename="../src/cli/cli.cpp" line="558"/>
         <source>No command given; see --help.</source>
         <translation>Kein Befehl angegeben; siehe --help.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="542"/>
+        <location filename="../src/cli/cli.cpp" line="561"/>
         <source>Unknown command: %1</source>
         <translation>Unbekannter Befehl: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="561"/>
+        <location filename="../src/cli/cli.cpp" line="580"/>
         <source>Unexpected argument: %1</source>
         <translation>Unerwartetes Argument: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="634"/>
+        <location filename="../src/cli/cli.cpp" line="653"/>
         <source>Error: %1</source>
         <translation>Fehler: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="648"/>
-        <location filename="../src/cli/cli.cpp" line="1587"/>
+        <location filename="../src/cli/cli.cpp" line="667"/>
+        <location filename="../src/cli/cli.cpp" line="1706"/>
         <source>This command needs --port; &quot;ports&quot; lists the serial ports.</source>
         <translation>Dieser Befehl braucht --port; „ports“ listet die seriellen Ports.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="652"/>
+        <location filename="../src/cli/cli.cpp" line="671"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="668"/>
+        <location filename="../src/cli/cli.cpp" line="687"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="700"/>
-        <location filename="../src/cli/cli.cpp" line="1806"/>
+        <location filename="../src/cli/cli.cpp" line="719"/>
+        <location filename="../src/cli/cli.cpp" line="1925"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="729"/>
+        <location filename="../src/cli/cli.cpp" line="748"/>
         <source>OmniSpool %1, command-line interface level %2, reader protocol %3</source>
         <translation>OmniSpool %1, Kommandozeilen-Stufe %2, Reader-Protokoll %3</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="780"/>
+        <location filename="../src/cli/cli.cpp" line="799"/>
         <source>No serial ports found.</source>
         <translation>Keine seriellen Ports gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="789"/>
+        <location filename="../src/cli/cli.cpp" line="808"/>
         <source>Reader %1, firmware v%2, protocol %3, %4</source>
         <translation>Reader %1, Firmware v%2, Protokoll %3, %4</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="804"/>
-        <location filename="../src/cli/cli.cpp" line="1517"/>
+        <location filename="../src/cli/cli.cpp" line="823"/>
+        <location filename="../src/cli/cli.cpp" line="1636"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="812"/>
-        <location filename="../src/cli/cli.cpp" line="875"/>
+        <location filename="../src/cli/cli.cpp" line="831"/>
+        <location filename="../src/cli/cli.cpp" line="894"/>
+        <location filename="../src/cli/cli.cpp" line="933"/>
         <source>Tag info</source>
         <translation>Tag-Info</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="838"/>
+        <location filename="../src/cli/cli.cpp" line="857"/>
         <source>Analysing tag (reads with the known keys, writes nothing) ...</source>
         <translation>Analysiere das Tag (liest mit den bekannten Schlüsseln, schreibt nichts) …</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="879"/>
+        <location filename="../src/cli/cli.cpp" line="900"/>
+        <source>This is no NTAG213/215/216 tag: %1</source>
+        <translation>Das ist kein NTAG213/215/216-Tag: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="901"/>
         <source>NTAG details</source>
         <translation>NTAG-Details</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="887"/>
+        <location filename="../src/cli/cli.cpp" line="909"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="983"/>
+        <location filename="../src/cli/cli.cpp" line="922"/>
+        <source>The reader chip %1 has no NFC-V support (ISO 15693) in this firmware.</source>
+        <translation>Der Reader-Chip %1 kann mit dieser Firmware kein NFC-V (ISO 15693).</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="939"/>
+        <source>This is no NFC-V tag (ISO 15693): %1</source>
+        <translation>Das ist kein NFC-V-Tag (ISO 15693): %1</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="961"/>
+        <source>The memory of the tag could not be read.</source>
+        <translation>Der Speicher des Tags konnte nicht gelesen werden.</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="972"/>
+        <source>type5 write needs --block and --hex.</source>
+        <translation>type5 write braucht --block und --hex.</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="977"/>
+        <source>Invalid block: %1</source>
+        <translation>Ungültiger Block: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="981"/>
+        <source>--hex expects hex digits, two per byte: %1</source>
+        <translation>--hex erwartet Hex-Ziffern, zwei je Byte: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/cli/cli.cpp" line="1102"/>
         <source>Not confirmed: %1. Confirm with --confirm %1.</source>
         <translation>Nicht bestätigt: %1. Mit --confirm %1 bestätigen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="991"/>
+        <location filename="../src/cli/cli.cpp" line="1110"/>
         <source>Hint: &quot;tag reset&quot; shows what is on tag %1 and resets it where possible.</source>
         <translation>Hinweis: „tag reset“ zeigt, was auf Tag %1 steht, und setzt ihn zurück, wo möglich.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="993"/>
+        <location filename="../src/cli/cli.cpp" line="1112"/>
         <source>Hint: &quot;tag analyse&quot; shows what is on the tag.</source>
         <translation>Hinweis: „tag analyse“ zeigt, was auf dem Tag steht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1007"/>
+        <location filename="../src/cli/cli.cpp" line="1126"/>
         <source>Cannot read %1: %2</source>
         <translation>%1 lässt sich nicht lesen: %2</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1015"/>
+        <location filename="../src/cli/cli.cpp" line="1134"/>
         <source>--data is not a JSON object.</source>
         <translation>--data ist kein JSON-Objekt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1041"/>
+        <location filename="../src/cli/cli.cpp" line="1160"/>
         <source>Invalid temperature: %1</source>
         <translation>Ungültige Temperatur: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1056"/>
+        <location filename="../src/cli/cli.cpp" line="1175"/>
         <source>--password-stdin expects 12 hex digits (PWD and PACK), or 8 with PACK 0000.</source>
         <translation>--password-stdin erwartet 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1083"/>
+        <location filename="../src/cli/cli.cpp" line="1202"/>
         <source>--protect must be keep, none, password or lock.</source>
         <translation>--protect muss keep, none, password oder lock sein.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1337"/>
+        <location filename="../src/cli/cli.cpp" line="1456"/>
         <source>No answer within the time limit.</source>
         <translation>Keine Antwort innerhalb der Zeitgrenze.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1500"/>
-        <location filename="../src/cli/cli.cpp" line="1555"/>
+        <location filename="../src/cli/cli.cpp" line="1619"/>
+        <location filename="../src/cli/cli.cpp" line="1674"/>
         <source>Unknown board: %1</source>
         <translation>Unbekanntes Board: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1531"/>
+        <location filename="../src/cli/cli.cpp" line="1650"/>
         <source>Several boards fit (%1); give --board.</source>
         <translation>Mehrere Boards passen (%1); bitte --board angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1532"/>
+        <location filename="../src/cli/cli.cpp" line="1651"/>
         <source>The reader does not report its microcontroller; give --board.</source>
         <translation>Der Reader meldet seinen Mikrocontroller nicht; bitte --board angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1541"/>
+        <location filename="../src/cli/cli.cpp" line="1660"/>
         <source>firmware flash needs --board, or --port of a reader that reports its microcontroller.</source>
         <translation>firmware flash braucht --board oder --port eines Readers, der seinen Mikrocontroller meldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1650"/>
+        <location filename="../src/cli/cli.cpp" line="1769"/>
         <source>Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK 0000; or use --generate.</source>
         <translation>Auf stdin erwartet: 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000; oder --generate verwenden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1062"/>
-        <location filename="../src/cli/cli.cpp" line="1678"/>
+        <location filename="../src/cli/cli.cpp" line="1181"/>
+        <location filename="../src/cli/cli.cpp" line="1797"/>
         <source>Unknown password: %1</source>
         <translation>Unbekanntes Passwort: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="460"/>
+        <location filename="../src/cli/cli.cpp" line="477"/>
         <source>Milliseconds to wait for each reader reply, besides the wait for a tag (default 120000).</source>
         <translation>Wartezeit in Millisekunden auf jede Antwort des Readers, zusätzlich zum Warten auf einen Tag (Standard 120000).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="462"/>
+        <location filename="../src/cli/cli.cpp" line="479"/>
         <source>Milliseconds to wait for a tag, 100 to 60000 (default 10000).</source>
         <translation>Wartezeit in Millisekunden auf einen Tag, 100 bis 60000 (Standard 10000).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="464"/>
+        <location filename="../src/cli/cli.cpp" line="481"/>
         <source>UID in hex: only this tag, any other one is refused.</source>
         <translation>UID in Hex: nur dieser Tag, jeder andere wird abgelehnt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="470"/>
+        <location filename="../src/cli/cli.cpp" line="487"/>
         <source>Read a password from stdin (12 hex: PWD and PACK, or 8 with PACK 0000).</source>
         <translation>Ein Passwort von stdin lesen (12 Hex-Ziffern: PWD und PACK, oder 8 mit PACK 0000).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="485"/>
+        <location filename="../src/cli/cli.cpp" line="502"/>
         <source>Color code, 6 hex digits.</source>
         <translation>Farbcode, 6 Hex-Ziffern.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="500"/>
+        <location filename="../src/cli/cli.cpp" line="517"/>
         <source>Board ID, e.g. esp8266_d1mini; default: as the reader reports.</source>
         <translation>Board-ID, z. B. esp8266_d1mini; Standard: wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="502"/>
+        <location filename="../src/cli/cli.cpp" line="521"/>
         <source>Reader chip, bus and pins before the command, e.g. mfrc522,i2c,addr=40.</source>
         <translation>Reader-Chip, Bus und Pins vor dem Befehl, z. B. mfrc522,i2c,addr=40.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="550"/>
+        <location filename="../src/cli/cli.cpp" line="569"/>
         <source>%1 does not use --%2.</source>
         <extracomment>%1 = command, %2 = option</extracomment>
         <translation>%1 verwendet --%2 nicht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="565"/>
+        <location filename="../src/cli/cli.cpp" line="584"/>
         <source>%1 needs %2.</source>
         <extracomment>%1 = command, %2 = argument, e.g. &lt;file&gt;</extracomment>
         <translation>%1 braucht %2.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="601"/>
+        <location filename="../src/cli/cli.cpp" line="620"/>
         <source>Invalid wait time (100 to 60000 ms): %1</source>
         <translation>Ungültige Wartezeit (100 bis 60000 ms): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="667"/>
+        <location filename="../src/cli/cli.cpp" line="686"/>
         <source>This board takes no reader setting (8-bit AVR).</source>
         <translation>Dieses Board nimmt keine Reader-Einstellung an (8-Bit-AVR).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="969"/>
+        <location filename="../src/cli/cli.cpp" line="1088"/>
         <source>bambu keys needs --uid.</source>
         <translation>bambu keys braucht --uid.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1078"/>
+        <location filename="../src/cli/cli.cpp" line="1197"/>
         <source>--data - and --password-stdin cannot both read stdin.</source>
         <translation>--data - und --password-stdin können nicht beide von stdin lesen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1094"/>
+        <location filename="../src/cli/cli.cpp" line="1213"/>
         <source>--protect password needs --password or --password-stdin.</source>
         <translation>--protect password braucht --password oder --password-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1099"/>
+        <location filename="../src/cli/cli.cpp" line="1218"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1194"/>
+        <location filename="../src/cli/cli.cpp" line="1313"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen …</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1225"/>
+        <location filename="../src/cli/cli.cpp" line="1344"/>
         <source>Unknown dump: %1</source>
         <translation>Unbekannter Dump: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1232"/>
+        <location filename="../src/cli/cli.cpp" line="1351"/>
         <source>No dump available for this material and filament/color.</source>
         <translation>Für dieses Material und diese Sorte/Farbe gibt es keinen Dump.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1237"/>
+        <location filename="../src/cli/cli.cpp" line="1356"/>
         <source>Bambu dump could not be loaded: %1</source>
         <translation>Bambu-Dump konnte nicht geladen werden: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1238"/>
+        <location filename="../src/cli/cli.cpp" line="1357"/>
         <source>Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)</source>
         <translation>Zufällig gewählter Dump: UID %1 (%2 / %3, %4 von %5)</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1244"/>
+        <location filename="../src/cli/cli.cpp" line="1363"/>
         <source>bambu clone needs --dump, or --material and --variant.</source>
         <translation>bambu clone braucht --dump oder --material und --variant.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="578"/>
-        <location filename="../src/cli/cli.cpp" line="1222"/>
+        <location filename="../src/cli/cli.cpp" line="597"/>
+        <location filename="../src/cli/cli.cpp" line="1341"/>
         <source>Invalid UID: %1</source>
         <translation>Ungültige UID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1288"/>
+        <location filename="../src/cli/cli.cpp" line="1407"/>
         <source>Read tag UID</source>
         <translation>Tag-UID lesen</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1296"/>
+        <location filename="../src/cli/cli.cpp" line="1415"/>
         <source>Unexpected answer from the reader (UID).</source>
         <translation>Unerwartete Antwort vom Reader (UID).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1298"/>
+        <location filename="../src/cli/cli.cpp" line="1417"/>
         <source>Tag UID read: %1</source>
         <translation>Tag-UID gelesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1355"/>
+        <location filename="../src/cli/cli.cpp" line="1474"/>
         <source>%1 needs --spool.</source>
         <translation>%1 braucht --spool.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1362"/>
+        <location filename="../src/cli/cli.cpp" line="1481"/>
         <source>Invalid spool ID: %1</source>
         <translation>Ungültige Spulen-ID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1405"/>
+        <location filename="../src/cli/cli.cpp" line="1524"/>
         <source>No spools.</source>
         <translation>Keine Spulen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1451"/>
+        <location filename="../src/cli/cli.cpp" line="1570"/>
         <source>No spool with ID %1.</source>
         <translation>Keine Spule mit der ID %1.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1515"/>
+        <location filename="../src/cli/cli.cpp" line="1634"/>
         <source>This program ships no firmware for the %1.</source>
         <translation>Dieses Programm liefert keine Firmware für den %1 mit.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1521"/>
+        <location filename="../src/cli/cli.cpp" line="1640"/>
         <source>The reader runs v%1, this program ships v%2: no update needed.</source>
         <translation>Der Reader hat v%1, dieses Programm liefert v%2 mit: kein Update nötig.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1558"/>
+        <location filename="../src/cli/cli.cpp" line="1677"/>
         <source>OmniSpool cannot flash the %1.</source>
         <translation>OmniSpool kann den %1 nicht flashen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1563"/>
-        <location filename="../src/cli/cli.cpp" line="1739"/>
+        <location filename="../src/cli/cli.cpp" line="1682"/>
+        <location filename="../src/cli/cli.cpp" line="1858"/>
         <source>Cannot read %1</source>
         <translation>%1 kann nicht gelesen werden</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1633"/>
+        <location filename="../src/cli/cli.cpp" line="1752"/>
         <source>No saved passwords.</source>
         <translation>Keine gespeicherten Passwörter.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1641"/>
+        <location filename="../src/cli/cli.cpp" line="1760"/>
         <source>Enter a name.</source>
         <translation>Namen eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1644"/>
+        <location filename="../src/cli/cli.cpp" line="1763"/>
         <source>This name is already used.</source>
         <translation>Dieser Name ist schon vergeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1655"/>
+        <location filename="../src/cli/cli.cpp" line="1774"/>
         <source>No system password store available; the password cannot be saved.</source>
         <translation>Kein System-Passwortspeicher verfügbar; das Passwort kann nicht gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1669"/>
+        <location filename="../src/cli/cli.cpp" line="1788"/>
         <source>Password &quot;%1&quot; saved in the system password store.</source>
         <translation>Passwort „%1“ im Passwortspeicher des Systems gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1681"/>
+        <location filename="../src/cli/cli.cpp" line="1800"/>
         <source>Delete password</source>
         <translation>Passwort löschen</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1682"/>
+        <location filename="../src/cli/cli.cpp" line="1801"/>
         <source>Delete the saved password &quot;%1&quot;? Tags protected with it can then only be changed if you know the password.</source>
         <translation>Gespeichertes Passwort „%1“ löschen? Damit geschützte Tags lassen sich danach nur noch ändern, wenn du das Passwort kennst.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1702"/>
+        <location filename="../src/cli/cli.cpp" line="1821"/>
         <source>Password &quot;%1&quot; deleted.</source>
         <translation>Passwort „%1“ gelöscht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1711"/>
+        <location filename="../src/cli/cli.cpp" line="1830"/>
         <source>No saved passwords to export.</source>
         <translation>Keine gespeicherten Passwörter zum Exportieren.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1713"/>
+        <location filename="../src/cli/cli.cpp" line="1832"/>
         <source>%1 already exists.</source>
         <translation>%1 gibt es schon.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1716"/>
+        <location filename="../src/cli/cli.cpp" line="1835"/>
         <source>passwords export needs --passphrase-stdin.</source>
         <translation>passwords export braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1731"/>
+        <location filename="../src/cli/cli.cpp" line="1850"/>
         <source>NTAG passwords exported (encrypted): %1</source>
         <translation>NTAG-Passwörter exportiert (verschlüsselt): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1742"/>
+        <location filename="../src/cli/cli.cpp" line="1861"/>
         <source>passwords import needs --passphrase-stdin.</source>
         <translation>passwords import braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1764"/>
+        <location filename="../src/cli/cli.cpp" line="1883"/>
         <source>NTAG passwords imported: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>NTAG-Passwörter importiert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1779"/>
+        <location filename="../src/cli/cli.cpp" line="1898"/>
         <source>Not a JSON object: %1</source>
         <translation>Kein JSON-Objekt: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1782"/>
+        <location filename="../src/cli/cli.cpp" line="1901"/>
         <source>Raw command</source>
         <translation>Rohbefehl</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1783"/>
+        <location filename="../src/cli/cli.cpp" line="1902"/>
         <source>Send %1 to the reader as it is? Raw commands skip every check of OmniSpool and can change or lock tags.</source>
         <translation>%1 unverändert an den Reader senden? Rohbefehle umgehen jede Prüfung von OmniSpool und können Tags ändern oder sperren.</translation>
     </message>
@@ -1043,260 +1089,316 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>DiagnosticsTab</name>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="45"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="48"/>
         <source>Tag analysis</source>
         <translation>Tag-Analyse</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="46"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="49"/>
         <source>Tools</source>
         <translation>Werkzeuge</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="47"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="50"/>
         <source>Device</source>
         <translation>Gerät</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="48"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="51"/>
         <source>Raw console</source>
         <translation>Rohkonsole</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="81"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="96"/>
         <source>Sector scan (MIFARE Classic)</source>
         <translation>Sektor-Scan (MIFARE Classic)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="83"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="98"/>
         <source>Tests keys, read and write access for every sector.</source>
         <translation>Prüft je Sektor Schlüssel, Lese- und Schreibzugriff.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="84"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="99"/>
         <source>Tag info and magic card detection</source>
         <translation>Tag-Info und Magic-Karten-Erkennung</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="86"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="101"/>
         <source>Chip, UID, magic card features and the modes that fit the tag.</source>
         <translation>Chip, UID, Magic-Eigenschaften und die Betriebsarten, die zum Tag passen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="87"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="102"/>
         <source>Analyse tag</source>
         <translation>Tag analysieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="89"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="104"/>
         <source>Reads the tag with the known keys: content, keys, access bits in plain text and whether it can be reset. Never writes.</source>
         <translation>Liest das Tag mit den bekannten Schlüsseln: Inhalt, Schlüssel, Zugriffsbits im Klartext und ob es sich zurücksetzen lässt. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="231"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="320"/>
         <source>Tag info</source>
         <translation>Tag-Info</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="94"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="263"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="109"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="352"/>
         <source>NTAG details</source>
         <translation>NTAG-Details</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="96"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="67"/>
+        <source>Read NFC-V memory</source>
+        <translation>NFC-V-Speicher lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="111"/>
         <source>Type, protection, lock bits and memory of an NTAG213/215/216.</source>
         <translation>Typ, Schutz, Sperrbits und Speicher eines NTAG213/215/216.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="100"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="115"/>
         <source>Tag info identifies the chip and probes for magic card features (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). The probes never write.</source>
         <translation>Tag-Info erkennt den Chip und prüft auf Magic-Eigenschaften (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). Die Prüfungen schreiben nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="121"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="136"/>
         <source>Key test</source>
         <translation>Schlüsseltest</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="124"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="139"/>
         <source>Own key, 12 hex digits (optional)</source>
         <translation>Eigener Schlüssel, 12 Hex-Ziffern (optional)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="127"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="142"/>
         <source>Test keys</source>
         <translation>Schlüssel testen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="130"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="145"/>
         <source>Dumps (Proxmark format hf-mf-UID-dump.json)</source>
         <translation>Dumps (Proxmark-Format hf-mf-UID-dump.json)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="132"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="147"/>
         <source>Save dump</source>
         <translation>Dump speichern</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="133"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="148"/>
         <source>Load dump</source>
         <translation>Dump laden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="134"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="149"/>
         <source>Compare two dumps</source>
         <translation>Zwei Dumps vergleichen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="138"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="153"/>
         <source>Antenna and range</source>
         <translation>Antenne und Reichweite</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="140"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="155"/>
         <source>Reads continuously and shows the hit rate.</source>
         <translation>Liest fortlaufend und zeigt die Trefferquote.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="142"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="157"/>
         <source>Start range test</source>
         <translation>Reichweitentest starten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="145"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="153"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="160"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="168"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="147"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="162"/>
         <source>Analyses the tag first and shows what will be written and what stays. MIFARE Classic: keys FFFFFFFFFFFF, access bits FF0780, data 00; NTAG213/215/216: delivery content, no password. The UID and one-time programmable parts stay.</source>
         <translation>Analysiert das Tag zuerst und zeigt, was geschrieben wird und was bleibt. MIFARE Classic: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00; NTAG213/215/216: Auslieferungsinhalt, kein Passwort. Die UID und einmal programmierbare Teile bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="172"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="185"/>
+        <source>NFC-V tags (ISO 15693)</source>
+        <translation>NFC-V-Tags (ISO 15693)</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="188"/>
+        <source>Read memory</source>
+        <translation>Speicher lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="190"/>
+        <source>All blocks with their lock status. Never writes.</source>
+        <translation>Alle Blöcke mit ihrem Sperrstatus. Schreibt nie.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="196"/>
+        <source>New bytes in hex, e.g. 01 02 03 04</source>
+        <translation>Neue Bytes in Hex, z. B. 01 02 03 04</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="199"/>
+        <source>Write block</source>
+        <translation>Block schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="201"/>
+        <source>Checks the tag, asks, writes one block and reads it back. Locked blocks are refused.</source>
+        <translation>Prüft den Tag, fragt nach, schreibt einen Block und liest ihn zurück. Gesperrte Blöcke werden abgelehnt.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="205"/>
+        <source>Block</source>
+        <translation>Block</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="224"/>
+        <source>Reading the NFC-V memory ...</source>
+        <translation>NFC-V-Speicher wird gelesen ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="238"/>
+        <source>This is no NFC-V tag (ISO 15693): %1</source>
+        <translation>Das ist kein NFC-V-Tag (ISO 15693): %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="249"/>
+        <source>Enter the new bytes as hex digits, two per byte.</source>
+        <translation>Die neuen Bytes als Hex-Ziffern eingeben, zwei je Byte.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="261"/>
         <source>Ping and firmware version</source>
         <translation>Ping und Firmware-Version</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="175"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="264"/>
         <source>Reader chip version and self-test</source>
         <translation>Chip-Version und Selbsttest des Lesers</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="179"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="268"/>
         <source>Derive Bambu keys from a UID (no tag needed)</source>
         <translation>Bambu-Schlüssel aus einer UID ableiten (ohne Tag)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="183"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="272"/>
         <source>UID in hex, e.g. 4DD364F4</source>
         <translation>UID in Hex, z. B. 4DD364F4</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="184"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="273"/>
         <source>Derive keys</source>
         <translation>Schlüssel ableiten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="202"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="291"/>
         <source>Sends JSON commands to the reader as they are and shows every line in both directions (&gt; sent, &lt; received).</source>
         <translation>Schickt JSON-Befehle unverändert an den Reader und zeigt jede Zeile in beide Richtungen (&gt; gesendet, &lt; empfangen).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="213"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="302"/>
         <source>Send</source>
         <translation>Senden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="232"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="321"/>
         <source>Identifying tag ...</source>
         <translation>Erkenne Tag …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="240"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="329"/>
         <source>Tag info: %1</source>
         <translation>Tag-Info: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="246"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="335"/>
         <source>Scanning tag (checks read and write per sector, takes a few seconds) ...</source>
         <translation>Scanne Tag (prüft je Sektor Lesen und Schreiben, dauert einige Sekunden) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="264"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="353"/>
         <source>Reading NTAG ...</source>
         <translation>Lese NTAG …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="270"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="359"/>
         <source>Ping</source>
         <translation>Ping</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="278"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="367"/>
         <source>Invalid UID: enter 8 to 20 hex digits.</source>
         <translation>Ungültige UID: 8 bis 20 Hex-Ziffern eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="283"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="372"/>
         <source>Derive Bambu keys</source>
         <translation>Bambu-Schlüssel ableiten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="294"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="383"/>
         <source>Not a JSON object: %1</source>
         <translation>Kein JSON-Objekt: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="304"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="393"/>
         <source>Analysing tag (reads with the known keys, writes nothing) ...</source>
         <translation>Analysiere das Tag (liest mit den bekannten Schlüsseln, schreibt nichts) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="323"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="412"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="343"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="432"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="348"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="437"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="387"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="476"/>
         <source>Tag analysis: %1, content %2.</source>
         <translation>Tag-Analyse: %1, Inhalt %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="257"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="371"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="402"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="416"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="421"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="426"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="432"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="232"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="346"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="460"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="491"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="505"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="510"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="515"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="521"/>
         <source>Error: %1</source>
         <translation>Fehler: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="427"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="516"/>
         <source>Ping OK: %1, firmware v%2</source>
         <translation>Ping OK: %1, Firmware v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="448"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="537"/>
         <source>Sector scan finished: %1 of %2 sectors writable.</source>
         <translation>Sektor-Scan fertig: %1 von %2 Sektoren beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="457"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="546"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
@@ -2547,8 +2649,8 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
     <name>OpenPrintTagTab</name>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="14"/>
-        <source>&lt;b&gt;OpenPrintTag&lt;/b&gt; (&lt;a href=&quot;https://openprinttag.org&quot;&gt;openprinttag.org&lt;/a&gt;) is not implemented yet.&lt;br&gt;&lt;br&gt;These tags use ISO/IEC 15693 (NFC-V, e.g. ICODE SLIX2). The RC522 only supports ISO 14443A and can neither read nor write them. A reader with NFC-V support is needed, e.g. PN5180 or PN7150; the app&apos;s serial protocol stays the same.</source>
-        <translation>&lt;b&gt;OpenPrintTag&lt;/b&gt; (&lt;a href=&quot;https://openprinttag.org&quot;&gt;openprinttag.org&lt;/a&gt;) ist noch nicht umgesetzt.&lt;br&gt;&lt;br&gt;Diese Tags arbeiten nach ISO/IEC 15693 (NFC-V, z. B. ICODE SLIX2). Der RC522 beherrscht nur ISO 14443A und kann sie weder lesen noch beschreiben. Nötig ist ein Reader mit NFC-V, z. B. PN5180 oder PN7150; das serielle Protokoll der App bleibt gleich.</translation>
+        <source>&lt;b&gt;OpenPrintTag&lt;/b&gt; (&lt;a href=&quot;https://openprinttag.org&quot;&gt;openprinttag.org&lt;/a&gt;) is not implemented yet.&lt;br&gt;&lt;br&gt;These tags use ISO/IEC 15693 (NFC-V, e.g. ICODE SLIX2). The RC522 only supports ISO 14443A and can neither read nor write them. A reader with NFC-V support is needed: so far the PN5180 (not tested on hardware yet).&lt;br&gt;&lt;br&gt;With such a reader, Diagnostics already recognizes these tags and shows their memory.</source>
+        <translation>&lt;b&gt;OpenPrintTag&lt;/b&gt; (&lt;a href=&quot;https://openprinttag.org&quot;&gt;openprinttag.org&lt;/a&gt;) ist noch nicht umgesetzt.&lt;br&gt;&lt;br&gt;Diese Tags nutzen ISO/IEC 15693 (NFC-V, z. B. ICODE SLIX2). Der RC522 unterstützt nur ISO 14443A und kann sie weder lesen noch schreiben. Nötig ist ein Reader mit NFC-V: bisher der PN5180 (noch nicht auf Hardware getestet).&lt;br&gt;&lt;br&gt;Mit so einem Reader erkennt die Diagnose diese Tags schon und zeigt ihren Speicher.</translation>
     </message>
 </context>
 <context>
@@ -3041,104 +3143,111 @@ Quelle: %3</translation>
 <context>
     <name>ReaderConnection</name>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="134"/>
+        <location filename="../src/core/readerconnection.cpp" line="140"/>
+        <location filename="../src/core/readerconnection.cpp" line="606"/>
         <source>No tag on the reader.</source>
         <translation>Kein Tag auf dem Reader.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="136"/>
+        <location filename="../src/core/readerconnection.cpp" line="142"/>
         <source>The tag was lost during the command.</source>
         <translation>Der Tag ging während des Befehls verloren.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="138"/>
+        <location filename="../src/core/readerconnection.cpp" line="144"/>
         <source>Authentication failed.</source>
         <translation>Authentifizierung fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="140"/>
+        <location filename="../src/core/readerconnection.cpp" line="146"/>
         <source>Reading failed.</source>
         <translation>Lesen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="142"/>
+        <location filename="../src/core/readerconnection.cpp" line="148"/>
         <source>Writing failed.</source>
         <translation>Schreiben fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="144"/>
+        <location filename="../src/core/readerconnection.cpp" line="150"/>
         <source>Reading back after writing failed.</source>
         <translation>Zurücklesen nach dem Schreiben fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="146"/>
+        <location filename="../src/core/readerconnection.cpp" line="152"/>
         <source>Another tag is on the reader.</source>
         <translation>Auf dem Reader liegt ein anderer Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="153"/>
+        <location filename="../src/core/readerconnection.cpp" line="159"/>
         <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
         <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="163"/>
+        <location filename="../src/core/readerconnection.cpp" line="169"/>
         <source>The reader runs firmware %1; OmniSpool needs version %2 or newer. Please flash the current firmware first.</source>
         <translation>Auf dem Reader läuft Firmware %1; OmniSpool braucht Version %2 oder neuer. Bitte zuerst die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="229"/>
-        <location filename="../src/core/readerconnection.cpp" line="506"/>
-        <location filename="../src/core/readerconnection.cpp" line="516"/>
+        <location filename="../src/core/readerconnection.cpp" line="235"/>
+        <location filename="../src/core/readerconnection.cpp" line="519"/>
+        <location filename="../src/core/readerconnection.cpp" line="529"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="238"/>
-        <location filename="../src/core/readerconnection.cpp" line="373"/>
+        <location filename="../src/core/readerconnection.cpp" line="244"/>
+        <location filename="../src/core/readerconnection.cpp" line="393"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="242"/>
-        <location filename="../src/core/readerconnection.cpp" line="378"/>
+        <location filename="../src/core/readerconnection.cpp" line="248"/>
+        <location filename="../src/core/readerconnection.cpp" line="398"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="275"/>
-        <location filename="../src/core/readerconnection.cpp" line="358"/>
+        <location filename="../src/core/readerconnection.cpp" line="286"/>
+        <location filename="../src/core/readerconnection.cpp" line="378"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="409"/>
+        <location filename="../src/core/readerconnection.cpp" line="429"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="429"/>
+        <location filename="../src/core/readerconnection.cpp" line="449"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="451"/>
+        <location filename="../src/core/readerconnection.cpp" line="551"/>
         <source>Tag %1 is on the reader instead of tag %2.</source>
         <extracomment>%1 = UID on the reader, %2 = expected UID</extracomment>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="461"/>
-        <location filename="../src/core/readerconnection.cpp" line="666"/>
+        <location filename="../src/core/readerconnection.cpp" line="474"/>
+        <location filename="../src/core/readerconnection.cpp" line="760"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="704"/>
+        <location filename="../src/core/readerconnection.cpp" line="622"/>
+        <source>%1 NFC-V tags are on the reader; using %2.</source>
+        <extracomment>%1 = number of tags, %2 = UID</extracomment>
+        <translation>%1 NFC-V-Tags liegen auf dem Reader; %2 wird benutzt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/readerconnection.cpp" line="798"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="714"/>
+        <location filename="../src/core/readerconnection.cpp" line="808"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>
@@ -4127,67 +4236,72 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>TagAnalyzer</name>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="51"/>
+        <location filename="../src/core/taganalyzer.cpp" line="55"/>
         <source>Another tag analysis is still running.</source>
         <translation>Es läuft noch eine andere Tag-Analyse.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="68"/>
-        <location filename="../src/core/taganalyzer.cpp" line="134"/>
+        <location filename="../src/core/taganalyzer.cpp" line="72"/>
+        <location filename="../src/core/taganalyzer.cpp" line="143"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="64"/>
-        <location filename="../src/core/taganalyzer.cpp" line="88"/>
+        <location filename="../src/core/taganalyzer.cpp" line="68"/>
+        <location filename="../src/core/taganalyzer.cpp" line="92"/>
         <source>Analyse tag</source>
         <translation>Tag analysieren</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="99"/>
+        <location filename="../src/core/taganalyzer.cpp" line="104"/>
         <source>Sector %1: try key %4 %2 of %3</source>
         <extracomment>%1 = sector, %2 = key number, %3 = number of keys, %4 = A or B</extracomment>
         <translation>Sektor %1: Schlüssel %4 %2 von %3 probieren</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="105"/>
+        <location filename="../src/core/taganalyzer.cpp" line="110"/>
         <source>Identify the tag</source>
         <translation>Tag erkennen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="110"/>
+        <location filename="../src/core/taganalyzer.cpp" line="115"/>
         <source>Sector %1: read the access bits</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1: Zugriffsbits lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="114"/>
+        <location filename="../src/core/taganalyzer.cpp" line="119"/>
         <source>Check whether block 0 is writable (nothing is written)</source>
         <translation>Prüfen, ob Block 0 beschreibbar ist (schreibt nichts)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="116"/>
+        <location filename="../src/core/taganalyzer.cpp" line="121"/>
         <source>Check for a MIFARE Classic magic tag with a wrong SAK (nothing is written)</source>
         <translation>Auf einen MIFARE-Classic-Magic-Tag mit falschem SAK prüfen (es wird nichts geschrieben)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="119"/>
+        <location filename="../src/core/taganalyzer.cpp" line="124"/>
         <source>Read the NTAG memory</source>
         <translation>NTAG-Speicher lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="121"/>
+        <location filename="../src/core/taganalyzer.cpp" line="126"/>
         <source>Read the NTAG memory with password %1 of %2</source>
         <extracomment>%1 = password number, %2 = number of passwords</extracomment>
         <translation>NTAG-Speicher mit Passwort %1 von %2 lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="145"/>
+        <location filename="../src/core/taganalyzer.cpp" line="132"/>
+        <source>Read the NFC-V memory</source>
+        <translation>NFC-V-Speicher lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalyzer.cpp" line="154"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalyzer.cpp" line="295"/>
+        <location filename="../src/core/taganalyzer.cpp" line="410"/>
         <source>Fetch the stored tag password</source>
         <translation>Gespeichertes Tag-Passwort holen</translation>
     </message>
@@ -4261,24 +4375,97 @@ Bleibt:
 <context>
     <name>TagResetJob</name>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="296"/>
+        <location filename="../src/core/tagreset.cpp" line="299"/>
         <source>Another reset is still running.</source>
         <translation>Es läuft noch ein anderes Zurücksetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="300"/>
+        <location filename="../src/core/tagreset.cpp" line="303"/>
         <source>Nothing to reset.</source>
         <translation>Nichts zurückzusetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="305"/>
+        <location filename="../src/core/tagreset.cpp" line="308"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="306"/>
+        <location filename="../src/core/tagreset.cpp" line="309"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
+    </message>
+</context>
+<context>
+    <name>Type5Write</name>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="53"/>
+        <source>NFC-V block</source>
+        <translation>NFC-V-Block</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="70"/>
+        <source>Write block</source>
+        <extracomment>%1 = block, %2 = UID, %3 = old bytes, %4 = new bytes</extracomment>
+        <translation>Block schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="71"/>
+        <source>Write block %1 of tag %2?
+
+Now: %3
+New: %4</source>
+        <translation>Block %1 von Tag %2 schreiben?
+
+Jetzt: %3
+Neu: %4</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="74"/>
+        <source>Write</source>
+        <translation>Schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="81"/>
+        <source>Cancelled; nothing written.</source>
+        <translation>Abgebrochen; nichts geschrieben.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="89"/>
+        <source>Write NFC-V block</source>
+        <translation>NFC-V-Block schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="108"/>
+        <source>The tag refused to write block %1 (error %2).</source>
+        <extracomment>%1 = block, %2 = error code of the tag, hex</extracomment>
+        <translation>Der Tag hat das Schreiben von Block %1 abgelehnt (Fehler %2).</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="113"/>
+        <source>Writing block %1 failed; it may be damaged, write it again.</source>
+        <translation>Schreiben von Block %1 fehlgeschlagen; er kann beschädigt sein, bitte neu schreiben.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="117"/>
+        <source>Read NFC-V block</source>
+        <translation>NFC-V-Block lesen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="125"/>
+        <source>Block %1 was written but could not be read back.</source>
+        <translation>Block %1 wurde geschrieben, ließ sich aber nicht zurücklesen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="132"/>
+        <source>Block %1 reads back as %2, not as written.</source>
+        <extracomment>%1 = block, %2 = bytes on the tag</extracomment>
+        <translation>Block %1 enthält danach %2, nicht das Geschriebene.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5write.cpp" line="137"/>
+        <source>Block %1 of tag %2 written and read back: %3.</source>
+        <extracomment>%1 = block, %2 = UID, %3 = bytes</extracomment>
+        <translation>Block %1 von Tag %2 geschrieben und zurückgelesen: %3.</translation>
     </message>
 </context>
 <context>
@@ -4685,183 +4872,207 @@ Bleibt:
         <translation>NDEF-Nachricht, %1 Bytes</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="128"/>
+        <location filename="../src/core/taganalysis.cpp" line="149"/>
         <source>per sector</source>
         <translation>je Sektor</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="148"/>
+        <location filename="../src/core/taganalysis.cpp" line="169"/>
         <source>invalid</source>
         <translation>ungültig</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="155"/>
+        <location filename="../src/core/taganalysis.cpp" line="176"/>
         <source>block %1: %2</source>
         <translation>Block %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="158"/>
+        <location filename="../src/core/taganalysis.cpp" line="179"/>
         <source>data: %1</source>
         <translation>Daten: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="159"/>
+        <location filename="../src/core/taganalysis.cpp" line="180"/>
         <source>trailer: %1</source>
         <translation>Trailer: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="175"/>
+        <location filename="../src/core/taganalysis.cpp" line="196"/>
         <source>no known key fits</source>
         <translation>kein bekannter Schlüssel passt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="179"/>
-        <location filename="../src/core/taganalysis.cpp" line="264"/>
+        <location filename="../src/core/taganalysis.cpp" line="200"/>
+        <location filename="../src/core/taganalysis.cpp" line="287"/>
         <source>unknown</source>
         <translation>unbekannt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="186"/>
+        <location filename="../src/core/taganalysis.cpp" line="207"/>
         <source>Sector</source>
         <translation>Sektor</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="186"/>
+        <location filename="../src/core/taganalysis.cpp" line="207"/>
         <source>Key A</source>
         <translation>Schlüssel A</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="186"/>
+        <location filename="../src/core/taganalysis.cpp" line="207"/>
         <source>Key B</source>
         <translation>Schlüssel B</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="186"/>
+        <location filename="../src/core/taganalysis.cpp" line="207"/>
         <source>Access bits</source>
         <translation>Zugriffsbits</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="206"/>
+        <location filename="../src/core/taganalysis.cpp" line="227"/>
         <source>Access bits:</source>
         <translation>Zugriffsbits:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="266"/>
+        <location filename="../src/core/taganalysis.cpp" line="289"/>
         <source>empty</source>
         <translation>leer</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="270"/>
+        <location filename="../src/core/taganalysis.cpp" line="293"/>
         <source>NDEF, not OpenSpool</source>
         <translation>NDEF, nicht OpenSpool</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="274"/>
+        <location filename="../src/core/taganalysis.cpp" line="297"/>
         <source>partly in the transport state</source>
         <translation>teilweise im Transportzustand</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="282"/>
+        <location filename="../src/core/taganalysis.cpp" line="307"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="282"/>
-        <location filename="../src/core/taganalysis.cpp" line="283"/>
+        <location filename="../src/core/taganalysis.cpp" line="307"/>
+        <location filename="../src/core/taganalysis.cpp" line="308"/>
         <source>Chip:</source>
         <translation>Chip:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="285"/>
+        <location filename="../src/core/taganalysis.cpp" line="310"/>
         <source>Magic:</source>
         <translation>Magic:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="289"/>
+        <location filename="../src/core/taganalysis.cpp" line="314"/>
         <source>Content:</source>
         <translation>Inhalt:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="294"/>
+        <location filename="../src/core/taganalysis.cpp" line="319"/>
         <source>Sectors:</source>
         <translation>Sektoren:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="294"/>
+        <location filename="../src/core/taganalysis.cpp" line="319"/>
         <source>%1 of %2 open with known keys</source>
         <translation>%1 von %2 mit bekannten Schlüsseln geöffnet</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="297"/>
-        <location filename="../src/core/taganalysis.cpp" line="318"/>
+        <location filename="../src/core/taganalysis.cpp" line="322"/>
+        <location filename="../src/core/taganalysis.cpp" line="355"/>
         <source>Block 0:</source>
         <extracomment>%1 = SAK, %2 = ATQA, both hex</extracomment>
         <translation>Block 0:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="299"/>
+        <location filename="../src/core/taganalysis.cpp" line="324"/>
         <source>writable (magic card)</source>
         <translation>beschreibbar (Magic-Karte)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="301"/>
+        <location filename="../src/core/taganalysis.cpp" line="326"/>
         <source>not writable (original chip, sealed or write-once card)</source>
         <translation>nicht beschreibbar (Original-Chip, versiegelte oder einmal beschreibbare Karte)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="306"/>
-        <location filename="../src/core/taganalysis.cpp" line="307"/>
-        <location filename="../src/core/taganalysis.cpp" line="323"/>
+        <location filename="../src/core/taganalysis.cpp" line="331"/>
+        <location filename="../src/core/taganalysis.cpp" line="332"/>
+        <location filename="../src/core/taganalysis.cpp" line="343"/>
+        <location filename="../src/core/taganalysis.cpp" line="351"/>
+        <location filename="../src/core/taganalysis.cpp" line="360"/>
         <source>Memory:</source>
         <translation>Speicher:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="309"/>
+        <location filename="../src/core/taganalysis.cpp" line="334"/>
         <source>Password:</source>
         <translation>Passwort:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="310"/>
+        <location filename="../src/core/taganalysis.cpp" line="335"/>
         <source>set, not known to OmniSpool</source>
         <translation>gesetzt, OmniSpool nicht bekannt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="311"/>
+        <location filename="../src/core/taganalysis.cpp" line="336"/>
         <source>set, the stored password fits</source>
         <translation>gesetzt, das gespeicherte Passwort passt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="314"/>
+        <location filename="../src/core/taganalysis.cpp" line="339"/>
         <source>CC:</source>
         <translation>CC:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="314"/>
+        <location filename="../src/core/taganalysis.cpp" line="339"/>
         <source>%1, delivered as %2</source>
         <translation>%1, ausgeliefert als %2</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="319"/>
+        <location filename="../src/core/taganalysis.cpp" line="343"/>
+        <source>The memory could not be read.</source>
+        <translation>Der Speicher konnte nicht gelesen werden.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalysis.cpp" line="344"/>
+        <source>%1 blocks of %2 bytes</source>
+        <translation>%1 Blöcke mit je %2 Bytes</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalysis.cpp" line="347"/>
+        <source>Locked: %1</source>
+        <extracomment>%1 = block list</extracomment>
+        <translation>Gesperrt: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalysis.cpp" line="350"/>
+        <source>Not readable: %1</source>
+        <extracomment>%1 = block list</extracomment>
+        <translation>Nicht lesbar: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/taganalysis.cpp" line="356"/>
         <source>SAK %1 and ATQA %2 make this MIFARE Classic magic tag claim another type, so readers no longer treat it as MIFARE Classic.</source>
         <translation>SAK %1 und ATQA %2 lassen diesen MIFARE-Classic-Magic-Tag einen anderen Typ melden; Reader behandeln ihn deshalb nicht mehr als MIFARE Classic.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="342"/>
+        <location filename="../src/core/taganalysis.cpp" line="379"/>
         <source>Tag %1</source>
         <translation>Tag %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="306"/>
+        <location filename="../src/core/taganalysis.cpp" line="331"/>
         <source>NTAG memory could not be read.</source>
         <translation>Der NTAG-Speicher konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="302"/>
+        <location filename="../src/core/taganalysis.cpp" line="327"/>
         <source>not checked (needs a reader chip that can test it and a known key A of sector 0)</source>
         <translation>nicht geprüft (braucht einen Reader-Chip, der das prüfen kann, und einen bekannten Schlüssel A von Sektor 0)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="323"/>
+        <location filename="../src/core/taganalysis.cpp" line="360"/>
         <source>Analysis of the memory is implemented for MIFARE Classic and NTAG213/215/216.</source>
         <translation>Die Analyse des Speichers ist für MIFARE Classic und NTAG213/215/216 umgesetzt.</translation>
     </message>
@@ -4869,224 +5080,250 @@ Bleibt:
 <context>
     <name>tagid</name>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="80"/>
+        <location filename="../src/core/tagidentity.cpp" line="87"/>
         <source>%1 compatible (vendor %2)</source>
         <extracomment>%1 = NTAG model, %2 = vendor byte of GET_VERSION</extracomment>
         <translation>%1-kompatibel (Hersteller %2)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="86"/>
+        <location filename="../src/core/tagidentity.cpp" line="93"/>
         <source>NTAG (unknown size)</source>
         <translation>NTAG (unbekannte Größe)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="87"/>
+        <location filename="../src/core/tagidentity.cpp" line="94"/>
         <source> (7-byte UID)</source>
         <translation> (7-Byte-UID)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="99"/>
+        <location filename="../src/core/tagidentity.cpp" line="106"/>
         <source>MIFARE Ultralight, Ultralight C or NTAG203 (no GET_VERSION)</source>
         <translation>MIFARE Ultralight, Ultralight C oder NTAG203 (kein GET_VERSION)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="100"/>
+        <location filename="../src/core/tagidentity.cpp" line="107"/>
         <source>Unknown tag (SAK %1)</source>
         <translation>Unbekannter Tag (SAK %1)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="129"/>
+        <location filename="../src/core/tagidentity.cpp" line="139"/>
+        <source>%1, UID %2, DSFID %3</source>
+        <extracomment>%1 = chip, %2 = UID, %3 = DSFID</extracomment>
+        <translation>%1, UID %2, DSFID %3</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagidentity.cpp" line="142"/>
+        <source>, AFI %1</source>
+        <translation>, AFI %1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagidentity.cpp" line="144"/>
+        <source>, %1 blocks of %2 bytes</source>
+        <translation>, %1 Blöcke mit je %2 Bytes</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagidentity.cpp" line="150"/>
         <source>%1, UID %2, ATQA %3, SAK %4</source>
         <extracomment>%1 = chip, %2 = UID, %3 = ATQA, %4 = SAK</extracomment>
         <translation>%1, UID %2, ATQA %3, SAK %4</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="132"/>
+        <location filename="../src/core/tagidentity.cpp" line="153"/>
         <source>, ATS %1</source>
         <translation>, ATS %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="139"/>
+        <location filename="../src/core/tagidentity.cpp" line="162"/>
         <source>Magic card features not checked (the reader cannot probe).</source>
         <translation>Magic-Eigenschaften nicht geprüft (der Reader kann nicht prüfen).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="141"/>
+        <location filename="../src/core/tagidentity.cpp" line="164"/>
         <source>No magic card features found.</source>
         <translation>Keine Magic-Eigenschaften gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="145"/>
+        <location filename="../src/core/tagidentity.cpp" line="168"/>
         <source>Gen 1a: UID changeable through the backdoor commands 40/43.</source>
         <translation>Gen 1a: UID über die Hintertür-Befehle 40/43 änderbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="147"/>
+        <location filename="../src/core/tagidentity.cpp" line="170"/>
         <source>Gen 1b: backdoor command 40 without 43.</source>
         <translation>Gen 1b: Hintertür-Befehl 40 ohne 43.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="149"/>
+        <location filename="../src/core/tagidentity.cpp" line="172"/>
         <source>USCUID/UFUID: configuration readable through the backdoor (sealable).</source>
         <translation>USCUID/UFUID: Konfiguration über die Hintertür lesbar (versiegelbar).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="151"/>
+        <location filename="../src/core/tagidentity.cpp" line="174"/>
         <source>GDM: magic authentication (command 80).</source>
         <translation>GDM: Magic-Authentifizierung (Befehl 80).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="153"/>
+        <location filename="../src/core/tagidentity.cpp" line="176"/>
         <source>Gen 2 (CUID): block 0 writable with normal write commands.</source>
         <translation>Gen 2 (CUID): Block 0 mit normalen Schreibbefehlen beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="155"/>
+        <location filename="../src/core/tagidentity.cpp" line="178"/>
         <source>FUID: UID can be written once and is not written yet (AA55C396).</source>
         <translation>FUID: UID einmal beschreibbar und noch nicht beschrieben (AA55C396).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="157"/>
+        <location filename="../src/core/tagidentity.cpp" line="180"/>
         <source>Gen 3: block 0 readable without authentication (APDU commands).</source>
         <translation>Gen 3: Block 0 ohne Authentifizierung lesbar (APDU-Befehle).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="159"/>
+        <location filename="../src/core/tagidentity.cpp" line="182"/>
         <source>Gen 4 GTU (Ultimate): CF commands with the default password.</source>
         <translation>Gen 4 GTU (Ultimate): CF-Befehle mit dem Standardpasswort.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="161"/>
+        <location filename="../src/core/tagidentity.cpp" line="184"/>
         <source>Magic NTAG21x: hidden configuration pages (F0h).</source>
         <translation>Magic-NTAG21x: versteckte Konfigurationsseiten (F0h).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="163"/>
+        <location filename="../src/core/tagidentity.cpp" line="186"/>
         <source>%1 (unknown feature).</source>
         <translation>%1 (unbekannte Eigenschaft).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="178"/>
+        <location filename="../src/core/tagidentity.cpp" line="201"/>
         <source>Bambu Lab: read original</source>
         <translation>Bambu Lab: Original lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="180"/>
+        <location filename="../src/core/tagidentity.cpp" line="203"/>
         <source>Bambu Lab: clone target</source>
         <translation>Bambu Lab: Klon-Ziel</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="193"/>
+        <location filename="../src/core/tagidentity.cpp" line="216"/>
         <source>A Bambu Lab clone needs a MIFARE Classic 1K card.</source>
         <translation>Ein Bambu-Lab-Klon braucht eine MIFARE-Classic-1K-Karte.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="195"/>
+        <location filename="../src/core/tagidentity.cpp" line="218"/>
         <source>A Bambu Lab clone needs a card with a 4-byte UID.</source>
         <translation>Ein Bambu-Lab-Klon braucht eine Karte mit 4-Byte-UID.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="207"/>
+        <location filename="../src/core/tagidentity.cpp" line="230"/>
         <source>Gen 1 cards answer the backdoor command 0x40, and the AMS rejects such cards (Bambu Research Group RFID Tag Guide).</source>
         <translation>Gen-1-Karten antworten auf den Hintertür-Befehl 0x40, und das AMS lehnt solche Karten ab (Bambu Research Group RFID Tag Guide).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="211"/>
+        <location filename="../src/core/tagidentity.cpp" line="234"/>
         <source>Writing Gen 3 cards (APDU commands) is not implemented.</source>
         <translation>Schreiben von Gen-3-Karten (APDU-Befehle) ist nicht umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="213"/>
+        <location filename="../src/core/tagidentity.cpp" line="236"/>
         <source>Writing GDM cards through the magic authentication is not implemented.</source>
         <translation>Schreiben von GDM-Karten über die Magic-Authentifizierung ist nicht umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="214"/>
+        <location filename="../src/core/tagidentity.cpp" line="237"/>
         <source>No writable magic card found: the UID of this card cannot be changed. (Gen 2 cards are only detected while sector 0 has the transport key FFFFFFFFFFFF.)</source>
         <translation>Keine beschreibbare Magic-Karte gefunden: Die UID dieser Karte lässt sich nicht ändern. (Gen-2-Karten werden nur erkannt, solange Sektor 0 den Transportschlüssel FFFFFFFFFFFF hat.)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="224"/>
+        <location filename="../src/core/tagidentity.cpp" line="247"/>
         <source>links the UID only, nothing is written onto the tag</source>
         <translation>verknüpft nur die UID, auf den Tag wird nichts geschrieben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="230"/>
+        <location filename="../src/core/tagidentity.cpp" line="253"/>
         <source>NDEF on NTAG213, only if the data fits (144 bytes)</source>
         <translation>NDEF auf NTAG213, nur wenn die Daten passen (144 Bytes)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="231"/>
+        <location filename="../src/core/tagidentity.cpp" line="254"/>
         <source>NDEF on %1</source>
         <translation>NDEF auf %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="233"/>
+        <location filename="../src/core/tagidentity.cpp" line="256"/>
         <source>; magic NTAG: whether it behaves like a genuine NTAG is not tested</source>
         <translation>; Magic-NTAG: ob er sich wie ein echter NTAG verhält, ist nicht getestet</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="236"/>
+        <location filename="../src/core/tagidentity.cpp" line="259"/>
         <source>NDEF on MIFARE Classic (NXP AN1304); of the known readers only OpenSpool&apos;s ESPHome firmware reads it</source>
         <translation>NDEF auf MIFARE Classic (NXP AN1304); von den bekannten Readern liest das nur die ESPHome-Firmware von OpenSpool</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="239"/>
+        <location filename="../src/core/tagidentity.cpp" line="262"/>
         <source>; with a 7-byte UID only if built with ESPHome 2026.10.0 or newer</source>
         <translation>; mit 7-Byte-UID nur, wenn mit ESPHome 2026.10.0 oder neuer gebaut</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="241"/>
+        <location filename="../src/core/tagidentity.cpp" line="264"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="243"/>
+        <location filename="../src/core/tagidentity.cpp" line="266"/>
+        <source>needs an NTAG21x or a MIFARE Classic 1K/4K tag</source>
+        <translation>braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagidentity.cpp" line="268"/>
         <source>other NFC Forum Type 2 tags are planned (ROADMAP)</source>
         <translation>andere NFC-Forum-Type-2-Tags sind geplant (ROADMAP)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="245"/>
+        <location filename="../src/core/tagidentity.cpp" line="270"/>
         <source>unknown chip</source>
         <translation>unbekannter Chip</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="250"/>
+        <location filename="../src/core/tagidentity.cpp" line="276"/>
+        <source>the tag fits; reading and writing this format is planned (ROADMAP)</source>
+        <translation>der Tag passt; Lesen und Schreiben dieses Formats ist geplant (ROADMAP)</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagidentity.cpp" line="277"/>
         <source>needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2</source>
         <translation>braucht einen ISO-15693-Tag (NFC-V) wie ICODE SLIX2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="253"/>
+        <location filename="../src/core/tagidentity.cpp" line="280"/>
         <source>only genuine Bambu Lab tags (keys derived from the UID)</source>
         <translation>nur echte Bambu-Lab-Tags (Schlüssel aus der UID abgeleitet)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="255"/>
+        <location filename="../src/core/tagidentity.cpp" line="282"/>
         <source>Bambu Lab tags are MIFARE Classic 1K</source>
         <translation>Bambu-Lab-Tags sind MIFARE Classic 1K</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="264"/>
+        <location filename="../src/core/tagidentity.cpp" line="291"/>
         <source>not checked; writing fails safely if the UID cannot be changed</source>
         <translation>nicht geprüft; das Schreiben scheitert gefahrlos, wenn sich die UID nicht ändern lässt</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="268"/>
+        <location filename="../src/core/tagidentity.cpp" line="295"/>
         <source>Gen 2 (CUID): the AMS may overwrite block 0 and make the card unusable (RFID Tag Guide issue #41)</source>
         <translation>Gen 2 (CUID): Das AMS kann Block 0 überschreiben und die Karte unbrauchbar machen (RFID Tag Guide, Issue #41)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="272"/>
+        <location filename="../src/core/tagidentity.cpp" line="299"/>
         <source>FUID: the UID can be written only once</source>
         <translation>FUID: Die UID lässt sich nur einmal schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="276"/>
+        <location filename="../src/core/tagidentity.cpp" line="303"/>
         <source>UFUID/USCUID: written through the backdoor, then sealed for good</source>
         <translation>UFUID/USCUID: über die Hintertür geschrieben, dann dauerhaft versiegelt</translation>
     </message>
     <message>
-        <location filename="../src/core/tagidentity.cpp" line="280"/>
+        <location filename="../src/core/tagidentity.cpp" line="307"/>
         <source>Gen 4 GTU: written through the backdoor with the default password</source>
         <translation>Gen 4 GTU: über die Hintertür mit dem Standardpasswort geschrieben</translation>
     </message>
@@ -5137,91 +5374,96 @@ Bleibt:
 <context>
     <name>tagreport</name>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="122"/>
+        <location filename="../src/core/tagreport.cpp" line="168"/>
         <source>Modes:</source>
         <translation>Betriebsarten:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="125"/>
+        <location filename="../src/core/tagreport.cpp" line="171"/>
         <source>  %1: %2 (%3)</source>
         <extracomment>%1 = mode, %2 = possible or not, %3 = note</extracomment>
         <translation>  %1: %2 (%3)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="127"/>
+        <location filename="../src/core/tagreport.cpp" line="173"/>
         <source>possible</source>
         <translation>möglich</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="127"/>
+        <location filename="../src/core/tagreport.cpp" line="173"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="166"/>
+        <location filename="../src/core/tagreport.cpp" line="226"/>
         <source>Scan of tag UID %1, type %2:</source>
         <translation>Scan von Tag UID %1, Typ %2:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="172"/>
+        <location filename="../src/core/tagreport.cpp" line="232"/>
         <source>  Sector %1: key %2 (%3), read: %4, write: %5</source>
         <translation>  Sektor %1: Schlüssel %2 (%3), Lesen: %4, Schreiben: %5</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="176"/>
-        <location filename="../src/core/tagreport.cpp" line="177"/>
+        <location filename="../src/core/tagreport.cpp" line="236"/>
+        <location filename="../src/core/tagreport.cpp" line="237"/>
         <source>yes</source>
         <translation>ja</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="176"/>
-        <location filename="../src/core/tagreport.cpp" line="177"/>
+        <location filename="../src/core/tagreport.cpp" line="236"/>
+        <location filename="../src/core/tagreport.cpp" line="237"/>
         <source>NO</source>
         <translation>NEIN</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="179"/>
+        <location filename="../src/core/tagreport.cpp" line="239"/>
         <source>%1 of %2 sectors writable.</source>
         <translation>%1 von %2 Sektoren beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="214"/>
+        <location filename="../src/core/tagreport.cpp" line="274"/>
         <source>  Capability container: %1</source>
         <translation>  Capability Container: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="215"/>
+        <location filename="../src/core/tagreport.cpp" line="275"/>
         <source>  Lock bytes (static, dynamic): %1</source>
         <translation>  Sperrbytes (statisch, dynamisch): %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="217"/>
+        <location filename="../src/core/tagreport.cpp" line="277"/>
         <source>  AUTH0 %1, ACCESS %2 (PROT %3, CFGLCK %4, AUTHLIM %5)</source>
         <extracomment>ACCESS byte bits of the NTAG configuration (datasheet table 10)</extracomment>
         <translation>  AUTH0 %1, ACCESS %2 (PROT %3, CFGLCK %4, AUTHLIM %5)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="228"/>
-        <source>  No NDEF message.</source>
-        <translation>  Keine NDEF-Nachricht.</translation>
+        <location filename="../src/core/tagreport.cpp" line="314"/>
+        <source>  The memory could not be read.</source>
+        <translation>  Der Speicher konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="230"/>
-        <source>  NDEF message (%1 bytes) is empty or damaged.</source>
-        <translation>  NDEF-Nachricht (%1 Bytes) ist leer oder beschädigt.</translation>
+        <location filename="../src/core/tagreport.cpp" line="320"/>
+        <source>not readable</source>
+        <translation>nicht lesbar</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="232"/>
-        <source>  NDEF record: TNF %1, type &quot;%2&quot;, %3 bytes</source>
-        <translation>  NDEF-Record: TNF %1, Typ „%2“, %3 Bytes</translation>
+        <location filename="../src/core/tagreport.cpp" line="323"/>
+        <source>(locked)</source>
+        <translation>(gesperrt)</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="373"/>
+        <location filename="../src/core/tagreport.cpp" line="325"/>
+        <source>(counter)</source>
+        <translation>(Zähler)</translation>
+    </message>
+    <message>
+        <location filename="../src/core/tagreport.cpp" line="456"/>
         <source>Bambu keys (key A) for UID %1:</source>
         <translation>Bambu-Schlüssel (Schlüssel A) für UID %1:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreport.cpp" line="375"/>
+        <location filename="../src/core/tagreport.cpp" line="458"/>
         <source>  Sector %1: %2</source>
         <translation>  Sektor %1: %2</translation>
     </message>
@@ -5367,56 +5609,72 @@ Bleibt:
         <translation>UID, Sperrbits und die Originalitätssignatur bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="229"/>
+        <location filename="../src/core/tagreset.cpp" line="232"/>
         <source>The reader cannot check for magic cards; OmniSpool repairs block 0 only after that check.</source>
         <translation>Der Reader kann Magic-Karten nicht prüfen; OmniSpool repariert Block 0 nur nach dieser Prüfung.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="234"/>
+        <location filename="../src/core/tagreset.cpp" line="228"/>
+        <location filename="../src/core/tagreset.cpp" line="237"/>
         <source>Resetting is implemented for MIFARE Classic and NTAG213/215/216.</source>
         <translation>Zurücksetzen ist für MIFARE Classic und NTAG213/215/216 umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="237"/>
+        <location filename="../src/core/tagreset.cpp" line="240"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="256"/>
+        <location filename="../src/core/tagreset.cpp" line="259"/>
         <source>Analysis: no tag identified.</source>
         <translation>Analyse: kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="261"/>
+        <location filename="../src/core/tagreset.cpp" line="264"/>
         <source>Analysis: tag %1 (%2), content %3.</source>
         <extracomment>%1 = UID, %2 = chip, %3 = content</extracomment>
         <translation>Analyse: Tag %1 (%2), Inhalt %3.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="264"/>
+        <location filename="../src/core/tagreset.cpp" line="267"/>
         <source>Reset possible.</source>
         <translation>Zurücksetzen möglich.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="265"/>
+        <location filename="../src/core/tagreset.cpp" line="268"/>
         <source>Reset not possible: %1</source>
         <translation>Zurücksetzen nicht möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="271"/>
-        <location filename="../src/core/tagreset.cpp" line="272"/>
+        <location filename="../src/core/tagreset.cpp" line="274"/>
+        <location filename="../src/core/tagreset.cpp" line="275"/>
         <source>Reset:</source>
         <translation>Zurücksetzen:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="271"/>
+        <location filename="../src/core/tagreset.cpp" line="274"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="272"/>
+        <location filename="../src/core/tagreset.cpp" line="275"/>
         <source>possible</source>
         <translation>möglich</translation>
+    </message>
+</context>
+<context>
+    <name>type5</name>
+    <message>
+        <location filename="../src/core/type5.cpp" line="191"/>
+        <source>NFC-V tag (%1)</source>
+        <extracomment>%1 = manufacturer</extracomment>
+        <translation>NFC-V-Tag (%1)</translation>
+    </message>
+    <message>
+        <location filename="../src/core/type5.cpp" line="193"/>
+        <source>NFC-V tag (manufacturer %1)</source>
+        <extracomment>%1 = manufacturer code of the UID, hex</extracomment>
+        <translation>NFC-V-Tag (Hersteller %1)</translation>
     </message>
 </context>
 <context>
@@ -5433,7 +5691,8 @@ Bleibt:
     </message>
     <message>
         <location filename="../src/core/writecheck.cpp" line="63"/>
-        <location filename="../src/core/writecheck.cpp" line="203"/>
+        <location filename="../src/core/writecheck.cpp" line="204"/>
+        <location filename="../src/core/writecheck.cpp" line="213"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
@@ -5449,7 +5708,7 @@ Bleibt:
     </message>
     <message>
         <location filename="../src/core/writecheck.cpp" line="73"/>
-        <location filename="../src/core/writecheck.cpp" line="144"/>
+        <location filename="../src/core/writecheck.cpp" line="145"/>
         <source>The tag holds Bambu Lab data.</source>
         <translation>Der Tag enthält Bambu-Lab-Daten.</translation>
     </message>
@@ -5470,7 +5729,7 @@ Bleibt:
     </message>
     <message>
         <location filename="../src/core/writecheck.cpp" line="103"/>
-        <location filename="../src/core/writecheck.cpp" line="134"/>
+        <location filename="../src/core/writecheck.cpp" line="135"/>
         <source>The NTAG memory could not be read, not even with the stored passwords.</source>
         <translation>Der NTAG-Speicher ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
     </message>
@@ -5480,35 +5739,82 @@ Bleibt:
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK); der Schutz dieses Tags lässt sich nicht ändern.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="127"/>
+        <location filename="../src/core/writecheck.cpp" line="128"/>
         <source>The tag has no password protection.</source>
         <translation>Der Tag hat keinen Passwortschutz.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="138"/>
+        <location filename="../src/core/writecheck.cpp" line="139"/>
         <source>The configuration is locked for good (CFGLCK).</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK).</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="157"/>
+        <location filename="../src/core/writecheck.cpp" line="158"/>
         <source>The tag is locked for good.</source>
         <translation>Der Tag ist dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="186"/>
+        <location filename="../src/core/writecheck.cpp" line="187"/>
         <source>Sector %1 is not in the blank state (blank: keys FFFFFFFFFFFF, access bits FF0780); a full clone needs a blank card.</source>
         <extracomment>%1 = sector list</extracomment>
         <translation>Sektor %1 ist nicht im Leerzustand (leer: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780); ein vollständiger Klon braucht eine leere Karte.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="189"/>
+        <location filename="../src/core/writecheck.cpp" line="190"/>
         <source>Sectors %1 are not in the blank state (blank: keys FFFFFFFFFFFF, access bits FF0780); a full clone needs a blank card.</source>
         <translation>Sektoren %1 sind nicht im Leerzustand (leer: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780); ein vollständiger Klon braucht eine leere Karte.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="205"/>
+        <location filename="../src/core/writecheck.cpp" line="206"/>
         <source>The sector scan needs a MIFARE Classic tag.</source>
         <translation>Der Sektor-Scan braucht einen MIFARE-Classic-Tag.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="215"/>
+        <source>This needs an NFC-V tag (ISO 15693).</source>
+        <translation>Das braucht einen NFC-V-Tag (ISO 15693).</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="218"/>
+        <source>The memory of the tag could not be read.</source>
+        <translation>Der Speicher des Tags konnte nicht gelesen werden.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="221"/>
+        <source>The tag has no block %1 (last block: %2).</source>
+        <extracomment>%1 = block, %2 = last block of the tag</extracomment>
+        <translation>Der Tag hat keinen Block %1 (letzter Block: %2).</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="226"/>
+        <source>Only blocks 0 to 255 can be written.</source>
+        <translation>Nur die Blöcke 0 bis 255 lassen sich schreiben.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="229"/>
+        <source>A block of this tag has %2 bytes, not %1.</source>
+        <extracomment>%1 = bytes given, %2 = bytes of a block</extracomment>
+        <translation>Ein Block dieses Tags hat %2 Bytes, nicht %1.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="233"/>
+        <source>Block 79 of an ICODE SLIX2 holds a counter, not data.</source>
+        <translation>Block 79 eines ICODE SLIX2 enthält einen Zähler, keine Daten.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="236"/>
+        <source>Block %1 is locked.</source>
+        <translation>Block %1 ist gesperrt.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="238"/>
+        <source>Block %1 is not readable (password protection); the result could not be checked.</source>
+        <translation>Block %1 ist nicht lesbar (Passwortschutz); das Ergebnis ließe sich nicht prüfen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/writecheck.cpp" line="241"/>
+        <source>The tag does not tell whether block %1 is locked.</source>
+        <translation>Der Tag verrät nicht, ob Block %1 gesperrt ist.</translation>
     </message>
 </context>
 </TS>

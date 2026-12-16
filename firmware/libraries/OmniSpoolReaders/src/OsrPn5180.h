@@ -25,6 +25,10 @@ public:
                        uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) override;
   bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
   void mfcStop() override;
+  bool i15() const override { return true; }
+  bool i15Field() override;
+  OsrStatus i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
+                     uint16_t timeoutMs) override;
 
 private:
   bool send(const uint8_t *frame, uint8_t len, uint16_t ms);
@@ -32,9 +36,9 @@ private:
   bool waitIdle(uint16_t ms);
   bool reg(uint8_t op, uint8_t addr, uint32_t value);
   bool readReg(uint8_t addr, uint32_t *value);
-  bool configure();
+  bool configure(uint8_t txConf, uint8_t rxConf);
   OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
-                 uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);
+                 uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
   bool selectLevel(uint8_t level, uint8_t buf[9]);
 
   OsrFrameBus *bus_;

@@ -14,6 +14,20 @@ void osrCrcA(const uint8_t *data, size_t len, uint8_t out[2]) {
   out[1] = (uint8_t)(crc >> 8);
 }
 
+#if !defined(__AVR__)
+// DS13519 7.4.4: CRC over flags, command, data
+void osrCrc15(const uint8_t *data, size_t len, uint8_t out[2]) {
+  uint16_t crc = 0xFFFF;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (uint8_t b = 0; b < 8; b++) crc = (crc & 1) ? (crc >> 1) ^ 0x8408 : crc >> 1;
+  }
+  crc = (uint16_t)~crc;
+  out[0] = (uint8_t)crc;
+  out[1] = (uint8_t)(crc >> 8);
+}
+#endif
+
 bool OsrReader::read16(uint8_t addr, uint8_t out[16]) {
   const uint8_t cmd[2] = { 0x30, addr };
   uint8_t rx[18], n = sizeof(rx), bits = 0;

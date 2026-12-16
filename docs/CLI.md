@@ -4,8 +4,8 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 10, the first one meant for a
-release. What was tested how: [ROADMAP](../ROADMAP.md).
+This document describes interface level 11. What was tested how:
+[ROADMAP](../ROADMAP.md).
 
 ## Contents
 
@@ -30,8 +30,8 @@ omnispool-cli --json passwords export backup.json --passphrase-stdin
 Results go to stdout, log lines (progress, reader errors) to stderr. The
 text output is for people and may change; scripts use `--json`.
 
-Groups: `tag` works with every tag, `classic` and `type2` with one tag
-family (the value of `family` in the results), `openspool` and `bambu` with
+Groups: `tag` works with every tag, `classic`, `type2` and `type5` with one
+tag family (the value of `family` in the results), `openspool` and `bambu` with
 one format.
 
 ## Options
@@ -63,6 +63,8 @@ work:
 | `--no-save` | `bambu read` | Do not save the dump |
 | `--dump <uid>` | `bambu clone` | This dump |
 | `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app |
+| `--block <n>` | `type5 write` | The block |
+| `--hex <bytes>` | `type5 write` | Its new content, exactly one block; spaces, colons and dashes are fine |
 | `--server <url>`, `--user <name>` | `spoolman` commands | Spoolman server and user (HTTP basic authentication); default: as saved by the app |
 | `--spoolman-password-stdin` | `spoolman` commands | Read the Spoolman password from stdin, for this call; otherwise the one the app saved in the keychain |
 | `--spool <id>` | `spoolman link`, `spoolman unlink` | The spool |
@@ -89,6 +91,8 @@ shell history would see them.
 | `tag reset` | yes | `tag`, `steps`, `keeps` |
 | `classic scan` | yes | `tag`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `sectors_writable`. **Writes** the first block of each sector back unchanged to test writing; checked before like every write |
 | `type2 details` | yes | `tag` and the keys of `type2` (see below) |
+| `type5 details` | yes | `tag` and the keys of `type5` (see below) |
+| `type5 write` | yes | `tag`, `block`, `before` (its old content), `data`. Writes one block with WRITE SINGLE BLOCK and reads it back; needs `--block` and `--hex`. Refuses locked blocks, blocks whose lock status the tag does not tell, unreadable ones, blocks above 255 and block 79 of an ICODE SLIX2 (a counter) |
 | `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, `color_name`, `material`, `weight` (g), `diameter` (mm), `note` |
 | `openspool write` | yes | `tag`, `protection`, `warnings` |
 | `openspool unprotect` | yes | `tag` |
@@ -123,6 +127,11 @@ if it differs). If the reader cannot be reached again, the firmware is
 written all the same: `verified` is `false` and `reader_firmware` `null`.
 For an own file `verified` is `null`.
 
+NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
+PN5180). With one, every command that reads a tag looks for ISO 14443-A and
+ISO 15693 tags in turns; without one the `type5` commands end with
+`not_supported`.
+
 Readers with firmware before 32 only work with `reader info`,
 `firmware check` and `firmware flash`; every other command ends with
 `firmware_too_old`.
@@ -130,8 +139,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":10,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":10,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":11,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":11,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -151,11 +160,15 @@ The object `tag` is the same in every result:
 ```
 
 - `rf`: air interface as in [PROTOCOL.md](../firmware/PROTOCOL.md#identification-and-capabilities).
-  What belongs to it is in its own object, here `iso14443a`.
-- `family`: `classic` (MIFARE Classic), `type2` (NTAG, MIFARE Ultralight) or
-  `null`. It names the command group and the details in `tag analyse`.
+  What belongs to it is in its own object: `iso14443a` for `14a`,
+  `iso15693` for `15693`: `dsfid`, `afi`, `ic_reference`, `manufacturer`,
+  `block_count`, `block_size`.
+- `family`: `classic` (MIFARE Classic), `type2` (NTAG, MIFARE Ultralight),
+  `type5` (NFC-V) or `null`. It names the command group and the details in
+  `tag analyse`.
 - `type`: `MIFARE_MINI`, `MIFARE_1K`, `MIFARE_4K`, `NTAG213`, `NTAG215`,
-  `NTAG216`, `ULTRALIGHT_NTAG` (another Type 2 tag) or `UNKNOWN`.
+  `NTAG216`, `ULTRALIGHT_NTAG` (another Type 2 tag), `ISO15693` (NFC-V) or
+  `UNKNOWN`.
 - `magic`: features from [select](../firmware/PROTOCOL.md#select); with
   `magic_checked` `false` the reader did not look for them.
 
@@ -173,8 +186,12 @@ Details of `tag analyse`, only for the family of the tag:
   `ndef`: `found`, `valid`, `size`, `records` (`tnf`, `type`, `size`); `data`
   (user memory from page 4).
   `null` if the memory could not be read.
+- `type5`: `block_size`, `blocks` (content of each block, `null`: not
+  readable), `locked` (numbers of the locked blocks, `null`: the tag does not
+  tell), `ndef` as above. `null` if the memory could not be read.
 
-`content`: `unknown`, `empty`, `openspool`, `ndef`, `bambu`, `partial`.
+`content`: `unknown`, `empty`, `openspool`, `ndef`, `bambu`, `partial`,
+`openprinttag` (recognized only).
 `type_mismatch` (`sak`, `atqa`): a magic MIFARE Classic tag whose block 0
 claims another type.
 
@@ -226,6 +243,7 @@ the message names the missing `--confirm`).
 | `firmware-flash` | `firmware flash` | replacing the firmware on the controller | |
 | `password-remove` | `passwords remove` | deleting a saved password | |
 | `reader-send` | `reader send` | sending a command that skips every check | always |
+| `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
 
 `capabilities` lists them in `questions` and `confirm_required`.
 

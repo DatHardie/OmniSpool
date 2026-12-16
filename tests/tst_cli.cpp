@@ -7,6 +7,7 @@
 #include "core/secretbackend.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
+#include "fakereaderv.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 
@@ -213,6 +214,16 @@ private slots:
     void ntagDetailsSplitRead();
     void ntagDetailsErrors();
     void tagAnalyse();
+    void type5TagInfo();
+    void type5Details();
+    void type5DetailsErrors();
+    void type5Write();
+    void type5WriteArguments_data();
+    void type5WriteArguments();
+    void type5WriteRefused_data();
+    void type5WriteRefused();
+    void type5OtherCommands_data();
+    void type5OtherCommands();
     void openSpoolReadClassic();
     void openSpoolReadNtag();
     void openSpoolReadErrors();
@@ -269,7 +280,11 @@ private:
     static void verifyKeys(const QJsonObject &o, QStringList keys);
     static void verifyTag(const QJsonValue &value, const QString &uid, const QString &family,
                           const QString &type);
+    static void verifyTagV(const QJsonValue &value, const QString &uid);
     static void verifyError(const Run &r, int exit, const QString &code);
+    // PN5180 with these NFC-V tags
+    FakeReaderV *useNfcV(std::vector<std::shared_ptr<fake::TagV>> tags);
+    std::unique_ptr<FakeReaderV> m_nfcV;
     static FakeClassic openSpoolCard();
     static FakeClassic bambuCard();
     // Dump file of the Bambu card for the store
@@ -350,6 +365,29 @@ void TestCli::verifyTag(const QJsonValue &value, const QString &uid, const QStri
     QCOMPARE(tag.value(u"family"_s).toString(), family);
     QCOMPARE(tag.value(u"type"_s).toString(), type);
     QVERIFY(tag.value(u"iso14443a"_s).toObject().value(u"ats"_s).isNull());
+}
+
+void TestCli::verifyTagV(const QJsonValue &value, const QString &uid)
+{
+    const QJsonObject tag = value.toObject();
+    verifyKeys(tag, {u"uid"_s, u"rf"_s, u"family"_s, u"type"_s, u"chip"_s, u"magic"_s,
+                     u"magic_checked"_s, u"iso15693"_s});
+    verifyKeys(tag.value(u"iso15693"_s).toObject(), {u"dsfid"_s, u"afi"_s, u"ic_reference"_s,
+                                                     u"manufacturer"_s, u"block_count"_s, u"block_size"_s});
+    QCOMPARE(tag.value(u"uid"_s).toString(), uid);
+    QCOMPARE(tag.value(u"rf"_s).toString(), u"15693"_s);
+    QCOMPARE(tag.value(u"family"_s).toString(), u"type5"_s);
+    QCOMPARE(tag.value(u"type"_s).toString(), u"ISO15693"_s);
+    QCOMPARE(tag.value(u"magic"_s).toArray(), QJsonArray());
+    QCOMPARE(tag.value(u"magic_checked"_s), QJsonValue(false));
+}
+
+FakeReaderV *TestCli::useNfcV(std::vector<std::shared_ptr<fake::TagV>> tags)
+{
+    m_nfcV = std::make_unique<FakeReaderV>(std::move(tags));
+    m_reader->identity = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    m_reader->tag = [this](const QJsonObject &cmd) { return m_nfcV->handle(cmd); };
+    return m_nfcV.get();
 }
 
 void TestCli::verifyError(const Run &r, int exit, const QString &code)
@@ -445,6 +483,8 @@ void TestCli::capabilities()
         {u"tag reset"_s, tag},
         {u"classic scan"_s, tag},
         {u"type2 details"_s, tag},
+        {u"type5 details"_s, tag},
+        {u"type5 write"_s, tag + QStringList{u"block"_s, u"hex"_s}},
         {u"openspool read"_s, tag},
         {u"openspool write"_s,
          tag + QStringList{u"data"_s, u"type"_s, u"brand"_s, u"color-hex"_s, u"min-temp"_s,
@@ -480,7 +520,7 @@ void TestCli::capabilities()
              (QStringList{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset"_s, u"reset-unrecoverable"_s, u"plain-http"_s,
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
-                          u"password-remove"_s, u"reader-send"_s}));
+                          u"password-remove"_s, u"reader-send"_s, u"block-write"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s}));
@@ -1266,6 +1306,256 @@ void TestCli::tagAnalyse()
                                    .toArray().at(5).toObject();
     for (const QString &key : {u"key_a"_s, u"key_b"_s, u"access_bits"_s})
         QVERIFY2(closed.value(key).isNull(), qPrintable(key));
+}
+
+void TestCli::type5TagInfo()
+{
+    auto tag = fake::slix2();
+    tag->dsfid = 0xA5;
+    useNfcV({tag});
+    Run r = run({u"--json"_s, u"tag"_s, u"info"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"command"_s).toString(), u"tag info"_s);
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"modes"_s});
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    QCOMPARE(res.value(u"tag"_s).toObject().value(u"chip"_s).toString(), u"ICODE SLIX2"_s);
+    QCOMPARE(res.value(u"tag"_s).toObject().value(u"iso15693"_s).toObject(),
+             (QJsonObject{{u"dsfid"_s, u"A5"_s}, {u"afi"_s, u"00"_s}, {u"ic_reference"_s, u"01"_s},
+                          {u"manufacturer"_s, u"NXP"_s}, {u"block_count"_s, 80},
+                          {u"block_size"_s, 4}}));
+    QHash<QString, bool> possible;
+    for (const QJsonValue &m : res.value(u"modes"_s).toArray())
+        possible.insert(m[u"mode"_s].toString(), m[u"possible"_s].toBool());
+    QCOMPARE(possible, (QHash<QString, bool>{{u"spoolman_link"_s, true}, {u"openspool_write"_s, false},
+                                             {u"openprinttag_write"_s, false}, {u"bambu_read"_s, false},
+                                             {u"bambu_clone"_s, false}}));
+    r = run({u"tag"_s, u"info"_s});
+    QVERIFY(r.out.startsWith(u"ICODE SLIX2, UID E0040108662F6FBC, DSFID A5, AFI 00, 80 blocks of 4 bytes\n"_s));
+    QVERIFY(!r.out.contains(u"Magic"_s));
+    // Not reported: null
+    tag->hasSystemInfo = false;
+    res = run({u"--json"_s, u"tag"_s, u"info"_s}).json.value(u"result"_s).toObject();
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    const QJsonObject iso = res.value(u"tag"_s).toObject().value(u"iso15693"_s).toObject();
+    for (const char *key : {"afi", "ic_reference", "block_count", "block_size"})
+        QVERIFY2(iso.value(QLatin1StringView(key)).isNull(), key);
+    QCOMPARE(tag->writes + tag->others, 0);
+}
+
+void TestCli::type5Details()
+{
+    auto tag = fake::slix2();
+    tag->locked = {1};
+    tag->readProtected = {60};
+    const QByteArray data = QByteArray::fromHex("E1402701") + ndef::wrapTlv(ndef::encodeMessage(
+        {{ndef::TnfMimeMedia, "application/vnd.openprinttag", QByteArray(20, char(0xA0))}}));
+    for (int i = 0; i < data.size(); i++)
+        tag->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(data.at(i));
+    useNfcV({tag});
+    Run r = run({u"--json"_s, u"type5"_s, u"details"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject res = r.json.value(u"result"_s).toObject();
+    const QStringList keys{u"block_size"_s, u"blocks"_s, u"locked"_s, u"ndef"_s};
+    verifyKeys(res, keys + QStringList{u"tag"_s});
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    QCOMPARE(res.value(u"block_size"_s).toInt(), 4);
+    QCOMPARE(res.value(u"locked"_s).toArray(), QJsonArray{1});
+    const QJsonArray blocks = res.value(u"blocks"_s).toArray();
+    QCOMPARE(blocks.size(), 80);
+    QCOMPARE(blocks.at(0).toString(), u"E1402701"_s);
+    QVERIFY(blocks.at(60).isNull());
+    QCOMPARE(blocks.at(61).toString(), u"00000000"_s);
+    verifyKeys(res.value(u"ndef"_s).toObject(), {u"found"_s, u"valid"_s, u"size"_s, u"records"_s});
+    QCOMPARE(res.value(u"ndef"_s).toObject().value(u"records"_s).toArray(),
+             (QJsonArray{QJsonObject{{u"tnf"_s, 2}, {u"type"_s, u"application/vnd.openprinttag"_s},
+                                     {u"size"_s, 20}}}));
+    // The same object in the analysis
+    r = run({u"--json"_s, u"tag"_s, u"analyse"_s});
+    const QJsonObject analysis = r.json.value(u"result"_s).toObject();
+    verifyKeys(analysis, {u"tag"_s, u"content"_s, u"content_detail"_s, u"type_mismatch"_s,
+                          u"reset"_s, u"text"_s, u"type5"_s});
+    QJsonObject same = res;
+    same.remove(u"tag"_s);
+    QCOMPARE(analysis.value(u"type5"_s).toObject(), same);
+    QCOMPARE(analysis.value(u"content"_s).toString(), u"openprinttag"_s);
+    QCOMPARE(analysis.value(u"reset"_s).toObject().value(u"possible"_s), QJsonValue(false));
+    r = run({u"type5"_s, u"details"_s});
+    QVERIFY(r.out.contains(u"\n    1: 00 00 00 00 (locked)\n"_s) || r.out.contains(u" (locked)\n"_s));
+    QVERIFY(r.out.contains(u"\n   60: not readable\n"_s));
+    QVERIFY(r.out.contains(u"\n   79: 00 00 00 00 (counter)\n"_s));
+    r = run({u"tag"_s, u"analyse"_s});
+    QVERIFY(r.out.contains(u"80 blocks of 4 bytes"_s));
+    QVERIFY(r.out.contains(u"Locked: 1"_s));
+    QVERIFY(r.out.contains(u"Not readable: 60"_s));
+    // Lock status not known
+    tag->hasOption = false;
+    r = run({u"--json"_s, u"type5"_s, u"details"_s});
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"locked"_s).isNull());
+    QCOMPARE(tag->writes + tag->others, 0);
+}
+
+void TestCli::type5DetailsErrors()
+{
+    // RC522: no ISO 15693
+    for (const QStringList &args : {QStringList{u"type5"_s, u"details"_s},
+                                    QStringList{u"type5"_s, u"write"_s, u"--block"_s, u"5"_s, u"--hex"_s,
+                                                u"CAFE0001"_s}}) {
+        const Run r = run(QStringList{u"--json"_s} + args);
+        verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+        QVERIFY(r.json.value(u"message"_s).toString().contains(u"MFRC522"_s));
+        QVERIFY(!m_reader->commands.contains(u"select"_s));
+    }
+    // No tag, another tag, another kind
+    useNfcV({});
+    const QStringList details{u"--json"_s, u"--wait"_s, u"100"_s, u"type5"_s, u"details"_s};
+    verifyError(run(details), cli::Failed, u"no_tag"_s);
+    QVERIFY(m_reader->commands.contains(u"i15inv"_s));
+    useNfcV({fake::slix2()});
+    verifyError(run(details + QStringList{u"--uid"_s, u"E0040108662F6FBD"_s}), cli::Refused,
+                u"tag_mismatch"_s);
+    QCOMPARE(run(details + QStringList{u"--uid"_s, u"e0:04:01:08:66:2f:6f:bc"_s}).exit, int(cli::Ok));
+    FakeClassic classic(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return classic.handle(cmd); };
+    verifyError(run(details), cli::Failed, u"wrong_tag"_s);
+    verifyError(run({u"--json"_s, u"--wait"_s, u"100"_s, u"type5"_s, u"write"_s, u"--block"_s, u"5"_s,
+                     u"--hex"_s, u"CAFE0001"_s, u"--confirm"_s, u"block-write"_s}),
+                cli::Refused, u"refused"_s);
+    QCOMPARE(classic.memory, FakeClassic(64).memory);
+    // Memory closed
+    auto closed = fake::slix2();
+    closed->hasSystemInfo = false;
+    for (int i = 0; i < 80; i++)
+        closed->readProtected.insert(i);
+    useNfcV({closed});
+    verifyError(run(details), cli::Failed, u"read_failed"_s);
+}
+
+void TestCli::type5Write()
+{
+    auto tag = fake::slix2();
+    tag->blocks[5] = {1, 2, 3, 4};
+    useNfcV({tag});
+    const QStringList write{u"--json"_s, u"type5"_s, u"write"_s, u"--block"_s, u"5"_s, u"--hex"_s,
+                            u"ca:fe 00-01"_s};
+    Run r = run(write);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm block-write"_s));
+    QCOMPARE(tag->writes, 0);
+    r = run(write + QStringList{u"--confirm"_s, u"block-write"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"block"_s, u"before"_s, u"data"_s});
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    QCOMPARE(res.value(u"block"_s).toInt(), 5);
+    QCOMPARE(res.value(u"before"_s).toString(), u"01020304"_s);
+    QCOMPARE(res.value(u"data"_s).toString(), u"CAFE0001"_s);
+    QVERIFY(tag->blocks[5] == (fake::Bytes{0xCA, 0xFE, 0x00, 0x01}));
+    QCOMPARE(tag->writes, 1);
+    QCOMPARE(tag->others, 0);
+    // Only WRITE SINGLE BLOCK may write
+    for (const QJsonObject &cmd : std::as_const(m_reader->sent)) {
+        if (cmd.value(u"cmd"_s).toString() == u"i15xfer"_s) {
+            const QString code = cmd.value(u"data"_s).toString().left(2);
+            QVERIFY2(QStringList({u"20"_s, u"21"_s, u"23"_s, u"2B"_s}).contains(code), qPrintable(code));
+        }
+    }
+    // Taken away while writing
+    tag->removeAt = tag->requests + 11;
+    r = run(write + QStringList{u"--confirm"_s, u"block-write"_s, u"--wait"_s, u"100"_s});
+    QVERIFY(tag->gone);
+    QCOMPARE(r.exit, int(cli::Failed));
+}
+
+void TestCli::type5WriteArguments_data()
+{
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("nothing") << QStringList{} << u"missing_argument"_s;
+    QTest::newRow("no data") << QStringList{u"--block"_s, u"5"_s} << u"missing_argument"_s;
+    QTest::newRow("no block") << QStringList{u"--hex"_s, u"CAFE0001"_s} << u"missing_argument"_s;
+    for (const char *block : {"-1", "x", "", "5.5", "0x05", "99999999999"})
+        QTest::addRow("block \"%s\"", block)
+            << QStringList{u"--block="_s + QString::fromLatin1(block), u"--hex"_s, u"CAFE0001"_s}
+            << u"invalid_argument"_s;
+    for (const char *hex : {"", "CAFE000", "CAFE000G", "0xCAFE0001", "- -"})
+        QTest::addRow("hex \"%s\"", hex)
+            << QStringList{u"--block"_s, u"5"_s, u"--hex="_s + QString::fromLatin1(hex)}
+            << u"invalid_argument"_s;
+}
+
+void TestCli::type5WriteArguments()
+{
+    QFETCH(QStringList, args);
+    QFETCH(QString, code);
+    useNfcV({fake::slix2()});
+    verifyError(run(QStringList{u"--json"_s, u"type5"_s, u"write"_s, u"--confirm"_s, u"block-write"_s} + args),
+                cli::Usage, code);
+    QVERIFY(m_reader->commands.isEmpty());
+}
+
+void TestCli::type5WriteRefused_data()
+{
+    QTest::addColumn<QString>("block");
+    QTest::addColumn<QString>("hex");
+    QTest::newRow("locked") << u"1"_s << u"CAFE0001"_s;
+    QTest::newRow("counter") << u"79"_s << u"CAFE0001"_s;
+    QTest::newRow("behind the end") << u"80"_s << u"CAFE0001"_s;
+    QTest::newRow("too short") << u"5"_s << u"CAFE"_s;
+    QTest::newRow("too long") << u"5"_s << u"CAFE000102"_s;
+}
+
+void TestCli::type5WriteRefused()
+{
+    QFETCH(QString, block);
+    QFETCH(QString, hex);
+    auto tag = fake::slix2();
+    tag->locked = {1};
+    useNfcV({tag});
+    verifyError(run({u"--json"_s, u"type5"_s, u"write"_s, u"--block"_s, block, u"--hex"_s, hex,
+                     u"--confirm"_s, u"block-write"_s}),
+                cli::Refused, u"refused"_s);
+    QCOMPARE(tag->writes + tag->others, 0);
+}
+
+void TestCli::type5OtherCommands_data()
+{
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<int>("exit");
+    QTest::addColumn<QString>("code");
+    const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color-hex"_s,
+                           u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    QTest::newRow("tag reset") << QStringList{u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s}
+                               << int(cli::Refused) << u"not_possible"_s;
+    QTest::newRow("classic scan") << QStringList{u"classic"_s, u"scan"_s} << int(cli::Failed) << u"wrong_tag"_s;
+    QTest::newRow("type2 details") << QStringList{u"type2"_s, u"details"_s} << int(cli::Failed) << u"wrong_tag"_s;
+    QTest::newRow("openspool read") << QStringList{u"openspool"_s, u"read"_s} << int(cli::Failed) << u"wrong_tag"_s;
+    QTest::newRow("openspool write") << QStringList{u"openspool"_s, u"write"_s} + data
+                                     << int(cli::Refused) << u"refused"_s;
+    QTest::newRow("openspool unprotect") << QStringList{u"openspool"_s, u"unprotect"_s}
+                                         << int(cli::Refused) << u"refused"_s;
+    QTest::newRow("bambu read") << QStringList{u"bambu"_s, u"read"_s} << int(cli::Failed) << u"wrong_tag"_s;
+    QTest::newRow("bambu clone") << QStringList{u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s,
+                                                u"--confirm"_s, u"magic-cuid"_s}
+                                 << int(cli::Refused) << u"refused"_s;
+}
+
+// Refused with a reason, nothing written
+void TestCli::type5OtherCommands()
+{
+    QFETCH(QStringList, args);
+    QFETCH(int, exit);
+    QFETCH(QString, code);
+    storeBambuDump(bambuCard());
+    auto tag = fake::slix2();
+    useNfcV({tag});
+    const Run r = run(QStringList{u"--json"_s} + args);
+    verifyError(r, exit, code);
+    QVERIFY(!r.json.value(u"message"_s).toString().isEmpty());
+    QCOMPARE(tag->writes + tag->others, 0);
+    for (const QString &c : std::as_const(m_reader->commands))
+        QVERIFY2(QStringList({u"ping"_s, u"subscribe"_s, u"select"_s, u"i15inv"_s, u"i15xfer"_s}).contains(c),
+                 qPrintable(c));
 }
 
 void TestCli::openSpoolReadClassic()

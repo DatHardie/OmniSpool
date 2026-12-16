@@ -14,6 +14,12 @@ struct OsrTag {
   uint8_t sak;
 };
 
+// ISO/IEC 15693 tag after the inventory
+struct OsrI15Tag {
+  uint8_t uid[8]; // as received, LSB first
+  uint8_t dsfid;
+};
+
 enum OsrStatus : uint8_t { OSR_OK, OSR_TIMEOUT, OSR_ERROR, OSR_COLLISION };
 
 // Frames the raw command can send
@@ -27,6 +33,10 @@ static const uint16_t OSR_FRAME_MS = 25;
 
 // ISO/IEC 14443-3 CRC_A, LSB first
 void osrCrcA(const uint8_t *data, size_t len, uint8_t out[2]);
+#if !defined(__AVR__)
+// ISO/IEC 15693 CRC (ISO/IEC 13239), LSB first
+void osrCrc15(const uint8_t *data, size_t len, uint8_t out[2]);
+#endif
 
 // Register access and time of one bus
 class OsrRegBus {
@@ -69,6 +79,18 @@ public:
   // PN532: through its own MIFARE commands
   OSR_MIFARE_VIRTUAL bool mfcWrite(uint8_t block, const uint8_t data[16]);
   OSR_MIFARE_VIRTUAL bool ulWrite(uint8_t page, const uint8_t data[4]);
+
+#if !defined(__AVR__)
+  // ISO/IEC 15693: 26 kbit/s, one subcarrier
+  virtual bool i15() const { return false; }
+  // Field on for ISO 15693; field(true) goes back
+  virtual bool i15Field() { return false; }
+  // Adds the CRC, strips it from the reply
+  virtual OsrStatus i15Frame(const uint8_t *, uint8_t, uint8_t *, uint8_t *rxLen, uint16_t) {
+    *rxLen = 0;
+    return OSR_ERROR;
+  }
+#endif
 };
 
 #endif

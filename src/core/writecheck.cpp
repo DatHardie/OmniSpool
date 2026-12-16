@@ -116,6 +116,7 @@ QStringList openSpool(const Report &report, const QByteArray &ndefMessage, TagPr
     case Family::Classic:
         return classicNdef(report, ndefMessage);
     case Family::None:
+    case Family::Type5:
     case Family::Other:
         break;
     }
@@ -203,6 +204,41 @@ QStringList sectorScan(const Report &report)
         return {tr("No tag identified.")};
     if (report.family != Family::Classic)
         return {tr("The sector scan needs a MIFARE Classic tag.")};
+    return {};
+}
+
+QStringList type5Block(const Report &report, int block, const QByteArray &data)
+{
+    if (report.family == Family::None)
+        return {tr("No tag identified.")};
+    if (report.family != Family::Type5)
+        return {tr("This needs an NFC-V tag (ISO 15693).")};
+    const type5::Memory &memory = report.type5;
+    if (!memory.isRead())
+        return {tr("The memory of the tag could not be read.")};
+    if (block < 0 || block >= memory.blocks.size())
+        //: %1 = block, %2 = last block of the tag
+        return {tr("The tag has no block %1 (last block: %2).")
+                    .arg(block)
+                    .arg(memory.blocks.size() - 1)};
+    // WRITE SINGLE BLOCK: one byte block number
+    if (block > 0xFF)
+        return {tr("Only blocks 0 to 255 can be written.")};
+    if (data.size() != memory.blockSize)
+        //: %1 = bytes given, %2 = bytes of a block
+        return {tr("A block of this tag has %2 bytes, not %1.")
+                    .arg(data.size())
+                    .arg(memory.blockSize)};
+    if (type5::isCounterBlock(report.identity.uid, block))
+        return {tr("Block 79 of an ICODE SLIX2 holds a counter, not data.")};
+    const type5::Block &b = memory.blocks.at(block);
+    if (b.locked == 1)
+        return {tr("Block %1 is locked.").arg(block)};
+    if (b.data.isEmpty())
+        return {tr("Block %1 is not readable (password protection); the result could not be "
+                   "checked.").arg(block)};
+    if (b.locked < 0)
+        return {tr("The tag does not tell whether block %1 is locked.").arg(block)};
     return {};
 }
 

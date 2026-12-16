@@ -1,0 +1,388 @@
+// ISO/IEC 15693 tags on the air.
+// ST25DVxxKC: ST DS13519 Rev. 9, 7.6
+// ICODE SLIX2: NXP SL2S2602 Rev. 4.1, 9.5
+#ifndef FAKENFCV_H
+#define FAKENFCV_H
+
+#include <OsrI15.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <set>
+#include <vector>
+
+namespace fake {
+
+using Bytes = std::vector<uint8_t>;
+
+inline Bytes withCrc15(Bytes b)
+{
+    uint8_t c[2];
+    osrCrc15(b.data(), b.size(), c);
+    b.push_back(c[0]);
+    b.push_back(c[1]);
+    return b;
+}
+
+// Body without CRC, empty if invalid
+inline std::optional<Bytes> stripCrc15(const Bytes &f)
+{
+    if (f.size() < 3)
+        return std::nullopt;
+    Bytes body(f.begin(), f.end() - 2);
+    return withCrc15(body) == f ? std::optional<Bytes>(body) : std::nullopt;
+}
+
+class TagV
+{
+public:
+    enum State { Off, Ready, Quiet, Selected };
+    enum class Kind { Slix2, St };
+
+    // printed: E0 first
+    TagV(const Bytes &printed, Kind k, int blockCount, int bytes = 4)
+        : uid(printed.rbegin(), printed.rend())
+        , kind(k)
+        , blockSize(bytes)
+        , blocks(size_t(blockCount), Bytes(size_t(bytes), 0))
+        , icRef(k == Kind::Slix2 ? 0x01 : blockCount > 128 ? 0x51 : 0x50)
+    {
+    }
+
+    void powerOn() { state = Ready; }
+    void powerOff() { state = Off; }
+
+    // Request and answer with CRC
+    std::optional<Bytes> handle(const Bytes &frame)
+    {
+        if (state == Off || gone)
+            return std::nullopt;
+        const auto body = stripCrc15(frame);
+        if (!body || body->size() < 2)
+            return std::nullopt;
+        const int now = requests++;
+        if (now == removeAt && !removeAfterAction) {
+            gone = true;
+            return std::nullopt;
+        }
+        auto reply = answer(*body);
+        if (now == removeAt) {
+            gone = true;
+            return std::nullopt;
+        }
+        if (!reply)
+            return std::nullopt;
+        // Low data rate, two subcarriers: not receivable
+        if (((*body)[0] & 0x03) != 0x02) {
+            unreadable++;
+            return std::nullopt;
+        }
+        return withCrc15(*reply);
+    }
+
+    Bytes uid; // LSB first
+    Kind kind;
+    int blockSize;
+    std::vector<Bytes> blocks;
+    uint8_t icRef;
+    uint8_t dsfid = 0x00;
+    uint8_t afi = 0x00;
+    std::set<int> locked;         // LOCK BLOCK or locked area
+    std::set<int> writeProtected; // by password, not in the lock status
+    std::set<int> readProtected;  // by password
+    bool hasSystemInfo = true;
+    bool hasReadMultiple = true;
+    bool hasOption = true;
+    bool silentErrors = false; // no answer instead of an error
+    bool badWrites = false;    // acknowledges without storing
+    State state = Off;
+    // Tag taken away at this request (0-based)
+    int removeAt = -1;
+    bool removeAfterAction = false;
+    bool gone = false;
+    int requests = 0;
+    int writes = 0; // write commands received
+    int others = 0; // lock, AFI, DSFID and custom commands received
+    int unreadable = 0;
+    int slowMs = 0; // write time
+    int lastMs = 0; // time before the last answer
+
+private:
+    using Reply = std::optional<Bytes>;
+
+    Reply error(uint8_t st) const
+    {
+        if (silentErrors)
+            return std::nullopt;
+        return Bytes{0x01, kind == Kind::Slix2 ? uint8_t(0x0F) : st};
+    }
+
+    Reply answer(const Bytes &b)
+    {
+        lastMs = 0;
+        const uint8_t flags = b[0], code = b[1];
+        if (flags & 0x08) // protocol extension
+            return std::nullopt;
+        if (flags & 0x04)
+            return inventory(b);
+        // Custom commands: manufacturer code before the UID
+        size_t at = code >= 0xA0 ? 3 : 2;
+        const bool addressed = flags & 0x20;
+        if (addressed) {
+            if (b.size() < at + 8 || !std::equal(uid.begin(), uid.end(), b.begin() + long(at)))
+                return std::nullopt;
+            at += 8;
+        } else if (flags & 0x10 ? state != Selected : state == Quiet) {
+            return std::nullopt;
+        }
+        Bytes p(b.begin() + long(std::min(at, b.size())), b.end());
+        const bool option = flags & 0x40;
+        if (code == 0x02) {
+            state = Quiet;
+            return std::nullopt;
+        }
+        if (option && !hasOption)
+            return error(0x03);
+        switch (code) {
+        case 0x20:
+            return p.size() == 1 ? read(p[0], 1, option) : error(0x0F);
+        case 0x30:
+            return p.size() == 2 && kind == Kind::St ? read(p[0] | p[1] << 8, 1, option) : error(0x01);
+        case 0x23:
+            return p.size() == 2 && hasReadMultiple ? read(p[0], p[1] + 1, option) : error(0x01);
+        case 0x33:
+            return p.size() == 4 && kind == Kind::St && hasReadMultiple
+                       ? read(p[0] | p[1] << 8, (p[2] | p[3] << 8) + 1, option)
+                       : error(0x01);
+        case 0x21:
+            writes++;
+            return write(p, option);
+        case 0x25:
+            state = Selected;
+            return Bytes{0x00};
+        case 0x26:
+            state = Ready;
+            return Bytes{0x00};
+        case 0x2B:
+            return hasSystemInfo ? systemInfo() : error(0x01);
+        case 0x3B:
+            return p.size() == 1 && kind == Kind::St ? extendedInfo(p[0]) : error(0x01);
+        case 0x2C: {
+            if (p.size() != 2 || p[0] >= blocks.size())
+                return error(0x10);
+            Bytes out{0x00};
+            for (int i = p[0]; i <= p[0] + p[1]; i++)
+                out.push_back(locked.count(i) ? 1 : 0);
+            return out;
+        }
+        default:
+            others++;
+            return error(0x01);
+        }
+    }
+
+    Reply inventory(const Bytes &b)
+    {
+        // One slot only, no AFI
+        if (b[1] != 0x01 || (b[0] & 0x30) != 0x20 || b.size() < 3 || state == Quiet)
+            return std::nullopt;
+        const int bits = b[2];
+        if (bits > 64 || b.size() != size_t(3 + (bits + 7) / 8))
+            return std::nullopt;
+        for (int i = 0; i < bits; i++)
+            if (((b[size_t(3 + i / 8)] ^ uid[size_t(i / 8)]) >> (i % 8)) & 1)
+                return std::nullopt;
+        Bytes out{0x00, dsfid};
+        out.insert(out.end(), uid.begin(), uid.end());
+        return out;
+    }
+
+    Reply read(int first, int count, bool option)
+    {
+        if (first >= int(blocks.size()))
+            return error(0x10);
+        Bytes out{0x00};
+        // Fewer blocks at the end of the memory
+        for (int i = first; i < first + count && i < int(blocks.size()); i++) {
+            if (readProtected.count(i)) {
+                if (kind == Kind::Slix2 || i == first)
+                    return error(0x15);
+                break;
+            }
+            if (option)
+                out.push_back(locked.count(i) ? 1 : 0);
+            out.insert(out.end(), blocks[size_t(i)].begin(), blocks[size_t(i)].end());
+        }
+        return out;
+    }
+
+    Reply write(const Bytes &p, bool option)
+    {
+        lastMs = slowMs;
+        if (p.size() != size_t(1 + blockSize))
+            return error(0x0F);
+        const int n = p[0];
+        if (n >= int(blocks.size()))
+            return error(0x10);
+        if (locked.count(n) || writeProtected.count(n))
+            return error(0x12);
+        if (kind == Kind::Slix2 && n == 79) { // 16-bit counter (9.5.3.21)
+            if (p[1] != 1 || p[2] != 0)
+                return error(0x0F);
+            const int v = (blocks[79][0] | blocks[79][1] << 8) + 1;
+            blocks[79] = {uint8_t(v), uint8_t(v >> 8), 0, 0};
+            return Bytes{0x00};
+        }
+        if (!badWrites)
+            blocks[size_t(n)] = Bytes(p.begin() + 1, p.end());
+        if (option) // waits for an EOF of its own
+            return std::nullopt;
+        return Bytes{0x00};
+    }
+
+    // Memory size missing above 256 blocks (Table 161)
+    Reply systemInfo() const
+    {
+        const bool size = blocks.size() <= 256 && (kind == Kind::Slix2 || blocks.size() <= 128);
+        Bytes out{0x00, uint8_t(size ? 0x0F : 0x0B)};
+        out.insert(out.end(), uid.begin(), uid.end());
+        out.push_back(dsfid);
+        out.push_back(afi);
+        if (size) {
+            out.push_back(uint8_t(blocks.size() - 1));
+            out.push_back(uint8_t(blockSize - 1));
+        }
+        out.push_back(icRef);
+        return out;
+    }
+
+    Reply extendedInfo(uint8_t want) const
+    {
+        want &= 0x0F;
+        Bytes out{0x00, uint8_t(want | 0x10)};
+        out.insert(out.end(), uid.begin(), uid.end());
+        if (want & 0x01)
+            out.push_back(dsfid);
+        if (want & 0x02)
+            out.push_back(afi);
+        if (want & 0x04) {
+            out.push_back(uint8_t(blocks.size() - 1));
+            out.push_back(uint8_t((blocks.size() - 1) >> 8));
+            out.push_back(uint8_t(blockSize - 1));
+        }
+        if (want & 0x08)
+            out.push_back(icRef);
+        return out;
+    }
+};
+
+inline std::shared_ptr<TagV> slix2(const Bytes &printed = {0xE0, 0x04, 0x01, 0x08, 0x66, 0x2F, 0x6F, 0xBC})
+{
+    return std::make_shared<TagV>(printed, TagV::Kind::Slix2, 80);
+}
+
+inline std::shared_ptr<TagV> st25dv(int blockCount = 128,
+                                    const Bytes &printed = {0xE0, 0x02, 0x50, 0x12, 0x34, 0x56, 0x78, 0x9A})
+{
+    return std::make_shared<TagV>(printed, TagV::Kind::St, blockCount);
+}
+
+// Answers of several tags at once: garbled
+struct AirV
+{
+    std::vector<std::shared_ptr<TagV>> tags;
+
+    // replies: 0 none, 1 clean, 2 garbled
+    std::optional<Bytes> send(const Bytes &frame, int *replies, int *waitMs = nullptr)
+    {
+        std::optional<Bytes> first;
+        *replies = 0;
+        for (auto &t : tags) {
+            const auto r = t->handle(frame);
+            if (!r)
+                continue;
+            if (waitMs)
+                *waitMs = t->lastMs;
+            if (!first) {
+                first = r;
+                *replies = 1;
+            } else if (*first != *r) {
+                *replies = 2;
+                for (size_t i = 0; i < std::min(first->size(), r->size()); i++)
+                    (*first)[i] |= (*r)[i];
+            }
+        }
+        return first;
+    }
+    void power(bool on)
+    {
+        for (auto &t : tags)
+            on ? t->powerOn() : t->powerOff();
+    }
+};
+
+// Reader chip without flaws, ISO 15693 only
+class ReaderV : public OsrReader
+{
+public:
+    AirV air;
+    int frames = 0;
+    int garbleNext = 0; // this many answers get garbled
+    bool noise = false; // every answer is garbled
+    Bytes answerAlways; // instead of the tags
+
+    bool begin() override { return true; }
+    uint8_t version() override { return 0; }
+    uint8_t raw() const override { return 0; }
+    void field(bool on) override { air.power(on); }
+    bool fieldIsOn() override { return true; }
+    bool wakeup(OsrTag &) override { return false; }
+    void halt() override {}
+    OsrStatus transceive(const uint8_t *, uint8_t, uint8_t, bool, uint8_t *, uint8_t *rxLen, uint8_t *,
+                         uint16_t) override
+    {
+        *rxLen = 0;
+        return OSR_TIMEOUT;
+    }
+    bool mfcAuth(uint8_t, const uint8_t *, bool, const OsrTag &) override { return false; }
+    void mfcStop() override {}
+
+    bool i15() const override { return true; }
+    bool i15Field() override
+    {
+        air.power(true);
+        return true;
+    }
+    OsrStatus i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen, uint16_t) override
+    {
+        const uint8_t max = *rxLen;
+        *rxLen = 0;
+        frames++;
+        int n = 0;
+        const auto r = air.send(withCrc15(Bytes(tx, tx + txLen)), &n);
+        if (noise)
+            return OSR_ERROR;
+        if (!answerAlways.empty()) {
+            std::copy(answerAlways.begin(), answerAlways.end(), rx);
+            *rxLen = uint8_t(answerAlways.size());
+            return OSR_OK;
+        }
+        if (!r)
+            return OSR_TIMEOUT;
+        if (n > 1 || r->size() > max)
+            return OSR_ERROR;
+        if (garbleNext > 0) {
+            garbleNext--;
+            return OSR_ERROR;
+        }
+        std::copy(r->begin(), r->end() - 2, rx);
+        *rxLen = uint8_t(r->size() - 2);
+        return OSR_OK;
+    }
+};
+
+} // namespace fake
+
+#endif // FAKENFCV_H

@@ -1,6 +1,8 @@
 #ifndef TAGIDENTITY_H
 #define TAGIDENTITY_H
 
+#include "type5.h"
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QLatin1StringView>
@@ -21,11 +23,15 @@ struct Identity
     QByteArray ats;
     QStringList magic;
     bool magicChecked = false; // false: reader did not probe
+    // NFC-V only
+    QByteArray dsfid;
+    type5::SystemInfo system;
 
     bool isValid() const { return !uid.isEmpty(); }
     int uidBytes() const { return int(uid.size() / 2); }
     bool hasMagic(QLatin1StringView feature) const { return magic.contains(feature); }
     bool isClassic() const;
+    bool isNfcV() const;
     // Blocks of a MIFARE Classic tag, 0 otherwise
     int classicBlocks() const;
     // NTAG213/215/216 from GET_VERSION, empty otherwise

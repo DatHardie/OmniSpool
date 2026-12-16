@@ -46,6 +46,13 @@ firmware/
   anything and never sends WRITE_EEPROM or UPDATE_RF_CONFIG. No `raw`
   abilities yet. Tested with a chip model in `tst_pn5180`; **not tested**
   on hardware. Not built on 8-bit AVR.
+- Since firmware 33 ISO 15693 (NFC-V): `OsrI15` holds the tag search and
+  the addressed requests for every reader chip, a driver adds `i15()`,
+  `i15Field()` and `i15Frame()`. So far `OsrPn5180` (ASK 100 %, 26 kbit/s;
+  the CRC is computed on the host, since the data sheet does not say what
+  LOAD_RF_CONFIG sets). Tested with tag models after ST DS13519 Rev. 9 and
+  NXP SL2S2602 Rev. 4.1 in `tst_i15` and `tst_pn5180`; **not tested** on
+  hardware. Not built on 8-bit AVR.
 - Since firmware 28 also the NCI chips PN7150, PN7160 and PN7161
   (`OsrPn71xx`, `OsrPn71xxBus.h`; I²C at 0x28–0x2B, PN7160B/PN7161B on
   SPI; IRQ and VEN): only through `cfgset`. One driver for NCI 1.0 and

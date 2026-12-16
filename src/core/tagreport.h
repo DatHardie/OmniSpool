@@ -32,6 +32,11 @@ QStringList ntagLines(const ntag::TagInfo &tag);
 // Object "type2", without the identity
 QJsonObject ntagJson(const ntag::TagInfo &tag);
 
+// NFC-V memory and NDEF records
+QStringList type5Lines(const taganalysis::Report &report);
+// Object "type5", without the identity; null: not read
+QJsonValue type5Json(const taganalysis::Report &report);
+
 QJsonObject readerJson(const ReaderInfo &info);
 QJsonObject analysisJson(const taganalysis::Report &report);
 QJsonObject openSpoolJson(const OpenSpoolData &data);

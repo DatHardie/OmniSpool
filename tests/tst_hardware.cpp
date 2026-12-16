@@ -46,6 +46,7 @@ private slots:
     void firmwareScan();
     void firmwareWrongType();
     void firmwareReaderSetting();
+    void firmwareIso15693();
 
 private:
     bool open(ReaderConnection &conn);
@@ -132,7 +133,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 32);
+    QCOMPARE(ping.value(u"fw").toInt(), 33);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const tagid::Identity id = tagid::fromResponse(sel);
@@ -523,6 +524,45 @@ void TestHardware::firmwareScan()
     }
     qInfo().noquote() << "UID" << id.uid << "plain scan" << plainMs << "ms, with keys" << keyedMs
                       << "ms, sectors found only with keys:" << extra;
+}
+
+// Nothing is written: only refused writes
+void TestHardware::firmwareIso15693()
+{
+    ReaderConnection conn;
+    QVERIFY(open(conn));
+    const ReaderInfo info = conn.readerInfo();
+    if (!info.supports(proto::str(SP_CMD_I15_INV))) // 8-bit AVR
+        QSKIP("No ISO 15693 commands on this board");
+    QVERIFY(info.supports(proto::str(SP_CMD_I15_XFER)));
+    const QJsonObject inventory{{u"cmd"_s, u"i15inv"_s}, {u"timeout"_s, 500}};
+    const QString uid = u"E000000000000000"_s;
+    const auto xfer = [](QJsonObject more) {
+        more.insert(u"cmd"_s, u"i15xfer"_s);
+        return more;
+    };
+    const QList<std::pair<QJsonObject, QString>> refused{
+        {xfer({}), u"missing_argument"_s},
+        {xfer({{u"data"_s, u""_s}}), u"invalid_argument"_s},
+        {xfer({{u"data"_s, u"2B0"_s}}), u"invalid_argument"_s},
+        {xfer({{u"data"_s, u"20"_s.repeated(54)}}), u"invalid_argument"_s},
+        {xfer({{u"data"_s, u"010000"_s}}), u"invalid_argument"_s},
+        {xfer({{u"data"_s, u"2000"_s}, {u"flags"_s, 2}}), u"invalid_argument"_s},
+        {xfer({{u"data"_s, u"2B"_s}, {u"uid"_s, u"11223344"_s}}), u"invalid_argument"_s},
+        {xfer({{u"data"_s, u"210000000000"_s}}), u"missing_argument"_s},
+        {xfer({{u"data"_s, u"210000000000"_s}, {u"uid"_s, uid}, {u"flags"_s, 64}}), u"invalid_argument"_s}};
+    for (const auto &[cmd, want] : refused) {
+        const QJsonObject r = call(conn, cmd);
+        QVERIFY2(code(r) == want, qPrintable(compact(cmd) + compact(r)));
+    }
+    if (!info.hasRf(proto::str(SP_RF_15693))) {
+        QCOMPARE(code(call(conn, inventory)), u"not_supported"_s);
+        QCOMPARE(code(call(conn, xfer({{u"data"_s, u"2B"_s}}))), u"not_supported"_s);
+        return;
+    }
+    const QJsonObject r = call(conn, inventory);
+    QVERIFY2(status(r) == u"ok"_s || code(r) == u"no_tag"_s, qPrintable(compact(r)));
+    qInfo().noquote() << "NFC-V tags:" << compact(r);
 }
 
 void TestHardware::firmwareTagAccess()

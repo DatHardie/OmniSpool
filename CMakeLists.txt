@@ -74,6 +74,8 @@ qt_add_library(omnispool_core STATIC
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
     src/core/spoolmanlink.cpp src/core/spoolmanlink.h
     src/core/tagidentity.cpp src/core/tagidentity.h
+    src/core/type5.cpp src/core/type5.h
+    src/core/type5write.cpp src/core/type5write.h
 )
 # Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
 qt_add_library(omnispool_lib STATIC

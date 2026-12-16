@@ -8,14 +8,17 @@
 #include <QWidget>
 
 class PasswordStore;
+class QGroupBox;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QSpinBox;
 class QTabWidget;
 class ReaderConnection;
 class SectorScan;
 class TagAnalyzer;
 class TagResetFlow;
+class Type5Write;
 
 // Diagnose: Tag-Analyse, Werkzeuge, Geraet, Rohkonsole
 class DiagnosticsTab : public QWidget
@@ -57,6 +60,11 @@ private:
     void showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
                       const tagreset::Plan &plan);
     void onResetFinished(bool ok);
+    QGroupBox *buildNfcVBox(QWidget *page);
+    void updateNfcVBox();
+    void readNfcV();
+    void onNfcVRead(bool ok, const QString &error);
+    void writeNfcVBlock();
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void showScan(const QJsonObject &response);
     void showNtag(const QJsonObject &response);
@@ -73,6 +81,11 @@ private:
     QPushButton *m_consoleSend;
     QPushButton *m_analyse;
     QPushButton *m_reset;
+    QGroupBox *m_nfcVBox; // only with a suitable reader
+    QPushButton *m_nfcVRead;
+    QPushButton *m_nfcVWrite;
+    QSpinBox *m_nfcVBlock;
+    QLineEdit *m_nfcVHex;
     QLineEdit *m_kdfUid;
     QLineEdit *m_consoleInput;
     QPlainTextEdit *m_analysisOut;
@@ -82,6 +95,8 @@ private:
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;
     TagResetFlow *m_resetFlow;
+    TagAnalyzer *m_nfcVReader;
+    Type5Write *m_nfcVWriter;
 };
 
 #endif // DIAGNOSTICSTAB_H

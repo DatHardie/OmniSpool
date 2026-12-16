@@ -10,9 +10,9 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 16** (firmware 32), the first level
-meant for a release. Parts marked *planned* are reserved and specified as
-drafts; no reader implements them yet.
+This document describes **protocol 17** (firmware 33). Parts marked
+*planned* are reserved and specified as drafts; no reader implements them
+yet.
 
 ## Contents
 
@@ -22,6 +22,7 @@ drafts; no reader implements them yet.
 - [Events](#events)
 - [Commands](#commands)
 - [Tag identification and raw access](#tag-identification-and-raw-access)
+- [ISO 15693 tags (NFC-V)](#iso-15693-tags-nfc-v)
 - [Device settings](#device-settings)
 - [Planned commands](#planned-commands)
 - [Versioning](#versioning)
@@ -90,10 +91,10 @@ Readers send upper case.
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":32,"proto":16,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":17,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
- "field","mfcwprobe","cfgget","cfgset"],
+ "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
  "readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],
  "raw":["crc","bits","nocrc"],"bus":"spi"}],
  "chips":["mfrc522","pn532","clrc663","pn5180","pn7150","pn7160","st25r3916"],
@@ -143,7 +144,7 @@ released; the app only recognizes it and offers the update.
   error and shows `message`.
 - Optional detail keys: `type` and `uid` of the tag found, and where it
   failed: `block` (MIFARE Classic) or `page` (NTAG). For `ntagprotect` and
-  `ntaglock` the page names the step.
+  `ntaglock` the page names the step. `tagcode`: see `tag_error`.
 
 | Code | Meaning |
 |------|---------|
@@ -166,6 +167,7 @@ released; the app only recognizes it and offers the update.
 | `cancelled` | Reserved: stopped by `cancel` |
 | `internal` | Firmware error |
 | `no_reader` | No reader chip answers at the configured pins |
+| `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
 
 ## Events
 
@@ -194,10 +196,11 @@ ignores events and keys it does not know.
 
 Commands that write to a tag need its `uid` (hex, from `select`) and answer
 `tag_mismatch` without writing if another tag is on the reader: `scan`,
-`mfcwrite`, `ntagwrite`, `ntagprotect`, `ntagunprotect` and `ntaglock`. All
-other tag commands except `select`, `raw` and `field` accept `uid` in the
-same way. Case does not matter; 4, 7 or 10 bytes, everything else is
-`invalid_argument`.
+`mfcwrite`, `ntagwrite`, `ntagprotect`, `ntagunprotect`, `ntaglock` and
+`i15xfer` (except for requests that only read). All other tag commands
+except `select`, `raw`, `field` and `i15inv` accept `uid` in the same way.
+Case does not matter; 4, 7 or 10 bytes, for `i15xfer` 8, everything else
+is `invalid_argument`.
 
 `type` in replies is the tag class from the SAK (NXP AN10833 Table 6):
 `MIFARE_MINI`, `MIFARE_1K`, `MIFARE_4K`, `ULTRALIGHT_NTAG`, `UNKNOWN`. New
@@ -466,6 +469,61 @@ sequences (e.g. magic card backdoor writes).
 10 ms for the tag to power up). Switching off resets every tag in the
 field. Commands that need a tag switch the field on themselves.
 
+## ISO 15693 tags (NFC-V)
+
+Only with a front end that lists `15693` in `readers[].rf` (so far the
+PN5180); all others answer `not_supported`. Not on 8-bit AVR boards.
+
+| Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
+|---------|------------------------------------------|------------|
+| `i15inv` | – (option `timeout`) | `tags`: list of `{"uid","dsfid"}` |
+| `i15xfer` | `data`, `uid`, optional `flags` (option `timeout`) | `uid`, `data` |
+
+UIDs are written as printed in data sheets, `E0` first; the firmware turns
+them around for the air. Frames, flags and error codes: ISO/IEC 15693-3 as
+in ST DS13519 Rev. 9, §7.4 and §7.6.
+
+```json
+{"cmd":"i15inv"}
+{"status":"ok","cmd":"i15inv","tags":[{"uid":"E0040108662F6FBC","dsfid":"00"}]}
+{"cmd":"i15xfer","uid":"E0040108662F6FBC","data":"2005","flags":64}
+{"status":"ok","cmd":"i15xfer","uid":"E0040108662F6FBC","data":"0000000000"}
+{"cmd":"i15xfer","uid":"E0040108662F6FBC","data":"2105CAFE0001"}
+{"status":"error","cmd":"i15xfer","code":"tag_error","message":"The tag refused the request, error 0F","tagcode":"0F","uid":"E0040108662F6FBC"}
+```
+
+### i15inv
+
+Waits for tags and lists up to 8 of them (`dsfid`: 2 hex digits). It asks
+with one slot and a longer mask for every garbled answer, so it needs no
+collision position from the reader chip. `no_tag` if none answers.
+
+### i15xfer
+
+Sends one request to one tag and returns its answer.
+
+- `data`: 1–53 bytes: the command code and its parameters, without flags,
+  UID and CRC; from code `A0` on the manufacturer code follows the command
+  code. Code 01h (use `i15inv`) and 02h (no tag answers it) are
+  `invalid_argument`.
+- `uid` is required, except for the codes that only read: 20h, 23h, 2Bh,
+  2Ch, 30h, 33h, 3Bh and 3Ch. Without it the first tag found is used. The
+  request always goes out addressed to one UID.
+- `flags`: 0 (default) or 64, the option bit 40h, e.g. for the lock status
+  with each block; only for the codes that only read. High data rate and
+  addressing are set by the firmware.
+- The reply `data` is the answer without response flags and CRC, at most
+  252 bytes; a longer answer is `read_failed`.
+- The firmware looks for the tag first: `no_tag` and `tag_mismatch` (with
+  the `uid` found) mean that the request was not sent.
+- Without a valid answer it looks again: `tag_lost` if the tag is gone, else
+  `read_failed`, or `write_failed` for all codes that do not only read. The
+  tag may have changed then. Only reading is repeated (up to 3 times).
+
+The field stays on between these commands, so a tag keeps its state
+(selected, password given). The next tag command for ISO 14443-A switches
+the field off and back to that standard.
+
 ## Device settings
 
 A reader without `cfgget` and `cfgset` in `cmds` (8-bit AVR boards) uses
@@ -551,8 +609,6 @@ replies are `ok` or `error`.
 | `cancel` | – | own `ok`; the running command ends with `cancelled` |
 | `t2read` | `page`, `count`, optional `pwd`, `uid` | `page`, `data` |
 | `t2write` | `uid`, `page`, `data`, optional `pwd` | `bytes` |
-| `i15inv` | optional `flags` | `tags` (list of UIDs) |
-| `i15xfer` | `data` (request without CRC), optional `uid`, `flags` | `data` |
 | `selftest` | – | `chip`, `ver`, result in `ok`/`error` |
 
 Reserved prefixes for further commands: `t2`, `ntag`, `mfc`, `i15`, `raw`,
@@ -573,6 +629,7 @@ release.
 |----------|---------|
 | 1–15 | development, never released |
 | 16 | first level for a release (firmware 32) |
+| 17 | `i15inv`, `i15xfer`, error `tag_error` (firmware 33) |
 
 ### Compatibility rule
 

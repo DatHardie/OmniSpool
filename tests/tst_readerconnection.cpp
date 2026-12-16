@@ -75,9 +75,16 @@ private slots:
     void oldFirmwareRefused();
     void expectedUid();
     void tagWait();
+    void findsNfcVTags_data();
+    void findsNfcVTags();
+    void nfcVSearchInTurns();
+    void nfcVExpectedUid();
+    void nfcVBambuRead();
 
 private:
-    static QJsonObject json(const char *text);
+    // PN5180 with firmware 33
+    void feedNfcVReader(bool rf = true);
+    static QJsonObject json(const QByteArray &text);
     // Current firmware; maxData: "maxdata"
     void feedReader(int maxData = 300);
     // Answers every command until none follows
@@ -89,9 +96,9 @@ private:
     QSignalSpy *m_log = nullptr;
 };
 
-QJsonObject TestReaderConnection::json(const char *text)
+QJsonObject TestReaderConnection::json(const QByteArray &text)
 {
-    return QJsonDocument::fromJson(QByteArray(text)).object();
+    return QJsonDocument::fromJson(text).object();
 }
 
 void TestReaderConnection::feedReader(int maxData)
@@ -102,6 +109,16 @@ void TestReaderConnection::feedReader(int maxData)
                    + QByteArray::number(maxData) + "}\n");
     QCOMPARE(m_conn->readerInfo().maxLine(), 300);
     QCOMPARE(m_conn->readerInfo().maxData(), maxData);
+}
+
+void TestReaderConnection::feedNfcVReader(bool rf)
+{
+    m_conn->attachDevice(m_device);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":17,)"
+                   R"("cmds":["ping","select","mfcread","i15inv","i15xfer"],"readers":[{"chip":"PN5180",)"
+                   R"("rf":["14a")" + QByteArray(rf ? R"(,"15693")" : "")
+                   + R"(]}],"maxline":300,"maxdata":300})" "\n");
+    m_device->takeWritten();
 }
 
 QList<QByteArray> TestReaderConnection::answerAll(
@@ -1198,6 +1215,159 @@ void TestReaderConnection::expectedUid()
     // Found: a clone may change its UID
     QCOMPARE(select("3a1c6dae").value(u"status"_s).toString(), u"ok"_s);
     QCOMPARE(select("0A0B0C0D").value(u"status"_s).toString(), u"ok"_s);
+}
+
+void TestReaderConnection::findsNfcVTags_data()
+{
+    QTest::addColumn<QByteArray>("tags");
+    QTest::addColumn<QByteArray>("info");
+    QTest::addColumn<QByteArray>("expected"); // of the caller
+    const QByteArray one = R"([{"uid":"E0040108662F6FBC","dsfid":"A5"}])";
+    const QByteArray info = R"({"status":"ok","uid":"E0040108662F6FBC","data":"0FBC6F2F66080104E0A5004F0301"})";
+    const QByteArray found = R"({"status":"ok","cmd":"select","uid":"E0040108662F6FBC","type":"ISO15693",)"
+                             R"("dsfid":"A5")";
+    QTest::newRow("with system information")
+        << one << info << found + R"(,"sysinfo":"0FBC6F2F66080104E0A5004F0301"})";
+    QTest::newRow("refused by the tag")
+        << one << R"({"status":"error","code":"tag_error","tagcode":"0F"})"_ba << found + "}";
+    QTest::newRow("no valid answer")
+        << one << R"({"status":"error","code":"read_failed"})"_ba << found + "}";
+    QTest::newRow("gone") << one << R"({"status":"error","code":"tag_lost"})"_ba
+                          << R"({"status":"error","code":"tag_lost","cmd":"select"})"_ba;
+    QTest::newRow("several: the first")
+        << R"([{"uid":"E0040108662F6FBC","dsfid":"A5"},{"uid":"E002500000000000","dsfid":"00"}])"_ba
+        << info << found + R"(,"sysinfo":"0FBC6F2F66080104E0A5004F0301"})";
+}
+
+void TestReaderConnection::findsNfcVTags()
+{
+    QFETCH(QByteArray, tags);
+    QFETCH(QByteArray, info);
+    QFETCH(QByteArray, expected);
+    feedNfcVReader();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})")));
+    const QList<QByteArray> sent = answerAll([&](const QJsonObject &cmd) {
+        const QString name = cmd.value(u"cmd"_s).toString();
+        if (name == u"select"_s)
+            return json(R"({"status":"error","code":"no_tag","message":"No tag"})");
+        return json(name == u"i15inv"_s ? R"({"status":"ok","tags":)" + tags + "}" : info);
+    });
+    QCOMPARE(sent.size(), 3);
+    const auto request = [&](int i) {
+        QJsonObject o = QJsonDocument::fromJson(sent.at(i)).object();
+        o.remove(u"id"_s);
+        return o;
+    };
+    QCOMPARE(request(0), json(R"({"cmd":"select","timeout":500})"));
+    QCOMPARE(request(1), json(R"({"cmd":"i15inv","timeout":300})"));
+    QCOMPARE(request(2), json(R"({"cmd":"i15xfer","uid":"E0040108662F6FBC","data":"2B"})"));
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(finished.first().at(0).toString(), u"s"_s);
+    QCOMPARE(finished.first().at(1).toJsonObject(), json(expected));
+    QVERIFY(!logContains(u"No tag"_s)); // only a turn of the search
+    QCOMPARE(logContains(u"2 NFC-V tags are on the reader; using E0040108662F6FBC."_s), tags.contains("E00250"));
+    QVERIFY(!m_conn->isBusy());
+}
+
+void TestReaderConnection::nfcVSearchInTurns()
+{
+    feedNfcVReader();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    const auto search = [&](const char *command) {
+        finished.clear();
+        QStringList names;
+        QList<int> waits;
+        m_conn->startAction(u"s"_s, u"Select"_s, json(command));
+        while (finished.isEmpty() && names.size() < 100) {
+            const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
+            names << cmd.value(u"cmd"_s).toString();
+            waits << cmd.value(u"timeout"_s).toInt();
+            QTest::qWait(waits.last()); // the reader waits that long
+            m_device->feedReply(R"({"status":"error","code":"no_tag","message":"No tag"})");
+        }
+        for (int i = 0; i < names.size(); i++) {
+            if (names.at(i) != (i % 2 ? u"i15inv"_s : u"select"_s))
+                return QList<int>();
+        }
+        return waits;
+    };
+    // One turn each, never below 100 ms
+    QCOMPARE(search(R"({"cmd":"select","timeout":100})"), (QList<int>{100, 100}));
+    QCOMPARE(finished.first().at(1).toJsonObject().value(u"code"_s).toString(), u"no_tag"_s);
+    QVERIFY(logContains(u"Reader error: No tag"_s));
+    const QList<int> waits = search(R"({"cmd":"select","timeout":1200})");
+    QVERIFY(waits.size() == 4);
+    QCOMPARE(waits.first(), 500);
+    QCOMPARE(waits.at(1), 300);
+    QVERIFY(waits.at(2) >= 100 && waits.at(2) <= 400);
+    // ISO 14443-A tag: nothing else is asked
+    finished.clear();
+    m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})"));
+    QCOMPARE(answerAll([](const QJsonObject &) {
+                 return json(R"({"status":"ok","uid":"11223344","type":"MIFARE_1K"})");
+             }).size(), 1);
+    QCOMPARE(finished.first().at(1).toJsonObject().value(u"uid"_s).toString(), u"11223344"_s);
+    // Other errors end the search
+    finished.clear();
+    m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})"));
+    QCOMPARE(answerAll([](const QJsonObject &cmd) {
+                 return cmd.value(u"cmd"_s) == u"select"_s
+                            ? json(R"({"status":"error","code":"no_tag"})")
+                            : json(R"({"status":"error","code":"internal"})");
+             }).size(), 2);
+    QCOMPARE(finished.first().at(1).toJsonObject().value(u"code"_s).toString(), u"internal"_s);
+    // A chip without ISO 15693: one plain select
+    feedNfcVReader(false);
+    m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})"));
+    const QList<QByteArray> sent = answerAll([](const QJsonObject &) {
+        return json(R"({"status":"error","code":"no_tag"})");
+    });
+    QCOMPARE(sent.size(), 1);
+    QVERIFY(!sent.first().contains("timeout"));
+}
+
+void TestReaderConnection::nfcVExpectedUid()
+{
+    feedNfcVReader();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    const auto select = [&] {
+        finished.clear();
+        m_conn->startAction(u"s"_s, u"Select"_s, json(R"({"cmd":"select"})"));
+        answerAll([&](const QJsonObject &cmd) {
+            const QString name = cmd.value(u"cmd"_s).toString();
+            return name == u"select"_s   ? json(R"({"status":"error","code":"no_tag"})")
+                   : name == u"i15inv"_s ? json(R"({"status":"ok","tags":[{"uid":"E002500000000000","dsfid":"00"},)"
+                                                R"({"uid":"E0040108662F6FBC","dsfid":"A5"}]})")
+                                         : json(R"({"status":"error","code":"tag_error"})");
+        });
+        return finished.first().at(1).toJsonObject();
+    };
+    m_conn->setExpectedUid(u"E0040108662F6FBC"_s);
+    QCOMPARE(select().value(u"uid"_s).toString(), u"E0040108662F6FBC"_s); // the second one
+    QCOMPARE(select().value(u"uid"_s).toString(), u"E002500000000000"_s); // found once, then any
+    m_conn->setExpectedUid(u"E0040108662F6F00"_s);
+    const QJsonObject other = select();
+    QCOMPARE(other.value(u"code"_s).toString(), u"tag_mismatch"_s);
+    QCOMPARE(other.value(u"uid"_s).toString(), u"E002500000000000"_s);
+    QVERIFY(logContains(u"Tag E002500000000000 is on the reader instead of tag E0040108662F6F00."_s));
+}
+
+void TestReaderConnection::nfcVBambuRead()
+{
+    feedNfcVReader();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"b"_s, u"Bambu"_s, json(R"({"cmd":"bamburead"})")));
+    QCOMPARE(answerAll([](const QJsonObject &cmd) {
+                 const QString name = cmd.value(u"cmd"_s).toString();
+                 return name == u"select"_s   ? json(R"({"status":"error","code":"no_tag"})")
+                        : name == u"i15inv"_s ? json(R"({"status":"ok","tags":[{"uid":"E0040108662F6FBC"}]})")
+                                              : json(R"({"status":"error","code":"tag_error"})");
+             }).size(), 3);
+    const QJsonObject reply = finished.first().at(1).toJsonObject();
+    QCOMPARE(reply.value(u"code"_s).toString(), u"wrong_tag"_s);
+    QCOMPARE(reply.value(u"cmd"_s).toString(), u"bamburead"_s);
+    QCOMPARE(reply.value(u"uid"_s).toString(), u"E0040108662F6FBC"_s);
 }
 
 void TestReaderConnection::tagWait()

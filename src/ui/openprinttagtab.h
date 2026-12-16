@@ -3,7 +3,7 @@
 
 #include <QWidget>
 
-// OpenPrintTag (NFC-V): Hinweis, bis ein passender Reader unterstuetzt wird
+// OpenPrintTag (NFC-V): Hinweis, bis das Format unterstuetzt wird
 class OpenPrintTagTab : public QWidget
 {
     Q_OBJECT

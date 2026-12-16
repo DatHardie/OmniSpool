@@ -24,6 +24,10 @@ struct TypeProbe
 const TypeProbe TypeProbes[] = {{"FFFFFFFFFFFF", false}, {"A0A1A2A3A4A5", false},
                                 {"FFFFFFFFFFFF", true}};
 
+// Answer with lock status fits one reply
+constexpr int Type5MaxBytes = 160;
+constexpr int Type5MaxBlocks = 256; // size not reported
+
 QString errorText(const QJsonObject &response)
 {
     return ReaderConnection::errorText(response);
@@ -87,7 +91,8 @@ bool TagAnalyzer::send(State state, QJsonObject command)
     // Wrong keys are expected while probing
     if (m_connection->startAction(ActionId, tr("Analyse tag"), command, 0,
                                   {proto::str(SP_ERR_AUTH_FAILED),
-                                   proto::str(SP_ERR_READ_FAILED)}))
+                                   proto::str(SP_ERR_READ_FAILED),
+                                   proto::str(SP_ERR_TAG_ERROR)}))
         return true;
     m_state = State::Idle;
     return false;
@@ -121,6 +126,10 @@ QString TagAnalyzer::stepText(State state) const
         return tr("Read the NTAG memory with password %1 of %2")
             .arg(m_password + 1)
             .arg(m_keys.ntagPasswords.size());
+    case State::Type5Info:
+    case State::Type5Size:
+    case State::Type5Read:
+        return tr("Read the NFC-V memory");
     case State::Idle:
     case State::Keys:
         break;
@@ -155,7 +164,8 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
     const QString code = ReaderConnection::errorCode(response);
     m_replyCode = code;
     const bool refused = code == proto::str(SP_ERR_AUTH_FAILED)
-                      || code == proto::str(SP_ERR_READ_FAILED);
+                      || code == proto::str(SP_ERR_READ_FAILED)
+                      || code == proto::str(SP_ERR_TAG_ERROR);
     const QByteArray data = QByteArray::fromHex(
         response.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
 
@@ -231,7 +241,107 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
             finish(); // only a probe
         }
         return;
+    case State::Type5Info:
+    case State::Type5Size:
+    case State::Type5Read:
+        if (ok || refused)
+            onType5(data);
+        else
+            fail(errorText(response));
+        return;
     }
+}
+
+// Memory size not in the short system information
+void TagAnalyzer::startType5()
+{
+    const type5::SystemInfo &info = m_report.identity.system;
+    m_report.type5.blockSize = info.blockSize;
+    m_singles = 0;
+    m_multiple = true;
+    m_option = true;
+    m_optionWorks = m_plainWorks = false;
+    if (info.blocks > 0) {
+        readType5();
+        return;
+    }
+    // DSFID, AFI, memory size, IC reference
+    const QByteArray ask = QByteArray(1, char(type5::ExtSystemInformation)) + char(0x0F);
+    proceed(send(State::Type5Info, type5::request(m_report.identity.uid, ask)));
+}
+
+void TagAnalyzer::readType5()
+{
+    const int total = m_report.identity.system.blocks;
+    const int first = int(m_report.type5.blocks.size());
+    if (first >= (total > 0 ? total : Type5MaxBlocks)) {
+        finish();
+        return;
+    }
+    if (total > 0)
+        m_connection->processes()->progress(m_process, first, total);
+    const bool multiple = m_multiple && m_singles == 0 && total > 0;
+    m_count = multiple ? qBound(1, Type5MaxBytes / (m_report.type5.blockSize + 1), total - first) : 1;
+    proceed(send(State::Type5Read,
+                 type5::request(m_report.identity.uid,
+                                type5::readRequest(first, m_count, multiple, total > 256), m_option)));
+}
+
+// data empty: the tag refused the request
+void TagAnalyzer::onType5(const QByteArray &data)
+{
+    tagid::Identity &id = m_report.identity;
+    type5::Memory &memory = m_report.type5;
+    if (m_state == State::Type5Info) {
+        const type5::SystemInfo info = type5::parseSystemInfo(data, true);
+        if (info.blocks > 0) {
+            id.system = info;
+            memory.blockSize = info.blockSize;
+            readType5();
+            return;
+        }
+        // Block 0 alone tells the block size
+        proceed(send(State::Type5Size,
+                     type5::request(id.uid, type5::readRequest(0, 1, false, false))));
+        return;
+    }
+    if (m_state == State::Type5Size) {
+        memory.blockSize = int(data.size());
+        if (data.isEmpty())
+            finish();
+        else
+            readType5();
+        return;
+    }
+    const bool known = id.system.blocks > 0;
+    const QList<type5::Block> blocks =
+        type5::parseBlocks(data, m_count, memory.blockSize, m_option);
+    if (blocks.isEmpty() && m_count > 1) {
+        m_singles = m_count; // one block may be protected
+        m_singleFailed = false;
+        readType5();
+        return;
+    }
+    if (blocks.isEmpty() && m_option && !m_optionWorks) {
+        m_option = false; // perhaps only the lock status fails
+        readType5();
+        return;
+    }
+    if (blocks.isEmpty()) {
+        if (!known) {
+            finish(); // end of the memory
+            return;
+        }
+        m_singleFailed = true;
+        memory.blocks += type5::Block();
+        m_option = m_option || !m_plainWorks;
+    } else {
+        memory.blocks += blocks;
+        (m_option ? m_optionWorks : m_plainWorks) = true;
+    }
+    if (m_singles > 0 && --m_singles == 0 && !m_singleFailed)
+        m_multiple = false; // not supported by this tag
+    readType5();
 }
 
 void TagAnalyzer::probeType()
@@ -255,6 +365,11 @@ void TagAnalyzer::onSelected(const QJsonObject &response)
 {
     m_report.identity = tagid::fromResponse(response);
     const int blocks = m_report.identity.classicBlocks();
+    if (m_report.identity.isNfcV()) {
+        m_report.family = Family::Type5;
+        startType5();
+        return;
+    }
     if (blocks > 0)
         m_report.family = Family::Classic;
     else if (!m_report.identity.ntagModel().isEmpty())

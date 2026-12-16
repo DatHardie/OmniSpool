@@ -114,6 +114,27 @@ void evaluateNtag(Report *report)
         report->content = Content::Empty;
 }
 
+void evaluateType5(Report *report)
+{
+    if (!report->type5.isRead())
+        return;
+    const QByteArray data = report->type5.data(report->identity.uid);
+    bool found = false;
+    const QByteArray message = type5::ndefMessage(data, &found);
+    bool ok = false;
+    for (const ndef::Record &r : ndef::decodeMessage(message, &ok)) {
+        // OpenPrintTag docs_src/nfc_data_format.md, section 2
+        if (r.tnf == ndef::TnfMimeMedia && r.type == "application/vnd.openprinttag") {
+            report->content = Content::OpenPrintTag;
+            return;
+        }
+    }
+    report->content = ndefContent(message, found, &report->contentDetail);
+    if (!found && !data.isEmpty() && data.count('\0') == data.size()
+        && report->type5.unreadableBlocks().isEmpty())
+        report->content = Content::Empty;
+}
+
 // Bambu and dump keys differ per sector
 bool perSector(const tagkeys::Key &key)
 {
@@ -243,6 +264,8 @@ void evaluate(Report *report)
         evaluateClassic(report);
     else if (report->family == Family::Ntag)
         evaluateNtag(report);
+    else if (report->family == Family::Type5)
+        evaluateType5(report);
 }
 
 QByteArray ntagDeliveryData(const QString &type, int bytes)
@@ -272,6 +295,8 @@ QString contentName(Content content)
         return u"Bambu Lab"_s;
     case Content::Partial:
         return tr("partly in the transport state");
+    case Content::OpenPrintTag:
+        return u"OpenPrintTag"_s;
     }
     return {};
 }
@@ -312,6 +337,18 @@ QList<Field> summary(const Report &report)
         const QByteArray cc = ntag::defaultCc(report.ntag.type);
         if (report.ntag.cc != cc)
             out << Field{tr("CC:"), {tr("%1, delivered as %2").arg(hex(report.ntag.cc), hex(cc))}};
+    } else if (report.family == Family::Type5) {
+        const type5::Memory &m = report.type5;
+        if (!m.isRead())
+            return out << Field{tr("Memory:"), {tr("The memory could not be read.")}};
+        QStringList lines{tr("%1 blocks of %2 bytes").arg(m.blocks.size()).arg(m.blockSize)};
+        if (const QList<int> locked = m.lockedBlocks(); !locked.isEmpty())
+            //: %1 = block list
+            lines << tr("Locked: %1").arg(sectorList(locked));
+        if (const QList<int> closed = m.unreadableBlocks(); !closed.isEmpty())
+            //: %1 = block list
+            lines << tr("Not readable: %1").arg(sectorList(closed));
+        out << Field{tr("Memory:"), lines};
     } else if (report.wrongType()) {
         const QByteArray &b = report.wrongTypeBlock0;
         //: %1 = SAK, %2 = ATQA, both hex

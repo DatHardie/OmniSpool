@@ -8,6 +8,7 @@
 #include "core/tagidentity.h"
 #include "core/tagreport.h"
 #include "core/tagresetflow.h"
+#include "core/type5write.h"
 #include "uihelpers.h"
 
 #include <QGridLayout>
@@ -20,6 +21,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QRegularExpressionValidator>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -60,9 +63,21 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     connect(m_resetFlow, &TagResetFlow::stepMessage, m_toolsOut, &QPlainTextEdit::appendPlainText);
     connect(m_resetFlow, &TagResetFlow::finished, this, [this](bool ok) { onResetFinished(ok); });
 
+    m_nfcVReader = new TagAnalyzer(m_connection, nullptr, this);
+    m_nfcVReader->setProcessName(tr("Read NFC-V memory"));
+    connect(m_nfcVReader, &TagAnalyzer::finished, this, &DiagnosticsTab::onNfcVRead);
+    m_nfcVWriter = new Type5Write(m_connection, &m_asker, this);
+    connect(m_nfcVWriter, &Type5Write::logMessage, this, [this](const QString &text) {
+        m_toolsOut->appendPlainText(text);
+        emit logMessage(text);
+    });
+
     for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
-                           m_reset})
+                           m_reset, m_nfcVRead, m_nfcVWrite})
         ui::needsReader(b, m_connection);
+    connect(m_connection, &ReaderConnection::readerReady, this, &DiagnosticsTab::updateNfcVBox);
+    connect(m_connection, &ReaderConnection::connectionChanged, this, &DiagnosticsTab::updateNfcVBox);
+    updateNfcVBox();
     connect(m_connection, &ReaderConnection::actionFinished,
             this, &DiagnosticsTab::onActionFinished);
     connect(m_connection, &ReaderConnection::lineSent, this, [this](const QByteArray &line) {
@@ -155,12 +170,86 @@ QWidget *DiagnosticsTab::buildToolsPage()
     resetRow->addWidget(resetHint, 1);
     resetRow->addWidget(m_reset);
     root->addWidget(resetBox);
+    m_nfcVBox = buildNfcVBox(page);
+    root->addWidget(m_nfcVBox);
 
     m_toolsOut = ui::outputView(page);
     m_toolsOut->setObjectName(u"toolsOutput"_s);
     root->addWidget(m_toolsOut, 1);
     connect(m_reset, &QPushButton::clicked, this, &DiagnosticsTab::resetTag);
     return page;
+}
+
+QGroupBox *DiagnosticsTab::buildNfcVBox(QWidget *page)
+{
+    auto *box = new QGroupBox(tr("NFC-V tags (ISO 15693)"), page);
+    box->setObjectName(u"nfcVBox"_s);
+    auto *row = new QHBoxLayout(box);
+    m_nfcVRead = new QPushButton(tr("Read memory"), box);
+    m_nfcVRead->setObjectName(u"nfcVReadButton"_s);
+    m_nfcVRead->setToolTip(tr("All blocks with their lock status. Never writes."));
+    m_nfcVBlock = new QSpinBox(box);
+    m_nfcVBlock->setObjectName(u"nfcVBlock"_s);
+    m_nfcVBlock->setRange(0, 255);
+    m_nfcVHex = new QLineEdit(box);
+    m_nfcVHex->setObjectName(u"nfcVHex"_s);
+    m_nfcVHex->setPlaceholderText(tr("New bytes in hex, e.g. 01 02 03 04"));
+    m_nfcVHex->setValidator(new QRegularExpressionValidator(
+        QRegularExpression(u"[0-9A-Fa-f :-]*"_s), m_nfcVHex));
+    m_nfcVWrite = new QPushButton(tr("Write block"), box);
+    m_nfcVWrite->setObjectName(u"nfcVWriteButton"_s);
+    m_nfcVWrite->setToolTip(tr("Checks the tag, asks, writes one block and reads it back. "
+                               "Locked blocks are refused."));
+    row->addWidget(m_nfcVRead);
+    row->addSpacing(12);
+    row->addWidget(new QLabel(tr("Block"), box));
+    row->addWidget(m_nfcVBlock);
+    row->addWidget(m_nfcVHex, 1);
+    row->addWidget(m_nfcVWrite);
+    connect(m_nfcVRead, &QPushButton::clicked, this, &DiagnosticsTab::readNfcV);
+    connect(m_nfcVWrite, &QPushButton::clicked, this, &DiagnosticsTab::writeNfcVBlock);
+    return box;
+}
+
+void DiagnosticsTab::updateNfcVBox()
+{
+    m_nfcVBox->setVisible(m_connection->isOpen()
+                          && m_connection->readerInfo().hasRf(proto::str(SP_RF_15693)));
+}
+
+void DiagnosticsTab::readNfcV()
+{
+    QString error;
+    if (m_nfcVReader->start(&error))
+        m_toolsOut->appendPlainText(tr("Reading the NFC-V memory ..."));
+    else if (!error.isEmpty() && m_connection->isOpen())
+        m_toolsOut->appendPlainText(error);
+}
+
+void DiagnosticsTab::onNfcVRead(bool ok, const QString &error)
+{
+    if (!ok) {
+        m_toolsOut->appendPlainText(tr("Error: %1").arg(error));
+        return;
+    }
+    const taganalysis::Report &report = m_nfcVReader->report();
+    if (report.family != taganalysis::Family::Type5) {
+        m_toolsOut->appendPlainText(
+            tr("This is no NFC-V tag (ISO 15693): %1").arg(tagid::describe(report.identity)));
+        return;
+    }
+    m_toolsOut->appendPlainText(tagreport::type5Lines(report).join(u'\n'));
+}
+
+void DiagnosticsTab::writeNfcVBlock()
+{
+    static const QRegularExpression separators(u"[ :-]"_s);
+    const QString hex = m_nfcVHex->text().remove(separators);
+    if (hex.isEmpty() || hex.size() % 2 != 0) {
+        m_toolsOut->appendPlainText(tr("Enter the new bytes as hex digits, two per byte."));
+        return;
+    }
+    m_nfcVWriter->start(m_nfcVBlock->value(), QByteArray::fromHex(hex.toLatin1()));
 }
 
 QWidget *DiagnosticsTab::buildDevicePage()

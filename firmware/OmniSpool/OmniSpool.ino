@@ -18,7 +18,7 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":32,"proto":16,...}
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":33,"proto":17,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
@@ -28,6 +28,7 @@
  *   {"cmd":"ntagread","page":4,"count":32} -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
  *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
+ *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags, PN5180 only
  *
  * Commands that write to a tag need its "uid".
  * Bambu Lab tags: the app derives the keys from the UID and
@@ -62,6 +63,7 @@
 #include <OsrPn71xxBus.h>
 #include <OsrSt25r3916.h>
 #include <OsrSt25r3916Bus.h>
+#include <OsrI15.h>
 #endif
 
 // Toolhead boards: one image each (FQBN+define)
@@ -297,7 +299,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 32;
+static const int FW_VERSION = 33;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -345,7 +347,7 @@ enum ReqKey : uint8_t {
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
   RK_BLOCK0, RK_KEYS, RK_ANYTYPE,
 #if WITH_CFG
-  RK_NAME, RK_VALUE,
+  RK_NAME, RK_VALUE, RK_FLAGS,
 #endif
   RK_N
 };
@@ -365,7 +367,7 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
   SP_KEY_BLOCK0, SP_KEY_KEYS, SP_KEY_ANYTYPE,
 #if WITH_CFG
-  SP_KEY_NAME, SP_KEY_VALUE,
+  SP_KEY_NAME, SP_KEY_VALUE, SP_KEY_FLAGS,
 #endif
 };
 
@@ -376,7 +378,7 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_SELECT, SP_CMD_MFC_READ, SP_CMD_MFC_WRITE, SP_CMD_RAW, SP_CMD_FIELD,
   SP_CMD_MFC_WPROBE,
 #if WITH_CFG
-  SP_CMD_CFG_GET, SP_CMD_CFG_SET,
+  SP_CMD_CFG_GET, SP_CMD_CFG_SET, SP_CMD_I15_INV, SP_CMD_I15_XFER,
 #endif
 };
 
@@ -1063,7 +1065,11 @@ static void addIdentity() {
     jStrP(SP_KEY_CHIP, chipName());
     byte ver = rdr->version();
     jHex(SP_KEY_VER, &ver, 1);
-    jArr(SP_KEY_RF); jItem(SP_RF_14A); jClose(']');
+    jArr(SP_KEY_RF); jItem(SP_RF_14A);
+#if WITH_CFG
+    if (rdr->i15()) jItem(SP_RF_15693);
+#endif
+    jClose(']');
 #if WITH_CFG
     const uint8_t raw = rdr->raw();
 #else
@@ -1971,6 +1977,147 @@ static void handleField() {
   jEnd();
 }
 
+#if WITH_CFG
+// ---------------------------------------------------------------------------
+// ISO 15693 (NFC-V)
+// ---------------------------------------------------------------------------
+static bool g_i15 = false; // the field runs with ISO 15693
+
+static bool i15On() {
+  if (!rdr->i15()) { sendError(SP_ERR_NOT_SUPPORTED, F("This reader chip has no ISO 15693")); return false; }
+  if (g_i15 && fieldIsOn()) return true;
+  rdr->field(false);
+  delay(10);
+  g_i15 = rdr->i15Field();
+  delay(10); // tags ignore the first ms (DS13519 Table 103)
+  if (!g_i15) sendError(SP_ERR_INTERNAL, F("Switching to ISO 15693 failed"));
+  return g_i15;
+}
+
+// Other tag commands start with the field off
+static void i15Off() {
+  if (!g_i15) return;
+  g_i15 = false;
+  rdr->field(false);
+  delay(10);
+}
+
+// Printed order: E0 first, on the air last
+static void jI15Uid(const uint8_t uid[8]) {
+  byte b[8];
+  for (byte i = 0; i < 8; i++) b[i] = uid[7 - i];
+  jHex(SP_KEY_UID, b, 8);
+}
+
+static void handleI15Inv() {
+  if (!i15On()) return;
+  OsrI15Tag tags[8];
+  byte n;
+  const uint32_t start = millis();
+  while ((n = osrI15Inventory(*rdr, tags, 8)) == 0 && millis() - start < g_cardTimeoutMs) delay(30);
+  if (!n) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  jBegin(SP_ST_OK);
+  jArr(SP_KEY_TAGS);
+  for (byte i = 0; i < n; i++) {
+    jSep(); jOpen('{');
+    jI15Uid(tags[i].uid);
+    jHex(SP_KEY_DSFID, &tags[i].dsfid, 1);
+    jClose('}');
+  }
+  jClose(']');
+  jEnd();
+}
+
+// Error reply naming an ISO 15693 tag
+static void i15Error(const char *code, const __FlashStringHelper *msg, const uint8_t uid[8],
+                     const byte *tagCode = nullptr) {
+  errorBegin(code);
+  g_out->print(msg);
+  if (tagCode) hexOut(tagCode, 1);
+  g_out->write('"');
+  if (tagCode) jHex(SP_KEY_TAGCODE, tagCode, 1);
+  jI15Uid(uid);
+  jEnd();
+}
+
+// Waits for the tag; uid: wanted or found
+static bool i15Wait(uint8_t uid[8], bool given) {
+  const uint32_t start = millis();
+  for (;;) {
+    OsrI15Tag t;
+    if (given && osrI15Present(*rdr, uid)) return true;
+    if (osrI15Inventory(*rdr, &t, 1)) {
+      if (given && memcmp(t.uid, uid, 8) != 0) {
+        i15Error(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), t.uid);
+        return false;
+      }
+      memcpy(uid, t.uid, 8);
+      return true;
+    }
+    if (millis() - start >= g_cardTimeoutMs) break;
+    delay(30);
+  }
+  sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)"));
+  return false;
+}
+
+static void handleI15Xfer() {
+  if (!need(RK_DATA)) return;
+  const char *hex = reqStr(RK_DATA);
+  const size_t len = strlen(hex) / 2;
+  byte tx[OSR_I15_MAX_DATA];
+  if (len == 0 || strlen(hex) % 2 != 0 || len > sizeof(tx) || !parseHex(hex, tx, len)) {
+    sendErrorNum(SP_ERR_INVALID_ARGUMENT, F("Invalid data (hex, 1-"), sizeof(tx), F(" bytes)"));
+    return;
+  }
+  if (tx[0] == 0 || tx[0] == OSR_I15_INVENTORY || tx[0] == OSR_I15_STAY_QUIET
+      || (tx[0] >= OSR_I15_CUSTOM && len < 2)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Not a request with an answer"));
+    return;
+  }
+  const bool readOnly = osrI15ReadOnly(tx[0]);
+  const int flags = reqIsNull(RK_FLAGS) ? 0 : reqByte(RK_FLAGS);
+  // Option bit: writes wait for another EOF
+  if (flags != 0 && (flags != 0x40 || !readOnly)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid flags (0, or 64 to read)"));
+    return;
+  }
+  uint8_t uid[8];
+  const bool given = g_req[RK_UID].t != JT_NONE;
+  if (!given && !readOnly) { need(RK_UID); return; }
+  if (given) {
+    byte printed[8];
+    if (!parseHex(reqStr(RK_UID), printed, 8)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid uid")); return; }
+    for (byte i = 0; i < 8; i++) uid[i] = printed[7 - i];
+  }
+  if (!i15On() || !i15Wait(uid, given)) return;
+
+  byte *rx = (byte *)g_line; // request no longer needed
+  byte n;
+  OsrStatus st = OSR_ERROR;
+  // Only reading is repeated
+  for (byte i = 0; i < (readOnly ? 3 : 1) && st != OSR_OK; i++) {
+    n = 255;
+    st = osrI15Request(*rdr, uid, tx, (byte)len, flags != 0, rx, &n);
+  }
+  if (st != OSR_OK) {
+    if (!osrI15Present(*rdr, uid)) i15Error(SP_ERR_TAG_LOST, F("Tag lost"), uid);
+    else if (readOnly) i15Error(SP_ERR_READ_FAILED, F("No valid answer"), uid);
+    else i15Error(SP_ERR_WRITE_FAILED, F("No valid answer, the tag may have changed"), uid);
+    return;
+  }
+  // DS13519 Tables 101, 102
+  if (rx[0] & 0x01) {
+    i15Error(SP_ERR_TAG_ERROR, F("The tag refused the request, error "), uid, n > 1 ? rx + 1 : nullptr);
+    return;
+  }
+  jBegin(SP_ST_OK);
+  jI15Uid(uid);
+  jHex(SP_KEY_DATA, rx + 1, n - 1);
+  jEnd();
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Reader chip: found at boot, set by cfgset
 // ---------------------------------------------------------------------------
@@ -2104,6 +2251,7 @@ static bool wireBegin() {
 static bool findReader() {
   rdr = nullptr;
 #if WITH_CFG
+  g_i15 = false;
   if (g_cfg.i2c) {
     if (!wireBegin()) return false;
     g_i2cBus.setPins(*g_wire, g_cfg.addr, g_cfg.rst);
@@ -2459,6 +2607,9 @@ static void handleRequest() {
     sendError(SP_ERR_NO_READER, F("No reader chip found (check the wiring)"));
     return;
   }
+#if WITH_CFG
+  if (!general && strncmp_P(cmd, PSTR("i15"), 3) != 0) i15Off();
+#endif
 
   if (strcmp_P(cmd, SP_CMD_PING) == 0) {
     jBegin(SP_ST_OK);
@@ -2495,6 +2646,10 @@ static void handleRequest() {
     handleCfgGet();
   } else if (strcmp_P(cmd, SP_CMD_CFG_SET) == 0) {
     handleCfgSet();
+  } else if (strcmp_P(cmd, SP_CMD_I15_INV) == 0) {
+    handleI15Inv();
+  } else if (strcmp_P(cmd, SP_CMD_I15_XFER) == 0) {
+    handleI15Xfer();
 #endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));
