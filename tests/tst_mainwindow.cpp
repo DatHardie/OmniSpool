@@ -144,6 +144,7 @@ private slots:
     void openSpoolNtagShortLines();
     void openSpoolMfcShortLines();
     void bambuAmsCheckButton();
+    void flashWithoutShippedFirmware();
     void flashFirmwareFlow();
     void boardChangesDuringFlashQuestion();
     void flashFirmwareErrors();
@@ -2672,6 +2673,68 @@ void TestMainWindow::bambuAmsCheckButton()
     QTest::mouseClick(check, Qt::LeftButton);
     QVERIFY(logText().contains(u"AMS check skipped: this reader chip"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+// Names the missing files before asking
+void TestMainWindow::flashWithoutShippedFirmware()
+{
+    QTemporaryDir dir, own;
+    prepareFlash(own);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
+    const QString missing = QDir::toNativeSeparators(dir.filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    connectLoopback();
+    feedReader(); // current enough: no word about it
+    QVERIFY(!logText().contains(missing));
+    feedOldFirmware();
+    QVERIFY2(logText().contains(missing), qPrintable(logText()));
+    QVERIFY(!updateBoxShown());
+
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+    QString text;
+    QTimer::singleShot(0, this, [&text] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        text = box->text();
+        box->reject();
+    });
+    const qsizetype named = logText().count(missing);
+    flash->click();
+    QVERIFY2(text.contains(missing) && text.contains(u"ESP8266"_s), qPrintable(text));
+    QCOMPARE(logText().count(missing), named + 1);
+    QVERIFY(m_window->connection()->isOpen());
+
+    // The dialog starts in the firmware folder
+    QString folder;
+    answerDialogs({u"Choose file..."_s});
+    QTimer::singleShot(50, this, [&folder] {
+        auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        folder = dialog->directory().absolutePath();
+        dialog->reject();
+    });
+    flash->click();
+    QCOMPARE(QDir(folder), QDir(dir.path()));
+    QVERIFY(!QFile::exists(own.filePath(u"args.txt"_s)));
+
+    // Own file: flashed after the usual question
+    const QString file = own.filePath(u"OmniSpool-esp8266_d1mini.bin"_s);
+    answerDialogs({u"Choose file..."_s, u"file:"_s + file, u"Flash"_s});
+    flash->click();
+    QTRY_VERIFY(logText().contains(u"Firmware written."_s));
+    QCOMPARE(flashArgs(own).last(), file);
+
+    // Shipped: only the update is offered
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(own.path()).toUtf8());
+    const qsizetype none = logText().count(u"has no firmware for"_s);
+    connectLoopback();
+    feedOldFirmware();
+    QCOMPARE(logText().count(u"has no firmware for"_s), none);
 }
 
 void TestMainWindow::flashFirmwareFlow()

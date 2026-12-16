@@ -6,7 +6,7 @@
 int main(int argc, char **argv)
 {
     if (const char *path = std::getenv("FAKE_ESPTOOL_ARGS")) {
-        if (FILE *f = std::fopen(path, "w")) {
+        if (FILE *f = std::fopen(path, "wb")) {
             for (int i = 1; i < argc; ++i)
                 std::fprintf(f, "%s\n", argv[i]);
             std::fclose(f);

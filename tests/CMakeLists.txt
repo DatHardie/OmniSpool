@@ -1,5 +1,12 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
+set(_test_env "QT_QPA_PLATFORM=offscreen")
+# windeployqt leaves out the offscreen plugin
+if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
+    list(APPEND _test_env
+        "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+endif()
+
 function(omnispool_add_test name)
     qt_add_executable(${name} ${name}.cpp loopbackdevice.h)
     target_link_libraries(${name} PRIVATE omnispool_lib Qt6::Test)
@@ -9,7 +16,7 @@ function(omnispool_add_test name)
     add_test(NAME ${name} COMMAND ${name})
     # Tests nie gegen Passwortspeicher und eigene Scans
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans")
+        "${_test_env};OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans")
 endfunction()
 
 omnispool_add_test(tst_readerconnection)
@@ -100,7 +107,7 @@ omnispool_add_test(tst_screenshots)
 set_target_properties(tst_screenshots PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 add_dependencies(tst_screenshots omnispool_data_copy)
 add_custom_target(update_screenshots
-    COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen OMNISPOOL_UPDATE_SCREENSHOTS=1
+    COMMAND ${CMAKE_COMMAND} -E env ${_test_env} OMNISPOOL_UPDATE_SCREENSHOTS=1
             "OMNISPOOL_SCREENSHOT_DIR=${PROJECT_SOURCE_DIR}/docs/screenshots"
             $<TARGET_FILE:tst_screenshots>
     DEPENDS tst_screenshots

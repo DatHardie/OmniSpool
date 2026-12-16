@@ -64,6 +64,7 @@ private slots:
     void bundledFirmware();
     void bundledFirmwareRejectsInvalid_data();
     void bundledFirmwareRejectsInvalid();
+    void missingFirmware();
     void bundledFirmwareForEsp32();
     void findEsptoolFromEnvironment();
     void flashSucceeds();
@@ -932,6 +933,41 @@ void TestFirmwareFlasher::bundledFirmwareRejectsInvalid()
     QVERIFY(FirmwareFlasher::bundledFirmware(u"esp8266_d1mini"_s).path.isEmpty());
 }
 
+// Both files are needed, named in full
+void TestFirmwareFlasher::missingFirmware()
+{
+    const auto native = [this](const QString &name) { return QDir::toNativeSeparators(m_dir.filePath(name)); };
+    const QString uf2 = native(u"OmniSpool-rp2040.uf2"_s), json = native(u"OmniSpool-rp2040.json"_s);
+    QCOMPARE(QDir::toNativeSeparators(FirmwareFlasher::firmwareDir()), QDir::toNativeSeparators(m_dir.path()));
+    QCOMPARE(FirmwareFlasher::missingFirmware(u"rp2040"_s), (QStringList{uf2, json}));
+    const QString text = FirmwareUpdate::noFirmware(u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s);
+    for (const QString &part : {uf2, json, u"RP2040 (Pico / Pico W)"_s, u"arduino-cli"_s})
+        QVERIFY2(text.contains(part), qPrintable(text));
+    QFile image(m_dir.filePath(u"OmniSpool-rp2040.uf2"_s));
+    QVERIFY(image.open(QIODevice::WriteOnly));
+    image.close();
+    QCOMPARE(FirmwareFlasher::missingFirmware(u"rp2040"_s), QStringList{json});
+    QFile version(m_dir.filePath(u"OmniSpool-rp2040.json"_s));
+    for (const char *content : {R"({"mcu":"rp2350","fw":35,"proto":17})", "{", ""}) { // of another board, broken
+        QVERIFY(version.open(QIODevice::WriteOnly));
+        version.write(content);
+        version.close();
+        QCOMPARE(FirmwareFlasher::missingFirmware(u"rp2040"_s), QStringList{json});
+        QVERIFY(FirmwareFlasher::bundledFirmware(u"rp2040"_s).path.isEmpty());
+    }
+    QVERIFY(version.open(QIODevice::WriteOnly));
+    version.write(R"({"mcu":"rp2040","fw":35,"proto":17})");
+    version.close();
+    QVERIFY(FirmwareFlasher::missingFirmware(u"rp2040"_s).isEmpty());
+    QVERIFY(!FirmwareFlasher::bundledFirmware(u"rp2040"_s).path.isEmpty());
+    QVERIFY(QFile::remove(image.fileName()));
+    QCOMPARE(FirmwareFlasher::missingFirmware(u"rp2040"_s), QStringList{uf2});
+    QVERIFY(QFile::remove(version.fileName()));
+    // Other boards, other image types
+    QCOMPARE(FirmwareFlasher::missingFirmware(u"esp32c5"_s).first(), native(u"OmniSpool-esp32c5.bin"_s));
+    QCOMPARE(FirmwareFlasher::missingFirmware(u"avr"_s).first(), native(u"OmniSpool-avr.hex"_s));
+}
+
 void TestFirmwareFlasher::bundledFirmwareForEsp32()
 {
     writeFirmware(R"({"mcu":"esp32s3","fw":14,"proto":5})", true, u"esp32s3"_s);
@@ -1486,6 +1522,7 @@ void TestFirmwareFlasher::flashUf2FromBin()
     QFile written(QDir(drive).filePath(u"OmniSpool.uf2"_s));
     QVERIFY(written.open(QIODevice::ReadOnly));
     QCOMPARE(written.readAll(), FirmwareFlasher::toUf2(u"samd21_xiao"_s, bin));
+    written.close(); // Windows removes no open file
     // Broken hex: nothing written
     QVERIFY(QFile::remove(written.fileName()));
     QFile hex(m_dir.filePath(u"fw.hex"_s));

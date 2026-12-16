@@ -1,5 +1,6 @@
 #include "cli/cli.h"
 #include "core/bambudumpstore.h"
+#include "core/exportcrypto.h"
 #include "core/mfc.h"
 #include "core/ndef.h"
 #include "core/openspool.h"
@@ -2752,8 +2753,11 @@ void TestCli::firmwareFlash()
     qunsetenv("FAKE_ESPTOOL_MODE");
     // Nothing shipped, no esptool
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
-    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
-                u"no_firmware"_s);
+    const Run none = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false);
+    verifyError(none, cli::Failed, u"no_firmware"_s);
+    QVERIFY2(none.json.value(u"message"_s).toString().contains(
+                 QDir::toNativeSeparators(m_dir.filePath(u"no-firmware/OmniSpool-esp8266_d1mini.bin"_s))),
+             qPrintable(none.out));
     qputenv("OMNISPOOL_ESPTOOL", dir.filePath(u"missing-esptool"_s).toUtf8());
     verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
                 u"no_esptool"_s);
@@ -2858,6 +2862,8 @@ void TestCli::passwords()
 
 void TestCli::passwordsExportImport()
 {
+    if (!exportcrypto::available())
+        QSKIP("Build without libsodium");
     QHash<QString, QByteArray> secrets;
     cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
     QSettings().remove(u"ntag"_s);

@@ -550,7 +550,8 @@ dialog offers the update right away. Tested on Linux x86_64 with the NodeMCU
 (2026-12-11): the notice for v14 → v15 showed, after flashing the reader
 reported v15 and the notice was gone; the same for v15 → v16. The dialog
 for an older protocol is covered by automated tests only, **not tested** on
-hardware. **Other file...** writes your
+hardware. If no firmware for the board is shipped, the log and a message
+name the missing files, and you can choose a file. **Other file...** writes your
 own `.bin` instead, e.g. from arduino-cli; its version is not checked. The
 settings are those of the ESP8266 Arduino core upload for its D1 mini board, whose build OmniSpool uses for both boards:
 921600 baud, reset via DTR/RTS, image at address 0x0; the rest of the flash
@@ -1066,7 +1067,7 @@ For **Flash firmware** CMake prepares two more things next to the program
 |--------|---------|--------------|
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
 | `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | Downloads avrdude 8.3, dfu-util 0.11-arduino6 and bossac 1.9.1-arduino7 release binaries, checks their SHA-256, adds their licenses and copies them to `avrdude/`, `dfu-util/` and `bossac/`. Without a binary for the platform (avrdude: no macOS arm64), the program uses the tool from `PATH`. |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas, SAMD, SAM; Adafruit SAMD, nRF52; Seeed SAMD, nRF52; STM32) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR and nRF52 `.hex`, plus `.json` with firmware and protocol version). nRF52 builds stop after the `.hex`, without adafruit-nrfutil. ESP32 images are the core's merged image without padding (385–472 KB). A failed firmware build only warns; the app then asks for a file. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas, SAMD, SAM; Adafruit SAMD, nRF52; Seeed SAMD, nRF52; STM32) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR and nRF52 `.hex`, plus `.json` with firmware and protocol version). nRF52 builds stop after the `.hex`, without adafruit-nrfutil. ESP32 images are the core's merged image without padding (385–472 KB). Boards without an installed core are left out, a failed firmware build only warns (arduino-esp32 3.2.1 does not know the ESP32-C5 and -S31); the app then names the missing files. |
 
 Download and firmware build tested on Linux x86_64; copying to `firmware/`
 with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
@@ -1079,8 +1080,10 @@ Ninja, Unix Makefiles and Ninja Multi-Config). The build also creates
 
 Platforms: OmniSpool targets Windows, Linux and macOS, including ARM. This
 version was built and tested on Linux x86_64 (Qt 6.12.1, GCC 16). Windows:
-reading an original tag in the Bambu tab tested with an earlier build
-(without the color boxes); everything else **not tested**. macOS and ARM:
+built with Qt 6.8.3 (MinGW 13.1) and CMake 4.5.1, without QtKeychain and
+libsodium; tested are connecting to a Raspberry Pi Pico (2026-12-16) and,
+with an earlier build, reading an original tag in the Bambu tab; everything
+else **not tested**. macOS and ARM:
 **not tested** with this version.
 
 ## Tests

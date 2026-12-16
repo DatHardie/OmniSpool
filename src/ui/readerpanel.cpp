@@ -760,6 +760,7 @@ void ReaderPanel::updateControls()
 void ReaderPanel::flashFirmware()
 {
     FirmwareUpdate::Request request;
+    bool other = false;
     for (;;) {
         // The reader may report another board meanwhile
         if (request.mcu != selectedMcu()) {
@@ -773,9 +774,12 @@ void ReaderPanel::flashFirmware()
                 return;
         }
         if (request.firmware.path.isEmpty()) {
+            if (!other && !askForOwnFile(request))
+                return;
+            const QString dir = FirmwareFlasher::firmwareDir();
             //: %1 = file patterns, e.g. *.uf2 *.bin *.hex
             request.firmware.path = QFileDialog::getOpenFileName(
-                this, tr("Choose firmware file"), QString(),
+                this, tr("Choose firmware file"), QFileInfo(dir).isDir() ? dir : QString(),
                 tr("Firmware (%1)").arg(FirmwareFlasher::filePatterns(request.mcu)));
             if (request.firmware.path.isEmpty())
                 return;
@@ -784,10 +788,11 @@ void ReaderPanel::flashFirmware()
         QMessageBox box(QMessageBox::Question, tr("Flash firmware"), question,
                         QMessageBox::Cancel, this);
         QPushButton *flash = box.addButton(tr("Flash"), QMessageBox::AcceptRole);
-        QPushButton *other = box.addButton(tr("Other file..."), QMessageBox::ActionRole);
+        QPushButton *choose = box.addButton(tr("Other file..."), QMessageBox::ActionRole);
         box.setDefaultButton(flash);
         box.exec();
-        if (box.clickedButton() == other) {
+        other = box.clickedButton() == choose;
+        if (other) {
             request.firmware = {};
             continue;
         }
@@ -802,6 +807,19 @@ void ReaderPanel::flashFirmware()
 }
 
 // Sidebar choice, shipped firmware, confirmed
+bool ReaderPanel::askForOwnFile(const FirmwareUpdate::Request &request)
+{
+    const QString text = FirmwareUpdate::noFirmware(request.mcu, request.mcuName);
+    emit logMessage(text);
+    QMessageBox box(QMessageBox::Warning, tr("No firmware"),
+                    text + u"\n\n"_s + tr("You can also choose a firmware file yourself."),
+                    QMessageBox::Cancel, this);
+    QPushButton *choose = box.addButton(tr("Choose file..."), QMessageBox::AcceptRole);
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.exec();
+    return box.clickedButton() == choose;
+}
+
 FirmwareUpdate::Request ReaderPanel::flashRequest() const
 {
     const QString mcu = selectedMcu();
@@ -944,6 +962,9 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
     if (m_updateMcu.isEmpty() || fw <= 0)
         return;
     const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(m_updateMcu);
+    if (shipped.path.isEmpty() && protocol < SP_PROTOCOL_VERSION && FirmwareFlasher::canFlash(m_updateMcu))
+        emit logMessage(FirmwareUpdate::noFirmware(m_updateMcu,
+                                                   m_mcu->itemText(m_mcu->findData(m_updateMcu))));
     if (shipped.fw <= fw)
         return;
     m_updateNote->setText(tr("Firmware update available: v%1 → v%2").arg(fw).arg(shipped.fw));

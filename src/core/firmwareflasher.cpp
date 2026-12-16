@@ -457,22 +457,48 @@ QString FirmwareFlasher::findEsptool()
     return findTool(Tool::Esptool);
 }
 
+static QString imageSuffix(const QString &mcuId)
+{
+    if (const Uf2Board *uf2 = findUf2Board(mcuId))
+        return uf2->image;
+    const FirmwareFlasher::Tool t = FirmwareFlasher::tool(mcuId);
+    return t == FirmwareFlasher::Tool::Uf2       ? u".uf2"_s
+           : t == FirmwareFlasher::Tool::Avrdude ? u".hex"_s
+                                                 : u".bin"_s;
+}
+
+static QString shippedFile(const QString &mcuId, const QString &suffix)
+{
+    return QDir(FirmwareFlasher::firmwareDir()).filePath(u"OmniSpool-"_s + mcuId + suffix);
+}
+
+QString FirmwareFlasher::firmwareDir()
+{
+    const QString dir = qEnvironmentVariable("OMNISPOOL_FIRMWARE_DIR");
+    return dir.isEmpty() ? QDir(QCoreApplication::applicationDirPath()).filePath(u"firmware"_s) : dir;
+}
+
+QStringList FirmwareFlasher::missingFirmware(const QString &mcuId)
+{
+    if (!bundledFirmware(mcuId).path.isEmpty())
+        return {};
+    const QString image = shippedFile(mcuId, imageSuffix(mcuId));
+    const QString json = shippedFile(mcuId, u".json"_s);
+    QStringList files;
+    if (!QFileInfo(image).isFile())
+        files << QDir::toNativeSeparators(image);
+    if (files.isEmpty() || !QFileInfo(json).isFile())
+        files << QDir::toNativeSeparators(json);
+    return files;
+}
+
 // Shipped .bin or .uf2 with matching .json, else empty
 FirmwareFlasher::Firmware FirmwareFlasher::bundledFirmware(const QString &mcuId)
 {
     if (!canFlash(mcuId))
         return {};
-    QString dir = qEnvironmentVariable("OMNISPOOL_FIRMWARE_DIR");
-    if (dir.isEmpty())
-        dir = QDir(QCoreApplication::applicationDirPath()).filePath(u"firmware"_s);
-    const QString base = QDir(dir).filePath(u"OmniSpool-"_s + mcuId);
-    const Tool t = tool(mcuId);
-    const Uf2Board *uf2 = findUf2Board(mcuId);
-    const QString image = base + (uf2                  ? QString(uf2->image)
-                                  : t == Tool::Uf2     ? u".uf2"_s
-                                  : t == Tool::Avrdude ? u".hex"_s
-                                                       : u".bin"_s);
-    QFile json(base + u".json"_s);
+    const QString image = shippedFile(mcuId, imageSuffix(mcuId));
+    QFile json(shippedFile(mcuId, u".json"_s));
     if (!QFileInfo(image).isFile() || !json.open(QIODevice::ReadOnly))
         return {};
     const QJsonObject o = QJsonDocument::fromJson(json.readAll()).object();

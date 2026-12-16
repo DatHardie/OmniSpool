@@ -61,6 +61,8 @@ private:
     void updateControls();
     bool isTaskRunning() const;
     void flashFirmware();
+    // Nothing shipped: says so, true: choose a file
+    bool askForOwnFile(const FirmwareUpdate::Request &request);
     FirmwareUpdate::Request flashRequest() const;
     void onReaderReady(const QJsonObject &message);
     void checkForUpdate(const QJsonObject &message);

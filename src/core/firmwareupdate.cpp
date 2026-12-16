@@ -109,6 +109,14 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
     return false;
 }
 
+QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName)
+{
+    //: %1 = board, %2 = files
+    return tr("This program has no firmware for the %1. Missing: %2. A build adds it if arduino-cli "
+              "and the Arduino core of the board are installed (README, Building).")
+        .arg(mcuName, FirmwareFlasher::missingFirmware(mcu).join(u", "_s));
+}
+
 bool FirmwareUpdate::start(const Request &request)
 {
     if (m_running) {
@@ -121,7 +129,7 @@ bool FirmwareUpdate::start(const Request &request)
         return false;
     if (request.firmware.path.isEmpty()) {
         m_result.code = u"no_firmware"_s;
-        say(tr("No firmware file for the %1.").arg(request.mcuName));
+        say(noFirmware(request.mcu, request.mcuName));
         return false;
     }
     m_request = request;

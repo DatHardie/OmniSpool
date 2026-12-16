@@ -18,6 +18,11 @@ covered by automated tests against a simulated reader or server only.
   (2026-12-11). The microcontroller is picked by chip maker and chip or
   found by board name; after connecting, the sidebar follows the chip the
   reader reports (2026-12-11, automated tests).
+- **Missing firmware is named** (2026-12-16): without a shipped firmware for
+  the board, app and `firmware flash` say which files are missing instead of
+  only opening a file dialog. Automated tests. Windows faults in the tests
+  fixed (text mode, removing an open file, builds without libsodium, the
+  offscreen plugin after `windeployqt`); **not tested** on Windows.
 - **Clone tag** (2026-12-16, CLI level 12): *Diagnostics → Tools* and
   `tag clone` copy a MIFARE Classic, NTAG21x or NFC-V tag onto one of the
   same kind, with the UID on magic 1K tags; writes only what differs, reads

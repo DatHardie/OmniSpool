@@ -45,6 +45,10 @@ public:
     static QString findTool(Tool tool);
     static QString findEsptool();
     static Firmware bundledFirmware(const QString &mcuId);
+    // Folder next to the program, may not exist
+    static QString firmwareDir();
+    // Files bundledFirmware() lacks or rejects
+    static QStringList missingFirmware(const QString &mcuId);
     // UF2 boot loader drive or DFU: no serial port needed
     static bool needsPort(const QString &mcuId);
     // Empty if this flash must not touch it
