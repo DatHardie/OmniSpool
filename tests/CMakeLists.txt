@@ -61,7 +61,8 @@ target_sources(tst_pn5180 PRIVATE fakerc522.h readerchecks.h fakepn5180.h fakenf
     ${_osr}/OsrPn5180.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_pn5180 PRIVATE ${_osr})
 omnispool_add_test(tst_pn71xx)
-target_sources(tst_pn71xx PRIVATE fakerc522.h readerchecks.h fakepn71xx.h ${_osr}/OsrReader.cpp ${_osr}/OsrPn71xx.cpp)
+target_sources(tst_pn71xx PRIVATE fakerc522.h readerchecks.h fakepn71xx.h fakenfcv.h ${_osr}/OsrReader.cpp
+    ${_osr}/OsrPn71xx.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_pn71xx PRIVATE ${_osr})
 omnispool_add_test(tst_st25r3916)
 target_sources(tst_st25r3916 PRIVATE fakerc522.h fakecrypto1.h fakest25r3916.h ${_osr}/OsrReader.cpp

@@ -3,11 +3,14 @@
 #ifndef FAKEPN71XX_H
 #define FAKEPN71XX_H
 
+#include "fakenfcv.h"
 #include "fakerc522.h"
 
 #include <OsrPn71xx.h>
 
+#include <cmath>
 #include <map>
+#include <utility>
 
 namespace fake {
 
@@ -31,7 +34,16 @@ public:
             m_tags.back()->powerOn();
     }
 
+    AirV v; // ISO 15693 tags
+    void addTag(std::shared_ptr<TagV> tag)
+    {
+        v.tags.push_back(std::move(tag));
+        if (field())
+            v.tags.back()->powerOn();
+    }
+
     bool field() const { return state != Boot && state != Idle; }
+    bool polls15() const { return m_tech == 0x06; }
 
     // VEN pulse
     void hardReset()
@@ -48,7 +60,7 @@ public:
     {
         tick(now);
         sent.push_back(p);
-        if (!m_queue.empty())
+        if (irq(now))
             writesWhileIrq++; // forbidden (UM10936 3.4)
         if (p.size() < 3 || p.size() != size_t(3 + p[2])) {
             incomplete++;
@@ -57,7 +69,7 @@ public:
         const int mt = p[0] >> 5;
         const Bytes a(p.begin() + 3, p.end());
         if (mt == 0)
-            return data(a);
+            return polls15() ? data15(a, now) : data(a);
         if (mt != 1)
             return; // responses and notifications are ignored
         const int gid = p[0] & 0x0F, oid = p[1] & 0x3F;
@@ -120,8 +132,9 @@ public:
         if (gid == 1 && oid == 3) { // RF_DISCOVER_CMD
             if (state != Idle)
                 return rsp({0xA0});
-            if (!m_propAct || a != Bytes{0x01, 0x00, 0x01})
+            if (!m_propAct || a.size() != 3 || a[0] != 0x01 || a[2] != 0x01 || (a[1] != 0x00 && a[1] != 0x06))
                 return rsp({0x06});
+            m_tech = a[1];
             setState(Discovery);
             m_pollAt = now + (firstPollMs >= 0 ? firstPollMs : 0);
             return rsp({0x00});
@@ -130,6 +143,13 @@ public:
             if (state != HostSelect || a.size() != 3)
                 return rsp({0x06});
             rsp({0x00});
+            if (polls15()) { // at once, unchecked (UM10936 6.4.4)
+                if (a[0] >= 1 && a[0] <= m_found15.size() && a[1] == 0x06 && a[2] == 0x01)
+                    activate15(m_found15[a[0] - 1], a[0]);
+                else
+                    m_queue.push_back({0x60, 0x07, 0x01, 0xA1});
+                return;
+            }
             Tag14A *t = a[0] >= 1 && a[0] <= m_found.size() ? m_found[a[0] - 1] : nullptr;
             if (t && a[2] == interfaceFor(t) && activate(t, a[0]))
                 return;
@@ -174,7 +194,7 @@ public:
     bool irq(uint32_t now)
     {
         tick(now);
-        return !m_queue.empty();
+        return !m_queue.empty() && (m_queue.front()[0] != 0x00 || now >= m_dataAt);
     }
 
     // Header and payload may come in separate transfers
@@ -222,6 +242,8 @@ public:
     bool creditOnMute = true;
     bool muteNotification = false; // CORE_INTERFACE_ERROR_NTF for a mute tag
     bool corruptNext = false;
+    bool listedStayQuiet = true; // NFC-V, several tags (assumed)
+    bool optionMute = false;     // NFC-V: option bit loses the answer (assumed)
     // What the host must not do
     int eepromWrites = 0, configResets = 0, writesWhileIrq = 0, creditViolations = 0;
     int incomplete = 0, unknownCommands = 0, idleReads = 0;
@@ -234,13 +256,16 @@ private:
         if (was != field()) {
             for (auto &t : m_tags)
                 was ? t->powerOff() : t->powerOn();
+            v.power(!was);
         }
         if (s != Active) {
             m_active = nullptr;
             m_crypto = false;
         }
-        if (s == Boot || s == Idle || s == Discovery)
+        if (s == Boot || s == Idle || s == Discovery) {
             m_found.clear();
+            m_found15.clear();
+        }
     }
 
     static uint8_t protocolOf(uint8_t sak)
@@ -261,6 +286,8 @@ private:
         if (state != Discovery || now < m_pollAt)
             return;
         m_pollAt = now + (totalDuration > 0 ? totalDuration : 1000);
+        if (polls15())
+            return poll15();
         m_found.clear();
         std::vector<Bytes> atqa;
         for (auto &t : m_tags) {
@@ -293,6 +320,90 @@ private:
             m_queue.push_back(n);
         }
         state = HostSelect;
+    }
+
+    // UM10936 6.4.4: two tags at most
+    void poll15()
+    {
+        m_found15.clear();
+        v.power(false);
+        v.power(true);
+        size_t answers = 0;
+        for (auto &t : v.tags) {
+            const auto r = t->handle(withCrc15({0x26, 0x01, 0x00}));
+            const auto body = r ? stripCrc15(*r) : std::nullopt;
+            if (!body || body->size() != 10)
+                continue;
+            if (++answers <= 2)
+                m_found15.push_back(*body);
+        }
+        if (m_found15.size() == 1)
+            return activate15(m_found15[0], 1);
+        for (size_t i = 0; i < m_found15.size(); i++) {
+            const Bytes &inv = m_found15[i];
+            Bytes n{0x61, 0x03, 0x0F, uint8_t(i + 1), 0x06, 0x06, 0x0A};
+            n.insert(n.end(), inv.begin(), inv.end());
+            n.push_back(i == 0 ? 0x02 : answers > 2 ? 0x01 : 0x00);
+            m_queue.push_back(n);
+            if (listedStayQuiet) {
+                Bytes quiet{0x22, 0x02};
+                quiet.insert(quiet.end(), inv.begin() + 2, inv.end());
+                for (auto &t : v.tags)
+                    t->handle(withCrc15(quiet));
+            }
+            state = HostSelect;
+        }
+    }
+
+    // Tables 64 and 78: inventory response
+    void activate15(const Bytes &inv, uint8_t id)
+    {
+        m_credit = true;
+        m_intf = 0x01;
+        state = Active;
+        Bytes n{0x61, 0x05, 0, id, m_intf, 0x06, activationTech15, 0xFF, 0x01, 0x0A};
+        n.insert(n.end(), inv.begin(), inv.end());
+        const uint8_t rate = nci2 ? 0x20 : 0x80; // 26 kbit/s
+        n.insert(n.end(), {activationTech15, rate, rate, 0x00});
+        n[2] = uint8_t(n.size() - 3);
+        m_queue.push_back(n);
+    }
+
+    // Transparent, the chip handles the CRC
+    void data15(const Bytes &a, uint32_t now)
+    {
+        if (state != Active)
+            return;
+        if (!m_credit)
+            creditViolations++;
+        m_credit = false;
+        int replies = 0, slow = 0;
+        auto r = v.send(withCrc15(a), &replies, &slow);
+        if (optionMute && !a.empty() && (a[0] & 0x44) == 0x40)
+            r.reset();
+        if (r || creditOnMute) {
+            m_queue.push_back({0x60, 0x06, 0x03, 0x01, 0x00, 0x01});
+            m_credit = true;
+        }
+        if (!r) {
+            if (muteNotification)
+                m_queue.push_back({0x60, 0x08, 0x02, 0xB2, 0x00});
+            return;
+        }
+        if (corruptNext) {
+            r->back() ^= 0xFF;
+            corruptNext = false;
+        }
+        const auto plain = replies == 1 ? stripCrc15(*r) : std::nullopt;
+        // Damaged: part of the answer and status 02
+        Bytes body = plain ? *plain : Bytes(r->begin(), r->end() - std::min<long>(2, long(r->size())));
+        const bool fits = body.size() <= 254;
+        body.resize(std::min<size_t>(body.size(), 254));
+        body.push_back(plain && fits ? 0x00 : 0x02);
+        body.insert(body.begin(), {0x00, 0x00, uint8_t(body.size())});
+        m_queue.push_back(body);
+        // 26.48 kbit/s both ways
+        m_dataAt = now + uint32_t(slow + std::ceil((a.size() + 2 + r->size()) * 8 / 26.48));
     }
 
     // SAK from a full select
@@ -425,18 +536,20 @@ private:
 public:
     uint8_t ackStatus = 0x00;      // status octet after ACK or NAK
     uint8_t activationTech = 0x00; // NFC-A passive poll
+    uint8_t activationTech15 = 0x06;
 
 private:
     std::deque<Bytes> m_queue;
     size_t m_pos = 0;
     std::vector<std::shared_ptr<Tag14A>> m_tags;
     std::vector<Tag14A *> m_found;
+    std::vector<Bytes> m_found15; // inventory responses
     std::map<Tag14A *, Bytes> m_atqa;
     std::map<Tag14A *, uint8_t> m_sak;
     std::map<uint8_t, uint8_t> m_map; // protocol -> interface
     Tag14A *m_active = nullptr;
-    uint32_t m_pollAt = 0;
-    uint8_t m_intf = 0x01;
+    uint32_t m_pollAt = 0, m_dataAt = 0;
+    uint8_t m_intf = 0x01, m_tech = 0x00;
     bool m_init = false, m_propAct = false, m_crypto = false, m_credit = false;
 };
 
@@ -459,6 +572,9 @@ public:
             return false;
         }
         chip.receive(Bytes(frame, frame + len), now);
+        if (frame[0] == 0x00)
+            for (const Bytes &p : std::exchange(afterWrite, {}))
+                chip.push(p);
         return true;
     }
     bool ready() override { return absent ? floatingIrq : chip.irq(now); }
@@ -474,6 +590,7 @@ public:
     uint32_t now = 0;
     int resets = 0;
     int nackWrites = 0;       // writes the chip does not take
+    std::vector<Bytes> afterWrite; // packets after the next data packet
     bool ven = true;          // VEN wired
     bool absent = false;      // nothing at the address
     bool floatingIrq = false; // IRQ pin reads high without a chip

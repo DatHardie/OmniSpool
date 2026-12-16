@@ -20,14 +20,17 @@ const uint8_t GetTotal[] = { 0x20, 0x03, 0x02, 0x01, 0x00 }; // TOTAL_DURATION
 // MIFARE Classic needs TAG-CMD (UM10936 Table 27)
 const uint8_t Map[] = { 0x21, 0x00, 0x0A, 0x03, 0x02, 0x01, 0x01, 0x04, 0x01, 0x01,
                         0x80, 0x01, 0x80 };
-const uint8_t Discover[] = { 0x21, 0x03, 0x03, 0x01, 0x00, 0x01 }; // NFC-A passive poll
+// Technology and mode, also the NCI 2.0 values:
+// Linux include/net/nfc/nci.h, NCI_NFC_V_PASSIVE_POLL_MODE
+const uint8_t PollA = 0x00, PollV = 0x06;
 const uint8_t ToIdle[] = { 0x21, 0x06, 0x01, 0x00 };
 const uint8_t ToSleep[] = { 0x21, 0x06, 0x01, 0x01 };
 const uint8_t ToDiscovery[] = { 0x21, 0x06, 0x01, 0x03 };
 } // namespace
 
 // 1 packet, 0 unusable, -1 none
-int8_t OsrPn71xx::recv(uint8_t *p, uint16_t ms) {
+// rx: payload of a data packet
+int8_t OsrPn71xx::recv(uint8_t *p, uint16_t ms, uint8_t *rx, uint8_t room) {
   const uint32_t start = bus_->ms();
   while (!bus_->ready()) {
     if ((uint32_t)(bus_->ms() - start) >= ms) return -1;
@@ -36,8 +39,9 @@ int8_t OsrPn71xx::recv(uint8_t *p, uint16_t ms) {
   bus_->read(p, 3);
   if (p[0] == 0xFF && p[1] == 0xFF && p[2] == 0xFF) return -1; // read failed
   uint8_t left = p[2];
-  const bool fits = left <= PKT - 3;
-  if (fits && left) bus_->read(p + 3, left);
+  const bool data = rx && p[0] == 0x00;
+  const bool fits = left <= (data ? room : PKT - 3);
+  if (fits && left) bus_->read(data ? rx : p + 3, left);
   uint8_t skip[16];
   while (!fits && left) {
     const uint8_t n = left < sizeof(skip) ? left : (uint8_t)sizeof(skip);
@@ -66,13 +70,18 @@ void OsrPn71xx::activated(const uint8_t *p) {
   used_ = true; // until understood
   authed_ = false;
   tag_.uidLen = 0;
-  if (n < 12 || p[6] != 0x00) return; // NFC-A passive poll only
+  credit_ = false;
+  if (n < 12 || p[6] != (i15_ ? PollV : PollA)) return; // as asked for
   const uint8_t k = p[12];
-  if ((k != 4 && k != 7 && k != 10) || n < (uint8_t)(12 + k) || p[13 + k] != 1) return;
+  if (!i15_ && ((k != 4 && k != 7 && k != 10) || n < (uint8_t)(12 + k) || p[13 + k] != 1)) return;
   id_ = p[3];
   intf_ = p[4];
   proto_ = p[5];
   credit_ = p[8] != 0;
+  if (i15_) {
+    tStart_ = bus_->ms();
+    return;
+  }
   tag_.atqa[0] = p[10]; // SENS_RES as on air
   tag_.atqa[1] = p[11];
   memcpy(tag_.uid, p + 13, k);
@@ -102,9 +111,17 @@ void OsrPn71xx::async(const uint8_t *p) {
   if (p[1] == 0x05) {
     activated(p);
   } else if (p[1] == 0x03 && n >= 4 && st_ == Disc) { // RF_DISCOVER_NTF: several tags
-    // T2T or MIFARE Classic before ISO-DEP; NFC-A only
+    // T2T or MIFARE Classic before ISO-DEP
     const bool wanted = p[4] == 0x02 || p[4] == 0x80;
-    if (p[5] == 0x00 && (wanted || p[4] == 0x04) && (!proto_ || (wanted && proto_ == 0x04))) {
+    if (i15_) {
+      // Flags, DSFID, UID (UM10936 Table 64)
+      if (p[5] == PollV && n >= 15 && p[6] == 10 && nListed_ < 2) {
+        if (!proto_) id_ = p[3];
+        proto_ = p[4];
+        intf_ = 0x01;
+        memcpy(listed_[nListed_++], p + 9, 8);
+      }
+    } else if (p[5] == PollA && (wanted || p[4] == 0x04) && (!proto_ || (wanted && proto_ == 0x04))) {
       id_ = p[3];
       proto_ = p[4];
       intf_ = proto_ == 0x80 ? 0x80 : 0x01;
@@ -151,9 +168,10 @@ bool OsrPn71xx::ok(const uint8_t *cmd, uint8_t len) {
 }
 
 bool OsrPn71xx::discover() {
-  if (!ok(Discover, sizeof(Discover))) return false;
+  const uint8_t cmd[] = { 0x21, 0x03, 0x03, 0x01, i15_ ? PollV : PollA, 0x01 };
+  if (!ok(cmd, sizeof(cmd))) return false;
   st_ = Disc;
-  proto_ = 0;
+  proto_ = nListed_ = 0;
   failed_ = false;
   tStart_ = bus_->ms();
   return true;
@@ -173,7 +191,7 @@ bool OsrPn71xx::begin() {
   ver_ = 0;
   proto_ = 0;
   tag_.uidLen = 0;
-  nci2_ = used_ = authed_ = failed_ = credit_ = restarted_ = false;
+  nci2_ = used_ = authed_ = failed_ = credit_ = restarted_ = i15_ = false;
   bus_->begin(); // VEN pulse: also clears what other probes sent
   uint8_t r[PKT];
   for (uint8_t guard = 0; guard < 8 && bus_->ready(); guard++)
@@ -224,6 +242,8 @@ void OsrPn71xx::field(bool on) {
   pump();
   if (on) {
     if (restarted_ && begin()) return;
+    if (i15_) field(false);
+    i15_ = false;
     if (st_ == Idle) discover();
     return;
   }
@@ -269,7 +289,7 @@ bool OsrPn71xx::select() {
 
 bool OsrPn71xx::wakeup(OsrTag &tag) {
   pump();
-  if (restarted_ && !begin()) return false;
+  if ((restarted_ && !begin()) || i15_) return false;
   for (uint8_t round = 0; round < 3; round++) {
     if (st_ == Idle) return false;
     if (st_ == Disc) waitFirstPoll();
@@ -356,15 +376,14 @@ OsrStatus OsrPn71xx::exchange(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uin
   for (uint8_t guard = 0; guard < 16; guard++) {
     const uint32_t age = bus_->ms() - start;
     if (age >= limit) break;
-    const int8_t r = recv(p, (uint16_t)(limit - age));
+    const int8_t r = recv(p, (uint16_t)(limit - age), rx, max);
     if (r < 0) break;
-    if (r == 0) continue;
-    if (p[0] == 0x00) {
-      if (p[2] > max) return OSR_ERROR;
-      memcpy(rx, p + 3, p[2]);
+    if ((p[0] & 0xEF) == 0x00) { // data
+      if (r == 0) return OSR_ERROR; // too long or a segment
       *rxLen = p[2];
       return OSR_OK;
     }
+    if (r == 0) continue;
     async(p);
     if (ifErr_) return ifErr_ == 0xB2 ? OSR_TIMEOUT : OSR_ERROR;
     if (st_ != Active) break;
@@ -431,6 +450,48 @@ bool OsrPn71xx::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const Os
 // Crypto1 ends only with a new activation
 void OsrPn71xx::mfcStop() {
   if (authed_) halt();
+}
+
+bool OsrPn71xx::i15Field() {
+  pump();
+  if (restarted_ && !begin()) return false;
+  if (!i15_) field(false);
+  i15_ = true;
+  return st_ != Idle || discover();
+}
+
+// Frame RF is transparent: any request, any tag.
+// Chip adds, checks the CRC (UM10936 6.4.3)
+OsrStatus OsrPn71xx::i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
+                              uint16_t timeoutMs) {
+  uint8_t got = *rxLen;
+  *rxLen = 0;
+  if (!txLen || txLen > PKT - 3) return OSR_ERROR;
+  pump();
+  if (!i15_ || (restarted_ && !i15Field())) return OSR_TIMEOUT;
+  if (st_ == Disc) waitFirstPoll();
+  if (st_ == Select && !select()) return OSR_TIMEOUT;
+  if (st_ != Active) return OSR_TIMEOUT;
+  // Listed tags may be quiet: RESET TO READY
+  while (nListed_) {
+    uint8_t ready[10] = { 0x22, 0x26 }, r[4], n = sizeof(r);
+    memcpy(ready + 2, listed_[--nListed_], 8);
+    exchange(ready, sizeof(ready), r, &n, 10);
+  }
+  // 26 kbit/s: 3.3 bytes per ms
+  const uint16_t airMs = (uint16_t)(2 + ((uint16_t)txLen + got) / 3);
+  const OsrStatus st = exchange(tx, txLen, rx, &got, (uint16_t)(timeoutMs + airMs));
+  if (st == OSR_OK) {
+    tStart_ = bus_->ms();
+    // Status last; 02: damaged, perhaps several tags
+    if (got < 2 || rx[got - 1] != 0x00) return OSR_ERROR;
+    *rxLen = (uint8_t)(got - 1);
+    return OSR_OK;
+  }
+  if (credit_ && (uint32_t)(bus_->ms() - tStart_) < tFirst_) return st;
+  // No credit or mute for long (UM10936 6.4.4)
+  restart();
+  return OSR_TIMEOUT;
 }
 
 #endif // __AVR__

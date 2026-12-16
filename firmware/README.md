@@ -76,6 +76,17 @@ firmware/
   0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Tested with
   an NCI model in `tst_pn71xx`; **not tested** on hardware. Not built on
   8-bit AVR.
+- Since firmware 35 ISO 15693 also in `OsrPn71xx`. The chip finds a tag by
+  itself; then its Frame RF interface passes every request on and handles
+  the CRC (UM10936 6.4.3, UM11495 7.4.3), so `OsrI15` searches through it
+  as through the other chips. With several tags the chip names two; the
+  driver sends both RESET TO READY, since the manuals do not say whether
+  they are quiet. Without an answer for a second it starts a new discovery
+  (UM10936 6.4.4). UM11495 gives 0x06 for technology and protocol only for
+  NCI 1.0; the Linux kernel has the same NCI 2.0 values
+  (`include/net/nfc/nci.h`, `NCI_NFC_V_PASSIVE_POLL_MODE` and
+  `NCI_RF_PROTOCOL_T5T`, no code copied). Tested in `tst_pn71xx` and in
+  rp2040js; **not tested** on hardware.
 - Since firmware 29 also the ST25R3916 and ST25R3916B (`OsrSt25r3916`,
   `OsrSt25r3916Bus.h`; SPI mode 1 or I²C 0x50, IRQ line optional), in
   `auto` as the last chip per bus. It identifies the chip by reading the

@@ -26,6 +26,10 @@ public:
                        uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) override;
   bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
   void mfcStop() override;
+  bool i15() const override { return true; }
+  bool i15Field() override;
+  OsrStatus i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
+                     uint16_t timeoutMs) override;
 
   // 0x50 PN7150, 0x61 PN7160, 0x71 PN7161; 0: none
   uint8_t model() const { return model_; }
@@ -35,7 +39,7 @@ public:
 private:
   enum State : uint8_t { Idle, Disc, Select, Active };
 
-  int8_t recv(uint8_t *p, uint16_t ms);
+  int8_t recv(uint8_t *p, uint16_t ms, uint8_t *rx = nullptr, uint8_t room = 0);
   void pump();
   void async(const uint8_t *p);
   void activated(const uint8_t *p);
@@ -51,7 +55,7 @@ private:
 
   OsrFrameBus *bus_;
   OsrTag tag_;            // valid while Active
-  uint32_t tStart_ = 0;   // last discover or select command
+  uint32_t tStart_ = 0;   // last discover or select command, ISO 15693 answer
   uint16_t tFirst_ = 0;   // wait for the first poll, ms
   State st_ = Idle;
   uint8_t model_ = 0, ver_ = 0;
@@ -63,6 +67,9 @@ private:
   bool authed_ = false;   // Crypto1 on in the chip
   bool failed_ = false;   // activation failed (status A1)
   bool restarted_ = false; // the chip restarted by itself
+  bool i15_ = false;      // polls for ISO 15693
+  uint8_t nListed_ = 0;   // ISO 15693 tags of RF_DISCOVER_NTF
+  uint8_t listed_[2][8];
 };
 
 #endif // __AVR__

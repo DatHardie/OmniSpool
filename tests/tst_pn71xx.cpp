@@ -338,12 +338,16 @@ private slots:
     // Several tags: T2T and Classic first
     void severalTags()
     {
+        ntag215(); // an earlier activation decides nothing
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_pn->field(false);
         m_bus.chip.setTag(nullptr);
         m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{9, 8, 7, 6}, 0x0004, 0x20)); // ISO-DEP
         auto classic = std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, false);
         m_bus.chip.addTag(classic);
-        QVERIFY(m_pn->begin());
-        OsrTag t{};
+        m_pn->field(true);
         QVERIFY(m_pn->wakeup(t));
         QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{0xDE, 0xAD, 0xBE, 0xEF}));
         QCOMPARE(sent({0x21, 0x04, 0x03, 0x02, 0x80, 0x80}), 1); // ID 2, MIFARE Classic, TAG-CMD
@@ -758,6 +762,384 @@ private slots:
         QVERIFY(!m_pn->wakeup(t));
         QCOMPARE(sent({0x21, 0x06, 0x01, 0x00}), 1); // to idle,
         QCOMPARE(sent({0x21, 0x03}), 2);             // then a new discovery
+    }
+
+    // The last segment alone is no answer
+    void segmentedAnswer()
+    {
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_bus.chip.setTag(nullptr); // mute: only the packets below
+        m_bus.chip.creditOnMute = false;
+        m_bus.afterWrite = {{0x10, 0x00, 0x02, 0x01, 0x02}, {0x00, 0x00, 0x11}};
+        m_bus.afterWrite[1].resize(3 + 17, 0x00);
+        uint8_t out[16];
+        QVERIFY(!m_pn->read16(4, out));
+    }
+
+    void i15Checks_data()
+    {
+        QTest::addColumn<bool>("nci2");
+        QTest::addColumn<int>("check");
+        QTest::addColumn<bool>("stayQuiet");
+        QTest::addColumn<bool>("credit");
+        QTest::addColumn<bool>("notification");
+        for (bool nci2 : {false, true}) {
+            const char *const chip = nci2 ? "PN7160" : "PN7150";
+            QTest::addRow("%s, both kinds of tags", chip) << nci2 << 0 << true << true << false;
+            QTest::addRow("%s, memory", chip) << nci2 << 1 << true << true << false;
+            QTest::addRow("%s, several tags", chip) << nci2 << 2 << true << true << false;
+            QTest::addRow("%s, several tags, none quiet", chip) << nci2 << 2 << false << true << false;
+            QTest::addRow("%s, several tags, no credit if mute", chip) << nci2 << 2 << true << false << false;
+            QTest::addRow("%s, several tags, mute reported", chip) << nci2 << 2 << true << true << true;
+            QTest::addRow("%s, short answers", chip) << nci2 << 3 << true << true << false;
+        }
+    }
+    void i15Checks()
+    {
+        useChip();
+        QFETCH(int, check);
+        QFETCH(bool, stayQuiet);
+        QFETCH(bool, credit);
+        QFETCH(bool, notification);
+        m_bus.chip.listedStayQuiet = stayQuiet;
+        m_bus.chip.creditOnMute = credit;
+        m_bus.chip.muteNotification = notification;
+        if (check == 0)
+            checks::i15Both(*m_pn, m_bus.chip);
+        else if (check == 1)
+            checks::i15Memory(*m_pn, m_bus.chip);
+        else if (check == 2)
+            checks::i15Several(*m_pn, m_bus.chip);
+        else
+            checks::i15ShortAnswers(*m_pn, m_bus.chip);
+    }
+
+    void i15Commands_data() { chips(); }
+    void i15Commands()
+    {
+        useChip();
+        ntag215();
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        uint8_t out[16];
+        QVERIFY(m_pn->read16(4, out));
+        // From an active tag, without field(false)
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(m_pn->fieldIsOn());
+        QCOMPARE(sent({0x21, 0x06, 0x01, 0x00}), 1);
+        QCOMPARE(sent({0x21, 0x03, 0x03, 0x01, 0x06, 0x01}), 1); // NFC-V passive poll
+        QVERIFY(m_pn->i15Field()); // on already
+        QCOMPARE(sent({0x21, 0x03}), 2);
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        // Flags to mask, no CRC from the host
+        Bytes frame{0x00, 0x00, 0x0B, 0x26, 0x01, 0x40};
+        frame.insert(frame.end(), v->uid.begin(), v->uid.end());
+        QCOMPARE(m_bus.chip.sent.back(), frame);
+        QVERIFY(m_bus.chip.polls15());
+        const int packets = int(m_bus.chip.sent.size());
+        QVERIFY(!m_pn->wakeup(t)); // other air interface
+        QCOMPARE(int(m_bus.chip.sent.size()), packets);
+        m_pn->field(true); // goes back without field(false)
+        QVERIFY(m_pn->fieldIsOn());
+        QVERIFY(!m_bus.chip.polls15());
+        QCOMPARE(sent({0x21, 0x03, 0x03, 0x01, 0x00, 0x01}), 2);
+        QVERIFY(m_pn->wakeup(t));
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(m_pn->begin()); // starts with ISO 14443-A
+        QVERIFY(!m_bus.chip.polls15());
+        QVERIFY(m_pn->wakeup(t));
+        // Unmapped protocols use Frame RF (NCI 1.0 6.2)
+        QCOMPARE(sent({0x21, 0x00}), 2);
+    }
+
+    void i15WithoutField()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        m_bus.absent = true;
+        QVERIFY(!m_pn->begin());
+        QVERIFY(!m_pn->i15Field());
+        QVERIFY(!m_pn->fieldIsOn());
+        m_bus.absent = false;
+        QVERIFY(m_pn->begin());
+        uint8_t rx[16], n = sizeof(rx);
+        const uint8_t info[2] = {0x02, 0x2B};
+        QVERIFY(m_pn->i15Field());
+        m_pn->field(false);
+        QVERIFY(!m_pn->fieldIsOn());
+        QCOMPARE(v->state, fake::TagV::Off);
+        const int packets = int(m_bus.chip.sent.size());
+        QCOMPARE(m_pn->i15Frame(info, 2, rx, &n, OSR_FRAME_MS), OSR_TIMEOUT);
+        QCOMPARE(int(n), 0);
+        QCOMPARE(int(m_bus.chip.sent.size()), packets);
+        // Not into the other air interface
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        n = sizeof(rx);
+        QCOMPARE(m_pn->i15Frame(info, 2, rx, &n, OSR_FRAME_MS), OSR_TIMEOUT);
+        QCOMPARE(sent({0x00}), 0);
+        m_bus.absent = true;
+        QVERIFY(!m_pn->i15Field());
+        QVERIFY(!m_pn->fieldIsOn());
+    }
+
+    void i15Times()
+    {
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        OsrI15Tag t{};
+        uint32_t start = m_bus.now;
+        QCOMPARE(int(osrI15Inventory(*m_pn, &t, 1)), 0);
+        QVERIFY(m_bus.now - start >= 1000 && m_bus.now - start <= 1100); // first poll
+        start = m_bus.now;
+        QCOMPARE(int(osrI15Inventory(*m_pn, &t, 1)), 0);
+        QVERIFY(m_bus.now - start < 5);
+        // Placed later
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        m_bus.now += 1000;
+        const int discoveries = sent({0x21, 0x03});
+        const uint8_t other[8] = {1, 2, 3, 4, 5, 6, 4, 0xE0};
+        QVERIFY(!osrI15Present(*m_pn, other)); // just found: no new discovery
+        QCOMPARE(sent({0x21, 0x03}), discoveries);
+        QCOMPARE(int(osrI15Inventory(*m_pn, &t, 1)), 1);
+        QCOMPARE(t.dsfid, v->dsfid);
+        // Longest answer: 77 ms on the air
+        v->blocks.assign(63, Bytes(4, 0x5A));
+        const uint8_t full[3] = {0x23, 0, 62};
+        uint8_t rx[255], n = sizeof(rx);
+        start = m_bus.now;
+        QCOMPARE(osrI15Request(*m_pn, v->uid.data(), full, 3, false, rx, &n), OSR_OK);
+        QCOMPARE(int(n), 253);
+        QCOMPARE(int(rx[252]), 0x5A);
+        QVERIFY(m_bus.now - start >= 76);
+        // Mute: no longer than the longest answer
+        v->gone = true;
+        start = m_bus.now;
+        n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_pn, v->uid.data(), full, 3, false, rx, &n), OSR_TIMEOUT);
+        QVERIFY(m_bus.now - start >= OSR_FRAME_MS + 77);
+        QVERIFY(m_bus.now - start <= OSR_FRAME_MS + 77 + 35);
+        start = m_bus.now;
+        QCOMPARE(int(osrI15Inventory(*m_pn, &t, 1)), 0);
+        QVERIFY(m_bus.now - start <= 45);
+    }
+
+    // The chip stays active: no new discovery
+    void i15TagsComeAndGo()
+    {
+        auto v = fake::slix2(), w = fake::st25dv();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        const int discoveries = sent({0x21, 0x03});
+        m_bus.chip.v.tags.clear();
+        QVERIFY(!osrI15Present(*m_pn, v->uid.data()));
+        m_bus.chip.addTag(w);
+        OsrI15Tag t{};
+        QCOMPARE(int(osrI15Inventory(*m_pn, &t, 1)), 1);
+        QCOMPARE(Bytes(t.uid, t.uid + 8), w->uid);
+        QCOMPARE(sent({0x21, 0x03}), discoveries);
+        // Mute for a second: as in UM10936 6.4.4
+        m_bus.chip.v.tags.clear();
+        for (int i = 0; i < 40; i++) {
+            QCOMPARE(int(osrI15Inventory(*m_pn, &t, 1)), 0);
+            m_bus.now += 30;
+        }
+        QCOMPARE(sent({0x21, 0x03}), discoveries + 1);
+        QCOMPARE(m_bus.chip.state, fake::Pn71xx::Discovery);
+        m_bus.chip.addTag(v);
+        m_bus.now += 1000;
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        // Idle for long: the tag is asked first
+        m_bus.now += 60000;
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        QVERIFY(!osrI15Present(*m_pn, w->uid.data()));
+        QCOMPARE(sent({0x21, 0x03}), discoveries + 1);
+    }
+
+    // Only the tags the chip listed are woken
+    void i15ListedTags()
+    {
+        auto a = fake::slix2(), b = fake::st25dv(), c = fake::slix2({0xE0, 0x04, 0x01, 0x08, 1, 2, 3, 4});
+        for (const auto &t : {a, b, c})
+            m_bus.chip.addTag(t);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        OsrI15Tag t[4];
+        const uint8_t unmasked[3] = {0x26, 0x01, 0x00};
+        uint8_t first[16], len = sizeof(first);
+        QCOMPARE(m_pn->i15Frame(unmasked, 3, first, &len, 5), OSR_ERROR); // all three at once
+        QCOMPARE(sent({0x21, 0x04, 0x03, 0x01, 0x06, 0x01}), 1); // ID, T5T, Frame RF
+        for (const auto &tag : {a, b, c}) {
+            Bytes ready{0x00, 0x00, 0x0A, 0x22, 0x26}; // RESET TO READY, addressed
+            ready.insert(ready.end(), tag->uid.begin(), tag->uid.end());
+            QCOMPARE(sent(ready), tag == c ? 0 : 1);
+            QCOMPARE(tag->state, fake::TagV::Ready);
+        }
+        QCOMPARE(int(osrI15Inventory(*m_pn, t, 4)), 3);
+        // Once per activation
+        const uint8_t info = 0x2B;
+        uint8_t rx[32], n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_pn, c->uid.data(), &info, 1, false, rx, &n), OSR_OK);
+        QCOMPARE(sent({0x00, 0x00, 0x0A, 0x22, 0x26}), 2);
+        // One of both gone: alone in the list
+        m_bus.chip.v.tags = {a};
+        m_pn->field(false);
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(osrI15Present(*m_pn, a->uid.data()));
+        QCOMPARE(sent({0x00, 0x00, 0x0A, 0x22, 0x26}), 2);
+        // A list that was never used
+        m_bus.chip.v.tags = {a, c};
+        m_pn->field(false);
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(m_bus.ready());
+        m_pn->field(false);
+        m_bus.chip.v.tags = {b};
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(osrI15Present(*m_pn, b->uid.data()));
+        QCOMPARE(sent({0x00, 0x00, 0x0A, 0x22, 0x26}), 2);
+        // Listed, then taken away
+        m_bus.chip.v.tags = {a, c};
+        m_pn->field(false);
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(m_bus.ready());
+        m_bus.chip.v.tags.clear();
+        const uint32_t start = m_bus.now;
+        QCOMPARE(int(osrI15Inventory(*m_pn, t, 4)), 0);
+        QVERIFY(m_bus.now - start <= 110);
+    }
+
+    void i15BadFrames()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        uint8_t rx[255], n = sizeof(rx), tx[80] = {0x02, 0x2B};
+        m_bus.chip.corruptNext = true; // part of the answer, status 02
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        QCOMPARE(int(n), 0);
+        n = sizeof(rx);
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(int(n), 15);
+        // Buffer with room for the status, without
+        n = 16;
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(int(n), 15);
+        n = 15;
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        QCOMPARE(int(n), 0);
+        n = sizeof(rx);
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK); // rest was skipped
+        const int packets = int(m_bus.chip.sent.size());
+        for (int len : {0, 78}) {
+            n = sizeof(rx);
+            QCOMPARE(m_pn->i15Frame(tx, uint8_t(len), rx, &n, OSR_FRAME_MS), OSR_ERROR);
+            QCOMPARE(int(n), 0);
+        }
+        QCOMPARE(int(m_bus.chip.sent.size()), packets);
+        // Status alone; segments; empty packet
+        m_bus.chip.v.tags.clear();
+        const std::vector<std::vector<Bytes>> odd{{{0x00, 0x00, 0x01, 0x00}},
+                                                  {{0x10, 0x00, 0x02, 0x00, 0x01},
+                                                   {0x00, 0x00, 0x02, 0x00, 0x00}},
+                                                  {{0x00, 0x00, 0x00}}};
+        for (const auto &packetsIn : odd) {
+            m_bus.afterWrite = packetsIn;
+            n = sizeof(rx);
+            QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+            QCOMPARE(int(n), 0);
+        }
+    }
+
+    // Write lost on the bus: new discovery
+    void i15BusErrors()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        m_bus.nackWrites = 1; // repeated
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        m_bus.nackWrites = 2;
+        const uint8_t write[6] = {0x21, 7, 0xCA, 0xFE, 0x00, 0x01};
+        uint8_t rx[32], n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_pn, v->uid.data(), write, 6, false, rx, &n), OSR_TIMEOUT);
+        QCOMPARE(v->writes, 0);
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        // Never repeated by the driver
+        m_bus.chip.creditOnMute = false;
+        v->removeAt = v->requests;
+        v->removeAfterAction = true;
+        n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_pn, v->uid.data(), write, 6, false, rx, &n), OSR_TIMEOUT);
+        QCOMPARE(v->writes, 1);
+        v->gone = false;
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        QCOMPARE(v->writes, 1);
+    }
+
+    void i15ChipRestarts_data()
+    {
+        QTest::addColumn<bool>("active");
+        QTest::newRow("searching") << false;
+        QTest::newRow("tag active") << true;
+    }
+    void i15ChipRestarts()
+    {
+        QFETCH(bool, active);
+        m_bus.chip.nci2 = true;
+        auto v = fake::slix2();
+        if (active)
+            m_bus.chip.addTag(v);
+        QVERIFY(m_pn->begin());
+        QVERIFY(m_pn->i15Field());
+        QCOMPARE(osrI15Present(*m_pn, v->uid.data()), active);
+        if (!active)
+            m_bus.chip.addTag(v);
+        m_bus.chip.selfReset(0xA3);
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        QVERIFY(m_bus.chip.polls15());
+        m_bus.chip.selfReset(0xA3);
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
+        m_bus.chip.selfReset(0xA3);
+        m_pn->field(true);
+        QVERIFY(!m_bus.chip.polls15());
+        m_bus.chip.selfReset(0xA3);
+        QVERIFY(m_pn->i15Field());
+        QVERIFY(m_bus.chip.polls15());
+    }
+
+    void i15ActivationNotUnderstood()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        m_bus.chip.activationTech15 = 0x02; // NFC-F: not asked for
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t)); // leaves a credit
+        QVERIFY(m_pn->i15Field());
+        const int before = v->requests;
+        uint8_t rx[32], n = sizeof(rx);
+        const uint8_t info[2] = {0x02, 0x2B};
+        QCOMPARE(m_pn->i15Frame(info, 2, rx, &n, OSR_FRAME_MS), OSR_TIMEOUT);
+        QVERIFY(v->requests <= before + 1); // the chip's own poll only
+        m_bus.chip.activationTech15 = 0x06;
+        QVERIFY(osrI15Present(*m_pn, v->uid.data()));
     }
 };
 

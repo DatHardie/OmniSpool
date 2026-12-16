@@ -128,9 +128,9 @@ written all the same: `verified` is `false` and `reader_firmware` `null`.
 For an own file `verified` is `null`.
 
 NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
-PN5180 and the CLRC663). With one, every command that reads a tag looks for
-ISO 14443-A and ISO 15693 tags in turns; without one the `type5` commands
-end with `not_supported`.
+PN5180, the CLRC663, the PN7150 and the PN7160). With one, every command
+that reads a tag looks for ISO 14443-A and ISO 15693 tags in turns; without
+one the `type5` commands end with `not_supported`.
 
 Readers with firmware before 32 only work with `reader info`,
 `firmware check` and `firmware flash`; every other command ends with

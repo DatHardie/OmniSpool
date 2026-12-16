@@ -18,7 +18,7 @@
  *   GND       -> GND
  *
  * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":34,"proto":17,...}
+ *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":35,"proto":17,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
@@ -28,7 +28,7 @@
  *   {"cmd":"ntagread","page":4,"count":32} -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
  *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
- *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663)
+ *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663, PN71xx)
  *
  * Commands that write to a tag need its "uid".
  * Bambu Lab tags: the app derives the keys from the UID and
@@ -299,7 +299,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 34;
+static const int FW_VERSION = 35;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
