@@ -199,6 +199,28 @@ void i15Memory(Reader &rc, Chip &chip)
     QCOMPARE(int(n), 0);
 }
 
+// Too short for flags and CRC
+template<class Reader, class Chip>
+void i15ShortAnswers(Reader &rc, Chip &chip)
+{
+    auto v = fake::slix2();
+    chip.addTag(v);
+    QVERIFY(rc.begin());
+    QVERIFY(rc.i15Field());
+    const uint8_t info = 0x2B;
+    uint8_t rx[255], n = 0;
+    for (const Bytes &b : {Bytes{0x00}, Bytes{0x00, 0x00}, fake::withCrc15({})}) {
+        v->garbled = b;
+        n = sizeof(rx);
+        QCOMPARE(osrI15Request(rc, v->uid.data(), &info, 1, false, rx, &n), OSR_ERROR);
+        QVERIFY(!osrI15Present(rc, v->uid.data()));
+    }
+    v->garbled = fake::withCrc15({0x00});
+    n = sizeof(rx);
+    QCOMPARE(osrI15Request(rc, v->uid.data(), &info, 1, false, rx, &n), OSR_OK);
+    QCOMPARE(Bytes(rx, rx + n), Bytes{0x00});
+}
+
 template<class Reader, class Chip>
 void i15Several(Reader &rc, Chip &chip)
 {

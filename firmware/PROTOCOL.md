@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 17** (firmware 33). Parts marked
+This document describes **protocol 17** (firmware 34). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -91,7 +91,7 @@ Readers send upper case.
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":17,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":17,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -472,7 +472,8 @@ field. Commands that need a tag switch the field on themselves.
 ## ISO 15693 tags (NFC-V)
 
 Only with a front end that lists `15693` in `readers[].rf` (so far the
-PN5180); all others answer `not_supported`. Not on 8-bit AVR boards.
+PN5180 and, from firmware 34, the CLRC663); all others answer
+`not_supported`. Not on 8-bit AVR boards.
 
 | Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
 |---------|------------------------------------------|------------|

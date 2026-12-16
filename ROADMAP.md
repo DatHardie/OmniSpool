@@ -69,6 +69,16 @@ covered by automated tests against a simulated reader or server only.
   continued, `firmware flash`, `tst_hardware` 8 passed, 3 skipped (no NTAG).
   **Not tested** on hardware: NTAG, permanent lock, `--wait` without a tag,
   a tag taken away during a command.
+- **NFC-V with the CLRC663** (firmware 34, 2026-12-16, experimental): the
+  functions below also with this reader chip, not with the MFRC630 and
+  MFRC631. Tested with a register model in `tst_clrc663` and in rp2040js
+  with an emulated CLRC663, also with the tag taken away while writing and
+  reading; **not tested** on hardware. To be checked on a module: the
+  field with TxClkMode 001 (data sheet Tables 30 and 288 disagree;
+  otherwise DrvMode 8Fh) and whether the CRC bytes reach the FIFO. MFRC522
+  on the NodeMCU with firmware 34 as before (2026-12-16: `firmware flash`,
+  OpenSpool with and without password, Bambu clone, three interrupted
+  writes continued, `tst_hardware` 9 passed, 3 skipped without NTAG).
 - **NFC-V tags** (ISO 15693; firmware 33, protocol 17, CLI level 11,
   2026-12-15, experimental) with a PN5180: tag info and analysis show chip,
   memory, locked blocks and content (NDEF, OpenPrintTag recognized only);
@@ -504,7 +514,7 @@ build tests:
   LGT8F328P
   ([requirements check](docs/research/readers-and-controllers.md#requirements-check-2026-12-12)).
 - Maker and toolhead boards (done, see above): test on hardware.
-- NFC-V (ISO 15693) also on the CLRC663, then PN7150 and PN7160.
+- NFC-V (ISO 15693) also on the PN7150 and PN7160.
 - NFC-V on the ST25R3916
   ([popular readers](docs/research/readers-and-controllers.md#popular-readers-survey-2026-12-12)).
 - Readers the app talks to directly, without OmniSpool firmware: ACR122U

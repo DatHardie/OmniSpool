@@ -24,6 +24,11 @@ public:
                        uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) override;
   bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
   void mfcStop() override;
+  // Not on MFRC630 and MFRC631
+  bool i15() const override { return product_ == 0x01; }
+  bool i15Field() override;
+  OsrStatus i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
+                     uint16_t timeoutMs) override;
 
   // EEPROM product ID: 01h CLRC663, 80h MFRC630, C0h MFRC631
   uint8_t product() const { return product_; }
@@ -33,9 +38,10 @@ private:
   void reg(uint8_t r, uint8_t v);
   bool knownVersion();
   bool command(uint8_t cmd, const uint8_t *fifo, uint8_t len, uint16_t ms);
+  bool configure(uint8_t protocol, const uint8_t antenna[18]);
   void timeout(uint16_t ms);
   OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
-                 uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);
+                 uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
   bool selectLevel(uint8_t level, uint8_t buf[9]);
 
   OsrRegBus *bus_;

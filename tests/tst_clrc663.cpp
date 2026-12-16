@@ -31,10 +31,18 @@ private:
         static const uint8_t k[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
         return k;
     }
-    // CRC_A in software: chip CRC off both ways
+    // CRC in software: chip CRC off both ways
     bool chipCrcOff() const
     {
         return !(m_bus.chip.regValue(0x2C) & 0x01) && !(m_bus.chip.regValue(0x2D) & 0x01);
+    }
+    // Table 278, field on
+    void antennaRegisters() const
+    {
+        const Bytes expected{0x8E, 0x12, 0x39, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
+                             0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x5C, 0x12, 0x0A};
+        for (int i = 0; i < 18; i++)
+            QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
     }
 
 private slots:
@@ -420,14 +428,10 @@ private slots:
             checks::oddAnswers(*m_rc, m_bus.chip);
     }
 
-    // Table 278, field on
     void antennaConfiguration()
     {
         QVERIFY(m_rc->begin());
-        const Bytes expected{0x8E, 0x12, 0x39, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
-                             0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x5C, 0x12, 0x0A};
-        for (int i = 0; i < 18; i++)
-            QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
+        antennaRegisters();
     }
 
     // The chip's timer ends the wait
@@ -516,6 +520,179 @@ private slots:
         uint8_t out[16];
         QVERIFY(m_rc->read16(0, out));
         QCOMPARE(out[0], uint8_t(0x04));
+    }
+
+    void i15Checks_data()
+    {
+        QTest::addColumn<int>("check");
+        QTest::addColumn<bool>("crcDropped");
+        QTest::addColumn<bool>("collisionBit");
+        QTest::newRow("both kinds of tags") << 0 << false << true;
+        QTest::newRow("memory") << 1 << false << true;
+        QTest::newRow("memory, chip drops the CRC") << 1 << true << true;
+        QTest::newRow("several tags") << 2 << false << true;
+        QTest::newRow("several tags, only a CRC error") << 2 << false << false;
+        QTest::newRow("short answers") << 3 << false << true;
+    }
+    void i15Checks()
+    {
+        QFETCH(int, check);
+        QFETCH(bool, crcDropped);
+        QFETCH(bool, collisionBit);
+        m_bus.chip.crcDropped = crcDropped;
+        m_bus.chip.collisionBit = collisionBit;
+        if (check == 0)
+            checks::i15Both(*m_rc, m_bus.chip);
+        else if (check == 1)
+            checks::i15Memory(*m_rc, m_bus.chip);
+        else if (check == 2)
+            checks::i15Several(*m_rc, m_bus.chip);
+        else
+            checks::i15ShortAnswers(*m_rc, m_bus.chip);
+        QCOMPARE(m_bus.chip.eepromWrites, 0);
+    }
+
+    // Not on MFRC630 and MFRC631
+    void i15NeedsTheClrc663_data()
+    {
+        QTest::addColumn<int>("version");
+        QTest::addColumn<int>("product");
+        QTest::addColumn<bool>("able");
+        QTest::newRow("CLRC66301/02") << 0x18 << 0x01 << true;
+        QTest::newRow("CLRC66303") << 0x1A << 0x01 << true;
+        QTest::newRow("MFRC630") << 0x1A << 0x80 << false;
+        QTest::newRow("MFRC631") << 0x1A << 0xC0 << false;
+    }
+    void i15NeedsTheClrc663()
+    {
+        QFETCH(int, version);
+        QFETCH(int, product);
+        QFETCH(bool, able);
+        m_bus.chip.version = uint8_t(version);
+        m_bus.chip.product = uint8_t(product);
+        QVERIFY(!m_rc->i15()); // not identified yet
+        QVERIFY(m_rc->begin());
+        QCOMPARE(m_rc->i15(), able);
+        QCOMPARE(m_rc->i15Field(), able);
+        QCOMPARE(m_bus.chip.rxProto, able ? 10 : 0);
+        m_bus.chip.version = 0x92;
+        QVERIFY(!m_rc->begin());
+        QVERIFY(!m_rc->i15());
+    }
+
+    void i15Settings()
+    {
+        mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_rc->mfcAuth(4, ffKey(), false, t));
+        m_rc->field(false);
+        QVERIFY(m_rc->i15Field());
+        QVERIFY(m_rc->fieldIsOn());
+        QVERIFY(!m_bus.chip.crypto());
+        QCOMPARE(m_bus.chip.rxProto, 10); // Tables 47, 48
+        QCOMPARE(m_bus.chip.txProto, 10);
+        // Table 288 without chip CRC
+        const Bytes expected{0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
+                             0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0x74, 0x12, 0x07};
+        for (int i = 0; i < 18; i++)
+            QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
+        QVERIFY(chipCrcOff());
+        m_rc->field(false);
+        QVERIFY(!m_rc->fieldIsOn());
+        m_rc->field(true);
+        QCOMPARE(m_bus.chip.rxProto, 0);
+        antennaRegisters();
+        QVERIFY(m_rc->wakeup(t));
+    }
+
+    void i15FieldFails()
+    {
+        QVERIFY(m_rc->begin());
+        m_rc->field(false);
+        m_bus.chip.stuckLoad = true;
+        const uint32_t before = m_bus.now;
+        QVERIFY(!m_rc->i15Field());
+        QVERIFY(!m_rc->fieldIsOn());
+        m_rc->field(true); // wrong protocol: field stays off
+        QVERIFY(!m_rc->fieldIsOn());
+        QVERIFY(m_bus.now - before < 50);
+        QVERIFY(!m_rc->begin());
+        m_bus.chip.stuckLoad = false;
+        QVERIFY(m_rc->begin());
+        m_bus.absent = true;
+        QVERIFY(!m_rc->i15Field());
+    }
+
+    void i15BadFrames()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_rc->begin());
+        QVERIFY(m_rc->i15Field());
+        uint8_t rx[255], n = sizeof(rx), tx[64] = {0x02, 0x2B};
+        m_bus.chip.corruptNext = true;
+        QCOMPARE(m_rc->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        n = sizeof(rx);
+        QCOMPARE(m_rc->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(int(n), 15);
+        // Buffer with room for the CRC, without
+        n = 17;
+        QCOMPARE(m_rc->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(int(n), 15);
+        n = 16;
+        QCOMPARE(m_rc->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        for (int bits : {0x01, 0x02, 0x08, 0x20, 0x40}) {
+            m_bus.chip.nextError = uint8_t(bits);
+            n = sizeof(rx);
+            QCOMPARE(m_rc->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        }
+        m_bus.chip.lastBits = 3; // last byte incomplete
+        n = sizeof(rx);
+        QCOMPARE(m_rc->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        const int before = m_bus.chip.frames;
+        n = sizeof(rx);
+        QCOMPARE(m_rc->i15Frame(tx, 63, rx, &n, OSR_FRAME_MS), OSR_ERROR); // no room for the CRC
+        QCOMPARE(int(n), 0);
+        n = sizeof(rx);
+        QCOMPARE(m_rc->i15Frame(tx, 0, rx, &n, OSR_FRAME_MS), OSR_ERROR);
+        QCOMPARE(int(n), 0);
+        QCOMPARE(m_bus.chip.frames, before);
+    }
+
+    // Longest answer: 77 ms on the air
+    void i15Times()
+    {
+        auto v = fake::slix2();
+        m_bus.chip.addTag(v);
+        QVERIFY(m_rc->begin());
+        QVERIFY(m_rc->i15Field());
+        uint8_t rx[255], n = sizeof(rx);
+        const uint8_t read[3] = {0x23, 0, 49};
+        uint32_t start = m_bus.now;
+        QCOMPARE(osrI15Request(*m_rc, v->uid.data(), read, 3, true, rx, &n), OSR_OK);
+        QCOMPARE(int(n), 251);
+        QVERIFY(m_bus.now - start >= 76);
+        // 252 bytes of data
+        v->blocks.assign(63, Bytes(4, 0x5A));
+        const uint8_t full[3] = {0x23, 0, 62};
+        n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_rc, v->uid.data(), full, 3, false, rx, &n), OSR_OK);
+        QCOMPARE(int(n), 253);
+        // Mute tag: the chip's timer ends it
+        v->gone = true;
+        start = m_bus.now;
+        n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_rc, v->uid.data(), full, 3, false, rx, &n), OSR_TIMEOUT);
+        QVERIFY(m_bus.now - start >= OSR_FRAME_MS);
+        QVERIFY(m_bus.now - start <= OSR_FRAME_MS + 7);
+        // No interrupt at all: the host's limit
+        m_bus.stuckIrq = true;
+        start = m_bus.now;
+        n = sizeof(rx);
+        QCOMPARE(osrI15Request(*m_rc, v->uid.data(), full, 3, false, rx, &n), OSR_TIMEOUT);
+        QVERIFY(m_bus.now - start < 200);
     }
 
     void noAnswerIsNoAck()

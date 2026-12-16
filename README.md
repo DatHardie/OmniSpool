@@ -36,7 +36,7 @@ Each tag system has its own tab:
 |-----|--------------|-------|
 | **Spoolman** | Links a tag's UID to a spool on a [Spoolman](https://github.com/Donkie/Spoolman) server and finds the spool or filament of a tag (native tags, Spoolman 0.27.0 or newer). | works with Spoolman 0.27.1 (tested 2026-12-12 against a local container: link, move, unlink, find); 0.26.1 is refused as too old |
 | **OpenSpool** | Writes and reads filament data in the [OpenSpool](https://github.com/spuder/OpenSpool) format (JSON as an NDEF record) on NTAG21x and MIFARE Classic 1K/4K tags. Optional write protection by password or permanent lock. | MIFARE Classic 1K: write, read, password and its removal work (tested); NTAG, 4K and permanent lock implemented, not tested |
-| **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs another reader chip than the RC522. | planned; Diagnostics recognizes the tags with a PN5180 (not tested on hardware) |
+| **OpenPrintTag** | [OpenPrintTag](https://openprinttag.org) tags (NFC-V). Needs another reader chip than the RC522. | planned; Diagnostics recognizes the tags with a PN5180 or CLRC663 (not tested on hardware) |
 | **Bambu Lab** | Reads original Bambu Lab tags; writes a clone of a known tag onto a magic card (Gen 4 GTU, UFUID, FUID, Gen 2/CUID). | reading an original tag and saving its dump works (tested, one tag); cloning onto a Gen 2/CUID card and the AMS check work (tested, one card); other magic cards not tested |
 | **Diagnostics** | Tag info with magic card detection, tag analysis (content, keys, access bits in plain text), sector scan of MIFARE Classic tags, NTAG details, reset of MIFARE Classic and NTAG tags, reading NFC-V tags and writing single blocks, ping, key derivation, raw console. | ping, sector scan, tag info with magic card detection, tag analysis and reset of MIFARE Classic 1K work (tested; magic cards: one Gen 2/CUID card); other magic cards, NTAG details, NTAG reset, NFC-V and the rest implemented, not tested; more planned |
 
@@ -89,7 +89,7 @@ OmniSpool checks whether block 0 of the clone still accepts writes (see
 ³ The AMS checks whether a tag answers the Gen 1 backdoor command 0x40
 ([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
 ⁴ Not with an RC522: needs a reader chip with ISO 15693, so far the PN5180
-(firmware 33).
+(firmware 33) and the CLRC663 (firmware 34).
 
 OmniSpool needs reader firmware 32 (protocol 16) or newer; with older
 firmware it only offers the update.
@@ -154,7 +154,8 @@ address 0x28–0x2B). Elechouse CLRC663 V1: switch 1 OFF, 2 OFF for SPI,
 regulator output in its manual: measure it with only 5 V connected before
 wiring it. The firmware never writes the chip's EEPROM, which holds the
 interface and I²C address settings. Magic card functions stay off as for
-the PN532.
+the PN532. Since firmware 34 the CLRC663 also reads and writes NFC-V tags
+(ISO 15693), the MFRC630 and MFRC631 do not.
 
 ### PN5180
 

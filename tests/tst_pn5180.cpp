@@ -488,6 +488,7 @@ private slots:
         QTest::newRow("memory") << 1;
         QTest::newRow("several tags") << 2;
         QTest::newRow("several tags, only a CRC error") << 3;
+        QTest::newRow("short answers") << 4;
     }
     void i15Checks()
     {
@@ -497,6 +498,8 @@ private slots:
             checks::i15Both(*m_pn, m_bus.chip);
         else if (check == 1)
             checks::i15Memory(*m_pn, m_bus.chip);
+        else if (check == 4)
+            checks::i15ShortAnswers(*m_pn, m_bus.chip);
         else
             checks::i15Several(*m_pn, m_bus.chip);
         QCOMPARE(m_bus.chip.forbidden, 0);
@@ -536,6 +539,9 @@ private slots:
         n = sizeof(rx);
         QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_OK);
         QCOMPARE(int(n), 15);
+        m_bus.chip.nextStatus = 3u << 13; // last byte incomplete
+        n = sizeof(rx);
+        QCOMPARE(m_pn->i15Frame(tx, 2, rx, &n, OSR_FRAME_MS), OSR_ERROR);
         const int before = sent(0x09);
         QCOMPARE(m_pn->i15Frame(tx, 63, rx, &n, OSR_FRAME_MS), OSR_ERROR); // no room for the CRC
         QCOMPARE(int(n), 0);

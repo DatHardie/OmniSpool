@@ -74,6 +74,8 @@ public:
         }
         if (!reply)
             return std::nullopt;
+        if (garbled)
+            return garbled;
         // Low data rate, two subcarriers: not receivable
         if (((*body)[0] & 0x03) != 0x02) {
             unreadable++;
@@ -97,6 +99,7 @@ public:
     bool hasOption = true;
     bool silentErrors = false; // no answer instead of an error
     bool badWrites = false;    // acknowledges without storing
+    std::optional<Bytes> garbled; // every answer, as it is on the air
     State state = Off;
     // Tag taken away at this request (0-based)
     int removeAt = -1;

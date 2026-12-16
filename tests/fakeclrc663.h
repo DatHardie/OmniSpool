@@ -3,6 +3,7 @@
 #ifndef FAKECLRC663_H
 #define FAKECLRC663_H
 
+#include "fakenfcv.h"
 #include "fakerc522.h"
 
 #include <OsrClrc663.h>
@@ -27,6 +28,14 @@ public:
         m_tags.push_back(std::move(tag));
         if (antenna())
             m_tags.back()->powerOn();
+    }
+
+    AirV v; // ISO 15693 tags
+    void addTag(std::shared_ptr<TagV> tag)
+    {
+        v.tags.push_back(std::move(tag));
+        if (antenna())
+            v.tags.back()->powerOn();
     }
 
     // TxEn and modem on (Tables 52, 132)
@@ -57,6 +66,10 @@ public:
             m_late = false;
             return v;
         }
+        if (r == 0x06 && m_rxAt >= 0 && now >= m_rxAt) {
+            receiveV();
+            m_rxAt = -1;
+        }
         switch (r) {
         case 0x04: return uint8_t(m_fifo.size());
         case 0x05: {
@@ -81,6 +94,7 @@ public:
         case 0x00:
             m_regs[0] = v;
             m_late = false;
+            m_rxAt = -1;
             exec(v & 0x1F);
             break;
         case 0x0E:
@@ -116,7 +130,7 @@ public:
         if (was != antenna()) {
             for (auto &t : m_tags)
                 was ? t->powerOff() : t->powerOn();
-            m_crypto = false;
+            this->v.power(!was);
         }
     }
 
@@ -131,6 +145,10 @@ public:
     bool errFirst = false;   // ErrIRQ before RxIRQ (section 8.1)
     uint32_t now = 0;
     int rxProto = -1, txProto = -1;
+    bool stuckLoad = false;    // LoadProtocol never ends
+    uint8_t lastBits = 0;      // RxLastBits of the next ISO 15693 answer
+    bool collisionBit = true;  // ISO 15693: CollDet, else CRC only
+    bool crcDropped = false;   // CRC bytes only with RxForceCrcWrite
 
 private:
     void softReset()
@@ -148,6 +166,7 @@ private:
         rxProto = txProto = -1;
         for (auto &t : m_tags)
             t->powerOff();
+        v.power(false);
     }
 
     void done(uint8_t irq0)
@@ -213,6 +232,8 @@ private:
         }
         case 0x0D: { // LoadProtocol: RX, TX
             const Bytes p = takeFifo();
+            if (stuckLoad)
+                return;
             if (p.size() == 2) {
                 rxProto = p[0];
                 txProto = p[1];
@@ -246,10 +267,14 @@ private:
         m_regs[0x0A] = 0;
         m_regs[0x0D] = 0;
         m_regs[0x0C] &= 0xF8;
+        if (rxProto == 10 && txProto == 10)
+            return sendV(frame, txBits);
         if (m_regs[0x2C] & 0x01) // TxCRCEn
             frame = withCrc(frame);
         std::vector<Frame> replies;
-        if (antenna() && (m_regs[0x2E] & 0x08) && rxProto == 0 && txProto == 0) {
+        // Parity, 106 kBd (Tables 156, 160)
+        if (antenna() && (m_regs[0x2E] & 0x08) && rxProto == 0 && txProto == 0
+            && m_regs[0x33] == 0xCF && m_regs[0x35] == 0x04) {
             for (auto &t : m_tags) {
                 const Reply r = t->handle(frame, txBits, m_crypto);
                 if (r && (timerMs() < 0 || t->replyMs < timerMs()))
@@ -302,9 +327,60 @@ private:
         m_regs[6] |= 0x0C; // TxIRQ, RxIRQ
     }
 
+    // 302 us per byte in both directions
+    void sendV(Bytes frame, uint8_t txBits)
+    {
+        if (m_regs[0x2C] & 0x01)
+            frame = withCrc15(frame);
+        const double sent = now + double(frame.size()) * 0.302, timer = timerMs();
+        m_regs[6] |= 0x08; // TxIRQ
+        int replies = 0, waitMs = 0;
+        std::optional<Bytes> r;
+        // No parity, 26 kBd (Tables 156, 160)
+        if (antenna() && !txBits && (m_regs[0x2E] & 0x08) && m_regs[0x33] == 0x0F && m_regs[0x35] == 0x02
+            && product == 0x01 && !m_crypto)
+            r = v.send(frame, &replies, &waitMs);
+        if (!r || (timer >= 0 && waitMs >= timer)) {
+            m_timerAt = timer < 0 ? -1 : sent + timer;
+            return;
+        }
+        m_rxV = *r;
+        m_collV = replies > 1;
+        m_rxAt = sent + waitMs + double(r->size()) * 0.302;
+    }
+
+    void receiveV()
+    {
+        uint8_t error = nextError;
+        nextError = 0;
+        if (m_collV && collisionBit)
+            error |= 0x04; // CollDet
+        if (corruptNext) {
+            m_rxV.back() ^= 0xFF;
+            corruptNext = false;
+        }
+        const bool check = m_regs[0x2D] & 0x01, keep = m_regs[0x2D] & 0x80;
+        if (check && !stripCrc15(m_rxV))
+            error |= 0x01; // IntegErr
+        if (!keep && (check || crcDropped))
+            m_rxV.resize(m_rxV.size() - std::min<size_t>(m_rxV.size(), 2));
+        for (uint8_t b : m_rxV) {
+            if (m_fifo.size() < ((m_regs[2] & 0x80) ? 255u : 512u))
+                m_fifo.push_back(b);
+            else
+                error |= 0x20; // FIFOOvl
+        }
+        m_regs[0x0C] |= lastBits;
+        lastBits = 0;
+        m_regs[0x0A] |= error;
+        m_regs[6] |= (error & ~0x04) ? 0x06 : 0x04; // RxIRQ, ErrIRQ
+    }
+
     uint8_t m_regs[128];
     std::deque<uint8_t> m_fifo;
-    Bytes m_key, m_lateData;
+    Bytes m_key, m_lateData, m_rxV;
+    bool m_collV = false;
+    double m_rxAt = -1; // end of an ISO 15693 answer
     bool m_crypto = false, m_late = false;
     double m_timerAt = -1;
     std::vector<std::shared_ptr<Tag14A>> m_tags;

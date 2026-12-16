@@ -48,11 +48,19 @@ firmware/
   on hardware. Not built on 8-bit AVR.
 - Since firmware 33 ISO 15693 (NFC-V): `OsrI15` holds the tag search and
   the addressed requests for every reader chip, a driver adds `i15()`,
-  `i15Field()` and `i15Frame()`. So far `OsrPn5180` (ASK 100 %, 26 kbit/s;
+  `i15Field()` and `i15Frame()`. `OsrPn5180`: ASK 100 %, 26 kbit/s;
   the CRC is computed on the host, since the data sheet does not say what
-  LOAD_RF_CONFIG sets). Tested with tag models after ST DS13519 Rev. 9 and
+  LOAD_RF_CONFIG sets. Tested with tag models after ST DS13519 Rev. 9 and
   NXP SL2S2602 Rev. 4.1 in `tst_i15` and `tst_pn5180`; **not tested** on
   hardware. Not built on 8-bit AVR.
+- Since firmware 34 ISO 15693 also in `OsrClrc663`: protocol 10 and the
+  register values of Table 288 (data sheet Rev. 5.4), CRC on the host.
+  Two details follow the NXP NFC Reader Library v05.19.00
+  (`phhalHw_Rc663_Int.c`, no code copied): the MFRC630 and MFRC631 have no
+  ISO 15693 (`phhalHw_Rc663_Int_ProtocolSupport`), and TxClkMode 001 from
+  Table 288 is ASK 100 % (`PHHAL_HW_CONFIG_ASK100`), although Table 30
+  calls it "output pulled to 0 in any case". Tested in `tst_clrc663`;
+  **not tested** on hardware.
 - Since firmware 28 also the NCI chips PN7150, PN7160 and PN7161
   (`OsrPn71xx`, `OsrPn71xxBus.h`; I²C at 0x28–0x2B, PN7160B/PN7161B on
   SPI; IRQ and VEN): only through `cfgset`. One driver for NCI 1.0 and

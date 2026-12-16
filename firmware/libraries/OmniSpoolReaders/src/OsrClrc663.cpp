@@ -17,10 +17,17 @@ enum : uint8_t {
   CmdIdle = 0x00, CmdLoadKey = 0x02, CmdMFAuthent = 0x03, CmdTransceive = 0x07,
   CmdReadE2 = 0x0A, CmdLoadProtocol = 0x0D, CmdSoftReset = 0x1F,
 };
-// 28h..39h for 14443-A, Table 278; field off
-const uint8_t Antenna[18] = {
-  0x86, 0x12, 0x39, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
+// Protocols, Tables 47 and 48
+const uint8_t Proto14A = 0, Proto15693 = 10; // 106 kBd; 1 of 4, 26 kbit/s
+// 28h..39h for 14443-A, Table 278
+const uint8_t Antenna14A[18] = {
+  0x8E, 0x12, 0x39, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
   0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x5C, 0x12, 0x0A,
+};
+// Table 288; chip CRC off, RxForceCrcWrite (Table 143)
+const uint8_t Antenna15693[18] = {
+  0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
+  0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0x74, 0x12, 0x07,
 };
 const uint8_t T0Ticks = 211; // 212 ticks of 211.875 kHz: 1 ms
 } // namespace
@@ -76,26 +83,35 @@ bool OsrClrc663::begin() {
   if (!command(CmdReadE2, e2, sizeof(e2), 10) || reg(FIFOLength) != 1) return false;
   const uint8_t id = reg(FIFOData);
   if (id != 0x01 && id != 0x80 && id != 0xC0) return false; // SLRC610: no 14443-A
-  const uint8_t proto[2] = { 0x00, 0x00 }; // 14443-A 106 kBd (Tables 47, 48)
-  if (!command(CmdLoadProtocol, proto, sizeof(proto), 10)) return false;
-  for (uint8_t i = 0; i < sizeof(Antenna); i++) reg((uint8_t)(DrvMode + i), Antenna[i]);
   reg(T0Control, 0x99); // StopRx, start after TX, auto restart, 211.875 kHz
   reg(T0ReloadHi, 0x00);
   reg(T0ReloadLo, T0Ticks);
   reg(T1Control, 0x92); // StopRx, start after TX, counts T0 underflows
   reg(IRQ1En, 0x02);    // Timer1IRQ, pin off
-  field(true);
-  if (reg(T0ReloadLo) != T0Ticks) return false;
+  if (!configure(Proto14A, Antenna14A) || reg(T0ReloadLo) != T0Ticks) return false;
   product_ = id;
   return true;
 }
 
 uint8_t OsrClrc663::version() { return reg(Version); }
 
-// DrvMode TxEn (Table 132)
+// DrvMode comes last: TxEn, field on (Table 132)
+bool OsrClrc663::configure(uint8_t protocol, const uint8_t antenna[18]) {
+  const uint8_t p[2] = { protocol, protocol };
+  if (!command(CmdLoadProtocol, p, sizeof(p), 10)) return false;
+  for (uint8_t i = 18; i--;) reg((uint8_t)(DrvMode + i), antenna[i]);
+  return true;
+}
+
 void OsrClrc663::field(bool on) {
-  const uint8_t v = reg(DrvMode);
-  reg(DrvMode, on ? (uint8_t)(v | 0x08) : (uint8_t)(v & ~0x08));
+  if (on) configure(Proto14A, Antenna14A);
+  else reg(DrvMode, reg(DrvMode) & ~0x08);
+}
+
+bool OsrClrc663::i15Field() {
+  if (!i15()) return false;
+  mfcStop();
+  return configure(Proto15693, Antenna15693) && fieldIsOn();
 }
 
 bool OsrClrc663::fieldIsOn() { return (reg(DrvMode) & 0x08) && !(reg(Command) & 0xC0); }
@@ -109,7 +125,8 @@ void OsrClrc663::timeout(uint16_t ms) {
 }
 
 OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign,
-                           uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) {
+                           uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs,
+                           uint16_t airMs) {
   const uint8_t max = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
@@ -124,7 +141,7 @@ OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   reg(Command, CmdTransceive);
   uint8_t irq0 = 0;
   const uint32_t start = bus_->ms();
-  while (bus_->ms() - start < (uint32_t)timeoutMs + 11) {
+  while (bus_->ms() - start < (uint32_t)timeoutMs + airMs) {
     irq0 = reg(IRQ0);
     if (irq0 & 0x04) break;           // RxIRQ; ErrIRQ may come earlier
     if (reg(IRQ1) & 0x02) break;      // Timer1IRQ: no answer
@@ -173,6 +190,29 @@ OsrStatus OsrClrc663::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBit
   if (*rxLen < 3 || *rxBits) return OSR_ERROR;
   uint8_t c[2];
   osrCrcA(rx, *rxLen - 2, c);
+  if (c[0] != rx[*rxLen - 2] || c[1] != rx[*rxLen - 1]) return OSR_ERROR;
+  *rxLen -= 2;
+  return OSR_OK;
+}
+
+// CRC by the host, as for ISO 14443-A
+OsrStatus OsrClrc663::i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
+                               uint16_t timeoutMs) {
+  uint8_t buf[64], bits = 0;
+  if (!txLen || txLen > sizeof(buf) - 2) {
+    *rxLen = 0;
+    return OSR_ERROR;
+  }
+  memcpy(buf, tx, txLen);
+  osrCrc15(buf, txLen, buf + txLen);
+  txLen += 2;
+  // 37.76 us per bit (Table 12)
+  const uint16_t airMs = 11 + ((uint16_t)txLen + *rxLen) / 3;
+  const OsrStatus st = xfer(buf, txLen, 0, 0, rx, rxLen, &bits, timeoutMs, airMs);
+  if (st != OSR_OK) return st;
+  if (*rxLen < 3 || bits) return OSR_ERROR;
+  uint8_t c[2];
+  osrCrc15(rx, *rxLen - 2, c);
   if (c[0] != rx[*rxLen - 2] || c[1] != rx[*rxLen - 1]) return OSR_ERROR;
   *rxLen -= 2;
   return OSR_OK;
