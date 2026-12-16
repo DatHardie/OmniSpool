@@ -124,6 +124,7 @@ private slots:
     void resetOpenSpoolCard();
     void resetOriginalNeedsCheckBox();
     void resetRefusals();
+    void cloneTag();
     void nfcVBox();
     void nfcVOtherTabs();
     void bambuErrorsPointToReset();
@@ -787,8 +788,8 @@ QStringList TestMainWindow::readerActions()
     return {u"openSpoolWrite"_s, u"openSpoolRead"_s, u"removeProtection"_s, u"bambuRead"_s,
             u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanReadUid"_s, u"spoolmanFind"_s,
             u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
-            u"resetTagButton"_s, u"nfcVReadButton"_s, u"nfcVWriteButton"_s, u"pingButton"_s,
-            u"kdfButton"_s, u"consoleSend"_s};
+            u"resetTagButton"_s, u"cloneReadButton"_s, u"cloneWriteButton"_s, u"nfcVReadButton"_s,
+            u"nfcVWriteButton"_s, u"pingButton"_s, u"kdfButton"_s, u"consoleSend"_s};
 }
 
 void TestMainWindow::reactivate()
@@ -4173,6 +4174,68 @@ void TestMainWindow::resetOriginalNeedsCheckBox()
     QVERIFY(answerFake(tag).isEmpty());
     QVERIFY2(out->toPlainText().contains(u"Tag C0FFEE01 reset."_s), qPrintable(out->toPlainText()));
     QCOMPARE(tag.keyB(5), mfc::transportKey());
+}
+
+void TestMainWindow::cloneTag()
+{
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
+    auto *source = child<QLabel>(u"cloneSource"_s);
+    auto *readButton = child<QPushButton>(u"cloneReadButton"_s);
+    auto *writeButton = child<QPushButton>(u"cloneWriteButton"_s);
+    QVERIFY(source->text().startsWith(u"Read the source tag"_s));
+    connectLoopback();
+    feedReader();
+    // Nothing read yet
+    writeButton->click();
+    QVERIFY(sent().isEmpty());
+    QCOMPARE(out->toPlainText(), u"Read the tag to clone first."_s);
+
+    FakeClassic from(64);
+    makeBambuTag(from, true);
+    from.memory.replace(0, 8, QByteArray::fromHex("C0FFEE01D0080400")); // BCC, SAK, ATQA
+    const QByteArray original = from.memory;
+    readButton->click();
+    QVERIFY(!writeButton->isEnabled()); // while reading
+    QVERIFY(answerFake(from).isEmpty());
+    QVERIFY(writeButton->isEnabled());
+    QCOMPARE(from.writes, 0);
+    QVERIFY2(source->text().startsWith(u"Source: MIFARE Classic 1K, UID C0FFEE01"_s), qPrintable(source->text()));
+    QVERIFY(out->toPlainText().contains(u"Ready to clone: MIFARE Classic 1K, UID C0FFEE01"_s));
+    // Only the result, no analysis
+    QVERIFY(!out->toPlainText().contains(u"Content:"_s) && !out->toPlainText().contains(u"Access bits"_s));
+
+    FakeClassic to(64);
+    to.block0Writable = true;
+    answerDialogs({u"Cancel"_s});
+    writeButton->click();
+    QVERIFY(answerFake(to).isEmpty());
+    QVERIFY(out->toPlainText().contains(u"Cancelled; nothing written."_s));
+    QCOMPARE(to.writes, 0);
+    answerDialogs({u"Write"_s});
+    writeButton->click();
+    QVERIFY(answerFake(to).isEmpty());
+    QVERIFY2(logText().contains(u"OK: clone written and compared, UID C0FFEE01."_s), qPrintable(logText()));
+    for (int b = 0; b < 64; ++b)
+        QCOMPARE(to.block(b).left(10), original.mid(b * 16, 10));
+
+    // Refused without a question; source stays
+    FakeClassic locked(64);
+    makeBambuTag(locked, false);
+    locked.memory.replace(16, 16, QByteArray(16, 'x'));
+    writeButton->click();
+    QVERIFY(answerFake(locked).isEmpty());
+    QCOMPARE(locked.writes, 0);
+    QVERIFY2(out->toPlainText().contains(u"Clone cannot write this tag, nothing written: Sector 0"_s),
+             qPrintable(out->toPlainText()));
+    QVERIFY(source->text().startsWith(u"Source: "_s));
+    // A source that cannot be read replaces it
+    readButton->click();
+    FakeClassic foreign(64);
+    foreign.setTrailer(3, QByteArray::fromHex("112233445566"), QByteArray::fromHex("FF0780"), 0x69,
+                       mfc::transportKey());
+    QVERIFY(answerFake(foreign).isEmpty());
+    QVERIFY(out->toPlainText().contains(u"cannot be cloned: Sector 3: no known key fits."_s));
+    QVERIFY(source->text().startsWith(u"Read the source tag"_s));
 }
 
 void TestMainWindow::nfcVBox()

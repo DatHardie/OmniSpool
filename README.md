@@ -991,6 +991,28 @@ genuine dumps stay valid.
   OpenSpool write and after three writes cut off by killing the CLI was
   tested. The message for a tag removed during a reset and the other
   procedures are **not tested** on hardware.
+- **Tools → Clone tag** copies one tag onto another without showing an
+  analysis. *Read source* keeps the tag in memory, *Write to target* checks
+  the tag on the reader, asks once, writes and compares; several targets in
+  a row are possible. Both tags must be of the same kind:
+  - MIFARE Classic: data, keys and access bits of every sector. The UID
+    comes along on magic 1K tags (Gen 2/CUID, FUID, UFUID, Gen 4 GTU,
+    Gen 1a), if the source has a 4-byte UID; any other tag keeps its own.
+  - NTAG213/215/216: the user memory, also onto another size if it fits.
+  - NFC-V: all blocks onto a tag with the same block size and at least as
+    many blocks; the counter of an ICODE SLIX2 stays.
+
+  The source must open with the keys OmniSpool knows (see *Analyse tag*);
+  there is no partial clone and no key search. An unknown key B is
+  reported and written as `000000000000`. Locks and NTAG passwords are not
+  copied, so the clone stays writable; a UFUID tag is not sealed. A target
+  that holds data is overwritten after the question; if a sector or block
+  cannot be written, nothing is. Only what differs is written, and sector 0
+  with the UID last, so a stopped clone continues when it is repeated.
+  Tested on the NodeMCU (2026-12-16) with one Gen 2/CUID tag as source and,
+  blanked and with another UID, as target: OpenSpool and Bambu data with
+  the UID, also stopped and continued. **Not tested** on hardware: two
+  separate tags, other magic tags, NTAG, NFC-V.
 - **Device** pings the reader or derives the Bambu keys for a UID;
   **Raw console** sends protocol lines by hand
   ([firmware/PROTOCOL.md](firmware/PROTOCOL.md)).
@@ -1156,6 +1178,7 @@ OmniSpool/
 │   │   ├── type5.*, type5write.*  NFC-V tags: memory, writing a block
 │   │   ├── tagkeys.*, taganalysis.*, taganalyzer.*  Tag analysis
 │   │   ├── tagreset.*          Reset plan and procedure per tag family
+│   │   ├── tagclone.*, tagcloneflow.*  Cloning a tag: plan, then read, write, compare
 │   │   ├── tagidentity.*       Tag identification, fitting modes
 │   │   ├── commandsequence.*, magicclone.*  Magic card clone steps
 │   │   ├── spoolmanclient.*    Spoolman REST API

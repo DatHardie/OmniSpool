@@ -27,6 +27,8 @@ public:
 
     // Calls cleared() only if check() finds nothing
     bool start(const QString &mode, Check check, std::function<void()> cleared);
+    // Also tried while checking
+    void setMoreKeys(const tagkeys::Keys &keys);
     bool isRunning() const;
     const taganalysis::Report &report() const;
     // After refused(): "refused", or why the analysis failed

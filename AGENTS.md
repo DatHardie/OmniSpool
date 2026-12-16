@@ -15,8 +15,8 @@ for, given for that specific action:
 - send write commands to a real reader (`ntagwrite`, `ntagprotect`,
   `ntagunprotect`, `ntaglock`, `mfcwrite`, `scan` (writes blocks back),
   `raw`, or `omnispool-cli openspool write`, `openspool unprotect`,
-  `tag reset`, `classic scan`, `bambu clone`, `reader send`,
-  `firmware flash`), run
+  `tag reset`, `tag clone`, `classic scan`, `bambu clone`,
+  `reader send`, `firmware flash`), run
   `tst_hardware` or flash firmware. `ntaglock`, the MIFARE Classic
   read-only protection and sealing a UFUID card are **permanent**; a failed
   Bambu clone can ruin a magic card;

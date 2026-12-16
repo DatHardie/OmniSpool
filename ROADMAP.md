@@ -18,6 +18,18 @@ covered by automated tests against a simulated reader or server only.
   (2026-12-11). The microcontroller is picked by chip maker and chip or
   found by board name; after connecting, the sidebar follows the chip the
   reader reports (2026-12-11, automated tests).
+- **Clone tag** (2026-12-16, CLI level 12): *Diagnostics → Tools* and
+  `tag clone` copy a MIFARE Classic, NTAG21x or NFC-V tag onto one of the
+  same kind, with the UID on magic 1K tags; writes only what differs, reads
+  back and compares. Tested with simulated tags (valid and unsuitable
+  sources and targets, stopped after every sector) and in rp2040js with the
+  emulated RC522, PN5180 and PN7150, also with the tag taken away at points
+  across the whole write. Tested on one NodeMCU v3 with RC522 and one Gen
+  2/CUID tag (2026-12-16; the change of tags faked by a relay that blanked
+  the tag and gave it another UID): OpenSpool and Bambu data cloned with the
+  UID and equal block by block, stopped after six writes and continued,
+  refusals without a write. **Not tested** on hardware: changing two tags by
+  hand, a tag without magic features, other magic tags, NTAG, NFC-V.
 - **Review of all write paths** (firmware 30, 2026-12-15): a permanent lock
   of MIFARE Classic tags starts only after data and directory are written
   and checked; a first formatting that stopped half way can be continued;

@@ -130,6 +130,14 @@ bool isTrailer(int block)
     return block == trailerBlock(sectorOf(block));
 }
 
+bool block0Valid(const QByteArray &b)
+{
+    if (b.size() != 16)
+        return false;
+    const char bcc = char(b.at(0) ^ b.at(1) ^ b.at(2) ^ b.at(3));
+    return b.at(4) == bcc && (quint8(b.at(5)) & 0x08) != 0 && (quint8(b.at(6)) & 0xC0) == 0;
+}
+
 quint8 madCrc(const QByteArray &bytes)
 {
     // AN10787 2.2: x^8+x^4+x^3+x^2+1, preset E3h read bit-mirrored (C7h)

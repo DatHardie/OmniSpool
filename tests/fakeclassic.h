@@ -280,6 +280,8 @@ private:
             answer = QStringLiteral("0A");
         } else if (unlock == 2 && pending >= 0 && frame.size() == 16) {
             memory.replace(pending * 16, 16, frame);
+            if (pending == 0)
+                uid = QString::fromLatin1(frame.left(4).toHex().toUpper());
             pending = -1;
             answer = QStringLiteral("0A");
         } else if (gen4 && frame.size() == 23 && quint8(frame.at(0)) == 0xCF

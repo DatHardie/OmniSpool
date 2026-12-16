@@ -390,6 +390,7 @@ void TagAnalyzer::onSelected(const QJsonObject &response)
     const int sectors = blocks > 0 ? mfc::sectorCount(blocks) : 0;
     const BambuDump dump = sectors == 16 ? BambuDumpStore().readDump(uid) : BambuDump();
     m_keys = tagkeys::forUid(uid, sectors, dump);
+    tagkeys::addKeys(&m_keys, m_moreKeys);
     // Stored passwords, also of a stopped write
     QStringList names;
     if (m_passwords)

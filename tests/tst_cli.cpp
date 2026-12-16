@@ -243,6 +243,9 @@ private slots:
     void passwordNamedStdin();
     void tagResetQuestions();
     void tagResetOriginal();
+    void tagClone();
+    void tagCloneStops_data();
+    void tagCloneStops();
     void bambuCloneCuid();
     void bambuCloneStops_data();
     void bambuCloneStops();
@@ -481,6 +484,7 @@ void TestCli::capabilities()
         {u"tag info"_s, tag},
         {u"tag analyse"_s, tag},
         {u"tag reset"_s, tag},
+        {u"tag clone"_s, tag + QStringList{u"source-uid"_s}},
         {u"classic scan"_s, tag},
         {u"type2 details"_s, tag},
         {u"type5 details"_s, tag},
@@ -520,7 +524,7 @@ void TestCli::capabilities()
              (QStringList{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset"_s, u"reset-unrecoverable"_s, u"plain-http"_s,
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
-                          u"password-remove"_s, u"reader-send"_s, u"block-write"_s}));
+                          u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s}));
@@ -2082,6 +2086,124 @@ void TestCli::tagResetOriginal()
     r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset-unrecoverable"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(tag.block(7).left(6), mfc::transportKey());
+}
+
+// Source, empty reader, target
+void TestCli::tagClone()
+{
+    FakeClassic from = bambuCard(), to(64);
+    to.block0Writable = true;
+    int looks = 0; // selects after the source was read
+    const auto swap = [&](const QJsonObject &cmd) {
+        const bool look = cmd.value(u"cmd"_s).toString() == u"select"_s
+                          && cmd.value(u"timeout"_s).toInt() == 300;
+        looks += look;
+        if (looks == 0 || (look && looks == 1))
+            return from.handle(cmd);
+        if (look && looks < 4)
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"no tag"_s}};
+        return to.handle(cmd);
+    };
+    m_reader->tag = swap;
+    const QStringList args{u"--json"_s, u"tag"_s, u"clone"_s};
+    const QByteArray original = from.memory, blank = to.memory;
+    Run r = run(args);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm tag-clone"_s));
+    QCOMPARE(to.memory, blank);
+    QCOMPARE(looks, 4);
+    QVERIFY2(r.err.contains(u"swap the tags"_s) && !r.err.contains(u"Reader error"_s), qPrintable(r.err));
+    looks = 0;
+    r = run(args + QStringList{u"--confirm"_s, u"tag-clone"_s, u"--source-uid"_s, u"c0:ff:ee:01"_s, u"--uid"_s,
+                               u"3A1C6DAE"_s});
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.out + r.err));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"source"_s, u"tag"_s, u"method"_s, u"uid_cloned"_s, u"written"_s, u"verified"_s, u"notes"_s});
+    verifyTag(res.value(u"source"_s), u"C0FFEE01"_s, u"classic"_s, u"MIFARE_1K"_s);
+    verifyTag(res.value(u"tag"_s), u"3A1C6DAE"_s, u"classic"_s, u"MIFARE_1K"_s);
+    QCOMPARE(res.value(u"method"_s).toString(), u"cuid"_s);
+    QVERIFY(res.value(u"uid_cloned"_s).toBool() && res.value(u"written"_s).toBool()
+            && res.value(u"verified"_s).toBool());
+    QCOMPARE(from.memory, original);
+    QCOMPARE(to.uid, u"C0FFEE01"_s);
+    QCOMPARE(to.block(1), from.block(1));
+    // The same again: nothing to write, no question
+    looks = 0;
+    const int writes = to.writes;
+    r = run(args);
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    QVERIFY(!res.value(u"written"_s).toBool() && res.value(u"verified"_s).toBool());
+    QCOMPARE(to.writes, writes);
+    looks = 0;
+    r = run({u"tag"_s, u"clone"_s});
+    QVERIFY2(r.out.contains(u"nothing written"_s), qPrintable(r.out));
+}
+
+void TestCli::tagCloneStops_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<int>("exit");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("invalid source UID") << 0 << QStringList{u"--source-uid"_s, u"12"_s} << int(cli::Usage)
+                                        << u"invalid_argument"_s;
+    QTest::newRow("other source") << 0 << QStringList{u"--source-uid"_s, u"01020304"_s} << int(cli::Refused)
+                                  << u"tag_mismatch"_s;
+    QTest::newRow("other target") << 0 << QStringList{u"--uid"_s, u"01020304"_s} << int(cli::Refused)
+                                  << u"tag_mismatch"_s;
+    QTest::newRow("no source") << 1 << QStringList{} << int(cli::Failed) << u"no_tag"_s;
+    QTest::newRow("source stays") << 2 << QStringList{u"--wait"_s, u"400"_s} << int(cli::Failed) << u"no_tag"_s;
+    QTest::newRow("no target") << 3 << QStringList{u"--wait"_s, u"400"_s} << int(cli::Failed) << u"no_tag"_s;
+    QTest::newRow("source not readable") << 4 << QStringList{} << int(cli::Refused) << u"not_possible"_s;
+    QTest::newRow("target not writable") << 5 << QStringList{} << int(cli::Refused) << u"refused"_s;
+    QTest::newRow("no answer") << 6 << QStringList{} << int(cli::ReaderProblem) << u"no_answer"_s;
+}
+void TestCli::tagCloneStops()
+{
+    QFETCH(int, kind);
+    QFETCH(QStringList, args);
+    QFETCH(int, exit);
+    QFETCH(QString, code);
+    FakeClassic from(64), to(64);
+    from.memory.replace(16, 16, QByteArray(16, 'x'));
+    to.uid = u"A1B2C3D4"_s;
+    const QByteArray ff = mfc::transportKey();
+    if (kind == 4)
+        from.setTrailer(2, QByteArray::fromHex("010203040506"), QByteArray::fromHex("FF0780"), 0x69, ff);
+    if (kind == 5)
+        to.setTrailer(0, QByteArray::fromHex("010203040506"), QByteArray::fromHex("FF0780"), 0x69, ff);
+    const QByteArray before = to.memory;
+    const QJsonObject none{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"no tag"_s}};
+    int looks = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const bool look = cmd.value(u"cmd"_s).toString() == u"select"_s
+                          && cmd.value(u"timeout"_s).toInt() == 300;
+        looks += look;
+        if (kind == 1)
+            return none;
+        if (looks == 0 || kind == 2)
+            return from.handle(cmd);
+        if (kind == 6)
+            m_reader->silent = true;
+        return (look && looks < 2) || kind == 3 ? none : to.handle(cmd);
+    };
+    QStringList all{u"--json"_s, u"--confirm"_s, u"tag-clone"_s, u"--reply-timeout"_s, u"200"_s};
+    if (!args.contains(u"--wait"_s))
+        all << u"--wait"_s << u"1000"_s;
+    const Run r = run(all + QStringList{u"tag"_s, u"clone"_s} + args);
+    verifyError(r, exit, code);
+    QCOMPARE(from.writes + to.writes, 0);
+    QCOMPARE(to.memory, before);
+    const QString message = r.json.value(u"message"_s).toString();
+    if (kind == 2)
+        QVERIFY2(message.contains(u"still on the reader"_s), qPrintable(message));
+    if (kind == 3)
+        QVERIFY2(message.contains(u"No target tag"_s), qPrintable(message));
+    if (kind == 5)
+        QVERIFY2(message.contains(u"Sector 0: no known key fits."_s), qPrintable(message));
+    else
+        QVERIFY2(kind == 0 || !r.err.contains(u"before writing"_s), qPrintable(r.err));
 }
 
 void TestCli::bambuCloneCuid()

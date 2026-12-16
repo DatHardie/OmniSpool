@@ -23,6 +23,8 @@ public:
     bool start(QString *error);
     // Name in the status bar
     void setProcessName(const QString &name);
+    // Also tried, e.g. keys of a clone
+    void setMoreKeys(const tagkeys::Keys &keys) { m_moreKeys = keys; }
     bool isRunning() const { return m_state != State::Idle; }
     const taganalysis::Report &report() const { return m_report; }
     const tagkeys::Keys &keys() const { return m_keys; }
@@ -68,6 +70,7 @@ private:
     State m_state = State::Idle;
     taganalysis::Report m_report;
     tagkeys::Keys m_keys;
+    tagkeys::Keys m_moreKeys;
     QList<tagkeys::Key> m_candidates;
     int m_sector = 0;
     int m_candidate = 0;

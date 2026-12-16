@@ -9,6 +9,7 @@
 
 class PasswordStore;
 class QGroupBox;
+class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
@@ -18,6 +19,7 @@ class ReaderConnection;
 class SectorScan;
 class TagAnalyzer;
 class TagResetFlow;
+class TagCloneFlow;
 class Type5Write;
 
 // Diagnose: Tag-Analyse, Werkzeuge, Geraet, Rohkonsole
@@ -60,6 +62,8 @@ private:
     void showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
                       const tagreset::Plan &plan);
     void onResetFinished(bool ok);
+    QGroupBox *buildCloneBox(QWidget *page);
+    void onCloneFinished();
     QGroupBox *buildNfcVBox(QWidget *page);
     void updateNfcVBox();
     void readNfcV();
@@ -81,6 +85,9 @@ private:
     QPushButton *m_consoleSend;
     QPushButton *m_analyse;
     QPushButton *m_reset;
+    QPushButton *m_cloneRead;
+    QPushButton *m_cloneWrite;
+    QLabel *m_cloneSource; // tag kept in memory
     QGroupBox *m_nfcVBox; // only with a suitable reader
     QPushButton *m_nfcVRead;
     QPushButton *m_nfcVWrite;
@@ -95,6 +102,7 @@ private:
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;
     TagResetFlow *m_resetFlow;
+    TagCloneFlow *m_cloneFlow;
     TagAnalyzer *m_nfcVReader;
     Type5Write *m_nfcVWriter;
 };

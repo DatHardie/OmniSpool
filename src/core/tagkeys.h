@@ -30,6 +30,8 @@ struct Keys
 Keys forUid(const QString &uid, int sectors, const BambuDump &dump);
 // OmniSpool password: MFC key B, NTAG PWD+PACK
 void addPassword(Keys *keys, const QByteArray &pwdPack);
+// Keys known from elsewhere, per sector
+void addKeys(Keys *keys, const Keys &more);
 QString sourceName(Source source);
 
 } // namespace tagkeys

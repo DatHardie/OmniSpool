@@ -51,6 +51,8 @@ qt_add_library(omnispool_core STATIC
     src/core/tagkeys.cpp src/core/tagkeys.h
     src/core/taganalysis.cpp src/core/taganalysis.h
     src/core/taganalyzer.cpp src/core/taganalyzer.h
+    src/core/tagclone.cpp src/core/tagclone.h
+    src/core/tagcloneflow.cpp src/core/tagcloneflow.h
     src/core/tagprotection.h
     src/core/tagreset.cpp src/core/tagreset.h
     src/core/tagresetflow.cpp src/core/tagresetflow.h

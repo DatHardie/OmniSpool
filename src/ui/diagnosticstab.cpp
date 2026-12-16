@@ -5,6 +5,7 @@
 #include "core/readerconnection.h"
 #include "core/sectorscan.h"
 #include "core/taganalyzer.h"
+#include "core/tagcloneflow.h"
 #include "core/tagidentity.h"
 #include "core/tagreport.h"
 #include "core/tagresetflow.h"
@@ -63,6 +64,15 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     connect(m_resetFlow, &TagResetFlow::stepMessage, m_toolsOut, &QPlainTextEdit::appendPlainText);
     connect(m_resetFlow, &TagResetFlow::finished, this, [this](bool ok) { onResetFinished(ok); });
 
+    m_cloneFlow = new TagCloneFlow(m_connection, passwords, &m_asker, this);
+    connect(m_cloneFlow, &TagCloneFlow::logMessage, this, [this](const QString &text) {
+        m_toolsOut->appendPlainText(text);
+        emit logMessage(text);
+    });
+    connect(m_cloneFlow, &TagCloneFlow::finished, this, &DiagnosticsTab::onCloneFinished);
+    connect(m_cloneRead, &QPushButton::clicked, m_cloneFlow, &TagCloneFlow::readSource);
+    connect(m_cloneWrite, &QPushButton::clicked, m_cloneFlow, &TagCloneFlow::writeClone);
+
     m_nfcVReader = new TagAnalyzer(m_connection, nullptr, this);
     m_nfcVReader->setProcessName(tr("Read NFC-V memory"));
     connect(m_nfcVReader, &TagAnalyzer::finished, this, &DiagnosticsTab::onNfcVRead);
@@ -73,8 +83,9 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     });
 
     for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
-                           m_reset, m_nfcVRead, m_nfcVWrite})
+                           m_reset, m_cloneRead, m_cloneWrite, m_nfcVRead, m_nfcVWrite})
         ui::needsReader(b, m_connection);
+    onCloneFinished();
     connect(m_connection, &ReaderConnection::readerReady, this, &DiagnosticsTab::updateNfcVBox);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &DiagnosticsTab::updateNfcVBox);
     updateNfcVBox();
@@ -170,6 +181,7 @@ QWidget *DiagnosticsTab::buildToolsPage()
     resetRow->addWidget(resetHint, 1);
     resetRow->addWidget(m_reset);
     root->addWidget(resetBox);
+    root->addWidget(buildCloneBox(page));
     m_nfcVBox = buildNfcVBox(page);
     root->addWidget(m_nfcVBox);
 
@@ -178,6 +190,38 @@ QWidget *DiagnosticsTab::buildToolsPage()
     root->addWidget(m_toolsOut, 1);
     connect(m_reset, &QPushButton::clicked, this, &DiagnosticsTab::resetTag);
     return page;
+}
+
+QGroupBox *DiagnosticsTab::buildCloneBox(QWidget *page)
+{
+    auto *box = new QGroupBox(tr("Clone tag"), page);
+    box->setObjectName(u"cloneBox"_s);
+    auto *row = new QHBoxLayout(box);
+    m_cloneSource = new QLabel(box);
+    m_cloneSource->setObjectName(u"cloneSource"_s);
+    m_cloneSource->setWordWrap(true);
+    m_cloneRead = new QPushButton(tr("Read source"), box);
+    m_cloneRead->setObjectName(u"cloneReadButton"_s);
+    m_cloneRead->setToolTip(tr("Reads the whole tag with the known keys. Never writes."));
+    m_cloneWrite = new QPushButton(tr("Write to target"), box);
+    m_cloneWrite->setObjectName(u"cloneWriteButton"_s);
+    m_cloneWrite->setToolTip(tr("Checks whether the tag on the reader fits and can be written, asks, "
+                                "writes and compares. The UID is copied only onto magic tags."));
+    row->addWidget(m_cloneSource, 1);
+    row->addWidget(m_cloneRead);
+    row->addWidget(m_cloneWrite);
+    return box;
+}
+
+void DiagnosticsTab::onCloneFinished()
+{
+    const tagclone::Source &source = m_cloneFlow->source();
+    m_cloneSource->setText(
+        source.isValid()
+            ? tr("Source: %1. Place a target tag; several in a row are possible.")
+                  .arg(tagid::describe(source.identity))
+            : tr("Read the source tag, then place the target tag and write. Works between tags of the "
+                 "same kind: MIFARE Classic, NTAG213/215/216, NFC-V."));
 }
 
 QGroupBox *DiagnosticsTab::buildNfcVBox(QWidget *page)

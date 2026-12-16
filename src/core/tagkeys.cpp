@@ -67,6 +67,18 @@ void addPassword(Keys *keys, const QByteArray &pwdPack)
         keys->ntagPasswords.append(pwdPack);
 }
 
+void addKeys(Keys *keys, const Keys &more)
+{
+    for (qsizetype s = 0; s < qMin(keys->classicA.size(), more.classicA.size()); ++s) {
+        for (const Key &k : more.classicA.at(s))
+            append(&keys->classicA[s], k.key, k.source);
+    }
+    for (qsizetype s = 0; s < qMin(keys->classicB.size(), more.classicB.size()); ++s) {
+        for (const Key &k : more.classicB.at(s))
+            append(&keys->classicB[s], k.key, k.source);
+    }
+}
+
 QString sourceName(Source source)
 {
     switch (source) {

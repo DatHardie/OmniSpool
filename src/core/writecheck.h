@@ -7,6 +7,10 @@
 #include <QByteArray>
 #include <QStringList>
 
+namespace tagclone {
+struct Source;
+}
+
 // May a mode write the analysed tag?
 // Each function returns the reasons against it; empty allows it.
 // A new mode that writes tags adds its function here.
@@ -23,6 +27,8 @@ QStringList reset(const taganalysis::Report &report);
 QStringList sectorScan(const taganalysis::Report &report);
 // One block of an NFC-V tag
 QStringList type5Block(const taganalysis::Report &report, int block, const QByteArray &data);
+// The clone of another tag
+QStringList tagClone(const taganalysis::Report &report, const tagclone::Source &source);
 
 } // namespace writecheck
 

@@ -43,6 +43,9 @@ int trailerBlock(int sector);
 int sectorOf(int block);
 bool isTrailer(int block);
 
+// BCC, SAK, ATQA: Classic with 4-byte UID
+bool block0Valid(const QByteArray &block);
+
 // MAD CRC-8 over info byte, AIDs (AN10787 2.2)
 quint8 madCrc(const QByteArray &bytes);
 QByteArray trailer(const QByteArray &keyA, const QByteArray &access, quint8 gpb,

@@ -2,6 +2,7 @@
 
 #include "mfc.h"
 #include "ntag.h"
+#include "tagclone.h"
 #include "tagidentity.h"
 #include "tagreset.h"
 
@@ -240,6 +241,11 @@ QStringList type5Block(const Report &report, int block, const QByteArray &data)
     if (b.locked < 0)
         return {tr("The tag does not tell whether block %1 is locked.").arg(block)};
     return {};
+}
+
+QStringList tagClone(const Report &report, const tagclone::Source &source)
+{
+    return tagclone::plan(source, report).blockers;
 }
 
 } // namespace writecheck

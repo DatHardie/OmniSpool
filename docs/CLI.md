@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 11. What was tested how:
+This document describes interface level 12. What was tested how:
 [ROADMAP](../ROADMAP.md).
 
 ## Contents
@@ -63,6 +63,7 @@ work:
 | `--no-save` | `bambu read` | Do not save the dump |
 | `--dump <uid>` | `bambu clone` | This dump |
 | `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app |
+| `--source-uid <hex>` | `tag clone` | Read only this tag as the source; `--uid` names the target |
 | `--block <n>` | `type5 write` | The block |
 | `--hex <bytes>` | `type5 write` | Its new content, exactly one block; spaces, colons and dashes are fine |
 | `--server <url>`, `--user <name>` | `spoolman` commands | Spoolman server and user (HTTP basic authentication); default: as saved by the app |
@@ -89,6 +90,7 @@ shell history would see them.
 | `tag info` | yes | `tag`, `modes`: `mode`, `possible`, `note` |
 | `tag analyse` | yes | `tag`, `content`, `content_detail`, `type_mismatch`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`, and the details under the name of the family (see below) |
 | `tag reset` | yes | `tag`, `steps`, `keeps` |
+| `tag clone` | yes | `source`, `tag` (the target as found before writing), `method` (`memory`: the UID stays, `cuid`, `fuid`, `gen1`, `gen4`), `uid_cloned`, `written` (`false`: the target held the same content already), `verified`, `notes` (what the clone does not have, as text). Reads the source, then waits until it is taken away and the target is placed (see below) |
 | `classic scan` | yes | `tag`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `sectors_writable`. **Writes** the first block of each sector back unchanged to test writing; checked before like every write |
 | `type2 details` | yes | `tag` and the keys of `type2` (see below) |
 | `type5 details` | yes | `tag` and the keys of `type5` (see below) |
@@ -119,6 +121,13 @@ try the saved password linked to the UID. `openspool write` reports
 mismatches of filament type and material or of colour and colour code as
 warnings (stderr and `warnings`); they do not stop it.
 
+`tag clone` needs both tags one after the other: when it logs "swap the
+tags" on stderr, take the source away and place the target. It waits up to
+60 s for that, or as long as `--wait` says; without a new tag it ends with
+`no_tag`. It overwrites a target that holds data, if every sector or block
+can be written, and refuses it otherwise. Started again with the same two
+tags it writes only what is missing.
+
 `firmware flash` needs the port of the board, except for boards flashed over
 their boot loader drive or DFU (UF2 boards, `ra4m1`, the Black Pill boards).
 Without `--board` it asks the reader for its chip. It writes the firmware,
@@ -139,8 +148,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":11,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":11,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":12,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":12,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -233,7 +242,7 @@ the message names the missing `--confirm`).
 |----|---------|-------------|---|
 | `lock-permanent` | `openspool write --protect lock` | locking the tag for good | always |
 | `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it) | |
-| `magic-fuid` | `bambu clone` | writing a FUID tag (UID once, for good) | always |
+| `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good) | always |
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
 | `reset` | `tag reset` | resetting the tag | |
 | `reset-unrecoverable` | `tag reset` | resetting a tag whose content cannot be recreated | always |
@@ -244,6 +253,7 @@ the message names the missing `--confirm`).
 | `password-remove` | `passwords remove` | deleting a saved password | |
 | `reader-send` | `reader send` | sending a command that skips every check | always |
 | `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
+| `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
 
 `capabilities` lists them in `questions` and `confirm_required`.
 

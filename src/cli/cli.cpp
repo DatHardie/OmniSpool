@@ -16,6 +16,7 @@
 #include "core/sectorscan.h"
 #include "core/spoolmanlink.h"
 #include "core/taganalyzer.h"
+#include "core/tagcloneflow.h"
 #include "core/tagreport.h"
 #include "core/tagreset.h"
 #include "core/tagresetflow.h"
@@ -26,6 +27,7 @@
 #include <QFileInfo>
 #include <QRandomGenerator>
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -60,6 +62,10 @@ constexpr int ConnectLimitMs = ReaderConnection::GreetingDelayMs
 
 // Wait for a tag unless told otherwise, PROTOCOL.md
 constexpr int DefaultTagWaitMs = 10000;
+// Time to swap two tags by hand
+constexpr int SwapWaitMs = 60000;
+// One look for the next tag
+constexpr int SwapLookMs = 300;
 // Below the limit of a flow
 constexpr int MaxReplyTimeoutMs = 10 * 60 * 1000;
 
@@ -147,7 +153,7 @@ const QStringList &questionIds()
                                  u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s,
                                  u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
                                  u"firmware-flash"_s, u"password-remove"_s,
-                                 u"reader-send"_s, u"block-write"_s};
+                                 u"reader-send"_s, u"block-write"_s, u"tag-clone"_s};
     return ids;
 }
 
@@ -363,6 +369,9 @@ private:
     Outcome openSpoolWrite();
     Outcome openSpoolUnprotect();
     Outcome tagReset();
+    Outcome tagClone();
+    // Source gone, next tag there; empty code: yes
+    Outcome waitForSwap();
     Outcome bambuClone();
     Outcome spoolmanCheck();
     Outcome spoolmanList();
@@ -390,6 +399,7 @@ private:
     bool m_json = false;
     QString m_port;
     QString m_uid; // normalized, empty: any tag
+    int m_waitMs = 0; // --wait, 0: not given
     bool m_save = true;
     QStringList m_confirm;
     QMap<QString, QString> m_values; // other options by name
@@ -416,6 +426,7 @@ const QList<Runner::Command> &Runner::commands()
         {u"tag info"_s, Reader::Yes, &Runner::tagInfo, tag, {}},
         {u"tag analyse"_s, Reader::Yes, &Runner::tagAnalyse, tag, {}},
         {u"tag reset"_s, Reader::Yes, &Runner::tagReset, tag, {}},
+        {u"tag clone"_s, Reader::Later, &Runner::tagClone, tag + QStringList{u"source-uid"_s}, {}},
         {u"classic scan"_s, Reader::Yes, &Runner::classicScan, tag, {}},
         {u"type2 details"_s, Reader::Yes, &Runner::type2Details, tag, {}},
         {u"type5 details"_s, Reader::Yes, &Runner::type5Details, tag, {}},
@@ -516,6 +527,7 @@ int Runner::run(const QStringList &arguments)
         {u"spool"_s, tr("Spoolman spool ID.")},
         {u"board"_s, tr("Board ID, e.g. esp8266_d1mini; default: as the reader reports.")},
         {u"file"_s, tr("Firmware file instead of the shipped one.")},
+        {u"source-uid"_s, tr("UID in hex: read only this tag as the source (tag clone).")},
         {u"block"_s, tr("Block number (type5 write).")},
         {u"hex"_s, tr("New bytes of the block in hex (type5 write).")},
         {u"reader-setting"_s, tr("Reader chip, bus and pins before the command, e.g. "
@@ -619,6 +631,7 @@ int Runner::run(const QStringList &arguments)
         if (!ok || waitMs < 100 || waitMs > 60000) // PROTOCOL.md, "timeout"
             return invalid(tr("Invalid wait time (100 to 60000 ms): %1").arg(parser.value(wait)));
         m_conn.setTagWait(waitMs);
+        m_waitMs = waitMs;
     }
     // The reader answers only after its wait
     m_conn.setTimeout(replyMs + waitMs);
@@ -1325,6 +1338,95 @@ Outcome Runner::tagReset()
                 {u"steps"_s, QJsonArray::fromStringList(r.plan.steps)},
                 {u"keeps"_s, QJsonArray::fromStringList(r.plan.keeps)}};
     o.lines = analysis;
+    o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::waitForSwap()
+{
+    const int limit = m_waitMs > 0 ? m_waitMs : SwapWaitMs;
+    log(tr("Now swap the tags: take the source away and place the target (waiting up to %1 s) ...")
+            .arg((limit + 999) / 1000));
+    ReaderAction look(&m_conn, u"cli"_s);
+    QJsonObject reply;
+    bool done = false;
+    QObject::connect(&look, &ReaderAction::finished, [&](const QJsonObject &r) {
+        reply = r;
+        done = true;
+    });
+    QElapsedTimer since;
+    since.start();
+    bool gone = false;
+    while (since.elapsed() < limit) {
+        done = false;
+        if (!look.start(tr("Wait for the target"),
+                        {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)},
+                         {proto::str(SP_KEY_TIMEOUT), SwapLookMs}},
+                        0, {proto::str(SP_ERR_NO_TAG)}))
+            return failure(ReaderProblem, u"busy"_s, {}, true);
+        waitUntil([&] { return done; }, FlowLimitMs);
+        const bool noTag = ReaderConnection::errorCode(reply) == proto::str(SP_ERR_NO_TAG);
+        if (isError(reply) && !noTag)
+            return readerError(reply);
+        if (!noTag && gone)
+            return {};
+        gone = gone || noTag;
+    }
+    return failure(Failed, proto::str(SP_ERR_NO_TAG),
+                   gone ? tr("No target tag was placed; nothing written.")
+                        : tr("The source tag is still on the reader; nothing written."));
+}
+
+Outcome Runner::tagClone()
+{
+    QString sourceUid;
+    if (m_values.contains(u"source-uid"_s)) {
+        sourceUid = tagUidOf(m_values.value(u"source-uid"_s));
+        if (sourceUid.isEmpty())
+            return failure(Usage, u"invalid_argument"_s,
+                           tr("Invalid UID: %1").arg(m_values.value(u"source-uid"_s)));
+    }
+    m_conn.setExpectedUid(sourceUid); // --uid names the target
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    PasswordStore store(systemSecrets());
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    TagCloneFlow flow(&m_conn, &store, &asker);
+    QObject::connect(&flow, &TagCloneFlow::logMessage, [this](const QString &t) { log(t); });
+    QObject::connect(&flow, &TagCloneFlow::hint, [this](const Hint &h) { logHint(h); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &TagCloneFlow::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    log(tr("Reading the source tag ..."));
+    if (!flow.readSource())
+        return failure(ReaderProblem, flow.result().code, flow.result().message, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    if (!ok)
+        return declined(asker, flow.result().code, flow.result().message);
+    const Outcome swapped = waitForSwap();
+    if (!swapped.code.isEmpty())
+        return swapped;
+    m_conn.setExpectedUid(m_uid);
+    done = ok = false;
+    if (!flow.writeClone())
+        return failure(ReaderProblem, flow.result().code, flow.result().message, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const TagCloneFlow::Result &r = flow.result();
+    if (!ok)
+        return declined(asker, r.code, r.message);
+    static const QStringList methods{u"memory"_s, u"cuid"_s, u"fuid"_s, u"gen1"_s, u"gen4"_s};
+    Outcome o;
+    o.result = {{u"source"_s, tagreport::identityJson(flow.source().identity)},
+                {u"tag"_s, tagreport::identityJson(r.target)},
+                {u"method"_s, methods.value(int(r.method))},
+                {u"uid_cloned"_s, r.sameUid},
+                {u"written"_s, r.written},
+                {u"verified"_s, r.verified},
+                {u"notes"_s, QJsonArray::fromStringList(flow.source().notes)}};
     o.lines << r.message;
     return o;
 }

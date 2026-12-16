@@ -44,6 +44,11 @@ bool WriteGate::start(const QString &mode, Check check, std::function<void()> cl
     return true;
 }
 
+void WriteGate::setMoreKeys(const tagkeys::Keys &keys)
+{
+    m_analyzer->setMoreKeys(keys);
+}
+
 bool WriteGate::isRunning() const
 {
     return m_analyzer->isRunning();
