@@ -1,11 +1,6 @@
-# Reader firmware next to the app (arduino-cli)
-find_program(OMNISPOOL_ARDUINO_CLI arduino-cli)
-if(NOT OMNISPOOL_ARDUINO_CLI)
-    message(STATUS "OmniSpool: no arduino-cli - no firmware is shipped, flashing asks for a file")
-    return()
-endif()
-
+# Reader firmware: firmware/images or arduino-cli
 set(_fw_src ${CMAKE_CURRENT_SOURCE_DIR}/firmware)
+set(_fw_images ${_fw_src}/images)
 set(_fw_dir ${CMAKE_BINARY_DIR}/firmware-build/ship)
 file(GLOB _fw_inputs
     ${_fw_src}/OmniSpool/*
@@ -64,16 +59,30 @@ set(_fw_targets
     rp2040_ldo_nitehawk_sb_v1 rp2040:rp2040:generic+OMNISPOOL_BOARD_NITEHAWK_SB_V1
     rp2040_btt_sb2209_usb rp2040:rp2040:generic+OMNISPOOL_BOARD_SB2209_USB
     rp2040_mks_thr rp2040:rp2040:generic+OMNISPOOL_BOARD_MKS_THR)
-execute_process(COMMAND ${OMNISPOOL_ARDUINO_CLI} core list
-                OUTPUT_VARIABLE _fw_cores ERROR_QUIET)
+# Not redistributable here: Renesas FSP, ST SLA0044
+set(_fw_no_image "^(ra4m1|stm32)")
 set(_fw_stamps)
 set(_fw_skipped)
+set(_fw_ids)
+set(_fw_missing)
+if(OMNISPOOL_BUILD_FIRMWARE)
+    find_program(OMNISPOOL_ARDUINO_CLI arduino-cli)
+    if(OMNISPOOL_ARDUINO_CLI)
+        execute_process(COMMAND ${OMNISPOOL_ARDUINO_CLI} core list
+                        OUTPUT_VARIABLE _fw_cores ERROR_QUIET)
+    else()
+        message(STATUS "OmniSpool: no arduino-cli - the reader firmware is not built")
+    endif()
+endif()
 list(LENGTH _fw_targets _fw_count)
 math(EXPR _fw_last "${_fw_count} - 1")
 foreach(_i RANGE 0 ${_fw_last} 2)
     math(EXPR _j "${_i} + 1")
     list(GET _fw_targets ${_i} _id)
     list(GET _fw_targets ${_j} _fqbn)
+    if(NOT _id MATCHES "${_fw_no_image}")
+        list(APPEND _fw_ids ${_id})
+    endif()
     string(REGEX MATCH "^[^:]+:[^:]+" _core "${_fqbn}")
     if(NOT "\n${_fw_cores}" MATCHES "\n${_core} ")
         list(APPEND _fw_skipped ${_id})
@@ -95,20 +104,58 @@ foreach(_i RANGE 0 ${_fw_last} 2)
     )
     list(APPEND _fw_stamps ${_stamp})
 endforeach()
+
+# Images older than the sources?
+file(STRINGS ${_fw_src}/OmniSpool/OmniSpool.ino _fw_version REGEX "FW_VERSION = [0-9]+")
+string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw_version "${_fw_version}")
+set(_fw_old)
+foreach(_id ${_fw_skipped})
+    if(_id MATCHES "${_fw_no_image}")
+        list(APPEND _fw_missing ${_id})
+        continue()
+    endif()
+    set(_json)
+    if(EXISTS ${_fw_images}/OmniSpool-${_id}.json)
+        file(READ ${_fw_images}/OmniSpool-${_id}.json _json)
+    endif()
+    if(NOT _json MATCHES "\"fw\":${_fw_version},")
+        list(APPEND _fw_old ${_id})
+    endif()
+endforeach()
+if(_fw_old)
+    message(WARNING "OmniSpool: firmware/images has no firmware v${_fw_version} for ${_fw_old}. "
+                    "-DOMNISPOOL_BUILD_FIRMWARE=ON builds it with arduino-cli, the target "
+                    "update_firmware_images renews firmware/images.")
+endif()
+
+set(_fw_built)
+if(_fw_stamps)
+    add_custom_target(omnispool_firmware ALL DEPENDS ${_fw_stamps})
+    add_dependencies(OmniSpool omnispool_firmware)
+    set(_fw_built COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_dir} $<TARGET_FILE_DIR:OmniSpool>/firmware)
+    string(REPLACE ";" "," _fw_ids "${_fw_ids}")
+    add_custom_target(update_firmware_images
+        COMMAND ${CMAKE_COMMAND} -DIDS=${_fw_ids} -DFW_DIR=${_fw_dir} -DIMAGES_DIR=${_fw_images}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/update_firmware_images.cmake
+        DEPENDS ${_fw_stamps}
+        COMMENT "Renewing firmware/images"
+        VERBATIM
+    )
+    message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}")
+endif()
 if(_fw_skipped)
-    message(STATUS "OmniSpool: no Arduino core for firmware ${_fw_skipped}")
+    message(STATUS "OmniSpool: reader firmware v${_fw_version} from firmware/images")
 endif()
-if(NOT _fw_stamps)
-    return()
+if(_fw_missing)
+    message(STATUS "OmniSpool: not in firmware/images, built only with -DOMNISPOOL_BUILD_FIRMWARE=ON "
+                   "and the Arduino core: ${_fw_missing}")
 endif()
-add_custom_target(omnispool_firmware ALL DEPENDS ${_fw_stamps})
-add_dependencies(OmniSpool omnispool_firmware)
 # Every build, not only on relink; no stale firmware
 add_custom_target(omnispool_firmware_copy ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_fw_dir}
     COMMAND ${CMAKE_COMMAND} -E remove_directory $<TARGET_FILE_DIR:OmniSpool>/firmware
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_dir} $<TARGET_FILE_DIR:OmniSpool>/firmware
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_images} $<TARGET_FILE_DIR:OmniSpool>/firmware
+    ${_fw_built}
     VERBATIM
 )
 add_dependencies(omnispool_firmware_copy OmniSpool)
-message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}")

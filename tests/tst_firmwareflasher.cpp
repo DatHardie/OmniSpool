@@ -1,5 +1,6 @@
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
+#include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/hardware.h"
 
@@ -66,6 +67,7 @@ private slots:
     void bundledFirmwareRejectsInvalid();
     void missingFirmware();
     void bundledFirmwareForEsp32();
+    void repositoryImages();
     void findEsptoolFromEnvironment();
     void flashSucceeds();
     void flashFails();
@@ -978,6 +980,78 @@ void TestFirmwareFlasher::bundledFirmwareForEsp32()
     writeFirmware(R"({"mcu":"esp32","fw":14,"proto":5})", true, u"esp32c3"_s);
     QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32c3"_s).path.isEmpty());
     QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32c6"_s).path.isEmpty());
+}
+
+// Image bytes without UF2 or Intel HEX framing
+static QByteArray imageContent(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    const QByteArray data = file.readAll();
+    QByteArray out;
+    if (path.endsWith(u".uf2")) {
+        for (qsizetype i = 0; i + 512 <= data.size(); i += 512)
+            out += data.mid(i + 32, qFromLittleEndian<quint32>(data.constData() + i + 16));
+    } else if (path.endsWith(u".hex")) {
+        for (const QByteArray &line : data.split('\n')) {
+            const QByteArray record = QByteArray::fromHex(line.trimmed().mid(1));
+            if (record.size() > 5 && record.at(3) == 0)
+                out += record.mid(4, quint8(record.at(0)));
+        }
+    } else {
+        out = data;
+    }
+    return out;
+}
+
+// Current version, no local paths, none missing
+void TestFirmwareFlasher::repositoryImages()
+{
+    QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
+    QVERIFY(ino.open(QIODevice::ReadOnly));
+    static const QRegularExpression version(u"FW_VERSION = (\\d+)"_s);
+    const int fw = version.match(QString::fromUtf8(ino.readAll())).captured(1).toInt();
+    QVERIFY(fw > 0);
+    QFile cmake(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
+    QVERIFY(cmake.open(QIODevice::ReadOnly));
+    static const QRegularExpression target(uR"(^\s+(\w+) \w+:\w+:\S+$)"_s,
+                                           QRegularExpression::MultilineOption);
+    QStringList ids;
+    for (const QRegularExpressionMatch &m : target.globalMatch(QString::fromUtf8(cmake.readAll())))
+        ids << m.captured(1);
+    QStringList flashable;
+    for (const hw::Mcu &m : hw::mcus()) {
+        if (m.supported && FirmwareFlasher::canFlash(m.id))
+            flashable << m.id;
+    }
+    ids.sort();
+    flashable.sort();
+    QCOMPARE(ids, flashable);
+
+    const QDir dir(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES));
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
+    static const QRegularExpression local(uR"(/home/|/Users/|/root/|/tmp/|\\Users\\|rduino15)"_s);
+    // Their licenses do not allow it, see firmware.cmake
+    static const QRegularExpression noImage(u"^(ra4m1|stm32)"_s);
+    QStringList expected;
+    for (const QString &id : std::as_const(ids)) {
+        if (noImage.match(id).hasMatch())
+            continue;
+        const FirmwareFlasher::Firmware image = FirmwareFlasher::bundledFirmware(id);
+        QVERIFY2(!image.path.isEmpty(), qPrintable(id));
+        QVERIFY2(image.fw == fw, qPrintable(u"%1: v%2"_s.arg(id).arg(image.fw)));
+        QVERIFY2(image.proto == SP_PROTOCOL_VERSION, qPrintable(id));
+        const QByteArray content = imageContent(image.path);
+        QVERIFY2(content.size() > 20000, qPrintable(id));
+        const QRegularExpressionMatch m = local.match(QString::fromLatin1(content));
+        QVERIFY2(!m.hasMatch(), qPrintable(id + u": "_s + m.captured()));
+        expected << QFileInfo(image.path).fileName() << u"OmniSpool-"_s + id + u".json"_s;
+    }
+    expected.sort();
+    QStringList files = dir.entryList(QDir::Files);
+    files.sort();
+    QCOMPARE(files, expected);
 }
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()
@@ -2159,7 +2233,10 @@ void TestFirmwareFlasher::shippedToolsAcceptArguments()
     QFETCH(QString, mcu);
     const QString name = FirmwareFlasher::toolName(FirmwareFlasher::tool(mcu));
     // Tests run in a folder below the program
-    const QString program = QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(name + u'/' + name);
+    QString program = QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(name + u'/' + name);
+#ifdef Q_OS_WIN
+    program += u".exe"_s;
+#endif
     if (!QFileInfo(program).isExecutable())
         QSKIP("Tool not shipped with this build");
     const QString file = m_dir.filePath(u"fw.hex"_s);

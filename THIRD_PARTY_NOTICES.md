@@ -9,8 +9,8 @@ components and data.
 | [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`) | GPL-3.0 |
 | [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`) | MIT |
 | [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |
-| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional, dynamically linked | BSD-3-Clause |
-| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional, dynamically linked | ISC |
+| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional; dynamically linked if installed, else 0.18.0 linked statically | BSD-3-Clause |
+| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically | ISC |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `src/core/openspool.cpp` | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | reader firmware binary | LGPL-2.1 |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
@@ -18,6 +18,8 @@ components and data.
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
 | [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.3.1 (in arduino-pico) | reader firmware binary (RP2040, RP2350) | BSD-3-Clause |
 | [TinyUSB](https://github.com/hathach/tinyusb) 0.18.0 (in the Pico SDK) | reader firmware binary (RP2040, RP2350), USB port | MIT |
+| Arduino cores for [AVR](https://github.com/arduino/ArduinoCore-avr) 1.8.8, [megaAVR](https://github.com/arduino/ArduinoCore-megaavr) 1.8.8, [SAM](https://github.com/arduino/ArduinoCore-sam) 1.6.12, [SAMD](https://github.com/arduino/ArduinoCore-samd) 1.8.14 | reader firmware binary (Arduino boards) | LGPL-2.1; parts see below |
+| Adafruit cores for [SAMD](https://github.com/adafruit/ArduinoCore-samd) 1.7.17 and [nRF52](https://github.com/adafruit/Adafruit_nRF52_Arduino) 1.7.0, Seeed cores for [SAMD](https://github.com/Seeed-Studio/ArduinoCore-samd) 1.8.6 and [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino) 1.1.13 | reader firmware binary (maker boards) | LGPL-2.1; parts see below |
 | [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
 | [avrdude](https://github.com/avrdudes/avrdude) 8.3 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
 | [dfu-util](https://dfu-util.sourceforge.net/) 0.11, build [arduino/dfu-util](https://github.com/arduino/dfu-util) v0.11-arduino6 with [libusb](https://github.com/libusb/libusb) 1.0.30 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later; libusb LGPL-2.1-or-later |
@@ -135,6 +137,34 @@ default nozzle temperature ranges follow the Bambu base filament profiles
 (`resources/profiles/BBL/filament`), both as of 2026-12-03. Only these
 names and numbers are used, no code was copied. Bambu Studio is licensed
 under the GNU Affero General Public License v3.0.
+
+## Reader firmware images
+
+`firmware/images` holds the built reader firmware. Its source is this
+repository (`firmware/`) and the Arduino cores in the versions above; the
+build is `cmake/build_firmware.cmake`. `firmware/images/licenses/` holds the
+license texts of the parts:
+
+| Images | Parts | License texts |
+|---|---|---|
+| all | Arduino cores and their SPI and Wire libraries | `LGPL-2.1.txt` |
+| all except AVR and megaAVR | C library newlib or picolibc | `newlib.txt`, `picolibc.txt` |
+| `esp8266_*` | Espressif SDK, lwIP, umm_malloc | `ESP8266-SDK.txt`, `lwIP.txt`, `umm_malloc.txt` |
+| `esp32*` | ESP-IDF, FreeRTOS | `Apache-2.0.txt`, `FreeRTOS.txt`; more in the section below |
+| `rp2040*`, `rp2350` | Raspberry Pi Pico SDK, TinyUSB | in the section below |
+| `avr`, `atmega*` | avr-libc, USB code of the core (`atmega32u4`) | `avr-libc.txt`, `USBCore.txt` |
+| `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
+| `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
+| `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
+
+No images for:
+
+- **Arduino UNO R4**: the Renesas FSP files in the Arduino core 1.6.0 "may
+  only be used with products of Renesas" and grant no license to
+  redistribute.
+- **STM32 boards**: the USB device library in the STM32 core 3.1.0 (ST
+  SLA0044, section 5) must not be redistributed in a way that subjects it to
+  open source terms; the reader firmware is AGPL-3.0-or-later.
 
 ## ESP8266 Arduino core
 

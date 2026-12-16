@@ -66,6 +66,15 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   `FW_VERSION` for every firmware behavior change and `SP_PROTOCOL_VERSION`
   when commands, keys or status values are added. Firmware messages are
   English.
+- **Firmware images**: after raising `FW_VERSION`, renew `firmware/images`
+  with `cmake --build build --target update_firmware_images`
+  (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, all cores of `cmake/firmware.cmake`) and
+  commit them with the source; `tst_firmwareflasher` compares the versions.
+  Without all cores, say so in the pull request. A new core needs its license
+  texts in `firmware/images/licenses` and
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#reader-firmware-images);
+  if its license does not allow the image, exclude the board in
+  `cmake/firmware.cmake`.
 - **Tag formats** of other projects (OpenSpool, Bambu Lab, OpenPrintTag) are
   written exactly as specified, so that every known reader still works.
   Extensions are optional fields only. Reading stays tolerant (e.g.

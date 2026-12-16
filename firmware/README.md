@@ -181,7 +181,8 @@ firmware/
    or `arduinoPins()` in `src/core/hardware.cpp`. For **Flash firmware** in
    the app, add it to `cmake/firmware.cmake` (id and FQBN;
    `cmake/build_firmware.cmake` builds the shipped `.bin`, for `rp2040:`
-   FQBNs `.uf2`, for AVR and nRF52 `.hex`, and `.json`) and to
+   FQBNs `.uf2`, for AVR and nRF52 `.hex`, and `.json`), to
+   `firmware/images` (see [CONTRIBUTING.md](../CONTRIBUTING.md#4-code)) and to
    `FirmwareFlasher::tool()` and `arguments()` (the settings of the board's
    Arduino core upload). Boards with a UF2 boot loader drive go to
    `Uf2Boards` instead (Board-IDs, UF2 family, application area); boards

@@ -29,6 +29,10 @@ if(OMNISPOOL_WITH_SODIUM)
         find_library(SODIUM_LIBRARY NAMES sodium libsodium)
     endif()
 endif()
+option(OMNISPOOL_FETCH_LIBRARIES "Download QtKeychain and libsodium if not installed" ON)
+if(OMNISPOOL_FETCH_LIBRARIES)
+    include(cmake/libraries.cmake)
+endif()
 
 # Kern ohne Widgets: GUI, CLI und Tests nutzen ihn
 qt_add_library(omnispool_core STATIC
@@ -124,6 +128,9 @@ elseif(SODIUM_INCLUDE_DIR AND SODIUM_LIBRARY)
     target_include_directories(omnispool_core PUBLIC ${SODIUM_INCLUDE_DIR})
     target_link_libraries(omnispool_core PUBLIC ${SODIUM_LIBRARY})
     target_compile_definitions(omnispool_core PUBLIC OMNISPOOL_HAVE_SODIUM)
+    if(TARGET omnispool_sodium)
+        add_dependencies(omnispool_core omnispool_sodium)
+    endif()
     message(STATUS "OmniSpool: libsodium ${SODIUM_LIBRARY} - encrypted password export")
 else()
     message(STATUS "OmniSpool: no libsodium - password export disabled")
@@ -166,19 +173,31 @@ add_custom_target(omnispool_data_copy ALL
 )
 add_dependencies(omnispool_data_copy OmniSpool)
 
+# Windows: DLLs next to the programs
+if(WIN32 AND TARGET Qt6::windeployqt)
+    add_custom_command(TARGET OmniSpool POST_BUILD
+        COMMAND Qt6::windeployqt --verbose 0 $<TARGET_FILE:OmniSpool>
+        VERBATIM
+    )
+endif()
+if(OMNISPOOL_SODIUM_DLL)
+    add_custom_command(TARGET OmniSpool POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OMNISPOOL_SODIUM_DLL} $<TARGET_FILE_DIR:OmniSpool>
+        VERBATIM
+    )
+endif()
+
 # Flashing: esptool and firmware next to the program
 option(OMNISPOOL_FETCH_ESPTOOL "Download the official esptool binary for flashing" ON)
 option(OMNISPOOL_FETCH_ARDUINO_TOOLS "Download avrdude, dfu-util and bossac for flashing" ON)
-option(OMNISPOOL_BUILD_FIRMWARE "Build the reader firmware with arduino-cli if found" ON)
+option(OMNISPOOL_BUILD_FIRMWARE "Build the reader firmware with arduino-cli instead of using firmware/images" OFF)
 if(OMNISPOOL_FETCH_ESPTOOL)
     include(cmake/esptool.cmake)
 endif()
 if(OMNISPOOL_FETCH_ARDUINO_TOOLS)
     include(cmake/arduinotools.cmake)
 endif()
-if(OMNISPOOL_BUILD_FIRMWARE)
-    include(cmake/firmware.cmake)
-endif()
+include(cmake/firmware.cmake)
 
 include(CTest)
 if(BUILD_TESTING)

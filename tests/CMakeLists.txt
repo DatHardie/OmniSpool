@@ -17,6 +17,11 @@ function(omnispool_add_test name)
     # Tests nie gegen Passwortspeicher und eigene Scans
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
         "${_test_env};OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans")
+    if(WIN32)
+        # windeployqt leaves out Qt6Test.dll
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
+    endif()
 endfunction()
 
 omnispool_add_test(tst_readerconnection)
@@ -41,7 +46,8 @@ omnispool_add_test(tst_firmwareflasher)
 # Firmware pin tables against the app
 target_compile_definitions(tst_firmwareflasher PRIVATE
     OMNISPOOL_FIRMWARE_INO="${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino"
-    OMNISPOOL_FIRMWARE_CMAKE="${PROJECT_SOURCE_DIR}/cmake/firmware.cmake")
+    OMNISPOOL_FIRMWARE_CMAKE="${PROJECT_SOURCE_DIR}/cmake/firmware.cmake"
+    OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")
 # Firmware reader drivers against chip models
 set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
 target_sources(tst_mainwindow PRIVATE fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)

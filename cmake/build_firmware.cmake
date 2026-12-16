@@ -19,8 +19,32 @@ file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
 set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
+set(_flags)
 if(_define)
-    list(APPEND _cli --build-property "compiler.cpp.extra_flags=-D${_define}")
+    set(_flags "-D${_define}")
+endif()
+# No local paths in the images
+set(_c_flags)
+if(FQBN MATCHES "^(esp32:|rp2040:|adafruit:samd:)")
+    execute_process(COMMAND ${ARDUINO_CLI} config get directories.data
+                    OUTPUT_VARIABLE _data ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(_data)
+        # The ESP32 core puts a slash in front
+        set(_c_flags "\"-fmacro-prefix-map=${_data}=arduino\" \"-fmacro-prefix-map=/${_data}=arduino\"")
+    endif()
+elseif(FQBN MATCHES "^Seeeduino:samd:")
+    # GCC 7 has no -fmacro-prefix-map
+    set(_c_flags "-Wno-builtin-macro-redefined '-D__FILE__=\"\"'")
+elseif(FQBN MATCHES "^arduino:renesas_uno:")
+    # This core embeds its build path
+    set(_flags "-UPROJECT_NAME -DPROJECT_NAME=OmniSpool")
+endif()
+if(_c_flags)
+    list(APPEND _cli --build-property "compiler.c.extra_flags=${_c_flags}")
+    set(_flags "${_flags} ${_c_flags}")
+endif()
+if(_flags)
+    list(APPEND _cli --build-property "compiler.cpp.extra_flags=${_flags}")
 endif()
 # nRF52: stop after the .hex, no adafruit-nrfutil
 if(FQBN MATCHES "^[^:]+:nrf52:")

@@ -564,7 +564,7 @@ loader by itself (no auto-reset circuit, or DTR/RTS not passed on), the
 flash question and the error message describe the BOOT and EN/RST buttons;
 if the reader has not reported about 5 s after flashing, the app reminds
 to press EN/RST. The build ships esptool and the firmware next to the program
-(see [Building](#building)). Tested on Linux x86_64 with the NodeMCU
+(not for the Arduino UNO R4 and STM32 boards, see [Building](#building)). Tested on Linux x86_64 with the NodeMCU
 (2026-12-10): firmware 14 flashed from the app, the reader then reported
 v14; the same on 2026-12-11 with firmware 15 and 16 from the shared
 ESP8266/ESP32 sketch. Windows and macOS **not tested**.
@@ -1042,17 +1042,8 @@ scripts).
 Requirements: CMake 3.16 or newer and Qt 6.7 or newer (Core, Gui, Widgets,
 Network, SerialPort, LinguistTools, Test).
 
-Optional libraries, used when found (CMake prints which ones it uses):
-
-| Library | For | Without it |
-|---------|-----|------------|
-| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) (Qt 6 build, `Qt6Keychain`) | remembering NTAG passwords in the system keychain | passwords only until OmniSpool is closed |
-| [libsodium](https://libsodium.org) 1.0.13 or newer | encrypted export/import of the passwords | export/import disabled |
-
-Packages: Arch `qtkeychain-qt6 libsodium`, Debian/Ubuntu `qtkeychain-qt6-dev
-libsodium-dev`, Homebrew `qtkeychain libsodium`. For Windows, libsodium
-publishes prebuilt MinGW and MSVC packages. Turn them off with
-`-DOMNISPOOL_WITH_KEYCHAIN=OFF` or `-DOMNISPOOL_WITH_SODIUM=OFF`.
+On Windows the compiler can be the MinGW that Qt ships; only CMake and the
+compiler have to be in `PATH`.
 
 ```bash
 cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
@@ -1060,31 +1051,54 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-For **Flash firmware** CMake prepares two more things next to the program
-(both optional; CMake prints what it does):
+Nothing else has to be installed. CMake takes the two optional libraries from
+the system or downloads them (SHA-256 checked) and prints which ones it uses;
+if a download fails, it builds without them:
+
+| Library | For | Without it |
+|---------|-----|------------|
+| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) (Qt 6 build, `Qt6Keychain`) | remembering NTAG passwords in the system keychain | passwords only until OmniSpool is closed |
+| [libsodium](https://libsodium.org) 1.0.13 or newer | encrypted export/import of the passwords | export/import disabled |
+
+QtKeychain 0.18.0 is built from source; on Linux this needs Qt D-Bus and
+libsecret. libsodium 1.0.22 is the release DLL for 64-bit MinGW and is built
+from source on Linux and macOS (needs `make`); with MSVC, install it
+yourself. Packages: Arch `qtkeychain-qt6 libsodium`, Debian/Ubuntu
+`qtkeychain-qt6-dev libsodium-dev`, Homebrew `qtkeychain libsodium`.
 
 | Option | Default | What it does |
 |--------|---------|--------------|
+| `OMNISPOOL_WITH_KEYCHAIN`, `OMNISPOOL_WITH_SODIUM` | `ON` | `OFF` builds without QtKeychain or libsodium. |
+| `OMNISPOOL_FETCH_LIBRARIES` | `ON` | `OFF` uses only installed libraries. |
 | `OMNISPOOL_FETCH_ESPTOOL` | `ON` | Downloads the [esptool](https://github.com/espressif/esptool) 5.7.0 release binary for the target platform (archive 62–79 MB), checks its SHA-256 and copies `esptool` and its license to `esptool/` (17 MB on Linux x86_64). Release binaries exist for Linux x86_64/arm64/armv7, macOS x86_64/arm64 and Windows x86_64. Without one, or if the download fails, the program uses `esptool` from `PATH` (version 5 or newer). |
 | `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | Downloads avrdude 8.3, dfu-util 0.11-arduino6 and bossac 1.9.1-arduino7 release binaries, checks their SHA-256, adds their licenses and copies them to `avrdude/`, `dfu-util/` and `bossac/`. Without a binary for the platform (avrdude: no macOS arm64), the program uses the tool from `PATH`. |
-| `OMNISPOOL_BUILD_FIRMWARE` | `ON` | If `arduino-cli` is found, builds the reader firmware for every installed core (ESP8266; ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; RP2040, RP2350; Arduino AVR, megaAVR, Renesas, SAMD, SAM; Adafruit SAMD, nRF52; Seeed SAMD, nRF52; STM32) and copies it to `firmware/` on every build (`OmniSpool-<id>.bin`, for RP2040/RP2350 `.uf2`, for AVR and nRF52 `.hex`, plus `.json` with firmware and protocol version). nRF52 builds stop after the `.hex`, without adafruit-nrfutil. ESP32 images are the core's merged image without padding (385–472 KB). Boards without an installed core are left out, a failed firmware build only warns (arduino-esp32 3.2.1 does not know the ESP32-C5 and -S31); the app then names the missing files. |
+| `OMNISPOOL_BUILD_FIRMWARE` | `OFF` | `OFF` takes the reader firmware from `firmware/images`. `ON` builds it with `arduino-cli` for every installed core (list: `cmake/firmware.cmake`); the other boards keep the image from `firmware/images`. |
 
-Download and firmware build tested on Linux x86_64; copying to `firmware/`
-with Ninja, Unix Makefiles and Ninja Multi-Config. Other platforms and
-generators **not tested**.
+`firmware/images` holds the reader firmware of 33 boards as `OmniSpool-<id>`
+(`.bin`, for RP2040/RP2350 `.uf2`, for AVR and nRF52 `.hex`, plus `.json` with
+firmware and protocol version). **Not included**, because the licenses of
+their USB or chip libraries do not allow it
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#reader-firmware-images)):
+Arduino UNO R4 and all STM32 boards. Their firmware needs `arduino-cli`, the
+Arduino core and `-DOMNISPOOL_BUILD_FIRMWARE=ON`; otherwise the app names the
+missing files. A failed firmware build only warns (arduino-esp32 3.2.1 does
+not know the ESP32-C5 and -S31).
 
-The build copies `data/` next to the program on every build (tested with
-Ninja, Unix Makefiles and Ninja Multi-Config). The build also creates
-`omnispool-cli` next to the program; it links no Qt Widgets. On Windows, run
-`windeployqt build\OmniSpool.exe` once so the Qt DLLs are found.
+The build copies `data/` and the firmware next to the program on every build
+(tested with Ninja, Unix Makefiles and Ninja Multi-Config) and creates
+`omnispool-cli` next to it; that one links no Qt Widgets. On Windows it also
+runs `windeployqt`, so the programs start without Qt in `PATH`.
 
 Platforms: OmniSpool targets Windows, Linux and macOS, including ARM. This
-version was built and tested on Linux x86_64 (Qt 6.12.1, GCC 16). Windows:
-built with Qt 6.8.3 (MinGW 13.1) and CMake 4.5.1, without QtKeychain and
-libsodium; tested are connecting to a Raspberry Pi Pico (2026-12-16) and,
-with an earlier build, reading an original tag in the Bambu tab; everything
-else **not tested**. macOS and ARM:
-**not tested** with this version.
+version was built and tested on Linux x86_64 (Qt 6.12.1, GCC 16), also with
+both libraries downloaded. Windows (2026-12-16): built in a Windows 11 virtual
+machine with Qt 6.8.3 (MinGW 13.1), CMake 4.5.1 and all default options; all
+tests pass (`tst_sources` needs Python and was left out), the keychain test
+against the Windows Credential Manager too. On a
+Windows PC, connecting to a Raspberry Pi Pico works (2026-12-16) and, with an
+earlier build, reading an original tag in the Bambu tab; everything else with
+a reader is **not tested** there. MSVC, macOS and ARM: **not tested** with
+this version.
 
 ## Tests
 
@@ -1162,7 +1176,7 @@ The OpenSpool tab can also load the newest SpoolmanDB directly from the web
 ```
 OmniSpool/
 ├── CMakeLists.txt              Qt project, version number (project VERSION)
-├── cmake/                      flashing tool downloads, firmware build
+├── cmake/                      downloads (flashing tools, libraries), firmware build
 ├── src/
 │   ├── main.cpp                Application setup, translator
 │   ├── mainwindow.*            Sidebar, tabs, log, menus
@@ -1204,6 +1218,7 @@ OmniSpool/
 │   ├── PROTOCOL.md             Serial JSON protocol (binding)
 │   ├── README.md               Adding a reader platform
 │   ├── libraries/OmniSpoolProtocol/  Shared protocol constants
+│   ├── images/                 Built firmware per board, licenses/ of its parts
 │   └── OmniSpool/              Firmware for 32-bit boards (one sketch)
 ├── data/                       filament_db.json, bambu_dumps/, sources.json
 └── tools/                      update_sources.py, parsers/

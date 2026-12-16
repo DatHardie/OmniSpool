@@ -112,8 +112,9 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
 QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName)
 {
     //: %1 = board, %2 = files
-    return tr("This program has no firmware for the %1. Missing: %2. A build adds it if arduino-cli "
-              "and the Arduino core of the board are installed (README, Building).")
+    return tr("This program has no firmware for the %1. Missing: %2. A build with "
+              "-DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the Arduino core of the "
+              "board are installed (README, Building).")
         .arg(mcuName, FirmwareFlasher::missingFirmware(mcu).join(u", "_s));
 }
 

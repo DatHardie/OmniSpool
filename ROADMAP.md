@@ -22,7 +22,12 @@ covered by automated tests against a simulated reader or server only.
   the board, app and `firmware flash` say which files are missing instead of
   only opening a file dialog. Automated tests. Windows faults in the tests
   fixed (text mode, removing an open file, builds without libsodium, the
-  offscreen plugin after `windeployqt`); **not tested** on Windows.
+  offscreen plugin after `windeployqt`); tested in Windows 11.
+- **Check out and build** (2026-12-16): a clone, CMake, Qt and a compiler are
+  enough. The firmware of 33 boards is in `firmware/images`, CMake downloads
+  QtKeychain and libsodium if they are not installed, the Windows build runs
+  `windeployqt`. A failed download no longer stops CMake. Tested on Linux
+  x86_64 and in a Windows 11 virtual machine; macOS and MSVC **not tested**.
 - **Clone tag** (2026-12-16, CLI level 12): *Diagnostics → Tools* and
   `tag clone` copy a MIFARE Classic, NTAG21x or NFC-V tag onto one of the
   same kind, with the UID on magic 1K tags; writes only what differs, reads
@@ -514,8 +519,8 @@ comments, see CONTRIBUTING.md). No functional changes in the same change.
 - One prebuilt firmware per microcontroller with all reader drivers; the
   app sets reader type and pins (firmware 23: MFRC522 on SPI or I²C, not
   stored on the device).
-- Firmware and app built by a GitHub Action (today the local build ships
-  esptool and the firmware, see Done).
+- Firmware and app built by a GitHub Action (today `firmware/images` is
+  renewed by hand, see Done).
 
 ## 5. More diagnostics
 

@@ -1,0 +1,16 @@
+# Downloads FILE; ERROR is empty on success
+# EXPECTED_HASH would stop the configure run
+function(omnispool_download URL FILE SHA ERROR)
+    file(DOWNLOAD ${URL} ${FILE} STATUS _st TLS_VERIFY ON)
+    list(GET _st 0 _code)
+    if(_code EQUAL 0)
+        file(SHA256 ${FILE} _sum)
+        if(_sum STREQUAL SHA)
+            set(${ERROR} "" PARENT_SCOPE)
+            return()
+        endif()
+        set(_st "SHA-256 is ${_sum}")
+    endif()
+    file(REMOVE ${FILE})
+    set(${ERROR} "${_st}" PARENT_SCOPE)
+endfunction()

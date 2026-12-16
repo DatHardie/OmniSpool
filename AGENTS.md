@@ -92,6 +92,7 @@ cmake --build build                                    # build
 ctest --test-dir build --output-on-failure             # all tests
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
+cmake --build build --target update_firmware_images    # after FW_VERSION changes
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool
 arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/OmniSpool
