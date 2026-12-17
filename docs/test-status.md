@@ -12,12 +12,13 @@ latest rounds ran through the command line, which shares its functions with the 
 | Function | Works with | Last test | Not tested |
 |---|---|---|---|
 | Connect, flash the firmware | NodeMCU, Linux | firmware 35, 2026-12-16 | flashing on Windows and macOS, flashing other boards |
-| Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID | firmware 35, 2026-12-16 | NTAG, 4K, Mini, other magic cards |
-| OpenSpool: write, read, password | MIFARE Classic 1K, Gen 2/CUID | firmware 35, 2026-12-16 | NTAG, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
+| Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 35, 2026-12-17 | during a write |
+| Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID | firmware 35, 2026-12-17 | NTAG, 4K, Mini, other magic cards |
+| OpenSpool: write, read, password | MIFARE Classic 1K, Gen 2/CUID | firmware 35, 2026-12-17 | NTAG, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | the current version, which locks in another order |
 | Spoolman: link, move, unlink, find | Spoolman 0.27.1 | 2026-12-12 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
-| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 35, 2026-12-16 | Gen 4, UFUID, FUID |
+| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 35, 2026-12-17 | Gen 4, UFUID, FUID |
 | Reset tag | Gen 2/CUID, also after an interrupted write | firmware 35, 2026-12-16 | NTAG, Gen 1a, Gen 4, UFUID |
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
 | NFC-V tags | – | – | all |

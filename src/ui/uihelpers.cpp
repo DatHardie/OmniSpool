@@ -139,7 +139,7 @@ void whenInputFree(QObject *context, std::function<void()> run)
 
 bool readerFree(const ReaderConnection *connection)
 {
-    return connection->isOpen() && !connection->isBusy();
+    return connection->isOpen() && !connection->isTaskRunning();
 }
 
 void needsReader(QWidget *widget, ReaderConnection *connection)
@@ -147,6 +147,7 @@ void needsReader(QWidget *widget, ReaderConnection *connection)
     const auto update = [widget, connection] { widget->setEnabled(readerFree(connection)); };
     QObject::connect(connection, &ReaderConnection::connectionChanged, widget, update);
     QObject::connect(connection, &ReaderConnection::busyChanged, widget, update);
+    QObject::connect(connection->processes(), &ProcessTracker::changed, widget, update);
     update();
 }
 

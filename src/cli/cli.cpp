@@ -1528,10 +1528,17 @@ void Runner::setUpSpoolman(SpoolmanLink &link, SecretBackend &secrets)
     link.setServer(m_values.value(u"server"_s, settings.value(SpoolmanLink::urlKey()).toString()));
     link.setUser(user);
     const bool fromStdin = m_values.contains(u"spoolman-password-stdin"_s);
+    const bool fits = SpoolmanLink::passwordFits(link.server());
     const QString typed = fromStdin ? m_in->readLine() : QString();
     QObject::connect(&link, &SpoolmanLink::logMessage, [this](const QString &t) { log(t); });
-    link.setCredentials([&link, &secrets, user, fromStdin, typed](std::function<void()> next) {
+    link.setCredentials([this, &link, &secrets, user, fromStdin, typed, fits](std::function<void()> next) {
         link.client()->setUser(user);
+        if (!user.isEmpty() && !fromStdin && !fits) {
+            log(SpoolmanLink::otherServerHint() + u' ' + tr("Use --spoolman-password-stdin."));
+            link.client()->setUser({});
+            next();
+            return;
+        }
         if (user.isEmpty() || fromStdin) {
             link.client()->setPassword(typed);
             next();

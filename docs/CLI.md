@@ -67,7 +67,7 @@ work:
 | `--block <n>` | `type5 write` | The block |
 | `--hex <bytes>` | `type5 write` | Its new content, exactly one block; spaces, colons and dashes are fine |
 | `--server <url>`, `--user <name>` | `spoolman` commands | Spoolman server and user (HTTP basic authentication); default: as saved by the app |
-| `--spoolman-password-stdin` | `spoolman` commands | Read the Spoolman password from stdin, for this call; otherwise the one the app saved in the keychain |
+| `--spoolman-password-stdin` | `spoolman` commands | Read the Spoolman password from stdin, for this call; otherwise the one the app saved in the keychain, only for the server it was entered for |
 | `--spool <id>` | `spoolman link`, `spoolman unlink` | The spool |
 | `--archived` | `spoolman list` | Include archived spools |
 | `--board <id>` | `firmware check`, `firmware flash` | Board ID (e.g. `esp8266_d1mini`), when the reader does not report it or several boards fit; `missing_argument` then names them |

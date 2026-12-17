@@ -476,10 +476,8 @@ bool DiagnosticsTab::readyForLink()
         emit logMessage(tr("Connect to the reader first."));
         return false;
     }
-    const ProcessTracker *p = m_connection->processes();
-    if (m_connection->isBusy() || p->isActive()) {
-        emit logMessage(tr("Another action is still running (%1).")
-                            .arg(p->isActive() ? p->name() : m_connection->currentAction()));
+    if (m_connection->isTaskRunning()) {
+        emit logMessage(tr("Another action is still running (%1).").arg(m_connection->runningTask()));
         return false;
     }
     return true;

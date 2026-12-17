@@ -28,6 +28,7 @@ const auto ActionFind = "spoolman_find"_L1;
 const QString UrlKey = SpoolmanLink::urlKey();
 const QString UserKey = SpoolmanLink::userKey();
 const QString PasswordKey = SpoolmanLink::passwordKey();
+const QString PasswordServerKey = SpoolmanLink::passwordServerKey();
 }
 
 SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
@@ -48,7 +49,10 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     intro->setWordWrap(true);
     root->addWidget(intro);
 
-    const QSettings settings;
+    QSettings settings;
+    // Fixed before the address can change
+    if (!settings.contains(PasswordServerKey))
+        settings.setValue(PasswordServerKey, SpoolmanLink::passwordServer());
     auto *form = new QFormLayout;
     m_serverUrl = new QLineEdit(settings.value(UrlKey).toString(), this);
     m_serverUrl->setObjectName(u"spoolmanUrl"_s);
@@ -124,7 +128,8 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_serverUrl, &QLineEdit::editingFinished, this, &SpoolmanTab::saveUrl);
     connect(m_user, &QLineEdit::editingFinished, this, &SpoolmanTab::onUserEdited);
     connect(m_password, &QLineEdit::editingFinished, this, [this] {
-        if (!m_password->text().isEmpty())
+        // Waits in its field for a valid address
+        if (!m_password->text().isEmpty() && !SpoolmanLink::origin(m_serverUrl->text()).isEmpty())
             savePassword();
     });
     connect(m_test, &QPushButton::clicked, this, &SpoolmanTab::testConnection);
@@ -137,6 +142,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_spoolman, &SpoolmanLink::logMessage, this, &SpoolmanTab::logMessage);
     connect(m_connection, &ReaderConnection::busyChanged, this, &SpoolmanTab::updateButtons);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &SpoolmanTab::updateButtons);
+    connect(m_connection->processes(), &ProcessTracker::changed, this, &SpoolmanTab::updateButtons);
     updateButtons();
     connect(m_connection, &ReaderConnection::actionFinished, this,
             &SpoolmanTab::onActionFinished);
@@ -175,6 +181,7 @@ void SpoolmanTab::onUserEdited()
         return;
     m_spoolman->client()->setPassword({});
     m_passwordKnown = true;
+    settings.setValue(PasswordServerKey, QString());
     QPointer<SpoolmanTab> self(this);
     m_secrets->remove(PasswordKey, [self](bool ok, const QByteArray &, const QString &error) {
         if (!self)
@@ -191,6 +198,7 @@ void SpoolmanTab::savePassword()
     m_password->clear();
     m_spoolman->client()->setPassword(password);
     m_passwordKnown = true;
+    QSettings().setValue(PasswordServerKey, SpoolmanLink::origin(m_serverUrl->text()));
     QPointer<SpoolmanTab> self(this);
     m_secrets->write(PasswordKey, password.toUtf8(),
                      [self](bool ok, const QByteArray &, const QString &error) {
@@ -220,11 +228,19 @@ bool SpoolmanTab::beginNet()
 void SpoolmanTab::withCredentials(std::function<void()> next)
 {
     const QString user = m_user->text().trimmed();
-    m_spoolman->client()->setUser(user);
     // Use a typed password without focus change
     if (!m_password->text().isEmpty())
         savePassword();
-    if (user.isEmpty() || m_passwordKnown) {
+    // Another server gets neither user name nor password
+    const QString server = m_serverUrl->text();
+    const bool fits = SpoolmanLink::passwordFits(server);
+    m_spoolman->client()->setUser(fits ? user : QString());
+    const QString hintFor = fits || user.isEmpty() ? QString() : SpoolmanLink::origin(server);
+    if (!hintFor.isEmpty() && hintFor != m_hintedServer)
+        emit logMessage(SpoolmanLink::otherServerHint() + u' '
+                        + tr("Enter the password here if it needs one."));
+    m_hintedServer = hintFor;
+    if (user.isEmpty() || !fits || m_passwordKnown) {
         next();
         return;
     }

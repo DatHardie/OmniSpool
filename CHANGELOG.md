@@ -6,6 +6,10 @@ Reader firmware 35, protocol 17, command line level 12. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-17**
+- The saved Spoolman password is sent only to the server it was entered for
+- The firmware update question names the board and warns when several boards look the same
+- No other reader action can start while OmniSpool waits for the keychain during a write
+- A reader that restarts during an action no longer blocks the program for two minutes
 - OpenSpool tab: texts no longer overlap, the window fits lower screens
 - Sidebar: the note about fixed pins appears only for 8-bit AVR boards
 

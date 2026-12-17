@@ -145,7 +145,7 @@ void ProcessStatus::refresh()
     QString step;
     int done = 0;
     int total = 0;
-    if (p->isActive()) {
+    if (p->isShown()) {
         text = p->name();
         step = p->step();
         done = p->done();

@@ -14,7 +14,8 @@ public:
     explicit ProcessTracker(QObject *parent = nullptr);
 
     // Returns a token for progress() and end()
-    int begin(const QString &name);
+    // shown false: only keeps other actions away
+    int begin(const QString &name, bool shown = true);
     // total 0: unknown length
     void progress(int token, int done, int total);
     // What the process does right now
@@ -22,6 +23,7 @@ public:
     void end(int token);
 
     bool isActive() const;
+    bool isShown() const;
     QString name() const;
     int done() const;
     int total() const;
@@ -38,7 +40,9 @@ private:
         int done = 0;
         int total = 0;
         QString step;
+        bool shown = true;
     };
+    Entry top() const; // shown ones first
     QList<Entry> m_entries;
     int m_next = 0;
 };

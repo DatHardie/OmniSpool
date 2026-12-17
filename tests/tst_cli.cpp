@@ -2597,16 +2597,38 @@ void TestCli::spoolmanKeychain()
     QHash<QString, QByteArray> secrets{{u"spoolman-password"_s, "saved"_ba}};
     cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
     const auto reset = qScopeGuard([] { cli::setSecretsFactory({}); });
-    FakeSpoolman server;
-    server.reply(200, SpoolmanInfo);
+    const QByteArray login = "Basic " + "alice:saved"_ba.toBase64();
+    FakeSpoolman server, other;
     // User from the setting, password from the keychain
     QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
-    const Run r = run({u"spoolman"_s, u"check"_s, u"--server"_s, server.url(), u"--confirm"_s,
-                       u"plain-http"_s}, false);
-    QSettings().remove(u"spoolman"_s);
+    QSettings().setValue(u"spoolman/url"_s, server.url());
+    const auto removeSettings = qScopeGuard([] { QSettings().remove(u"spoolman"_s); });
+    const QStringList check{u"spoolman"_s, u"check"_s, u"--confirm"_s, u"plain-http"_s};
+    server.reply(200, SpoolmanInfo);
+    Run r = run(check, false);
     QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(server.requests.first().headers.value("authorization"_ba),
-             "Basic " + "alice:saved"_ba.toBase64());
+    QCOMPARE(server.requests.last().headers.value("authorization"_ba), login);
+    // Never to another server
+    const QStringList toOther = check + QStringList{u"--server"_s, other.url()};
+    other.reply(200, SpoolmanInfo);
+    r = run(toOther, false);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(!other.requests.last().headers.contains("authorization"_ba));
+    QVERIFY2(r.err.contains(u"belongs to "_s + server.url()), qPrintable(r.err));
+    QVERIFY(!r.err.contains(u"saved\n"_s));
+    // Unless it is given for it
+    other.reply(200, SpoolmanInfo);
+    r = run(toOther + QStringList{u"--spoolman-password-stdin"_s}, false, u"typed\n"_s);
+    QCOMPARE(other.requests.last().headers.value("authorization"_ba),
+             "Basic " + "alice:typed"_ba.toBase64());
+    // The app saved it for another server since
+    QSettings().setValue(u"spoolman/passwordServer"_s, other.url());
+    server.reply(200, SpoolmanInfo);
+    run(check, false);
+    QVERIFY(!server.requests.last().headers.contains("authorization"_ba));
+    other.reply(200, SpoolmanInfo);
+    run(toOther, false);
+    QCOMPARE(other.requests.last().headers.value("authorization"_ba), login);
 }
 
 void TestCli::firmwareCheck()

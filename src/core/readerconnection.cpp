@@ -197,6 +197,16 @@ bool ReaderConnection::isOpen() const
     return m_device && m_device->isOpen();
 }
 
+bool ReaderConnection::isTaskRunning() const
+{
+    return isBusy() || m_processes.isActive();
+}
+
+QString ReaderConnection::runningTask() const
+{
+    return m_processes.isActive() ? m_processes.name() : m_actionDescription;
+}
+
 bool ReaderConnection::isBusy() const
 {
     return !m_actionId.isEmpty();
@@ -394,9 +404,8 @@ bool ReaderConnection::sendRaw(const QByteArray &line)
         return false;
     }
     // Never between two steps of a write
-    if (isBusy() || m_processes.isActive()) {
-        emit logMessage(tr("Another action is still running (%1).")
-                            .arg(isBusy() ? m_actionDescription : m_processes.name()));
+    if (isTaskRunning()) {
+        emit logMessage(tr("Another action is still running (%1).").arg(runningTask()));
         return false;
     }
     writeLine(line.trimmed());
@@ -461,6 +470,9 @@ void ReaderConnection::processLine(const QByteArray &line)
     if (status == proto::str(SP_ST_READY)) {
         m_greetingTimer.stop();
         m_identifyPending = false;
+        // Known reader says "ready" again: it restarted
+        if (isBusy() && m_info.isValid())
+            onRestart();
         onReaderIdentified(message);
     }
     const bool reply = isBusy() && isReplyToAction(message);
@@ -799,6 +811,15 @@ void ReaderConnection::onTimeout()
                         .arg(m_actionDescription));
     finishAction();
     startSubscription();
+}
+
+// The command is lost, no reply follows
+void ReaderConnection::onRestart()
+{
+    if (m_actionId != GreetingAction && m_actionId != SubscribeAction)
+        //: %1 = action, e.g. Write OpenSpool tag
+        emit logMessage(tr("The reader restarted; stopped: %1").arg(m_actionDescription));
+    finishAction();
 }
 
 void ReaderConnection::onSerialError(QSerialPort::SerialPortError error)

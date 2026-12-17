@@ -731,11 +731,6 @@ void ReaderPanel::onConnectionChanged(bool open)
     updateControls();
 }
 
-bool ReaderPanel::isTaskRunning() const
-{
-    return m_connection->isBusy() || m_connection->processes()->isActive();
-}
-
 void ReaderPanel::updateControls()
 {
     const hw::Reader *reader = findReader(selectedReader());
@@ -749,11 +744,11 @@ void ReaderPanel::updateControls()
                        static_cast<QWidget *>(m_refreshPorts), static_cast<QWidget *>(m_reader)})
         w->setEnabled(idle);
     m_connect->setEnabled(!flashing);
-    m_flash->setEnabled(!flashing && !pc && !m_connection->isBusy()
-                        && FirmwareFlasher::canFlash(selectedMcu()));
-    m_update->setEnabled(!flashing && !m_connection->isBusy());
+    const bool free = !flashing && !m_connection->isTaskRunning();
+    m_flash->setEnabled(free && !pc && FirmwareFlasher::canFlash(selectedMcu()));
+    m_update->setEnabled(free);
     // A change here reaches the reader at once
-    const bool wiring = !flashing && !isTaskRunning();
+    const bool wiring = free;
     m_bus->setEnabled(wiring);
     m_i2cAddress->setEnabled(wiring && m_i2cAddress->count() > 1); // else fixed
     for (QComboBox *combo : std::as_const(m_pinCombos))
@@ -912,7 +907,7 @@ void ReaderPanel::applyReaderSetting(bool changed)
         emit logMessage(tr("This board cannot use the %1.").arg(m_reader->currentText()));
         return;
     }
-    if (isTaskRunning()) {
+    if (m_connection->isTaskRunning()) {
         m_settingPending = true;
         return;
     }
@@ -958,6 +953,7 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
                                                     usb.vendorIdentifier())
                                  : selectedMcu();
     // Several boards fit: the sidebar choice, if among them
+    const bool unsure = m_updateMcu.isEmpty();
     if (m_updateMcu.isEmpty() && mcu.isString()
         && hw::mcuCandidates(mcu.toString(), usb.productIdentifier(), usb.vendorIdentifier())
                .contains(selectedMcu()))
@@ -977,29 +973,36 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
                         .arg(fw)
                         .arg(shipped.fw));
     if (protocol < SP_PROTOCOL_VERSION && shipped.proto >= SP_PROTOCOL_VERSION)
-        askForUpdate(fw, protocol, shipped);
+        askForUpdate(fw, protocol, shipped, unsure);
 }
 
 // Window-modal, so reader messages keep flowing
-void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped)
+void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped,
+                               bool unsure)
 {
     if (m_updateBox)
         return;
-    auto *box = new QMessageBox(
-        QMessageBox::Warning, tr("Firmware update needed"),
-        tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3 "
-           "to work with the reader.\n\nWrite firmware v%4 now? The firmware on the "
-           "controller is replaced. Tags are not touched.")
-            .arg(fw)
-            .arg(protocol)
-            .arg(SP_PROTOCOL_VERSION)
-            .arg(shipped.fw),
-        QMessageBox::NoButton, this);
+    //: %5 = name of the board
+    QString text = tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3 "
+                      "to work with the reader.\n\nWrite firmware v%4 for the %5 now? The "
+                      "firmware on the controller is replaced. Tags are not touched.")
+                       .arg(fw)
+                       .arg(protocol)
+                       .arg(SP_PROTOCOL_VERSION)
+                       .arg(shipped.fw)
+                       .arg(m_mcu->itemText(m_mcu->findData(m_updateMcu)));
+    if (unsure)
+        text += u"\n\n"_s
+                + tr("Check the board first: other boards report the same chip. The firmware of "
+                     "another board can leave outputs such as a heater switched on. If yours is "
+                     "a different one, choose \"Later\", disconnect and pick it in the sidebar.");
+    auto *box = new QMessageBox(QMessageBox::Warning, tr("Firmware update needed"), text,
+                                QMessageBox::NoButton, this);
     box->setObjectName(u"updateNeededBox"_s);
     box->setAttribute(Qt::WA_DeleteOnClose);
     QPushButton *now = box->addButton(tr("Update now"), QMessageBox::AcceptRole);
-    box->addButton(tr("Later"), QMessageBox::RejectRole);
-    box->setDefaultButton(now);
+    QPushButton *later = box->addButton(tr("Later"), QMessageBox::RejectRole);
+    box->setDefaultButton(unsure ? later : now);
     connect(box, &QMessageBox::buttonClicked, this, [this, now](QAbstractButton *clicked) {
         m_updateBox.clear(); // closes by itself
         if (clicked == now)

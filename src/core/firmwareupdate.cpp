@@ -163,9 +163,9 @@ bool FirmwareUpdate::start(const Request &request)
 
 void FirmwareUpdate::run()
 {
-    if (m_connection->isBusy()) {
+    if (m_connection->isTaskRunning()) {
         fail(u"busy"_s,
-             tr("Another action is still running (%1).").arg(m_connection->currentAction()));
+             tr("Another action is still running (%1).").arg(m_connection->runningTask()));
         return;
     }
     m_connection->close();

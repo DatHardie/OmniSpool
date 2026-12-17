@@ -52,7 +52,7 @@ OpenSpoolWrite::OpenSpoolWrite(ReaderConnection *connection, PasswordStore *stor
             m_result.code = u"not_protected"_s;
             m_result.message = writecheck::noPassword();
         }
-        m_running = false;
+        stop();
         emit finished(false);
     });
     connect(m_mfc, &MfcNdefJob::logMessage, this, &OpenSpoolWrite::logMessage);
@@ -80,6 +80,9 @@ bool OpenSpoolWrite::start(const Request &request)
         return false;
     }
     m_running = true;
+    // The keychain may answer late, e.g. while locked
+    m_task = m_connection->processes()->begin(
+        request.removeOnly ? tr("Remove tag password") : tr("Write OpenSpool tag"), false);
     startGate();
     return true;
 }
@@ -105,7 +108,7 @@ void OpenSpoolWrite::askLock()
                      }
                      self->m_result.code = u"declined"_s;
                      self->m_result.message = tr("Cancelled.");
-                     self->m_running = false;
+                     self->stop();
                      emit self->finished(false);
                  });
 }
@@ -134,7 +137,7 @@ void OpenSpoolWrite::startGate()
     });
     if (!started) {
         m_result.code = u"busy"_s; // the gate logged why
-        m_running = false;
+        stop();
         emit finished(false);
     }
 }
@@ -144,7 +147,7 @@ void OpenSpoolWrite::send(Step step, const QString &description, const QJsonObje
     m_step = step;
     if (!m_action->start(description, command)) {
         m_result.code = u"busy"_s; // the connection logged why
-        m_running = false;
+        stop();
         emit finished(false);
     }
 }
@@ -502,9 +505,15 @@ void OpenSpoolWrite::protectedWith(const QString &name, const QString &uid)
     }
 }
 
-void OpenSpoolWrite::succeed()
+void OpenSpoolWrite::stop()
 {
     m_running = false;
+    m_connection->processes()->end(m_task);
+}
+
+void OpenSpoolWrite::succeed()
+{
+    stop();
     emit finished(true);
 }
 
@@ -525,6 +534,6 @@ void OpenSpoolWrite::fail(const QString &code, const QString &text, bool resetHi
     if (text.isEmpty() && !m_readerError.isEmpty())
         m_result.message = m_readerError;
     m_result.code = code.isEmpty() ? u"failed"_s : code;
-    m_running = false;
+    stop();
     emit finished(false);
 }

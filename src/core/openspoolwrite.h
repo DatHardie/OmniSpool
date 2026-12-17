@@ -72,6 +72,7 @@ private:
     void sendProtectionStep();
     void send(Step step, const QString &description, const QJsonObject &command);
     void protectedWith(const QString &name, const QString &uid);
+    void stop();
     void succeed();
     // Logs text, adds the reset hint if asked
     void fail(const QString &code, const QString &text, bool resetHint = false);
@@ -92,6 +93,7 @@ private:
     QByteArray m_tagPwd; // current NTAG password
     QString m_readerError; // text of the last error reply
     bool m_running = false;
+    int m_task = 0; // blocks other reader actions
 };
 
 #endif // OPENSPOOLWRITE_H

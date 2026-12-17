@@ -128,6 +128,10 @@ private slots:
     void tabFindFilament();
     void tabFindNothing();
     void tabPlainHttpWarning();
+    void tabPasswordStaysWithServer();
+    void tabPasswordOfEarlierVersion();
+    void passwordServer_data();
+    void passwordServer();
     void tabHttpsWithoutWarning();
     void tabRejectsUrlWithPassword();
 
@@ -1492,6 +1496,115 @@ void TestSpoolman::tabPlainHttpWarning()
         QCOMPARE(no.count, 0);
     }
     QVERIFY(!m_fake->requests.last().headers.contains("authorization"_ba));
+}
+
+// A password stays with its server
+void TestSpoolman::tabPasswordStaysWithServer()
+{
+    const QByteArray first = "Basic " + "alice:s3cret"_ba.toBase64();
+    const QByteArray second = "Basic " + "alice:other"_ba.toBase64();
+    FakeSpoolman other;
+    DialogGuard yes(QMessageBox::Yes); // unencrypted: confirmed
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    auto *password = tab.findChild<QLineEdit *>(u"spoolmanPassword"_s);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    const auto use = [&](const QString &address) {
+        url->setText(address);
+        emit url->editingFinished();
+    };
+    const auto sentTo = [&](FakeSpoolman &server) {
+        const qsizetype before = server.requests.size();
+        server.reply(200, "[]"_ba);
+        refresh->click();
+        if (!QTest::qWaitFor([&] { return server.requests.size() > before && refresh->isEnabled(); }))
+            return "no request"_ba;
+        return server.requests.last().headers.value("authorization"_ba);
+    };
+    use(m_fake->url());
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"alice"_s);
+    password->setText(u"s3cret"_s);
+    emit password->editingFinished();
+    QCOMPARE(sentTo(*m_fake), first);
+
+    // Other address: neither password nor user name
+    use(other.url());
+    QCOMPARE(sentTo(other), QByteArray());
+    QVERIFY(logContains(log, u"belongs to "_s + m_fake->url()));
+    const qsizetype hints = log.size();
+    QCOMPARE(sentTo(other), QByteArray());
+    QCOMPARE(log.size(), hints); // said once
+    for (const QList<QVariant> &entry : log)
+        QVERIFY(!entry.at(0).toString().contains(u"s3cret"_s));
+    // Back without typing again, also with another path
+    use(m_fake->url());
+    QCOMPARE(sentTo(*m_fake), first);
+    use(m_fake->url(u"/spoolman"_s));
+    QCOMPARE(sentTo(*m_fake), first);
+
+    // New password belongs to the new server
+    use(other.url());
+    password->setText(u"other"_s);
+    QCOMPARE(sentTo(other), second);
+    QCOMPARE(QSettings().value(u"spoolman/passwordServer"_s).toString(), other.url());
+    use(m_fake->url());
+    QCOMPARE(sentTo(*m_fake), QByteArray());
+
+    // No valid address: waits in its field
+    use(u"example"_s);
+    password->setText(u"later"_s);
+    emit password->editingFinished();
+    QCOMPARE(password->text(), u"later"_s);
+    QCOMPARE(QSettings().value(u"spoolman/passwordServer"_s).toString(), other.url());
+
+    // Clearing the user name forgets the server too
+    password->clear();
+    auto *user = tab.findChild<QLineEdit *>(u"spoolmanUser"_s);
+    emit user->editingFinished();
+    user->clear();
+    emit user->editingFinished();
+    QVERIFY(QSettings().value(u"spoolman/passwordServer"_s).toString().isEmpty());
+}
+
+// Earlier version: belongs to the saved address
+void TestSpoolman::tabPasswordOfEarlierVersion()
+{
+    QSettings().setValue(u"spoolman/url"_s, u"https://spool.example:443/base"_s);
+    QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
+    SpoolmanTab tab(m_reader);
+    QCOMPARE(QSettings().value(u"spoolman/passwordServer"_s).toString(), u"https://spool.example"_s);
+}
+
+void TestSpoolman::passwordServer_data()
+{
+    QTest::addColumn<QString>("saved");
+    QTest::addColumn<QString>("server");
+    QTest::addColumn<bool>("fits");
+    const auto row = [](const char *name, const QString &a, const QString &b, bool fits) {
+        QTest::newRow(name) << a << b << fits;
+    };
+    row("same", u"https://a.example"_s, u"https://a.example"_s, true);
+    row("path, case, port", u"https://a.example"_s, u" HTTPS://A.example:443/spoolman/ "_s, true);
+    row("own port", u"http://a.example:7912"_s, u"http://a.example:7912/x"_s, true);
+    row("other host", u"https://a.example"_s, u"https://b.example"_s, false);
+    row("subdomain", u"https://a.example"_s, u"https://evil.a.example"_s, false);
+    row("host as prefix", u"https://a.example"_s, u"https://a.example.evil.example"_s, false);
+    row("other port", u"https://a.example"_s, u"https://a.example:8443"_s, false);
+    row("no encryption", u"https://a.example"_s, u"http://a.example"_s, false);
+    row("IPv6", u"http://[::1]:7912"_s, u"http://[::1]:7912/"_s, true);
+    row("none saved", QString(), u"https://a.example"_s, false);
+    row("invalid", u"https://a.example"_s, u"a.example"_s, false);
+    row("both invalid", QString(), QString(), false);
+}
+
+void TestSpoolman::passwordServer()
+{
+    QFETCH(QString, saved);
+    QFETCH(QString, server);
+    QFETCH(bool, fits);
+    QSettings().setValue(SpoolmanLink::passwordServerKey(), saved);
+    QCOMPARE(SpoolmanLink::passwordFits(server), fits);
 }
 
 void TestSpoolman::tabHttpsWithoutWarning()

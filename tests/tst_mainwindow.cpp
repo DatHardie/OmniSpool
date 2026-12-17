@@ -3,6 +3,7 @@
 #include "core/filamentcolors.h"
 #include "core/filamentdb.h"
 #include "core/firmwareflasher.h"
+#include "core/firmwareupdate.h"
 #include "core/hardware.h"
 #include "core/protocol.h"
 #include "core/ndef.h"
@@ -67,6 +68,27 @@
 #include <QTranslator>
 
 using namespace Qt::StringLiterals;
+
+// Keychain that answers only after release()
+class SlowSecrets : public MemorySecretBackend
+{
+public:
+    void read(const QString &key, Done done) override
+    {
+        if (!hold)
+            MemorySecretBackend::read(key, done);
+        else
+            waiting << [this, key, done] { MemorySecretBackend::read(key, done); };
+    }
+    void release()
+    {
+        hold = false;
+        for (const auto &next : std::exchange(waiting, {}))
+            next();
+    }
+    bool hold = false;
+    QList<std::function<void()>> waiting;
+};
 
 class TestMainWindow : public QObject
 {
@@ -155,6 +177,9 @@ private slots:
     void flashPicoFlow();
     void firmwareUpdateNotice();
     void firmwareUpdateNeeded();
+    void firmwareUpdateNamesBoard();
+    void buttonsWaitForKeychain();
+    void readerRestartDuringWrite();
     void openSpoolMfcWriteAndRead();
     void openSpoolMfcPasswordAndRemove();
     void openSpoolMfcSevenByteUid();
@@ -1590,9 +1615,21 @@ void TestMainWindow::readerSettingAfterRestart()
     feedReaderSetting("[{}]");
     QJsonObject setting = takeSetting();
     QCOMPARE(setting.value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=0"_s);
-    // Restart before the reply: not again
+    // Restart before the reply: ended, not again
     feedReaderSetting("[{}]");
     QVERIFY(takeSetting().isEmpty());
+    QVERIFY(!m_window->connection()->isBusy());
+    QVERIFY(logText().contains(u"The reader restarted; stopped: Reader setting"_s));
+    answer(setting, R"("status":"ok","name":"reader","value":"mfrc522,spi,ss=15,rst=0")"); // too late
+    QVERIFY(!logText().contains(u"Reader setting sent"_s));
+    feedReaderSetting("[{}]");
+    QVERIFY(takeSetting().isEmpty());
+    // New connection: sent again
+    m_window->connection()->close();
+    connectLoopback();
+    feedReaderSetting("[{}]");
+    setting = takeSetting();
+    QCOMPARE(setting.value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=0"_s);
     answer(setting, R"("status":"error","code":"no_reader","message":"No reader chip")");
     // Restart later: the firmware has forgotten it
     feedReaderSetting("[{}]");
@@ -3158,6 +3195,163 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
     QVERIFY(!updateBoxShown());
     QVERIFY(note->isHidden());
+}
+
+// Boards with one chip look alike
+void TestMainWindow::firmwareUpdateNamesBoard()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    const auto box = [this]() -> QMessageBox * {
+        for (QMessageBox *b : m_window->findChildren<QMessageBox *>(u"updateNeededBox"_s)) {
+            if (b->isVisible())
+                return b;
+        }
+        return nullptr;
+    };
+    const auto old = [this](const char *mcu) {
+        m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":31,"proto":15,"cmds":["ping"],"mcu":")"
+                       + QByteArray(mcu) + "\"}\n");
+    };
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 35, SP_PROTOCOL_VERSION);
+    shipFirmware(dir, u"stm32g0b1_btt_ebb36_gen2"_s, 35, SP_PROTOCOL_VERSION);
+
+    // One board fits: named, no warning
+    connectLoopback();
+    old("ESP8266");
+    QVERIFY(box());
+    QVERIFY2(box()->text().contains(u"ESP8266 (NodeMCU / D1 mini)"_s), qPrintable(box()->text()));
+    QVERIFY(!box()->text().contains(u"other boards"_s));
+    QCOMPARE(box()->defaultButton()->text(), u"Update now"_s);
+    m_window->connection()->close();
+
+    // Several fit: warning, "Later" is the default
+    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_ebb36_gen2"_s));
+    connectLoopback();
+    old("STM32G0B1");
+    QVERIFY(box());
+    QVERIFY2(box()->text().contains(u"BTT EBB36 Gen2"_s), qPrintable(box()->text()));
+    QVERIFY(box()->text().contains(u"other boards"_s));
+    QVERIFY(box()->text().contains(u"heater"_s));
+    QCOMPARE(box()->defaultButton()->text(), u"Later"_s);
+    QVERIFY(answerUpdateBox(u"Later"_s));
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
+    QVERIFY(m_window->connection()->isOpen());
+}
+
+// Nothing slips in between write and protect
+void TestMainWindow::buttonsWaitForKeychain()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    auto *secrets = new SlowSecrets;
+    PasswordStore store{std::unique_ptr<SecretBackend>(secrets)};
+    store.add({u"Shelf"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")},
+              [](bool, const QString &) {});
+    ReaderConnection *connection = m_window->connection();
+    FilamentDb db;
+    OpenSpoolTab tab(&db, connection, &store);
+    QStringList log;
+    connect(&tab, &OpenSpoolTab::logMessage, this, [&log](const QString &t) { log << t; });
+    connectLoopback();
+    feedReader();
+    tab.findChild<QComboBox *>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    typeIn(tab.findChild<QComboBox *>(u"typeCombo"_s), u"PLA"_s);
+    tab.findChild<QLineEdit *>(u"colorHex"_s)->setText(u"112233"_s);
+    QVERIFY(tab.findChild<NtagProtectionBox *>(u"protectionBox"_s)->selectName(u"Shelf"_s));
+    tab.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
+    const QList<QPushButton *> buttons{
+        tab.findChild<QPushButton *>(u"openSpoolWrite"_s), child<QPushButton>(u"openSpoolRead"_s),
+        child<QPushButton>(u"tagInfoButton"_s), child<QPushButton>(u"spoolmanReadUid"_s),
+        child<QPushButton>(u"flashButton"_s), child<QPushButton>(u"updateButton"_s)};
+    for (QPushButton *b : buttons)
+        QVERIFY2(b && b->isEnabled(), b ? qPrintable(b->objectName()) : "missing");
+
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    buttons.first()->click();
+    passNtagCheck(tag);
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
+    QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
+    // The status bar shows the command's own progress
+    auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
+    m_device->feed(R"({"status":"event","event":"progress","cmd":"ntagwrite","done":1,"total":4})" "\n");
+    QCOMPARE(status->percent(), 25);
+    secrets->hold = true;
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215","bytes":140})" "\n");
+    QCOMPARE(secrets->waiting.size(), 1);
+    QVERIFY(!connection->isBusy());
+    for (QPushButton *b : buttons)
+        QVERIFY2(!b->isEnabled(), qPrintable(b->objectName()));
+    QVERIFY(!connection->sendRaw(R"({"cmd":"ping"})"));
+    // Nor a confirmed firmware update
+    FirmwareUpdate update(connection, nullptr);
+    QVERIFY(update.start({u"esp8266_d1mini"_s, u"ESP8266"_s, u"OMNISPOOL_TEST_NO_PORT"_s,
+                          FirmwareFlasher::bundledFirmware(u"esp8266_d1mini"_s), true}));
+    QCOMPARE(update.result().code, u"busy"_s);
+    QVERIFY(update.result().message.contains(u"Write OpenSpool tag"_s));
+    QVERIFY(connection->isOpen());
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
+
+    secrets->release();
+    const QJsonObject p = sent();
+    QCOMPARE(p.value(u"cmd").toString(), u"ntagprotect"_s);
+    QCOMPARE(p.value(u"newpwd").toString(), u"11223344"_s);
+    for (QPushButton *b : buttons)
+        QVERIFY2(!b->isEnabled(), qPrintable(b->objectName()));
+    m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215"})" "\n");
+    QVERIFY(log.contains(u"Tag protected with password \"Shelf\" (saved)."_s));
+    for (QPushButton *b : buttons)
+        QVERIFY2(b->isEnabled(), qPrintable(b->objectName()));
+
+    // Refused, stopped or cut off: free again
+    buttons.first()->click();
+    QVERIFY(!buttons.at(1)->isEnabled());
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}});
+    QTRY_VERIFY(buttons.at(1)->isEnabled());
+    buttons.first()->click();
+    connection->close();
+    QTRY_VERIFY(!connection->processes()->isActive());
+}
+
+// Reset button while a sector is written
+void TestMainWindow::readerRestartDuringWrite()
+{
+    connectLoopback();
+    feedReader();
+    fillOpenSpoolForm();
+    FakeClassic card(64);
+    auto *write = child<QPushButton>(u"openSpoolWrite"_s);
+    write->click();
+    answerCheck(card);
+    int writes = 0;
+    QJsonObject cmd;
+    for (int guard = 0; guard < 500 && writes < 2; ++guard) {
+        cmd = sent();
+        writes += cmd.value(u"cmd"_s).toString() == u"mfcwrite"_s;
+        if (writes < 2 && !cmd.isEmpty())
+            m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
+    }
+    QCOMPARE(writes, 2);
+    QVERIFY(!write->isEnabled());
+    feedReader(); // "ready" instead of the reply
+    QTRY_VERIFY(write->isEnabled());
+    QVERIFY(!m_window->connection()->processes()->isActive());
+    QVERIFY(logText().contains(u"The reader restarted"_s));
+    QVERIFY(!logText().contains(u"OpenSpool data written"_s));
+    while (!(cmd = sent()).isEmpty())
+        QVERIFY2(cmd.value(u"cmd"_s).toString() != u"mfcwrite"_s, "wrote after the restart");
 }
 
 // The reader reports during the question

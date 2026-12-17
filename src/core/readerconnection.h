@@ -46,6 +46,9 @@ public:
     bool isOpen() const;
     bool isBusy() const;
     QString currentAction() const;
+    // Also between two commands of a task
+    bool isTaskRunning() const;
+    QString runningTask() const;
     // Long tasks of all tabs, for the status bar
     ProcessTracker *processes();
     void setTimeout(int milliseconds);
@@ -114,6 +117,7 @@ private:
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
     void onTimeout();
+    void onRestart();
     void sendGreeting();
     void processLine(const QByteArray &line);
     void writeLine(const QByteArray &line);

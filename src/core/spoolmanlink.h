@@ -36,6 +36,7 @@ public:
 
     SpoolmanClient *client() const { return m_client; }
     void setServer(const QString &text) { m_server = text; }
+    QString server() const { return m_server; }
     void setUser(const QString &user) { m_user = user.trimmed(); }
     void setCredentials(Credentials credentials) { m_credentials = std::move(credentials); }
     bool isBusy() const { return m_busy; }
@@ -45,6 +46,14 @@ public:
     static QString urlKey() { return QStringLiteral("spoolman/url"); }
     static QString userKey() { return QStringLiteral("spoolman/user"); }
     static QString passwordKey() { return QStringLiteral("spoolman-password"); }
+    static QString passwordServerKey() { return QStringLiteral("spoolman/passwordServer"); }
+    // Scheme, host and port; empty if invalid
+    static QString origin(const QString &server);
+    // Origin the saved password was entered for
+    static QString passwordServer();
+    static bool passwordFits(const QString &server);
+    // Why the saved password is not sent
+    static QString otherServerHint();
 
     void check(Done done);
     void spools(bool withArchived, Done done);

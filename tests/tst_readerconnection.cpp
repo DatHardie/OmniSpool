@@ -1,4 +1,5 @@
 #include "core/bambudumpstore.h"
+#include "core/readeraction.h"
 #include "core/readerconnection.h"
 #include "fakentag.h"
 #include "loopbackdevice.h"
@@ -20,6 +21,9 @@ private slots:
     void refusesActionWithoutConnection();
     void sendsCommandAsJsonLine();
     void readyMessageIsNoResponse();
+    void restartEndsAction_data();
+    void restartEndsAction();
+    void restartDuringReaderCheck();
     void responseFinishesAction();
     void statusFinishesAction_data();
     void statusFinishesAction();
@@ -186,6 +190,63 @@ void TestReaderConnection::readyMessageIsNoResponse()
     QCOMPARE(messages.count(), 1);
     QCOMPARE(finished.count(), 0);
     QVERIFY(m_conn->isBusy());
+}
+
+// "ready" of a known reader: it restarted
+void TestReaderConnection::restartEndsAction_data()
+{
+    QTest::addColumn<QString>("command");
+    QTest::newRow("single") << uR"({"cmd":"scan"})"_s;
+    QTest::newRow("split write")
+        << u"{\"cmd\":\"ntagwrite\",\"uid\":\"04A1B2C3\",\"page\":4,\"data\":\"%1\"}"_s.arg(QString(800, u'A'));
+}
+
+void TestReaderConnection::restartEndsAction()
+{
+    QFETCH(QString, command);
+    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":17,"mcu":"ESP8266",)"
+                             R"("cmds":["ping","subscribe","scan","ntagwrite"],"events":["progress"],)"
+                             R"("readers":[{"chip":"MFRC522"}],"maxline":300,"maxdata":300})" "\n";
+    m_conn->attachDevice(m_device);
+    m_device->feed(ready);
+    answerAll([](const QJsonObject &) { return json(R"({"status":"ok"})"); });
+    QVERIFY(!m_conn->isBusy());
+    ReaderAction action(m_conn, u"test"_s);
+    QSignalSpy finished(&action, &ReaderAction::finished);
+    QSignalSpy answered(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(action.start(u"Long work"_s, json(command.toUtf8().constData())));
+    m_device->takeWritten();
+    m_device->feed(ready);
+    // One empty result, nothing more sent
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(finished.at(0).at(0).toJsonObject().isEmpty());
+    QCOMPARE(answered.count(), 0);
+    QVERIFY(logContains(u"The reader restarted"_s));
+    QVERIFY(logContains(u"Long work"_s));
+    const QList<QByteArray> sent = answerAll([](const QJsonObject &) { return json(R"({"status":"ok"})"); });
+    QCOMPARE(sent.size(), 1);
+    QVERIFY(sent.first().contains("subscribe"));
+    QVERIFY(!m_conn->isBusy());
+    // Late reply of the old command: ignored
+    m_device->feed(R"({"status":"ok","id":2,"uid":"AA"})" "\n");
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(action.start(u"Next"_s, json(R"({"cmd":"scan"})")));
+}
+
+// Own checks end quietly and run again
+void TestReaderConnection::restartDuringReaderCheck()
+{
+    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":17,)"
+                             R"("cmds":["ping","subscribe"],"events":["progress"]})" "\n";
+    m_conn->attachDevice(m_device);
+    m_device->feed(ready);
+    QVERIFY(m_device->takeWritten().contains("subscribe"));
+    QVERIFY(m_conn->isBusy());
+    m_device->feed(ready);
+    QVERIFY(m_device->takeWritten().contains("subscribe"));
+    QVERIFY(!logContains(u"restarted"_s));
+    m_device->feed(R"({"status":"ok","id":2})" "\n");
+    QVERIFY(!m_conn->isBusy());
 }
 
 void TestReaderConnection::responseFinishesAction()
@@ -819,9 +880,26 @@ void TestReaderConnection::processTracker()
     QCOMPARE(p->step(), u"Sector 2"_s);
     p->setStep(outer, QString());
     QCOMPARE(p->step(), QString());
-    // Ends in any order
-    const int third = p->begin(u"Third"_s);
+    // Not shown: never in front of others
+    QVERIFY(p->isShown());
+    const int hidden = p->begin(u"Hidden"_s, false);
+    QCOMPARE(p->name(), u"Outer"_s);
+    QVERIFY(p->isShown());
     p->end(outer);
+    QVERIFY(p->isActive() && !p->isShown());
+    QCOMPARE(p->name(), u"Hidden"_s);
+    const int above = p->begin(u"Above"_s);
+    QVERIFY(p->isShown());
+    QCOMPARE(p->name(), u"Above"_s);
+    p->end(above);
+    QVERIFY(m_conn->isTaskRunning() && !m_conn->isBusy());
+    QCOMPARE(m_conn->runningTask(), u"Hidden"_s);
+    p->end(hidden);
+    QVERIFY(!m_conn->isTaskRunning() && !p->isShown());
+    // Ends in any order
+    const int second = p->begin(u"Second"_s);
+    const int third = p->begin(u"Third"_s);
+    p->end(second);
     QCOMPARE(p->name(), u"Third"_s);
     p->end(third);
     QVERIFY(!p->isActive());

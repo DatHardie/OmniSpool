@@ -1,6 +1,7 @@
 #include "spoolmanlink.h"
 
 #include <QPointer>
+#include <QSettings>
 #include <QUrl>
 
 using namespace Qt::StringLiterals;
@@ -39,6 +40,43 @@ SpoolmanLink::Result SpoolmanLink::fromClient(const SpoolmanClient::Result &r) c
     result.holder = r.holder;
     result.sent = true;
     return result;
+}
+
+QString SpoolmanLink::origin(const QString &server)
+{
+    const QUrl url = SpoolmanClient::serverUrl(server);
+    if (!url.isValid())
+        return {};
+    QUrl result;
+    result.setScheme(url.scheme());
+    result.setHost(url.host());
+    const int usual = url.scheme() == "https"_L1 ? 443 : 80;
+    result.setPort(url.port() == usual ? -1 : url.port());
+    return result.toString();
+}
+
+QString SpoolmanLink::passwordServer()
+{
+    // Earlier versions: the saved address
+    const QSettings settings;
+    return settings.contains(passwordServerKey()) ? settings.value(passwordServerKey()).toString()
+                                                  : origin(settings.value(urlKey()).toString());
+}
+
+bool SpoolmanLink::passwordFits(const QString &server)
+{
+    const QString wanted = origin(server);
+    return !wanted.isEmpty() && wanted == passwordServer();
+}
+
+QString SpoolmanLink::otherServerHint()
+{
+    const QString saved = passwordServer();
+    return saved.isEmpty()
+               ? tr("No password is saved for this Spoolman server; no login is sent.")
+               //: %1 = server address
+               : tr("The saved Spoolman password belongs to %1; no login is sent to this server.")
+                     .arg(saved);
 }
 
 void SpoolmanLink::say(Result *result, const QString &text)

@@ -31,7 +31,8 @@ the tag.
    **Unlink tag** removes the tags of the selected spool.
 
 OmniSpool warns before it sends the password over an unencrypted `http://`
-connection.
+connection. The password goes only to the server you entered it for: after you change the
+address to another server, enter it again.
 
 ## OpenSpool
 

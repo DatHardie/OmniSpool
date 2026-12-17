@@ -59,14 +59,14 @@ private:
     void onConnectionChanged(bool open);
     void onMessage(const QJsonObject &message);
     void updateControls();
-    bool isTaskRunning() const;
     void flashFirmware();
     // Nothing shipped: says so, true: choose a file
     bool askForOwnFile(const FirmwareUpdate::Request &request);
     FirmwareUpdate::Request flashRequest() const;
     void onReaderReady(const QJsonObject &message);
     void checkForUpdate(const QJsonObject &message);
-    void askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped);
+    // unsure: other boards report the same chip
+    void askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped, bool unsure);
     void updateFirmware(bool confirmed);
     void hideUpdate();
     QString pinSettingsKey(const QString &role) const;

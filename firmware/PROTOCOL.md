@@ -82,6 +82,8 @@ Readers send upper case.
 - The app sends one command at a time and waits for its reply or its
   timeout. Exceptions are reserved: `cancel` (planned) and readers that
   announce `queue` greater than 1 (planned).
+- `ready` during a command means that the reader restarted: the app ends the
+  command, no reply will follow.
 - Replies arriving after a timeout are recognized by their `id` and
   ignored. The app takes a reply without `id` only if it is `invalid_json`
   or `line_too_long` (the reader could not read the `id`).
