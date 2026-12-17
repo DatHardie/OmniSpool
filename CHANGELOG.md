@@ -1,0 +1,48 @@
+# Changelog
+
+## 0.0.1 (not released yet)
+
+Reader firmware 35, protocol 17, command line level 12. The program needs reader firmware 32 or
+newer and offers the update after connecting.
+
+**2026-12-16**
+- Clone tag: copy a MIFARE Classic, NTAG or NFC-V tag onto another one of the same kind
+- NFC-V tags (ISO 15693): read the memory and write single blocks, with the PN5180, CLRC663,
+  PN7150 and PN7160
+- The firmware of 33 boards is part of the repository; CMake downloads missing libraries, so a
+  clone builds without further setup. Tested on Windows 11
+- The app names missing firmware files instead of only opening a file dialog
+
+**2026-12-15**
+- Safer writing: a permanent lock starts only after all data is written and checked; stopped
+  writes and resets can be continued; a tag swapped during an action is not written
+- Passwords show all 12 characters that MIFARE Classic tags need
+- Flashing no longer touches other devices on the selected port or drives of other boards
+- Command line: final structure for the first release
+- Reader module ST25R3916
+
+**2026-12-14**
+- Reader modules PN532, CLRC663, PN5180, PN7150 and PN7160
+- Maker boards (SAMD21, SAMD51, nRF52840, Due, Black Pill) and toolhead boards (BTT, FYSETC, LDO,
+  Mellow, MKS)
+
+**2026-12-13**
+- RC522 also over I²C, M5Stack RFID2; the app sends reader, bus and pins to the board
+- Arduino Uno, Nano, Mega 2560, Leonardo, Nano Every, Uno R4
+
+**2026-12-12**
+- Command line `omnispool-cli`
+- Sector scan finds the keys of Bambu Lab clones; magic cards with a wrong type in block 0 can be
+  reset
+
+**2026-12-11**
+- ESP32 family and Raspberry Pi Pico
+- Firmware update offered in the sidebar, search for boards, current step in the status bar
+
+**2026-12-10**
+- Every tag is checked before it is written; tag analysis and reset
+- Flash the reader firmware from the app
+- Bambu Lab: check whether the AMS could overwrite a clone
+
+**2026-12-04**
+- First version: Spoolman, OpenSpool, Bambu Lab, diagnostics, password storage, German translation

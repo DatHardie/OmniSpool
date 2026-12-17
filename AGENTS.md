@@ -67,7 +67,7 @@ apply as well, not only ours:
 - Never weaken, skip or delete tests to get a green run.
 - Do not edit generated files by hand (`data/`); regenerate them with
   `tools/update_sources.py`.
-- Keep README, ROADMAP, PROTOCOL, translations and screenshots in sync with
+- Keep documentation, translations and screenshots in sync with
   the change (CONTRIBUTING.md §6).
 - Every mode that writes tags checks the tag through `WriteGate` and a
   `writecheck::<mode>()` function before it writes and refuses without a

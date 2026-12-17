@@ -1,0 +1,69 @@
+# Development
+
+Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
+[Building](building.md).
+
+## Where things are
+
+| Folder | Content |
+|---|---|
+| `src/core/` | Everything without windows: protocol, tag formats, write checks, flashing. Shared by app and command line |
+| `src/ui/`, `src/mainwindow.*` | The app: sidebar, one class per tab and dialog |
+| `src/cli/` | `omnispool-cli`, [interface](CLI.md) |
+| `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
+| `firmware/libraries/` | Protocol constants and reader chip drivers |
+| `firmware/images/` | Built firmware per board |
+| `data/`, `tools/` | Filament database and Bambu dumps, and the scripts that make them |
+| `tests/` | Test programs, models of reader chips and tags |
+| `translations/` | German translation |
+
+Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
+or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,
+with sources: [tag formats](research/tag-formats.md),
+[readers and controllers](research/readers-and-controllers.md).
+
+## Tests
+
+`ctest --test-dir build --output-on-failure` runs all test programs with simulated readers,
+tags and servers. They never touch your keychain, a real reader or a real server. Two run only
+when you ask for them:
+
+```bash
+OMNISPOOL_TEST_KEYCHAIN=1 build/tests/tst_keychain
+OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
+```
+
+- `tst_keychain` stores, reads and deletes a test entry in the system keychain.
+- `tst_hardware` **writes to the tag on the reader**. Use a blank MIFARE Classic 1K/4K or a
+  free NTAG215/216. It never locks a tag. NTAGs get their content back; MIFARE Classic tags stay
+  NDEF formatted.
+
+Environment variables, also honored by the programs:
+
+| Variable | Purpose |
+|---|---|
+| `OMNISPOOL_NO_KEYCHAIN=1` | do not use the system keychain |
+| `OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB` | other folders or file for the data |
+| `OMNISPOOL_ESPTOOL`, `OMNISPOOL_FIRMWARE_DIR`, `OMNISPOOL_UF2_DRIVES` | other esptool, firmware folder, boot loader drive |
+
+## After a change
+
+| Changed | Command |
+|---|---|
+| Texts in the app | `cmake --build build --target update_translations`, then translate `translations/OmniSpool_de.ts` |
+| User interface | `cmake --build build --target update_screenshots` |
+| `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and all Arduino cores) |
+
+## Filament data and Bambu dumps
+
+`data/` is generated from pinned commits of
+[SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT) and the
+[Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (GPL-3.0); never
+edit it by hand. Python 3.12 or newer, no extra packages:
+
+```bash
+python tools/update_sources.py               # from the pinned commits
+python tools/update_sources.py --bump        # move to the newest commits first
+python tools/update_sources.py --only bambu  # one source only
+python tests/tst_sources.py                  # test the parsers
+```

@@ -1,7 +1,7 @@
 /*
  * OmniSpool – Firmware für ESP8266 (LOLIN D1 mini / WEMOS) + RFID-RC522
  * ESP32 family, RP2040, RP2350 and Arduino boards too;
- * pins in ../../README.md. 5 V boards: level shifter for the RC522.
+ * pins in ../../docs/hardware. 5 V boards: level shifter for the RC522.
  *
  * Arbeitet als serielle Brücke (115200 Baud, JSON-Zeilen) für die Qt-App.
  * Protokoll-Konstanten kommen aus der geteilten Bibliothek OmniSpoolProtocol

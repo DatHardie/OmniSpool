@@ -13,6 +13,12 @@ Gen1a = magic MFC card unlocked with the 7-bit command 0x40 and 0x43
 without CRC; NCI = NFC Controller Interface; CDC = USB serial (ACM);
 DTR/RTS = serial control lines.
 
+**What became of it (2026-12-17):** the firmware has its own drivers instead of the libraries
+compared below, for the MFRC522, PN532, CLRC663, PN5180, PN7150, PN7160 and ST25R3916
+([drivers](../../firmware/README.md#reader-drivers)). From the candidates, the Arduino, SAMD21, SAMD51,
+nRF52840, SAM3X8E, STM32F401 and STM32F411 boards and toolhead boards with an STM32G0B1, STM32G431,
+STM32H723 or RP2040 were added ([hardware](../hardware/README.md)).
+
 ## Contents
 
 - [Reader chips and modules](#reader-chips-and-modules)
@@ -533,7 +539,7 @@ Board limits that matter for readers:
 
 | Chip | Library | Architectures | Notes |
 |---|---|---|---|
-| MFRC522 | miguelbalboa/rfid 1.4.12 | avr, megaavr, STM32F1, teensy, esp8266, esp32, samd, atmelsam, rp2040 | used by the OmniSpool firmware; SPI only |
+| MFRC522 | miguelbalboa/rfid 1.4.12 | avr, megaavr, STM32F1, teensy, esp8266, esp32, samd, atmelsam, rp2040 | used by the OmniSpool firmware up to version 22; SPI only |
 | MFRC522 | OSSLibraries/Arduino_MFRC522v2 2.0.6 | avr, megaavr, STM32F1, teensy, esp8266, esp32, samd | SPI and I²C; clashes with miguelbalboa on the include path (issue #45) |
 | PN532 | adafruit/Adafruit-PN532 1.3.4, Seeed-Studio/PN532 v1.1.0 | `*` | Adafruit builds on all 30 test boards (nRF52840 up to the `.hex`); open reports for I²C on the Pico (#113, #142) and SPI on the ESP32 (#117). Seeed fails on STM32, Uno R4, the SAMD boards except the XIAO, and the MG24. |
 | PN5180 | tueddy/PN5180-Library 2.3.7 | `*` | Calls the four-argument `SPIClass::begin()` (`PN5180.cpp:87`), which only arduino-esp32 has; builds only for ESP32 ([build tests](#build-tests-2026-12-12)). Has `mifareAuthenticate()` (`PN5180.cpp:519`). |
@@ -708,8 +714,7 @@ Conclusions drawn from the tables above, not tested:
   protocol, not as firmware targets.
 - The app should assert DTR and avoid the RTS=1/DTR=0 state when it opens
   a port, and wait about 1 s after opening an Uno.
-- An ATmega328P build stays small: ArduinoJson 6, short lines, no Bambu
-  functions (as planned in [ROADMAP.md](../../ROADMAP.md)).
+- An ATmega328P build stays small: short lines, no Bambu functions.
 
 See [tag-formats.md](tag-formats.md#what-a-reader-must-be-able-to-do) for
 the reader operations each tag format needs.

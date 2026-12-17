@@ -1,0 +1,41 @@
+# Test status
+
+What we have tried on real hardware. Everything not listed here is covered by automated tests
+with simulated readers, tags and servers only, and counts as **not tested**. Reports with other
+boards, readers and tags are welcome.
+
+Our reader: NodeMCU Lolin V3 (ESP8266, CH340) with an RC522, on Linux. Dates are the last test. The
+latest rounds ran through the command line, which shares its functions with the app.
+
+## Functions
+
+| Function | Works with | Last test | Not tested |
+|---|---|---|---|
+| Connect, flash the firmware | NodeMCU, Linux | firmware 35, 2026-12-16 | flashing on Windows and macOS, flashing other boards |
+| Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID | firmware 35, 2026-12-16 | NTAG, 4K, Mini, other magic cards |
+| OpenSpool: write, read, password | MIFARE Classic 1K, Gen 2/CUID | firmware 35, 2026-12-16 | NTAG, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
+| Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | the current version, which locks in another order |
+| Spoolman: link, move, unlink, find | Spoolman 0.27.1 | 2026-12-12 | reverse proxy, HTTPS, login |
+| Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
+| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 35, 2026-12-16 | Gen 4, UFUID, FUID |
+| Reset tag | Gen 2/CUID, also after an interrupted write | firmware 35, 2026-12-16 | NTAG, Gen 1a, Gen 4, UFUID |
+| Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
+| NFC-V tags | – | – | all |
+| Command line | the functions above | firmware 35, 2026-12-16 | |
+
+## Boards and readers
+
+| Board | What worked |
+|---|---|
+| Raspberry Pi Pico with RC522 | read, write and reset of two Gen 2/CUID tags (firmware 35, 2026-12-17) |
+| ESP32 (two boards), ESP32-C3 | firmware starts and answers, no reader attached (firmware 24, 2026-12-14) |
+
+No other board has been tried. No reader except the RC522 over SPI has been tried.
+
+## Computers
+
+| System | What worked |
+|---|---|
+| Linux x86_64 | everything above |
+| Windows 11 | build, all automated tests, passwords in the Credential Manager, connecting to a Pico (2026-12-16); reading an original Bambu tag with an earlier version |
+| macOS, ARM | not tested |

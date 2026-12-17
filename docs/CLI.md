@@ -4,8 +4,8 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 12. What was tested how:
-[ROADMAP](../ROADMAP.md).
+This document describes interface level 12. What is tested on hardware:
+[Test status](test-status.md).
 
 ## Contents
 
@@ -288,4 +288,4 @@ that none changes unnoticed.
 
 As in the app: settings, own scans, the dump collection and filament database
 next to the program, the language setting and the environment variables
-listed under [Tests](../README.md#tests).
+listed under [Tests](development.md#tests).

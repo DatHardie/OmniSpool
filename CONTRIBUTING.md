@@ -90,7 +90,7 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 - Never weaken, skip or delete a test to make a change pass.
 - Tests never touch the real system keychain or a real reader. Hardware
   tests (`OMNISPOOL_TEST_PORT`) and keychain tests (`OMNISPOOL_TEST_KEYCHAIN`)
-  run only on purpose; see the [README](README.md#tests).
+  run only on purpose; see [Development](docs/development.md#tests).
 
 ## 6. User interface and documentation
 
@@ -100,8 +100,20 @@ After a change that users can see:
   then translate the new entries in `translations/OmniSpool_de.ts`;
 - update the screenshots: `cmake --build build --target update_screenshots`
   and commit the changed `docs/screenshots/*.png`;
-- update [README.md](README.md), [ROADMAP.md](ROADMAP.md) and, for protocol
-  changes, [firmware/PROTOCOL.md](firmware/PROTOCOL.md).
+- update the documentation, each fact in one place only:
+
+  | What changed | Where |
+  |---|---|
+  | What OmniSpool can do, a new source or project we use | [README.md](README.md), under 1000 words |
+  | How a tab or tool works | [docs/user-guide.md](docs/user-guide.md) |
+  | Tags, boards, reader modules, wiring | [docs/supported-tags.md](docs/supported-tags.md), [docs/hardware/](docs/hardware/README.md) |
+  | A test on real hardware | [docs/test-status.md](docs/test-status.md) |
+  | Build options, folders, tests | [docs/building.md](docs/building.md), [docs/development.md](docs/development.md) |
+  | Command line, protocol | [docs/CLI.md](docs/CLI.md), [firmware/PROTOCOL.md](firmware/PROTOCOL.md) |
+  | Anything users notice | one line in [CHANGELOG.md](CHANGELOG.md); finished items leave [ROADMAP.md](ROADMAP.md) |
+
+  User pages say what to do and what to watch out for, not how it works inside: no test logs, no
+  history, no data sheet references.
 
 Required for every mode that writes tags, now and in the future:
 
