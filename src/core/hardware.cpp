@@ -437,7 +437,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return {};
     const ArduinoPins *a = findArduino(mcuId);
     // 8-bit AVR firmware: MFRC522 on SPI only
-    if (!mfrc522 && a && a->sda < 0)
+    if (!mfrc522 && hasFixedPins(mcuId))
         return {};
     const MakerBoard *maker = findMaker(mcuId);
     // I2C-only toolhead boards: no SPI
@@ -539,6 +539,12 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         roles += extra;
     }
     return roles;
+}
+
+bool hasFixedPins(const QString &mcuId)
+{
+    const ArduinoPins *a = findArduino(mcuId);
+    return a && a->sda < 0;
 }
 
 QString pinLabel(const QString &mcuId, int gpio)

@@ -587,9 +587,12 @@ void ReaderPanel::updatePinNote()
     }
     if (i2c && !roles.isEmpty())
         lines << tr("The reader gets these settings when the app connects.");
+    else if (hw::hasFixedPins(mcu))
+        //: %1 = pins, e.g. "RST = D9 (9)"
+        lines << tr("This board always uses %1; other pins chosen here have no effect.")
+                     .arg(defaults.join(u", "_s));
     else if (!defaults.isEmpty())
-        lines << tr("The reader gets these pins when the app connects; 8-bit AVR boards "
-                    "always use %1.").arg(defaults.join(u", "_s));
+        lines << tr("The reader gets these pins when the app connects.");
     // Toolhead boards: connector, supply, power
     const hw::BoardInfo board = hw::boardInfo(mcu);
     if (i2c && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()

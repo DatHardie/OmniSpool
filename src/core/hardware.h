@@ -65,6 +65,8 @@ QList<BoardPin> boardPins(const QString &mcuId);
 // bus 0: the reader's first bus
 QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus = 0);
 QString pinLabel(const QString &mcuId, int gpio);
+// 8-bit AVR: no cfgset, always default pins
+bool hasFixedPins(const QString &mcuId);
 // cfgset value; pins by role; empty if none
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);

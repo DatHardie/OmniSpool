@@ -108,9 +108,6 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_preview->setFixedHeight(m_preview->fontMetrics().lineSpacing() * 4
                               + 2 * m_preview->frameWidth()
                               + int(2 * m_preview->document()->documentMargin()));
-    m_size = new QLabel(dataBox);
-    m_size->setObjectName(u"payloadSize"_s);
-    m_size->setWordWrap(true);
     form->addRow(tr("Brand:"), m_brand);
     form->addRow(tr("Filament type:"), m_type);
     form->addRow(tr("Material (SpoolmanDB):"), m_material);
@@ -121,7 +118,6 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     form->addRow(tr("Diameter in mm (optional):"), m_diameter);
     form->addRow(tr("Note (optional):"), m_note);
     form->addRow(tr("Data for the tag:"), m_preview);
-    form->addRow(QString(), m_size);
     columns->addWidget(dataBox, 3);
 
     auto *side = new QVBoxLayout;
@@ -137,6 +133,11 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     actions->addWidget(m_read);
     actions->addStretch(1);
     side->addLayout(actions);
+    // Here is room for several lines
+    m_size = new QLabel(this);
+    m_size->setObjectName(u"payloadSize"_s);
+    m_size->setWordWrap(true);
+    side->addWidget(m_size);
     side->addStretch(1);
     columns->addLayout(side, 2);
     root->addLayout(columns);

@@ -86,6 +86,10 @@ private slots:
     void mcuFollowsReader();
     void mcuSearch();
     void defaultPinsAndBootPinNotes();
+    void avrPinNote_data();
+    void avrPinNote();
+    void openSpoolFormFits_data();
+    void openSpoolFormFits();
     void esp32PinsAndConnections();
     void picoPinsAndConnections();
     void duplicatePinWarningAndPersistence();
@@ -1239,9 +1243,98 @@ void TestMainWindow::defaultPinsAndBootPinNotes()
     const QString note = panel->pinNote();
     QVERIFY(note.contains(u"D8 (GPIO15) is a boot pin and must be LOW at power-up."_s));
     QVERIFY(note.contains(u"D3 (GPIO0) is a boot pin and must be HIGH at power-up."_s));
-    QVERIFY(note.contains(u"SDA / SS = D8 (GPIO15), RST = D3 (GPIO0)"_s));
+    QVERIFY(note.contains(u"The reader gets these pins when the app connects."_s));
+    QVERIFY(!note.contains(u"always uses"_s));
     // Fest verdrahtete SPI-Pins stehen nicht zur Wahl
     QCOMPARE(child<QComboBox>(u"pin_RST"_s)->findData(14), -1);
+}
+
+void TestMainWindow::avrPinNote_data()
+{
+    QTest::addColumn<QString>("mcu");
+    QTest::addColumn<QString>("pins"); // empty: pins can be chosen
+    QTest::newRow("Uno, Nano") << u"avr"_s << u"SDA / SS = D10 (10), RST = D9 (9)"_s;
+    QTest::newRow("Mega") << u"atmega2560"_s << u"SDA / SS = D53 (53), RST = D5 (5)"_s;
+    QTest::newRow("Leonardo") << u"atmega32u4"_s << u"SDA / SS = D10 (10), RST = D9 (9)"_s;
+    QTest::newRow("Nano Every") << u"atmega4809"_s << u"SDA / SS = D10 (10), RST = D9 (9)"_s;
+    for (const char *id : {"esp8266_d1mini", "esp32", "rp2040", "ra4m1", "samd21_xiao", "sam3x8e",
+                           "stm32g0b1_btt_ebb42_v1"})
+        QTest::newRow(id) << QString::fromLatin1(id) << QString();
+}
+
+void TestMainWindow::avrPinNote()
+{
+    QFETCH(QString, mcu);
+    QFETCH(QString, pins);
+    auto *combo = child<QComboBox>(u"mcuCombo"_s);
+    QVERIFY(combo->findData(mcu) >= 0);
+    combo->setCurrentIndex(combo->findData(mcu));
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    const QString note = panel->pinNote();
+    QVERIFY2(!note.contains(u"AVR"_s), qPrintable(note));
+    QCOMPARE(note.contains(u"This board always uses "_s), !pins.isEmpty());
+    QCOMPARE(note.contains(u"The reader gets these pins"_s), pins.isEmpty());
+    QVERIFY2(note.contains(pins), qPrintable(note));
+    // Choosing another pin changes nothing
+    auto *rst = child<QComboBox>(u"pin_RST"_s);
+    rst->setCurrentIndex(rst->findData(panel->pinGpio(u"RST"_s)) == 0 ? 1 : 0);
+    QVERIFY2(panel->pinNote().contains(pins), qPrintable(panel->pinNote()));
+}
+
+void TestMainWindow::openSpoolFormFits_data()
+{
+    QTest::addColumn<bool>("german");
+    QTest::addColumn<int>("height"); // 0: as opened
+    QTest::addColumn<QString>("form");
+    for (const bool de : {false, true}) {
+        for (const int height : {0, 1, 1000}) {
+            for (const char *form : {"empty", "valid", "all errors"}) {
+                QTest::addRow("%s, %d, %s", de ? "de" : "en", height, form)
+                    << de << height << QString::fromLatin1(form);
+            }
+        }
+    }
+}
+
+// Size or errors: shown in full, no overlap
+void TestMainWindow::openSpoolFormFits()
+{
+    QFETCH(bool, german);
+    QFETCH(int, height);
+    QFETCH(QString, form);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+    }
+    MainWindow window;
+    window.findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(1);
+    window.show();
+    const auto combo = [&window](const QString &name) { return window.findChild<QComboBox *>(name); };
+    if (form == u"valid"_s) {
+        combo(u"brandCombo"_s)->setEditText(u"Acme"_s);
+        typeIn(combo(u"typeCombo"_s), u"PLA"_s);
+        window.findChild<QLineEdit *>(u"colorHex"_s)->setText(u"112233"_s);
+    } else if (form == u"all errors"_s) {
+        combo(u"weightCombo"_s)->setEditText(u"-1"_s);
+        combo(u"diameterCombo"_s)->setEditText(u"x"_s);
+    }
+    if (height > 0)
+        window.resize(window.width(), height);
+    QCoreApplication::processEvents();
+    auto *text = window.findChild<QLabel *>(u"payloadSize"_s);
+    QVERIFY(text->isVisible() && !text->text().isEmpty());
+    const auto area = [&window](const QWidget *w) { return QRect(w->mapTo(&window, QPoint()), w->size()); };
+    const QString at = u"window %1, text from %2, %3 of %4 high"_s
+                           .arg(window.height()).arg(area(text).top()).arg(text->height())
+                           .arg(text->heightForWidth(text->width()));
+    QVERIFY2(text->height() >= text->heightForWidth(text->width()), qPrintable(at));
+    for (const QString &name : {u"payloadPreview"_s, u"noteEdit"_s, u"protectionBox"_s, u"openSpoolWrite"_s,
+                                u"openSpoolRead"_s, u"filamentDbInfo"_s, u"filamentDbRefresh"_s, u"log"_s}) {
+        auto *other = window.findChild<QWidget *>(name);
+        QVERIFY2(other && other->isVisible(), qPrintable(name));
+        QVERIFY2(!area(other).intersects(area(text)), qPrintable(name + u": "_s + at));
+    }
 }
 
 void TestMainWindow::esp32PinsAndConnections()
@@ -1256,7 +1349,7 @@ void TestMainWindow::esp32PinsAndConnections()
     auto *rst = child<QComboBox>(u"pin_RST"_s);
     QCOMPARE(rst->currentText(), u"GPIO4"_s);
     QVERIFY(!panel->pinNote().contains(u"boot pin"_s));
-    QVERIFY(panel->pinNote().contains(u"SDA / SS = GPIO10, RST = GPIO4"_s));
+    QVERIFY(panel->pinNote().contains(u"The reader gets these pins when the app connects."_s));
     // SPI, USB, flash and UART0 pins are not offered
     for (int gpio : {12, 19, 20, 26, 33, 43})
         QVERIFY2(rst->findData(gpio) < 0, qPrintable(QString::number(gpio)));

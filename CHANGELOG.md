@@ -5,6 +5,10 @@
 Reader firmware 35, protocol 17, command line level 12. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
+**2026-12-17**
+- OpenSpool tab: texts no longer overlap, the window fits lower screens
+- Sidebar: the note about fixed pins appears only for 8-bit AVR boards
+
 **2026-12-16**
 - Clone tag: copy a MIFARE Classic, NTAG or NFC-V tag onto another one of the same kind
 - NFC-V tags (ISO 15693): read the memory and write single blocks, with the PN5180, CLRC663,
