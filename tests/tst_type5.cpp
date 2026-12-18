@@ -290,8 +290,8 @@ private slots:
         QCOMPARE(r.identity.dsfid.toHex(), "a5"_ba);
         QCOMPARE(int(r.type5.blocks.size()), blocks);
         QCOMPARE(r.type5.blockSize, 4);
-        if (setup == 3) // one try with READ MULTIPLE
-            QCOMPARE(m_i15, 2 + 1 + 80);
+        if (setup == 3) // READ MULTIPLE once, plus GET NXP SYSTEM INFORMATION
+            QCOMPARE(m_i15, 2 + 1 + 80 + 1);
         for (int i = 0; i < blocks; i++) {
             QCOMPARE(r.type5.blocks.at(i).data, QByteArray(reinterpret_cast<const char *>(before[size_t(i)].data()), 4));
             QCOMPARE(r.type5.blocks.at(i).locked, lockKnown ? int(tag->locked.count(i)) : -1);
@@ -315,10 +315,11 @@ private slots:
         QTest::addColumn<int>("commands"); // ST sends the blocks before
         for (bool st : {false, true}) {
             const char *chip = st ? "ST" : "SLIX2";
-            QTest::addRow("%s, first", chip) << st << QList<int>{0} << 38;
-            QTest::addRow("%s, first page", chip) << st << QList<int>{0, 1, 2, 3} << 41;
-            QTest::addRow("%s, in the middle", chip) << st << QList<int>{40, 41, 42, 43} << (st ? 38 : 37);
-            QTest::addRow("%s, last", chip) << st << QList<int>{78, 79} << (st ? 8 : 21);
+            // SLIX2: one more for GET NXP SYSTEM INFORMATION
+            QTest::addRow("%s, first", chip) << st << QList<int>{0} << (st ? 38 : 39);
+            QTest::addRow("%s, first page", chip) << st << QList<int>{0, 1, 2, 3} << (st ? 41 : 42);
+            QTest::addRow("%s, in the middle", chip) << st << QList<int>{40, 41, 42, 43} << 38;
+            QTest::addRow("%s, last", chip) << st << QList<int>{78, 79} << (st ? 8 : 22);
         }
     }
     void protectedBlocks()

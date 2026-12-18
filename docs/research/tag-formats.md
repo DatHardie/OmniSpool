@@ -159,6 +159,40 @@ ICODE SLIX2 password handling (NXP SL2S2602 Rev 4.2):
   first byte (`nfc_data_format.md:122-130`). ISO 15693 transmits the UID
   LSB first, so the reader protocol must define the byte order.
 
+Checked for the implementation (2026-12-18; `main` still at 979482192cd3,
+no releases):
+
+- Only `material_class` is required (`data/main_fields.yaml:63-69`); 18
+  fields are "recommended". Ranges exist only for `filament_diameter` and
+  `min_nozzle_diameter`. Unknown keys must be kept on updates
+  (`nfc_data_format.md` §3.1); an update writes only the changed region and
+  never changes meta or the region layout (`nfc_technical_details.md` §3.2).
+- The reference lays out an ICODE SLIX2 with 312 bytes and a 32-byte aux
+  region (`tests/run_tests.py`); `tests/encode_decode/` has five vectors
+  with the expected bytes. Its JSON form is `utils/schema/opt_json.schema.json`.
+- `utils/opt_check.py:71-78` flags a lower value above an upper one
+  (temperatures, weights, lengths, spool diameters) as an error; the writer
+  `rec_update.py` writes such data all the same.
+- The reference pins its Python packages in `requirements.txt` (cbor2 ~=5.7.1,
+  numpy ~=2.2.3, ndeflib ~=0.3.3, last release of ndeflib 2019-05-27).
+- SL2S2602 Rev 4.2: factory passwords 00000000 (read, write, EAS/AFI) and
+  0F0F0F0F (privacy, destroy) (§9.2.3). PROTECT PAGE needs both the read and
+  the write password (§9.5.3.6); with WL set and RL clear the lower page is
+  write-protected by the write password only (Table 30). GET NXP SYSTEM
+  INFORMATION (ABh) reports pointer, conditions, lock bits and features
+  (§9.5.3.18, Table 71). PASSWORD PROTECT EAS/AFI (A6h) is permanent and uses
+  the option bit to choose AFI (§9.5.3.16). The NXP write commands have the
+  timing of WRITE SINGLE BLOCK ("write alike").
+- `nfc_technical_details.md` §4.2.3 asks to mark the protection in byte 1 of
+  the capability container. The bits are defined by the NFC Forum Type 5
+  Tag specification, which is not freely available; ST DS13519 Rev 9 does
+  not list them. OmniSpool leaves byte 1 at 40h.
+- Cross-check 2026-12-18: images of OmniSpool for ICODE SLIX2 (312 bytes),
+  ST25DV04KC (512), ST25DV16KC (592, long NDEF record) and ICODE SLIX (112)
+  decode alike with `rec_info.py --validate --opt-check` and are
+  byte-identical to `nfc_initialize.py` + `rec_update.py` with the same data
+  (packages as pinned in `requirements.txt`, Python 3.13).
+
 ### OpenTag3D
 
 - **Tag:** ISO 14443-A T2, NTAG215/216 (≥ 504 bytes); version 2.000 dropped
@@ -451,7 +485,9 @@ parameters (see THIRD_PARTY_NOTICES.md).
 - OpenPrintTag (MIT): https://github.com/prusa3d/OpenPrintTag @979482192cd3:
   `docs_src/nfc_technical_details.md` lines 9, 23, 101–113;
   `docs_src/nfc_data_format.md` lines 51–93, 122–130;
-  `data/config_nfcv.yaml`; `data/write_protection_enum.yaml`.
+  `data/config_nfcv.yaml`; `data/write_protection_enum.yaml`;
+  `data/main_fields.yaml`; `utils/*.py`; `tests/`; `requirements.txt`.
+- ST DS13519 Rev 9 (ST25DV04KC/16KC/64KC), st.com, loaded 2026-12-18.
 - NXP SL2S2602 Rev 4.2 (ICODE SLIX2):
   https://www.nxp.com/docs/en/data-sheet/SL2S2602.pdf
 - TigerTag @aa060ec2cf35: https://github.com/TigerTag-Project/TigerTag-RFID-Guide

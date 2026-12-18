@@ -36,6 +36,15 @@ void readExtras(const QJsonObject &c, ColorEntry *entry)
         entry->weights << w.toInt();
     for (const QJsonValue &d : c.value(u"diameters").toArray())
         entry->diameters << d.toDouble();
+    entry->density = c.value(u"density").toDouble();
+    const QJsonArray bed = c.value(u"bed_temp").toArray();
+    if (bed.size() == 2) {
+        entry->minBed = bed.at(0).toInt();
+        entry->maxBed = bed.at(1).toInt();
+    }
+    const QJsonObject spools = c.value(u"spool_weights").toObject();
+    for (auto it = spools.begin(); it != spools.end(); ++it)
+        entry->spoolWeights.insert(it.key().toInt(), it.value().toDouble());
 }
 
 QJsonObject writeEntry(const ColorEntry &c)
@@ -53,6 +62,15 @@ QJsonObject writeEntry(const ColorEntry &c)
         diameters.append(d);
     if (!diameters.isEmpty())
         o.insert(u"diameters"_s, diameters);
+    if (c.density > 0)
+        o.insert(u"density"_s, c.density);
+    if (c.minBed > 0)
+        o.insert(u"bed_temp"_s, QJsonArray{c.minBed, c.maxBed});
+    QJsonObject spools;
+    for (auto it = c.spoolWeights.begin(); it != c.spoolWeights.end(); ++it)
+        spools.insert(QString::number(it.key()), it.value());
+    if (!spools.isEmpty())
+        o.insert(u"spool_weights"_s, spools);
     return o;
 }
 
@@ -220,6 +238,9 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
     QHash<QString, QSet<QString>> materialsByMaker;
     QHash<QString, QHash<QString, ColorEntry>> colorsByMaker; // Schluessel name|material|hex
     QSet<QString> tempConflicts;
+    QSet<QString> bedConflicts;
+    QSet<QString> densityConflicts;
+    QSet<QString> spoolConflicts; // key and weight
     for (const QJsonValue &v : doc.array()) {
         const QJsonObject e = v.toObject();
         QString maker = e.value(u"manufacturer").toString().trimmed();
@@ -265,6 +286,43 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         }
         addSorted(&entry.weights, qRound(e.value(u"weight").toDouble()));
         addSorted(&entry.diameters, e.value(u"diameter").toDouble());
+        // compile_filaments.py: density, bed_temp, spool_weight
+        const QJsonArray bedRange = e.value(u"bed_temp_range").toArray();
+        int bedLo = e.value(u"bed_temp").toInt();
+        int bedHi = bedLo;
+        if (bedRange.size() == 2 && bedRange.at(0).toInt() > 0 && bedRange.at(1).toInt() > 0) {
+            bedLo = qMin(bedRange.at(0).toInt(), bedRange.at(1).toInt());
+            bedHi = qMax(bedRange.at(0).toInt(), bedRange.at(1).toInt());
+        }
+        if (bedLo > 0 && !bedConflicts.contains(key)) {
+            if (entry.minBed > 0 && (entry.minBed != bedLo || entry.maxBed != bedHi)) {
+                entry.minBed = entry.maxBed = 0;
+                bedConflicts.insert(key);
+            } else {
+                entry.minBed = bedLo;
+                entry.maxBed = bedHi;
+            }
+        }
+        const double density = e.value(u"density").toDouble();
+        if (density > 0 && !densityConflicts.contains(key)) {
+            if (entry.density > 0 && entry.density != density) {
+                entry.density = 0;
+                densityConflicts.insert(key);
+            } else {
+                entry.density = density;
+            }
+        }
+        const int weight = qRound(e.value(u"weight").toDouble());
+        const QString spoolKey = key + u'|' + QString::number(weight);
+        if (weight > 0 && e.value(u"spool_weight").isDouble() && !spoolConflicts.contains(spoolKey)) {
+            const double spool = e.value(u"spool_weight").toDouble();
+            if (entry.spoolWeights.contains(weight) && entry.spoolWeights.value(weight) != spool) {
+                entry.spoolWeights.remove(weight);
+                spoolConflicts.insert(spoolKey);
+            } else {
+                entry.spoolWeights.insert(weight, spool);
+            }
+        }
     }
 
     QList<Manufacturer> result;

@@ -16,5 +16,17 @@
     "license": "GPL-3.0",
     "parser": "bambu",
     "output": "data/bambu_dumps"
+  },
+  "openprinttag": {
+    "repo": "prusa3d/OpenPrintTag",
+    "ref": "main",
+    "commit": "979482192cd38f98066d4e64377c224d47810b14",
+    "date": "2026-11-23",
+    "license": "MIT",
+    "parser": "openprinttag",
+    "output": "data/openprinttag.json",
+    "extensions": [
+      ".yaml"
+    ]
   }
 }

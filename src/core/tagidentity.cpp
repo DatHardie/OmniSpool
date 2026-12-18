@@ -297,10 +297,15 @@ QList<ModeFit> modes(const Identity &identity)
     }
     out.append(openSpool);
 
-    out.append({Mode::OpenPrintTag, false,
-                identity.isNfcV()
-                    ? QCoreApplication::translate("tagid", "the tag fits; reading and writing this format is planned (ROADMAP)")
-                    : QCoreApplication::translate("tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2")});
+    if (!identity.isNfcV())
+        out.append({Mode::OpenPrintTag, false,
+                    QCoreApplication::translate("tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2")});
+    else if (type5::isSlix2(identity.uid))
+        out.append({Mode::OpenPrintTag, true,
+                    QCoreApplication::translate("tagid", "NDEF on ICODE SLIX2, with password protection or lock if wanted")});
+    else
+        out.append({Mode::OpenPrintTag, true,
+                    QCoreApplication::translate("tagid", "NDEF on NFC-V; protection only on ICODE SLIX2")});
 
     if (identity.classicBlocks() == 64)
         out.append({Mode::BambuRead, true, QCoreApplication::translate("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")});

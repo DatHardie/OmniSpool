@@ -3,6 +3,7 @@
 #include "core/exportcrypto.h"
 #include "core/mfc.h"
 #include "core/ndef.h"
+#include "core/openprinttag.h"
 #include "core/openspool.h"
 #include "core/protocol.h"
 #include "core/secretbackend.h"
@@ -22,6 +23,7 @@
 #include <QTest>
 #include <QTextStream>
 #include <QTimer>
+#include <QUuid>
 
 #include <functional>
 
@@ -225,6 +227,9 @@ private slots:
     void type5WriteRefused();
     void type5OtherCommands_data();
     void type5OtherCommands();
+    void openPrintTag();
+    void openPrintTagInput_data();
+    void openPrintTagInput();
     void openSpoolReadClassic();
     void openSpoolReadNtag();
     void openSpoolReadErrors();
@@ -497,6 +502,9 @@ void TestCli::capabilities()
                            u"max-temp"_s, u"color-name"_s, u"material"_s, u"weight"_s,
                            u"diameter"_s, u"note"_s, u"protect"_s} + password},
         {u"openspool unprotect"_s, tag + password},
+        {u"openprinttag read"_s, tag},
+        {u"openprinttag write"_s, tag + QStringList{u"data"_s, u"clear"_s, u"protect"_s} + password},
+        {u"openprinttag unprotect"_s, tag + password},
         {u"bambu read"_s, tag + QStringList{u"no-save"_s}},
         {u"bambu clone"_s, tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}},
         {u"bambu keys"_s, {u"uid"_s}},
@@ -526,7 +534,8 @@ void TestCli::capabilities()
              (QStringList{u"lock-permanent"_s, u"magic-cuid"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset"_s, u"reset-unrecoverable"_s, u"plain-http"_s,
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
-                          u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s}));
+                          u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
+                          u"openprinttag-overwrite"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s}));
@@ -544,7 +553,7 @@ void TestCli::unusedOptions()
     const QJsonObject used = res.value(u"command_options"_s).toObject();
     const QStringList general{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
     const QStringList flags{u"no-save"_s, u"password-stdin"_s, u"spoolman-password-stdin"_s,
-                            u"archived"_s, u"generate"_s, u"passphrase-stdin"_s};
+                            u"archived"_s, u"generate"_s, u"passphrase-stdin"_s, u"clear"_s};
     int refused = 0;
     for (auto it = used.begin(); it != used.end(); ++it) {
         for (const QJsonValue &v : res.value(u"options"_s).toArray()) {
@@ -1349,7 +1358,7 @@ void TestCli::type5TagInfo()
     for (const QJsonValue &m : res.value(u"modes"_s).toArray())
         possible.insert(m[u"mode"_s].toString(), m[u"possible"_s].toBool());
     QCOMPARE(possible, (QHash<QString, bool>{{u"spoolman_link"_s, true}, {u"openspool_write"_s, false},
-                                             {u"openprinttag_write"_s, false}, {u"bambu_read"_s, false},
+                                             {u"openprinttag_write"_s, true}, {u"bambu_read"_s, false},
                                              {u"bambu_clone"_s, false}}));
     r = run({u"tag"_s, u"info"_s});
     QVERIFY(r.out.startsWith(u"ICODE SLIX2, UID E0040108662F6FBC, DSFID A5, AFI 00, 80 blocks of 4 bytes\n"_s));
@@ -1377,8 +1386,10 @@ void TestCli::type5Details()
     Run r = run({u"--json"_s, u"type5"_s, u"details"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     const QJsonObject res = r.json.value(u"result"_s).toObject();
-    const QStringList keys{u"block_size"_s, u"blocks"_s, u"locked"_s, u"ndef"_s};
+    const QStringList keys{u"block_size"_s, u"blocks"_s, u"locked"_s, u"ndef"_s, u"page_protection"_s};
     verifyKeys(res, keys + QStringList{u"tag"_s});
+    QCOMPARE(res.value(u"page_protection"_s).toObject(),
+             (QJsonObject{{u"pointer"_s, 0}, {u"conditions"_s, u"00"_s}, {u"locked"_s, false}}));
     verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
     QCOMPARE(res.value(u"block_size"_s).toInt(), 4);
     QCOMPARE(res.value(u"locked"_s).toArray(), QJsonArray{1});
@@ -1419,9 +1430,16 @@ void TestCli::type5Details()
 void TestCli::type5DetailsErrors()
 {
     // RC522: no ISO 15693
+    QFile optData(m_dir.filePath(u"opt.json"_s));
+    QVERIFY(optData.open(QIODevice::WriteOnly));
+    optData.write(R"({"data":{"main":{"material_class":"FFF"}}})");
+    optData.close();
     for (const QStringList &args : {QStringList{u"type5"_s, u"details"_s},
                                     QStringList{u"type5"_s, u"write"_s, u"--block"_s, u"5"_s, u"--hex"_s,
-                                                u"CAFE0001"_s}}) {
+                                                u"CAFE0001"_s},
+                                    QStringList{u"openprinttag"_s, u"read"_s},
+                                    QStringList{u"openprinttag"_s, u"write"_s, u"--data"_s, optData.fileName()},
+                                    QStringList{u"openprinttag"_s, u"unprotect"_s}}) {
         const Run r = run(QStringList{u"--json"_s} + args);
         verifyError(r, cli::ReaderProblem, u"not_supported"_s);
         QVERIFY(r.json.value(u"message"_s).toString().contains(u"MFRC522"_s));
@@ -1478,7 +1496,9 @@ void TestCli::type5Write()
     for (const QJsonObject &cmd : std::as_const(m_reader->sent)) {
         if (cmd.value(u"cmd"_s).toString() == u"i15xfer"_s) {
             const QString code = cmd.value(u"data"_s).toString().left(2);
-            QVERIFY2(QStringList({u"20"_s, u"21"_s, u"23"_s, u"2B"_s}).contains(code), qPrintable(code));
+            // AB: GET NXP SYSTEM INFORMATION, reads only
+            QVERIFY2(QStringList({u"20"_s, u"21"_s, u"23"_s, u"2B"_s, u"AB"_s}).contains(code),
+                     qPrintable(code));
         }
     }
     // Taken away while writing
@@ -1537,6 +1557,204 @@ void TestCli::type5WriteRefused()
                      u"--confirm"_s, u"block-write"_s}),
                 cli::Refused, u"refused"_s);
     QCOMPARE(tag->writes + tag->others, 0);
+}
+
+// Write, read, protect and unprotect via omnispool-cli
+void TestCli::openPrintTag()
+{
+    auto tag = fake::slix2();
+    useNfcV({tag});
+    const QString file = m_dir.filePath(u"pla.json"_s);
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(R"({"data":{"meta":{"aux_region_offset":1},"main":{"material_class":"FFF",
+              "material_type":"PLA","brand_name":"Acme","primary_color":"FF0000"},
+              "aux":{"consumed_weight":12}},"unknown_fields":{"main":{"19ffff":"6474657374"}}})");
+    f.close();
+    Run r = run({u"--json"_s, u"openprinttag"_s, u"read"_s});
+    verifyError(r, cli::Failed, u"no_data"_s);
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"initialized"_s, u"blocks_written"_s, u"protection"_s, u"warnings"_s});
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    QCOMPARE(res.value(u"initialized"_s), QJsonValue(true));
+    QVERIFY(res.value(u"blocks_written"_s).toInt() > 10);
+    QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
+    QVERIFY(res.value(u"warnings"_s).toArray().first().toString().contains(u"gtin"_s));
+    QCOMPARE(tag->others, 0);
+
+    r = run({u"--json"_s, u"openprinttag"_s, u"read"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"data"_s, u"unknown_fields"_s, u"uuids"_s, u"uri"_s, u"regions"_s,
+                     u"protection"_s});
+    const QJsonObject data = res.value(u"data"_s).toObject();
+    QCOMPARE(data.value(u"main"_s).toObject(),
+             (QJsonObject{{u"material_class"_s, u"FFF"_s}, {u"material_type"_s, u"PLA"_s},
+                          {u"brand_name"_s, u"Acme"_s}, {u"primary_color"_s, u"#ff0000"_s}}));
+    QCOMPARE(data.value(u"aux"_s).toObject(), (QJsonObject{{u"consumed_weight"_s, 12}}));
+    QCOMPARE(data.value(u"meta"_s).toObject(), (QJsonObject{{u"aux_region_offset"_s, 234}}));
+    QCOMPARE(res.value(u"unknown_fields"_s).toObject(),
+             (QJsonObject{{u"main"_s, QJsonObject{{u"19ffff"_s, u"6474657374"_s}}}}));
+    verifyKeys(res.value(u"uuids"_s).toObject(),
+               {u"brand_uuid"_s, u"material_uuid"_s, u"package_uuid"_s, u"instance_uuid"_s});
+    QVERIFY(res.value(u"uuids"_s).toObject().value(u"package_uuid"_s).isNull());
+    QVERIFY(res.value(u"uri"_s).isNull());
+    verifyKeys(res.value(u"regions"_s).toObject(), {u"meta"_s, u"main"_s, u"aux"_s});
+    verifyKeys(res.value(u"regions"_s).toObject().value(u"aux"_s).toObject(),
+               {u"offset"_s, u"size"_s, u"used"_s});
+    QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
+    QVERIFY(run({u"openprinttag"_s, u"read"_s}).out.contains(u"  brand_name: Acme\n"_s));
+
+    // The whole read output goes back in unchanged
+    QFile back(m_dir.filePath(u"back.json"_s));
+    QVERIFY(back.open(QIODevice::WriteOnly));
+    back.write(r.out.toUtf8());
+    back.close();
+    const int writes = tag->writes;
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, back.fileName()});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(tag->writes, writes);
+
+    // Password protection, then remove it
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s,
+             u"password"_s},
+            true, u"11223344\n"_s);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s,
+             u"password"_s, u"--password-stdin"_s},
+            true, u"11223344\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
+    QCOMPARE(tag->conditions, 0x02);
+    r = run({u"--json"_s, u"openprinttag"_s, u"read"_s});
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
+    tag->powerOff();
+    tag->powerOn();
+    verifyError(run({u"--json"_s, u"openprinttag"_s, u"unprotect"_s}), cli::Refused,
+                u"password_needed"_s);
+    r = run({u"--json"_s, u"openprinttag"_s, u"unprotect"_s, u"--password-stdin"_s}, true,
+            u"11223344\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    verifyKeys(r.json.value(u"result"_s).toObject(), {u"tag"_s});
+    QCOMPARE(tag->conditions, 0);
+    verifyError(run({u"--json"_s, u"openprinttag"_s, u"unprotect"_s}), cli::Refused,
+                u"not_protected"_s);
+    // Keep, then none: removed while writing
+    QCOMPARE(run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s,
+                  u"password"_s, u"--password-stdin"_s}, true, u"11223344\n"_s).exit,
+             int(cli::Ok));
+    tag->powerOff();
+    tag->powerOn();
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s, u"keep"_s,
+             u"--password-stdin"_s}, true, u"11223344\n"_s);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
+    tag->powerOff();
+    tag->powerOn();
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s, u"none"_s,
+             u"--password-stdin"_s}, true, u"11223344\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"none"_s);
+    QCOMPARE(tag->conditions, 0);
+
+    // Without aux region: null, not left out
+    auto noAux = fake::slix2();
+    QString error;
+    QByteArray image = opt::initialize(opt::Layout{312, 4, 0, true, {}}, &error);
+    for (int i = 0; i < image.size(); i++)
+        noAux->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
+    useNfcV({noAux});
+    r = run({u"--json"_s, u"openprinttag"_s, u"read"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    QVERIFY(res.value(u"data"_s).toObject().value(u"aux"_s).isNull());
+    QVERIFY(res.value(u"regions"_s).toObject().value(u"aux"_s).isNull());
+    // Written back: no new layout
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s}, true,
+            uR"({"data":{"main":{"material_class":"FFF"},"aux":{"consumed_weight":null}}})"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"initialized"_s), QJsonValue(false));
+
+    // Another kind of content: asked first
+    auto other = fake::slix2();
+    const QByteArray uri = QByteArray::fromHex("E1402701") + ndef::wrapTlv(ndef::encodeMessage({{1, "U", "\x04x.org"}}));
+    for (int i = 0; i < uri.size(); i++)
+        other->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(uri.at(i));
+    useNfcV({other});
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm openprinttag-overwrite"_s));
+    QCOMPARE(other->writes, 0);
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--clear"_s,
+             u"--confirm"_s, u"openprinttag-overwrite"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    // A reused tag: new instance_uuid (3.2.0.2)
+    const auto main = [this] {
+        return run({u"--json"_s, u"openprinttag"_s, u"read"_s}).json.value(u"result"_s).toObject()
+            .value(u"data"_s).toObject().value(u"main"_s).toObject();
+    };
+    QVERIFY(!QUuid::fromString(main().value(u"instance_uuid"_s).toString()).isNull());
+    // remove first, then data: as rec_update.py
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s}, true,
+            uR"({"data":{"main":{"brand_name":"Other"}},
+                 "remove":{"main":["brand_name","primary_color"]}})"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(main().value(u"brand_name"_s).toString(), u"Other"_s);
+    QVERIFY(!main().contains(u"primary_color"_s));
+    // meta in every part: ignored, the layout stays
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s}, true,
+            uR"({"data":{"main":{"brand_name":"Third"}},"unknown_fields":{"meta":{"19ffff":"00"}},
+                 "remove":{"meta":["main_region_size"]}})"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(main().value(u"brand_name"_s).toString(), u"Third"_s);
+    // Locking needs its own confirmation
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s, u"lock"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(other->locked.empty());
+}
+
+void TestCli::openPrintTagInput_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<QString>("part");
+    QTest::newRow("no object") << "[1]"_ba << u"JSON object"_s;
+    QTest::newRow("not JSON") << "{"_ba << u"JSON object"_s;
+    QTest::newRow("unknown key") << R"({"main":{"material_class":"FFF"}})"_ba << u"unknown key main"_s;
+    QTest::newRow("unknown field") << R"({"data":{"main":{"colour":"red"}}})"_ba << u"main.colour"_s;
+    QTest::newRow("wrong type") << R"({"data":{"main":{"brand_name":5}}})"_ba << u"brand_name"_s;
+    QTest::newRow("out of range") << R"({"data":{"main":{"filament_diameter":1750}}})"_ba
+                                  << u"filament_diameter"_s;
+    QTest::newRow("bad unknown field") << R"({"unknown_fields":{"main":{"19ff":"00"}}})"_ba
+                                       << u"unknown_fields.main.19ff"_s;
+    QTest::newRow("aux field in main") << R"({"data":{"main":{"consumed_weight":1}}})"_ba
+                                       << u"main.consumed_weight"_s;
+    QTest::newRow("region name") << R"({"data":{"Aux":{"consumed_weight":1}}})"_ba << u"data.Aux"_s;
+    QTest::newRow("data no object") << R"({"data":[]})"_ba << u"data must be an object"_s;
+    QTest::newRow("main no object") << R"({"data":{"main":[]}})"_ba << u"data.main must be an object"_s;
+    QTest::newRow("remove no list") << R"({"remove":{"main":"brand_name"}})"_ba << u"remove.main"_s;
+    QTest::newRow("remove numbers") << R"({"remove":{"main":[11]}})"_ba << u"remove.main"_s;
+}
+
+void TestCli::openPrintTagInput()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(QString, part);
+    auto tag = fake::slix2();
+    useNfcV({tag});
+    const Run r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s}, true,
+                      QString::fromUtf8(json));
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY2(r.json.value(u"message"_s).toString().contains(part),
+             qPrintable(r.json.value(u"message"_s).toString()));
+    QVERIFY(!m_reader->commands.contains(u"select"_s)); // checked before the reader
+    verifyError(run({u"--json"_s, u"openprinttag"_s, u"write"_s}), cli::Usage, u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s,
+                     u"--password-stdin"_s}, true, u"{\"data\":{}}\n11223344\n"_s),
+                cli::Usage, u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s, u"--protect"_s,
+                     u"always"_s}, true, u"{\"data\":{}}"_s),
+                cli::Usage, u"invalid_argument"_s);
 }
 
 void TestCli::type5OtherCommands_data()

@@ -10,6 +10,9 @@
 namespace tagclone {
 struct Source;
 }
+namespace opt {
+struct Request;
+}
 
 // May a mode write the analysed tag?
 // Each function returns the reasons against it; empty allows it.
@@ -27,6 +30,9 @@ QStringList reset(const taganalysis::Report &report);
 QStringList sectorScan(const taganalysis::Report &report);
 // One block of an NFC-V tag
 QStringList type5Block(const taganalysis::Report &report, int block, const QByteArray &data);
+// OpenPrintTag data and protection
+QStringList openPrintTag(const taganalysis::Report &report, const opt::Request &request);
+QStringList openPrintTagUnprotect(const taganalysis::Report &report);
 // The clone of another tag
 QStringList tagClone(const taganalysis::Report &report, const tagclone::Source &source);
 

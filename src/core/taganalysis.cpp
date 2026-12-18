@@ -3,6 +3,7 @@
 #include "bambudumpstore.h"
 #include "mfc.h"
 #include "ndef.h"
+#include "openprinttag.h"
 #include "openspool.h"
 
 #include <QCoreApplication>
@@ -124,8 +125,17 @@ void evaluateType5(Report *report)
     bool ok = false;
     for (const ndef::Record &r : ndef::decodeMessage(message, &ok)) {
         // OpenPrintTag docs_src/nfc_data_format.md, section 2
-        if (r.tnf == ndef::TnfMimeMedia && r.type == "application/vnd.openprinttag") {
+        if (r.tnf == ndef::TnfMimeMedia && r.type == opt::MimeType) {
             report->content = Content::OpenPrintTag;
+            const opt::Record record = opt::parseTag(data);
+            QJsonObject unknown;
+            const QJsonObject main = opt::toJson(opt::Spec::shipped(), opt::Region::Main,
+                                                 record.main.section, &unknown);
+            QStringList parts;
+            for (const char *key : {"material_type", "brand_name", "material_name", "primary_color"})
+                parts << main.value(QLatin1StringView(key)).toVariant().toString();
+            parts.removeAll(QString());
+            report->contentDetail = parts.join(u", "_s);
             return;
         }
     }
@@ -352,6 +362,27 @@ QList<Field> summary(const Report &report)
             //: %1 = block list
             lines << tr("Not readable: %1").arg(sectorList(closed));
         out << Field{tr("Memory:"), lines};
+        // ICODE SLIX2 PROTECT PAGE, SL2S2602 Table 30
+        const type5::NxpInfo &nxp = m.nxp;
+        if (nxp.valid) {
+            QStringList pages;
+            const auto page = [&pages](int first, int last, bool read, bool write) {
+                if (first > last || (!read && !write))
+                    return;
+                //: %1 = block range
+                pages << (read ? tr("blocks %1: read and write need a password")
+                               : tr("blocks %1: writing needs a password"))
+                             .arg(first == last ? QString::number(first)
+                                                : u"%1–%2"_s.arg(first).arg(last));
+            };
+            page(0, nxp.pointer - 1, nxp.conditions & 0x01, nxp.writeProtectedL());
+            page(nxp.pointer, int(m.blocks.size()) - 2, nxp.conditions & 0x10, nxp.writeProtectedH());
+            if (pages.isEmpty())
+                pages << tr("none");
+            if (nxp.protectionLocked())
+                pages << tr("locked for good");
+            out << Field{tr("Password:"), pages};
+        }
     } else if (report.wrongType()) {
         const QByteArray &b = report.wrongTypeBlock0;
         //: %1 = SAK, %2 = ATQA, both hex

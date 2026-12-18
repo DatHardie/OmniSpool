@@ -194,9 +194,39 @@ QString chipName(const QString &uid, const QByteArray &icRef)
         .arg(b.isEmpty() ? u"?"_s : QString::fromLatin1(b.mid(1, 1).toHex().toUpper()));
 }
 
+bool isSlix2(const QString &uid)
+{
+    return icode(uid) == Icode::Slix2;
+}
+
 bool isCounterBlock(const QString &uid, int block)
 {
     return block == 79 && icode(uid) == Icode::Slix2;
+}
+
+bool NxpInfo::writeProtected(int block) const
+{
+    return valid && (block < pointer ? writeProtectedL() : writeProtectedH());
+}
+
+// SL2S2602 Table 71: pointer, conditions, locks, features
+NxpInfo parseNxpInfo(const QByteArray &data)
+{
+    NxpInfo info;
+    if (data.size() < 7)
+        return info;
+    info.valid = true;
+    info.pointer = quint8(data.at(0));
+    info.conditions = quint8(data.at(1));
+    info.locks = quint8(data.at(2));
+    for (int i = 0; i < 4; ++i)
+        info.features |= quint32(quint8(data.at(3 + i))) << (8 * i);
+    return info;
+}
+
+QByteArray nxpRequest(quint8 code, const QByteArray &parameters)
+{
+    return QByteArray(1, char(code)) + char(NxpManufacturer) + parameters;
 }
 
 // 4-byte container: OpenPrintTag utils/nfc_initialize.py @9794821

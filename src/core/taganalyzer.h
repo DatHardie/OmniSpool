@@ -36,7 +36,7 @@ signals:
 
 private:
     enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
-                       ProbeType, Type5Info, Type5Size, Type5Read };
+                       ProbeType, Type5Info, Type5Size, Type5Read, Type5Nxp };
 
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
@@ -58,6 +58,8 @@ private:
     void startType5();
     void readType5();
     void onType5(const QByteArray &data);
+    // SLIX2: page protection, then finish
+    void readNxpInfo();
     void finish();
     void fail(const QString &error);
 

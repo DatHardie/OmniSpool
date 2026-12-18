@@ -60,6 +60,35 @@ Writes and reads filament data in the
 - A blank MIFARE Classic tag is formatted first. Tags with foreign keys or data of
   other applications are left alone.
 
+## OpenPrintTag
+
+![OpenPrintTag tab](screenshots/openprinttag.png)
+
+Writes and reads material data in the [OpenPrintTag](https://openprinttag.org) format on NFC-V
+tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md) for ISO 15693.
+
+1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
+   what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. The
+   **material type** follows only if the database material is exactly one of the OpenPrintTag list.
+2. Fields that the form does not show: choose one under **Other fields**, click **Add field** and
+   type the value; lists separated by commas.
+3. Choose **Change these fields** or **New spool**, the
+   [write protection](#write-protection-and-passwords), and click **Write tag**.
+
+**Read tag** fills the form, other fields included.
+
+- Empty fields of the form are removed from the tag; so is a row removed from **Other fields**.
+  Fields that OmniSpool does not know stay on the tag, and so do fields whose value it does not
+  accept, as long as you write the tag you read and leave them empty.
+- **New spool** removes all other data first, the used amount included, and gives the spool a new
+  ID. Use it when a tag moves to another spool.
+- A blank tag is set up for OpenPrintTag. A tag with other data is set up anew only after a
+  question; its old content is lost.
+- **Used in g** goes into the aux region, which printers update. It stays writable on protected
+  tags.
+- Below the buttons you see how many bytes the main data needs and whether a new tag has room.
+- Set up by OmniSpool, an ICODE SLIX2 has room for 230 bytes of main data, an ICODE SLIX for 51.
+
 ## Write protection and passwords
 
 | Choice | Effect | Reversible |
@@ -72,6 +101,10 @@ A password has 12 hex characters and is generated or typed. With **Remember** it
 goes into the system keychain and is used automatically the next time you write
 that tag. Without it, write all 12 characters down: they are gone when OmniSpool
 closes, and the tag cannot be written without them.
+
+On OpenPrintTag tags only ICODE SLIX2 tags can be protected; the first 8 characters of the
+password are used. The protection leaves the aux region writable, and the password also keeps
+others from switching the tag off for good. **Lock permanently** also locks AFI, DSFID and EAS.
 
 The **Passwords** menu exports the remembered passwords to an encrypted file and
 imports them again.

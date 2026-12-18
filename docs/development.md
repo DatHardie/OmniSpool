@@ -13,7 +13,7 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
 | `firmware/libraries/` | Protocol constants and reader chip drivers |
 | `firmware/images/` | Built firmware per board |
-| `data/`, `tools/` | Filament database and Bambu dumps, and the scripts that make them |
+| `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them |
 | `tests/` | Test programs, models of reader chips and tags |
 | `translations/` | German translation |
 
@@ -38,6 +38,11 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
   free NTAG215/216. It never locks a tag. NTAGs get their content back; MIFARE Classic tags stay
   NDEF formatted.
 
+`tst_openprinttag` compares OmniSpool's OpenPrintTag data byte for byte with the test data of the
+reference (`tests/openprinttag/`). With `OPT_DUMP_DIR=<folder>` it also writes its images for
+other tag sizes there; check them with `utils/rec_info.py --validate --opt-check` of
+[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag), installed from its `requirements.txt`.
+
 Environment variables, also honored by the programs:
 
 | Variable | Purpose |
@@ -57,9 +62,11 @@ Environment variables, also honored by the programs:
 ## Filament data and Bambu dumps
 
 `data/` is generated from pinned commits of
-[SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT) and the
-[Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (GPL-3.0); never
-edit it by hand. Python 3.12 or newer, no extra packages:
+[SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT), the
+[Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (GPL-3.0) and
+[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (MIT); never edit it by hand. Python 3.12
+or newer, with [PyYAML](https://pyyaml.org/) for the OpenPrintTag source and `tst_sources`. The
+OpenPrintTag tables are built into the program; rebuild after an update.
 
 ```bash
 python tools/update_sources.py               # from the pinned commits

@@ -12,33 +12,33 @@
 
 using namespace Qt::StringLiterals;
 
-NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent)
+NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, const QString &prefix)
     : QGroupBox(tr("Write protection"), parent)
     , m_store(store)
 {
     auto *root = new QVBoxLayout(this);
     m_none = new QRadioButton(tr("None (tag stays writable)"), this);
-    m_none->setObjectName(u"protectNone"_s);
+    m_none->setObjectName(prefix + u"protectNone"_s);
     m_none->setChecked(true);
     m_password = new QRadioButton(tr("Password (writing needs the password, reversible)"), this);
-    m_password->setObjectName(u"protectPassword"_s);
+    m_password->setObjectName(prefix + u"protectPassword"_s);
     m_lock = new QRadioButton(tr("Lock permanently (can never be changed again)"), this);
-    m_lock->setObjectName(u"protectLock"_s);
+    m_lock->setObjectName(prefix + u"protectLock"_s);
     root->addWidget(m_none);
     root->addWidget(m_password);
     root->addWidget(m_lock);
 
     auto *row = new QHBoxLayout;
     m_combo = new QComboBox(this);
-    m_combo->setObjectName(u"passwordCombo"_s);
+    m_combo->setObjectName(prefix + u"passwordCombo"_s);
     // Keep password names readable
     m_combo->setMinimumContentsLength(14);
     m_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_combo->setToolTip(tr("Used to protect the tag and to write already protected tags."));
     auto *create = new QPushButton(tr("New..."), this);
-    create->setObjectName(u"passwordNew"_s);
+    create->setObjectName(prefix + u"passwordNew"_s);
     m_delete = new QPushButton(tr("Delete"), this);
-    m_delete->setObjectName(u"passwordDelete"_s);
+    m_delete->setObjectName(prefix + u"passwordDelete"_s);
     row->addWidget(new QLabel(tr("Password:"), this));
     row->addWidget(m_combo, 1);
     row->addWidget(create);
@@ -46,12 +46,12 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent)
     root->addLayout(row);
 
     m_note = new QLabel(this);
-    m_note->setObjectName(u"protectionNote"_s);
+    m_note->setObjectName(prefix + u"protectionNote"_s);
     m_note->setWordWrap(true);
     root->addWidget(m_note);
 
     m_remove = new QPushButton(tr("Remove password from tag"), this);
-    m_remove->setObjectName(u"removeProtection"_s);
+    m_remove->setObjectName(prefix + u"removeProtection"_s);
     root->addWidget(m_remove, 0, Qt::AlignLeft);
 
     connect(create, &QPushButton::clicked, this, &NtagProtectionBox::createPassword);

@@ -19,7 +19,9 @@ class NtagProtectionBox : public QGroupBox
 public:
     enum class Mode { None, Password, Lock };
 
-    explicit NtagProtectionBox(PasswordStore *store, QWidget *parent = nullptr);
+    // prefix: object names unique per window
+    explicit NtagProtectionBox(PasswordStore *store, QWidget *parent = nullptr,
+                               const QString &prefix = {});
 
     Mode mode() const;
     QString selectedName() const;

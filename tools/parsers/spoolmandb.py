@@ -1,9 +1,10 @@
 """SpoolmanDB (filaments/*.json) -> data/filament_db.json.
 
-Liest die Herstellerdateien direkt, statt das Upstream-Skript
-auszufuehren. Uebernommen werden Hersteller, Material, Name
-(mit eingesetztem {color_name}), Farbcode, Duesentemperatur
-(Bereich oder Einzelwert), Nettogewichte und Durchmesser.
+Reads the maker files directly instead of running the upstream script.
+Takes maker, material, name (with {color_name} filled in), color code,
+nozzle and bed temperature (range or single value), net weights with the
+empty spool weight, diameters and density. The app's refresh
+(FilamentDb::compileAndApply) gives the same result.
 """
 import json
 
@@ -15,22 +16,40 @@ def _number(value):
     return int(value) if float(value).is_integer() else value
 
 
-def _temp(fil):
-    """[min, max] aus extruder_temp_range, sonst extruder_temp."""
-    rng = fil.get("extruder_temp_range")
-    if isinstance(rng, list) and len(rng) == 2 and None not in map(_number, rng):
+def _grams(value):
+    """Whole grams, rounded like the app's qRound."""
+    w = _number(value)
+    return int(w + 0.5) if w and w > 0 else None
+
+
+def _temp(fil, key="extruder_temp"):
+    """[min, max] from <key>_range, else <key>; 0 counts as missing."""
+    rng = fil.get(f"{key}_range")
+    if isinstance(rng, list) and len(rng) == 2 and all((_number(t) or 0) > 0 for t in rng):
         return sorted(int(t) for t in rng)
-    t = _number(fil.get("extruder_temp"))
-    return None if t is None else [int(t), int(t)]
+    t = _number(fil.get(key))
+    return [int(t), int(t)] if t and t > 0 else None
 
 
 def _extras(fil):
     """Optionale Felder, nur wenn vorhanden."""
     out = {}
-    temp = _temp(fil)
-    if temp:
-        out["temp"] = temp
-    weights = sorted({w for w in (_number((x or {}).get("weight")) for x in fil.get("weights") or []) if w})
+    for name, key in (("temp", "extruder_temp"), ("bed_temp", "bed_temp")):
+        temp = _temp(fil, key)
+        if temp:
+            out[name] = temp
+    density = _number(fil.get("density"))
+    if density and density > 0:
+        out["density"] = density
+    spools = {}
+    for x in fil.get("weights") or []:
+        w, s = _grams((x or {}).get("weight")), _number((x or {}).get("spool_weight"))
+        if w and s is not None:
+            # Same weight, other spool: disputed
+            spools[str(w)] = s if spools.get(str(w), s) == s else None
+    if spools:
+        out["spool_weights"] = spools
+    weights = sorted({w for w in (_grams((x or {}).get("weight")) for x in fil.get("weights") or []) if w})
     if weights:
         out["weights"] = weights
     diameters = sorted({d for d in map(_number, fil.get("diameters") or []) if d})
@@ -41,16 +60,34 @@ def _extras(fil):
 
 def _merge(entry, extras):
     """Gleiche Farbe in mehreren Bloecken: Listen vereinen."""
-    # Widersprueche: Temperatur bleibt leer
-    if "temp" in extras and not entry.get("temp_conflict"):
-        if entry.get("temp", extras["temp"]) != extras["temp"]:
-            entry.pop("temp")
-            entry["temp_conflict"] = True
-        else:
-            entry["temp"] = extras["temp"]
+    # Sources disagree: the value stays empty
+    for key in ("temp", "bed_temp", "density"):
+        conflict = f"{key}_conflict"
+        if key in extras and not entry.get(conflict):
+            if entry.get(key, extras[key]) != extras[key]:
+                entry.pop(key)
+                entry[conflict] = True
+            else:
+                entry[key] = extras[key]
     for key in ("weights", "diameters"):
         if key in extras:
             entry[key] = sorted(set(entry.get(key, [])) | set(extras[key]))
+    if "spool_weights" in extras:
+        spools = entry.setdefault("spool_weights", {})
+        for w, s in extras["spool_weights"].items():
+            if spools.get(w, s) != s:
+                spools[w] = None  # sources disagree
+            elif w not in spools:
+                spools[w] = s
+
+
+def _clean(entry):
+    """Without conflict marks and disputed empty spools."""
+    out = {k: v for k, v in entry.items() if not k.endswith("_conflict")}
+    spools = {w: s for w, s in out.pop("spool_weights", {}).items() if s is not None}
+    if spools:
+        out["spool_weights"] = spools
+    return out
 
 
 def label(source):
@@ -99,7 +136,7 @@ def parse(src_dir, out_path, source):
             {
                 "name": maker,
                 "materials": sorted(d["materials"], key=lambda x: (-d["materials"][x], x.lower())),
-                "colors": sorted(({k: v for k, v in f.items() if k != "temp_conflict"} for f in d["filaments"].values()),
+                "colors": sorted((_clean(f) for f in d["filaments"].values()),
                                  key=lambda f: (f["material"].lower(), f["name"].lower())),
             }
             for maker, d in sorted(makers.items(), key=lambda kv: kv[0].lower())

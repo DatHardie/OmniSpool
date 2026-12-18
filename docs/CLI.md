@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 13. What is tested on hardware:
+This document describes interface level 14. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -31,7 +31,7 @@ Results go to stdout, log lines (progress, reader errors) to stderr. The
 text output is for people and may change; scripts use `--json`.
 
 Groups: `tag` works with every tag, `classic`, `type2` and `type5` with one
-tag family (the value of `family` in the results), `openspool` and `bambu` with
+tag family (the value of `family` in the results), `openspool`, `openprinttag` and `bambu` with
 one format.
 
 ## Options
@@ -56,10 +56,12 @@ work:
 | `--wait <ms>` | all that read a tag | How long to wait for a tag, 100 to 60000 (default 10000) |
 | `--reader-setting <value>` | all that read a tag, `reader info`, `reader send` | Send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, `pn532,spi,ss=15`, `clrc663,i2c,addr=43`, `pn5180,spi,ss=15,busy=16,rst=0`, `pn7160,i2c,addr=40,irq=16,rst=0`, `st25r3916,i2c,addr=80`, see [PROTOCOL.md](../firmware/PROTOCOL.md#device-settings)); not on 8-bit AVR boards (`not_supported`) |
 | `--data <file\|->` | `openspool write` | OpenSpool data as JSON, `-` for stdin; the keys of `openspool read`, also its whole `--json` output |
+| `--data <file\|->` | `openprinttag write` | OpenPrintTag data as JSON, `-` for stdin (see [below](#openprinttag-data)) |
+| `--clear` | `openprinttag write` | New spool: empty main and aux before writing; a tag that held data gets a new `instance_uuid` unless `--data` names one |
 | `--type`, `--brand`, `--color-hex`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`, `--diameter`, `--note` | `openspool write` | The fields; they win over `--data` |
-| `--protect keep\|none\|password\|lock` | `openspool write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password |
-| `--password <name>` | `openspool write`, `openspool unprotect` | A password saved in the system keychain |
-| `--password-stdin` | `openspool write`, `openspool unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only |
+| `--protect keep\|none\|password\|lock` | `openspool write`, `openprinttag write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password. `openprinttag write`: `password` and `lock` on ICODE SLIX2 only |
+| `--password <name>` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | A password saved in the system keychain |
+| `--password-stdin` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only. OpenPrintTag uses the first 8 |
 | `--no-save` | `bambu read` | Do not save the dump |
 | `--dump <uid>` | `bambu clone` | This dump |
 | `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app |
@@ -98,6 +100,9 @@ shell history would see them.
 | `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, `color_name`, `material`, `weight` (g), `diameter` (mm), `note` |
 | `openspool write` | yes | `tag`, `protection`, `warnings` |
 | `openspool unprotect` | yes | `tag` |
+| `openprinttag read` | yes | `tag`, `data` (`meta`, `main`, `aux`), `unknown_fields`, `uuids` (`brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`: from the tag or derived, else `null`), `uri` (first URI record or `null`), `regions` (`meta`, `main`, `aux`: `offset`, `size`, `used`), `protection` (`none`, `password`, `lock` or `null`) |
+| `openprinttag write` | yes | `tag`, `initialized` (`true`: the tag was set up anew), `blocks_written`, `protection`, `warnings`. Needs `--data` |
+| `openprinttag unprotect` | yes | `tag`. Removes the password protection of an ICODE SLIX2 |
 | `bambu read` | yes | `tag`, `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64); `stored` (`not_saved`, `saved`, `already_stored`, `differs`, `save_failed`); `file` (of a new scan) |
 | `bambu clone` | yes | `dump_uid`, `tag` (as found before writing), `method` (`unknown`, `cuid`, `fuid`, `ufuid`, `gen4`), `verified`, `ams` (`safe`, `writable`, `no_result`, `skipped`, `not_checked`) |
 | `bambu keys` | no | `uid`, `keys_a` (16) |
@@ -122,6 +127,14 @@ mismatches of filament type and material or of colour and colour code, and
 an NTAG that is no NXP original, as warnings (stderr and `warnings`); they
 do not stop it.
 
+`openprinttag write` changes only the fields given and keeps all others,
+also those OmniSpool does not know; with `--clear` it starts from empty main
+and aux sections. A blank tag is set up for OpenPrintTag; a tag with other
+content, or whose OpenPrintTag regions are too small, only after the
+question `openprinttag-overwrite`. Only the blocks that change are written.
+Missing recommended fields and values that contradict each other (e.g. a
+lower temperature above the upper one) are `warnings`, not errors.
+
 `tag clone` needs both tags one after the other: when it logs "swap the
 tags" on stderr, take the source away and place the target. It waits up to
 60 s for that, or as long as `--wait` says; without a new tag it ends with
@@ -140,7 +153,7 @@ For an own file `verified` is `null`.
 NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
 PN5180, the CLRC663, the PN7150 and the PN7160). With one, every command
 that reads a tag looks for ISO 14443-A and ISO 15693 tags in turns; without
-one the `type5` commands end with `not_supported`.
+one the `type5` and `openprinttag` commands end with `not_supported`.
 
 Readers with firmware before 32 only work with `reader info`,
 `firmware check` and `firmware flash`; every other command ends with
@@ -157,7 +170,7 @@ Readers with firmware before 32 only work with `reader info`,
 - Every key named above is always there. `null` means: nothing there, not
   known or not checked.
 - Bytes are upper-case hex without separators, colors `RRGGBB` or
-  `RRGGBBAA` without `#`.
+  `RRGGBBAA` without `#` (OpenPrintTag data: see below).
 - `chip`, `note`, `text`, `steps`, `keeps`, `blockers` and `warnings` are
   texts for people and translated.
 
@@ -189,7 +202,7 @@ The object `tag` is the same in every result:
   read, `""` if the tag did not answer.
 
 `mode` in `tag info`: `spoolman_link`, `openspool_write`,
-`openprinttag_write` (not implemented yet), `bambu_read`, `bambu_clone`.
+`openprinttag_write`, `bambu_read`, `bambu_clone`.
 
 Details of `tag analyse`, only for the family of the tag:
 
@@ -204,12 +217,37 @@ Details of `tag analyse`, only for the family of the tag:
   `null` if the memory could not be read.
 - `type5`: `block_size`, `blocks` (content of each block, `null`: not
   readable), `locked` (numbers of the locked blocks, `null`: the tag does not
-  tell), `ndef` as above. `null` if the memory could not be read.
+  tell), `ndef` as above, `page_protection` (ICODE SLIX2: `pointer`, the first
+  block of the upper page; `conditions`, hex as in NXP SL2S2602 Table 72;
+  `locked`; else `null`). `null` if the memory could not be read.
 
 `content`: `unknown`, `empty`, `openspool`, `ndef`, `bambu`, `partial`,
-`openprinttag` (recognized only).
+`openprinttag`.
+
 `type_mismatch` (`sak`, `atqa`): a magic MIFARE Classic tag whose block 0
 claims another type.
+
+### OpenPrintTag data
+
+`data` of `openprinttag read` and `--data` of `openprinttag write` use the
+JSON form of the OpenPrintTag reference tools
+([`opt_json.schema.json`](https://github.com/prusa3d/OpenPrintTag/blob/main/utils/schema/opt_json.schema.json)),
+not the color rule above: field names as in the specification, enums by name
+(unknown ones as numbers), colors `#rrggbb` or `#rrggbbaa`, UUIDs as text,
+timestamps as UNIX seconds. `unknown_fields` holds fields OmniSpool does not
+know, has a value it does not accept for writing, or holds twice, key and
+value as CBOR in lower-case hex. They go back unchanged with `--data`.
+
+`--data` takes `data` (`main`, `aux`; `meta` is ignored, the layout stays),
+`unknown_fields` and `remove` (field names per region), as the reference tool
+`rec_update.py` does, or the whole `--json` output of `openprinttag read`.
+`null` removes a field; a field in `remove` and `data` gets the value from
+`data`. Colors are also accepted in upper case or without `#`.
+
+```json
+{"data":{"main":{"material_class":"FFF","material_type":"PLA","brand_name":"Acme",
+ "primary_color":"#ff0000","min_print_temperature":205},"aux":{"consumed_weight":120}}}
+```
 
 ## Codes and exit codes
 
@@ -224,7 +262,7 @@ claims another type.
 The same situation has the same code in every command. Failed (1):
 
 - tag: `no_tag` (none within `--wait`), `wrong_tag`, `tag_lost`, `no_data`
-  (empty, not formatted, no Bambu Lab tag), `invalid_data`, and the other
+  (empty, not formatted, no Bambu Lab tag, no OpenPrintTag data), `invalid_data`, and the other
   error codes of [PROTOCOL.md](../firmware/PROTOCOL.md#errors);
 - after the first write command, so the tag may be partly written:
   `write_failed`, `verify_failed`, `protect_failed` (data written, password or
@@ -247,7 +285,7 @@ the message names the missing `--confirm`).
 
 | ID | Command | Asks before | |
 |----|---------|-------------|---|
-| `lock-permanent` | `openspool write --protect lock` | locking the tag for good | always |
+| `lock-permanent` | `openspool write --protect lock`, `openprinttag write --protect lock` | locking the tag for good | always |
 | `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it) | |
 | `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good) | always |
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
@@ -260,6 +298,7 @@ the message names the missing `--confirm`).
 | `password-remove` | `passwords remove` | deleting a saved password | |
 | `reader-send` | `reader send` | sending a command that skips every check | always |
 | `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
+| `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
 
 `capabilities` lists them in `questions` and `confirm_required`.

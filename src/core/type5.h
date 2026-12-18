@@ -19,7 +19,28 @@ enum Code : quint8 {
     ExtReadSingle = 0x30,
     ExtReadMultiple = 0x33,
     ExtSystemInformation = 0x3B,
+    LockBlock = 0x22,
+    WriteAfi = 0x27,
+    LockAfi = 0x28,
+    WriteDsfid = 0x29,
+    LockDsfid = 0x2A,
+    BlockSecurityStatus = 0x2C,
 };
+
+// NXP custom commands, SL2S2602 9.5.3
+enum NxpCode : quint8 {
+    NxpManufacturer = 0x04,
+    ResetEas = 0xA3,
+    LockEas = 0xA4,
+    NxpSystemInformation = 0xAB,
+    GetRandomNumber = 0xB2,
+    SetPassword = 0xB3,
+    WritePassword = 0xB4,
+    ProtectPage = 0xB6,
+};
+// Password identifiers, Table 13
+enum PasswordId : quint8 { ReadPassword = 0x01, WritePasswordId = 0x02, PrivacyPassword = 0x04,
+                           DestroyPassword = 0x08 };
 
 // Answer to GET SYSTEM INFORMATION
 struct SystemInfo
@@ -32,6 +53,26 @@ struct SystemInfo
 };
 SystemInfo parseSystemInfo(const QByteArray &data, bool extended);
 
+// GET NXP SYSTEM INFORMATION: SL2S2602 9.5.3.18
+struct NxpInfo
+{
+    bool valid = false;
+    int pointer = 0;       // first block of page H
+    quint8 conditions = 0; // Table 72
+    quint8 locks = 0;      // Table 73
+    quint32 features = 0;  // Table 74, LSB first (not tested)
+
+    bool writeProtectedL() const { return conditions & 0x02; }
+    bool writeProtectedH() const { return conditions & 0x20; }
+    bool isProtected() const { return conditions & 0x33; }
+    bool protectionLocked() const { return locks & 0x08; }
+    // Write protected by password, from the conditions
+    bool writeProtected(int block) const;
+};
+NxpInfo parseNxpInfo(const QByteArray &data);
+// Request with the NXP manufacturer code
+QByteArray nxpRequest(quint8 code, const QByteArray &parameters = {});
+
 struct Block
 {
     QByteArray data; // empty: not readable
@@ -42,6 +83,8 @@ struct Memory
 {
     int blockSize = 0;
     QList<Block> blocks;
+    bool multiple = false; // READ MULTIPLE BLOCKS worked
+    NxpInfo nxp;           // ICODE SLIX2 only
 
     bool isRead() const { return blockSize > 0 && !blocks.isEmpty(); }
     QList<int> lockedBlocks() const;
@@ -58,6 +101,7 @@ QList<Block> parseBlocks(const QByteArray &data, int count, int blockSize, bool 
 
 QString manufacturer(const QString &uid);
 QString chipName(const QString &uid, const QByteArray &icRef);
+bool isSlix2(const QString &uid);
 // Holds a counter, not data (SL2S2602 9.5.3.21)
 bool isCounterBlock(const QString &uid, int block);
 // NDEF message behind a capability container

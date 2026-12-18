@@ -2,10 +2,14 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 36, protocol 18, command line level 13. The program needs reader firmware 32 or
+Reader firmware 36, protocol 18, command line level 14. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-18**
+- OpenPrintTag: read and write material data on NFC-V tags in a new tab and with
+  `omnispool-cli openprinttag`; password protection or permanent lock on ICODE SLIX2
+- Filament list: density, bed temperature and empty spool weight from SpoolmanDB
+- Diagnostics: the analysis shows the password protection of ICODE SLIX2 tags
 - Flashing a board with a boot loader drive: the question says that the file manager may open
   a window for the drive
 - NTAG: OmniSpool reads the NXP signature and warns about tags that are no NXP original, in the tag

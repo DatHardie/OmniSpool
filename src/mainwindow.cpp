@@ -56,7 +56,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_tabs->setObjectName(u"formatTabs"_s);
     auto *spoolman = new SpoolmanTab(m_connection, m_tabs);
     auto *openSpool = new OpenSpoolTab(m_filamentDb, m_connection, m_passwords, m_tabs);
-    auto *openPrintTag = new OpenPrintTagTab(m_tabs);
+    auto *openPrintTag = new OpenPrintTagTab(m_filamentDb, m_connection, m_passwords, m_tabs);
     auto *bambu = new BambuTab(m_connection, m_tabs);
     auto *diagnostics = new DiagnosticsTab(m_connection, m_passwords, m_tabs);
     m_diagnostics = diagnostics;
@@ -99,6 +99,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(spoolman, &SpoolmanTab::logMessage, this, &MainWindow::appendLog);
     connect(openSpool, &OpenSpoolTab::logMessage, this, &MainWindow::appendLog);
     connect(openSpool, &OpenSpoolTab::logLink, this, &MainWindow::appendLogLink);
+    connect(openPrintTag, &OpenPrintTagTab::logMessage, this, &MainWindow::appendLog);
+    connect(openPrintTag, &OpenPrintTagTab::logLink, this, &MainWindow::appendLogLink);
     connect(bambu, &BambuTab::logMessage, this, &MainWindow::appendLog);
     connect(bambu, &BambuTab::logLink, this, &MainWindow::appendLogLink);
     connect(m_readerPanel, &ReaderPanel::logMessage, this, &MainWindow::appendLog);

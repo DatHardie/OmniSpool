@@ -1,0 +1,69 @@
+{
+ "input": {
+  "data": {
+   "main": {
+    "material_class": "FFF",
+    "tags": [
+     "glitter",
+     9429
+    ]
+   }
+  },
+  "unknown_fields": {
+   "main": {
+    "181b": "fb4014666666666666",
+    "19ffff": "6474657374"
+   }
+  }
+ },
+ "uri": null,
+ "tag_uid": null,
+ "expected": {
+  "data": {
+   "meta": {
+    "aux_region_offset": 234
+   },
+   "main": {
+    "material_class": "FFF",
+    "transmission_distance": 5.1,
+    "tags": [
+     "glitter",
+     9429
+    ]
+   },
+   "aux": {}
+  },
+  "unknown_fields": {
+   "main": {
+    "19ffff": "6474657374"
+   }
+  },
+  "uri": null,
+  "regions": {
+   "meta": {
+    "payload_offset": 0,
+    "absolute_offset": 42,
+    "size": 4,
+    "used_size": 4
+   },
+   "main": {
+    "payload_offset": 4,
+    "absolute_offset": 46,
+    "size": 230,
+    "used_size": 31
+   },
+   "aux": {
+    "payload_offset": 234,
+    "absolute_offset": 276,
+    "size": 35,
+    "used_size": 1
+   }
+  },
+  "uuids": {
+   "brand_uuid": null,
+   "material_uuid": null,
+   "package_uuid": null,
+   "instance_uuid": null
+  }
+ }
+}

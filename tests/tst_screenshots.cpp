@@ -7,6 +7,7 @@
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "ui/ntagprotectionbox.h"
+#include "ui/openprinttagtab.h"
 #include "ui/processstatus.h"
 
 #include <QApplication>
@@ -36,6 +37,7 @@ private slots:
     void cleanup();
     void mainWindow();
     void openSpool();
+    void openPrintTag();
     void bambu();
     void diagnostics();
 
@@ -186,6 +188,26 @@ void TestScreenshots::openSpool()
 {
     fillOpenSpool();
     save(child<QTabWidget>(u"formatTabs"_s), u"openspool"_s);
+}
+
+// Values from the shipped SpoolmanDB
+void TestScreenshots::openPrintTag()
+{
+    selectTab(2);
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    QVERIFY(tab);
+    auto *brand = tab->findChild<QComboBox *>(u"optBrand"_s);
+    brand->setCurrentIndex(brand->findText(u"Prusament"_s));
+    auto *material = tab->findChild<QComboBox *>(u"optDbMaterial"_s);
+    material->setCurrentIndex(material->findText(u"PETG"_s));
+    emit material->activated(material->currentIndex()); // as a user pick
+    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
+    name->setCurrentIndex(qMax(0, name->findText(u"Prusa Galaxy Black"_s)));
+    emit name->activated(name->currentIndex());
+    tab->findChild<QRadioButton *>(u"opt_protectPassword"_s)->setChecked(true);
+    tab->findChild<NtagProtectionBox *>(u"optProtection"_s)
+        ->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));
+    save(child<QTabWidget>(u"formatTabs"_s), u"openprinttag"_s);
 }
 
 void TestScreenshots::bambu()

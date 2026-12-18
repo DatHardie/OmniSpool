@@ -1,13 +1,16 @@
 // ISO/IEC 15693 tags on the air.
 // ST25DVxxKC: ST DS13519 Rev. 9, 7.6
-// ICODE SLIX2: NXP SL2S2602 Rev. 4.1, 9.5
+// ICODE SLIX2: NXP SL2S2602 Rev. 4.1, 9.5;
+// passwords and pages: Rev. 4.2, 9.5.3
 #ifndef FAKENFCV_H
 #define FAKENFCV_H
 
 #include <OsrI15.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -52,12 +55,17 @@ public:
     }
 
     void powerOn() { state = Ready; }
-    void powerOff() { state = Off; }
+    void powerOff()
+    {
+        state = Off;
+        authed.clear();
+        mute = false;
+    }
 
     // Request and answer with CRC
     std::optional<Bytes> handle(const Bytes &frame)
     {
-        if (state == Off || gone)
+        if (state == Off || gone || mute)
             return std::nullopt;
         const auto body = stripCrc15(frame);
         if (!body || body->size() < 2)
@@ -107,10 +115,36 @@ public:
     bool gone = false;
     int requests = 0;
     int writes = 0; // write commands received
-    int others = 0; // lock, AFI, DSFID and custom commands received
+    int others = 0; // lock, AFI, DSFID, custom commands except ABh
     int unreadable = 0;
     int slowMs = 0; // write time
     int lastMs = 0; // time before the last answer
+    // ICODE SLIX2 passwords by identifier, factory values (9.2.3)
+    std::map<uint8_t, Bytes> passwords{{0x01, {0, 0, 0, 0}}, {0x02, {0, 0, 0, 0}},
+                                       {0x04, {15, 15, 15, 15}}, {0x08, {15, 15, 15, 15}},
+                                       {0x10, {0, 0, 0, 0}}};
+    std::set<uint8_t> authed; // SET PASSWORD done
+    bool mute = false;        // wrong password: silent until power off
+    uint16_t random = 0x5A3C;
+    int pointer = 0;          // PROTECT PAGE
+    uint8_t conditions = 0;
+    bool pageLocked = false;
+    bool protectIgnored = false; // acknowledges PROTECT PAGE only
+    int lockRefused = -1;        // LOCK BLOCK of this block fails
+    bool afiLocked = false;
+    bool dsfidLocked = false;
+    bool easLocked = false;
+    bool eas = true;
+    int passwordWrites = 0;
+    // Block protected by the page conditions
+    bool pageProtected(int n, bool write) const
+    {
+        const uint8_t bits = (n < pointer ? conditions : conditions >> 4) & 0x03; // Table 30
+        if (kind != Kind::Slix2 || !bits || (!write && !(bits & 0x01)))
+            return false;
+        const bool read = (bits & 0x01) && !authed.count(0x01);
+        return read || (write && (bits & 0x02) && !authed.count(0x02));
+    }
 
 private:
     using Reply = std::optional<Bytes>;
@@ -148,6 +182,8 @@ private:
         }
         if (option && !hasOption)
             return error(0x03);
+        if (code >= 0xA0)
+            return custom(code, b[2], p);
         switch (code) {
         case 0x20:
             return p.size() == 1 ? read(p[0], 1, option) : error(0x0F);
@@ -172,6 +208,32 @@ private:
             return hasSystemInfo ? systemInfo() : error(0x01);
         case 0x3B:
             return p.size() == 1 && kind == Kind::St ? extendedInfo(p[0]) : error(0x01);
+        case 0x22:
+            others++;
+            if (p.size() != 1 || p[0] >= blocks.size())
+                return error(0x10);
+            if (locked.count(p[0]))
+                return error(0x11);
+            if (pageProtected(p[0], true) || p[0] == lockRefused)
+                return error(0x12);
+            locked.insert(p[0]);
+            return Bytes{0x00};
+        case 0x27:
+        case 0x29:
+            others++;
+            if (p.size() != 1 || (code == 0x27 ? afiLocked : dsfidLocked))
+                return error(0x12);
+            (code == 0x27 ? afi : dsfid) = p[0];
+            return Bytes{0x00};
+        case 0x28:
+        case 0x2A: {
+            others++;
+            bool &lock = code == 0x28 ? afiLocked : dsfidLocked;
+            if (lock)
+                return error(0x11);
+            lock = true;
+            return Bytes{0x00};
+        }
         case 0x2C: {
             if (p.size() != 2 || p[0] >= blocks.size())
                 return error(0x10);
@@ -202,6 +264,64 @@ private:
         return out;
     }
 
+    // NXP commands, SL2S2602 9.5.3
+    Reply custom(uint8_t code, uint8_t maker, const Bytes &p)
+    {
+        if (code != 0xAB)
+            others++;
+        if (kind != Kind::Slix2 || maker != 0x04)
+            return error(0x01);
+        const auto key = [&p] { return Bytes(p.begin() + 1, p.end()); };
+        switch (code) {
+        case 0xB2: // GET RANDOM NUMBER
+            random = uint16_t(random * 75 + 74);
+            return Bytes{0x00, uint8_t(random), uint8_t(random >> 8)};
+        case 0xB3: { // SET PASSWORD: XOR with the number twice
+            if (p.size() != 5 || !passwords.count(p[0]))
+                return error(0x0F);
+            Bytes plain = key();
+            for (size_t i = 0; i < 4; i++)
+                plain[i] ^= uint8_t(random >> (8 * (i % 2)));
+            if (plain != passwords[p[0]]) {
+                mute = true;
+                return std::nullopt;
+            }
+            authed.insert(p[0]);
+            return Bytes{0x00};
+        }
+        case 0xB4: // WRITE PASSWORD, takes effect at once
+            if (p.size() != 5 || !passwords.count(p[0]) || !authed.count(p[0]))
+                return error(0x0F);
+            passwords[p[0]] = key();
+            authed.erase(p[0]);
+            passwordWrites++;
+            return Bytes{0x00};
+        case 0xB6: // PROTECT PAGE
+            if (p.size() != 2 || pageLocked || p[0] > 0x4E || !authed.count(0x01) || !authed.count(0x02))
+                return error(0x0F);
+            if (protectIgnored)
+                return Bytes{0x00};
+            pointer = p[0];
+            conditions = p[1];
+            return Bytes{0x00};
+        case 0xAB: { // GET NXP SYSTEM INFORMATION, Table 71
+            const uint8_t locks = uint8_t(afiLocked | easLocked << 1 | dsfidLocked << 2 | pageLocked << 3);
+            return Bytes{0x00, uint8_t(pointer), conditions, locks, 0x01, 0x30, 0x00, 0x00};
+        }
+        case 0xA2:
+        case 0xA3: // SET and RESET EAS
+            if (easLocked)
+                return error(0x0F);
+            eas = code == 0xA2;
+            return Bytes{0x00};
+        case 0xA4:
+            easLocked = true;
+            return Bytes{0x00};
+        default:
+            return error(0x01);
+        }
+    }
+
     Reply read(int first, int count, bool option)
     {
         if (first >= int(blocks.size()))
@@ -209,7 +329,7 @@ private:
         Bytes out{0x00};
         // Fewer blocks at the end of the memory
         for (int i = first; i < first + count && i < int(blocks.size()); i++) {
-            if (readProtected.count(i)) {
+            if (readProtected.count(i) || pageProtected(i, false)) {
                 if (kind == Kind::Slix2 || i == first)
                     return error(0x15);
                 break;
@@ -229,7 +349,7 @@ private:
         const int n = p[0];
         if (n >= int(blocks.size()))
             return error(0x10);
-        if (locked.count(n) || writeProtected.count(n))
+        if (locked.count(n) || writeProtected.count(n) || pageProtected(n, true))
             return error(0x12);
         if (kind == Kind::Slix2 && n == 79) { // 16-bit counter (9.5.3.21)
             if (p[1] != 1 || p[2] != 0)

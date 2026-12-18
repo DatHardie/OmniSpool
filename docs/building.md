@@ -9,6 +9,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+With Python 3 found, `ctest` also runs `tst_sources`, which needs PyYAML (`pip install pyyaml`,
+Arch `python-yaml`, Debian/Ubuntu `python3-yaml`).
+
 On Windows the MinGW compiler that comes with Qt is enough; put CMake and the compiler in
 `PATH`. The programs `OmniSpool` and `omnispool-cli` are in the build folder and start
 without Qt in `PATH`.

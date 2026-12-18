@@ -22,6 +22,7 @@ latest rounds ran through the command line, which shares its functions with the 
 | Reset tag | Gen 2/CUID, also after an interrupted write | firmware 35, 2026-12-16 | NTAG, Gen 1a, Gen 4, UFUID |
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
 | NFC-V tags | – | – | all |
+| OpenPrintTag: write, read, protect | – | – | all, also reading tags written by others |
 | Command line | the functions above | firmware 36, 2026-12-18 | |
 
 ## Boards and readers

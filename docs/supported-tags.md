@@ -7,6 +7,8 @@ table.
 ✅ works, tested by us on hardware ([test status](test-status.md)) ·
 ☑️ implemented, not tested · ❌ not possible (reason given) · ⏳ planned
 
+OpenPrintTag needs an NFC-V tag; all other tags in this table are ❌ for it.
+
 | Tag | Spoolman | OpenSpool | Bambu Lab |
 |-----|----------|-----------|-----------|
 | NTAG215, NTAG216 | ☑️ | ☑️ read, write, protect | ❌ not MIFARE Classic |
@@ -22,7 +24,12 @@ table.
 | Magic Gen 1a/1b (1K) | ☑️ | ☑️ as MIFARE Classic¹ | ❌ the AMS rejects them³ |
 | Magic Gen 3, GDM | ☑️ | ☑️ as MIFARE Classic¹ | ⏳ not implemented |
 | MIFARE Ultralight, other Type 2 tags | ☑️ | ⏳ | ❌ |
-| NFC-V / ISO 15693 (ICODE SLIX2, ST25DV, OpenPrintTag)⁴ | ☑️ | ❌ not NTAG or MIFARE Classic | ❌ |
+| NFC-V / ISO 15693 (ICODE SLIX2, ST25DV)⁴ | ☑️ | ❌ not NTAG or MIFARE Classic | ❌ |
+
+| NFC-V tag⁴ | OpenPrintTag |
+|---|---|
+| ICODE SLIX2 | ☑️ read, write, password, permanent lock |
+| Other NFC-V tags (e.g. ICODE SLIX, ST25DV) | ☑️ read, write; no protection; small tags hold fewer fields |
 
 ¹ Of the known OpenSpool readers, only OpenSpool's ESPHome firmware reads MIFARE Classic
 tags, with a 7-byte UID only from ESPHome 2026.10.0 on.
@@ -46,5 +53,6 @@ the password protects. Boards with an 8-bit AVR do not read the signature.
 ## Which tag to choose
 
 - **OpenSpool**: NTAG215 or NTAG216. The data usually does not fit on an NTAG213.
+- **OpenPrintTag**: ICODE SLIX2, the tag the format is made for.
 - **Spoolman**: any tag, only its UID is used.
 - **Bambu Lab clones**: a magic card from the table above.

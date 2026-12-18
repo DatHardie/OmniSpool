@@ -351,11 +351,19 @@ QJsonValue type5Json(const taganalysis::Report &report)
         data.append(hexJson(b.data));
         lockKnown = lockKnown && (b.locked >= 0 || b.data.isEmpty());
     }
+    // ICODE SLIX2: SL2S2602 Tables 72, 73
+    const type5::NxpInfo &nxp = memory.nxp;
+    const QJsonValue pages = nxp.valid
+        ? QJsonValue(QJsonObject{{u"pointer"_s, nxp.pointer},
+                                 {u"conditions"_s, hex(QByteArray(1, char(nxp.conditions)))},
+                                 {u"locked"_s, nxp.protectionLocked()}})
+        : QJsonValue(QJsonValue::Null);
     return QJsonObject{{u"block_size"_s, memory.blockSize},
                        {u"blocks"_s, data},
                        {u"locked"_s, lockKnown ? QJsonValue(numbers(memory.lockedBlocks()))
                                                : QJsonValue(QJsonValue::Null)},
-                       {u"ndef"_s, ndefJson(message, found)}};
+                       {u"ndef"_s, ndefJson(message, found)},
+                       {u"page_protection"_s, pages}};
 }
 
 QJsonObject readerJson(const ReaderInfo &info)

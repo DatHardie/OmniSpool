@@ -101,6 +101,89 @@ class SpoolmanDb(Base):
         ranged = self.colors(big | {"extruder_temp_range": [200, 220]}, small | {"extruder_temp_range": [220, 200]})
         self.assertEqual(ranged[0]["temp"], [200, 220])
 
+    def test_density_bed_and_spool(self):
+        one = {"weights": [{"weight": 1000, "spool_weight": 230}, {"weight": 250}], "density": 1.24,
+               "bed_temp": 60}
+        got = self.colors(one)[0]
+        self.assertEqual(got["density"], 1.24)
+        self.assertEqual(got["bed_temp"], [60, 60])
+        self.assertEqual(got["spool_weights"], {"1000": 230})
+        ranged = self.colors(one | {"bed_temp_range": [65, 55]})[0]
+        self.assertEqual(ranged["bed_temp"], [55, 65])
+        # 0 bounds count as missing, like the app
+        self.assertEqual(self.colors(one | {"bed_temp_range": [0, 65]})[0]["bed_temp"], [60, 60])
+        self.assertNotIn("bed_temp", self.colors({"bed_temp_range": [0, 65], "bed_temp": 0})[0])
+        self.assertNotIn("temp", self.colors({"extruder_temp_range": [0, 220]})[0])
+        # Same weight, two spool types: disputed
+        two = {"weights": [{"weight": 1000, "spool_weight": 127}, {"weight": 1000, "spool_weight": 100},
+                           {"weight": 250, "spool_weight": 168.7}]}
+        self.assertEqual(self.colors(two)[0]["spool_weights"], {"250": 168.7})
+        # Net weight in whole grams, like the app
+        frac = self.colors({"weights": [{"weight": 1000.5, "spool_weight": 200}]})[0]
+        self.assertEqual((frac["weights"], frac["spool_weights"]), ([1001], {"1001": 200}))
+        # Disagreeing blocks leave the value out
+        other = {"weights": [{"weight": 1000, "spool_weight": 180}], "density": 1.27, "bed_temp": 70}
+        merged = self.colors(one, other)[0]
+        for key in ("density", "bed_temp", "spool_weights", "density_conflict"):
+            self.assertNotIn(key, merged)
+        for bad in ({"density": 0}, {"density": "1.2"}, {"bed_temp": True},
+                    {"weights": [{"weight": 1000, "spool_weight": "x"}]}):
+            got = self.colors(bad)[0]
+            for key in ("density", "bed_temp", "spool_weights"):
+                self.assertNotIn(key, got, bad)
+
+
+class OpenPrintTag(Base):
+    """Field tables of the specification, laid out as in prusa3d/OpenPrintTag."""
+
+    def write(self, name, text):
+        path = self.dir / "src" / "data" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def valid(self):
+        self.write("config_nfcv.yaml", "mime_type: application/vnd.openprinttag\nroot: nfcv\n"
+                   "meta_fields: meta_fields.yaml\nmain_fields: main_fields.yaml\naux_fields: aux_fields.yaml\n")
+        self.write("meta_fields.yaml", "- key: 2\n  name: aux_region_offset\n  type: int\n")
+        self.write("main_fields.yaml",
+                   "- key: 8\n  name: material_class\n  type: enum\n  required: true\n"
+                   "  items_file: material_class_enum.yaml\n  display_name_field: description\n"
+                   "- key: 12\n  deprecated: true\n"
+                   "- key: 28\n  name: tags\n  type: enum_array\n  max_length: 16\n  items_file: tags_enum.yaml\n"
+                   "- key: 30\n  name: filament_diameter\n  type: number\n  min: 0.1\n  max: 1000\n")
+        self.write("aux_fields.yaml", "- key: 0\n  name: consumed_weight\n  type: number\n  unit: g\n")
+        self.write("material_class_enum.yaml", "- key: 0\n  name: FFF\n  description: Filament\n")
+        self.write("tags_enum.yaml", "- key: 0\n  name: glitter\n  display_name: Glitter\n"
+                   "- key: 1\n  name: old\n  deprecated: true\n"
+                   "- key: 2\n  name: dual\n  implies: [glitter]\n")
+
+    def parse(self):
+        return load("openprinttag").parse(self.dir / "src", self.dir / "opt.json", SOURCE)
+
+    def test_valid(self):
+        self.valid()
+        self.assertEqual(self.parse(), {"Felder": 5, "Listen": 2})
+        out = json.loads((self.dir / "opt.json").read_text())
+        self.assertEqual(out["mime_type"], "application/vnd.openprinttag")
+        self.assertEqual(out["reserved"]["main"], [12])
+        self.assertEqual(out["regions"]["main"][0],
+                         {"key": 8, "name": "material_class", "type": "enum", "required": True,
+                          "enum": "material_class"})
+        self.assertEqual(out["regions"]["main"][2]["min"], 0.1)
+        self.assertEqual(out["enums"]["material_class"], [{"key": 0, "name": "FFF", "display": "Filament"}])
+        self.assertEqual([t["name"] for t in out["enums"]["tags"]], ["glitter", "dual"])
+        self.assertEqual(out["enums"]["tags"][1]["implies"], ["glitter"])
+
+    def test_unusable(self):
+        bad = {"config_nfcv.yaml": "root: none\n", "main_fields.yaml": "- key: 8\n  name: x\n  type: blob\n",
+               "meta_fields.yaml": "- key: 2\n  name: a\n  type: int\n- key: 2\n  name: b\n  type: int\n",
+               "tags_enum.yaml": "- key: x\n  name: glitter\n", "aux_fields.yaml": "[: kaputt"}
+        for name, text in bad.items():
+            self.valid()
+            self.write(name, text)
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.parse()
+
 
 class UpdateSources(Base):
     """update_sources.py ohne Netz: Laden und Parser ersetzt."""
@@ -145,6 +228,27 @@ class UpdateSources(Base):
         label = load("spoolmandb").label({"repo": "x/y", "commit": ""})
         self.assertIn("local copy", label)
         self.assertIn("0000000", load("spoolmandb").label(SOURCE))
+
+    def test_fetch_extensions(self):
+        import contextlib
+        import io
+        import tarfile
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+            for name in ("y-sha/a.json", "y-sha/data/b.yaml", "y-sha/c.txt"):
+                info = tarfile.TarInfo(name)
+                info.size = 2
+                tar.addfile(info, io.BytesIO(b"{}"))
+        spec = importlib.util.spec_from_file_location("us2", PARSERS.parent / "update_sources.py")
+        self.us = importlib.util.module_from_spec(spec)  # real fetch, no network
+        spec.loader.exec_module(self.us)
+        self.us.CACHE = self.dir / "cache"
+        self.us.http_get = lambda url: contextlib.closing(io.BytesIO(packed.getvalue()))
+        src = {"repo": "x/y", "commit": "c" * 40}
+        files = lambda d: sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file())
+        self.assertEqual(files(self.us.fetch("plain", src)), [".complete", "a.json"])
+        self.assertEqual(files(self.us.fetch("yaml", src | {"extensions": [".yaml"]})),
+                         [".complete", "data/b.yaml"])
 
 
 if __name__ == "__main__":

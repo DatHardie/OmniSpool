@@ -67,6 +67,9 @@ qt_add_library(omnispool_core STATIC
     src/core/ndef.cpp src/core/ndef.h
     src/core/ntag.cpp src/core/ntag.h
     src/core/ntagsignature.cpp src/core/ntagsignature.h
+    src/core/openprinttag.cpp src/core/openprinttag.h
+    src/core/openprinttagread.cpp src/core/openprinttagread.h
+    src/core/openprinttagwrite.cpp src/core/openprinttagwrite.h
     src/core/openspool.cpp src/core/openspool.h
     src/core/openspoolread.cpp src/core/openspoolread.h
     src/core/openspoolwrite.cpp src/core/openspoolwrite.h
@@ -84,6 +87,8 @@ qt_add_library(omnispool_core STATIC
     src/core/type5.cpp src/core/type5.h
     src/core/type5write.cpp src/core/type5write.h
 )
+# Field tables of the OpenPrintTag specification
+qt_add_resources(omnispool_core "openprinttag_data" PREFIX "/" FILES data/openprinttag.json)
 # Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
 qt_add_library(omnispool_lib STATIC
     src/ui/bambutab.cpp src/ui/bambutab.h

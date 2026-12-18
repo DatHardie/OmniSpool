@@ -7,6 +7,8 @@
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/hardware.h"
+#include "core/openprinttagread.h"
+#include "core/openprinttagwrite.h"
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
 #include "core/passwordstore.h"
@@ -153,7 +155,8 @@ const QStringList &questionIds()
                                  u"magic-ufuid"_s, u"reset"_s, u"reset-unrecoverable"_s,
                                  u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
                                  u"firmware-flash"_s, u"password-remove"_s,
-                                 u"reader-send"_s, u"block-write"_s, u"tag-clone"_s};
+                                 u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
+                                 u"openprinttag-overwrite"_s};
     return ids;
 }
 
@@ -342,6 +345,8 @@ private:
     Outcome declined(const CliAsker &asker, const QString &code, const QString &message);
     void logHint(const Hint &hint);
     bool readData(OpenSpoolData *data, QString *error);
+    // --data for openprinttag write
+    bool readOptData(opt::Request *request, QString *error);
     // Password from --password or --password-stdin
     Outcome readPassword(PasswordStore &store, NtagPassword *session, QString *name);
     // UID from --uid or the reader's tag
@@ -368,6 +373,11 @@ private:
     Outcome bambuKeys();
     Outcome openSpoolWrite();
     Outcome openSpoolUnprotect();
+    Outcome openPrintTagRead();
+    Outcome openPrintTagWrite();
+    Outcome openPrintTagUnprotect();
+    // Shared by write and unprotect
+    Outcome runOpenPrintTagWrite(const opt::Request &request);
     Outcome tagReset();
     Outcome tagClone();
     // Source gone, next tag there; empty code: yes
@@ -435,6 +445,10 @@ const QList<Runner::Command> &Runner::commands()
         {u"openspool read"_s, Reader::Yes, &Runner::openSpoolRead, tag, {}},
         {u"openspool write"_s, Reader::Later, &Runner::openSpoolWrite, tag + data + password, {}},
         {u"openspool unprotect"_s, Reader::Later, &Runner::openSpoolUnprotect, tag + password, {}},
+        {u"openprinttag read"_s, Reader::Yes, &Runner::openPrintTagRead, tag, {}},
+        {u"openprinttag write"_s, Reader::Later, &Runner::openPrintTagWrite,
+         tag + QStringList{u"data"_s, u"clear"_s, u"protect"_s} + password, {}},
+        {u"openprinttag unprotect"_s, Reader::Later, &Runner::openPrintTagUnprotect, tag + password, {}},
         {u"bambu read"_s, Reader::Yes, &Runner::bambuRead, tag + QStringList{u"no-save"_s}, {}},
         {u"bambu clone"_s, Reader::Later, &Runner::bambuClone,
          tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}, {}},
@@ -503,11 +517,13 @@ int Runner::run(const QStringList &arguments)
     const QCommandLineOption generate(u"generate"_s, tr("Create a random password (passwords add)."));
     const QCommandLineOption passphraseStdin(
         u"passphrase-stdin"_s, tr("Read the export password from stdin (passwords export/import)."));
+    const QCommandLineOption clear(u"clear"_s, tr("New spool: empty main and aux first "
+                                                  "(openprinttag write)."));
     parser.addOptions({help, port, json, timeout, wait, uid, noSave, confirm, passwordStdin,
-                       spoolmanPasswordStdin, archived, generate, passphraseStdin});
+                       spoolmanPasswordStdin, archived, generate, passphraseStdin, clear});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
-        {u"data"_s, tr("OpenSpool data as JSON file, - for stdin.")},
+        {u"data"_s, tr("OpenSpool or OpenPrintTag data as JSON file, - for stdin.")},
         {u"type"_s, tr("Filament type (OpenSpool \"type\").")},
         {u"brand"_s, tr("Brand.")},
         {u"color-hex"_s, tr("Color code, 6 hex digits.")},
@@ -614,7 +630,7 @@ int Runner::run(const QStringList &arguments)
             m_values.insert(o.names().first(), parser.value(o));
     }
     for (const QCommandLineOption &o : {passwordStdin, spoolmanPasswordStdin, archived, generate,
-                                        passphraseStdin}) {
+                                        passphraseStdin, clear}) {
         if (parser.isSet(o))
             m_values.insert(o.names().first(), u"1"_s);
     }
@@ -1304,6 +1320,196 @@ Outcome Runner::openSpoolUnprotect()
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)}};
     o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::openPrintTagRead()
+{
+    const Outcome able = needsNfcV();
+    if (!able.code.isEmpty())
+        return able;
+    OpenPrintTagRead flow(&m_conn);
+    QObject::connect(&flow, &OpenPrintTagRead::logMessage, [this](const QString &t) { log(t); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &OpenPrintTagRead::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    if (!flow.start())
+        return failure(ReaderProblem, u"busy"_s, flow.result().message);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const OpenPrintTagRead::Result &r = flow.result();
+    if (!ok)
+        return failure(exitFor(r.code), r.code, failureText(r.code, r.message), true);
+    Outcome o;
+    o.result = OpenPrintTagRead::json(r);
+    o.lines = OpenPrintTagRead::lines(r);
+    return o;
+}
+
+// The format of rec_update.py and "openprinttag read"
+bool Runner::readOptData(opt::Request *request, QString *error)
+{
+    const QString source = m_values.value(u"data"_s);
+    QByteArray bytes;
+    if (source == u"-"_s) {
+        bytes = m_in->readAll().toUtf8();
+    } else {
+        QFile f(source);
+        if (!f.open(QIODevice::ReadOnly)) {
+            *error = tr("Cannot read %1: %2").arg(source, f.errorString());
+            return false;
+        }
+        bytes = f.readAll();
+    }
+    QJsonParseError parseError{};
+    QJsonObject in = QJsonDocument::fromJson(bytes, &parseError).object();
+    if (parseError.error != QJsonParseError::NoError || in.isEmpty()) {
+        *error = tr("--data is not a JSON object.");
+        return false;
+    }
+    if (in.value(u"result"_s).toObject().contains(u"data"_s))
+        in = in.value(u"result"_s).toObject();
+    static const QStringList known{u"data"_s, u"unknown_fields"_s, u"remove"_s};
+    for (auto it = in.begin(); it != in.end(); ++it) {
+        if (!known.contains(it.key()) && !in.contains(u"cli"_s) && !in.contains(u"tag"_s)) {
+            //: %1 = key
+            *error = tr("--data: unknown key %1 (expected data, unknown_fields, remove).").arg(it.key());
+            return false;
+        }
+    }
+    // Regions main and aux; meta is ignored
+    QJsonObject parts[3];
+    for (int i = 0; i < 3; ++i) {
+        const QJsonValue part = in.value(known.at(i));
+        if (part.isUndefined() || part.isNull())
+            continue;
+        if (!part.isObject()) {
+            //: %1 = key
+            *error = tr("--data: %1 must be an object.").arg(known.at(i));
+            return false;
+        }
+        parts[i] = part.toObject();
+        for (auto it = parts[i].begin(); it != parts[i].end(); ++it) {
+            const QString where = known.at(i) + u'.' + it.key();
+            const bool region = it.key() == u"main"_s || it.key() == u"aux"_s;
+            if (!region && it.key() != u"meta"_s) {
+                //: %1 = key.region
+                *error = tr("--data: unknown region %1 (expected main or aux).").arg(where);
+                return false;
+            }
+            const QJsonValue v = it.value();
+            const bool list = i == 2;
+            bool ok = v.isNull() || (list ? v.isArray() : v.isObject());
+            for (const QJsonValue &name : v.toArray())
+                ok = ok && name.isString();
+            if (region && !ok) {
+                //: %1 = key.region
+                *error = list ? tr("--data: %1 must be a list of field names.").arg(where)
+                              : tr("--data: %1 must be an object.").arg(where);
+                return false;
+            }
+        }
+    }
+    // Removed first, then set: as rec_update.py
+    for (const auto &[region, fields] : {std::pair{u"main"_s, &request->main},
+                                         std::pair{u"aux"_s, &request->aux}}) {
+        for (const QJsonValue &name : parts[2].value(region).toArray())
+            fields->insert(name.toString(), QJsonValue::Null);
+        const QJsonObject given = parts[0].value(region).toObject();
+        for (auto it = given.begin(); it != given.end(); ++it)
+            fields->insert(it.key(), it.value());
+    }
+    request->unknownMain = parts[1].value(u"main"_s).toObject();
+    request->unknownAux = parts[1].value(u"aux"_s).toObject();
+    const QStringList errors = opt::inputErrors(*request);
+    if (!errors.isEmpty()) {
+        *error = errors.join(u' ');
+        return false;
+    }
+    return true;
+}
+
+Outcome Runner::openPrintTagWrite()
+{
+    if (!m_values.contains(u"data"_s))
+        return failure(Usage, u"missing_argument"_s, tr("openprinttag write needs --data."));
+    if (m_values.value(u"data"_s) == u"-"_s && m_values.contains(u"password-stdin"_s))
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("--data - and --password-stdin cannot both read stdin."));
+    opt::Request request;
+    QString error;
+    if (!readOptData(&request, &error))
+        return failure(Usage, u"invalid_argument"_s, error);
+    const QString protect = m_values.value(u"protect"_s, u"keep"_s);
+    static const QStringList modes{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
+    if (!modes.contains(protect))
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("--protect must be keep, none, password or lock."));
+    request.protection = TagProtection(modes.indexOf(protect)); // same order
+    request.clear = m_values.contains(u"clear"_s);
+    return runOpenPrintTagWrite(request);
+}
+
+Outcome Runner::openPrintTagUnprotect()
+{
+    opt::Request request;
+    request.unprotectOnly = true;
+    return runOpenPrintTagWrite(request);
+}
+
+Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
+{
+    PasswordStore store(systemSecrets());
+    NtagPassword session;
+    QString passwordName;
+    const Outcome password = readPassword(store, &session, &passwordName);
+    if (!password.code.isEmpty())
+        return password;
+    if (request.protection == TagProtection::Password && passwordName.isEmpty())
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("--protect password needs --password or --password-stdin."));
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    const Outcome able = needsNfcV();
+    if (!able.code.isEmpty())
+        return able;
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    OpenPrintTagWrite flow(&m_conn, &store, &asker);
+    flow.setFetch([&store, session](const QString &name, PasswordStore::Fetched done) {
+        if (session.isValid() && name == session.name)
+            done(true, session, {});
+        else
+            store.fetch(name, std::move(done));
+    });
+    QObject::connect(&flow, &OpenPrintTagWrite::logMessage, [this](const QString &t) { log(t); });
+    QObject::connect(&flow, &OpenPrintTagWrite::hint, [this](const Hint &h) { logHint(h); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &OpenPrintTagWrite::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    if (!flow.start(request, passwordName))
+        return failure(exitFor(flow.result().code), flow.result().code, flow.result().message, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const OpenPrintTagWrite::Result &r = flow.result();
+    if (!ok)
+        return declined(asker, r.code, r.message);
+    Outcome o;
+    o.lines << r.message;
+    if (request.unprotectOnly) {
+        o.result = {{u"tag"_s, tagreport::identityJson(r.identity)}};
+        return o;
+    }
+    static const QStringList names{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
+    o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
+                {u"initialized"_s, r.initialized},
+                {u"blocks_written"_s, r.blocksWritten},
+                {u"protection"_s, names.at(int(r.protection))},
+                {u"warnings"_s, QJsonArray::fromStringList(r.warnings)}};
     return o;
 }
 

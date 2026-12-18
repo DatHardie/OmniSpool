@@ -7,6 +7,7 @@
 #include "core/hardware.h"
 #include "core/protocol.h"
 #include "core/ndef.h"
+#include "core/openprinttag.h"
 #include "core/openspool.h"
 #include "core/passwordstore.h"
 #include "core/readerconnection.h"
@@ -18,6 +19,7 @@
 #include "ui/bambutab.h"
 #include "ui/filamentchecks.h"
 #include "ui/ntagprotectionbox.h"
+#include "ui/openprinttagtab.h"
 #include "ui/openspooltab.h"
 #include "ui/processstatus.h"
 #include "ui/passworddialogs.h"
@@ -40,12 +42,14 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QUuid>
 #include <QScopeGuard>
 #include <QListView>
 #include <QSettings>
@@ -55,6 +59,7 @@
 #include <QStandardItemModel>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTcpServer>
@@ -159,6 +164,10 @@ private slots:
     void cloneTag();
     void nfcVBox();
     void nfcVOtherTabs();
+    void openPrintTagTab();
+    void openPrintTagTabModes();
+    void openPrintTagFromDatabase();
+    void filamentDbOpenPrintTagValues();
     void bambuErrorsPointToReset();
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
@@ -392,7 +401,8 @@ void TestMainWindow::init()
     db.write(R"({"source":"Test","updated":"2026-12-03","manufacturers":[{"name":"Acme",)"
              R"("materials":["PLA+","PETG","PEEK"],"colors":[)"
              R"({"name":"Basic Black","material":"PLA+","hex":"000000","temp":[200,220],)"
-             R"("weights":[1000],"diameters":[1.75]},)"
+             R"("weights":[1000],"diameters":[1.75],"density":1.24,"bed_temp":[55,65],)"
+             R"("spool_weights":{"1000":230}},)"
              R"({"name":"Basic White","material":"PLA+","hex":"FFFFFF","temp":[210,210],)"
              R"("weights":[250,1000],"diameters":[1.75,2.85]},)"
              R"({"name":"Plain Red","material":"PETG","hex":"FF0000"},)"
@@ -826,7 +836,8 @@ QStringList TestMainWindow::readerActions()
             u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanReadUid"_s, u"spoolmanFind"_s,
             u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
             u"resetTagButton"_s, u"cloneReadButton"_s, u"cloneWriteButton"_s, u"nfcVReadButton"_s,
-            u"nfcVWriteButton"_s, u"pingButton"_s, u"kdfButton"_s, u"consoleSend"_s};
+            u"nfcVWriteButton"_s, u"pingButton"_s, u"kdfButton"_s, u"consoleSend"_s, u"optWrite"_s,
+            u"optRead"_s, u"opt_removeProtection"_s};
 }
 
 void TestMainWindow::reactivate()
@@ -4812,6 +4823,311 @@ void TestMainWindow::nfcVOtherTabs()
              qPrintable(logText()));
     QVERIFY2(click(u"analyseButton"_s).contains(u"content empty"_s), qPrintable(logText()));
     QCOMPARE(tag->writes + tag->others, 0);
+}
+
+// Write, read back, other fields, invalid values
+void TestMainWindow::openPrintTagTab()
+{
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    QVERIFY(tab);
+    auto *brand = tab->findChild<QComboBox *>(u"optBrand"_s);
+    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
+    auto *type = tab->findChild<QComboBox *>(u"optType"_s);
+    auto *color = tab->findChild<QLineEdit *>(u"optColor"_s);
+    auto *used = tab->findChild<QLineEdit *>(u"optUsed"_s);
+    auto *diameter = tab->findChild<QLineEdit *>(u"opt_filament_diameter"_s);
+    auto *weight = tab->findChild<QLineEdit *>(u"opt_nominal_netto_full_weight"_s);
+    auto *minTemp = tab->findChild<QLineEdit *>(u"opt_min_print_temperature"_s);
+    auto *tags = tab->findChild<QListWidget *>(u"optTags"_s);
+    auto *other = tab->findChild<QTableWidget *>(u"optOther"_s);
+    auto *write = tab->findChild<QPushButton *>(u"optWrite"_s);
+    auto *read = tab->findChild<QPushButton *>(u"optRead"_s);
+    auto *status = tab->findChild<QLabel *>(u"optStatus"_s);
+    QVERIFY(brand && name && type && color && used && diameter && weight && minTemp && tags && other);
+    QVERIFY(!write->isEnabled());
+
+    auto tag = fake::slix2();
+    FakeReaderV reader({tag});
+    connectLoopback();
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); }); };
+    answer();
+    QVERIFY(write->isEnabled());
+
+    brand->setEditText(u"Acme"_s);
+    name->setEditText(u"PLA Red"_s);
+    color->setText(u"ff0000"_s);
+    type->setCurrentIndex(type->findData(u"PLA"_s));
+    tags->item(0)->setCheckState(Qt::Checked); // filtration_recommended
+    minTemp->setText(u"205"_s);
+    diameter->setText(u"1,75"_s); // comma is fine
+    weight->setText(u"1000"_s);
+    used->setText(u"120"_s);
+    QVERIFY2(status->text().contains(u"ICODE SLIX2 (230)"_s), qPrintable(status->text()));
+    write->click();
+    answer();
+    QVERIFY2(logText().contains(u"OpenPrintTag data written"_s), qPrintable(logText()));
+    QByteArray memory;
+    for (int i = 0; i < 79; i++)
+        memory += QByteArray(reinterpret_cast<const char *>(tag->blocks[size_t(i)].data()), 4);
+    const opt::Record record = opt::parseTag(memory);
+    QVERIFY(record.found);
+    QJsonObject unknown;
+    QCOMPARE(opt::toJson(opt::Spec::shipped(), opt::Region::Main, record.main.section, &unknown),
+             (QJsonObject{{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"PLA Red"_s},
+                          {u"primary_color"_s, u"#ff0000"_s}, {u"material_class"_s, u"FFF"_s},
+                          {u"material_type"_s, u"PLA"_s},
+                          {u"tags"_s, QJsonArray{u"filtration_recommended"_s}},
+                          {u"min_print_temperature"_s, 205}, {u"filament_diameter"_s, 1.75},
+                          {u"nominal_netto_full_weight"_s, 1000}}));
+    QCOMPARE(opt::toJson(opt::Spec::shipped(), opt::Region::Aux, record.aux.section, &unknown),
+             (QJsonObject{{u"consumed_weight"_s, 120}}));
+
+    // Another field through the table, then read back
+    auto *field = tab->findChild<QComboBox *>(u"optOtherField"_s);
+    field->setCurrentIndex(field->findText(u"country_of_origin"_s));
+    tab->findChild<QPushButton *>(u"optOtherAdd"_s)->click();
+    other->item(0, 1)->setText(u"CZ"_s);
+    write->click();
+    answer();
+    tab->setFields({}, {});
+    QCOMPARE(brand->currentText(), QString());
+    read->click();
+    answer();
+    QCOMPARE(brand->currentText(), u"Acme"_s);
+    QCOMPARE(type->currentData().toString(), u"PLA"_s);
+    QCOMPARE(used->text(), u"120"_s);
+    QCOMPARE(tags->item(0)->checkState(), Qt::Checked);
+    QCOMPARE(other->rowCount(), 1);
+    QCOMPARE(other->item(0, 1)->text(), u"CZ"_s);
+    QVERIFY(tab->findChildren<QLabel *>().size() > 0);
+    // Removed from the table: removed from the tag
+    other->selectRow(0);
+    tab->findChild<QPushButton *>(u"optOtherRemove"_s)->click();
+    QCOMPARE(tab->request().main.value(u"country_of_origin"_s), QJsonValue(QJsonValue::Null));
+    write->click();
+    answer();
+    QVERIFY(!opt::parseTag([&] {
+                QByteArray m;
+                for (int i = 0; i < 79; i++)
+                    m += QByteArray(reinterpret_cast<const char *>(tag->blocks[size_t(i)].data()), 4);
+                return m;
+            }()).main.section.find(55));
+
+    // Invalid values: a reason, no write
+    const int writes = tag->writes;
+    for (const auto &[edit, text, reason] :
+         {std::tuple{diameter, u"1750"_s, u"filament_diameter: 1750 is outside"_s},
+          std::tuple{minTemp, u"hot"_s, u"min_print_temperature expects a whole number"_s},
+          std::tuple{color, u"red"_s, u"primary_color: use RRGGBB"_s},
+          std::tuple{tab->findChild<QLineEdit *>(u"opt_manufactured_date"_s), u"yesterday"_s,
+                     u"manufactured_date: not a date"_s}}) {
+        const QString before = edit->text();
+        edit->setText(text);
+        QVERIFY2(status->text().contains(reason), qPrintable(status->text()));
+        child<QPlainTextEdit>(u"log"_s)->clear();
+        write->click();
+        answer();
+        QVERIFY2(logText().contains(reason), qPrintable(logText()));
+        edit->setText(before);
+    }
+    QCOMPARE(tag->writes, writes);
+    m_window->connection()->close();
+}
+
+// New spool, password, kept invalid fields
+void TestMainWindow::openPrintTagTabModes()
+{
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    auto *write = tab->findChild<QPushButton *>(u"optWrite"_s);
+    auto *read = tab->findChild<QPushButton *>(u"optRead"_s);
+    auto tag = fake::slix2();
+    FakeReaderV reader({tag});
+    connectLoopback();
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); }); };
+    answer();
+    const auto record = [&] {
+        QByteArray m;
+        for (int i = 0; i < 79; i++)
+            m += QByteArray(reinterpret_cast<const char *>(tag->blocks[size_t(i)].data()), 4);
+        return opt::parseTag(m);
+    };
+    const auto mainOnTag = [&] {
+        QJsonObject unknown;
+        return opt::toJson(opt::Spec::shipped(), opt::Region::Main, record().main.section, &unknown);
+    };
+    const QString id = u"473bb8cd-e129-45b8-9fcf-da1c3add9c47"_s;
+    tab->setFields({{u"material_class"_s, u"FFF"_s}, {u"brand_name"_s, u"Acme"_s}, {u"instance_uuid"_s, id}},
+                   {{u"consumed_weight"_s, 50}});
+    write->click();
+    answer();
+    QCOMPARE(mainOnTag().value(u"instance_uuid"_s).toString(), id);
+    // New spool: new ID, nothing used
+    read->click();
+    answer();
+    tab->findChild<QRadioButton *>(u"optNewSpool"_s)->setChecked(true);
+    const opt::Request fresh = tab->request();
+    QVERIFY(fresh.clear);
+    QVERIFY(!fresh.main.contains(u"instance_uuid"_s));
+    QVERIFY(!fresh.aux.contains(u"consumed_weight"_s));
+    write->click();
+    answer();
+    const QString newId = mainOnTag().value(u"instance_uuid"_s).toString();
+    QVERIFY(!QUuid::fromString(newId).isNull() && newId != id);
+    QVERIFY(record().aux.section.entries.isEmpty());
+    tab->findChild<QRadioButton *>(u"optChange"_s)->setChecked(true);
+
+    // Password, then removed with the button
+    auto *box = tab->findChild<NtagProtectionBox *>();
+    box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
+    tab->findChild<QRadioButton *>(u"opt_protectPassword"_s)->setChecked(true);
+    QCOMPARE(tab->request().protection, TagProtection::Password);
+    write->click();
+    answer();
+    QCOMPARE(tag->conditions, 0x02);
+    QVERIFY(logText().contains(u"Tag protected with password \"Temp\""_s));
+    tag->powerOff(); // a new session
+    tag->powerOn();
+    tab->findChild<QPushButton *>(u"opt_removeProtection"_s)->click();
+    answer();
+    QCOMPARE(tag->conditions, 0);
+    QVERIFY2(logText().contains(u"Protection of tag E0040108662F6FBC removed."_s), qPrintable(logText()));
+    tab->findChild<QRadioButton *>(u"opt_protectLock"_s)->setChecked(true);
+    QCOMPARE(tab->request().protection, TagProtection::Lock);
+    tab->findChild<QRadioButton *>(u"opt_protectNone"_s)->setChecked(true);
+    QCOMPARE(tab->request().protection, TagProtection::None);
+
+    // A known field with an invalid value stays
+    QString error;
+    QByteArray image = opt::initialize(opt::Layout{312, 4, 32, true, {}}, &error);
+    QVERIFY(opt::writeArea(&image, opt::parseTag(image), opt::Region::Main, QByteArray::fromHex("bf0800"
+                                                                                                "0b05ff"),
+                           &error));
+    for (int i = 0; i < image.size(); i++)
+        tag->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
+    read->click();
+    answer();
+    QVERIFY(logText().contains(u"writing keeps them"_s));
+    QCOMPARE(tab->request().keepInvalid, QStringList{u"main.brand_name"_s});
+    QCOMPARE(tab->request().readUid, u"E0040108662F6FBC"_s);
+    tab->findChild<QLineEdit *>(u"opt_min_print_temperature"_s)->setText(u"200"_s);
+    write->click();
+    answer();
+    QCOMPARE(record().main.section.find(11)->value, QByteArray::fromHex("05"));
+    QCOMPARE(mainOnTag().value(u"min_print_temperature"_s), QJsonValue(200));
+    // Second copy of a valid field: removed
+    image = opt::initialize(opt::Layout{312, 4, 32, true, {}}, &error);
+    QVERIFY(opt::writeArea(&image, opt::parseTag(image), opt::Region::Main,
+                           QByteArray::fromHex("bf08000b61410b05ff"), &error));
+    for (int i = 0; i < image.size(); i++)
+        tag->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
+    read->click();
+    answer();
+    QCOMPARE(tab->findChild<QComboBox *>(u"optBrand"_s)->currentText(), u"A"_s);
+    QVERIFY(tab->request().keepInvalid.isEmpty());
+    tab->findChild<QComboBox *>(u"optBrand"_s)->setEditText(QString());
+    write->click();
+    answer();
+    QVERIFY(!record().main.section.find(11));
+    m_window->connection()->close();
+}
+
+// SpoolmanDB values fill the form
+void TestMainWindow::openPrintTagFromDatabase()
+{
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    auto *brand = tab->findChild<QComboBox *>(u"optBrand"_s);
+    auto *material = tab->findChild<QComboBox *>(u"optDbMaterial"_s);
+    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
+    auto *type = tab->findChild<QComboBox *>(u"optType"_s);
+    const auto text = [tab](const char *field) {
+        return tab->findChild<QLineEdit *>(u"opt_"_s + QLatin1StringView(field))->text();
+    };
+    brand->setCurrentText(u"Acme"_s);
+    material->setCurrentText(u"PLA+"_s);
+    QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null)); // no exact match
+    pick(name, u"Basic Black"_s);
+    QCOMPARE(text("min_print_temperature"), u"200"_s);
+    QCOMPARE(text("max_print_temperature"), u"220"_s);
+    QCOMPARE(text("min_bed_temperature"), u"55"_s);
+    QCOMPARE(text("max_bed_temperature"), u"65"_s);
+    QCOMPARE(text("density"), u"1.24"_s);
+    QCOMPARE(text("filament_diameter"), u"1.75"_s);
+    QCOMPARE(text("nominal_netto_full_weight"), u"1000"_s);
+    QCOMPARE(text("empty_container_weight"), u"230"_s);
+    QCOMPARE(tab->findChild<QLineEdit *>(u"optColor"_s)->text(), u"000000"_s);
+    // Another pick: old values go, own edits stay
+    tab->findChild<QLineEdit *>(u"opt_density"_s)->setText(u"1.25"_s);
+    QVERIFY(dialogDuring([&] { pick(name, u"Basic White"_s); }, u"Use color code FFFFFF"_s)
+                .contains(u"000000"_s));
+    QCOMPARE(tab->findChild<QLineEdit *>(u"optColor"_s)->text(), u"FFFFFF"_s);
+    QCOMPARE(text("min_print_temperature"), u"210"_s);
+    QCOMPARE(text("max_print_temperature"), u"210"_s);
+    QCOMPARE(text("density"), u"1.25"_s);
+    for (const char *field : {"min_bed_temperature", "max_bed_temperature", "filament_diameter",
+                              "nominal_netto_full_weight", "empty_container_weight"})
+        QVERIFY2(text(field).isEmpty(), field);
+    material->setCurrentText(u"PETG"_s);
+    QCOMPARE(type->currentData().toString(), u"PETG"_s);
+}
+
+// Density, bed temperature, empty spool: compile_filaments.py
+void TestMainWindow::filamentDbOpenPrintTagValues()
+{
+    FilamentDb db;
+    QVERIFY(db.compileAndApply(R"([
+        {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000","weight":1000,
+         "spool_weight":230,"density":1.24,"bed_temp":60,"diameter":1.75},
+        {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000","weight":250,
+         "spool_weight":90,"density":1.24,"bed_temp_range":[65,55],"diameter":1.75},
+        {"manufacturer":"Acme","material":"PLA","name":"Blue","color_hex":"0000FF","weight":1000,
+         "spool_weight":230,"density":1.24,"bed_temp":60},
+        {"manufacturer":"Acme","material":"PLA","name":"Blue","color_hex":"0000FF","weight":1000,
+         "spool_weight":250,"density":1.3,"bed_temp":70},
+        {"manufacturer":"Acme","material":"PLA","name":"Bad","color_hex":"00FF00","weight":1000,
+         "spool_weight":"x","density":-1,"bed_temp":"hot"},
+        {"manufacturer":"Acme","material":"PLA","name":"Light","color_hex":"FFFFFF","weight":1000,
+         "spool_weight":168.7,"bed_temp_range":[0,65]}])"));
+    const auto entry = [](const FilamentDb &d, const QString &name) {
+        for (const ColorEntry &c : d.colorsFor(u"Acme"_s, u"PLA"_s)) {
+            if (c.name == name)
+                return c;
+        }
+        return ColorEntry();
+    };
+    ColorEntry red = entry(db, u"Red"_s);
+    QCOMPARE(red.density, 1.24);
+    QCOMPARE(red.minBed, 0); // 60 against 55-65
+    QCOMPARE(red.spoolWeights, (QMap<int, double>{{250, 90}, {1000, 230}}));
+    const ColorEntry blue = entry(db, u"Blue"_s);
+    QCOMPARE(blue.density, 0.0);
+    QCOMPARE(blue.minBed, 0);
+    QVERIFY(blue.spoolWeights.isEmpty());
+    const ColorEntry bad = entry(db, u"Bad"_s);
+    QCOMPARE(bad.density, 0.0);
+    QCOMPARE(bad.minBed, 0);
+    QVERIFY(bad.spoolWeights.isEmpty());
+    // Fractions kept; a 0 bound counts as missing
+    QCOMPARE(entry(db, u"Light"_s).spoolWeights.value(1000), 168.7);
+    QCOMPARE(entry(db, u"Light"_s).minBed, 0);
+    QCOMPARE(entry(db, u"Light"_s).maxBed, 0);
+    // Saved and loaded again
+    QVERIFY(db.save());
+    FilamentDb back;
+    QVERIFY(back.load());
+    red = entry(back, u"Red"_s);
+    QCOMPARE(red.density, 1.24);
+    QCOMPARE(red.spoolWeights.value(1000), 230.0);
+    QCOMPARE(entry(back, u"Light"_s).spoolWeights.value(1000), 168.7);
+    QVERIFY(db.compileAndApply(R"([{"manufacturer":"Acme","material":"PLA","name":"Red",
+        "color_hex":"FF0000","bed_temp_range":[65,55]}])"));
+    QCOMPARE(entry(db, u"Red"_s).minBed, 55);
+    QCOMPARE(entry(db, u"Red"_s).maxBed, 65);
 }
 
 void TestMainWindow::resetRefusals()

@@ -48,15 +48,26 @@ public:
 
     fake::ReaderV air;
     int others = 0;
+    bool fieldOff = false;
 
 private:
     QJsonObject answer(const QJsonObject &cmd)
     {
         const QString name = cmd.value(QStringLiteral("cmd")).toString();
+        // Commands switch the field on themselves
+        if (name.startsWith(QStringLiteral("i15")) && fieldOff) {
+            air.field(true);
+            fieldOff = false;
+        }
         if (name == QStringLiteral("i15inv"))
             return inventory();
         if (name == QStringLiteral("i15xfer"))
             return transfer(cmd);
+        if (name == QStringLiteral("field")) { // as handleField()
+            fieldOff = !cmd.value(QStringLiteral("on")).toBool();
+            air.field(!fieldOff);
+            return {{QStringLiteral("status"), QStringLiteral("ok")}};
+        }
         ++others;
         return error("no_tag"); // ISO 14443-A commands
     }

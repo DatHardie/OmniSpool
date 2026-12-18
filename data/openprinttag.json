@@ -1,0 +1,1255 @@
+{
+ "source": "OpenPrintTag (https://github.com/prusa3d/OpenPrintTag, 9794821)",
+ "updated": "2026-11-23",
+ "mime_type": "application/vnd.openprinttag",
+ "regions": {
+  "meta": [
+   {
+    "key": 0,
+    "name": "main_region_offset",
+    "type": "int",
+    "unit": "bytes"
+   },
+   {
+    "key": 1,
+    "name": "main_region_size",
+    "type": "int",
+    "unit": "bytes"
+   },
+   {
+    "key": 2,
+    "name": "aux_region_offset",
+    "type": "int",
+    "unit": "bytes"
+   },
+   {
+    "key": 3,
+    "name": "aux_region_size",
+    "type": "int",
+    "unit": "bytes"
+   }
+  ],
+  "main": [
+   {
+    "key": 0,
+    "name": "instance_uuid",
+    "type": "uuid"
+   },
+   {
+    "key": 1,
+    "name": "package_uuid",
+    "type": "uuid"
+   },
+   {
+    "key": 2,
+    "name": "material_uuid",
+    "type": "uuid"
+   },
+   {
+    "key": 3,
+    "name": "brand_uuid",
+    "type": "uuid"
+   },
+   {
+    "key": 4,
+    "name": "gtin",
+    "type": "int",
+    "required": "recommended"
+   },
+   {
+    "key": 5,
+    "name": "brand_specific_instance_id",
+    "type": "string",
+    "max_length": 16
+   },
+   {
+    "key": 6,
+    "name": "brand_specific_package_id",
+    "type": "string",
+    "max_length": 16
+   },
+   {
+    "key": 7,
+    "name": "brand_specific_material_id",
+    "type": "string",
+    "max_length": 16
+   },
+   {
+    "key": 8,
+    "name": "material_class",
+    "type": "enum",
+    "required": true,
+    "enum": "material_class"
+   },
+   {
+    "key": 9,
+    "name": "material_type",
+    "type": "enum",
+    "required": "recommended",
+    "category": "fff",
+    "enum": "material_type"
+   },
+   {
+    "key": 10,
+    "name": "material_name",
+    "type": "string",
+    "required": "recommended",
+    "max_length": 63
+   },
+   {
+    "key": 52,
+    "name": "material_abbreviation",
+    "type": "string",
+    "max_length": 7
+   },
+   {
+    "key": 11,
+    "name": "brand_name",
+    "type": "string",
+    "required": "recommended",
+    "max_length": 31
+   },
+   {
+    "key": 13,
+    "name": "write_protection",
+    "type": "enum",
+    "enum": "write_protection"
+   },
+   {
+    "key": 14,
+    "name": "manufactured_date",
+    "type": "timestamp",
+    "required": "recommended"
+   },
+   {
+    "key": 55,
+    "name": "country_of_origin",
+    "type": "string",
+    "max_length": 2
+   },
+   {
+    "key": 15,
+    "name": "expiration_date",
+    "type": "timestamp"
+   },
+   {
+    "key": 16,
+    "name": "nominal_netto_full_weight",
+    "type": "number",
+    "required": "recommended",
+    "unit": "g"
+   },
+   {
+    "key": 17,
+    "name": "actual_netto_full_weight",
+    "type": "number",
+    "required": "recommended",
+    "unit": "g"
+   },
+   {
+    "key": 53,
+    "name": "nominal_full_length",
+    "type": "number",
+    "required": "recommended",
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 54,
+    "name": "actual_full_length",
+    "type": "number",
+    "required": "recommended",
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 18,
+    "name": "empty_container_weight",
+    "type": "number",
+    "required": "recommended",
+    "unit": "g"
+   },
+   {
+    "key": 19,
+    "name": "primary_color",
+    "type": "color_rgba",
+    "required": "recommended"
+   },
+   {
+    "key": 59,
+    "name": "primary_color_lab",
+    "type": "color_lab",
+    "unit": "[L*, a*, b*]"
+   },
+   {
+    "key": 60,
+    "name": "primary_color_ral",
+    "type": "string",
+    "max_length": 16,
+    "unit": "RAL code"
+   },
+   {
+    "key": 20,
+    "name": "secondary_color_0",
+    "type": "color_rgba"
+   },
+   {
+    "key": 21,
+    "name": "secondary_color_1",
+    "type": "color_rgba"
+   },
+   {
+    "key": 22,
+    "name": "secondary_color_2",
+    "type": "color_rgba"
+   },
+   {
+    "key": 23,
+    "name": "secondary_color_3",
+    "type": "color_rgba"
+   },
+   {
+    "key": 24,
+    "name": "secondary_color_4",
+    "type": "color_rgba"
+   },
+   {
+    "key": 27,
+    "name": "transmission_distance",
+    "type": "number",
+    "unit": "HueForge TD"
+   },
+   {
+    "key": 28,
+    "name": "tags",
+    "type": "enum_array",
+    "required": "recommended",
+    "max_length": 16,
+    "enum": "tags"
+   },
+   {
+    "key": 56,
+    "name": "certifications",
+    "type": "enum_array",
+    "max_length": 8,
+    "enum": "material_certifications"
+   },
+   {
+    "key": 29,
+    "name": "density",
+    "type": "number",
+    "required": "recommended",
+    "unit": "g/cm³ (1 g/cm³ = 0.001 g/mm³ = 1000 kg/m³)"
+   },
+   {
+    "key": 30,
+    "name": "filament_diameter",
+    "type": "number",
+    "min": 0.1,
+    "max": 1000,
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 31,
+    "name": "hardness_shore_a",
+    "type": "int"
+   },
+   {
+    "key": 32,
+    "name": "hardness_shore_d",
+    "type": "int"
+   },
+   {
+    "key": 33,
+    "name": "min_nozzle_diameter",
+    "type": "number",
+    "min": 0.01,
+    "max": 100,
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 34,
+    "name": "min_print_temperature",
+    "type": "int",
+    "required": "recommended",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 35,
+    "name": "max_print_temperature",
+    "type": "int",
+    "required": "recommended",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 36,
+    "name": "preheat_temperature",
+    "type": "int",
+    "required": "recommended",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 37,
+    "name": "min_bed_temperature",
+    "type": "int",
+    "required": "recommended",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 38,
+    "name": "max_bed_temperature",
+    "type": "int",
+    "required": "recommended",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 39,
+    "name": "min_chamber_temperature",
+    "type": "int",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 40,
+    "name": "max_chamber_temperature",
+    "type": "int",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 41,
+    "name": "chamber_temperature",
+    "type": "int",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 42,
+    "name": "container_width",
+    "type": "int",
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 43,
+    "name": "container_outer_diameter",
+    "type": "int",
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 44,
+    "name": "container_inner_diameter",
+    "type": "int",
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 45,
+    "name": "container_hole_diameter",
+    "type": "int",
+    "unit": "mm",
+    "category": "fff"
+   },
+   {
+    "key": 46,
+    "name": "viscosity_18c",
+    "type": "number",
+    "unit": "mPa·s",
+    "category": "sla"
+   },
+   {
+    "key": 47,
+    "name": "viscosity_25c",
+    "type": "number",
+    "unit": "mPa·s",
+    "category": "sla"
+   },
+   {
+    "key": 48,
+    "name": "viscosity_40c",
+    "type": "number",
+    "unit": "mPa·s",
+    "category": "sla"
+   },
+   {
+    "key": 49,
+    "name": "viscosity_60c",
+    "type": "number",
+    "unit": "mPa·s",
+    "category": "sla"
+   },
+   {
+    "key": 50,
+    "name": "container_volumetric_capacity",
+    "type": "number",
+    "unit": "ml (cm³)",
+    "category": "sla"
+   },
+   {
+    "key": 51,
+    "name": "cure_wavelength",
+    "type": "int",
+    "unit": "nm",
+    "category": "sla"
+   },
+   {
+    "key": 57,
+    "name": "drying_temperature",
+    "type": "int",
+    "unit": "°C",
+    "category": "fff"
+   },
+   {
+    "key": 58,
+    "name": "drying_time",
+    "type": "int",
+    "unit": "min",
+    "category": "fff"
+   }
+  ],
+  "aux": [
+   {
+    "key": 0,
+    "name": "consumed_weight",
+    "type": "number",
+    "unit": "g"
+   },
+   {
+    "key": 1,
+    "name": "workgroup",
+    "type": "string",
+    "max_length": 8
+   },
+   {
+    "key": 2,
+    "name": "general_purpose_range_user",
+    "type": "string",
+    "max_length": 8
+   },
+   {
+    "key": 3,
+    "name": "last_stir_time",
+    "type": "timestamp",
+    "category": "sla"
+   },
+   {
+    "key": 4,
+    "name": "storage_location",
+    "type": "string",
+    "max_length": 8
+   },
+   {
+    "key": 5,
+    "name": "purchase_time",
+    "type": "timestamp",
+    "category": "user_data"
+   },
+   {
+    "key": 6,
+    "name": "purchase_price",
+    "type": "number",
+    "category": "user_data"
+   },
+   {
+    "key": 7,
+    "name": "purchase_currency",
+    "type": "string",
+    "max_length": 3,
+    "category": "user_data"
+   }
+  ]
+ },
+ "reserved": {
+  "meta": [],
+  "main": [
+   12,
+   25,
+   26,
+   61,
+   62
+  ],
+  "aux": []
+ },
+ "enums": {
+  "material_class": [
+   {
+    "key": 0,
+    "name": "FFF",
+    "display": "Filament"
+   },
+   {
+    "key": 1,
+    "name": "SLA",
+    "display": "Resin"
+   }
+  ],
+  "material_type": [
+   {
+    "key": 0,
+    "name": "PLA",
+    "display": "Polylactic Acid"
+   },
+   {
+    "key": 1,
+    "name": "PETG",
+    "display": "Polyethylene Terephthalate Glycol"
+   },
+   {
+    "key": 2,
+    "name": "TPU",
+    "display": "Thermoplastic Polyurethane"
+   },
+   {
+    "key": 3,
+    "name": "ABS",
+    "display": "Acrylonitrile Butadiene Styrene"
+   },
+   {
+    "key": 4,
+    "name": "ASA",
+    "display": "Acrylonitrile Styrene Acrylate"
+   },
+   {
+    "key": 5,
+    "name": "PC",
+    "display": "Polycarbonate"
+   },
+   {
+    "key": 6,
+    "name": "PCTG",
+    "display": "Polycyclohexylenedimethylene Terephthalate Glycol"
+   },
+   {
+    "key": 7,
+    "name": "PP",
+    "display": "Polypropylene"
+   },
+   {
+    "key": 8,
+    "name": "PA6",
+    "display": "Polyamide 6"
+   },
+   {
+    "key": 9,
+    "name": "PA11",
+    "display": "Polyamide 11"
+   },
+   {
+    "key": 10,
+    "name": "PA12",
+    "display": "Polyamide 12"
+   },
+   {
+    "key": 42,
+    "name": "PA612",
+    "display": "Polyamide 612"
+   },
+   {
+    "key": 11,
+    "name": "PA66",
+    "display": "Polyamide 66"
+   },
+   {
+    "key": 12,
+    "name": "CPE",
+    "display": "Copolyester"
+   },
+   {
+    "key": 13,
+    "name": "TPE",
+    "display": "Thermoplastic Elastomer"
+   },
+   {
+    "key": 14,
+    "name": "HIPS",
+    "display": "High Impact Polystyrene"
+   },
+   {
+    "key": 15,
+    "name": "PHA",
+    "display": "Polyhydroxyalkanoate"
+   },
+   {
+    "key": 16,
+    "name": "PET",
+    "display": "Polyethylene Terephthalate"
+   },
+   {
+    "key": 17,
+    "name": "PEI",
+    "display": "Polyetherimide"
+   },
+   {
+    "key": 18,
+    "name": "PBT",
+    "display": "Polybutylene Terephthalate"
+   },
+   {
+    "key": 19,
+    "name": "PVB",
+    "display": "Polyvinyl Butyral"
+   },
+   {
+    "key": 20,
+    "name": "PVA",
+    "display": "Polyvinyl Alcohol"
+   },
+   {
+    "key": 21,
+    "name": "PEKK",
+    "display": "Polyetherketoneketone"
+   },
+   {
+    "key": 22,
+    "name": "PEEK",
+    "display": "Polyether Ether Ketone"
+   },
+   {
+    "key": 23,
+    "name": "BVOH",
+    "display": "Butenediol Vinyl Alcohol Copolymer"
+   },
+   {
+    "key": 24,
+    "name": "TPC",
+    "display": "Thermoplastic Copolyester"
+   },
+   {
+    "key": 25,
+    "name": "PPS",
+    "display": "Polyphenylene Sulfide"
+   },
+   {
+    "key": 26,
+    "name": "PPSU",
+    "display": "Polyphenylsulfone"
+   },
+   {
+    "key": 27,
+    "name": "PVC",
+    "display": "Polyvinyl Chloride"
+   },
+   {
+    "key": 28,
+    "name": "PEBA",
+    "display": "Polyether Block Amide"
+   },
+   {
+    "key": 29,
+    "name": "PVDF",
+    "display": "Polyvinylidene Fluoride"
+   },
+   {
+    "key": 30,
+    "name": "PPA",
+    "display": "Polyphthalamide"
+   },
+   {
+    "key": 31,
+    "name": "PCL",
+    "display": "Polycaprolactone"
+   },
+   {
+    "key": 32,
+    "name": "PES",
+    "display": "Polyethersulfone"
+   },
+   {
+    "key": 33,
+    "name": "PMMA",
+    "display": "Polymethyl Methacrylate"
+   },
+   {
+    "key": 34,
+    "name": "POM",
+    "display": "Polyoxymethylene"
+   },
+   {
+    "key": 35,
+    "name": "PPE",
+    "display": "Polyphenylene Ether"
+   },
+   {
+    "key": 36,
+    "name": "PS",
+    "display": "Polystyrene"
+   },
+   {
+    "key": 37,
+    "name": "PSU",
+    "display": "Polysulfone"
+   },
+   {
+    "key": 38,
+    "name": "TPI",
+    "display": "Thermoplastic Polyimide"
+   },
+   {
+    "key": 39,
+    "name": "SBS",
+    "display": "Styrene-Butadiene-Styrene"
+   },
+   {
+    "key": 40,
+    "name": "OBC",
+    "display": "Olefin Block Copolymer"
+   },
+   {
+    "key": 41,
+    "name": "EVA",
+    "display": "Ethylene Vinyl Acetate"
+   }
+  ],
+  "write_protection": [
+   {
+    "key": 0,
+    "name": "no"
+   },
+   {
+    "key": 1,
+    "name": "irreversible"
+   },
+   {
+    "key": 2,
+    "name": "protect_page_unlockable"
+   }
+  ],
+  "tags": [
+   {
+    "key": 0,
+    "name": "filtration_recommended",
+    "display": "Filtration recommended",
+    "category": "biological"
+   },
+   {
+    "key": 1,
+    "name": "biocompatible",
+    "display": "Biocompatible",
+    "category": "biological"
+   },
+   {
+    "key": 61,
+    "name": "home_compostable",
+    "display": "Home compostable",
+    "category": "biological"
+   },
+   {
+    "key": 62,
+    "name": "industrially_compostable",
+    "display": "Industrially compostable",
+    "category": "biological"
+   },
+   {
+    "key": 63,
+    "name": "bio_based",
+    "display": "Bio-based",
+    "category": "biological"
+   },
+   {
+    "key": 2,
+    "name": "antibacterial",
+    "display": "Antibacterial",
+    "category": "biological"
+   },
+   {
+    "key": 3,
+    "name": "air_filtering",
+    "display": "Air filtering",
+    "category": "biological"
+   },
+   {
+    "key": 4,
+    "name": "abrasive",
+    "display": "Abrasive",
+    "category": "physical"
+   },
+   {
+    "key": 5,
+    "name": "foaming",
+    "display": "Foaming",
+    "category": "physical"
+   },
+   {
+    "key": 67,
+    "name": "castable",
+    "display": "Castable",
+    "category": "physical"
+   },
+   {
+    "key": 6,
+    "name": "self_extinguishing",
+    "display": "Self-extinguishing",
+    "category": "physical"
+   },
+   {
+    "key": 7,
+    "name": "paramagnetic",
+    "display": "Paramagnetic",
+    "category": "physical"
+   },
+   {
+    "key": 8,
+    "name": "radiation_shielding",
+    "display": "Radiation shielding",
+    "category": "physical"
+   },
+   {
+    "key": 9,
+    "name": "high_temperature",
+    "display": "High temperature",
+    "category": "physical"
+   },
+   {
+    "key": 71,
+    "name": "high_speed",
+    "display": "High speed",
+    "category": "physical"
+   },
+   {
+    "key": 73,
+    "name": "uv_resistant",
+    "display": "UV resistant",
+    "category": "physical"
+   },
+   {
+    "key": 10,
+    "name": "esd_safe",
+    "display": "ESD safe",
+    "category": "electrical"
+   },
+   {
+    "key": 11,
+    "name": "conductive",
+    "display": "Conductive",
+    "category": "electrical"
+   },
+   {
+    "key": 70,
+    "name": "emi_shielding",
+    "display": "EMI shielding",
+    "category": "electrical",
+    "implies": [
+     "conductive"
+    ]
+   },
+   {
+    "key": 12,
+    "name": "blend",
+    "display": "Blend",
+    "category": "chemical"
+   },
+   {
+    "key": 13,
+    "name": "water_soluble",
+    "display": "Water soluble",
+    "category": "chemical"
+   },
+   {
+    "key": 14,
+    "name": "ipa_soluble",
+    "display": "IPA soluble",
+    "category": "chemical"
+   },
+   {
+    "key": 15,
+    "name": "limonene_soluble",
+    "display": "Limonene soluble",
+    "category": "chemical"
+   },
+   {
+    "key": 74,
+    "name": "acetone_soluble",
+    "display": "Acetone soluble",
+    "category": "chemical"
+   },
+   {
+    "key": 64,
+    "name": "low_outgassing",
+    "display": "Low outgassing",
+    "category": "chemical"
+   },
+   {
+    "key": 16,
+    "name": "matte",
+    "display": "Matte",
+    "category": "visual"
+   },
+   {
+    "key": 17,
+    "name": "silk",
+    "display": "Silk",
+    "category": "visual"
+   },
+   {
+    "key": 19,
+    "name": "translucent",
+    "display": "Translucent",
+    "category": "visual"
+   },
+   {
+    "key": 20,
+    "name": "transparent",
+    "display": "Transparent",
+    "category": "visual",
+    "implies": [
+     "translucent"
+    ]
+   },
+   {
+    "key": 65,
+    "name": "without_pigments",
+    "display": "Without pigments",
+    "category": "visual"
+   },
+   {
+    "key": 21,
+    "name": "iridescent",
+    "display": "Iridescent",
+    "category": "visual"
+   },
+   {
+    "key": 22,
+    "name": "pearlescent",
+    "display": "Pearlescent",
+    "category": "visual",
+    "implies": [
+     "iridescent"
+    ]
+   },
+   {
+    "key": 23,
+    "name": "glitter",
+    "display": "Glitter",
+    "category": "visual"
+   },
+   {
+    "key": 24,
+    "name": "glow_in_the_dark",
+    "display": "Glow in the dark",
+    "category": "visual"
+   },
+   {
+    "key": 25,
+    "name": "neon",
+    "display": "Neon",
+    "category": "visual"
+   },
+   {
+    "key": 26,
+    "name": "illuminescent_color_change",
+    "display": "Illuminescent color change",
+    "category": "visual"
+   },
+   {
+    "key": 27,
+    "name": "temperature_color_change",
+    "display": "Temperature color change",
+    "category": "visual"
+   },
+   {
+    "key": 28,
+    "name": "gradual_color_change",
+    "display": "Gradual color change",
+    "category": "visual"
+   },
+   {
+    "key": 29,
+    "name": "coextruded",
+    "display": "Coextruded",
+    "category": "visual"
+   },
+   {
+    "key": 30,
+    "name": "contains_carbon",
+    "display": "Contains carbon",
+    "category": "additives_other"
+   },
+   {
+    "key": 31,
+    "name": "contains_carbon_fiber",
+    "display": "Contains carbon fiber",
+    "category": "additives_other",
+    "implies": [
+     "contains_carbon"
+    ]
+   },
+   {
+    "key": 32,
+    "name": "contains_carbon_nano_tubes",
+    "display": "Contains carbon nano tubes",
+    "category": "additives_other",
+    "implies": [
+     "contains_carbon"
+    ]
+   },
+   {
+    "key": 72,
+    "name": "contains_graphene",
+    "display": "Contains graphene",
+    "category": "additives_other",
+    "implies": [
+     "contains_carbon"
+    ]
+   },
+   {
+    "key": 33,
+    "name": "contains_glass",
+    "display": "Contains glass",
+    "category": "additives_other"
+   },
+   {
+    "key": 34,
+    "name": "contains_glass_fiber",
+    "display": "Contains glass fiber",
+    "category": "additives_other",
+    "implies": [
+     "contains_glass"
+    ]
+   },
+   {
+    "key": 35,
+    "name": "contains_kevlar",
+    "display": "Contains Kevlar",
+    "category": "additives_other"
+   },
+   {
+    "key": 68,
+    "name": "contains_ptfe",
+    "display": "Contains PTFE",
+    "category": "additives_other"
+   },
+   {
+    "key": 36,
+    "name": "contains_stone",
+    "display": "Contains stone",
+    "category": "additives_other"
+   },
+   {
+    "key": 37,
+    "name": "contains_magnetite",
+    "display": "Contains magnetite",
+    "category": "additives_other"
+   },
+   {
+    "key": 38,
+    "name": "contains_organic_material",
+    "display": "Contains organic material",
+    "category": "additives_organic"
+   },
+   {
+    "key": 39,
+    "name": "contains_cork",
+    "display": "Contains cork",
+    "category": "additives_organic",
+    "implies": [
+     "contains_organic_material"
+    ]
+   },
+   {
+    "key": 40,
+    "name": "contains_wax",
+    "display": "Contains wax",
+    "category": "additives_organic",
+    "implies": [
+     "contains_organic_material"
+    ]
+   },
+   {
+    "key": 41,
+    "name": "contains_wood",
+    "display": "Contains wood",
+    "category": "additives_organic",
+    "implies": [
+     "contains_organic_material"
+    ]
+   },
+   {
+    "key": 66,
+    "name": "contains_algae",
+    "display": "Contains algae",
+    "category": "additives_organic",
+    "implies": [
+     "contains_organic_material"
+    ]
+   },
+   {
+    "key": 42,
+    "name": "contains_bamboo",
+    "display": "Contains bamboo",
+    "category": "additives_organic",
+    "implies": [
+     "contains_wood"
+    ]
+   },
+   {
+    "key": 43,
+    "name": "contains_pine",
+    "display": "Contains pine",
+    "category": "additives_organic",
+    "implies": [
+     "contains_wood"
+    ]
+   },
+   {
+    "key": 44,
+    "name": "contains_ceramic",
+    "display": "Contains ceramic",
+    "category": "additives_other"
+   },
+   {
+    "key": 45,
+    "name": "contains_boron_carbide",
+    "display": "Contains boron carbide",
+    "category": "additives_other",
+    "implies": [
+     "contains_ceramic"
+    ]
+   },
+   {
+    "key": 46,
+    "name": "contains_metal",
+    "display": "Contains metal",
+    "category": "additives_metal"
+   },
+   {
+    "key": 47,
+    "name": "contains_bronze",
+    "display": "Contains bronze",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 48,
+    "name": "contains_iron",
+    "display": "Contains iron",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 49,
+    "name": "contains_steel",
+    "display": "Contains steel",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 50,
+    "name": "contains_silver",
+    "display": "Contains silver",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 51,
+    "name": "contains_copper",
+    "display": "Contains copper",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 52,
+    "name": "contains_aluminium",
+    "display": "Contains aluminium",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 53,
+    "name": "contains_brass",
+    "display": "Contains brass",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 54,
+    "name": "contains_tungsten",
+    "display": "Contains tungsten",
+    "category": "additives_metal",
+    "implies": [
+     "contains_metal"
+    ]
+   },
+   {
+    "key": 55,
+    "name": "imitates_wood",
+    "display": "Imitates wood",
+    "category": "imitation"
+   },
+   {
+    "key": 56,
+    "name": "imitates_metal",
+    "display": "Imitates metal",
+    "category": "imitation"
+   },
+   {
+    "key": 57,
+    "name": "imitates_marble",
+    "display": "Imitates marble",
+    "category": "imitation"
+   },
+   {
+    "key": 58,
+    "name": "imitates_stone",
+    "display": "Imitates stone",
+    "category": "imitation"
+   },
+   {
+    "key": 59,
+    "name": "lithophane",
+    "display": "Lithophane",
+    "category": "other"
+   },
+   {
+    "key": 60,
+    "name": "recycled",
+    "display": "Recycled",
+    "category": "other"
+   },
+   {
+    "key": 69,
+    "name": "limited_edition",
+    "display": "Limited edition",
+    "category": "other"
+   }
+  ],
+  "material_certifications": [
+   {
+    "key": 0,
+    "name": "ul_2818",
+    "display": "UL 2818"
+   },
+   {
+    "key": 1,
+    "name": "ul_94_v0",
+    "display": "UL 94 V0"
+   },
+   {
+    "key": 2,
+    "name": "ul_2904",
+    "display": "UL 2904"
+   }
+  ]
+ }
+}

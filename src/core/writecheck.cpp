@@ -2,6 +2,7 @@
 
 #include "mfc.h"
 #include "ntag.h"
+#include "openprinttagwrite.h"
 #include "tagclone.h"
 #include "tagidentity.h"
 #include "tagreset.h"
@@ -241,6 +242,18 @@ QStringList type5Block(const Report &report, int block, const QByteArray &data)
     if (b.locked < 0)
         return {tr("The tag does not tell whether block %1 is locked.").arg(block)};
     return {};
+}
+
+QStringList openPrintTag(const Report &report, const opt::Request &request)
+{
+    return opt::plan(report, request).blockers;
+}
+
+QStringList openPrintTagUnprotect(const Report &report)
+{
+    opt::Request request;
+    request.unprotectOnly = true;
+    return opt::plan(report, request).blockers;
 }
 
 QStringList tagClone(const Report &report, const tagclone::Source &source)

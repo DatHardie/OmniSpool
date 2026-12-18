@@ -2,8 +2,10 @@
 """Externe Datenquellen laden und nach data/ aufbereiten.
 
 Die Quellen stehen mit festem Commit in data/sources.json. Je Quelle
-wird das Archiv dieses Commits geladen (nur .json-Dateien) und vom
-zugehoerigen Parser in tools/parsers/<parser>.py umgewandelt.
+wird das Archiv dieses Commits geladen (nur .json-Dateien, oder die
+Endungen unter "extensions") und vom zugehoerigen Parser in
+tools/parsers/<parser>.py umgewandelt. Der Parser "openprinttag"
+braucht PyYAML.
 
 Aufruf aus dem Projektordner:
   python tools/update_sources.py                 alle Quellen, fester Stand
@@ -45,17 +47,18 @@ def latest_commit(repo, ref):
 
 
 def fetch(name, src):
-    """Archiv des festen Commits laden, nur .json entpacken."""
+    """Archiv des festen Commits laden, nur passende Endungen entpacken."""
     target = CACHE / f"{name}-{src['commit']}"
     if (target / ".complete").exists():
         return target
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     url = f"https://codeload.github.com/{src['repo']}/tar.gz/{src['commit']}"
+    extensions = tuple(src.get("extensions", [".json"]))
     print(f"[{name}] lade {url}")
     with http_get(url) as r, tarfile.open(fileobj=r, mode="r|gz") as tar:
         for member in tar:
-            if not member.isfile() or not member.name.endswith(".json"):
+            if not member.isfile() or not member.name.endswith(extensions):
                 continue
             parts = member.name.split("/", 1)  # <repo>-<sha>/...
             if len(parts) < 2:

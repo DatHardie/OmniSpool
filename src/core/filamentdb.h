@@ -2,6 +2,7 @@
 #define FILAMENTDB_H
 
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QStringList>
 #include <QUrl>
@@ -17,6 +18,10 @@ struct ColorEntry
     int maxTemp = 0;
     QList<int> weights;       // Nettogewicht in g
     QList<double> diameters;  // mm
+    double density = 0;       // g/cm³, 0 = unknown
+    int minBed = 0;           // bed temperature, 0 = unknown
+    int maxBed = 0;
+    QMap<int, double> spoolWeights; // net weight: empty spool, g
 };
 
 struct Manufacturer

@@ -18,6 +18,8 @@ board and an RC522 module.
   server and find the spool by its tag
 - **OpenSpool**: write and read filament data in the
   [OpenSpool](https://github.com/spuder/OpenSpool) format, with password or permanent lock
+- **OpenPrintTag**: write and read material data in the [OpenPrintTag](https://openprinttag.org)
+  format on NFC-V tags, with password or permanent lock on ICODE SLIX2
 - **Bambu Lab**: read original tags and clone known ones onto magic cards
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 9536 Bambu Lab tag dumps
@@ -26,17 +28,17 @@ board and an RC522 module.
 - **Command line**: `omnispool-cli` with JSON output for scripts and other programs
 - English and German
 
-Planned: [OpenPrintTag](https://openprinttag.org) and more, see the [roadmap](ROADMAP.md).
+More is planned, see the [roadmap](ROADMAP.md).
 
 ## Supported tags and hardware
 
-| Tag | Spoolman | OpenSpool | Bambu Lab clone |
-|---|---|---|---|
-| NTAG215, NTAG216 | ☑️ | ☑️ | ❌ |
-| MIFARE Classic 1K | ☑️ | ✅ | ❌ |
-| Magic card Gen 2/CUID | ✅ | ✅ | ✅ the AMS can damage it |
-| Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ☑️ |
-| NFC-V (ISO 15693) | ☑️ | ❌ | ❌ |
+| Tag | Spoolman | OpenSpool | OpenPrintTag | Bambu Lab clone |
+|---|---|---|---|---|
+| NTAG215, NTAG216 | ☑️ | ☑️ | ❌ | ❌ |
+| MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ |
+| Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ✅ the AMS can damage it |
+| Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ☑️ |
+| NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ☑️ | ❌ |
 
 ✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
 [all tags](docs/supported-tags.md)
@@ -88,7 +90,9 @@ OmniSpool stands on the work of these projects. Thank you!
 
 - **Filament and tag data:** [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (filaments),
   [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (tag dumps),
-  [Bambu Studio](https://github.com/bambulab/BambuStudio) (filament types, temperatures)
+  [Bambu Studio](https://github.com/bambulab/BambuStudio) (filament types, temperatures),
+  [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (fields, material types and tags, test
+  data; read with [PyYAML](https://github.com/yaml/pyyaml))
 - **Tag formats and knowledge:** [OpenSpool](https://github.com/spuder/OpenSpool),
   [Spoolman](https://github.com/Donkie/Spoolman),
   [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) and
@@ -96,7 +100,8 @@ OmniSpool stands on the work of these projects. Thank you!
   [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards, NXP signature key),
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag), [ESPHome](https://github.com/esphome/esphome),
   [Snapmaker U1 extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware),
-  [OpenRFID](https://github.com/suchmememanyskill/OpenRFID), data sheets of NXP and ST
+  [OpenRFID](https://github.com/suchmememanyskill/OpenRFID), [ndeflib](https://github.com/nfcpy/ndeflib)
+  (NDEF URI prefixes), data sheets of NXP and ST
 - **Reader chips:** [M5Unit-NFC](https://github.com/m5stack/M5Unit-NFC) and
   [M5Utility](https://github.com/m5stack/M5Utility) (MIFARE Classic cipher),
   [ElectronicCats-PN7150](https://github.com/ElectronicCats/ElectronicCats-PN7150) and
@@ -121,7 +126,8 @@ OmniSpool stands on the work of these projects. Thank you!
   [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)
   ([Arduino fork](https://github.com/arduino/BOSSA))
 - **Testing:** [rp2040js](https://github.com/wokwi/rp2040js), [avr8js](https://github.com/wokwi/avr8js),
-  [Espressif's QEMU](https://github.com/espressif/qemu)
+  [Espressif's QEMU](https://github.com/espressif/qemu), the Python tools of
+  [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag)
 
 ## License
 

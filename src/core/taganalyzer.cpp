@@ -130,6 +130,8 @@ QString TagAnalyzer::stepText(State state) const
     case State::Type5Size:
     case State::Type5Read:
         return tr("Read the NFC-V memory");
+    case State::Type5Nxp:
+        return tr("Read the page protection (ICODE SLIX2)");
     case State::Idle:
     case State::Keys:
         break;
@@ -249,6 +251,17 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
         else
             fail(errorText(response));
         return;
+    case State::Type5Nxp:
+        if (code == proto::str(SP_ERR_TAG_LOST) || code == proto::str(SP_ERR_NO_TAG)
+            || code == proto::str(SP_ERR_TAG_MISMATCH)) {
+            fail(errorText(response));
+            return;
+        }
+        // Unknown if the tag refuses
+        if (ok)
+            m_report.type5.nxp = type5::parseNxpInfo(data);
+        finish();
+        return;
     }
 }
 
@@ -275,7 +288,7 @@ void TagAnalyzer::readType5()
     const int total = m_report.identity.system.blocks;
     const int first = int(m_report.type5.blocks.size());
     if (first >= (total > 0 ? total : Type5MaxBlocks)) {
-        finish();
+        readNxpInfo();
         return;
     }
     if (total > 0)
@@ -329,7 +342,7 @@ void TagAnalyzer::onType5(const QByteArray &data)
     }
     if (blocks.isEmpty()) {
         if (!known) {
-            finish(); // end of the memory
+            readNxpInfo(); // end of the memory
             return;
         }
         m_singleFailed = true;
@@ -338,10 +351,21 @@ void TagAnalyzer::onType5(const QByteArray &data)
     } else {
         memory.blocks += blocks;
         (m_option ? m_optionWorks : m_plainWorks) = true;
+        memory.multiple = memory.multiple || blocks.size() > 1;
     }
     if (m_singles > 0 && --m_singles == 0 && !m_singleFailed)
         m_multiple = false; // not supported by this tag
     readType5();
+}
+
+void TagAnalyzer::readNxpInfo()
+{
+    if (!type5::isSlix2(m_report.identity.uid)) {
+        finish();
+        return;
+    }
+    proceed(send(State::Type5Nxp, type5::request(m_report.identity.uid,
+                                                 type5::nxpRequest(type5::NxpSystemInformation))));
 }
 
 void TagAnalyzer::probeType()
