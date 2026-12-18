@@ -2,10 +2,15 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 35, protocol 17, command line level 12. The program needs reader firmware 32 or
+Reader firmware 36, protocol 18, command line level 13. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-18**
+- NTAG: OmniSpool reads the NXP signature and warns about tags that are no NXP original, in the tag
+  info, the analysis, before writing and on the command line
+- Reader firmware 36: a new NTAG password and its removal apply at once, also on clones that apply
+  them only after power-up; setting a password checks that the tag refuses writing without it
+- A write split into parts no longer writes the first parts when the whole does not fit on the tag
 - Flashing can be cancelled; a boot loader drive that fails at the last block and a board that does
   not come back count as failed
 - Filament list: entries listed in several blocks of SpoolmanDB keep all weights and diameters;

@@ -97,6 +97,9 @@ void WriteGate::onFinished(bool ok, const QString &error)
     emit logMessage(tr("Tag %1 checked (%2, content %3).")
                         .arg(report.identity.uid, report.identity.chipName(),
                              taganalysis::contentName(report.content)));
+    const QString origin = tagid::originWarning(report.identity);
+    if (!origin.isEmpty())
+        emit logMessage(origin);
     m_cleared();
 }
 

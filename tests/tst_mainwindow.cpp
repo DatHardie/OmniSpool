@@ -470,7 +470,7 @@ void TestMainWindow::feedReader(int limit)
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
     const QByteArray n = QByteArray::number(limit);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":17,"mcu":"ESP8266",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":18,"mcu":"ESP8266",)"
                    R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
@@ -3199,13 +3199,13 @@ void TestMainWindow::firmwareUpdateNotice()
 
     // Same or newer, unknown chip, no or bad version: none
     const char *noOffer[] = {
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":17,"mcu":"ESP8266"})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":35,"proto":17})",
-        R"({"status":"ready","device":"Other","fw":3,"proto":17,"mcu":"RP2040"})",
-        R"({"status":"ready","device":"Other","fw":3,"proto":17,"mcu":""})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":17})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"33","proto":17})",
-        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":17})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":18,"mcu":"ESP8266"})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":35,"proto":18})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":18,"mcu":"RP2040"})",
+        R"({"status":"ready","device":"Other","fw":3,"proto":18,"mcu":""})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","proto":18})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":"33","proto":18})",
+        R"({"status":"ready","device":"OmniSpool-ESP8266","fw":-1,"proto":18})",
     };
     for (const char *line : noOffer) {
         feedReader();
@@ -3238,7 +3238,7 @@ void TestMainWindow::firmwareUpdateNotice()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":17,"mcu":"ESP8266"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":18,"mcu":"ESP8266"})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v34."_s));
     QVERIFY(note->isHidden());
 
@@ -3246,7 +3246,7 @@ void TestMainWindow::firmwareUpdateNotice()
     shipFirmware(dir, u"esp32s3"_s, 34, SP_PROTOCOL_VERSION);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":33,"proto":17,"mcu":"ESP32-S3"})" "\n");
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":33,"proto":18,"mcu":"ESP32-S3"})" "\n");
     QVERIFY(!note->isHidden());
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(update, Qt::LeftButton);

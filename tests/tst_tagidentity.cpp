@@ -3,6 +3,7 @@
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/ntagsignature.h"
 #include "core/tagidentity.h"
 #include "loopbackdevice.h"
 
@@ -51,6 +52,8 @@ private slots:
     void parsesSelectReply();
     void rejectsInvalidReplies();
     void ntagModels();
+    void ntagSignature();
+    void ntagOrigin();
     void classicChips();
     void magicDescriptions();
     void clonePaths();
@@ -162,6 +165,96 @@ void TestTagIdentity::ntagModels()
     QVERIFY(ntag("0004040201000E03").ntagModel().isEmpty());
     QCOMPARE(ntag("0004040201000E03").chipName(), u"NTAG (unknown size)"_s);
     QVERIFY(ntag("").chipName().contains(u"no GET_VERSION"_s));
+}
+
+void TestTagIdentity::ntagSignature()
+{
+    const auto bytes = [](const char *hex) { return QByteArray::fromHex(hex); };
+    // Genuine NTAG21x (Proxmark3 tools/recover_pk.py @4f771a39)
+    const QByteArray uid1 = bytes("04E10CDA993C80");
+    const QByteArray sig1 = bytes("8B76052EE42F5567BEB53238B3E3F9950707C0DCC956B5C5EFCFDB709B2D82B3");
+    QVERIFY(ntagsig::verify(uid1, sig1));
+    QVERIFY(ntagsig::verify(bytes("04DB0BDA993C80"),
+                            bytes("6048EFD9417CD10F6B7F1818D471A7FE5B46868D2EABDC6307A1E0AAE139D8D0")));
+    // One bit off in UID, r or s
+    QVERIFY(!ntagsig::verify(bytes("04E10CDA993C81"), sig1));
+    QByteArray bad = sig1;
+    bad[0] = char(bad.at(0) ^ 0x01);
+    QVERIFY(!ntagsig::verify(uid1, bad));
+    bad = sig1;
+    bad[31] = char(bad.at(31) ^ 0x80);
+    QVERIFY(!ntagsig::verify(uid1, bad));
+    // Swapped tags
+    QVERIFY(!ntagsig::verify(bytes("04DB0BDA993C80"), sig1));
+    // Out of range: r = 0, s = 0, r = n
+    QVERIFY(!ntagsig::verify(uid1, QByteArray(32, 0)));
+    QVERIFY(!ntagsig::verify(uid1, sig1.first(16) + QByteArray(16, 0)));
+    QVERIFY(!ntagsig::verify(uid1, bytes("FFFFFFFE0000000075A30D1B9038A115") + sig1.last(16)));
+    // Wrong sizes
+    QVERIFY(!ntagsig::verify(uid1, sig1.first(31)));
+    QVERIFY(!ntagsig::verify(uid1, sig1 + '\0'));
+    QVERIFY(!ntagsig::verify(QByteArray(), sig1));
+    // Answers of three clones (2026-12-18)
+    QVERIFY(!ntagsig::verify(bytes("04F35A25D12A81"), QByteArray(32, 0)));
+    QVERIFY(!ntagsig::verify(bytes("536B62C5A50001"),
+                             bytes("536B62D2C5A5000161480000E1101200536B62D2C5A5000161480000E1101200")));
+    QVERIFY(!ntagsig::verify(bytes("0467C8B1D72A81"),
+                             bytes("0467C823B1D72A81CD480000E1103E000467C823B1D72A81CD480000E1103E00")));
+    QCOMPARE(ntagsig::origin(uid1, sig1, true), ntagsig::Origin::Nxp);
+    QCOMPARE(ntagsig::origin(uid1, bad, true), ntagsig::Origin::Other);
+    QCOMPARE(ntagsig::origin(uid1, QByteArray(), true), ntagsig::Origin::Other);
+    QCOMPARE(ntagsig::origin(uid1, sig1, false), ntagsig::Origin::Unknown);
+}
+
+void TestTagIdentity::ntagOrigin()
+{
+    const auto ntag = [](const char *uid, const char *getver, const char *sig) {
+        QJsonObject r{{u"status"_s, u"ok"_s}, {u"uid"_s, QLatin1StringView(uid)}, {u"sak"_s, u"00"_s},
+                      {u"type"_s, u"ULTRALIGHT_NTAG"_s}, {u"getver"_s, QLatin1StringView(getver)}};
+        if (sig)
+            r.insert(u"sig"_s, QLatin1StringView(sig));
+        return tagid::fromResponse(r);
+    };
+    const auto openSpoolNote = [](const tagid::Identity &id) {
+        for (const tagid::ModeFit &f : tagid::modes(id)) {
+            if (f.mode == tagid::Mode::OpenSpool)
+                return f.note;
+        }
+        return QString();
+    };
+    const char *genuine = "8B76052EE42F5567BEB53238B3E3F9950707C0DCC956B5C5EFCFDB709B2D82B3";
+    // Older firmware: no sig, nothing claimed
+    const tagid::Identity old = ntag("04E10CDA993C80", "0004040201001103", nullptr);
+    QVERIFY(!old.sigRead);
+    QCOMPARE(old.origin(), ntagsig::Origin::Unknown);
+    QCOMPARE(old.chipName(), u"NTAG215"_s);
+    QVERIFY(tagid::originWarning(old).isEmpty());
+    // Valid signature
+    const tagid::Identity nxp = ntag("04E10CDA993C80", "0004040201001103", genuine);
+    QCOMPARE(nxp.origin(), ntagsig::Origin::Nxp);
+    QCOMPARE(nxp.chipName(), u"NTAG215"_s);
+    QVERIFY(tagid::originWarning(nxp).isEmpty());
+    QVERIFY(!openSpoolNote(nxp).contains(u"NXP original"_s));
+    // NXP vendor byte, echo instead of a signature
+    const tagid::Identity clone = ntag("0467C8B1D72A81", "0004040201001103",
+                                       "0467C823B1D72A81CD480000E1103E000467C823B1D72A81CD480000E1103E00");
+    QCOMPARE(clone.origin(), ntagsig::Origin::Other);
+    QCOMPARE(clone.chipName(), u"NTAG215 clone (NXP signature invalid)"_s);
+    QVERIFY(tagid::originWarning(clone).contains(u"Not an NXP original"_s));
+    QVERIFY(openSpoolNote(clone).contains(u"not an NXP original"_s));
+    // No answer to READ_SIG
+    const tagid::Identity silent = ntag("04F35A25D12A81", "0004040201001303", "");
+    QVERIFY(silent.sigRead);
+    QCOMPARE(silent.origin(), ntagsig::Origin::Other);
+    // Signature of another tag
+    QCOMPARE(ntag("04F35A25D12A81", "0004040201001303", genuine).origin(), ntagsig::Origin::Other);
+    // Other vendor: name as before, warning added
+    const tagid::Identity feiju = ntag("536B62C5A50001", "0053040201000F03", "");
+    QCOMPARE(feiju.chipName(), u"NTAG213 compatible (vendor 53)"_s);
+    QVERIFY(!tagid::originWarning(feiju).isEmpty());
+    // Not an NTAG: never a claim
+    QCOMPARE(ntag("04E10CDA993C80", "0004030101000B03", "").origin(), ntagsig::Origin::Unknown);
+    QCOMPARE(classic("[]").origin(), ntagsig::Origin::Unknown);
 }
 
 void TestTagIdentity::classicChips()

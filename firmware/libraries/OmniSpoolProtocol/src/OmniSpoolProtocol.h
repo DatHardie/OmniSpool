@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 17
+#define SP_PROTOCOL_VERSION 18
 
 // Arduino: names stay in flash, not RAM
 #ifdef ARDUINO
@@ -73,11 +73,13 @@ static const char SP_KEY_TOTAL[] SP_PROGMEM   = "total";   // progress: all step
 // select, mfcread, mfcwrite, mfcwprobe, raw, field
 static const char SP_KEY_COUNT[] SP_PROGMEM   = "count";   // number of pages or blocks
 static const char SP_KEY_BLOCK[] SP_PROGMEM   = "block";   // first MIFARE Classic block; error: failed block
+static const char SP_KEY_END[] SP_PROGMEM     = "end";     // mfcwrite, ntagwrite: last block or page of the whole write
 static const char SP_KEY_KEYB[] SP_PROGMEM    = "keyb";    // true: authenticate with key B
 static const char SP_KEY_ATQA[] SP_PROGMEM    = "atqa";    // ISO 14443-A ATQA as hex
 static const char SP_KEY_SAK[] SP_PROGMEM     = "sak";     // ISO 14443-A SAK as hex
 static const char SP_KEY_GETVER[] SP_PROGMEM  = "getver";  // NTAG/Ultralight GET_VERSION as hex
 static const char SP_KEY_ATS[] SP_PROGMEM     = "ats";     // answer to RATS as hex
+static const char SP_KEY_SIG[] SP_PROGMEM     = "sig";     // select: NTAG READ_SIG answer as hex
 static const char SP_KEY_MAGIC[] SP_PROGMEM   = "magic";   // select: magic tag features (SP_MAGIC_*)
 static const char SP_KEY_BITS[] SP_PROGMEM    = "bits";    // raw: valid bits in last byte
 static const char SP_KEY_CRC[] SP_PROGMEM     = "crc";     // raw: append CRC_A to the frame

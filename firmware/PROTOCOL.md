@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 17** (firmware 35). Parts marked
+This document describes **protocol 18** (firmware 36). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -75,9 +75,13 @@ Readers send upper case.
   pages.
 - The app splits commands that do not fit: `mfcwrite` and `ntagwrite` into
   consecutive parts (sector trailers keep their place last), `mfcread` and
-  `ntagread` into ranges. Only a command that would be valid as one is
-  split, so an invalid one is never turned into valid parts. The caller
-  still gets one reply.
+  `ntagread` into ranges. The caller still gets one reply.
+- Every part of a split write carries `end`, the last block or page of the
+  whole write; the firmware refuses a part whose `end` lies outside the tag
+  before it writes anything. `ntagwrite` sends its last part first, so a
+  reader without `end` (8-bit AVR boards, firmware before 36) also refuses
+  a too long write before it writes. An `mfcwrite` too long for the tag is
+  written in part on such readers.
 - The app accepts reply lines up to 1 MiB.
 - The app sends one command at a time and waits for its reply or its
   timeout. Exceptions are reserved: `cancel` (planned) and readers that
@@ -93,7 +97,7 @@ Readers send upper case.
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":35,"proto":17,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":36,"proto":18,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -242,7 +246,7 @@ reading with it.
 | Command | Request | Reply keys |
 |---------|---------|------------|
 | `ntagread` | optional `page` and `count` | see below |
-| `ntagwrite` | `uid`, `page`, `data` | `uid`, `type`, `model`, `bytes` |
+| `ntagwrite` | `uid`, `page`, `data`, optional `end` | `uid`, `type`, `model`, `bytes` |
 | `ntagprotect` | `uid`, `newpwd` (8 hex), `pack` (4 hex), `auth0` (0–255) | `uid`, `type`, `model` |
 | `ntagunprotect` | `uid`, `pwd` | `uid`, `type`, `model` |
 | `ntaglock` | `uid` | `uid`, `type`, `model` |
@@ -274,8 +278,18 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 - `ntagwrite` writes from `page` ≥ 3 (page 3 = CC) up to the last user page
   and verifies by reading back. CC bits are one-time programmable, so page 3
   is compared bit by bit (written bits must be set).
+- `end` (optional, not on 8-bit AVR boards): last page of a write the app
+  split into parts. It must not be below the last page of this part
+  (`invalid_argument`, "Invalid end"); beyond the last user page the part is
+  refused with "Page range" before anything is written.
+- `ntagprotect`, `ntagunprotect` and `ntaglock` switch the field off and on
+  after writing the configuration, so the change applies at once. Some
+  tags that are no NXP original apply a new AUTH0 only after power-up.
 - `ntagprotect` writes PWD, PACK, CFG1 (PROT cleared: reading stays open)
-  and finally CFG0 with AUTH0. It then reselects the tag and checks
+  and finally CFG0 with AUTH0. After the field reset it writes the
+  unchanged first protected user page (AUTH0, at least 4) without the
+  password; if the tag accepts that, the answer is `verify_failed`
+  "Password protection has no effect". It then reselects the tag and checks
   PWD_AUTH and PACK. The app uses `auth0` = 2, so pages from 2 on (lock
   bytes, CC, data, configuration) need the password for writing.
 - `ntagunprotect` sets AUTH0 to 255; PWD and PACK stay on the tag.
@@ -323,6 +337,10 @@ for magic card features.
 - `getver`: GET_VERSION answer (8 bytes) of tags with SAK `00`, if the tag
   answers.
 - `ats`: answer to RATS without CRC, if the tag answers.
+- `sig`: answer to READ_SIG (`3C 00`, NXP NTAG213/215/216 data sheet
+  §8.9) of tags whose GET_VERSION says NTAG: 32 bytes, empty if the tag
+  does not answer. The app checks it against the NXP key (AN11350). Not on
+  8-bit AVR boards.
 - `magic`: features found by the probes below; an empty list means none
   was found. Missing `magic` means the front end did not probe (it cannot
   send the frames). The list is open: the app ignores unknown values.
@@ -415,6 +433,11 @@ it is in the range.
 {"cmd":"mfcwrite","block":0,"key":"FFFFFFFFFFFF","uid":"11223344","block0":true,"data":"3A1C6DAEE50804006263646566676869"}
 {"status":"ok","cmd":"mfcwrite","uid":"11223344","type":"MIFARE_1K","bytes":16}
 ```
+
+`end` (optional, not on 8-bit AVR boards): last block of a write the app
+split into parts. It must not be below the last block of this part
+(`invalid_argument`, "Invalid end"); beyond the tag the part is refused
+with "Block range outside the tag" before anything is written.
 
 Reply `ok` with `bytes`. Errors: `auth_failed`, `write_failed`,
 `verify_failed` with `block`.
@@ -634,6 +657,7 @@ release.
 | 1–15 | development, never released |
 | 16 | first level for a release (firmware 32) |
 | 17 | `i15inv`, `i15xfer`, error `tag_error` (firmware 33) |
+| 18 | `select`: `sig`; `ntagwrite`, `mfcwrite`: `end`; NTAG configuration applies at once, `ntagprotect` checks the protection (firmware 36) |
 
 ### Compatibility rule
 

@@ -42,6 +42,8 @@ public:
                          QString::fromLatin1((QByteArray::fromHex("000404020100") + storage
                                               + QByteArray(1, char(0x03))).toHex().toUpper()));
             reply.insert(QStringLiteral("magic"), QJsonArray());
+            if (!sig.isUndefined())
+                reply.insert(QStringLiteral("sig"), sig);
             return reply;
         }
         // PWD_AUTH before the command
@@ -85,6 +87,12 @@ public:
             ++writes;
             int page = cmd.value(QStringLiteral("page")).toInt();
             QByteArray in = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
+            // Whole range of a split write (firmware 36)
+            if (cmd.contains(QStringLiteral("end"))) {
+                const int end = cmd.value(QStringLiteral("end")).toInt(-1);
+                if (end < page + int(in.size()) / 4 - 1 || (end - 3) * 4 > data.size())
+                    return error(reply, "invalid_argument");
+            }
             if (page == 3 && in.size() >= 4 && !locked) {
                 // CC bits are one-time programmable
                 for (int i = 0; i < 4; ++i)
@@ -138,6 +146,7 @@ public:
     QByteArray pwd = QByteArray::fromHex("FFFFFFFF");
     QByteArray pack = QByteArray::fromHex("0000");
     QByteArray data;
+    QJsonValue sig = QJsonValue::Undefined; // select: READ_SIG, undefined before firmware 36
     int writes = 0;
     int replyLimit = 0; // bytes per ntagread reply, 0 = none
     int rangedReads = 0;

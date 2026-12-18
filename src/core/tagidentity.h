@@ -1,6 +1,7 @@
 #ifndef TAGIDENTITY_H
 #define TAGIDENTITY_H
 
+#include "ntagsignature.h"
 #include "type5.h"
 
 #include <QByteArray>
@@ -20,6 +21,8 @@ struct Identity
     QString sak;
     QString type;
     QByteArray getver;
+    QByteArray sig;       // NTAG READ_SIG answer
+    bool sigRead = false; // false: reader did not ask
     QByteArray ats;
     QStringList magic;
     bool magicChecked = false; // false: reader did not probe
@@ -36,6 +39,8 @@ struct Identity
     int classicBlocks() const;
     // NTAG213/215/216 from GET_VERSION, empty otherwise
     QString ntagModel() const;
+    // NTAG only; Unknown otherwise
+    ntagsig::Origin origin() const;
     QString chipName() const;
 };
 
@@ -61,6 +66,8 @@ enum class ClonePath {
 Identity fromResponse(const QJsonObject &response);
 QString describe(const Identity &identity);
 QStringList magicDescriptions(const Identity &identity);
+// Empty unless an NTAG is no NXP original
+QString originWarning(const Identity &identity);
 QString modeName(Mode mode);
 QList<ModeFit> modes(const Identity &identity);
 ClonePath clonePath(const Identity &identity, QString *reason);

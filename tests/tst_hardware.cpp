@@ -133,7 +133,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 35);
+    QCOMPARE(ping.value(u"fw").toInt(), 36);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const tagid::Identity id = tagid::fromResponse(sel);
@@ -144,16 +144,14 @@ void TestHardware::initTestCase()
     call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, id.uid}, {u"pwd"_s, TestPwd}});
     const QJsonObject r = call(conn, {{u"cmd"_s, u"ntagread"_s}});
     if (code(r) == proto::str(SP_ERR_NO_TAG) || code(r) == proto::str(SP_ERR_WRONG_TAG)) {
-        m_ntagSkip = u"No NTAG on the reader: use a free NTAG215/216"_s;
+        m_ntagSkip = u"No NTAG on the reader: use a free NTAG213/215/216"_s;
         return;
     }
     const ntag::TagInfo tag = ntag::fromResponse(r);
     QVERIFY2(tag.isValid(), qPrintable(QString::fromUtf8(QJsonDocument(r).toJson())));
     qInfo("%s", qPrintable(ntag::describe(tag)));
     if (tag.isReadOnly() || tag.isPasswordProtected())
-        m_ntagSkip = u"Tag is locked or protected by another password: use a free NTAG215/216"_s;
-    else if (tag.type == "NTAG213"_L1)
-        m_ntagSkip = u"NTAG213 is too small for the test data: use an NTAG215/216"_s;
+        m_ntagSkip = u"Tag is locked or protected by another password: use a free NTAG213/215/216"_s;
     if (!m_ntagSkip.isEmpty())
         return;
     QVERIFY(tag.isFormatted());
@@ -190,6 +188,16 @@ void TestHardware::appWriteProtectReadUnprotect()
     window.findChild<QComboBox *>(u"typeCombo"_s)->setEditText(u"PETG"_s);
     window.findChild<QLineEdit *>(u"colorHex"_s)->setText(u"12AB34"_s);
     window.findChild<QLineEdit *>(u"noteEdit"_s)->setText(u"Hardware test"_s);
+    if (m_original.type == "NTAG213"_L1) {
+        // The app adds the material: never 144 bytes
+        window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
+        QVERIFY2(waitLog(u"cannot write this tag, nothing written"_s), qPrintable(log->toPlainText()));
+        QVERIFY(log->toPlainText().contains(u"144 available"_s));
+        const ntag::TagInfo t = ntag::fromResponse(call(*window.connection(), {{u"cmd"_s, u"ntagread"_s}}));
+        QCOMPARE(t.data, m_original.data);
+        QCOMPARE(t.auth0, 255);
+        return;
+    }
     auto *box = window.findChild<NtagProtectionBox *>(u"protectionBox"_s);
     box->addSessionPassword({u"HW"_s, QByteArray::fromHex(TestPwd.data()),
                              QByteArray::fromHex(TestPack.data())});
@@ -281,7 +289,8 @@ void TestHardware::firmwareNtagCommands()
     ReaderConnection conn;
     QVERIFY(open(conn));
     OpenSpoolData d;
-    d.brand = u"Generic"_s;
+    // 148 bytes; 144 fill an NTAG213 exactly
+    d.brand = m_original.type == "NTAG213"_L1 ? u"Gen"_s : u"Generic"_s;
     d.type = u"PLA"_s;
     d.colorHex = u"FFAABB"_s;
     d.minTemp = 220;
@@ -306,8 +315,17 @@ void TestHardware::firmwareNtagCommands()
     t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.auth0, 2);
     QCOMPARE(t.access & 0x80, 0);
-    r = call(conn, write);
-    QVERIFY2(code(r) == "write_failed"_L1 && r.value(u"page").toInt() == 4, qPrintable(compact(r)));
+    // Other content: nothing of it may arrive
+    QJsonObject other = write;
+    other.insert(u"data"_s, hex.toUpper().replace(u"464641414242"_s, u"303031313232"_s));
+    QVERIFY(other.value(u"data"_s) != QJsonValue(hex.toUpper()));
+    r = call(conn, other);
+    const int failed = r.value(u"page").toInt();
+    // Split writes send the last part first
+    QVERIFY2(code(r) == "write_failed"_L1 && failed >= 4 && failed < 4 + int(image.size()) / 4,
+             qPrintable(compact(r)));
+    t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
+    QCOMPARE(t.data.left(image.size()), image);
     // Seite 3 (CC) mit Nullen: aendert nichts, muss aber abgelehnt werden
     r = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 3}, {u"data"_s, u"00000000"_s}});
     QVERIFY2(code(r) == "write_failed"_L1 && r.value(u"page").toInt() == 3, qPrintable(compact(r)));
@@ -340,17 +358,23 @@ void TestHardware::firmwareRejectsInvalidInput()
     ReaderConnection conn;
     QVERIFY(open(conn));
     const QString uid = m_original.uid;
-    const int last = m_original.type == "NTAG215"_L1 ? 0x81 : 0xE1;
+    const int last = m_original.type == "NTAG213"_L1 ? 0x27 : m_original.type == "NTAG215"_L1 ? 0x81 : 0xE1;
+    const QByteArray before = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}})).data;
     const struct
     {
         QJsonObject cmd;
         QString part;
         QLatin1StringView code;
     } cases[] = {
-        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, u"Page range"_s,
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, u"Invalid page"_s,
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, last}, {u"data"_s, u"0000000000000000"_s}},
          u"Page range"_s, "invalid_argument"_L1},
+        // Part of a longer write: refused before writing
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}, {u"end"_s, last + 1}},
+         u"Page range"_s, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, u"0000000000000000"_s}, {u"end"_s, 4}},
+         u"Invalid end"_s, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, u"XYZ0"_s}}, u"Invalid data"_s,
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, u"AABBCC"_s}}, u"Invalid data"_s,
@@ -377,6 +401,7 @@ void TestHardware::firmwareRejectsInvalidInput()
     const ntag::TagInfo t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.auth0, 255);
     QVERIFY(!t.isReadOnly());
+    QCOMPARE(t.data, before);
 }
 
 // Envelope, identification, options, errors; no tag writes
@@ -599,6 +624,17 @@ void TestHardware::firmwareTagAccess()
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 65540}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
+        // end below the own range, or no page number
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 4}, {u"data"_s, u"0000000000000000"_s}, {u"end"_s, 4}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}, {u"end"_s, u"x"_s}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}, {u"end"_s, 256}},
+         "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"data"_s, block + block}, {u"key"_s, key},
+          {u"end"_s, 4}}, "invalid_argument"_L1},
+        {{{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key},
+          {u"end"_s, 256}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagread"_s}, {u"page"_s, 65540}, {u"count"_s, 1}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 65537}, {u"key"_s, key}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 4}, {u"data"_s, block}, {u"key"_s, key}, {u"uid"_s, QString()}},
@@ -686,11 +722,33 @@ void TestHardware::firmwareTagAccess()
     qInfo("select: %s", qPrintable(tagid::describe(id)));
     for (const QString &line : tagid::magicDescriptions(id))
         qInfo("  %s", qPrintable(line));
+    // NTAG: READ_SIG answer, empty if none
+    QCOMPARE(id.sigRead, !id.ntagModel().isEmpty());
+    if (id.sigRead)
+        qInfo("  sig %s: %s", id.sig.toHex().toUpper().constData(),
+              id.origin() == ntagsig::Origin::Nxp ? "NXP original" : "no NXP original");
+    // MIFARE Classic 1K: range past the tag, nothing written
+    if (id.classicBlocks() == 64) {
+        // Transport, NDEF or MAD key, as earlier tests left it
+        QJsonObject read4, before;
+        for (const QString &k : {key, u"D3F7D3F7D3F7"_s, u"A0A1A2A3A4A5"_s}) {
+            read4 = {{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, k}};
+            before = call(conn, read4);
+            if (status(before) == "ok"_L1)
+                break;
+        }
+        QVERIFY2(status(before) == "ok"_L1, qPrintable(compact(before)));
+        const QJsonObject w = call(conn, {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, id.uid}, {u"block"_s, 4},
+                                          {u"data"_s, u"AB"_s.repeated(16)}, {u"key"_s, key}, {u"end"_s, 64}});
+        QVERIFY2(code(w) == "invalid_argument"_L1 && error(w).contains(u"Block range"_s), qPrintable(compact(w)));
+        QCOMPARE(call(conn, read4).value(u"data"_s), before.value(u"data"_s));
+    }
     // Same answer twice: the probes change nothing
     const QJsonObject again = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     QCOMPARE(tagid::fromResponse(again).uid, id.uid);
     QCOMPARE(tagid::fromResponse(again).magic, id.magic);
     QCOMPARE(tagid::fromResponse(again).sak, id.sak);
+    QCOMPARE(tagid::fromResponse(again).sig, id.sig);
 }
 
 // cfgget/cfgset; no tag needed, nothing written

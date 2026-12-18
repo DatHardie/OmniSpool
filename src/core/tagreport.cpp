@@ -180,6 +180,14 @@ QJsonValue textJson(const QString &text)
     return text.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(text);
 }
 
+// null: not an NTAG or not checked
+static QJsonValue originJson(ntagsig::Origin origin)
+{
+    if (origin == ntagsig::Origin::Unknown)
+        return QJsonValue::Null;
+    return origin == ntagsig::Origin::Nxp;
+}
+
 QJsonObject identityJson(const tagid::Identity &identity)
 {
     const QString model = identity.ntagModel();
@@ -190,7 +198,8 @@ QJsonObject identityJson(const tagid::Identity &identity)
                   {u"type"_s, model.isEmpty() ? identity.type : model},
                   {u"chip"_s, identity.chipName()},
                   {u"magic"_s, strings(identity.magic)},
-                  {u"magic_checked"_s, identity.magicChecked}};
+                  {u"magic_checked"_s, identity.magicChecked},
+                  {u"nxp_original"_s, originJson(identity.origin())}};
     if (nfcV) {
         const type5::SystemInfo &info = identity.system;
         const auto count = [](int n) { return n > 0 ? QJsonValue(n) : QJsonValue(QJsonValue::Null); };
@@ -205,7 +214,8 @@ QJsonObject identityJson(const tagid::Identity &identity)
         o.insert(u"iso14443a"_s, QJsonObject{{u"atqa"_s, textJson(identity.atqa)},
                                              {u"sak"_s, textJson(identity.sak)},
                                              {u"ats"_s, hexJson(identity.ats)},
-                                             {u"getver"_s, hexJson(identity.getver)}});
+                                             {u"getver"_s, hexJson(identity.getver)},
+                                             {u"sig"_s, identity.sigRead ? QJsonValue(hex(identity.sig)) : QJsonValue(QJsonValue::Null)}});
     }
     return o;
 }

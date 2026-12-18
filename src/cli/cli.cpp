@@ -1255,10 +1255,14 @@ Outcome Runner::openSpoolWrite()
     const OpenSpoolWrite::Result &r = flow.result();
     if (!ok)
         return declined(asker, r.code, r.message);
+    QStringList all = warnings;
+    const QString origin = tagid::originWarning(r.identity);
+    if (!origin.isEmpty())
+        all << origin;
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
                 {u"protection"_s, modes.at(int(r.protection))},
-                {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
+                {u"warnings"_s, QJsonArray::fromStringList(all)}};
     o.lines << r.message;
     return o;
 }

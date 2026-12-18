@@ -75,6 +75,13 @@ QString Identity::ntagModel() const
     }
 }
 
+ntagsig::Origin Identity::origin() const
+{
+    if (ntagModel().isEmpty())
+        return ntagsig::Origin::Unknown;
+    return ntagsig::origin(QByteArray::fromHex(uid.toLatin1()), sig, sigRead);
+}
+
 QString Identity::chipName() const
 {
     if (isNfcV())
@@ -82,10 +89,14 @@ QString Identity::chipName() const
     const QString model = ntagModel();
     if (!model.isEmpty()) {
         const quint8 vendor = quint8(getver.at(1));
-        //: %1 = NTAG model, %2 = vendor byte of GET_VERSION
-        return vendor == 0x04 ? model
-                              : QCoreApplication::translate("tagid", "%1 compatible (vendor %2)")
-                                    .arg(model, hex(getver.mid(1, 1)));
+        if (vendor != 0x04) {
+            //: %1 = NTAG model, %2 = vendor byte of GET_VERSION
+            return QCoreApplication::translate("tagid", "%1 compatible (vendor %2)").arg(model, hex(getver.mid(1, 1)));
+        }
+        //: %1 = NTAG model
+        return origin() == ntagsig::Origin::Other
+                   ? QCoreApplication::translate("tagid", "%1 clone (NXP signature invalid)").arg(model)
+                   : model;
     }
     if (productType(getver) == 0x03)
         return u"MIFARE Ultralight EV1"_s;
@@ -120,6 +131,9 @@ Identity fromResponse(const QJsonObject &response)
     id.sak = response.value(proto::str(SP_KEY_SAK)).toString().toUpper();
     id.type = response.value(proto::str(SP_KEY_TYPE)).toString();
     id.getver = hexBytes(response.value(proto::str(SP_KEY_GETVER)));
+    const QJsonValue sig = response.value(proto::str(SP_KEY_SIG));
+    id.sigRead = sig.isString(); // empty: the tag did not answer
+    id.sig = hexBytes(sig);
     id.ats = hexBytes(response.value(proto::str(SP_KEY_ATS)));
     id.dsfid = hexBytes(response.value(proto::str(SP_KEY_DSFID)));
     id.system = type5::parseSystemInfo(hexBytes(response.value(proto::KeySystemInfo)), false);
@@ -152,6 +166,16 @@ QString describe(const Identity &identity)
     if (!identity.ats.isEmpty())
         text += QCoreApplication::translate("tagid", ", ATS %1").arg(hex(identity.ats));
     return text;
+}
+
+QString originWarning(const Identity &identity)
+{
+    if (identity.origin() != ntagsig::Origin::Other)
+        return {};
+    return QCoreApplication::translate("tagid", "Not an NXP original: the tag has no valid NXP signature and may behave "
+                                                "differently from the data sheet. Clones we tested apply a new password "
+                                                "only after a restart; the reader firmware restarts them and checks the "
+                                                "protection since firmware 36.");
 }
 
 QStringList magicDescriptions(const Identity &identity)
@@ -254,6 +278,8 @@ QList<ModeFit> modes(const Identity &identity)
                                                : QCoreApplication::translate("tagid", "NDEF on %1").arg(model);
         if (identity.hasMagic(proto::str(SP_MAGIC_NTAG21X)))
             openSpool.note += QCoreApplication::translate("tagid", "; magic NTAG: whether it behaves like a genuine NTAG is not tested");
+        if (identity.origin() == ntagsig::Origin::Other)
+            openSpool.note += QCoreApplication::translate("tagid", "; not an NXP original, may behave differently");
     } else if (identity.classicBlocks() == 64 || identity.classicBlocks() == 256) {
         openSpool.possible = true;
         openSpool.note = QCoreApplication::translate("tagid", "NDEF on MIFARE Classic (NXP AN1304); of the known readers only "

@@ -24,7 +24,7 @@ public:
     // PN5180 with firmware 33
     static QByteArray identity()
     {
-        return R"({"device":"OmniSpool-RP2040","fw":33,"proto":17,"mcu":"RP2040",)"
+        return R"({"device":"OmniSpool-RP2040","fw":33,"proto":18,"mcu":"RP2040",)"
                R"("cmds":["ping","subscribe","scan","ntagread","ntagwrite","ntagprotect",)"
                R"("ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw","field",)"
                R"("mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],)"

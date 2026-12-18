@@ -56,6 +56,8 @@ QList<QJsonObject> splitWrite(const QJsonObject &command, int maxLine, int unit,
         || data.size() * 2 != text.size() || !start.isDouble())
         return {};
     QJsonObject empty = command;
+    // Every piece names the whole range (firmware 36)
+    empty.insert(proto::str(SP_KEY_END), start.toInt() + int(data.size()) / unit - 1);
     empty.insert(proto::str(SP_KEY_DATA), QString());
     const qsizetype room = maxLine - lineSize(empty) - 8; // longer position number
     const int units = int(qMin<qsizetype>(room / (2 * unit), MfcMaxBlocks));
@@ -63,7 +65,7 @@ QList<QJsonObject> splitWrite(const QJsonObject &command, int maxLine, int unit,
         return {};
     QList<QJsonObject> pieces;
     for (int pos = 0; pos < data.size(); pos += units * unit) {
-        QJsonObject piece = command;
+        QJsonObject piece = empty;
         piece.insert(posKey, start.toInt() + pos / unit);
         piece.insert(proto::str(SP_KEY_DATA), hex(data.mid(pos, units * unit)));
         pieces.append(piece);
@@ -385,6 +387,9 @@ bool ReaderConnection::planSplit(const QJsonObject &command, Split *split, QStri
                                                MfcMaxBlocks * 16)
                                   : splitWrite(command, maxLine, 4, proto::str(SP_KEY_PAGE),
                                                NtagMaxBytes);
+        // Last page first: older firmware refuses before writing
+        if (!mfcWrite && split->pending.size() > 1)
+            split->pending.prepend(split->pending.takeLast());
         if (split->pending.isEmpty()) {
             *error = tr("The command is too long for this reader (%1 of %2 characters).")
                          .arg(lineSize(command))

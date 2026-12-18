@@ -106,7 +106,7 @@ filament values do not work in this format.
 
 | Function | What it does |
 |---|---|
-| **Tag info and magic card detection** | Chip, UID, magic card type and which tabs can use the tag |
+| **Tag info and magic card detection** | Chip, UID, magic card type, NTAGs that are no NXP original, and which tabs can use the tag |
 | **Analyse tag** | Content, keys and protection in plain text, and whether a reset is possible; writes nothing |
 | **Sector scan** | Keys and access of every MIFARE Classic sector; with unknown keys it takes more than a minute |
 | **NTAG details** | Type, protection, NDEF records and memory |

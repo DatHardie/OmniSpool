@@ -323,3 +323,11 @@ The NTAG memory layout, commands and lock/password configuration follow the
 NXP data sheet "NTAG213/215/216 – NFC Forum Type 2 Tag compliant IC with
 144/504/888 bytes user memory", Rev. 3.2. No content of the data sheet is
 included.
+
+The app checks the originality signature with its own ECDSA code on the
+curve secp128r1 (SEC 2) and NXP's public key for NTAG21x from NXP AN11350,
+as listed in [Proxmark3](https://github.com/RfidResearchGroup/proxmark3)
+(`client/src/crypto/originality.c`, commit 4f771a39; GPL-3.0-or-later). The
+tests in `tests/tst_tagidentity.cpp` use two signatures of genuine tags from
+Proxmark3 `tools/recover_pk.py` (same commit). Only these numbers are used,
+no code.

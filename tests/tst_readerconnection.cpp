@@ -9,6 +9,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 class TestReaderConnection : public QObject
@@ -67,6 +69,8 @@ private slots:
     void processTracker();
     void splitsLongWrites_data();
     void splitsLongWrites();
+    void splitWriteChecksWholeRange_data();
+    void splitWriteChecksWholeRange();
     void splitWriteStopsHalfWay_data();
     void splitWriteStopsHalfWay();
     void splitsLargeMfcRead_data();
@@ -119,7 +123,7 @@ void TestReaderConnection::feedReader(int maxData)
 void TestReaderConnection::feedNfcVReader(bool rf)
 {
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":17,)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":18,)"
                    R"("cmds":["ping","select","mfcread","i15inv","i15xfer"],"readers":[{"chip":"PN5180",)"
                    R"("rf":["14a")" + QByteArray(rf ? R"(,"15693")" : "")
                    + R"(]}],"maxline":300,"maxdata":300})" "\n");
@@ -205,7 +209,7 @@ void TestReaderConnection::restartEndsAction_data()
 void TestReaderConnection::restartEndsAction()
 {
     QFETCH(QString, command);
-    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":17,"mcu":"ESP8266",)"
+    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":18,"mcu":"ESP8266",)"
                              R"("cmds":["ping","subscribe","scan","ntagwrite"],"events":["progress"],)"
                              R"("readers":[{"chip":"MFRC522"}],"maxline":300,"maxdata":300})" "\n";
     m_conn->attachDevice(m_device);
@@ -237,7 +241,7 @@ void TestReaderConnection::restartEndsAction()
 // Own checks end quietly and run again
 void TestReaderConnection::restartDuringReaderCheck()
 {
-    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":17,)"
+    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":18,)"
                              R"("cmds":["ping","subscribe"],"events":["progress"]})" "\n";
     m_conn->attachDevice(m_device);
     m_device->feed(ready);
@@ -954,21 +958,29 @@ void TestReaderConnection::splitsLongWrites()
                               {u"data"_s, QString::fromLatin1(data.toHex().toUpper())},
                               {u"uid"_s, u"3A1C6DAE"_s}};
     QVERIFY(m_conn->startAction(u"w"_s, u"Write"_s, command));
-    QByteArray written;
-    int next = start;
+    QByteArray written(bytes, '\0');
+    QList<int> order;
+    const int end = start + bytes / unit - 1;
     const QList<QByteArray> lines = answerAll([&](const QJsonObject &c) {
-        // Contiguous pieces, same keys
-        if (c.value(posKey).toInt() != next || c.value(u"uid"_s).toString() != u"3A1C6DAE"_s)
-            return json(R"({"status":"error","code":"invalid_argument","message":"order"})");
+        // Same keys, the whole range in "end"
+        if (c.value(u"uid"_s).toString() != u"3A1C6DAE"_s || c.value(u"end"_s).toInt(-1) != end)
+            return json(R"({"status":"error","code":"invalid_argument","message":"keys"})");
         const QByteArray d = QByteArray::fromHex(c.value(u"data"_s).toString().toLatin1());
-        written += d;
-        next += int(d.size()) / unit;
+        const int pos = c.value(posKey).toInt();
+        written.replace((pos - start) * unit, d.size(), d);
+        order << pos;
         return QJsonObject{{u"status"_s, u"ok"_s}, {u"bytes"_s, int(d.size())}};
     });
     QVERIFY(lines.size() > 1);
     for (const QByteArray &l : lines)
         QVERIFY2(l.size() <= 300, l.left(40).constData());
     QCOMPARE(written, data);
+    // MIFARE Classic in order; NTAG: last piece first
+    QList<int> ascending = order;
+    std::sort(ascending.begin(), ascending.end());
+    if (cmd == u"ntagwrite"_s)
+        ascending.prepend(ascending.takeLast());
+    QCOMPARE(order, ascending);
     QCOMPARE(finished.count(), 1);
     QCOMPARE(finished.at(0).at(0).toString(), u"w"_s);
     const QJsonObject reply = finished.at(0).at(1).toJsonObject();
@@ -977,6 +989,55 @@ void TestReaderConnection::splitsLongWrites()
     QCOMPARE(reply.value(u"cmd"_s).toString(), cmd);
     QCOMPARE(progress.count(), lines.size());
     QVERIFY(!m_conn->isBusy());
+}
+
+void TestReaderConnection::splitWriteChecksWholeRange_data()
+{
+    QTest::addColumn<QString>("cmd");
+    QTest::addColumn<bool>("honorsEnd"); // firmware 36 and later
+    QTest::newRow("ntagwrite, firmware 35") << u"ntagwrite"_s << false;
+    QTest::newRow("ntagwrite, firmware 36") << u"ntagwrite"_s << true;
+    QTest::newRow("mfcwrite, firmware 36") << u"mfcwrite"_s << true;
+}
+
+// Too long for the tag: nothing written
+void TestReaderConnection::splitWriteChecksWholeRange()
+{
+    QFETCH(QString, cmd);
+    QFETCH(bool, honorsEnd);
+    m_conn->attachDevice(m_device);
+    feedReader();
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    const bool ntag = cmd == u"ntagwrite"_s;
+    const QString posKey = ntag ? u"page"_s : u"block"_s;
+    const int unit = ntag ? 4 : 16;
+    const int limit = ntag ? 0x27 : 63; // NTAG213, MIFARE Classic 1K
+    // 148 bytes from page 4; 16 blocks from block 52
+    const int start = ntag ? 4 : 52;
+    const int bytes = ntag ? 148 : 16 * 16;
+    const QJsonObject command{{u"cmd"_s, cmd}, {posKey, start}, {u"key"_s, u"FFFFFFFFFFFF"_s},
+                              {u"data"_s, QString(u"AB"_s).repeated(bytes)}, {u"uid"_s, u"3A1C6DAE"_s}};
+    QVERIFY(m_conn->startAction(u"w"_s, u"Write"_s, command));
+    int written = 0;
+    const QList<QByteArray> lines = answerAll([&](const QJsonObject &c) {
+        const int n = int(c.value(u"data"_s).toString().size()) / 2 / unit;
+        int last = c.value(posKey).toInt() + n - 1;
+        if (honorsEnd && c.contains(u"end"_s)) {
+            if (c.value(u"end"_s).toInt() < last)
+                return json(R"({"status":"error","code":"invalid_argument","message":"Invalid end"})");
+            last = c.value(u"end"_s).toInt();
+        }
+        if (last > limit)
+            return json(R"({"status":"error","code":"invalid_argument","message":"Range outside the tag"})");
+        written += n;
+        return QJsonObject{{u"status"_s, u"ok"_s}, {u"bytes"_s, n * unit}};
+    });
+    QCOMPARE(written, 0);
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(finished.count(), 1);
+    const QJsonObject reply = finished.first().at(1).toJsonObject();
+    QCOMPARE(reply.value(u"code"_s).toString(), u"invalid_argument"_s);
+    QCOMPARE(reply.value(u"message"_s).toString(), u"Range outside the tag"_s);
 }
 
 void TestReaderConnection::splitWriteStopsHalfWay_data()

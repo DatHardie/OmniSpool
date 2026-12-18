@@ -306,6 +306,9 @@ QList<Field> summary(const Report &report)
     if (!report.identity.isValid())
         return {{tr("Chip:"), {tr("No tag identified.")}}};
     QList<Field> out{{tr("Chip:"), {tagid::describe(report.identity)}}};
+    const QString origin = tagid::originWarning(report.identity);
+    if (!origin.isEmpty())
+        out.first().lines << origin;
     if (report.family == Family::Classic)
         out << Field{tr("Magic:"), tagid::magicDescriptions(report.identity)};
     QString content = contentName(report.content);

@@ -299,7 +299,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 35;
+static const int FW_VERSION = 36;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -347,7 +347,7 @@ enum ReqKey : uint8_t {
   RK_COUNT, RK_KEY, RK_KEYB, RK_BITS, RK_CRC, RK_WUPA, RK_ON, RK_EVENTS,
   RK_BLOCK0, RK_KEYS, RK_ANYTYPE,
 #if WITH_CFG
-  RK_NAME, RK_VALUE, RK_FLAGS,
+  RK_END, RK_NAME, RK_VALUE, RK_FLAGS,
 #endif
   RK_N
 };
@@ -367,7 +367,7 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_KEYB, SP_KEY_BITS, SP_KEY_CRC, SP_KEY_WUPA, SP_KEY_ON, SP_KEY_EVENTS,
   SP_KEY_BLOCK0, SP_KEY_KEYS, SP_KEY_ANYTYPE,
 #if WITH_CFG
-  SP_KEY_NAME, SP_KEY_VALUE, SP_KEY_FLAGS,
+  SP_KEY_END, SP_KEY_NAME, SP_KEY_VALUE, SP_KEY_FLAGS,
 #endif
 };
 
@@ -418,6 +418,7 @@ static const NtagModel NTAG_MODELS[3] = {
 
 static const byte NTAG_GET_VERSION = 0x60;
 static const byte NTAG_PWD_AUTH = 0x1B;
+static const byte NTAG_READ_SIG = 0x3C;
 static const byte NTAG_ACCESS_PROT = 0x80;
 static const byte NTAG_ACCESS_CFGLCK = 0x40;
 static const int NTAG_MAX_BYTES = 892; // CC + 888 Nutzerbytes
@@ -1294,7 +1295,7 @@ static bool parseHex(const char *hex, byte *out, size_t len) {
 
 // Befehl mit CRC senden, Antwort ohne CRC liefern
 static bool ntagTransceive(const byte *cmd, byte len, byte *resp, byte respLen) {
-  byte back[18], n = sizeof(back), bits = 0;
+  byte back[34], n = sizeof(back), bits = 0; // READ_SIG: 32 bytes and CRC
   if (rdr->transceive(cmd, len, 0, true, back, &n, &bits, OSR_FRAME_MS) != OSR_OK || bits
       || n != respLen)
     return false;
@@ -1394,6 +1395,14 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   return m;
 }
 
+// Some tags apply a new configuration after power-up only
+static bool ntagRestart() {
+  fieldReset();
+  if (reselectCard()) return true;
+  ntagFail(nullptr, nullptr);
+  return false;
+}
+
 static void sendNtagOk(const NtagModel *m) {
   jBegin(SP_ST_OK);
   jUid(g_tag);
@@ -1470,10 +1479,19 @@ static void handleNtagWrite() {
     return;
   }
   if (page < 3) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid page")); return; }
+  int pages = len / 4;
+  int last = page + pages - 1;
+#if WITH_CFG
+  // Split writes: range of the whole write
+  if (!reqIsNull(RK_END)) {
+    const int end = reqByte(RK_END);
+    if (end < last) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid end")); return; }
+    last = end;
+  }
+#endif
   const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
-  int pages = len / 4;
-  if (page + pages - 1 > m->lastUser) {
+  if (last > m->lastUser) {
     errorBegin(SP_ERR_INVALID_ARGUMENT);
     g_out->print(F("Page range outside the user memory of the "));
     g_out->print((const __FlashStringHelper *)m->name);
@@ -1539,6 +1557,17 @@ static void handleNtagProtect() {
                               { (byte)(m->cfg0 + 1), cfg1 }, { m->cfg0, cfg0 } };
   const int bad = ntagSteps(steps, 4);
   if (bad >= 0) { ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), bad); return; }
+  if (!ntagRestart()) return;
+  // Without password the tag must refuse
+  const int test = auth0 < 4 ? 4 : auth0;
+  if (test <= m->lastUser) {
+    byte same[4];
+    if (!ntagReadPages(test, 1, same)) { ntagFail(SP_ERR_READ_FAILED, F("Read failed")); return; }
+    if (ntagWritePage(test, same)) {
+      ntagFail(SP_ERR_VERIFY_FAILED, F("Password protection has no effect"));
+      return;
+    }
+  }
   // Pruefen: neu anwaehlen, Passwort und PACK testen
   byte answer[2];
   if (!reselectCard() || !ntagAuth(newPwd, answer) || answer[0] != pack[0] || answer[1] != pack[1]) {
@@ -1558,6 +1587,7 @@ static void handleNtagUnprotect() {
     ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), m->cfg0);
     return;
   }
+  if (!ntagRestart()) return;
   sendNtagOk(m);
 }
 
@@ -1582,6 +1612,7 @@ static void handleNtagLock() {
     ntagFail(SP_ERR_VERIFY_FAILED, F("Verification of the lock bits failed"));
     return;
   }
+  if (!ntagRestart()) return; // CFGLCK applies after power-up
   sendNtagOk(m);
 }
 
@@ -1641,6 +1672,16 @@ static void handleSelect() {
     byte cmd = NTAG_GET_VERSION;
     hasGetver = ntagTransceive(&cmd, 1, getver, sizeof(getver));
   }
+#if WITH_CFG
+  // NTAG: originality signature (data sheet 8.9)
+  byte sig[32];
+  const bool ntag = hasGetver && (getver[2] & 0x0F) == 0x04;
+  bool hasSig = false;
+  if (ntag) {
+    const byte cmd[2] = { NTAG_READ_SIG, 0x00 };
+    hasSig = ntagTransceive(cmd, 2, sig, sizeof(sig));
+  }
+#endif
   const char *magic[9];
   byte magicCount = 0;
   byte rx[24];
@@ -1721,6 +1762,9 @@ static void handleSelect() {
   jHex(SP_KEY_SAK, &tag.sak, 1);
   jStrP(SP_KEY_TYPE, typeName(tag.sak));
   if (hasGetver) jHex(SP_KEY_GETVER, getver, sizeof(getver));
+#if WITH_CFG
+  if (ntag) jHex(SP_KEY_SIG, sig, hasSig ? sizeof(sig) : 0); // empty: no answer
+#endif
   if (probe) {
     jArr(SP_KEY_MAGIC);
     for (byte i = 0; i < magicCount; i++) jItem(magic[i]);
@@ -1747,7 +1791,7 @@ static bool accessBitsValid(const byte *trailer) {
 }
 
 // Checks arguments, tag, range; false after error
-static bool mfcBegin(MfcRequest &r, int count, bool needUid = false) {
+static bool mfcBegin(MfcRequest &r, int count, bool needUid = false, bool withEnd = false) {
   if (!uidArgOk(needUid)) return false;
   if (!need(RK_BLOCK) || !need(RK_KEY)) return false;
   if (!parseHex(reqStr(RK_KEY), r.key, 6)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key (expected 12 hex characters)")); return false; }
@@ -1758,10 +1802,21 @@ static bool mfcBegin(MfcRequest &r, int count, bool needUid = false) {
   r.keyB = reqBool(RK_KEYB, false);
   r.block = g_req[RK_BLOCK].i;
   r.count = count;
+  int last = r.block + r.count - 1;
+#if WITH_CFG
+  // Split writes: range of the whole write
+  if (withEnd && !reqIsNull(RK_END)) {
+    const int end = reqByte(RK_END);
+    if (end < last) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid end")); return false; }
+    last = end;
+  }
+#else
+  (void)withEnd;
+#endif
   if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return false; }
   if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return false; }
   if (wrongUid()) return false;
-  if (r.block + r.count > mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
+  if (last >= mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
   resetAuth();
   return true;
 }
@@ -1875,7 +1930,7 @@ static void handleMfcWrite() {
     }
   }
   MfcRequest r;
-  if (!mfcBegin(r, count, true)) return;
+  if (!mfcBegin(r, count, true, true)) return;
   if (block0 && g_tag.uidLen != 4) {
     sendError(SP_ERR_WRONG_TAG, F("Block 0 is written only on tags with a 4-byte UID"), true);
     rdr->halt();

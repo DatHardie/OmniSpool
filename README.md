@@ -93,7 +93,7 @@ OmniSpool stands on the work of these projects. Thank you!
   [Spoolman](https://github.com/Donkie/Spoolman),
   [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) and
   [queengooborg's fork](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide) (Bambu Lab tags),
-  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards),
+  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards, NXP signature key),
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag), [ESPHome](https://github.com/esphome/esphome),
   [Snapmaker U1 extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware),
   [OpenRFID](https://github.com/suchmememanyskill/OpenRFID), data sheets of NXP and ST

@@ -362,8 +362,8 @@ void TestCli::verifyTag(const QJsonValue &value, const QString &uid, const QStri
 {
     const QJsonObject tag = value.toObject();
     verifyKeys(tag, {u"uid"_s, u"rf"_s, u"family"_s, u"type"_s, u"chip"_s, u"magic"_s,
-                     u"magic_checked"_s, u"iso14443a"_s});
-    verifyKeys(tag.value(u"iso14443a"_s).toObject(), {u"atqa"_s, u"sak"_s, u"ats"_s, u"getver"_s});
+                     u"magic_checked"_s, u"nxp_original"_s, u"iso14443a"_s});
+    verifyKeys(tag.value(u"iso14443a"_s).toObject(), {u"atqa"_s, u"sak"_s, u"ats"_s, u"getver"_s, u"sig"_s});
     QCOMPARE(tag.value(u"uid"_s).toString(), uid);
     QCOMPARE(tag.value(u"rf"_s).toString(), u"14a"_s);
     QCOMPARE(tag.value(u"family"_s).toString(), family);
@@ -375,7 +375,8 @@ void TestCli::verifyTagV(const QJsonValue &value, const QString &uid)
 {
     const QJsonObject tag = value.toObject();
     verifyKeys(tag, {u"uid"_s, u"rf"_s, u"family"_s, u"type"_s, u"chip"_s, u"magic"_s,
-                     u"magic_checked"_s, u"iso15693"_s});
+                     u"magic_checked"_s, u"nxp_original"_s, u"iso15693"_s});
+    QVERIFY(tag.value(u"nxp_original"_s).isNull());
     verifyKeys(tag.value(u"iso15693"_s).toObject(), {u"dsfid"_s, u"afi"_s, u"ic_reference"_s,
                                                      u"manufacturer"_s, u"block_count"_s, u"block_size"_s});
     QCOMPARE(tag.value(u"uid"_s).toString(), uid);
@@ -1077,6 +1078,8 @@ void TestCli::tagInfo()
     QCOMPARE(identity.value(u"iso14443a"_s).toObject().value(u"atqa"_s).toString(), u"0004"_s);
     QCOMPARE(identity.value(u"iso14443a"_s).toObject().value(u"sak"_s).toString(), u"08"_s);
     QVERIFY(identity.value(u"iso14443a"_s).toObject().value(u"getver"_s).isNull());
+    QVERIFY(identity.value(u"iso14443a"_s).toObject().value(u"sig"_s).isNull());
+    QVERIFY(identity.value(u"nxp_original"_s).isNull());
     QStringList modes;
     for (const QJsonValue &m : res.value(u"modes"_s).toArray()) {
         verifyKeys(m.toObject(), {u"mode"_s, u"possible"_s, u"note"_s});
@@ -1097,6 +1100,19 @@ void TestCli::tagInfo()
     QCOMPARE(second.value(u"tag"_s).toObject().value(u"iso14443a"_s).toObject().value(u"getver"_s)
                  .toString(),
              u"0004040201001103"_s);
+    // Firmware before 36: origin not checked
+    QVERIFY(second.value(u"tag"_s).toObject().value(u"nxp_original"_s).isNull());
+    // No answer to READ_SIG: clone, with a warning
+    ntag.sig = QString();
+    const QJsonObject third = run({u"--json"_s, u"tag"_s, u"info"_s}).json.value(u"result"_s).toObject();
+    const QJsonObject clone = third.value(u"tag"_s).toObject();
+    QCOMPARE(clone.value(u"nxp_original"_s), QJsonValue(false));
+    QCOMPARE(clone.value(u"iso14443a"_s).toObject().value(u"sig"_s), QJsonValue(u""_s));
+    QCOMPARE(clone.value(u"chip"_s).toString(), u"NTAG215 clone (NXP signature invalid)"_s);
+    QVERIFY(third.value(u"modes"_s).toArray().at(1).toObject().value(u"note"_s).toString()
+                .contains(u"not an NXP original"_s));
+    // The analysis names the reason
+    QVERIFY(run({u"tag"_s, u"analyse"_s}).out.contains(u"Not an NXP original"_s));
     // Unknown chip: no family
     m_reader->tag = [](const QJsonObject &) -> QJsonObject {
         return {{u"status"_s, u"ok"_s}, {u"uid"_s, u"01020304"_s}, {u"type"_s, u"UNKNOWN"_s},
@@ -1975,6 +1991,18 @@ void TestCli::openSpoolWriteRefused()
     const QJsonArray warnings = r.json.value(u"result"_s).toObject().value(u"warnings"_s).toArray();
     QCOMPARE(warnings.size(), 1);
     QCOMPARE(warnings.first().toString(), u"The filament type PETG does not fit the material PLA."_s);
+    // No NXP original: written, with a warning
+    FakeNtag clone(u"NTAG215"_s);
+    clone.sig = QString();
+    m_reader->tag = [&](const QJsonObject &cmd) { return clone.handle(cmd); };
+    r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s,
+             u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonArray more = r.json.value(u"result"_s).toObject().value(u"warnings"_s).toArray();
+    QCOMPARE(more.size(), 1);
+    QVERIFY(more.first().toString().startsWith(u"Not an NXP original"_s));
+    QVERIFY(r.err.contains(u"Not an NXP original"_s));
+    QVERIFY(clone.writes > 0);
 }
 
 void TestCli::openSpoolUnprotect()

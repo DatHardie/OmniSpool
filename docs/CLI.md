@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 12. What is tested on hardware:
+This document describes interface level 13. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -118,8 +118,9 @@ Every command that writes onto a tag runs the read-only tag analysis first
 and refuses without a write command when the tag does not fit (exit code 3),
 like the app; only `reader send` does not. `tag analyse` and `tag reset`
 try the saved password linked to the UID. `openspool write` reports
-mismatches of filament type and material or of colour and colour code as
-warnings (stderr and `warnings`); they do not stop it.
+mismatches of filament type and material or of colour and colour code, and
+an NTAG that is no NXP original, as warnings (stderr and `warnings`); they
+do not stop it.
 
 `tag clone` needs both tags one after the other: when it logs "swap the
 tags" on stderr, take the source away and place the target. It waits up to
@@ -165,7 +166,8 @@ The object `tag` is the same in every result:
 ```json
 {"uid":"3A1C6DAE","rf":"14a","family":"classic","type":"MIFARE_1K",
  "chip":"MIFARE Classic 1K","magic":["gen2"],"magic_checked":true,
- "iso14443a":{"atqa":"0004","sak":"08","ats":null,"getver":null}}
+ "nxp_original":null,
+ "iso14443a":{"atqa":"0004","sak":"08","ats":null,"getver":null,"sig":null}}
 ```
 
 - `rf`: air interface as in [PROTOCOL.md](../firmware/PROTOCOL.md#identification-and-capabilities).
@@ -180,6 +182,11 @@ The object `tag` is the same in every result:
   `UNKNOWN`.
 - `magic`: features from [select](../firmware/PROTOCOL.md#select); with
   `magic_checked` `false` the reader did not look for them.
+- `nxp_original`: NTAG only. `true`: valid NXP signature; `false`: no or an
+  invalid signature, the tag may behave differently from an NXP NTAG;
+  `null`: not an NTAG, or the reader does not read the signature (firmware
+  before 36, 8-bit AVR boards). `sig` in `iso14443a` is the signature as
+  read, `""` if the tag did not answer.
 
 `mode` in `tag info`: `spoolman_link`, `openspool_write`,
 `openprinttag_write` (not implemented yet), `bambu_read`, `bambu_clone`.
