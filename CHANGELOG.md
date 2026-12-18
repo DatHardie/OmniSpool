@@ -6,6 +6,8 @@ Reader firmware 36, protocol 18, command line level 13. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-18**
+- Flashing a board with a boot loader drive: the question says that the file manager may open
+  a window for the drive
 - NTAG: OmniSpool reads the NXP signature and warns about tags that are no NXP original, in the tag
   info, the analysis, before writing and on the command line
 - Reader firmware 36: a new NTAG password and its removal apply at once, also on clones that apply

@@ -3341,6 +3341,7 @@ void TestMainWindow::firmwareUpdateNamesBoard()
     QVERIFY(box());
     QVERIFY2(box()->text().contains(u"ESP8266 (NodeMCU / D1 mini)"_s), qPrintable(box()->text()));
     QVERIFY(!box()->text().contains(u"other boards"_s));
+    QVERIFY(!box()->text().contains(u"file manager"_s)); // flashed over the port
     QCOMPARE(box()->defaultButton()->text(), u"Update now"_s);
     m_window->connection()->close();
 
@@ -3356,6 +3357,17 @@ void TestMainWindow::firmwareUpdateNamesBoard()
     QVERIFY(answerUpdateBox(u"Later"_s));
     QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
     QVERIFY(m_window->connection()->isOpen());
+    m_window->connection()->close();
+
+    // Boot loader drive: the desktop may open it
+    shipFirmware(dir, u"rp2040"_s, 35, SP_PROTOCOL_VERSION);
+    QVERIFY(QFile::rename(dir.filePath(u"OmniSpool-rp2040.bin"_s), dir.filePath(u"OmniSpool-rp2040.uf2"_s)));
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
+    connectLoopback();
+    old("RP2040");
+    QVERIFY(box());
+    QVERIFY2(box()->text().contains(FirmwareUpdate::driveNote(u"rp2040"_s)), qPrintable(box()->text()));
+    QVERIFY(answerUpdateBox(u"Later"_s));
 }
 
 // Nothing slips in between write and protect

@@ -1993,141 +1993,146 @@ The firmware on the controller is replaced. Tags are not touched.</source>
 Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="92"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="93"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="77"/>
+        <source>Your file manager may open a window for the boot loader drive; you can close it.</source>
+        <translation>Der Dateimanager öffnet dabei vielleicht ein Fenster für das Bootloader-Laufwerk; es kann geschlossen werden.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="101"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="102"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="105"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="114"/>
         <source>esptool not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer.</source>
         <translation>esptool nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ESPTOOL gebaut wird; sonst esptool 5 oder neuer installieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="110"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="119"/>
         <source>%1 not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ARDUINO_TOOLS; otherwise install %1.</source>
         <extracomment>%1 = avrdude, dfu-util or bossac</extracomment>
         <translation>%1 nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ARDUINO_TOOLS gebaut wird; sonst %1 installieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="120"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="129"/>
         <source>This program has no firmware for the %1. Missing: %2. A build with -DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the Arduino core of the board are installed (README, Building).</source>
         <extracomment>%1 = board, %2 = files</extracomment>
         <translation>Dieses Programm bringt keine Firmware für %1 mit. Es fehlen: %2. Ein Build mit -DOMNISPOOL_BUILD_FIRMWARE=ON legt sie dazu, wenn arduino-cli und das Arduino-Paket des Boards installiert sind (README, Building).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="130"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="197"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="139"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="206"/>
         <source>The firmware is already being written.</source>
         <translation>Die Firmware wird schon geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="145"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="154"/>
         <source>%1 is not used to flash the %2.</source>
         <extracomment>%1 = serial port, %2 = board</extracomment>
         <translation>%1 wird zum Flashen des %2 nicht benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="152"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="164"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="161"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="173"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="156"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="185"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="192"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="165"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="194"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="201"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="157"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="166"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="173"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="182"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="183"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="192"/>
         <source>Flashing %1 via the boot loader drive ...</source>
         <translation>Flashe %1 über das Bootloader-Laufwerk ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="184"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="191"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="193"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="200"/>
         <source>Flashing ...</source>
         <translation>Flashe ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="189"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="198"/>
         <source>Flashing %1 ...</source>
         <translation>Flashe %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="190"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="199"/>
         <source>Flashing %1 onto %2 ...</source>
         <translation>Flashe %1 auf %2 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="198"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="207"/>
         <source>Flashing could not be started.</source>
         <translation>Das Flashen ließ sich nicht starten.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="206"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="215"/>
         <source>Flashing cancelled.</source>
         <translation>Flashen abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="207"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="216"/>
         <source>Flashing cancelled. The board may have no working firmware now; flash it again.</source>
         <translation>Flashen abgebrochen. Das Board hat jetzt womöglich keine lauffähige Firmware; bitte erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="212"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="221"/>
         <source>Flashing failed.</source>
         <translation>Flashen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="215"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="224"/>
         <source>Flashing failed: %1</source>
         <translation>Flashen fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="228"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="237"/>
         <source>Firmware written.</source>
         <translation>Firmware geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="229"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="238"/>
         <source>Firmware written. Connect the reader to check its version.</source>
         <translation>Firmware geschrieben. Reader verbinden, um die Version zu prüfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="234"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="243"/>
         <source>Firmware written. Connecting to %1 ...</source>
         <translation>Firmware geschrieben. Verbinde mit %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="239"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="248"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="249"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="258"/>
         <source>The reader has not reported yet. If the controller did not restart after flashing, press EN or RST once.</source>
         <translation>Der Reader hat sich noch nicht gemeldet. Ist der Controller nach dem Flashen nicht neu gestartet, einmal EN oder RST drücken.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="269"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="278"/>
         <source>OK: the reader runs the new firmware v%1.</source>
         <translation>OK: Der Reader läuft mit der neuen Firmware v%1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="271"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="280"/>
         <source>Warning: the reader reports firmware v%1, expected v%2.</source>
         <translation>Warnung: Der Reader meldet Firmware v%1, erwartet v%2.</translation>
     </message>
@@ -3909,27 +3914,27 @@ Write firmware v%4 for the %5 now? The firmware on the controller is replaced. T
 Firmware v%4 für %5 jetzt schreiben? Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1008"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1010"/>
         <source>Check the board first: other boards report the same chip. The firmware of another board can leave outputs such as a heater switched on. If yours is a different one, choose &quot;Later&quot;, disconnect and pick it in the sidebar.</source>
         <translation>Zuerst das Board prüfen: Andere Boards melden denselben Chip. Die Firmware eines anderen Boards kann Ausgänge wie eine Heizung eingeschaltet lassen. Bei einem anderen Board „Später“ wählen, trennen und es in der Seitenleiste einstellen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1011"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1013"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1015"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1017"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1016"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1018"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1065"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1067"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1

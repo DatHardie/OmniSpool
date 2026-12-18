@@ -37,6 +37,8 @@ public:
 
     FirmwareFlasher *flasher() const { return m_flasher; }
     static QString question(const Request &request);
+    // Boot drive boards: the desktop may open it
+    static QString driveNote(const QString &mcu);
     // Nothing to flash: names the missing files
     static QString noFirmware(const QString &mcu, const QString &mcuName);
     // Port and flashing tool present; logs what is missing

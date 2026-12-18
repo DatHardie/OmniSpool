@@ -2374,10 +2374,14 @@ void TestFirmwareFlasher::questionShowsPreparation()
     QString q = FirmwareUpdate::question(r);
     QVERIFY(q.startsWith(u"Write the OmniSpool firmware v23 (protocol 10) to the ESP32 on COM3?"_s));
     QVERIFY(q.endsWith(FirmwareFlasher::preparation(u"esp32"_s)));
-    // Pico: its own text, nothing appended
+    QVERIFY(!q.contains(u"file manager"_s)); // no boot drive
+    QVERIFY(FirmwareUpdate::driveNote(u"esp32"_s).isEmpty());
+    // Pico: its own text and the drive note
     r = {u"rp2040"_s, u"RP2040"_s, QString(), {u"fw.uf2"_s, 23, 10}};
     QVERIFY(FirmwareUpdate::question(r).contains(u"hold BOOTSEL"_s));
     QVERIFY(!FirmwareUpdate::question(r).contains(u"EN or RST"_s));
+    QVERIFY(FirmwareUpdate::question(r).endsWith(FirmwareUpdate::driveNote(u"rp2040"_s)));
+    QVERIFY(FirmwareUpdate::driveNote(u"rp2040"_s).contains(u"file manager"_s));
     // A port is used: the question names it
     r.port = u"COM7"_s;
     QVERIFY(FirmwareUpdate::question(r).startsWith(
@@ -2387,6 +2391,7 @@ void TestFirmwareFlasher::questionShowsPreparation()
     r = {u"nrf52840_xiao"_s, u"nRF52840"_s, QString(), {u"fw.hex"_s, 23, 10}};
     q = FirmwareUpdate::question(r);
     QVERIFY(q.contains(u"drive of the board's boot loader"_s));
+    QVERIFY(q.contains(FirmwareUpdate::driveNote(u"nrf52840_xiao"_s)));
     QVERIFY(q.endsWith(FirmwareFlasher::preparation(u"nrf52840_xiao"_s)));
 }
 

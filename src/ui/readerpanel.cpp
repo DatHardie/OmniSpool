@@ -1003,6 +1003,8 @@ void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firm
                        .arg(SP_PROTOCOL_VERSION)
                        .arg(shipped.fw)
                        .arg(m_mcu->itemText(m_mcu->findData(m_updateMcu)));
+    if (const QString note = FirmwareUpdate::driveNote(m_updateMcu); !note.isEmpty())
+        text += u"\n\n"_s + note;
     if (unsure)
         text += u"\n\n"_s
                 + tr("Check the board first: other boards report the same chip. The firmware of "

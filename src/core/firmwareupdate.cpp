@@ -41,7 +41,7 @@ QString FirmwareUpdate::question(const Request &request)
     const QString prepare = FirmwareFlasher::preparation(request.mcu);
     const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
     const bool port = !request.port.isEmpty();
-    const QString text =
+    QString text =
         uf2 && prepare.isEmpty() && port
             ? tr("Write %1 to the %2 on %3?\n\nThe board restarts into its boot loader and "
                  "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
@@ -65,7 +65,16 @@ QString FirmwareUpdate::question(const Request &request)
             : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
                  "replaced. Tags are not touched.")
                   .arg(what, request.mcuName, request.port);
+    if (uf2)
+        text += u"\n\n"_s + driveNote(request.mcu);
     return prepare.isEmpty() ? text : text + u"\n\n"_s + prepare;
+}
+
+QString FirmwareUpdate::driveNote(const QString &mcu)
+{
+    if (!FirmwareFlasher::isUf2(mcu))
+        return {};
+    return tr("Your file manager may open a window for the boot loader drive; you can close it.");
 }
 
 void FirmwareUpdate::say(const QString &text)
