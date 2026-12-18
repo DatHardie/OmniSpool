@@ -443,8 +443,12 @@ void SpoolmanTab::unlinkTag()
 
 void SpoolmanTab::findSpool(const QString &uid)
 {
-    if (!beginNet())
+    // A reload may start while the reader reads
+    if (!beginNet()) {
+        emit logMessage(tr("Another Spoolman request is still running; find the spool again "
+                           "afterwards."));
         return;
+    }
     QPointer<SpoolmanTab> self(this);
     m_spoolman->find(uid, [self](const SpoolmanLink::Result &r) {
         if (!self)

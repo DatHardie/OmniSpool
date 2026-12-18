@@ -57,6 +57,8 @@
 #include <QTabWidget>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <utility>
@@ -119,6 +121,10 @@ private slots:
     void readerFollowsReportedBus();
     void readerSettingAfterPinChange();
     void readerSettingAfterRestart();
+    void readerSettingAfterTimeout();
+    void readerSettingEmptyPin();
+    void cancelFlashButton();
+    void diagnosticsEndWithoutReply();
     void noReaderSettingForOldFirmware();
     void rfid2Pins();
     void pn532Pins();
@@ -157,6 +163,7 @@ private slots:
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
     void dataPathOverrides();
+    void filamentDbRefresh();
     void bambuCloneGen4();
     void bambuCloneVerifyFails();
     void bambuCloneRefusesGen1();
@@ -1651,6 +1658,112 @@ void TestMainWindow::readerSettingAfterRestart()
     answer(setting, R"("status":"ok","name":"reader","value":"mfrc522,spi,ss=15,rst=5")");
     feedReaderSetting(found);
     QCOMPARE(takeSetting().value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=5"_s);
+}
+
+// No answer in time: sent again later
+void TestMainWindow::readerSettingAfterTimeout()
+{
+    connectLoopback();
+    m_window->connection()->setTimeout(50);
+    feedReaderSetting("[{}]");
+    QList<QJsonObject> lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines.first().value(u"cmd"_s).toString(), u"cfgset"_s);
+    QTRY_VERIFY(logText().contains(u"Timeout: Reader setting"_s));
+    for (const QJsonObject &line : sentLines()) // subscribe after the timeout
+        QVERIFY2(line.value(u"cmd"_s) != u"cfgset"_s, "at once again");
+    QTRY_VERIFY(!m_window->connection()->isBusy());
+    // Next report without a chip: sent again
+    m_device->feed(R"({"status":"ok","cmd":"ping","fw":32,"proto":16,"readers":[{}]})" "\n");
+    m_window->connection()->refreshIdentity();
+    bool again = false;
+    QTRY_VERIFY([&] {
+        for (const QJsonObject &line : sentLines()) {
+            again |= line.value(u"cmd"_s) == u"cfgset"_s;
+            if (line.value(u"cmd"_s) == u"ping"_s)
+                feedReaderSetting("[{}]");
+        }
+        return again;
+    }());
+}
+
+// No selection: no pin, not GPIO 0
+void TestMainWindow::readerSettingEmptyPin()
+{
+    connectLoopback();
+    feedReaderSetting("[{}]");
+    QList<QJsonObject> lines = sentLines();
+    QCOMPARE(lines.size(), 1);
+    QCOMPARE(lines.first().value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=0"_s);
+    m_device->feed(QByteArray(R"({"cmd":"cfgset","id":)")
+                   + QByteArray::number(lines.first().value(u"id"_s).toInt())
+                   + R"(,"status":"ok","name":"reader","value":"mfrc522,spi,ss=15,rst=0"})" "\n");
+    // Answers everything but cfgset
+    const auto takeSetting = [this] {
+        for (;;) {
+            const QList<QJsonObject> sent = sentLines();
+            if (sent.isEmpty())
+                return QJsonObject();
+            for (const QJsonObject &line : sent) {
+                if (line.value(u"cmd"_s) == u"cfgset"_s)
+                    return line;
+                m_device->feedReply(R"({"status":"error","code":"no_tag"})");
+            }
+        }
+    };
+    QVERIFY(takeSetting().isEmpty());
+    auto *rst = child<QComboBox>(u"pin_RST"_s);
+    rst->setCurrentIndex(-1);
+    QCOMPARE(takeSetting().value(u"value"_s).toString(), u"mfrc522,spi,ss=15,rst=-1"_s);
+    QCOMPARE(QSettings().value(u"reader/pins/esp8266_d1mini/rc522/RST"_s, 99).toInt(), -1);
+}
+
+// Only while flashing; ends a stuck tool
+void TestMainWindow::cancelFlashButton()
+{
+    auto *cancel = child<QPushButton>(u"cancelFlashButton"_s);
+    auto *connect = child<QPushButton>(u"connectButton"_s);
+    QVERIFY(cancel->isHidden());
+    auto *flasher = m_window->findChild<FirmwareFlasher *>();
+    QVERIFY(flasher);
+    QSignalSpy finished(flasher, &FirmwareFlasher::finished);
+    qputenv("FAKE_ESPTOOL_MODE", "hang");
+    const auto restore = qScopeGuard([] { qunsetenv("FAKE_ESPTOOL_MODE"); });
+    QVERIFY(flasher->start(QString::fromUtf8(FAKE_ESPTOOL), {u"write-flash"_s}));
+    QVERIFY(!cancel->isHidden());
+    QVERIFY(!connect->isEnabled());
+    QTest::qWait(200); // the tool runs
+    cancel->click();
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(1).toString(), u"Cancelled."_s);
+    QVERIFY(logText().contains(u"Flashing cancelled. The board may have no working firmware"_s));
+    QVERIFY(cancel->isHidden());
+    QVERIFY(connect->isEnabled());
+}
+
+// Timeout or disconnect: the output says so
+void TestMainWindow::diagnosticsEndWithoutReply()
+{
+    connectLoopback();
+    feedReader();
+    m_window->connection()->setTimeout(50);
+    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    child<QPushButton>(u"tagInfoButton"_s)->click();
+    QVERIFY(out->toPlainText().endsWith(u"Identifying tag ..."_s));
+    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the log."_s));
+    child<QPushButton>(u"ntagButton"_s)->click();
+    QVERIFY(out->toPlainText().endsWith(u"Reading NTAG ..."_s));
+    m_window->connection()->close();
+    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the log."_s));
+    // A reply ends it without the note
+    connectLoopback();
+    feedReader();
+    m_window->connection()->setTimeout(120000);
+    out->clear();
+    child<QPushButton>(u"tagInfoButton"_s)->click();
+    m_device->feedReply(R"({"status":"error","code":"no_tag","error":"No tag"})");
+    QTest::qWait(50);
+    QVERIFY2(!out->toPlainText().contains(u"No answer"_s), qPrintable(out->toPlainText()));
 }
 
 void TestMainWindow::noReaderSettingForOldFirmware()
@@ -4913,6 +5026,142 @@ void TestMainWindow::dataPathOverrides()
     QVERIFY(!userData.isEmpty());
     QCOMPARE(BambuDumpStore::defaultScanDir(), userData + u"/bambu_dumps"_s);
     QVERIFY(!BambuDumpStore::defaultScanDir().startsWith(QCoreApplication::applicationDirPath()));
+}
+
+// Merge, user folder, newer wins, safe save
+void TestMainWindow::filamentDbRefresh()
+{
+    const auto restore = qScopeGuard([this] {
+        qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
+    });
+    const QByteArray raw = R"([
+        {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000","weight":1000,
+         "diameter":1.75,"extruder_temp":210},
+        {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000","weight":250,
+         "diameter":2.85,"extruder_temp":230},
+        {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000","weight":500,
+         "diameter":1.75,"extruder_temp":210},
+        {"manufacturer":"Acme","material":"PLA","name":"Blue","color_hex":"0000FF","weight":1000,
+         "extruder_temp_range":[200,220]},
+        {"manufacturer":"Acme","material":"PLA","name":"Blue","color_hex":"0000FF","weight":500,
+         "extruder_temp_range":[220,200]},
+        {"manufacturer":"Acme","material":"PLA","name":"Blue","color_hex":"0000FF","weight":750}])";
+    FilamentDb db;
+    QVERIFY(db.compileAndApply(raw));
+    const QList<ColorEntry> colors = db.colorsFor(u"Acme"_s, u"PLA"_s);
+    QCOMPARE(colors.size(), 2);
+    const ColorEntry &blue = colors.at(0).name == u"Blue"_s ? colors.at(0) : colors.at(1);
+    const ColorEntry &red = colors.at(0).name == u"Red"_s ? colors.at(0) : colors.at(1);
+    // Sources disagree: no temperature
+    QCOMPARE(red.minTemp, 0);
+    QCOMPARE(red.maxTemp, 0);
+    QCOMPARE(red.weights, (QList<int>{250, 500, 1000}));
+    QCOMPARE(red.diameters, (QList<double>{1.75, 2.85}));
+    QCOMPARE(blue.minTemp, 200);
+    QCOMPARE(blue.maxTemp, 220);
+    QCOMPARE(blue.weights, (QList<int>{500, 750, 1000}));
+
+    // Shipped beside the program, own copy elsewhere
+    QStandardPaths::setTestModeEnabled(true);
+    const auto testMode = qScopeGuard([] { QStandardPaths::setTestModeEnabled(false); });
+    const QString own =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + u"/filament_db.json"_s;
+    QFile::remove(own);
+    const auto removeOwn = qScopeGuard([own] { QFile::remove(own); });
+    QTemporaryDir cwd;
+    QVERIFY(cwd.isValid());
+    QVERIFY(QDir(cwd.path()).mkpath(u"data"_s));
+    const QString shipped = cwd.filePath(u"data/filament_db.json"_s);
+    const auto writeShipped = [&shipped](const QString &updated) {
+        QFile f(shipped);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QString(uR"({"source":"Shipped","updated":"%1","manufacturers":[{"name":"Old",)"
+                        uR"("materials":["PLA"],"colors":[{"name":"Grey","material":"PLA","hex":"888888"}]}]})"_s)
+                    .arg(updated)
+                    .toUtf8());
+    };
+    writeShipped(u"2026-01-01"_s);
+    const QString oldCwd = QDir::currentPath();
+    QVERIFY(QDir::setCurrent(cwd.path()));
+    const auto back = qScopeGuard([oldCwd] { QDir::setCurrent(oldCwd); });
+    qputenv("OMNISPOOL_FILAMENT_DB", QByteArray());
+    // Left by an old version: would hide the result
+    QVERIFY2(!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s),
+             "A database lies next to the test program");
+    FilamentDb app;
+    QVERIFY(app.load());
+    QCOMPARE(app.source(), u"Shipped"_s);
+    QVERIFY(app.compileAndApply(raw));
+    QVERIFY(app.save());
+    QVERIFY(QFile::exists(own));
+    QFile check(shipped);
+    QVERIFY(check.open(QIODevice::ReadOnly));
+    QVERIFY(check.readAll().contains("\"Shipped\""));
+    check.close();
+    FilamentDb next;
+    QVERIFY(next.load());
+    QVERIFY2(next.source().startsWith(u"SpoolmanDB"_s), qPrintable(next.source()));
+    // A newer program brings newer data
+    writeShipped(u"2999-01-01"_s);
+    FilamentDb update;
+    QVERIFY(update.load());
+    QCOMPARE(update.source(), u"Shipped"_s);
+    // Broken own copy: the shipped data
+    writeShipped(u"2026-01-01"_s);
+    QFile broken(own);
+    QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    broken.write("{not json");
+    broken.close();
+    FilamentDb fallback;
+    QVERIFY(fallback.load());
+    QCOMPARE(fallback.source(), u"Shipped"_s);
+
+#ifdef Q_OS_LINUX
+    // Full disk: not reported as saved
+    qputenv("OMNISPOOL_FILAMENT_DB", "/dev/full");
+    FilamentDb full;
+    QVERIFY(full.compileAndApply(raw));
+    QVERIFY(!full.save());
+#endif
+
+    // Download: stall ends, unsaved data still used
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QByteArray reply;
+    QList<QTcpSocket *> stalled;
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+        while (QTcpSocket *s = server.nextPendingConnection()) {
+            if (reply.isEmpty()) {
+                stalled << s;
+                continue;
+            }
+            connect(s, &QTcpSocket::readyRead, s, [s, &reply] {
+                s->readAll();
+                s->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                         "Content-Length: " + QByteArray::number(reply.size()) + "\r\n\r\n" + reply);
+                s->disconnectFromHost();
+            });
+        }
+    });
+    const QUrl url(u"http://127.0.0.1:%1/filaments.json"_s.arg(server.serverPort()));
+    FilamentDb net;
+    net.setDownload(url, 300);
+    QSignalSpy done(&net, &FilamentDb::refreshed);
+    net.refreshFromInternet();
+    QVERIFY(done.wait(5000));
+    QCOMPARE(done.at(0).at(0).toBool(), false);
+    reply = raw;
+#ifdef Q_OS_LINUX
+    qputenv("OMNISPOOL_FILAMENT_DB", "/dev/full");
+    net.refreshFromInternet();
+    QVERIFY(done.wait(5000));
+    // Applied for this session, with a hint
+    QCOMPARE(done.at(1).at(0).toBool(), true);
+    QVERIFY2(done.at(1).at(1).toString().contains(u"until OmniSpool closes"_s),
+             qPrintable(done.at(1).at(1).toString()));
+    QCOMPARE(net.colorsFor(u"Acme"_s, u"PLA"_s).size(), 2);
+#endif
+    qDeleteAll(stalled);
 }
 
 void TestMainWindow::openSpoolFormFromDatabase()

@@ -625,6 +625,13 @@ void SpoolmanClient::unlinkNext(int spoolId, QStringList uids, Done done)
     Holder holder;
     holder.spoolId = spoolId;
     deleteTag(holder, uid, [this, spoolId, uid, uids, done](const Result &result) {
+        // Removed meanwhile: the others still go
+        if (result.httpStatus == 404) {
+            emit logMessage(tr("Tag %1 was no longer linked to spool %2.")
+                                .arg(uid, QString::number(spoolId)));
+            unlinkNext(spoolId, uids, done);
+            return;
+        }
         if (!result.ok()) {
             Result r = result;
             r.message = tr("Unlinking tag %1 from spool %2 failed: %3")

@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <thread>
 
 int main(int argc, char **argv)
 {
@@ -15,6 +16,10 @@ int main(int argc, char **argv)
     const char *mode = std::getenv("FAKE_ESPTOOL_MODE");
     if (mode && std::strcmp(mode, "quiet") == 0)
         return 3;
+    if (mode && std::strcmp(mode, "hang") == 0) { // a stuck tool
+        std::this_thread::sleep_for(std::chrono::seconds(60));
+        return 0;
+    }
     std::printf("esptool v5.7.0\nConnecting....\n");
     std::fflush(stdout);
     // Error output as esptool 5.7.0 prints it

@@ -4,7 +4,7 @@
 <context>
     <name>SpoolmanLink</name>
     <message numerus="yes">
-        <location filename="../src/core/spoolmanlink.cpp" line="265"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="266"/>
         <source>Unlink %n tag(s) from spool %1?</source>
         <translation type="unfinished">
             <numerusform>Unlink %n tag from spool %1?</numerusform>

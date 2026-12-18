@@ -4,6 +4,7 @@
 #include <QList>
 #include <QObject>
 #include <QStringList>
+#include <QUrl>
 
 class QNetworkAccessManager;
 
@@ -37,8 +38,9 @@ public:
     explicit FilamentDb(QObject *parent = nullptr);
 
     bool load();
-    bool save();
+    bool save(QString *error = nullptr); // into the user data folder
     void refreshFromInternet(); // asynchron, Ergebnis per refreshed()
+    void setDownload(const QUrl &url, int timeoutMs); // tests
     // SpoolmanDB filaments.json; false: nothing usable, data kept
     bool compileAndApply(const QByteArray &rawSpoolmanJson);
 
@@ -52,8 +54,12 @@ signals:
 
 private:
     QString dbPath() const;
+    QString userPath() const;
+    bool readFile(const QString &path);
 
     QNetworkAccessManager *m_network = nullptr;
+    QUrl m_url;
+    int m_timeoutMs = 30000;
     QList<Manufacturer> m_manufacturers;
     QString m_updated;
     QString m_source;

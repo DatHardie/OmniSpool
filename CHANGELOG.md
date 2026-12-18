@@ -5,6 +5,15 @@
 Reader firmware 35, protocol 17, command line level 12. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
+**2026-12-18**
+- Flashing can be cancelled; a boot loader drive that fails at the last block and a board that does
+  not come back count as failed
+- Filament list: entries listed in several blocks of SpoolmanDB keep all weights and diameters;
+  temperatures that disagree stay empty. A download is saved in the user data folder
+- Spoolman: unlinking goes on when a tag was already removed on the server
+- Diagnostics: a command without an answer says so in the output
+- Sidebar: MKS THR with an RC522 on I²C no longer sends GPIO 0 as reset pin
+
 **2026-12-17**
 - The saved Spoolman password is sent only to the server it was entered for
 - The firmware update question names the board and warns when several boards look the same

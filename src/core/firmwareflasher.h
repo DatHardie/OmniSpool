@@ -77,6 +77,9 @@ public:
     static QStringList findUf2Drives(const QString &mcuId);
 
     bool isRunning() const;
+    // Ends the tool or the wait; finished(false)
+    void cancel();
+    bool wasCancelled() const { return m_cancelled; }
     bool start(const QString &program, const QStringList &arguments,
                const QStringList &fallback = {});
     // Flashing tool with the board's resets and port changes
@@ -109,6 +112,7 @@ private:
     QProcess *m_process = nullptr;
     QString m_program;
     QStringList m_fallback;
+    bool m_cancelled = false;
     QByteArray m_buffer;
     QString m_lastLine;
     QString m_errorLine;
@@ -128,6 +132,7 @@ private:
     QStringList m_portsInBootLoader;
     QElapsedTimer m_uf2Clock;
     int m_uf2Timeout = 30000;
+    bool m_uf2SyncFailed = false; // at the last block
 
     QTimer *m_portTimer = nullptr;
     PortStep m_portStep = PortStep::Idle;

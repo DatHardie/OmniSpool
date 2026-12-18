@@ -65,5 +65,6 @@ edit it by hand. Python 3.12 or newer, no extra packages:
 python tools/update_sources.py               # from the pinned commits
 python tools/update_sources.py --bump        # move to the newest commits first
 python tools/update_sources.py --only bambu  # one source only
+python tools/update_sources.py --source-dir spoolmandb=PATH  # local copy, labelled as such
 python tests/tst_sources.py                  # test the parsers
 ```

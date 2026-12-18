@@ -61,6 +61,7 @@ private slots:
     void subscriptionAfterGreeting();
     void commandTooLongRefused();
     void overlongReplyDiscarded();
+    void overlongLineEndsWithConnection();
     void errorCodeOfReply();
     void closeResetsReaderInfo();
     void processTracker();
@@ -808,6 +809,20 @@ void TestReaderConnection::overlongReplyDiscarded()
     QCOMPARE(limit.size(), ReaderConnection::MaxReplyBytes);
     m_device->feed(limit + '\n');
     QCOMPARE(lines.count(), 2);
+}
+
+// Next connection: its first line counts
+void TestReaderConnection::overlongLineEndsWithConnection()
+{
+    m_conn->attachDevice(m_device);
+    QSignalSpy lines(m_conn, &ReaderConnection::lineReceived);
+    m_device->feed(QByteArray(ReaderConnection::MaxReplyBytes + 1, 'x'));
+    QVERIFY(logContains(u"longer than 1 MiB"_s));
+    m_conn->close();
+    auto *next = new LoopbackDevice(this);
+    m_conn->attachDevice(next);
+    next->feed(R"({"status":"ready","fw":11})" "\n");
+    QCOMPARE(lines.count(), 1);
 }
 
 void TestReaderConnection::errorCodeOfReply()

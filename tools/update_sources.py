@@ -14,6 +14,7 @@ Aufruf aus dem Projektordner:
 Umgebungsvariable GITHUB_TOKEN (optional) hebt das API-Limit fuer --bump.
 """
 import argparse
+import datetime
 import importlib.util
 import json
 import os
@@ -98,11 +99,12 @@ def main(argv=None):
                 print(f"[{name}] {src['commit'][:7]} -> {sha[:7]} ({date})")
             src["commit"], src["date"] = sha, date
         src_dir = Path(local[name]) if name in local else fetch(name, src)
-        stats = load_parser(src["parser"]).parse(src_dir, ROOT / src["output"], src)
-        print(f"[{name}] {src['commit'][:7]}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
-
-    if args.bump:
-        SOURCES.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
+        # Lokale Kopie: Commit unbekannt, Datum heute
+        used = src | {"commit": "", "date": datetime.date.today().isoformat()} if name in local else src
+        stats = load_parser(src["parser"]).parse(src_dir, ROOT / src["output"], used)
+        print(f"[{name}] {used['commit'][:7] or 'lokal'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
+        if args.bump:  # je Quelle, passend zu data/
+            SOURCES.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
     return 0
 
 

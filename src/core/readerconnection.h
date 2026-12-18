@@ -74,6 +74,8 @@ signals:
     void busyChanged(bool busy);
     void messageReceived(const QJsonObject &message);
     void actionFinished(const QString &actionId, const QJsonObject &response);
+    // No reply in time; actionFinished does not follow
+    void timedOut(const QString &actionId);
     void lineReceived(const QByteArray &line);
     void lineSent(const QByteArray &line);
     void logMessage(const QString &text);

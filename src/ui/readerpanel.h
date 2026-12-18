@@ -87,6 +87,7 @@ private:
     QMap<QString, QComboBox *> m_pinCombos;
     QLabel *m_pinNote;
     QPushButton *m_flash;
+    QPushButton *m_cancelFlash; // only while flashing
     QPushButton *m_connect;
     QLabel *m_status;
     QLabel *m_device;

@@ -1125,351 +1125,356 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>DiagnosticsTab</name>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="49"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="50"/>
         <source>Tag analysis</source>
         <translation>Tag-Analyse</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="50"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="51"/>
         <source>Tools</source>
         <translation>Werkzeuge</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="51"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="52"/>
         <source>Device</source>
         <translation>Gerät</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="52"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="53"/>
         <source>Raw console</source>
         <translation>Rohkonsole</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="107"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="121"/>
         <source>Sector scan (MIFARE Classic)</source>
         <translation>Sektor-Scan (MIFARE Classic)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="109"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="123"/>
         <source>Tests keys, read and write access for every sector.</source>
         <translation>Prüft je Sektor Schlüssel, Lese- und Schreibzugriff.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="110"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="124"/>
         <source>Tag info and magic card detection</source>
         <translation>Tag-Info und Magic-Karten-Erkennung</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="112"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="126"/>
         <source>Chip, UID, magic card features and the modes that fit the tag.</source>
         <translation>Chip, UID, Magic-Eigenschaften und die Betriebsarten, die zum Tag passen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="113"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="127"/>
         <source>Analyse tag</source>
         <translation>Tag analysieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="115"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="129"/>
         <source>Reads the tag with the known keys: content, keys, access bits in plain text and whether it can be reset. Never writes.</source>
         <translation>Liest das Tag mit den bekannten Schlüsseln: Inhalt, Schlüssel, Zugriffsbits im Klartext und ob es sich zurücksetzen lässt. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="364"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="378"/>
         <source>Tag info</source>
         <translation>Tag-Info</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="120"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="396"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="134"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="412"/>
         <source>NTAG details</source>
         <translation>NTAG-Details</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="77"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="78"/>
         <source>Read NFC-V memory</source>
         <translation>NFC-V-Speicher lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="122"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="105"/>
+        <source>No answer from the reader; see the log.</source>
+        <translation>Keine Antwort vom Reader; Näheres im Protokoll.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/diagnosticstab.cpp" line="136"/>
         <source>Type, protection, lock bits and memory of an NTAG213/215/216.</source>
         <translation>Typ, Schutz, Sperrbits und Speicher eines NTAG213/215/216.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="126"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="140"/>
         <source>Tag info identifies the chip and probes for magic card features (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). The probes never write.</source>
         <translation>Tag-Info erkennt den Chip und prüft auf Magic-Eigenschaften (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). Die Prüfungen schreiben nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="147"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="161"/>
         <source>Key test</source>
         <translation>Schlüsseltest</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="150"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="164"/>
         <source>Own key, 12 hex digits (optional)</source>
         <translation>Eigener Schlüssel, 12 Hex-Ziffern (optional)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="153"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="167"/>
         <source>Test keys</source>
         <translation>Schlüssel testen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="156"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="170"/>
         <source>Dumps (Proxmark format hf-mf-UID-dump.json)</source>
         <translation>Dumps (Proxmark-Format hf-mf-UID-dump.json)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="158"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="172"/>
         <source>Save dump</source>
         <translation>Dump speichern</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="159"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="173"/>
         <source>Load dump</source>
         <translation>Dump laden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="160"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="174"/>
         <source>Compare two dumps</source>
         <translation>Zwei Dumps vergleichen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="164"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="178"/>
         <source>Antenna and range</source>
         <translation>Antenne und Reichweite</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="166"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="180"/>
         <source>Reads continuously and shows the hit rate.</source>
         <translation>Liest fortlaufend und zeigt die Trefferquote.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="168"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="182"/>
         <source>Start range test</source>
         <translation>Reichweitentest starten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="171"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="179"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="185"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="193"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="173"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="187"/>
         <source>Analyses the tag first and shows what will be written and what stays. MIFARE Classic: keys FFFFFFFFFFFF, access bits FF0780, data 00; NTAG213/215/216: delivery content, no password. The UID and one-time programmable parts stay.</source>
         <translation>Analysiert das Tag zuerst und zeigt, was geschrieben wird und was bleibt. MIFARE Classic: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00; NTAG213/215/216: Auslieferungsinhalt, kein Passwort. Die UID und einmal programmierbare Teile bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="197"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="211"/>
         <source>Clone tag</source>
         <translation>Tag klonen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="203"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="217"/>
         <source>Read source</source>
         <translation>Quelle lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="205"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="219"/>
         <source>Reads the whole tag with the known keys. Never writes.</source>
         <translation>Liest das ganze Tag mit den bekannten Schlüsseln. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="206"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="220"/>
         <source>Write to target</source>
         <translation>Auf Ziel schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="208"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="222"/>
         <source>Checks whether the tag on the reader fits and can be written, asks, writes and compares. The UID is copied only onto magic tags.</source>
         <translation>Prüft, ob das Tag auf dem Reader passt und beschreibbar ist, fragt nach, schreibt und vergleicht. Die UID kommt nur auf Magic-Tags mit.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="221"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="235"/>
         <source>Source: %1. Place a target tag; several in a row are possible.</source>
         <translation>Quelle: %1. Ziel-Tag auflegen; mehrere nacheinander sind möglich.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="223"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="237"/>
         <source>Read the source tag, then place the target tag and write. Works between tags of the same kind: MIFARE Classic, NTAG213/215/216, NFC-V.</source>
         <translation>Quell-Tag lesen, dann das Ziel-Tag auflegen und schreiben. Geht zwischen Tags derselben Art: MIFARE Classic, NTAG213/215/216, NFC-V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="229"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="243"/>
         <source>NFC-V tags (ISO 15693)</source>
         <translation>NFC-V-Tags (ISO 15693)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="232"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="246"/>
         <source>Read memory</source>
         <translation>Speicher lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="234"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="248"/>
         <source>All blocks with their lock status. Never writes.</source>
         <translation>Alle Blöcke mit ihrem Sperrstatus. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="240"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="254"/>
         <source>New bytes in hex, e.g. 01 02 03 04</source>
         <translation>Neue Bytes in Hex, z. B. 01 02 03 04</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="243"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="257"/>
         <source>Write block</source>
         <translation>Block schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="245"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="259"/>
         <source>Checks the tag, asks, writes one block and reads it back. Locked blocks are refused.</source>
         <translation>Prüft den Tag, fragt nach, schreibt einen Block und liest ihn zurück. Gesperrte Blöcke werden abgelehnt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="249"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="263"/>
         <source>Block</source>
         <translation>Block</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="268"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="282"/>
         <source>Reading the NFC-V memory ...</source>
         <translation>NFC-V-Speicher wird gelesen ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="282"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="296"/>
         <source>This is no NFC-V tag (ISO 15693): %1</source>
         <translation>Das ist kein NFC-V-Tag (ISO 15693): %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="293"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="307"/>
         <source>Enter the new bytes as hex digits, two per byte.</source>
         <translation>Die neuen Bytes als Hex-Ziffern eingeben, zwei je Byte.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="305"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="319"/>
         <source>Ping and firmware version</source>
         <translation>Ping und Firmware-Version</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="308"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="322"/>
         <source>Reader chip version and self-test</source>
         <translation>Chip-Version und Selbsttest des Lesers</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="312"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="326"/>
         <source>Derive Bambu keys from a UID (no tag needed)</source>
         <translation>Bambu-Schlüssel aus einer UID ableiten (ohne Tag)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="316"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="330"/>
         <source>UID in hex, e.g. 4DD364F4</source>
         <translation>UID in Hex, z. B. 4DD364F4</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="317"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="331"/>
         <source>Derive keys</source>
         <translation>Schlüssel ableiten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="335"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="349"/>
         <source>Sends JSON commands to the reader as they are and shows every line in both directions (&gt; sent, &lt; received).</source>
         <translation>Schickt JSON-Befehle unverändert an den Reader und zeigt jede Zeile in beide Richtungen (&gt; gesendet, &lt; empfangen).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="346"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="360"/>
         <source>Send</source>
         <translation>Senden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="365"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="380"/>
         <source>Identifying tag ...</source>
         <translation>Erkenne Tag …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="373"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="389"/>
         <source>Tag info: %1</source>
         <translation>Tag-Info: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="379"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="395"/>
         <source>Scanning tag (checks read and write per sector, takes a few seconds) ...</source>
         <translation>Scanne Tag (prüft je Sektor Lesen und Schreiben, dauert einige Sekunden) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="397"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="414"/>
         <source>Reading NTAG ...</source>
         <translation>Lese NTAG …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="403"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="421"/>
         <source>Ping</source>
         <translation>Ping</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="411"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="430"/>
         <source>Invalid UID: enter 8 to 20 hex digits.</source>
         <translation>Ungültige UID: 8 bis 20 Hex-Ziffern eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="416"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="435"/>
         <source>Derive Bambu keys</source>
         <translation>Bambu-Schlüssel ableiten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="427"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="447"/>
         <source>Not a JSON object: %1</source>
         <translation>Kein JSON-Objekt: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="437"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="457"/>
         <source>Analysing tag (reads with the known keys, writes nothing) ...</source>
         <translation>Analysiere das Tag (liest mit den bekannten Schlüsseln, schreibt nichts) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="456"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="476"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="476"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="496"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="480"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="500"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="518"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="538"/>
         <source>Tag analysis: %1, content %2.</source>
         <translation>Tag-Analyse: %1, Inhalt %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="276"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="390"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="502"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="533"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="547"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="552"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="557"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="563"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="290"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="406"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="522"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="553"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="569"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="574"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="579"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="585"/>
         <source>Error: %1</source>
         <translation>Fehler: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="558"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="580"/>
         <source>Ping OK: %1, firmware v%2</source>
         <translation>Ping OK: %1, Firmware v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="579"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="601"/>
         <source>Sector scan finished: %1 of %2 sectors writable.</source>
         <translation>Sektor-Scan fertig: %1 von %2 Sektoren beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="588"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="610"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
@@ -1640,22 +1645,28 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>FilamentDb</name>
     <message>
-        <location filename="../src/core/filamentdb.cpp" line="150"/>
+        <location filename="../src/core/filamentdb.cpp" line="161"/>
+        <source>no folder for user data</source>
+        <translation>kein Ordner für Nutzerdaten</translation>
+    </message>
+    <message>
+        <location filename="../src/core/filamentdb.cpp" line="191"/>
         <source>Download failed: %1</source>
         <translation>Download fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/filamentdb.cpp" line="154"/>
+        <location filename="../src/core/filamentdb.cpp" line="195"/>
         <source>Invalid response from SpoolmanDB.</source>
         <translation>Ungültige Antwort von SpoolmanDB.</translation>
     </message>
     <message>
-        <location filename="../src/core/filamentdb.cpp" line="158"/>
-        <source>The filament database could not be saved.</source>
-        <translation>Die Filament-Datenbank konnte nicht gespeichert werden.</translation>
+        <location filename="../src/core/filamentdb.cpp" line="201"/>
+        <source>Filament database updated: %1 manufacturers, as of %2. It could not be saved (%3) and applies until OmniSpool closes.</source>
+        <extracomment>%1 makers, %2 date, %3 reason</extracomment>
+        <translation>Filament-Datenbank aktualisiert: %1 Hersteller, Stand %2. Sie ließ sich nicht speichern (%3) und gilt nur bis zum Beenden von OmniSpool.</translation>
     </message>
     <message>
-        <location filename="../src/core/filamentdb.cpp" line="161"/>
+        <location filename="../src/core/filamentdb.cpp" line="207"/>
         <source>Filament database updated: %1 manufacturers, as of %2.</source>
         <translation>Filament-Datenbank aktualisiert: %1 Hersteller, Stand %2.</translation>
     </message>
@@ -1741,7 +1752,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/core/firmwareflasher.cpp" line="677"/>
         <location filename="../src/core/firmwareflasher.cpp" line="688"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="939"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="941"/>
         <source>Write the firmware</source>
         <translation>Firmware schreiben</translation>
     </message>
@@ -1753,8 +1764,8 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/core/firmwareflasher.cpp" line="681"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="978"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1150"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="981"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1174"/>
         <source>Wait for the chip to reconnect</source>
         <translation>Warten, bis sich der Chip wieder meldet</translation>
     </message>
@@ -1796,114 +1807,126 @@ Schreiben und versiegeln?</translation>
         <translation>Die Firmware-Datei ist leer.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="872"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="874"/>
         <source>%1 could not be read: %2</source>
         <translation>%1 konnte nicht gelesen werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="887"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="889"/>
         <source>Boot loader drive %1 belongs to another board than the one on %2; it is not used.</source>
         <extracomment>%1 = drive, %2 = serial port</extracomment>
         <translation>Bootloader-Laufwerk %1 gehört zu einem anderen Board als dem an %2; es wird nicht benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="892"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1048"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="894"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1059"/>
         <source>Restart the controller into its boot loader</source>
         <translation>Controller in seinen Bootloader neu starten</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="895"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1050"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="897"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1061"/>
         <source>%1 could not be opened for the boot loader reset: %2</source>
         <translation>%1 ließ sich für den Neustart in den Bootloader nicht öffnen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="898"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="900"/>
         <source>Wait for the boot loader drive</source>
         <translation>Auf das Bootloader-Laufwerk warten</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="909"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="911"/>
         <source>Several boot loader drives fit: %1. Leave only the board to be flashed in its boot loader.</source>
         <extracomment>%1 = drives</extracomment>
         <translation>Mehrere Bootloader-Laufwerke passen: %1. Nur das Board, das beschrieben werden soll, im Bootloader lassen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="919"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="921"/>
         <source>No boot loader drive of the %1 found. Press the reset button twice quickly, wait until its drive appears (on Linux it must be mounted) and flash again.</source>
         <translation>Kein Bootloader-Laufwerk des %1 gefunden. Die Reset-Taste zweimal kurz hintereinander drücken, warten, bis sein Laufwerk erscheint (unter Linux muss es eingehängt sein), und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="924"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="926"/>
         <source>No boot loader drive of the %1 found. Hold BOOT while connecting USB, or hold BOOT and press RESET, wait until its drive appears (on Linux it must be mounted) and flash again.</source>
         <translation>Kein Bootloader-Laufwerk des %1 gefunden. BOOT beim Anschließen von USB gedrückt halten oder BOOT gedrückt halten und RESET drücken, warten, bis sein Laufwerk erscheint (unter Linux muss es eingehängt sein), und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="930"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="932"/>
         <source>No boot loader drive of the %1 found. Hold BOOTSEL while plugging the board in, wait until its drive appears (on Linux it must be mounted) and flash again.</source>
         <translation>Kein Bootloader-Laufwerk des %1 gefunden. BOOTSEL beim Einstecken des Boards gedrückt halten, warten, bis sein Laufwerk erscheint (unter Linux muss es eingehängt sein), und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="938"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="940"/>
         <source>Boot loader drive: %1</source>
         <translation>Bootloader-Laufwerk: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="948"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="963"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="950"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="965"/>
         <source>Writing to %1 failed: %2</source>
         <translation>Schreiben nach %1 fehlgeschlagen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="973"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="976"/>
         <source>The drive reported an error after the last block; the board may already have restarted.</source>
         <translation>Das Laufwerk meldete nach dem letzten Block einen Fehler; das Board ist womöglich schon neu gestartet.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1002"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1128"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1007"/>
+        <source>The drive reported an error after the last block and the board did not come back; the firmware is probably not written.</source>
+        <translation>Das Laufwerk meldete nach dem letzten Block einen Fehler, und das Board hat sich nicht wieder gemeldet; die Firmware ist wahrscheinlich nicht geschrieben.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="1012"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1139"/>
         <source>The reader did not come back as a serial port; connect it manually.</source>
         <translation>Der Reader hat sich nicht wieder als serieller Port gemeldet; bitte von Hand verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1083"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1094"/>
         <source>No boot loader port appeared; trying %1.</source>
         <translation>Es erschien kein Bootloader-Port; versuche %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1098"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1109"/>
         <source>The boot loader did not appear as a serial port. Press the reset button twice quickly and flash again.</source>
         <translation>Der Bootloader hat sich nicht als serieller Port gemeldet. Die Reset-Taste zweimal kurz hintereinander drücken und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1088"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1103"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1099"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1114"/>
         <source>Boot loader port: %1</source>
         <translation>Bootloader-Port: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1109"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1120"/>
         <source>%1 could not be started.</source>
         <translation>%1 konnte nicht gestartet werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1189"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1155"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1157"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1215"/>
+        <source>Cancelled.</source>
+        <translation>Abgebrochen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareflasher.cpp" line="1217"/>
         <source>%1 crashed.</source>
         <translation>%1 ist abgestürzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1193"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1221"/>
         <source>%1 ended with code %2.</source>
         <translation>%1 endete mit Code %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1199"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1227"/>
         <source>%1 failed (%2); trying the older boot loader settings.</source>
         <translation>%1 fehlgeschlagen (%2); versuche die Einstellungen des älteren Bootloaders.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1213"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1241"/>
         <source>%1 could not be started: %2</source>
         <translation>%1 konnte nicht gestartet werden: %2</translation>
     </message>
@@ -1911,12 +1934,12 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>FirmwareUpdate</name>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="32"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="37"/>
         <source>the OmniSpool firmware v%1 (protocol %2)</source>
         <translation>die OmniSpool-Firmware v%1 (Protokoll %2)</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="41"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="46"/>
         <source>Write %1 to the %2 on %3?
 
 The board restarts into its boot loader and the firmware is copied to its drive. If no drive appears, hold BOOTSEL while plugging the board in. Tags are not touched.</source>
@@ -1925,7 +1948,7 @@ The board restarts into its boot loader and the firmware is copied to its drive.
 Das Board startet in seinen Bootloader neu und die Firmware wird auf sein Laufwerk kopiert. Erscheint kein Laufwerk, BOOTSEL beim Einstecken des Boards gedrückt halten. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="46"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="51"/>
         <source>Write %1 to the %2?
 
 The firmware is copied to the drive of its boot loader: hold BOOTSEL while plugging the board in. Tags are not touched.</source>
@@ -1934,7 +1957,7 @@ The firmware is copied to the drive of its boot loader: hold BOOTSEL while plugg
 Die Firmware wird auf das Laufwerk seines Bootloaders kopiert: BOOTSEL beim Einstecken des Boards gedrückt halten. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="50"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="55"/>
         <source>Write %1 to the %2 on %3?
 
 The firmware is copied to the drive of the board&apos;s boot loader. Tags are not touched.</source>
@@ -1943,7 +1966,7 @@ The firmware is copied to the drive of the board&apos;s boot loader. Tags are no
 Die Firmware wird auf das Laufwerk des Board-Bootloaders kopiert. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="53"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="58"/>
         <source>Write %1 to the %2?
 
 The firmware is copied to the drive of the board&apos;s boot loader. Tags are not touched.</source>
@@ -1952,7 +1975,7 @@ The firmware is copied to the drive of the board&apos;s boot loader. Tags are no
 Die Firmware wird auf das Laufwerk des Bootloaders des Boards kopiert. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="57"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="62"/>
         <source>Write %1 to the %2?
 
 The firmware on the controller is replaced. Tags are not touched.</source>
@@ -1961,7 +1984,7 @@ The firmware on the controller is replaced. Tags are not touched.</source>
 Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="60"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="65"/>
         <source>Write %1 to the %2 on %3?
 
 The firmware on the controller is replaced. Tags are not touched.</source>
@@ -1970,125 +1993,141 @@ The firmware on the controller is replaced. Tags are not touched.</source>
 Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="87"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="88"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="92"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="93"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="100"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="105"/>
         <source>esptool not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer.</source>
         <translation>esptool nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ESPTOOL gebaut wird; sonst esptool 5 oder neuer installieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="105"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="110"/>
         <source>%1 not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ARDUINO_TOOLS; otherwise install %1.</source>
         <extracomment>%1 = avrdude, dfu-util or bossac</extracomment>
         <translation>%1 nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ARDUINO_TOOLS gebaut wird; sonst %1 installieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="115"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="120"/>
         <source>This program has no firmware for the %1. Missing: %2. A build with -DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the Arduino core of the board are installed (README, Building).</source>
         <extracomment>%1 = board, %2 = files</extracomment>
         <translation>Dieses Programm bringt keine Firmware für %1 mit. Es fehlen: %2. Ein Build mit -DOMNISPOOL_BUILD_FIRMWARE=ON legt sie dazu, wenn arduino-cli und das Arduino-Paket des Boards installiert sind (README, Building).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="125"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="130"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="197"/>
         <source>The firmware is already being written.</source>
         <translation>Die Firmware wird schon geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="140"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="145"/>
         <source>%1 is not used to flash the %2.</source>
         <extracomment>%1 = serial port, %2 = board</extracomment>
         <translation>%1 wird zum Flashen des %2 nicht benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="147"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="159"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="152"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="164"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="151"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="180"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="187"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="156"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="185"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="192"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="152"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="157"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="168"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="173"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="178"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="183"/>
         <source>Flashing %1 via the boot loader drive ...</source>
         <translation>Flashe %1 über das Bootloader-Laufwerk ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="179"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="186"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="184"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="191"/>
         <source>Flashing ...</source>
         <translation>Flashe ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="184"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="189"/>
         <source>Flashing %1 ...</source>
         <translation>Flashe %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="185"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="190"/>
         <source>Flashing %1 onto %2 ...</source>
         <translation>Flashe %1 auf %2 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="200"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="198"/>
+        <source>Flashing could not be started.</source>
+        <translation>Das Flashen ließ sich nicht starten.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="206"/>
+        <source>Flashing cancelled.</source>
+        <translation>Flashen abgebrochen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="207"/>
+        <source>Flashing cancelled. The board may have no working firmware now; flash it again.</source>
+        <translation>Flashen abgebrochen. Das Board hat jetzt womöglich keine lauffähige Firmware; bitte erneut flashen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="212"/>
         <source>Flashing failed.</source>
         <translation>Flashen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="203"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="215"/>
         <source>Flashing failed: %1</source>
         <translation>Flashen fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="216"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="228"/>
         <source>Firmware written.</source>
         <translation>Firmware geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="217"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="229"/>
         <source>Firmware written. Connect the reader to check its version.</source>
         <translation>Firmware geschrieben. Reader verbinden, um die Version zu prüfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="222"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="234"/>
         <source>Firmware written. Connecting to %1 ...</source>
         <translation>Firmware geschrieben. Verbinde mit %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="227"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="239"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="237"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="249"/>
         <source>The reader has not reported yet. If the controller did not restart after flashing, press EN or RST once.</source>
         <translation>Der Reader hat sich noch nicht gemeldet. Ist der Controller nach dem Flashen nicht neu gestartet, einmal EN oder RST drücken.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="257"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="269"/>
         <source>OK: the reader runs the new firmware v%1.</source>
         <translation>OK: Der Reader läuft mit der neuen Firmware v%1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="259"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="271"/>
         <source>Warning: the reader reports firmware v%1, expected v%2.</source>
         <translation>Warnung: Der Reader meldet Firmware v%1, erwartet v%2.</translation>
     </message>
@@ -3217,117 +3256,117 @@ Quelle: %3</translation>
 <context>
     <name>ReaderConnection</name>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="140"/>
-        <location filename="../src/core/readerconnection.cpp" line="618"/>
+        <location filename="../src/core/readerconnection.cpp" line="141"/>
+        <location filename="../src/core/readerconnection.cpp" line="619"/>
         <source>No tag on the reader.</source>
         <translation>Kein Tag auf dem Reader.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="142"/>
+        <location filename="../src/core/readerconnection.cpp" line="143"/>
         <source>The tag was lost during the command.</source>
         <translation>Der Tag ging während des Befehls verloren.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="144"/>
+        <location filename="../src/core/readerconnection.cpp" line="145"/>
         <source>Authentication failed.</source>
         <translation>Authentifizierung fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="146"/>
+        <location filename="../src/core/readerconnection.cpp" line="147"/>
         <source>Reading failed.</source>
         <translation>Lesen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="148"/>
+        <location filename="../src/core/readerconnection.cpp" line="149"/>
         <source>Writing failed.</source>
         <translation>Schreiben fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="150"/>
+        <location filename="../src/core/readerconnection.cpp" line="151"/>
         <source>Reading back after writing failed.</source>
         <translation>Zurücklesen nach dem Schreiben fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="152"/>
+        <location filename="../src/core/readerconnection.cpp" line="153"/>
         <source>Another tag is on the reader.</source>
         <translation>Auf dem Reader liegt ein anderer Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="159"/>
+        <location filename="../src/core/readerconnection.cpp" line="160"/>
         <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
         <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="169"/>
+        <location filename="../src/core/readerconnection.cpp" line="170"/>
         <source>The reader runs firmware %1; OmniSpool needs version %2 or newer. Please flash the current firmware first.</source>
         <translation>Auf dem Reader läuft Firmware %1; OmniSpool braucht Version %2 oder neuer. Bitte zuerst die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="245"/>
-        <location filename="../src/core/readerconnection.cpp" line="531"/>
-        <location filename="../src/core/readerconnection.cpp" line="541"/>
+        <location filename="../src/core/readerconnection.cpp" line="246"/>
+        <location filename="../src/core/readerconnection.cpp" line="532"/>
+        <location filename="../src/core/readerconnection.cpp" line="542"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="254"/>
-        <location filename="../src/core/readerconnection.cpp" line="403"/>
+        <location filename="../src/core/readerconnection.cpp" line="255"/>
+        <location filename="../src/core/readerconnection.cpp" line="404"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="258"/>
-        <location filename="../src/core/readerconnection.cpp" line="408"/>
+        <location filename="../src/core/readerconnection.cpp" line="259"/>
+        <location filename="../src/core/readerconnection.cpp" line="409"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="296"/>
-        <location filename="../src/core/readerconnection.cpp" line="388"/>
+        <location filename="../src/core/readerconnection.cpp" line="297"/>
+        <location filename="../src/core/readerconnection.cpp" line="389"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="438"/>
+        <location filename="../src/core/readerconnection.cpp" line="439"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="458"/>
+        <location filename="../src/core/readerconnection.cpp" line="459"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="563"/>
+        <location filename="../src/core/readerconnection.cpp" line="564"/>
         <source>Tag %1 is on the reader instead of tag %2.</source>
         <extracomment>%1 = UID on the reader, %2 = expected UID</extracomment>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="486"/>
-        <location filename="../src/core/readerconnection.cpp" line="772"/>
+        <location filename="../src/core/readerconnection.cpp" line="487"/>
+        <location filename="../src/core/readerconnection.cpp" line="773"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="634"/>
+        <location filename="../src/core/readerconnection.cpp" line="635"/>
         <source>%1 NFC-V tags are on the reader; using %2.</source>
         <extracomment>%1 = number of tags, %2 = UID</extracomment>
         <translation>%1 NFC-V-Tags liegen auf dem Reader; %2 wird benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="810"/>
+        <location filename="../src/core/readerconnection.cpp" line="811"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="821"/>
+        <location filename="../src/core/readerconnection.cpp" line="824"/>
         <source>The reader restarted; stopped: %1</source>
         <extracomment>%1 = action, e.g. Write OpenSpool tag</extracomment>
         <translation>Der Reader ist neu gestartet; abgebrochen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="829"/>
+        <location filename="../src/core/readerconnection.cpp" line="832"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>
@@ -3406,397 +3445,407 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="136"/>
-        <location filename="../src/ui/readerpanel.cpp" line="786"/>
+        <location filename="../src/ui/readerpanel.cpp" line="798"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="142"/>
-        <location filename="../src/ui/readerpanel.cpp" line="721"/>
+        <source>Cancel flashing</source>
+        <translation>Flashen abbrechen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="144"/>
+        <source>Ends the flash tool or the wait for the board.</source>
+        <translation>Beendet das Flash-Werkzeug oder das Warten auf das Board.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/readerpanel.cpp" line="145"/>
+        <location filename="../src/ui/readerpanel.cpp" line="732"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="144"/>
-        <location filename="../src/ui/readerpanel.cpp" line="723"/>
+        <location filename="../src/ui/readerpanel.cpp" line="147"/>
+        <location filename="../src/ui/readerpanel.cpp" line="734"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="147"/>
-        <location filename="../src/ui/readerpanel.cpp" line="725"/>
+        <location filename="../src/ui/readerpanel.cpp" line="150"/>
+        <location filename="../src/ui/readerpanel.cpp" line="736"/>
         <source>Device: -</source>
         <translation>Gerät: -</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="153"/>
+        <location filename="../src/ui/readerpanel.cpp" line="156"/>
         <source>Update firmware</source>
         <translation>Firmware aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="155"/>
+        <location filename="../src/ui/readerpanel.cpp" line="158"/>
         <source>Writes the firmware shipped with this program to the reader.</source>
         <translation>Schreibt die mit diesem Programm gelieferte Firmware auf den Reader.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="235"/>
+        <location filename="../src/ui/readerpanel.cpp" line="239"/>
         <source>Reader setting sent: %1</source>
         <extracomment>%1 = setting, e.g. mfrc522,spi,ss=15,rst=0</extracomment>
         <translation>Reader-Einstellung gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="260"/>
+        <location filename="../src/ui/readerpanel.cpp" line="270"/>
         <source>Flashing: %1 %</source>
         <translation>Flashen: %1 %</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="328"/>
+        <location filename="../src/ui/readerpanel.cpp" line="339"/>
         <source>Planned: %1</source>
         <extracomment>%1 = list of microcontrollers</extracomment>
         <translation>Geplant: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="385"/>
-        <location filename="../src/ui/readerpanel.cpp" line="400"/>
+        <location filename="../src/ui/readerpanel.cpp" line="396"/>
+        <location filename="../src/ui/readerpanel.cpp" line="411"/>
         <source>%1 (experimental)</source>
         <translation>%1 (experimentell)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="389"/>
+        <location filename="../src/ui/readerpanel.cpp" line="400"/>
         <source>Experimental: the firmware is not tested on hardware yet.</source>
         <translation>Experimentell: Die Firmware ist auf Hardware noch nicht getestet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="404"/>
+        <location filename="../src/ui/readerpanel.cpp" line="415"/>
         <source>Experimental: the driver is not tested on hardware yet.</source>
         <translation>Experimentell: Der Treiber ist auf Hardware noch nicht getestet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="432"/>
+        <location filename="../src/ui/readerpanel.cpp" line="443"/>
         <source>%1 (fixed)</source>
         <extracomment>%1 = I2C address, e.g. 0x28</extracomment>
         <translation>%1 (fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="451"/>
+        <location filename="../src/ui/readerpanel.cpp" line="462"/>
         <source>USB serial</source>
         <translation>USB-seriell</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="453"/>
+        <location filename="../src/ui/readerpanel.cpp" line="464"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="455"/>
+        <location filename="../src/ui/readerpanel.cpp" line="466"/>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="473"/>
+        <location filename="../src/ui/readerpanel.cpp" line="484"/>
         <source>The pin layout follows with firmware support for this combination.</source>
         <translation>Die Pinbelegung folgt mit der Firmware-Unterstützung für diese Kombination.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="491"/>
+        <location filename="../src/ui/readerpanel.cpp" line="502"/>
         <source>%1 (hardware I²C, fixed)</source>
         <extracomment>%1 = board pin, e.g. &quot;D5 (GPIO14)&quot;</extracomment>
         <translation>%1 (Hardware-I²C, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="492"/>
+        <location filename="../src/ui/readerpanel.cpp" line="503"/>
         <source>%1 (hardware SPI, fixed)</source>
         <translation>%1 (Hardware-SPI, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="502"/>
+        <location filename="../src/ui/readerpanel.cpp" line="513"/>
         <source>not used</source>
         <translation>nicht belegt</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="545"/>
+        <location filename="../src/ui/readerpanel.cpp" line="556"/>
         <source>%1 and %2 use the same pin.</source>
         <translation>%1 und %2 nutzen denselben Pin.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="553"/>
+        <location filename="../src/ui/readerpanel.cpp" line="564"/>
         <source>%1 is a boot pin and must be LOW at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten LOW sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="556"/>
+        <location filename="../src/ui/readerpanel.cpp" line="567"/>
         <source>%1 is a boot pin and must be HIGH at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten HIGH sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="564"/>
+        <location filename="../src/ui/readerpanel.cpp" line="575"/>
         <source>SDA and SCL must belong to the same I²C block: SDA on GPIO 0, 4, 8 … with SCL on GPIO 1, 5, 9 …, or SDA on GPIO 2, 6, 10 … with SCL on GPIO 3, 7, 11 …</source>
         <translation>SDA und SCL müssen zum selben I²C-Block gehören: SDA an GPIO 0, 4, 8 … mit SCL an GPIO 1, 5, 9 … oder SDA an GPIO 2, 6, 10 … mit SCL an GPIO 3, 7, 11 …</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="568"/>
+        <location filename="../src/ui/readerpanel.cpp" line="579"/>
         <source>The usual RC522 module is wired for SPI; I²C needs changes on the module.</source>
         <translation>Das übliche RC522-Modul ist für SPI verdrahtet; für I²C muss das Modul umgebaut werden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="572"/>
+        <location filename="../src/ui/readerpanel.cpp" line="583"/>
         <source>PN532 module switches: 1 ON, 2 OFF for I²C.</source>
         <translation>Schalter am PN532-Modul: 1 ON, 2 OFF für I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="573"/>
+        <location filename="../src/ui/readerpanel.cpp" line="584"/>
         <source>PN532 module switches: 1 OFF, 2 ON for SPI.</source>
         <translation>Schalter am PN532-Modul: 1 OFF, 2 ON für SPI.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="574"/>
+        <location filename="../src/ui/readerpanel.cpp" line="585"/>
         <source>The PN532 is not tested on hardware yet; magic card functions stay off.</source>
         <translation>Der PN532 ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="585"/>
+        <location filename="../src/ui/readerpanel.cpp" line="596"/>
         <source>The CLRC663 is not tested on hardware yet; magic card functions stay off.</source>
         <translation>Der CLRC663 ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="589"/>
+        <location filename="../src/ui/readerpanel.cpp" line="600"/>
         <source>The reader gets these settings when the app connects.</source>
         <translation>Der Reader bekommt diese Einstellungen beim Verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="635"/>
+        <location filename="../src/ui/readerpanel.cpp" line="646"/>
         <source>The ST25R3916 is not tested on hardware yet; magic card functions stay off.</source>
         <translation>Der ST25R3916 ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="655"/>
+        <location filename="../src/ui/readerpanel.cpp" line="666"/>
         <source>The PN5180 is not tested on hardware yet; magic card functions stay off.</source>
         <translation>Der PN5180 ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="677"/>
+        <location filename="../src/ui/readerpanel.cpp" line="688"/>
         <source>The %1 is not tested on hardware yet; this chip cannot send the frames for magic card functions.</source>
         <extracomment>%1 = reader chip, PN7150 or PN7160</extracomment>
         <translation>Der %1 ist auf Hardware noch nicht getestet; dieser Chip kann die Rahmen für Magic-Karten-Funktionen nicht senden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="812"/>
+        <location filename="../src/ui/readerpanel.cpp" line="824"/>
         <source>No firmware</source>
         <translation>Keine Firmware</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="813"/>
+        <location filename="../src/ui/readerpanel.cpp" line="825"/>
         <source>You can also choose a firmware file yourself.</source>
         <translation>Alternativ lässt sich selbst eine Firmware-Datei auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="815"/>
+        <location filename="../src/ui/readerpanel.cpp" line="827"/>
         <source>Choose file...</source>
         <translation>Datei auswählen ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="579"/>
+        <location filename="../src/ui/readerpanel.cpp" line="590"/>
         <source>CLRC663 module switches: 1 ON, 2 ON for I²C; address 0x2B unless J1 or J2 is bridged.</source>
         <translation>Schalter am CLRC663-Modul: 1 ON, 2 ON für I²C; Adresse 0x2B, solange J1 und J2 offen sind.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="581"/>
+        <location filename="../src/ui/readerpanel.cpp" line="592"/>
         <source>CLRC663 module switches: 1 OFF, 2 OFF for SPI.</source>
         <translation>Schalter am CLRC663-Modul: 1 OFF, 2 OFF für SPI.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="582"/>
+        <location filename="../src/ui/readerpanel.cpp" line="593"/>
         <source>The CLRC663 module documents disagree on pin 3V3 (logic supply input or regulator output): measure it with only 5 V connected before wiring it.</source>
         <translation>Die Unterlagen zum CLRC663-Modul widersprechen sich bei Pin 3V3 (Eingang der Logikversorgung oder Reglerausgang): vor dem Anschließen mit nur 5 V messen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="592"/>
+        <location filename="../src/ui/readerpanel.cpp" line="603"/>
         <source>This board always uses %1; other pins chosen here have no effect.</source>
         <extracomment>%1 = pins, e.g. &quot;RST = D9 (9)&quot;</extracomment>
         <translation>Dieses Board nutzt immer %1; andere hier gewählte Pins haben keine Wirkung.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="595"/>
+        <location filename="../src/ui/readerpanel.cpp" line="606"/>
         <source>The reader gets these pins when the app connects.</source>
         <translation>Der Reader bekommt diese Pins beim Verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="600"/>
+        <location filename="../src/ui/readerpanel.cpp" line="611"/>
         <source>This board has no SPI at its connectors; the reader runs on I²C.</source>
         <translation>Dieses Board hat kein SPI an seinen Steckern; der Reader läuft über I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="602"/>
+        <location filename="../src/ui/readerpanel.cpp" line="613"/>
         <source>The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.</source>
         <translation>Der Stecker liefert 5 V; ein 3,3-V-Reader braucht einen 3,3-V-Regler.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="604"/>
+        <location filename="../src/ui/readerpanel.cpp" line="615"/>
         <source>The connector supplies 3.3 V for the reader.</source>
         <translation>Der Stecker liefert 3,3 V für den Reader.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="606"/>
+        <location filename="../src/ui/readerpanel.cpp" line="617"/>
         <source>The pads carry no supply voltage; take 5 V from another connector through a 3.3 V regulator.</source>
         <translation>Die Lötpads führen keine Versorgungsspannung; 5 V von einem anderen Stecker über einen 3,3-V-Regler nehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="609"/>
+        <location filename="../src/ui/readerpanel.cpp" line="620"/>
         <source>The reader pins are solder pads without a connector.</source>
         <translation>Die Reader-Pins sind Lötpads ohne Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="611"/>
+        <location filename="../src/ui/readerpanel.cpp" line="622"/>
         <source>The I²C pins are on the fan board header; remove the fan board first.</source>
         <translation>Die I²C-Pins liegen am Stecker der Lüfterplatine; die Lüfterplatine vorher abnehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="614"/>
+        <location filename="../src/ui/readerpanel.cpp" line="625"/>
         <source>A level shifter on the board puts 5 V signals on the I²C connector.</source>
         <translation>Ein Pegelwandler auf dem Board legt 5-V-Signale an den I²C-Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="617"/>
+        <location filename="../src/ui/readerpanel.cpp" line="628"/>
         <source>The pins are on an FPC connector: use an FPC adapter and check pin 1 with a continuity test.</source>
         <translation>Die Pins liegen an einem FPC-Stecker: einen FPC-Adapter verwenden und Pin 1 mit einer Durchgangsprüfung bestimmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="620"/>
+        <location filename="../src/ui/readerpanel.cpp" line="631"/>
         <source>The board runs only with 24 V at its power input; USB alone does not power it.</source>
         <translation>Das Board läuft nur mit 24 V am Versorgungseingang; USB allein versorgt es nicht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="624"/>
+        <location filename="../src/ui/readerpanel.cpp" line="635"/>
         <source>Powered over USB only with the jumper %1 set.</source>
         <extracomment>%1 = jumper name on the board, e.g. &quot;JP3 VUSB&quot;</extracomment>
         <translation>Versorgung über USB nur mit gestecktem Jumper %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="627"/>
+        <location filename="../src/ui/readerpanel.cpp" line="638"/>
         <source>ST25R3916 on I²C: M5Stack NFC Unit (5 V, no IRQ pin), or the Elechouse module with its solder pad I2C closed.</source>
         <translation>ST25R3916 an I²C: M5Stack NFC Unit (5 V, kein IRQ-Pin) oder das Elechouse-Modul mit geschlossenem Lötpad I2C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="629"/>
+        <location filename="../src/ui/readerpanel.cpp" line="640"/>
         <source>ST25R3916 on SPI: the Elechouse module as delivered.</source>
         <translation>ST25R3916 an SPI: das Elechouse-Modul im Lieferzustand.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="630"/>
+        <location filename="../src/ui/readerpanel.cpp" line="641"/>
         <source>The Elechouse module needs 5 V; its signals are 3.3 V.</source>
         <translation>Das Elechouse-Modul braucht 5 V; seine Signale haben 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="633"/>
+        <location filename="../src/ui/readerpanel.cpp" line="644"/>
         <source>5 V for the module: %1.</source>
         <extracomment>%1 = connector pins, e.g. P3-1</extracomment>
         <translation>5 V für das Modul: %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="634"/>
+        <location filename="../src/ui/readerpanel.cpp" line="645"/>
         <source>IRQ is optional: without it the firmware asks the chip over the bus.</source>
         <translation>IRQ ist wahlfrei: Ohne ihn fragt die Firmware den Chip über den Bus ab.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="640"/>
+        <location filename="../src/ui/readerpanel.cpp" line="651"/>
         <source>The PN5180 module needs 5 V (RF driver, up to 250 mA) and 3.3 V (logic, about 40 mA); its signals are 3.3 V.</source>
         <translation>Das PN5180-Modul braucht 5 V (HF-Treiber, bis 250 mA) und 3,3 V (Logik, etwa 40 mA); seine Signale haben 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="644"/>
+        <location filename="../src/ui/readerpanel.cpp" line="655"/>
         <source>5 V for the PN5180: %1.</source>
         <extracomment>%1 = connector pins, e.g. P3-1</extracomment>
         <translation>5 V für den PN5180: %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="646"/>
+        <location filename="../src/ui/readerpanel.cpp" line="657"/>
         <source>Pin VUSB carries the USB 5 V only with solder bridge SJ1 closed.</source>
         <translation>Pin VUSB führt die 5 V vom USB nur mit geschlossener Lötbrücke SJ1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="648"/>
+        <location filename="../src/ui/readerpanel.cpp" line="659"/>
         <source>The board&apos;s documents disagree whether pin 5V carries the USB 5 V: measure it before wiring.</source>
         <translation>Die Unterlagen des Boards widersprechen sich, ob Pin 5V die 5 V vom USB führt: vor dem Anschließen messen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="651"/>
+        <location filename="../src/ui/readerpanel.cpp" line="662"/>
         <source>USB supplies 500 mA for all outputs together; the PN5180 takes up to about 290 mA of it.</source>
         <translation>USB liefert 500 mA für alle Ausgänge zusammen; der PN5180 braucht davon bis etwa 290 mA.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="654"/>
+        <location filename="../src/ui/readerpanel.cpp" line="665"/>
         <source>Choose a free pin for BUSY.</source>
         <translation>Einen freien Pin für BUSY wählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="661"/>
+        <location filename="../src/ui/readerpanel.cpp" line="672"/>
         <source>IRQ and VEN must both be connected: the modules have no pull resistor on VEN, and the chip is read only when IRQ is high.</source>
         <translation>IRQ und VEN müssen beide angeschlossen sein: Die Module haben keinen Pull-Widerstand an VEN, und der Chip wird nur gelesen, wenn IRQ high ist.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="664"/>
+        <location filename="../src/ui/readerpanel.cpp" line="675"/>
         <source>PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V; the I²C pull-ups are on the module.</source>
         <translation>PN7150-Modul: VBAT 3 bis 5 V, PVDD 3,3 V; die I²C-Pull-ups sitzen auf dem Modul.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="667"/>
+        <location filename="../src/ui/readerpanel.cpp" line="678"/>
         <source>PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before 5 V on VANT check that VDD and VANT are not connected (the schematic shows a 0 Ω bridge R25).</source>
         <translation>PN7160-Modul: VDD 3,3 V, VANT 3,3 V oder 5 V, DWL offen lassen. Vor 5 V an VANT prüfen, dass VDD und VANT nicht verbunden sind (der Schaltplan zeigt eine 0-Ω-Brücke R25).</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="671"/>
+        <location filename="../src/ui/readerpanel.cpp" line="682"/>
         <source>The PN7160 module has no I²C pull-ups: 2.2 kΩ from SDA and SCL to 3.3 V.</source>
         <translation>Das PN7160-Modul hat keine I²C-Pull-ups: 2,2 kΩ von SDA und SCL nach 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="674"/>
+        <location filename="../src/ui/readerpanel.cpp" line="685"/>
         <source>OmniSpool never changes the chip&apos;s stored settings; its RF supply setting must fit the VANT voltage.</source>
         <translation>OmniSpool ändert die im Chip gespeicherten Einstellungen nie; seine Einstellung der HF-Versorgung muss zur VANT-Spannung passen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="708"/>
+        <location filename="../src/ui/readerpanel.cpp" line="719"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="713"/>
+        <location filename="../src/ui/readerpanel.cpp" line="724"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="721"/>
+        <location filename="../src/ui/readerpanel.cpp" line="732"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="722"/>
+        <location filename="../src/ui/readerpanel.cpp" line="733"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="767"/>
+        <location filename="../src/ui/readerpanel.cpp" line="779"/>
         <source>The board is now %1; please confirm again.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Das Board ist jetzt %1; bitte erneut bestätigen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="780"/>
+        <location filename="../src/ui/readerpanel.cpp" line="792"/>
         <source>Choose firmware file</source>
         <extracomment>%1 = file patterns, e.g. *.uf2 *.bin *.hex</extracomment>
         <translation>Firmware-Datei wählen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="788"/>
+        <location filename="../src/ui/readerpanel.cpp" line="800"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="789"/>
+        <location filename="../src/ui/readerpanel.cpp" line="801"/>
         <source>Other file...</source>
         <translation>Andere Datei ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="798"/>
+        <location filename="../src/ui/readerpanel.cpp" line="810"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
@@ -3806,51 +3855,51 @@ Quelle: %3</translation>
         <translation>Schreibt die OmniSpool-Firmware auf den Mikrocontroller: ESP-Chips mit esptool, den Raspberry Pi Pico über sein Bootloader-Laufwerk.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="781"/>
+        <location filename="../src/ui/readerpanel.cpp" line="793"/>
         <source>Firmware (%1)</source>
         <translation>Firmware (%1)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="878"/>
+        <location filename="../src/ui/readerpanel.cpp" line="890"/>
         <source>Reader set to %1, as reported by the reader.</source>
         <extracomment>%1 = reader, e.g. RC522 (MFRC522)</extracomment>
         <translation>Reader auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="885"/>
+        <location filename="../src/ui/readerpanel.cpp" line="897"/>
         <source>Bus set to %1, as reported by the reader.</source>
         <extracomment>%1 = SPI or I2C</extracomment>
         <translation>Bus auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="907"/>
+        <location filename="../src/ui/readerpanel.cpp" line="919"/>
         <source>This board cannot use the %1.</source>
         <extracomment>%1 = reader, e.g. PN5180</extracomment>
         <translation>Dieses Board kann den %1 nicht nutzen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="919"/>
+        <location filename="../src/ui/readerpanel.cpp" line="931"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="939"/>
+        <location filename="../src/ui/readerpanel.cpp" line="951"/>
         <source>Microcontroller set to %1, as reported by the reader.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Mikrocontroller auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="969"/>
+        <location filename="../src/ui/readerpanel.cpp" line="981"/>
         <source>Firmware update available: v%1 → v%2</source>
         <translation>Firmware-Update verfügbar: v%1 → v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="972"/>
+        <location filename="../src/ui/readerpanel.cpp" line="984"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="986"/>
+        <location filename="../src/ui/readerpanel.cpp" line="998"/>
         <source>The reader runs firmware v%1 (protocol %2). This program needs protocol %3 to work with the reader.
 
 Write firmware v%4 for the %5 now? The firmware on the controller is replaced. Tags are not touched.</source>
@@ -3860,27 +3909,27 @@ Write firmware v%4 for the %5 now? The firmware on the controller is replaced. T
 Firmware v%4 für %5 jetzt schreiben? Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="996"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1008"/>
         <source>Check the board first: other boards report the same chip. The firmware of another board can leave outputs such as a heater switched on. If yours is a different one, choose &quot;Later&quot;, disconnect and pick it in the sidebar.</source>
         <translation>Zuerst das Board prüfen: Andere Boards melden denselben Chip. Die Firmware eines anderen Boards kann Ausgänge wie eine Heizung eingeschaltet lassen. Bei einem anderen Board „Später“ wählen, trennen und es in der Seitenleiste einstellen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="999"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1011"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1003"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1015"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1004"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1016"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1053"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1065"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1
@@ -4035,11 +4084,16 @@ Firmware: v%2</translation>
     </message>
     <message>
         <location filename="../src/core/spoolmanclient.cpp" line="630"/>
+        <source>Tag %1 was no longer linked to spool %2.</source>
+        <translation>Tag %1 war schon nicht mehr mit Spule %2 verknüpft.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/spoolmanclient.cpp" line="637"/>
         <source>Unlinking tag %1 from spool %2 failed: %3</source>
         <translation>Lösen von Tag %1 von Spule %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="635"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="642"/>
         <source>Tag %1 unlinked from spool %2.</source>
         <translation>Tag %1 von Spule %2 gelöst.</translation>
     </message>
@@ -4047,29 +4101,29 @@ Firmware: v%2</translation>
 <context>
     <name>SpoolmanLink</name>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="76"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="77"/>
         <source>No password is saved for this Spoolman server; no login is sent.</source>
         <translation>Für diesen Spoolman-Server ist kein Passwort gespeichert; es wird keine Anmeldung gesendet.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="78"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="79"/>
         <source>The saved Spoolman password belongs to %1; no login is sent to this server.</source>
         <extracomment>%1 = server address</extracomment>
         <translation>Das gespeicherte Spoolman-Passwort gehört zu %1; an diesen Server wird keine Anmeldung gesendet.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="97"/>
-        <location filename="../src/core/spoolmanlink.cpp" line="254"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="98"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="255"/>
         <source>Another Spoolman request is still running.</source>
         <translation>Eine andere Spoolman-Anfrage läuft noch.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="129"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="130"/>
         <source>Unencrypted connection</source>
         <translation>Unverschlüsselte Verbindung</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="130"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="131"/>
         <source>%1 uses http:// without encryption. The user name and password can be read on the way to the server.
 
 Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this.</source>
@@ -4078,57 +4132,57 @@ Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this
 Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeidet das.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="141"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="142"/>
         <source>Nothing sent: the password goes over http:// only after you confirm the warning.</source>
         <translation>Nichts gesendet: Über http:// geht das Passwort erst nach Bestätigung der Warnung raus.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="161"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="162"/>
         <source>Connected to Spoolman %1.</source>
         <translation>Mit Spoolman %1 verbunden.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="163"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="164"/>
         <source>Connected to Spoolman %1. Linking tags needs Spoolman %2 or newer.</source>
         <translation>Mit Spoolman %1 verbunden. Zum Verknüpfen von Tags wird Spoolman %2 oder neuer benötigt.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="195"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="196"/>
         <source>Tag %1 linked to spool %2.</source>
         <translation>Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="218"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="219"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="219"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="220"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="221"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="222"/>
         <source>Move tag</source>
         <translation>Tag umhängen</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="222"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="223"/>
         <source>Tag %1 is linked to %2. Unlink it there and link it to spool %3?</source>
         <translation>Tag %1 ist mit %2 verknüpft. Dort lösen und mit Spule %3 verknüpfen?</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="259"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="260"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="264"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="265"/>
         <source>Unlink tag</source>
         <translation>Tag lösen</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/core/spoolmanlink.cpp" line="265"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="266"/>
         <source>Unlink %n tag(s) from spool %1?</source>
         <translation>
             <numerusform>%n Tag von Spule %1 lösen?</numerusform>
@@ -4136,22 +4190,22 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         </translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="309"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="310"/>
         <source>Tag %1 belongs to spool %2.</source>
         <translation>Tag %1 gehört zu Spule %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="325"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="326"/>
         <source>No spool or filament is linked to tag %1.</source>
         <translation>Mit Tag %1 ist keine Spule und kein Filament verknüpft.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="331"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="332"/>
         <source>Tag %1 belongs to filament %2.</source>
         <translation>Tag %1 gehört zu Filament %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="332"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="333"/>
         <source>Tag %1 belongs to filament %2 (%3).</source>
         <translation>Tag %1 gehört zu Filament %2 (%3).</translation>
     </message>
@@ -4351,7 +4405,12 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         <translation>Erst die Tag-UID lesen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/spoolmantab.cpp" line="459"/>
+        <location filename="../src/ui/spoolmantab.cpp" line="448"/>
+        <source>Another Spoolman request is still running; find the spool again afterwards.</source>
+        <translation>Eine andere Spoolman-Anfrage läuft noch; die Spule danach erneut suchen.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/spoolmantab.cpp" line="463"/>
         <source>Spool %1 is archived. Tick &quot;Show archived spools&quot; to see it.</source>
         <translation>Spule %1 ist archiviert. Zum Anzeigen „Archivierte Spulen anzeigen“ ankreuzen.</translation>
     </message>

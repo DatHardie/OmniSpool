@@ -27,6 +27,7 @@
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTextDocument>
+#include <QTimer>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -91,6 +92,19 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     updateNfcVBox();
     connect(m_connection, &ReaderConnection::actionFinished,
             this, &DiagnosticsTab::onActionFinished);
+    // Timeout, disconnect, restart: no reply follows
+    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
+        if (busy || m_waiting.isEmpty())
+            return;
+        QTimer::singleShot(0, this, [this] {
+            if (m_waiting.isEmpty())
+                return;
+            const bool device = m_waiting == ActionPing || m_waiting == ActionKdf;
+            m_waiting.clear();
+            (device ? m_deviceOut : m_analysisOut)
+                ->appendPlainText(tr("No answer from the reader; see the log."));
+        });
+    });
     connect(m_connection, &ReaderConnection::lineSent, this, [this](const QByteArray &line) {
         m_consoleOut->appendPlainText(u"> "_s + QString::fromUtf8(line));
     });
@@ -361,8 +375,10 @@ void DiagnosticsTab::tagInfo()
         return;
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-    if (m_connection->startAction(ActionTagInfo, tr("Tag info"), cmd))
+    if (m_connection->startAction(ActionTagInfo, tr("Tag info"), cmd)) {
+        m_waiting = ActionTagInfo;
         m_analysisOut->appendPlainText(tr("Identifying tag ..."));
+    }
 }
 
 void DiagnosticsTab::showTagInfo(const QJsonObject &response)
@@ -393,14 +409,17 @@ void DiagnosticsTab::onScanFinished(bool ok)
 void DiagnosticsTab::ntagDetails()
 {
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
-    if (m_connection->startAction(ActionNtag, tr("NTAG details"), cmd))
+    if (m_connection->startAction(ActionNtag, tr("NTAG details"), cmd)) {
+        m_waiting = ActionNtag;
         m_analysisOut->appendPlainText(tr("Reading NTAG ..."));
+    }
 }
 
 void DiagnosticsTab::ping()
 {
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_PING)}};
-    m_connection->startAction(ActionPing, tr("Ping"), cmd);
+    if (m_connection->startAction(ActionPing, tr("Ping"), cmd))
+        m_waiting = ActionPing;
 }
 
 void DiagnosticsTab::deriveBambuKeys()
@@ -413,7 +432,8 @@ void DiagnosticsTab::deriveBambuKeys()
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::CmdBambuKeys},
                           {proto::str(SP_KEY_UID), uid.toUpper()}};
-    m_connection->startAction(ActionKdf, tr("Derive Bambu keys"), cmd);
+    if (m_connection->startAction(ActionKdf, tr("Derive Bambu keys"), cmd))
+        m_waiting = ActionKdf;
 }
 
 void DiagnosticsTab::sendConsoleLine()
@@ -538,6 +558,8 @@ void DiagnosticsTab::onResetFinished(bool ok)
 
 void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject &response)
 {
+    if (actionId == m_waiting)
+        m_waiting.clear();
     const QString status = response.value(proto::str(SP_KEY_STATUS)).toString();
     const bool error = status == proto::str(SP_ST_ERROR);
     const QString errorText = response.value(proto::str(SP_KEY_ERROR)).toString();

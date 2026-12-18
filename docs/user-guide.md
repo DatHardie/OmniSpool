@@ -142,4 +142,6 @@ copied.
   `~/.local/share/OmniSpool/OmniSpool/`. Updates never touch them.
 - **Passwords**: in the system keychain.
 - **Filament list**: shipped with the program; **Load SpoolmanDB from the web** in
-  the OpenSpool tab gets the newest one.
+  the OpenSpool tab saves the newest one as `filament_db.json` in the same user
+  data folder. OmniSpool uses the newer of the two, so a program update with
+  newer data replaces an older download.

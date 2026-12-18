@@ -499,7 +499,8 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         if (m->sda < 0)
             return {};
         QList<PinRole> roles{{u"SDA"_s, m->sda, true}, {u"SCL"_s, m->scl, true}};
-        if (readerId == u"rc522" && m->rst >= 0)
+        // MKS THR: RST is SDA
+        if (readerId == u"rc522" && m->rst >= 0 && m->rst != m->sda && m->rst != m->scl)
             roles.append({u"RST"_s, m->rst, false});
         if (st25)
             roles.append({u"IRQ"_s, -1, false, true});

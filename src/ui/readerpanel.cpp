@@ -139,6 +139,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
                            "with esptool, the Raspberry Pi Pico via its boot loader drive."));
     m_firmware = new FirmwareUpdate(m_connection, nullptr, this);
     m_flasher = m_firmware->flasher();
+    m_cancelFlash = new QPushButton(tr("Cancel flashing"), this);
+    m_cancelFlash->setObjectName(u"cancelFlashButton"_s);
+    m_cancelFlash->setToolTip(tr("Ends the flash tool or the wait for the board."));
     m_connect = new QPushButton(tr("Connect"), this);
     m_connect->setObjectName(u"connectButton"_s);
     m_status = new QLabel(tr("Not connected"), this);
@@ -154,6 +157,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_update->setObjectName(u"updateButton"_s);
     m_update->setToolTip(tr("Writes the firmware shipped with this program to the reader."));
     root->addWidget(m_flash);
+    root->addWidget(m_cancelFlash);
     root->addWidget(m_connect);
     root->addWidget(m_status);
     root->addWidget(m_device);
@@ -236,6 +240,11 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
                                     .arg(reply.value(proto::str(SP_KEY_VALUE)).toString()));
                 m_connection->refreshIdentity();
             });
+    // No answer in time: may be sent again
+    connect(m_connection, &ReaderConnection::timedOut, this, [this](const QString &id) {
+        if (id == u"readerSetting"_s)
+            m_sentSetting.clear();
+    });
     connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
     connect(m_connection->processes(), &ProcessTracker::changed, this, &ReaderPanel::updateControls);
     // Never between two steps of a running task
@@ -248,6 +257,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::busyChanged, this, applyPending);
     connect(m_connection->processes(), &ProcessTracker::changed, this, applyPending);
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
+    connect(m_cancelFlash, &QPushButton::clicked, m_flasher, &FirmwareFlasher::cancel);
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
@@ -296,8 +306,9 @@ int ReaderPanel::selectedBus() const
 
 int ReaderPanel::pinGpio(const QString &role) const
 {
+    // No selection is no pin, not GPIO 0
     if (const QComboBox *combo = m_pinCombos.value(role))
-        return combo->currentData().toInt();
+        return combo->currentIndex() >= 0 ? combo->currentData().toInt() : -1;
     for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus())) {
         if (r.role == role)
             return r.defaultGpio;
@@ -509,7 +520,7 @@ void ReaderPanel::rebuildPins()
         combo->setCurrentIndex(idx >= 0 ? idx : combo->findData(r.defaultGpio));
         const QString role = r.role;
         connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, role] {
-            savePin(role, combo->currentData().toInt());
+            savePin(role, pinGpio(role));
             updatePinNote();
             applyReaderSetting(true);
         });
@@ -744,6 +755,7 @@ void ReaderPanel::updateControls()
                        static_cast<QWidget *>(m_refreshPorts), static_cast<QWidget *>(m_reader)})
         w->setEnabled(idle);
     m_connect->setEnabled(!flashing);
+    m_cancelFlash->setVisible(flashing);
     const bool free = !flashing && !m_connection->isTaskRunning();
     m_flash->setEnabled(free && !pc && FirmwareFlasher::canFlash(selectedMcu()));
     m_update->setEnabled(free);

@@ -12,7 +12,9 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSaveFile>
 #include <QSet>
+#include <QStandardPaths>
 #include <QUrl>
 
 #include <algorithm>
@@ -78,18 +80,39 @@ QString FilamentDb::dbPath() const
     return QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s;
 }
 
+// Refreshed copy: builds and updates leave it
+QString FilamentDb::userPath() const
+{
+    if (!qEnvironmentVariable("OMNISPOOL_FILAMENT_DB").isEmpty())
+        return dbPath();
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return base.isEmpty() ? QString() : base + u"/filament_db.json"_s;
+}
+
 bool FilamentDb::load()
 {
-    QFile f(dbPath());
-    if (!f.open(QIODevice::ReadOnly)) {
-        // Override set: no working directory fallback
-        if (!qEnvironmentVariable("OMNISPOOL_FILAMENT_DB").isEmpty())
-            return false;
-        // Fallback fuer Start aus der Entwicklungsumgebung
-        f.setFileName(u"data/filament_db.json"_s);
-        if (!f.open(QIODevice::ReadOnly))
-            return false;
+    bool shipped = readFile(dbPath());
+    // Override set: no working directory fallback
+    if (!shipped && !QFile::exists(dbPath())
+        && qEnvironmentVariable("OMNISPOOL_FILAMENT_DB").isEmpty())
+        shipped = readFile(u"data/filament_db.json"_s); // Start aus der Entwicklungsumgebung
+    // Own refresh, unless the program brings newer
+    FilamentDb own;
+    if (userPath() != dbPath() && own.readFile(userPath())
+        && (!shipped || own.m_updated > m_updated)) {
+        m_manufacturers = own.m_manufacturers;
+        m_updated = own.m_updated;
+        m_source = own.m_source;
+        return true;
     }
+    return shipped;
+}
+
+bool FilamentDb::readFile(const QString &path)
+{
+    QFile f(path);
+    if (path.isEmpty() || !f.open(QIODevice::ReadOnly))
+        return false;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
     if (!doc.isObject())
         return false;
@@ -118,7 +141,7 @@ bool FilamentDb::load()
     return !m_manufacturers.isEmpty();
 }
 
-bool FilamentDb::save()
+bool FilamentDb::save(QString *error)
 {
     QJsonArray makers;
     for (const Manufacturer &m : std::as_const(m_manufacturers)) {
@@ -132,18 +155,36 @@ bool FilamentDb::save()
     const QJsonObject root{{u"source"_s, m_source}, {u"updated"_s, m_updated},
                            {u"manufacturers"_s, makers}};
 
-    QDir().mkpath(QFileInfo(dbPath()).absolutePath());
-    QFile f(dbPath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    const QString path = userPath();
+    if (path.isEmpty()) {
+        if (error)
+            *error = tr("no folder for user data");
         return false;
-    return f.write(QJsonDocument(root).toJson(QJsonDocument::Compact)) >= 0;
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    // Whole file or the old one
+    QSaveFile f(path);
+    const QByteArray data = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    if (f.open(QIODevice::WriteOnly) && f.write(data) == data.size() && f.commit())
+        return true;
+    if (error)
+        *error = f.errorString();
+    return false;
+}
+
+void FilamentDb::setDownload(const QUrl &url, int timeoutMs)
+{
+    m_url = url;
+    m_timeoutMs = timeoutMs;
 }
 
 void FilamentDb::refreshFromInternet()
 {
     if (!m_network)
         m_network = new QNetworkAccessManager(this);
-    QNetworkReply *reply = m_network->get(QNetworkRequest(QUrl(SpoolmanDbUrl)));
+    QNetworkRequest request(m_url.isEmpty() ? QUrl(SpoolmanDbUrl) : m_url);
+    request.setTransferTimeout(m_timeoutMs);
+    QNetworkReply *reply = m_network->get(request);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
@@ -154,8 +195,13 @@ void FilamentDb::refreshFromInternet()
             emit refreshed(false, tr("Invalid response from SpoolmanDB."));
             return;
         }
-        if (!save()) {
-            emit refreshed(false, tr("The filament database could not be saved."));
+        // In use already: refill the lists
+        if (QString error; !save(&error)) {
+            //: %1 makers, %2 date, %3 reason
+            emit refreshed(true, tr("Filament database updated: %1 manufacturers, as of %2. It "
+                                    "could not be saved (%3) and applies until OmniSpool closes.")
+                                     .arg(m_manufacturers.size())
+                                     .arg(m_updated, error));
             return;
         }
         emit refreshed(true, tr("Filament database updated: %1 manufacturers, as of %2.")
@@ -173,6 +219,7 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
 
     QHash<QString, QSet<QString>> materialsByMaker;
     QHash<QString, QHash<QString, ColorEntry>> colorsByMaker; // Schluessel name|material|hex
+    QSet<QString> tempConflicts;
     for (const QJsonValue &v : doc.array()) {
         const QJsonObject e = v.toObject();
         QString maker = e.value(u"manufacturer").toString().trimmed();
@@ -192,17 +239,29 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
             continue;
         materialsByMaker[maker].insert(material);
         // Ein Eintrag je Gewicht x Durchmesser x Farbe
+        const QString key = maker + u'|' + name + u'|' + material + u'|' + hex;
         ColorEntry &entry = colorsByMaker[maker][name + u'|' + material + u'|' + hex];
         entry.name = name;
         entry.material = material;
         entry.hex = hex;
         const QJsonArray range = e.value(u"extruder_temp_range").toArray();
         const int single = e.value(u"extruder_temp").toInt();
+        int lo = 0, hi = 0;
         if (range.size() == 2 && range.at(0).toInt() > 0 && range.at(1).toInt() > 0) {
-            entry.minTemp = qMin(range.at(0).toInt(), range.at(1).toInt());
-            entry.maxTemp = qMax(range.at(0).toInt(), range.at(1).toInt());
+            lo = qMin(range.at(0).toInt(), range.at(1).toInt());
+            hi = qMax(range.at(0).toInt(), range.at(1).toInt());
         } else if (single > 0) {
-            entry.minTemp = entry.maxTemp = single;
+            lo = hi = single;
+        }
+        // Sources disagree: temperature stays empty
+        if (lo > 0 && !tempConflicts.contains(key)) {
+            if (entry.minTemp > 0 && (entry.minTemp != lo || entry.maxTemp != hi)) {
+                entry.minTemp = entry.maxTemp = 0;
+                tempConflicts.insert(key);
+            } else {
+                entry.minTemp = lo;
+                entry.maxTemp = hi;
+            }
         }
         addSorted(&entry.weights, qRound(e.value(u"weight").toDouble()));
         addSorted(&entry.diameters, e.value(u"diameter").toDouble());

@@ -24,6 +24,11 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     });
     connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
     connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
+    // Another reader later is not the flashed one
+    connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
+        if (!open)
+            m_checkPending = false;
+    });
 }
 
 QString FirmwareUpdate::question(const Request &request)
@@ -189,13 +194,20 @@ void FirmwareUpdate::run()
     }
     if (!started) {
         m_connection->processes()->end(m_process);
-        fail(u"busy"_s, {});
+        fail(u"busy"_s, m_flasher->isRunning() ? tr("The firmware is already being written.")
+                                               : tr("Flashing could not be started."));
     }
 }
 
 void FirmwareUpdate::onFlashed(bool ok, const QString &error)
 {
     m_connection->processes()->end(m_process);
+    if (!ok && m_flasher->wasCancelled()) {
+        emit status(tr("Flashing cancelled."));
+        fail(u"cancelled"_s, tr("Flashing cancelled. The board may have no working firmware "
+                                "now; flash it again."));
+        return;
+    }
     if (!ok) {
         emit status(tr("Flashing failed."));
         // Boot buttons, Programming Port

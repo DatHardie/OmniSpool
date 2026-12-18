@@ -119,6 +119,7 @@ void ReaderConnection::attachDevice(QIODevice *device)
 {
     m_device = device;
     m_buffer.clear();
+    m_discardLine = false; // the old connection's line
     connect(device, &QIODevice::readyRead, this, &ReaderConnection::onReadyRead);
     emit connectionChanged(true);
 }
@@ -809,7 +810,9 @@ void ReaderConnection::onTimeout()
         return;
     emit logMessage(tr("Timeout: %1 (is the reader responding, is the firmware flashed?)")
                         .arg(m_actionDescription));
+    const QString id = m_actionId;
     finishAction();
+    emit timedOut(id);
     startSubscription();
 }
 

@@ -50,6 +50,9 @@ firmware, connects again and checks that the reader reports the new version.
   circuit, or DTR/RTS not passed on), the flash question and the error
   message describe the BOOT and EN/RST buttons. If the reader has not
   reported about 5 s after flashing, the app reminds you to press EN/RST.
+- **Cancel flashing** appears while flashing and ends a flash tool that hangs
+  or the wait for the board. The board may then have no working firmware;
+  flash it again.
 
 What differs per board (boot loader drives, buttons, 24 V) is on its
 [hardware page](hardware/README.md). To build and upload the firmware

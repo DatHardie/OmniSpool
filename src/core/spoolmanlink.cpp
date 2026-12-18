@@ -38,7 +38,8 @@ SpoolmanLink::Result SpoolmanLink::fromClient(const SpoolmanClient::Result &r) c
     result.code = errorCode(r.error);
     result.httpStatus = r.httpStatus;
     result.holder = r.holder;
-    result.sent = true;
+    // An HTTP status: the server answered
+    result.sent = r.ok() || r.httpStatus > 0;
     return result;
 }
 

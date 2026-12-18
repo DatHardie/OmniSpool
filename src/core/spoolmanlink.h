@@ -25,7 +25,7 @@ public:
         QList<SpoolmanFilament> filaments;
         SpoolmanClient::Holder holder; // owner after a conflict
         bool moveTried = false;
-        bool sent = false; // a request reached the server
+        bool sent = false; // the server answered a request
         bool ok() const { return code.isEmpty(); }
     };
     using Done = std::function<void(const Result &result)>;

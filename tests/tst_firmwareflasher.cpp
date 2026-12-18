@@ -11,7 +11,9 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QTest>
 #include <QtEndian>
 
@@ -54,6 +56,7 @@ private slots:
     void pinsWithoutReset();
     void pn5180BusyPin();
     void pn71xxPins();
+    void defaultPinsSelectable();
     void st25rPins();
     void readerSetting_data();
     void readerSetting();
@@ -82,6 +85,8 @@ private slots:
     void flashUf2WithoutDrive();
     void flashUf2RejectsWrongImage();
     void flashUf2WriteFails();
+    void flashUf2LastBlockBoardBack();
+    void cancelFlash();
     void startUf2RejectsInvalid();
     void makerBoardTools();
     void argumentsForMakerBoards();
@@ -112,6 +117,8 @@ private slots:
     void shippedToolsAcceptArguments();
     void questionShowsPreparation();
     void resetReminderAfterFlash();
+    void checkEndsWithConnection();
+    void flasherBusyMessage();
 
 private:
     static QByteArray uf2Block(quint32 family, quint32 flags = 0x2000u,
@@ -675,6 +682,39 @@ void TestFirmwareFlasher::st25rPins()
         for (const hw::PinRole &p : hw::readerPins(u"esp32s3"_s, r.id, hw::BusSpi))
             QCOMPARE(p.optional, r.id == u"st25r3916" && p.role == u"IRQ"_s);
     }
+}
+
+// The sidebar offers every default pin
+void TestFirmwareFlasher::defaultPinsSelectable()
+{
+    int checked = 0;
+    for (const hw::Mcu &m : hw::mcus()) {
+        QList<int> board;
+        for (const hw::BoardPin &p : hw::boardPins(m.id))
+            board << p.gpio;
+        for (const hw::Reader &r : hw::readers()) {
+            for (const int bus : {int(hw::BusSpi), int(hw::BusI2c)}) {
+                const QList<hw::PinRole> roles = hw::readerPins(m.id, r.id, bus);
+                QList<int> fixed;
+                for (const hw::PinRole &p : roles) {
+                    if (p.fixed)
+                        fixed << p.defaultGpio;
+                }
+                for (const hw::PinRole &p : roles) {
+                    if (p.fixed || (p.optional && p.defaultGpio < 0))
+                        continue;
+                    ++checked;
+                    QVERIFY2(board.contains(p.defaultGpio) && !fixed.contains(p.defaultGpio),
+                             qPrintable(u"%1 %2 bus %3: %4 = GPIO %5"_s.arg(m.id, r.id).arg(bus)
+                                            .arg(p.role).arg(p.defaultGpio)));
+                }
+            }
+        }
+    }
+    QVERIFY(checked > 500);
+    // MKS THR, RC522 on I2C: RST is SDA
+    QCOMPARE(hw::readerSetting(u"rp2040_mks_thr"_s, u"rc522"_s, hw::BusI2c, 0x28, {}),
+             u"mfrc522,i2c,addr=40"_s);
 }
 
 void TestFirmwareFlasher::readerSetting_data()
@@ -1332,12 +1372,77 @@ void TestFirmwareFlasher::flashUf2WriteFails()
     QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
     QVERIFY(flasher.startUf2(u"rp2350"_s, QString(), writeImage(uf2Block(0xe48bff59u))));
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 5000);
-    QCOMPARE(finished.at(2).at(0).toBool(), true);
+    // Error and no board: not written
+    QCOMPARE(finished.at(2).at(0).toBool(), false);
+    QVERIFY2(finished.at(2).at(1).toString().contains(u"did not come back"_s),
+             qPrintable(finished.at(2).at(1).toString()));
     QStringList text;
     for (const QList<QVariant> &l : lines)
         text.append(l.at(0).toString());
     QVERIFY(text.join(u'\n').contains(u"error after the last block"_s));
 #endif
+}
+
+// Error at the last block, board restarts
+void TestFirmwareFlasher::flashUf2LastBlockBoardBack()
+{
+#ifdef Q_OS_LINUX
+    const QString drive = makeDrive(u"d2350"_s, "RP2350");
+    qputenv("OMNISPOOL_UF2_DRIVES", drive.toUtf8());
+    QVERIFY(QFile::link(u"/dev/full"_s, QDir(drive).filePath(u"OmniSpool.uf2"_s)));
+    bool back = false;
+    FirmwareFlasher::setPortSource([&back] {
+        return back ? QList<FirmwareFlasher::Port>{{u"p2"_s, u"/dev/p2"_s, 0x2e8a, 0x0009, {}}}
+                    : QList<FirmwareFlasher::Port>{};
+    });
+    FirmwareFlasher flasher;
+    flasher.setUf2Timeout(3000);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    QVERIFY(flasher.startUf2(u"rp2350"_s, QString(), writeImage(uf2Block(0xe48bff59u))));
+    QTimer::singleShot(300, this, [&back] { back = true; });
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), true);
+    QCOMPARE(flasher.reconnectPort(), u"p2"_s);
+    QVERIFY(lines.count() > 0);
+#else
+    QSKIP("Needs /dev/full");
+#endif
+}
+
+// A stuck tool or wait can be ended
+void TestFirmwareFlasher::cancelFlash()
+{
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QSignalSpy running(&flasher, &FirmwareFlasher::runningChanged);
+    flasher.cancel(); // idle: nothing happens
+    QCOMPARE(finished.count(), 0);
+    qputenv("FAKE_ESPTOOL_MODE", "hang");
+    QVERIFY(flasher.start(QString::fromUtf8(FAKE_ESPTOOL), {u"write-flash"_s}, {u"again"_s}));
+    QTRY_VERIFY(QFile::exists(m_dir.filePath(u"args.txt"_s))); // the tool runs
+    QElapsedTimer t;
+    t.start();
+    flasher.cancel();
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(t.elapsed() < 5000);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(finished.at(0).at(1).toString(), u"Cancelled."_s);
+    QVERIFY(flasher.wasCancelled());
+    QVERIFY(!flasher.isRunning());
+    QTest::qWait(200); // no second try after a cancel
+    QCOMPARE(finished.count(), 1);
+    // Waiting for the boot loader drive
+    qputenv("OMNISPOOL_UF2_DRIVES", m_dir.filePath(u"none"_s).toUtf8());
+    flasher.setUf2Timeout(30000);
+    QVERIFY(flasher.startUf2(u"rp2040"_s, QString(), writeImage(uf2Block(0xe48bff56u))));
+    QVERIFY(!flasher.wasCancelled());
+    QTRY_VERIFY(flasher.isRunning());
+    flasher.cancel();
+    QTRY_COMPARE(finished.count(), 2);
+    QCOMPARE(finished.at(1).at(1).toString(), u"Cancelled."_s);
+    QVERIFY(!flasher.isRunning());
+    QCOMPARE(running.last().at(0).toBool(), false);
 }
 
 void TestFirmwareFlasher::startUf2RejectsInvalid()
@@ -2321,6 +2426,57 @@ void TestFirmwareFlasher::resetReminderAfterFlash()
 #else
     QSKIP("Needs a pseudo terminal");
 #endif
+}
+
+// Another board later: not the flashed one
+void TestFirmwareFlasher::checkEndsWithConnection()
+{
+#ifdef Q_OS_LINUX
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    QVERIFY(master >= 0);
+    QVERIFY(::grantpt(master) == 0 && ::unlockpt(master) == 0);
+    const QString pty = QString::fromLocal8Bit(::ptsname(master));
+    const auto closeMaster = qScopeGuard([master] { ::close(master); });
+    ReaderConnection connection;
+    FirmwareUpdate update(&connection, nullptr);
+    QStringList log;
+    connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start({u"esp32"_s, u"ESP32"_s, pty, {u"fw.bin"_s, 23, 10}, true}));
+    QTRY_COMPARE(finished.count(), 1);
+    QVERIFY(update.result().reopened);
+    connection.close(); // the flashed board never reported
+    QString error;
+    QVERIFY2(connection.openSerial(pty, &error), qPrintable(error));
+    QSignalSpy ready(&connection, &ReaderConnection::readerReady);
+    const QByteArray line = R"({"status":"ready","device":"Other","fw":30,"proto":16,"mcu":"ESP32"})" "\n";
+    QCOMPARE(::write(master, line.constData(), size_t(line.size())), ssize_t(line.size()));
+    QTRY_COMPARE(ready.count(), 1);
+    QTest::qWait(50);
+    QVERIFY2(!log.join(u'\n').contains(u"expected v23"_s), qPrintable(log.join(u'\n')));
+    QVERIFY(!log.join(u'\n').contains(u"OK: the reader runs"_s));
+    QCOMPARE(update.result().readerFw, -1);
+    connection.close();
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+// Flasher busy elsewhere: said why
+void TestFirmwareFlasher::flasherBusyMessage()
+{
+    qputenv("OMNISPOOL_UF2_DRIVES", m_dir.filePath(u"none"_s).toUtf8());
+    ReaderConnection connection;
+    FirmwareUpdate update(&connection, nullptr);
+    update.flasher()->setUf2Timeout(30000);
+    QVERIFY(update.flasher()->startUf2(u"rp2040"_s, QString(), writeImage(uf2Block(0xe48bff56u))));
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start({u"esp32"_s, u"ESP32"_s, u"OMNISPOOL_TEST_NO_PORT"_s, {u"fw.bin"_s, 23, 10}, true}));
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(update.result().code, u"busy"_s);
+    QCOMPARE(update.result().message, u"The firmware is already being written."_s);
+    update.flasher()->cancel();
 }
 
 QTEST_MAIN(TestFirmwareFlasher)

@@ -842,6 +842,8 @@ bool FirmwareFlasher::startUf2(const QString &mcuId, const QString &port, const 
 {
     if (isRunning() || !isUf2(mcuId) || file.isEmpty())
         return false;
+    m_cancelled = false;
+    m_uf2SyncFailed = false;
     m_uf2Mcu = mcuId;
     m_uf2Port = usablePort(mcuId, port);
     m_uf2File = file;
@@ -969,6 +971,7 @@ void FirmwareFlasher::uf2Tick()
         if (!last)
             return;
         // The boot loader restarts after the last block
+        m_uf2SyncFailed = !synced;
         if (!synced)
             emit outputLine(tr("The drive reported an error after the last block; the board "
                                "may already have restarted."));
@@ -999,6 +1002,13 @@ void FirmwareFlasher::uf2Tick()
             }
         }
         if (m_uf2Clock.elapsed() > m_uf2Timeout) {
+            // Error and no restart: not written
+            if (m_uf2SyncFailed) {
+                finishUf2(false, tr("The drive reported an error after the last block and the "
+                                    "board did not come back; the firmware is probably not "
+                                    "written."));
+                return;
+            }
             emit outputLine(tr("The reader did not come back as a serial port; connect it "
                                "manually."));
             finishUf2(true, {});
@@ -1030,6 +1040,7 @@ bool FirmwareFlasher::startTool(const QString &mcuId, const QString &port, const
     }
     if (isRunning() || program.isEmpty() || file.isEmpty() || (b->touch && port.isEmpty()))
         return false;
+    m_cancelled = false;
     m_portMcu = mcuId;
     m_portFile = file;
     m_portProgram = program;
@@ -1133,6 +1144,19 @@ void FirmwareFlasher::portTick()
     }
 }
 
+void FirmwareFlasher::cancel()
+{
+    if (!isRunning())
+        return;
+    m_cancelled = true;
+    if (m_process)
+        m_process->kill(); // its finished() reports
+    else if (m_uf2 != Uf2Step::Idle)
+        finishUf2(false, tr("Cancelled."));
+    else if (m_portStep != PortStep::Idle)
+        finishPort(false, tr("Cancelled."));
+}
+
 void FirmwareFlasher::finishPort(bool ok, const QString &error)
 {
     m_portTimer->stop();
@@ -1165,8 +1189,10 @@ bool FirmwareFlasher::start(const QString &program, const QStringList &arguments
     const bool inSequence = m_portStep == PortStep::Tool;
     if ((isRunning() && !(inSequence && !m_process)) || program.isEmpty() || arguments.isEmpty())
         return false;
-    if (!inSequence)
+    if (!inSequence) {
         m_reconnectPort.clear();
+        m_cancelled = false;
+    }
     m_program = program;
     m_fallback = fallback;
     const QString name = QFileInfo(program).completeBaseName();
@@ -1183,9 +1209,11 @@ bool FirmwareFlasher::start(const QString &program, const QStringList &arguments
         readOutput();
         m_buffer.append('\n');
         readOutput();
-        const bool ok = status == QProcess::NormalExit && code == 0;
+        const bool ok = status == QProcess::NormalExit && code == 0 && !m_cancelled;
         QString error;
-        if (status != QProcess::NormalExit)
+        if (m_cancelled)
+            error = tr("Cancelled.");
+        else if (status != QProcess::NormalExit)
             error = tr("%1 crashed.").arg(name);
         else if (!ok && !m_errorLine.isEmpty())
             error = m_errorLine;

@@ -39,6 +39,26 @@ def _extras(fil):
     return out
 
 
+def _merge(entry, extras):
+    """Gleiche Farbe in mehreren Bloecken: Listen vereinen."""
+    # Widersprueche: Temperatur bleibt leer
+    if "temp" in extras and not entry.get("temp_conflict"):
+        if entry.get("temp", extras["temp"]) != extras["temp"]:
+            entry.pop("temp")
+            entry["temp_conflict"] = True
+        else:
+            entry["temp"] = extras["temp"]
+    for key in ("weights", "diameters"):
+        if key in extras:
+            entry[key] = sorted(set(entry.get(key, [])) | set(extras[key]))
+
+
+def label(source):
+    """Quellenangabe; ohne Commit: lokale Kopie."""
+    commit = source.get("commit") or ""
+    return f"SpoolmanDB (https://github.com/{source['repo']}, {commit[:7] or 'local copy'})"
+
+
 def parse(src_dir, out_path, source):
     files = sorted((src_dir / "filaments").glob("*.json"))
     if not files:
@@ -65,20 +85,22 @@ def parse(src_dir, out_path, source):
                 hexcode = (col.get("hex") or (hexes[0] if hexes else "") or "").strip()
                 m = makers.setdefault(maker, {"materials": {}, "filaments": {}})
                 m["materials"][material] = m["materials"].get(material, 0) + variants
-                m["filaments"][(name, material, hexcode)] = {"name": name, "material": material, "hex": hexcode,
-                                                             **extras}
+                entry = m["filaments"].setdefault((name, material, hexcode),
+                                                  {"name": name, "material": material, "hex": hexcode})
+                _merge(entry, extras)
 
     if not makers:
         raise ValueError(f"keine Farben in {src_dir / 'filaments'}")
 
     out = {
-        "source": f"SpoolmanDB (https://github.com/{source['repo']}, {source['commit'][:7]})",
+        "source": label(source),
         "updated": source.get("date", ""),
         "manufacturers": [
             {
                 "name": maker,
                 "materials": sorted(d["materials"], key=lambda x: (-d["materials"][x], x.lower())),
-                "colors": sorted(d["filaments"].values(), key=lambda f: (f["material"].lower(), f["name"].lower())),
+                "colors": sorted(({k: v for k, v in f.items() if k != "temp_conflict"} for f in d["filaments"].values()),
+                                 key=lambda f: (f["material"].lower(), f["name"].lower())),
             }
             for maker, d in sorted(makers.items(), key=lambda kv: kv[0].lower())
         ],

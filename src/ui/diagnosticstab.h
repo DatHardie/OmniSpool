@@ -98,6 +98,7 @@ private:
     QPlainTextEdit *m_analysisOut;
     QPlainTextEdit *m_deviceOut;
     QPlainTextEdit *m_consoleOut;
+    QString m_waiting; // action without reply yet
     QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;

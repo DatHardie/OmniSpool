@@ -124,6 +124,8 @@ private slots:
     void tabMoveDeclined();
     void tabUnlink();
     void tabUnlinkDeclined();
+    void tabUnlinkUnreachable();
+    void tabFindWhileBusy();
     void tabFindSpool();
     void tabFindFilament();
     void tabFindNothing();
@@ -791,8 +793,11 @@ void TestSpoolman::unlink()
 
 void TestSpoolman::unlinkNotFound()
 {
+    // Removed meanwhile: the others still go
+    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
     m_fake->reply(200, Info027);
     m_fake->reply(404, R"({"message":"Spool 5 has no tag with UID 04A1B2C3D4E5F6."})"_ba);
+    m_fake->reply(204);
     SpoolmanClient::Result result;
     bool done = false;
     m_client->unlinkTags(5, {Uid, u"AABB"_s}, [&](const SpoolmanClient::Result &r) {
@@ -800,10 +805,26 @@ void TestSpoolman::unlinkNotFound()
         done = true;
     });
     QTRY_VERIFY(done);
+    QVERIFY2(result.ok(), qPrintable(result.message));
+    QCOMPARE(m_fake->lines().mid(1), (QByteArrayList{"DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
+                                                     "DELETE /api/v1/spool/5/tag/AABB"_ba}));
+    QCOMPARE(log.size(), 2);
+    QCOMPARE(log.at(0).at(0).toString(), u"Tag 04A1B2C3D4E5F6 was no longer linked to spool 5."_s);
+    QCOMPARE(log.at(1).at(0).toString(), u"Tag AABB unlinked from spool 5."_s);
+
+    // Other errors: stops at the first
+    m_fake->requests.clear();
+    m_fake->reply(200, Info027);
+    m_fake->reply(500, R"({"message":"boom"})"_ba);
+    done = false;
+    m_client->unlinkTags(5, {Uid, u"AABB"_s}, [&](const SpoolmanClient::Result &r) {
+        result = r;
+        done = true;
+    });
+    QTRY_VERIFY(done);
     QCOMPARE(result.error, SpoolmanClient::Error::Http);
-    QCOMPARE(result.httpStatus, 404);
-    QVERIFY(result.message.contains(u"Spool 5 has no tag with UID"_s));
-    // Stops at the first failure
+    QCOMPARE(result.httpStatus, 500);
+    QVERIFY(result.message.contains(u"boom"_s));
     QCOMPARE(m_fake->requests.size(), 2);
 
     done = false;
@@ -1356,6 +1377,53 @@ void TestSpoolman::tabUnlinkDeclined()
     QTest::qWait(300);
     QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/spool"_ba});
     QVERIFY(!QApplication::activeModalWidget());
+}
+
+// Nothing reached the server: no reload
+void TestSpoolman::tabUnlinkUnreachable()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    QTcpServer probe;
+    QVERIFY(probe.listen(QHostAddress::LocalHost, 0));
+    const quint16 port = probe.serverPort();
+    probe.close();
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:%1"_s.arg(port));
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
+    answerNextDialog(QMessageBox::Yes);
+    auto *unlink = tab.findChild<QPushButton *>(u"spoolmanUnlink"_s);
+    unlink->click();
+    QTRY_VERIFY(logContains(log, u"The Spoolman server cannot be reached"_s));
+    QTRY_VERIFY(unlink->isEnabled());
+    QTest::qWait(300); // time for a wrong reload
+    int unreachable = 0;
+    for (const QList<QVariant> &args : log)
+        unreachable += args.at(0).toString().contains(u"cannot be reached"_s);
+    QCOMPARE(unreachable, 1);
+    QCOMPARE(m_fake->requests.size(), 1); // the first list only
+}
+
+// Request running: the read tag is reported
+void TestSpoolman::tabFindWhileBusy()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    tab.findChild<QPushButton *>(u"spoolmanFind"_s)->click();
+    const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
+    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
+    // Tab switch reloads while the reader reads
+    m_fake->hang();
+    tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
+    QTRY_COMPARE(m_fake->requests.size(), 2);
+    m_device->feed(R"({"status":"ok","cmd":"select","id":)"
+                   + QByteArray::number(cmd.value(u"id"_s).toInt())
+                   + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
+    QTRY_VERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
+    QVERIFY(logContains(log, u"Another Spoolman request is still running"_s));
+    QCOMPARE(m_fake->requests.size(), 2);
 }
 
 void TestSpoolman::tabFindSpool()
