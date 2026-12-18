@@ -26,7 +26,7 @@ with sources: [tag formats](research/tag-formats.md),
 
 `ctest --test-dir build --output-on-failure` runs all test programs with simulated readers,
 tags and servers. They never touch your keychain, a real reader or a real server. Two run only
-when you ask for them:
+when you ask for them, also under `ctest` if these variables are set in your shell:
 
 ```bash
 OMNISPOOL_TEST_KEYCHAIN=1 build/tests/tst_keychain
@@ -64,7 +64,8 @@ Environment variables, also honored by the programs:
 `data/` is generated from pinned commits of
 [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT), the
 [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (GPL-3.0) and
-[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (MIT); never edit it by hand. Python 3.12
+[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (MIT); never edit it by hand, except the
+source list `data/sources.json`. Python 3.12
 or newer, with [PyYAML](https://pyyaml.org/) for the OpenPrintTag source and `tst_sources`. The
 OpenPrintTag tables are built into the program; rebuild after an update.
 

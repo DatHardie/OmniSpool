@@ -12,16 +12,40 @@ for, given for that specific action:
 - commit, push, merge, tag or create releases;
 - open, comment on, label or close issues and pull requests, or post
   anywhere else;
-- send write commands to a real reader (`ntagwrite`, `ntagprotect`,
-  `ntagunprotect`, `ntaglock`, `mfcwrite`, `scan` (writes blocks back),
-  `raw`, or `omnispool-cli openspool write`, `openspool unprotect`,
-  `tag reset`, `tag clone`, `classic scan`, `bambu clone`,
-  `reader send`, `firmware flash`), run
-  `tst_hardware` or flash firmware. `ntaglock`, the MIFARE Classic
-  read-only protection and sealing a UFUID card are **permanent**; a failed
-  Bambu clone can ruin a magic card;
+- send write commands to a real reader: the firmware commands `ntagwrite`,
+  `ntagprotect`, `ntagunprotect`, `ntaglock`, `mfcwrite`, `scan` (writes
+  blocks back), `raw`, and `i15xfer` with any code but 20h, 23h, 2Bh, 2Ch,
+  30h, 33h, 3Bh and 3Ch ([PROTOCOL.md](firmware/PROTOCOL.md#i15xfer)); or
+  `omnispool-cli openspool write`, `openspool unprotect`,
+  `openprinttag write`, `openprinttag unprotect`, `type5 write`,
+  `tag reset`, `tag clone`, `classic scan`, `bambu clone`, `reader send`,
+  `firmware flash`. Several of them ask no question first. Also: run
+  `tst_hardware` or flash firmware;
+- answer a question of `omnispool-cli`, with `--confirm <id>` or a `y` at
+  its prompt. Without a terminal it answers `declined` and names the
+  missing `--confirm`: then ask the human, do not add it;
+- change the reader setting (`cfgset`, `--reader-setting`): it drives the
+  pins it names until the board restarts;
+- change the human's data outside the repository: `omnispool-cli spoolman
+  link`, `spoolman unlink` (their Spoolman server), `passwords add`,
+  `passwords remove`, `passwords import` (system keychain), `passwords
+  export` (writes every saved tag password, encrypted, to a file),
+  `bambu read` without `--no-save` (their scan collection), or run
+  `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1`;
 - install software, change system settings or use root rights;
-- add a dependency.
+- add or update a dependency (library, tool, data source, runtime, GitHub
+  Action), also with `tools/update_sources.py --bump`.
+
+**Permanent**, among others: `ntaglock`, `ntagwrite` on page 3 (CC bits
+are one-time programmable), the MIFARE Classic read-only protection,
+`--protect lock` of `openspool write` and `openprinttag write`; through
+`i15xfer` the lock commands 22h, 28h, 2Ah, 32h and the NXP commands A4h,
+A6h, B5h, B7h, B9h (DESTROY) and BBh; the steps behind the questions
+`lock-permanent`, `magic-fuid`, `magic-ufuid` and `reset-unrecoverable`
+([CLI.md](docs/CLI.md#questions)), such as writing a FUID card, sealing a
+UFUID card or resetting a Bambu Lab tag whose block 0 cannot be written.
+A failed Bambu clone can ruin a magic card; a wrong ICODE SLIX2 password
+mutes the tag until the field goes off.
 
 Never sign off (`Signed-off-by`) or set yourself as commit author. Suggest the
 `Assisted-by: <tool>:<model>` trailer and, if your tool has a commit address
@@ -43,11 +67,16 @@ apply as well, not only ours:
 - Formats and protocols defined by other projects (e.g. OpenSpool) are used
   exactly as specified. Write only what existing readers understand; extend
   them only in ways that keep every known reader working.
-- From the first release on, our own reader protocol changes only
-  compatibly in both directions
-  ([PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule)): never remove,
-  rename or redefine a command, key, status value, error code or event
-  name. Before it, an incompatible change needs the human's OK.
+- From the first release on, the reader protocol and the `omnispool-cli`
+  interface change only compatibly in both directions
+  ([PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule),
+  [CLI.md](docs/CLI.md#compatibility-rule)): never remove, rename or
+  redefine a command, option, key, status value, code, exit code, question
+  ID or event name, never make an optional key or option required, never
+  change what a command does by default. Every addition raises
+  `SP_PROTOCOL_VERSION` or the `cli` level; new CLI names go into
+  `tst_cli`. Before the first release, an incompatible change needs the
+  human's OK.
 
 ## Verify, do not guess
 
@@ -65,8 +94,11 @@ apply as well, not only ours:
 - Make the smallest change that solves the task. No drive-by reformatting,
   renaming, refactoring or "cleanup".
 - Never weaken, skip or delete tests to get a green run.
-- Do not edit generated files by hand (`data/`); regenerate them with
-  `tools/update_sources.py`.
+- Do not edit generated files by hand: `data/` (except the source list
+  `data/sources.json`) comes from `tools/update_sources.py`,
+  `firmware/images/OmniSpool-*` from `update_firmware_images` (the license
+  texts in `firmware/images/licenses` are kept by hand, CONTRIBUTING.md
+  §4), `docs/screenshots/` from `update_screenshots`.
 - Keep documentation, translations and screenshots in sync with
   the change (CONTRIBUTING.md §6).
 - Every mode that writes tags checks the tag through `WriteGate` and a
@@ -81,8 +113,10 @@ apply as well, not only ours:
   AI-generated data.
 - Never put passwords, keys, keychain contents, tokens, personal names or
   local paths into code, tests, logs, screenshots or commits.
-- Do not paste code from other projects unless its license is compatible and
-  it is recorded in THIRD_PARTY_NOTICES.md.
+- Copy code only from sources with a compatible license; keep its copyright
+  notice and record it in THIRD_PARTY_NOTICES.md. From sources without a
+  license (RFID Tag Guide) and from Proxmark3 use only documented facts,
+  never code (CONTRIBUTING.md §9, §11).
 
 ## Commands
 
@@ -92,7 +126,7 @@ cmake --build build                                    # build
 ctest --test-dir build --output-on-failure             # all tests
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
-cmake --build build --target update_firmware_images    # after FW_VERSION changes
+cmake --build build --target update_firmware_images    # after FW_VERSION changes; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and all cores
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool
 arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/OmniSpool
@@ -100,4 +134,7 @@ arduino-cli compile --fqbn rp2040:rp2040:rpipico --libraries firmware/libraries 
 ```
 
 Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1` and
-`OMNISPOOL_BAMBU_SCANS_DIR` (set by ctest).
+`OMNISPOOL_BAMBU_SCANS_DIR` (set by ctest). ctest passes on
+`OMNISPOOL_TEST_PORT` and `OMNISPOOL_TEST_KEYCHAIN` from your shell: then
+`tst_hardware` writes to the real tag and `tst_keychain` uses the real
+keychain. Never set them without the human's OK.
