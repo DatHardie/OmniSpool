@@ -17,8 +17,9 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `tests/` | Test programs, models of reader chips and tags |
 | `translations/` | German translation |
 
-`OmniSpoolCore` builds without Qt, so firmware can use it as well. The app converts its Qt types
-with `src/core/corebridge.h`; `tst_corelib` tests the library.
+`OmniSpoolCore` builds without Qt, so firmware can use it as well. It holds byte and text helpers,
+NDEF and the NXP signature check so far; `src/core/ndef` and `src/core/ntagsignature` are thin Qt wrappers. The app
+converts its Qt types with `src/core/corebridge.h`; `tst_corelib` tests the library.
 
 Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,

@@ -1,13 +1,15 @@
 #ifndef NDEF_H
 #define NDEF_H
 
+#include <OscNdef.h>
+
 #include <QByteArray>
 #include <QList>
 
 // NDEF-Nachrichten und TLV-Huelle (NFC Forum Type 2 Tag)
 namespace ndef {
 
-inline constexpr quint8 TnfMimeMedia = 0x02;
+inline constexpr quint8 TnfMimeMedia = osc::ndef::TnfMimeMedia;
 
 struct Record
 {
