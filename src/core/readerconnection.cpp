@@ -205,6 +205,11 @@ bool ReaderConnection::isTaskRunning() const
     return isBusy() || m_processes.isActive();
 }
 
+bool ReaderConnection::isGreetingDue() const
+{
+    return isOpen() && m_greetingTimer.isActive();
+}
+
 QString ReaderConnection::runningTask() const
 {
     return m_processes.isActive() ? m_processes.name() : m_actionDescription;

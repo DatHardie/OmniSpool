@@ -936,10 +936,11 @@ void ReaderPanel::applyReaderSetting(bool changed)
 void ReaderPanel::selectReportedMcu(const QJsonObject &message)
 {
     const QJsonValue reported = message.value(proto::str(SP_KEY_MCU));
+    const QString board = message.value(proto::str(SP_KEY_BOARD)).toString();
     const QSerialPortInfo usb(m_port->currentData().toString());
-    const QStringList ids = reported.isString()
+    const QStringList ids = reported.isString() || !board.isEmpty()
                                 ? hw::mcuCandidates(reported.toString(), usb.productIdentifier(),
-                                                    usb.vendorIdentifier())
+                                                    usb.vendorIdentifier(), board)
                                 : QStringList();
     // Boards sharing chip and USB ID: keep the user's choice
     const QString id = ids.size() == 1 ? ids.first() : QString();
@@ -960,14 +961,17 @@ void ReaderPanel::checkForUpdate(const QJsonObject &message)
     const int protocol = message.value(proto::str(SP_KEY_PROTO)).toInt(1);
     // No "mcu" reported: sidebar choice
     const QJsonValue mcu = message.value(proto::str(SP_KEY_MCU));
+    // Board image: itself only; unknown: none
+    const QString board = message.value(proto::str(SP_KEY_BOARD)).toString();
     const QSerialPortInfo usb(m_port->currentData().toString());
-    m_updateMcu = mcu.isString() ? hw::mcuForDevice(mcu.toString(), usb.productIdentifier(),
-                                                    usb.vendorIdentifier())
-                                 : selectedMcu();
+    m_updateMcu = mcu.isString() || !board.isEmpty()
+                      ? hw::mcuForDevice(mcu.toString(), usb.productIdentifier(),
+                                         usb.vendorIdentifier(), board)
+                      : selectedMcu();
     // Several boards fit: the sidebar choice, if among them
     const bool unsure = m_updateMcu.isEmpty();
     if (m_updateMcu.isEmpty() && mcu.isString()
-        && hw::mcuCandidates(mcu.toString(), usb.productIdentifier(), usb.vendorIdentifier())
+        && hw::mcuCandidates(mcu.toString(), usb.productIdentifier(), usb.vendorIdentifier(), board)
                .contains(selectedMcu()))
         m_updateMcu = selectedMcu();
     if (m_updateMcu.isEmpty() || fw <= 0)

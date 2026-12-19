@@ -71,10 +71,13 @@ bool hasFixedPins(const QString &mcuId);
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);
 // "mcu" of ready/ping; USB IDs tell boards with one chip apart
-QString mcuForDevice(const QString &reported, quint16 usbProductId = 0, quint16 usbVendorId = 0);
-// All boards that fit; several share chip and USB ID
+QString mcuForDevice(const QString &reported, quint16 usbProductId = 0, quint16 usbVendorId = 0,
+                     const QString &board = {});
+// Fitting boards; a reported "board" only
 QStringList mcuCandidates(const QString &reported, quint16 usbProductId = 0,
-                          quint16 usbVendorId = 0);
+                          quint16 usbVendorId = 0, const QString &board = {});
+// Reported "board" if known and fitting, else empty
+QString boardImage(const QString &reported, const QString &board);
 
 // Toolhead boards: what the reader connector offers
 enum BoardFlag {

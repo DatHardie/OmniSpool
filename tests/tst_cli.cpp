@@ -1,6 +1,7 @@
 #include "cli/cli.h"
 #include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
+#include "core/firmwareflasher.h"
 #include "core/mfc.h"
 #include "core/ndef.h"
 #include "core/openprinttag.h"
@@ -704,8 +705,10 @@ void TestCli::info()
     const QJsonObject res = r.json.value(u"result"_s).toObject();
     const QJsonObject reader = res.value(u"reader"_s).toObject();
     verifyKeys(reader, {u"device"_s, u"firmware"_s, u"protocol"_s, u"supported"_s, u"mcu"_s,
-                        u"max_line"_s, u"max_data"_s, u"commands"_s, u"readers"_s, u"chips"_s,
-                        u"events"_s});
+                        u"board"_s, u"max_line"_s, u"max_data"_s, u"commands"_s, u"readers"_s,
+                        u"chips"_s, u"events"_s});
+    // Level 16: general firmware names no board
+    QVERIFY(reader.value(u"board"_s).isNull());
     QCOMPARE(reader.value(u"firmware"_s).toInt(), 32);
     QCOMPARE(reader.value(u"protocol"_s).toInt(), 16);
     QCOMPARE(reader.value(u"supported"_s).toBool(), true);
@@ -729,6 +732,28 @@ void TestCli::info()
     QCOMPARE(r.exit, int(cli::Ok));
     QVERIFY(r.json.value(u"result"_s).toObject().value(u"board"_s).isNull());
     QVERIFY(run({u"reader"_s, u"info"_s}).out.startsWith(u"Reader OmniSpool-ESP8266, firmware v32"_s));
+    // Unknown board image: shown, no board chosen
+    other.insert(u"mcu"_s, u"ESP32-S3"_s);
+    other.insert(u"board"_s, u"esp32s3_unknown_board"_s);
+    m_reader->identity = other;
+    r = run({u"--json"_s, u"reader"_s, u"info"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"reader"_s).toObject().value(u"board"_s),
+             QJsonValue(u"esp32s3_unknown_board"_s));
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"board"_s).isNull());
+    // Known board image: that board, not the chip's
+    other.insert(u"mcu"_s, u"RP2040"_s);
+    other.insert(u"board"_s, u"rp2040_mellow_sb2040_v3"_s);
+    m_reader->identity = other;
+    r = run({u"--json"_s, u"reader"_s, u"info"_s});
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s), QJsonValue(u"rp2040_mellow_sb2040_v3"_s));
+    other.insert(u"mcu"_s, u"ESP32-S3"_s);
+    // Non-string board counts as missing
+    other.insert(u"board"_s, 5);
+    m_reader->identity = other;
+    r = run({u"--json"_s, u"reader"_s, u"info"_s});
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"reader"_s).toObject().value(u"board"_s).isNull());
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s), QJsonValue(u"esp32s3"_s));
     // Old firmware: shown, nothing else
     m_reader->identity = object(Fw11);
     r = run({u"--json"_s, u"reader"_s, u"info"_s});
@@ -2989,6 +3014,28 @@ void TestCli::firmwareCheck()
     r = run({u"--json"_s, u"firmware"_s, u"check"_s});
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(),
              u"stm32g431_fysetc_h36_v2"_s);
+    // Level 16: unknown reported board
+    QJsonObject image = object(Fw32);
+    image.insert(u"mcu"_s, u"ESP32-S3"_s);
+    image.insert(u"board"_s, u"esp32s3_unknown_board"_s);
+    m_reader->identity = image;
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"esp32s3_unknown_board"_s));
+    verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"esp32s3"_s}),
+                cli::ReaderProblem, u"not_supported"_s);
+    // A known board image: chosen, another --board refused
+    image.insert(u"mcu"_s, u"RP2040"_s);
+    image.insert(u"board"_s, u"rp2040_mellow_sb2040_v3"_s);
+    m_reader->identity = image;
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(), u"rp2040_mellow_sb2040_v3"_s);
+    QCOMPARE(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"rp2040_mellow_sb2040_v3"_s}).exit,
+             int(cli::Ok));
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"rp2040"_s});
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"Mellow"_s));
 }
 
 void TestCli::firmwareFlash()
@@ -3070,6 +3117,93 @@ void TestCli::firmwareFlash()
     qputenv("OMNISPOOL_ESPTOOL", dir.filePath(u"missing-esptool"_s).toUtf8());
     verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
                 u"no_esptool"_s);
+    // Level 16: nothing to flash, so not asked
+    QJsonObject foreign = object(Fw32);
+    foreign.insert(u"board"_s, u"esp32s3"_s);
+    m_reader->identity = foreign;
+    m_reader->commands.clear();
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_esptool"_s);
+    shipFirmware(dir.path(), 33, 16);
+    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_esptool"_s);
+    qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_firmware"_s);
+    QVERIFY(m_reader->commands.isEmpty());
+    // Level 16: board image gets only itself
+    shipFirmware(dir.path(), 33, 16);
+    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
+    qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
+    QFile::remove(argsFile);
+    QJsonObject image = object(Fw32);
+    image.insert(u"board"_s, u"esp32s3_unknown_board"_s);
+    m_reader->identity = image;
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s});
+    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"esp32s3_unknown_board"_s));
+    QVERIFY(!QFile::exists(argsFile));
+    // Another known board's firmware on this port
+    image.insert(u"board"_s, u"esp32s3"_s);
+    m_reader->identity = image;
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s});
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"ESP32-S3"_s));
+    QVERIFY(!QFile::exists(argsFile));
+    image.insert(u"board"_s, u"esp32s3_unknown_board"_s);
+    m_reader->identity = image;
+    // Without --board: unknown board, nothing chosen
+    r = run({u"--json"_s, u"firmware"_s, u"flash"_s, u"--confirm"_s, u"firmware-flash"_s});
+    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+    QVERIFY(!QFile::exists(argsFile));
+    // General firmware: flashed as before
+    m_reader->identity = object(Fw32);
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(QFile::exists(argsFile));
+    // Its own board image: flashed, also without --board
+    image = object(Fw32);
+    image.insert(u"board"_s, u"esp8266_d1mini"_s);
+    m_reader->identity = image;
+    QFile::remove(argsFile);
+    QCOMPARE(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}).exit, int(cli::Ok));
+    QVERIFY(QFile::exists(argsFile));
+    QFile::remove(argsFile);
+    r = run({u"--json"_s, u"firmware"_s, u"flash"_s, u"--port"_s, u"OMNISPOOL_TEST_NO_PORT"_s,
+             u"--confirm"_s, u"firmware-flash"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(), u"esp8266_d1mini"_s);
+    QVERIFY(QFile::exists(argsFile));
+    // Without --board: the reported board image
+    image.insert(u"mcu"_s, u"RP2040"_s);
+    image.insert(u"board"_s, u"rp2040_mellow_sb2040_v3"_s);
+    m_reader->identity = image;
+    r = run({u"--json"_s, u"firmware"_s, u"flash"_s, u"--port"_s, u"OMNISPOOL_TEST_NO_PORT"_s,
+             u"--confirm"_s, u"firmware-flash"_s});
+    verifyError(r, cli::Failed, u"no_firmware"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"Mellow"_s));
+    image.insert(u"mcu"_s, u"ESP8266"_s);
+    // UF2 board, foreign port: never asked
+    image.insert(u"board"_s, u"esp32s3"_s);
+    m_reader->identity = image;
+    m_reader->commands.clear();
+    const QString uf2 = dir.filePath(u"own.uf2"_s);
+    QFile uf2File(uf2);
+    QVERIFY(uf2File.open(QIODevice::WriteOnly));
+    uf2File.write(QByteArray(512, '\0'));
+    uf2File.close();
+    const QStringList pico{u"--json"_s, u"firmware"_s, u"flash"_s, u"--port"_s, u"OMNISPOOL_TEST_NO_PORT"_s,
+                           u"--board"_s, u"rp2040"_s, u"--file"_s, uf2};
+    verifyError(run(pico), cli::Refused, u"declined"_s);
+    QVERIFY(m_reader->commands.isEmpty());
+    // Its own port: asked and refused
+    FirmwareFlasher::setPortSource([] {
+        return QList<FirmwareFlasher::Port>{
+            {u"OMNISPOOL_TEST_NO_PORT"_s, u"OMNISPOOL_TEST_NO_PORT"_s, 0x2e8a, 0x000a, u"P"_s}};
+    });
+    const auto ports = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    r = run(pico);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(m_reader->commands.contains(u"ping"_s));
 }
 
 void TestCli::firmwareFlashArguments_data()

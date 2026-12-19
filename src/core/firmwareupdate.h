@@ -6,6 +6,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QPair>
 
 class ReaderConnection;
 
@@ -41,6 +42,10 @@ public:
     static QString driveNote(const QString &mcu);
     // Nothing to flash: names the missing files
     static QString noFirmware(const QString &mcu, const QString &mcuName);
+    // Reader runs another board's image (hw::boardImage)
+    static QString wrongBoard(const QString &readerImage, const QString &mcu);
+    // Reader's board unknown or not fitting
+    static QString unknownBoard(const QString &readerBoard);
     // Port and flashing tool present; logs what is missing
     bool canStart(const QString &mcu, const QString &port);
     // false: nothing started, see result()
@@ -62,6 +67,8 @@ private:
     void onReaderReady(const QJsonObject &message);
     void say(const QString &text);
     void fail(const QString &code, const QString &message);
+    // Code, text: reader's board forbids this image
+    QPair<QString, QString> boardRefusal(const QString &mcu) const;
 
     ReaderConnection *m_connection;
     Asker *m_asker;

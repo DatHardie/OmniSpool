@@ -1,5 +1,7 @@
 #include "firmwareupdate.h"
 
+#include "hardware.h"
+
 #include "processtracker.h"
 #include "protocol.h"
 #include "readerconnection.h"
@@ -94,6 +96,20 @@ void FirmwareUpdate::fail(const QString &code, const QString &message)
 
 bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
 {
+    // Its board decides; wait for the identification
+    if (m_connection->isGreetingDue()) {
+        m_result.code = u"busy"_s;
+        const QString text = tr("The reader has not identified itself yet; try again in a moment.");
+        emit status(text);
+        say(text);
+        return false;
+    }
+    if (const auto [code, text] = boardRefusal(mcu); !code.isEmpty()) {
+        m_result.code = code;
+        emit status(text);
+        say(text);
+        return false;
+    }
     const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
     // UF2 and DFU find the board without a port
     if (port.isEmpty() && FirmwareFlasher::needsPort(mcu)) {
@@ -130,6 +146,42 @@ QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName)
               "-DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the Arduino core of the "
               "board are installed (README, Building).")
         .arg(mcuName, FirmwareFlasher::missingFirmware(mcu).join(u", "_s));
+}
+
+QPair<QString, QString> FirmwareUpdate::boardRefusal(const QString &mcu) const
+{
+    const ReaderInfo info = m_connection->readerInfo();
+    if (info.board().isEmpty())
+        return {};
+    const QString image = hw::boardImage(info.mcu(), info.board());
+    if (image == mcu)
+        return {};
+    const QString nothing = tr("Nothing written.");
+    if (image.isEmpty())
+        return {u"unknown_board"_s, unknownBoard(info.board()) + u' ' + nothing};
+    return {u"wrong_board"_s, wrongBoard(image, mcu) + u' ' + nothing};
+}
+
+QString FirmwareUpdate::wrongBoard(const QString &readerImage, const QString &mcu)
+{
+    const auto name = [](const QString &id) {
+        for (const hw::Mcu &m : hw::mcus()) {
+            if (m.id == id)
+                return m.name;
+        }
+        return id;
+    };
+    //: %1 = reader firmware board, %2 = chosen board
+    return tr("The reader runs firmware for the %1, not for the %2; choose the %1 to update it.")
+        .arg(name(readerImage), name(mcu));
+}
+
+QString FirmwareUpdate::unknownBoard(const QString &readerBoard)
+{
+    //: %1 = board id the reader firmware reports
+    return tr("The reader reports the board %1, which this program does not know or which does "
+              "not fit its chip.")
+        .arg(readerBoard);
 }
 
 bool FirmwareUpdate::start(const Request &request)
@@ -180,6 +232,12 @@ void FirmwareUpdate::run()
     if (m_connection->isTaskRunning()) {
         fail(u"busy"_s,
              tr("Another action is still running (%1).").arg(m_connection->runningTask()));
+        return;
+    }
+    // Identified meanwhile: its board decides again
+    if (const auto [code, text] = boardRefusal(m_request.mcu); !code.isEmpty()) {
+        emit status(text);
+        fail(code, text);
         return;
     }
     m_connection->close();

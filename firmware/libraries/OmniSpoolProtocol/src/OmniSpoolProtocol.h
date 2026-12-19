@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 18
+#define SP_PROTOCOL_VERSION 19
 
 // Arduino: names stay in flash, not RAM
 #ifdef ARDUINO
@@ -53,6 +53,7 @@ static const char SP_KEY_MODEL[] SP_PROGMEM  = "model";   // ntag: "NTAG213", "N
 static const char SP_KEY_ID[] SP_PROGMEM      = "id";      // request number, echoed in replies
 static const char SP_KEY_CODE[] SP_PROGMEM    = "code";    // machine-readable error code (SP_ERR_*)
 static const char SP_KEY_MCU[] SP_PROGMEM     = "mcu";     // microcontroller, e.g. "ESP8266"
+static const char SP_KEY_BOARD[] SP_PROGMEM   = "board";   // image id, if the build defines one
 static const char SP_KEY_CMDS[] SP_PROGMEM    = "cmds";    // supported command names
 static const char SP_KEY_READERS[] SP_PROGMEM = "readers"; // one object per reader slot, {} if empty
 static const char SP_KEY_CHIP[] SP_PROGMEM    = "chip";    // reader chip, e.g. "MFRC522"

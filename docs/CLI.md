@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 15. What is tested on hardware:
+This document describes interface level 16. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -87,7 +87,7 @@ shell history would see them.
 | `version` | no | `app`, `cli`, `protocol` |
 | `capabilities` | no | `cli`, `commands`, `options`, `command_options` (command → its options besides the general ones), `questions`, `confirm_required`, `exit_codes` |
 | `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
-| `reader info` | yes | `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `max_line`, `max_data`, `commands`, `readers` (one per slot: `chip`, `version`, `rf`, `raw`, `bus`), `chips`, `events`; `board`, `shipped_firmware`, `update_available` |
+| `reader info` | yes | `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `board` (only firmware built with a board ID, else `null`), `max_line`, `max_data`, `commands`, `readers` (one per slot: `chip`, `version`, `rf`, `raw`, `bus`), `chips`, `events`; `board`, `shipped_firmware`, `update_available` |
 | `reader send <json\|->` | yes | `reply`: the reader's first reply, also an error reply. Sends the line as given, without any check of OmniSpool; `-` reads it from stdin |
 | `tag info` | yes | `tag`, `modes`: `mode`, `possible`, `note` |
 | `tag analyse` | yes | `tag`, `content`, `content_detail`, `type_mismatch`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`, and the details under the name of the family (see below) |
@@ -145,7 +145,12 @@ tags it writes only what is missing.
 
 `firmware flash` needs the port of the board, except for boards flashed over
 their boot loader drive or DFU (UF2 boards, `ra4m1`, the Black Pill boards).
-Without `--board` it asks the reader for its chip. It writes the firmware,
+Without `--board` it asks the reader for its chip; with `--board` and a port
+the firmware goes through it asks for its `board` (no answer within about
+10 s: it flashes all the same). A reader that reports a `board` gets only that
+board's firmware, in `firmware check` too: another `--board` is
+`invalid_argument`, a board this program does not know or that does not fit
+the reported `mcu` `not_supported`. It writes the firmware,
 opens the port again and compares the reported version (`version_mismatch`
 if it differs). If the reader cannot be reached again, the firmware is
 written all the same: `verified` is `false` and `reader_firmware` `null`.
@@ -163,8 +168,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":15,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":15,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":16,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":16,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.

@@ -381,6 +381,7 @@ QJsonObject readerJson(const ReaderInfo &info)
             {u"firmware"_s, info.firmware()},
             {u"protocol"_s, info.protocol()},
             {u"mcu"_s, textJson(info.mcu())},
+            {u"board"_s, textJson(info.board())},
             {u"supported"_s, info.isSupported()},
             {u"max_line"_s, info.maxLine()},
             {u"max_data"_s, info.maxData()},

@@ -36,6 +36,7 @@ public:
     int firmware() const { return m_firmware; }
     QString device() const { return m_device; }
     QString mcu() const { return m_mcu; }
+    QString board() const { return m_board; } // image id; empty: choose by mcu
     QStringList commands() const { return m_commands; }
     QList<Frontend> readers() const { return m_readers; }
     QStringList chips() const { return m_chips; } // accepted by the reader setting
@@ -56,6 +57,7 @@ private:
     int m_firmware = 0;
     QString m_device;
     QString m_mcu;
+    QString m_board;
     QStringList m_commands;
     QList<Frontend> m_readers;
     QStringList m_chips;

@@ -22,6 +22,8 @@ private slots:
     void invalidLists();
     void limitValue_data();
     void limitValue();
+    void boardValue_data();
+    void boardValue();
     void readerEntries_data();
     void readerEntries();
     void hasRfChecksIndex();
@@ -46,6 +48,7 @@ void TestReaderInfo::defaultIsInvalid()
     QCOMPARE(info.maxLine(), ReaderInfo::DefaultLimit);
     QCOMPARE(info.maxData(), ReaderInfo::DefaultLimit);
     QVERIFY(!info.supports(proto::str(SP_CMD_PING)));
+    QVERIFY(info.board().isEmpty());
 }
 
 void TestReaderInfo::allFields()
@@ -62,6 +65,8 @@ void TestReaderInfo::allFields()
     QCOMPARE(info.firmware(), 32);
     QCOMPARE(info.device(), u"OmniSpool-ESP8266"_s);
     QCOMPARE(info.mcu(), u"ESP8266"_s);
+    // General firmware: no board
+    QVERIFY(info.board().isEmpty());
     QCOMPARE(info.commands(), QStringList({u"ping"_s, u"subscribe"_s, u"scan"_s}));
     QVERIFY(info.supports(proto::str(SP_CMD_SUBSCRIBE)));
     QVERIFY(!info.supports(proto::str(SP_CMD_NTAG_READ)));
@@ -164,6 +169,30 @@ void TestReaderInfo::limitValue()
     const ReaderInfo data = ReaderInfo::fromMessage(json("{\"maxdata\":" + value + '}'));
     QCOMPARE(data.maxData(), limit);
     QCOMPARE(data.maxLine(), ReaderInfo::DefaultLimit);
+}
+
+// Protocol 19: image id of one-board builds
+void TestReaderInfo::boardValue_data()
+{
+    QTest::addColumn<QByteArray>("value");
+    QTest::addColumn<QString>("board");
+    QTest::newRow("board image") << "\"esp32s3_lcdwiki_es3c40p\""_ba << u"esp32s3_lcdwiki_es3c40p"_s;
+    QTest::newRow("unknown, kept as sent") << "\"Some-Board\""_ba << u"Some-Board"_s;
+    QTest::newRow("empty") << "\"\""_ba << QString();
+    QTest::newRow("null") << "null"_ba << QString();
+    QTest::newRow("number") << "5"_ba << QString();
+    QTest::newRow("list") << "[\"x\"]"_ba << QString();
+    QTest::newRow("object") << "{}"_ba << QString();
+}
+
+void TestReaderInfo::boardValue()
+{
+    QFETCH(QByteArray, value);
+    QFETCH(QString, board);
+    const ReaderInfo info = ReaderInfo::fromMessage(json("{\"mcu\":\"ESP32-S3\",\"board\":" + value + '}'));
+    QCOMPARE(info.board(), board);
+    QCOMPARE(info.mcu(), u"ESP32-S3"_s);
+    QVERIFY(ReaderInfo::fromMessage(json(R"({"mcu":"ESP32-S3"})")).board().isEmpty());
 }
 
 // The index is the slot

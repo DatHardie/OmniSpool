@@ -275,6 +275,9 @@ static const int8_t g_hold[] = OMNI_HOLD;
 #if defined(OMNI_LOW)
 static const int8_t g_low[] = OMNI_LOW;
 #endif
+#if defined(OMNI_BOARD)
+static const char BOARD_ID[] PROGMEM = OMNI_BOARD; // sent as "board"
+#endif
 
 static OsrSpiBus g_spiBus(SS_PIN, RST_PIN);
 #if WITH_CFG
@@ -299,7 +302,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 37;
+static const int FW_VERSION = 38;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -1055,6 +1058,9 @@ static void addIdentity() {
   jInt(SP_KEY_FW, FW_VERSION);
   jInt(SP_KEY_PROTO, SP_PROTOCOL_VERSION);
   jStr(SP_KEY_MCU, mcu);
+#if defined(OMNI_BOARD)
+  jStrP(SP_KEY_BOARD, BOARD_ID); // app flashes only this image
+#endif
   jArr(SP_KEY_CMDS);
   for (const char *const &c : SUPPORTED_CMDS) {
     jItem((PGM_P)pgm_read_ptr(&c));

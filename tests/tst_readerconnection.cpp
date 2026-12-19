@@ -123,7 +123,7 @@ void TestReaderConnection::feedReader(int maxData)
 void TestReaderConnection::feedNfcVReader(bool rf)
 {
     m_conn->attachDevice(m_device);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":18,)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":19,)"
                    R"("cmds":["ping","select","mfcread","i15inv","i15xfer"],"readers":[{"chip":"PN5180",)"
                    R"("rf":["14a")" + QByteArray(rf ? R"(,"15693")" : "")
                    + R"(]}],"maxline":300,"maxdata":300})" "\n");
@@ -209,7 +209,7 @@ void TestReaderConnection::restartEndsAction_data()
 void TestReaderConnection::restartEndsAction()
 {
     QFETCH(QString, command);
-    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":18,"mcu":"ESP8266",)"
+    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":19,"mcu":"ESP8266",)"
                              R"("cmds":["ping","subscribe","scan","ntagwrite"],"events":["progress"],)"
                              R"("readers":[{"chip":"MFRC522"}],"maxline":300,"maxdata":300})" "\n";
     m_conn->attachDevice(m_device);
@@ -241,7 +241,7 @@ void TestReaderConnection::restartEndsAction()
 // Own checks end quietly and run again
 void TestReaderConnection::restartDuringReaderCheck()
 {
-    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":18,)"
+    const QByteArray ready = R"({"status":"ready","device":"X","fw":35,"proto":19,)"
                              R"("cmds":["ping","subscribe"],"events":["progress"]})" "\n";
     m_conn->attachDevice(m_device);
     m_device->feed(ready);

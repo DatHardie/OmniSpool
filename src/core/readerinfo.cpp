@@ -54,6 +54,7 @@ ReaderInfo ReaderInfo::fromMessage(const QJsonObject &message)
     info.m_firmware = message.value(proto::str(SP_KEY_FW)).toInt(0);
     info.m_device = message.value(proto::str(SP_KEY_DEVICE)).toString();
     info.m_mcu = message.value(proto::str(SP_KEY_MCU)).toString();
+    info.m_board = message.value(proto::str(SP_KEY_BOARD)).toString();
 
     stringList(message.value(proto::str(SP_KEY_CMDS)), &info.m_commands);
     info.m_readers = parseReaders(message.value(proto::str(SP_KEY_READERS)));

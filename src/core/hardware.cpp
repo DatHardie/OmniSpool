@@ -614,14 +614,21 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
 }
 
 // "ESP32-S3" -> "esp32s3"; empty if unknown or ambiguous
-QString mcuForDevice(const QString &reported, quint16 usbProductId, quint16 usbVendorId)
+QString mcuForDevice(const QString &reported, quint16 usbProductId, quint16 usbVendorId,
+                     const QString &board)
 {
-    const QStringList ids = mcuCandidates(reported, usbProductId, usbVendorId);
+    const QStringList ids = mcuCandidates(reported, usbProductId, usbVendorId, board);
     return ids.size() == 1 ? ids.first() : QString();
 }
 
-QStringList mcuCandidates(const QString &reported, quint16 usbProductId, quint16 usbVendorId)
+QStringList mcuCandidates(const QString &reported, quint16 usbProductId, quint16 usbVendorId,
+                          const QString &board)
 {
+    // Board image: that board or none
+    if (!board.isEmpty()) {
+        const QString image = boardImage(reported, board);
+        return image.isEmpty() ? QStringList() : QStringList{image};
+    }
     // Maker boards: chip, then USB ID; one board per chip: chip alone
     QStringList boards, byUsb;
     for (const MakerBoard &m : makerBoards()) {
@@ -648,6 +655,22 @@ QStringList mcuCandidates(const QString &reported, quint16 usbProductId, quint16
             return {id};
     }
     return boards;
+}
+
+QString boardImage(const QString &reported, const QString &board)
+{
+    const Mcu *mcu = nullptr;
+    for (const Mcu &each : mcus()) {
+        if (each.id == board)
+            mcu = &each;
+    }
+    if (!mcu || !mcu->supported)
+        return {};
+    // Maker boards: chip must fit; tools check others
+    const MakerBoard *m = findMaker(board);
+    if (m && !reported.isEmpty() && reported.compare(m->chip, Qt::CaseInsensitive) != 0)
+        return {};
+    return board;
 }
 
 BoardInfo boardInfo(const QString &mcuId)

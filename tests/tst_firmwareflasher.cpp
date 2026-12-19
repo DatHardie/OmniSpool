@@ -3,6 +3,7 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/hardware.h"
+#include "loopbackdevice.h"
 
 #include <QDir>
 #include <QFile>
@@ -119,6 +120,8 @@ private slots:
     void resetReminderAfterFlash();
     void checkEndsWithConnection();
     void flasherBusyMessage();
+    void mcuForReportedBoard();
+    void boardGuard();
 
 private:
     static QByteArray uf2Block(quint32 family, quint32 flags = 0x2000u,
@@ -1051,7 +1054,13 @@ void TestFirmwareFlasher::repositoryImages()
     QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
     QVERIFY(ino.open(QIODevice::ReadOnly));
     static const QRegularExpression version(u"FW_VERSION = (\\d+)"_s);
-    const int fw = version.match(QString::fromUtf8(ino.readAll())).captured(1).toInt();
+    const QString source = QString::fromUtf8(ino.readAll());
+    // The build scripts read exactly one such line
+    int lines = 0;
+    for (QRegularExpressionMatchIterator it = version.globalMatch(source); it.hasNext(); it.next())
+        ++lines;
+    QCOMPARE(lines, 1);
+    const int fw = version.match(source).captured(1).toInt();
     QVERIFY(fw > 0);
     QFile cmake(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
     QVERIFY(cmake.open(QIODevice::ReadOnly));
@@ -2482,6 +2491,112 @@ void TestFirmwareFlasher::flasherBusyMessage()
     QCOMPARE(update.result().code, u"busy"_s);
     QCOMPARE(update.result().message, u"The firmware is already being written."_s);
     update.flasher()->cancel();
+}
+
+// Protocol 19: "board" names the only fitting image
+void TestFirmwareFlasher::mcuForReportedBoard()
+{
+    for (const QString &board : {u"esp32s3_unknown_board"_s, u"ESP32S3"_s, u"../x"_s, u" "_s}) {
+        QVERIFY2(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, board).isEmpty(), qPrintable(board));
+        QCOMPARE(hw::mcuForDevice(u"ESP32-S3"_s, 0x1001, 0x303a, board), QString());
+        QCOMPARE(hw::boardImage(u"ESP32-S3"_s, board), QString());
+    }
+    // An image without maker board: chip not checked
+    QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, u"esp32s3"_s), QStringList{u"esp32s3"_s});
+    QCOMPARE(hw::boardImage(u"ESP8266"_s, u"esp8266_d1mini"_s), u"esp8266_d1mini"_s);
+    // A known board: only that one
+    const QString sb = u"rp2040_mellow_sb2040_v3"_s;
+    QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0, 0, sb), QStringList{sb});
+    QCOMPARE(hw::mcuCandidates(u"rp2040"_s, 0xf00a, 0x2e8a, sb), QStringList{sb});
+    QCOMPARE(hw::mcuCandidates(QString(), 0, 0, sb), QStringList{sb});
+    QCOMPARE(hw::mcuForDevice(u"STM32G0B1"_s, 0, 0, u"stm32g0b1_btt_sb2209"_s), u"stm32g0b1_btt_sb2209"_s);
+    // Board and chip disagree: none
+    QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, sb).isEmpty());
+    QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, u"samd21_xiao"_s).isEmpty());
+    QCOMPARE(hw::boardImage(u"STM32G431"_s, u"stm32g0b1_btt_sb2209"_s), QString());
+    // Without a board: as before
+    QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, {}), QStringList{u"esp32s3"_s});
+    QCOMPARE(hw::mcuForDevice(u"ESP32-S3"_s, 0x1001, 0x303a), u"esp32s3"_s);
+    QVERIFY(FirmwareFlasher::bundledFirmware(u"../x"_s).path.isEmpty());
+}
+
+// Board image reader: only its own
+void TestFirmwareFlasher::boardGuard()
+{
+    writeFirmware(R"({"mcu":"esp32s3","fw":38,"proto":19})", true, u"esp32s3"_s);
+    ReaderConnection connection;
+    auto *device = new LoopbackDevice(&connection);
+    connection.attachDevice(device);
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,)"
+                 R"("mcu":"ESP32-S3","board":"esp32s3_unknown_board"})" "\n");
+    QTRY_COMPARE(connection.readerInfo().board(), u"esp32s3_unknown_board"_s);
+    FirmwareUpdate update(&connection, nullptr);
+    QVERIFY(!update.start({u"esp32s3"_s, u"ESP32-S3"_s, u"OMNISPOOL_TEST_NO_PORT"_s,
+                           FirmwareFlasher::bundledFirmware(u"esp32s3"_s), true}));
+    QCOMPARE(update.result().code, u"unknown_board"_s);
+    QCOMPARE(update.result().message,
+             FirmwareUpdate::unknownBoard(u"esp32s3_unknown_board"_s) + u" Nothing written."_s);
+    QVERIFY(!QFile::exists(m_dir.filePath(u"args.txt"_s)));
+    // Another known board's firmware: wrong board
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":38,"proto":19,)"
+                 R"("mcu":"ESP8266","board":"esp8266_d1mini"})" "\n");
+    QTRY_COMPARE(connection.readerInfo().board(), u"esp8266_d1mini"_s);
+    QVERIFY(!update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    QCOMPARE(update.result().code, u"wrong_board"_s);
+    QVERIFY(update.result().message.contains(u"ESP8266 (NodeMCU / D1 mini)"_s));
+    QVERIFY(update.result().message.contains(u"ESP32-S3"_s));
+    // UF2 without port: refused too
+    QVERIFY(!update.canStart(u"rp2040"_s, QString()));
+    QCOMPARE(update.result().message, FirmwareUpdate::wrongBoard(u"esp8266_d1mini"_s, u"rp2040"_s)
+                                          + u" Nothing written."_s);
+    // Its own board: allowed
+    QVERIFY(update.canStart(u"esp8266_d1mini"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    // DFU board: no port, guarded all the same
+    device->feed(R"({"status":"ready","device":"OmniSpool-STM32G0B1","fw":38,"proto":19,)"
+                 R"("mcu":"STM32G0B1","board":"stm32g0b1_btt_sb2209"})" "\n");
+    QTRY_COMPARE(connection.readerInfo().board(), u"stm32g0b1_btt_sb2209"_s);
+    QVERIFY(!update.canStart(u"stm32g0b1_btt_ebb36_v1"_s, QString()));
+    QCOMPARE(update.result().message,
+             FirmwareUpdate::wrongBoard(u"stm32g0b1_btt_sb2209"_s, u"stm32g0b1_btt_ebb36_v1"_s)
+                 + u" Nothing written."_s);
+    // Own board passes; dfu-util may be missing
+    QVERIFY(update.canStart(u"stm32g0b1_btt_sb2209"_s, QString())
+            || update.result().code == u"no_flash_tool"_s);
+    // Board and chip disagree: unknown
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":38,"proto":19,)"
+                 R"("mcu":"ESP32-S3","board":"stm32g0b1_btt_sb2209"})" "\n");
+    QTRY_COMPARE(connection.readerInfo().mcu(), u"ESP32-S3"_s);
+    QVERIFY(!update.canStart(u"stm32g0b1_btt_sb2209"_s, QString()));
+    QCOMPARE(update.result().code, u"unknown_board"_s);
+    QVERIFY(update.result().message.startsWith(FirmwareUpdate::unknownBoard(u"stm32g0b1_btt_sb2209"_s)));
+    QVERIFY(!QFile::exists(m_dir.filePath(u"args.txt"_s)));
+    // General firmware: no guard
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":38,"proto":19,"mcu":"ESP32-S3"})" "\n");
+    QTRY_VERIFY(connection.readerInfo().board().isEmpty());
+    QVERIFY(update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    // Not identified yet: wait for its board
+    connection.scheduleGreeting(60000);
+    QVERIFY(!update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    QCOMPARE(update.result().code, u"busy"_s);
+    // Identified during the question: refused before writing
+    struct LaterAsker : Asker
+    {
+        std::function<void(bool)> answer;
+        void ask(const Question &, std::function<void(bool)> a) override { answer = std::move(a); }
+    } asker;
+    FirmwareUpdate later(&connection, &asker);
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":38,"proto":19,"mcu":"ESP32-S3"})" "\n");
+    QTRY_VERIFY(!connection.isGreetingDue());
+    QVERIFY(later.start({u"esp32s3"_s, u"ESP32-S3"_s, u"OMNISPOOL_TEST_NO_PORT"_s,
+                         FirmwareFlasher::bundledFirmware(u"esp32s3"_s), false}));
+    QVERIFY(asker.answer);
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":38,"proto":19,)"
+                 R"("mcu":"ESP8266","board":"esp8266_d1mini"})" "\n");
+    QTRY_COMPARE(connection.readerInfo().board(), u"esp8266_d1mini"_s);
+    asker.answer(true);
+    QCOMPARE(later.result().code, u"wrong_board"_s);
+    QVERIFY(!later.isRunning());
+    QVERIFY(!QFile::exists(m_dir.filePath(u"args.txt"_s)));
 }
 
 QTEST_MAIN(TestFirmwareFlasher)

@@ -65,7 +65,7 @@ To check on real modules:
      `src/core/hardware.cpp` (`tst_firmwareflasher` compares them).
    - RP2040/RP2350 (Pico): arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - Arduino with 8-bit AVR: the flash of the Leonardo is full (20 bytes left with firmware 37);
+   - Arduino with 8-bit AVR: the flash of the Leonardo is full (20 bytes left with firmware 38);
      build it after every change of the sketch.
    - Maker boards: one image per board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB

@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 18** (firmware 37). Parts marked
+This document describes **protocol 19** (firmware 38). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -97,7 +97,7 @@ Readers send upper case.
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":37,"proto":18,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":38,"proto":19,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -115,6 +115,7 @@ Readers send upper case.
 | `fw` | Firmware version of this platform |
 | `proto` | Feature level of the protocol |
 | `mcu` | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
+| `board` | Only builds that define a board ID send it (none of the shipped images so far): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
 | `cmds` | All commands the firmware implements, including `ping`. A single front end may still refuse one with `not_supported` |
 | `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
 | `chips` | Chips the setting [`reader`](#device-settings) accepts on this board; missing without `cfgset` |
@@ -662,6 +663,7 @@ release.
 | 16 | first level for a release (firmware 32) |
 | 17 | `i15inv`, `i15xfer`, error `tag_error` (firmware 33) |
 | 18 | `select`: `sig`; `ntagwrite`, `mfcwrite`: `end`; NTAG configuration applies at once, `ntagprotect` checks the protection (firmware 36) |
+| 19 | `ready`, `ping`: `board` (firmware 38) |
 
 ### Compatibility rule
 
@@ -671,7 +673,7 @@ a newer app with an older firmware (it may then offer fewer functions).
 
 - Allowed: new commands, new optional keys in requests and responses, new
   error codes, new event names, new values in open lists (`type`, `chip`,
-  `mcu`, `rf`).
+  `mcu`, `rf`, `board`).
 - Not allowed: removing or renaming commands, keys, status values, error
   codes or event names, changing their meaning, type or unit, making an
   optional key required, or giving an existing command a different
