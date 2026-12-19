@@ -1,0 +1,75 @@
+#ifndef OSC_TEXT_H
+#define OSC_TEXT_H
+
+#include <functional>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace osc {
+
+// User-visible text, translated only when shown
+class Text
+{
+    // Character types are no numbers
+    template <typename T>
+    static constexpr bool isNumber()
+    {
+        return std::is_integral_v<T> && !std::is_same_v<T, bool> && !std::is_same_v<T, char>
+               && !std::is_same_v<T, wchar_t> && !std::is_same_v<T, char16_t>
+               && !std::is_same_v<T, char32_t>
+#if defined(__cpp_char8_t)
+               && !std::is_same_v<T, char8_t>
+#endif
+            ;
+    }
+
+public:
+    Text() = default;
+    // context and source must be string literals
+    Text(const char *context, const char *source) : m_context(context), m_source(source) {}
+
+    // Appends the next %1..%99 argument
+    Text &arg(std::string value) &;
+    Text &arg(const char *value) & { return arg(std::string(value)); }
+    template <typename T, std::enable_if_t<isNumber<T>(), int> = 0>
+    Text &arg(T value) &
+    {
+        return arg(std::to_string(value));
+    }
+    // Temporaries return a value, not a dangling reference
+    Text arg(std::string value) && { return std::move(arg(std::move(value))); }
+    Text arg(const char *value) && { return std::move(arg(value)); }
+    template <typename T, std::enable_if_t<isNumber<T>(), int> = 0>
+    Text arg(T value) &&
+    {
+        return std::move(arg(value));
+    }
+
+    const char *context() const { return m_context; }
+    const char *source() const { return m_source; }
+    const std::vector<std::string> &args() const { return m_args; }
+    bool isEmpty() const { return !m_source || !*m_source; }
+
+    // context, source -> translated UTF-8 template
+    using Translator = std::function<std::string(const char *, const char *)>;
+    std::string render(const Translator &translate) const;
+    // Untranslated, for logs and tests
+    std::string render() const;
+
+private:
+    const char *m_context = "";
+    const char *m_source = "";
+    std::vector<std::string> m_args;
+};
+
+// One pass, %1..%99 by number; unmatched markers stay
+std::string substitute(const std::string &pattern, const std::vector<std::string> &args);
+
+} // namespace osc
+
+// lupdate reads this as QT_TRANSLATE_NOOP(context, source)
+#define OSC_TR(context, source) ::osc::Text(context, source)
+
+#endif // OSC_TEXT_H

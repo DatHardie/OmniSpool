@@ -11,11 +11,14 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `src/ui/`, `src/mainwindow.*` | The app: sidebar, one class per tab and dialog |
 | `src/cli/` | `omnispool-cli`, [interface](CLI.md) |
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
-| `firmware/libraries/` | Protocol constants and reader chip drivers |
+| `firmware/libraries/` | Protocol constants, reader chip drivers and `OmniSpoolCore`, plain C++17 code without Qt |
 | `firmware/images/` | Built firmware per board |
 | `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them |
 | `tests/` | Test programs, models of reader chips and tags |
 | `translations/` | German translation |
+
+`OmniSpoolCore` builds without Qt, so firmware can use it as well. The app converts its Qt types
+with `src/core/corebridge.h`; `tst_corelib` tests the library.
 
 Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,

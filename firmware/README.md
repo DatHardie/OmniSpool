@@ -11,6 +11,8 @@ firmware/
 │   └── src/OmniSpoolProtocol.h
 ├── libraries/OmniSpoolReaders/          Reader chip drivers, SPI and I2C buses
 │   └── src/
+├── libraries/OmniSpoolCore/             Qt-free core (plain C++17), used by the app
+│   └── src/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
                                          SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4,

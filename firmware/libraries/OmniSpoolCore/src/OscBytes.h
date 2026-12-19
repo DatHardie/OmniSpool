@@ -1,0 +1,19 @@
+#ifndef OSC_BYTES_H
+#define OSC_BYTES_H
+
+#include <string>
+#include <string_view>
+
+namespace osc {
+
+// Raw bytes; may contain zero bytes
+using Bytes = std::string;
+
+// Upper-case hex, two digits per byte
+std::string toHex(std::string_view bytes);
+// Strict hex; on false *out is unchanged
+bool fromHex(std::string_view hex, Bytes *out);
+
+} // namespace osc
+
+#endif // OSC_BYTES_H

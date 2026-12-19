@@ -24,6 +24,7 @@ function(omnispool_add_test name)
     endif()
 endfunction()
 
+omnispool_add_test(tst_corelib)
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
 omnispool_add_test(tst_bambudumpstore)

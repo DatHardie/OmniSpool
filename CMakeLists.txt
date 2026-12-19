@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
+# MSVC: no /GR by default, so /GR- can win
+if(POLICY CMP0117)
+    cmake_policy(SET CMP0117 NEW)
+endif()
 
 project(OmniSpool VERSION 0.0.1 LANGUAGES CXX)
 
@@ -34,12 +38,27 @@ if(OMNISPOOL_FETCH_LIBRARIES)
     include(cmake/libraries.cmake)
 endif()
 
+# Qt-free core (firmware/libraries/OmniSpoolCore)
+file(GLOB_RECURSE OMNISPOOL_CORELIB_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/firmware/libraries/OmniSpoolCore/src/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/firmware/libraries/OmniSpoolCore/src/*.h
+)
+add_library(omnispool_corelib STATIC ${OMNISPOOL_CORELIB_SOURCES})
+target_include_directories(omnispool_corelib PUBLIC firmware/libraries/OmniSpoolCore/src)
+# No RTTI, as Arduino builds it
+if(MSVC)
+    target_compile_options(omnispool_corelib PRIVATE /GR-)
+else()
+    target_compile_options(omnispool_corelib PRIVATE -fno-rtti)
+endif()
+
 # Kern ohne Widgets: GUI, CLI und Tests nutzen ihn
 qt_add_library(omnispool_core STATIC
     src/core/bambudumpstore.cpp src/core/bambudumpstore.h
     src/core/bambuclone.cpp src/core/bambuclone.h
     src/core/bamburead.cpp src/core/bamburead.h
     src/core/commandsequence.cpp src/core/commandsequence.h
+    src/core/corebridge.h
     src/core/exportcrypto.cpp src/core/exportcrypto.h
     src/core/filamentcheck.cpp src/core/filamentcheck.h
     src/core/filamentcolors.cpp src/core/filamentcolors.h
@@ -113,6 +132,7 @@ target_include_directories(omnispool_core PUBLIC
 target_compile_definitions(omnispool_core PUBLIC QT_NO_CAST_FROM_ASCII)
 # Gui nur fuer QColor (filamentcolors)
 target_link_libraries(omnispool_core PUBLIC
+    omnispool_corelib
     Qt6::Core
     Qt6::Gui
     Qt6::Network
@@ -160,9 +180,10 @@ target_compile_definitions(omnispool-cli PRIVATE OMNISPOOL_VERSION="${PROJECT_VE
 
 # Uebersetzungen: translations/OmniSpool_de.ts (+ _en.ts fuer Pluralformen)
 qt_add_translations(TARGETS OmniSpool omnispool-cli
-    SOURCE_TARGETS OmniSpool omnispool_lib omnispool_core omnispool_cli omnispool-cli
+    SOURCE_TARGETS OmniSpool omnispool_lib omnispool_core omnispool_cli omnispool-cli omnispool_corelib
     TS_FILE_DIR translations
-    LUPDATE_OPTIONS -no-obsolete
+    # OmniSpoolCore marks its texts with OSC_TR
+    LUPDATE_OPTIONS -no-obsolete -tr-function-alias QT_TRANSLATE_NOOP+=OSC_TR
 )
 
 # Datenbanken neben das Programm kopieren
