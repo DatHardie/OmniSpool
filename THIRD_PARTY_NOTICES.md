@@ -374,3 +374,13 @@ as listed in [Proxmark3](https://github.com/RfidResearchGroup/proxmark3)
 tests in `tests/tst_tagidentity.cpp` use two signatures of genuine tags from
 Proxmark3 `tools/recover_pk.py` (same commit). Only these numbers are used,
 no code.
+
+## NXP ICODE SLIX2
+
+The app checks the originality signature of ICODE SLIX2 tags (NXP data sheet
+SL2S2602 Rev. 4.2, 9.2.2: ECDSA on secp128r1) with the same code as for
+NTAG. NXP does not publish the public key; the app uses the key Proxmark3
+lists for "NXP ICODE DNA, ICODE 3, ICODE SLIX2"
+(`client/src/crypto/originality.c`, commit 4f771a39; GPL-3.0-or-later). The
+tests use three signatures from Proxmark3 `tools/recover_pk.py` (same
+commit). Only these numbers are used, no code.

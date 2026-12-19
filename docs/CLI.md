@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 14. What is tested on hardware:
+This document describes interface level 15. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -125,7 +125,8 @@ like the app; only `reader send` does not. `tag analyse` and `tag reset`
 try the saved password linked to the UID. `openspool write` reports
 mismatches of filament type and material or of colour and colour code, and
 an NTAG that is no NXP original, as warnings (stderr and `warnings`); they
-do not stop it.
+do not stop it. `openprinttag write` does the same for an ICODE SLIX2 that is
+no NXP original.
 
 `openprinttag write` changes only the fields given and keeps all others,
 also those OmniSpool does not know; with `--clear` it starts from empty main
@@ -162,8 +163,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":12,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":12,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":15,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":15,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -186,7 +187,7 @@ The object `tag` is the same in every result:
 - `rf`: air interface as in [PROTOCOL.md](../firmware/PROTOCOL.md#identification-and-capabilities).
   What belongs to it is in its own object: `iso14443a` for `14a`,
   `iso15693` for `15693`: `dsfid`, `afi`, `ic_reference`, `manufacturer`,
-  `block_count`, `block_size`.
+  `block_count`, `block_size`, `sig`.
 - `family`: `classic` (MIFARE Classic), `type2` (NTAG, MIFARE Ultralight),
   `type5` (NFC-V) or `null`. It names the command group and the details in
   `tag analyse`.
@@ -195,11 +196,13 @@ The object `tag` is the same in every result:
   `UNKNOWN`.
 - `magic`: features from [select](../firmware/PROTOCOL.md#select); with
   `magic_checked` `false` the reader did not look for them.
-- `nxp_original`: NTAG only. `true`: valid NXP signature; `false`: no or an
-  invalid signature, the tag may behave differently from an NXP NTAG;
-  `null`: not an NTAG, or the reader does not read the signature (firmware
-  before 36, 8-bit AVR boards). `sig` in `iso14443a` is the signature as
-  read, `""` if the tag did not answer.
+- `nxp_original`: NTAG and ICODE SLIX2 only. `true`: valid NXP signature;
+  `false`: no or an invalid signature, the tag may behave differently from
+  an NXP chip; `null`: another tag, or the signature was not read (NTAG:
+  firmware before 36, 8-bit AVR boards; ICODE SLIX2: `tag info`, which does
+  not read the memory, or a reader error). `sig` in `iso14443a` or
+  `iso15693` is the signature as read, `""` if the tag gave none (no answer
+  or refused), `null` if not read.
 
 `mode` in `tag info`: `spoolman_link`, `openspool_write`,
 `openprinttag_write`, `bambu_read`, `bambu_clone`.

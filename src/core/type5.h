@@ -37,6 +37,7 @@ enum NxpCode : quint8 {
     SetPassword = 0xB3,
     WritePassword = 0xB4,
     ProtectPage = 0xB6,
+    ReadSignature = 0xBD,
 };
 // Password identifiers, Table 13
 enum PasswordId : quint8 { ReadPassword = 0x01, WritePasswordId = 0x02, PrivacyPassword = 0x04,

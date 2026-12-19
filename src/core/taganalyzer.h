@@ -36,7 +36,7 @@ signals:
 
 private:
     enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
-                       ProbeType, Type5Info, Type5Size, Type5Read, Type5Nxp };
+                       ProbeType, Type5Info, Type5Size, Type5Read, Type5Nxp, Type5Sig };
 
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
@@ -58,8 +58,9 @@ private:
     void startType5();
     void readType5();
     void onType5(const QByteArray &data);
-    // SLIX2: page protection, then finish
+    // SLIX2: page protection, signature, then finish
     void readNxpInfo();
+    void readSignature();
     void finish();
     void fail(const QString &error);
 
@@ -86,6 +87,7 @@ private:
     bool m_option = true;   // lock status with the data
     bool m_optionWorks = false;
     bool m_plainWorks = false;
+    int m_sigTries = 0; // READ SIGNATURE requests sent
     tagkeys::Source m_preferA = tagkeys::Source::Transport;
     tagkeys::Source m_preferB = tagkeys::Source::Transport;
     int m_step = 0;

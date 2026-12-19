@@ -1505,11 +1505,15 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
         return o;
     }
     static const QStringList names{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
+    QStringList warnings = r.warnings;
+    const QString origin = tagid::originWarning(r.identity);
+    if (!origin.isEmpty())
+        warnings << origin;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
                 {u"initialized"_s, r.initialized},
                 {u"blocks_written"_s, r.blocksWritten},
                 {u"protection"_s, names.at(int(r.protection))},
-                {u"warnings"_s, QJsonArray::fromStringList(r.warnings)}};
+                {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
     return o;
 }
 

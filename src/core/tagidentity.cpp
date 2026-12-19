@@ -6,6 +6,8 @@
 #include <QJsonArray>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 namespace tagid {
@@ -77,6 +79,14 @@ QString Identity::ntagModel() const
 
 ntagsig::Origin Identity::origin() const
 {
+    if (isNfcV()) {
+        if (!type5::isSlix2(uid))
+            return ntagsig::Origin::Unknown;
+        // Signed UID: least significant byte first
+        QByteArray message = QByteArray::fromHex(uid.toLatin1());
+        std::reverse(message.begin(), message.end());
+        return ntagsig::origin(message, sig, sigRead, ntagsig::Key::Icode);
+    }
     if (ntagModel().isEmpty())
         return ntagsig::Origin::Unknown;
     return ntagsig::origin(QByteArray::fromHex(uid.toLatin1()), sig, sigRead);
@@ -84,8 +94,13 @@ ntagsig::Origin Identity::origin() const
 
 QString Identity::chipName() const
 {
-    if (isNfcV())
-        return type5::chipName(uid, system.icRef);
+    if (isNfcV()) {
+        const QString name = type5::chipName(uid, system.icRef);
+        //: %1 = NTAG model or ICODE SLIX2
+        return origin() == ntagsig::Origin::Other
+                   ? QCoreApplication::translate("tagid", "%1 clone (NXP signature invalid)").arg(name)
+                   : name;
+    }
     const QString model = ntagModel();
     if (!model.isEmpty()) {
         const quint8 vendor = quint8(getver.at(1));
@@ -93,7 +108,7 @@ QString Identity::chipName() const
             //: %1 = NTAG model, %2 = vendor byte of GET_VERSION
             return QCoreApplication::translate("tagid", "%1 compatible (vendor %2)").arg(model, hex(getver.mid(1, 1)));
         }
-        //: %1 = NTAG model
+        //: %1 = NTAG model or ICODE SLIX2
         return origin() == ntagsig::Origin::Other
                    ? QCoreApplication::translate("tagid", "%1 clone (NXP signature invalid)").arg(model)
                    : model;
@@ -172,6 +187,9 @@ QString originWarning(const Identity &identity)
 {
     if (identity.origin() != ntagsig::Origin::Other)
         return {};
+    if (identity.isNfcV())
+        return QCoreApplication::translate("tagid", "Not an NXP original: the tag has no valid NXP signature and may "
+                                                    "behave differently from the data sheet.");
     return QCoreApplication::translate("tagid", "Not an NXP original: the tag has no valid NXP signature and may behave "
                                                 "differently from the data sheet. Clones we tested apply a new password "
                                                 "only after a restart; the reader firmware restarts them and checks the "

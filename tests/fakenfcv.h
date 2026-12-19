@@ -115,7 +115,7 @@ public:
     bool gone = false;
     int requests = 0;
     int writes = 0; // write commands received
-    int others = 0; // lock, AFI, DSFID, custom commands except ABh
+    int others = 0; // lock, AFI, DSFID, custom commands except ABh, BDh
     int unreadable = 0;
     int slowMs = 0; // write time
     int lastMs = 0; // time before the last answer
@@ -130,6 +130,8 @@ public:
     uint8_t conditions = 0;
     bool pageLocked = false;
     bool protectIgnored = false; // acknowledges PROTECT PAGE only
+    Bytes signature;             // READ SIGNATURE; empty: not supported
+    int signatureLost = 0;       // READ SIGNATURE answers lost
     int lockRefused = -1;        // LOCK BLOCK of this block fails
     bool afiLocked = false;
     bool dsfidLocked = false;
@@ -267,7 +269,7 @@ private:
     // NXP commands, SL2S2602 9.5.3
     Reply custom(uint8_t code, uint8_t maker, const Bytes &p)
     {
-        if (code != 0xAB)
+        if (code != 0xAB && code != 0xBD)
             others++;
         if (kind != Kind::Slix2 || maker != 0x04)
             return error(0x01);
@@ -304,9 +306,23 @@ private:
             pointer = p[0];
             conditions = p[1];
             return Bytes{0x00};
+        case 0xBD: // READ SIGNATURE, 9.5.3.20
+            if (signature.empty())
+                return error(0x01);
+            if (signatureLost > 0) { // transmission error: silent (9.6.1)
+                signatureLost--;
+                return std::nullopt;
+            }
+            {
+                Bytes out{0x00};
+                out.insert(out.end(), signature.begin(), signature.end());
+                return out;
+            }
         case 0xAB: { // GET NXP SYSTEM INFORMATION, Table 71
             const uint8_t locks = uint8_t(afiLocked | easLocked << 1 | dsfidLocked << 2 | pageLocked << 3);
-            return Bytes{0x00, uint8_t(pointer), conditions, locks, 0x01, 0x30, 0x00, 0x00};
+            // Feature flag bit 9: ORIGINALITY SIG (Table 74)
+            const uint8_t sig = signature.empty() ? 0x00 : 0x01;
+            return Bytes{0x00, uint8_t(pointer), conditions, locks, 0x01, uint8_t(0x30 | sig), 0x00, 0x00};
         }
         case 0xA2:
         case 0xA3: // SET and RESET EAS
@@ -404,6 +420,15 @@ private:
 inline std::shared_ptr<TagV> slix2(const Bytes &printed = {0xE0, 0x04, 0x01, 0x08, 0x66, 0x2F, 0x6F, 0xBC})
 {
     return std::make_shared<TagV>(printed, TagV::Kind::Slix2, 80);
+}
+
+// Genuine SLIX2: Proxmark3 tools/recover_pk.py @4f771a39
+inline std::shared_ptr<TagV> slix2Genuine()
+{
+    auto tag = slix2({0xE0, 0x04, 0x01, 0x08, 0x6F, 0xC2, 0x62, 0x1F});
+    tag->signature = {0x9F, 0x47, 0xBF, 0x33, 0xD9, 0xED, 0x62, 0xA6, 0x2A, 0xFE, 0xF5, 0x68, 0x5B, 0xC4, 0x00, 0x6C,
+                      0xFB, 0x29, 0x0C, 0x34, 0x4E, 0xAD, 0x5C, 0x5B, 0x49, 0xBF, 0x97, 0x68, 0x04, 0xA9, 0xEE, 0x62};
+    return tag;
 }
 
 inline std::shared_ptr<TagV> st25dv(int blockCount = 128,

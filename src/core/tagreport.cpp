@@ -180,7 +180,7 @@ QJsonValue textJson(const QString &text)
     return text.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(text);
 }
 
-// null: not an NTAG or not checked
+// null: no NTAG or SLIX2, or not checked
 static QJsonValue originJson(ntagsig::Origin origin)
 {
     if (origin == ntagsig::Origin::Unknown)
@@ -209,7 +209,8 @@ QJsonObject identityJson(const tagid::Identity &identity)
                              {u"ic_reference"_s, hexJson(info.icRef)},
                              {u"manufacturer"_s, textJson(type5::manufacturer(identity.uid))},
                              {u"block_count"_s, count(info.blocks)},
-                             {u"block_size"_s, count(info.blockSize)}});
+                             {u"block_size"_s, count(info.blockSize)},
+                             {u"sig"_s, identity.sigRead ? QJsonValue(hex(identity.sig)) : QJsonValue(QJsonValue::Null)}});
     } else {
         o.insert(u"iso14443a"_s, QJsonObject{{u"atqa"_s, textJson(identity.atqa)},
                                              {u"sak"_s, textJson(identity.sak)},

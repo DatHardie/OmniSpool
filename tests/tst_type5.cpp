@@ -3,6 +3,7 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/taganalyzer.h"
+#include "core/tagreport.h"
 #include "core/tagreset.h"
 #include "core/type5.h"
 #include "core/type5write.h"
@@ -62,6 +63,9 @@ private:
     std::unique_ptr<FakeReaderV> m_reader;
     QStringList m_log;
     int m_i15 = 0; // i15 commands sent
+    int m_sigRequests = 0; // READ SIGNATURE requests
+    QString m_sigError;    // reader error for them instead
+    QString m_nxpError;    // same for GET NXP SYSTEM INFORMATION
 
     void connectReader(std::vector<std::shared_ptr<fake::TagV>> tags)
     {
@@ -71,6 +75,9 @@ private:
         m_conn->attachDevice(m_device);
         m_log.clear();
         m_i15 = 0;
+        m_sigRequests = 0;
+        m_sigError.clear();
+        m_nxpError.clear();
         connect(m_conn.get(), &ReaderConnection::logMessage, this, [this](const QString &t) { m_log << t; });
         QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
         ready.insert(u"status"_s, u"ready"_s);
@@ -94,8 +101,13 @@ private:
             const QJsonObject cmd = QJsonDocument::fromJson(line).object();
             const QString name = cmd.value(u"cmd"_s).toString();
             m_i15 += name.startsWith(u"i15"_s);
+            const QString data = name == u"i15xfer"_s ? cmd.value(u"data"_s).toString().toUpper() : QString();
+            const bool sig = data.startsWith(u"BD"_s);
+            m_sigRequests += sig;
+            const QString error = sig ? m_sigError : data.startsWith(u"AB"_s) ? m_nxpError : QString();
             QJsonObject reply = name == u"subscribe"_s ? QJsonObject{{u"status"_s, u"ok"_s}}
-                                                       : m_reader->handle(cmd);
+                                : !error.isEmpty() ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, error}}
+                                                   : m_reader->handle(cmd);
             reply.insert(u"id"_s, cmd.value(u"id"_s));
             m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
         }
@@ -290,8 +302,8 @@ private slots:
         QCOMPARE(r.identity.dsfid.toHex(), "a5"_ba);
         QCOMPARE(int(r.type5.blocks.size()), blocks);
         QCOMPARE(r.type5.blockSize, 4);
-        if (setup == 3) // READ MULTIPLE once, plus GET NXP SYSTEM INFORMATION
-            QCOMPARE(m_i15, 2 + 1 + 80 + 1);
+        if (setup == 3) // READ MULTIPLE once, plus NXP information and signature
+            QCOMPARE(m_i15, 2 + 1 + 80 + 1 + 1);
         for (int i = 0; i < blocks; i++) {
             QCOMPARE(r.type5.blocks.at(i).data, QByteArray(reinterpret_cast<const char *>(before[size_t(i)].data()), 4));
             QCOMPARE(r.type5.blocks.at(i).locked, lockKnown ? int(tag->locked.count(i)) : -1);
@@ -315,11 +327,11 @@ private slots:
         QTest::addColumn<int>("commands"); // ST sends the blocks before
         for (bool st : {false, true}) {
             const char *chip = st ? "ST" : "SLIX2";
-            // SLIX2: one more for GET NXP SYSTEM INFORMATION
-            QTest::addRow("%s, first", chip) << st << QList<int>{0} << (st ? 38 : 39);
-            QTest::addRow("%s, first page", chip) << st << QList<int>{0, 1, 2, 3} << (st ? 41 : 42);
-            QTest::addRow("%s, in the middle", chip) << st << QList<int>{40, 41, 42, 43} << 38;
-            QTest::addRow("%s, last", chip) << st << QList<int>{78, 79} << (st ? 8 : 22);
+            // SLIX2: GET NXP SYSTEM INFORMATION and READ SIGNATURE
+            QTest::addRow("%s, first", chip) << st << QList<int>{0} << (st ? 38 : 40);
+            QTest::addRow("%s, first page", chip) << st << QList<int>{0, 1, 2, 3} << (st ? 41 : 43);
+            QTest::addRow("%s, in the middle", chip) << st << QList<int>{40, 41, 42, 43} << (st ? 38 : 39);
+            QTest::addRow("%s, last", chip) << st << QList<int>{78, 79} << (st ? 8 : 23);
         }
     }
     void protectedBlocks()
@@ -339,6 +351,64 @@ private slots:
             QCOMPARE(r.type5.blocks.at(i).locked, closed.contains(i) ? -1 : 0);
         QCOMPARE(r.content, taganalysis::Content::Unknown); // not "empty"
         QTEST(m_i15, "commands");
+    }
+
+    // READ SIGNATURE: SL2S2602 9.5.3.20
+    void signature_data()
+    {
+        QTest::addColumn<int>("setup");
+        QTest::addColumn<ntagsig::Origin>("origin");
+        QTest::addColumn<int>("tries");
+        QTest::newRow("genuine") << 0 << ntagsig::Origin::Nxp << 1;
+        QTest::newRow("signature of another tag") << 1 << ntagsig::Origin::Other << 1;
+        QTest::newRow("refused") << 2 << ntagsig::Origin::Other << 1;
+        QTest::newRow("no answer") << 3 << ntagsig::Origin::Other << 3;
+        QTest::newRow("ST") << 4 << ntagsig::Origin::Unknown << 0;
+        QTest::newRow("genuine, answer lost once") << 5 << ntagsig::Origin::Nxp << 2;
+        QTest::newRow("genuine, answer lost twice") << 6 << ntagsig::Origin::Nxp << 3;
+        QTest::newRow("genuine, answer always lost") << 7 << ntagsig::Origin::Other << 3;
+        QTest::newRow("reader error") << 8 << ntagsig::Origin::Unknown << 1;
+        QTest::newRow("NXP information unanswered") << 9 << ntagsig::Origin::Nxp << 1;
+    }
+    void signature()
+    {
+        QFETCH(int, setup);
+        QFETCH(ntagsig::Origin, origin);
+        const bool genuine = setup == 0 || setup >= 5;
+        auto tag = setup == 4 ? fake::st25dv() : genuine ? fake::slix2Genuine() : fake::slix2();
+        if (setup == 1)
+            tag->signature = fake::slix2Genuine()->signature;
+        tag->silentErrors = setup == 3;
+        tag->signatureLost = setup >= 5 && setup <= 7 ? setup - 4 : 0;
+        connectReader({tag});
+        if (setup == 8)
+            m_sigError = u"internal"_s;
+        if (setup == 9)
+            m_nxpError = u"write_failed"_s;
+        taganalysis::Report r;
+        QVERIFY(analyse(&r));
+        QTEST(r.identity.origin(), "origin");
+        QTEST(m_sigRequests, "tries");
+        // Reader error: not checked, no claim
+        const bool read = setup != 4 && setup != 8;
+        QCOMPARE(r.identity.sigRead, read);
+        const QByteArray answered(reinterpret_cast<const char *>(tag->signature.data()),
+                                  qsizetype(tag->signature.size()));
+        const QByteArray expected = setup <= 1 || setup == 5 || setup == 6 || setup == 9 ? answered : QByteArray();
+        QCOMPARE(r.identity.sig, expected);
+        QCOMPARE(r.type5.nxp.valid, setup != 4 && setup != 9);
+        QCOMPARE(int(r.type5.blocks.size()), setup == 4 ? 128 : 80);
+        QCOMPARE(tag->writes + tag->others, 0);
+        // Missing signature: a warning, no reader error
+        for (const QString &line : std::as_const(m_log)) {
+            if (setup != 8)
+                QVERIFY2(!line.contains(u"error"_s, Qt::CaseInsensitive), qPrintable(line));
+        }
+        const QJsonObject tagJson = tagreport::identityJson(r.identity);
+        QCOMPARE(tagJson.value(u"nxp_original"_s),
+                 read ? QJsonValue(origin == ntagsig::Origin::Nxp) : QJsonValue(QJsonValue::Null));
+        QCOMPARE(tagJson.value(u"iso15693"_s).toObject().value(u"sig"_s),
+                 read ? QJsonValue(QString::fromLatin1(expected.toHex().toUpper())) : QJsonValue(QJsonValue::Null));
     }
 
     void content_data()

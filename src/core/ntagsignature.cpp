@@ -3,7 +3,7 @@
 #include <array>
 #include <cstdint>
 
-// Curve secp128r1 (SEC 2); key from NXP AN11350
+// Curve secp128r1 (SEC 2); NTAG21x key: AN11350
 namespace ntagsig {
 namespace {
 
@@ -127,6 +127,9 @@ struct Curve
     // NXP NTAG21x public key (AN11350)
     U qx = hexU("494E1A386D3D3CFE3DC10E5DE68A499B");
     U qy = hexU("1C202DB5B132393E89ED19FE5BE8BC61");
+    // NXP ICODE key: Proxmark3 originality.c, no NXP document
+    U ix = hexU("8878A2A2D3EEC336B4F261A082BD71F9");
+    U iy = hexU("BE11C4E2E896648B32EFA59CEA6E59F0");
 };
 
 struct Point // Jacobian; z == 0 is infinity
@@ -206,7 +209,7 @@ private:
 
 } // namespace
 
-bool verify(const QByteArray &uid, const QByteArray &signature)
+bool verify(const QByteArray &uid, const QByteArray &signature, Key key)
 {
     if (uid.isEmpty() || signature.size() != 32)
         return false;
@@ -224,7 +227,8 @@ bool verify(const QByteArray &uid, const QByteArray &signature)
     const U u2 = mulMod(r, w, c.n);
     const Math m(c);
     const U one{1, 0, 0, 0};
-    const Point x = m.add(m.times(u1, {c.gx, c.gy, one}), m.times(u2, {c.qx, c.qy, one}));
+    const Point q = key == Key::Icode ? Point{c.ix, c.iy, one} : Point{c.qx, c.qy, one};
+    const Point x = m.add(m.times(u1, {c.gx, c.gy, one}), m.times(u2, q));
     if (isZero(x.z))
         return false;
     const U zinv = invMod(x.z, c.p);
@@ -234,11 +238,11 @@ bool verify(const QByteArray &uid, const QByteArray &signature)
     return cmp(v, r) == 0;
 }
 
-Origin origin(const QByteArray &uid, const QByteArray &signature, bool sigRead)
+Origin origin(const QByteArray &uid, const QByteArray &signature, bool sigRead, Key key)
 {
     if (!sigRead)
         return Origin::Unknown;
-    return verify(uid, signature) ? Origin::Nxp : Origin::Other;
+    return verify(uid, signature, key) ? Origin::Nxp : Origin::Other;
 }
 
 } // namespace ntagsig

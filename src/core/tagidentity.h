@@ -21,7 +21,7 @@ struct Identity
     QString sak;
     QString type;
     QByteArray getver;
-    QByteArray sig;       // NTAG READ_SIG answer
+    QByteArray sig;       // NTAG READ_SIG, SLIX2 READ SIGNATURE answer
     bool sigRead = false; // false: reader did not ask
     QByteArray ats;
     QStringList magic;
@@ -39,7 +39,7 @@ struct Identity
     int classicBlocks() const;
     // NTAG213/215/216 from GET_VERSION, empty otherwise
     QString ntagModel() const;
-    // NTAG only; Unknown otherwise
+    // NTAG and ICODE SLIX2; Unknown otherwise
     ntagsig::Origin origin() const;
     QString chipName() const;
 };
@@ -66,7 +66,7 @@ enum class ClonePath {
 Identity fromResponse(const QJsonObject &response);
 QString describe(const Identity &identity);
 QStringList magicDescriptions(const Identity &identity);
-// Empty unless an NTAG is no NXP original
+// Empty unless NTAG or SLIX2 fails the check
 QString originWarning(const Identity &identity);
 QString modeName(Mode mode);
 QList<ModeFit> modes(const Identity &identity);

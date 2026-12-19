@@ -54,6 +54,8 @@ private slots:
     void ntagModels();
     void ntagSignature();
     void ntagOrigin();
+    void icodeSignature();
+    void slix2Origin();
     void classicChips();
     void magicDescriptions();
     void clonePaths();
@@ -255,6 +257,74 @@ void TestTagIdentity::ntagOrigin()
     // Not an NTAG: never a claim
     QCOMPARE(ntag("04E10CDA993C80", "0004030101000B03", "").origin(), ntagsig::Origin::Unknown);
     QCOMPARE(classic("[]").origin(), ntagsig::Origin::Unknown);
+}
+
+void TestTagIdentity::icodeSignature()
+{
+    const auto bytes = [](const char *hex) { return QByteArray::fromHex(hex); };
+    using ntagsig::Key;
+    // Proxmark3 tools/recover_pk.py @4f771a39: UID least significant byte first
+    const QByteArray uid1 = bytes("1F62C26F080104E0");
+    const QByteArray sig1 = bytes("9F47BF33D9ED62A62AFEF5685BC4006CFB290C344EAD5C5B49BF976804A9EE62");
+    QVERIFY(ntagsig::verify(uid1, sig1, Key::Icode));
+    QVERIFY(ntagsig::verify(bytes("838ED22A080104E0"),
+                            bytes("CAE8183CB4823C765AFDEB78C9D66C959990FD52A5820E76E1D6E025D76EAD79"), Key::Icode));
+    QVERIFY(ntagsig::verify(bytes("EE5F9B00180104E0"),
+                            bytes("32D9E7579CD77E6F1FA11419231E874826984C5F189FDE1421684563A9663377"), Key::Icode));
+    // UID as printed, one bit off, swapped tags
+    QVERIFY(!ntagsig::verify(bytes("E00401086FC2621F"), sig1, Key::Icode));
+    QVERIFY(!ntagsig::verify(bytes("1E62C26F080104E0"), sig1, Key::Icode));
+    QByteArray bad = sig1;
+    bad[31] = char(bad.at(31) ^ 0x01);
+    QVERIFY(!ntagsig::verify(uid1, bad, Key::Icode));
+    QVERIFY(!ntagsig::verify(bytes("838ED22A080104E0"), sig1, Key::Icode));
+    // Keys do not mix
+    QVERIFY(!ntagsig::verify(uid1, sig1));
+    QVERIFY(!ntagsig::verify(bytes("04E10CDA993C80"),
+                             bytes("8B76052EE42F5567BEB53238B3E3F9950707C0DCC956B5C5EFCFDB709B2D82B3"), Key::Icode));
+    // Wrong sizes, zero
+    QVERIFY(!ntagsig::verify(uid1, sig1.first(31), Key::Icode));
+    QVERIFY(!ntagsig::verify(uid1, QByteArray(32, 0), Key::Icode));
+    QCOMPARE(ntagsig::origin(uid1, sig1, true, Key::Icode), ntagsig::Origin::Nxp);
+    QCOMPARE(ntagsig::origin(uid1, bad, true, Key::Icode), ntagsig::Origin::Other);
+    QCOMPARE(ntagsig::origin(uid1, sig1, false, Key::Icode), ntagsig::Origin::Unknown);
+}
+
+void TestTagIdentity::slix2Origin()
+{
+    const auto nfcV = [](const char *uid, const char *sig) {
+        tagid::Identity id;
+        id.uid = QLatin1StringView(uid);
+        id.type = proto::TypeIso15693;
+        if (sig) {
+            id.sig = QByteArray::fromHex(sig);
+            id.sigRead = true;
+        }
+        return id;
+    };
+    const char *genuine = "9F47BF33D9ED62A62AFEF5685BC4006CFB290C344EAD5C5B49BF976804A9EE62";
+    // Not read: nothing claimed
+    const tagid::Identity unread = nfcV("E00401086FC2621F", nullptr);
+    QCOMPARE(unread.origin(), ntagsig::Origin::Unknown);
+    QCOMPARE(unread.chipName(), u"ICODE SLIX2"_s);
+    QVERIFY(tagid::originWarning(unread).isEmpty());
+    // Valid signature
+    const tagid::Identity nxp = nfcV("E00401086FC2621F", genuine);
+    QCOMPARE(nxp.origin(), ntagsig::Origin::Nxp);
+    QCOMPARE(nxp.chipName(), u"ICODE SLIX2"_s);
+    QVERIFY(tagid::originWarning(nxp).isEmpty());
+    // Signature of another tag, none, no answer
+    for (const char *sig : {"CAE8183CB4823C765AFDEB78C9D66C959990FD52A5820E76E1D6E025D76EAD79", ""}) {
+        const tagid::Identity clone = nfcV("E00401086FC2621F", sig);
+        QCOMPARE(clone.origin(), ntagsig::Origin::Other);
+        QCOMPARE(clone.chipName(), u"ICODE SLIX2 clone (NXP signature invalid)"_s);
+        QCOMPARE(tagid::originWarning(clone), u"Not an NXP original: the tag has no valid NXP signature and may "
+                                              u"behave differently from the data sheet."_s);
+    }
+    // ICODE SLIX, ST: never a claim
+    QCOMPARE(nfcV("E004011000000000", "").origin(), ntagsig::Origin::Unknown);
+    QCOMPARE(nfcV("E002500000000000", "").origin(), ntagsig::Origin::Unknown);
+    QVERIFY(tagid::originWarning(nfcV("E002500000000000", "")).isEmpty());
 }
 
 void TestTagIdentity::classicChips()

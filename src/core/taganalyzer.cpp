@@ -27,6 +27,7 @@ const TypeProbe TypeProbes[] = {{"FFFFFFFFFFFF", false}, {"A0A1A2A3A4A5", false}
 // Answer with lock status fits one reply
 constexpr int Type5MaxBytes = 160;
 constexpr int Type5MaxBlocks = 256; // size not reported
+constexpr int SigTries = 3;         // as the firmware repeats reads
 
 QString errorText(const QJsonObject &response)
 {
@@ -89,10 +90,12 @@ bool TagAnalyzer::send(State state, QJsonObject command)
     m_answered = false;
     m_connection->processes()->setStep(m_process, stepText(state));
     // Wrong keys are expected while probing
-    if (m_connection->startAction(ActionId, tr("Analyse tag"), command, 0,
-                                  {proto::str(SP_ERR_AUTH_FAILED),
-                                   proto::str(SP_ERR_READ_FAILED),
-                                   proto::str(SP_ERR_TAG_ERROR)}))
+    QStringList quiet{proto::str(SP_ERR_AUTH_FAILED), proto::str(SP_ERR_READ_FAILED),
+                      proto::str(SP_ERR_TAG_ERROR)};
+    // No answer to NXP commands: firmware says write_failed
+    if (state == State::Type5Nxp || state == State::Type5Sig)
+        quiet << proto::str(SP_ERR_WRITE_FAILED);
+    if (m_connection->startAction(ActionId, tr("Analyse tag"), command, 0, quiet))
         return true;
     m_state = State::Idle;
     return false;
@@ -132,6 +135,8 @@ QString TagAnalyzer::stepText(State state) const
         return tr("Read the NFC-V memory");
     case State::Type5Nxp:
         return tr("Read the page protection (ICODE SLIX2)");
+    case State::Type5Sig:
+        return tr("Read the NXP signature (ICODE SLIX2)");
     case State::Idle:
     case State::Keys:
         break;
@@ -260,6 +265,25 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
         // Unknown if the tag refuses
         if (ok)
             m_report.type5.nxp = type5::parseNxpInfo(data);
+        m_sigTries = 0;
+        readSignature();
+        return;
+    case State::Type5Sig:
+        if (code == proto::str(SP_ERR_TAG_LOST) || code == proto::str(SP_ERR_NO_TAG)
+            || code == proto::str(SP_ERR_TAG_MISMATCH)) {
+            fail(errorText(response));
+            return;
+        }
+        // Genuine tags fall silent only on errors (9.6)
+        if (code == proto::str(SP_ERR_WRITE_FAILED) && m_sigTries < SigTries) {
+            readSignature();
+            return;
+        }
+        // Refused or silent: no signature, as with NTAG
+        if (ok || code == proto::str(SP_ERR_TAG_ERROR) || code == proto::str(SP_ERR_WRITE_FAILED)) {
+            m_report.identity.sig = ok ? data : QByteArray();
+            m_report.identity.sigRead = true;
+        }
         finish();
         return;
     }
@@ -366,6 +390,14 @@ void TagAnalyzer::readNxpInfo()
     }
     proceed(send(State::Type5Nxp, type5::request(m_report.identity.uid,
                                                  type5::nxpRequest(type5::NxpSystemInformation))));
+}
+
+// READ SIGNATURE: SL2S2602 9.5.3.20
+void TagAnalyzer::readSignature()
+{
+    ++m_sigTries;
+    proceed(send(State::Type5Sig, type5::request(m_report.identity.uid,
+                                                 type5::nxpRequest(type5::ReadSignature))));
 }
 
 void TagAnalyzer::probeType()

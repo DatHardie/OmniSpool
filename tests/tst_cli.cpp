@@ -289,7 +289,8 @@ private:
     static void verifyKeys(const QJsonObject &o, QStringList keys);
     static void verifyTag(const QJsonValue &value, const QString &uid, const QString &family,
                           const QString &type);
-    static void verifyTagV(const QJsonValue &value, const QString &uid);
+    static void verifyTagV(const QJsonValue &value, const QString &uid,
+                           const QJsonValue &original = QJsonValue::Null);
     static void verifyError(const Run &r, int exit, const QString &code);
     // PN5180 with these NFC-V tags
     FakeReaderV *useNfcV(std::vector<std::shared_ptr<fake::TagV>> tags);
@@ -376,14 +377,19 @@ void TestCli::verifyTag(const QJsonValue &value, const QString &uid, const QStri
     QVERIFY(tag.value(u"iso14443a"_s).toObject().value(u"ats"_s).isNull());
 }
 
-void TestCli::verifyTagV(const QJsonValue &value, const QString &uid)
+// original: null without analysis, else SLIX2 signature check
+void TestCli::verifyTagV(const QJsonValue &value, const QString &uid, const QJsonValue &original)
 {
     const QJsonObject tag = value.toObject();
     verifyKeys(tag, {u"uid"_s, u"rf"_s, u"family"_s, u"type"_s, u"chip"_s, u"magic"_s,
                      u"magic_checked"_s, u"nxp_original"_s, u"iso15693"_s});
-    QVERIFY(tag.value(u"nxp_original"_s).isNull());
-    verifyKeys(tag.value(u"iso15693"_s).toObject(), {u"dsfid"_s, u"afi"_s, u"ic_reference"_s,
-                                                     u"manufacturer"_s, u"block_count"_s, u"block_size"_s});
+    QCOMPARE(tag.value(u"nxp_original"_s), original);
+    const QJsonObject iso = tag.value(u"iso15693"_s).toObject();
+    verifyKeys(iso, {u"dsfid"_s, u"afi"_s, u"ic_reference"_s, u"manufacturer"_s, u"block_count"_s,
+                     u"block_size"_s, u"sig"_s});
+    QCOMPARE(iso.value(u"sig"_s).isNull(), original.isNull());
+    QCOMPARE(tag.value(u"chip"_s).toString().endsWith(u" clone (NXP signature invalid)"_s),
+             original == QJsonValue(false));
     QCOMPARE(tag.value(u"uid"_s).toString(), uid);
     QCOMPARE(tag.value(u"rf"_s).toString(), u"15693"_s);
     QCOMPARE(tag.value(u"family"_s).toString(), u"type5"_s);
@@ -1353,7 +1359,7 @@ void TestCli::type5TagInfo()
     QCOMPARE(res.value(u"tag"_s).toObject().value(u"iso15693"_s).toObject(),
              (QJsonObject{{u"dsfid"_s, u"A5"_s}, {u"afi"_s, u"00"_s}, {u"ic_reference"_s, u"01"_s},
                           {u"manufacturer"_s, u"NXP"_s}, {u"block_count"_s, 80},
-                          {u"block_size"_s, 4}}));
+                          {u"block_size"_s, 4}, {u"sig"_s, QJsonValue::Null}}));
     QHash<QString, bool> possible;
     for (const QJsonValue &m : res.value(u"modes"_s).toArray())
         possible.insert(m[u"mode"_s].toString(), m[u"possible"_s].toBool());
@@ -1390,7 +1396,9 @@ void TestCli::type5Details()
     verifyKeys(res, keys + QStringList{u"tag"_s});
     QCOMPARE(res.value(u"page_protection"_s).toObject(),
              (QJsonObject{{u"pointer"_s, 0}, {u"conditions"_s, u"00"_s}, {u"locked"_s, false}}));
-    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    // The fake answers READ SIGNATURE with error 01h
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s, false);
+    QCOMPARE(res.value(u"tag"_s).toObject().value(u"iso15693"_s).toObject().value(u"sig"_s), QJsonValue(u""_s));
     QCOMPARE(res.value(u"block_size"_s).toInt(), 4);
     QCOMPARE(res.value(u"locked"_s).toArray(), QJsonArray{1});
     const QJsonArray blocks = res.value(u"blocks"_s).toArray();
@@ -1425,6 +1433,18 @@ void TestCli::type5Details()
     r = run({u"--json"_s, u"type5"_s, u"details"_s});
     QVERIFY(r.json.value(u"result"_s).toObject().value(u"locked"_s).isNull());
     QCOMPARE(tag->writes + tag->others, 0);
+    // Genuine SLIX2
+    auto genuine = fake::slix2Genuine();
+    useNfcV({genuine});
+    r = run({u"--json"_s, u"type5"_s, u"details"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject nxp = r.json.value(u"result"_s).toObject().value(u"tag"_s).toObject();
+    verifyTagV(nxp, u"E00401086FC2621F"_s, true);
+    QCOMPARE(nxp.value(u"chip"_s).toString(), u"ICODE SLIX2"_s);
+    QCOMPARE(nxp.value(u"iso15693"_s).toObject().value(u"sig"_s).toString(),
+             u"9F47BF33D9ED62A62AFEF5685BC4006CFB290C344EAD5C5B49BF976804A9EE62"_s);
+    QVERIFY(!run({u"tag"_s, u"analyse"_s}).out.contains(u"NXP original"_s));
+    QCOMPARE(genuine->writes + genuine->others, 0);
 }
 
 void TestCli::type5DetailsErrors()
@@ -1485,7 +1505,7 @@ void TestCli::type5Write()
     QCOMPARE(r.exit, int(cli::Ok));
     const QJsonObject res = r.json.value(u"result"_s).toObject();
     verifyKeys(res, {u"tag"_s, u"block"_s, u"before"_s, u"data"_s});
-    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s, false);
     QCOMPARE(res.value(u"block"_s).toInt(), 5);
     QCOMPARE(res.value(u"before"_s).toString(), u"01020304"_s);
     QCOMPARE(res.value(u"data"_s).toString(), u"CAFE0001"_s);
@@ -1496,8 +1516,8 @@ void TestCli::type5Write()
     for (const QJsonObject &cmd : std::as_const(m_reader->sent)) {
         if (cmd.value(u"cmd"_s).toString() == u"i15xfer"_s) {
             const QString code = cmd.value(u"data"_s).toString().left(2);
-            // AB: GET NXP SYSTEM INFORMATION, reads only
-            QVERIFY2(QStringList({u"20"_s, u"21"_s, u"23"_s, u"2B"_s, u"AB"_s}).contains(code),
+            // AB, BD: NXP system information, signature; read only
+            QVERIFY2(QStringList({u"20"_s, u"21"_s, u"23"_s, u"2B"_s, u"AB"_s, u"BD"_s}).contains(code),
                      qPrintable(code));
         }
     }
@@ -1577,11 +1597,21 @@ void TestCli::openPrintTag()
     QCOMPARE(r.exit, int(cli::Ok));
     QJsonObject res = r.json.value(u"result"_s).toObject();
     verifyKeys(res, {u"tag"_s, u"initialized"_s, u"blocks_written"_s, u"protection"_s, u"warnings"_s});
-    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s);
+    verifyTagV(res.value(u"tag"_s), u"E0040108662F6FBC"_s, false);
     QCOMPARE(res.value(u"initialized"_s), QJsonValue(true));
     QVERIFY(res.value(u"blocks_written"_s).toInt() > 10);
     QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
     QVERIFY(res.value(u"warnings"_s).toArray().first().toString().contains(u"gtin"_s));
+    // No valid NXP signature: one warning, not stopped
+    const auto originWarnings = [](const QJsonObject &result) {
+        int n = 0;
+        for (const QJsonValue &w : result.value(u"warnings"_s).toArray())
+            n += w.toString().startsWith(u"Not an NXP original"_s);
+        return n;
+    };
+    QVERIFY(res.value(u"warnings"_s).toArray().last().toString().startsWith(u"Not an NXP original"_s));
+    QCOMPARE(originWarnings(res), 1);
+    QVERIFY(r.err.contains(u"Not an NXP original"_s));
     QCOMPARE(tag->others, 0);
 
     r = run({u"--json"_s, u"openprinttag"_s, u"read"_s});
@@ -1712,6 +1742,17 @@ void TestCli::openPrintTag()
     r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s, u"lock"_s});
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(other->locked.empty());
+
+    // Genuine SLIX2: no origin warning
+    auto genuine = fake::slix2Genuine();
+    useNfcV({genuine});
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file});
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    verifyTagV(res.value(u"tag"_s), u"E00401086FC2621F"_s, true);
+    QCOMPARE(originWarnings(res), 0);
+    QVERIFY(!r.err.contains(u"Not an NXP original"_s));
+    QCOMPARE(genuine->others, 0);
 }
 
 void TestCli::openPrintTagInput_data()

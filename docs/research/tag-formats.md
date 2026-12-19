@@ -159,6 +159,24 @@ ICODE SLIX2 password handling (NXP SL2S2602 Rev 4.2):
   first byte (`nfc_data_format.md:122-130`). ISO 15693 transmits the UID
   LSB first, so the reader protocol must define the byte order.
 
+ICODE SLIX2 originality signature (checked 2026-12-19):
+
+- READ SIGNATURE BDh returns 32 bytes, ECDSA on secp128r1 (§9.2.2,
+  §9.5.3.20). The data sheet names no key and refers to an NXP application
+  note that is not public.
+- Key: Proxmark3 `originality.c` lists `048878A2…6E59F0` for "NXP ICODE DNA,
+  ICODE 3, ICODE SLIX2", without an NXP reference. A valid signature shows
+  an NXP ICODE chip; SLIX2 follows from the UID type bits.
+- Message: the 8 UID bytes in air order (LSB first, `E0` last), no hash;
+  r = bytes 0–15, s = bytes 16–31. The three samples in Proxmark3
+  `recover_pk.py` verify this way and fail with the UID as printed (own
+  check with the Python standard library).
+- In addressed mode a genuine tag answers an unsupported command with error
+  0Fh and stays silent only after a transmission error (§9.6.1, §9.6.2.2);
+  OmniSpool therefore sends READ SIGNATURE up to three times.
+- Feature flag bit 10 "ORIGINALITY SIG PP" (Table 74): READ SIGNATURE can be
+  password protected; the data sheet does not say how. Not tested.
+
 Checked for the implementation (2026-12-18; `main` still at 979482192cd3,
 no releases):
 
@@ -490,6 +508,10 @@ parameters (see THIRD_PARTY_NOTICES.md).
 - ST DS13519 Rev 9 (ST25DV04KC/16KC/64KC), st.com, loaded 2026-12-18.
 - NXP SL2S2602 Rev 4.2 (ICODE SLIX2):
   https://www.nxp.com/docs/en/data-sheet/SL2S2602.pdf
+- Proxmark3 @4f771a39 (numbers only):
+  https://github.com/RfidResearchGroup/proxmark3
+  `client/src/crypto/originality.c` lines 133–136 (GPL-3.0-or-later);
+  `tools/recover_pk.py` lines 165–171 (MIT).
 - TigerTag @aa060ec2cf35: https://github.com/TigerTag-Project/TigerTag-RFID-Guide
   `README.md` lines 227, 393, 573–605, 1194–1206; `LICENSING.md` lines 29–32.
 - OpenTag3D: https://github.com/GooborgStudios/OpenTag3D `spec.md` lines

@@ -28,7 +28,7 @@ OpenPrintTag needs an NFC-V tag; all other tags in this table are ❌ for it.
 
 | NFC-V tag⁴ | OpenPrintTag |
 |---|---|
-| ICODE SLIX2 | ☑️ read, write, password, permanent lock |
+| ICODE SLIX2⁶ | ☑️ read, write, password, permanent lock |
 | Other NFC-V tags (e.g. ICODE SLIX, ST25DV) | ☑️ read, write; no protection; small tags hold fewer fields |
 
 ¹ Of the known OpenSpool readers, only OpenSpool's ESPHome firmware reads MIFARE Classic
@@ -45,10 +45,12 @@ OmniSpool warns and [checks the card](user-guide.md#bambu-lab).
 
 ⁵ The data on original tags is write-protected.
 
-⁶ OmniSpool reads the NXP signature of an NTAG and warns when it is missing or invalid: such a
-tag may behave differently. Three clones we tried (NTAG213, 215, 216) applied a new password only
-after they left the reader. Firmware 36 restarts the tag after a password change and checks that
-the password protects. Boards with an 8-bit AVR do not read the signature.
+⁶ OmniSpool reads the NXP signature of an NTAG or ICODE SLIX2 and warns when it is missing or
+invalid: such a tag may behave differently. Three NTAG clones we tried (NTAG213, 215, 216) applied
+a new password only after they left the reader. Firmware 36 restarts the tag after a password change
+and checks that the password protects. Boards with an 8-bit AVR do not read the signature. ICODE
+SLIX2: NXP does not publish the key; OmniSpool uses the one from Proxmark3. The SLIX2 check is not
+tested with real tags.
 
 ## Which tag to choose
 

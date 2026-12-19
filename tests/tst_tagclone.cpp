@@ -944,7 +944,7 @@ private slots:
     void nfcVRefused()
     {
         connectReader(QByteArray(FakeReaderV::identity()).replace("{\"device\"", "{\"status\":\"ready\",\"device\""));
-        auto a = fake::slix2(), b = fake::slix2({0xE0, 0x04, 0x01, 0x08, 1, 2, 3, 4});
+        auto a = fake::slix2Genuine(), b = fake::slix2({0xE0, 0x04, 0x01, 0x08, 1, 2, 3, 4});
         store(*a, QByteArray(40, 'v'));
         a->locked = {0, 1};
         FakeReaderV ra({a}), rb({b});

@@ -2,10 +2,12 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 37, protocol 18, command line level 14. The program needs reader firmware 32 or
+Reader firmware 37, protocol 18, command line level 15. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-19**
+- ICODE SLIX2: OmniSpool reads the NXP signature and warns about tags that are no NXP original,
+  in the analysis, before writing and on the command line
 - Reader firmware 37: an SPI reader setting with SS, RST, BUSY or IRQ on a pin of the SPI bus is
   refused, and SPI works again after an I²C setting that used its pins; before, SPI could stay off
   until the board restarted

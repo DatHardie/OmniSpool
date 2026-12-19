@@ -4747,7 +4747,8 @@ void TestMainWindow::nfcVBox()
     child<QPushButton>(u"nfcVReadButton"_s)->click();
     QVERIFY(!child<QPushButton>(u"nfcVWriteButton"_s)->isEnabled());
     answer();
-    QVERIFY(out->toPlainText().contains(u"ICODE SLIX2, UID E0040108662F6FBC"_s));
+    // The fake has no NXP signature
+    QVERIFY(out->toPlainText().contains(u"ICODE SLIX2 clone (NXP signature invalid), UID E0040108662F6FBC"_s));
     QVERIFY(out->toPlainText().contains(u"\n    1: 00 00 00 00 (locked)"_s));
     QCOMPARE(tag->writes, 0);
 
