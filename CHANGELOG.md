@@ -6,6 +6,8 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-19**
+- LCDWIKI ES3C40P (ESP32-S3 with display): own firmware image (v1001), reader over I²C on the
+  IIC header; the display is not used yet
 - Reader firmware 38, protocol 19: firmware can name the board it was built for (`board`); the
   app and `omnispool-cli` then flash only that board's firmware onto it
 - ICODE SLIX2: OmniSpool reads the NXP signature and warns about tags that are no NXP original,

@@ -26,3 +26,20 @@ ESP32-C61 are not supported.
 
 If the board does not start flashing by itself, hold BOOT, press and release EN/RST,
 then release BOOT. After flashing, press EN/RST if the reader does not report.
+
+## LCDWIKI ES3C40P
+
+**Experimental, not tested with a reader.** ESP32-S3 board with a 4.0" touch display. It has
+its own firmware image; the display is not used yet.
+
+| Reader pin | Board |
+|---|---|
+| SDA | IIC header, IIC_SDA (GPIO16) |
+| SCL | IIC header, IIC_SCL (GPIO15) |
+| RST, IRQ, VEN | IO2, IO14, IO21 or IO3 (GPIO3 is a strapping pin) |
+
+- Readers over I²C only: the SPI bus drives the display. The I²C bus also serves the touch
+  controller and the audio codec, so the reader setting accepts no other SDA/SCL, no reset
+  or IRQ on these pins and not their addresses (0x18, 0x38).
+- Flash it as *ESP32-S3 (LCDWIKI ES3C40P)*. A reader with this firmware gets only this image;
+  the general ESP32-S3 firmware would drive pins of the display and the audio codec.

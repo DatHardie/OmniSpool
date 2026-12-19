@@ -112,10 +112,10 @@ Readers send upper case.
 | Key | Meaning |
 |-----|---------|
 | `device` | Free text naming firmware and platform |
-| `fw` | Firmware version of this platform |
+| `fw` | Firmware version of this platform; an image that sends `board` counts on its own |
 | `proto` | Feature level of the protocol |
 | `mcu` | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
-| `board` | Only builds that define a board ID send it (none of the shipped images so far): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
+| `board` | Only builds that define a board ID send it (of the shipped images only `esp32s3_lcdwiki_es3c40p`): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
 | `cmds` | All commands the firmware implements, including `ping`. A single front end may still refuse one with `not_supported` |
 | `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
 | `chips` | Chips the setting [`reader`](#device-settings) accepts on this board; missing without `cfgset` |
@@ -621,6 +621,10 @@ without a line end; the app finds it there.
   `irq` on a pin of the board's SPI bus (SCK, MISO, MOSI): such a pin
   stops SPI. An `i2c` setting may use these pins; the next `spi` setting or
   `auto` sets up SPI again.
+- Boards whose I²C bus also serves other chips (touch screen, audio codec)
+  accept no other `sda` and `scl` than their own, no `rst`, `busy` or `irq`
+  on these two pins and no `addr` of those chips: `invalid_argument`. The
+  bus stays on.
 
 `cfgget` returns the setting in the same form, `auto` while `auto` found
 nothing. After a failed `cfgset` the slot stays empty with the setting
@@ -651,7 +655,8 @@ release.
 ## Versioning
 
 - `fw`: firmware version of the respective platform, increment by 1 on every
-  behavior change (the app shows it in the log).
+  behavior change (the app shows it in the log). An image that sends
+  `board` has its own count, above the general one.
 - `SP_PROTOCOL_VERSION` (`proto`): feature level of the protocol. Increment
   it when commands, keys or status values are added. The app offers the
   firmware it ships when that has a higher `fw` than the reader, and asks

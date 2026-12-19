@@ -69,6 +69,12 @@ QString FirmwareUpdate::question(const Request &request)
                   .arg(what, request.mcuName, request.port);
     if (uf2)
         text += u"\n\n"_s + driveNote(request.mcu);
+    // Image of one board: warn
+    if (hw::boardInfo(request.mcu).flags & hw::BoardImage)
+        //: %1 = board, e.g. ESP32-S3 (LCDWIKI ES3C40P)
+        text += u"\n\n"_s + tr("This firmware is only for the %1; on another board it may drive "
+                               "pins that are wired differently.")
+                                .arg(request.mcuName);
     return prepare.isEmpty() ? text : text + u"\n\n"_s + prepare;
 }
 

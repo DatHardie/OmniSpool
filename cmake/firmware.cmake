@@ -6,7 +6,7 @@ file(GLOB _fw_inputs
     ${_fw_src}/OmniSpool/*
     ${_fw_src}/libraries/OmniSpoolProtocol/src/*
     ${_fw_src}/libraries/OmniSpoolReaders/src/*)
-# id (esptool chip name), FQBN; ESP32: UART0 plus USB-Serial/JTAG
+# id (chip or board), FQBN; ESP32: UART0 plus USB-Serial/JTAG
 # RP2040/RP2350: one build per chip, also for the W boards
 # avr: Uno and Nano share one image
 # Maker boards: one image per board; Due: Programming Port
@@ -21,6 +21,8 @@ set(_fw_targets
     esp32h2 esp32:esp32:esp32h2:CDCOnBoot=default
     esp32p4 esp32:esp32:esp32p4:USBMode=hwcdc,CDCOnBoot=default
     esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default
+    # Display boards: own image, own FW_VERSION_<ID>
+    esp32s3_lcdwiki_es3c40p esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PSRAM=opi,FlashSize=16M,FlashMode=qio,PartitionScheme=app3M_fat9M_16MB+OMNISPOOL_BOARD_ES3C40P
     rp2040 rp2040:rp2040:rpipico
     rp2350 rp2040:rp2040:rpipico2
     avr arduino:avr:uno
@@ -74,6 +76,10 @@ if(OMNISPOOL_BUILD_FIRMWARE)
         message(STATUS "OmniSpool: no arduino-cli - the reader firmware is not built")
     endif()
 endif()
+# Versions: general, and boards with own count
+file(STRINGS ${_fw_src}/OmniSpool/OmniSpool.ino _fw_version REGEX "FW_VERSION = [0-9]+")
+string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw_version "${_fw_version}")
+file(STRINGS ${_fw_src}/OmniSpool/OmniSpool.ino _fw_own REGEX "^#define FW_VERSION_[A-Z0-9_]+ +[0-9]+")
 list(LENGTH _fw_targets _fw_count)
 math(EXPR _fw_last "${_fw_count} - 1")
 foreach(_i RANGE 0 ${_fw_last} 2)
@@ -103,11 +109,21 @@ foreach(_i RANGE 0 ${_fw_last} 2)
         VERBATIM
     )
     list(APPEND _fw_stamps ${_stamp})
+    # Own count: renew just this image
+    string(TOUPPER "${_id}" _key)
+    if(";${_fw_own}" MATCHES ";#define FW_VERSION_${_key} +[0-9]+")
+        add_custom_target(update_firmware_image_${_id}
+            COMMAND ${CMAKE_COMMAND} -DIDS=${_id} -DONLY=ON -DFW_DIR=${_fw_dir}
+                    -DIMAGES_DIR=${_fw_images}
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/update_firmware_images.cmake
+            DEPENDS ${_stamp}
+            COMMENT "Renewing firmware/images for ${_id}"
+            VERBATIM
+        )
+    endif()
 endforeach()
 
 # Images older than the sources?
-file(STRINGS ${_fw_src}/OmniSpool/OmniSpool.ino _fw_version REGEX "FW_VERSION = [0-9]+")
-string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw_version "${_fw_version}")
 set(_fw_old)
 foreach(_id ${_fw_skipped})
     if(_id MATCHES "${_fw_no_image}")
@@ -118,14 +134,20 @@ foreach(_id ${_fw_skipped})
     if(EXISTS ${_fw_images}/OmniSpool-${_id}.json)
         file(READ ${_fw_images}/OmniSpool-${_id}.json _json)
     endif()
-    if(NOT _json MATCHES "\"fw\":${_fw_version},")
-        list(APPEND _fw_old ${_id})
+    set(_want ${_fw_version})
+    string(TOUPPER "${_id}" _key)
+    if(";${_fw_own}" MATCHES ";#define FW_VERSION_${_key} +([0-9]+)")
+        set(_want ${CMAKE_MATCH_1})
+    endif()
+    if(NOT _json MATCHES "\"fw\":${_want},")
+        list(APPEND _fw_old "${_id} v${_want}")
     endif()
 endforeach()
 if(_fw_old)
-    message(WARNING "OmniSpool: firmware/images has no firmware v${_fw_version} for ${_fw_old}. "
+    list(JOIN _fw_old ", " _fw_old)
+    message(WARNING "OmniSpool: firmware/images lacks the current firmware: ${_fw_old}. "
                     "-DOMNISPOOL_BUILD_FIRMWARE=ON builds it with arduino-cli, the target "
-                    "update_firmware_images renews firmware/images.")
+                    "update_firmware_images (or update_firmware_image_<id>) renews firmware/images.")
 endif()
 
 set(_fw_built)
@@ -144,7 +166,8 @@ if(_fw_stamps)
     message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}")
 endif()
 if(_fw_skipped)
-    message(STATUS "OmniSpool: reader firmware v${_fw_version} from firmware/images")
+    message(STATUS "OmniSpool: reader firmware v${_fw_version} from firmware/images "
+                   "(board images: own count)")
 endif()
 if(_fw_missing)
     message(STATUS "OmniSpool: not in firmware/images, built only with -DOMNISPOOL_BUILD_FIRMWARE=ON "

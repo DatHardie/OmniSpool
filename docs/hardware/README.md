@@ -14,7 +14,7 @@ Reports are welcome.
 
 | Boards | Page |
 |---|---|
-| ESP8266 (NodeMCU, D1 mini) and ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31 | [ESP8266 and ESP32](esp.md) |
+| ESP8266 (NodeMCU, D1 mini) and ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31; LCDWIKI ES3C40P | [ESP8266 and ESP32](esp.md) |
 | Raspberry Pi Pico, Pico W, Pico 2, Pico 2 W | [Raspberry Pi Pico](raspberry-pi-pico.md) |
 | Arduino Uno, Nano, Mega 2560, Leonardo, Nano Every, Uno R4 ¹ | [Arduino](arduino.md) |
 | Adafruit Feather, QT Py, ItsyBitsy, Metro; Seeed XIAO; Arduino MKR WiFi 1010, Nano 33 IoT, Due; WeAct Black Pill ¹ | [Maker boards](maker-boards.md) |

@@ -16,7 +16,8 @@ firmware/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
                                          SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4,
-                                         toolhead boards (STM32G0B1/G431/H723, RP2040)
+                                         toolhead boards (STM32G0B1/G431/H723, RP2040),
+                                         LCDWIKI ES3C40P (ESP32-S3 with display)
 ```
 
 One line buffer of 301 bytes per serial port holds the request and then the tag data of the reply.
@@ -82,6 +83,14 @@ To check on real modules:
      indices of the core variant. `tst_firmwareflasher` checks the blocks
      against `makerBoards()`. arduino-pico's `mksthr36`/`mksthr42` entries have wrong I²C pins and
      flash size, so the MKS boards use `generic` too.
+   - Board images (LCDWIKI ES3C40P): the board block sets `OMNI_BOARD` (the image ID, sent as
+     `board`), `FW_VERSION_<ID>` (own version count, above `FW_VERSION`; read by
+     `build_firmware.cmake`, `firmware.cmake` and `tst_firmwareflasher`) and `OMNI_FW_VERSION`.
+     `OMNI_SHARED_WIRE`: Wire starts once in `setup()` on `OMNI_SDA`/`OMNI_SCL` and is never
+     ended, because touch and codec share it; `cfgset` accepts only these pins. `OMNI_PINS`
+     limits RST/IRQ to the free header pins, `OMNI_I2C_TAKEN` keeps reader addresses off the
+     board's own I²C chips. `cmake --build build --target update_firmware_image_<id>` renews only
+     this image (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, only its core).
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and

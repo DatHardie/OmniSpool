@@ -37,6 +37,27 @@ const auto D1Mini = "esp8266_d1mini"_L1;
 const QLatin1StringView Esp32Chips[] = {"esp32"_L1, "esp32s2"_L1, "esp32s3"_L1,
                                         "esp32c3"_L1, "esp32c5"_L1, "esp32c6"_L1,
                                         "esp32h2"_L1, "esp32p4"_L1, "esp32s31"_L1};
+// Boards with their own ESP32 image: esptool chip
+struct EspBoard
+{
+    QLatin1StringView id;
+    QLatin1StringView chip;
+};
+const EspBoard EspBoards[] = {{"esp32s3_lcdwiki_es3c40p"_L1, "esp32s3"_L1}};
+
+// esptool --chip; empty: no ESP
+QString espChip(const QString &mcuId)
+{
+    if (mcuId == D1Mini)
+        return u"esp8266"_s;
+    if (std::find(std::begin(Esp32Chips), std::end(Esp32Chips), mcuId) != std::end(Esp32Chips))
+        return mcuId;
+    for (const EspBoard &b : EspBoards) {
+        if (b.id == mcuId)
+            return b.chip;
+    }
+    return {};
+}
 
 QString exeName(const QString &name)
 {
@@ -395,8 +416,7 @@ FirmwareFlasher::FirmwareFlasher(QObject *parent)
 
 FirmwareFlasher::Tool FirmwareFlasher::tool(const QString &mcuId)
 {
-    if (mcuId == D1Mini
-        || std::find(std::begin(Esp32Chips), std::end(Esp32Chips), mcuId) != std::end(Esp32Chips))
+    if (!espChip(mcuId).isEmpty())
         return Tool::Esptool;
     if (isPico(mcuId) || findUf2Board(mcuId))
         return Tool::Uf2;
@@ -625,7 +645,7 @@ QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port
     // R4 WiFi: -a sends the 1200-baud reset
     if (t == Tool::Bossac)
         return {u"-a"_s, u"--port="_s + port, u"-U"_s, u"-e"_s, u"-w"_s, file, u"-R"_s};
-    const QString chip = mcuId == D1Mini ? u"esp8266"_s : mcuId;
+    const QString chip = espChip(mcuId);
     QStringList args{u"--chip"_s, chip, u"--port"_s, port, u"--baud"_s, u"921600"_s,
                      u"--before"_s, u"default-reset"_s, u"--after"_s, u"hard-reset"_s,
                      u"write-flash"_s};

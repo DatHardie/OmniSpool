@@ -24,7 +24,7 @@ board and an RC522 module.
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
-- **Reader included**: firmware for 47 boards, flashed from the app
+- **Reader included**: firmware for 48 boards, flashed from the app
 - **Command line**: `omnispool-cli` with JSON output for scripts and other programs
 - English and German
 

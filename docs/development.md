@@ -61,6 +61,7 @@ Environment variables, also honored by the programs:
 | Texts in the app | `cmake --build build --target update_translations`, then translate `translations/OmniSpool_de.ts` |
 | User interface | `cmake --build build --target update_screenshots` |
 | `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and all Arduino cores) |
+| `FW_VERSION_<ID>` of a board image | `cmake --build build --target update_firmware_image_<id>` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core) |
 
 ## Filament data and Bambu dumps
 

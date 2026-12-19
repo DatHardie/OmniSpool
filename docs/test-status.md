@@ -12,14 +12,14 @@ with the app.
 
 | Function | Works with | Last test | Not tested |
 |---|---|---|---|
-| Connect, flash the firmware | NodeMCU, Linux; Raspberry Pi Pico, Linux (from the app and the command line) | firmware 37, 2026-12-19 | flashing on Windows and macOS, flashing other boards |
-| Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 37, 2026-12-19 | during a write |
+| Connect, flash the firmware | NodeMCU, Linux; Raspberry Pi Pico, Linux (from the app and the command line) | firmware 38, 2026-12-19 | flashing on Windows and macOS, flashing other boards |
+| Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 38, 2026-12-19 | during a write |
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 36, 2026-12-18 | NTAG from NXP, 4K, Mini, other magic cards |
 | OpenSpool: write, read, password | MIFARE Classic 1K, Gen 2/CUID; NTAG215, NTAG216 clones | firmware 36, 2026-12-18 | NTAG from NXP, NTAG213 (the app's data does not fit, it refuses), 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | the current version, which locks in another order |
 | Spoolman: link, move, unlink, find | Spoolman 0.27.1 | 2026-12-12 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
-| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 37, 2026-12-19 | Gen 4, UFUID, FUID |
+| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 38, 2026-12-19 | Gen 4, UFUID, FUID |
 | Reset tag | Gen 2/CUID, also after an interrupted write | firmware 35, 2026-12-16 | NTAG, Gen 1a, Gen 4, UFUID |
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
 | NFC-V tags | – | – | all |
@@ -30,8 +30,9 @@ with the app.
 
 | Board | What worked |
 |---|---|
-| Raspberry Pi Pico with RC522 | read, write and reset of two Gen 2/CUID tags (firmware 35, 2026-12-17); update to firmware 36 from the app on Linux (2026-12-18); update to firmware 37 from the command line, hardware test with an NTAG213 clone (2026-12-19) |
+| Raspberry Pi Pico with RC522 | read, write and reset of two Gen 2/CUID tags (firmware 35, 2026-12-17); update to firmware 36 from the app on Linux (2026-12-18); update to firmware 37 and 38 from the command line, hardware test with an NTAG213 clone (2026-12-19) |
 | ESP32 (two boards), ESP32-C3 | firmware starts and answers, no reader attached (firmware 24, 2026-12-14) |
+| LCDWIKI ES3C40P | firmware v1001 flashed from the command line, answers, reader settings accepted and refused as specified, general ESP32-S3 firmware refused; no reader attached (2026-12-19) |
 
 No other board has been tried. No reader except the RC522 over SPI has been tried.
 

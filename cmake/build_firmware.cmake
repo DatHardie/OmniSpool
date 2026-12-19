@@ -104,6 +104,12 @@ endif()
 # Versions for the check after flashing
 file(STRINGS ${SOURCE_DIR}/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
 string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw "${_fw}")
+# Board images count on their own
+string(TOUPPER "${FW_ID}" _fw_key)
+file(STRINGS ${SOURCE_DIR}/OmniSpool/OmniSpool.ino _own REGEX "^#define FW_VERSION_${_fw_key} +[0-9]+")
+if(_own MATCHES "^#define FW_VERSION_${_fw_key} +([0-9]+)")
+    set(_fw ${CMAKE_MATCH_1})
+endif()
 file(STRINGS ${SOURCE_DIR}/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h _proto
      REGEX "^#define SP_PROTOCOL_VERSION [0-9]+")
 string(REGEX REPLACE ".*SP_PROTOCOL_VERSION ([0-9]+).*" "\\1" _proto "${_proto}")

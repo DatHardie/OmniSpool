@@ -245,6 +245,11 @@ const QList<MakerBoard> &makerBoards()
         {u"rp2040_mks_thr"_s, u"RP2040"_s,
          {{u"T1"_s, 16}, {u"T2"_s, 17}, {u"T3"_s, 18}, {u"T4"_s, 19}, {u"T5"_s, 22}, {u"T6"_s, 23}},
          17, 22, 18, 19, 16, 22, 23, 0x2e8a, {0xf00a}, true, {0, SolderPads, u"J1 USBPWR"_s}},
+        // ES3C40P: no USB ID, generic S3 shares 303a:1001
+        {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3"_s,
+         {{u"IIC_SDA"_s, 16}, {u"IIC_SCL"_s, 15}, {u"IO2"_s, 2}, {u"IO14"_s, 14}, {u"IO21"_s, 21},
+          {u"IO3"_s, 3}},
+         -1, -1, -1, -1, -1, 16, 15, 0, {}, false, {0, DisplaySpi | BoardImage, {}}},
     };
     return list;
 }
@@ -306,6 +311,7 @@ const QList<Mcu> &mcus()
         {u"esp32h2"_s, u"ESP32-H2"_s, u"espressif"_s, true, false, true, true},
         {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, false, false, true},
         {u"esp32s31"_s, u"ESP32-S31"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3 (LCDWIKI ES3C40P)"_s, u"espressif"_s, true, true, true, true},
         {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true, true},
         {u"rp2350"_s, u"RP2350 (Pico 2 / Pico 2 W)"_s, u"raspberrypi"_s, true, true, true, true},
         // Arduino boards; Uno R4 WiFi radio: ESP32-S3 module

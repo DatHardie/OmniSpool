@@ -227,10 +227,14 @@ void TestFirmwareFlasher::canFlash()
     for (const QString &id : {u"avr"_s, u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
                               u"ra4m1"_s, u"ra4m1_wifi"_s})
         QVERIFY2(FirmwareFlasher::canFlash(id), qPrintable(id));
+    // Board with its own ESP32 image
+    QVERIFY(FirmwareFlasher::canFlash(u"esp32s3_lcdwiki_es3c40p"_s));
     // Not built by the Arduino core, other families
     for (const QString &id : {u"esp32c2"_s, u"esp32c61"_s, u"ESP32"_s, u"esp8266"_s,
                               u"RP2040"_s, u"picow"_s, u"rp2350-riscv"_s, u"atmega328p"_s,
-                              u"ATMEGA2560"_s, u"ra4m1-wifi"_s, u"stm32"_s, QString()})
+                              u"ATMEGA2560"_s, u"ra4m1-wifi"_s, u"stm32"_s, QString(),
+                              u"esp32s3_lcdwiki"_s, u"ESP32S3_LCDWIKI_ES3C40P"_s, u"es3c40p"_s,
+                              u"esp32s3_lcdwiki_es3c40p_x"_s, u"esp32s3_bogus"_s})
         QVERIFY2(!FirmwareFlasher::canFlash(id), qPrintable(id));
 }
 
@@ -254,11 +258,16 @@ void TestFirmwareFlasher::argumentsForEsp32()
     QCOMPARE(FirmwareFlasher::arguments(u"esp32s3"_s, u"COM7"_s, u"fw.bin"_s), expected);
     QCOMPARE(FirmwareFlasher::arguments(u"esp32s31"_s, u"COM7"_s, u"fw.bin"_s).at(1),
              u"esp32s31"_s);
+    // Board image: its chip, never the board id
+    QCOMPARE(FirmwareFlasher::arguments(u"esp32s3_lcdwiki_es3c40p"_s, u"COM7"_s, u"fw.bin"_s),
+             expected);
 }
 
 void TestFirmwareFlasher::argumentsRejectInvalid()
 {
     QVERIFY(FirmwareFlasher::arguments(u"esp32c2"_s, u"COM3"_s, u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"esp32s3_bogus"_s, u"COM3"_s, u"fw.bin"_s).isEmpty());
+    QVERIFY(FirmwareFlasher::arguments(u"esp32s3_lcdwiki_es3c40p"_s, QString(), u"fw.bin"_s).isEmpty());
     QVERIFY(FirmwareFlasher::arguments(u"esp32"_s, QString(), u"fw.bin"_s).isEmpty());
     QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, QString(), u"fw.bin"_s).isEmpty());
     QVERIFY(FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"COM3"_s, QString()).isEmpty());
@@ -270,6 +279,7 @@ void TestFirmwareFlasher::tools()
 {
     using T = FirmwareFlasher::Tool;
     QCOMPARE(FirmwareFlasher::tool(u"esp8266_d1mini"_s), T::Esptool);
+    QCOMPARE(FirmwareFlasher::tool(u"esp32s3_lcdwiki_es3c40p"_s), T::Esptool);
     QCOMPARE(FirmwareFlasher::tool(u"rp2040"_s), T::Uf2);
     QCOMPARE(FirmwareFlasher::tool(u"avr"_s), T::Avrdude);
     QCOMPARE(FirmwareFlasher::tool(u"atmega4809"_s), T::Avrdude);
@@ -1023,6 +1033,15 @@ void TestFirmwareFlasher::bundledFirmwareForEsp32()
     writeFirmware(R"({"mcu":"esp32","fw":14,"proto":5})", true, u"esp32c3"_s);
     QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32c3"_s).path.isEmpty());
     QVERIFY(FirmwareFlasher::bundledFirmware(u"esp32c6"_s).path.isEmpty());
+    // Board image: its own name, not the chip's
+    const QString board = u"esp32s3_lcdwiki_es3c40p"_s;
+    writeFirmware(R"({"mcu":"esp32s3","fw":14,"proto":5})", true, board);
+    QVERIFY(FirmwareFlasher::bundledFirmware(board).path.isEmpty());
+    writeFirmware(R"({"mcu":"esp32s3_lcdwiki_es3c40p","fw":1002,"proto":19})", true, board);
+    QCOMPARE(FirmwareFlasher::bundledFirmware(board).path,
+             QDir(m_dir.path()).filePath(u"OmniSpool-esp32s3_lcdwiki_es3c40p.bin"_s));
+    QCOMPARE(FirmwareFlasher::bundledFirmware(board).fw, 1002);
+    QCOMPARE(FirmwareFlasher::bundledFirmware(u"esp32s3"_s).fw, 14);
 }
 
 // Image bytes without UF2 or Intel HEX framing
@@ -1062,6 +1081,14 @@ void TestFirmwareFlasher::repositoryImages()
     QCOMPARE(lines, 1);
     const int fw = version.match(source).captured(1).toInt();
     QVERIFY(fw > 0);
+    // Board images: own count, above the general one
+    static const QRegularExpression ownVersion(uR"(^#define FW_VERSION_(\w+) +(\d+))"_s,
+                                               QRegularExpression::MultilineOption);
+    QHash<QString, int> own;
+    for (const QRegularExpressionMatch &m : ownVersion.globalMatch(source))
+        own.insert(m.captured(1).toLower(), m.captured(2).toInt());
+    QVERIFY(own.contains(u"esp32s3_lcdwiki_es3c40p"_s));
+    QVERIFY(!own.contains(u"esp32s3"_s));
     QFile cmake(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
     QVERIFY(cmake.open(QIODevice::ReadOnly));
     static const QRegularExpression target(uR"(^\s+(\w+) \w+:\w+:\S+$)"_s,
@@ -1077,6 +1104,10 @@ void TestFirmwareFlasher::repositoryImages()
     ids.sort();
     flashable.sort();
     QCOMPARE(ids, flashable);
+    for (auto it = own.cbegin(); it != own.cend(); ++it) {
+        QVERIFY2(ids.contains(it.key()), qPrintable(it.key()));
+        QVERIFY2(it.value() > fw, qPrintable(it.key()));
+    }
 
     const QDir dir(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES));
     qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
@@ -1089,7 +1120,8 @@ void TestFirmwareFlasher::repositoryImages()
             continue;
         const FirmwareFlasher::Firmware image = FirmwareFlasher::bundledFirmware(id);
         QVERIFY2(!image.path.isEmpty(), qPrintable(id));
-        QVERIFY2(image.fw == fw, qPrintable(u"%1: v%2"_s.arg(id).arg(image.fw)));
+        const int want = own.value(id, fw);
+        QVERIFY2(image.fw == want, qPrintable(u"%1: v%2, expected v%3"_s.arg(id).arg(image.fw).arg(want)));
         QVERIFY2(image.proto == SP_PROTOCOL_VERSION, qPrintable(id));
         const QByteArray content = imageContent(image.path);
         QVERIFY2(content.size() > 20000, qPrintable(id));
@@ -1494,7 +1526,10 @@ void TestFirmwareFlasher::makerBoardTools()
     for (const QString &id : {u"rp2040"_s, u"avr"_s, u"ra4m1"_s, u"bogus"_s})
         QVERIFY2(FirmwareFlasher::preparation(id).isEmpty(), qPrintable(id));
     // ESP boards: BOOT by hand when auto reset fails
-    for (const QString &id : {u"esp8266_d1mini"_s, u"esp32"_s, u"esp32c3"_s, u"esp32s3"_s}) {
+    for (const QString &id : {u"esp8266_d1mini"_s, u"esp32"_s, u"esp32c3"_s, u"esp32s3"_s,
+                              u"esp32s3_lcdwiki_es3c40p"_s}) {
+        QVERIFY2(FirmwareFlasher::needsPort(id), qPrintable(id));
+        QCOMPARE(FirmwareFlasher::filePatterns(id), u"*.bin"_s);
         const QString text = FirmwareFlasher::preparation(id);
         QVERIFY2(text.contains(u"hold BOOT"_s) && text.contains(u"EN or RST"_s), qPrintable(id));
     }
@@ -1844,13 +1879,18 @@ void TestFirmwareFlasher::espReservedPins()
     for (const hw::Mcu &m : hw::mcus()) {
         if (!m.id.startsWith(u"esp32"))
             continue;
-        QVERIFY2(fw.contains(m.id), qPrintable(m.id));
-        const QList<int> reserved = fw.value(m.id);
+        // Boards: their chip's list, header pins only
+        const bool board = m.id.contains(u'_');
+        const QString chip = board ? m.id.section(u'_', 0, 0) : m.id;
+        QVERIFY2(fw.contains(chip), qPrintable(m.id));
+        const QList<int> reserved = fw.value(chip);
         QList<int> all = reserved;
         for (const hw::BoardPin &p : hw::boardPins(m.id)) {
             QVERIFY2(!reserved.contains(p.gpio), qPrintable(m.id + u' ' + QString::number(p.gpio)));
             all << p.gpio;
         }
+        if (board)
+            continue;
         // Together GPIO0 .. n-1, each once
         std::sort(all.begin(), all.end());
         for (int i = 0; i < all.size(); ++i)
@@ -1902,6 +1942,28 @@ void TestFirmwareFlasher::toolheadBoards()
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0x000a, 0x2e8a), QStringList{u"rp2040"_s});
     QVERIFY(hw::mcuCandidates(u"STM32G0B2"_s, 0x5740, 0x0483).isEmpty());
     QVERIFY(hw::needsDtr(0x2e8a, 0xf00a));
+    // ES3C40P: I2C on IIC, SPI drives the display
+    const QString es = u"esp32s3_lcdwiki_es3c40p"_s;
+    QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a), QStringList{u"esp32s3"_s});
+    QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0), QStringList{u"esp32s3"_s});
+    QVERIFY(hw::readerPins(es, u"rc522"_s, hw::BusSpi).isEmpty());
+    QVERIFY(hw::readerPins(es, u"pn5180"_s, hw::BusSpi).isEmpty());
+    const QList<hw::PinRole> pn532 = hw::readerPins(es, u"pn532"_s, hw::BusI2c);
+    QCOMPARE(pn532.size(), 2);
+    QCOMPARE(pn532.at(0).defaultGpio, 16);
+    QVERIFY(pn532.at(0).fixed);
+    QCOMPARE(pn532.at(1).defaultGpio, 15);
+    QVERIFY(pn532.at(1).fixed);
+    QCOMPARE(hw::readerSetting(es, u"pn532"_s, hw::BusI2c, 0x24, {}), u"pn532,i2c,addr=36"_s);
+    QVERIFY(hw::readerSetting(es, u"rc522"_s, hw::BusSpi, 0x28, {}).isEmpty());
+    QCOMPARE(hw::pinLabel(es, 16), u"IIC_SDA (16)"_s);
+    QList<int> header;
+    for (const hw::BoardPin &p : hw::boardPins(es))
+        header << p.gpio;
+    std::sort(header.begin(), header.end());
+    QCOMPARE(header, (QList<int>{2, 3, 14, 15, 16, 21}));
+    QCOMPARE(hw::boardInfo(es).flags, hw::DisplaySpi | hw::BoardImage);
+    QCOMPARE(hw::boardInfo(u"esp32s3"_s).flags, 0);
 }
 
 void TestFirmwareFlasher::toolheadPinsMatchFirmware()
@@ -1914,7 +1976,7 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
     QHash<QString, QString> boards;
     for (const QRegularExpressionMatch &m : target.globalMatch(QString::fromUtf8(cmake.readAll())))
         boards.insert(m.captured(1), m.captured(2));
-    QCOMPARE(boards.size(), 16);
+    QCOMPARE(boards.size(), 17); // toolhead and display boards
     QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
     QVERIFY(ino.open(QIODevice::ReadOnly));
     const QString src = QString::fromUtf8(ino.readAll());
@@ -1948,6 +2010,30 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
         QCOMPARE(i2c.size(), 2);
         QCOMPARE(i2c.at(0).defaultGpio, v.value(u"OMNI_SDA"_s));
         QCOMPARE(i2c.at(1).defaultGpio, v.value(u"OMNI_SCL"_s));
+        // Board ID sent as "board": the image ID
+        static const QRegularExpression boardId(uR"re(#define OMNI_BOARD "([^"]*)")re"_s);
+        const QRegularExpressionMatch b = boardId.match(block);
+        if (b.hasMatch())
+            QCOMPARE(b.captured(1), id);
+        QCOMPARE(b.hasMatch(), bool(hw::boardInfo(id).flags & hw::BoardImage));
+        // Free pins: the header without the I2C pair
+        static const QRegularExpression freePins(uR"(#define OMNI_PINS \{([^}]*)\})"_s);
+        const QRegularExpressionMatch f = freePins.match(block);
+        if (f.hasMatch()) {
+            QList<int> listed, header;
+            for (const QString &n : f.captured(1).split(u',', Qt::SkipEmptyParts))
+                listed << n.trimmed().toInt();
+            for (const hw::BoardPin &p : hw::boardPins(id)) {
+                if (p.gpio != i2c.at(0).defaultGpio && p.gpio != i2c.at(1).defaultGpio)
+                    header << p.gpio;
+            }
+            std::sort(listed.begin(), listed.end());
+            std::sort(header.begin(), header.end());
+            QCOMPARE(listed, header);
+        }
+        // Display boards share I2C with touch
+        QCOMPARE(block.contains(u"#define OMNI_SHARED_WIRE"_s), bool(hw::boardInfo(id).flags & hw::DisplaySpi));
+        QCOMPARE(block.contains(u"#define OMNI_I2C_TAKEN"_s), bool(hw::boardInfo(id).flags & hw::DisplaySpi));
     }
 }
 
@@ -2337,7 +2423,7 @@ void TestFirmwareFlasher::shippedToolsAcceptArguments_data()
     QTest::addColumn<QString>("mcu");
     for (const char *mcu : {"sam3x8e", "samd21_mkrwifi1010", "samd21_nano33iot", "ra4m1_wifi", "avr",
                             "atmega2560", "atmega32u4", "atmega4809", "ra4m1", "stm32f411_blackpill",
-                            "esp8266_d1mini", "esp32s3"})
+                            "esp8266_d1mini", "esp32s3", "esp32s3_lcdwiki_es3c40p"})
         QTest::newRow(mcu) << QString::fromLatin1(mcu);
 }
 
@@ -2504,6 +2590,12 @@ void TestFirmwareFlasher::mcuForReportedBoard()
     // An image without maker board: chip not checked
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, u"esp32s3"_s), QStringList{u"esp32s3"_s});
     QCOMPARE(hw::boardImage(u"ESP8266"_s, u"esp8266_d1mini"_s), u"esp8266_d1mini"_s);
+    // ES3C40P: board wins, chip must fit
+    const QString es = u"esp32s3_lcdwiki_es3c40p"_s;
+    QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a, es), QStringList{es});
+    QCOMPARE(hw::mcuCandidates(QString(), 0, 0, es), QStringList{es});
+    QVERIFY(hw::mcuCandidates(u"ESP32"_s, 0, 0, es).isEmpty());
+    QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, u"esp32s3_lcdwiki"_s).isEmpty());
     // A known board: only that one
     const QString sb = u"rp2040_mellow_sb2040_v3"_s;
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0, 0, sb), QStringList{sb});
@@ -2570,10 +2662,28 @@ void TestFirmwareFlasher::boardGuard()
     QCOMPARE(update.result().code, u"unknown_board"_s);
     QVERIFY(update.result().message.startsWith(FirmwareUpdate::unknownBoard(u"stm32g0b1_btt_sb2209"_s)));
     QVERIFY(!QFile::exists(m_dir.filePath(u"args.txt"_s)));
+    // ES3C40P image: not the general S3 image
+    device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,)"
+                 R"("mcu":"ESP32-S3","board":"esp32s3_lcdwiki_es3c40p"})" "\n");
+    QTRY_COMPARE(connection.readerInfo().board(), u"esp32s3_lcdwiki_es3c40p"_s);
+    QVERIFY(!update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    QCOMPARE(update.result().message,
+             FirmwareUpdate::wrongBoard(u"esp32s3_lcdwiki_es3c40p"_s, u"esp32s3"_s) + u" Nothing written."_s);
+    QVERIFY(update.result().message.contains(u"ESP32-S3 (LCDWIKI ES3C40P)"_s));
+    QVERIFY(update.canStart(u"esp32s3_lcdwiki_es3c40p"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    // Its flash question warns: one board only
+    const auto ask = [](const QString &id, const QString &name) {
+        return FirmwareUpdate::question({id, name, u"COM7"_s, {u"fw.bin"_s, 1001, 19}, false});
+    };
+    QVERIFY(ask(u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3 (LCDWIKI ES3C40P)"_s)
+                .contains(u"only for the ESP32-S3 (LCDWIKI ES3C40P)"_s));
+    QVERIFY(!ask(u"esp32s3"_s, u"ESP32-S3"_s).contains(u"only for the"_s));
     // General firmware: no guard
     device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":38,"proto":19,"mcu":"ESP32-S3"})" "\n");
     QTRY_VERIFY(connection.readerInfo().board().isEmpty());
     QVERIFY(update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
+    // Board image onto it: allowed, question warns
+    QVERIFY(update.canStart(u"esp32s3_lcdwiki_es3c40p"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
     // Not identified yet: wait for its board
     connection.scheduleGreeting(60000);
     QVERIFY(!update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));

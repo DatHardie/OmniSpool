@@ -43,7 +43,7 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
 
 ### Boards without a shipped image
 
-`firmware/images` holds the firmware for 33 of the 47 boards. For the **Arduino Uno R4** and
+`firmware/images` holds the firmware for 34 of the 48 boards. For the **Arduino Uno R4** and
 all boards with an **STM32** chip the licenses do not allow that
 ([details](../THIRD_PARTY_NOTICES.md#reader-firmware-images)). To build it yourself:
 

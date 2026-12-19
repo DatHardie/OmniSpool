@@ -96,7 +96,8 @@ apply as well, not only ours:
 - Never weaken, skip or delete tests to get a green run.
 - Do not edit generated files by hand: `data/` (except the source list
   `data/sources.json`) comes from `tools/update_sources.py`,
-  `firmware/images/OmniSpool-*` from `update_firmware_images` (the license
+  `firmware/images/OmniSpool-*` from `update_firmware_images` or
+  `update_firmware_image_<id>` (the license
   texts in `firmware/images/licenses` are kept by hand, CONTRIBUTING.md
   §4), `docs/screenshots/` from `update_screenshots`.
 - Keep documentation, translations and screenshots in sync with
@@ -127,6 +128,7 @@ ctest --test-dir build --output-on-failure             # all tests
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
 cmake --build build --target update_firmware_images    # after FW_VERSION changes; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and all cores
+cmake --build build --target update_firmware_image_<id> # after FW_VERSION_<ID> changes of a board image; needs -DOMNISPOOL_BUILD_FIRMWARE=ON
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool
 arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/OmniSpool

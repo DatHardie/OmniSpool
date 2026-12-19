@@ -75,6 +75,10 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   with `cmake --build build --target update_firmware_images`
   (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, all cores of `cmake/firmware.cmake`) and
   commit them with the source; `tst_firmwareflasher` compares the versions.
+  A board image with its own count (`FW_VERSION_<ID>`, above `FW_VERSION`)
+  raises only that count when only its board block changes, and
+  `update_firmware_image_<id>` renews just that image. A change of shared
+  firmware code raises both; a protocol change renews all images.
   Without all cores, say so in the pull request. A new core needs its license
   texts in `firmware/images/licenses` and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#reader-firmware-images);

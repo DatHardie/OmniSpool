@@ -206,6 +206,26 @@
 #define OMNI_SCL 23  // T6
 #define OMNI_LOW { 0 }        // heater
 #define UART_PORT Serial      // USB CDC
+#elif defined(OMNISPOOL_BOARD_ES3C40P)     // LCDWIKI ES3C40P, ESP32-S3 N16R8
+#if !defined(CONFIG_IDF_TARGET_ESP32S3) || !ARDUINO_USB_MODE
+#error "ES3C40P: use the FQBN from cmake/firmware.cmake"
+#endif
+#define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1001 // own count
+#define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
+#define OMNI_NO_SPI       // IO10-13: display SPI bus
+#define OMNI_SHARED_WIRE  // touch and codec share it
+#define SS_PIN  -1
+#define RST_PIN -1
+#define OMNI_SDA 16  // IIC_SDA, also touch and codec
+#define OMNI_SCL 15  // IIC_SCL
+#define OMNI_PINS { 2, 3, 14, 21 } // free header pins
+#define OMNI_I2C_TAKEN { 0x18, 0x38 } // ES8311 codec, FT6336U touch
+#define UART_PORT Serial0          // P2 header, TXD0/RXD0
+#define USB_PORT HWCDCSerial       // Type-C, USB-Serial/JTAG
+#if !ARDUINO_USB_CDC_ON_BOOT
+HWCDC HWCDCSerial;                 // core defines it only with CDC on boot
+#endif
 #elif defined(ESP8266)
 #define SS_PIN  D8   // GPIO15
 #define RST_PIN D3   // GPIO0
@@ -278,6 +298,15 @@ static const int8_t g_low[] = OMNI_LOW;
 #if defined(OMNI_BOARD)
 static const char BOARD_ID[] PROGMEM = OMNI_BOARD; // sent as "board"
 #endif
+#if defined(OMNI_PINS)
+static const int8_t g_pins[] = OMNI_PINS;
+#endif
+#if defined(OMNI_I2C_TAKEN)
+static const uint8_t g_i2cTaken[] = OMNI_I2C_TAKEN;
+#endif
+#if defined(OMNI_SHARED_WIRE) && !(defined(ARDUINO_ARCH_ESP32) && defined(OMNI_SDA))
+#error "OMNI_SHARED_WIRE needs ESP32 and OMNI_SDA"
+#endif
 
 static OsrSpiBus g_spiBus(SS_PIN, RST_PIN);
 #if WITH_CFG
@@ -302,7 +331,11 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
+#if defined(OMNI_FW_VERSION)
+static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
+#else
 static const int FW_VERSION = 38;
+#endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -2222,6 +2255,11 @@ static bool espReserved(long p) {
 
 // Usable as SS, RST, SDA or SCL
 static bool pinOk(long p) {
+#if defined(OMNI_PINS)
+  bool listed = p == OMNI_SDA || p == OMNI_SCL;
+  for (int8_t f : g_pins) listed = listed || p == f;
+  if (!listed) return false; // display, touch, SD, audio
+#endif
 #if defined(OMNI_HOLD)
   for (int8_t h : g_hold)
     if (p == h) return false; // CS of a board chip
@@ -2289,6 +2327,14 @@ static bool spiPin(long p) {
 #endif
 }
 
+#if defined(OMNI_SHARED_WIRE)
+// Started once in setup(): touch shares it
+static void wireEnd() {}
+static bool wireBegin() {
+  g_wire = &Wire;
+  return g_wireOn;
+}
+#else
 static void wireEnd() {
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ARCH_STM32)
   if (g_wireOn) g_wire->end();
@@ -2340,6 +2386,7 @@ static bool wireBegin() {
   g_wireOn = true;
   return true;
 }
+#endif
 #endif
 
 // Reader at the configured pins
@@ -2510,6 +2557,15 @@ static bool parseReaderCfg(char *v, ReaderCfg &c, bool &supported) {
     else return false;
   }
   if ((c.sda < 0) != (c.scl < 0) || (c.sda >= 0 && !i2cPinsOk(c.sda, c.scl))) return false;
+#if defined(OMNI_SHARED_WIRE)
+  // Shared bus: its own pins, no GPIO role
+  if (c.sda >= 0 && (c.sda != OMNI_SDA || c.scl != OMNI_SCL)) return false;
+  if (c.rst == OMNI_SDA || c.rst == OMNI_SCL || c.busy == OMNI_SDA || c.busy == OMNI_SCL) return false;
+#if defined(OMNI_I2C_TAKEN)
+  for (uint8_t a : g_i2cTaken)
+    if (c.i2c && c.addr == a) return false; // board chip, not a reader
+#endif
+#endif
   // PN5180: SPI with BUSY and RST, all distinct
   if (c.chip == CHIP_PN5180
       && (c.i2c || c.busy < 0 || c.rst < 0 || c.busy == c.ss || c.busy == c.rst))
@@ -2631,6 +2687,9 @@ void setup() {
 #endif
 #if !defined(OMNI_NO_SPI)
   SPI.begin();
+#endif
+#if defined(OMNI_SHARED_WIRE)
+  g_wireOn = Wire.begin(OMNI_SDA, OMNI_SCL); // once; touch uses it too
 #endif
   autoFind();
   delay(50);

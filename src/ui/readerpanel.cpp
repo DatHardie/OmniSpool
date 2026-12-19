@@ -606,8 +606,10 @@ void ReaderPanel::updatePinNote()
         lines << tr("The reader gets these pins when the app connects.");
     // Toolhead boards: connector, supply, power
     const hw::BoardInfo board = hw::boardInfo(mcu);
-    if (i2c && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
-        && (findReader(selectedReader()) && (findReader(selectedReader())->buses & hw::BusSpi)))
+    if (i2c && (board.flags & hw::DisplaySpi))
+        lines << tr("On this board SPI drives the display; the reader runs on I\u00B2C.");
+    else if (i2c && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
+             && (findReader(selectedReader()) && (findReader(selectedReader())->buses & hw::BusSpi)))
         lines << tr("This board has no SPI at its connectors; the reader runs on I\u00B2C.");
     if (board.supplyMv == 5000)
         lines << tr("The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.");

@@ -1133,6 +1133,15 @@ void TestMainWindow::mcuFollowsReader()
     mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_sb2240"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G0B1","fw":32,"proto":16,"mcu":"STM32G0B1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"stm32g0b1_btt_sb2240"_s);
+    // Board image: the board, not the chip
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,"mcu":"ESP32-S3",)"
+                   R"("board":"esp32s3_lcdwiki_es3c40p"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"esp32s3_lcdwiki_es3c40p"_s);
+    QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
+    QVERIFY(logText().contains(
+        u"Microcontroller set to ESP32-S3 (LCDWIKI ES3C40P), as reported by the reader."_s));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":38,"proto":19,"mcu":"ESP32-S3"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
 
     // The ping answer counts as well
     m_window->connection()->scheduleGreeting(0);
@@ -1173,7 +1182,9 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(found(u"nodemcu"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"pico 2"_s), QStringList{u"RP2350 (Pico 2 / Pico 2 W) \u00b7 Raspberry Pi"_s});
     QCOMPARE(found(u"raspberry"_s).size(), 8); // Pico, Pico 2, six toolhead boards
-    QCOMPARE(found(u"esp32-s"_s).size(), 3); // S2, S3, S31
+    QCOMPARE(found(u"esp32-s"_s).size(), 4); // S2, S3, S31, ES3C40P
+    QCOMPARE(found(u"es3c40p"_s), QStringList{u"ESP32-S3 (LCDWIKI ES3C40P) \u00b7 Espressif"_s});
+    QCOMPARE(found(u"lcdwiki"_s).size(), 1);
     QVERIFY(found(u"xyz"_s).isEmpty());
 
     // Choosing sets maker and chip, clears the field
@@ -1222,7 +1233,8 @@ void TestMainWindow::plannedEntriesDisabled()
                                    u"samd21_nano33iot"_s, u"samd51_feather_m4"_s,
                                    u"samd51_itsybitsy_m4"_s, u"samd51_metro_m4"_s, u"sam3x8e"_s,
                                    u"nrf52840_feather"_s, u"nrf52840_xiao"_s,
-                                   u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s};
+                                   u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s,
+                                   u"esp32s3_lcdwiki_es3c40p"_s};
     for (const QString &id : experimental)
         QVERIFY2(enabled(mcu, id), qPrintable(id));
     QCOMPARE(mcu->findData(u"picow"_s), -1); // one entry per chip
@@ -1234,6 +1246,8 @@ void TestMainWindow::plannedEntriesDisabled()
                  qPrintable(id));
     }
     QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3 (experimental)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3_lcdwiki_es3c40p"_s)),
+             u"ESP32-S3 (LCDWIKI ES3C40P) (experimental)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)), u"RP2040 (Pico / Pico W) (experimental)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2350"_s)),
              u"RP2350 (Pico 2 / Pico 2 W) (experimental)"_s);
@@ -1505,9 +1519,21 @@ void TestMainWindow::toolheadBoards()
     QVERIFY(note.contains(u"carry no supply voltage"_s));
     QVERIFY(note.contains(u"solder pads"_s));
     QVERIFY(note.contains(u"jumper J1 USBPWR"_s));
+    // ES3C40P: I2C on IIC, SPI drives the display
+    mcu->setCurrentIndex(mcu->findData(u"esp32s3_lcdwiki_es3c40p"_s));
+    QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
+    QVERIFY(!child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel));
+    QCOMPARE(panel->pinGpio(u"SDA"_s), 16);
+    QCOMPARE(panel->pinGpio(u"SCL"_s), 15);
+    note = panel->pinNote();
+    QVERIFY(note.contains(u"SPI drives the display"_s));
+    QVERIFY(!note.contains(u"no SPI at its connectors"_s));
+    QVERIFY(!note.contains(u"supplies"_s));
+    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
     // Plain boards: no such notes
     mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
     QVERIFY(!panel->pinNote().contains(u"supplies"_s));
+    QVERIFY(!panel->pinNote().contains(u"SPI drives the display"_s));
 }
 
 void TestMainWindow::feedReaderSetting(const QByteArray &readers, const QByteArray &chips)
@@ -3300,6 +3326,23 @@ void TestMainWindow::firmwareUpdateNotice()
     QTest::mouseClick(child<QPushButton>(u"flashButton"_s), Qt::LeftButton);
     QVERIFY(logText().contains(FirmwareUpdate::unknownBoard(u"esp32s3_unknown_board"_s)));
     QVERIFY(flashArgs(dir).isEmpty());
+    // ES3C40P image: only its own firmware offered
+    shipFirmware(dir, u"esp32s3"_s, 1003, SP_PROTOCOL_VERSION); // newer general image
+    const QByteArray es3c40p = R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,)"
+                               R"("mcu":"ESP32-S3","board":"esp32s3_lcdwiki_es3c40p"})" "\n";
+    m_device->feed(es3c40p);
+    QCOMPARE(mcu->currentData().toString(), u"esp32s3_lcdwiki_es3c40p"_s);
+    QVERIFY(note->isHidden());
+    shipFirmware(dir, u"esp32s3_lcdwiki_es3c40p"_s, 1002, SP_PROTOCOL_VERSION);
+    m_device->feed(es3c40p);
+    QVERIFY(!note->isHidden());
+    QCOMPARE(note->text(), u"Firmware update available: v1001 → v1002"_s);
+    answerDialogs({u"Flash"_s});
+    QTest::mouseClick(update, Qt::LeftButton);
+    QTRY_COMPARE(logText().count(u"Firmware written."_s), 3);
+    args = flashArgs(dir);
+    QCOMPARE(args.mid(0, 2), (QStringList{u"--chip"_s, u"esp32s3"_s}));
+    QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp32s3_lcdwiki_es3c40p.bin"_s));
 }
 
 void TestMainWindow::firmwareUpdateNeeded()

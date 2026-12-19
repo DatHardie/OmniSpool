@@ -89,15 +89,14 @@ private:
 };
 
 // Shipped firmware for the fake reader's chip
-void shipFirmware(const QString &dir, int fw, int proto)
+void shipFirmware(const QString &dir, int fw, int proto, const QString &id = u"esp8266_d1mini"_s)
 {
-    QFile bin(QDir(dir).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
+    QFile bin(QDir(dir).filePath(u"OmniSpool-%1.bin"_s.arg(id)));
     QVERIFY(bin.open(QIODevice::WriteOnly));
     bin.write(QByteArray(16, '\xE9'));
-    QFile json(QDir(dir).filePath(u"OmniSpool-esp8266_d1mini.json"_s));
+    QFile json(QDir(dir).filePath(u"OmniSpool-%1.json"_s.arg(id)));
     QVERIFY(json.open(QIODevice::WriteOnly));
-    json.write(QJsonDocument(QJsonObject{{u"mcu"_s, u"esp8266_d1mini"_s}, {u"fw"_s, fw},
-                                         {u"proto"_s, proto}})
+    json.write(QJsonDocument(QJsonObject{{u"mcu"_s, id}, {u"fw"_s, fw}, {u"proto"_s, proto}})
                    .toJson());
 }
 
@@ -741,6 +740,13 @@ void TestCli::info()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"reader"_s).toObject().value(u"board"_s),
              QJsonValue(u"esp32s3_unknown_board"_s));
     QVERIFY(r.json.value(u"result"_s).toObject().value(u"board"_s).isNull());
+    // ES3C40P board image
+    other.insert(u"board"_s, u"esp32s3_lcdwiki_es3c40p"_s);
+    m_reader->identity = other;
+    r = run({u"--json"_s, u"reader"_s, u"info"_s});
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s), QJsonValue(u"esp32s3_lcdwiki_es3c40p"_s));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"reader"_s).toObject().value(u"board"_s),
+             QJsonValue(u"esp32s3_lcdwiki_es3c40p"_s));
     // Known board image: that board, not the chip's
     other.insert(u"mcu"_s, u"RP2040"_s);
     other.insert(u"board"_s, u"rp2040_mellow_sb2040_v3"_s);
@@ -3036,6 +3042,25 @@ void TestCli::firmwareCheck()
     r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"rp2040"_s});
     verifyError(r, cli::Usage, u"invalid_argument"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"Mellow"_s));
+    // ES3C40P: compared with its own image only
+    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
+    shipFirmware(dir.path(), 38, 19, u"esp32s3"_s);
+    image.insert(u"mcu"_s, u"ESP32-S3"_s);
+    image.insert(u"fw"_s, 1001);
+    image.insert(u"board"_s, u"esp32s3_lcdwiki_es3c40p"_s);
+    m_reader->identity = image;
+    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    QCOMPARE(res.value(u"board"_s).toString(), u"esp32s3_lcdwiki_es3c40p"_s);
+    QVERIFY(res.value(u"shipped_firmware"_s).isNull());
+    QCOMPARE(res.value(u"update_available"_s).toBool(), false);
+    shipFirmware(dir.path(), 1002, 19, u"esp32s3_lcdwiki_es3c40p"_s);
+    res = run({u"--json"_s, u"firmware"_s, u"check"_s}).json.value(u"result"_s).toObject();
+    QCOMPARE(res.value(u"shipped_firmware"_s).toInt(), 1002);
+    QCOMPARE(res.value(u"update_available"_s).toBool(), true);
+    verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"esp32s3"_s}),
+                cli::Usage, u"invalid_argument"_s);
 }
 
 void TestCli::firmwareFlash()
@@ -3204,6 +3229,28 @@ void TestCli::firmwareFlash()
     r = run(pico);
     verifyError(r, cli::Usage, u"invalid_argument"_s);
     QVERIFY(m_reader->commands.contains(u"ping"_s));
+    // ES3C40P: its own image with esptool chip esp32s3
+    FirmwareFlasher::setPortSource({});
+    const QString es = u"esp32s3_lcdwiki_es3c40p"_s;
+    shipFirmware(dir.path(), 38, 19, u"esp32s3"_s);
+    shipFirmware(dir.path(), 1002, 19, es);
+    image = object(Fw32);
+    image.insert(u"mcu"_s, u"ESP32-S3"_s);
+    image.insert(u"fw"_s, 1001);
+    image.insert(u"proto"_s, 19);
+    image.insert(u"board"_s, es);
+    m_reader->identity = image;
+    QFile::remove(argsFile);
+    const QStringList esPort{u"--json"_s, u"firmware"_s, u"flash"_s, u"--port"_s,
+                             u"OMNISPOOL_TEST_NO_PORT"_s, u"--confirm"_s, u"firmware-flash"_s};
+    verifyError(run(esPort + QStringList{u"--board"_s, u"esp32s3"_s}), cli::Usage, u"invalid_argument"_s);
+    QVERIFY(!QFile::exists(argsFile));
+    r = run(esPort);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(), es);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"shipped_firmware"_s).toInt(), 1002);
+    QCOMPARE(writtenArgs().mid(0, 2), (QStringList{u"--chip"_s, u"esp32s3"_s}));
+    QCOMPARE(writtenArgs().last(), QDir(dir.path()).filePath(u"OmniSpool-esp32s3_lcdwiki_es3c40p.bin"_s));
 }
 
 void TestCli::firmwareFlashArguments_data()

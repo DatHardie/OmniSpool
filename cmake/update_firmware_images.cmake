@@ -1,5 +1,5 @@
 # Built firmware to firmware/images, all or none
-# Inputs: IDS (comma list), FW_DIR, IMAGES_DIR
+# Inputs: IDS (comma list), FW_DIR, IMAGES_DIR, ONLY
 string(REPLACE "," ";" IDS "${IDS}")
 set(_files)
 set(_missing)
@@ -15,7 +15,15 @@ endforeach()
 if(_missing)
     message(FATAL_ERROR "OmniSpool: firmware/images unchanged, not built: ${_missing}")
 endif()
-file(GLOB _old ${IMAGES_DIR}/OmniSpool-*)
+if(ONLY)
+    set(_old)
+    foreach(_id ${IDS})
+        file(GLOB _each ${IMAGES_DIR}/OmniSpool-${_id}.*)
+        list(APPEND _old ${_each})
+    endforeach()
+else()
+    file(GLOB _old ${IMAGES_DIR}/OmniSpool-*)
+endif()
 if(_old)
     file(REMOVE ${_old})
 endif()

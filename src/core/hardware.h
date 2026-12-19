@@ -90,7 +90,9 @@ enum BoardFlag {
     // 5 V for readers like the PN5180
     FiveVoltJumper = 64,   // Nano 33 IoT: VUSB only with SJ1
     FiveVoltUnclear = 128, // documents disagree on the 5 V pin
-    UsbBudget500 = 256     // 500 mA from USB for all outputs
+    UsbBudget500 = 256,    // 500 mA from USB for all outputs
+    DisplaySpi = 512,      // SPI bus drives the display
+    BoardImage = 1024      // firmware for this board only
 };
 struct BoardInfo
 {
