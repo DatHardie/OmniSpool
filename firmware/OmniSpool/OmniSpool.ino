@@ -299,7 +299,7 @@ static OsrReader *rdr = nullptr; // nullptr: no reader chip found
 static OsrTag g_tag;               // last selected tag
 
 static const uint32_t CARD_TIMEOUT_MS = 10000;
-static const int FW_VERSION = 36;
+static const int FW_VERSION = 37;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 // Before all functions: Arduino inserts prototypes there
@@ -2256,12 +2256,46 @@ static bool i2cPinsOk(long sda, long scl) {
 #endif
 }
 
+// SPI bus pin: another role stops SPI
+static bool spiPin(long p) {
+#if defined(OMNI_NO_SPI)
+  (void)p;
+  return false;
+#else
+#if defined(OMNI_SCK)
+  const long pins[] = { OMNI_SCK, OMNI_MISO, OMNI_MOSI };
+#elif defined(ARDUINO_ARCH_RP2040)
+  const long pins[] = { PIN_SPI0_SCK, PIN_SPI0_MISO, PIN_SPI0_MOSI };
+#elif defined(ESP8266) || defined(ARDUINO_ARCH_ESP32)
+  const long pins[] = { SCK, MISO, MOSI };
+#else
+  const long pins[] = { PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI };
+#endif
+  for (long s : pins) {
+#if defined(ARDUINO_ARCH_STM32)
+    // PA0-PB1 aliases are 192+
+    if (digitalPinToPinName(p) == digitalPinToPinName(s)) return true;
+#else
+    if (p == s) return true;
+#endif
+  }
+  return false;
+#endif
+}
+
 static void wireEnd() {
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ARCH_STM32)
   if (g_wireOn) g_wire->end();
 #endif
 #if defined(ARDUINO_ARCH_STM32) && !defined(OMNI_NO_SPI)
   if (g_wireOn) SPI.begin(); // shared pins: back to SPI
+#elif !defined(OMNI_NO_SPI)
+  if (g_wireOn) { // I2C setting may have used SPI pins
+#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_NRF52) || defined(ARDUINO_ARCH_SAM)
+    SPI.end(); // begin() alone skips a running bus
+#endif
+    SPI.begin();
+  }
 #endif
   g_wireOn = false;
 }
@@ -2482,6 +2516,9 @@ static bool parseReaderCfg(char *v, ReaderCfg &c, bool &supported) {
   // ST25R3916: no reset pin, IRQ off the bus
   if (c.chip == CHIP_ST25R3916
       && (c.rst >= 0 || (c.busy >= 0 && (c.i2c ? c.busy == c.sda || c.busy == c.scl : c.busy == c.ss))))
+    return false;
+  // SPI setting: no other role on its bus
+  if (!c.i2c && (spiPin(c.ss) || (c.rst >= 0 && spiPin(c.rst)) || (c.busy >= 0 && spiPin(c.busy))))
     return false;
   return c.i2c ? (c.rst < 0 || (c.rst != c.sda && c.rst != c.scl)) : c.rst != c.ss;
 }

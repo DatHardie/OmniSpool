@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 18** (firmware 36). Parts marked
+This document describes **protocol 18** (firmware 37). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -97,7 +97,7 @@ Readers send upper case.
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":36,"proto":18,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":37,"proto":18,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -616,6 +616,10 @@ without a line end; the app finds it there.
 - `rst=-1`: no reset pin. Pins the board cannot use, a pin named twice,
   an I²C pin pair the chip cannot route (or any `sda`/`scl` where the core
   fixes them), unknown keys or `sda` without `scl`: `invalid_argument`.
+  Since firmware 37 also, in an `spi` setting, `ss`, `rst`, `busy` or
+  `irq` on a pin of the board's SPI bus (SCK, MISO, MOSI): such a pin
+  stops SPI. An `i2c` setting may use these pins; the next `spi` setting or
+  `auto` sets up SPI again.
 
 `cfgget` returns the setting in the same form, `auto` while `auto` found
 nothing. After a failed `cfgset` the slot stays empty with the setting

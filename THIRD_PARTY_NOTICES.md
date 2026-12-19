@@ -15,7 +15,7 @@ components and data.
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional; dynamically linked if installed, else 0.18.0 linked statically | BSD-3-Clause |
 | [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically | ISC |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `src/core/openspool.cpp` | AGPL-3.0 |
-| [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | reader firmware binary | LGPL-2.1 |
+| [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1 |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
 | [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |

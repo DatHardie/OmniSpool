@@ -11,7 +11,17 @@
 inline bool osrHardReset(int8_t rst) {
   if (rst < 0) return false;
   pinMode(rst, INPUT);
-  if (digitalRead(rst) != LOW) return false;
+  if (digitalRead(rst) != LOW) {
+#if defined(ESP8266)
+    if (rst == 16) { // GPIO16 has no pull-up
+      digitalWrite(rst, HIGH);
+      pinMode(rst, OUTPUT);
+      return false;
+    }
+#endif
+    pinMode(rst, INPUT_PULLUP); // keeps the chip on, no floating
+    return false;
+  }
   pinMode(rst, OUTPUT);
   digitalWrite(rst, LOW);
   delayMicroseconds(2);

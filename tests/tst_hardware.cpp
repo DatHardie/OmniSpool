@@ -1,4 +1,5 @@
 #include "core/bambudumpstore.h"
+#include "core/hardware.h"
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openspool.h"
@@ -16,6 +17,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSpinBox>
@@ -133,7 +135,7 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 36);
+    QCOMPARE(ping.value(u"fw").toInt(), 37);
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
     const tagid::Identity id = tagid::fromResponse(sel);
@@ -303,7 +305,7 @@ void TestHardware::firmwareNtagCommands()
     const QJsonObject write{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 4}, {u"data"_s, hex}};
 
     QJsonObject r = call(conn, write);
-    QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
+    QVERIFY2(status(r) == "ok"_L1, qPrintable(compact(r)));
     QCOMPARE(r.value(u"bytes").toInt(), image.size());
     ntag::TagInfo t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.data.left(image.size()), image);
@@ -411,7 +413,7 @@ void TestHardware::firmwareEnvelope()
     QVERIFY(open(conn));
     const ReaderInfo info = conn.readerInfo();
     QCOMPARE(info.protocol(), SP_PROTOCOL_VERSION);
-    QCOMPARE(info.mcu(), u"ESP8266"_s);
+    QVERIFY2(QStringList({u"ESP8266"_s, u"RP2040"_s}).contains(info.mcu()), qPrintable(info.mcu()));
     QVERIFY(info.supports(proto::str(SP_CMD_SUBSCRIBE)));
     QVERIFY(info.supports(proto::str(SP_CMD_NTAG_LOCK)));
     QCOMPARE(info.readers().size(), 1);
@@ -764,18 +766,45 @@ void TestHardware::firmwareReaderSetting()
     const auto set = [&](const QString &value) {
         return call(conn, {{u"cmd"_s, u"cfgset"_s}, {u"name"_s, u"reader"_s}, {u"value"_s, value}});
     };
+    // Also after a failed check
+    auto restore = qScopeGuard([&] {
+        if (status(set(found)) != "ok"_L1)
+            qWarning("Reader setting %s not restored: restart the board", qPrintable(found));
+    });
+    const QString ss = found.section(u",ss="_s, 1, 1).section(u',', 0, 0);
+    const QString rst = found.section(u",rst="_s, 1, 1).section(u',', 0, 0);
+    QVERIFY2(!ss.isEmpty() && !rst.isEmpty(), qPrintable(found));
+    // Bus pins and free pin: app tables
+    const QString mcuId = hw::mcuCandidates(conn.readerInfo().mcu()).value(0);
+    QHash<QString, QString> pin;
+    for (const hw::PinRole &p : hw::readerPins(mcuId, u"pn5180"_s, hw::BusSpi))
+        pin.insert(p.role, QString::number(p.defaultGpio));
+    QVERIFY2(pin.contains(u"BUSY"_s) && pin.contains(u"SCK"_s), qPrintable(mcuId));
+    const QString freePin = pin.value(u"BUSY"_s);
+    qInfo("%s: free pin %s, SCK %s, MOSI %s, MISO %s", qPrintable(mcuId), qPrintable(freePin),
+          qPrintable(pin.value(u"SCK"_s)), qPrintable(pin.value(u"MOSI"_s)),
+          qPrintable(pin.value(u"MISO"_s)));
     for (const QString &v : {u""_s, u"mfrc522"_s, u"mfrc522,spi,ss=99"_s, u"mfrc522,i2c,addr=200"_s,
                              u"mfrc522,spi,x=1"_s, u"pn532"_s, u"pn532,spi,ss=99"_s,
                              u"pn532,i2c,addr=40"_s, u"clrc663,i2c,addr=44"_s,
                              u"clrc663,spi,ss=99"_s, u"pn5180,spi"_s, u"pn5180,spi,busy=99"_s,
-                             u"pn5180,spi,busy=15"_s, u"pn5180,i2c,busy=16"_s,
-                             u"mfrc522,spi,busy=16"_s, u"pn7150,i2c"_s, u"pn7150,i2c,irq=16"_s,
-                             u"pn7150,spi,irq=16,rst=2"_s, u"pn7160,i2c,addr=44,irq=16,rst=2"_s,
-                             u"pn7160,spi,irq=15,rst=2"_s, u"pn7160,i2c,irq=16,rst=16"_s,
-                             u"mfrc522,spi,irq=16"_s, u"st25r3916,spi,rst=0"_s,
-                             u"st25r3916,spi,irq=15"_s, u"st25r3916,i2c,addr=40"_s,
-                             u"st25r3916,i2c,sda=4,scl=5,irq=4"_s, u"st25r3916,spi,busy=16"_s,
-                             u"mfrc522,uart"_s}) {
+                             u"pn5180,spi,busy=%1"_s.arg(ss),
+                             u"pn5180,i2c,busy=%1"_s.arg(freePin),
+                             u"mfrc522,spi,busy=%1"_s.arg(freePin), u"pn7150,i2c"_s,
+                             u"pn7150,i2c,irq=%1"_s.arg(freePin),
+                             u"pn7150,spi,irq=%1,rst=2"_s.arg(freePin),
+                             u"pn7160,i2c,addr=44,irq=%1,rst=2"_s.arg(freePin),
+                             u"pn7160,spi,irq=%1,rst=2"_s.arg(ss),
+                             u"pn7160,i2c,irq=%1,rst=%1"_s.arg(freePin),
+                             u"mfrc522,spi,irq=%1"_s.arg(freePin), u"st25r3916,spi,rst=0"_s,
+                             u"st25r3916,spi,irq=%1"_s.arg(ss), u"st25r3916,i2c,addr=40"_s,
+                             u"st25r3916,i2c,sda=4,scl=5,irq=4"_s,
+                             u"st25r3916,spi,busy=%1"_s.arg(freePin), u"mfrc522,uart"_s,
+                             // SPI setting on SPI bus pin (firmware 37)
+                             u"pn5180,spi,busy=%1"_s.arg(pin.value(u"MISO"_s)),
+                             u"mfrc522,spi,ss=%1"_s.arg(pin.value(u"SCK"_s)),
+                             u"mfrc522,spi,rst=%1"_s.arg(pin.value(u"MOSI"_s)),
+                             u"st25r3916,spi,irq=%1"_s.arg(pin.value(u"SCK"_s))}) {
         r = set(v);
         QVERIFY2(code(r) == proto::str(SP_ERR_INVALID_ARGUMENT), qPrintable(v + u' ' + compact(r)));
     }
@@ -789,10 +818,15 @@ void TestHardware::firmwareReaderSetting()
     r = call(conn, {{u"cmd"_s, u"ping"_s}});
     QCOMPARE(r.value(u"readers").toArray(), QJsonArray{QJsonObject()}); // the slot stays
     // None of the other chips here
-    for (const QString &v : {u"st25r3916,i2c"_s, u"st25r3916,i2c,irq=16"_s, u"st25r3916,spi,ss=4"_s,
-                             u"pn7150,i2c,irq=16,rst=2"_s, u"pn7160,spi,ss=15,irq=16,rst=2"_s,
-                             u"pn5180,spi,busy=16,rst=0"_s, u"clrc663,spi"_s, u"clrc663,i2c"_s,
-                             u"pn532,spi"_s, u"pn532,i2c"_s}) {
+    for (const QString &v : {u"st25r3916,i2c"_s, u"st25r3916,i2c,irq=%1"_s.arg(freePin),
+                             u"st25r3916,spi,ss=4"_s, u"pn7150,i2c,irq=%1,rst=2"_s.arg(freePin),
+                             u"pn7160,spi,ss=15,irq=%1,rst=2"_s.arg(freePin),
+                             u"pn5180,spi,busy=%1,rst=%2"_s.arg(freePin, rst), u"clrc663,spi"_s,
+                             u"clrc663,i2c"_s, u"pn532,spi"_s,
+                             // I2C may use SPI pins (firmware 37)
+                             u"st25r3916,i2c,irq=%1"_s.arg(pin.value(u"MISO"_s)),
+                             u"pn7160,i2c,irq=%1,rst=2"_s.arg(pin.value(u"MISO"_s)),
+                             u"pn532,i2c"_s}) {
         r = set(v);
         QVERIFY2(code(r) == proto::str(SP_ERR_NO_READER), qPrintable(v + u' ' + compact(r)));
     }
@@ -805,6 +839,7 @@ void TestHardware::firmwareReaderSetting()
     r = call(conn, {{u"cmd"_s, u"ping"_s}});
     QCOMPARE(r.value(u"readers").toArray().size(), 1);
     QCOMPARE(set(u"auto"_s).value(u"value").toString(), found);
+    restore.dismiss();
 }
 
 QTEST_MAIN(TestHardware)
