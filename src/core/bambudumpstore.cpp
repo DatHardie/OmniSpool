@@ -1,5 +1,7 @@
 #include "bambudumpstore.h"
 
+#include "corebridge.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -51,19 +53,6 @@ void addEntry(QJsonObject &index, const QString &uid, const QJsonObject &entry)
     index[u"meta"] = meta;
 }
 
-// Printable ASCII up to the first zero byte
-QString printable(const QByteArray &bytes)
-{
-    QString out;
-    for (const char c : bytes) {
-        if (c == 0)
-            break;
-        if (c >= 32 && c < 127)
-            out += QLatin1Char(c);
-    }
-    return out.trimmed();
-}
-
 // UID as file name: no path
 bool isFileName(const QString &uid)
 {
@@ -74,113 +63,106 @@ bool isFileName(const QString &uid)
 } // namespace
 
 // ---------------------------------------------------------------------------
-// BambuDump
+// BambuDump: Qt types around osc::bambu
 // ---------------------------------------------------------------------------
-bool BambuDump::isValid() const
+namespace {
+
+osc::Bytes hmacSha256(const osc::Bytes &key, const osc::Bytes &message)
 {
-    return !uid.isEmpty() && data.size() == BlockCount * BlockSize;
+    return corebridge::toBytes(QMessageAuthenticationCode::hash(
+        corebridge::toQByteArray(message), corebridge::toQByteArray(key),
+        QCryptographicHash::Sha256));
 }
 
-// HKDF-SHA256 (RFC 5869) as RFID Tag Guide deriveKeys.py
+// One byte per UTF-16 unit, as toLatin1 before
+std::string latin1(const QString &s)
+{
+    return corebridge::toBytes(s.toLatin1());
+}
+
+// Null when empty, as before
+QString orNull(const std::string &s)
+{
+    return s.empty() ? QString() : QString::fromLatin1(s);
+}
+
+osc::bambu::Dump toCore(const BambuDump &d)
+{
+    return {latin1(d.uid), corebridge::toBytes(d.data)};
+}
+
+} // namespace
+
+bool BambuDump::isValid() const
+{
+    return toCore(*this).isValid();
+}
+
 bool BambuDump::sameClone(const BambuDump &a, const BambuDump &b)
 {
-    if (a.uid.compare(b.uid, Qt::CaseInsensitive) != 0 || a.data.size() != b.data.size())
-        return false;
-    for (int blk = 0; blk < BlockCount; ++blk) {
-        const qsizetype at = qsizetype(blk) * BlockSize;
-        const bool trailer = blk % 4 == 3;
-        const qsizetype from = trailer ? at + 6 : at;
-        const qsizetype len = trailer ? 4 : BlockSize;
-        if (a.data.mid(from, len) != b.data.mid(from, len))
-            return false;
-    }
-    return true;
+    // UIDs with Qt's case folding, as before
+    return a.uid.compare(b.uid, Qt::CaseInsensitive) == 0
+        && osc::bambu::Dump::sameClone({{}, corebridge::toBytes(a.data)},
+                                       {{}, corebridge::toBytes(b.data)});
 }
 
 QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
 {
-    static const unsigned char master[16] = {0x9a, 0x75, 0x9c, 0xf2, 0xc4, 0xf7, 0xca, 0xff,
-                                             0x22, 0x2c, 0xb9, 0x76, 0x9b, 0x41, 0xbc, 0x96};
-    if (uid.isEmpty())
-        return {};
-    const QByteArray salt(reinterpret_cast<const char *>(master), sizeof(master));
-    const QByteArray prk = QMessageAuthenticationCode::hash(uid, salt, QCryptographicHash::Sha256);
-    const QByteArray info("RFID-A\0", 7);
-    QByteArray out;
-    QByteArray t;
-    for (int counter = 1; out.size() < 16 * 6; ++counter) {
-        t = QMessageAuthenticationCode::hash(t + info + QByteArray(1, char(counter)), prk,
-                                             QCryptographicHash::Sha256);
-        out += t;
-    }
     QList<QByteArray> keys;
-    for (int i = 0; i < 16; ++i)
-        keys.append(out.mid(i * 6, 6));
+    for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysA(corebridge::toBytes(uid), hmacSha256))
+        keys.append(corebridge::toQByteArray(k));
     return keys;
 }
 
-// Key A never reads back: fill zeros
 int BambuDump::addDerivedKeys()
 {
-    const QByteArray hex = uid.toLatin1();
-    const QByteArray bytes = QByteArray::fromHex(hex);
-    if (!isValid() || bytes.isEmpty() || bytes.toHex().compare(hex, Qt::CaseInsensitive) != 0)
-        return 0;
-    const QList<QByteArray> keys = deriveKeysA(bytes);
-    int filled = 0;
-    for (int sector = 0; sector < 16; ++sector) {
-        const qsizetype at = qsizetype(sector * 4 + 3) * BlockSize;
-        if (data.mid(at, 6) != QByteArray(6, '\0'))
-            continue;
-        data.replace(at, 6, keys.at(sector));
-        ++filled;
-    }
+    osc::bambu::Dump d = toCore(*this);
+    const int filled = d.addDerivedKeys(hmacSha256);
+    if (filled > 0)
+        data = corebridge::toQByteArray(d.data);
     return filled;
 }
 
 QString BambuDump::text(int block) const
 {
-    return printable(data.mid(block * BlockSize, BlockSize));
+    return orNull(toCore(*this).text(block));
 }
 
 QString BambuDump::variantId() const
 {
-    return printable(data.mid(BlockSize, 8));
+    return orNull(toCore(*this).variantId());
 }
 
 QString BambuDump::colorRgba() const
 {
-    return u'#' + QString::fromLatin1(data.mid(5 * BlockSize, 4).toHex().toUpper());
+    return QString::fromLatin1(toCore(*this).colorRgba());
 }
 
 QJsonArray BambuDump::toJsonBlocks() const
 {
+    const osc::bambu::Dump d = toCore(*this);
     QJsonArray blocks;
     for (int i = 0; i < BlockCount; ++i)
-        blocks.append(QString::fromLatin1(data.mid(i * BlockSize, BlockSize).toHex().toUpper()));
+        blocks.append(QString::fromLatin1(d.blockHex(i)));
     return blocks;
 }
 
 QString BambuDump::toHex() const
 {
-    return QString::fromLatin1(data.toHex().toUpper());
+    return orNull(toCore(*this).toHex());
 }
 
 BambuDump BambuDump::fromJsonBlocks(const QString &uid, const QJsonArray &blocks)
 {
+    std::vector<std::string> hex;
+    for (const QJsonValue &v : blocks)
+        hex.push_back(latin1(v.toString()));
+    const osc::bambu::Dump d = osc::bambu::Dump::fromHexBlocks(latin1(uid), hex);
     BambuDump dump;
-    if (blocks.size() != BlockCount)
-        return dump;
-    QByteArray data;
-    for (const QJsonValue &v : blocks) {
-        const QByteArray hex = v.toString().toLatin1();
-        const QByteArray bytes = QByteArray::fromHex(hex);
-        if (hex.size() != 2 * BlockSize || bytes.size() != BlockSize)
-            return dump;
-        data += bytes;
+    if (!d.data.empty()) {
+        dump.uid = uid;
+        dump.data = corebridge::toQByteArray(d.data);
     }
-    dump.uid = uid;
-    dump.data = data;
     return dump;
 }
 

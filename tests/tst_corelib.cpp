@@ -1,5 +1,6 @@
 #include "core/corebridge.h"
 
+#include <QMessageAuthenticationCode>
 #include <QScopeGuard>
 #include <QTest>
 #include <QTranslator>
@@ -37,6 +38,12 @@ std::vector<std::string> list(std::initializer_list<const char *> items)
     return std::vector<std::string>(items.begin(), items.end());
 }
 
+osc::Bytes hmac(const osc::Bytes &key, const osc::Bytes &message)
+{
+    return corebridge::toBytes(QMessageAuthenticationCode::hash(
+        corebridge::toQByteArray(message), corebridge::toQByteArray(key), QCryptographicHash::Sha256));
+}
+
 osc::Bytes hex(const char *text)
 {
     osc::Bytes b;
@@ -72,6 +79,10 @@ private slots:
     void mfcPlanErrors();
     void ntagPlan();
     void type5Parse();
+    void hkdfRfc5869_data();
+    void hkdfRfc5869();
+    void hkdfLimits();
+    void bambuDump();
 };
 
 void TestCoreLib::hexValid()
@@ -484,6 +495,123 @@ void TestCoreLib::type5Parse()
     QVERIFY(found);
     QVERIFY(t::ndefMessage(hex("E1400000"), &found).empty());
     QVERIFY(!found);
+}
+
+void TestCoreLib::hkdfRfc5869_data()
+{
+    // RFC 5869 Appendix A.1 to A.3 (SHA-256)
+    QTest::addColumn<QByteArray>("ikm");
+    QTest::addColumn<QByteArray>("salt");
+    QTest::addColumn<QByteArray>("info");
+    QTest::addColumn<int>("length");
+    QTest::addColumn<QByteArray>("okm");
+    QByteArray a2ikm, a2salt, a2info;
+    for (int i = 0; i < 80; ++i) {
+        a2ikm += char(i);
+        a2salt += char(0x60 + i);
+        a2info += char(0xB0 + i);
+    }
+    QTest::newRow("A.1") << QByteArray(22, '\x0b') << QByteArray::fromHex("000102030405060708090a0b0c")
+                         << QByteArray::fromHex("f0f1f2f3f4f5f6f7f8f9") << 42
+                         << QByteArray::fromHex("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865");
+    QTest::newRow("A.2") << a2ikm << a2salt << a2info << 82
+                         << QByteArray::fromHex("b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c"
+                                                "59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71"
+                                                "cc30c58179ec3e87c14c01d5c1f3434f1d87");
+    QTest::newRow("A.3") << QByteArray(22, '\x0b') << QByteArray() << QByteArray() << 42
+                         << QByteArray::fromHex("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8");
+}
+
+void TestCoreLib::hkdfRfc5869()
+{
+    QFETCH(QByteArray, ikm);
+    QFETCH(QByteArray, salt);
+    QFETCH(QByteArray, info);
+    QFETCH(int, length);
+    QFETCH(QByteArray, okm);
+    QCOMPARE(corebridge::toQByteArray(osc::hkdfSha256(corebridge::toBytes(ikm), corebridge::toBytes(salt),
+                                                      corebridge::toBytes(info), size_t(length), hmac)),
+             okm);
+}
+
+void TestCoreLib::hkdfLimits()
+{
+    const osc::Bytes ikm(22, '\x0b');
+    QVERIFY(osc::hkdfSha256(ikm, {}, {}, 0, hmac).empty());
+    QCOMPARE(osc::hkdfSha256(ikm, {}, {}, 8160, hmac).size(), size_t(8160));
+    QVERIFY(osc::hkdfSha256(ikm, {}, {}, 8161, hmac).empty());
+    QVERIFY(osc::hkdfSha256(ikm, {}, {}, 42, osc::HmacSha256()).empty());
+    // A hook that is no HMAC-SHA256
+    QVERIFY(osc::hkdfSha256(ikm, {}, {}, 42, [](const osc::Bytes &, const osc::Bytes &) { return osc::Bytes(); }).empty());
+    QVERIFY(osc::hkdfSha256(ikm, {}, {}, 42, [](const osc::Bytes &, const osc::Bytes &) { return osc::Bytes(20, 'x'); }).empty());
+    // No salt: 32 zero bytes as the key
+    osc::Bytes firstKey;
+    osc::hkdfSha256(ikm, {}, {}, 1, [&firstKey](const osc::Bytes &key, const osc::Bytes &message) {
+        if (firstKey.empty())
+            firstKey = key + "!";
+        return hmac(key, message);
+    });
+    QCOMPARE(firstKey, osc::Bytes(32, '\0') + "!");
+    // Prefix of a longer output
+    QCOMPARE(osc::hkdfSha256(ikm, "s", "i", 10, hmac), osc::hkdfSha256(ikm, "s", "i", 40, hmac).substr(0, 10));
+}
+
+void TestCoreLib::bambuDump()
+{
+    namespace b = osc::bambu;
+    // Same vector as tst_bambudumpstore
+    const std::vector<osc::Bytes> keys = b::Dump::deriveKeysA(hex("000AF845"), hmac);
+    QCOMPARE(keys.size(), size_t(16));
+    QCOMPARE(osc::toHex(keys[0]), std::string("5CD3F9B4DAC7"));
+    QCOMPARE(osc::toHex(keys[15]), std::string("9F97F53CE15D"));
+    QVERIFY(b::Dump::deriveKeysA({}, hmac).empty());
+    // Blocks: text, colour, trailers
+    std::vector<std::string> blocks(64, std::string(32, '0'));
+    blocks[1] = "4130302D4B30202020" + std::string(14, '0'); // "A00-K0" plus spaces
+    blocks[2] = osc::toHex(std::string("PLA\0junk", 8)) + std::string(16, '0');
+    blocks[5] = "FF8800FF" + std::string(24, '0');
+    b::Dump d = b::Dump::fromHexBlocks("000AF845", blocks);
+    QVERIFY(d.isValid());
+    QCOMPARE(d.material(), std::string("PLA"));
+    QCOMPARE(d.variantId(), std::string("A00-K0"));
+    QCOMPARE(d.colorRgba(), std::string("#FF8800FF"));
+    QCOMPARE(d.blockHex(5), blocks[5]);
+    QVERIFY(d.blockHex(64).empty());
+    QVERIFY(d.text(-1).empty());
+    QCOMPARE(d.addDerivedKeys(hmac), 16);
+    QCOMPARE(osc::toHex(d.data.substr(3 * 16, 6)), std::string("5CD3F9B4DAC7"));
+    QCOMPARE(d.addDerivedKeys(hmac), 0); // keys already there
+    // Clone: keys of trailers do not count
+    b::Dump c = b::Dump::fromHexBlocks("000af845", blocks);
+    QVERIFY(b::Dump::sameClone(d, c));
+    c.data[3 * 16 + 6] = '\x01';
+    QVERIFY(!b::Dump::sameClone(d, c));
+    // Invalid: count, length, digits, UID
+    QVERIFY(b::Dump::fromHexBlocks("1", std::vector<std::string>(63, std::string(32, '0'))).data.empty());
+    QVERIFY(b::Dump::fromHexBlocks("1", std::vector<std::string>(65, std::string(32, '0'))).data.empty());
+    blocks[7] = std::string(30, '0');
+    QVERIFY(b::Dump::fromHexBlocks("1", blocks).data.empty());
+    blocks[7] = std::string(34, '0');
+    QVERIFY(b::Dump::fromHexBlocks("1", blocks).data.empty());
+    blocks[7] = std::string(31, '0') + "G";
+    QVERIFY(b::Dump::fromHexBlocks("1", blocks).data.empty());
+    blocks[7] = std::string(32, '0');
+    // Guards: wrong size, no hook, past the end
+    b::Dump shortDump{"01", osc::Bytes(100, '\0')};
+    QCOMPARE(shortDump.addDerivedKeys(hmac), 0);
+    QCOMPARE(shortDump.data, osc::Bytes(100, '\0'));
+    b::Dump noHook = b::Dump::fromHexBlocks("000AF845", blocks);
+    const std::string before = noHook.toHex();
+    QCOMPARE(noHook.addDerivedKeys(osc::HmacSha256()), 0);
+    QCOMPARE(noHook.toHex(), before);
+    QVERIFY(d.blockHex(65).empty());
+    QVERIFY(d.text(1 << 30).empty());
+    QCOMPARE(b::Dump().colorRgba(), std::string("#"));
+    QVERIFY(b::Dump().text(0).empty());
+    // UIDs fold ASCII only
+    QVERIFY(!b::Dump::sameClone(b::Dump{"\xC3\x84", d.data}, b::Dump{"\xC3\xA4", d.data}));
+    b::Dump badUid = b::Dump::fromHexBlocks("0G", blocks);
+    QCOMPARE(badUid.addDerivedKeys(hmac), 0);
 }
 
 QTEST_MAIN(TestCoreLib)

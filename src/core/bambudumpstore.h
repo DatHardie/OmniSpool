@@ -1,6 +1,8 @@
 #ifndef BAMBUDUMPSTORE_H
 #define BAMBUDUMPSTORE_H
 
+#include <OscBambu.h>
+
 #include <QByteArray>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -11,8 +13,8 @@
 // Ein Bambu-Tag-Dump: 64 Bloecke zu 16 Bytes
 struct BambuDump
 {
-    static constexpr int BlockCount = 64;
-    static constexpr int BlockSize = 16;
+    static constexpr int BlockCount = osc::bambu::Dump::BlockCount;
+    static constexpr int BlockSize = osc::bambu::Dump::BlockSize;
 
     QString uid;
     QByteArray data;
