@@ -1,5 +1,6 @@
 #include "core/corebridge.h"
 
+#include <QScopeGuard>
 #include <QTest>
 #include <QTranslator>
 
@@ -65,6 +66,12 @@ private slots:
     void ndefInvalid();
     void ndefTlv();
     void ntagSignature();
+    void textNested();
+    void mfcAccess();
+    void mfcLayoutAndMad();
+    void mfcPlanErrors();
+    void ntagPlan();
+    void type5Parse();
 };
 
 void TestCoreLib::hexValid()
@@ -305,6 +312,178 @@ void TestCoreLib::ntagSignature()
     QCOMPARE(s::origin(uid, sig, true), s::Origin::Nxp);
     QCOMPARE(s::origin(uid, osc::Bytes(), true), s::Origin::Other);
     QCOMPARE(s::origin(uid, sig, false), s::Origin::Unknown);
+}
+
+void TestCoreLib::textNested()
+{
+    GermanTranslator german;
+    QCoreApplication::installTranslator(&german);
+    const auto remove = qScopeGuard([&german] { QCoreApplication::removeTranslator(&german); });
+    const osc::Text t = OSC_TR("tst_corelib", "%1 before %2").arg(OSC_TR("tst_corelib", "Size")).arg("x");
+    QCOMPARE(t.render(), std::string("Size before x"));
+    QCOMPARE(corebridge::toQString(t), u"x nach Größe"_s);
+    QCOMPARE(t.args(), list({"Size", "x"}));
+    // Nested one keeps its own arguments
+    const osc::Text n = OSC_TR("tst_corelib", "%1 before %2").arg("a").arg(OSC_TR("tst_corelib", "%1 before %2").arg(1).arg(2));
+    QCOMPARE(n.render(), std::string("a before 1 before 2"));
+    QCOMPARE(corebridge::toQString(n), u"2 nach 1 nach a"_s);
+    // Empty nested text
+    QCOMPARE(OSC_TR("tst_corelib", "[%1]").arg(osc::Text()).render(), std::string("[]"));
+    // Nested text keeps its own context
+    const osc::Text other = OSC_TR("tst_corelib", "%1 before %2").arg(OSC_TR("tst_corelib_other", "Size")).arg("x");
+    QCOMPARE(corebridge::toQString(other), u"x nach Size"_s);
+    // Nested into itself: a copy of before
+    osc::Text self = OSC_TR("tst_corelib", "%1 before %2").arg("a");
+    self.arg(self);
+    QCOMPARE(self.render(), std::string("a before a before %2"));
+    // Markers inside arguments stay literal
+    QCOMPARE(OSC_TR("tst_corelib", "%1 before %2").arg("%2").arg("b").render(), std::string("%2 before b"));
+}
+
+void TestCoreLib::mfcAccess()
+{
+    namespace m = osc::mfc;
+    QCOMPARE(osc::toHex(m::accessBytes({0, 0, 0, 1})), std::string("FF0780")); // transport
+    QCOMPARE(osc::toHex(m::accessBytes({2, 2, 2, 6})), std::string("078F0F")); // locked
+    m::Conditions c{};
+    QVERIFY(m::decodeAccess(hex("787788"), &c));
+    QCOMPARE(c, (m::Conditions{4, 4, 4, 3}));
+    for (const char *bad : {"FF0781", "FF07", "FF078000", ""})
+        QVERIFY2(!m::decodeAccess(hex(bad), &c), bad);
+    QVERIFY(m::writableWithKeyA(hex("FF0780")));
+    QVERIFY(!m::writableWithKeyA(hex("787788")));
+    QVERIFY(m::writableWithKeyB(hex("787788")));
+    QVERIFY(!m::writableWithKeyB(hex("078F0F")));
+    QVERIFY(m::trailerRights(3, true).any());
+    QVERIFY(!m::trailerRights(6, true).any());
+    QVERIFY(m::keyBReadable(1));
+    QVERIFY(!m::keyBReadable(3));
+    QCOMPARE(m::dataAccessText(0).render(), std::string("read A|B, write A|B (transport)"));
+    QVERIFY(m::dataAccessText(8).isEmpty());
+    QCOMPARE(m::trailerAccessText(7).render(), m::trailerAccessText(6).render());
+    // 4K: big sectors from block 128
+    QCOMPARE(m::sectorOf(128), 32);
+    QCOMPARE(m::trailerBlock(32), 143);
+    QVERIFY(m::isTrailer(143));
+    QVERIFY(!m::isTrailer(142));
+    QCOMPARE(m::sectorCount(256), 40);
+    QVERIFY(m::block0Valid(hex("1B4EF15DF90804006263646566676869")));
+    QVERIFY(!m::block0Valid(hex("1B4EF15DF80804006263646566676869"))); // BCC
+    QVERIFY(!m::block0Valid(hex("1B4EF15DF9")));
+}
+
+void TestCoreLib::mfcLayoutAndMad()
+{
+    namespace m = osc::mfc;
+    const m::Layout l1k = m::ndefLayout(64);
+    QCOMPARE(l1k.sectors.size(), size_t(15));
+    QCOMPARE(l1k.capacity, 15 * 48);
+    const m::Layout l4k = m::ndefLayout(256);
+    QCOMPARE(l4k.sectors.size(), size_t(38)); // no 0, no 16
+    QVERIFY(!m::ndefLayout(20).isValid());
+    // MAD of a planned 1K tag parses back
+    osc::Text error;
+    const std::vector<m::Write> writes = m::planNdef(64, "hello", m::Protection::None, {}, &error);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(writes.back().block, 1);
+    const m::Mad mad = m::parseMad(writes.back().data.substr(0, 32));
+    QVERIFY(mad.ok);
+    QCOMPARE(mad.ndefSectors.size(), size_t(15));
+    QVERIFY(!mad.otherApplications);
+    // Broken MAD: length, checksum
+    QCOMPARE(m::parseMad(osc::Bytes(31, '\0')).error.render(), std::string("MAD: unexpected length."));
+    osc::Bytes broken = writes.back().data.substr(0, 32);
+    broken[0] = char(broken[0] ^ 1);
+    QCOMPARE(m::parseMad(broken).error.render(), std::string("MAD: checksum wrong."));
+    // Data area skips trailers
+    QCOMPARE(m::dataArea(osc::Bytes(64, 'd'), 4).size(), size_t(48));
+}
+
+void TestCoreLib::mfcPlanErrors()
+{
+    namespace m = osc::mfc;
+    osc::Text error;
+    QVERIFY(m::planNdef(20, "x", m::Protection::None, {}, &error).empty());
+    QCOMPARE(error.render(), std::string("NDEF needs a MIFARE Classic 1K or 4K tag."));
+    QVERIFY(m::planNdef(64, "x", m::Protection::Password, "12345", &error).empty());
+    QCOMPARE(error.render(), std::string("Key B must have 6 bytes."));
+    QVERIFY(m::planNdef(64, std::string(800, 'x'), m::Protection::None, {}, &error).empty());
+    QCOMPARE(error.render(), std::string("The data does not fit on the MIFARE Classic tag: 804 bytes needed, 720 available."));
+    // Fits exactly: no terminator
+    QCOMPARE(m::tlv(std::string(716, 'x'), 720, nullptr).size(), size_t(720));
+    QCOMPARE(m::tlv(std::string(715, 'x'), 720, nullptr).size(), size_t(720));
+    QVERIFY(m::tlv(std::string(717, 'x'), 720, nullptr).empty());
+    QVERIFY(m::planTrailers(64, m::Protection::Password, "123").empty());
+    QCOMPARE(m::planTrailers(256, m::Protection::Lock, {}).size(), size_t(40));
+}
+
+void TestCoreLib::ntagPlan()
+{
+    namespace n = osc::ntag;
+    n::TagInfo tag{"04A1B2C3D4E5F6", "NTAG215", 135, hex("E1103E00"), osc::Bytes(5, '\0'), 255, 0, osc::Bytes(496, '\0')};
+    QVERIFY(tag.isValid());
+    QCOMPARE(tag.ndefCapacity(), 496);
+    n::WritePlan plan = n::planWrite(tag, "abc");
+    QVERIFY(plan.error.isEmpty());
+    QCOMPARE(plan.startPage, 4);
+    QCOMPARE(plan.bytes.size() % 4, size_t(0));
+    QCOMPARE(n::describe(tag).render(), std::string("NTAG215, UID 04A1B2C3D4E5F6, NDEF memory 496 bytes, protection: none"));
+    tag.auth0 = 4;
+    tag.access = 0x80;
+    QCOMPARE(n::describe(tag).render(), std::string("NTAG215, UID 04A1B2C3D4E5F6, NDEF memory 496 bytes, protection: password for reading and writing (from page 4)"));
+    // Too big, locked, unformatted, broken
+    plan = n::planWrite(tag, std::string(600, 'x'));
+    QCOMPARE(plan.error.render(), std::string("The data does not fit on the NTAG215: 605 bytes needed, 496 available."));
+    QVERIFY(plan.bytes.empty());
+    tag.lock = hex("0000000001");
+    QCOMPARE(n::planWrite(tag, "x").error.render(), std::string("The tag is locked (read-only) and cannot be written."));
+    tag.lock = osc::Bytes(5, '\0');
+    tag.cc = osc::Bytes(4, '\0');
+    plan = n::planWrite(tag, "x");
+    QCOMPARE(plan.startPage, 3);
+    QCOMPARE(osc::toHex(plan.bytes.substr(0, 4)), std::string("E1103E00"));
+    tag.cc = hex("E1203E00");
+    QCOMPARE(n::planWrite(tag, "x").error.render(), std::string("Unsupported NDEF version in the capability container (E1203E00)."));
+    tag.type = "NTAG2xx";
+    QCOMPARE(n::planWrite(tag, "x").error.render(), std::string("Unexpected answer from the reader (NTAG data)."));
+    QVERIFY(n::defaultCc("NTAG2xx").empty());
+}
+
+void TestCoreLib::type5Parse()
+{
+    namespace t = osc::type5;
+    const std::string slix2 = "E004010800000000", st = "E002000000000000", other = "E007000000000000";
+    QCOMPARE(t::chipName(slix2, {}).render(), std::string("ICODE SLIX2"));
+    QCOMPARE(t::chipName(st, "\x50").render(), std::string("ST25DV04KC"));
+    QCOMPARE(t::chipName(st, {}).render(), std::string("NFC-V tag (STMicroelectronics)"));
+    QCOMPARE(t::chipName(other, {}).render(), std::string("NFC-V tag (manufacturer 07)"));
+    QCOMPARE(t::chipName("E004", {}).render(), std::string("NFC-V tag (manufacturer ?)"));
+    QVERIFY(t::isSlix2(slix2));
+    QVERIFY(t::isCounterBlock(slix2, 79));
+    QVERIFY(!t::isCounterBlock(slix2, 78));
+    QVERIFY(!t::isCounterBlock(st, 79));
+    // System info with AFI, size and IC reference
+    const t::SystemInfo info = t::parseSystemInfo(hex("0E" "0000000000000000" "AA" "3F03" "50"), false);
+    QVERIFY(info.valid);
+    QCOMPARE(osc::toHex(info.afi), std::string("AA"));
+    QCOMPARE(info.blocks, 64);
+    QCOMPARE(info.blockSize, 4);
+    QCOMPARE(osc::toHex(info.icRef), std::string("50"));
+    QVERIFY(!t::parseSystemInfo(hex("0E0000000000000000AA3F"), false).valid);
+    // Blocks with lock status; bad lengths
+    const std::vector<t::Block> blocks = t::parseBlocks(hex("0111111111" "0022222222"), 2, 4, true);
+    QCOMPARE(blocks.size(), size_t(2));
+    QCOMPARE(blocks[0].locked, 1);
+    QCOMPARE(osc::toHex(blocks[1].data), std::string("22222222"));
+    QVERIFY(t::parseBlocks(hex("11111111" "22222222"), 2, 4, true).empty());
+    QVERIFY(t::parseBlocks(hex("111111"), 1, 4, false).empty());
+    QCOMPARE(osc::toHex(t::readRequest(2, 3, true, true)), std::string("3302000200"));
+    QCOMPARE(osc::toHex(t::nxpRequest(t::ReadSignature, {})), std::string("BD04"));
+    bool found = false;
+    QCOMPARE(t::ndefMessage(hex("E1400200" "03024142FE"), &found), std::string("AB"));
+    QVERIFY(found);
+    QVERIFY(t::ndefMessage(hex("E1400000"), &found).empty());
+    QVERIFY(!found);
 }
 
 QTEST_MAIN(TestCoreLib)

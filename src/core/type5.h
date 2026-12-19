@@ -1,6 +1,8 @@
 #ifndef TYPE5_H
 #define TYPE5_H
 
+#include <OscType5.h>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -10,38 +12,36 @@
 // ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.1
 namespace type5 {
 
-// Request codes the app sends, DS13519 Table 104
-enum Code : quint8 {
-    ReadSingle = 0x20,
-    WriteSingle = 0x21,
-    ReadMultiple = 0x23,
-    SystemInformation = 0x2B,
-    ExtReadSingle = 0x30,
-    ExtReadMultiple = 0x33,
-    ExtSystemInformation = 0x3B,
-    LockBlock = 0x22,
-    WriteAfi = 0x27,
-    LockAfi = 0x28,
-    WriteDsfid = 0x29,
-    LockDsfid = 0x2A,
-    BlockSecurityStatus = 0x2C,
-};
-
-// NXP custom commands, SL2S2602 9.5.3
-enum NxpCode : quint8 {
-    NxpManufacturer = 0x04,
-    ResetEas = 0xA3,
-    LockEas = 0xA4,
-    NxpSystemInformation = 0xAB,
-    GetRandomNumber = 0xB2,
-    SetPassword = 0xB3,
-    WritePassword = 0xB4,
-    ProtectPage = 0xB6,
-    ReadSignature = 0xBD,
-};
-// Password identifiers, Table 13
-enum PasswordId : quint8 { ReadPassword = 0x01, WritePasswordId = 0x02, PrivacyPassword = 0x04,
-                           DestroyPassword = 0x08 };
+// Request codes, NXP commands, password IDs: OscType5.h
+using osc::type5::Code;
+using osc::type5::ReadSingle;
+using osc::type5::WriteSingle;
+using osc::type5::ReadMultiple;
+using osc::type5::SystemInformation;
+using osc::type5::ExtReadSingle;
+using osc::type5::ExtReadMultiple;
+using osc::type5::ExtSystemInformation;
+using osc::type5::LockBlock;
+using osc::type5::WriteAfi;
+using osc::type5::LockAfi;
+using osc::type5::WriteDsfid;
+using osc::type5::LockDsfid;
+using osc::type5::BlockSecurityStatus;
+using osc::type5::NxpCode;
+using osc::type5::NxpManufacturer;
+using osc::type5::ResetEas;
+using osc::type5::LockEas;
+using osc::type5::NxpSystemInformation;
+using osc::type5::GetRandomNumber;
+using osc::type5::SetPassword;
+using osc::type5::WritePassword;
+using osc::type5::ProtectPage;
+using osc::type5::ReadSignature;
+using osc::type5::PasswordId;
+using osc::type5::ReadPassword;
+using osc::type5::WritePasswordId;
+using osc::type5::PrivacyPassword;
+using osc::type5::DestroyPassword;
 
 // Answer to GET SYSTEM INFORMATION
 struct SystemInfo
@@ -55,21 +55,7 @@ struct SystemInfo
 SystemInfo parseSystemInfo(const QByteArray &data, bool extended);
 
 // GET NXP SYSTEM INFORMATION: SL2S2602 9.5.3.18
-struct NxpInfo
-{
-    bool valid = false;
-    int pointer = 0;       // first block of page H
-    quint8 conditions = 0; // Table 72
-    quint8 locks = 0;      // Table 73
-    quint32 features = 0;  // Table 74, LSB first (not tested)
-
-    bool writeProtectedL() const { return conditions & 0x02; }
-    bool writeProtectedH() const { return conditions & 0x20; }
-    bool isProtected() const { return conditions & 0x33; }
-    bool protectionLocked() const { return locks & 0x08; }
-    // Write protected by password, from the conditions
-    bool writeProtected(int block) const;
-};
+using NxpInfo = osc::type5::NxpInfo;
 NxpInfo parseNxpInfo(const QByteArray &data);
 // Request with the NXP manufacturer code
 QByteArray nxpRequest(quint8 code, const QByteArray &parameters = {});

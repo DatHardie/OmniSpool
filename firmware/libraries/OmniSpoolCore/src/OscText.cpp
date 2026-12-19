@@ -8,11 +8,29 @@ Text &Text::arg(std::string value) &
     return *this;
 }
 
+Text &Text::arg(const Text &value) &
+{
+    Text nested = value; // first: value may be *this
+    m_args.push_back(nested.render());
+    m_nestedAt.push_back(m_args.size() - 1);
+    m_nested.push_back(std::move(nested));
+    return *this;
+}
+
+std::vector<std::string> Text::renderedArgs(const Translator &translate) const
+{
+    std::vector<std::string> args = m_args;
+    for (size_t i = 0; i < m_nested.size(); ++i)
+        args[m_nestedAt[i]] = m_nested[i].render(translate);
+    return args;
+}
+
 std::string Text::render(const Translator &translate) const
 {
     if (isEmpty())
         return std::string();
-    return substitute(translate ? translate(m_context, m_source) : std::string(m_source), m_args);
+    return substitute(translate ? translate(m_context, m_source) : std::string(m_source),
+                      m_nested.empty() ? m_args : renderedArgs(translate));
 }
 
 std::string Text::render() const

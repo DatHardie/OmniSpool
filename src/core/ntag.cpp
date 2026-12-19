@@ -1,58 +1,47 @@
 #include "ntag.h"
 
-#include "ndef.h"
+#include "corebridge.h"
 #include "protocol.h"
 
-#include <QCoreApplication>
-
-using namespace Qt::StringLiterals;
-
+// Qt types and JSON around osc::ntag
 namespace ntag {
 
 namespace {
 
-// CC je Typ, NXP-Datenblatt Rev. 3.2, Tabelle 4
-QByteArray ccFor(const QString &type)
+using corebridge::toBytes;
+using corebridge::toQByteArray;
+
+osc::ntag::TagInfo toCore(const TagInfo &t)
 {
-    if (type == "NTAG213"_L1)
-        return QByteArray::fromHex("E1101200");
-    if (type == "NTAG215"_L1)
-        return QByteArray::fromHex("E1103E00");
-    if (type == "NTAG216"_L1)
-        return QByteArray::fromHex("E1106D00");
-    return {};
+    return {t.uid.toStdString(), t.type.toStdString(), t.pages, toBytes(t.cc), toBytes(t.lock),
+            t.auth0, t.access, toBytes(t.data)};
 }
 
 } // namespace
 
 bool TagInfo::isValid() const
 {
-    return !uid.isEmpty() && !ccFor(type).isEmpty() && cc.size() == 4 && lock.size() == 5
-        && !data.isEmpty() && data.size() % 4 == 0;
+    return toCore(*this).isValid();
 }
 
 bool TagInfo::isFormatted() const
 {
-    return cc.size() == 4 && quint8(cc.at(0)) == 0xE1;
+    return toCore(*this).isFormatted();
 }
 
 bool TagInfo::isPasswordProtected() const
 {
-    return auth0 < pages;
+    return toCore(*this).isPasswordProtected();
 }
 
 bool TagInfo::isReadOnly() const
 {
-    if (cc.size() == 4 && quint8(cc.at(3)) != 0)
-        return true;
-    return lock.count('\0') != lock.size();
+    return toCore(*this).isReadOnly();
 }
 
 int TagInfo::ndefCapacity() const
 {
-    const QByteArray c = isFormatted() ? cc : ccFor(type);
-    const int fromCc = c.size() == 4 ? quint8(c.at(2)) * 8 : 0;
-    return qMin(fromCc, int(data.size()));
+    return toCore(*this).ndefCapacity();
 }
 
 TagInfo fromResponse(const QJsonObject &response)
@@ -73,64 +62,20 @@ TagInfo fromResponse(const QJsonObject &response)
 
 QByteArray defaultCc(const QString &type)
 {
-    return ccFor(type);
+    const osc::Bytes cc = osc::ntag::defaultCc(type.toStdString());
+    return cc.empty() ? QByteArray() : toQByteArray(cc);
 }
 
 WritePlan planWrite(const TagInfo &tag, const QByteArray &ndefMessage)
 {
-    WritePlan plan;
-    if (!tag.isValid()) {
-        plan.error = QCoreApplication::translate("ntag", "Unexpected answer from the reader (NTAG data).");
-        return plan;
-    }
-    if (tag.isReadOnly()) {
-        plan.error = QCoreApplication::translate("ntag", "The tag is locked (read-only) and cannot be written.");
-        return plan;
-    }
-    const QByteArray tlv = ndef::wrapTlv(ndefMessage);
-    if (tag.isFormatted()) {
-        if ((quint8(tag.cc.at(1)) >> 4) != 1) {
-            plan.error = QCoreApplication::translate("ntag", "Unsupported NDEF version in the capability container (%1).")
-                             .arg(QString::fromLatin1(tag.cc.toHex().toUpper()));
-            return plan;
-        }
-        plan.bytes = tlv;
-    } else if (tag.cc == QByteArray(4, '\0')) {
-        plan.startPage = 3;
-        plan.bytes = ccFor(tag.type) + tlv;
-    } else {
-        plan.error = QCoreApplication::translate("ntag", "The tag is not NDEF formatted (capability container %1).")
-                         .arg(QString::fromLatin1(tag.cc.toHex().toUpper()));
-        return plan;
-    }
-    if (tlv.size() > tag.ndefCapacity()) {
-        //: %1 = tag type, %2 = needed bytes, %3 = available bytes
-        plan.error = QCoreApplication::translate("ntag", "The data does not fit on the %1: %2 bytes needed, %3 available.")
-                         .arg(tag.type)
-                         .arg(tlv.size())
-                         .arg(tag.ndefCapacity());
-        plan.bytes.clear();
-        return plan;
-    }
-    while (plan.bytes.size() % 4)
-        plan.bytes.append('\0');
-    return plan;
+    const osc::ntag::WritePlan p = osc::ntag::planWrite(toCore(tag), toBytes(ndefMessage));
+    return {p.startPage, p.bytes.empty() ? QByteArray() : toQByteArray(p.bytes),
+            p.error.isEmpty() ? QString() : corebridge::toQString(p.error)};
 }
 
 QString describe(const TagInfo &tag)
 {
-    QString protection = QCoreApplication::translate("ntag", "none");
-    if (tag.isReadOnly())
-        protection = QCoreApplication::translate("ntag", "locked (read-only)");
-    else if (tag.isPasswordProtected())
-        protection = (tag.access & 0x80) ? QCoreApplication::translate("ntag", "password for reading and writing (from page %1)")
-                                                .arg(tag.auth0)
-                                          : QCoreApplication::translate("ntag", "password for writing (from page %1)").arg(tag.auth0);
-    //: %1 = type, %2 = UID, %3 = bytes, %4 = protection
-    return QCoreApplication::translate("ntag", "%1, UID %2, NDEF memory %3 bytes, protection: %4")
-        .arg(tag.type, tag.uid)
-        .arg(tag.ndefCapacity())
-        .arg(protection);
+    return corebridge::toQString(osc::ntag::describe(toCore(tag)));
 }
 
 } // namespace ntag

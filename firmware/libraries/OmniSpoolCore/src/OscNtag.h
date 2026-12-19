@@ -1,0 +1,46 @@
+#ifndef OSC_NTAG_H
+#define OSC_NTAG_H
+
+#include "OscBytes.h"
+#include "OscText.h"
+
+#include <string>
+
+// NTAG213/215/216: "ntagread" answer and write plan
+namespace osc::ntag {
+
+// First write-protected page with a password
+inline constexpr int ProtectFromPage = 2;
+
+struct TagInfo
+{
+    std::string uid;
+    std::string type;
+    int pages = 0;
+    Bytes cc;   // page 3
+    Bytes lock; // static (2) and dynamic (3)
+    int auth0 = 0xFF;
+    int access = 0;
+    Bytes data; // user memory from page 4
+
+    bool isValid() const;
+    bool isFormatted() const;
+    bool isPasswordProtected() const;
+    bool isReadOnly() const;
+    int ndefCapacity() const;
+};
+
+struct WritePlan
+{
+    int startPage = 4;
+    Bytes bytes;
+    Text error;
+};
+
+Bytes defaultCc(const std::string &type);
+WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage);
+Text describe(const TagInfo &tag);
+
+} // namespace osc::ntag
+
+#endif // OSC_NTAG_H

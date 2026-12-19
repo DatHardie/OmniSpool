@@ -1,6 +1,8 @@
 #ifndef NTAG_H
 #define NTAG_H
 
+#include <OscNtag.h>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QString>
@@ -9,7 +11,7 @@
 namespace ntag {
 
 // Erste schreibgeschuetzte Seite bei Passwortschutz
-inline constexpr int ProtectFromPage = 2;
+inline constexpr int ProtectFromPage = osc::ntag::ProtectFromPage;
 
 struct TagInfo
 {

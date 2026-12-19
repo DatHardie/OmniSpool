@@ -1,0 +1,107 @@
+#ifndef OSC_MFC_H
+#define OSC_MFC_H
+
+#include "OscBytes.h"
+#include "OscText.h"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+// MIFARE Classic access bits, MAD, NDEF (AN1304, AN10787)
+namespace osc::mfc {
+
+// C1C2C3 per block group, C1 is bit 2
+using Conditions = std::array<std::uint8_t, 4>;
+
+Bytes transportKey(); // FFFFFFFFFFFF
+Bytes madKeyA();      // A0A1A2A3A4A5, AN1304 2.5.1
+Bytes ndefKeyA();     // D3F7D3F7D3F7, AN1304 2.5.2
+
+Bytes accessBytes(const Conditions &conditions);
+bool accessBytesValid(const Bytes &bytes);
+bool decodeAccess(const Bytes &bytes, Conditions *conditions);
+
+// Trailer parts a key may write, MF1S50YYX_V1 Table 7
+struct TrailerRights
+{
+    bool keyA = false;
+    bool access = false; // with the GPB byte
+    bool keyB = false;
+    bool any() const { return keyA || access || keyB; }
+};
+TrailerRights trailerRights(std::uint8_t trailerCondition, bool withKeyB);
+// Readable key B cannot authenticate
+bool keyBReadable(std::uint8_t trailerCondition);
+// Plain text, Tables 7 and 8
+Text dataAccessText(std::uint8_t condition);
+Text trailerAccessText(std::uint8_t condition);
+
+int sectorCount(int tagBlocks);
+int firstBlock(int sector);
+int blocksInSector(int sector);
+int trailerBlock(int sector);
+int sectorOf(int block);
+bool isTrailer(int block);
+
+// BCC, SAK, ATQA: Classic with 4-byte UID
+bool block0Valid(const Bytes &block);
+
+// MAD CRC-8 over info byte, AIDs (AN10787 2.2)
+std::uint8_t madCrc(const Bytes &bytes);
+Bytes trailer(const Bytes &keyA, const Bytes &access, std::uint8_t gpb, const Bytes &keyB);
+
+enum class Protection {
+    None,     // key B FFFFFFFFFFFF, AN1304 read/write
+    Password, // secret key B, data writable only with it
+    Lock,     // AN1304 read-only, permanent
+};
+
+// NDEF sectors and their capacity in bytes
+struct Layout
+{
+    int tagBlocks = 0;
+    std::vector<int> sectors;
+    int capacity = 0;
+    bool isValid() const { return !sectors.empty(); }
+};
+
+Layout ndefLayout(int tagBlocks);
+
+struct Mad
+{
+    bool ok = false;
+    std::vector<int> ndefSectors; // contiguous run from the first one
+    bool otherApplications = false;
+    Text error;
+};
+
+// Sector 0 blocks 1-2; sector 16 blocks 0-2
+Mad parseMad(const Bytes &sector0, const Bytes &sector16 = {});
+
+// NDEF TLV, terminator only if room (AN1304 6.4.3)
+Bytes tlv(const Bytes &message, int capacity, Text *error);
+// Data blocks of the sectors, trailers left out
+Bytes dataArea(const Bytes &blocks, int firstBlockNumber);
+
+// One mfcwrite: whole blocks, at most 64, contiguous
+struct Write
+{
+    int block = 0;
+    Bytes data;
+};
+
+// Protection written by planNdef, else false
+bool protectionOf(const Bytes &access, Protection *protection);
+// Data and trailer writable with key B
+bool writableWithKeyB(const Bytes &access);
+// Transport configuration: writable with key A
+bool writableWithKeyA(const Bytes &access);
+
+std::vector<Write> planNdef(int tagBlocks, const Bytes &message, Protection protection,
+                            const Bytes &keyB, Text *error);
+std::vector<Write> planTrailers(int tagBlocks, Protection protection, const Bytes &keyB);
+
+} // namespace osc::mfc
+
+#endif // OSC_MFC_H

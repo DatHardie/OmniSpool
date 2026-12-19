@@ -46,6 +46,9 @@ public:
     {
         return std::move(arg(value));
     }
+    // Nested text, translated together with this one
+    Text &arg(const Text &value) &;
+    Text arg(const Text &value) && { return std::move(arg(value)); }
 
     const char *context() const { return m_context; }
     const char *source() const { return m_source; }
@@ -59,9 +62,13 @@ public:
     std::string render() const;
 
 private:
+    std::vector<std::string> renderedArgs(const Translator &translate) const;
+
     const char *m_context = "";
     const char *m_source = "";
-    std::vector<std::string> m_args;
+    std::vector<std::string> m_args; // nested ones untranslated
+    std::vector<size_t> m_nestedAt;  // their index in m_args
+    std::vector<Text> m_nested;
 };
 
 // One pass, %1..%99 by number; unmatched markers stay

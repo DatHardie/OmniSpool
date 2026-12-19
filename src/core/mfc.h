@@ -1,17 +1,17 @@
 #ifndef MFC_H
 #define MFC_H
 
+#include <OscMfc.h>
+
 #include <QByteArray>
 #include <QList>
 #include <QString>
-
-#include <array>
 
 // MIFARE Classic access bits, MAD, NDEF (AN1304, AN10787)
 namespace mfc {
 
 // C1C2C3 per block group, C1 is bit 2
-using Conditions = std::array<quint8, 4>;
+using Conditions = osc::mfc::Conditions;
 
 QByteArray transportKey(); // FFFFFFFFFFFF
 QByteArray madKeyA();      // A0A1A2A3A4A5, AN1304 2.5.1
@@ -22,13 +22,7 @@ bool accessBytesValid(const QByteArray &bytes);
 bool decodeAccess(const QByteArray &bytes, Conditions *conditions);
 
 // Trailer parts a key may write, MF1S50YYX_V1 Table 7
-struct TrailerRights
-{
-    bool keyA = false;
-    bool access = false; // with the GPB byte
-    bool keyB = false;
-    bool any() const { return keyA || access || keyB; }
-};
+using TrailerRights = osc::mfc::TrailerRights;
 TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB);
 // Readable key B cannot authenticate
 bool keyBReadable(quint8 trailerCondition);
@@ -51,11 +45,7 @@ quint8 madCrc(const QByteArray &bytes);
 QByteArray trailer(const QByteArray &keyA, const QByteArray &access, quint8 gpb,
                    const QByteArray &keyB);
 
-enum class Protection {
-    None,     // key B FFFFFFFFFFFF, AN1304 read/write
-    Password, // secret key B, data writable only with it
-    Lock,     // AN1304 read-only, permanent
-};
+using Protection = osc::mfc::Protection;
 
 // NDEF sectors and their capacity in bytes
 struct Layout

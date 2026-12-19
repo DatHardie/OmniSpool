@@ -5623,113 +5623,113 @@ Neu: %4</translation>
 <context>
     <name>mfc</name>
     <message>
-        <location filename="../src/core/mfc.cpp" line="178"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="177"/>
         <source>MAD: unexpected length.</source>
         <translation>MAD: unerwartete Länge.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="182"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="181"/>
         <source>MAD: checksum wrong.</source>
         <translation>MAD: Prüfsumme falsch.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="190"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="189"/>
         <source>MAD2 (sector 16): checksum wrong.</source>
         <translation>MAD2 (Sektor 16): Prüfsumme falsch.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="214"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="213"/>
         <source>MAD: no NDEF sector.</source>
         <translation>MAD: kein NDEF-Sektor.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="232"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="231"/>
         <source>The data does not fit on the MIFARE Classic tag: %1 bytes needed, %2 available.</source>
         <extracomment>%1 = needed bytes, %2 = available bytes</extracomment>
         <translation>Die Daten passen nicht auf den MIFARE-Classic-Tag: %1 Bytes nötig, %2 vorhanden.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="294"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="293"/>
         <source>read A|B, write A|B (transport)</source>
         <translation>Lesen A|B, Schreiben A|B (Transportzustand)</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="296"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="295"/>
         <source>read A|B, write never, decrement A|B (value block)</source>
         <translation>Lesen A|B, Schreiben nie, Verringern A|B (Wertblock)</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="298"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="297"/>
         <source>read A|B, write never</source>
         <translation>Lesen A|B, Schreiben nie</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="300"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="299"/>
         <source>read B, write B</source>
         <translation>Lesen B, Schreiben B</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="302"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="301"/>
         <source>read A|B, write B</source>
         <translation>Lesen A|B, Schreiben B</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="304"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="303"/>
         <source>read B, write never</source>
         <translation>Lesen B, Schreiben nie</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="306"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="305"/>
         <source>read A|B, write B, increment B, decrement A|B (value block)</source>
         <translation>Lesen A|B, Schreiben B, Erhöhen B, Verringern A|B (Wertblock)</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="308"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="307"/>
         <source>read never, write never</source>
         <translation>Lesen nie, Schreiben nie</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="317"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="316"/>
         <source>key A write A; access bits read A, write never; key B read A, write A</source>
         <translation>Schlüssel A Schreiben A; Zugriffsbits Lesen A, Schreiben nie; Schlüssel B Lesen A, Schreiben A</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="319"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="318"/>
         <source>key A write A; access bits read A, write A; key B read A, write A (transport)</source>
         <translation>Schlüssel A Schreiben A; Zugriffsbits Lesen A, Schreiben A; Schlüssel B Lesen A, Schreiben A (Transportzustand)</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="321"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="320"/>
         <source>keys never writable; access bits read A, write never; key B read A</source>
         <translation>Schlüssel nie beschreibbar; Zugriffsbits Lesen A, Schreiben nie; Schlüssel B Lesen A</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="323"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="322"/>
         <source>key A write B; access bits read A|B, write B; key B write B</source>
         <translation>Schlüssel A Schreiben B; Zugriffsbits Lesen A|B, Schreiben B; Schlüssel B Schreiben B</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="325"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="324"/>
         <source>key A write B; access bits read A|B, write never; key B write B</source>
         <translation>Schlüssel A Schreiben B; Zugriffsbits Lesen A|B, Schreiben nie; Schlüssel B Schreiben B</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="327"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="326"/>
         <source>keys never writable; access bits read A|B, write B</source>
         <translation>Schlüssel nie beschreibbar; Zugriffsbits Lesen A|B, Schreiben B</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="330"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="329"/>
         <source>keys and access bits never writable (locked for good)</source>
         <translation>Schlüssel und Zugriffsbits nie beschreibbar (dauerhaft gesperrt)</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="359"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="358"/>
         <source>NDEF needs a MIFARE Classic 1K or 4K tag.</source>
         <translation>NDEF braucht einen MIFARE-Classic-1K- oder -4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfc.cpp" line="364"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="363"/>
         <source>Key B must have 6 bytes.</source>
         <translation>Schlüssel B muss 6 Bytes haben.</translation>
     </message>
@@ -5737,53 +5737,53 @@ Neu: %4</translation>
 <context>
     <name>ntag</name>
     <message>
-        <location filename="../src/core/ntag.cpp" line="83"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="65"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="87"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="69"/>
         <source>The tag is locked (read-only) and cannot be written.</source>
         <translation>Der Tag ist gesperrt (nur lesbar) und lässt sich nicht beschreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="93"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="75"/>
         <source>Unsupported NDEF version in the capability container (%1).</source>
         <translation>Nicht unterstützte NDEF-Version im Capability Container (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="102"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="84"/>
         <source>The tag is not NDEF formatted (capability container %1).</source>
         <translation>Der Tag ist nicht NDEF-formatiert (Capability Container %1).</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="108"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="90"/>
         <source>The data does not fit on the %1: %2 bytes needed, %3 available.</source>
         <extracomment>%1 = tag type, %2 = needed bytes, %3 = available bytes</extracomment>
         <translation>Die Daten passen nicht auf den %1: %2 Bytes nötig, %3 vorhanden.</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="122"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="104"/>
         <source>none</source>
         <translation>keiner</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="124"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="106"/>
         <source>locked (read-only)</source>
         <translation>gesperrt (nur lesbar)</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="126"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="109"/>
         <source>password for reading and writing (from page %1)</source>
         <translation>Passwort für Lesen und Schreiben (ab Seite %1)</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="128"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="110"/>
         <source>password for writing (from page %1)</source>
         <translation>Passwort für Schreiben (ab Seite %1)</translation>
     </message>
     <message>
-        <location filename="../src/core/ntag.cpp" line="130"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="112"/>
         <source>%1, UID %2, NDEF memory %3 bytes, protection: %4</source>
         <extracomment>%1 = type, %2 = UID, %3 = bytes, %4 = protection</extracomment>
         <translation>%1, UID %2, NDEF-Speicher %3 Bytes, Schutz: %4</translation>
@@ -7103,13 +7103,13 @@ Neu: %4</translation>
 <context>
     <name>type5</name>
     <message>
-        <location filename="../src/core/type5.cpp" line="191"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5.cpp" line="181"/>
         <source>NFC-V tag (%1)</source>
         <extracomment>%1 = manufacturer</extracomment>
         <translation>NFC-V-Tag (%1)</translation>
     </message>
     <message>
-        <location filename="../src/core/type5.cpp" line="193"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5.cpp" line="183"/>
         <source>NFC-V tag (manufacturer %1)</source>
         <extracomment>%1 = manufacturer code of the UID, hex</extracomment>
         <translation>NFC-V-Tag (Hersteller %1)</translation>
