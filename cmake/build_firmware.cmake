@@ -1,5 +1,6 @@
 # Builds one firmware; failures only warn
 # Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR, FW_ID, FQBN
+# Optional: EXTRA_LIBRARIES (e.g. LVGL for display boards)
 # "FQBN+DEFINE": board define on a shared core entry
 set(_define)
 if(FQBN MATCHES "^([^+]+)\\+([A-Za-z0-9_]+)$")
@@ -19,6 +20,9 @@ file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
 set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
+if(EXTRA_LIBRARIES)
+    list(APPEND _cli --libraries ${EXTRA_LIBRARIES})
+endif()
 set(_flags)
 if(_define)
     set(_flags "-D${_define}")
@@ -31,6 +35,9 @@ if(FQBN MATCHES "^(esp32:|rp2040:|adafruit:samd:)")
     if(_data)
         # The ESP32 core puts a slash in front
         set(_c_flags "\"-fmacro-prefix-map=${_data}=arduino\" \"-fmacro-prefix-map=/${_data}=arduino\"")
+    endif()
+    if(EXTRA_LIBRARIES)
+        set(_c_flags "${_c_flags} \"-fmacro-prefix-map=${EXTRA_LIBRARIES}=libraries\"")
     endif()
 elseif(FQBN MATCHES "^Seeeduino:samd:")
     # GCC 7 has no -fmacro-prefix-map

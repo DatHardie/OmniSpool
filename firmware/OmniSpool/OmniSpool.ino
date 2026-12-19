@@ -211,7 +211,7 @@
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1001 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1002 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_SPI       // IO10-13: display SPI bus
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -221,6 +221,7 @@
 #define OMNI_SCL 15  // IIC_SCL
 #define OMNI_PINS { 2, 3, 14, 21 } // free header pins
 #define OMNI_I2C_TAKEN { 0x18, 0x38 } // ES8311 codec, FT6336U touch
+#define OMNI_DISPLAY               // OmniSpoolDevice: screen and touch
 #define UART_PORT Serial0          // P2 header, TXD0/RXD0
 #define USB_PORT HWCDCSerial       // Type-C, USB-Serial/JTAG
 #if !ARDUINO_USB_CDC_ON_BOOT
@@ -288,6 +289,9 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #define UART_PORT Serial     // USB CDC (usb=CDCgen)
 #else
 #error "Unsupported platform"
+#endif
+#if defined(OMNI_DISPLAY)
+#include <OmniSpoolDevice.h>
 #endif
 #if defined(OMNI_HOLD)
 static const int8_t g_hold[] = OMNI_HOLD;
@@ -2690,6 +2694,9 @@ void setup() {
 #endif
 #if defined(OMNI_SHARED_WIRE)
   g_wireOn = Wire.begin(OMNI_SDA, OMNI_SCL); // once; touch uses it too
+#endif
+#if defined(OMNI_DISPLAY)
+  osd::begin(FW_VERSION); // UI task on core 0
 #endif
   autoFind();
   delay(50);

@@ -6,8 +6,10 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-19**
+- LCDWIKI ES3C40P firmware v1002: display and touch with a test screen; the display turns off
+  after 3 minutes without a touch, a touch wakes it
 - LCDWIKI ES3C40P (ESP32-S3 with display): own firmware image (v1001), reader over I²C on the
-  IIC header; the display is not used yet
+  IIC header
 - Reader firmware 38, protocol 19: firmware can name the board it was built for (`board`); the
   app and `omnispool-cli` then flash only that board's firmware onto it
 - ICODE SLIX2: OmniSpool reads the NXP signature and warns about tags that are no NXP original,

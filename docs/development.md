@@ -11,7 +11,7 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `src/ui/`, `src/mainwindow.*` | The app: sidebar, one class per tab and dialog |
 | `src/cli/` | `omnispool-cli`, [interface](CLI.md) |
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
-| `firmware/libraries/` | Protocol constants, reader chip drivers and `OmniSpoolCore`, plain C++17 code without Qt |
+| `firmware/libraries/` | Protocol constants, reader chip drivers and `OmniSpoolCore`, plain C++17 code without Qt; `OmniSpoolDevice` (display boards, LVGL) |
 | `firmware/images/` | Built firmware per board |
 | `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them |
 | `tests/` | Test programs, models of reader chips and tags |

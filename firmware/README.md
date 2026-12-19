@@ -13,6 +13,8 @@ firmware/
 │   └── src/
 ├── libraries/OmniSpoolCore/             Qt-free core (plain C++17), used by the app
 │   └── src/
+├── libraries/OmniSpoolDevice/           display, touch and screens (ESP32, LVGL)
+│   └── src/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
                                          SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4,
@@ -89,7 +91,9 @@ To check on real modules:
      `OMNI_SHARED_WIRE`: Wire starts once in `setup()` on `OMNI_SDA`/`OMNI_SCL` and is never
      ended, because touch and codec share it; `cfgset` accepts only these pins. `OMNI_PINS`
      limits RST/IRQ to the free header pins, `OMNI_I2C_TAKEN` keeps reader addresses off the
-     board's own I²C chips. `cmake --build build --target update_firmware_image_<id>` renews only
+     board's own I²C chips. `OMNI_DISPLAY` starts `libraries/OmniSpoolDevice`: LVGL in its own
+     task on core 0, touch as an own device on Wire's I²C bus; its `extras/lv_conf.h` goes next
+     to LVGL, which `cmake/firmware.cmake` downloads for the boards in `_fw_display_ids`. `cmake --build build --target update_firmware_image_<id>` renews only
      this image (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, only its core).
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own

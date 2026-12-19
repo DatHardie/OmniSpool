@@ -6,6 +6,12 @@ file(GLOB _fw_inputs
     ${_fw_src}/OmniSpool/*
     ${_fw_src}/libraries/OmniSpoolProtocol/src/*
     ${_fw_src}/libraries/OmniSpoolReaders/src/*)
+# Display boards: LVGL beside its lv_conf.h
+set(_fw_display_ids esp32s3_lcdwiki_es3c40p)
+file(GLOB_RECURSE _fw_display_inputs
+    ${_fw_src}/libraries/OmniSpoolDevice/src/*
+    ${_fw_src}/libraries/OmniSpoolDevice/extras/*)
+set(_fw_lvgl)
 # id (chip or board), FQBN; ESP32: UART0 plus USB-Serial/JTAG
 # RP2040/RP2350: one build per chip, also for the W boards
 # avr: Uno and Nano share one image
@@ -94,17 +100,36 @@ foreach(_i RANGE 0 ${_fw_last} 2)
         list(APPEND _fw_skipped ${_id})
         continue()
     endif()
+    set(_extra)
+    set(_inputs ${_fw_inputs})
+    if(_id IN_LIST _fw_display_ids)
+        if(NOT _fw_lvgl)
+            include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/download.cmake)
+            omnispool_fetch_library(_fw_lvgl lvgl-9.6.1
+                https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
+                5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8)
+        endif()
+        if(NOT _fw_lvgl)
+            list(APPEND _fw_skipped ${_id}) # shipped image instead
+            continue()
+        endif()
+        configure_file(${_fw_src}/libraries/OmniSpoolDevice/extras/lv_conf.h
+                       ${_fw_lvgl}/lv_conf.h COPYONLY)
+        set(_extra -DEXTRA_LIBRARIES=${_fw_lvgl})
+        list(APPEND _inputs ${_fw_display_inputs})
+    endif()
     set(_stamp ${CMAKE_BINARY_DIR}/firmware-build/${_id}.stamp)
     add_custom_command(OUTPUT ${_stamp}
         COMMAND ${CMAKE_COMMAND}
                 -DARDUINO_CLI=${OMNISPOOL_ARDUINO_CLI}
+                ${_extra}
                 -DSOURCE_DIR=${_fw_src}
                 -DWORK_DIR=${CMAKE_BINARY_DIR}/firmware-build
                 -DOUT_DIR=${_fw_dir}
                 -DFW_ID=${_id}
                 -DFQBN=${_fqbn}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_firmware.cmake
-        DEPENDS ${_fw_inputs} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_firmware.cmake
+        DEPENDS ${_inputs} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_firmware.cmake
         COMMENT "Building the reader firmware (${_id})"
         VERBATIM
     )

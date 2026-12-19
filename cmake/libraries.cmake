@@ -1,36 +1,6 @@
 # QtKeychain and libsodium, downloaded if not installed
 include(${CMAKE_CURRENT_LIST_DIR}/download.cmake)
 
-# OUT: unpacked folder, empty on failure
-function(omnispool_fetch_library OUT NAME URL SHA)
-    set(${OUT} "" PARENT_SCOPE)
-    set(_dir ${CMAKE_BINARY_DIR}/libraries-download/${NAME})
-    set(_stamp ${_dir}/stamp.sha256)
-    set(_done "")
-    if(EXISTS ${_stamp})
-        file(READ ${_stamp} _done)
-    endif()
-    if(NOT _done STREQUAL SHA)
-        file(REMOVE_RECURSE ${_dir})
-        file(MAKE_DIRECTORY ${_dir}/unpack)
-        message(STATUS "OmniSpool: downloading ${NAME}")
-        omnispool_download(${URL} ${_dir}/archive.tar.gz ${SHA} _st)
-        set(_rc 1)
-        if(NOT _st)
-            execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${_dir}/archive.tar.gz
-                            WORKING_DIRECTORY ${_dir}/unpack RESULT_VARIABLE _rc)
-        endif()
-        if(NOT _rc EQUAL 0)
-            file(REMOVE_RECURSE ${_dir})
-            message(WARNING "OmniSpool: ${NAME} download failed (${_st}) - building without it")
-            return()
-        endif()
-        file(REMOVE ${_dir}/archive.tar.gz)
-        file(WRITE ${_stamp} "${SHA}")
-    endif()
-    set(${OUT} ${_dir}/unpack PARENT_SCOPE)
-endfunction()
-
 # Static library qt6keychain from source
 function(omnispool_add_keychain)
     if(UNIX AND NOT APPLE)

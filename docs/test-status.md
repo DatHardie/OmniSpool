@@ -32,7 +32,7 @@ with the app.
 |---|---|
 | Raspberry Pi Pico with RC522 | read, write and reset of two Gen 2/CUID tags (firmware 35, 2026-12-17); update to firmware 36 from the app on Linux (2026-12-18); update to firmware 37 and 38 from the command line, hardware test with an NTAG213 clone (2026-12-19) |
 | ESP32 (two boards), ESP32-C3 | firmware starts and answers, no reader attached (firmware 24, 2026-12-14) |
-| LCDWIKI ES3C40P | firmware v1001 flashed from the command line, answers, reader settings accepted and refused as specified, general ESP32-S3 firmware refused; no reader attached (2026-12-19) |
+| LCDWIKI ES3C40P | firmware v1001 flashed from the command line, answers, reader settings accepted and refused as specified, general ESP32-S3 firmware refused (2026-12-19); firmware v1002: test screen, touch under the finger, 30 `reader info` while tapping, display off after 3 minutes and woken by a touch that is not passed on (2026-12-19); no reader attached |
 
 No other board has been tried. No reader except the RC522 over SPI has been tried.
 

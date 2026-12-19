@@ -1977,6 +1977,12 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
     for (const QRegularExpressionMatch &m : target.globalMatch(QString::fromUtf8(cmake.readAll())))
         boards.insert(m.captured(1), m.captured(2));
     QCOMPARE(boards.size(), 17); // toolhead and display boards
+    QFile cmakeAgain(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
+    QVERIFY(cmakeAgain.open(QIODevice::ReadOnly));
+    static const QRegularExpression displaySet(uR"(set\(_fw_display_ids ([^)]*)\))"_s);
+    const QStringList displayIds = displaySet.match(QString::fromUtf8(cmakeAgain.readAll()))
+                                       .captured(1).split(u' ', Qt::SkipEmptyParts);
+    QCOMPARE(displayIds, QStringList{u"esp32s3_lcdwiki_es3c40p"_s});
     QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
     QVERIFY(ino.open(QIODevice::ReadOnly));
     const QString src = QString::fromUtf8(ino.readAll());
@@ -2033,6 +2039,8 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
         }
         // Display boards share I2C with touch
         QCOMPARE(block.contains(u"#define OMNI_SHARED_WIRE"_s), bool(hw::boardInfo(id).flags & hw::DisplaySpi));
+        // Display boards get LVGL from firmware.cmake
+        QCOMPARE(block.contains(u"#define OMNI_DISPLAY"_s), displayIds.contains(id));
         QCOMPARE(block.contains(u"#define OMNI_I2C_TAKEN"_s), bool(hw::boardInfo(id).flags & hw::DisplaySpi));
     }
 }
