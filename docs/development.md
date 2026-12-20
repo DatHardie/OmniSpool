@@ -13,7 +13,7 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
 | `firmware/libraries/` | Protocol constants, reader chip drivers and `OmniSpoolCore`, plain C++17 code without Qt; `OmniSpoolDevice` (display boards, LVGL) |
 | `firmware/images/` | Built firmware per board |
-| `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them |
+| `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them; `tools/devicetexts.*` makes the text table of the device screens |
 | `tests/` | Test programs, models of reader chips and tags |
 | `translations/` | German translation |
 
@@ -61,6 +61,7 @@ Environment variables, also honored by the programs:
 | Changed | Command |
 |---|---|
 | Texts in the app | `cmake --build build --target update_translations`, then translate `translations/OmniSpool_de.ts` |
+| Texts of `OmniSpoolCore` or the device screens | as for the app, then `cmake --build build --target update_device_texts` (`tst_devicetexts` fails while the table is stale) |
 | User interface | `cmake --build build --target update_screenshots` |
 | `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and all Arduino cores) |
 | `FW_VERSION_<ID>` of a board image | `cmake --build build --target update_firmware_image_<id>` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core) |

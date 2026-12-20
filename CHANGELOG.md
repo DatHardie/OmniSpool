@@ -5,6 +5,10 @@
 Reader firmware 38, protocol 19, command line level 16. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
+**2026-12-20**
+- LCDWIKI ES3C40P firmware v1003: screen font with umlauts (Noto Sans); the test screen switches
+  between English and German and keeps the choice; the display turns off after 30 seconds
+
 **2026-12-19**
 - LCDWIKI ES3C40P firmware v1002: display and touch with a test screen; the display turns off
   after 3 minutes without a touch, a touch wakes it

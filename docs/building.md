@@ -37,7 +37,7 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
 | `OMNISPOOL_WITH_KEYCHAIN`, `OMNISPOOL_WITH_SODIUM` | `ON` | `OFF` builds without QtKeychain or libsodium |
 | `OMNISPOOL_FETCH_LIBRARIES` | `ON` | `OFF` uses only installed QtKeychain and libsodium |
 | `OMNISPOOL_FETCH_ESPTOOL`, `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | `OFF` downloads no flashing tools; OmniSpool then uses `esptool` (version 5 or newer), `avrdude`, `dfu-util` and `bossac` from `PATH` |
-| `OMNISPOOL_BUILD_FIRMWARE` | `OFF` | `ON` builds the reader firmware instead of using the shipped images; for the LCDWIKI ES3C40P it downloads [LVGL](https://github.com/lvgl/lvgl) 9.6.1 (SHA-256 checked) |
+| `OMNISPOOL_BUILD_FIRMWARE` | `OFF` | `ON` builds the reader firmware instead of using the shipped images; for the LCDWIKI ES3C40P it downloads [LVGL](https://github.com/lvgl/lvgl) 9.6.1 and the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015 (SHA-256 checked) |
 
 ## Reader firmware
 

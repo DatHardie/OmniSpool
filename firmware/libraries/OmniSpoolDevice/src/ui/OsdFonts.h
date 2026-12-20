@@ -1,0 +1,18 @@
+#ifndef OSD_FONTS_H
+#define OSD_FONTS_H
+
+#include <lvgl.h>
+
+// Noto Sans at run time through TinyTTF
+namespace osd::fonts {
+
+// Pixel sizes of the UI concept
+enum class Size { Small = 14, Medium = 18, Large = 22 };
+
+// After lv_init; false: built-in font, no umlauts
+bool begin();
+const lv_font_t *get(Size size);
+
+} // namespace osd::fonts
+
+#endif // OSD_FONTS_H

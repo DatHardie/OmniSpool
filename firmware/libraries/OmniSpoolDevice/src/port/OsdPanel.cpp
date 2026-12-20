@@ -1,6 +1,8 @@
 // LCDWIKI ES3C40P: ST7796S on SPI2, FT6336U on I2C
 #if defined(ARDUINO_ARCH_ESP32)
 #include "../OmniSpoolDevice.h"
+#include "../i18n/OsdTexts.h"
+#include "../ui/OsdFonts.h"
 #include "../ui/OsdHome.h"
 
 #include <Arduino.h>
@@ -13,6 +15,7 @@
 #include "esp_heap_caps.h"
 #include "esp_lcd_io_spi.h"
 #include "esp_lcd_panel_io.h"
+#include "esp_timer.h"
 
 namespace osd {
 
@@ -23,9 +26,10 @@ constexpr int PinSck = 12, PinMosi = 11, PinMiso = 13, PinCs = 10, PinDc = 46;
 constexpr int PinBacklight = 45; // high: on
 constexpr int Width = 320, Height = 480, Lines = 48;
 constexpr std::uint16_t TouchAddress = 0x38;
-constexpr std::uint32_t DefaultOffSeconds = 180; // user decision 2026-12-19
+constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
+constexpr const char *Prefs = "omnispool";
 // ST7796S, MIPI DCS commands
-constexpr std::uint8_t SleepIn = 0x10, SleepOut = 0x11, DisplayOff = 0x28, DisplayOn = 0x29;
+constexpr std::uint8_t Nop = 0x00, SleepIn = 0x10, SleepOut = 0x11, DisplayOff = 0x28, DisplayOn = 0x29;
 
 esp_lcd_panel_io_handle_t g_io = nullptr;
 i2c_master_dev_handle_t g_touch = nullptr;
@@ -35,6 +39,11 @@ bool g_on = true;
 bool g_swallow = false; // finger that woke the display
 bool g_pressed = false; // last good touch reading
 lv_point_t g_point = {};
+int g_firmware = 0;
+std::uint32_t g_offSeconds = 0;
+home::Page g_page = home::Page::Home;
+bool g_rebuild = false; // set by the screen's buttons
+std::int64_t g_flushUs = 0, g_flushFrom = 0; // waiting for or calling flush
 
 bool colorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *)
 {
@@ -122,11 +131,81 @@ std::uint32_t tick()
     return millis();
 }
 
+void flushStarts(lv_event_t *)
+{
+    g_flushFrom = esp_timer_get_time();
+}
+
+void flushEnds(lv_event_t *)
+{
+    g_flushUs += esp_timer_get_time() - g_flushFrom;
+}
+
+// Waits for queued color transfers
+void drain()
+{
+    esp_lcd_panel_io_tx_param(g_io, Nop, nullptr, 0);
+}
+
+// Whole screen until the panel has it; ms
+void redraw(std::uint32_t *totalMs, std::uint32_t *cpuMs)
+{
+    drain(); // nothing in flight before the start
+    lv_obj_invalidate(lv_screen_active());
+    g_flushUs = 0;
+    const std::int64_t start = esp_timer_get_time();
+    lv_refr_now(g_display);
+    const std::int64_t last = esp_timer_get_time();
+    drain(); // the last strip
+    const std::int64_t end = esp_timer_get_time();
+    g_flushUs += end - last;
+    const std::int64_t total = end - start;
+    *totalMs = static_cast<std::uint32_t>(total / 1000);
+    *cpuMs = static_cast<std::uint32_t>((total - g_flushUs) / 1000);
+}
+
+// First draw of new screen, then cached glyphs
+void measureRedraw()
+{
+    std::uint32_t first, firstCpu, again, againCpu;
+    redraw(&first, &firstCpu);
+    redraw(&again, &againCpu);
+    home::setRedraw(first, firstCpu, again, againCpu);
+}
+
+void changeLanguage(texts::Language language)
+{
+    texts::setLanguage(language);
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putString("lang", texts::code(language));
+        prefs.end();
+    }
+    g_rebuild = true; // not inside the button's event
+}
+
+void changePage(home::Page page)
+{
+    g_page = page;
+    g_rebuild = true;
+}
+
+void buildScreen()
+{
+    home::create(lv_screen_active(), g_firmware, g_offSeconds, g_page, {changeLanguage, changePage});
+    measureRedraw();
+    showMemory(nullptr); // after the glyph caches filled
+}
+
 // The only task that calls lv_*
 void uiTask(void *)
 {
     for (;;) {
         std::uint32_t wait = lv_timer_handler();
+        if (g_rebuild) {
+            g_rebuild = false;
+            buildScreen();
+        }
         if (g_on && g_offMs && lv_display_get_inactive_time(g_display) > g_offMs)
             setPanel(false);
         wait = wait < 5 ? 5 : (wait > 30 ? 30 : wait);
@@ -193,16 +272,20 @@ bool begin(int firmware)
     const bool hasTouch = startTouch();
     Preferences prefs;
     std::uint32_t offSeconds = DefaultOffSeconds;
-    if (prefs.begin("omnispool", true)) {
+    texts::Language language = texts::Language::English;
+    if (prefs.begin(Prefs, true)) {
         offSeconds = prefs.getUInt("disp_off_s", DefaultOffSeconds); // 0: never
+        language = texts::fromCode(prefs.getString("lang", "en").c_str());
         prefs.end();
     }
+    texts::setLanguage(language);
     if (!hasTouch)
         offSeconds = 0; // nothing could wake it
     g_offMs = offSeconds * 1000;
 
     lv_init();
     lv_tick_set_cb(tick);
+    fonts::begin(); // else built-in font, no umlauts
     g_display = lv_st7796_create(Width, Height, LV_LCD_FLAG_BGR, sendCommand, sendColor);
     lv_st7796_set_invert(g_display, true); // measured: BGR and inverted
     const size_t size = Width * Lines * 2;
@@ -211,14 +294,18 @@ bool begin(int firmware)
     if (!g_display || !buf1 || !buf2)
         return false;
     lv_display_set_buffers(g_display, buf1, buf2, size, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_add_event_cb(g_display, flushStarts, LV_EVENT_FLUSH_WAIT_START, nullptr);
+    lv_display_add_event_cb(g_display, flushEnds, LV_EVENT_FLUSH_WAIT_FINISH, nullptr);
+    lv_display_add_event_cb(g_display, flushStarts, LV_EVENT_FLUSH_START, nullptr);
+    lv_display_add_event_cb(g_display, flushEnds, LV_EVENT_FLUSH_FINISH, nullptr);
     lv_indev_t *touch = lv_indev_create();
     lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(touch, readTouch);
 
-    home::create(lv_screen_active(), firmware, offSeconds);
+    g_firmware = firmware;
+    g_offSeconds = offSeconds;
     lv_timer_create(showMemory, 2000, nullptr);
-    showMemory(nullptr);
-    lv_timer_handler();
+    buildScreen();
     digitalWrite(PinBacklight, HIGH);
     // Core 0; loop() and reader on core 1
     return xTaskCreatePinnedToCore(uiTask, "ui", 8192, nullptr, 1, nullptr, 0) == pdPASS;

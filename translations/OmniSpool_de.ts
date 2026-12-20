@@ -3752,6 +3752,68 @@ Quelle: %3</translation>
     </message>
 </context>
 <context>
+    <name>OsdHome</name>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="86"/>
+        <source>Firmware v%1</source>
+        <translation>Firmware v%1</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="88"/>
+        <source>Display stays on</source>
+        <translation>Display bleibt an</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="89"/>
+        <source>Display off after %1 s</source>
+        <translation>Display aus nach %1 s</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="91"/>
+        <source>Display test: tap anywhere</source>
+        <translation>Displaytest: irgendwo tippen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="92"/>
+        <source>Touch: -</source>
+        <translation>Touch: -</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="98"/>
+        <source>Glyphs</source>
+        <translation>Zeichen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="104"/>
+        <source>Glyphs %1 px</source>
+        <translation>Zeichen %1 px</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="109"/>
+        <source>Next</source>
+        <translation>Weiter</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="144"/>
+        <source>Touch %1, %2</source>
+        <translation>Touch %1, %2</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="153"/>
+        <source>RAM free %1 KB, DMA block %2 KB
+PSRAM free %3 KB</source>
+        <translation>RAM frei %1 KB, DMA-Block %2 KB
+PSRAM frei %3 KB</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp" line="165"/>
+        <source>First redraw %1 ms, CPU %2 ms
+Again %3 ms, CPU %4 ms</source>
+        <translation>Erstes Zeichnen %1 ms, CPU %2 ms
+Erneut %3 ms, CPU %4 ms</translation>
+    </message>
+</context>
+<context>
     <name>PassphraseDialog</name>
     <message>
         <location filename="../src/ui/passworddialogs.cpp" line="103"/>

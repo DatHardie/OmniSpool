@@ -1,0 +1,55 @@
+// Generated from OmniSpool_de.ts by update_device_texts, do not edit
+#include "OsdTexts.h"
+
+namespace osd::texts {
+
+const Entry German[] = {
+    {"OsdHome", "Display off after %1 s", "Display aus nach %1 s"},
+    {"OsdHome", "Display stays on", "Display bleibt an"},
+    {"OsdHome", "Display test: tap anywhere", "Displaytest: irgendwo tippen"},
+    {"OsdHome", "Firmware v%1", "Firmware v%1"},
+    {"OsdHome", "First redraw %1 ms, CPU %2 ms\nAgain %3 ms, CPU %4 ms", "Erstes Zeichnen %1 ms, CPU %2 ms\nErneut %3 ms, CPU %4 ms"},
+    {"OsdHome", "Glyphs", "Zeichen"},
+    {"OsdHome", "Glyphs %1 px", "Zeichen %1 px"},
+    {"OsdHome", "Next", "Weiter"},
+    {"OsdHome", "RAM free %1 KB, DMA block %2 KB\nPSRAM free %3 KB", "RAM frei %1 KB, DMA-Block %2 KB\nPSRAM frei %3 KB"},
+    {"OsdHome", "Touch %1, %2", "Touch %1, %2"},
+    {"OsdHome", "Touch: -", "Touch: -"},
+    {"mfc", "Key B must have 6 bytes.", "Schl\303\274ssel B muss 6 Bytes haben."},
+    {"mfc", "MAD2 (sector 16): checksum wrong.", "MAD2 (Sektor 16): Pr\303\274fsumme falsch."},
+    {"mfc", "MAD: checksum wrong.", "MAD: Pr\303\274fsumme falsch."},
+    {"mfc", "MAD: no NDEF sector.", "MAD: kein NDEF-Sektor."},
+    {"mfc", "MAD: unexpected length.", "MAD: unerwartete L\303\244nge."},
+    {"mfc", "NDEF needs a MIFARE Classic 1K or 4K tag.", "NDEF braucht einen MIFARE-Classic-1K- oder -4K-Tag."},
+    {"mfc", "The data does not fit on the MIFARE Classic tag: %1 bytes needed, %2 available.", "Die Daten passen nicht auf den MIFARE-Classic-Tag: %1 Bytes n\303\266tig, %2 vorhanden."},
+    {"mfc", "key A write A; access bits read A, write A; key B read A, write A (transport)", "Schl\303\274ssel A Schreiben A; Zugriffsbits Lesen A, Schreiben A; Schl\303\274ssel B Lesen A, Schreiben A (Transportzustand)"},
+    {"mfc", "key A write A; access bits read A, write never; key B read A, write A", "Schl\303\274ssel A Schreiben A; Zugriffsbits Lesen A, Schreiben nie; Schl\303\274ssel B Lesen A, Schreiben A"},
+    {"mfc", "key A write B; access bits read A|B, write B; key B write B", "Schl\303\274ssel A Schreiben B; Zugriffsbits Lesen A|B, Schreiben B; Schl\303\274ssel B Schreiben B"},
+    {"mfc", "key A write B; access bits read A|B, write never; key B write B", "Schl\303\274ssel A Schreiben B; Zugriffsbits Lesen A|B, Schreiben nie; Schl\303\274ssel B Schreiben B"},
+    {"mfc", "keys and access bits never writable (locked for good)", "Schl\303\274ssel und Zugriffsbits nie beschreibbar (dauerhaft gesperrt)"},
+    {"mfc", "keys never writable; access bits read A, write never; key B read A", "Schl\303\274ssel nie beschreibbar; Zugriffsbits Lesen A, Schreiben nie; Schl\303\274ssel B Lesen A"},
+    {"mfc", "keys never writable; access bits read A|B, write B", "Schl\303\274ssel nie beschreibbar; Zugriffsbits Lesen A|B, Schreiben B"},
+    {"mfc", "read A|B, write A|B (transport)", "Lesen A|B, Schreiben A|B (Transportzustand)"},
+    {"mfc", "read A|B, write B", "Lesen A|B, Schreiben B"},
+    {"mfc", "read A|B, write B, increment B, decrement A|B (value block)", "Lesen A|B, Schreiben B, Erh\303\266hen B, Verringern A|B (Wertblock)"},
+    {"mfc", "read A|B, write never", "Lesen A|B, Schreiben nie"},
+    {"mfc", "read A|B, write never, decrement A|B (value block)", "Lesen A|B, Schreiben nie, Verringern A|B (Wertblock)"},
+    {"mfc", "read B, write B", "Lesen B, Schreiben B"},
+    {"mfc", "read B, write never", "Lesen B, Schreiben nie"},
+    {"mfc", "read never, write never", "Lesen nie, Schreiben nie"},
+    {"ntag", "%1, UID %2, NDEF memory %3 bytes, protection: %4", "%1, UID %2, NDEF-Speicher %3 Bytes, Schutz: %4"},
+    {"ntag", "The data does not fit on the %1: %2 bytes needed, %3 available.", "Die Daten passen nicht auf den %1: %2 Bytes n\303\266tig, %3 vorhanden."},
+    {"ntag", "The tag is locked (read-only) and cannot be written.", "Der Tag ist gesperrt (nur lesbar) und l\303\244sst sich nicht beschreiben."},
+    {"ntag", "The tag is not NDEF formatted (capability container %1).", "Der Tag ist nicht NDEF-formatiert (Capability Container %1)."},
+    {"ntag", "Unexpected answer from the reader (NTAG data).", "Unerwartete Antwort vom Reader (NTAG-Daten)."},
+    {"ntag", "Unsupported NDEF version in the capability container (%1).", "Nicht unterst\303\274tzte NDEF-Version im Capability Container (%1)."},
+    {"ntag", "locked (read-only)", "gesperrt (nur lesbar)"},
+    {"ntag", "none", "keiner"},
+    {"ntag", "password for reading and writing (from page %1)", "Passwort f\303\274r Lesen und Schreiben (ab Seite %1)"},
+    {"ntag", "password for writing (from page %1)", "Passwort f\303\274r Schreiben (ab Seite %1)"},
+    {"type5", "NFC-V tag (%1)", "NFC-V-Tag (%1)"},
+    {"type5", "NFC-V tag (manufacturer %1)", "NFC-V-Tag (Hersteller %1)"},
+};
+const std::size_t GermanCount = sizeof German / sizeof German[0];
+
+} // namespace osd::texts

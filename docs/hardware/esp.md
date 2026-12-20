@@ -30,8 +30,9 @@ then release BOOT. After flashing, press EN/RST if the reader does not report.
 ## LCDWIKI ES3C40P
 
 **Experimental, not tested with a reader.** ESP32-S3 board with a 4.0" touch display. It has
-its own firmware image. The display shows a test screen so far; it turns off after 3 minutes
-without a touch, and a touch turns it on again (that touch only wakes it).
+its own firmware image. The display shows a test screen so far, in English or German (button on
+the screen, kept after a restart); it turns off after 30 seconds without a touch, and a touch turns
+it on again (that touch only wakes it).
 
 | Reader pin | Board |
 |---|---|

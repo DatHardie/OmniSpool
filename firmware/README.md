@@ -11,7 +11,7 @@ firmware/
 │   └── src/OmniSpoolProtocol.h
 ├── libraries/OmniSpoolReaders/          Reader chip drivers, SPI and I2C buses
 │   └── src/
-├── libraries/OmniSpoolCore/             Qt-free core (plain C++17), used by the app
+├── libraries/OmniSpoolCore/             Qt-free core (plain C++17), used by the app and screens
 │   └── src/
 ├── libraries/OmniSpoolDevice/           display, touch and screens (ESP32, LVGL)
 │   └── src/
@@ -93,7 +93,12 @@ To check on real modules:
      limits RST/IRQ to the free header pins, `OMNI_I2C_TAKEN` keeps reader addresses off the
      board's own I²C chips. `OMNI_DISPLAY` starts `libraries/OmniSpoolDevice`: LVGL in its own
      task on core 0, touch as an own device on Wire's I²C bus; its `extras/lv_conf.h` goes next
-     to LVGL, which `cmake/firmware.cmake` downloads for the boards in `_fw_display_ids`. `cmake --build build --target update_firmware_image_<id>` renews only
+     to LVGL, which `cmake/firmware.cmake` downloads for the boards in `_fw_display_ids`, together
+     with the font Noto Sans (built as library `OmniSpoolFont`, drawn by LVGL's TinyTTF). Screen
+     texts are `OSC_TR` like in OmniSpoolCore; `src/i18n/OsdTextsDe.cpp` is generated from
+     `translations/OmniSpool_de.ts` ([after a change](../docs/development.md#after-a-change)), and
+     the language is kept in the NVS key `lang`. LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
+     the draw buffers stay in internal RAM. `cmake --build build --target update_firmware_image_<id>` renews only
      this image (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, only its core).
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own

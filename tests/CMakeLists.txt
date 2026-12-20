@@ -125,3 +125,18 @@ add_custom_target(update_screenshots
     COMMENT "Rendering docs/screenshots/*.png"
     VERBATIM
 )
+
+# Device texts: table from translations/OmniSpool_de.ts
+set(_osd ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/i18n)
+omnispool_add_test(tst_devicetexts)
+target_sources(tst_devicetexts PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
+    ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osd}/OsdTexts.cpp ${_osd}/OsdTexts.h ${_osd}/OsdTextsDe.cpp)
+target_include_directories(tst_devicetexts PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osd})
+target_compile_definitions(tst_devicetexts PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_custom_target(update_device_texts
+    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_TEXTS=1
+            $<TARGET_FILE:tst_devicetexts> tableIsCurrent
+    DEPENDS tst_devicetexts
+    COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/i18n/OsdTextsDe.cpp"
+    VERBATIM
+)

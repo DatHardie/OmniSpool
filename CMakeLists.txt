@@ -179,8 +179,13 @@ target_link_libraries(omnispool-cli PRIVATE omnispool_cli)
 target_compile_definitions(omnispool-cli PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}")
 
 # Uebersetzungen: translations/OmniSpool_de.ts (+ _en.ts fuer Pluralformen)
+# Device screens have no PC target
+file(GLOB_RECURSE OMNISPOOL_DEVICE_SOURCES CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/*.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/*.h)
 qt_add_translations(TARGETS OmniSpool omnispool-cli
     SOURCE_TARGETS OmniSpool omnispool_lib omnispool_core omnispool_cli omnispool-cli omnispool_corelib
+    SOURCES ${OMNISPOOL_DEVICE_SOURCES}
     TS_FILE_DIR translations
     # OmniSpoolCore marks its texts with OSC_TR
     LUPDATE_OPTIONS -no-obsolete -tr-function-alias QT_TRANSLATE_NOOP+=OSC_TR

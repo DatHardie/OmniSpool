@@ -58,7 +58,9 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 - **Qt-free core**: `firmware/libraries/OmniSpoolCore/` uses only C++17 and
   the standard library: no Qt, no Arduino headers, no RTTI (built with
   `-fno-rtti` as on the device). Bytes are `osc::Bytes`; user-visible texts
-  are `OSC_TR("context", "text")` so that `update_translations` finds them.
+  are `OSC_TR("context", "text")` so that `update_translations` finds them,
+  without plural forms (`%n`) or disambiguation comments, which the device
+  text table cannot hold.
   The app converts with `src/core/corebridge.h`.
 - **Protocol**: all command, status and key names come from
   `firmware/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`. Change
@@ -107,7 +109,9 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 After a change that users can see:
 
 - update the translations: `cmake --build build --target update_translations`,
-  then translate the new entries in `translations/OmniSpool_de.ts`;
+  then translate the new entries in `translations/OmniSpool_de.ts`; texts of
+  `OmniSpoolCore` and of the device screens then need
+  `cmake --build build --target update_device_texts`;
 - update the screenshots: `cmake --build build --target update_screenshots`
   and commit the changed `docs/screenshots/*.png`;
 - update the documentation, each fact in one place only:
