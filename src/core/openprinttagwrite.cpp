@@ -407,7 +407,7 @@ void OpenPrintTagWrite::askOverwrite()
         return;
     }
     const Report &report = m_gate->report();
-    QString content = contentName(report.content);
+    QString content = taganalysis::contentName(report.content);
     if (!report.contentDetail.isEmpty())
         content += u" ("_s + report.contentDetail + u')';
     QPointer<OpenPrintTagWrite> self(this);

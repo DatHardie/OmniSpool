@@ -1,0 +1,78 @@
+#ifndef OSC_TAGANALYSIS_H
+#define OSC_TAGANALYSIS_H
+
+#include "OscBytes.h"
+#include "OscJson.h"
+#include "OscNtag.h"
+#include "OscTagIdentity.h"
+#include "OscTagKeys.h"
+#include "OscText.h"
+#include "OscType5.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+// What is on a tag: chip, keys, content
+namespace osc::taganalysis {
+
+enum class Family { None, Classic, Ntag, Type5, Other };
+
+enum class SectorKind { Unread, Transport, Mad, Ndef, Bambu, Other };
+
+struct Sector
+{
+    int index = 0;
+    tagkeys::Key keyA; // empty: no known key opens it
+    tagkeys::Key keyB; // empty: not known
+    bool keyBReadable = false;
+    Bytes access; // 3 bytes, empty if not read
+    std::uint8_t gpb = 0;
+    Bytes blocks; // as read, empty if not read
+    SectorKind kind = SectorKind::Unread;
+
+    bool opened() const { return !keyA.isEmpty(); }
+    // C1C2C3 of the trailer, -1 unknown
+    int trailerCondition() const;
+};
+
+enum class Content { Unknown, Empty, OpenSpool, Ndef, Bambu, Partial, OpenPrintTag };
+
+struct Report
+{
+    tagid::Identity identity;
+    Family family = Family::None;
+    // MIFARE Classic
+    std::vector<Sector> sectors;
+    int block0Writable = -1; // -1 not checked
+    // Magic Classic claiming another type in block 0
+    Bytes wrongTypeBlock0; // read with "anytype"
+    Bytes wrongTypeKey;
+    bool wrongTypeKeyB = false;
+    bool wrongType() const { return !wrongTypeBlock0.empty(); }
+    // NTAG213/215/216
+    ntag::TagInfo ntag;
+    Bytes ntagPassword; // verified PWD+PACK, if needed
+    // NFC-V
+    type5::Memory type5;
+    // Content found
+    Content content = Content::Unknown;
+    Text contentDetail;
+};
+
+// Summary of OpenPrintTag data in NFC-V memory
+using OpenPrintTagDetail = std::function<std::string(const Bytes &data)>;
+
+SectorKind classify(const Sector &sector);
+// Sets kinds and content from the raw data
+void evaluate(Report *report, const JsonParser &parseJson, const OpenPrintTagDetail &openPrintTag);
+// NXP data sheet Rev. 3.2, 8.5.6 Tables 5-7
+Bytes ntagDeliveryData(const std::string &type, int bytes);
+Text contentName(Content content);
+// e.g. "0–3, 5"
+std::string sectorList(const std::vector<int> &sectors);
+
+} // namespace osc::taganalysis
+
+#endif // OSC_TAGANALYSIS_H

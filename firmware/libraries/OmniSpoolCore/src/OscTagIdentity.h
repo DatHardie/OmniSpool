@@ -73,6 +73,8 @@ enum class ClonePath {
     Gen4Gtu, // CF backdoor write
 };
 
+// UID as upper-case hex, empty if invalid
+std::string cleanUid(const std::string &uid);
 Identity fromReply(const SelectReply &reply);
 Text describe(const Identity &identity);
 std::vector<Text> magicDescriptions(const Identity &identity);

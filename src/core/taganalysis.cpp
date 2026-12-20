@@ -1,10 +1,8 @@
 #include "taganalysis.h"
 
-#include "bambudumpstore.h"
+#include "corebridge.h"
 #include "mfc.h"
-#include "ndef.h"
 #include "openprinttag.h"
-#include "openspool.h"
 
 #include <QCoreApplication>
 
@@ -24,125 +22,17 @@ QString hex(const QByteArray &bytes)
     return QString::fromLatin1(bytes.toHex().toUpper());
 }
 
-// NDEF message in the MAD sectors
-QByteArray classicNdef(const Report &report, bool *found)
+// Summary of OpenPrintTag data, for the library
+std::string openPrintTagDetail(const osc::Bytes &data)
 {
-    *found = false;
-    const QList<Sector> &s = report.sectors;
-    if (s.isEmpty() || s.at(0).blocks.size() < 48)
-        return {};
-    const QByteArray sector16 = s.size() > 16 && s.at(16).blocks.size() >= 48
-        ? s.at(16).blocks.left(48)
-        : QByteArray();
-    const mfc::Mad mad = mfc::parseMad(s.at(0).blocks.mid(16, 32),
-                                       sector16.isEmpty() ? QByteArray() : sector16.left(48));
-    if (!mad.ok || mad.ndefSectors.isEmpty())
-        return {};
-    QByteArray area;
-    for (int n : mad.ndefSectors) {
-        if (n >= s.size() || s.at(n).blocks.isEmpty())
-            return {};
-        area += mfc::dataArea(s.at(n).blocks, mfc::firstBlock(n));
-    }
-    return ndef::findTlvMessage(area, found);
-}
-
-// Content of an NDEF message
-Content ndefContent(const QByteArray &message, bool found, QString *detail)
-{
-    if (!found)
-        return Content::Unknown;
-    if (message.isEmpty())
-        return Content::Empty;
-    OpenSpoolData data;
-    QString error;
-    if (openspool::fromNdefMessage(message, &data, &error)) {
-        *detail = u"%1, %2, #%3"_s.arg(data.type, data.brand, data.colorHex);
-        return Content::OpenSpool;
-    }
-    *detail = tr("NDEF message, %1 bytes").arg(message.size());
-    return Content::Ndef;
-}
-
-void evaluateClassic(Report *report)
-{
-    QList<Sector> &sectors = report->sectors;
-    int transport = 0, bambu = 0;
-    bool dataZero = true;
-    for (Sector &s : sectors) {
-        s.kind = classify(s);
-        transport += s.kind == SectorKind::Transport ? 1 : 0;
-        bambu += s.kind == SectorKind::Bambu ? 1 : 0;
-        const QByteArray data = mfc::dataArea(s.blocks, mfc::firstBlock(s.index));
-        const QByteArray tail = s.index == 0 ? data.mid(16) : data;
-        if (s.blocks.isEmpty() || tail.count('\0') != tail.size())
-            dataZero = false;
-    }
-    const int n = int(sectors.size());
-    if (n > 0 && transport == n && dataZero) {
-        report->content = Content::Empty;
-        return;
-    }
-    if (n == 16 && bambu == n) {
-        QByteArray all;
-        for (const Sector &s : sectors)
-            all += s.blocks;
-        BambuDump dump;
-        dump.uid = report->identity.uid;
-        dump.data = all;
-        report->content = Content::Bambu;
-        QStringList parts{dump.material(), dump.filamentName()};
-        parts.removeAll(QString());
-        report->contentDetail = parts.join(u" / "_s);
-        return;
-    }
-    bool found = false;
-    const QByteArray message = classicNdef(*report, &found);
-    report->content = ndefContent(message, found, &report->contentDetail);
-    if (report->content == Content::Unknown && transport > 0)
-        report->content = Content::Partial;
-}
-
-void evaluateNtag(Report *report)
-{
-    const ntag::TagInfo &tag = report->ntag;
-    if (!tag.isValid())
-        return;
-    bool found = false;
-    const QByteArray message = ndef::findTlvMessage(tag.data, &found);
-    report->content = ndefContent(message, found, &report->contentDetail);
-    if (!found && tag.data.count('\0') == tag.data.size())
-        report->content = Content::Empty;
-}
-
-void evaluateType5(Report *report)
-{
-    if (!report->type5.isRead())
-        return;
-    const QByteArray data = report->type5.data(report->identity.uid);
-    bool found = false;
-    const QByteArray message = type5::ndefMessage(data, &found);
-    bool ok = false;
-    for (const ndef::Record &r : ndef::decodeMessage(message, &ok)) {
-        // OpenPrintTag docs_src/nfc_data_format.md, section 2
-        if (r.tnf == ndef::TnfMimeMedia && r.type == opt::MimeType) {
-            report->content = Content::OpenPrintTag;
-            const opt::Record record = opt::parseTag(data);
-            QJsonObject unknown;
-            const QJsonObject main = opt::toJson(opt::Spec::shipped(), opt::Region::Main,
-                                                 record.main.section, &unknown);
-            QStringList parts;
-            for (const char *key : {"material_type", "brand_name", "material_name", "primary_color"})
-                parts << main.value(QLatin1StringView(key)).toVariant().toString();
-            parts.removeAll(QString());
-            report->contentDetail = parts.join(u", "_s);
-            return;
-        }
-    }
-    report->content = ndefContent(message, found, &report->contentDetail);
-    if (!found && !data.isEmpty() && data.count('\0') == data.size()
-        && report->type5.unreadableBlocks().isEmpty())
-        report->content = Content::Empty;
+    const opt::Record record = opt::parseTag(corebridge::toQByteArray(data));
+    QJsonObject unknown;
+    const QJsonObject main = opt::toJson(opt::Spec::shipped(), opt::Region::Main, record.main.section, &unknown);
+    QStringList parts;
+    for (const char *key : {"material_type", "brand_name", "material_name", "primary_color"})
+        parts << main.value(QLatin1StringView(key)).toVariant().toString();
+    parts.removeAll(QString());
+    return corebridge::toStd(parts.join(u", "_s));
 }
 
 // Bambu and dump keys differ per sector
@@ -244,71 +134,68 @@ QStringList classicTable(const Report &report)
 
 } // namespace
 
+osc::taganalysis::Sector toCore(const Sector &s)
+{
+    osc::taganalysis::Sector c;
+    c.index = s.index;
+    c.keyA = tagkeys::toCore(s.keyA);
+    c.keyB = tagkeys::toCore(s.keyB);
+    c.keyBReadable = s.keyBReadable;
+    c.access = corebridge::toBytes(s.access);
+    c.gpb = s.gpb;
+    c.blocks = corebridge::toBytes(s.blocks);
+    c.kind = s.kind;
+    return c;
+}
+
+osc::taganalysis::Report toCore(const Report &r)
+{
+    osc::taganalysis::Report c;
+    c.identity = tagid::toCore(r.identity);
+    c.family = r.family;
+    for (const Sector &s : r.sectors)
+        c.sectors.push_back(toCore(s));
+    c.block0Writable = r.block0Writable;
+    c.wrongTypeBlock0 = corebridge::toBytes(r.wrongTypeBlock0);
+    c.wrongTypeKey = corebridge::toBytes(r.wrongTypeKey);
+    c.wrongTypeKeyB = r.wrongTypeKeyB;
+    c.ntag = ntag::toCore(r.ntag);
+    c.ntagPassword = corebridge::toBytes(r.ntagPassword);
+    c.type5 = type5::toCore(r.type5);
+    c.content = r.content;
+    if (!r.contentDetail.isEmpty())
+        c.contentDetail = osc::Text("", "%1").arg(corebridge::toStd(r.contentDetail));
+    return c;
+}
+
 int Sector::trailerCondition() const
 {
-    mfc::Conditions c;
-    return mfc::decodeAccess(access, &c) ? c[3] : -1;
+    return toCore(*this).trailerCondition();
 }
 
 SectorKind classify(const Sector &s)
 {
-    if (!s.opened())
-        return SectorKind::Unread;
-    const QByteArray access = s.access;
-    if (s.keyA.key == mfc::transportKey() && access == QByteArray::fromHex("FF0780"))
-        return SectorKind::Transport;
-    if (s.keyA.source == tagkeys::Source::Bambu && access == QByteArray::fromHex("878787"))
-        return SectorKind::Bambu;
-    if (s.keyA.key == mfc::madKeyA() && (s.index == 0 || s.index == 16))
-        return SectorKind::Mad;
-    if (s.keyA.key == mfc::ndefKeyA())
-        return SectorKind::Ndef;
-    return SectorKind::Other;
+    return osc::taganalysis::classify(toCore(s));
 }
 
 void evaluate(Report *report)
 {
-    report->content = Content::Unknown;
-    report->contentDetail.clear();
-    if (report->family == Family::Classic)
-        evaluateClassic(report);
-    else if (report->family == Family::Ntag)
-        evaluateNtag(report);
-    else if (report->family == Family::Type5)
-        evaluateType5(report);
+    osc::taganalysis::Report c = toCore(*report);
+    osc::taganalysis::evaluate(&c, corebridge::parseJsonObject, openPrintTagDetail);
+    for (qsizetype i = 0; i < report->sectors.size(); ++i)
+        report->sectors[i].kind = c.sectors[size_t(i)].kind;
+    report->content = c.content;
+    report->contentDetail = corebridge::orNull(c.contentDetail);
 }
 
 QByteArray ntagDeliveryData(const QString &type, int bytes)
 {
-    QByteArray head;
-    if (type == "NTAG213"_L1)
-        head = QByteArray::fromHex("0103A00C340300FE"); // Table 5
-    else if (type == "NTAG215"_L1 || type == "NTAG216"_L1)
-        head = QByteArray::fromHex("0300FE00"); // Tables 6, 7
-    if (head.isEmpty() || bytes < head.size())
-        return {};
-    return head + QByteArray(bytes - head.size(), '\0'); // rest undefined: 00
+    return corebridge::orNullBytes(osc::taganalysis::ntagDeliveryData(corebridge::toStd(type), bytes));
 }
 
 QString contentName(Content content)
 {
-    switch (content) {
-    case Content::Unknown:
-        return tr("unknown");
-    case Content::Empty:
-        return tr("empty");
-    case Content::OpenSpool:
-        return u"OpenSpool"_s;
-    case Content::Ndef:
-        return tr("NDEF, not OpenSpool");
-    case Content::Bambu:
-        return u"Bambu Lab"_s;
-    case Content::Partial:
-        return tr("partly in the transport state");
-    case Content::OpenPrintTag:
-        return u"OpenPrintTag"_s;
-    }
-    return {};
+    return corebridge::orNull(osc::taganalysis::contentName(content));
 }
 
 QList<Field> summary(const Report &report)
@@ -321,7 +208,7 @@ QList<Field> summary(const Report &report)
         out.first().lines << origin;
     if (report.family == Family::Classic)
         out << Field{tr("Magic:"), tagid::magicDescriptions(report.identity)};
-    QString content = contentName(report.content);
+    QString content = taganalysis::contentName(report.content);
     if (!report.contentDetail.isEmpty())
         content += u" ("_s + report.contentDetail + u')';
     out << Field{tr("Content:"), {content}};
@@ -424,16 +311,7 @@ QStringList describe(const Report &report, const QList<Field> &extra)
 
 QString sectorList(const QList<int> &sectors)
 {
-    QStringList parts;
-    for (int i = 0; i < sectors.size();) {
-        int last = i;
-        while (last + 1 < sectors.size() && sectors.at(last + 1) == sectors.at(last) + 1)
-            ++last;
-        parts << (last == i ? QString::number(sectors.at(i))
-                            : u"%1–%2"_s.arg(sectors.at(i)).arg(sectors.at(last)));
-        i = last + 1;
-    }
-    return parts.join(u", "_s);
+    return corebridge::orNull(osc::taganalysis::sectorList(std::vector<int>(sectors.begin(), sectors.end())));
 }
 
 } // namespace taganalysis

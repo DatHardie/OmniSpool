@@ -15,6 +15,8 @@ using corebridge::toBytes;
 using corebridge::toQString;
 using corebridge::toStd;
 
+} // namespace
+
 osc::tagid::Identity toCore(const Identity &id)
 {
     osc::tagid::Identity c;
@@ -33,6 +35,8 @@ osc::tagid::Identity toCore(const Identity &id)
                 id.system.blockSize};
     return c;
 }
+
+namespace {
 
 std::string text(const QJsonObject &o, const char *key)
 {

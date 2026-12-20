@@ -33,12 +33,6 @@ Bytes bytesOf(const std::string &hex)
     return out;
 }
 
-// UID as the NFC-V helpers want it
-std::string cleanUid(const std::string &uid)
-{
-    return toHex(bytesOf(uid));
-}
-
 Bytes hexBytes(const std::string &text)
 {
     return isHex(text) ? bytesOf(text) : Bytes();
@@ -56,6 +50,11 @@ Text literal(const std::string &text)
 }
 
 } // namespace
+
+std::string cleanUid(const std::string &uid)
+{
+    return toHex(bytesOf(uid));
+}
 
 bool Identity::hasMagic(const std::string &feature) const
 {

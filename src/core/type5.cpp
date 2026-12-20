@@ -27,6 +27,8 @@ QList<int> toList(const std::vector<int> &v)
     return QList<int>(v.begin(), v.end());
 }
 
+} // namespace
+
 osc::type5::Memory toCore(const Memory &m)
 {
     osc::type5::Memory out;
@@ -37,8 +39,6 @@ osc::type5::Memory toCore(const Memory &m)
     out.nxp = m.nxp;
     return out;
 }
-
-} // namespace
 
 SystemInfo parseSystemInfo(const QByteArray &data, bool extended)
 {

@@ -6160,234 +6160,234 @@ Neu: %4</translation>
 <context>
     <name>taganalysis</name>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="63"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagAnalysis.cpp" line="60"/>
         <source>NDEF message, %1 bytes</source>
         <translation>NDEF-Nachricht, %1 Bytes</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="159"/>
+        <location filename="../src/core/taganalysis.cpp" line="49"/>
         <source>per sector</source>
         <translation>je Sektor</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="179"/>
+        <location filename="../src/core/taganalysis.cpp" line="69"/>
         <source>invalid</source>
         <translation>ungültig</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="186"/>
+        <location filename="../src/core/taganalysis.cpp" line="76"/>
         <source>block %1: %2</source>
         <translation>Block %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="189"/>
+        <location filename="../src/core/taganalysis.cpp" line="79"/>
         <source>data: %1</source>
         <translation>Daten: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="190"/>
+        <location filename="../src/core/taganalysis.cpp" line="80"/>
         <source>trailer: %1</source>
         <translation>Trailer: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="206"/>
+        <location filename="../src/core/taganalysis.cpp" line="96"/>
         <source>no known key fits</source>
         <translation>kein bekannter Schlüssel passt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="210"/>
-        <location filename="../src/core/taganalysis.cpp" line="297"/>
+        <location filename="../src/core/taganalysis.cpp" line="100"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagAnalysis.cpp" line="189"/>
         <source>unknown</source>
         <translation>unbekannt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="217"/>
+        <location filename="../src/core/taganalysis.cpp" line="107"/>
         <source>Sector</source>
         <translation>Sektor</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="217"/>
+        <location filename="../src/core/taganalysis.cpp" line="107"/>
         <source>Key A</source>
         <translation>Schlüssel A</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="217"/>
+        <location filename="../src/core/taganalysis.cpp" line="107"/>
         <source>Key B</source>
         <translation>Schlüssel B</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="217"/>
+        <location filename="../src/core/taganalysis.cpp" line="107"/>
         <source>Access bits</source>
         <translation>Zugriffsbits</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="237"/>
+        <location filename="../src/core/taganalysis.cpp" line="127"/>
         <source>Access bits:</source>
         <translation>Zugriffsbits:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="299"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagAnalysis.cpp" line="191"/>
         <source>empty</source>
         <translation>leer</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="303"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagAnalysis.cpp" line="195"/>
         <source>NDEF, not OpenSpool</source>
         <translation>NDEF, nicht OpenSpool</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="307"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagAnalysis.cpp" line="199"/>
         <source>partly in the transport state</source>
         <translation>teilweise im Transportzustand</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="317"/>
+        <location filename="../src/core/taganalysis.cpp" line="204"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="317"/>
-        <location filename="../src/core/taganalysis.cpp" line="318"/>
+        <location filename="../src/core/taganalysis.cpp" line="204"/>
+        <location filename="../src/core/taganalysis.cpp" line="205"/>
         <source>Chip:</source>
         <translation>Chip:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="323"/>
+        <location filename="../src/core/taganalysis.cpp" line="210"/>
         <source>Magic:</source>
         <translation>Magic:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="327"/>
+        <location filename="../src/core/taganalysis.cpp" line="214"/>
         <source>Content:</source>
         <translation>Inhalt:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="332"/>
+        <location filename="../src/core/taganalysis.cpp" line="219"/>
         <source>Sectors:</source>
         <translation>Sektoren:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="332"/>
+        <location filename="../src/core/taganalysis.cpp" line="219"/>
         <source>%1 of %2 open with known keys</source>
         <translation>%1 von %2 mit bekannten Schlüsseln geöffnet</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="335"/>
-        <location filename="../src/core/taganalysis.cpp" line="389"/>
+        <location filename="../src/core/taganalysis.cpp" line="222"/>
+        <location filename="../src/core/taganalysis.cpp" line="276"/>
         <source>Block 0:</source>
         <extracomment>%1 = SAK, %2 = ATQA, both hex</extracomment>
         <translation>Block 0:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="337"/>
+        <location filename="../src/core/taganalysis.cpp" line="224"/>
         <source>writable (magic card)</source>
         <translation>beschreibbar (Magic-Karte)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="339"/>
+        <location filename="../src/core/taganalysis.cpp" line="226"/>
         <source>not writable (original chip, sealed or write-once card)</source>
         <translation>nicht beschreibbar (Original-Chip, versiegelte oder einmal beschreibbare Karte)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="344"/>
-        <location filename="../src/core/taganalysis.cpp" line="345"/>
-        <location filename="../src/core/taganalysis.cpp" line="356"/>
-        <location filename="../src/core/taganalysis.cpp" line="364"/>
-        <location filename="../src/core/taganalysis.cpp" line="394"/>
+        <location filename="../src/core/taganalysis.cpp" line="231"/>
+        <location filename="../src/core/taganalysis.cpp" line="232"/>
+        <location filename="../src/core/taganalysis.cpp" line="243"/>
+        <location filename="../src/core/taganalysis.cpp" line="251"/>
+        <location filename="../src/core/taganalysis.cpp" line="281"/>
         <source>Memory:</source>
         <translation>Speicher:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="347"/>
-        <location filename="../src/core/taganalysis.cpp" line="384"/>
+        <location filename="../src/core/taganalysis.cpp" line="234"/>
+        <location filename="../src/core/taganalysis.cpp" line="271"/>
         <source>Password:</source>
         <translation>Passwort:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="348"/>
+        <location filename="../src/core/taganalysis.cpp" line="235"/>
         <source>set, not known to OmniSpool</source>
         <translation>gesetzt, OmniSpool nicht bekannt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="349"/>
+        <location filename="../src/core/taganalysis.cpp" line="236"/>
         <source>set, the stored password fits</source>
         <translation>gesetzt, das gespeicherte Passwort passt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="352"/>
+        <location filename="../src/core/taganalysis.cpp" line="239"/>
         <source>CC:</source>
         <translation>CC:</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="352"/>
+        <location filename="../src/core/taganalysis.cpp" line="239"/>
         <source>%1, delivered as %2</source>
         <translation>%1, ausgeliefert als %2</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="356"/>
+        <location filename="../src/core/taganalysis.cpp" line="243"/>
         <source>The memory could not be read.</source>
         <translation>Der Speicher konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="357"/>
+        <location filename="../src/core/taganalysis.cpp" line="244"/>
         <source>%1 blocks of %2 bytes</source>
         <translation>%1 Blöcke mit je %2 Bytes</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="360"/>
+        <location filename="../src/core/taganalysis.cpp" line="247"/>
         <source>Locked: %1</source>
         <extracomment>%1 = block list</extracomment>
         <translation>Gesperrt: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="363"/>
+        <location filename="../src/core/taganalysis.cpp" line="250"/>
         <source>Not readable: %1</source>
         <extracomment>%1 = block list</extracomment>
         <translation>Nicht lesbar: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="373"/>
+        <location filename="../src/core/taganalysis.cpp" line="260"/>
         <source>blocks %1: read and write need a password</source>
         <extracomment>%1 = block range</extracomment>
         <translation>Blöcke %1: Lesen und Schreiben brauchen ein Passwort</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="374"/>
+        <location filename="../src/core/taganalysis.cpp" line="261"/>
         <source>blocks %1: writing needs a password</source>
         <translation>Blöcke %1: Schreiben braucht ein Passwort</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="381"/>
+        <location filename="../src/core/taganalysis.cpp" line="268"/>
         <source>none</source>
         <translation>keines</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="383"/>
+        <location filename="../src/core/taganalysis.cpp" line="270"/>
         <source>locked for good</source>
         <translation>dauerhaft festgelegt</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="390"/>
+        <location filename="../src/core/taganalysis.cpp" line="277"/>
         <source>SAK %1 and ATQA %2 make this MIFARE Classic magic tag claim another type, so readers no longer treat it as MIFARE Classic.</source>
         <translation>SAK %1 und ATQA %2 lassen diesen MIFARE-Classic-Magic-Tag einen anderen Typ melden; Reader behandeln ihn deshalb nicht mehr als MIFARE Classic.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="413"/>
+        <location filename="../src/core/taganalysis.cpp" line="300"/>
         <source>Tag %1</source>
         <translation>Tag %1</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="344"/>
+        <location filename="../src/core/taganalysis.cpp" line="231"/>
         <source>NTAG memory could not be read.</source>
         <translation>Der NTAG-Speicher konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="340"/>
+        <location filename="../src/core/taganalysis.cpp" line="227"/>
         <source>not checked (needs a reader chip that can test it and a known key A of sector 0)</source>
         <translation>nicht geprüft (braucht einen Reader-Chip, der das prüfen kann, und einen bekannten Schlüssel A von Sektor 0)</translation>
     </message>
     <message>
-        <location filename="../src/core/taganalysis.cpp" line="394"/>
+        <location filename="../src/core/taganalysis.cpp" line="281"/>
         <source>Analysis of the memory is implemented for MIFARE Classic and NTAG213/215/216.</source>
         <translation>Die Analyse des Speichers ist für MIFARE Classic und NTAG213/215/216 umgesetzt.</translation>
     </message>
@@ -6553,277 +6553,277 @@ Neu: %4</translation>
 <context>
     <name>tagid</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="131"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="130"/>
         <source>%1 compatible (vendor %2)</source>
         <extracomment>%1 = NTAG model, %2 = vendor byte of GET_VERSION</extracomment>
         <translation>%1-kompatibel (Hersteller %2)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="123"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="134"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="122"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="133"/>
         <source>%1 clone (NXP signature invalid)</source>
         <extracomment>%1 = NTAG model or ICODE SLIX2</extracomment>
         <translation>%1 (Klon, NXP-Signatur ungültig)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="140"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="139"/>
         <source>NTAG (unknown size)</source>
         <translation>NTAG (unbekannte Größe)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="141"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="140"/>
         <source> (7-byte UID)</source>
         <translation> (7-Byte-UID)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="153"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="152"/>
         <source>MIFARE Ultralight, Ultralight C or NTAG203 (no GET_VERSION)</source>
         <translation>MIFARE Ultralight, Ultralight C oder NTAG203 (kein GET_VERSION)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="154"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="153"/>
         <source>Unknown tag (SAK %1)</source>
         <translation>Unbekannter Tag (SAK %1)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="182"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="181"/>
         <source>%1, UID %2, DSFID %3</source>
         <extracomment>%1 = chip, %2 = UID, %3 = DSFID</extracomment>
         <translation>%1, UID %2, DSFID %3</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="187"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="186"/>
         <source>, AFI %1</source>
         <translation>, AFI %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="190"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="189"/>
         <source>, %1 blocks of %2 bytes</source>
         <translation>, %1 Blöcke mit je %2 Bytes</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="196"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="195"/>
         <source>%1, UID %2, ATQA %3, SAK %4</source>
         <extracomment>%1 = chip, %2 = UID, %3 = ATQA, %4 = SAK</extracomment>
         <translation>%1, UID %2, ATQA %3, SAK %4</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="201"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="200"/>
         <source>, ATS %1</source>
         <translation>, ATS %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="210"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="209"/>
         <source>Not an NXP original: the tag has no valid NXP signature and may behave differently from the data sheet.</source>
         <translation>Kein NXP-Original: Der Tag hat keine gültige NXP-Signatur und kann sich anders verhalten als im Datenblatt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="212"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="211"/>
         <source>Not an NXP original: the tag has no valid NXP signature and may behave differently from the data sheet. Clones we tested apply a new password only after a restart; the reader firmware restarts them and checks the protection since firmware 36.</source>
         <translation>Kein NXP-Original: Der Tag hat keine gültige NXP-Signatur und kann sich anders verhalten als im Datenblatt. Von uns getestete Klone übernehmen ein neues Passwort erst nach einem Neustart; die Reader-Firmware startet sie seit Firmware 36 neu und prüft den Schutz.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="223"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="222"/>
         <source>Magic card features not checked (the reader cannot probe).</source>
         <translation>Magic-Eigenschaften nicht geprüft (der Reader kann nicht prüfen).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="225"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="224"/>
         <source>No magic card features found.</source>
         <translation>Keine Magic-Eigenschaften gefunden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="229"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="228"/>
         <source>Gen 1a: UID changeable through the backdoor commands 40/43.</source>
         <translation>Gen 1a: UID über die Hintertür-Befehle 40/43 änderbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="231"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="230"/>
         <source>Gen 1b: backdoor command 40 without 43.</source>
         <translation>Gen 1b: Hintertür-Befehl 40 ohne 43.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="233"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="232"/>
         <source>USCUID/UFUID: configuration readable through the backdoor (sealable).</source>
         <translation>USCUID/UFUID: Konfiguration über die Hintertür lesbar (versiegelbar).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="235"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="234"/>
         <source>GDM: magic authentication (command 80).</source>
         <translation>GDM: Magic-Authentifizierung (Befehl 80).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="237"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="236"/>
         <source>Gen 2 (CUID): block 0 writable with normal write commands.</source>
         <translation>Gen 2 (CUID): Block 0 mit normalen Schreibbefehlen beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="239"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="238"/>
         <source>FUID: UID can be written once and is not written yet (AA55C396).</source>
         <translation>FUID: UID einmal beschreibbar und noch nicht beschrieben (AA55C396).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="241"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="240"/>
         <source>Gen 3: block 0 readable without authentication (APDU commands).</source>
         <translation>Gen 3: Block 0 ohne Authentifizierung lesbar (APDU-Befehle).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="243"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="242"/>
         <source>Gen 4 GTU (Ultimate): CF commands with the default password.</source>
         <translation>Gen 4 GTU (Ultimate): CF-Befehle mit dem Standardpasswort.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="245"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="244"/>
         <source>Magic NTAG21x: hidden configuration pages (F0h).</source>
         <translation>Magic-NTAG21x: versteckte Konfigurationsseiten (F0h).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="247"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="246"/>
         <source>%1 (unknown feature).</source>
         <translation>%1 (unbekannte Eigenschaft).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="262"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="261"/>
         <source>Bambu Lab: read original</source>
         <translation>Bambu Lab: Original lesen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="264"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="263"/>
         <source>Bambu Lab: clone target</source>
         <translation>Bambu Lab: Klon-Ziel</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="277"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="276"/>
         <source>A Bambu Lab clone needs a MIFARE Classic 1K card.</source>
         <translation>Ein Bambu-Lab-Klon braucht eine MIFARE-Classic-1K-Karte.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="279"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="278"/>
         <source>A Bambu Lab clone needs a card with a 4-byte UID.</source>
         <translation>Ein Bambu-Lab-Klon braucht eine Karte mit 4-Byte-UID.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="291"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="290"/>
         <source>Gen 1 cards answer the backdoor command 0x40, and the AMS rejects such cards (Bambu Research Group RFID Tag Guide).</source>
         <translation>Gen-1-Karten antworten auf den Hintertür-Befehl 0x40, und das AMS lehnt solche Karten ab (Bambu Research Group RFID Tag Guide).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="295"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="294"/>
         <source>Writing Gen 3 cards (APDU commands) is not implemented.</source>
         <translation>Schreiben von Gen-3-Karten (APDU-Befehle) ist nicht umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="297"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="296"/>
         <source>Writing GDM cards through the magic authentication is not implemented.</source>
         <translation>Schreiben von GDM-Karten über die Magic-Authentifizierung ist nicht umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="298"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="297"/>
         <source>No writable magic card found: the UID of this card cannot be changed. (Gen 2 cards are only detected while sector 0 has the transport key FFFFFFFFFFFF.)</source>
         <translation>Keine beschreibbare Magic-Karte gefunden: Die UID dieser Karte lässt sich nicht ändern. (Gen-2-Karten werden nur erkannt, solange Sektor 0 den Transportschlüssel FFFFFFFFFFFF hat.)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="308"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="307"/>
         <source>links the UID only, nothing is written onto the tag</source>
         <translation>verknüpft nur die UID, auf den Tag wird nichts geschrieben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="314"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="313"/>
         <source>NDEF on NTAG213, only if the data fits (144 bytes)</source>
         <translation>NDEF auf NTAG213, nur wenn die Daten passen (144 Bytes)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="315"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="314"/>
         <source>NDEF on %1</source>
         <translation>NDEF auf %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="317"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="316"/>
         <source>; magic NTAG: whether it behaves like a genuine NTAG is not tested</source>
         <translation>; Magic-NTAG: ob er sich wie ein echter NTAG verhält, ist nicht getestet</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="320"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="319"/>
         <source>; not an NXP original, may behave differently</source>
         <translation>; kein NXP-Original, verhält sich womöglich anders</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="325"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="324"/>
         <source>NDEF on MIFARE Classic (NXP AN1304); of the known readers only OpenSpool&apos;s ESPHome firmware reads it</source>
         <translation>NDEF auf MIFARE Classic (NXP AN1304); von den bekannten Readern liest das nur die ESPHome-Firmware von OpenSpool</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="328"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="327"/>
         <source>; with a 7-byte UID only if built with ESPHome 2026.10.0 or newer</source>
         <translation>; mit 7-Byte-UID nur, wenn mit ESPHome 2026.10.0 oder neuer gebaut</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="332"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="331"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="334"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="333"/>
         <source>needs an NTAG21x or a MIFARE Classic 1K/4K tag</source>
         <translation>braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="336"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="335"/>
         <source>other NFC Forum Type 2 tags are planned (ROADMAP)</source>
         <translation>andere NFC-Forum-Type-2-Tags sind geplant (ROADMAP)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="338"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="337"/>
         <source>unknown chip</source>
         <translation>unbekannter Chip</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="344"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="343"/>
         <source>needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2</source>
         <translation>braucht einen ISO-15693-Tag (NFC-V) wie ICODE SLIX2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="347"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="346"/>
         <source>NDEF on ICODE SLIX2, with password protection or lock if wanted</source>
         <translation>NDEF auf ICODE SLIX2, auf Wunsch mit Passwortschutz oder Sperre</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="349"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="348"/>
         <source>NDEF on NFC-V; protection only on ICODE SLIX2</source>
         <translation>NDEF auf NFC-V; Schutz nur auf ICODE SLIX2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="353"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="352"/>
         <source>only genuine Bambu Lab tags (keys derived from the UID)</source>
         <translation>nur echte Bambu-Lab-Tags (Schlüssel aus der UID abgeleitet)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="355"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="354"/>
         <source>Bambu Lab tags are MIFARE Classic 1K</source>
         <translation>Bambu-Lab-Tags sind MIFARE Classic 1K</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="364"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="363"/>
         <source>not checked; writing fails safely if the UID cannot be changed</source>
         <translation>nicht geprüft; das Schreiben scheitert gefahrlos, wenn sich die UID nicht ändern lässt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="368"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="367"/>
         <source>Gen 2 (CUID): the AMS may overwrite block 0 and make the card unusable (RFID Tag Guide issue #41)</source>
         <translation>Gen 2 (CUID): Das AMS kann Block 0 überschreiben und die Karte unbrauchbar machen (RFID Tag Guide, Issue #41)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="372"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="371"/>
         <source>FUID: the UID can be written only once</source>
         <translation>FUID: Die UID lässt sich nur einmal schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="376"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="375"/>
         <source>UFUID/USCUID: written through the backdoor, then sealed for good</source>
         <translation>UFUID/USCUID: über die Hintertür geschrieben, dann dauerhaft versiegelt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="380"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="379"/>
         <source>Gen 4 GTU: written through the backdoor with the default password</source>
         <translation>Gen 4 GTU: über die Hintertür mit dem Standardpasswort geschrieben</translation>
     </message>

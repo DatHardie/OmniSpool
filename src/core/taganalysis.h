@@ -4,6 +4,9 @@
 #include "ntag.h"
 #include "tagidentity.h"
 #include "tagkeys.h"
+#include "type5.h"
+
+#include <OscTagAnalysis.h>
 
 #include <QByteArray>
 #include <QList>
@@ -13,9 +16,8 @@
 // What is on a tag: chip, keys, content
 namespace taganalysis {
 
-enum class Family { None, Classic, Ntag, Type5, Other };
-
-enum class SectorKind { Unread, Transport, Mad, Ndef, Bambu, Other };
+using Family = osc::taganalysis::Family;
+using SectorKind = osc::taganalysis::SectorKind;
 
 struct Sector
 {
@@ -33,7 +35,7 @@ struct Sector
     int trailerCondition() const;
 };
 
-enum class Content { Unknown, Empty, OpenSpool, Ndef, Bambu, Partial, OpenPrintTag };
+using Content = osc::taganalysis::Content;
 
 struct Report
 {
@@ -57,6 +59,8 @@ struct Report
     QString contentDetail;
 };
 
+osc::taganalysis::Sector toCore(const Sector &sector);
+osc::taganalysis::Report toCore(const Report &report);
 SectorKind classify(const Sector &sector);
 // Sets kinds and content from the raw data
 void evaluate(Report *report);

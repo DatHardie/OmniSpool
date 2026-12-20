@@ -35,6 +35,7 @@ void addPassword(Keys *keys, const QByteArray &pwdPack);
 // Keys known from elsewhere, per sector
 void addKeys(Keys *keys, const Keys &more);
 QString sourceName(Source source);
+osc::tagkeys::Key toCore(const Key &key);
 
 } // namespace tagkeys
 

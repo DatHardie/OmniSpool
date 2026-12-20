@@ -3,6 +3,8 @@
 
 #include "ndef.h"
 
+#include <OscOpenPrintTag.h>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -17,7 +19,7 @@
 // docs_src/nfc_technical_details.md, utils/*.py
 namespace opt {
 
-inline constexpr char MimeType[] = "application/vnd.openprinttag";
+using osc::opt::MimeType;
 inline constexpr int MaxRegion = 512;   // nfc_data_format.md 3.1
 inline constexpr int MaxCapacity = 2040; // 4-byte capability container
 inline constexpr int AuxSize = 32;      // recommended, section 2

@@ -100,6 +100,10 @@ private slots:
     void tagIdentityReply();
     void tagIdentityModes();
     void bridgeStrings();
+    void analysisClassify();
+    void analysisClassic();
+    void analysisNtagAndType5();
+    void analysisHelpers();
 };
 
 void TestCoreLib::hexValid()
@@ -1039,6 +1043,181 @@ void TestCoreLib::bridgeStrings()
     QVERIFY(corebridge::orNull(std::string()).isNull());
     QVERIFY(corebridge::orNullBytes(osc::Bytes()).isNull());
     QVERIFY(!corebridge::fromStd(std::string()).isNull());
+    // JSON parser hook: objects only
+    osc::JsonObject o;
+    QVERIFY(!corebridge::parseJsonObject("", &o));
+    QVERIFY(!corebridge::parseJsonObject("[1]", &o));
+    QVERIFY(!corebridge::parseJsonObject("{", &o));
+    QVERIFY(corebridge::parseJsonObject("\xEF\xBB\xBF{\"a\":\"\\ud800x\",\"n\":2.50,\"b\":true}", &o));
+    QCOMPARE(osc::jsonValue(o, "a").text, std::string("\xEF\xBF\xBDx"));
+    QCOMPARE(osc::jsonValue(o, "n").text, std::string("2.5"));
+    QVERIFY(osc::jsonValue(o, "b").kind == osc::JsonValue::Kind::Other);
+    // UIDs: hex only, upper case, one final newline
+    QCOMPARE(osc::tagid::cleanUid("e004010812345678"), std::string("E004010812345678"));
+    QCOMPARE(osc::tagid::cleanUid("04AB\n"), std::string("04AB"));
+    QCOMPARE(osc::tagid::cleanUid("ABC"), std::string());
+    QCOMPARE(osc::tagid::cleanUid("AB:CD"), std::string());
+    QCOMPARE(osc::tagid::cleanUid("04AB\n\n"), std::string());
+    QCOMPARE(osc::tagid::cleanUid(""), std::string());
+}
+
+void TestCoreLib::analysisClassify()
+{
+    namespace a = osc::taganalysis;
+    using osc::tagkeys::Source;
+    a::Sector s;
+    QVERIFY(a::classify(s) == a::SectorKind::Unread);
+    QCOMPARE(s.trailerCondition(), -1);
+    s.keyA = {osc::mfc::transportKey(), Source::Transport};
+    s.access = osc::Bytes("\xFF\x07\x80", 3);
+    QVERIFY(a::classify(s) == a::SectorKind::Transport);
+    QCOMPARE(s.trailerCondition(), 1);
+    s.access = osc::Bytes("\x78\x77\x88", 3);
+    QVERIFY(a::classify(s) == a::SectorKind::Other);
+    s.keyA = {osc::Bytes(6, '\x11'), Source::Bambu};
+    s.access = osc::Bytes("\x87\x87\x87", 3);
+    QVERIFY(a::classify(s) == a::SectorKind::Bambu);
+    s.keyA = {osc::mfc::madKeyA(), Source::Mad};
+    s.index = 5;
+    QVERIFY(a::classify(s) == a::SectorKind::Other); // MAD key only in 0 and 16
+    s.index = 16;
+    QVERIFY(a::classify(s) == a::SectorKind::Mad);
+    s.keyA = {osc::mfc::ndefKeyA(), Source::Ndef};
+    QVERIFY(a::classify(s) == a::SectorKind::Ndef);
+    s.access = osc::Bytes("\xFF\x07", 2); // too short
+    QCOMPARE(s.trailerCondition(), -1);
+}
+
+void TestCoreLib::analysisClassic()
+{
+    namespace a = osc::taganalysis;
+    using osc::tagkeys::Source;
+    const osc::JsonParser parse = corebridge::parseJsonObject;
+    // 16 transport sectors with zero data: empty
+    a::Report r;
+    r.family = a::Family::Classic;
+    r.identity.uid = "11223344";
+    for (int i = 0; i < 16; ++i) {
+        a::Sector s;
+        s.index = i;
+        s.keyA = {osc::mfc::transportKey(), Source::Transport};
+        s.access = osc::Bytes("\xFF\x07\x80", 3);
+        s.blocks = osc::Bytes(64, '\0');
+        if (i == 0)
+            s.blocks.replace(0, 4, "\x11\x22\x33\x44"); // UID ignored
+        r.sectors.push_back(s);
+    }
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Empty);
+    QVERIFY(r.contentDetail.isEmpty());
+    // Data in one sector: partly transport
+    r.sectors[3].blocks[5] = '\x01';
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Partial);
+    // Bambu: all sectors with Bambu keys
+    for (a::Sector &s : r.sectors) {
+        s.keyA = {osc::Bytes(6, '\x22'), Source::Bambu};
+        s.access = osc::Bytes("\x87\x87\x87", 3);
+    }
+    r.sectors[0].blocks.replace(32, 3, "PLA");
+    r.sectors[1].blocks.replace(0, 5, "Basic");
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Bambu);
+    QCOMPARE(r.contentDetail.render(), std::string("PLA / Basic"));
+    QVERIFY(r.sectors[5].kind == a::SectorKind::Bambu);
+    // Not 16 sectors, no known key: unknown
+    r.sectors.resize(5);
+    for (a::Sector &s : r.sectors)
+        s.keyA = {};
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Unknown);
+    r.sectors.clear();
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Unknown);
+}
+
+void TestCoreLib::analysisNtagAndType5()
+{
+    namespace a = osc::taganalysis;
+    const osc::JsonParser parse = corebridge::parseJsonObject;
+    a::Report r;
+    r.family = a::Family::Ntag;
+    r.ntag.uid = "04A1B2C3D4E5F6";
+    r.ntag.type = "NTAG213";
+    r.ntag.pages = 45;
+    r.ntag.cc = osc::Bytes("\xE1\x10\x12\x00", 4);
+    r.ntag.lock = osc::Bytes(5, '\0');
+    r.ntag.data = osc::Bytes(144, '\0');
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Empty);
+    // OpenSpool NDEF, then without JSON parser
+    osc::openspool::Data d;
+    d.type = "PETG";
+    d.brand = "B";
+    d.colorHex = "00FF00";
+    d.minTemp = 220;
+    d.maxTemp = 250;
+    const osc::Bytes message = osc::openspool::toNdefMessage(d);
+    r.ntag.data = osc::Bytes("\x03", 1) + char(message.size()) + message + "\xFE";
+    r.ntag.data.resize(144, '\0');
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::OpenSpool);
+    QCOMPARE(r.contentDetail.render(), std::string("PETG, B, #00FF00"));
+    // Without a JSON parser it is plain NDEF
+    a::evaluate(&r, osc::JsonParser(), nullptr);
+    QVERIFY(r.content == a::Content::Ndef);
+    QCOMPARE(r.contentDetail.render(), std::string("NDEF message, ") + std::to_string(message.size()) + " bytes");
+    // Invalid NTAG info: content stays unknown
+    r.ntag.lock.clear();
+    a::evaluate(&r, parse, nullptr);
+    QVERIFY(r.content == a::Content::Unknown);
+    QVERIFY(r.contentDetail.isEmpty());
+    // NFC-V: OpenPrintTag record goes to the hook
+    a::Report v;
+    v.family = a::Family::Type5;
+    v.identity.uid = "E004010812345678";
+    v.type5.blockSize = 4;
+    const osc::Bytes opt = osc::ndef::encodeMessage({{osc::ndef::TnfMimeMedia, osc::opt::MimeType, "x"}});
+    osc::Bytes memory = osc::Bytes("\xE1\x40\x08\x00\x03", 5) + char(opt.size()) + opt + "\xFE";
+    memory.resize(64, '\0'); // CC: 8 * 8 bytes
+    for (size_t i = 0; i < memory.size(); i += 4)
+        v.type5.blocks.push_back({memory.substr(i, 4), 0});
+    osc::Bytes seen;
+    a::evaluate(&v, parse, [&seen](const osc::Bytes &data) {
+        seen = data;
+        return std::string("PLA, Prusament");
+    });
+    QVERIFY(v.content == a::Content::OpenPrintTag);
+    QCOMPARE(v.contentDetail.render(), std::string("PLA, Prusament"));
+    QCOMPARE(seen, memory);
+    a::evaluate(&v, parse, nullptr); // no hook: no detail
+    QVERIFY(v.content == a::Content::OpenPrintTag);
+    QVERIFY(v.contentDetail.isEmpty());
+    // Zeros, all readable: empty; one unreadable block: unknown
+    for (auto &b : v.type5.blocks)
+        b.data = osc::Bytes(4, '\0');
+    a::evaluate(&v, parse, nullptr);
+    QVERIFY(v.content == a::Content::Empty);
+    v.type5.blocks[7].data.clear();
+    a::evaluate(&v, parse, nullptr);
+    QVERIFY(v.content == a::Content::Unknown);
+}
+
+void TestCoreLib::analysisHelpers()
+{
+    namespace a = osc::taganalysis;
+    QCOMPARE(osc::toHex(a::ntagDeliveryData("NTAG213", 144).substr(0, 8)), std::string("0103A00C340300FE"));
+    QCOMPARE(a::ntagDeliveryData("NTAG216", 888).size(), size_t(888));
+    QCOMPARE(osc::toHex(a::ntagDeliveryData("NTAG215", 4)), std::string("0300FE00"));
+    QVERIFY(a::ntagDeliveryData("NTAG215", 3).empty());
+    QVERIFY(a::ntagDeliveryData("NTAG210", 48).empty());
+    QVERIFY(a::ntagDeliveryData("NTAG213", -1).empty());
+    QCOMPARE(a::contentName(a::Content::Partial).render(), std::string("partly in the transport state"));
+    QCOMPARE(a::contentName(a::Content::OpenPrintTag).render(), std::string("OpenPrintTag"));
+    QCOMPARE(a::sectorList({}), std::string());
+    QCOMPARE(a::sectorList({4}), std::string("4"));
+    QCOMPARE(a::sectorList({0, 1, 2, 3, 5, 7, 8}), std::string("0\xE2\x80\x93" "3, 5, 7\xE2\x80\x93" "8"));
+    QCOMPARE(a::sectorList({3, 2, 1}), std::string("3, 2, 1"));
 }
 
 QTEST_MAIN(TestCoreLib)

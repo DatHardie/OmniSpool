@@ -6,8 +6,6 @@
 // Qt types and JSON around osc::ntag
 namespace ntag {
 
-namespace {
-
 using corebridge::toBytes;
 using corebridge::toQByteArray;
 
@@ -16,8 +14,6 @@ osc::ntag::TagInfo toCore(const TagInfo &t)
     return {t.uid.toStdString(), t.type.toStdString(), t.pages, toBytes(t.cc), toBytes(t.lock),
             t.auth0, t.access, toBytes(t.data)};
 }
-
-} // namespace
 
 bool TagInfo::isValid() const
 {

@@ -54,6 +54,11 @@ Keys fromCore(const osc::tagkeys::Keys &keys)
 
 } // namespace
 
+osc::tagkeys::Key toCore(const Key &key)
+{
+    return {corebridge::toBytes(key.key), key.source};
+}
+
 Keys forUid(const QString &uid, int sectors, const BambuDump &dump)
 {
     const std::string id = corebridge::toStd(uid);

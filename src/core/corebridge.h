@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageAuthenticationCode>
 #include <QString>
@@ -121,6 +122,16 @@ inline osc::JsonObject toJsonObject(const QJsonObject &object)
         out.emplace_back(toStd(it.key()), std::move(v));
     }
     return out;
+}
+
+// JSON parser hook for OmniSpoolCore
+inline bool parseJsonObject(const osc::Bytes &json, osc::JsonObject *object)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(toQByteArray(json));
+    if (!doc.isObject())
+        return false;
+    *object = toJsonObject(doc.object());
+    return true;
 }
 
 // HMAC-SHA256 hook for OmniSpoolCore
