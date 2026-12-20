@@ -158,7 +158,9 @@ To check on real modules:
 
 - Commands/status values/keys **only** from `OmniSpoolProtocol.h`. They
   are in flash (`SP_PROGMEM`): write them with `jStrP()`/`jItem()` and
-  compare with `strcmp_P()`, never with the RAM functions.
+  compare with `strcmp_P()`, never with the RAM functions. Only
+  `OmniSpoolCore` includes the header without flash (`OscProtocol.h`,
+  `SP_NO_PROGMEM`) and compares with `std::string`.
 - Error behavior: always `status=error` with an English message — the app
   displays it verbatim — and a `code` from `SP_ERR_*`.
 - Replies echo `cmd` and `id` of the request; events only after

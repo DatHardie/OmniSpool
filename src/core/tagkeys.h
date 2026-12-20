@@ -1,6 +1,8 @@
 #ifndef TAGKEYS_H
 #define TAGKEYS_H
 
+#include <OscTagKeys.h>
+
 #include <QByteArray>
 #include <QList>
 #include <QString>
@@ -10,7 +12,7 @@ struct BambuDump;
 // Key candidates for a tag, by origin
 namespace tagkeys {
 
-enum class Source { Transport, Mad, Ndef, Bambu, Dump, Zero, Password, Read };
+using Source = osc::tagkeys::Source;
 
 struct Key
 {

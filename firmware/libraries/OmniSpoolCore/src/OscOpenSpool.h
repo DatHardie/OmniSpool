@@ -1,0 +1,53 @@
+#ifndef OSC_OPENSPOOL_H
+#define OSC_OPENSPOOL_H
+
+#include "OscBytes.h"
+#include "OscJson.h"
+#include "OscText.h"
+
+#include <string>
+#include <vector>
+
+// OpenSpool data (github.com/spuder/OpenSpool, version 1.0)
+namespace osc::openspool {
+
+struct Data
+{
+    // Required fields
+    std::string type; // Bambu Studio filament type
+    std::string brand;
+    std::string colorHex; // 6 or 8 hex digits, no '#'
+    int minTemp = 0;
+    int maxTemp = 0;
+    // OmniSpool extras, written only when set
+    std::string colorName;
+    std::string material; // SpoolmanDB material, e.g. TPU-95A
+    std::string weight;   // grams
+    std::string diameter; // mm
+    std::string note;
+};
+
+inline constexpr int MaxTemp = 500;
+
+const std::vector<std::string> &filamentTypes();
+// Empty if unknown or ambiguous (blends)
+std::string typeForMaterial(const std::string &material);
+// Same base material, e.g. TPU-AMS for TPU-95A
+bool typeFitsMaterial(const std::string &type, const std::string &material);
+// Best material for type, else empty
+std::string materialForType(const std::string &type, const std::vector<std::string> &materials);
+bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp);
+std::string normalizeHex(const std::string &text);
+
+std::vector<Text> validate(const Data &data);
+// Members of the JSON object, in writing order
+std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &data);
+// Compact JSON, keys sorted as QJsonDocument writes them
+std::string toJson(const Data &data);
+Bytes toNdefMessage(const Data &data);
+bool fromJson(const JsonObject &json, Data *data, Text *error);
+bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *data, Text *error);
+
+} // namespace osc::openspool
+
+#endif // OSC_OPENSPOOL_H

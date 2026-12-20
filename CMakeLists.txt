@@ -44,7 +44,8 @@ file(GLOB_RECURSE OMNISPOOL_CORELIB_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/libraries/OmniSpoolCore/src/*.h
 )
 add_library(omnispool_corelib STATIC ${OMNISPOOL_CORELIB_SOURCES})
-target_include_directories(omnispool_corelib PUBLIC firmware/libraries/OmniSpoolCore/src)
+target_include_directories(omnispool_corelib PUBLIC firmware/libraries/OmniSpoolCore/src
+    PRIVATE firmware/libraries/OmniSpoolProtocol/src)
 # No RTTI, as Arduino builds it
 if(MSVC)
     target_compile_options(omnispool_corelib PRIVATE /GR-)

@@ -1,6 +1,8 @@
 #ifndef OPENSPOOL_H
 #define OPENSPOOL_H
 
+#include <OscOpenSpool.h>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QString>
@@ -25,7 +27,7 @@ struct OpenSpoolData
 
 namespace openspool {
 
-inline constexpr int MaxTemp = 500;
+inline constexpr int MaxTemp = osc::openspool::MaxTemp;
 
 QStringList filamentTypes();
 // Empty if unknown or ambiguous (blends)

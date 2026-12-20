@@ -2,6 +2,7 @@
 #define PROTOCOL_H
 
 #include <OmniSpoolProtocol.h>
+#include <OscType5.h>
 
 #include <QLatin1StringView>
 
@@ -18,7 +19,7 @@ inline constexpr QLatin1StringView CmdBambuRead("bamburead");
 inline constexpr QLatin1StringView CmdBambuKeys("bambukeys");
 inline constexpr QLatin1StringView KeyBlocks("blocks"); // CmdBambuRead: 64 hex blocks
 // "select" reply of ReaderConnection for an NFC-V tag
-inline constexpr QLatin1StringView TypeIso15693("ISO15693");
+inline constexpr QLatin1StringView TypeIso15693(osc::type5::SelectType);
 inline constexpr QLatin1StringView KeySystemInfo("sysinfo"); // hex, as the tag sent it
 
 } // namespace proto

@@ -1,5 +1,8 @@
 #include "core/corebridge.h"
+#include "core/openspool.h"
+#include "core/tagidentity.h"
 
+#include <QJsonDocument>
 #include <QMessageAuthenticationCode>
 #include <QScopeGuard>
 #include <QTest>
@@ -83,6 +86,20 @@ private slots:
     void hkdfRfc5869();
     void hkdfLimits();
     void bambuDump();
+    void stringsTrimmed();
+    void stringsToInt_data();
+    void stringsToInt();
+    void stringsPositiveNumber_data();
+    void stringsPositiveNumber();
+    void jsonWriteAndLookup();
+    void openSpoolTypes();
+    void openSpoolJson();
+    void openSpoolRead();
+    void tagKeys();
+    void readerInfo();
+    void tagIdentityReply();
+    void tagIdentityModes();
+    void bridgeStrings();
 };
 
 void TestCoreLib::hexValid()
@@ -612,6 +629,416 @@ void TestCoreLib::bambuDump()
     QVERIFY(!b::Dump::sameClone(b::Dump{"\xC3\x84", d.data}, b::Dump{"\xC3\xA4", d.data}));
     b::Dump badUid = b::Dump::fromHexBlocks("0G", blocks);
     QCOMPARE(badUid.addDerivedKeys(hmac), 0);
+}
+
+void TestCoreLib::stringsTrimmed()
+{
+    QCOMPARE(osc::trimmed(" \t\n x y \r\v\f"), std::string("x y"));
+    // NBSP, EM SPACE, IDEOGRAPHIC SPACE, NEL as QString::trimmed
+    QCOMPARE(osc::trimmed("\xC2\xA0\xE2\x80\x83x\xE3\x80\x80\xC2\x85"), std::string("x"));
+    QCOMPARE(osc::trimmed("\xE2\x80\x8Bx"), std::string("\xE2\x80\x8Bx")); // ZWSP is no space
+    QCOMPARE(osc::trimmed("\x1C" "x"), std::string("\x1C" "x"));
+    QCOMPARE(osc::trimmed("   "), std::string());
+    QCOMPARE(osc::trimmed(""), std::string());
+    // Invalid UTF-8 stays
+    QCOMPARE(osc::trimmed("\xC2 x \xA0"), std::string("\xC2 x \xA0"));
+    QCOMPARE(osc::upperAscii("pla-\xC3\xBC" "cf"), std::string("PLA-\xC3\xBC" "CF"));
+}
+
+void TestCoreLib::stringsToInt_data()
+{
+    // Measured with QString::toInt in Qt 6.12
+    QTest::addColumn<QByteArray>("text");
+    QTest::addColumn<int>("value");
+    QTest::addColumn<bool>("ok");
+    QTest::newRow("plain") << "205"_ba << 205 << true;
+    QTest::newRow("blanks") << "\t 205\n"_ba << 205 << true;
+    QTest::newRow("plus") << "+205"_ba << 205 << true;
+    QTest::newRow("minus") << "-5"_ba << -5 << true;
+    QTest::newRow("zeros") << "0007"_ba << 7 << true;
+    QTest::newRow("max") << "2147483647"_ba << 2147483647 << true;
+    QTest::newRow("min") << "-2147483648"_ba << int(-2147483647 - 1) << true;
+    QTest::newRow("over") << "2147483648"_ba << 0 << false;
+    QTest::newRow("far over") << "99999999999999999999"_ba << 0 << false;
+    QTest::newRow("decimal") << "205.0"_ba << 0 << false;
+    QTest::newRow("hex") << "0x10"_ba << 0 << false;
+    QTest::newRow("exponent") << "2e2"_ba << 0 << false;
+    QTest::newRow("empty") << ""_ba << 0 << false;
+    QTest::newRow("sign only") << "+"_ba << 0 << false;
+    QTest::newRow("two signs") << "+-5"_ba << 0 << false;
+    QTest::newRow("sign blank") << "- 5"_ba << 0 << false;
+    QTest::newRow("nbsp") << "\xC2\xA0" "7"_ba << 0 << false;
+    QTest::newRow("arabic digit") << "\xD9\xA3"_ba << 0 << false;
+    // Qt reads up to the first NUL
+    QTest::newRow("nul end") << "15\0"_ba << 15 << true;
+    QTest::newRow("nul junk") << "15\0junk"_ba << 15 << true;
+    QTest::newRow("nul first") << "\0" "15"_ba << 0 << false;
+}
+
+void TestCoreLib::stringsToInt()
+{
+    QFETCH(QByteArray, text);
+    QFETCH(int, value);
+    QFETCH(bool, ok);
+    bool got = !ok;
+    QCOMPARE(osc::toInt(text.toStdString(), &got), value);
+    QCOMPARE(got, ok);
+    QCOMPARE(osc::toInt(text.toStdString()), value);
+    // Still as Qt measures it today
+    bool qtOk = false;
+    QCOMPARE(QString::fromUtf8(text).toInt(&qtOk), value);
+    QCOMPARE(qtOk, ok);
+}
+
+void TestCoreLib::stringsPositiveNumber_data()
+{
+    // QString::toDouble(&ok) && value > 0, measured with Qt 6.12
+    QTest::addColumn<QByteArray>("text");
+    QTest::addColumn<bool>("positive");
+    QTest::newRow("1.75") << "1.75"_ba << true;
+    QTest::newRow("unicode blanks") << "\xC2\xA0" "1.5\xE2\x80\x83"_ba << true;
+    QTest::newRow(".5") << ".5"_ba << true;
+    QTest::newRow("5.") << "5."_ba << true;
+    QTest::newRow("exponent") << "1.e5"_ba << true;
+    QTest::newRow("+inf") << "+INF"_ba << true;
+    QTest::newRow("smallest subnormal") << "2.4703282292062328e-324"_ba << true;
+    QTest::newRow("largest") << "1.7976931348623158e308"_ba << true;
+    QTest::newRow("zero") << "0"_ba << false;
+    QTest::newRow("zero exponent") << "0e999"_ba << false;
+    QTest::newRow("negative") << "-0.05"_ba << false;
+    QTest::newRow("-inf") << "-inf"_ba << false;
+    QTest::newRow("nan") << "nAn"_ba << false;
+    QTest::newRow("+nan") << "+nan"_ba << false;
+    QTest::newRow("comma") << "1,75"_ba << false;
+    QTest::newRow("Infinity") << "Infinity"_ba << false;
+    QTest::newRow("hex") << "0x1p3"_ba << false;
+    QTest::newRow("dot") << "."_ba << false;
+    QTest::newRow("no exponent digits") << "1e+"_ba << false;
+    QTest::newRow("trailing text") << "1.5e3x"_ba << false;
+    QTest::newRow("overflow") << "1.797693134862315808e308"_ba << false;
+    QTest::newRow("underflow") << "2.4703282292062327e-324"_ba << false;
+    QTest::newRow("far underflow") << "1e-400"_ba << false;
+    // Exact rounding midpoints fail, just inside passes
+    QTest::newRow("overflow midpoint") << QByteArray("1.79769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792e308") << false;
+    QTest::newRow("below overflow midpoint") << QByteArray("1.7976931348623158079372897140530341507e308") << true;
+    QTest::newRow("underflow midpoint") << QByteArray("2.4703282292062327208828439643411068618252990130716238221279284125033775363510437593264991818081799618989828234772285886546332835517796989819938739800539093906315035659515570226392290858392449105184435931802849936536152500319370457678249219365623669863658480757001585769269903706311928279558551332927834338409351978015531246597263579574622766465272827220056374006485499977096599470454020828166226237857393450736339007967761930577506740176324673600968951340535537458516661134223766678604162159680461914467291840300530057530849048765391711386591646239524912623653881879636239373280423891018672348497668235089863388587925628302755995657524455507255189313690836254779186948667994968324049705821028513185451396213837722826145437693412532098591327667236328125e-324") << false;
+    QTest::newRow("above underflow midpoint") << QByteArray("2.4703282292062327208828439643411068619e-324") << true;
+    QTest::newRow("nul") << "1.75\0abc"_ba << false;
+    QTest::newRow("empty") << ""_ba << false;
+}
+
+void TestCoreLib::stringsPositiveNumber()
+{
+    QFETCH(QByteArray, text);
+    QFETCH(bool, positive);
+    QCOMPARE(osc::isPositiveNumber(text.toStdString()), positive);
+    bool ok = false;
+    const double v = QString::fromUtf8(text).toDouble(&ok);
+    QCOMPARE(ok && v > 0, positive);
+}
+
+void TestCoreLib::jsonWriteAndLookup()
+{
+    // QJsonDocument::Compact: sorted keys, its escapes
+    QCOMPARE(osc::jsonText({{"b", "x"}, {"a", "q\"\\/\b\f\n\r\t\x01\x7F\xC3\xA9"}}),
+             std::string("{\"a\":\"q\\\"\\\\/\\b\\f\\n\\r\\t\\u0001\x7F\xC3\xA9\",\"b\":\"x\"}"));
+    QCOMPARE(osc::jsonText({{"k", "1"}, {"k", "2"}}), std::string("{\"k\":\"2\"}"));
+    QCOMPARE(osc::jsonText({}), std::string("{}"));
+    const osc::JsonObject o{{"k", {osc::JsonValue::Kind::String, "1"}}, {"k", {osc::JsonValue::Kind::Number, "2"}}};
+    QCOMPARE(osc::jsonValue(o, "k").text, std::string("2"));
+    QVERIFY(osc::jsonValue(o, "k").kind == osc::JsonValue::Kind::Number);
+    QVERIFY(osc::jsonValue(o, "x").kind == osc::JsonValue::Kind::Missing);
+}
+
+void TestCoreLib::openSpoolTypes()
+{
+    namespace s = osc::openspool;
+    QCOMPARE(s::typeForMaterial(" pla "), std::string("PLA"));
+    QCOMPARE(s::typeForMaterial("Silk PLA"), std::string("PLA"));
+    QCOMPARE(s::typeForMaterial("PLA Aero"), std::string("PLA-AERO"));
+    QCOMPARE(s::typeForMaterial("PA12-CF15"), std::string("PA-CF"));
+    QCOMPARE(s::typeForMaterial("TPU-95A"), std::string("TPU"));
+    QCOMPARE(s::typeForMaterial("PC+ABS"), std::string()); // blend
+    QCOMPARE(s::typeForMaterial("Wood"), std::string());
+    QCOMPARE(s::typeForMaterial(""), std::string());
+    QVERIFY(s::typeFitsMaterial("TPU-AMS", "TPU-95A"));
+    QVERIFY(!s::typeFitsMaterial("PLA", "PETG"));
+    QVERIFY(s::typeFitsMaterial("", "PETG"));
+    QCOMPARE(s::materialForType("tpu", {"PLA", "TPU-95A"}), std::string("TPU-95A"));
+    QCOMPARE(s::materialForType("PETG", {"PLA"}), std::string());
+    QCOMPARE(s::materialForType(" ", {"PLA"}), std::string());
+    int lo = 0, hi = 0;
+    QVERIFY(s::defaultTemperatures("pa6-cf", &lo, &hi));
+    QCOMPARE(lo, 260);
+    QCOMPARE(hi, 300);
+    QVERIFY(!s::defaultTemperatures("WOOD", &lo, &hi));
+    QCOMPARE(s::normalizeHex(" #ff8800 "), std::string("FF8800"));
+    QCOMPARE(s::normalizeHex("FF8800CC"), std::string("FF8800CC"));
+    QCOMPARE(s::normalizeHex("FF880"), std::string());
+    QCOMPARE(s::normalizeHex("GG8800"), std::string());
+    QCOMPARE(s::filamentTypes().size(), size_t(33));
+}
+
+void TestCoreLib::openSpoolJson()
+{
+    namespace s = osc::openspool;
+    s::Data d;
+    d.type = " PLA ";
+    d.brand = "Prusament";
+    d.colorHex = "#ff8800";
+    d.minTemp = 205;
+    d.maxTemp = 225;
+    d.note = " Gr\xC3\xBCn \"x\" ";
+    QVERIFY(s::validate(d).empty());
+    QCOMPARE(s::toJson(d), std::string("{\"brand\":\"Prusament\",\"color_hex\":\"FF8800\",\"max_temp\":\"225\","
+                                       "\"min_temp\":\"205\",\"note\":\"Gr\xC3\xBCn \\\"x\\\"\",\"protocol\":\"openspool\","
+                                       "\"type\":\"PLA\",\"version\":\"1.0\"}"));
+    // Same bytes as QJsonDocument writes
+    const QJsonObject expected{{u"protocol"_s, u"openspool"_s}, {u"version"_s, u"1.0"_s},  {u"type"_s, u"PLA"_s},
+                               {u"color_hex"_s, u"FF8800"_s},   {u"brand"_s, u"Prusament"_s},
+                               {u"min_temp"_s, u"205"_s},       {u"max_temp"_s, u"225"_s},
+                               {u"note"_s, u"Grün \"x\""_s}};
+    QCOMPARE(QByteArray::fromStdString(s::toJson(d)), QJsonDocument(expected).toJson(QJsonDocument::Compact));
+    QCOMPARE(s::jsonMembers(d).size(), size_t(8));
+    // Invalid values: one text each
+    s::Data bad;
+    bad.colorHex = "FF8800CC";
+    bad.minTemp = 300;
+    bad.maxTemp = 200;
+    bad.weight = "1.5";
+    bad.diameter = "-1";
+    const std::vector<osc::Text> errors = s::validate(bad);
+    QCOMPARE(errors.size(), size_t(6));
+    QCOMPARE(errors[3].render(), std::string("Nozzle temperatures must satisfy 0 < min <= max <= 500 \xC2\xB0" "C."));
+    bad.weight = " 1000 ";
+    bad.diameter = "inf";
+    QCOMPARE(s::validate(bad).size(), size_t(4));
+}
+
+void TestCoreLib::openSpoolRead()
+{
+    namespace s = osc::openspool;
+    using K = osc::JsonValue::Kind;
+    s::Data d;
+    osc::Text error;
+    const osc::JsonObject ok{{"protocol", {K::String, "openspool"}},  {"type", {K::String, " PETG "}},
+                             {"min_temp", {K::Number, "230"}},        {"max_temp", {K::String, " 250 "}},
+                             {"color_hex", {K::String, "#00ff00"}},   {"weight", {K::Number, "1000"}},
+                             {"brand", {K::Other, ""}}};
+    QVERIFY(s::fromJson(ok, &d, &error));
+    QCOMPARE(d.type, std::string("PETG"));
+    QCOMPARE(d.minTemp, 230);
+    QCOMPARE(d.maxTemp, 250);
+    QCOMPARE(d.colorHex, std::string("00FF00"));
+    QCOMPARE(d.weight, std::string("1000"));
+    QVERIFY(d.brand.empty());
+    // protocol must be the exact string
+    for (const osc::JsonValue &v : {osc::JsonValue{K::String, " openspool"}, osc::JsonValue{K::Number, "1"},
+                                    osc::JsonValue{}}) {
+        QVERIFY(!s::fromJson({{"protocol", v}}, &d, &error));
+        QCOMPARE(error.render(), std::string("No OpenSpool data (protocol field missing)."));
+    }
+    // NDEF round trip through the caller's parser
+    s::Data w;
+    w.type = "PLA";
+    w.brand = "B";
+    w.colorHex = "FF8800";
+    w.minTemp = 200;
+    w.maxTemp = 220;
+    const osc::JsonParser qt = [](const osc::Bytes &json, osc::JsonObject *o) {
+        const QJsonDocument doc = QJsonDocument::fromJson(corebridge::toQByteArray(json));
+        if (doc.isObject())
+            *o = corebridge::toJsonObject(doc.object());
+        return doc.isObject();
+    };
+    QVERIFY(s::fromNdefMessage(s::toNdefMessage(w), qt, &d, &error));
+    QCOMPARE(d.brand, std::string("B"));
+    QCOMPARE(d.maxTemp, 220);
+    QVERIFY(!s::fromNdefMessage("\xD1", qt, &d, &error));
+    QCOMPARE(error.render(), std::string("The NDEF message on the tag is damaged."));
+    const osc::Bytes text = osc::ndef::encodeMessage({{osc::ndef::TnfMimeMedia, "application/json", "[1]"}});
+    QVERIFY(!s::fromNdefMessage(text, qt, &d, &error));
+    QCOMPARE(error.render(), std::string("The JSON record on the tag is invalid."));
+    QVERIFY(!s::fromNdefMessage(text, osc::JsonParser(), &d, &error));
+    QVERIFY(!s::fromNdefMessage(osc::ndef::encodeMessage({{1, "T", "x"}}), qt, &d, &error));
+    QCOMPARE(error.render(), std::string("The tag has no application/json record (not an OpenSpool tag)."));
+}
+
+void TestCoreLib::tagKeys()
+{
+    namespace k = osc::tagkeys;
+    const osc::bambu::Dump none;
+    k::Keys keys = k::forUid("000AF845", 16, none, hmac);
+    QCOMPARE(keys.classicA.size(), size_t(16));
+    QCOMPARE(keys.classicA[0].size(), size_t(5)); // transport, MAD, NDEF, Bambu, zero
+    QCOMPARE(osc::toHex(keys.classicA[0][3].key), std::string("5CD3F9B4DAC7"));
+    QVERIFY(keys.classicA[0][3].source == k::Source::Bambu);
+    QCOMPARE(keys.classicB[0].size(), size_t(2));
+    // 4K: no Bambu keys; bad UID: none either
+    QCOMPARE(k::forUid("000AF845", 40, none, hmac).classicA[0].size(), size_t(4));
+    QCOMPARE(k::forUid("0G0AF845", 16, none, hmac).classicA[0].size(), size_t(4));
+    QVERIFY(k::forUid("000AF845", 0, none, hmac).classicA.empty());
+    // Dump keys of the same UID, any case
+    std::vector<std::string> blocks(64, std::string(32, '0'));
+    blocks[3] = "A1A2A3A4A5A6" "FF078069" "B1B2B3B4B5B6";
+    const osc::bambu::Dump dump = osc::bambu::Dump::fromHexBlocks("000af845", blocks);
+    keys = k::forUid("000AF845", 16, dump, hmac);
+    QCOMPARE(osc::toHex(keys.classicB[0][1].key), std::string("B1B2B3B4B5B6"));
+    QVERIFY(keys.classicB[0][1].source == k::Source::Dump);
+    QCOMPARE(k::forUid("11223344", 16, dump, hmac).classicB[0].size(), size_t(2));
+    // Password once, wrong length ignored
+    k::addPassword(&keys, "123456");
+    k::addPassword(&keys, "123456");
+    k::addPassword(&keys, "12345");
+    QCOMPARE(keys.ntagPasswords.size(), size_t(1));
+    QCOMPARE(keys.classicB[5].back().key, osc::Bytes("123456"));
+    k::Keys more;
+    more.classicA = {{{osc::Bytes(6, '\x11'), k::Source::Read}, {osc::Bytes(6, '\x11'), k::Source::Read}}};
+    const size_t before = keys.classicA[0].size();
+    k::addKeys(&keys, more);
+    QCOMPARE(keys.classicA[0].size(), before + 1); // duplicate once
+    QCOMPARE(keys.classicA[0].back().key, osc::Bytes(6, '\x11'));
+    QCOMPARE(keys.classicA[1].size(), keys.classicA[2].size());
+    QCOMPARE(k::sourceName(k::Source::Read).render(), std::string("readable"));
+}
+
+void TestCoreLib::readerInfo()
+{
+    osc::ReaderInfo r;
+    QVERIFY(!r.isSupported());
+    QCOMPARE(osc::ReaderInfo::protocolOf(0), 1);
+    QCOMPARE(osc::ReaderInfo::protocolOf(-5), 1);
+    QCOMPARE(osc::ReaderInfo::protocolOf(19), 19);
+    QCOMPARE(osc::ReaderInfo::limitOf(-1), osc::ReaderInfo::DefaultLimit);
+    QCOMPARE(osc::ReaderInfo::limitOf(0), osc::ReaderInfo::DefaultLimit);
+    QCOMPARE(osc::ReaderInfo::limitOf(64), 64);
+    QCOMPARE(osc::ReaderInfo::limitOf(1LL << 40), 2147483647);
+    r.valid = true;
+    r.protocol = 16;
+    r.commands = {"ping"};
+    r.readers = {{"pn532", "1.6", {"iso14443a"}, {"bits", "nocrc"}, "i2c"}, {}};
+    QVERIFY(r.isSupported());
+    QVERIFY(r.supports("ping"));
+    QVERIFY(!r.supports("Ping"));
+    QVERIFY(r.hasChip());
+    QVERIFY(!r.hasChip(1));
+    QVERIFY(!r.hasChip(-1));
+    QVERIFY(!r.hasChip(2));
+    QVERIFY(r.hasRf("iso14443a"));
+    QVERIFY(r.hasFullRaw());
+    r.readers[0].raw = {"bits"};
+    QVERIFY(!r.hasFullRaw());
+    QVERIFY(!r.hasEvent("progress"));
+}
+
+void TestCoreLib::tagIdentityReply()
+{
+    namespace t = osc::tagid;
+    t::SelectReply r;
+    r.status = "ok";
+    r.uid = "04a1b2c3d4e5f6";
+    r.atqa = "0044";
+    r.sak = "00";
+    r.type = "ULTRALIGHT_NTAG";
+    r.getver = "0004040201000F03";
+    t::Identity id = t::fromReply(r);
+    QCOMPARE(id.uid, std::string("04A1B2C3D4E5F6"));
+    QCOMPARE(id.ntagModel(), std::string("NTAG213"));
+    QVERIFY(!id.sigRead);
+    QCOMPARE(t::describe(id).render(), std::string("NTAG213, UID 04A1B2C3D4E5F6, ATQA 0044, SAK 00"));
+    r.getver = "0053040201000F03"; // other vendor
+    QCOMPARE(t::fromReply(r).chipName().render(), std::string("NTAG213 compatible (vendor 53)"));
+    // Invalid: status, odd or non-hex UID, empty UID
+    for (const char *uid : {"04A", "0G", ""}) {
+        t::SelectReply bad = r;
+        bad.uid = uid;
+        QVERIFY(!t::fromReply(bad).isValid());
+    }
+    t::SelectReply failed = r;
+    failed.status = "no_tag";
+    QVERIFY(!t::fromReply(failed).isValid());
+    // As the regex: one final newline passes
+    t::SelectReply nl = r;
+    nl.uid = "04AB\n";
+    QCOMPARE(t::fromReply(nl).uidBytes(), 2);
+    t::SelectReply slix;
+    slix.status = "ok";
+    slix.uid = "E004010812345678\n";
+    slix.type = t::TypeIso15693;
+    QCOMPARE(t::modes(t::fromReply(slix))[2].note.render(),
+             std::string("NDEF on ICODE SLIX2, with password protection or lock if wanted"));
+    QCOMPARE(osc::tagkeys::forUid("000AF845\n", 16, osc::bambu::Dump(), hmac).classicA[0].size(), size_t(5));
+    // Bad hex fields stay empty
+    r.getver = "XYZ";
+    r.hasMagic = true;
+    r.magic = {"gen2", "xyz"};
+    id = t::fromReply(r);
+    QVERIFY(id.getver.empty());
+    QVERIFY(id.magicChecked);
+    QCOMPARE(t::magicDescriptions(id).back().render(), std::string("xyz (unknown feature)."));
+    // NFC-V with AFI and block count
+    t::SelectReply v;
+    v.status = "ok";
+    v.uid = "E004010812345678";
+    v.type = t::TypeIso15693;
+    v.dsfid = "00";
+    v.sysinfo = "0F" "785634120801" "04E0" "00" "01" "4F03" "01";
+    id = t::fromReply(v);
+    QVERIFY(id.isNfcV());
+    QVERIFY(t::describe(id).render().find(", AFI 01") != std::string::npos);
+    QVERIFY(t::originWarning(id).isEmpty());
+}
+
+void TestCoreLib::tagIdentityModes()
+{
+    namespace t = osc::tagid;
+    t::Identity c;
+    c.uid = "11223344";
+    c.type = "MIFARE_1K";
+    QCOMPARE(c.classicBlocks(), 64);
+    QCOMPARE(c.chipName().render(), std::string("MIFARE Classic 1K"));
+    QVERIFY(t::clonePath(c, nullptr) == t::ClonePath::Unknown);
+    c.magicChecked = true;
+    osc::Text why;
+    QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
+    QVERIFY(why.render().find("No writable magic card") == 0);
+    c.magic = {"gen1a"};
+    QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
+    c.magic = {"gen2", "gen4gtu"};
+    QVERIFY(t::clonePath(c, nullptr) == t::ClonePath::Gen4Gtu);
+    const std::vector<t::ModeFit> m = t::modes(c);
+    QCOMPARE(m.size(), size_t(5));
+    QVERIFY(m[1].possible); // OpenSpool on Classic
+    QVERIFY(!m[2].possible);
+    QCOMPARE(t::modeName(t::Mode::Spoolman).render(), std::string("Spoolman"));
+    c.uid = "11223344556677";
+    QCOMPARE(c.chipName().render(), std::string("MIFARE Classic 1K (7-byte UID)"));
+    QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
+    QVERIFY(t::modes(t::Identity()).empty());
+    t::Identity u;
+    u.uid = "04";
+    u.sak = "%1";
+    QCOMPARE(u.chipName().render(), std::string("Unknown tag (SAK %1)"));
+}
+
+void TestCoreLib::bridgeStrings()
+{
+    // A leading U+FEFF stays, both ways
+    const QString bom = QString(QChar(0xFEFF)) + u"x"_s;
+    QCOMPARE(corebridge::toStd(bom), std::string("\xEF\xBB\xBFx"));
+    QCOMPARE(corebridge::fromStd("\xEF\xBB\xBFx"), bom);
+    // Lone surrogates become U+FFFD, pairs stay
+    const QString lone = u"04"_s + QChar(0xDCA3) + u"AB"_s;
+    QCOMPARE(corebridge::toStd(lone), std::string("04\xEF\xBF\xBD" "AB"));
+    const QString pair = QString::fromUtf8("\xF0\x9F\x98\x80");
+    QCOMPARE(corebridge::toStd(pair), std::string("\xF0\x9F\x98\x80"));
+    QCOMPARE(corebridge::toStd(QString(QChar(0xD800))), std::string("\xEF\xBF\xBD"));
+    // So a broken UID stays invalid
+    QJsonObject reply{{u"status"_s, u"ok"_s}, {u"uid"_s, lone}};
+    QVERIFY(!tagid::fromResponse(reply).isValid());
+    QVERIFY(corebridge::orNull(std::string()).isNull());
+    QVERIFY(corebridge::orNullBytes(osc::Bytes()).isNull());
+    QVERIFY(!corebridge::fromStd(std::string()).isNull());
 }
 
 QTEST_MAIN(TestCoreLib)

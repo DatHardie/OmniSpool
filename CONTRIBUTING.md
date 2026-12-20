@@ -55,8 +55,9 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
     one class per tab, panel or dialog in `src/ui/`; flows live in the core
     so that the app and `omnispool-cli` share them;
   - asynchronous callbacks guard their objects (`QPointer`).
-- **Qt-free core**: `firmware/libraries/OmniSpoolCore/` uses only C++17 and
-  the standard library: no Qt, no Arduino headers, no RTTI (built with
+- **Qt-free core**: `firmware/libraries/OmniSpoolCore/` uses only C++17,
+  the standard library and the protocol names (through `OscProtocol.h`):
+  no Qt, no Arduino headers, no RTTI (built with
   `-fno-rtti` as on the device). Bytes are `osc::Bytes`; user-visible texts
   are `OSC_TR("context", "text")` so that `update_translations` finds them,
   without plural forms (`%n`) or disambiguation comments, which the device

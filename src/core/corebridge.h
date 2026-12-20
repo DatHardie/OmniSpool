@@ -5,7 +5,16 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QJsonObject>
+#include <QMessageAuthenticationCode>
 #include <QString>
+#include <QStringDecoder>
+#include <QStringList>
+#include <QVariant>
+
+#include <string>
+#include <vector>
 
 // Qt types to OmniSpoolCore and back
 namespace corebridge {
@@ -20,12 +29,105 @@ inline QByteArray toQByteArray(const osc::Bytes &bytes)
     return QByteArray(bytes.data(), qsizetype(bytes.size()));
 }
 
+// Null when empty, as QByteArray::fromHex gave it
+inline QByteArray orNullBytes(const osc::Bytes &bytes)
+{
+    return bytes.empty() ? QByteArray() : toQByteArray(bytes);
+}
+
+// UTF-8; lone surrogates become U+FFFD, not dropped
+inline std::string toStd(const QString &text)
+{
+    if (text.isValidUtf16())
+        return text.toStdString();
+    QString fixed = text;
+    for (qsizetype i = 0; i < fixed.size(); ++i) {
+        if (fixed.at(i).isHighSurrogate() && i + 1 < fixed.size() && fixed.at(i + 1).isLowSurrogate())
+            ++i;
+        else if (fixed.at(i).isSurrogate())
+            fixed[i] = QChar::ReplacementCharacter;
+    }
+    return fixed.toStdString();
+}
+
+// UTF-8 to QString; a leading U+FEFF stays
+inline QString fromStd(const std::string &text)
+{
+    QStringDecoder decode(QStringDecoder::Utf8, QStringConverter::Flag::ConvertInitialBom);
+    return decode(QByteArrayView(text.data(), qsizetype(text.size())));
+}
+
 // Translated with the app's translations, then filled
 inline QString toQString(const osc::Text &text)
 {
-    return QString::fromStdString(text.render([](const char *context, const char *source) {
-        return QCoreApplication::translate(context, source).toStdString();
+    return fromStd(text.render([](const char *context, const char *source) {
+        return toStd(QCoreApplication::translate(context, source));
     }));
+}
+
+// Null when empty, as before returned {}
+inline QString orNull(const std::string &text)
+{
+    return text.empty() ? QString() : fromStd(text);
+}
+
+inline QString orNull(const osc::Text &text)
+{
+    return text.isEmpty() ? QString() : toQString(text);
+}
+
+inline std::vector<std::string> toStrings(const QStringList &list)
+{
+    std::vector<std::string> out;
+    out.reserve(size_t(list.size()));
+    for (const QString &s : list)
+        out.push_back(toStd(s));
+    return out;
+}
+
+inline QStringList toQStringList(const std::vector<std::string> &list)
+{
+    QStringList out;
+    out.reserve(qsizetype(list.size()));
+    for (const std::string &s : list)
+        out.append(fromStd(s));
+    return out;
+}
+
+inline QStringList toQStringList(const std::vector<osc::Text> &list)
+{
+    QStringList out;
+    out.reserve(qsizetype(list.size()));
+    for (const osc::Text &t : list)
+        out.append(toQString(t));
+    return out;
+}
+
+// Strings and numbers as QJsonValue writes them
+inline osc::JsonObject toJsonObject(const QJsonObject &object)
+{
+    osc::JsonObject out;
+    for (auto it = object.begin(); it != object.end(); ++it) {
+        osc::JsonValue v;
+        if (it.value().isString()) {
+            v.kind = osc::JsonValue::Kind::String;
+            v.text = toStd(it.value().toString());
+        } else if (it.value().isDouble()) {
+            v.kind = osc::JsonValue::Kind::Number;
+            v.text = toStd(it.value().toVariant().toString());
+        } else {
+            v.kind = osc::JsonValue::Kind::Other;
+        }
+        out.emplace_back(toStd(it.key()), std::move(v));
+    }
+    return out;
+}
+
+// HMAC-SHA256 hook for OmniSpoolCore
+inline osc::Bytes hmacSha256(const osc::Bytes &key, const osc::Bytes &message)
+{
+    return toBytes(QMessageAuthenticationCode::hash(toQByteArray(message), toQByteArray(key),
+                                                    QCryptographicHash::Sha256));
 }
 
 } // namespace corebridge

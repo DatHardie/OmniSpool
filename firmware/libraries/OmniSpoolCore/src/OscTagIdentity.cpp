@@ -1,0 +1,386 @@
+#include "OscTagIdentity.h"
+
+#include "OscProtocol.h"
+#include "OscStrings.h"
+
+#include <algorithm>
+
+namespace osc::tagid {
+
+namespace {
+
+// Hex pairs, plus one final \n (old regex)
+bool isHex(const std::string &text)
+{
+    size_t n = text.size();
+    if (n > 0 && text[n - 1] == '\n')
+        --n;
+    if (n == 0 || n % 2 != 0)
+        return false;
+    for (size_t i = 0; i < n; ++i) {
+        const char c = text[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')))
+            return false;
+    }
+    return true;
+}
+
+// Hex digits only, as QByteArray::fromHex reads them
+Bytes bytesOf(const std::string &hex)
+{
+    Bytes out;
+    fromHex(hex.substr(0, hex.size() - (!hex.empty() && hex.back() == '\n' ? 1 : 0)), &out);
+    return out;
+}
+
+// UID as the NFC-V helpers want it
+std::string cleanUid(const std::string &uid)
+{
+    return toHex(bytesOf(uid));
+}
+
+Bytes hexBytes(const std::string &text)
+{
+    return isHex(text) ? bytesOf(text) : Bytes();
+}
+
+// GET_VERSION byte 2 low nibble, AN10833 Table 1
+int productType(const Bytes &getver)
+{
+    return getver.size() == 8 ? static_cast<unsigned char>(getver[2]) & 0x0F : -1;
+}
+
+Text literal(const std::string &text)
+{
+    return Text("", "%1").arg(text);
+}
+
+} // namespace
+
+bool Identity::hasMagic(const std::string &feature) const
+{
+    return std::find(magic.begin(), magic.end(), feature) != magic.end();
+}
+
+bool Identity::isClassic() const
+{
+    return classicBlocks() > 0;
+}
+
+bool Identity::isNfcV() const
+{
+    return type == TypeIso15693;
+}
+
+int Identity::classicBlocks() const
+{
+    if (type == "MIFARE_MINI")
+        return 20;
+    if (type == "MIFARE_1K")
+        return 64;
+    if (type == "MIFARE_4K")
+        return 256;
+    return 0;
+}
+
+std::string Identity::ntagModel() const
+{
+    if (productType(getver) != 0x04)
+        return {};
+    // Storage byte, NTAG21x data sheet Table 28
+    switch (static_cast<unsigned char>(getver[6])) {
+    case 0x0F:
+        return "NTAG213";
+    case 0x11:
+        return "NTAG215";
+    case 0x13:
+        return "NTAG216";
+    default:
+        return {};
+    }
+}
+
+ntagsig::Origin Identity::origin() const
+{
+    if (isNfcV()) {
+        if (!type5::isSlix2(cleanUid(uid)))
+            return ntagsig::Origin::Unknown;
+        // Signed UID: least significant byte first
+        Bytes message = bytesOf(uid);
+        std::reverse(message.begin(), message.end());
+        return ntagsig::origin(message, sig, sigRead, ntagsig::Key::Icode);
+    }
+    if (ntagModel().empty())
+        return ntagsig::Origin::Unknown;
+    return ntagsig::origin(bytesOf(uid), sig, sigRead);
+}
+
+Text Identity::chipName() const
+{
+    if (isNfcV()) {
+        const Text name = type5::chipName(cleanUid(uid), system.icRef);
+        //: %1 = NTAG model or ICODE SLIX2
+        return origin() == ntagsig::Origin::Other ? OSC_TR("tagid", "%1 clone (NXP signature invalid)").arg(name)
+                                                   : name;
+    }
+    const std::string model = ntagModel();
+    if (!model.empty()) {
+        const auto vendor = static_cast<unsigned char>(getver[1]);
+        if (vendor != 0x04) {
+            //: %1 = NTAG model, %2 = vendor byte of GET_VERSION
+            return OSC_TR("tagid", "%1 compatible (vendor %2)").arg(model).arg(toHex(getver.substr(1, 1)));
+        }
+        //: %1 = NTAG model or ICODE SLIX2
+        return origin() == ntagsig::Origin::Other ? OSC_TR("tagid", "%1 clone (NXP signature invalid)").arg(model)
+                                                   : literal(model);
+    }
+    if (productType(getver) == 0x03)
+        return literal("MIFARE Ultralight EV1");
+    if (productType(getver) == 0x04)
+        return OSC_TR("tagid", "NTAG (unknown size)");
+    const Text uid7 = uidBytes() == 7 ? OSC_TR("tagid", " (7-byte UID)") : Text();
+    switch (classicBlocks()) {
+    case 20:
+        return Text("", "%1%2").arg("MIFARE Mini").arg(uid7);
+    case 64:
+        return Text("", "%1%2").arg("MIFARE Classic 1K").arg(uid7);
+    case 256:
+        return Text("", "%1%2").arg("MIFARE Classic 4K").arg(uid7);
+    default:
+        break;
+    }
+    if (type == "ULTRALIGHT_NTAG")
+        return OSC_TR("tagid", "MIFARE Ultralight, Ultralight C or NTAG203 (no GET_VERSION)");
+    return OSC_TR("tagid", "Unknown tag (SAK %1)").arg(sak);
+}
+
+Identity fromReply(const SelectReply &reply)
+{
+    Identity id;
+    if (reply.status != SP_ST_OK || !isHex(reply.uid))
+        return id;
+    id.uid = upperAscii(reply.uid);
+    id.atqa = upperAscii(reply.atqa);
+    id.sak = upperAscii(reply.sak);
+    id.type = reply.type;
+    id.getver = hexBytes(reply.getver);
+    id.sigRead = reply.hasSig; // empty: the tag did not answer
+    id.sig = reply.hasSig ? hexBytes(reply.sig) : Bytes();
+    id.ats = hexBytes(reply.ats);
+    id.dsfid = hexBytes(reply.dsfid);
+    id.system = type5::parseSystemInfo(hexBytes(reply.sysinfo), false);
+    id.magicChecked = reply.hasMagic;
+    if (reply.hasMagic)
+        id.magic = reply.magic;
+    return id;
+}
+
+Text describe(const Identity &identity)
+{
+    if (identity.isNfcV()) {
+        //: %1 = chip, %2 = UID, %3 = DSFID
+        const Text text = OSC_TR("tagid", "%1, UID %2, DSFID %3")
+                              .arg(identity.chipName())
+                              .arg(identity.uid)
+                              .arg(toHex(identity.dsfid));
+        const Text afi = identity.system.afi.empty() ? Text()
+                                                     : OSC_TR("tagid", ", AFI %1").arg(toHex(identity.system.afi));
+        const Text blocks = identity.system.blocks <= 0
+                                ? Text()
+                                : OSC_TR("tagid", ", %1 blocks of %2 bytes")
+                                      .arg(identity.system.blocks)
+                                      .arg(identity.system.blockSize);
+        return Text("", "%1%2%3").arg(text).arg(afi).arg(blocks);
+    }
+    //: %1 = chip, %2 = UID, %3 = ATQA, %4 = SAK
+    const Text text = OSC_TR("tagid", "%1, UID %2, ATQA %3, SAK %4")
+                          .arg(identity.chipName())
+                          .arg(identity.uid)
+                          .arg(identity.atqa)
+                          .arg(identity.sak);
+    const Text ats = identity.ats.empty() ? Text() : OSC_TR("tagid", ", ATS %1").arg(toHex(identity.ats));
+    return Text("", "%1%2").arg(text).arg(ats);
+}
+
+Text originWarning(const Identity &identity)
+{
+    if (identity.origin() != ntagsig::Origin::Other)
+        return {};
+    if (identity.isNfcV())
+        return OSC_TR("tagid", "Not an NXP original: the tag has no valid NXP signature and may "
+                               "behave differently from the data sheet.");
+    return OSC_TR("tagid", "Not an NXP original: the tag has no valid NXP signature and may behave "
+                           "differently from the data sheet. Clones we tested apply a new password "
+                           "only after a restart; the reader firmware restarts them and checks the "
+                           "protection since firmware 36.");
+}
+
+std::vector<Text> magicDescriptions(const Identity &identity)
+{
+    if (identity.isNfcV())
+        return {};
+    if (!identity.magicChecked)
+        return {OSC_TR("tagid", "Magic card features not checked (the reader cannot probe).")};
+    if (identity.magic.empty())
+        return {OSC_TR("tagid", "No magic card features found.")};
+    std::vector<Text> out;
+    for (const std::string &m : identity.magic) {
+        if (m == SP_MAGIC_GEN1A)
+            out.push_back(OSC_TR("tagid", "Gen 1a: UID changeable through the backdoor commands 40/43."));
+        else if (m == SP_MAGIC_GEN1B)
+            out.push_back(OSC_TR("tagid", "Gen 1b: backdoor command 40 without 43."));
+        else if (m == SP_MAGIC_USCUID)
+            out.push_back(OSC_TR("tagid", "USCUID/UFUID: configuration readable through the backdoor (sealable)."));
+        else if (m == SP_MAGIC_GDM)
+            out.push_back(OSC_TR("tagid", "GDM: magic authentication (command 80)."));
+        else if (m == SP_MAGIC_GEN2)
+            out.push_back(OSC_TR("tagid", "Gen 2 (CUID): block 0 writable with normal write commands."));
+        else if (m == SP_MAGIC_FUID)
+            out.push_back(OSC_TR("tagid", "FUID: UID can be written once and is not written yet (AA55C396)."));
+        else if (m == SP_MAGIC_GEN3)
+            out.push_back(OSC_TR("tagid", "Gen 3: block 0 readable without authentication (APDU commands)."));
+        else if (m == SP_MAGIC_GEN4GTU)
+            out.push_back(OSC_TR("tagid", "Gen 4 GTU (Ultimate): CF commands with the default password."));
+        else if (m == SP_MAGIC_NTAG21X)
+            out.push_back(OSC_TR("tagid", "Magic NTAG21x: hidden configuration pages (F0h)."));
+        else
+            out.push_back(OSC_TR("tagid", "%1 (unknown feature).").arg(m));
+    }
+    return out;
+}
+
+Text modeName(Mode mode)
+{
+    switch (mode) {
+    case Mode::Spoolman:
+        return literal("Spoolman");
+    case Mode::OpenSpool:
+        return literal("OpenSpool");
+    case Mode::OpenPrintTag:
+        return literal("OpenPrintTag");
+    case Mode::BambuRead:
+        return OSC_TR("tagid", "Bambu Lab: read original");
+    case Mode::BambuClone:
+        return OSC_TR("tagid", "Bambu Lab: clone target");
+    }
+    return {};
+}
+
+ClonePath clonePath(const Identity &identity, Text *reason)
+{
+    const auto fail = [reason](const Text &text) {
+        if (reason)
+            *reason = text;
+        return ClonePath::None;
+    };
+    if (identity.classicBlocks() != 64)
+        return fail(OSC_TR("tagid", "A Bambu Lab clone needs a MIFARE Classic 1K card."));
+    if (identity.uidBytes() != 4)
+        return fail(OSC_TR("tagid", "A Bambu Lab clone needs a card with a 4-byte UID."));
+    if (!identity.magicChecked)
+        return ClonePath::Unknown;
+    if (identity.hasMagic(SP_MAGIC_GEN4GTU))
+        return ClonePath::Gen4Gtu;
+    if (identity.hasMagic(SP_MAGIC_USCUID))
+        return ClonePath::Ufuid;
+    if (identity.hasMagic(SP_MAGIC_FUID))
+        return ClonePath::Fuid;
+    if (identity.hasMagic(SP_MAGIC_GEN2))
+        return ClonePath::Cuid;
+    if (identity.hasMagic(SP_MAGIC_GEN1A) || identity.hasMagic(SP_MAGIC_GEN1B)) {
+        return fail(OSC_TR("tagid", "Gen 1 cards answer the backdoor command 0x40, and the AMS rejects such "
+                                    "cards (Bambu Research Group RFID Tag Guide)."));
+    }
+    if (identity.hasMagic(SP_MAGIC_GEN3))
+        return fail(OSC_TR("tagid", "Writing Gen 3 cards (APDU commands) is not implemented."));
+    if (identity.hasMagic(SP_MAGIC_GDM))
+        return fail(OSC_TR("tagid", "Writing GDM cards through the magic authentication is not implemented."));
+    return fail(OSC_TR("tagid", "No writable magic card found: the UID of this card cannot be changed. "
+                                "(Gen 2 cards are only detected while sector 0 has the transport key FFFFFFFFFFFF.)"));
+}
+
+std::vector<ModeFit> modes(const Identity &identity)
+{
+    std::vector<ModeFit> out;
+    if (!identity.isValid())
+        return out;
+
+    out.push_back({Mode::Spoolman, true, OSC_TR("tagid", "links the UID only, nothing is written onto the tag")});
+
+    ModeFit openSpool{Mode::OpenSpool, false, Text()};
+    const std::string model = identity.ntagModel();
+    if (!model.empty()) {
+        openSpool.possible = true;
+        const Text base = model == "NTAG213" ? OSC_TR("tagid", "NDEF on NTAG213, only if the data fits (144 bytes)")
+                                             : OSC_TR("tagid", "NDEF on %1").arg(model);
+        const Text magic = identity.hasMagic(SP_MAGIC_NTAG21X)
+                               ? OSC_TR("tagid", "; magic NTAG: whether it behaves like a genuine NTAG is not tested")
+                               : Text();
+        const Text clone = identity.origin() == ntagsig::Origin::Other
+                               ? OSC_TR("tagid", "; not an NXP original, may behave differently")
+                               : Text();
+        openSpool.note = Text("", "%1%2%3").arg(base).arg(magic).arg(clone);
+    } else if (identity.classicBlocks() == 64 || identity.classicBlocks() == 256) {
+        openSpool.possible = true;
+        const Text base = OSC_TR("tagid", "NDEF on MIFARE Classic (NXP AN1304); of the known readers only "
+                                          "OpenSpool's ESPHome firmware reads it");
+        const Text uid7 = identity.uidBytes() == 7
+                              ? OSC_TR("tagid", "; with a 7-byte UID only if built with ESPHome 2026.10.0 or newer")
+                              : Text();
+        openSpool.note = Text("", "%1%2").arg(base).arg(uid7);
+    } else if (identity.classicBlocks() == 20) {
+        openSpool.note = OSC_TR("tagid", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K");
+    } else if (identity.isNfcV()) {
+        openSpool.note = OSC_TR("tagid", "needs an NTAG21x or a MIFARE Classic 1K/4K tag");
+    } else if (identity.type == "ULTRALIGHT_NTAG") {
+        openSpool.note = OSC_TR("tagid", "other NFC Forum Type 2 tags are planned (ROADMAP)");
+    } else {
+        openSpool.note = OSC_TR("tagid", "unknown chip");
+    }
+    out.push_back(openSpool);
+
+    if (!identity.isNfcV())
+        out.push_back({Mode::OpenPrintTag, false,
+                       OSC_TR("tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2")});
+    else if (type5::isSlix2(cleanUid(identity.uid)))
+        out.push_back({Mode::OpenPrintTag, true,
+                       OSC_TR("tagid", "NDEF on ICODE SLIX2, with password protection or lock if wanted")});
+    else
+        out.push_back({Mode::OpenPrintTag, true, OSC_TR("tagid", "NDEF on NFC-V; protection only on ICODE SLIX2")});
+
+    if (identity.classicBlocks() == 64)
+        out.push_back({Mode::BambuRead, true,
+                       OSC_TR("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")});
+    else
+        out.push_back({Mode::BambuRead, false, OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")});
+
+    Text reason;
+    switch (clonePath(identity, &reason)) {
+    case ClonePath::None:
+        out.push_back({Mode::BambuClone, false, reason});
+        break;
+    case ClonePath::Unknown:
+        out.push_back({Mode::BambuClone, true,
+                       OSC_TR("tagid", "not checked; writing fails safely if the UID cannot be changed")});
+        break;
+    case ClonePath::Cuid:
+        out.push_back({Mode::BambuClone, true,
+                       OSC_TR("tagid", "Gen 2 (CUID): the AMS may overwrite block 0 and make the card unusable "
+                                       "(RFID Tag Guide issue #41)")});
+        break;
+    case ClonePath::Fuid:
+        out.push_back({Mode::BambuClone, true, OSC_TR("tagid", "FUID: the UID can be written only once")});
+        break;
+    case ClonePath::Ufuid:
+        out.push_back({Mode::BambuClone, true,
+                       OSC_TR("tagid", "UFUID/USCUID: written through the backdoor, then sealed for good")});
+        break;
+    case ClonePath::Gen4Gtu:
+        out.push_back({Mode::BambuClone, true,
+                       OSC_TR("tagid", "Gen 4 GTU: written through the backdoor with the default password")});
+        break;
+    }
+    return out;
+}
+
+} // namespace osc::tagid

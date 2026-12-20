@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
-#include <QMessageAuthenticationCode>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -67,13 +66,6 @@ bool isFileName(const QString &uid)
 // ---------------------------------------------------------------------------
 namespace {
 
-osc::Bytes hmacSha256(const osc::Bytes &key, const osc::Bytes &message)
-{
-    return corebridge::toBytes(QMessageAuthenticationCode::hash(
-        corebridge::toQByteArray(message), corebridge::toQByteArray(key),
-        QCryptographicHash::Sha256));
-}
-
 // One byte per UTF-16 unit, as toLatin1 before
 std::string latin1(const QString &s)
 {
@@ -109,7 +101,7 @@ bool BambuDump::sameClone(const BambuDump &a, const BambuDump &b)
 QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
 {
     QList<QByteArray> keys;
-    for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysA(corebridge::toBytes(uid), hmacSha256))
+    for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysA(corebridge::toBytes(uid), corebridge::hmacSha256))
         keys.append(corebridge::toQByteArray(k));
     return keys;
 }
@@ -117,7 +109,7 @@ QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
 int BambuDump::addDerivedKeys()
 {
     osc::bambu::Dump d = toCore(*this);
-    const int filled = d.addDerivedKeys(hmacSha256);
+    const int filled = d.addDerivedKeys(corebridge::hmacSha256);
     if (filled > 0)
         data = corebridge::toQByteArray(d.data);
     return filled;

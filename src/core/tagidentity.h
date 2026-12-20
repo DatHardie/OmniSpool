@@ -4,6 +4,8 @@
 #include "ntagsignature.h"
 #include "type5.h"
 
+#include <OscTagIdentity.h>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QLatin1StringView>
@@ -44,7 +46,7 @@ struct Identity
     QString chipName() const;
 };
 
-enum class Mode { Spoolman, OpenSpool, OpenPrintTag, BambuRead, BambuClone };
+using Mode = osc::tagid::Mode;
 
 struct ModeFit
 {
@@ -54,14 +56,7 @@ struct ModeFit
 };
 
 // Ways to write a Bambu clone
-enum class ClonePath {
-    None,    // not possible, see reason
-    Unknown, // reader did not probe: try CUID write
-    Cuid,    // Gen 2: bambuwrite
-    Fuid,    // write-once UID: bambuwrite
-    Ufuid,   // USCUID backdoor write, then seal
-    Gen4Gtu, // CF backdoor write
-};
+using ClonePath = osc::tagid::ClonePath;
 
 Identity fromResponse(const QJsonObject &response);
 QString describe(const Identity &identity);

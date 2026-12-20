@@ -18,9 +18,11 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `translations/` | German translation |
 
 `OmniSpoolCore` builds without Qt, so firmware can use it as well. It holds byte and text helpers,
-NDEF, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF and the Bambu Lab dump so far;
-`src/core/ndef`, `mfc`, `ntag`, `type5`, `ntagsignature` and `BambuDump` are thin Qt wrappers. The app
-converts its Qt types with `src/core/corebridge.h`; `tst_corelib` tests the library.
+NDEF, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool, tag
+keys, tag identity and reader info so far; `src/core/ndef`, `mfc`, `ntag`, `type5`, `ntagsignature`,
+`BambuDump`, `openspool`, `tagkeys`, `tagidentity` and `readerinfo` are thin Qt wrappers. JSON is parsed
+outside the library, which takes flat fields (`OscJson.h`). The app converts its Qt types with
+`src/core/corebridge.h`; `tst_corelib` tests the library.
 
 Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,

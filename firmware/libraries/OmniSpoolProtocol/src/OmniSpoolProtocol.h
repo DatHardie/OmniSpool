@@ -12,8 +12,8 @@
 
 #define SP_PROTOCOL_VERSION 19
 
-// Arduino: names stay in flash, not RAM
-#ifdef ARDUINO
+// Arduino: names stay in flash; SP_NO_PROGMEM: plain C++
+#if defined(ARDUINO) && !defined(SP_NO_PROGMEM)
 #include <Arduino.h>
 #define SP_PROGMEM PROGMEM
 #else

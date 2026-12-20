@@ -1,0 +1,307 @@
+#include "OscOpenSpool.h"
+
+#include "OscNdef.h"
+#include "OscStrings.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace osc::openspool {
+
+namespace {
+
+const char MimeJson[] = "application/json";
+
+// Bambu Studio, PrintConfig.cpp "filament_type" (master, 2026-12-03)
+const std::vector<std::string> BambuTypes{
+    "PLA",    "ABS",    "ASA",     "ASA-CF", "PETG",    "PCTG",   "TPU",    "TPU-AMS", "PC",
+    "PA",     "PA-CF",  "PA-GF",   "PA6-CF", "PLA-CF",  "PET-CF", "PETG-CF", "PVA",   "HIPS",
+    "PLA-AERO", "PPS",  "PPS-CF",  "PPA-CF", "PPA-GF",  "ABS-GF", "ASA-AERO", "PE",   "PP",
+    "EVA",    "PHA",    "BVOH",    "PE-CF",  "PP-CF",   "PP-GF"};
+
+// Nozzle range of the Bambu base profiles (resources/profiles/BBL/filament)
+const std::pair<const char *, std::pair<int, int>> BambuTemperatures[] = {
+    {"PLA", {190, 240}},  {"ABS", {240, 280}}, {"ASA", {240, 280}}, {"TPU", {200, 250}},
+    {"PA", {260, 300}},   {"PC", {260, 290}},  {"PETG", {220, 260}}, {"PVA", {190, 240}},
+    {"HIPS", {220, 270}}, {"PP", {220, 250}},  {"PPS", {300, 340}}, {"PCTG", {220, 260}}};
+
+bool isType(const std::string &name)
+{
+    return std::find(BambuTypes.begin(), BambuTypes.end(), name) != BambuTypes.end();
+}
+
+bool isDigit(char c)
+{
+    return c >= '0' && c <= '9';
+}
+
+std::string stripDigits(std::string s)
+{
+    while (!s.empty() && isDigit(s.back()))
+        s.pop_back();
+    return s;
+}
+
+// QString::section(u'-', 0, 0)
+std::string firstSection(const std::string &s)
+{
+    return s.substr(0, s.find('-'));
+}
+
+// PA6-CF -> PA, TPU-AMS -> TPU
+std::string family(const std::string &type)
+{
+    return stripDigits(firstSection(upperAscii(trimmed(type))));
+}
+
+// Runs of A-Z and 0-9
+std::vector<std::string> words(const std::string &upper)
+{
+    std::vector<std::string> out;
+    std::string w;
+    for (const char c : upper) {
+        if ((c >= 'A' && c <= 'Z') || isDigit(c)) {
+            w += c;
+        } else if (!w.empty()) {
+            out.push_back(w);
+            w.clear();
+        }
+    }
+    if (!w.empty())
+        out.push_back(w);
+    return out;
+}
+
+// ^(CF|GF)\d*$ -> "CF" or "GF", else empty
+std::string fiberOf(const std::string &w)
+{
+    if (w.size() < 2 || (w.compare(0, 2, "CF") != 0 && w.compare(0, 2, "GF") != 0))
+        return {};
+    for (size_t i = 2; i < w.size(); ++i) {
+        if (!isDigit(w[i]))
+            return {};
+    }
+    return w.substr(0, 2);
+}
+
+bool positiveWholeNumber(const std::string &text)
+{
+    bool ok = false;
+    const int value = toInt(trimmed(text), &ok);
+    return ok && value > 0;
+}
+
+// String trimmed, number as the caller wrote it
+std::string fieldText(const JsonValue &v)
+{
+    if (v.kind == JsonValue::Kind::String)
+        return trimmed(v.text);
+    if (v.kind == JsonValue::Kind::Number)
+        return v.text;
+    return {};
+}
+
+} // namespace
+
+const std::vector<std::string> &filamentTypes()
+{
+    return BambuTypes;
+}
+
+std::string typeForMaterial(const std::string &material)
+{
+    const std::string name = upperAscii(trimmed(material));
+    if (isType(name))
+        return name;
+    // Words, e.g. PLA+WOOD, "Silk PLA", PA12-CF15
+    std::vector<std::string> list;
+    std::string fiber;
+    for (const std::string &w : words(name)) {
+        const std::string f = fiberOf(w);
+        if (f.empty())
+            list.push_back(w);
+        else if (fiber.empty())
+            fiber = "-" + f;
+    }
+    std::string found;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const std::string &w = list[i];
+        // Variant word first: PLA AERO, TPU AMS
+        std::vector<std::string> candidates;
+        if (i + 1 < list.size())
+            candidates.push_back(w + "-" + list[i + 1]);
+        candidates.push_back(w + fiber);
+        candidates.push_back(stripDigits(w) + fiber);
+        candidates.push_back(w);
+        candidates.push_back(stripDigits(w));
+        for (const std::string &c : candidates) {
+            if (c.empty() || c[0] == '-' || !isType(c))
+                continue;
+            if (found.empty())
+                found = c;
+            else if (family(found) != family(c))
+                return {}; // blend, e.g. PC+ABS
+            break;
+        }
+    }
+    return found;
+}
+
+bool typeFitsMaterial(const std::string &type, const std::string &material)
+{
+    const std::string expected = typeForMaterial(material);
+    if (expected.empty() || trimmed(type).empty())
+        return true; // nothing to compare
+    return family(type) == family(expected);
+}
+
+std::string materialForType(const std::string &type, const std::vector<std::string> &materials)
+{
+    const std::string wanted = upperAscii(trimmed(type));
+    if (wanted.empty())
+        return {};
+    // Same name, exact type, then same family
+    for (const std::string &m : materials) {
+        if (upperAscii(trimmed(m)) == wanted)
+            return m;
+    }
+    for (const std::string &m : materials) {
+        if (typeForMaterial(m) == wanted)
+            return m;
+    }
+    for (const std::string &m : materials) {
+        if (!typeForMaterial(m).empty() && typeFitsMaterial(wanted, m))
+            return m;
+    }
+    return {};
+}
+
+bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp)
+{
+    // Variants (-CF, -GF, -AERO, -AMS): base type
+    const std::string upper = upperAscii(trimmed(type));
+    for (const std::string &key : {upper, stripDigits(firstSection(upper))}) {
+        for (const auto &[name, range] : BambuTemperatures) {
+            if (key == name) {
+                *minTemp = range.first;
+                *maxTemp = range.second;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::string normalizeHex(const std::string &text)
+{
+    std::string hex = upperAscii(trimmed(text));
+    if (!hex.empty() && hex[0] == '#')
+        hex.erase(0, 1);
+    if (hex.size() != 6 && hex.size() != 8)
+        return {};
+    for (const char c : hex) {
+        if (!isDigit(c) && (c < 'A' || c > 'F'))
+            return {};
+    }
+    return hex;
+}
+
+std::vector<Text> validate(const Data &d)
+{
+    std::vector<Text> errors;
+    if (trimmed(d.brand).empty())
+        errors.push_back(OSC_TR("openspool", "Brand is missing."));
+    if (trimmed(d.type).empty())
+        errors.push_back(OSC_TR("openspool", "Filament type is missing."));
+    // Spec: 6 digits; U1 misreads 8
+    if (normalizeHex(d.colorHex).size() != 6)
+        errors.push_back(OSC_TR("openspool", "Color code must have 6 hex digits (RRGGBB, e.g. FF8800)."));
+    if (d.minTemp <= 0 || d.maxTemp <= 0 || d.minTemp > d.maxTemp || d.maxTemp > MaxTemp)
+        errors.push_back(OSC_TR("openspool", "Nozzle temperatures must satisfy 0 < min <= max <= %1 °C.").arg(MaxTemp));
+    if (!trimmed(d.weight).empty() && !positiveWholeNumber(d.weight))
+        errors.push_back(OSC_TR("openspool", "Weight must be a positive whole number (grams)."));
+    if (!trimmed(d.diameter).empty() && !isPositiveNumber(d.diameter))
+        errors.push_back(OSC_TR("openspool", "Diameter must be a positive number (mm)."));
+    return errors;
+}
+
+std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &d)
+{
+    // Values as strings, as in the spec's example
+    const std::string hex = normalizeHex(d.colorHex);
+    std::vector<std::pair<std::string, std::string>> m{
+        {"protocol", "openspool"},
+        {"version", "1.0"},
+        {"type", trimmed(d.type)},
+        // Invalid input stays visible in the preview
+        {"color_hex", hex.empty() ? trimmed(d.colorHex) : hex},
+        {"brand", trimmed(d.brand)},
+        {"min_temp", std::to_string(d.minTemp)},
+        {"max_temp", std::to_string(d.maxTemp)}};
+    const auto put = [&m](const char *key, const std::string &value) {
+        if (!trimmed(value).empty())
+            m.emplace_back(key, trimmed(value));
+    };
+    put("color_name", d.colorName);
+    put("material", d.material);
+    put("weight", d.weight);
+    put("diameter", d.diameter);
+    put("note", d.note);
+    return m;
+}
+
+std::string toJson(const Data &d)
+{
+    return jsonText(jsonMembers(d));
+}
+
+Bytes toNdefMessage(const Data &d)
+{
+    return ndef::encodeMessage({{ndef::TnfMimeMedia, MimeJson, toJson(d)}});
+}
+
+bool fromJson(const JsonObject &json, Data *d, Text *error)
+{
+    const JsonValue protocol = jsonValue(json, "protocol");
+    if (protocol.kind != JsonValue::Kind::String || protocol.text != "openspool") {
+        *error = OSC_TR("openspool", "No OpenSpool data (protocol field missing).");
+        return false;
+    }
+    Data out;
+    out.type = fieldText(jsonValue(json, "type"));
+    out.brand = fieldText(jsonValue(json, "brand"));
+    out.colorHex = normalizeHex(fieldText(jsonValue(json, "color_hex")));
+    out.minTemp = toInt(fieldText(jsonValue(json, "min_temp")));
+    out.maxTemp = toInt(fieldText(jsonValue(json, "max_temp")));
+    out.colorName = fieldText(jsonValue(json, "color_name"));
+    out.material = fieldText(jsonValue(json, "material"));
+    out.weight = fieldText(jsonValue(json, "weight"));
+    out.diameter = fieldText(jsonValue(json, "diameter"));
+    out.note = fieldText(jsonValue(json, "note"));
+    *d = out;
+    return true;
+}
+
+bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *d, Text *error)
+{
+    bool ok = false;
+    const std::vector<ndef::Record> records = ndef::decodeMessage(message, &ok);
+    if (!ok) {
+        *error = OSC_TR("openspool", "The NDEF message on the tag is damaged.");
+        return false;
+    }
+    for (const ndef::Record &r : records) {
+        if (r.tnf != ndef::TnfMimeMedia || r.type != MimeJson)
+            continue;
+        JsonObject object;
+        if (!parse || !parse(r.payload, &object)) {
+            *error = OSC_TR("openspool", "The JSON record on the tag is invalid.");
+            return false;
+        }
+        return fromJson(object, d, error);
+    }
+    *error = OSC_TR("openspool", "The tag has no application/json record (not an OpenSpool tag).");
+    return false;
+}
+
+} // namespace osc::openspool

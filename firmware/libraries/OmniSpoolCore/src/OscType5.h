@@ -46,6 +46,9 @@ enum PasswordId : std::uint8_t { ReadPassword = 0x01, WritePasswordId = 0x02, Pr
                                  DestroyPassword = 0x08 };
 
 // Answer to GET SYSTEM INFORMATION
+// "select" type of NFC-V tags (app)
+inline constexpr char SelectType[] = "ISO15693";
+
 struct SystemInfo
 {
     bool valid = false;

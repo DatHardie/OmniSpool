@@ -1,105 +1,85 @@
 #include "tagkeys.h"
 
 #include "bambudumpstore.h"
-#include "mfc.h"
+#include "corebridge.h"
 
-#include <QCoreApplication>
-
+// Qt types around osc::tagkeys
 namespace tagkeys {
 
 namespace {
 
-void append(QList<Key> *list, const QByteArray &key, Source source)
+std::vector<std::vector<osc::tagkeys::Key>> toCore(const QList<QList<Key>> &sectors)
 {
-    if (key.size() != 6)
-        return;
-    for (const Key &k : *list) {
-        if (k.key == key)
-            return;
+    std::vector<std::vector<osc::tagkeys::Key>> out;
+    for (const QList<Key> &list : sectors) {
+        std::vector<osc::tagkeys::Key> keys;
+        for (const Key &k : list)
+            keys.push_back({corebridge::toBytes(k.key), k.source});
+        out.push_back(std::move(keys));
     }
-    list->append({key, source});
+    return out;
+}
+
+QList<QList<Key>> fromCore(const std::vector<std::vector<osc::tagkeys::Key>> &sectors)
+{
+    QList<QList<Key>> out;
+    for (const auto &list : sectors) {
+        QList<Key> keys;
+        for (const osc::tagkeys::Key &k : list)
+            keys.append({corebridge::orNullBytes(k.key), k.source});
+        out.append(keys);
+    }
+    return out;
+}
+
+osc::tagkeys::Keys toCore(const Keys &keys)
+{
+    osc::tagkeys::Keys out;
+    out.classicA = toCore(keys.classicA);
+    out.classicB = toCore(keys.classicB);
+    for (const QByteArray &p : keys.ntagPasswords)
+        out.ntagPasswords.push_back(corebridge::toBytes(p));
+    return out;
+}
+
+Keys fromCore(const osc::tagkeys::Keys &keys)
+{
+    Keys out;
+    out.classicA = fromCore(keys.classicA);
+    out.classicB = fromCore(keys.classicB);
+    for (const osc::Bytes &p : keys.ntagPasswords)
+        out.ntagPasswords.append(corebridge::orNullBytes(p));
+    return out;
 }
 
 } // namespace
 
 Keys forUid(const QString &uid, int sectors, const BambuDump &dump)
 {
-    Keys keys;
-    const QByteArray zero(6, '\0');
-    // Bambu Lab tags are 1K
-    const QList<QByteArray> bambu = sectors == 16
-        ? BambuDump::deriveKeysA(QByteArray::fromHex(uid.toLatin1()))
-        : QList<QByteArray>();
-    const bool useDump = dump.isValid() && sectors == 16
-        && dump.uid.compare(uid, Qt::CaseInsensitive) == 0;
-    for (int s = 0; s < sectors; ++s) {
-        QList<Key> a;
-        QList<Key> b;
-        append(&a, mfc::transportKey(), Source::Transport);
-        append(&a, mfc::madKeyA(), Source::Mad);
-        append(&a, mfc::ndefKeyA(), Source::Ndef);
-        if (bambu.size() == 16)
-            append(&a, bambu.at(s), Source::Bambu);
-        append(&b, mfc::transportKey(), Source::Transport);
-        if (useDump) {
-            const QByteArray t = dump.data.mid((s * 4 + 3) * BambuDump::BlockSize,
-                                               BambuDump::BlockSize);
-            if (t.left(6) != zero)
-                append(&a, t.left(6), Source::Dump);
-            if (t.mid(10, 6) != zero)
-                append(&b, t.mid(10, 6), Source::Dump);
-        }
-        append(&a, zero, Source::Zero);
-        append(&b, zero, Source::Zero); // clones of own scans
-        keys.classicA.append(a);
-        keys.classicB.append(b);
-    }
-    return keys;
+    const std::string id = corebridge::toStd(uid);
+    // Same UID with Qt's case folding, as before
+    const bool same = dump.uid.compare(uid, Qt::CaseInsensitive) == 0;
+    const osc::bambu::Dump core{same ? id : corebridge::toStd(dump.uid), corebridge::toBytes(dump.data)};
+    return fromCore(osc::tagkeys::forUid(id, sectors, core, corebridge::hmacSha256));
 }
 
 void addPassword(Keys *keys, const QByteArray &pwdPack)
 {
-    if (pwdPack.size() != 6)
-        return;
-    for (QList<Key> &b : keys->classicB)
-        append(&b, pwdPack, Source::Password);
-    if (!keys->ntagPasswords.contains(pwdPack))
-        keys->ntagPasswords.append(pwdPack);
+    osc::tagkeys::Keys core = toCore(*keys);
+    osc::tagkeys::addPassword(&core, corebridge::toBytes(pwdPack));
+    *keys = fromCore(core);
 }
 
 void addKeys(Keys *keys, const Keys &more)
 {
-    for (qsizetype s = 0; s < qMin(keys->classicA.size(), more.classicA.size()); ++s) {
-        for (const Key &k : more.classicA.at(s))
-            append(&keys->classicA[s], k.key, k.source);
-    }
-    for (qsizetype s = 0; s < qMin(keys->classicB.size(), more.classicB.size()); ++s) {
-        for (const Key &k : more.classicB.at(s))
-            append(&keys->classicB[s], k.key, k.source);
-    }
+    osc::tagkeys::Keys core = toCore(*keys);
+    osc::tagkeys::addKeys(&core, toCore(more));
+    *keys = fromCore(core);
 }
 
 QString sourceName(Source source)
 {
-    switch (source) {
-    case Source::Transport:
-        return QCoreApplication::translate("tagkeys", "transport");
-    case Source::Mad:
-        return QCoreApplication::translate("tagkeys", "MAD");
-    case Source::Ndef:
-        return QCoreApplication::translate("tagkeys", "NDEF");
-    case Source::Bambu:
-        return QCoreApplication::translate("tagkeys", "Bambu");
-    case Source::Dump:
-        return QCoreApplication::translate("tagkeys", "dump");
-    case Source::Zero:
-        return QCoreApplication::translate("tagkeys", "zero");
-    case Source::Password:
-        return QCoreApplication::translate("tagkeys", "password");
-    case Source::Read:
-        return QCoreApplication::translate("tagkeys", "readable");
-    }
-    return {};
+    return corebridge::orNull(osc::tagkeys::sourceName(source));
 }
 
 } // namespace tagkeys
