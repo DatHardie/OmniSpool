@@ -1,0 +1,232 @@
+#include "OscWriteCheck.h"
+
+#include "OscMfc.h"
+#include "OscNtag.h"
+#include "OscTagReset.h"
+
+#include <algorithm>
+
+namespace osc::writecheck {
+
+namespace {
+
+using taganalysis::Content;
+using taganalysis::Family;
+using taganalysis::Report;
+using taganalysis::Sector;
+using taganalysis::SectorKind;
+
+// Collects sectors per reason
+class Reasons
+{
+public:
+    void add(int sector, const Text &reason)
+    {
+        const std::string key = reason.render();
+        const auto it = std::find(m_keys.begin(), m_keys.end(), key);
+        if (it != m_keys.end()) {
+            m_sectors[size_t(it - m_keys.begin())].push_back(sector);
+            return;
+        }
+        m_reasons.push_back(reason);
+        m_keys.push_back(key);
+        m_sectors.push_back({sector});
+    }
+    std::vector<Text> list() const
+    {
+        std::vector<Text> out;
+        for (size_t i = 0; i < m_reasons.size(); ++i) {
+            const bool one = m_sectors[i].size() == 1;
+            out.push_back((one ? OSC_TR("writecheck", "Sector %1: %2") : OSC_TR("writecheck", "Sectors %1: %2"))
+                              .arg(taganalysis::sectorList(m_sectors[i]))
+                              .arg(m_reasons[i]));
+        }
+        return out;
+    }
+
+private:
+    std::vector<Text> m_reasons;
+    std::vector<std::string> m_keys;
+    std::vector<std::vector<int>> m_sectors;
+};
+
+// MF1S50YYX_V1 Table 8: 000, 011, 100, 110
+bool dataWritable(std::uint8_t condition)
+{
+    return condition == 0 || condition == 3 || condition == 4 || condition == 6;
+}
+
+std::vector<Text> wrongFamily(const Report &report)
+{
+    if (report.family == Family::None)
+        return {OSC_TR("writecheck", "No tag identified.")};
+    return {OSC_TR("writecheck", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.")};
+}
+
+std::vector<Text> classicNdef(const Report &report, const Bytes &message)
+{
+    const int blocks = report.identity.classicBlocks();
+    if (blocks != 64 && blocks != 256)
+        return {OSC_TR("writecheck", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.")};
+    if (report.content == Content::Bambu)
+        return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
+    Reasons reasons;
+    for (const Sector &s : report.sectors) {
+        mfc::Conditions c;
+        if (!s.opened()) {
+            reasons.add(s.index, OSC_TR("writecheck", "no known key fits."));
+        } else if (s.kind != SectorKind::Transport && s.kind != SectorKind::Mad && s.kind != SectorKind::Ndef) {
+            reasons.add(s.index, OSC_TR("writecheck", "neither blank nor NDEF formatted."));
+        } else if (s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c) && !dataWritable(c[0])) {
+            reasons.add(s.index, OSC_TR("writecheck", "locked for good (access bits %1).").arg(toHex(s.access)));
+        }
+    }
+    std::vector<Text> out = reasons.list();
+    Text error;
+    mfc::planNdef(blocks, message, mfc::Protection::None, {}, &error);
+    if (!error.isEmpty())
+        out.push_back(error);
+    return out;
+}
+
+} // namespace
+
+std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagProtection protection)
+{
+    switch (report.family) {
+    case Family::Ntag: {
+        if (!report.ntag.isValid())
+            return {OSC_TR("writecheck", "The NTAG memory could not be read, not even with the stored passwords.")};
+        const Text error = ntag::planWrite(report.ntag, ndefMessage).error;
+        if (!error.isEmpty())
+            return {error};
+        // Protection lives in the configuration pages
+        const bool changes = protection == TagProtection::Password || protection == TagProtection::Lock
+                             || (protection == TagProtection::None && report.ntag.isPasswordProtected());
+        if (changes && (report.ntag.access & 0x40))
+            return {OSC_TR("writecheck", "The configuration is locked for good (CFGLCK); the protection of this tag "
+                                         "cannot be changed.")};
+        return {};
+    }
+    case Family::Classic:
+        return classicNdef(report, ndefMessage);
+    case Family::None:
+    case Family::Type5:
+    case Family::Other:
+        break;
+    }
+    return wrongFamily(report);
+}
+
+Text noPassword()
+{
+    return OSC_TR("writecheck", "The tag has no password protection.");
+}
+
+std::vector<Text> openSpoolUnprotect(const Report &report)
+{
+    if (report.family == Family::Ntag) {
+        if (!report.ntag.isValid())
+            return {OSC_TR("writecheck", "The NTAG memory could not be read, not even with the stored passwords.")};
+        if (!report.ntag.isPasswordProtected())
+            return {noPassword()};
+        if (report.ntag.access & 0x40)
+            return {OSC_TR("writecheck", "The configuration is locked for good (CFGLCK).")};
+        return {};
+    }
+    if (report.family != Family::Classic)
+        return wrongFamily(report);
+    if (report.content == Content::Bambu)
+        return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
+    // NXP AN1304 trailers, see OscMfc.cpp
+    const Bytes passwordAccess = mfc::accessBytes({4, 4, 4, 3});
+    const Bytes lockAccess = mfc::accessBytes({2, 2, 2, 6});
+    bool password = false;
+    bool locked = false;
+    for (const Sector &s : report.sectors) {
+        if (s.kind != SectorKind::Ndef)
+            continue;
+        password = password || s.access == passwordAccess;
+        locked = locked || s.access == lockAccess;
+    }
+    if (locked)
+        return {OSC_TR("writecheck", "The tag is locked for good.")};
+    if (!password)
+        return {noPassword()};
+    return {};
+}
+
+std::vector<Text> bambuClone(const Report &report)
+{
+    Text reason;
+    switch (tagid::clonePath(report.identity, &reason)) {
+    case tagid::ClonePath::None:
+        return {reason};
+    case tagid::ClonePath::Ufuid:
+    case tagid::ClonePath::Gen4Gtu:
+        return {}; // backdoor writes need no keys
+    case tagid::ClonePath::Unknown:
+    case tagid::ClonePath::Cuid:
+    case tagid::ClonePath::Fuid:
+        break;
+    }
+    // Both clone paths need the transport key everywhere
+    std::vector<int> used;
+    for (const Sector &s : report.sectors) {
+        if (s.kind != SectorKind::Transport)
+            used.push_back(s.index);
+    }
+    if (used.empty())
+        return {};
+    //: %1 = sector list
+    return {(used.size() == 1 ? OSC_TR("writecheck", "Sector %1 is not in the blank state (blank: keys "
+                                                     "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
+                                                     "blank card.")
+                              : OSC_TR("writecheck", "Sectors %1 are not in the blank state (blank: keys "
+                                                     "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
+                                                     "blank card."))
+                .arg(taganalysis::sectorList(used))};
+}
+
+std::vector<Text> reset(const Report &report)
+{
+    return tagreset::plan(report).blockers;
+}
+
+std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)
+{
+    if (report.family == Family::None)
+        return {OSC_TR("writecheck", "No tag identified.")};
+    if (report.family != Family::Type5)
+        return {OSC_TR("writecheck", "This needs an NFC-V tag (ISO 15693).")};
+    const type5::Memory &memory = report.type5;
+    if (!memory.isRead())
+        return {OSC_TR("writecheck", "The memory of the tag could not be read.")};
+    if (block < 0 || size_t(block) >= memory.blocks.size())
+        //: %1 = block, %2 = last block of the tag
+        return {OSC_TR("writecheck", "The tag has no block %1 (last block: %2).")
+                    .arg(block)
+                    .arg(static_cast<long long>(memory.blocks.size()) - 1)};
+    // WRITE SINGLE BLOCK: one byte block number
+    if (block > 0xFF)
+        return {OSC_TR("writecheck", "Only blocks 0 to 255 can be written.")};
+    if (data.size() != size_t(memory.blockSize))
+        //: %1 = bytes given, %2 = bytes of a block
+        return {OSC_TR("writecheck", "A block of this tag has %2 bytes, not %1.")
+                    .arg(data.size())
+                    .arg(memory.blockSize)};
+    if (type5::isCounterBlock(tagid::cleanUid(report.identity.uid), block))
+        return {OSC_TR("writecheck", "Block 79 of an ICODE SLIX2 holds a counter, not data.")};
+    const type5::Block &b = memory.blocks[size_t(block)];
+    if (b.locked == 1)
+        return {OSC_TR("writecheck", "Block %1 is locked.").arg(block)};
+    if (b.data.empty())
+        return {OSC_TR("writecheck", "Block %1 is not readable (password protection); the result could not be "
+                                     "checked.")
+                    .arg(block)};
+    if (b.locked < 0)
+        return {OSC_TR("writecheck", "The tag does not tell whether block %1 is locked.").arg(block)};
+    return {};
+}
+
+} // namespace osc::writecheck

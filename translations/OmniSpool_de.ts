@@ -7180,139 +7180,139 @@ Neu: %4</translation>
 <context>
     <name>writecheck</name>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="44"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="40"/>
         <source>Sector %1: %2</source>
         <translation>Sektor %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="45"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="40"/>
         <source>Sectors %1: %2</source>
         <translation>Sektoren %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="65"/>
-        <location filename="../src/core/writecheck.cpp" line="206"/>
-        <location filename="../src/core/writecheck.cpp" line="215"/>
+        <location filename="../src/core/writecheck.cpp" line="54"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="62"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="199"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="66"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="63"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
         <translation>OpenSpool braucht einen NTAG21x oder einen MIFARE Classic 1K/4K.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="73"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="70"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="75"/>
-        <location filename="../src/core/writecheck.cpp" line="147"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="72"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="140"/>
         <source>The tag holds Bambu Lab data.</source>
         <translation>Der Tag enthält Bambu-Lab-Daten.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="80"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="77"/>
         <source>no known key fits.</source>
         <translation>Kein bekannter Schlüssel passt.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="83"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="79"/>
         <source>neither blank nor NDEF formatted.</source>
         <translation>Weder leer noch NDEF-formatiert.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="86"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="81"/>
         <source>locked for good (access bits %1).</source>
         <translation>Dauerhaft gesperrt (Zugriffsbits %1).</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="105"/>
-        <location filename="../src/core/writecheck.cpp" line="137"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="99"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="130"/>
         <source>The NTAG memory could not be read, not even with the stored passwords.</source>
         <translation>Der NTAG-Speicher ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="114"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="107"/>
         <source>The configuration is locked for good (CFGLCK); the protection of this tag cannot be changed.</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK); der Schutz dieses Tags lässt sich nicht ändern.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="130"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="123"/>
         <source>The tag has no password protection.</source>
         <translation>Der Tag hat keinen Passwortschutz.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="141"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="134"/>
         <source>The configuration is locked for good (CFGLCK).</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK).</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="160"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="153"/>
         <source>The tag is locked for good.</source>
         <translation>Der Tag ist dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="189"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="182"/>
         <source>Sector %1 is not in the blank state (blank: keys FFFFFFFFFFFF, access bits FF0780); a full clone needs a blank card.</source>
         <extracomment>%1 = sector list</extracomment>
         <translation>Sektor %1 ist nicht im Leerzustand (leer: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780); ein vollständiger Klon braucht eine leere Karte.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="192"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="185"/>
         <source>Sectors %1 are not in the blank state (blank: keys FFFFFFFFFFFF, access bits FF0780); a full clone needs a blank card.</source>
         <translation>Sektoren %1 sind nicht im Leerzustand (leer: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780); ein vollständiger Klon braucht eine leere Karte.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="208"/>
+        <location filename="../src/core/writecheck.cpp" line="56"/>
         <source>The sector scan needs a MIFARE Classic tag.</source>
         <translation>Der Sektor-Scan braucht einen MIFARE-Classic-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="217"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="201"/>
         <source>This needs an NFC-V tag (ISO 15693).</source>
         <translation>Das braucht einen NFC-V-Tag (ISO 15693).</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="204"/>
         <source>The memory of the tag could not be read.</source>
         <translation>Der Speicher des Tags konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="223"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="207"/>
         <source>The tag has no block %1 (last block: %2).</source>
         <extracomment>%1 = block, %2 = last block of the tag</extracomment>
         <translation>Der Tag hat keinen Block %1 (letzter Block: %2).</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="228"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="212"/>
         <source>Only blocks 0 to 255 can be written.</source>
         <translation>Nur die Blöcke 0 bis 255 lassen sich schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="231"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="215"/>
         <source>A block of this tag has %2 bytes, not %1.</source>
         <extracomment>%1 = bytes given, %2 = bytes of a block</extracomment>
         <translation>Ein Block dieses Tags hat %2 Bytes, nicht %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="235"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="219"/>
         <source>Block 79 of an ICODE SLIX2 holds a counter, not data.</source>
         <translation>Block 79 eines ICODE SLIX2 enthält einen Zähler, keine Daten.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="238"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="222"/>
         <source>Block %1 is locked.</source>
         <translation>Block %1 ist gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="240"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="224"/>
         <source>Block %1 is not readable (password protection); the result could not be checked.</source>
         <translation>Block %1 ist nicht lesbar (Passwortschutz); das Ergebnis ließe sich nicht prüfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="243"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="228"/>
         <source>The tag does not tell whether block %1 is locked.</source>
         <translation>Der Tag verrät nicht, ob Block %1 gesperrt ist.</translation>
     </message>

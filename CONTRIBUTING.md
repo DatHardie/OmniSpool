@@ -133,8 +133,10 @@ After a change that users can see:
 Required for every mode that writes tags, now and in the future:
 
 - Check before writing. Add a function `writecheck::<mode>()` in
-  `src/core/writecheck.cpp` that returns the reasons why the mode cannot
-  write the analysed tag (empty if it can), and start every write through
+  `src/core/writecheck.cpp` (modes the device runs too: `osc::writecheck::<mode>()`
+  in `OscWriteCheck.cpp` of `OmniSpoolCore`, wrapped in `src/core/writecheck.cpp`)
+  that returns the reasons why the mode cannot write the analysed tag (empty
+  if it can), and start every write through
   `WriteGate::start()`. The gate runs the read-only tag analysis and either
   refuses without sending a write command (reason, analysis line, reset
   hint) or calls the write flow. A missing password or other input is no

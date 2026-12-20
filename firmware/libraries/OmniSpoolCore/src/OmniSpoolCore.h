@@ -20,8 +20,10 @@
 #include "OscTagAnalysis.h"
 #include "OscTagIdentity.h"
 #include "OscTagKeys.h"
+#include "OscTagProtection.h"
 #include "OscTagReset.h"
 #include "OscText.h"
 #include "OscType5.h"
+#include "OscWriteCheck.h"
 
 #endif // OMNISPOOL_CORE_H

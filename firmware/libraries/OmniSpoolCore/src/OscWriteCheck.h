@@ -1,0 +1,27 @@
+#ifndef OSC_WRITECHECK_H
+#define OSC_WRITECHECK_H
+
+#include "OscBytes.h"
+#include "OscTagAnalysis.h"
+#include "OscTagProtection.h"
+#include "OscText.h"
+
+#include <vector>
+
+// May a mode write the analysed tag?
+// Reasons against a mode; empty allows it
+namespace osc::writecheck {
+
+std::vector<Text> openSpool(const taganalysis::Report &report, const Bytes &ndefMessage,
+                            TagProtection protection = TagProtection::Keep);
+std::vector<Text> openSpoolUnprotect(const taganalysis::Report &report);
+// The reason of openSpoolUnprotect for unprotected tags
+Text noPassword();
+std::vector<Text> bambuClone(const taganalysis::Report &report);
+std::vector<Text> reset(const taganalysis::Report &report);
+// One block of an NFC-V tag
+std::vector<Text> type5Block(const taganalysis::Report &report, int block, const Bytes &data);
+
+} // namespace osc::writecheck
+
+#endif // OSC_WRITECHECK_H

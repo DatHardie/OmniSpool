@@ -110,6 +110,8 @@ private slots:
     void commandJson();
     void magicCloneSteps();
     void resetPlans();
+    void writeChecks();
+    void writeChecksType5();
 };
 
 void TestCoreLib::hexValid()
@@ -1413,6 +1415,108 @@ void TestCoreLib::resetPlans()
     QCOMPARE(osc::toHex(r::transportImage(64).substr(2 * 16, 16)), std::string("FFFFFFFFFFFFFF078069FFFFFFFFFFFF"));
     QVERIFY(r::transportImage(1).empty());
     QVERIFY(r::transportImage(-4).empty());
+}
+
+void TestCoreLib::writeChecks()
+{
+    namespace w = osc::writecheck;
+    namespace a = osc::taganalysis;
+    using osc::tagkeys::Source;
+    const auto texts = [](const std::vector<osc::Text> &list) {
+        std::string out;
+        for (const osc::Text &t : list)
+            out += t.render() + "|";
+        return out;
+    };
+    const osc::Bytes message = osc::ndef::encodeMessage({{osc::ndef::TnfMimeMedia, "application/json", "{}"}});
+    a::Report none;
+    QCOMPARE(texts(w::openSpool(none, message)), std::string("No tag identified.|"));
+    a::Report v;
+    v.family = a::Family::Type5;
+    QCOMPARE(texts(w::openSpool(v, message)), std::string("OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.|"));
+    // NTAG: fits, too long, CFGLCK
+    a::Report n;
+    n.family = a::Family::Ntag;
+    n.identity.uid = "04A1B2C3D4E5F6";
+    n.ntag = {"04A1B2C3D4E5F6", "NTAG213", 45, osc::Bytes("\xE1\x10\x12\x00", 4), osc::Bytes(5, '\0'), 0xFF, 0,
+              osc::Bytes(144, '\0')};
+    QVERIFY(w::openSpool(n, message).empty());
+    QVERIFY(w::openSpool(n, osc::Bytes(200, 'x'))[0].render().find("does not fit on the NTAG213") != std::string::npos);
+    n.ntag.access = 0x40;
+    QVERIFY(w::openSpool(n, message, osc::TagProtection::Keep).empty());
+    QVERIFY(w::openSpool(n, message, osc::TagProtection::Password)[0].render().find("CFGLCK") != std::string::npos);
+    QCOMPARE(texts(w::openSpoolUnprotect(n)), w::noPassword().render() + "|");
+    n.ntag.lock.clear();
+    QCOMPARE(w::openSpool(n, message)[0].render(),
+             std::string("The NTAG memory could not be read, not even with the stored passwords."));
+    // Classic 1K: blank passes, bad sectors grouped
+    a::Report c;
+    c.family = a::Family::Classic;
+    c.identity.uid = "11223344";
+    c.identity.type = "MIFARE_1K";
+    for (int i = 0; i < 16; ++i) {
+        a::Sector s;
+        s.index = i;
+        s.keyA = {osc::mfc::transportKey(), Source::Transport};
+        s.access = osc::Bytes("\xFF\x07\x80", 3);
+        s.kind = a::SectorKind::Transport;
+        c.sectors.push_back(s);
+    }
+    QVERIFY(w::openSpool(c, message).empty());
+    QVERIFY(w::bambuClone(c).empty()); // not checked: all blank is enough
+    c.sectors[2].keyA = {};
+    c.sectors[3].keyA = {};
+    c.sectors[5].kind = a::SectorKind::Other;
+    c.sectors[7].kind = a::SectorKind::Ndef;
+    c.sectors[7].access = osc::mfc::accessBytes({2, 2, 2, 6});
+    QCOMPARE(texts(w::openSpool(c, message)),
+             std::string("Sectors 2\xE2\x80\x93" "3: no known key fits.|Sector 5: neither blank nor NDEF formatted.|"
+                         "Sector 7: locked for good (access bits ") + osc::toHex(c.sectors[7].access) + ").|");
+    QCOMPARE(texts(w::openSpoolUnprotect(c)), std::string("The tag is locked for good.|"));
+    c.sectors[7].access = osc::mfc::accessBytes({4, 4, 4, 3});
+    QVERIFY(w::openSpoolUnprotect(c).empty());
+    c.identity.magicChecked = true;
+    c.identity.magic = {"gen2"};
+    QCOMPARE(texts(w::bambuClone(c)).substr(0, 23), std::string("Sectors 5, 7 are not in")); // by kind
+    c.identity.magic = {"uscuid"};
+    QVERIFY(w::bambuClone(c).empty());
+    c.content = a::Content::Bambu;
+    QCOMPARE(texts(w::openSpool(c, message)), std::string("The tag holds Bambu Lab data.|"));
+    QCOMPARE(texts(w::openSpoolUnprotect(c)), std::string("The tag holds Bambu Lab data.|"));
+    c.identity.type = "MIFARE_MINI";
+    QCOMPARE(texts(w::openSpool(c, message)), std::string("OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.|"));
+    QCOMPARE(w::bambuClone(c)[0].render(), std::string("A Bambu Lab clone needs a MIFARE Classic 1K card."));
+    QCOMPARE(texts(w::reset(none)), std::string("No tag identified.|"));
+}
+
+void TestCoreLib::writeChecksType5()
+{
+    namespace w = osc::writecheck;
+    namespace a = osc::taganalysis;
+    a::Report r;
+    QCOMPARE(w::type5Block(r, 0, "abcd")[0].render(), std::string("No tag identified."));
+    r.family = a::Family::Ntag;
+    QCOMPARE(w::type5Block(r, 0, "abcd")[0].render(), std::string("This needs an NFC-V tag (ISO 15693)."));
+    r.family = a::Family::Type5;
+    QCOMPARE(w::type5Block(r, 0, "abcd")[0].render(), std::string("The memory of the tag could not be read."));
+    r.identity.uid = "E004010812345678"; // ICODE SLIX2
+    r.type5.blockSize = 4;
+    for (int i = 0; i < 300; ++i)
+        r.type5.blocks.push_back({osc::Bytes(4, '\0'), 0});
+    QVERIFY(w::type5Block(r, 3, "abcd").empty());
+    QCOMPARE(w::type5Block(r, -1, "abcd")[0].render(), std::string("The tag has no block -1 (last block: 299)."));
+    QCOMPARE(w::type5Block(r, 300, "abcd")[0].render(), std::string("The tag has no block 300 (last block: 299)."));
+    QCOMPARE(w::type5Block(r, 256, "abcd")[0].render(), std::string("Only blocks 0 to 255 can be written."));
+    QCOMPARE(w::type5Block(r, 3, "abc")[0].render(), std::string("A block of this tag has 4 bytes, not 3."));
+    QCOMPARE(w::type5Block(r, 79, "abcd")[0].render(), std::string("Block 79 of an ICODE SLIX2 holds a counter, not data."));
+    r.type5.blocks[4].locked = 1;
+    QCOMPARE(w::type5Block(r, 4, "abcd")[0].render(), std::string("Block 4 is locked."));
+    r.type5.blocks[5].data.clear();
+    QVERIFY(w::type5Block(r, 5, "abcd")[0].render().find("not readable") != std::string::npos);
+    r.type5.blocks[6].locked = -1;
+    QCOMPARE(w::type5Block(r, 6, "abcd")[0].render(), std::string("The tag does not tell whether block 6 is locked."));
+    r.identity.uid = "E002010812345678"; // not NXP: block 79 is data
+    QVERIFY(w::type5Block(r, 79, "abcd").empty());
 }
 
 QTEST_MAIN(TestCoreLib)
