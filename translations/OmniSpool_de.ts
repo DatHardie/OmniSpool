@@ -1124,40 +1124,40 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>CommandSequence</name>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="49"/>
+        <location filename="../src/core/commandsequence.cpp" line="51"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="60"/>
+        <location filename="../src/core/commandsequence.cpp" line="62"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="73"/>
+        <location filename="../src/core/commandsequence.cpp" line="75"/>
         <source>Step %1 failed: %2</source>
         <extracomment>%1 = step number, %2 = reader error</extracomment>
         <translation>Schritt %1 fehlgeschlagen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="81"/>
+        <location filename="../src/core/commandsequence.cpp" line="83"/>
         <source>Tag %1 is on the reader instead of tag %2; nothing written.</source>
         <extracomment>%1 = UID on the reader, %2 = expected UID</extracomment>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="82"/>
+        <location filename="../src/core/commandsequence.cpp" line="84"/>
         <source>Tag %1 is on the reader instead of tag %2; stopped.</source>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2; abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="89"/>
+        <location filename="../src/core/commandsequence.cpp" line="91"/>
         <source>Step %1: the tag answered &quot;%3&quot; instead of &quot;%2&quot;.</source>
         <extracomment>%1 = step number, %2 = expected answer, %3 = received answer</extracomment>
         <translation>Schritt %1: Der Tag antwortete „%3“ statt „%2“.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="91"/>
+        <location filename="../src/core/commandsequence.cpp" line="93"/>
         <source>nothing</source>
         <translation>nichts</translation>
     </message>
@@ -5415,22 +5415,22 @@ Bleibt:
 <context>
     <name>TagResetJob</name>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="299"/>
+        <location filename="../src/core/tagreset.cpp" line="98"/>
         <source>Another reset is still running.</source>
         <translation>Es läuft noch ein anderes Zurücksetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="303"/>
+        <location filename="../src/core/tagreset.cpp" line="102"/>
         <source>Nothing to reset.</source>
         <translation>Nichts zurückzusetzen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="308"/>
+        <location filename="../src/core/tagreset.cpp" line="107"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="309"/>
+        <location filename="../src/core/tagreset.cpp" line="108"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
@@ -5617,67 +5617,67 @@ Neu: %4</translation>
 <context>
     <name>magicclone</name>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="32"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="25"/>
         <source>Switch the field on</source>
         <translation>Feld einschalten</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="33"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="25"/>
         <source>Switch the field off</source>
         <translation>Feld ausschalten</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="53"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="43"/>
         <source>Unlock the card (Gen 1, command 40)</source>
         <translation>Karte entsperren (Gen 1, Befehl 40)</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="55"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="44"/>
         <source>Unlock the card (Gen 1, command 43)</source>
         <translation>Karte entsperren (Gen 1, Befehl 43)</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="67"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="56"/>
         <source>Block %1: start writing</source>
         <extracomment>%1 = block number</extracomment>
         <translation>Block %1: Schreiben beginnen</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="71"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="59"/>
         <source>Block %1: send the data</source>
         <extracomment>%1 = block number</extracomment>
         <translation>Block %1: Daten senden</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="82"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="68"/>
         <source>Seal the card, step 1 of 2</source>
         <translation>Karte versiegeln, Schritt 1 von 2</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="84"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="70"/>
         <source>Seal the card, step 2 of 2</source>
         <translation>Karte versiegeln, Schritt 2 von 2</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="113"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="98"/>
         <source>Block 0: write UID %1</source>
         <extracomment>%1 = UID</extracomment>
         <translation>Block 0: UID %1 schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="122"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="106"/>
         <source>Blocks %1 to %2: write and read back</source>
         <extracomment>%1 = first block, %2 = last block</extracomment>
         <translation>Blöcke %1 bis %2: schreiben und zurücklesen</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="141"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="121"/>
         <source>Block %1: write (Gen 4)</source>
         <extracomment>%1 = block number</extracomment>
         <translation>Block %1: schreiben (Gen 4)</translation>
     </message>
     <message>
-        <location filename="../src/core/magicclone.cpp" line="165"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="145"/>
         <source>Check that the same tag is on the reader</source>
         <translation>Prüfen, ob derselbe Tag auf dem Reader liegt</translation>
     </message>
@@ -6971,193 +6971,193 @@ Neu: %4</translation>
 <context>
     <name>tagreset</name>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="35"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="42"/>
         <source>Gen 4 GTU: blocks 1 to %1 through the CF commands (password 00000000): keys FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.</source>
         <translation>Gen 4 GTU: Blöcke 1 bis %1 über die CF-Befehle (Passwort 00000000): Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00. Kein Schlüssel nötig.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="41"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="48"/>
         <source>Gen 1a/UFUID: blocks 1 to %1 through the backdoor commands 40/43: keys FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.</source>
         <translation>Gen 1a/UFUID: Blöcke 1 bis %1 über die Hintertür-Befehle 40/43: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00. Kein Schlüssel nötig.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="45"/>
-        <location filename="../src/core/tagreset.cpp" line="141"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="52"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="153"/>
         <source>Block 0 with the UID and the manufacturer data stays.</source>
         <translation>Block 0 mit der UID und den Herstellerdaten bleibt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="54"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="61"/>
         <source>Block 0 has a wrong BCC; OmniSpool does not repair that.</source>
         <translation>Block 0 hat eine falsche BCC; das repariert OmniSpool nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="72"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="79"/>
         <source>Write SAK and ATQA of block 0</source>
         <translation>SAK und ATQA in Block 0 schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="73"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="80"/>
         <source>Block 0 gets SAK 08 and ATQA 0004 (MIFARE Classic 1K) back. Then run the reset again for the sectors.</source>
         <translation>Block 0 bekommt SAK 08 und ATQA 0004 (MIFARE Classic 1K) zurück. Danach das Zurücksetzen für die Sektoren noch einmal starten.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="75"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="82"/>
         <source>UID, BCC and the manufacturer bytes of block 0 stay.</source>
         <translation>UID, BCC und die Herstellerbytes von Block 0 bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="96"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="106"/>
         <source>no known key fits.</source>
         <translation>Kein bekannter Schlüssel passt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="101"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="111"/>
         <source>the access bits could not be read.</source>
         <translation>Die Zugriffsbits ließen sich nicht lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="118"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="128"/>
         <source>the access bits can never be changed again (%1).</source>
         <extracomment>%1 = plain text of the access bits</extracomment>
         <translation>Die Zugriffsbits lassen sich nie mehr ändern (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="123"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="133"/>
         <source>key B is needed and not known (a tag never returns it).</source>
         <translation>Schlüssel B wird gebraucht und ist nicht bekannt (ein Tag gibt ihn nie heraus).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="135"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="145"/>
         <source>Sector %1: %2</source>
         <extracomment>%1 = sector list, %2 = reason</extracomment>
         <translation>Sektor %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="135"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="146"/>
         <source>Sectors %1: %2</source>
         <translation>Sektoren %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="139"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="151"/>
         <source>All %1 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00.</source>
         <translation>Alle %1 Sektoren: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Datenblöcke 00.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="144"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="156"/>
         <source>Block 0 is not writable (or not checked): this may be an original Bambu Lab tag or a sealed clone. OmniSpool cannot turn it back into a Bambu tag.</source>
         <translation>Block 0 ist nicht beschreibbar (oder nicht geprüft): Das kann ein Original-Tag von Bambu Lab oder ein versiegelter Klon sein. OmniSpool kann es nicht wieder zu einem Bambu-Tag machen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="155"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="167"/>
         <source>The NTAG memory could not be read.</source>
         <translation>Der NTAG-Speicher konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="160"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="172"/>
         <source>Lock bits %1 are set; locked pages can never be written again.</source>
         <translation>Sperrbits %1 sind gesetzt; gesperrte Seiten lassen sich nie mehr beschreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="163"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="175"/>
         <source>The capability container marks the tag read-only for good.</source>
         <translation>Der Capability Container kennzeichnet das Tag als dauerhaft nur lesbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="167"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="179"/>
         <source>A password protects the tag, and OmniSpool does not know it.</source>
         <translation>Ein Passwort schützt das Tag, und OmniSpool kennt es nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="169"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="181"/>
         <source>The configuration is locked for good (CFGLCK), so the password cannot be removed.</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK), daher lässt sich das Passwort nicht entfernen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="173"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="185"/>
         <source>Unknown NTAG type %1.</source>
         <translation>Unbekannter NTAG-Typ %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="187"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="200"/>
         <source>User memory from page 4: delivery content (empty NDEF message), the rest 00.</source>
         <translation>Nutzerspeicher ab Seite 4: Auslieferungsinhalt (leere NDEF-Nachricht), der Rest 00.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="190"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="203"/>
         <source>The configuration is locked for good (CFGLCK) and stays.</source>
         <translation>Die Konfiguration ist dauerhaft gesperrt (CFGLCK) und bleibt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="197"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="210"/>
         <source>Password FFFFFFFF, PACK 0000, AUTH0 FF (no password), as delivered.</source>
         <translation>Passwort FFFFFFFF, PACK 0000, AUTH0 FF (kein Passwort), wie ausgeliefert.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="201"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="214"/>
         <source>Capability container %1 stays (one-time programmable; delivered as %2).</source>
         <translation>Capability Container %1 bleibt (einmal programmierbar; ausgeliefert als %2).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="204"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="218"/>
         <source>ACCESS byte %1: counter and limit bits stay.</source>
         <translation>ACCESS-Byte %1: Zähler- und Limit-Bits bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="206"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="219"/>
         <source>UID, lock bits and the originality signature stay.</source>
         <translation>UID, Sperrbits und die Originalitätssignatur bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="232"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="244"/>
         <source>The reader cannot check for magic cards; OmniSpool repairs block 0 only after that check.</source>
         <translation>Der Reader kann Magic-Karten nicht prüfen; OmniSpool repariert Block 0 nur nach dieser Prüfung.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="228"/>
-        <location filename="../src/core/tagreset.cpp" line="237"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="240"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="249"/>
         <source>Resetting is implemented for MIFARE Classic and NTAG213/215/216.</source>
         <translation>Zurücksetzen ist für MIFARE Classic und NTAG213/215/216 umgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="240"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="252"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="259"/>
+        <location filename="../src/core/tagreset.cpp" line="58"/>
         <source>Analysis: no tag identified.</source>
         <translation>Analyse: kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="264"/>
+        <location filename="../src/core/tagreset.cpp" line="63"/>
         <source>Analysis: tag %1 (%2), content %3.</source>
         <extracomment>%1 = UID, %2 = chip, %3 = content</extracomment>
         <translation>Analyse: Tag %1 (%2), Inhalt %3.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="267"/>
+        <location filename="../src/core/tagreset.cpp" line="66"/>
         <source>Reset possible.</source>
         <translation>Zurücksetzen möglich.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="268"/>
+        <location filename="../src/core/tagreset.cpp" line="67"/>
         <source>Reset not possible: %1</source>
         <translation>Zurücksetzen nicht möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="274"/>
-        <location filename="../src/core/tagreset.cpp" line="275"/>
+        <location filename="../src/core/tagreset.cpp" line="73"/>
+        <location filename="../src/core/tagreset.cpp" line="74"/>
         <source>Reset:</source>
         <translation>Zurücksetzen:</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="274"/>
+        <location filename="../src/core/tagreset.cpp" line="73"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../src/core/tagreset.cpp" line="275"/>
+        <location filename="../src/core/tagreset.cpp" line="74"/>
         <source>possible</source>
         <translation>möglich</translation>
     </message>

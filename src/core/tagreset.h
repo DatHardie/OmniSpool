@@ -5,13 +5,15 @@
 #include "mfcresetjob.h"
 #include "taganalysis.h"
 
+#include <OscTagReset.h>
+
 #include <QObject>
 #include <QStringList>
 
 // Back to the delivery state, per tag family
 namespace tagreset {
 
-enum class Strategy { None, Classic, Gen1Backdoor, Gen4Gtu, Ntag, WrongType };
+using Strategy = osc::tagreset::Strategy;
 
 struct Plan
 {

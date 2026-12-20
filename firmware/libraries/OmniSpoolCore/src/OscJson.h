@@ -13,17 +13,34 @@ namespace osc {
 
 struct JsonValue
 {
-    enum class Kind { Missing, String, Number, Other };
+    enum class Kind { Missing, String, Number, Bool, Other };
     Kind kind = Kind::Missing;
-    std::string text; // string, or number in the caller's form
+    std::string text; // string; number or true/false as written
 };
 
 using JsonObject = std::vector<std::pair<std::string, JsonValue>>;
 // The caller's parser: false if not an object
 using JsonParser = std::function<bool(const Bytes &json, JsonObject *object)>;
 
+inline JsonValue jsonString(std::string text)
+{
+    return {JsonValue::Kind::String, std::move(text)};
+}
+inline JsonValue jsonNumber(long long value)
+{
+    return {JsonValue::Kind::Number, std::to_string(value)};
+}
+inline JsonValue jsonBool(bool value)
+{
+    return {JsonValue::Kind::Bool, value ? "true" : "false"};
+}
+
 // Last value of key; Missing if absent
 JsonValue jsonValue(const JsonObject &object, const std::string &key);
+// Replaces key or appends it, as QJsonObject::insert
+void jsonInsert(JsonObject *object, const std::string &key, JsonValue value);
+// Compact, keys sorted; skips Missing and Other
+std::string compactJson(const JsonObject &object);
 // Compact text, keys sorted, like QJsonDocument
 std::string jsonText(std::vector<std::pair<std::string, std::string>> members);
 

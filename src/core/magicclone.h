@@ -3,13 +3,15 @@
 
 #include "commandsequence.h"
 
+#include <OscMagicClone.h>
+
 #include <QByteArray>
 #include <QList>
 
 // Reader steps for magic card clones
 namespace magicclone {
 
-inline constexpr int GtuTimeoutMs = 1000; // Proxmark3 MifareG4WriteBlk
+inline constexpr int GtuTimeoutMs = osc::magicclone::GtuTimeoutMs;
 
 // Gen 1 backdoor write, as Proxmark3 cload
 QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks, int firstBlock = 0);

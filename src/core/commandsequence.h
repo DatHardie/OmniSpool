@@ -1,6 +1,8 @@
 #ifndef COMMANDSEQUENCE_H
 #define COMMANDSEQUENCE_H
 
+#include <OscSequence.h>
+
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -51,5 +53,11 @@ private:
     int m_sent = 0;
     bool m_answered = false;
 };
+
+// Steps of OmniSpoolCore and back
+osc::Step toCore(const CommandSequence::Step &step);
+CommandSequence::Step fromCore(const osc::Step &step);
+std::vector<osc::Step> toCore(const QList<CommandSequence::Step> &steps);
+QList<CommandSequence::Step> fromCore(const std::vector<osc::Step> &steps);
 
 #endif // COMMANDSEQUENCE_H

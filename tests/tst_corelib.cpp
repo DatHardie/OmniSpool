@@ -1,7 +1,10 @@
 #include "core/corebridge.h"
+#include "core/magicclone.h"
+#include "core/commandsequence.h"
 #include "core/openspool.h"
 #include "core/tagidentity.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
 #include <QScopeGuard>
@@ -104,6 +107,9 @@ private slots:
     void analysisClassic();
     void analysisNtagAndType5();
     void analysisHelpers();
+    void commandJson();
+    void magicCloneSteps();
+    void resetPlans();
 };
 
 void TestCoreLib::hexValid()
@@ -1051,7 +1057,28 @@ void TestCoreLib::bridgeStrings()
     QVERIFY(corebridge::parseJsonObject("\xEF\xBB\xBF{\"a\":\"\\ud800x\",\"n\":2.50,\"b\":true}", &o));
     QCOMPARE(osc::jsonValue(o, "a").text, std::string("\xEF\xBF\xBDx"));
     QCOMPARE(osc::jsonValue(o, "n").text, std::string("2.5"));
-    QVERIFY(osc::jsonValue(o, "b").kind == osc::JsonValue::Kind::Other);
+    QVERIFY(osc::jsonValue(o, "b").kind == osc::JsonValue::Kind::Bool);
+    QCOMPARE(osc::jsonValue(o, "b").text, std::string("true"));
+    QVERIFY(corebridge::parseJsonObject("{\"f\":false,\"z\":null,\"a\":[1],\"o\":{}}", &o));
+    QCOMPARE(osc::jsonValue(o, "f").text, std::string("false"));
+    for (const char *key : {"z", "a", "o"})
+        QVERIFY(osc::jsonValue(o, key).kind == osc::JsonValue::Kind::Other);
+    // Steps to the library and back
+    const CommandSequence::Step step{QJsonObject{{u"cmd"_s, u"raw"_s}, {u"bits"_s, 7}, {u"crc"_s, true}, {u"x"_s, 2.5}},
+                                     u"0A"_s, 300, u"100% %1"_s, {u"04AB"_s}};
+    const CommandSequence::Step back = fromCore(toCore(step));
+    QCOMPARE(back.command, step.command);
+    QCOMPARE(back.expect, step.expect);
+    QCOMPARE(back.timeoutMs, 300);
+    QCOMPARE(back.text, step.text);
+    QCOMPARE(back.uids, step.uids);
+    QVERIFY(fromCore(toCore(CommandSequence::Step{})).text.isEmpty());
+    // boundTo keeps the commands as given
+    const QJsonObject odd{{u"cmd"_s, u"raw"_s}, {u"wupa"_s, true}, {u"list"_s, QJsonArray{1}}};
+    const QList<CommandSequence::Step> bound = magicclone::boundTo(u"04AB"_s, {{odd, {}, 0, {}, {}}});
+    QCOMPARE(bound.size(), 2);
+    QCOMPARE(bound[1].command, odd);
+    QCOMPARE(bound[1].uids, QStringList{u"04AB"_s});
     // UIDs: hex only, upper case, one final newline
     QCOMPARE(osc::tagid::cleanUid("e004010812345678"), std::string("E004010812345678"));
     QCOMPARE(osc::tagid::cleanUid("04AB\n"), std::string("04AB"));
@@ -1218,6 +1245,174 @@ void TestCoreLib::analysisHelpers()
     QCOMPARE(a::sectorList({4}), std::string("4"));
     QCOMPARE(a::sectorList({0, 1, 2, 3, 5, 7, 8}), std::string("0\xE2\x80\x93" "3, 5, 7\xE2\x80\x93" "8"));
     QCOMPARE(a::sectorList({3, 2, 1}), std::string("3, 2, 1"));
+}
+
+void TestCoreLib::commandJson()
+{
+    osc::JsonObject cmd{{"cmd", osc::jsonString("raw")}, {"bits", osc::jsonNumber(7)}};
+    osc::jsonInsert(&cmd, "crc", osc::jsonBool(true));
+    osc::jsonInsert(&cmd, "bits", osc::jsonNumber(-1)); // replaced, not added
+    osc::JsonObject dup{{"k", osc::jsonNumber(1)}, {"k", osc::jsonNumber(2)}};
+    osc::jsonInsert(&dup, "k", osc::jsonNumber(3));
+    QCOMPARE(dup.size(), size_t(1));
+    QCOMPARE(osc::jsonValue(dup, "k").text, std::string("3"));
+    cmd.push_back({"skip", {osc::JsonValue::Kind::Other, "x"}});
+    cmd.push_back({"none", {}});
+    QCOMPARE(osc::compactJson(cmd), std::string("{\"bits\":-1,\"cmd\":\"raw\",\"crc\":true}"));
+    QCOMPARE(osc::compactJson({}), std::string("{}"));
+    // Same bytes as QJsonDocument
+    const QJsonObject q = corebridge::toQJsonObject(cmd);
+    QCOMPARE(QByteArray::fromStdString(osc::compactJson(cmd)), QJsonDocument(q).toJson(QJsonDocument::Compact));
+    QVERIFY(q.value(u"crc"_s).isBool());
+    QCOMPARE(q.value(u"bits"_s).toInteger(), qint64(-1));
+    QVERIFY(!q.contains(u"skip"_s));
+    // Numbers that are no integers stay numbers
+    const QJsonObject d = corebridge::toQJsonObject({{"n", {osc::JsonValue::Kind::Number, "2.5"}}});
+    QCOMPARE(d.value(u"n"_s).toDouble(), 2.5);
+}
+
+void TestCoreLib::magicCloneSteps()
+{
+    namespace m = osc::magicclone;
+    const osc::Bytes blocks(64, '\x11');
+    std::vector<osc::Step> w = m::ufuidWrite(blocks, 1);
+    QCOMPARE(w.size(), size_t(4 + 4 * 2 + 1)); // unlock, 2 per block, field off
+    QCOMPARE(osc::compactJson(w[2].command), std::string("{\"bits\":7,\"cmd\":\"raw\",\"data\":\"40\"}"));
+    QCOMPARE(w[2].expect, std::string("0A"));
+    QCOMPARE(osc::jsonValue(w[4].command, "data").text, std::string("A001"));
+    QCOMPARE(w[4].text.render(), std::string("Block 1: start writing"));
+    QCOMPARE(m::ufuidWrite({}, 0).size(), size_t(5));
+    QCOMPARE(m::ufuidSeal().size(), size_t(7));
+    // CUID: block 0 first, then whole sectors that fit the line
+    std::vector<osc::Step> c = m::cuidWrite(blocks, "01020304", 300);
+    QCOMPARE(c.size(), size_t(2));
+    QCOMPARE(osc::jsonValue(c[0].command, "uid").text, std::string("01020304"));
+    QVERIFY(osc::jsonValue(c[0].command, "block0").kind == osc::JsonValue::Kind::Bool);
+    QCOMPARE(c[1].text.render(), std::string("Blocks 1 to 3: write and read back"));
+    const osc::Bytes big(1024, '\x22');
+    std::vector<osc::Step> small = m::cuidWrite(big, "01020304", 200);
+    std::vector<osc::Step> wide = m::cuidWrite(big, "01020304", 2000);
+    QCOMPARE(small.size(), size_t(1 + 16)); // a sector does not fit 200: one each
+    QVERIFY(wide.size() < small.size());
+    // Exact limit: blocks 1 to 7 fit only from length L
+    const osc::JsonObject two{{"cmd", osc::jsonString("mfcwrite")}, {"block", osc::jsonNumber(1)},
+                              {"key", osc::jsonString("FFFFFFFFFFFF")},
+                              {"data", osc::jsonString(osc::toHex(big.substr(16, 7 * 16)))},
+                              {"uid", osc::jsonString(osc::toHex(big.substr(0, 4)))},
+                              {"id", osc::jsonNumber(2147483647)}};
+    const int limit = int(osc::compactJson(two).size());
+    QCOMPARE(m::cuidWrite(big, "01020304", limit)[1].text.render(), std::string("Blocks 1 to 7: write and read back"));
+    QCOMPARE(m::cuidWrite(big, "01020304", limit - 1)[1].text.render(), std::string("Blocks 1 to 3: write and read back"));
+    QVERIFY(m::cuidWrite(osc::Bytes(16, '\0'), "01", 300).empty()); // one block only
+    QCOMPARE(m::cuidWrite(big, "01020304", 0).size(), size_t(1 + 16)); // nothing fits: per sector
+    // GTU: CF frame, wupa and timeout
+    std::vector<osc::Step> g = m::gtuWrite(osc::Bytes(32, '\x33'), osc::Bytes(4, '\0'), 5);
+    QCOMPARE(g.size(), size_t(3));
+    QCOMPARE(osc::jsonValue(g[0].command, "data").text,
+             std::string("CF00000000CD05") + std::string(32, '3'));
+    QVERIFY(osc::jsonValue(g[0].command, "wupa").kind == osc::JsonValue::Kind::Bool);
+    QCOMPARE(g[0].timeoutMs, 5000);
+    // Bound to the UID: select first, wupa steps get both UIDs
+    std::vector<osc::Step> b = m::boundTo("01020304", g, "05060708");
+    QCOMPARE(b.size(), size_t(4));
+    QCOMPARE(osc::jsonValue(b[0].command, "cmd").text, std::string("select"));
+    QCOMPARE(b[0].uids, std::vector<std::string>{"01020304"});
+    QCOMPARE(b[1].uids, (std::vector<std::string>{"01020304", "05060708"}));
+    QVERIFY(b[3].uids.empty()); // field off has no wupa
+    QCOMPARE(m::boundTo("01020304", g, "01020304")[1].uids.size(), size_t(1));
+}
+
+void TestCoreLib::resetPlans()
+{
+    namespace r = osc::tagreset;
+    namespace a = osc::taganalysis;
+    using osc::tagkeys::Source;
+    a::Report none;
+    QVERIFY(!r::plan(none).possible());
+    QCOMPARE(r::plan(none).blockers[0].render(), std::string("No tag identified."));
+    a::Report v;
+    v.family = a::Family::Type5;
+    QVERIFY(!r::plan(v).possible());
+    // Classic: transport sector kept, unread sectors grouped
+    a::Report c;
+    c.family = a::Family::Classic;
+    c.identity.uid = "11223344";
+    c.identity.type = "MIFARE_1K";
+    for (int i = 0; i < 16; ++i) {
+        a::Sector s;
+        s.index = i;
+        if (i >= 13) {
+            s.keyA = {osc::mfc::transportKey(), Source::Transport};
+            s.keyB = {osc::mfc::transportKey(), Source::Transport};
+            s.access = osc::Bytes("\xFF\x07\x80", 3);
+            s.gpb = 0x69;
+            s.kind = a::SectorKind::Transport;
+        }
+        c.sectors.push_back(s);
+    }
+    r::Plan p = r::plan(c);
+    QVERIFY(!p.possible());
+    QCOMPARE(p.blockers.size(), size_t(1));
+    QCOMPARE(p.blockers[0].render(), std::string("Sectors 0\xE2\x80\x93" "12: no known key fits."));
+    QVERIFY(p.classic.trailers.back() == osc::mfcreset::TrailerWrite::Keep);
+    for (int i = 0; i < 13; ++i) {
+        c.sectors[size_t(i)].keyA = {osc::Bytes(6, '\x44'), Source::Read};
+        c.sectors[size_t(i)].access = osc::Bytes("\xFF\x07\x80", 3);
+    }
+    p = r::plan(c);
+    QVERIFY(p.possible());
+    QCOMPARE(p.classic.keysA[0].size(), size_t(2)); // own key, then transport
+    // Access bits only key B may change, key B unknown
+    c.sectors[0].access = osc::Bytes("\x78\x77\x88", 3);
+    QCOMPARE(r::plan(c).blockers[0].render(), std::string("Sector 0: key B is needed and not known (a tag never returns it)."));
+    c.sectors[0].keyB = {osc::Bytes(6, '\x55'), Source::Read};
+    QVERIFY(r::plan(c).possible());
+    QVERIFY(r::plan(c).classic.trailers[0] == osc::mfcreset::TrailerWrite::KeyB);
+    c.sectors[0].access = osc::Bytes("\xFF\x07\x80", 3);
+    QCOMPARE(p.steps[0].render(), std::string("All 16 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00."));
+    // Backdoor cards: sequence, no keys
+    c.identity.magic = {"gen4gtu"};
+    p = r::plan(c);
+    QVERIFY(p.strategy == r::Strategy::Gen4Gtu);
+    QCOMPARE(p.sequence.size(), size_t(1 + 63 + 1));
+    c.identity.magic = {"gen1a"};
+    p = r::plan(c);
+    QVERIFY(p.strategy == r::Strategy::Gen1Backdoor);
+    QCOMPARE(p.sequence.size(), size_t(1 + 4 + 2 * 63 + 1));
+    QVERIFY(p.classic.keysA.empty());
+    // Wrong type: needs the magic check and a good BCC
+    a::Report w;
+    w.family = a::Family::Other;
+    w.identity.uid = "11223344";
+    w.wrongTypeBlock0 = osc::Bytes("\x11\x22\x33\x44\x44\x18\x02\x00", 8) + osc::Bytes(8, '\0');
+    QVERIFY(!r::plan(w).possible());
+    w.identity.magicChecked = true;
+    p = r::plan(w);
+    QVERIFY(p.strategy == r::Strategy::WrongType);
+    QCOMPARE(osc::jsonValue(p.sequence[0].command, "data").text.substr(0, 16), std::string("1122334444080400"));
+    QVERIFY(osc::jsonValue(p.sequence[0].command, "keyb").kind == osc::JsonValue::Kind::Missing);
+    w.wrongTypeKey = osc::mfc::madKeyA();
+    QVERIFY(osc::jsonValue(r::plan(w).sequence[0].command, "keyb").kind == osc::JsonValue::Kind::Bool);
+    w.wrongTypeBlock0[4] = '\x00'; // bad BCC
+    QCOMPARE(r::plan(w).blockers[0].render(), std::string("Block 0 has a wrong BCC; OmniSpool does not repair that."));
+    // NTAG: write and protect; lock bits block it
+    a::Report n;
+    n.family = a::Family::Ntag;
+    n.identity.uid = "04A1B2C3D4E5F6";
+    n.ntag = {"04A1B2C3D4E5F6", "NTAG213", 45, osc::Bytes("\xE1\x10\x12\x00", 4), osc::Bytes(5, '\0'), 0xFF, 0x05,
+              osc::Bytes(144, '\x55')};
+    p = r::plan(n);
+    QVERIFY(p.possible());
+    QCOMPARE(p.sequence.size(), size_t(2));
+    QCOMPARE(osc::jsonValue(p.sequence[1].command, "auth0").text, std::string("255"));
+    QCOMPARE(p.keeps[0].render(), std::string("ACCESS byte 05: counter and limit bits stay."));
+    n.ntag.lock[0] = '\x01';
+    QCOMPARE(r::plan(n).blockers[0].render(), std::string("Lock bits 0100000000 are set; locked pages can never be written again."));
+    // Transport image
+    QCOMPARE(r::transportImage(64).size(), size_t(63 * 16));
+    QCOMPARE(osc::toHex(r::transportImage(64).substr(2 * 16, 16)), std::string("FFFFFFFFFFFFFF078069FFFFFFFFFFFF"));
+    QVERIFY(r::transportImage(1).empty());
+    QVERIFY(r::transportImage(-4).empty());
 }
 
 QTEST_MAIN(TestCoreLib)

@@ -1,6 +1,8 @@
 #ifndef MFCRESETJOB_H
 #define MFCRESETJOB_H
 
+#include <OscMfcReset.h>
+
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -15,12 +17,7 @@ class MfcResetJob : public QObject
 
 public:
     // How a sector trailer reaches transport state
-    enum class TrailerWrite {
-        KeyA,         // one write with key A
-        KeyB,         // one write with key B
-        KeyBThenKeyA, // key B sets the bits, key A the keys
-        Keep          // already transport, not written
-    };
+    using TrailerWrite = osc::mfcreset::TrailerWrite;
     struct Request
     {
         QString uid;

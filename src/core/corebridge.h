@@ -104,7 +104,7 @@ inline QStringList toQStringList(const std::vector<osc::Text> &list)
     return out;
 }
 
-// Strings and numbers as QJsonValue writes them
+// Strings, numbers, booleans as QJsonValue gives them
 inline osc::JsonObject toJsonObject(const QJsonObject &object)
 {
     osc::JsonObject out;
@@ -116,10 +116,32 @@ inline osc::JsonObject toJsonObject(const QJsonObject &object)
         } else if (it.value().isDouble()) {
             v.kind = osc::JsonValue::Kind::Number;
             v.text = toStd(it.value().toVariant().toString());
+        } else if (it.value().isBool()) {
+            v.kind = osc::JsonValue::Kind::Bool;
+            v.text = it.value().toBool() ? "true" : "false";
         } else {
             v.kind = osc::JsonValue::Kind::Other;
         }
         out.emplace_back(toStd(it.key()), std::move(v));
+    }
+    return out;
+}
+
+// Back to Qt: strings, integers, numbers, booleans
+inline QJsonObject toQJsonObject(const osc::JsonObject &object)
+{
+    QJsonObject out;
+    for (const auto &[key, v] : object) {
+        const QString k = fromStd(key);
+        if (v.kind == osc::JsonValue::Kind::String) {
+            out.insert(k, fromStd(v.text));
+        } else if (v.kind == osc::JsonValue::Kind::Bool) {
+            out.insert(k, v.text == "true");
+        } else if (v.kind == osc::JsonValue::Kind::Number) {
+            bool whole = false;
+            const qint64 n = QByteArray::fromStdString(v.text).toLongLong(&whole);
+            out.insert(k, whole ? QJsonValue(n) : QJsonValue(QByteArray::fromStdString(v.text).toDouble()));
+        }
     }
     return out;
 }

@@ -59,6 +59,48 @@ JsonValue jsonValue(const JsonObject &object, const std::string &key)
     return {};
 }
 
+void jsonInsert(JsonObject *object, const std::string &key, JsonValue value)
+{
+    // One entry per key afterwards, at the last place
+    auto last = object->end();
+    for (auto it = object->begin(); it != object->end(); ++it) {
+        if (it->first == key)
+            last = it;
+    }
+    if (last == object->end()) {
+        object->emplace_back(key, std::move(value));
+        return;
+    }
+    last->second = std::move(value);
+    const std::pair<std::string, JsonValue> kept = *last;
+    object->erase(std::remove_if(object->begin(), object->end(), [&key](const auto &m) { return m.first == key; }),
+                  object->end());
+    object->push_back(kept);
+}
+
+std::string compactJson(const JsonObject &object)
+{
+    JsonObject members = object;
+    std::stable_sort(members.begin(), members.end(),
+                     [](const auto &a, const auto &b) { return a.first < b.first; });
+    std::string out = "{";
+    for (size_t i = 0; i < members.size(); ++i) {
+        const JsonValue &v = members[i].second;
+        if ((i + 1 < members.size() && members[i + 1].first == members[i].first)
+            || v.kind == JsonValue::Kind::Missing || v.kind == JsonValue::Kind::Other)
+            continue;
+        if (out.size() > 1)
+            out += ',';
+        appendString(out, members[i].first);
+        out += ':';
+        if (v.kind == JsonValue::Kind::String)
+            appendString(out, v.text);
+        else
+            out += v.text;
+    }
+    return out + '}';
+}
+
 std::string jsonText(std::vector<std::pair<std::string, std::string>> members)
 {
     // Stable: the last duplicate wins, as in QJsonObject

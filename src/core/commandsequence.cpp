@@ -1,5 +1,7 @@
 #include "commandsequence.h"
 
+#include "corebridge.h"
+
 #include "protocol.h"
 #include "readerconnection.h"
 
@@ -107,4 +109,33 @@ void CommandSequence::finish(bool ok, const QString &error, const QString &code)
     m_index = -1;
     m_connection->processes()->end(m_process);
     emit finished(ok, error);
+}
+
+osc::Step toCore(const CommandSequence::Step &step)
+{
+    return {corebridge::toJsonObject(step.command), corebridge::toStd(step.expect), step.timeoutMs,
+            step.text.isEmpty() ? osc::Text() : osc::Text("", "%1").arg(corebridge::toStd(step.text)),
+            corebridge::toStrings(step.uids)};
+}
+
+CommandSequence::Step fromCore(const osc::Step &step)
+{
+    return {corebridge::toQJsonObject(step.command), corebridge::orNull(step.expect), step.timeoutMs,
+            corebridge::orNull(step.text), corebridge::toQStringList(step.uids)};
+}
+
+std::vector<osc::Step> toCore(const QList<CommandSequence::Step> &steps)
+{
+    std::vector<osc::Step> out;
+    for (const CommandSequence::Step &s : steps)
+        out.push_back(toCore(s));
+    return out;
+}
+
+QList<CommandSequence::Step> fromCore(const std::vector<osc::Step> &steps)
+{
+    QList<CommandSequence::Step> out;
+    for (const osc::Step &s : steps)
+        out.append(fromCore(s));
+    return out;
 }
