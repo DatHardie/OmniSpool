@@ -1,6 +1,7 @@
 #include "OscType5.h"
 
 #include "OscNdef.h"
+#include "OscProtocol.h"
 
 namespace osc::type5 {
 
@@ -99,6 +100,16 @@ Bytes Memory::data(const std::string &uid) const
         out += blocks[i].data;
     }
     return out;
+}
+
+JsonObject request(const std::string &uid, const Bytes &data, bool option)
+{
+    JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_I15_XFER)},
+                   {SP_KEY_UID, jsonString(uid)},
+                   {SP_KEY_DATA, jsonString(toHex(data))}};
+    if (option)
+        cmd.emplace_back(SP_KEY_FLAGS, jsonNumber(0x40));
+    return cmd;
 }
 
 // The number of blocks is sent minus one

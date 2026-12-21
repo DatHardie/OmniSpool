@@ -37,6 +37,10 @@ inline JsonValue jsonBool(bool value)
 
 // Last value of key; Missing if absent
 JsonValue jsonValue(const JsonObject &object, const std::string &key);
+// Text of a string, else empty
+std::string stringAt(const JsonObject &object, const std::string &key);
+// Whole number in int range, else fallback
+int intAt(const JsonObject &object, const std::string &key, int fallback = 0);
 // Replaces key or appends it, as QJsonObject::insert
 void jsonInsert(JsonObject *object, const std::string &key, JsonValue value);
 // Compact, keys sorted; skips Missing and Other

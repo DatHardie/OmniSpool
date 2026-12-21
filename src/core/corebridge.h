@@ -1,11 +1,14 @@
 #ifndef COREBRIDGE_H
 #define COREBRIDGE_H
 
+#include "protocol.h"
+
 #include <OmniSpoolCore.h>
 
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageAuthenticationCode>
@@ -144,6 +147,15 @@ inline QJsonObject toQJsonObject(const osc::JsonObject &object)
         }
     }
     return out;
+}
+
+// Reader reply with its lists
+inline osc::Reply toReply(const QJsonObject &message)
+{
+    osc::Reply reply{toJsonObject(message), {}};
+    for (const QJsonValue &tag : message.value(proto::str(SP_KEY_TAGS)).toArray())
+        reply.tags.push_back(toJsonObject(tag.toObject()));
+    return reply;
 }
 
 // JSON parser hook for OmniSpoolCore

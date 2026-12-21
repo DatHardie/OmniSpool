@@ -2,6 +2,7 @@
 #define OSC_TYPE5_H
 
 #include "OscBytes.h"
+#include "OscJson.h"
 #include "OscText.h"
 
 #include <cstdint>
@@ -45,10 +46,10 @@ enum NxpCode : std::uint8_t {
 enum PasswordId : std::uint8_t { ReadPassword = 0x01, WritePasswordId = 0x02, PrivacyPassword = 0x04,
                                  DestroyPassword = 0x08 };
 
-// Answer to GET SYSTEM INFORMATION
 // "select" type of NFC-V tags (app)
 inline constexpr char SelectType[] = "ISO15693";
 
+// Answer to GET SYSTEM INFORMATION
 struct SystemInfo
 {
     bool valid = false;
@@ -99,6 +100,8 @@ struct Memory
     Bytes data(const std::string &uid) const;
 };
 
+// i15xfer command; option: lock status too
+JsonObject request(const std::string &uid, const Bytes &data, bool option);
 Bytes readRequest(int first, int count, bool multiple, bool extended);
 // Blocks of a read answer; empty: unexpected length
 std::vector<Block> parseBlocks(const Bytes &data, int count, int blockSize, bool option);

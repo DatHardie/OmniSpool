@@ -3950,117 +3950,117 @@ Erneut %3 ms, CPU %4 ms</translation>
 <context>
     <name>ReaderConnection</name>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="143"/>
-        <location filename="../src/core/readerconnection.cpp" line="629"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="26"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="235"/>
         <source>No tag on the reader.</source>
         <translation>Kein Tag auf dem Reader.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="145"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="28"/>
         <source>The tag was lost during the command.</source>
         <translation>Der Tag ging während des Befehls verloren.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="147"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="30"/>
         <source>Authentication failed.</source>
         <translation>Authentifizierung fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="149"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="32"/>
         <source>Reading failed.</source>
         <translation>Lesen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="151"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="34"/>
         <source>Writing failed.</source>
         <translation>Schreiben fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="153"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="36"/>
         <source>Reading back after writing failed.</source>
         <translation>Zurücklesen nach dem Schreiben fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="155"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="38"/>
         <source>Another tag is on the reader.</source>
         <translation>Auf dem Reader liegt ein anderer Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="162"/>
+        <location filename="../src/core/readerconnection.cpp" line="103"/>
         <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
         <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="172"/>
+        <location filename="../src/core/readerconnection.cpp" line="113"/>
         <source>The reader runs firmware %1; OmniSpool needs version %2 or newer. Please flash the current firmware first.</source>
         <translation>Auf dem Reader läuft Firmware %1; OmniSpool braucht Version %2 oder neuer. Bitte zuerst die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="253"/>
-        <location filename="../src/core/readerconnection.cpp" line="542"/>
-        <location filename="../src/core/readerconnection.cpp" line="552"/>
+        <location filename="../src/core/readerconnection.cpp" line="194"/>
+        <location filename="../src/core/readerconnection.cpp" line="416"/>
+        <location filename="../src/core/readerconnection.cpp" line="426"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="262"/>
-        <location filename="../src/core/readerconnection.cpp" line="414"/>
+        <location filename="../src/core/readerconnection.cpp" line="203"/>
+        <location filename="../src/core/readerconnection.cpp" line="283"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="266"/>
-        <location filename="../src/core/readerconnection.cpp" line="419"/>
+        <location filename="../src/core/readerconnection.cpp" line="207"/>
+        <location filename="../src/core/readerconnection.cpp" line="288"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="304"/>
-        <location filename="../src/core/readerconnection.cpp" line="399"/>
+        <location filename="../src/core/readerconnection.cpp" line="245"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="137"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="449"/>
+        <location filename="../src/core/readerconnection.cpp" line="318"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="469"/>
+        <location filename="../src/core/readerconnection.cpp" line="338"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="574"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="195"/>
         <source>Tag %1 is on the reader instead of tag %2.</source>
         <extracomment>%1 = UID on the reader, %2 = expected UID</extracomment>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="497"/>
-        <location filename="../src/core/readerconnection.cpp" line="783"/>
+        <location filename="../src/core/readerconnection.cpp" line="366"/>
+        <location filename="../src/core/readerconnection.cpp" line="515"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="645"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="251"/>
         <source>%1 NFC-V tags are on the reader; using %2.</source>
         <extracomment>%1 = number of tags, %2 = UID</extracomment>
         <translation>%1 NFC-V-Tags liegen auf dem Reader; %2 wird benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="821"/>
+        <location filename="../src/core/readerconnection.cpp" line="555"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="834"/>
+        <location filename="../src/core/readerconnection.cpp" line="568"/>
         <source>The reader restarted; stopped: %1</source>
         <extracomment>%1 = action, e.g. Write OpenSpool tag</extracomment>
         <translation>Der Reader ist neu gestartet; abgebrochen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="842"/>
+        <location filename="../src/core/readerconnection.cpp" line="576"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>
@@ -7165,13 +7165,13 @@ Neu: %4</translation>
 <context>
     <name>type5</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5.cpp" line="181"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5.cpp" line="192"/>
         <source>NFC-V tag (%1)</source>
         <extracomment>%1 = manufacturer</extracomment>
         <translation>NFC-V-Tag (%1)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5.cpp" line="183"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5.cpp" line="194"/>
         <source>NFC-V tag (manufacturer %1)</source>
         <extracomment>%1 = manufacturer code of the UID, hex</extracomment>
         <translation>NFC-V-Tag (Hersteller %1)</translation>

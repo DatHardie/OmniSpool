@@ -11,6 +11,8 @@
 #include <QTest>
 #include <QTranslator>
 
+#include <algorithm>
+#include <tuple>
 #include <type_traits>
 
 using namespace Qt::StringLiterals;
@@ -50,6 +52,33 @@ osc::Bytes hmac(const osc::Bytes &key, const osc::Bytes &message)
         corebridge::toQByteArray(message), corebridge::toQByteArray(key), QCryptographicHash::Sha256));
 }
 
+// Flat reply from JSON text, with its tags
+osc::Reply reply(const char *json)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    if (!doc.isObject())
+        qFatal("bad test JSON: %s", json);
+    return corebridge::toReply(doc.object());
+}
+
+osc::JsonObject object(const char *json)
+{
+    return reply(json).message;
+}
+
+osc::ReaderInfo reader(int maxLine = 300, int maxData = 300, bool nfcV = false)
+{
+    osc::ReaderInfo info;
+    info.valid = true;
+    info.maxLine = maxLine;
+    info.maxData = maxData;
+    if (nfcV) {
+        info.commands = {"i15inv"};
+        info.readers = {{"CLRC663", "18", {"14a", "15693"}, {}, "spi"}};
+    }
+    return info;
+}
+
 osc::Bytes hex(const char *text)
 {
     osc::Bytes b;
@@ -68,6 +97,7 @@ private slots:
     void hexValid();
     void hexInvalid_data();
     void hexInvalid();
+    void hexLoose();
     void substitute_data();
     void substitute();
     void textArgs();
@@ -112,6 +142,16 @@ private slots:
     void resetPlans();
     void writeChecks();
     void writeChecksType5();
+    void jsonAccess();
+    void replyErrorTexts();
+    void splitterWhole();
+    void splitterWrite();
+    void splitterWriteStops_data();
+    void splitterWriteStops();
+    void splitterReads();
+    void splitterBambu();
+    void splitterFindsNfcV();
+    void splitterFindEnds();
 };
 
 void TestCoreLib::hexValid()
@@ -144,6 +184,13 @@ void TestCoreLib::hexInvalid()
     osc::Bytes out = "unchanged";
     QVERIFY(!osc::fromHex(std::string_view(hex.constData(), size_t(hex.size())), &out));
     QCOMPARE(out, std::string("unchanged"));
+}
+
+void TestCoreLib::hexLoose()
+{
+    for (const QByteArray &text : {""_ba, "00ff7F0a"_ba, "0"_ba, "U1"_ba, "0G1"_ba, " 00 "_ba, "abc"_ba, "zz"_ba,
+                                   "00:11"_ba, "\xC3\x84""12"_ba})
+        QCOMPARE(corebridge::toQByteArray(osc::looseHex(text.toStdString())), QByteArray::fromHex(text));
 }
 
 void TestCoreLib::substitute_data()
@@ -1517,6 +1564,409 @@ void TestCoreLib::writeChecksType5()
     QCOMPARE(w::type5Block(r, 6, "abcd")[0].render(), std::string("The tag does not tell whether block 6 is locked."));
     r.identity.uid = "E002010812345678"; // not NXP: block 79 is data
     QVERIFY(w::type5Block(r, 79, "abcd").empty());
+}
+
+void TestCoreLib::jsonAccess()
+{
+    const osc::JsonObject o = object(R"({"s":"12","n":12,"neg":-3,"half":1.5,"big":4294967296,"b":true,"list":[1]})");
+    QCOMPARE(osc::stringAt(o, "s"), std::string("12"));
+    QCOMPARE(osc::stringAt(o, "n"), std::string());
+    QCOMPARE(osc::stringAt(o, "none"), std::string());
+    QCOMPARE(osc::intAt(o, "n"), 12);
+    QCOMPARE(osc::intAt(o, "neg", 7), -3);
+    // As QJsonValue::toInt: the fallback
+    for (const char *key : {"s", "half", "big", "b", "list", "none"})
+        QCOMPARE(osc::intAt(o, key, 7), 7);
+}
+
+void TestCoreLib::replyErrorTexts()
+{
+    QCOMPARE(osc::errorText(object(R"({"code":"no_tag","message":"x"})")).render(), std::string("No tag on the reader."));
+    QCOMPARE(osc::errorText(object(R"({"code":"odd","message":"Said %1"})")).render(), std::string("Said %1"));
+    QCOMPARE(osc::errorText(object(R"({"code":"odd"})")).render(), std::string("odd"));
+    QVERIFY(osc::errorText({}).isEmpty());
+    QVERIFY(reply(R"({"status":"ok"})").isOk());
+    QVERIFY(reply(R"({"status":"error"})").isError());
+    const osc::Reply none = reply(R"({"status":1,"tags":5})");
+    QVERIFY(!none.isOk() && !none.isError() && none.tags.empty());
+}
+
+void TestCoreLib::splitterWhole()
+{
+    osc::Splitter s(hmac);
+    osc::Text error;
+    for (const char *cmd : {R"({"cmd":"ping"})", R"({"cmd":"select"})", R"({"cmd":"ntagread","page":4})",
+                            R"({"cmd":"mfcread","block":0,"count":18})", R"({"cmd":"mfcread","block":0,"count":65})",
+                            R"({"cmd":"mfcread","block":"0","count":64})", R"({"cmd":"mfcwrite","block":1,"data":"00"})",
+                            "{}"}) {
+        QVERIFY2(s.plan(object(cmd), reader(), 0, &error) == osc::Splitter::Plan::Whole, cmd);
+        QVERIFY(!s.isActive());
+    }
+    QVERIFY(error.isEmpty());
+    // NFC-V reader, no waiting time: no search
+    osc::ReaderInfo info = reader(300, 300, true);
+    QVERIFY(s.plan(object(R"({"cmd":"select","timeout":0})"), info, 0, &error) == osc::Splitter::Plan::Whole);
+    // Nor without the inventory command, or its interface
+    info.commands.clear();
+    QVERIFY(s.plan(object(R"({"cmd":"select"})"), info, 0, &error) == osc::Splitter::Plan::Whole);
+    info = reader(300, 300, true);
+    info.readers[0].rf = {"14a"};
+    QVERIFY(s.plan(object(R"({"cmd":"select"})"), info, 0, &error) == osc::Splitter::Plan::Whole);
+    // A new plan ends the old one
+    QVERIFY(s.plan(object(R"({"cmd":"bamburead"})"), reader(), 0, &error) == osc::Splitter::Plan::Split);
+    QVERIFY(s.plan(object(R"({"cmd":"ping"})"), reader(), 0, &error) == osc::Splitter::Plan::Whole);
+    QVERIFY(!s.isActive());
+    // Nothing planned: nothing to send, no crash
+    QVERIFY(!s.first(0).send);
+    QVERIFY(!s.reply(reply(R"({"status":"ok"})"), {}, 0).send);
+}
+
+void TestCoreLib::splitterWrite()
+{
+    osc::Splitter s(hmac);
+    osc::Text error;
+    osc::Bytes data;
+    for (int i = 0; i < 480; ++i)
+        data += char(i);
+    osc::JsonObject cmd = object(R"({"cmd":"ntagwrite","page":4,"uid":"04A1B2C3D4E5F6"})");
+    osc::jsonInsert(&cmd, "data", osc::jsonString(osc::toHex(data)));
+    QVERIFY(s.plan(cmd, reader(), 0, &error) == osc::Splitter::Plan::Split);
+    QVERIFY(s.isActive());
+    osc::Splitter::Next n = s.first(0);
+    osc::Bytes written(data.size(), '\0');
+    std::vector<int> pages;
+    int bytes = 0;
+    while (n.send) {
+        osc::JsonObject line = n.command;
+        osc::jsonInsert(&line, "id", osc::jsonNumber(2147483647));
+        QVERIFY(osc::compactJson(line).size() <= 300);
+        QCOMPARE(osc::intAt(n.command, "end"), 4 + 120 - 1);
+        QCOMPARE(osc::stringAt(n.command, "uid"), std::string("04A1B2C3D4E5F6"));
+        const osc::Bytes part = hex(osc::stringAt(n.command, "data").c_str());
+        pages.push_back(osc::intAt(n.command, "page"));
+        written.replace(size_t(pages.back() - 4) * 4, part.size(), part);
+        bytes += int(part.size());
+        osc::Reply r = reply(R"({"status":"ok","cmd":"ntagwrite","id":5})");
+        osc::jsonInsert(&r.message, "bytes", osc::jsonNumber((long long)part.size()));
+        n = s.reply(r, {}, 0);
+        QCOMPARE(n.done, int(pages.size()));
+        QVERIFY(n.total >= n.done);
+    }
+    QCOMPARE(n.done, n.total);
+    QCOMPARE(written, data);
+    QCOMPARE(bytes, 480);
+    // The last piece first, then ascending
+    QCOMPARE(*std::max_element(pages.begin(), pages.end()), pages.front());
+    QVERIFY(std::is_sorted(pages.begin() + 1, pages.end()));
+    QVERIFY(n.answer.from == osc::Splitter::Answer::From::Current);
+    QCOMPARE(osc::intAt(n.answer.set, "bytes"), 480);
+    QCOMPARE(osc::stringAt(n.answer.set, "cmd"), std::string("ntagwrite"));
+    QCOMPARE(n.answer.removed, std::vector<std::string>{"id"});
+    s.reset();
+    QVERIFY(!s.isActive());
+    // At most 64 pages at once
+    QVERIFY(s.plan(cmd, reader(980), 0, &error) == osc::Splitter::Plan::Split);
+    QCOMPARE(osc::stringAt(s.first(0).command, "data").size(), size_t(56 * 8));
+    QCOMPARE(osc::stringAt(s.reply(reply(R"({"status":"ok"})"), {}, 0).command, "data").size(), size_t(64 * 8));
+    // A line just at the limit stays whole
+    osc::JsonObject whole = cmd;
+    osc::jsonInsert(&whole, "id", osc::jsonNumber(2147483647));
+    const int size = int(osc::compactJson(whole).size());
+    QVERIFY(s.plan(cmd, reader(size), 0, &error) == osc::Splitter::Plan::Whole);
+    QVERIFY(s.plan(cmd, reader(size - 1), 0, &error) == osc::Splitter::Plan::Split);
+    // What one command could not carry
+    const std::string many(2 * 896, '0');
+    for (const auto &[page, text] : std::initializer_list<std::pair<osc::JsonValue, std::string>>{
+             {osc::jsonNumber(4), many}, {osc::jsonNumber(4), std::string(301, 'A')},
+             {osc::jsonNumber(4), std::string(600, 'X')}, {osc::jsonNumber(4), std::string(602, '0')},
+             {osc::jsonNumber(4), std::string(600, '0') + "  "}, {osc::jsonNumber(4), std::string(599, '0')},
+             {osc::jsonString("4"), std::string(600, '0')}}) {
+        osc::jsonInsert(&cmd, "page", page);
+        osc::jsonInsert(&cmd, "data", osc::jsonString(text));
+        QVERIFY(s.plan(cmd, reader(), 0, &error) == osc::Splitter::Plan::Refused);
+        QVERIFY(!s.isActive());
+        QVERIFY(error.render().find("too long for this reader") != std::string::npos);
+        QCOMPARE(error.args().back(), std::string("300"));
+    }
+    // No room for even one page
+    osc::jsonInsert(&cmd, "page", osc::jsonNumber(4));
+    osc::jsonInsert(&cmd, "data", osc::jsonString(std::string(600, '0')));
+    QVERIFY(s.plan(cmd, reader(100), 0, &error) == osc::Splitter::Plan::Refused);
+}
+
+void TestCoreLib::splitterWriteStops_data()
+{
+    QTest::addColumn<QByteArray>("cmd");
+    QTest::addColumn<int>("good");
+    QTest::addColumn<QByteArray>("code");
+    QTest::addColumn<QByteArray>("expected"); // changed code, empty: as sent
+    QTest::newRow("at once") << "ntagwrite"_ba << 0 << "no_tag"_ba << ""_ba;
+    QTest::newRow("later") << "ntagwrite"_ba << 1 << "no_tag"_ba << "write_failed"_ba;
+    QTest::newRow("NTAG key") << "ntagwrite"_ba << 1 << "auth_failed"_ba << "write_failed"_ba;
+    QTest::newRow("Classic key") << "mfcwrite"_ba << 1 << "auth_failed"_ba << ""_ba;
+    QTest::newRow("verify") << "mfcwrite"_ba << 1 << "verify_failed"_ba << ""_ba;
+}
+
+void TestCoreLib::splitterWriteStops()
+{
+    QFETCH(QByteArray, cmd);
+    QFETCH(int, good);
+    QFETCH(QByteArray, code);
+    QFETCH(QByteArray, expected);
+    osc::Splitter s(hmac);
+    osc::Text error;
+    osc::JsonObject command{{"cmd", osc::jsonString(cmd.toStdString())}, {"page", osc::jsonNumber(4)},
+                            {"block", osc::jsonNumber(4)}, {"data", osc::jsonString(std::string(960, '0'))}};
+    QVERIFY(s.plan(command, reader(), 0, &error) == osc::Splitter::Plan::Split);
+    osc::Splitter::Next n = s.first(0);
+    for (int i = 0; i < good; ++i)
+        n = s.reply(reply(R"({"status":"ok","bytes":48})"), {}, 0);
+    QVERIFY(n.send);
+    n = s.reply(reply(("{\"status\":\"error\",\"code\":\"" + code + "\"}").constData()), {}, 0);
+    QVERIFY(!n.send);
+    QCOMPARE(n.total, 0);
+    QVERIFY(n.answer.from == osc::Splitter::Answer::From::Current);
+    QCOMPARE(osc::stringAt(n.answer.set, "code"), expected.toStdString());
+}
+
+void TestCoreLib::splitterReads()
+{
+    using From = osc::Splitter::Answer::From;
+    osc::Splitter s(hmac);
+    osc::Text error;
+    QVERIFY(s.plan(object(R"({"cmd":"mfcread","block":8,"count":40,"key":"FFFFFFFFFFFF"})"), reader(), 0, &error)
+            == osc::Splitter::Plan::Split);
+    osc::Splitter::Next n = s.first(0);
+    std::string all;
+    std::vector<int> counts;
+    while (n.send) {
+        QCOMPARE(osc::intAt(n.command, "block"), 8 + int(all.size()) / 32);
+        counts.push_back(osc::intAt(n.command, "count"));
+        const std::string part(size_t(counts.back()) * 32, char('0' + counts.size()));
+        all += part;
+        n = s.reply(reply(("{\"status\":\"ok\",\"block\":99,\"data\":\"" + part + "\"}").c_str()), {}, 0);
+        QCOMPARE(n.keep, counts.size() == 1);
+    }
+    QCOMPARE(counts, (std::vector<int>{18, 18, 4}));
+    QVERIFY(n.answer.from == From::Kept);
+    QCOMPARE(osc::stringAt(n.answer.set, "data"), all);
+    QCOMPARE(osc::intAt(n.answer.set, "block"), 8);
+    // NTAG213: 45 pages, 36 of user memory
+    QVERIFY(s.plan(object(R"({"cmd":"ntagread","pwd":"01020304"})"), reader(300, 64), 0, &error)
+            == osc::Splitter::Plan::Split);
+    n = s.first(0);
+    QCOMPARE(osc::intAt(n.command, "page"), 4);
+    QCOMPARE(osc::intAt(n.command, "count"), 16);
+    n = s.reply(reply(("{\"status\":\"ok\",\"pages\":45,\"page\":4,\"data\":\"" + std::string(128, '1') + "\"}").c_str()),
+                {}, 0);
+    QCOMPARE(n.total, 3);
+    QCOMPARE(osc::intAt(n.command, "page"), 20);
+    QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("01020304"));
+    n = s.reply(reply(("{\"status\":\"ok\",\"data\":\"" + std::string(128, '2') + "\"}").c_str()), {}, 0);
+    QCOMPARE(osc::intAt(n.command, "page"), 36);
+    QCOMPARE(osc::intAt(n.command, "count"), 4);
+    n = s.reply(reply(("{\"status\":\"ok\",\"data\":\"" + std::string(32, '3') + "\"}").c_str()), {}, 0);
+    QVERIFY(!n.send);
+    QCOMPARE(osc::stringAt(n.answer.set, "data").size(), size_t(288));
+    QCOMPARE(n.answer.removed, (std::vector<std::string>{"page", "id"}));
+    // One command is enough: no progress
+    QVERIFY(s.plan(object(R"({"cmd":"ntagread"})"), reader(), 0, &error) == osc::Splitter::Plan::Split);
+    s.first(0);
+    n = s.reply(reply(("{\"status\":\"ok\",\"pages\":45,\"data\":\"" + std::string(288, '1') + "\"}").c_str()), {}, 0);
+    QVERIFY(!n.send);
+    QCOMPARE(n.total, 0);
+    QCOMPARE(osc::stringAt(n.answer.set, "data"), std::string(288, '1'));
+    // Limit told after the start; absurd page counts
+    for (const auto &[pages, count, total] : {std::tuple{231, 16, 13}, std::tuple{2147483647, 16, 15},
+                                              std::tuple{-2147483647, 0, 1}}) {
+        QVERIFY(s.plan(object(R"({"cmd":"ntagread"})"), reader(), 0, &error) == osc::Splitter::Plan::Split);
+        s.first(0);
+        s.setMaxData(64);
+        osc::Reply r = reply(("{\"status\":\"ok\",\"data\":\"" + std::string(288, '1') + "\"}").c_str());
+        osc::jsonInsert(&r.message, "pages", osc::jsonNumber(pages));
+        n = s.reply(r, {}, 0);
+        QCOMPARE(osc::intAt(n.command, "count"), count);
+        QCOMPARE(n.total > 1 ? n.total : 1, total);
+    }
+}
+
+void TestCoreLib::splitterBambu()
+{
+    osc::Splitter s(hmac);
+    osc::Text error;
+    const auto start = [&] {
+        QVERIFY(s.plan(object(R"({"cmd":"bamburead","timeout":700})"), reader(), 0, &error)
+                == osc::Splitter::Plan::Split);
+        const osc::Splitter::Next n = s.first(0);
+        QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"select","timeout":700})"));
+    };
+    start();
+    osc::Splitter::Next n = s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K"})"), {}, 0);
+    QVERIFY(n.keep);
+    const std::vector<osc::Bytes> keys = osc::bambu::Dump::deriveKeysA(hex("3A1C6DAE"), hmac);
+    for (int sector = 0; sector < 16; ++sector) {
+        QVERIFY(n.send);
+        QCOMPARE(osc::intAt(n.command, "block"), sector * 4);
+        QCOMPARE(osc::stringAt(n.command, "key"), osc::toHex(keys[size_t(sector)]));
+        n = s.reply(reply(("{\"status\":\"ok\",\"data\":\"" + std::string(128, char('A' + sector % 6)) + "\"}").c_str()),
+                    {}, 0);
+        QCOMPARE(n.done, sector + 2);
+        QCOMPARE(n.total, 17);
+    }
+    QVERIFY(!n.send && n.answer.blocks);
+    QCOMPARE(n.answer.blocks->size(), size_t(64));
+    QCOMPARE(n.answer.blocks->at(4), std::string(32, 'B'));
+    // Same reads with NFC-V: the search is over
+    QVERIFY(s.plan(object(R"({"cmd":"bamburead"})"), reader(300, 300, true), 0, &error) == osc::Splitter::Plan::Split);
+    n = s.first(0);
+    std::vector<int> asked;
+    n = s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_4K"})"), {}, 100);
+    while (n.send && asked.size() < 20) {
+        QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcread"));
+        asked.push_back(osc::intAt(n.command, "block"));
+        // Three and a half blocks: whole ones count
+        n = s.reply(reply(("{\"status\":\"ok\",\"data\":\"" + std::string(112, '7') + "\"}").c_str()), {}, 200);
+    }
+    QCOMPARE(asked.size(), size_t(16));
+    QCOMPARE(asked.back(), 60);
+    QVERIFY(n.answer.from == osc::Splitter::Answer::From::Kept && n.answer.blocks);
+    QCOMPARE(n.answer.blocks->size(), size_t(48));
+    // Refusals without a block number
+    for (const auto &[failure, code] : {std::pair{R"({"status":"error","code":"auth_failed"})", "read_failed"},
+                                        std::pair{R"({"status":"error","code":"read_failed"})", ""}}) {
+        start();
+        s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K"})"), {}, 0);
+        n = s.reply(reply(failure), {}, 0);
+        QVERIFY(!n.send);
+        QCOMPARE(osc::stringAt(n.answer.set, "code"), std::string(code)); // empty: as sent
+    }
+    // Key refused, read error, wrong tag, no UID
+    for (const auto &[failure, code, text] : std::initializer_list<std::tuple<const char *, const char *, const char *>>{
+             {R"({"status":"error","code":"auth_failed","block":0})", "no_data", "sector 0 "},
+             {R"({"status":"error","code":"auth_failed","block":12})", "read_failed", "sector 3 "},
+             {R"({"status":"error","code":"read_failed","block":13})", "read_failed", "block 13 (sector 3)"}}) {
+        start();
+        s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K"})"), {}, 0);
+        n = s.reply(reply(failure), {}, 0);
+        QVERIFY(!n.send);
+        QCOMPARE(osc::stringAt(n.answer.set, "code"), std::string(code));
+        QVERIFY(n.answer.error.render().find(text) != std::string::npos);
+    }
+    for (const auto &[selected, code] : std::initializer_list<std::pair<const char *, const char *>>{
+             {R"({"status":"ok","uid":"04A1B2C3D4E5F6","type":"ULTRALIGHT_NTAG"})", "wrong_tag"},
+             {R"({"status":"ok","uid":"3A1C6D","type":""})", "wrong_tag"},
+             {R"({"status":"ok","uid":"XYZ","type":"MIFARE_1K"})", "internal"}}) {
+        start();
+        n = s.reply(reply(selected), {}, 0);
+        QVERIFY(!n.send);
+        QCOMPARE(osc::stringAt(n.answer.set, "code"), std::string(code));
+    }
+}
+
+void TestCoreLib::splitterFindsNfcV()
+{
+    using From = osc::Splitter::Answer::From;
+    osc::Splitter s(hmac);
+    osc::Text error;
+    const char *noTag = R"({"status":"error","code":"no_tag"})";
+    const char *two = R"({"status":"ok","tags":[{"uid":"E0040108662F6FBC","dsfid":"A5"},{"uid":"E002500000000000"}]})";
+    const auto start = [&] {
+        QVERIFY(s.plan(object(R"({"cmd":"select"})"), reader(300, 300, true), 2000, &error)
+                == osc::Splitter::Plan::Split);
+        osc::Splitter::Next n = s.first(1000);
+        QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"select","timeout":500})"));
+        n = s.reply(reply(noTag), {}, 1500);
+        QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"i15inv","timeout":300})"));
+    };
+    start();
+    osc::Splitter::Next n = s.reply(reply(two), {}, 1800);
+    QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"i15xfer","data":"2B","uid":"E0040108662F6FBC"})"));
+    QVERIFY(n.uidFound);
+    QCOMPARE(n.log.render(), std::string("2 NFC-V tags are on the reader; using E0040108662F6FBC."));
+    n = s.reply(reply(R"({"status":"ok","data":"0FBC"})"), {}, 1900);
+    QVERIFY(!n.send && n.answer.from == From::Nothing);
+    QCOMPARE(osc::compactJson(n.answer.set),
+             std::string(R"({"cmd":"select","dsfid":"A5","status":"ok","sysinfo":"0FBC","type":"ISO15693","uid":"E0040108662F6FBC"})"));
+    // The expected one of two, without information
+    start();
+    n = s.reply(reply(two), "e002500000000000", 1800);
+    QCOMPARE(osc::stringAt(n.command, "uid"), std::string("E002500000000000"));
+    n = s.reply(reply(R"({"status":"error","code":"tag_error"})"), {}, 1900);
+    QCOMPARE(osc::compactJson(n.answer.set),
+             std::string(R"({"cmd":"select","status":"ok","type":"ISO15693","uid":"E002500000000000"})"));
+    // Neither is expected
+    start();
+    n = s.reply(reply(two), "E0040100000000FF", 1800);
+    QVERIFY(!n.send && !n.uidFound);
+    QCOMPARE(osc::stringAt(n.answer.set, "code"), std::string("tag_mismatch"));
+    QCOMPARE(n.answer.error.render(),
+             std::string("Tag E0040108662F6FBC is on the reader instead of tag E0040100000000FF."));
+    // One tag: nothing to say
+    start();
+    n = s.reply(reply(R"({"status":"ok","tags":[{"uid":"E002500000000000"}]})"), {}, 1800);
+    QVERIFY(n.send && n.log.isEmpty());
+    // Tag gone before its information
+    start();
+    s.reply(reply(two), {}, 1800);
+    n = s.reply(reply(R"({"status":"error","code":"tag_lost"})"), {}, 1900);
+    QVERIFY(!n.send && n.answer.from == From::Current);
+}
+
+void TestCoreLib::splitterFindEnds()
+{
+    using From = osc::Splitter::Answer::From;
+    osc::Splitter s(hmac);
+    osc::Text error;
+    const char *noTag = R"({"status":"error","code":"no_tag"})";
+    const auto start = [&](const char *cmd) {
+        QVERIFY(s.plan(object(cmd), reader(300, 300, true), 0, &error) == osc::Splitter::Plan::Split);
+        QVERIFY(s.first(0).send);
+    };
+    // Time ends after an inventory; short last turns
+    start(R"({"cmd":"select","timeout":600})");
+    osc::Splitter::Next n = s.reply(reply(noTag), {}, 550);
+    QCOMPARE(osc::intAt(n.command, "timeout"), 100);
+    n = s.reply(reply(R"({"status":"ok","tags":[]})"), {}, 599);
+    QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("select"));
+    n = s.reply(reply(noTag), {}, 700);
+    QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("i15inv"));
+    n = s.reply(reply(R"({"status":"ok","tags":[]})"), {}, 800);
+    QVERIFY(!n.send && n.answer.from == From::Nothing);
+    QCOMPARE(osc::stringAt(n.answer.set, "code"), std::string("no_tag"));
+    QCOMPARE(n.answer.error.render(), std::string("No tag on the reader."));
+    // Waiting time from the caller, else 10 s
+    for (const int wait : {0, 2000}) {
+        const int end = 5000 + (wait > 0 ? wait : 10000);
+        for (const bool over : {false, true}) {
+            QVERIFY(s.plan(object(R"({"cmd":"select"})"), reader(300, 300, true), wait, &error)
+                    == osc::Splitter::Plan::Split);
+            s.first(5000);
+            s.reply(reply(noTag), {}, 5500);
+            n = s.reply(reply(noTag), {}, over ? end : end - 1);
+            QCOMPARE(n.send, !over);
+        }
+    }
+    // The reader's own answers pass
+    for (const char *r : {R"({"status":"ok","uid":"3A1C6DAE"})", R"({"status":"error","code":"no_reader"})"}) {
+        start(R"({"cmd":"select"})");
+        n = s.reply(reply(r), {}, 100);
+        QVERIFY(!n.send && n.answer.from == From::Current);
+        QCOMPARE(osc::stringAt(n.answer.set, "cmd"), std::string("select"));
+    }
+    // A Bambu read ends at an NFC-V tag
+    start(R"({"cmd":"bamburead"})");
+    s.reply(reply(noTag), {}, 500);
+    s.reply(reply(R"({"status":"ok","tags":[{"uid":"E0040108662F6FBC","dsfid":"00"}]})"), {}, 600);
+    n = s.reply(reply(R"({"status":"ok","data":"0FBC"})"), {}, 700);
+    QVERIFY(!n.send);
+    QCOMPARE(osc::stringAt(n.answer.set, "code"), std::string("wrong_tag"));
+    QCOMPARE(osc::stringAt(n.answer.set, "type"), std::string("ISO15693"));
+    // Another tag keeps what the reader named
+    const osc::Splitter::Answer other = osc::Splitter::otherTag(
+        object(R"({"status":"ok","cmd":"select","id":7,"uid":"3A1C6DAE","type":"MIFARE_1K","sak":"08"})"), "11223344");
+    QVERIFY(other.from == From::Nothing);
+    QCOMPARE(osc::compactJson(other.set), std::string(R"({"cmd":"select","code":"tag_mismatch","id":7,"status":"error",)"
+                                                      R"("type":"MIFARE_1K","uid":"3A1C6DAE"})"));
 }
 
 QTEST_MAIN(TestCoreLib)

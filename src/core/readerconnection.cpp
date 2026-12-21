@@ -1,9 +1,9 @@
 #include "readerconnection.h"
 
 #include "bambudumpstore.h"
+#include "corebridge.h"
 #include "hardware.h"
 #include "protocol.h"
-#include "type5.h"
 
 #include <QIODevice>
 #include <QJsonArray>
@@ -18,14 +18,6 @@ using namespace Qt::StringLiterals;
 namespace {
 const auto GreetingAction = "reader_greeting"_L1;
 const auto SubscribeAction = "reader_subscribe"_L1;
-constexpr int NtagSmallestUserPages = 36; // NTAG213, pages 4-39
-constexpr int MfcMaxBlocks = 64;          // per mfcread/mfcwrite, PROTOCOL.md
-constexpr int NtagMaxBytes = 892;         // ntagwrite: CC and 888 user bytes
-constexpr int TagWaitMs = 10000;          // default of "timeout", PROTOCOL.md
-constexpr int MinTagWaitMs = 100;
-// Search in turns: ISO 14443-A, then ISO 15693
-constexpr int SelectTurnMs = 500;
-constexpr int InventoryTurnMs = 300;
 
 QString hex(const QByteArray &bytes)
 {
@@ -35,42 +27,6 @@ QString hex(const QByteArray &bytes)
 QString cmdOf(const QJsonObject &command)
 {
     return command.value(proto::str(SP_KEY_CMD)).toString();
-}
-
-// Line with the longest id startAction adds
-qsizetype lineSize(QJsonObject command)
-{
-    command.insert(proto::str(SP_KEY_ID), std::numeric_limits<int>::max());
-    return QJsonDocument(command).toJson(QJsonDocument::Compact).size();
-}
-
-// Write data in pieces that fit; empty if impossible
-// Only what one command could carry: no invalid pieces
-QList<QJsonObject> splitWrite(const QJsonObject &command, int maxLine, int unit,
-                              QLatin1StringView posKey, int maxBytes)
-{
-    const QString text = command.value(proto::str(SP_KEY_DATA)).toString();
-    const QByteArray data = QByteArray::fromHex(text.toLatin1());
-    const QJsonValue start = command.value(posKey);
-    if (data.isEmpty() || data.size() % unit != 0 || data.size() > maxBytes
-        || data.size() * 2 != text.size() || !start.isDouble())
-        return {};
-    QJsonObject empty = command;
-    // Every piece names the whole range (firmware 36)
-    empty.insert(proto::str(SP_KEY_END), start.toInt() + int(data.size()) / unit - 1);
-    empty.insert(proto::str(SP_KEY_DATA), QString());
-    const qsizetype room = maxLine - lineSize(empty) - 8; // longer position number
-    const int units = int(qMin<qsizetype>(room / (2 * unit), MfcMaxBlocks));
-    if (units < 1)
-        return {};
-    QList<QJsonObject> pieces;
-    for (int pos = 0; pos < data.size(); pos += units * unit) {
-        QJsonObject piece = empty;
-        piece.insert(posKey, start.toInt() + pos / unit);
-        piece.insert(proto::str(SP_KEY_DATA), hex(data.mid(pos, units * unit)));
-        pieces.append(piece);
-    }
-    return pieces;
 }
 
 QJsonObject errorReply(const char *code, const QString &message)
@@ -83,6 +39,7 @@ QJsonObject errorReply(const char *code, const QString &message)
 
 ReaderConnection::ReaderConnection(QObject *parent)
     : QObject(parent)
+    , m_splitter(corebridge::hmacSha256)
 {
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, &ReaderConnection::onTimeout);
@@ -138,23 +95,7 @@ QString ReaderConnection::errorCode(const QJsonObject &message)
 
 QString ReaderConnection::errorText(const QJsonObject &message)
 {
-    const QString code = errorCode(message);
-    if (code == proto::str(SP_ERR_NO_TAG))
-        return tr("No tag on the reader.");
-    if (code == proto::str(SP_ERR_TAG_LOST))
-        return tr("The tag was lost during the command.");
-    if (code == proto::str(SP_ERR_AUTH_FAILED))
-        return tr("Authentication failed.");
-    if (code == proto::str(SP_ERR_READ_FAILED))
-        return tr("Reading failed.");
-    if (code == proto::str(SP_ERR_WRITE_FAILED))
-        return tr("Writing failed.");
-    if (code == proto::str(SP_ERR_VERIFY_FAILED))
-        return tr("Reading back after writing failed.");
-    if (code == proto::str(SP_ERR_TAG_MISMATCH))
-        return tr("Another tag is on the reader.");
-    const QString text = message.value(proto::str(SP_KEY_ERROR)).toString();
-    return text.isEmpty() ? code : text;
+    return corebridge::orNull(osc::errorText(corebridge::toJsonObject(message)));
 }
 
 QString ReaderConnection::notIdentifiedMessage()
@@ -271,31 +212,31 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
         emit logMessage(notReadyMessage());
         return false;
     }
-    Split split;
-    QString error;
-    if (planSplit(command, &split, &error)) {
+    if (cmdOf(command) == proto::CmdBambuKeys) { // computed here, answered later
         beginAction(actionId, description, quietErrors);
-        split.timeoutMs = timeoutMs;
-        m_split = split;
-        if (m_split.kind == Split::None) { // computed here, answered later
-            const QJsonObject reply = localKdf(command);
-            QTimer::singleShot(0, this, [this, reply, actionId] {
-                if (m_actionId == actionId)
-                    finishSplit(reply);
-            });
-            return true;
-        }
-        if (m_split.findMs > 0) {
-            m_split.pending.clear();
-            m_split.findTime.start();
-            m_split.pending.append(findRequest(proto::str(SP_CMD_SELECT)));
-        }
-        sendRequest(m_split.pending.takeFirst(), timeoutMs);
+        QJsonObject reply = localKdf(command);
+        reply.insert(proto::str(SP_KEY_CMD), proto::CmdBambuKeys);
+        QTimer::singleShot(0, this, [this, reply, actionId] {
+            if (m_actionId == actionId)
+                finishSplit(reply);
+        });
         return true;
     }
-    if (!error.isEmpty()) {
-        emit logMessage(error);
+    osc::Splitter splitter = m_splitter;
+    osc::Text error;
+    switch (splitter.plan(corebridge::toJsonObject(command), m_info.core(), m_tagWaitMs, &error)) {
+    case osc::Splitter::Plan::Refused:
+        emit logMessage(corebridge::toQString(error));
         return false;
+    case osc::Splitter::Plan::Split:
+        beginAction(actionId, description, quietErrors);
+        m_splitter = splitter;
+        m_splitTimeoutMs = timeoutMs;
+        m_splitClock.start();
+        proceedSplit(m_splitter.first(m_splitClock.elapsed()), {});
+        return true;
+    case osc::Splitter::Plan::Whole:
+        break;
     }
     QJsonObject request = command;
     request.insert(proto::str(SP_KEY_ID), m_nextRequestId);
@@ -334,78 +275,6 @@ bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
     writeLine(QJsonDocument(request).toJson(QJsonDocument::Compact));
     m_timer.start(timeoutMs > 0 ? timeoutMs : m_timeoutMs);
     return true;
-}
-
-// true: split (or local Bambu keys); error: impossible
-bool ReaderConnection::planSplit(const QJsonObject &command, Split *split, QString *error) const
-{
-    const QString cmd = cmdOf(command);
-    const int maxLine = m_info.maxLine();
-    split->cmd = cmd;
-    split->command = command;
-    if (cmd == proto::CmdBambuKeys)
-        return true; // Kind None: answered locally
-    if ((cmd == proto::CmdBambuRead || cmd == proto::str(SP_CMD_SELECT))
-        && m_info.supports(proto::str(SP_CMD_I15_INV)) && m_info.hasRf(proto::str(SP_RF_15693))) {
-        split->findMs = command.value(proto::str(SP_KEY_TIMEOUT))
-                            .toInt(m_tagWaitMs > 0 ? m_tagWaitMs : TagWaitMs);
-    }
-    if (cmd == proto::str(SP_CMD_SELECT) && split->findMs > 0) {
-        split->kind = Split::Find;
-        return true;
-    }
-    if (cmd == proto::CmdBambuRead) {
-        split->kind = Split::BambuRead;
-        QJsonObject select{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-        if (command.contains(proto::str(SP_KEY_TIMEOUT)))
-            select.insert(proto::str(SP_KEY_TIMEOUT), command.value(proto::str(SP_KEY_TIMEOUT)));
-        split->pending = {select};
-        split->total = 17; // select, 16 sectors
-        return true;
-    }
-    if (cmd == proto::str(SP_CMD_NTAG_READ) && !command.contains(proto::str(SP_KEY_PAGE))) {
-        QJsonObject first = command;
-        first.insert(proto::str(SP_KEY_PAGE), 4);
-        first.insert(proto::str(SP_KEY_COUNT), qMin(NtagSmallestUserPages, qMax(1, m_info.maxData() / 4)));
-        split->kind = Split::NtagRead;
-        split->pending = {first};
-        return true;
-    }
-    const int maxBlocks = qMin(MfcMaxBlocks, m_info.maxData() / 16);
-    const QJsonValue count = command.value(proto::str(SP_KEY_COUNT));
-    const QJsonValue block = command.value(proto::str(SP_KEY_BLOCK));
-    if (cmd == proto::str(SP_CMD_MFC_READ) && count.isDouble() && block.isDouble()
-        && count.toInt() > maxBlocks && count.toInt() <= MfcMaxBlocks && maxBlocks > 0) {
-        for (int b = 0; b < count.toInt(); b += maxBlocks) {
-            QJsonObject piece = command;
-            piece.insert(proto::str(SP_KEY_BLOCK), block.toInt() + b);
-            piece.insert(proto::str(SP_KEY_COUNT), qMin(maxBlocks, count.toInt() - b));
-            split->pending.append(piece);
-        }
-        split->kind = Split::MfcRead;
-        split->total = int(split->pending.size());
-        return true;
-    }
-    const bool mfcWrite = cmd == proto::str(SP_CMD_MFC_WRITE);
-    if ((mfcWrite || cmd == proto::str(SP_CMD_NTAG_WRITE)) && lineSize(command) > maxLine) {
-        split->pending = mfcWrite ? splitWrite(command, maxLine, 16, proto::str(SP_KEY_BLOCK),
-                                               MfcMaxBlocks * 16)
-                                  : splitWrite(command, maxLine, 4, proto::str(SP_KEY_PAGE),
-                                               NtagMaxBytes);
-        // Last page first: older firmware refuses before writing
-        if (!mfcWrite && split->pending.size() > 1)
-            split->pending.prepend(split->pending.takeLast());
-        if (split->pending.isEmpty()) {
-            *error = tr("The command is too long for this reader (%1 of %2 characters).")
-                         .arg(lineSize(command))
-                         .arg(maxLine);
-            return false;
-        }
-        split->kind = Split::Write;
-        split->total = int(split->pending.size());
-        return true;
-    }
-    return false;
 }
 
 bool ReaderConnection::sendRaw(const QByteArray &line)
@@ -474,7 +343,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_EVENT)) {
         // During a split the progress comes from the split
-        if (m_split.kind == Split::None)
+        if (!m_splitter.isActive())
             emit readerEvent(message);
         return;
     }
@@ -491,14 +360,18 @@ void ReaderConnection::processLine(const QByteArray &line)
         message = otherTag(message);
         status = proto::str(SP_ST_ERROR);
     }
-    const bool split = reply && m_split.kind != Split::None;
+    const bool split = reply && m_splitter.isActive();
     if (status == proto::str(SP_ST_ERROR) && !split
         && !(reply && m_actionQuietErrors.contains(errorCode(message))))
         emit logMessage(tr("Reader error: %1")
                             .arg(message.value(proto::str(SP_KEY_ERROR)).toString()));
+    const int finished = m_finished;
     emit messageReceived(message);
     if (split) {
-        onSplitReply(message);
+        if (finished == m_finished) // not closed meanwhile
+            proceedSplit(m_splitter.reply(corebridge::toReply(message), corebridge::toStd(m_expectedUid),
+                                          m_splitClock.elapsed()),
+                         message);
     } else if (reply) {
         const QString id = m_actionId;
         finishAction();
@@ -520,6 +393,7 @@ void ReaderConnection::processLine(const QByteArray &line)
 void ReaderConnection::onReaderIdentified(const QJsonObject &message)
 {
     m_info = ReaderInfo::fromMessage(message);
+    m_splitter.setMaxData(m_info.maxData());
     // A reset ends subscriptions, so subscribe again
     m_subscribePending = m_info.isSupported() && m_info.supports(proto::str(SP_CMD_SUBSCRIBE))
                          && m_info.hasEvent(proto::str(SP_EV_PROGRESS));
@@ -568,14 +442,9 @@ bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
 
 QJsonObject ReaderConnection::otherTag(const QJsonObject &found) const
 {
-    const QString uid = found.value(proto::str(SP_KEY_UID)).toString();
-    //: %1 = UID on the reader, %2 = expected UID
-    QJsonObject other = errorReply(SP_ERR_TAG_MISMATCH,
-                                   tr("Tag %1 is on the reader instead of tag %2.")
-                                       .arg(uid, m_expectedUid));
-    for (const char *key : {SP_KEY_CMD, SP_KEY_ID, SP_KEY_UID, SP_KEY_TYPE})
-        other.insert(proto::str(key), found.value(proto::str(key)));
-    return other;
+    return splitAnswer(osc::Splitter::otherTag(corebridge::toJsonObject(found),
+                                               corebridge::toStd(m_expectedUid)),
+                       found);
 }
 
 // Later selects are checked by the flows
@@ -597,187 +466,50 @@ bool ReaderConnection::isResponse(const QJsonObject &message)
     return status == proto::str(SP_ST_OK) || status == proto::str(SP_ST_ERROR);
 }
 
-QJsonObject ReaderConnection::findRequest(QLatin1StringView cmd) const
+void ReaderConnection::proceedSplit(const osc::Splitter::Next &next, const QJsonObject &message)
 {
-    const int left = int(m_split.findMs - m_split.findTime.elapsed());
-    const int turn = cmd == proto::str(SP_CMD_SELECT) ? SelectTurnMs : InventoryTurnMs;
-    return {{proto::str(SP_KEY_CMD), cmd},
-            {proto::str(SP_KEY_TIMEOUT), qBound(MinTagWaitMs, left, turn)}};
-}
-
-bool ReaderConnection::findTag(QJsonObject *message)
-{
-    Split &s = m_split;
-    const bool ok = message->value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK);
-    const QString code = errorCode(*message);
-    const bool none = !ok && code == proto::str(SP_ERR_NO_TAG);
-    if (m_sentCommand == proto::str(SP_CMD_SELECT)) {
-        if (!none)
-            return true;
-        sendRequest(findRequest(proto::str(SP_CMD_I15_INV)), s.timeoutMs);
-        return false;
-    }
-    if (m_sentCommand == proto::str(SP_CMD_I15_INV)) {
-        const QJsonArray tags = message->value(proto::str(SP_KEY_TAGS)).toArray();
-        if ((none || (ok && tags.isEmpty())) && s.findTime.elapsed() < s.findMs) {
-            sendRequest(findRequest(proto::str(SP_CMD_SELECT)), s.timeoutMs);
-            return false;
-        }
-        if (!ok)
-            return true;
-        if (tags.isEmpty()) {
-            *message = errorReply(SP_ERR_NO_TAG, tr("No tag on the reader."));
-            return true;
-        }
-        QJsonObject tag = tags.first().toObject();
-        for (const QJsonValue &v : tags) {
-            if (!v[proto::str(SP_KEY_UID)].toString().compare(m_expectedUid, Qt::CaseInsensitive))
-                tag = v.toObject();
-        }
-        const QString uid = tag.value(proto::str(SP_KEY_UID)).toString();
-        if (!m_expectedUid.isEmpty() && uid.compare(m_expectedUid, Qt::CaseInsensitive)) {
-            *message = otherTag(tag);
-            return true;
-        }
+    const int finished = m_finished;
+    if (next.uidFound)
         m_expectedUid.clear();
-        if (tags.size() > 1)
-            //: %1 = number of tags, %2 = UID
-            emit logMessage(tr("%1 NFC-V tags are on the reader; using %2.").arg(tags.size()).arg(uid));
-        s.nfcV = {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_OK)},
-                  {proto::str(SP_KEY_UID), uid},
-                  {proto::str(SP_KEY_TYPE), proto::TypeIso15693},
-                  {proto::str(SP_KEY_DSFID), tag.value(proto::str(SP_KEY_DSFID))}};
-        sendRequest(type5::request(uid, QByteArray(1, char(type5::SystemInformation))), s.timeoutMs);
-        return false;
-    }
-    // Optional command: a refusal is an answer
-    if (!ok && code != proto::str(SP_ERR_TAG_ERROR) && code != proto::str(SP_ERR_READ_FAILED))
-        return true;
-    if (ok)
-        s.nfcV.insert(proto::KeySystemInfo, message->value(proto::str(SP_KEY_DATA)));
-    *message = s.nfcV;
-    return true;
-}
-
-void ReaderConnection::onSplitReply(QJsonObject message)
-{
-    Split &s = m_split;
-    if (s.findMs > 0 && s.done == 0) {
-        if (!findTag(&message))
-            return;
-        if (s.kind == Split::Find)
-            return finishSplit(message);
-    }
-    const bool ok = message.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_ERROR);
-    if (!ok && s.kind == Split::BambuRead && s.done > 0) {
-        // Names the sector and the likely reason
-        const int b = message.value(proto::str(SP_KEY_BLOCK)).toInt(-1);
-        if (errorCode(message) == proto::str(SP_ERR_AUTH_FAILED))
-            return finishSplit(errorReply(b == 0 ? "no_data" : SP_ERR_READ_FAILED,
-                                          u"Bambu key not accepted at sector %1 (not an original "
-                                          "Bambu tag?)"_s.arg(b / 4)));
-        if (errorCode(message) == proto::str(SP_ERR_READ_FAILED) && b >= 0)
-            return finishSplit(errorReply(SP_ERR_READ_FAILED,
-                                          u"Read error at block %1 (sector %2)"_s.arg(b).arg(b / 4)));
-    }
-    // MIFARE Classic goes on with another key
-    const bool nextKey = cmdOf(s.command) == proto::str(SP_CMD_MFC_WRITE)
-                         && errorCode(message) == proto::str(SP_ERR_AUTH_FAILED);
-    if (!ok && s.kind == Split::Write && s.done > 0 && !nextKey
-        && errorCode(message) != proto::str(SP_ERR_VERIFY_FAILED)) {
-        // "no_tag" would mean nothing was written
-        QJsonObject partly = message;
-        partly.insert(proto::str(SP_KEY_CODE), proto::str(SP_ERR_WRITE_FAILED));
-        return finishSplit(partly);
-    }
-    if (!ok)
-        return finishSplit(message);
-    switch (s.kind) {
-    case Split::Write:
-        s.bytes += message.value(proto::str(SP_KEY_BYTES)).toInt();
-        s.base = message;
-        s.base.insert(proto::str(SP_KEY_BYTES), s.bytes);
-        break;
-    case Split::MfcRead:
-    case Split::NtagRead:
-        if (s.base.isEmpty())
-            s.base = message;
-        s.data += QByteArray::fromHex(message.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
-        break;
-    case Split::BambuRead:
-        if (s.done == 0) {
-            // UID, then 16 sectors with keys from the UID
-            s.base = message;
-            s.uid = message.value(proto::str(SP_KEY_UID)).toString();
-            const QString type = message.value(proto::str(SP_KEY_TYPE)).toString();
-            if (type != u"MIFARE_1K"_s && type != u"MIFARE_4K"_s) {
-                QJsonObject e = errorReply(SP_ERR_WRONG_TAG, u"Not a MIFARE Classic tag"_s);
-                e.insert(proto::str(SP_KEY_UID), s.uid);
-                e.insert(proto::str(SP_KEY_TYPE), type);
-                return finishSplit(e);
-            }
-            const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex(s.uid.toLatin1()));
-            if (keys.size() != 16)
-                return finishSplit(errorReply(SP_ERR_INTERNAL, u"No UID for the Bambu keys"_s));
-            for (int sector = 0; sector < 16; ++sector) {
-                s.pending.append({{proto::str(SP_KEY_CMD), proto::str(SP_CMD_MFC_READ)},
-                                  {proto::str(SP_KEY_BLOCK), sector * 4},
-                                  {proto::str(SP_KEY_COUNT), 4},
-                                  {proto::str(SP_KEY_KEY), hex(keys.at(sector))},
-                                  {proto::str(SP_KEY_UID), s.uid}});
-            }
-        } else {
-            const QByteArray data = QByteArray::fromHex(
-                message.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
-            for (int i = 0; i + 16 <= data.size(); i += 16)
-                s.blocks.append(hex(data.mid(i, 16)));
-        }
-        break;
-    case Split::None:
-    case Split::Find:
-        break;
-    }
-    ++s.done;
-    if (s.kind == Split::NtagRead && s.done == 1) {
-        // Remaining user memory from the page count
-        const int userPages = s.base.value(proto::str(SP_KEY_PAGES)).toInt() - 9;
-        const int maxPages = qMax(1, m_info.maxData() / 4);
-        for (int page = 4 + int(s.data.size() / 4); page < 4 + userPages; page += maxPages) {
-            QJsonObject piece = s.command;
-            piece.insert(proto::str(SP_KEY_PAGE), page);
-            piece.insert(proto::str(SP_KEY_COUNT), qMin(maxPages, 4 + userPages - page));
-            s.pending.append(piece);
-        }
-        s.total = 1 + int(s.pending.size());
-    }
-    if (s.total > 1) {
+    if (next.keep)
+        m_splitBase = message;
+    if (!next.log.isEmpty())
+        emit logMessage(corebridge::toQString(next.log));
+    if (next.total > 0) {
         emit readerEvent({{proto::str(SP_KEY_STATUS), proto::str(SP_ST_EVENT)},
                           {proto::str(SP_KEY_EVENT), proto::str(SP_EV_PROGRESS)},
-                          {proto::str(SP_KEY_DONE), s.done},
-                          {proto::str(SP_KEY_TOTAL), s.total}});
+                          {proto::str(SP_KEY_DONE), next.done},
+                          {proto::str(SP_KEY_TOTAL), next.total}});
     }
-    if (!s.pending.isEmpty()) {
-        sendRequest(s.pending.takeFirst(), s.timeoutMs);
+    if (finished != m_finished) // closed meanwhile
         return;
-    }
-    QJsonObject result = s.base;
-    if (s.kind == Split::MfcRead || s.kind == Split::NtagRead) {
-        result.insert(proto::str(SP_KEY_DATA), hex(s.data));
-        if (s.kind == Split::MfcRead)
-            result.insert(proto::str(SP_KEY_BLOCK), s.command.value(proto::str(SP_KEY_BLOCK)));
-        else
-            result.remove(proto::str(SP_KEY_PAGE));
-    } else if (s.kind == Split::BambuRead) {
-        result.insert(proto::KeyBlocks, s.blocks); // select reply and blocks
-    }
-    finishSplit(result);
+    if (next.send)
+        sendRequest(corebridge::toQJsonObject(next.command), m_splitTimeoutMs);
+    else
+        finishSplit(splitAnswer(next.answer, message));
 }
 
-void ReaderConnection::finishSplit(QJsonObject response)
+QJsonObject ReaderConnection::splitAnswer(const osc::Splitter::Answer &answer, const QJsonObject &message) const
+{
+    using From = osc::Splitter::Answer::From;
+    QJsonObject response = answer.from == From::Kept      ? m_splitBase
+                           : answer.from == From::Current ? message
+                                                          : QJsonObject();
+    const QJsonObject set = corebridge::toQJsonObject(answer.set);
+    for (auto it = set.begin(); it != set.end(); ++it)
+        response.insert(it.key(), it.value());
+    if (!answer.error.isEmpty())
+        response.insert(proto::str(SP_KEY_ERROR), corebridge::toQString(answer.error));
+    if (answer.blocks)
+        response.insert(proto::KeyBlocks, QJsonArray::fromStringList(corebridge::toQStringList(*answer.blocks)));
+    for (const std::string &key : answer.removed)
+        response.remove(corebridge::fromStd(key));
+    return response;
+}
+
+void ReaderConnection::finishSplit(const QJsonObject &response)
 {
     const QString id = m_actionId;
-    response.insert(proto::str(SP_KEY_CMD), m_split.cmd);
-    response.remove(proto::str(SP_KEY_ID));
     if (response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_ERROR)
         && !m_actionQuietErrors.contains(errorCode(response)))
         emit logMessage(tr("Reader error: %1")
@@ -805,7 +537,9 @@ QJsonObject ReaderConnection::localKdf(const QJsonObject &command) const
 
 void ReaderConnection::finishAction()
 {
-    m_split = Split();
+    ++m_finished;
+    m_splitter.reset();
+    m_splitBase = {};
     m_timer.stop();
     m_actionId.clear();
     m_actionDescription.clear();

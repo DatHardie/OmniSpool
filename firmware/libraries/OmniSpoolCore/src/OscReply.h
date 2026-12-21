@@ -1,0 +1,28 @@
+#ifndef OSC_REPLY_H
+#define OSC_REPLY_H
+
+#include "OscJson.h"
+#include "OscText.h"
+
+#include <string>
+#include <vector>
+
+namespace osc {
+
+// Reader reply: flat members, lists beside them
+struct Reply
+{
+    JsonObject message;
+    std::vector<JsonObject> tags; // objects in "tags" (i15inv)
+
+    bool isOk() const;    // status "ok"
+    bool isError() const; // status "error"
+    std::string code() const;
+};
+
+// Common codes translated, else the reader's text
+Text errorText(const JsonObject &message);
+
+} // namespace osc
+
+#endif // OSC_REPLY_H

@@ -4,10 +4,10 @@
 #include "processtracker.h"
 #include "readerinfo.h"
 
+#include <OscSplitter.h>
+
 #include <QElapsedTimer>
-#include <QJsonArray>
 #include <QJsonObject>
-#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QSerialPort>
@@ -85,38 +85,14 @@ signals:
     void readerEvent(const QJsonObject &event);
 
 private:
-    // One caller action as several reader commands
-    struct Split
-    {
-        enum Kind { None, Write, MfcRead, NtagRead, BambuRead, Find };
-        Kind kind = None;
-        QString cmd;                // name the caller sent
-        QJsonObject command;        // caller's command
-        QList<QJsonObject> pending; // next commands
-        QJsonObject base;           // first reply
-        QByteArray data;            // collected bytes
-        QJsonArray blocks;          // bamburead blocks
-        QString uid;
-        int done = 0;
-        int total = 0;
-        int bytes = 0;
-        int timeoutMs = 0;
-        // Tag search with both air interfaces
-        int findMs = 0; // 0: ISO 14443-A only
-        QElapsedTimer findTime;
-        QJsonObject nfcV; // reply for the tag found
-    };
-
     ProcessTracker m_processes;
-    bool planSplit(const QJsonObject &command, Split *split, QString *error) const;
     bool sendRequest(const QJsonObject &command, int timeoutMs);
     void beginAction(const QString &actionId, const QString &description,
                      const QStringList &quietErrors);
-    void onSplitReply(QJsonObject message);
-    // true: "select" answered, false: next request sent
-    bool findTag(QJsonObject *message);
-    QJsonObject findRequest(QLatin1StringView cmd) const;
-    void finishSplit(QJsonObject response);
+    // Sends the next command or answers the caller
+    void proceedSplit(const osc::Splitter::Next &next, const QJsonObject &message);
+    QJsonObject splitAnswer(const osc::Splitter::Answer &answer, const QJsonObject &message) const;
+    void finishSplit(const QJsonObject &response);
     QJsonObject localKdf(const QJsonObject &command) const;
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
@@ -154,7 +130,11 @@ private:
     ReaderInfo m_info;
     bool m_subscribePending = false;
     bool m_identifyPending = false;
-    Split m_split;
+    osc::Splitter m_splitter; // one caller action as several commands
+    QJsonObject m_splitBase;  // reply the answer builds on
+    QElapsedTimer m_splitClock;
+    int m_splitTimeoutMs = 0;
+    int m_finished = 0; // actions so far, tells old from new
 };
 
 #endif // READERCONNECTION_H

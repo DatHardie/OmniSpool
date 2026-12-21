@@ -13,6 +13,8 @@ using Bytes = std::string;
 std::string toHex(std::string_view bytes);
 // Strict hex; on false *out is unchanged
 bool fromHex(std::string_view hex, Bytes *out);
+// As QByteArray::fromHex: skips other characters
+Bytes looseHex(std::string_view hex);
 
 } // namespace osc
 

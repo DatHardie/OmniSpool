@@ -32,6 +32,7 @@ public:
     ReaderInfo() = default;
     static ReaderInfo fromMessage(const QJsonObject &message);
 
+    const osc::ReaderInfo &core() const { return m_core; }
     bool isValid() const { return m_core.valid; }
     bool isSupported() const { return m_core.isSupported(); }
     int protocol() const { return m_core.protocol; }

@@ -75,6 +75,9 @@ private slots:
     void splitWriteStopsHalfWay();
     void splitsLargeMfcRead_data();
     void splitsLargeMfcRead();
+    void splitEndsWithItsAction_data();
+    void splitEndsWithItsAction();
+    void splitUsesNewLimit();
     void readsNtagInRanges_data();
     void readsNtagInRanges();
     void bambuReadSectorBySector();
@@ -1125,6 +1128,66 @@ void TestReaderConnection::splitsLargeMfcRead()
     QCOMPARE(data.size(), 64 * 16);
     for (int i = 0; i < 64; ++i)
         QVERIFY2(data.mid(i * 16, 16) == QByteArray(16, char(i)), qPrintable(QString::number(i)));
+}
+
+void TestReaderConnection::splitEndsWithItsAction_data()
+{
+    QTest::addColumn<bool>("early");   // slot of messageReceived, else of readerEvent
+    QTest::addColumn<bool>("restart"); // and starts another action
+    QTest::newRow("reply, close") << true << false;
+    QTest::newRow("reply, restart") << true << true;
+    QTest::newRow("progress, close") << false << false;
+    QTest::newRow("progress, restart") << false << true;
+}
+
+// A slot ends the action between two pieces
+void TestReaderConnection::splitEndsWithItsAction()
+{
+    QFETCH(bool, early);
+    QFETCH(bool, restart);
+    m_conn->attachDevice(m_device);
+    feedReader(300);
+    LoopbackDevice next;
+    const QByteArray command = R"({"cmd":"mfcwrite","block":4,"key":"FFFFFFFFFFFF","data":")" + QByteArray(480, '0')
+                               + R"("})";
+    bool done = false;
+    const auto slot = [&] {
+        if (std::exchange(done, true))
+            return;
+        m_conn->close();
+        if (restart) {
+            m_conn->attachDevice(&next);
+            QVERIFY(m_conn->startAction(u"r"_s, u"Read"_s, json(R"({"cmd":"ntagread"})")));
+        }
+    };
+    if (early)
+        connect(m_conn, &ReaderConnection::messageReceived, m_conn, slot);
+    else
+        connect(m_conn, &ReaderConnection::readerEvent, m_conn, slot);
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"w"_s, u"Write"_s, json(command)));
+    QVERIFY(m_device->takeWritten().contains("mfcwrite"));
+    m_device->feedReply(R"({"status":"ok","bytes":48})");
+    QVERIFY(done);
+    // Nothing more of the old action
+    QVERIFY(!m_device->takeWritten().contains("mfcwrite"));
+    const QByteArray lines = next.takeWritten();
+    QVERIFY(!lines.contains("mfcwrite"));
+    QCOMPARE(lines.contains("ntagread"), restart);
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(m_conn->isBusy(), restart);
+    m_conn->close();
+}
+
+// Started before the reader told its limits
+void TestReaderConnection::splitUsesNewLimit()
+{
+    m_conn->attachDevice(m_device);
+    QVERIFY(m_conn->startAction(u"n"_s, u"NTAG"_s, json(R"({"cmd":"ntagread"})")));
+    QVERIFY(m_device->takeWritten().contains(R"("count":36)"));
+    feedReader(64);
+    m_device->feedReply(R"({"status":"ok","pages":231,"data":")" + QByteArray(288, '0') + R"("})");
+    QVERIFY(m_device->takeWritten().contains(R"("count":16)"));
 }
 
 void TestReaderConnection::readsNtagInRanges_data()

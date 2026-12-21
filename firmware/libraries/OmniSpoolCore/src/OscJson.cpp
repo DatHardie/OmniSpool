@@ -1,5 +1,7 @@
 #include "OscJson.h"
 
+#include "OscStrings.h"
+
 #include <algorithm>
 
 namespace osc {
@@ -57,6 +59,20 @@ JsonValue jsonValue(const JsonObject &object, const std::string &key)
             return it->second;
     }
     return {};
+}
+
+std::string stringAt(const JsonObject &object, const std::string &key)
+{
+    const JsonValue v = jsonValue(object, key);
+    return v.kind == JsonValue::Kind::String ? v.text : std::string();
+}
+
+int intAt(const JsonObject &object, const std::string &key, int fallback)
+{
+    const JsonValue v = jsonValue(object, key);
+    bool ok = false;
+    const int n = v.kind == JsonValue::Kind::Number ? toInt(v.text, &ok) : 0;
+    return ok ? n : fallback;
 }
 
 void jsonInsert(JsonObject *object, const std::string &key, JsonValue value)

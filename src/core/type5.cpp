@@ -1,7 +1,6 @@
 #include "type5.h"
 
 #include "corebridge.h"
-#include "protocol.h"
 
 // Qt types and JSON around osc::type5
 namespace type5 {
@@ -63,12 +62,7 @@ QByteArray Memory::data(const QString &uid) const
 
 QJsonObject request(const QString &uid, const QByteArray &data, bool option)
 {
-    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_I15_XFER)},
-                    {proto::str(SP_KEY_UID), uid},
-                    {proto::str(SP_KEY_DATA), QString::fromLatin1(data.toHex().toUpper())}};
-    if (option)
-        cmd.insert(proto::str(SP_KEY_FLAGS), 0x40);
-    return cmd;
+    return corebridge::toQJsonObject(osc::type5::request(corebridge::toStd(uid), toBytes(data), option));
 }
 
 QByteArray readRequest(int first, int count, bool multiple, bool extended)

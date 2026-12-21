@@ -44,4 +44,19 @@ bool fromHex(std::string_view hex, Bytes *out)
     return true;
 }
 
+Bytes looseHex(std::string_view hex)
+{
+    std::string digits;
+    for (const char c : hex) {
+        if (nibble(c) >= 0)
+            digits += c;
+    }
+    // Odd count: the first digit is a byte
+    if (digits.size() % 2 != 0)
+        digits.insert(digits.begin(), '0');
+    Bytes bytes;
+    fromHex(digits, &bytes);
+    return bytes;
+}
+
 } // namespace osc
