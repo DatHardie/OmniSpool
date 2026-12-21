@@ -48,6 +48,8 @@ enum PasswordId : std::uint8_t { ReadPassword = 0x01, WritePasswordId = 0x02, Pr
 
 // "select" type of NFC-V tags (app)
 inline constexpr char SelectType[] = "ISO15693";
+// and their system information as hex
+inline constexpr char KeySystemInfo[] = "sysinfo";
 
 // Answer to GET SYSTEM INFORMATION
 struct SystemInfo

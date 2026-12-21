@@ -8,47 +8,27 @@ namespace tagkeys {
 
 namespace {
 
-std::vector<std::vector<osc::tagkeys::Key>> toCore(const QList<QList<Key>> &sectors)
+std::vector<std::vector<osc::tagkeys::Key>> sectorsToCore(const QList<QList<Key>> &sectors)
 {
     std::vector<std::vector<osc::tagkeys::Key>> out;
     for (const QList<Key> &list : sectors) {
         std::vector<osc::tagkeys::Key> keys;
         for (const Key &k : list)
-            keys.push_back({corebridge::toBytes(k.key), k.source});
+            keys.push_back(toCore(k));
         out.push_back(std::move(keys));
     }
     return out;
 }
 
-QList<QList<Key>> fromCore(const std::vector<std::vector<osc::tagkeys::Key>> &sectors)
+QList<QList<Key>> sectorsFromCore(const std::vector<std::vector<osc::tagkeys::Key>> &sectors)
 {
     QList<QList<Key>> out;
     for (const auto &list : sectors) {
         QList<Key> keys;
         for (const osc::tagkeys::Key &k : list)
-            keys.append({corebridge::orNullBytes(k.key), k.source});
+            keys.append(fromCore(k));
         out.append(keys);
     }
-    return out;
-}
-
-osc::tagkeys::Keys toCore(const Keys &keys)
-{
-    osc::tagkeys::Keys out;
-    out.classicA = toCore(keys.classicA);
-    out.classicB = toCore(keys.classicB);
-    for (const QByteArray &p : keys.ntagPasswords)
-        out.ntagPasswords.push_back(corebridge::toBytes(p));
-    return out;
-}
-
-Keys fromCore(const osc::tagkeys::Keys &keys)
-{
-    Keys out;
-    out.classicA = fromCore(keys.classicA);
-    out.classicB = fromCore(keys.classicB);
-    for (const osc::Bytes &p : keys.ntagPasswords)
-        out.ntagPasswords.append(corebridge::orNullBytes(p));
     return out;
 }
 
@@ -57,6 +37,31 @@ Keys fromCore(const osc::tagkeys::Keys &keys)
 osc::tagkeys::Key toCore(const Key &key)
 {
     return {corebridge::toBytes(key.key), key.source};
+}
+
+Key fromCore(const osc::tagkeys::Key &key)
+{
+    return {corebridge::orNullBytes(key.key), key.source};
+}
+
+osc::tagkeys::Keys toCore(const Keys &keys)
+{
+    osc::tagkeys::Keys out;
+    out.classicA = sectorsToCore(keys.classicA);
+    out.classicB = sectorsToCore(keys.classicB);
+    for (const QByteArray &p : keys.ntagPasswords)
+        out.ntagPasswords.push_back(corebridge::toBytes(p));
+    return out;
+}
+
+Keys fromCore(const osc::tagkeys::Keys &keys)
+{
+    Keys out;
+    out.classicA = sectorsFromCore(keys.classicA);
+    out.classicB = sectorsFromCore(keys.classicB);
+    for (const osc::Bytes &p : keys.ntagPasswords)
+        out.ntagPasswords.append(corebridge::orNullBytes(p));
+    return out;
 }
 
 Keys forUid(const QString &uid, int sectors, const BambuDump &dump)

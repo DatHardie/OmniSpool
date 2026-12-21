@@ -16,8 +16,6 @@ namespace osc {
 // Bambu Lab read; never sent to a reader
 inline constexpr char CmdBambuRead[] = "bamburead";
 inline constexpr char KeyBlocks[] = "blocks"; // its reply: 64 hex blocks
-// "select" reply for NFC-V: system information as hex
-inline constexpr char KeySystemInfo[] = "sysinfo";
 
 // One caller command as several reader commands
 class Splitter

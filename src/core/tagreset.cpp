@@ -20,7 +20,11 @@ QString tr(const char *text)
 
 Plan plan(const Report &report)
 {
-    const osc::tagreset::Plan c = osc::tagreset::plan(taganalysis::toCore(report));
+    return fromCore(osc::tagreset::plan(taganalysis::toCore(report)));
+}
+
+Plan fromCore(const osc::tagreset::Plan &c)
+{
     Plan p;
     p.strategy = c.strategy;
     p.steps = corebridge::toQStringList(c.steps);
@@ -43,7 +47,7 @@ Plan plan(const Report &report)
         r.keysB.append(list);
     }
     r.trailers = QList<MfcResetJob::TrailerWrite>(c.classic.trailers.begin(), c.classic.trailers.end());
-    p.sequence = fromCore(c.sequence);
+    p.sequence = ::fromCore(c.sequence);
     return p;
 }
 

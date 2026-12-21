@@ -29,6 +29,7 @@ struct Plan
 };
 
 Plan plan(const taganalysis::Report &report);
+Plan fromCore(const osc::tagreset::Plan &plan);
 // "Reset:" entry for taganalysis::describe
 taganalysis::Field summary(const Plan &plan);
 // One log line: tag, content, reset verdict

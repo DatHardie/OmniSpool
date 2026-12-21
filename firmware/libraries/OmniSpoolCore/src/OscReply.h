@@ -14,6 +14,8 @@ struct Reply
 {
     JsonObject message;
     std::vector<JsonObject> tags; // objects in "tags" (i15inv)
+    bool hasMagic = false;
+    std::vector<std::string> magic; // strings in "magic" (select)
 
     bool isOk() const;    // status "ok"
     bool isError() const; // status "error"

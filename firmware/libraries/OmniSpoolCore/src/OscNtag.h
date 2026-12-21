@@ -2,6 +2,7 @@
 #define OSC_NTAG_H
 
 #include "OscBytes.h"
+#include "OscReply.h"
 #include "OscText.h"
 
 #include <string>
@@ -37,6 +38,8 @@ struct WritePlan
     Text error;
 };
 
+// "ntagread" answer; invalid unless status is ok
+TagInfo fromReply(const Reply &reply);
 Bytes defaultCc(const std::string &type);
 WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage);
 Text describe(const TagInfo &tag);

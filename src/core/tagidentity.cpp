@@ -3,8 +3,6 @@
 #include "corebridge.h"
 #include "protocol.h"
 
-#include <QJsonArray>
-
 // Qt types around osc::tagid
 namespace tagid {
 
@@ -36,12 +34,26 @@ osc::tagid::Identity toCore(const Identity &id)
     return c;
 }
 
-namespace {
-
-std::string text(const QJsonObject &o, const char *key)
+Identity fromCore(const osc::tagid::Identity &c)
 {
-    return toStd(o.value(QLatin1StringView(key)).toString());
+    Identity id;
+    id.uid = corebridge::orNull(c.uid);
+    id.atqa = corebridge::orNull(c.atqa);
+    id.sak = corebridge::orNull(c.sak);
+    id.type = corebridge::orNull(c.type);
+    id.getver = orNullBytes(c.getver);
+    id.sig = orNullBytes(c.sig);
+    id.sigRead = c.sigRead;
+    id.ats = orNullBytes(c.ats);
+    id.magic = corebridge::toQStringList(c.magic);
+    id.magicChecked = c.magicChecked;
+    id.dsfid = orNullBytes(c.dsfid);
+    id.system = {c.system.valid, orNullBytes(c.system.afi), orNullBytes(c.system.icRef), c.system.blocks,
+                 c.system.blockSize};
+    return id;
 }
+
+namespace {
 
 // Non-null when the reply sent a string
 QString sent(const QJsonObject &o, const char *key, const std::string &value)
@@ -83,42 +95,14 @@ QString Identity::chipName() const
 
 Identity fromResponse(const QJsonObject &response)
 {
-    osc::tagid::SelectReply r;
-    r.status = text(response, SP_KEY_STATUS);
-    r.uid = text(response, SP_KEY_UID);
-    r.atqa = text(response, SP_KEY_ATQA);
-    r.sak = text(response, SP_KEY_SAK);
-    r.type = text(response, SP_KEY_TYPE);
-    r.getver = text(response, SP_KEY_GETVER);
-    r.ats = text(response, SP_KEY_ATS);
-    r.dsfid = text(response, SP_KEY_DSFID);
-    r.sysinfo = toStd(response.value(proto::KeySystemInfo).toString());
-    const QJsonValue sig = response.value(proto::str(SP_KEY_SIG));
-    r.hasSig = sig.isString();
-    r.sig = toStd(sig.toString());
-    const QJsonValue magic = response.value(proto::str(SP_KEY_MAGIC));
-    r.hasMagic = magic.isArray();
-    for (const QJsonValue &v : magic.toArray()) {
-        if (v.isString())
-            r.magic.push_back(toStd(v.toString()));
+    using osc::tagid::fromReply;
+    const osc::tagid::Identity c = fromReply(osc::tagid::selectReply(corebridge::toReply(response)));
+    Identity id = fromCore(c);
+    if (c.isValid()) {
+        id.atqa = sent(response, SP_KEY_ATQA, c.atqa);
+        id.sak = sent(response, SP_KEY_SAK, c.sak);
+        id.type = sent(response, SP_KEY_TYPE, c.type);
     }
-    const osc::tagid::Identity c = osc::tagid::fromReply(r);
-    Identity id;
-    if (!c.isValid())
-        return id;
-    id.uid = corebridge::fromStd(c.uid);
-    id.atqa = sent(response, SP_KEY_ATQA, c.atqa);
-    id.sak = sent(response, SP_KEY_SAK, c.sak);
-    id.type = sent(response, SP_KEY_TYPE, c.type);
-    id.getver = orNullBytes(c.getver);
-    id.sig = orNullBytes(c.sig);
-    id.sigRead = c.sigRead;
-    id.ats = orNullBytes(c.ats);
-    id.magic = corebridge::toQStringList(c.magic);
-    id.magicChecked = c.magicChecked;
-    id.dsfid = orNullBytes(c.dsfid);
-    id.system = {c.system.valid, orNullBytes(c.system.afi), orNullBytes(c.system.icRef), c.system.blocks,
-                 c.system.blockSize};
     return id;
 }
 

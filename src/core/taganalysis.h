@@ -61,6 +61,9 @@ struct Report
 
 osc::taganalysis::Sector toCore(const Sector &sector);
 osc::taganalysis::Report toCore(const Report &report);
+Report fromCore(const osc::taganalysis::Report &report);
+// Hook for the library: summary of OpenPrintTag data
+std::string openPrintTagDetail(const osc::Bytes &data);
 SectorKind classify(const Sector &sector);
 // Sets kinds and content from the raw data
 void evaluate(Report *report);

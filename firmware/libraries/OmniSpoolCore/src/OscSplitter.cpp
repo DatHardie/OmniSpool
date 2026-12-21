@@ -266,7 +266,7 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
     if (ok) {
         const JsonValue data = jsonValue(reply.message, SP_KEY_DATA);
         if (data.kind != JsonValue::Kind::Missing)
-            jsonInsert(&m_s.nfcV, KeySystemInfo, data);
+            jsonInsert(&m_s.nfcV, type5::KeySystemInfo, data);
     }
     Answer found;
     found.set = m_s.nfcV;

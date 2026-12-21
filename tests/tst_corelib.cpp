@@ -66,6 +66,21 @@ osc::JsonObject object(const char *json)
     return reply(json).message;
 }
 
+using Kind = osc::Analyzer::Next::Kind;
+
+osc::Analyzer analyzer(std::function<bool()> fullRaw = [] { return true; })
+{
+    return osc::Analyzer({hmac, corebridge::parseJsonObject, nullptr, nullptr, std::move(fullRaw)});
+}
+
+// Good answer with these bytes
+osc::Reply dataReply(const osc::Bytes &bytes)
+{
+    osc::Reply r = reply(R"({"status":"ok"})");
+    osc::jsonInsert(&r.message, "data", osc::jsonString(osc::toHex(bytes)));
+    return r;
+}
+
 osc::ReaderInfo reader(int maxLine = 300, int maxData = 300, bool nfcV = false)
 {
     osc::ReaderInfo info;
@@ -152,6 +167,19 @@ private slots:
     void splitterBambu();
     void splitterFindsNfcV();
     void splitterFindEnds();
+    void replyTagData();
+    void analyzerClassic();
+    void analyzerClassicKeys();
+    void analyzerKeyOrder();
+    void analyzerDump();
+    void analyzerNtag();
+    void analyzerType5();
+    void analyzerType5Limits();
+    void analyzerSlix2();
+    void analyzerOther();
+    void analyzerFails_data();
+    void analyzerFails();
+    void gateDecides();
 };
 
 void TestCoreLib::hexValid()
@@ -1967,6 +1995,635 @@ void TestCoreLib::splitterFindEnds()
     QVERIFY(other.from == From::Nothing);
     QCOMPARE(osc::compactJson(other.set), std::string(R"({"cmd":"select","code":"tag_mismatch","id":7,"status":"error",)"
                                                       R"("type":"MIFARE_1K","uid":"3A1C6DAE"})"));
+}
+
+void TestCoreLib::replyTagData()
+{
+    osc::Reply r = reply(R"({"status":"ok","magic":["gen2",5,"gen4gtu"],"uid":"3a1c6dae","sak":"08","sig":""})");
+    QVERIFY(r.hasMagic);
+    QCOMPARE(r.magic, list({"gen2", "gen4gtu"}));
+    const osc::tagid::Identity id = osc::tagid::fromReply(osc::tagid::selectReply(r));
+    QCOMPARE(id.uid, std::string("3A1C6DAE"));
+    QVERIFY(id.sigRead && id.sig.empty() && id.magicChecked);
+    r = reply(R"({"status":"ok","magic":"gen2","uid":"3A1C6DAE","sig":5})");
+    QVERIFY(!r.hasMagic && r.magic.empty());
+    QVERIFY(!osc::tagid::fromReply(osc::tagid::selectReply(r)).sigRead);
+
+    const char *ntag = R"({"status":"%1","uid":"04A1B2C3D4E5F6","model":"NTAG213","pages":45,"cc":"E1101200",)"
+                       R"("lock":"0000000000","auth0":4,"access":128,"data":"0300FE00"})";
+    const QByteArray ok = QByteArray(ntag).replace("%1", "ok");
+    const osc::ntag::TagInfo t = osc::ntag::fromReply(reply(ok.constData()));
+    QCOMPARE(t.type, std::string("NTAG213"));
+    QCOMPARE(t.pages, 45);
+    QCOMPARE(t.auth0, 4);
+    QCOMPARE(t.access, 128);
+    QCOMPARE(osc::toHex(t.cc), std::string("E1101200"));
+    QCOMPARE(t.lock.size(), size_t(5));
+    QCOMPARE(osc::toHex(t.data), std::string("0300FE00"));
+    const QByteArray failed = QByteArray(ntag).replace("%1", "error");
+    QVERIFY(!osc::ntag::fromReply(reply(failed.constData())).isValid());
+    QCOMPARE(osc::ntag::fromReply(reply(R"({"status":"ok"})")).auth0, 0xFF);
+}
+
+void TestCoreLib::analyzerClassic()
+{
+    bool raw = true;
+    osc::Analyzer a = analyzer([&raw] { return raw; });
+    osc::Analyzer::Next n = a.start({});
+    QVERIFY(n.kind == Kind::Send);
+    QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"select"})"));
+    QCOMPARE(n.step.render(), std::string("Identify the tag"));
+    QCOMPARE(n.quiet, list({"auth_failed", "read_failed", "tag_error"}));
+    n = a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K","magic":[]})"));
+    QVERIFY(n.kind == Kind::Passwords);
+    QCOMPARE(a.report().identity.uid, std::string("3A1C6DAE"));
+    n = a.passwords({});
+    QCOMPARE(n.step.render(), std::string("Sector 0: try key A 1 of 5"));
+    QCOMPARE(n.total, 16);
+    // Transport keys everywhere: key B is readable
+    osc::Bytes sector(64, '\0');
+    sector.replace(54, 4, hex("FF078069"));
+    sector.replace(58, 6, hex("FFFFFFFFFFFF"));
+    int reads = 0;
+    for (; n.kind == Kind::Send && osc::stringAt(n.command, "cmd") == "mfcread"; ++reads) {
+        QCOMPARE(osc::intAt(n.command, "block"), reads * 4);
+        QCOMPARE(osc::intAt(n.command, "count"), 4);
+        QCOMPARE(osc::stringAt(n.command, "key"), std::string("FFFFFFFFFFFF"));
+        QCOMPARE(osc::stringAt(n.command, "uid"), std::string("3A1C6DAE"));
+        QCOMPARE(n.done, reads);
+        if (reads == 0)
+            sector.replace(0, 4, hex("3A1C6DAE"));
+        n = a.reply(dataReply(sector));
+        sector.replace(0, 4, osc::Bytes(4, '\0'));
+    }
+    QCOMPARE(reads, 16);
+    // Then the probe of block 0
+    QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcwprobe"));
+    QCOMPARE(osc::stringAt(n.command, "key"), std::string("FFFFFFFFFFFF"));
+    QCOMPARE(n.done, 16);
+    n = a.reply(reply(R"({"status":"ok","writable":true})"));
+    QVERIFY(n.kind == Kind::Finished);
+    QVERIFY(a.report().content == osc::taganalysis::Content::Empty);
+    QCOMPARE(a.report().block0Writable, 1);
+    QCOMPARE(a.report().sectors.size(), size_t(16));
+    QVERIFY(a.report().sectors[15].keyBReadable);
+    // Only true counts; a refusal is no failure
+    for (const auto &[answer, writable] : {std::pair{R"({"status":"ok","writable":1})", 0},
+                                           std::pair{R"({"status":"error","code":"auth_failed"})", -1},
+                                           std::pair{R"({"status":"error","code":"tag_lost"})", -1}}) {
+        a.start({});
+        a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+        n = a.passwords({});
+        for (int s = 0; s < 5; ++s)
+            n = a.reply(dataReply(sector));
+        QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcwprobe"));
+        n = a.reply(reply(answer));
+        QVERIFY(n.kind == Kind::Finished);
+        QCOMPARE(a.report().block0Writable, writable);
+    }
+    // Without full raw access: no probe
+    raw = false;
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    n = a.passwords({});
+    for (int s = 0; s < 5; ++s)
+        n = a.reply(dataReply(sector));
+    QVERIFY(n.kind == Kind::Finished);
+    QCOMPARE(n.done, 5);
+    QCOMPARE(a.report().block0Writable, -1);
+    // Reader changed meanwhile: the current one counts
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    n = a.passwords({});
+    raw = true;
+    for (int s = 0; s < 5; ++s)
+        n = a.reply(dataReply(sector));
+    QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcwprobe"));
+    // Without the hook: no probe
+    osc::Analyzer plain = analyzer(nullptr);
+    plain.start({});
+    plain.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    n = plain.passwords({});
+    for (int s = 0; s < 5; ++s)
+        n = plain.reply(dataReply(sector));
+    QVERIFY(n.kind == Kind::Finished);
+}
+
+void TestCoreLib::analyzerClassicKeys()
+{
+    using osc::tagkeys::Source;
+    osc::tagkeys::Keys more;
+    more.classicA = {{{hex("112233445566"), Source::Read}}};
+    more.classicB = {{{hex("665544332211"), Source::Read}}};
+    osc::Analyzer a = analyzer();
+    a.start(more);
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    osc::Analyzer::Next n = a.passwords({hex("010203040506")});
+    const auto key = [&n] { return osc::stringAt(n.command, "key"); };
+    const char *refused = R"({"status":"error","code":"auth_failed"})";
+    // Wrong keys until the given one
+    int tries = 1;
+    for (; n.kind == Kind::Send && key() != "112233445566"; ++tries)
+        n = a.reply(reply(refused));
+    QVERIFY(tries > 1);
+    QCOMPARE(osc::intAt(n.command, "block"), 0);
+    // Opens, but the data blocks refuse key A
+    n = a.reply(reply(R"({"status":"error","code":"read_failed"})"));
+    QCOMPARE(n.step.render(), std::string("Sector 0: read the access bits"));
+    QCOMPARE(osc::intAt(n.command, "block"), 3);
+    QCOMPARE(osc::intAt(n.command, "count"), 1);
+    QCOMPARE(key(), std::string("112233445566"));
+    // Trailer condition 3: key B is hidden
+    osc::Bytes trailer(16, '\0');
+    trailer.replace(6, 4, osc::mfc::accessBytes({0, 0, 0, 3}) + "\x40");
+    n = a.reply(dataReply(trailer));
+    for (tries = 0; n.kind == Kind::Send && key() != "665544332211"; ++tries) {
+        QCOMPARE(osc::compactJson(n.command).find(R"("keyb":true)") != std::string::npos, true);
+        QVERIFY(n.step.render().rfind("Sector 0: try key B ", 0) == 0);
+        n = a.reply(reply(refused));
+    }
+    n = a.reply(dataReply(trailer));
+    const osc::taganalysis::Sector &s = a.report().sectors[0];
+    QVERIFY(s.keyA.source == Source::Read && s.keyB.source == Source::Read);
+    QVERIFY(!s.keyBReadable && s.blocks.empty());
+    QCOMPARE(int(s.gpb), 0x40);
+    QCOMPARE(osc::intAt(n.command, "block"), 4);
+    QCOMPARE(n.done, 1);
+    // Trailer refused as well: next sector
+    n = a.reply(reply(R"({"status":"error","code":"read_failed"})"));
+    QCOMPARE(n.total, 0); // told once
+    QCOMPARE(osc::intAt(n.command, "block"), 7);
+    n = a.reply(reply(refused));
+    QCOMPARE(osc::intAt(n.command, "block"), 8);
+    QVERIFY(a.report().sectors[1].opened() && a.report().sectors[1].access.empty());
+    // No key fits: next sector, still a result
+    while (n.kind == Kind::Send && osc::stringAt(n.command, "cmd") == "mfcread")
+        n = a.reply(reply(refused));
+    QCOMPARE(key(), std::string("112233445566")); // probe with the key found
+    n = a.reply(reply(refused));
+    QVERIFY(n.kind == Kind::Finished);
+    QVERIFY(!a.report().sectors[4].opened());
+    // The saved password is a key B
+    bool found = false;
+    for (const osc::tagkeys::Key &k : a.keys().classicB[1])
+        found = found || k.key == hex("010203040506");
+    QVERIFY(found);
+    // Sector 0 stays closed: no probe
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    n = a.passwords({});
+    while (n.kind == Kind::Send) {
+        QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcread"));
+        n = a.reply(reply(refused));
+    }
+    QVERIFY(n.kind == Kind::Finished);
+}
+
+// The source that fitted comes first
+void TestCoreLib::analyzerKeyOrder()
+{
+    using osc::tagkeys::Source;
+    osc::tagkeys::Keys more;
+    for (int s = 0; s < 5; ++s) {
+        more.classicA.push_back({{hex("112233445566"), Source::Read}});
+        more.classicB.push_back({{hex("665544332211"), Source::Read}});
+    }
+    osc::Bytes trailer(16, '\0');
+    trailer.replace(6, 4, osc::mfc::accessBytes({0, 0, 0, 3}) + "\x40");
+    const osc::Bytes sector = osc::Bytes(48, '\0') + trailer;
+    osc::Analyzer a = analyzer();
+    a.start(more);
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    osc::Analyzer::Next n = a.passwords({});
+    // Keys tried until the last one fits
+    const auto tried = [&](const std::string &last, const osc::Bytes &answer) {
+        std::vector<std::string> keys;
+        const int block = osc::intAt(n.command, "block");
+        while (n.kind == Kind::Send && osc::intAt(n.command, "block") == block) {
+            keys.push_back(osc::stringAt(n.command, "key"));
+            const bool fits = keys.back() == last;
+            n = a.reply(fits ? dataReply(answer) : reply(R"({"status":"error","code":"auth_failed"})"));
+            if (fits)
+                break;
+        }
+        return keys;
+    };
+    const auto names = [](const std::vector<osc::tagkeys::Key> &keys, bool readFirst) {
+        std::vector<std::string> out;
+        for (const osc::tagkeys::Key &k : keys)
+            out.insert(readFirst && k.source == Source::Read ? out.begin() : out.end(), osc::toHex(k.key));
+        return out;
+    };
+    QCOMPARE(tried("112233445566", sector), names(a.keys().classicA[0], false));
+    QCOMPARE(tried("665544332211", trailer), names(a.keys().classicB[0], false));
+    QCOMPARE(tried({}, {}), names(a.keys().classicA[1], true));
+    QCOMPARE(tried("112233445566", sector), list({"112233445566"}));
+    QCOMPARE(tried({}, {}), names(a.keys().classicB[2], true));
+}
+
+void TestCoreLib::analyzerDump()
+{
+    std::vector<std::string> asked;
+    osc::Analyzer a({hmac, corebridge::parseJsonObject, nullptr, [&asked](const std::string &uid) {
+                         asked.push_back(uid);
+                         osc::bambu::Dump d;
+                         d.uid = uid;
+                         d.data.assign(1024, '\x5A');
+                         return d;
+                     }});
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K"})"));
+    QCOMPARE(asked, list({"3A1C6DAE"}));
+    const auto &keys = a.keys().classicA[3];
+    QVERIFY(std::any_of(keys.begin(), keys.end(), [](const osc::tagkeys::Key &k) {
+        return k.source == osc::tagkeys::Source::Dump && k.key == osc::Bytes(6, '\x5A');
+    }));
+    // Bambu Lab tags are 1K
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
+    QCOMPARE(asked.size(), size_t(1));
+}
+
+void TestCoreLib::analyzerNtag()
+{
+    const char *select = R"({"status":"ok","uid":"04A1B2C3D4E5F6","sak":"00","type":"ULTRALIGHT_NTAG",)"
+                         R"("getver":"0004040201000F03"})";
+    const QByteArray zeros(288, '0');
+    const auto read = [&zeros](int auth0, int access) {
+        return reply((R"({"status":"ok","uid":"04A1B2C3D4E5F6","model":"NTAG213","pages":45,"cc":"E1101200",)"
+                      R"("lock":"0000000000","auth0":)" + QByteArray::number(auth0) + R"(,"access":)"
+                      + QByteArray::number(access) + R"(,"data":")" + zeros + R"("})").constData());
+    };
+    const char *refused = R"({"status":"error","code":"auth_failed"})";
+    osc::Analyzer a = analyzer();
+    a.start({});
+    QVERIFY(a.reply(reply(select)).kind == Kind::Passwords);
+    osc::Analyzer::Next n = a.passwords({hex("010203040506")});
+    QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"ntagread","uid":"04A1B2C3D4E5F6"})"));
+    QVERIFY(a.reply(read(0xFF, 0)).kind == Kind::Finished);
+    QVERIFY(a.report().content == osc::taganalysis::Content::Empty);
+    QVERIFY(a.report().ntagPassword.empty());
+    // Protected: the second password fits
+    a.start({});
+    a.reply(reply(select));
+    a.passwords({hex("010203040506"), hex("AABBCCDDEEFF")});
+    n = a.reply(read(4, 0));
+    QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("01020304"));
+    QCOMPARE(n.step.render(), std::string("Read the NTAG memory with password 1 of 2"));
+    n = a.reply(reply(refused));
+    QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("AABBCCDD"));
+    QVERIFY(a.reply(read(4, 0)).kind == Kind::Finished);
+    QCOMPARE(osc::toHex(a.report().ntagPassword), std::string("AABBCCDDEEFF"));
+    // Password fits; the first answer counts
+    for (const bool readable : {true, false}) {
+        a.start({});
+        a.reply(reply(select));
+        a.passwords({hex("010203040506")});
+        a.reply(readable ? read(4, 0) : reply(refused));
+        QVERIFY(a.reply(read(4, 128)).kind == Kind::Finished);
+        QCOMPARE(a.report().ntag.access, readable ? 0 : 128);
+        QVERIFY(a.report().ntag.isValid());
+    }
+    // None fits: result only if it was readable
+    for (const bool readable : {true, false}) {
+        a.start({});
+        a.reply(reply(select));
+        a.passwords({hex("010203040506")});
+        a.reply(readable ? read(4, 0) : reply(refused));
+        n = a.reply(reply(refused));
+        QVERIFY(n.kind == (readable ? Kind::Finished : Kind::Failed));
+        QCOMPARE(n.code, std::string(readable ? "" : "auth_failed"));
+        QVERIFY(a.report().ntagPassword.empty());
+    }
+}
+
+void TestCoreLib::analyzerType5()
+{
+    // 80 blocks of 4 bytes, 32 at once
+    const char *select = R"({"status":"ok","uid":"E002500000000000","type":"ISO15693","dsfid":"00",)"
+                         R"("sysinfo":"0F00000000005002E000004F0301"})";
+    const char *refused = R"({"status":"error","code":"tag_error"})";
+    const auto lines = [](const osc::Analyzer::Next &n) { return osc::stringAt(n.command, "data"); };
+    osc::Analyzer a = analyzer();
+    a.start({});
+    osc::Analyzer::Next n = a.reply(reply(select));
+    QCOMPARE(a.report().identity.system.blocks, 80);
+    QCOMPARE(lines(n), std::string("23001F"));
+    QCOMPARE(osc::intAt(n.command, "flags"), 0x40);
+    QCOMPARE(n.total, 80);
+    n = a.reply(dataReply(osc::Bytes(32 * 5, '\0')));
+    QCOMPARE(lines(n), std::string("23201F"));
+    QCOMPARE(n.done, 32);
+    // Refused: one by one, one stays unread
+    n = a.reply(reply(refused));
+    for (int b = 32; b < 64; ++b) {
+        QCOMPARE(lines(n), osc::toHex(osc::Bytes{'\x20', char(b)}));
+        n = a.reply(b == 40 ? reply(refused) : dataReply(osc::Bytes("\x01\x02\x03\x04\x05", 5)));
+    }
+    QCOMPARE(lines(n), std::string("23400F"));
+    n = a.reply(dataReply(osc::Bytes(16 * 5, '\0')));
+    QVERIFY(n.kind == Kind::Finished);
+    const osc::type5::Memory &m = a.report().type5;
+    QCOMPARE(m.blocks.size(), size_t(80));
+    QVERIFY(m.multiple && m.blocks[40].data.empty() && m.blocks[40].locked == -1);
+    QCOMPARE(m.blocks[41].locked, 1);
+    QCOMPARE(osc::toHex(m.blocks[41].data), std::string("02030405"));
+
+    // Size unknown: reads until a block fails
+    a.start({});
+    n = a.reply(reply(R"({"status":"ok","uid":"E002500000000000","type":"ISO15693","dsfid":"00"})"));
+    QCOMPARE(lines(n), std::string("3B0F"));
+    QCOMPARE(osc::intAt(n.command, "flags"), 0);
+    n = a.reply(reply(refused));
+    QCOMPARE(lines(n), std::string("2000"));
+    QCOMPARE(osc::intAt(n.command, "flags"), 0);
+    n = a.reply(dataReply(osc::Bytes(4, '\0')));
+    // No lock status from this tag
+    QCOMPARE(osc::intAt(n.command, "flags"), 0x40);
+    n = a.reply(reply(refused));
+    QCOMPARE(osc::intAt(n.command, "flags"), 0);
+    for (int b = 0; b < 3; ++b) {
+        QCOMPARE(lines(n), osc::toHex(osc::Bytes{'\x20', char(b)}));
+        n = a.reply(dataReply(osc::Bytes(4, char(b))));
+    }
+    n = a.reply(reply(refused));
+    QVERIFY(n.kind == Kind::Finished);
+    QCOMPARE(a.report().type5.blocks.size(), size_t(3));
+    QCOMPARE(n.total, 0);
+    // Not even block 0: a report without memory
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"E002500000000000","type":"ISO15693","dsfid":"00"})"));
+    a.reply(reply(refused));
+    QVERIFY(a.reply(reply(refused)).kind == Kind::Finished);
+    QVERIFY(!a.report().type5.isRead());
+    // Any other error ends it
+    a.start({});
+    a.reply(reply(select));
+    n = a.reply(reply(R"({"status":"error","code":"tag_lost"})"));
+    QVERIFY(n.kind == Kind::Failed);
+    QCOMPARE(n.code, std::string("tag_lost"));
+}
+
+void TestCoreLib::analyzerType5Limits()
+{
+    const char *select = R"({"status":"ok","uid":"E002500000000000","type":"ISO15693","dsfid":"00",)"
+                         R"("sysinfo":"0F00000000005002E000004F0301"})";
+    const char *refused = R"({"status":"error","code":"tag_error"})";
+    const auto line = [](const osc::Analyzer::Next &n) { return osc::stringAt(n.command, "data"); };
+    const auto flags = [](const osc::Analyzer::Next &n) { return osc::intAt(n.command, "flags"); };
+    const osc::Bytes one = "\x01\x02\x03\x04\x05";
+    osc::Analyzer a = analyzer();
+    // One protected block, then none
+    a.start({});
+    osc::Analyzer::Next n = a.reply(reply(select));
+    n = a.reply(reply(refused));
+    for (int b = 0; b < 32; ++b)
+        n = a.reply(b == 9 ? reply(refused) : dataReply(one));
+    QCOMPARE(line(n), std::string("23201F"));
+    n = a.reply(reply(refused));
+    for (int b = 32; b < 80; ++b) {
+        QCOMPARE(line(n), osc::toHex(osc::Bytes{'\x20', char(b)}));
+        n = a.reply(dataReply(one));
+    }
+    QVERIFY(n.kind == Kind::Finished);
+    QVERIFY(!a.report().type5.multiple);
+    // The next tag starts afresh
+    a.start({});
+    n = a.reply(reply(select));
+    QCOMPARE(line(n), std::string("23001F"));
+    // Block 0 fails either way: status again
+    a.reply(reply(refused));
+    n = a.reply(reply(refused));
+    QCOMPARE(line(n) + ' ' + std::to_string(flags(n)), std::string("2000 0"));
+    n = a.reply(reply(refused));
+    QCOMPARE(line(n) + ' ' + std::to_string(flags(n)), std::string("2001 64"));
+    // Works without status: stays so, this tag only
+    a.reply(reply(refused));
+    n = a.reply(dataReply(osc::Bytes(4, '\x01')));
+    QCOMPARE(line(n) + ' ' + std::to_string(flags(n)), std::string("2002 0"));
+    n = a.reply(reply(refused));
+    QCOMPARE(line(n) + ' ' + std::to_string(flags(n)), std::string("2003 0"));
+    a.start({});
+    n = a.reply(reply(select));
+    QCOMPARE(flags(n), 0x40);
+    a.reply(reply(refused));
+    a.reply(reply(refused));
+    n = a.reply(reply(refused));
+    QCOMPARE(line(n) + ' ' + std::to_string(flags(n)), std::string("2001 64"));
+
+    // 256 blocks: still the short commands
+    a.start({});
+    n = a.reply(reply(R"({"status":"ok","uid":"E002500000000000","type":"ISO15693","dsfid":"00",)"
+                      R"("sysinfo":"0F00000000005002E00000FF0301"})"));
+    QCOMPARE(n.total, 256);
+    QCOMPARE(line(n), std::string("23001F"));
+    // 300 blocks of 8 bytes: extended commands
+    const char *unsized = R"({"status":"ok","uid":"E002500000000000","type":"ISO15693","dsfid":"00"})";
+    a.start({});
+    a.reply(reply(unsized));
+    n = a.reply(dataReply(hex("0F00000000005002E000002B010701")));
+    QCOMPARE(a.report().type5.blockSize, 8);
+    QCOMPARE(line(n), std::string("3300001000"));
+    QCOMPARE(n.total, 300);
+    // Size never told: 256 blocks at most
+    a.start({});
+    a.reply(reply(unsized));
+    a.reply(reply(refused));
+    n = a.reply(dataReply(osc::Bytes(4, '\0')));
+    int blocks = 0;
+    for (; n.kind == Kind::Send && blocks < 600; ++blocks)
+        n = a.reply(dataReply(one));
+    QCOMPARE(blocks, 256);
+    QCOMPARE(a.report().type5.blocks.size(), size_t(256));
+}
+
+void TestCoreLib::analyzerSlix2()
+{
+    const char *silent = R"({"status":"error","code":"write_failed"})";
+    const osc::Bytes signature(32, '\x5A');
+    osc::Analyzer a = analyzer();
+    // answers: to READ SIGNATURE; read: one came
+    const auto run = [&](std::vector<osc::Reply> answers, bool read, const osc::Bytes &sig) {
+        a.start({});
+        osc::Analyzer::Next n = a.reply(reply(R"({"status":"ok","uid":"E0040108662F6FBC","type":"ISO15693","dsfid":"00",)"
+                                              R"("sysinfo":"0FBC6F2F66080104E00000030301"})"));
+        n = a.reply(dataReply(osc::Bytes(4 * 5, '\0')));
+        QCOMPARE(osc::stringAt(n.command, "data"), std::string("AB04"));
+        QCOMPARE(n.quiet, list({"auth_failed", "read_failed", "tag_error", "write_failed"}));
+        n = a.reply(reply(silent));
+        QVERIFY(!a.report().type5.nxp.valid);
+        for (const osc::Reply &r : answers) {
+            QVERIFY(n.kind == Kind::Send);
+            QCOMPARE(osc::stringAt(n.command, "data"), std::string("BD04"));
+            n = a.reply(r);
+        }
+        QVERIFY(n.kind == Kind::Finished);
+        QCOMPARE(a.report().identity.sigRead, read);
+        QCOMPARE(a.report().identity.sig, sig);
+    };
+    run({dataReply(signature)}, true, signature);
+    run({reply(silent), reply(silent), dataReply(signature)}, true, signature);
+    run({reply(silent), reply(silent), reply(silent)}, true, {});
+    run({reply(R"({"status":"error","code":"tag_error"})")}, true, {});
+    run({reply(R"({"status":"error","code":"odd"})")}, false, {});
+    // A line end after the UID changes nothing
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"E0040108662F6FBC\n","type":"ISO15693","dsfid":"00",)"
+                  R"("sysinfo":"0FBC6F2F66080104E00000030301"})"));
+    QCOMPARE(osc::stringAt(a.reply(dataReply(osc::Bytes(4 * 5, '\0'))).command, "data"), std::string("AB04"));
+    // Tag gone at an NXP command
+    for (const bool first : {true, false}) {
+        a.start({});
+        a.reply(reply(R"({"status":"ok","uid":"E0040108662F6FBC","type":"ISO15693","dsfid":"00",)"
+                      R"("sysinfo":"0FBC6F2F66080104E00000030301"})"));
+        a.reply(dataReply(osc::Bytes(4 * 5, '\0')));
+        if (!first)
+            a.reply(reply(silent));
+        const osc::Analyzer::Next n = a.reply(reply(R"({"status":"error","code":"no_tag"})"));
+        QVERIFY(n.kind == Kind::Failed);
+        QCOMPARE(n.code, std::string("no_tag"));
+    }
+}
+
+void TestCoreLib::analyzerOther()
+{
+    const char *refused = R"({"status":"error","code":"auth_failed"})";
+    osc::Analyzer a = analyzer();
+    // 4-byte UID: perhaps Classic with wrong SAK
+    const char *select = R"({"status":"ok","uid":"11223344","sak":"20","type":"ISO14443_4"})";
+    a.start({});
+    osc::Analyzer::Next n = a.reply(reply(select));
+    std::vector<std::string> keys;
+    while (n.kind == Kind::Send) {
+        QVERIFY(osc::compactJson(n.command).find(R"("anytype":true)") != std::string::npos);
+        keys.push_back(osc::stringAt(n.command, "key") + (osc::compactJson(n.command).find("keyb") == std::string::npos ? "A" : "B"));
+        n = a.reply(reply(refused));
+    }
+    QCOMPARE(keys, list({"FFFFFFFFFFFFA", "A0A1A2A3A4A5A", "FFFFFFFFFFFFB"}));
+    QVERIFY(n.kind == Kind::Finished && !a.report().wrongType());
+    a.start({});
+    a.reply(reply(select));
+    a.reply(reply(refused));
+    n = a.reply(dataReply(osc::Bytes(16, '\x07')));
+    QVERIFY(n.kind == Kind::Finished && a.report().wrongType());
+    QCOMPARE(osc::toHex(a.report().wrongTypeKey), std::string("A0A1A2A3A4A5"));
+    QVERIFY(!a.report().wrongTypeKeyB);
+    a.start({});
+    a.reply(reply(select));
+    a.reply(reply(refused));
+    a.reply(reply(refused));
+    a.reply(dataReply(osc::Bytes(16, '\x07')));
+    QVERIFY(a.report().wrongType() && a.report().wrongTypeKeyB);
+    // Other errors end the probe, not the analysis
+    a.start({});
+    a.reply(reply(select));
+    QVERIFY(a.reply(reply(R"({"status":"error","code":"tag_lost"})")).kind == Kind::Finished);
+    // 7-byte UID: nothing to probe
+    a.start({});
+    n = a.reply(reply(R"({"status":"ok","uid":"04112233445566","sak":"20","type":"ISO14443_4"})"));
+    QVERIFY(n.kind == Kind::Finished);
+    QVERIFY(a.report().family == osc::taganalysis::Family::Other);
+}
+
+void TestCoreLib::analyzerFails_data()
+{
+    QTest::addColumn<QByteArray>("answer");
+    QTest::addColumn<QByteArray>("code");
+    QTest::addColumn<QByteArray>("text");
+    QTest::newRow("lost") << R"({"status":"error","code":"tag_lost","message":"x"})"_ba << "tag_lost"_ba << QByteArray();
+    QTest::newRow("no code") << R"({"status":"error","message":"Said %1"})"_ba << "failed"_ba << "Said %1"_ba;
+    QTest::newRow("short data") << R"({"status":"ok","data":"0011"})"_ba << "failed"_ba << QByteArray();
+    QTest::newRow("no data") << R"({"status":"ok"})"_ba << "failed"_ba << QByteArray();
+}
+
+void TestCoreLib::analyzerFails()
+{
+    QFETCH(QByteArray, answer);
+    QFETCH(QByteArray, code);
+    QFETCH(QByteArray, text);
+    osc::Analyzer a = analyzer();
+    a.start({});
+    a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K"})"));
+    a.passwords({});
+    const osc::Analyzer::Next n = a.reply(reply(answer.constData()));
+    QVERIFY(n.kind == Kind::Failed);
+    QCOMPARE(n.code, code.toStdString());
+    if (!text.isEmpty())
+        QCOMPARE(n.error.render(), text.toStdString());
+    // Tag gone at access bits or key B
+    osc::Bytes sector(64, '\0');
+    sector.replace(54, 4, osc::mfc::accessBytes({0, 0, 0, 3}) + "\x69");
+    for (const bool keyB : {false, true}) {
+        for (const char *gone : {"tag_lost", "no_tag", "tag_mismatch"}) {
+            a.start({});
+            a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K"})"));
+            a.passwords({});
+            const osc::Analyzer::Next at =
+                a.reply(keyB ? dataReply(sector) : reply(R"({"status":"error","code":"read_failed"})"));
+            QCOMPARE(osc::intAt(at.command, "block"), 3);
+            QCOMPARE(osc::compactJson(at.command).find("keyb") != std::string::npos, keyB);
+            const QByteArray lost = QByteArray(R"({"status":"error","code":"%1"})").replace("%1", gone);
+            const osc::Analyzer::Next end = a.reply(reply(lost.constData()));
+            QVERIFY(end.kind == Kind::Failed);
+            QCOMPARE(end.code, std::string(gone));
+        }
+    }
+    // Nothing is running any more: refused, no crash
+    QVERIFY(a.reply(dataReply(osc::Bytes(64, '\0'))).kind == Kind::Failed);
+    QVERIFY(a.passwords({}).kind == Kind::Failed);
+    a.start({});
+    QVERIFY(a.reply(reply(R"({"status":"ok","uid":"04112233445566","sak":"20"})")).kind == Kind::Finished);
+    QVERIFY(a.reply(reply(R"({"status":"ok","uid":"04112233445566","sak":"20"})")).kind == Kind::Failed);
+    // The reader itself
+    a.start({});
+    QCOMPARE(a.notSent().code, std::string("no_answer"));
+    a.start({});
+    const osc::Analyzer::Next silent = a.noAnswer();
+    QVERIFY(silent.kind == Kind::Failed);
+    QCOMPARE(silent.error.render(), std::string("The reader did not answer."));
+    // The next run starts afresh
+    QVERIFY(a.start({}).kind == Kind::Send);
+    QVERIFY(a.report().sectors.empty() && a.keys().classicA.empty());
+}
+
+void TestCoreLib::gateDecides()
+{
+    osc::taganalysis::Report r;
+    r.family = osc::taganalysis::Family::Ntag;
+    r.identity.uid = "04A1B2C3D4E5F6";
+    r.identity.type = "ULTRALIGHT_NTAG";
+    r.identity.getver = hex("0004040201000F03");
+    osc::gate::Verdict v = osc::gate::decide("OpenSpool", r, {});
+    QVERIFY(v.cleared && v.code.empty() && v.warning.isEmpty());
+    QCOMPARE(v.message.render(), std::string("Tag 04A1B2C3D4E5F6 checked (NTAG213, content unknown)."));
+    // Signature read but none there: perhaps no original
+    r.identity.sigRead = true;
+    v = osc::gate::decide("OpenSpool", r, {});
+    QVERIFY(v.cleared && !v.warning.isEmpty());
+    // Reasons go in as they are
+    v = osc::gate::decide("Mode %2", r, {"Because %1.", "Second."});
+    QVERIFY(!v.cleared && v.warning.isEmpty());
+    QCOMPARE(v.code, std::string("refused"));
+    QCOMPARE(v.message.render(), std::string("Mode %2 cannot write this tag, nothing written: Because %1. Second."));
+    QVERIFY(!v.reset.possible());
+    // A tag to reset comes with a plan
+    r.ntag.uid = r.identity.uid;
+    r.ntag.type = "NTAG213";
+    r.ntag.pages = 45;
+    r.ntag.cc = hex("E1101200");
+    r.ntag.lock = osc::Bytes(5, '\0');
+    r.ntag.data = osc::Bytes(144, '\x01');
+    v = osc::gate::decide("OpenSpool", r, {"No."});
+    QVERIFY(!v.cleared && v.reset.possible());
+    v = osc::gate::failed("OpenSpool", "No tag.", "no_tag");
+    QVERIFY(!v.cleared && !v.reset.possible());
+    QCOMPARE(v.code, std::string("no_tag"));
+    QCOMPARE(v.message.render(), std::string("OpenSpool: tag check failed, nothing written: No tag."));
+    // An empty reason also refuses
+    QVERIFY(!osc::gate::decide("OpenSpool", r, {""}).cleared);
+    QVERIFY(osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F6"));
+    QVERIFY(!osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F7"));
+    QVERIFY(!osc::gate::isCheckedTag({}, ""));
 }
 
 QTEST_MAIN(TestCoreLib)

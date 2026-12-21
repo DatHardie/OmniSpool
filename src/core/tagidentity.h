@@ -60,6 +60,7 @@ using ClonePath = osc::tagid::ClonePath;
 
 Identity fromResponse(const QJsonObject &response);
 osc::tagid::Identity toCore(const Identity &identity);
+Identity fromCore(const osc::tagid::Identity &identity);
 QString describe(const Identity &identity);
 QStringList magicDescriptions(const Identity &identity);
 // Empty unless NTAG or SLIX2 fails the check

@@ -80,6 +80,7 @@ struct Memory
     QByteArray data(const QString &uid) const;
 };
 osc::type5::Memory toCore(const Memory &memory);
+Memory fromCore(const osc::type5::Memory &memory);
 
 // Request with "uid"; option: lock status too
 QJsonObject request(const QString &uid, const QByteArray &data, bool option = false);

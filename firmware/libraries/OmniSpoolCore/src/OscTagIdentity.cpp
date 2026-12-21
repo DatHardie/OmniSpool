@@ -153,6 +153,26 @@ Text Identity::chipName() const
     return OSC_TR("tagid", "Unknown tag (SAK %1)").arg(sak);
 }
 
+SelectReply selectReply(const Reply &reply)
+{
+    const JsonObject &m = reply.message;
+    SelectReply r;
+    r.status = stringAt(m, SP_KEY_STATUS);
+    r.uid = stringAt(m, SP_KEY_UID);
+    r.atqa = stringAt(m, SP_KEY_ATQA);
+    r.sak = stringAt(m, SP_KEY_SAK);
+    r.type = stringAt(m, SP_KEY_TYPE);
+    r.getver = stringAt(m, SP_KEY_GETVER);
+    r.ats = stringAt(m, SP_KEY_ATS);
+    r.dsfid = stringAt(m, SP_KEY_DSFID);
+    r.sysinfo = stringAt(m, type5::KeySystemInfo);
+    r.hasSig = jsonValue(m, SP_KEY_SIG).kind == JsonValue::Kind::String;
+    r.sig = stringAt(m, SP_KEY_SIG);
+    r.hasMagic = reply.hasMagic;
+    r.magic = reply.magic;
+    return r;
+}
+
 Identity fromReply(const SelectReply &reply)
 {
     Identity id;

@@ -1,8 +1,8 @@
 #include "writegate.h"
 
+#include "corebridge.h"
 #include "readerconnection.h"
 #include "taganalyzer.h"
-#include "tagidentity.h"
 #include "tagreset.h"
 
 WriteGate::WriteGate(ReaderConnection *connection, PasswordStore *passwords, QObject *parent)
@@ -38,9 +38,7 @@ bool WriteGate::start(const QString &mode, Check check, std::function<void()> cl
         emit logMessage(error);
         return false;
     }
-    //: %1 = mode, e.g. OpenSpool
-    emit logMessage(tr("%1: checking the tag before writing ... (place the tag on the reader)")
-                        .arg(mode));
+    emit logMessage(corebridge::toQString(osc::gate::checking(corebridge::toStd(mode))));
     return true;
 }
 
@@ -61,31 +59,28 @@ const taganalysis::Report &WriteGate::report() const
 
 bool WriteGate::isCheckedTag(const QString &uid)
 {
-    if (!uid.isEmpty() && uid == m_analyzer->report().identity.uid)
+    if (osc::gate::isCheckedTag(tagid::toCore(m_analyzer->report().identity), corebridge::toStd(uid)))
         return true;
-    emit logMessage(tr("The tag changed after the check; nothing written."));
+    emit logMessage(corebridge::toQString(osc::gate::tagChanged()));
     return false;
 }
 
 void WriteGate::onFinished(bool ok, const QString &error)
 {
+    const taganalysis::Report &report = m_analyzer->report();
+    const std::string mode = corebridge::toStd(m_mode);
+    const osc::gate::Verdict verdict =
+        ok ? osc::gate::decide(mode, taganalysis::toCore(report), corebridge::toStrings(m_check(report)))
+           : osc::gate::failed(mode, corebridge::toStd(error), corebridge::toStd(m_analyzer->errorCode()));
+    const QString text = corebridge::toQString(verdict.message);
+    m_code = corebridge::orNull(verdict.code);
+    emit logMessage(text);
     if (!ok) {
-        //: %1 = mode, %2 = reason
-        const QString text = tr("%1: tag check failed, nothing written: %2").arg(m_mode, error);
-        m_code = m_analyzer->errorCode();
-        emit logMessage(text);
         emit refused(text);
         return;
     }
-    const taganalysis::Report &report = m_analyzer->report();
-    const QStringList reasons = m_check(report);
-    if (!reasons.isEmpty()) {
-        //: %1 = mode, %2 = reasons
-        m_code = QStringLiteral("refused");
-        const QString text = tr("%1 cannot write this tag, nothing written: %2")
-                                 .arg(m_mode, reasons.join(u' '));
-        emit logMessage(text);
-        const tagreset::Plan plan = tagreset::plan(report);
+    if (!verdict.cleared) {
+        const tagreset::Plan plan = tagreset::fromCore(verdict.reset);
         emit logMessage(tagreset::brief(report, plan));
         // Reset only where it can work
         emit hint(plan.possible() ? Hint{Hint::Kind::Reset, report.identity.uid}
@@ -93,18 +88,12 @@ void WriteGate::onFinished(bool ok, const QString &error)
         emit refused(text);
         return;
     }
-    //: %1 = UID, %2 = chip, %3 = content
-    emit logMessage(tr("Tag %1 checked (%2, content %3).")
-                        .arg(report.identity.uid, report.identity.chipName(),
-                             taganalysis::contentName(report.content)));
-    const QString origin = tagid::originWarning(report.identity);
-    if (!origin.isEmpty())
-        emit logMessage(origin);
+    if (!verdict.warning.isEmpty())
+        emit logMessage(corebridge::toQString(verdict.warning));
     m_cleared();
 }
 
 QString WriteGate::keepTagHint()
 {
-    return tr("Keep the tag on the reader until writing is done; removing it while a sector "
-              "is written can make that sector unusable for good.");
+    return corebridge::toQString(osc::gate::keepTagHint());
 }

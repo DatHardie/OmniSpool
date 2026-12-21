@@ -1,0 +1,507 @@
+#include "OscAnalyzer.h"
+
+#include "OscMfc.h"
+#include "OscNtag.h"
+#include "OscProtocol.h"
+#include "OscTagIdentity.h"
+#include "OscType5.h"
+
+#include <algorithm>
+#include <iterator>
+
+namespace osc {
+
+namespace {
+
+using taganalysis::Family;
+using taganalysis::Report;
+using taganalysis::Sector;
+
+// Sector 0 keys, magic tag with wrong SAK
+struct TypeProbe
+{
+    const char *key;
+    bool keyB;
+};
+const TypeProbe TypeProbes[] = {{"FFFFFFFFFFFF", false}, {"A0A1A2A3A4A5", false}, {"FFFFFFFFFFFF", true}};
+
+// Answer with lock status fits one reply
+constexpr int Type5MaxBytes = 160;
+constexpr int Type5MaxBlocks = 256; // size not reported
+constexpr int SigTries = 3;         // as the firmware repeats reads
+
+bool isLost(const std::string &code)
+{
+    return code == SP_ERR_TAG_LOST || code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH;
+}
+
+} // namespace
+
+Analyzer::Next Analyzer::start(const tagkeys::Keys &moreKeys)
+{
+    m_moreKeys = moreKeys;
+    m_report = Report();
+    m_keys = tagkeys::Keys();
+    m_done = m_total = 0;
+    return send(State::Select, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
+}
+
+Analyzer::Next Analyzer::send(State state, JsonObject command)
+{
+    Next next;
+    next.kind = Next::Kind::Send;
+    if (state != State::Select)
+        jsonInsert(&command, SP_KEY_UID, jsonString(m_report.identity.uid));
+    next.command = std::move(command);
+    m_state = state;
+    next.step = stepText(state);
+    // Wrong keys are expected while probing
+    next.quiet = {SP_ERR_AUTH_FAILED, SP_ERR_READ_FAILED, SP_ERR_TAG_ERROR};
+    // No answer to NXP commands: firmware says write_failed
+    if (state == State::Type5Nxp || state == State::Type5Sig)
+        next.quiet.push_back(SP_ERR_WRITE_FAILED);
+    next.done = m_done;
+    next.total = m_total;
+    m_done = m_total = 0;
+    return next;
+}
+
+Text Analyzer::stepText(State state) const
+{
+    switch (state) {
+    case State::Select:
+        return OSC_TR("TagAnalyzer", "Identify the tag");
+    case State::ReadSector:
+    case State::CheckKeyB: {
+        //: %1 = sector, %2 = key number, %3 = number of keys, %4 = A or B
+        const Text key = OSC_TR("TagAnalyzer", "Sector %1: try key %4 %2 of %3")
+                             .arg(m_sector)
+                             .arg(m_candidate + 1)
+                             .arg(m_candidates.size())
+                             .arg(state == State::ReadSector ? "A" : "B");
+        return key;
+    }
+    case State::ReadTrailer: {
+        //: %1 = sector
+        const Text trailer = OSC_TR("TagAnalyzer", "Sector %1: read the access bits").arg(m_sector);
+        return trailer;
+    }
+    case State::ProbeBlock0:
+        return OSC_TR("TagAnalyzer", "Check whether block 0 is writable (nothing is written)");
+    case State::ProbeType:
+        return OSC_TR("TagAnalyzer", "Check for a MIFARE Classic magic tag with a wrong SAK (nothing is written)");
+    case State::NtagRead: {
+        if (m_password < 0)
+            return OSC_TR("TagAnalyzer", "Read the NTAG memory");
+        //: %1 = password number, %2 = number of passwords
+        const Text password = OSC_TR("TagAnalyzer", "Read the NTAG memory with password %1 of %2")
+                                  .arg(m_password + 1)
+                                  .arg(m_keys.ntagPasswords.size());
+        return password;
+    }
+    case State::Type5Info:
+    case State::Type5Size:
+    case State::Type5Read:
+        return OSC_TR("TagAnalyzer", "Read the NFC-V memory");
+    case State::Type5Nxp:
+        return OSC_TR("TagAnalyzer", "Read the page protection (ICODE SLIX2)");
+    case State::Type5Sig:
+        return OSC_TR("TagAnalyzer", "Read the NXP signature (ICODE SLIX2)");
+    case State::Idle:
+    case State::Keys:
+        break;
+    }
+    return {};
+}
+
+Analyzer::Next Analyzer::notSent()
+{
+    return fail(OSC_TR("TagAnalyzer", "The reader did not accept the command."), "no_answer");
+}
+
+Analyzer::Next Analyzer::noAnswer()
+{
+    return fail(OSC_TR("TagAnalyzer", "The reader did not answer."), "no_answer");
+}
+
+Analyzer::Next Analyzer::reply(const Reply &reply)
+{
+    const bool ok = reply.isOk();
+    const std::string code = reply.code();
+    const bool refused = code == SP_ERR_AUTH_FAILED || code == SP_ERR_READ_FAILED || code == SP_ERR_TAG_ERROR;
+    const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
+    const auto failed = [&] { return fail(errorText(reply.message), code); };
+
+    switch (m_state) {
+    case State::Idle:
+    case State::Keys:
+        break; // no command is out
+    case State::Select:
+        return ok ? onSelected(reply) : failed();
+    case State::ReadSector: {
+        Sector &s = m_report.sectors[size_t(m_sector)];
+        if (ok && data.size() == size_t(mfc::blocksInSector(m_sector)) * 16) {
+            s.keyA = m_candidates[size_t(m_candidate)];
+            s.blocks = data;
+            return takeTrailer(data.substr(data.size() - 16));
+        }
+        if (code == SP_ERR_READ_FAILED) {
+            // Key opens, data blocks refuse key A
+            s.keyA = m_candidates[size_t(m_candidate)];
+            return readTrailer();
+        }
+        if (code == SP_ERR_AUTH_FAILED)
+            return ++m_candidate < int(m_candidates.size()) ? readSector() : nextSector();
+        return failed();
+    }
+    case State::ReadTrailer:
+        if (ok && data.size() == 16)
+            return takeTrailer(data);
+        return refused ? nextSector() : failed();
+    case State::CheckKeyB:
+        if (ok) {
+            m_report.sectors[size_t(m_sector)].keyB = m_candidates[size_t(m_candidate)];
+            m_preferB = m_candidates[size_t(m_candidate)].source;
+            return nextSector();
+        }
+        if (refused) {
+            ++m_candidate;
+            return checkKeyB();
+        }
+        return failed();
+    case State::ProbeBlock0:
+        if (ok) {
+            const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
+            m_report.block0Writable = writable.kind == JsonValue::Kind::Bool && writable.text == "true" ? 1 : 0;
+        }
+        return finish();
+    case State::NtagRead:
+        return onNtag(reply);
+    case State::ProbeType:
+        if (ok && data.size() == 16) {
+            m_report.wrongTypeBlock0 = data;
+            m_report.wrongTypeKey = looseHex(TypeProbes[m_typeProbe].key);
+            m_report.wrongTypeKeyB = TypeProbes[m_typeProbe].keyB;
+            return finish();
+        }
+        if (refused) {
+            ++m_typeProbe;
+            return probeType();
+        }
+        return finish(); // only a probe
+    case State::Type5Info:
+    case State::Type5Size:
+    case State::Type5Read:
+        return ok || refused ? onType5(data) : failed();
+    case State::Type5Nxp:
+        if (isLost(code))
+            return failed();
+        // Unknown if the tag refuses
+        if (ok)
+            m_report.type5.nxp = type5::parseNxpInfo(data);
+        m_sigTries = 0;
+        return readSignature();
+    case State::Type5Sig:
+        if (isLost(code))
+            return failed();
+        // Genuine tags fall silent only on errors (9.6)
+        if (code == SP_ERR_WRITE_FAILED && m_sigTries < SigTries)
+            return readSignature();
+        // Refused or silent: no signature, as with NTAG
+        if (ok || code == SP_ERR_TAG_ERROR || code == SP_ERR_WRITE_FAILED) {
+            m_report.identity.sig = ok ? data : Bytes();
+            m_report.identity.sigRead = true;
+        }
+        return finish();
+    }
+    return failed();
+}
+
+Analyzer::Next Analyzer::onSelected(const Reply &reply)
+{
+    m_report.identity = tagid::fromReply(tagid::selectReply(reply));
+    const tagid::Identity &id = m_report.identity;
+    const int blocks = id.classicBlocks();
+    if (id.isNfcV()) {
+        m_report.family = Family::Type5;
+        return startType5();
+    }
+    if (blocks > 0)
+        m_report.family = Family::Classic;
+    else if (!id.ntagModel().empty())
+        m_report.family = Family::Ntag;
+    else
+        m_report.family = Family::Other;
+    if (m_report.family == Family::Other) {
+        // Magic Classic with a wrong SAK
+        if (id.uid.size() == 8) {
+            m_typeProbe = 0;
+            return probeType();
+        }
+        return finish();
+    }
+    const int sectors = blocks > 0 ? mfc::sectorCount(blocks) : 0;
+    const bambu::Dump dump = sectors == 16 && m_hooks.dump ? m_hooks.dump(id.uid) : bambu::Dump();
+    m_keys = tagkeys::forUid(id.uid, sectors, dump, m_hooks.hmac);
+    tagkeys::addKeys(&m_keys, m_moreKeys);
+    m_state = State::Keys;
+    Next next;
+    next.kind = Next::Kind::Passwords;
+    return next;
+}
+
+Analyzer::Next Analyzer::passwords(const std::vector<Bytes> &saved)
+{
+    if (m_state != State::Keys)
+        return fail({}, {}); // not asked for
+    for (const Bytes &password : saved)
+        tagkeys::addPassword(&m_keys, password);
+    if (m_report.family == Family::Ntag) {
+        m_password = -1;
+        return readNtag();
+    }
+    const int sectors = int(m_keys.classicA.size());
+    for (int s = 0; s < sectors; ++s) {
+        Sector sector;
+        sector.index = s;
+        m_report.sectors.push_back(sector);
+    }
+    m_sector = 0;
+    progress(0, sectors);
+    firstCandidate(m_keys.classicA[0], m_preferA);
+    return readSector();
+}
+
+// Keys of the preferred source first
+void Analyzer::firstCandidate(const std::vector<tagkeys::Key> &keys, tagkeys::Source preferred)
+{
+    m_candidates = keys;
+    std::stable_partition(m_candidates.begin(), m_candidates.end(),
+                          [preferred](const tagkeys::Key &k) { return k.source == preferred; });
+    m_candidate = 0;
+}
+
+JsonObject Analyzer::readCommand(int block, int count) const
+{
+    return {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
+            {SP_KEY_BLOCK, jsonNumber(block)},
+            {SP_KEY_COUNT, jsonNumber(count)},
+            {SP_KEY_KEY, jsonString(toHex(m_candidates[size_t(m_candidate)].key))}};
+}
+
+Analyzer::Next Analyzer::readSector()
+{
+    return send(State::ReadSector, readCommand(mfc::firstBlock(m_sector), mfc::blocksInSector(m_sector)));
+}
+
+Analyzer::Next Analyzer::readTrailer()
+{
+    return send(State::ReadTrailer, readCommand(mfc::trailerBlock(m_sector), 1));
+}
+
+Analyzer::Next Analyzer::takeTrailer(const Bytes &trailer)
+{
+    Sector &s = m_report.sectors[size_t(m_sector)];
+    m_preferA = s.keyA.source;
+    s.access = trailer.substr(6, 3);
+    s.gpb = std::uint8_t(trailer[9]);
+    const int t = s.trailerCondition();
+    if (t >= 0 && mfc::keyBReadable(std::uint8_t(t))) {
+        // Readable key B cannot authenticate
+        s.keyBReadable = true;
+        s.keyB = {trailer.substr(10, 6), tagkeys::Source::Read};
+        return nextSector();
+    }
+    firstCandidate(m_keys.classicB[size_t(m_sector)], m_preferB);
+    return checkKeyB();
+}
+
+Analyzer::Next Analyzer::checkKeyB()
+{
+    if (m_candidate >= int(m_candidates.size()))
+        return nextSector();
+    JsonObject command = readCommand(mfc::trailerBlock(m_sector), 1);
+    jsonInsert(&command, SP_KEY_KEYB, jsonBool(true));
+    return send(State::CheckKeyB, std::move(command));
+}
+
+Analyzer::Next Analyzer::nextSector()
+{
+    progress(m_sector + 1, int(m_report.sectors.size()));
+    if (++m_sector < int(m_report.sectors.size())) {
+        firstCandidate(m_keys.classicA[size_t(m_sector)], m_preferA);
+        return readSector();
+    }
+    const Sector &first = m_report.sectors[0];
+    if (!first.opened() || !m_hooks.fullRaw || !m_hooks.fullRaw())
+        return finish();
+    // Half write probe, nothing is written
+    return send(State::ProbeBlock0, {{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
+                                     {SP_KEY_BLOCK, jsonNumber(0)},
+                                     {SP_KEY_KEY, jsonString(toHex(first.keyA.key))}});
+}
+
+Analyzer::Next Analyzer::readNtag()
+{
+    JsonObject command{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}};
+    if (m_password >= 0)
+        jsonInsert(&command, SP_KEY_PWD, jsonString(toHex(m_keys.ntagPasswords[size_t(m_password)].substr(0, 4))));
+    return send(State::NtagRead, std::move(command));
+}
+
+Analyzer::Next Analyzer::onNtag(const Reply &reply)
+{
+    const bool ok = reply.isOk();
+    if (ok && m_password >= 0) {
+        // PWD_AUTH passed: password fits
+        m_report.ntagPassword = m_keys.ntagPasswords[size_t(m_password)];
+        if (!m_report.ntag.isValid())
+            m_report.ntag = ntag::fromReply(reply);
+        return finish();
+    }
+    if (ok)
+        m_report.ntag = ntag::fromReply(reply);
+    const bool tryPassword = !ok || m_report.ntag.isPasswordProtected();
+    if (tryPassword && m_password + 1 < int(m_keys.ntagPasswords.size())) {
+        ++m_password;
+        return readNtag();
+    }
+    if (!ok && !m_report.ntag.isValid())
+        return fail(errorText(reply.message), reply.code());
+    return finish();
+}
+
+Analyzer::Next Analyzer::probeType()
+{
+    if (m_typeProbe >= int(std::size(TypeProbes)))
+        return finish();
+    const TypeProbe &p = TypeProbes[m_typeProbe];
+    JsonObject command{{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
+                       {SP_KEY_BLOCK, jsonNumber(0)},
+                       {SP_KEY_COUNT, jsonNumber(1)},
+                       {SP_KEY_KEY, jsonString(p.key)},
+                       {SP_KEY_ANYTYPE, jsonBool(true)}};
+    if (p.keyB)
+        jsonInsert(&command, SP_KEY_KEYB, jsonBool(true));
+    return send(State::ProbeType, std::move(command));
+}
+
+// Memory size not in the short system information
+Analyzer::Next Analyzer::startType5()
+{
+    const type5::SystemInfo &info = m_report.identity.system;
+    m_report.type5.blockSize = info.blockSize;
+    m_singles = 0;
+    m_multiple = true;
+    m_option = true;
+    m_optionWorks = m_plainWorks = false;
+    if (info.blocks > 0)
+        return readType5();
+    // DSFID, AFI, memory size, IC reference
+    const Bytes ask{char(type5::ExtSystemInformation), char(0x0F)};
+    return send(State::Type5Info, type5::request(m_report.identity.uid, ask, false));
+}
+
+Analyzer::Next Analyzer::readType5()
+{
+    const int total = m_report.identity.system.blocks;
+    const int first = int(m_report.type5.blocks.size());
+    if (first >= (total > 0 ? total : Type5MaxBlocks))
+        return readNxpInfo();
+    if (total > 0)
+        progress(first, total);
+    const bool multiple = m_multiple && m_singles == 0 && total > 0;
+    m_count = multiple ? std::max(1, std::min(Type5MaxBytes / (m_report.type5.blockSize + 1), total - first)) : 1;
+    return send(State::Type5Read, type5::request(m_report.identity.uid,
+                                                 type5::readRequest(first, m_count, multiple, total > 256), m_option));
+}
+
+// data empty: the tag refused the request
+Analyzer::Next Analyzer::onType5(const Bytes &data)
+{
+    tagid::Identity &id = m_report.identity;
+    type5::Memory &memory = m_report.type5;
+    if (m_state == State::Type5Info) {
+        const type5::SystemInfo info = type5::parseSystemInfo(data, true);
+        if (info.blocks > 0) {
+            id.system = info;
+            memory.blockSize = info.blockSize;
+            return readType5();
+        }
+        // Block 0 alone tells the block size
+        return send(State::Type5Size, type5::request(id.uid, type5::readRequest(0, 1, false, false), false));
+    }
+    if (m_state == State::Type5Size) {
+        memory.blockSize = int(data.size());
+        return data.empty() ? finish() : readType5();
+    }
+    const bool known = id.system.blocks > 0;
+    const std::vector<type5::Block> blocks = type5::parseBlocks(data, m_count, memory.blockSize, m_option);
+    if (blocks.empty() && m_count > 1) {
+        m_singles = m_count; // one block may be protected
+        m_singleFailed = false;
+        return readType5();
+    }
+    if (blocks.empty() && m_option && !m_optionWorks) {
+        m_option = false; // perhaps only the lock status fails
+        return readType5();
+    }
+    if (blocks.empty()) {
+        if (!known)
+            return readNxpInfo(); // end of the memory
+        m_singleFailed = true;
+        memory.blocks.emplace_back();
+        m_option = m_option || !m_plainWorks;
+    } else {
+        memory.blocks.insert(memory.blocks.end(), blocks.begin(), blocks.end());
+        (m_option ? m_optionWorks : m_plainWorks) = true;
+        memory.multiple = memory.multiple || blocks.size() > 1;
+    }
+    if (m_singles > 0 && --m_singles == 0 && !m_singleFailed)
+        m_multiple = false; // not supported by this tag
+    return readType5();
+}
+
+Analyzer::Next Analyzer::readNxpInfo()
+{
+    const std::string &uid = m_report.identity.uid;
+    if (!type5::isSlix2(tagid::cleanUid(uid)))
+        return finish();
+    return send(State::Type5Nxp, type5::request(uid, type5::nxpRequest(type5::NxpSystemInformation, {}), false));
+}
+
+// READ SIGNATURE: SL2S2602 9.5.3.20
+Analyzer::Next Analyzer::readSignature()
+{
+    ++m_sigTries;
+    return send(State::Type5Sig,
+                type5::request(m_report.identity.uid, type5::nxpRequest(type5::ReadSignature, {}), false));
+}
+
+void Analyzer::progress(int done, int total)
+{
+    m_done = done;
+    m_total = total;
+}
+
+Analyzer::Next Analyzer::finish()
+{
+    taganalysis::evaluate(&m_report, m_hooks.parseJson, m_hooks.openPrintTag);
+    m_state = State::Idle;
+    Next next;
+    next.done = m_done;
+    next.total = m_total;
+    return next;
+}
+
+Analyzer::Next Analyzer::fail(const Text &error, const std::string &code)
+{
+    m_state = State::Idle;
+    Next next;
+    next.kind = Next::Kind::Failed;
+    next.error = error;
+    next.code = code.empty() ? "failed" : code;
+    return next;
+}
+
+} // namespace osc

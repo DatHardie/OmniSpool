@@ -1,5 +1,7 @@
 #include "OscNtag.h"
 
+#include "OscProtocol.h"
+
 #include "OscNdef.h"
 
 #include <algorithm>
@@ -51,6 +53,23 @@ int TagInfo::ndefCapacity() const
     const Bytes c = isFormatted() ? cc : ccFor(type);
     const int fromCc = c.size() == 4 ? std::uint8_t(c[2]) * 8 : 0;
     return std::min(fromCc, int(data.size()));
+}
+
+TagInfo fromReply(const Reply &reply)
+{
+    TagInfo t;
+    if (!reply.isOk())
+        return t;
+    const JsonObject &m = reply.message;
+    t.uid = stringAt(m, SP_KEY_UID);
+    t.type = stringAt(m, SP_KEY_MODEL);
+    t.pages = intAt(m, SP_KEY_PAGES);
+    t.cc = looseHex(stringAt(m, SP_KEY_CC));
+    t.lock = looseHex(stringAt(m, SP_KEY_LOCK));
+    t.auth0 = intAt(m, SP_KEY_AUTH0, 0xFF);
+    t.access = intAt(m, SP_KEY_ACCESS);
+    t.data = looseHex(stringAt(m, SP_KEY_DATA));
+    return t;
 }
 
 Bytes defaultCc(const std::string &type)

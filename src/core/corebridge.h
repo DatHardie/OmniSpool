@@ -152,9 +152,16 @@ inline QJsonObject toQJsonObject(const osc::JsonObject &object)
 // Reader reply with its lists
 inline osc::Reply toReply(const QJsonObject &message)
 {
-    osc::Reply reply{toJsonObject(message), {}};
+    osc::Reply reply;
+    reply.message = toJsonObject(message);
     for (const QJsonValue &tag : message.value(proto::str(SP_KEY_TAGS)).toArray())
         reply.tags.push_back(toJsonObject(tag.toObject()));
+    const QJsonValue magic = message.value(proto::str(SP_KEY_MAGIC));
+    reply.hasMagic = magic.isArray();
+    for (const QJsonValue &v : magic.toArray()) {
+        if (v.isString())
+            reply.magic.push_back(toStd(v.toString()));
+    }
     return reply;
 }
 

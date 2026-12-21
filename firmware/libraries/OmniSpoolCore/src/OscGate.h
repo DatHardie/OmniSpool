@@ -1,0 +1,41 @@
+#ifndef OSC_GATE_H
+#define OSC_GATE_H
+
+#include "OscTagAnalysis.h"
+#include "OscTagReset.h"
+#include "OscText.h"
+
+#include <string>
+#include <vector>
+
+// May a mode write the analysed tag?
+namespace osc::gate {
+
+// Code of a tag the mode cannot write
+inline constexpr char Refused[] = "refused";
+
+struct Verdict
+{
+    bool cleared = false; // only then may the mode write
+    std::string code;     // Refused, or why the analysis failed
+    Text message;
+    Text warning;         // cleared: may be no original tag
+    tagreset::Plan reset; // refused: the way back
+};
+
+// mode, reasons, error: as shown to the user
+Text checking(const std::string &mode);
+Verdict failed(const std::string &mode, const std::string &error, const std::string &code);
+// reasons: from the mode's writecheck; empty allows writing
+Verdict decide(const std::string &mode, const taganalysis::Report &report,
+               const std::vector<std::string> &reasons);
+
+// uid: tag about to be written
+bool isCheckedTag(const tagid::Identity &checked, const std::string &uid);
+Text tagChanged();
+// Shown when writing starts
+Text keepTagHint();
+
+} // namespace osc::gate
+
+#endif // OSC_GATE_H

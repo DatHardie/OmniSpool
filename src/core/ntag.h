@@ -40,6 +40,7 @@ struct WritePlan
 
 TagInfo fromResponse(const QJsonObject &response);
 osc::ntag::TagInfo toCore(const TagInfo &tag);
+TagInfo fromCore(const osc::ntag::TagInfo &tag);
 QByteArray defaultCc(const QString &type);
 WritePlan planWrite(const TagInfo &tag, const QByteArray &ndefMessage);
 QString describe(const TagInfo &tag);

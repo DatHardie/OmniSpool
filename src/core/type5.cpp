@@ -39,6 +39,17 @@ osc::type5::Memory toCore(const Memory &m)
     return out;
 }
 
+Memory fromCore(const osc::type5::Memory &m)
+{
+    Memory out;
+    out.blockSize = m.blockSize;
+    for (const osc::type5::Block &b : m.blocks)
+        out.blocks.append({orNull(b.data), b.locked});
+    out.multiple = m.multiple;
+    out.nxp = m.nxp;
+    return out;
+}
+
 SystemInfo parseSystemInfo(const QByteArray &data, bool extended)
 {
     const osc::type5::SystemInfo i = osc::type5::parseSystemInfo(toBytes(data), extended);

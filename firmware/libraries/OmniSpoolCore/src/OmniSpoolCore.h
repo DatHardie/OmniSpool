@@ -2,8 +2,10 @@
 #define OMNISPOOL_CORE_H
 
 // Qt-free core of OmniSpool, plain C++17
+#include "OscAnalyzer.h"
 #include "OscBambu.h"
 #include "OscBytes.h"
+#include "OscGate.h"
 #include "OscHkdf.h"
 #include "OscJson.h"
 #include "OscMagicClone.h"

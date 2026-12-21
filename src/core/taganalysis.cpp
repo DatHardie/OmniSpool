@@ -22,19 +22,6 @@ QString hex(const QByteArray &bytes)
     return QString::fromLatin1(bytes.toHex().toUpper());
 }
 
-// Summary of OpenPrintTag data, for the library
-std::string openPrintTagDetail(const osc::Bytes &data)
-{
-    const opt::Record record = opt::parseTag(corebridge::toQByteArray(data));
-    QJsonObject unknown;
-    const QJsonObject main = opt::toJson(opt::Spec::shipped(), opt::Region::Main, record.main.section, &unknown);
-    QStringList parts;
-    for (const char *key : {"material_type", "brand_name", "material_name", "primary_color"})
-        parts << main.value(QLatin1StringView(key)).toVariant().toString();
-    parts.removeAll(QString());
-    return corebridge::toStd(parts.join(u", "_s));
-}
-
 // Bambu and dump keys differ per sector
 bool perSector(const tagkeys::Key &key)
 {
@@ -134,6 +121,18 @@ QStringList classicTable(const Report &report)
 
 } // namespace
 
+std::string openPrintTagDetail(const osc::Bytes &data)
+{
+    const opt::Record record = opt::parseTag(corebridge::toQByteArray(data));
+    QJsonObject unknown;
+    const QJsonObject main = opt::toJson(opt::Spec::shipped(), opt::Region::Main, record.main.section, &unknown);
+    QStringList parts;
+    for (const char *key : {"material_type", "brand_name", "material_name", "primary_color"})
+        parts << main.value(QLatin1StringView(key)).toVariant().toString();
+    parts.removeAll(QString());
+    return corebridge::toStd(parts.join(u", "_s));
+}
+
 osc::taganalysis::Sector toCore(const Sector &s)
 {
     osc::taganalysis::Sector c;
@@ -166,6 +165,27 @@ osc::taganalysis::Report toCore(const Report &r)
     if (!r.contentDetail.isEmpty())
         c.contentDetail = osc::Text("", "%1").arg(corebridge::toStd(r.contentDetail));
     return c;
+}
+
+Report fromCore(const osc::taganalysis::Report &c)
+{
+    using corebridge::orNullBytes;
+    Report r;
+    r.identity = tagid::fromCore(c.identity);
+    r.family = c.family;
+    for (const osc::taganalysis::Sector &s : c.sectors)
+        r.sectors.append({s.index, tagkeys::fromCore(s.keyA), tagkeys::fromCore(s.keyB), s.keyBReadable,
+                          orNullBytes(s.access), s.gpb, orNullBytes(s.blocks), s.kind});
+    r.block0Writable = c.block0Writable;
+    r.wrongTypeBlock0 = orNullBytes(c.wrongTypeBlock0);
+    r.wrongTypeKey = orNullBytes(c.wrongTypeKey);
+    r.wrongTypeKeyB = c.wrongTypeKeyB;
+    r.ntag = ntag::fromCore(c.ntag);
+    r.ntagPassword = orNullBytes(c.ntagPassword);
+    r.type5 = type5::fromCore(c.type5);
+    r.content = c.content;
+    r.contentDetail = corebridge::orNull(c.contentDetail);
+    return r;
 }
 
 int Sector::trailerCondition() const

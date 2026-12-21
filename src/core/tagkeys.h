@@ -36,6 +36,9 @@ void addPassword(Keys *keys, const QByteArray &pwdPack);
 void addKeys(Keys *keys, const Keys &more);
 QString sourceName(Source source);
 osc::tagkeys::Key toCore(const Key &key);
+Key fromCore(const osc::tagkeys::Key &key);
+osc::tagkeys::Keys toCore(const Keys &keys);
+Keys fromCore(const osc::tagkeys::Keys &keys);
 
 } // namespace tagkeys
 

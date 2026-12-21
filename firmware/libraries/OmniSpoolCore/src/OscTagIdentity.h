@@ -3,6 +3,7 @@
 
 #include "OscBytes.h"
 #include "OscNtagSig.h"
+#include "OscReply.h"
 #include "OscText.h"
 #include "OscType5.h"
 
@@ -75,6 +76,7 @@ enum class ClonePath {
 
 // UID as upper-case hex, empty if invalid
 std::string cleanUid(const std::string &uid);
+SelectReply selectReply(const Reply &reply);
 Identity fromReply(const SelectReply &reply);
 Text describe(const Identity &identity);
 std::vector<Text> magicDescriptions(const Identity &identity);

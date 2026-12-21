@@ -1,7 +1,6 @@
 #include "ntag.h"
 
 #include "corebridge.h"
-#include "protocol.h"
 
 // Qt types and JSON around osc::ntag
 namespace ntag {
@@ -40,20 +39,17 @@ int TagInfo::ndefCapacity() const
     return toCore(*this).ndefCapacity();
 }
 
+TagInfo fromCore(const osc::ntag::TagInfo &t)
+{
+    using corebridge::orNull;
+    using corebridge::orNullBytes;
+    return {orNull(t.uid), orNull(t.type), t.pages, orNullBytes(t.cc), orNullBytes(t.lock),
+            t.auth0, t.access, orNullBytes(t.data)};
+}
+
 TagInfo fromResponse(const QJsonObject &response)
 {
-    TagInfo t;
-    if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
-        return t;
-    t.uid = response.value(proto::str(SP_KEY_UID)).toString();
-    t.type = response.value(proto::str(SP_KEY_MODEL)).toString();
-    t.pages = response.value(proto::str(SP_KEY_PAGES)).toInt();
-    t.cc = QByteArray::fromHex(response.value(proto::str(SP_KEY_CC)).toString().toLatin1());
-    t.lock = QByteArray::fromHex(response.value(proto::str(SP_KEY_LOCK)).toString().toLatin1());
-    t.auth0 = response.value(proto::str(SP_KEY_AUTH0)).toInt(0xFF);
-    t.access = response.value(proto::str(SP_KEY_ACCESS)).toInt();
-    t.data = QByteArray::fromHex(response.value(proto::str(SP_KEY_DATA)).toString().toLatin1());
-    return t;
+    return fromCore(osc::ntag::fromReply(corebridge::toReply(response)));
 }
 
 QByteArray defaultCc(const QString &type)
