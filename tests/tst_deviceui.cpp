@@ -45,6 +45,10 @@ void lvgl(int ms = 100)
 }
 
 // The screens with an emulated reader
+// No real reader; offers all modes
+constexpr char EveryMode[] =
+    R"({"chip":"CLRC663","ver":"1A","rf":["14a","15693"],"raw":["crc","bits","nocrc"],"bus":"spi"})";
+
 class Screens
 {
 public:
@@ -75,7 +79,13 @@ public:
                                                                                         device->dumps);
                                                           },
                                                           wifi.get(), withSpoolman ? spoolman.get() : nullptr,
-                                                          [this](std::uint32_t modes) { hidden = modes; }});
+                                                          [this](std::uint32_t modes) { hidden = modes; }, card.dumps(),
+                                                          [this](const osc::bambu::Dump &dump) {
+                                                              return osd::bambuCloneMode(
+                                                                  dump, corebridge::hmacSha256,
+                                                                  [this] { return device->session.readerInfo(); });
+                                                          },
+                                                          corebridge::parseJsonObject});
         device->dumps = card.dumps();
         ui->create(lv_screen_active());
         show();
@@ -284,6 +294,12 @@ private slots:
     void openSpoolScreens();
     void bambuReadScreens_data();
     void bambuReadScreens();
+    void bambuCloneScreens_data();
+    void bambuCloneScreens();
+    void bambuCloneByTouch();
+    void bambuCloneCollection();
+    void bambuCloneScans();
+    void bambuCloneAfterRead();
     void openPrintTagScreens_data();
     void openPrintTagScreens();
     void openPrintTagTile();
@@ -880,6 +896,442 @@ void TestDeviceUi::bambuReadScreens()
     four.tap(237, 400);
     QVERIFY(four.until([&] { return four.device->session.view().state == State::Done; }));
     QCOMPARE(four.card.files.size(), size_t(1));
+}
+
+namespace {
+
+// Dump of the app, key B from the UID
+osc::Bytes dumpFile(const QByteArray &uid, const char *name = "PLA Basic", const char *color = "FEC600FF")
+{
+    FakeClassic tag = bambuTag(uid);
+    tag.memory.replace(4 * 16, 16, QByteArray(name).leftJustified(16, '\0'));
+    tag.memory.replace(5 * 16, 4, QByteArray::fromHex(color));
+    tag.memory.replace(12 * 16, 16, "2024_07_15_09_30");
+    osc::bambu::Dump dump{uid.toStdString(), corebridge::toBytes(tag.memory)};
+    for (int s = 0; s < 16; ++s)
+        dump.data.replace(size_t(s * 64 + 58), 6, 6, '\0');
+    dump.addDerivedKeys(corebridge::hmacSha256);
+    return osd::Dumps::text(dump);
+}
+
+const std::string Collection = "/OmniSpool/bambu_dumps/", Scans = "/OmniSpool/bambu_scans/";
+
+void fillCollection(FakeCard *card)
+{
+    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps/index.json"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    card->files[Collection + "index.json"] = corebridge::toBytes(file.readAll());
+    const QJsonObject pla =
+        QJsonDocument::fromJson(corebridge::toQByteArray(card->files[Collection + "index.json"])).object()
+            .value(u"materials"_s).toObject().value(u"PLA"_s).toObject();
+    for (const QJsonValue uid : pla.value(u"PLA Basic / Sunflower Yellow"_s).toArray())
+        card->files[Collection + uid.toString().toStdString() + ".json"] = dumpFile(uid.toString().toLatin1());
+}
+
+// A small one: one dump a color
+void smallCollection(FakeCard *card)
+{
+    card->files[Collection + "index.json"] =
+        R"({"materials":{"ABS":{"ABS / Red":["0A000001","0A000002","0A000003","0A000004"]},)"
+        R"("PLA":{"PLA Basic / Blue":["0B000001"],"PLA Basic / Clear":["0C000001"],"PLA Silk / Gold":["0D000001"]}}})";
+    for (const char *uid : {"0A000001", "0A000002", "0A000003", "0A000004", "0B000001", "0D000001"})
+        card->files[Collection + uid + ".json"] = dumpFile(uid);
+    card->files[Collection + "0C000001.json"] = dumpFile("0C000001", "PLA Basic", "00000000");
+}
+
+} // namespace
+
+void TestDeviceUi::bambuCloneScreens_data()
+{
+    screens_data();
+}
+
+void TestDeviceUi::bambuCloneScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"clone-"_s + QString::fromUtf8(name) + suffix); };
+    Screens s(language, Rc522, false, true);
+    const auto state = [&] { return s.device->session.view().state; };
+    const auto ended = [&] {
+        return state() == State::Done || state() == State::Failed || state() == State::Refused || state() == State::Ask;
+    };
+    fillCollection(&s.card);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    shot("start");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu")));
+    shot("loading");
+    s.device->now += 100;
+    s.show();
+    s.show();
+    shot("materials");
+    QVERIFY(s.tap(plain("PLA")));
+    shot("types");
+    QVERIFY(s.tap(plain("PLA Basic")));
+    shot("colors");
+    // Every row is whole
+    s.ui->open(Page::CloneMaterials);
+    s.show();
+    for (const char *material : {"ABS", "ASA", "PC", "PETG", "Support Material"}) {
+        QVERIFY(s.tap(plain(material)));
+        shot((QByteArray("types-") + QByteArray(material).left(4)).constData());
+        s.tap(28, 56);
+    }
+    QVERIFY(s.tap(plain("PLA")));
+    QVERIFY(s.tap(plain("PLA Basic")));
+    for (int i = 0; i < 9 && !s.shows("Sunflower Yellow"); ++i)
+        s.drag(420, 120);
+    lvgl(1000);
+    QVERIFY(s.tap(plain("Sunflower Yellow")));
+    shot("source");
+    // CUID: the AMS warning is visible at once
+    FakeClassic cuid(64);
+    cuid.block0Writable = true;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    shot("wait");
+    s.device->place(&cuid);
+    QVERIFY(s.until(ended));
+    shot("cuid");
+    s.tap(160, 368);
+    QVERIFY(s.until([&] { return state() == State::Write && s.device->session.view().total > 0; }));
+    shot("running");
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Done);
+    shot("done-warning");
+    lv_area_t text, area;
+    lv_obj_t *caution = s.find(QString::fromStdString(osd::texts::render(s.device->session.view().caution)));
+    QVERIFY(caution);
+    lv_obj_get_coords(caution, &text);
+    lv_obj_get_coords(lv_obj_get_parent(caution), &area);
+    QVERIFY(text.y1 >= area.y1 && text.y2 <= area.y2);
+    s.tap(160, 440);
+    // FUID, UFUID and a filled Gen 4 tag
+    FakeClassic fuid(64), ufuid = bambuTag(), gen4 = bambuTag("5A2B3C4D");
+    fuid.block0Writable = true;
+    fuid.extraMagic << u"fuid"_s;
+    ufuid.gen1a = true;
+    ufuid.extraMagic << u"uscuid"_s;
+    gen4.gen4 = true;
+    const std::pair<const char *, FakeClassic *> tags[] = {{"fuid", &fuid}, {"ufuid", &ufuid}, {"gen4", &gen4}};
+    for (const auto &[name, tag] : tags) {
+        s.device->place(tag);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.until(ended));
+        QCOMPARE(state(), State::Ask);
+        shot(name);
+        s.tap(160, 440);
+        QCOMPARE(state(), State::None);
+    }
+    // A clone without a warning
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.until(ended));
+    s.tap(160, 368);
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Done);
+    shot("done");
+    s.tap(160, 440);
+    // Not a magic tag
+    FakeClassic other(64);
+    s.device->place(&other);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.until(ended));
+    shot("refused");
+    s.tap(80, 440);
+    // Broken off
+    cuid = FakeClassic(64);
+    cuid.block0Writable = true;
+    cuid.sectorsLeft = 3;
+    s.device->place(&cuid);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.until(ended));
+    s.tap(160, 368);
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Failed);
+    shot("broken");
+    const QByteArray broken = cuid.uid.toLatin1();
+    s.tap(80, 440);
+    QVERIFY(!s.contains(broken.constData())); // that UID is on a tag now
+    s.device->noTag();
+    // Own scans
+    s.ui->open(Page::CloneMaterials);
+    s.show();
+    s.drag(420, 120);
+    lvgl(1000);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
+    shot("scans-none");
+    s.tap(28, 56);
+    QVERIFY(s.shows("ABS") && !s.contains("microSD"));
+    s.card.files[Scans + "3A1C6DAE.json"] = dumpFile("3A1C6DAE");
+    s.card.files[Scans + "3B1C6DAE.json"] = "broken";
+    s.card.files[Scans + "3C1C6DAE.json"] = dumpFile("3C1C6DAE", "Support for PLA", "00000000");
+    s.drag(420, 120);
+    lvgl(1000);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
+    for (int i = 0; i < 6; ++i)
+        s.show();
+    shot("scans");
+    QVERIFY(s.tap(plain("PLA Basic")));
+    shot("scan");
+    s.tap(28, 56);
+    QVERIFY(s.tap(plain("3B1C6DAE")));
+    shot("scan-broken");
+    // Problems with the card
+    for (const auto card : {osd::Storage::State::NoCard, osd::Storage::State::NoFileSystem, osd::Storage::State::Ready}) {
+        s.card.state = card;
+        if (card == osd::Storage::State::Ready)
+            s.card.files.erase(Collection + "index.json");
+        s.ui->open(Page::Start);
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu")));
+        s.device->now += 100;
+        s.show();
+        s.show();
+        shot(card == osd::Storage::State::NoCard ? "no-card" : card == osd::Storage::State::Ready ? "no-index" : "no-fat");
+    }
+    s.card.files[Collection + "index.json"] = "{}";
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    s.device->now += 100;
+    s.show();
+    s.show();
+    shot("bad-index");
+}
+
+// Every clone gets another UID
+void TestDeviceUi::bambuCloneByTouch()
+{
+    Screens s;
+    smallCollection(&s.card);
+    const auto state = [&] { return s.device->session.view().state; };
+    const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu tag")));
+    s.device->now += 100;
+    s.show();
+    s.show();
+    QVERIFY(s.tap(plain("ABS"))); // one type and one color
+    QCOMPARE(s.ui->page(), Page::CloneSource);
+    QStringList uids;
+    for (int i = 0; i < 6; ++i) {
+        FakeClassic tag(64);
+        tag.gen4 = true;
+        s.device->place(&tag);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.until(ended));
+        QCOMPARE(state(), State::Done);
+        QVERIFY(!s.shows("Next tag"));
+        QVERIFY(tag.uid.startsWith(u"0A00000"_s));
+        QVERIFY(uids.isEmpty() || uids.last() != tag.uid);
+        uids << tag.uid;
+        s.tap(160, 440);
+        QCOMPARE(state(), State::None);
+        QCOMPARE(s.ui->page(), Page::CloneSource);
+        QVERIFY(!s.contains(tag.uid.toLatin1().constData()));
+        s.device->noTag();
+        s.device->run(1000);
+        s.show();
+    }
+    // The tag taken away instead of "OK"
+    FakeClassic tag(64), next(64);
+    tag.gen4 = next.gen4 = true;
+    next.uid = u"01020304"_s;
+    s.device->place(&tag);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.until(ended));
+    s.device->noTag();
+    s.device->run(2000);
+    s.device->place(&next);
+    QVERIFY(s.until([&] { return state() == State::None; }));
+    s.device->run(3000);
+    s.show();
+    QCOMPARE(next.uid, u"01020304"_s); // nothing without a tap
+    QVERIFY(!s.contains(tag.uid.toLatin1().constData()));
+    // Refused: the same dump again
+    next.sectorsLeft = 0;
+    FakeClassic plainTag(64);
+    s.device->place(&plainTag);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Refused);
+    s.device->place(&next);
+    next.sectorsLeft = -1;
+    s.tap(237, 440); // "Other tag"
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Done);
+    s.tap(160, 440);
+    // Back to the start, a double tap opens nothing more
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::CloneMaterials);
+    s.device->noTag();
+    s.tapTwice(160, 176); // PLA, below it the second type
+    QCOMPARE(s.ui->page(), Page::CloneTypes);
+    s.tap(28, 56);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Start);
+}
+
+// Dumps that cannot be used, and the way back
+void TestDeviceUi::bambuCloneCollection()
+{
+    Screens s;
+    smallCollection(&s.card);
+    std::map<std::string, osc::Bytes> &files = s.card.files;
+    const auto openIt = [&] {
+        s.ui->open(Page::Start);
+        s.show();
+        const bool tapped = s.tap(OSC_TR("OsdUi", "Clone Bambu tag"));
+        s.device->now += 100;
+        s.show();
+        s.show();
+        return tapped;
+    };
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    // Three of four are of no use
+    files.erase(Collection + "0A000001.json");
+    files[Collection + "0A000002.json"] = "broken";
+    osc::Bytes &bits = files[Collection + "0A000003.json"];
+    bits.replace(bits.find("87878769"), 8, "00000000");
+    int found = 0;
+    for (int i = 0; i < 12; ++i) {
+        QVERIFY(openIt());
+        QVERIFY(s.tap(plain("ABS")));
+        if (s.contains("0A000004, random of 4"))
+            ++found;
+        else
+            QVERIFY(s.shows("Not possible"));
+        QVERIFY(s.shows("Write clone") == s.contains("0A000004, random"));
+    }
+    QVERIFY(found >= 6); // three are tried
+    // Again and again until it works
+    files.erase(Collection + "0B000001.json");
+    QVERIFY(openIt());
+    QVERIFY(s.tap(plain("PLA")));
+    QVERIFY(s.tap(plain("PLA Basic")));
+    QVERIFY(s.tap(plain("Blue")));
+    QVERIFY(s.contains("Dump 0B000001 is missing"));
+    files[Collection + "0B000001.json"] = dumpFile("0B000001");
+    s.tapTwice(160, 440); // "Try again", then at this place "Write clone"
+    QVERIFY(s.shows("0B000001") && s.shows("Write clone"));
+    QCOMPARE(s.device->session.view().state, State::None);
+    // Card pulled out
+    s.card.state = osd::Storage::State::NoCard;
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::CloneColors);
+    QVERIFY(s.tap(plain("Clear")));
+    QVERIFY(s.contains("No microSD card found"));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.shows("0C000001"));
+    // The way back: colors, types, materials
+    s.tap(28, 56);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::CloneTypes);
+    QVERIFY(s.tap(plain("PLA Silk"))); // one color
+    QCOMPARE(s.ui->page(), Page::CloneSource);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::CloneTypes);
+    // Another reader without magic tags
+    Screens other(Language::English, Pn532);
+    QVERIFY(other.until([&] { return other.device->session.view().tag == Tag::None; }));
+    QVERIFY(!other.contains("Clone Bambu"));
+    // Everything off that this reader can do
+    other.ui->open(Page::Modes);
+    other.show();
+    for (const char *name : {"Write OpenSpool", "Reset tag", "Read Bambu tag", "Spoolman"})
+        other.tap(plain(name));
+    other.ui->open(Page::Start);
+    other.show();
+    QVERIFY(other.contains("This reader does not support the modes"));
+}
+
+// Reads only the files of visible rows
+void TestDeviceUi::bambuCloneScans()
+{
+    Screens s;
+    for (int i = 0; i < 40; ++i) {
+        const QByteArray uid = "0A0000" + QByteArray::number(16 + i, 16).toUpper();
+        s.card.files[Scans + uid.toStdString() + ".json"] = dumpFile(uid, ("Type " + QByteArray::number(i)).constData());
+    }
+    int reads = 0;
+    s.card.onRead = [&] { ++reads; };
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu tag")));
+    s.device->now += 100;
+    s.show();
+    s.show();
+    QVERIFY(s.contains("collection is missing"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
+    for (int i = 0; i < 30; ++i)
+        s.show();
+    QVERIFY(s.shows("Type 39") && s.shows("Type 33") && s.shows("Dumps: 40"));
+    QVERIFY(reads > 0 && reads <= 9);
+    // Scrolling reads on, nothing twice
+    for (int n = 0; n < 12; ++n) {
+        s.drag(420, 120);
+        lvgl(1000);
+        for (int i = 0; i < 12; ++i)
+            s.show();
+    }
+    QVERIFY(s.shows("Type 0"));
+    QCOMPARE(reads, 40);
+    QVERIFY(s.tap(plain("Type 0")));
+    QVERIFY(s.shows("0A000010") && s.shows("Write clone"));
+    // The same dump again for a scan
+    FakeClassic tag(64);
+    tag.gen4 = true;
+    s.device->place(&tag);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    s.tap(160, 440);
+    QVERIFY(s.shows("0A000010"));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::CloneScans);
+    s.tap(28, 56);
+    s.device->now += 100;
+    s.show();
+    s.show();
+    QVERIFY(s.contains("collection is missing"));
+}
+
+void TestDeviceUi::bambuCloneAfterRead()
+{
+    Screens s;
+    FakeClassic original = bambuTag(), blank(64);
+    blank.gen4 = true;
+    blank.uid = u"01020304"_s;
+    const QByteArray before = original.memory;
+    const auto state = [&] { return s.device->session.view().state; };
+    s.device->place(&original);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.tap(OSC_TR("BambuRead", "Read Bambu tag")));
+    QVERIFY(s.until([&] { return state() == State::Done; }));
+    check(u"clone-after-read"_s);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone this tag")));
+    QCOMPARE(state(), State::Wait);
+    QVERIFY(s.shows("Place another tag"));
+    s.device->run(4000);
+    s.show();
+    QCOMPARE(state(), State::Wait);
+    s.device->place(&blank);
+    QVERIFY(s.until([&] { return state() == State::Done; }));
+    QCOMPARE(blank.uid, u"3A1C6DAE"_s);
+    QCOMPARE(original.memory, before);
+    s.tap(160, 440);
+    QVERIFY(s.shows("3A1C6DAE") && s.shows("Write clone"));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Start);
+    // Not where clones are turned off
+    s.ui->open(Page::Modes);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu tag")));
+    s.ui->open(Page::Start);
+    s.show();
+    s.device->place(&original);
+    s.device->run(2000);
+    s.show();
+    QVERIFY(!s.contains("Clone Bambu"));
+    QVERIFY(s.tap(OSC_TR("BambuRead", "Read Bambu tag")));
+    QVERIFY(s.until([&] { return state() == State::Done; }));
+    QVERIFY(!s.shows("Clone this tag"));
 }
 
 void TestDeviceUi::openPrintTagScreens_data()
@@ -2507,9 +2959,9 @@ void TestDeviceUi::modesAnyChoice()
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
     const osc::Text names[] = {OSC_TR("OsdUi", "Write OpenSpool"), OSC_TR("OsdUi", "Reset tag"),
                                OSC_TR("OsdUi", "Write OpenPrintTag"), OSC_TR("BambuRead", "Read Bambu tag"),
-                               osc::Text("", "Spoolman")};
+                               osc::Text("", "Spoolman"), OSC_TR("OsdUi", "Clone Bambu tag")};
     FakeNtag tag(u"NTAG215"_s);
-    Screens s(language, Pn5180, false, true);
+    Screens s(language, EveryMode, false, true);
     s.hidden = 0;
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     for (const bool present : {false, true}) {
@@ -2517,18 +2969,20 @@ void TestDeviceUi::modesAnyChoice()
             s.device->place(&tag);
             QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
         }
-        for (std::uint32_t modes = 0; modes < 32; ++modes) {
+        for (std::uint32_t modes = 0; modes < 64; ++modes) {
             s.ui->open(Page::Modes);
             s.show();
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 6; ++i) {
                 if ((modes >> i & 1) == (s.hidden >> i & 1))
                     QVERIFY(s.tap(names[i]));
             }
-            QCOMPARE(s.hidden, ~modes & 31);
+            QCOMPARE(s.hidden, ~modes & 63);
             s.ui->open(Page::Start);
             s.show();
             check(u"modes-%1%2"_s.arg(modes, 2, 10, u'0').arg(present ? u"-tag"_s : QString()) + suffix);
             QCOMPARE(s.shows("Spoolman"), (modes & 16) != 0);
+            const osc::Text off = OSC_TR("OsdUi", "All modes are turned off in the settings.");
+            QCOMPARE(s.find(QString::fromStdString(osd::texts::render(off))) != nullptr, modes == 0);
         }
     }
     s.ui->open(Page::Modes);
@@ -2545,16 +2999,17 @@ void TestDeviceUi::modesOff()
     fillServer(&s.server);
     storeServer(&s);
     s.net();
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     s.ui->open(Page::Settings);
     s.show();
-    QVERIFY(s.shows("4 of 4")); // without OpenPrintTag
+    QVERIFY(s.shows("5 of 5")); // without OpenPrintTag
     QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
     QVERIFY(!s.shows("Write OpenPrintTag"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
     QCOMPARE(s.hidden, 3u);
     s.tap(28, 56);
-    QVERIFY(s.shows("2 of 4"));
+    QVERIFY(s.shows("3 of 5"));
     s.tap(28, 56);
     QVERIFY(!s.shows("Write OpenSpool") && !s.shows("Reset tag") && s.shows("Read Bambu tag"));
     QVERIFY(tapText(&s, "Spoolman"));

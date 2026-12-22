@@ -37,6 +37,12 @@ public:
     virtual bool writes() const { return true; }
     // Done offers the same for the next tag
     virtual bool repeats() const { return false; }
+    // Done, but the user must know this
+    virtual osc::Text caution() const { return {}; }
+    // Done: UID of a dump to clone, else empty
+    virtual std::string dumpUid() const { return {}; }
+    // Writing may leave another UID on the tag
+    virtual bool changesUid() const { return false; }
     // Before every tag; false: error says why
     virtual bool start(osc::Text *error) = 0;
     // The next start accepts any tag
@@ -77,8 +83,12 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
 // RFC 9562 version 4, from 16 random bytes
 std::string randomUuid(osc::Bytes random);
 
+Subject subjectOf(const osc::bambu::Dump &dump);
 // Saves the dump of a Bambu Lab tag
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps);
+// Writes the dump onto a magic tag
+std::shared_ptr<Mode> bambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac,
+                                     std::function<osc::ReaderInfo()> reader);
 
 } // namespace osd
 

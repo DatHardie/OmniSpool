@@ -57,7 +57,8 @@ std::string contentTitle(Content content)
 } // namespace
 
 Ui::Ui(Session &session, Settings settings, Hooks hooks, const filaments::Table &table)
-    : m_session(session), m_settings(std::move(settings)), m_hooks(std::move(hooks)), m_table(table)
+    : m_session(session), m_settings(std::move(settings)), m_hooks(std::move(hooks)), m_table(table),
+      m_dumps(m_hooks.parseJson)
 {
 }
 
@@ -104,6 +105,10 @@ void Ui::update()
     }
     if (m_changed)
         inputChanged();
+    if (m_loading && m_hooks.now() - m_shownAt >= DrawnMs)
+        loadCollection();
+    else if (m_scanWanted >= 0)
+        loadScan();
     if (m_stepRevision != m_session.stepRevision())
         updateStep();
 }
@@ -126,6 +131,7 @@ void Ui::rebuild()
     m_form = nullptr;
     lv_obj_clean(m_screen);
     m_list.reset(); // after its objects
+    m_scanWanted = -1;
     m_keys.reset();
     m_actions.clear();
     m_pending = nullptr; // its object is gone
@@ -158,6 +164,11 @@ std::array<int, 4> Ui::shownNow() const
         const SpoolmanView &view = m_hooks.spoolman->view();
         shown[2] = static_cast<int>(view.state);
         shown[3] = view.askKey;
+    } else if (m_page == Page::CloneMaterials) {
+        shown[2] = m_loading;
+        shown[3] = m_dumpsError.isEmpty();
+    } else if (m_page == Page::CloneSource) {
+        shown[2] = m_source.error.isEmpty();
     }
     return shown;
 }
@@ -227,6 +238,16 @@ void Ui::pageScreen()
         return spoolmanPasswordScreen();
     case Page::Modes:
         return modesScreen();
+    case Page::CloneMaterials:
+        return cloneMaterialsScreen();
+    case Page::CloneTypes:
+        return cloneTypesScreen();
+    case Page::CloneColors:
+        return cloneColorsScreen();
+    case Page::CloneScans:
+        return cloneScansScreen();
+    case Page::CloneSource:
+        return cloneSourceScreen();
     }
 }
 
@@ -400,10 +421,14 @@ void Ui::startScreen()
                                                  : render(OSC_TR("OsdUi", "no Bambu tag"))
             : view.tag == View::Tag::None ? render(OSC_TR("OsdUi", "no tag"))
                                           : std::string();
-        tiles.push_back({LV_SYMBOL_DOWNLOAD, render(OSC_TR("BambuRead", "Read Bambu tag")), "Bambu Lab", text,
+        tiles.push_back({LV_SYMBOL_DOWNLOAD, render(OSC_TR("BambuRead", "Read Bambu tag")),
+                         render(OSC_TR("OsdUi", "Read Bambu")), text,
                          bambu ? TileStatus::Good : TileStatus::Neutral,
                          [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); }});
     }
+    if (canClone())
+        tiles.push_back({LV_SYMBOL_COPY, render(OSC_TR("OsdUi", "Clone Bambu tag")), render(OSC_TR("OsdUi", "Clone Bambu")),
+                         {}, TileStatus::Neutral, [this] { openCollection(); }});
     if (m_hooks.spoolman && isOffered(mode::Spoolman)) {
         const SpoolmanView &spoolman = m_hooks.spoolman->view();
         const bool known = spoolman.stored || !spoolman.server.empty();
@@ -499,10 +524,12 @@ void Ui::showTiles(std::vector<Tile> tiles)
 {
     const int count = static_cast<int>(tiles.size());
     if (count == 0) {
-        const bool off = !isOffered(mode::OpenPrintTag); // else the reader lacks it
+        // else the reader lacks them
+        const bool off =
+            !isOffered(mode::OpenPrintTag) && !(m_hooks.cloneBambu && m_hooks.dumps && isOffered(mode::BambuClone));
         if (off || m_session.view().tag >= View::Tag::None)
             centered(m_screen, 300, render(off ? OSC_TR("OsdUi", "All modes are turned off in the settings.")
-                                               : OSC_TR("OsdUi", "This reader cannot write OpenPrintTag.")),
+                                               : OSC_TR("OsdUi", "This reader does not support the modes that are turned on.")),
                      Size::Small, color::Muted);
         return;
     }
@@ -649,18 +676,20 @@ void Ui::settingsScreen()
 std::uint32_t Ui::knownModes() const
 {
     return mode::OpenSpool | mode::Reset | (m_session.view().nfcV ? mode::OpenPrintTag : 0)
-        | (m_hooks.readBambu ? mode::Bambu : 0) | (m_hooks.spoolman ? mode::Spoolman : 0);
+        | (m_hooks.readBambu ? mode::Bambu : 0) | (m_hooks.spoolman ? mode::Spoolman : 0)
+        | (m_hooks.cloneBambu && m_session.view().fullRaw ? mode::BambuClone : 0);
 }
 
 void Ui::modesScreen()
 {
     statusBar();
     header(render(OSC_TR("OsdUi", "Start screen")), [this] { open(Page::Settings); });
-    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 280);
+    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 336);
     const std::pair<std::uint32_t, osc::Text> modes[] = {{mode::OpenSpool, OSC_TR("OsdUi", "Write OpenSpool")},
                                                          {mode::Reset, OSC_TR("OsdUi", "Reset tag")},
                                                          {mode::OpenPrintTag, OSC_TR("OsdUi", "Write OpenPrintTag")},
                                                          {mode::Bambu, OSC_TR("BambuRead", "Read Bambu tag")},
+                                                         {mode::BambuClone, OSC_TR("OsdUi", "Clone Bambu tag")},
                                                          {mode::Spoolman, osc::Text("", "Spoolman")}};
     int index = 0;
     for (const auto &[bit, name] : modes) {
@@ -672,7 +701,7 @@ void Ui::modesScreen()
             m_stale = true;
         });
     }
-    label(m_screen, 16, 384, 288, render(OSC_TR("OsdUi", "Modes without a check mark are not offered on this device.")),
+    label(m_screen, 16, 436, 288, render(OSC_TR("OsdUi", "Modes without a check mark are not offered on this device.")),
           Size::Small, color::Muted);
 }
 
@@ -734,7 +763,7 @@ void Ui::subjectBand()
 }
 
 // Reasons or message; the tag after a refusal
-void Ui::result(int y, int height, bool resetLink)
+void Ui::result(int y, int height, const std::string &link, Action action)
 {
     const View &view = m_session.view();
     lv_obj_t *area = scrollArea(m_screen, 12, y, 304, height);
@@ -761,13 +790,15 @@ void Ui::result(int y, int height, bool resetLink)
     }
     if (done && !view.warning.isEmpty())
         text += "\n\n" + render(view.warning);
+    if (!view.caution.isEmpty())
+        add(render(view.caution), color::Warning);
     add(text, color::Text);
-    if (!resetLink)
+    if (link.empty())
         return;
-    lv_obj_t *link = box(area, 0, next, 296, 44, color::Surface, 8);
-    line(link, 12, 9, 244, render(OSC_TR("OsdUi", "Reset tag")), Size::Medium, color::Text);
-    label(link, 268, 9, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
-    tapped(link, [this, uid = view.resetUid] { reset(uid); });
+    lv_obj_t *more = box(area, 0, next, 296, 44, color::Surface, 8);
+    line(more, 12, 9, 244, link, Size::Medium, color::Text);
+    label(more, 268, 9, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+    tapped(more, std::move(action));
 }
 
 void Ui::reset(const std::string &uid)
@@ -815,9 +846,17 @@ void Ui::processScreen()
         }
         return;
     }
+    // Its UID may be on that tag now
+    if (m_page == Page::CloneSource && (view.state == View::State::Done || view.state == View::State::Failed))
+        m_source.used = true;
     if (view.state == View::State::Done) {
-        emblem(top, Tone::Good, LV_SYMBOL_OK, render(OSC_TR("OsdUi", "Done")));
-        result(below, height, false);
+        const bool caution = !view.caution.isEmpty();
+        emblem(top, caution ? Tone::Warning : Tone::Good, caution ? LV_SYMBOL_WARNING : LV_SYMBOL_OK,
+               render(OSC_TR("OsdUi", "Done")));
+        if (!view.cloneUid.empty() && canClone())
+            result(below, height, render(OSC_TR("OsdUi", "Clone this tag")), [this, uid = view.cloneUid] { cloneRead(uid); });
+        else
+            result(below, height);
         actionButton(0, view.repeats ? 2 : 1, "OK", view.repeats ? color::Raised : color::Primary, leave);
         if (view.repeats)
             actionButton(1, 2, render(OSC_TR("OsdUi", "Next tag")), color::Primary, again);
@@ -830,11 +869,12 @@ void Ui::processScreen()
                          : render(OSC_TR("OsdUi", "Not saved")));
     // Resetting helps some tags, not too long data
     const bool canReset = !view.resetUid.empty() && isOffered(mode::Reset);
-    result(below, height, canReset && subject);
+    // A stopped clone may have either UID
+    const Action resetIt = [this, uid = view.uidMayDiffer ? std::string() : view.resetUid] { reset(uid); };
+    result(below, height, canReset && subject ? render(OSC_TR("OsdUi", "Reset tag")) : std::string(), resetIt);
     actionButton(0, 2, render(OSC_TR("OsdUi", "Back")), color::Raised, leave);
     if (canReset && !subject)
-        actionButton(1, 2, render(OSC_TR("OsdUi", "Reset tag")), color::Primary,
-                     [this, uid = view.resetUid] { reset(uid); });
+        actionButton(1, 2, render(OSC_TR("OsdUi", "Reset tag")), color::Primary, resetIt);
     else
         actionButton(1, 2, refused ? render(OSC_TR("OsdUi", "Other tag")) : render(OSC_TR("OsdUi", "Try again")),
                      color::Primary, again);

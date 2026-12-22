@@ -94,7 +94,27 @@ private slots:
     void bambuReadOtherTags();
     void bambuReadErrors();
     void dumpOpensClone();
+    void cloneMagic_data();
+    void cloneMagic();
+    void cloneQuestions_data();
+    void cloneQuestions();
+    void cloneOverwrites();
+    void cloneInvalid();
+    void cloneRefused_data();
+    void cloneRefused();
+    void cloneSwapped();
+    void cloneBreaks_data();
+    void cloneBreaks();
+    void cloneSealUnconfirmed();
+    void cloneAfterRead();
     void dumpFileNames();
+    void dumpIndexShipped();
+    void dumpIndexPieces();
+    void dumpIndexUnusual();
+    void dumpIndexBad_data();
+    void dumpIndexBad();
+    void dumpIndexCard();
+    void dumpScans();
     void openPrintTagData();
     void openPrintTagWrite();
     void openPrintTagRefused_data();
@@ -1848,6 +1868,386 @@ void TestDevice::dumpOpensClone()
     }
 }
 
+namespace {
+
+// As real dumps: key B comes from the UID, too
+osc::bambu::Dump dumpOf(const QByteArray &uid = "11223344")
+{
+    osc::bambu::Dump dump = parseDump(corebridge::toBytes(appDump(bambuTag(uid))));
+    for (int s = 0; s < 16; ++s)
+        dump.data.replace(size_t(s * 64 + 58), 6, 6, '\0');
+    dump.addDerivedKeys(corebridge::hmacSha256);
+    return dump;
+}
+
+enum Kind { Cuid, Fuid, Ufuid, Gen4, Plain };
+
+FakeClassic magicTag(int kind)
+{
+    FakeClassic tag(64);
+    tag.block0Writable = kind == Cuid || kind == Fuid;
+    tag.gen1a = kind == Ufuid;
+    tag.gen4 = kind == Gen4;
+    if (kind == Fuid || kind == Ufuid)
+        tag.extraMagic << (kind == Fuid ? u"fuid"_s : u"uscuid"_s);
+    return tag;
+}
+
+// FUID takes block 0 once, UFUID can be sealed
+Handler handler(FakeClassic *tag, int kind)
+{
+    return [tag, kind, blank = tag->uid](const QJsonObject &o) {
+        const QString data = o.value(u"data"_s).toString();
+        if (o.value(u"cmd"_s) == "raw"_L1 && (data == "E100"_L1 || data == "85000000000000000000000000000008"_L1)) {
+            tag->gen1a = data == "E100"_L1;
+            if (!tag->gen1a)
+                tag->extraMagic.clear();
+            return QJsonObject{{u"status"_s, u"ok"_s}, {u"data"_s, u"0A"_s}};
+        }
+        const QJsonObject r = tag->handle(o);
+        if (kind == Fuid && tag->uid != blank)
+            tag->block0Writable = false;
+        return r;
+    };
+}
+
+std::shared_ptr<osd::Mode> cloneMode(Device *d, const osc::bambu::Dump &dump)
+{
+    d->until([d] { return d->session.readerInfo().valid; }); // as the start screen
+    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); });
+}
+
+} // namespace
+
+void TestDevice::cloneMagic_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<QString>("question");
+    QTest::addColumn<bool>("caution");
+    QTest::newRow("CUID") << int(Cuid) << u"magic-cuid"_s << true;
+    QTest::newRow("FUID") << int(Fuid) << u"magic-fuid"_s << false;
+    QTest::newRow("UFUID") << int(Ufuid) << u"magic-ufuid"_s << false;
+    QTest::newRow("Gen 4") << int(Gen4) << QString() << false;
+}
+
+void TestDevice::cloneMagic()
+{
+    QFETCH(int, kind);
+    QFETCH(QString, question);
+    QFETCH(bool, caution);
+    const osc::bambu::Dump dump = dumpOf();
+    FakeClassic tag = magicTag(kind);
+    Device d;
+    d.tag = handler(&tag, kind);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(d.session.view().fullRaw);
+    d.session.begin(cloneMode(&d, dump), d.now);
+    QCOMPARE(d.session.view().subject.text, "PLA Basic");
+    QCOMPARE(d.session.view().subject.colorHex, "112233FF");
+    if (!question.isEmpty()) {
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Ask);
+        QCOMPARE(QString::fromStdString(d.session.view().question.id), question);
+        QCOMPARE(tag.writes, 0);
+        d.session.answer(true, d.now);
+    }
+    QVERIFY(d.until([&] { return ended(d); }));
+    const osd::View &v = d.session.view();
+    QVERIFY2(v.state == State::Done, v.message.render().c_str());
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    QVERIFY(v.message.render().find("11223344") != std::string::npos);
+    QCOMPARE(!v.caution.isEmpty(), caution);
+    QCOMPARE(v.caution.render().find("Do not put this tag into the AMS") != std::string::npos, caution);
+    QVERIFY(!v.repeats && v.cloneUid.empty());
+    QVERIFY(kind != Ufuid || !tag.gen1a); // sealed
+    QCOMPARE(d.claims, d.releases);
+    // A warning stays until the user leaves it
+    FakeClassic next(64);
+    next.uid = u"01020304"_s;
+    d.noTag();
+    d.run(3000);
+    d.place(&next);
+    d.run(3000);
+    QCOMPARE(v.state, caution ? State::Done : State::None);
+    // Nothing of it stays in the next process
+    d.session.leave(d.now);
+    d.noTag();
+    d.session.begin(osd::resetMode({}), d.now);
+    QVERIFY(d.session.view().caution.isEmpty());
+}
+
+void TestDevice::cloneQuestions_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<bool>("late");
+    QTest::newRow("CUID") << int(Cuid) << false;
+    QTest::newRow("FUID") << int(Fuid) << false;
+    QTest::newRow("FUID late") << int(Fuid) << true;
+    QTest::newRow("UFUID") << int(Ufuid) << false;
+    QTest::newRow("UFUID late") << int(Ufuid) << true;
+}
+
+// No, or no answer: nothing written
+void TestDevice::cloneQuestions()
+{
+    QFETCH(int, kind);
+    QFETCH(bool, late);
+    FakeClassic tag = magicTag(kind);
+    const QByteArray before = tag.memory;
+    Device d;
+    d.tag = handler(&tag, kind);
+    d.session.begin(cloneMode(&d, dumpOf()), d.now);
+    QVERIFY(d.until(State::Ask));
+    const osc::Question &q = d.session.view().question;
+    const bool permanent = kind != Cuid;
+    QVERIFY(q.kind == osc::Question::Kind::Warning);
+    QCOMPARE(!q.checkText.isEmpty(), permanent);
+    QCOMPARE(!q.acceptText.isEmpty(), permanent);
+    QCOMPARE(q.text.render().find("11223344") != std::string::npos, kind == Fuid);
+    if (late)
+        d.run(121000);
+    else
+        d.session.answer(false, d.now);
+    QVERIFY(d.session.view().state != State::Ask && d.session.view().state != State::Done);
+    d.run(3000);
+    QCOMPARE(writes(d), 0);
+    QCOMPARE(tag.memory, before);
+    QCOMPARE(d.claims, d.releases);
+}
+
+// A Gen 4 tag may hold data: asks first
+void TestDevice::cloneOverwrites()
+{
+    const osc::bambu::Dump dump = dumpOf();
+    FakeClassic tag = bambuTag("5A2B3C4D");
+    tag.gen4 = true;
+    const QByteArray before = tag.memory;
+    Device d;
+    d.place(&tag);
+    d.session.begin(cloneMode(&d, dump), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Ask);
+    QCOMPARE(d.session.view().question.id, "magic-overwrite");
+    QVERIFY(d.session.view().question.text.render().find("5A2B3C4D") != std::string::npos);
+    d.session.answer(false, d.now);
+    d.run(3000);
+    QCOMPARE(d.session.view().state, State::None);
+    QCOMPARE(tag.memory, before);
+    QCOMPARE(d.claims, d.releases);
+    d.session.begin(cloneMode(&d, dump), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+}
+
+// Bad dumps never reach the reader
+void TestDevice::cloneInvalid()
+{
+    const osc::bambu::Dump good = dumpOf();
+    const auto refuses = [&](const osc::bambu::Dump &dump, const osc::HmacSha256 &hmac) {
+        FakeClassic tag = magicTag(Cuid);
+        Device d;
+        d.place(&tag);
+        if (!d.until(Tag::Present))
+            return false;
+        const qsizetype sent = d.commands.size();
+        d.session.begin(osd::bambuCloneMode(dump, hmac, [&d] { return d.session.readerInfo(); }), d.now);
+        return d.session.view().state == State::Failed && d.commands.size() == sent && d.claims == d.releases
+            && !d.session.view().message.isEmpty() && tag.writes == 0;
+    };
+    QVERIFY(!refuses(good, corebridge::hmacSha256));
+    QVERIFY(refuses(good, {}));
+    QVERIFY(refuses({}, corebridge::hmacSha256));
+    osc::bambu::Dump bad = good;
+    bad.data[63 * 16] = char(bad.data[63 * 16] ^ 1); // last key A
+    QVERIFY(refuses(bad, corebridge::hmacSha256));
+    bad = good;
+    bad.data[4] = char(bad.data[4] ^ 1); // check byte
+    QVERIFY(refuses(bad, corebridge::hmacSha256));
+    bad = good;
+    bad.data[3 * 16 + 6] = char(0xFF); // access bits
+    QVERIFY(refuses(bad, corebridge::hmacSha256));
+    bad = good;
+    bad.uid = "11223345";
+    QVERIFY(refuses(bad, corebridge::hmacSha256));
+    bad = good;
+    bad.data.pop_back();
+    QVERIFY(refuses(bad, corebridge::hmacSha256));
+    // Missing keys come from the UID
+    bad = good;
+    bad.data.replace(7 * 16, 6, 6, '\0');
+    QVERIFY(!refuses(bad, corebridge::hmacSha256));
+}
+
+void TestDevice::cloneRefused_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<bool>("filled");
+    QTest::addColumn<bool>("raw");
+    QTest::newRow("no magic tag") << int(Plain) << false << true;
+    QTest::newRow("CUID with data") << int(Cuid) << true << true;
+    QTest::newRow("FUID with data") << int(Fuid) << true << true;
+    QTest::newRow("UFUID, reader without raw") << int(Ufuid) << false << false;
+}
+
+void TestDevice::cloneRefused()
+{
+    QFETCH(int, kind);
+    QFETCH(bool, filled);
+    QFETCH(bool, raw);
+    FakeClassic tag = magicTag(kind);
+    if (filled)
+        tag.setTrailer(1, QByteArray(6, char(0xA0)), QByteArray::fromHex("FF0780"), 0x69, QByteArray(6, char(0xB0)));
+    const QByteArray before = tag.memory;
+    Device d(raw ? Rc522 : R"({"id":0,"chip":"PN532","rf":["14443a"]})");
+    d.tag = handler(&tag, kind);
+    d.session.begin(cloneMode(&d, dumpOf()), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY(d.session.view().state == State::Refused || d.session.view().state == State::Failed);
+    QVERIFY(!d.session.view().message.isEmpty() || !d.session.view().reasons.empty());
+    QCOMPARE(d.session.view().fullRaw, raw);
+    QCOMPARE(tag.writes, 0);
+    QCOMPARE(tag.memory, before);
+    QCOMPARE(d.claims, d.releases);
+}
+
+// Another tag during the question
+void TestDevice::cloneSwapped()
+{
+    for (const int kind : {Cuid, Fuid, Ufuid}) {
+        FakeClassic a = magicTag(kind), b = magicTag(kind);
+        b.uid = u"5A2B3C4D"_s;
+        b.memory.replace(0, 5, QByteArray::fromHex("5A2B3C4D00"));
+        const QByteArray before = b.memory;
+        Device d;
+        d.tag = handler(&a, kind);
+        d.session.begin(cloneMode(&d, dumpOf()), d.now);
+        QVERIFY(d.until(State::Ask));
+        d.tag = [&b, h = handler(&b, kind)](const QJsonObject &o) {
+            // As the reader: checks the UID first
+            const QString uid = o.value(u"uid"_s).toString();
+            return uid.isEmpty() || uid == b.uid ? h(o) : error("tag_mismatch");
+        };
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Failed);
+        QCOMPARE(d.session.view().code, SP_ERR_TAG_MISMATCH);
+        QVERIFY(d.session.view().resetUid.empty());
+        QCOMPARE(b.memory, before);
+        QCOMPARE(b.writes, 0);
+    }
+}
+
+void TestDevice::cloneBreaks_data()
+{
+    QTest::addColumn<int>("sectors");
+    QTest::newRow("before the first sector") << 0;
+    QTest::newRow("after block 0") << 1;
+    QTest::newRow("near the end") << 15;
+}
+
+// Half a clone can be reset, then written
+void TestDevice::cloneBreaks()
+{
+    QFETCH(int, sectors);
+    const osc::bambu::Dump dump = dumpOf();
+    FakeClassic tag = magicTag(Cuid);
+    Device d;
+    d.place(&tag);
+    d.session.begin(cloneMode(&d, dump), d.now);
+    QVERIFY(d.until(State::Ask));
+    tag.sectorsLeft = sectors;
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QVERIFY(!d.session.view().message.isEmpty());
+    QCOMPARE(d.claims, d.releases);
+    const bool resettable = !d.session.view().resetUid.empty();
+    QCOMPARE(d.session.view().uidMayDiffer, resettable);
+    tag.sectorsLeft = -1;
+    d.session.leave(d.now);
+    if (tag.memory != FakeClassic(64).memory) {
+        QVERIFY(resettable);
+        // The UID may be the old or the new one
+        d.session.begin(osd::resetMode({}), d.now);
+        QVERIFY(d.until(State::Ask));
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        d.session.leave(d.now);
+    }
+    d.session.begin(cloneMode(&d, dump), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Ask);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+}
+
+void TestDevice::cloneSealUnconfirmed()
+{
+    FakeClassic tag = magicTag(Ufuid);
+    Device d;
+    const Handler h = handler(&tag, Ufuid);
+    bool sealed = false;
+    d.tag = [&](const QJsonObject &o) {
+        sealed = sealed || o.value(u"data"_s) == "E100"_L1;
+        return sealed && o.value(u"cmd"_s) == "select"_L1 ? error("no_tag") : h(o);
+    };
+    d.session.begin(cloneMode(&d, dumpOf()), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(d.session.view().code, "seal_unconfirmed");
+    QVERIFY(d.session.view().resetUid.empty());
+}
+
+// The original still lies on the reader
+void TestDevice::cloneAfterRead()
+{
+    FakeCard card;
+    FakeClassic original = bambuTag(), blank = magicTag(Cuid);
+    blank.uid = u"5A2B3C4D"_s;
+    blank.memory.replace(0, 4, QByteArray::fromHex("5A2B3C4D"));
+    const QByteArray before = original.memory;
+    Device d;
+    d.dumps = card.dumps();
+    d.place(&original);
+    d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(d.session.view().cloneUid, "3A1C6DAE");
+    osc::bambu::Dump dump;
+    QCOMPARE(d.dumps->find(d.session.view().cloneUid, &dump), osd::Dumps::Found::Dump);
+    d.session.leave(d.now);
+    const int sent = writes(d);
+    d.session.begin(cloneMode(&d, dump), d.now, "3A1C6DAE");
+    QVERIFY(d.session.view().otherTag);
+    d.run(5000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QCOMPARE(original.memory, before);
+    d.place(&blank);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Ask);
+    QCOMPARE(writes(d), sent);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(corebridge::toBytes(blank.memory), dump.data);
+    QCOMPARE(blank.memory.left(16), before.left(16));
+    // Failed reads offer nothing to clone
+    d.session.leave(d.now);
+    FakeClassic empty(64);
+    d.place(&empty);
+    d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY(d.session.view().state != State::Done && d.session.view().cloneUid.empty());
+}
+
 void TestDevice::dumpFileNames()
 {
     FakeCard card;
@@ -1868,6 +2268,212 @@ void TestDevice::dumpFileNames()
     osc::bambu::Dump none;
     none.uid = "3A1C6DAE";
     QCOMPARE(dumps->save(none, true), osd::Storage::Written::Failed);
+}
+
+namespace {
+
+QJsonObject materialsOf(const osd::DumpIndex &index)
+{
+    QJsonObject materials;
+    for (const auto &m : index.materials()) {
+        QJsonObject types;
+        for (std::uint32_t t = m.first; t < m.first + m.count; ++t) {
+            const auto &type = index.types()[t];
+            for (std::uint32_t c = type.first; c < type.first + type.count; ++c) {
+                const auto &color = index.colors()[c];
+                QJsonArray uids;
+                for (std::uint32_t u = color.first; u < color.first + color.count; ++u)
+                    uids << QString::fromStdString(index.uid(u));
+                types.insert(QString::fromUtf8(index.name(type)) + u" / "_s + QString::fromUtf8(index.name(color)), uids);
+            }
+        }
+        materials.insert(QString::fromUtf8(index.name(m)), types);
+    }
+    return materials;
+}
+
+// size 0: at once; true: read to the end
+bool readIndex(osd::DumpIndex *index, const QByteArray &json, qsizetype size = 0)
+{
+    index->clear();
+    for (qsizetype at = 0; at < json.size(); at += size ? size : json.size()) {
+        const QByteArray piece = json.mid(at, size ? size : -1);
+        if (!index->feed(piece.constData(), size_t(piece.size())))
+            break;
+    }
+    return index->isRead();
+}
+
+const QByteArray smallIndex = R"({"materials":{"ABS":{"ABS / Red":["0308411C","1311961C"],"ABS / Blue":["2D96E03B"],)"
+                              R"("ABS-GF / Red":["34FCB2D5"]},"PLA":{"PLA Basic / Red":["4330941C"]}},)"
+                              R"("meta":{"0308411C":{"material":"ABS"}}})";
+
+} // namespace
+
+// The device offers what the app offers
+void TestDevice::dumpIndexShipped()
+{
+    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps/index.json"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const QByteArray json = file.readAll();
+    const QJsonObject expected = QJsonDocument::fromJson(json).object().value(u"materials"_s).toObject();
+    QVERIFY(!expected.isEmpty());
+    osd::DumpIndex index(corebridge::parseJsonObject);
+    for (const qsizetype size : {0, 1, 7, 512, 4096}) {
+        QVERIFY(readIndex(&index, json, size));
+        QCOMPARE(materialsOf(index), expected);
+    }
+    size_t sum = 0;
+    for (const auto &m : index.materials())
+        sum += index.uidsOfMaterial(m);
+    QCOMPARE(sum, index.uidCount());
+    // Stops where the metadata begins
+    FakeCard card;
+    card.files["/OmniSpool/bambu_dumps/index.json"] = corebridge::toBytes(json);
+    QCOMPARE(card.dumps()->readIndex(&index), osd::Storage::Read::Ok);
+    QCOMPARE(card.pieces, int(json.indexOf("\"meta\"") / 4096));
+    QCOMPARE(materialsOf(index), expected);
+}
+
+void TestDevice::dumpIndexPieces()
+{
+    osd::DumpIndex index(corebridge::parseJsonObject);
+    const qsizetype end = smallIndex.indexOf(",\"meta");
+    for (qsizetype n = 0; n < smallIndex.size(); ++n) {
+        QCOMPARE(readIndex(&index, smallIndex.left(n)), n >= end);
+        QCOMPARE(readIndex(&index, smallIndex, n + 1), true);
+    }
+    QCOMPARE(index.materials().size(), size_t(2));
+    QCOMPARE(index.types().size(), size_t(3));
+    QCOMPARE(index.colors().size(), size_t(4));
+    QCOMPARE(index.uidsOfType(index.types()[0]), size_t(3));
+    QCOMPARE(index.uidsOfMaterial(index.materials()[0]), size_t(4));
+    QCOMPARE(index.uid(4), "4330941C");
+}
+
+void TestDevice::dumpIndexUnusual()
+{
+    osd::DumpIndex index(corebridge::parseJsonObject);
+    // Spaces, other order, unknown parts
+    QVERIFY(readIndex(&index, R"( { "version" : -1.5e3, "x": [ 1, [ ], { "materials": { "A": { "B / C": [ "00000001" ] } } } ],
+        "meta": {"0308411C": {"material": "ABS", "ok": true, "no": null}}, "materials" : { "A" :
+        { "B / C / D" : [ "0000000a" , 5, "00000000000001", "", "xyz", ["00000003"], "00000002" ], "none / x": [ ], "s": "text",
+          "plain" : ["00000004"] }, "empty": { }, "list": [ 1 ], "only empty": {"E / F": []} } } )"));
+    QCOMPARE(materialsOf(index),
+             QJsonObject({{u"A"_s, QJsonObject{{u"B / C / D"_s, QJsonArray{u"0000000A"_s, u"00000002"_s}},
+                                               {u"plain / "_s, QJsonArray{u"00000004"_s}}}}}));
+    QCOMPARE(index.materials().size(), size_t(1));
+    QCOMPARE(QByteArray(index.name(index.types()[0])), "B");
+    QCOMPARE(QByteArray(index.name(index.colors()[0])), "C / D");
+    // Escapes in names
+    QVERIFY(readIndex(&index, R"({"materials":{"\u00c4\"":{"\\ / Gr\u00fcn":["00000001"]}}})", 1));
+    QCOMPARE(QString::fromUtf8(index.name(index.materials()[0])), u"\u00c4\""_s);
+    QCOMPARE(QString::fromUtf8(index.name(index.types()[0])), u"\\"_s);
+    QCOMPARE(QString::fromUtf8(index.name(index.colors()[0])), u"Gr\u00fcn"_s);
+    // Nothing on offer
+    QVERIFY(readIndex(&index, R"({"materials":{}})"));
+    QVERIFY(index.materials().empty() && index.uidCount() == 0);
+    // Long texts elsewhere are no matter
+    QVERIFY(readIndex(&index, "{\"x\":\"" + QByteArray(1000, 'a') + "\",\"materials\":{\"A\":{\"B / C\":[\"00000001\"]}}}"));
+    QCOMPARE(index.uidCount(), size_t(1));
+}
+
+void TestDevice::dumpIndexBad_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::newRow("empty") << QByteArray();
+    QTest::newRow("web page") << QByteArray("<!DOCTYPE html><html></html>");
+    QTest::newRow("list") << QByteArray("[]");
+    QTest::newRow("text") << QByteArray("\"materials\"");
+    QTest::newRow("no materials") << QByteArray(R"({"meta":{}})");
+    QTest::newRow("materials a list") << QByteArray(R"({"materials":[]})");
+    QTest::newRow("no comma") << QByteArray(R"({"materials":{"A":{"B / C":["00000001" "00000002"]}}})");
+    QTest::newRow("comma too many") << QByteArray(R"({"materials":{"A":{"B / C":["00000001",]}}})");
+    QTest::newRow("comma first") << QByteArray(R"({"materials":{,"A":{}}})");
+    QTest::newRow("no colon") << QByteArray(R"({"materials"{"A":{}}})");
+    QTest::newRow("no key") << QByteArray(R"({"materials":{{}}})");
+    QTest::newRow("wrong bracket") << QByteArray(R"({"materials":{"A":{"B / C":["00000001"}}}})");
+    QTest::newRow("bare word") << QByteArray(R"({"materials":{"A":x}})");
+    QTest::newRow("bad escape") << QByteArray(R"({"materials":{"\u12G4":{"B / C":["00000001"]}}})");
+    QTest::newRow("zero in a name") << QByteArray(R"({"materials":{"\u0000":{"B / C":["00000001"]}}})");
+    QTest::newRow("long name") << QByteArray(R"({"materials":{")") + QByteArray(257, 'a') + R"(":{"B / C":["00000001"]}}})";
+    QTest::newRow("too deep") << QByteArray(R"({"x":)") + QByteArray(40, '[') + QByteArray(40, ']') + R"(,"materials":{}})";
+    QByteArray many = R"({"materials":{"A":{"B / C":["00000001")";
+    for (int i = 0; i < 65535; ++i)
+        many += ",\"00000001\"";
+    QTest::newRow("too many") << many + "]}}}";
+}
+
+void TestDevice::dumpIndexBad()
+{
+    QFETCH(QByteArray, json);
+    osd::DumpIndex index(corebridge::parseJsonObject);
+    for (const qsizetype size : {0, 1}) {
+        QVERIFY(readIndex(&index, smallIndex));
+        QVERIFY(!readIndex(&index, json, size));
+        QVERIFY(index.materials().empty() && index.uidCount() == 0);
+        // Bad stays bad until cleared
+        QVERIFY(json.isEmpty() || json.startsWith("{\"meta") || !index.feed(smallIndex.constData(), 1)
+                || !index.isRead());
+    }
+}
+
+void TestDevice::dumpIndexCard()
+{
+    using Read = osd::Storage::Read;
+    FakeCard card;
+    const auto dumps = card.dumps();
+    osd::DumpIndex index(corebridge::parseJsonObject);
+    const std::string path = "/OmniSpool/bambu_dumps/index.json";
+    QCOMPARE(dumps->readIndex(&index), Read::Missing);
+    card.files[path] = corebridge::toBytes(smallIndex);
+    QCOMPARE(dumps->readIndex(&index), Read::Ok);
+    QCOMPARE(index.uidCount(), size_t(5));
+    card.files[path] = "{}";
+    QCOMPARE(dumps->readIndex(&index), Read::Failed);
+    QCOMPARE(index.uidCount(), size_t(0));
+    // Pulled out on the way
+    QByteArray large = smallIndex;
+    large.insert(1, "\"x\":\"" + QByteArray(10000, 'a') + "\",");
+    card.files[path] = corebridge::toBytes(large);
+    card.pieces = 0;
+    card.failingPiece = 2;
+    QCOMPARE(dumps->readIndex(&index), Read::Failed);
+    card.failingPiece = -1;
+    QCOMPARE(dumps->readIndex(&index), Read::Ok);
+    card.state = osd::Storage::State::NoCard;
+    QCOMPARE(dumps->readIndex(&index), Read::Failed);
+    QCOMPARE(index.uidCount(), size_t(0));
+}
+
+void TestDevice::dumpScans()
+{
+    using Read = osd::Storage::Read;
+    FakeCard card;
+    const auto dumps = card.dumps();
+    std::vector<std::string> uids{"x"};
+    QCOMPARE(dumps->scans(&uids), Read::Missing);
+    QVERIFY(uids.empty());
+    for (const char *name : {"3A1C6DAE.json", "5a2b3c4d.JSON", "index.json", "04A1B2C3D4E5F6.json", "3A1C6D/E.json",
+                             "3A1C6DAE.txt", ".json", "aufraeum.json", "0B1C6DAE.jso"})
+        card.files[std::string("/OmniSpool/bambu_scans/") + name] = "{}";
+    QCOMPARE(dumps->scans(&uids), Read::Ok);
+    QCOMPARE(uids, (std::vector<std::string>{"5a2b3c4d", "3A1C6DAE"})); // last one first
+    // Only the own scan, whatever the collection holds
+    const std::string scan = osd::Dumps::text(dumpOf("3A1C6DAE"));
+    osc::bambu::Dump dump;
+    card.files["/OmniSpool/bambu_dumps/3B1C6DAE.json"] = osd::Dumps::text(dumpOf("3B1C6DAE"));
+    QCOMPARE(dumps->findScan("3B1C6DAE", &dump), osd::Dumps::Found::None);
+    QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Broken);
+    card.files["/OmniSpool/bambu_scans/3A1C6DAE.json"] = scan;
+    card.files["/OmniSpool/bambu_dumps/3A1C6DAE.json"] = "broken";
+    QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Dump);
+    QCOMPARE(dump.uid, "3A1C6DAE");
+    card.readFaults = 1;
+    QCOMPARE(dumps->scans(&uids), Read::Failed);
+    QVERIFY(uids.empty());
+    card.state = osd::Storage::State::NoCard;
+    QCOMPARE(dumps->scans(&uids), Read::Failed);
 }
 
 void TestDevice::openPrintTagData()

@@ -32,6 +32,8 @@ public:
     List &operator=(const List &) = delete;
 
     void setCount(int count, int scrollY);
+    // Fills the visible rows again
+    void renew();
     int scrollY() const { return lv_obj_get_scroll_y(m_area); }
 
 private:

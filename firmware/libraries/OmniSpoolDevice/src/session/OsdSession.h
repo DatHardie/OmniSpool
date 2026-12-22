@@ -40,6 +40,7 @@ struct View
 
     std::string chip; // of the reader
     bool nfcV = false; // the reader reads ISO 15693
+    bool fullRaw = false; // the reader finds and writes magic tags
     Tag tag = Tag::Starting;
     Card card;
     std::string uid; // also of Checking and Failed
@@ -56,9 +57,12 @@ struct View
     osc::Text message;
     std::vector<osc::Text> reasons;
     osc::Text warning; // tag may be no original
+    osc::Text caution; // Done: stays until the user has seen it
     osc::Question question;
     std::string code;     // of Refused and Failed
     std::string resetUid; // resetting this tag helps, else empty
+    bool uidMayDiffer = false; // resetUid: writing may have changed it
+    std::string cloneUid; // Done: a dump to clone, else empty
     Subject subject;      // what the process writes or reads
     bool writes = true;   // false: the mode only reads
     osc::Text keepHint;   // Write: about lifting the tag
@@ -90,9 +94,11 @@ public:
     // Changes with step, done and total
     unsigned stepRevision() const { return m_stepRevision; }
     const View &view() const { return m_view; }
+    const osc::ReaderInfo &readerInfo() const { return m_reader.info(); }
 
     // Screens; only while no process runs
-    void begin(std::shared_ptr<Mode> mode, long long nowMs);
+    // otherThan: UID of a tag that may still lie there
+    void begin(std::shared_ptr<Mode> mode, long long nowMs, const std::string &otherThan = {});
     void answer(bool yes, long long nowMs);
     // The mode again, with any tag
     // After Done: any but the one just written

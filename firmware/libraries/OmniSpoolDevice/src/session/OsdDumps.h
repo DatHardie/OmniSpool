@@ -3,8 +3,12 @@
 
 #include <OmniSpoolCore.h>
 
+#include "OsdDumpIndex.h"
+
 #include <functional>
+#include <initializer_list>
 #include <string>
+#include <vector>
 
 namespace osd {
 
@@ -19,7 +23,14 @@ struct Storage
     // Makes the folder, checks; leaves no partial file
     // replace false: fails if the file exists
     std::function<Written(const std::string &path, const osc::Bytes &content, bool replace)> write;
+    // Of any size; take returns false: enough read
+    std::function<Read(const std::string &path, const std::function<bool(const char *, std::size_t)> &take)> pieces;
+    // File names in a folder, the last ones
+    std::function<Read(const std::string &dir, std::size_t max, std::vector<std::string> *names)> list;
 };
+
+// Why the card cannot be used; Ready: empty
+osc::Text cardError(Storage::State state);
 
 // Bambu Lab dumps in files of the app
 class Dumps
@@ -33,19 +44,28 @@ public:
 
     static constexpr const char *CollectionDir = "/OmniSpool/bambu_dumps"; // data/bambu_dumps
     static constexpr const char *ScanDir = "/OmniSpool/bambu_scans";
+    static constexpr std::size_t MaxScans = 1000; // listed
 
     Dumps(Storage storage, Parser parse);
 
     Storage::State state() const { return m_storage.state(); }
     // Collection first, then own scans
     Found find(const std::string &uid, osc::bambu::Dump *dump) const;
+    // Only own scans: the collection takes long
+    Found findScan(const std::string &uid, osc::bambu::Dump *dump) const;
     static std::string scanPath(const std::string &uid);
     // replace: only after Found::Broken
     Storage::Written save(const osc::bambu::Dump &dump, bool replace) const;
+    // Failed: not readable, or no such index
+    Storage::Read readIndex(DumpIndex *index) const;
+    // UIDs by file name, last saved first
+    Storage::Read scans(std::vector<std::string> *uids) const;
     // As BambuDumpStore::saveScan
     static std::string text(const osc::bambu::Dump &dump);
 
 private:
+    Found findIn(std::initializer_list<const char *> dirs, const std::string &uid, osc::bambu::Dump *dump) const;
+
     Storage m_storage;
     Parser m_parse;
 };

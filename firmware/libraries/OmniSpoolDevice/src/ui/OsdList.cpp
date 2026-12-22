@@ -73,6 +73,12 @@ void List::setCount(int count, int scrollY)
     m_movedAt = lv_tick_get() - StillMs;
 }
 
+void List::renew()
+{
+    for (Slot &s : m_slots)
+        bind(&s, s.index);
+}
+
 // Only sets values: runs inside scroll events
 void List::refresh()
 {

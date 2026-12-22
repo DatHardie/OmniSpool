@@ -1,6 +1,6 @@
 // Test build only, part of OsdDevice.cpp
 // !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
-// !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd ca NAME | !sd fault none|card|format|read|full|write
+// !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd index | !sd scans | !sd ca NAME | !sd fault none|card|format|read|full|write
 // !net state | !net drop
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
@@ -95,6 +95,21 @@ void scriptCard()
     } else if (sscanf(g_cardLine, "remove %20[0-9A-Za-z]", uid) == 1) {
         const std::string name = "/sd" + Dumps::scanPath(uid);
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", unlink(name.c_str()) == 0);
+    } else if (strcmp(g_cardLine, "index") == 0) {
+        const unsigned before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        DumpIndex index(json::parseObject);
+        const int read = static_cast<int>(g_dumps->readIndex(&index));
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d materials=%u types=%u colors=%u uids=%u psram=%u",
+                 read, static_cast<int>(now() - start), static_cast<unsigned>(index.materials().size()),
+                 static_cast<unsigned>(index.types().size()), static_cast<unsigned>(index.colors().size()),
+                 static_cast<unsigned>(index.uidCount()),
+                 before - static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    } else if (strcmp(g_cardLine, "scans") == 0) {
+        std::vector<std::string> uids;
+        const int read = static_cast<int>(g_dumps->scans(&uids));
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d uids=%u first=%s", read,
+                 static_cast<int>(now() - start), static_cast<unsigned>(uids.size()),
+                 uids.empty() ? "" : uids.front().c_str());
     } else if (sscanf(g_cardLine, "ca %15[a-z]", uid) == 1) { // from ca-NAME.pem, any size
         const std::string to = std::string("/sd") + Spoolman::CaPath;
         unlink(to.c_str());

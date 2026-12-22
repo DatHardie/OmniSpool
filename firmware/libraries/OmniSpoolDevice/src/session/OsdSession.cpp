@@ -187,7 +187,7 @@ void Session::tagFound(const std::string &uid, long long nowMs)
             waitForOther(uid, nowMs);
         else
             searchAny(nowMs);
-    } else if (m_view.state == View::State::Done && placed) {
+    } else if (m_view.state == View::State::Done && placed && m_view.caution.isEmpty()) {
         leave(nowMs); // on to the next tag
     } else if (m_mode || uid == m_seenUid) {
         watchAgain(nowMs + PresentPauseMs);
@@ -327,10 +327,12 @@ void Session::show(View::State state)
     changed();
 }
 
-void Session::begin(std::shared_ptr<Mode> mode, long long nowMs)
+void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::string &otherThan)
 {
     if (!mode || m_mode)
         return;
+    if (!otherThan.empty())
+        m_refusedUid = osc::tagid::cleanUid(otherThan);
     m_reader.abandon();
     m_doing = Doing::Nothing;
     m_mode = std::move(mode);
@@ -338,10 +340,13 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs)
     m_view.subtitle = m_mode->subtitle();
     m_view.message = {};
     m_view.warning = {};
+    m_view.caution = {};
     m_view.card = {};
     m_view.reasons.clear();
     m_view.code.clear();
     m_view.resetUid.clear();
+    m_view.uidMayDiffer = false;
+    m_view.cloneUid.clear();
     m_view.subject = m_mode->subject();
     m_view.keepHint = m_mode->keepHint();
     m_view.repeats = m_mode->repeats();
@@ -549,11 +554,15 @@ void Session::end(const osc::FlowNext &next)
     m_view.subject = m_mode->subject(); // read meanwhile
     if (next.kind == osc::FlowNext::Kind::Finished) {
         m_writtenUid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
+        m_view.caution = m_mode->caution();
+        m_view.cloneUid = m_mode->dumpUid();
         show(View::State::Done);
         return;
     }
-    if (next.hint == osc::FlowNext::Hint::Reset)
+    if (next.hint == osc::FlowNext::Hint::Reset) {
         m_view.resetUid = m_analyzer.report().identity.uid;
+        m_view.uidMayDiffer = m_mode->changesUid();
+    }
     show(m_view.reasons.empty() ? View::State::Failed : View::State::Refused);
 }
 
@@ -579,6 +588,7 @@ void Session::received(const Incoming &message, long long nowMs)
         m_reader.setInfo(message.info);
         m_view.chip = message.info.readers.empty() ? std::string() : message.info.readers.front().chip;
         m_view.nfcV = message.info.hasRf(SP_RF_15693);
+        m_view.fullRaw = message.info.hasFullRaw();
         changed();
         if (m_claimed)
             message.info.valid ? search(nowMs) : searchAny(nowMs);

@@ -1,7 +1,9 @@
 #if defined(ARDUINO_ARCH_ESP32)
 #include "OsdSd.h"
 
+#include <algorithm>
 #include <cerrno>
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -72,6 +74,45 @@ Storage::Read read(const std::string &path, osc::Bytes *content)
     return Storage::Read::Ok;
 }
 
+Storage::Read pieces(const std::string &path, const std::function<bool(const char *, std::size_t)> &take)
+{
+    errno = 0;
+    const int file = open((Root + path).c_str(), O_RDONLY);
+    if (file < 0)
+        return errno == ENOENT ? Storage::Read::Missing : Storage::Read::Failed;
+    osc::Bytes piece(4096, '\0');
+    ssize_t n = 0;
+    while ((n = ::read(file, &piece[0], piece.size())) > 0 && take(piece.data(), static_cast<size_t>(n))) {
+    }
+    close(file);
+    return n < 0 ? Storage::Read::Failed : Storage::Read::Ok;
+}
+
+Storage::Read list(const std::string &dir, std::size_t max, std::vector<std::string> *names)
+{
+    errno = 0;
+    DIR *folder = opendir((Root + dir).c_str());
+    if (!folder)
+        return errno == ENOENT ? Storage::Read::Missing : Storage::Read::Failed;
+    names->reserve(max);
+    size_t oldest = 0;
+    errno = 0;
+    while (const dirent *entry = readdir(folder)) {
+        if (entry->d_type == DT_DIR)
+            continue;
+        if (names->size() < max) {
+            names->push_back(entry->d_name);
+        } else {
+            (*names)[oldest] = entry->d_name;
+            oldest = (oldest + 1) % max;
+        }
+    }
+    const bool failed = errno != 0;
+    std::rotate(names->begin(), names->begin() + static_cast<std::ptrdiff_t>(oldest), names->end());
+    closedir(folder);
+    return failed ? Storage::Read::Failed : Storage::Read::Ok;
+}
+
 // Existing folders are no error
 void makeFolders(const std::string &file)
 {
@@ -107,7 +148,7 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
 
 Storage sdStorage()
 {
-    return {mount, read, write};
+    return {mount, read, write, pieces, list};
 }
 
 } // namespace osd

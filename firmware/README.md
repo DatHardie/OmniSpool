@@ -99,7 +99,9 @@ To check on real modules:
      `translations/OmniSpool_de.ts` ([after a change](../docs/development.md#after-a-change)), and
      the language is kept in the NVS key `lang`. The filament list `src/data/OsdFilamentData.cpp` and
      the field tables `OsdOpenPrintTagData.cpp` are generated from `data/`; the NVS key `makers` holds the last used manufacturers.
-     The microSD card (`src/port/OsdSd.cpp`) uses the SDMMC driver of ESP-IDF with FAT.
+     The microSD card (`src/port/OsdSd.cpp`) uses the SDMMC driver of ESP-IDF with FAT;
+     `src/session/OsdDumpIndex` reads the index of the Bambu Lab dumps in pieces and keeps only
+     names and UIDs.
      Wi-Fi (`src/port/OsdRadio.cpp`) starts with a saved network or on its page. Requests to Spoolman
      (`src/port/OsdHttp.cpp`) run in their own task; `src/session/OsdJsonList` cuts the lists into
      elements, so that only one is in memory. HTTPS uses the certificate bundle of ESP-IDF, plus

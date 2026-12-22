@@ -32,9 +32,9 @@ then release BOOT. After flashing, press EN/RST if the reader does not report.
 **Experimental, not tested with a reader of its own.** ESP32-S3 board with a 4.0" touch display.
 It has its own firmware image and works without a PC: the display shows the tag on the reader
 (chip, UID and the filament of OpenSpool, OpenPrintTag and Bambu Lab tags), writes OpenSpool and
-OpenPrintTag tags and resets tags. The gear opens the settings: when the display turns off
-(30 seconds as delivered) and the language, English or German. A touch or a new tag wakes the
-display; that touch does nothing else.
+OpenPrintTag tags, clones Bambu Lab tags and resets tags. The gear opens the settings: when the
+display turns off (30 seconds as delivered) and the language, English or German. A touch or a new tag
+wakes the display; that touch does nothing else.
 
 - **OpenSpool and OpenPrintTag**: choose manufacturer, material and color from the built-in
   SpoolmanDB list, or enter your own values. Write protection is none or a permanent lock.
@@ -43,8 +43,11 @@ display; that touch does nothing else.
 - **Read Bambu tag** saves the dump of an original tag on a microSD card, as
   `OmniSpool/bambu_scans/<UID>.json`. The app uses it once you copy it into your
   [own dumps](../user-guide.md#where-your-data-is).
-- **Reset tag** resets Bambu Lab clones only with their dump on the card. Copy OmniSpool's folder
-  `data/bambu_dumps` to `OmniSpool/bambu_dumps` on the card for that.
+- **Clone Bambu tag** writes a dump onto an empty [magic tag](../user-guide.md#bambu-lab) and needs an
+  RC522. Choose material and color from OmniSpool's collection, or one of your own scans. For the
+  collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on
+  the card. Every clone from the collection gets the UID of another dump. After reading an original
+  tag, **Clone this tag** copies it. Only Gen 2/CUID is tested.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink
   it, or to write the spool's data as OpenSpool or OpenPrintTag.
 - The display cannot write or reset tags with a password; use the app for them.

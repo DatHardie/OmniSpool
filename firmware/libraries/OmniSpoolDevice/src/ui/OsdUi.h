@@ -25,7 +25,8 @@ namespace osd::ui {
 
 // Modes on offer; stored bits, keep them
 namespace mode {
-inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Bambu = 8, Spoolman = 16;
+inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Bambu = 8, Spoolman = 16,
+                               BambuClone = 32;
 } // namespace mode
 
 struct Settings
@@ -50,6 +51,10 @@ struct Hooks
     Wifi *wifi = nullptr; // null: no Wi-Fi
     Spoolman *spoolman = nullptr; // needs the Wi-Fi
     std::function<void(std::uint32_t)> setHiddenModes; // stores them
+    // Both null: no clones
+    std::shared_ptr<const Dumps> dumps;
+    std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &)> cloneBambu;
+    osc::JsonParser parseJson; // for the index of the dumps
 };
 
 class Ui
@@ -62,7 +67,8 @@ public:
         Diameter, Protection,
         Wifi, WifiName, WifiPassword, WifiNetwork,
         Spools, Spool, SpoolUnlink, SpoolmanResult,
-        SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes
+        SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
+        CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -125,7 +131,8 @@ private:
     void questionScreen(const osc::Question &q, std::function<void(bool)> answer);
     void emblem(int y, Tone tone, const char *icon, const std::string &title);
     void subjectBand();
-    void result(int y, int height, bool resetLink);
+    // Link below the text, empty: none
+    void result(int y, int height, const std::string &link = {}, Action action = {});
     void reset(const std::string &uid);
 
     // Data to write (OsdUiForm.cpp)
@@ -196,6 +203,24 @@ private:
     void spoolmanServerScreen();
     void spoolmanUserScreen();
     void spoolmanPasswordScreen();
+    // Bambu Lab clones (OsdUiBambu.cpp)
+    bool canClone() const;
+    void openCollection();
+    void loadCollection();
+    void collectionList(const std::string &title, const std::string &subtitle, Action back, int count, List::Fill fill,
+                        std::function<void(int)> pick);
+    void cloneMaterialsScreen();
+    void openCloneTypes(std::uint32_t material);
+    void cloneTypesScreen();
+    void openCloneColors(std::uint32_t type);
+    void cloneColorsScreen();
+    void openScans();
+    void loadScan();
+    void cloneScansScreen();
+    bool loadSource(const std::string &uid);
+    void drawSource();
+    void cloneRead(const std::string &uid);
+    void cloneSourceScreen();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
     void field(int y, int width, const std::string &hint, Action action);
@@ -223,6 +248,7 @@ private:
     bool m_process = false; // shown now
     // For a second tap on a new page
     static constexpr long long GuardMs = 400;
+    static constexpr long long DrawnMs = 60; // the screen is visible
     std::array<int, 4> m_shown = {}; // page and its states
     long long m_shownAt = 0;
 
@@ -273,6 +299,29 @@ private:
     Page m_setupFrom = Page::Settings;
     std::string m_server, m_user, m_password; // entered, not checked yet
     bool m_keepPassword = false;              // the one of the device
+    // Bambu Lab clones
+    DumpIndex m_dumps;
+    bool m_loading = false;   // reads the card after the next drawing
+    osc::Text m_dumpsError;   // of the index
+    osc::Text m_scansError;
+    std::uint32_t m_dumpMaterial = 0, m_dumpType = 0, m_dumpColor = 0;
+    struct Scan
+    {
+        std::string uid, name, colorHex;
+        bool read = false;
+    };
+    std::vector<Scan> m_scans;
+    int m_scanWanted = -1; // shown, but not read yet
+    struct Source
+    {
+        enum class From { Collection, Scans, Tag };
+        From from = From::Collection;
+        std::string uid;
+        osc::bambu::Dump dump;
+        osc::Text error; // empty: the dump can be written
+        bool used = false;
+    };
+    Source m_source;
 };
 
 } // namespace osd::ui

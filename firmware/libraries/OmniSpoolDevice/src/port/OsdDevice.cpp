@@ -264,7 +264,10 @@ bool begin(int firmware)
     settings.hiddenModes = g_hiddenModes;
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
-                                          storeHiddenModes});
+                                          storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump) {
+                                              return bambuCloneMode(dump, hmacSha256,
+                                                                    [] { return g_session->readerInfo(); });
+                                          }, json::parseObject});
     g_ui->create(lv_screen_active());
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)

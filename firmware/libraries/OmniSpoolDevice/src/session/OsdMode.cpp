@@ -395,18 +395,8 @@ public:
 
     bool start(osc::Text *error) override
     {
-        switch (m_dumps->state()) {
-        case Storage::State::Ready:
-            return true;
-        case Storage::State::NoCard:
-            *error = OSC_TR("OsdMode", "No microSD card found. Insert a card formatted with FAT32.");
-            return false;
-        case Storage::State::NoFileSystem:
-            break;
-        }
-        *error = OSC_TR("OsdMode", "The microSD card cannot be read. This device needs FAT32; cards over 32 GB "
-                                   "come with exFAT.");
-        return false;
+        *error = cardError(m_dumps->state());
+        return error->isEmpty();
     }
     void takeAnyTag() override { m_subject = {}; }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
@@ -429,8 +419,7 @@ public:
             return {OSC_TR("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")};
         m_dump = osc::taganalysis::bambuDump(report);
         m_dump.addDerivedKeys(m_hmac);
-        m_subject = {m_dump.filamentName().empty() ? m_dump.material() : m_dump.filamentName(),
-                     osc::openspool::normalizeHex(m_dump.colorRgba())};
+        m_subject = subjectOf(m_dump);
         osc::bambu::Dump stored;
         m_found = m_dumps->find(m_dump.uid, &stored);
         if (m_found == Dumps::Found::Dump && !osc::bambu::Dump::sameClone(stored, m_dump))
@@ -468,6 +457,7 @@ public:
         return ended(OSC_TR("BambuRead", "Dump could not be saved in %1.").arg(Dumps::ScanDir), "save_failed");
     }
     osc::FlowNext answered(bool) override { return {}; } // asks nothing
+    std::string dumpUid() const override { return m_dump.uid; }
 
 private:
     // code empty: done
@@ -507,6 +497,14 @@ std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, 
     if (reasons.empty() && passwordUnknown(report))
         reasons.push_back(OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it."));
     return reasons;
+}
+
+Subject subjectOf(const osc::bambu::Dump &dump)
+{
+    std::string color = osc::openspool::normalizeHex(dump.colorRgba());
+    if (color.size() == 8 && color.compare(6, 2, "00") == 0)
+        color.clear(); // transparent filament
+    return {dump.filamentName().empty() ? dump.material() : dump.filamentName(), std::move(color)};
 }
 
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps)

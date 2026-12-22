@@ -6,6 +6,9 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
+- LCDWIKI ES3C40P firmware v1011: the display clones Bambu Lab tags onto magic tags, from the dump
+  collection or your own scans on the microSD card (tested with Gen 2/CUID), and resets clones
+  without their dump
 - LCDWIKI ES3C40P firmware v1010: the display also connects to Spoolman over HTTPS, with a public
   certificate (not tested) or one of your own
 - LCDWIKI ES3C40P firmware v1009: the display lists the spools of a Spoolman server, links and unlinks
