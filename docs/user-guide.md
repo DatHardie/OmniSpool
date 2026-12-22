@@ -71,7 +71,7 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
    what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. The
    **material type** follows only if the database material is exactly one of the OpenPrintTag list;
-   otherwise it is set to none.
+   otherwise it stays "not set".
 2. Fields that the form does not show: choose one under **Other fields**, click **Add field** and
    type the value; lists separated by commas.
 3. Choose **Change these fields** or **New spool**, the
