@@ -208,14 +208,29 @@ private slots:
         QVERIFY(!m_rc->read16(0, out));
     }
 
+    void invalidTransceiveArguments_data()
+    {
+        QTest::addColumn<int>("len");
+        QTest::addColumn<int>("bits");
+        QTest::addColumn<bool>("crc");
+        QTest::newRow("empty") << 0 << 0 << false;
+        QTest::newRow("8 bits") << 1 << 8 << false;
+        QTest::newRow("bits with CRC") << 1 << 7 << true;
+        QTest::newRow("too long") << 65 << 0 << false;
+        QTest::newRow("too long with CRC") << 63 << 0 << true;
+    }
     void invalidTransceiveArguments()
     {
+        QFETCH(int, len);
+        QFETCH(int, bits);
+        QFETCH(bool, crc);
         QVERIFY(m_rc->begin());
-        uint8_t tx[70] = {}, rx[4], n = sizeof(rx), bits = 9;
-        QCOMPARE(m_rc->transceive(tx, 1, 7, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR); // bits with CRC
+        const int before = m_bus.chip.frames;
+        uint8_t tx[70] = {}, rx[4], n = sizeof(rx), b = 9;
+        QCOMPARE(m_rc->transceive(tx, uint8_t(len), uint8_t(bits), crc, rx, &n, &b, OSR_FRAME_MS), OSR_ERROR);
         QCOMPARE(n, uint8_t(0));
-        n = sizeof(rx);
-        QCOMPARE(m_rc->transceive(tx, 63, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR); // too long
+        QCOMPARE(b, uint8_t(0));
+        QCOMPARE(m_bus.chip.frames, before); // nothing sent
     }
 
     void replyLongerThanBuffer()
@@ -354,7 +369,7 @@ private slots:
             QCOMPARE(int(m_bus.chip.regValue(uint8_t(e.first))), e.second);
     }
 
-    void severalTags_data() { checks::severalTags_data(false); }
+    void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_rc, m_bus.chip); }
 
     void errorRegister_data()

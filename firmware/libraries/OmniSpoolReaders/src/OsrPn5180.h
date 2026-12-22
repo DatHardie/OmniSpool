@@ -2,13 +2,16 @@
 #ifndef OSR_PN5180_H
 #define OSR_PN5180_H
 
+#include "OsrFrameReader.h"
 #include "OsrPn532.h" // OsrFrameBus
 
 // 8-bit AVR: no PN5180 (flash)
 #if !defined(__AVR__)
 
 // Frame bus: write = instruction, ready = BUSY low
-class OsrPn5180 : public OsrReader {
+class OsrPn5180 : public OsrFrameReader<OsrPn5180> {
+  friend class OsrFrameReader<OsrPn5180>;
+
 public:
   explicit OsrPn5180(OsrFrameBus *bus) : bus_(bus) {}
   void setBus(OsrFrameBus *bus) { bus_ = bus; }
@@ -19,16 +22,14 @@ public:
   uint8_t raw() const override { return 0; }
   void field(bool on) override;
   bool fieldIsOn() override;
-  bool wakeup(OsrTag &tag) override;
-  void halt() override;
-  OsrStatus transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits, bool crc, uint8_t *rx,
-                       uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) override;
   bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
   void mfcStop() override;
   bool i15() const override { return true; }
   bool i15Field() override;
   OsrStatus i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
-                     uint16_t timeoutMs) override;
+                     uint16_t timeoutMs) override {
+    return i15Transceive(tx, txLen, rx, rxLen, timeoutMs);
+  }
 
 private:
   bool send(const uint8_t *frame, uint8_t len, uint16_t ms);
@@ -39,11 +40,11 @@ private:
   bool configure(uint8_t txConf, uint8_t rxConf);
   OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
-  bool selectLevel(uint8_t level, uint8_t buf[9]);
+  int8_t collision() { return collPos_; }
 
   OsrFrameBus *bus_;
   uint8_t ver_ = 0;
-  int8_t collPos_ = -1; // 0-based, incl. RX_BIT_ALIGN; -1 none
+  int8_t collPos_ = -1; // incl. RX_BIT_ALIGN (Table 93); -1 none
 };
 
 #endif // __AVR__

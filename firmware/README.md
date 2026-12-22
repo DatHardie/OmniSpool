@@ -46,6 +46,9 @@ MIFARE Classic tag and NTAG clones: the MFRC522 over SPI, the PN532 over I²C an
 | `OsrCrypto1` (cipher for the ST25R3916) | | code adapted from M5Unit-NFC 0.2.0 and M5Utility 0.3.1 (MIT) |
 | `OsrI15` (ISO 15693 for all chips) | ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.1 | |
 
+`OsrFrameReader` holds selection of a tag, halt and CRC for the chips that only exchange frames:
+MFRC522, CLRC663 and PN5180.
+
 Rules for the drivers: identify the chip by reading before anything is written, and never write a
 chip's EEPROM or stored configuration.
 
@@ -71,8 +74,8 @@ To check on real modules:
      `src/core/hardware.cpp` (`tst_firmwareflasher` compares them).
    - RP2040/RP2350 (Pico): arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - Arduino with 8-bit AVR: the flash of the Leonardo is full (16 bytes left with firmware 39);
-     build it after every change of the sketch.
+   - Arduino with 8-bit AVR: the flash of the Leonardo is full (22 bytes left with firmware 40);
+     build it after every change of the sketch, `OsrMfrc522` or `OsrFrameReader`.
    - Maker boards: one image per board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
      port and sends only with DTR; the Due listens on the Programming Port

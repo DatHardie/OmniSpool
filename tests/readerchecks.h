@@ -145,7 +145,7 @@ void oddAnswers(Reader &rc, Chip &chip)
 }
 
 // Several tags: a 1 at the collision wins
-inline void severalTags_data(bool three)
+inline void severalTags_data()
 {
     QTest::addColumn<QList<QByteArray>>("uids");
     QTest::addColumn<QByteArray>("selected");
@@ -161,8 +161,7 @@ inline void severalTags_data(bool three)
     row("bit 32", {"11223344", "112233C4"}, "112233C4");
     row("second cascade level", {"04112233445566", "04112233C45566"}, "04112233C45566");
     row("4 and 7 bytes, other ATQA", {"04112233445566", "DEADBEEF"}, "DEADBEEF");
-    if (three) // collisions in two bytes
-        row("three tags, bits 12 and 20", {"11002233", "11082233", "11082A33"}, "11082A33");
+    row("three tags, bits 12 and 20", {"11002233", "11082233", "11082A33"}, "11082A33");
 }
 template<class Reader, class Chip>
 void severalTags(Reader &rc, Chip &chip)

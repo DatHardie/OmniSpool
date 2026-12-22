@@ -2,9 +2,11 @@
 #ifndef OSR_MFRC522_H
 #define OSR_MFRC522_H
 
-#include "OsrReader.h"
+#include "OsrFrameReader.h"
 
-class OsrMfrc522 : public OsrReader {
+class OsrMfrc522 : public OsrFrameReader<OsrMfrc522> {
+  friend class OsrFrameReader<OsrMfrc522>;
+
 public:
   explicit OsrMfrc522(OsrRegBus *bus) : bus_(bus) {}
   void setBus(OsrRegBus *bus) { bus_ = bus; }
@@ -15,9 +17,6 @@ public:
   void field(bool on) override;
   bool fieldIsOn() override;
   bool wakeup(OsrTag &tag) override;
-  void halt() override;
-  OsrStatus transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits, bool crc, uint8_t *rx,
-                       uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) override;
   bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
   void mfcStop() override;
 
@@ -28,7 +27,7 @@ private:
            uint16_t timeoutMs);
   OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);
-  bool selectLevel(uint8_t level, uint8_t buf[9]);
+  int8_t collision();
 
   OsrRegBus *bus_;
 };

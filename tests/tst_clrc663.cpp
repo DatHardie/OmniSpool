@@ -196,7 +196,7 @@ private slots:
         QCOMPARE(t.sak, uint8_t(0x08));
     }
 
-    void severalTags_data() { checks::severalTags_data(true); }
+    void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_rc, m_bus.chip); }
     void corruptSak() { checks::corruptSak(*m_rc, m_bus.chip); }
 
@@ -308,6 +308,7 @@ private slots:
         QTest::newRow("empty") << 0 << 0 << false;
         QTest::newRow("8 bits") << 1 << 8 << false;
         QTest::newRow("bits with CRC") << 1 << 7 << true;
+        QTest::newRow("too long") << 65 << 0 << false;
         QTest::newRow("too long with CRC") << 63 << 0 << true;
     }
     void invalidTransceiveArguments()
