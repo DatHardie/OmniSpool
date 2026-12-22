@@ -64,7 +64,7 @@ public:
     static QString portLocation(const QString &portName);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
-    // Display boards: writes around the settings, parts in dir
+    // Display boards: writes around the settings, parts in dir; empty if impossible
     static QStringList keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir);
     // Second try (Nano with the old boot loader), else empty
     static QStringList fallbackArguments(const QString &mcuId, const QString &port,

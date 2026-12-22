@@ -96,7 +96,7 @@ set(_fw_targets
     esp32p4 esp32:esp32:esp32p4:USBMode=hwcdc,CDCOnBoot=default
     esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default
     # Display boards: own image, own FW_VERSION_<ID>
-    esp32s3_lcdwiki_es3c40p esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PSRAM=opi,FlashSize=16M,FlashMode=qio,PartitionScheme=app3M_fat9M_16MB+OMNISPOOL_BOARD_ES3C40P
+    esp32s3_lcdwiki_es3c40p esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PSRAM=opi,FlashSize=16M,FlashMode=qio+OMNISPOOL_BOARD_ES3C40P
     rp2040 rp2040:rp2040:rpipico
     rp2350 rp2040:rp2040:rpipico2
     avr arduino:avr:uno

@@ -667,13 +667,15 @@ QStringList FirmwareFlasher::keepSettings(const QString &mcuId, const QStringLis
         return arguments;
     const QByteArray image = in.readAll();
     if (image.size() <= NvsEnd || image.mid(NvsStart, NvsEnd - NvsStart).count('\xff') != NvsEnd - NvsStart)
-        return arguments;
+        return arguments; // brings its own settings
+    if (dir.isEmpty())
+        return {};
     QStringList parts;
     for (const auto &[offset, content] : {std::pair(u"0x0"_s, image.first(NvsStart)),
                                           std::pair(u"0xe000"_s, image.sliced(NvsEnd))}) {
         QFile out(QDir(dir).filePath(offset + u".bin"_s));
         if (!out.open(QIODevice::WriteOnly) || out.write(content) != content.size() || !out.flush())
-            return arguments;
+            return {};
         parts << offset << out.fileName();
     }
     return arguments.first(arguments.size() - 2) + parts;

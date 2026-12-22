@@ -1214,7 +1214,9 @@ void TestFirmwareFlasher::flashKeepsSettings()
     }
     const QStringList other = FirmwareFlasher::arguments(u"esp32s3"_s, port, image);
     QCOMPARE(FirmwareFlasher::keepSettings(u"esp32s3"_s, other, dir.path()), other);
-    QCOMPARE(FirmwareFlasher::keepSettings(board, whole, dir.filePath(u"no/such"_s)), whole);
+    // Never written whole over the settings
+    QCOMPARE(FirmwareFlasher::keepSettings(board, whole, dir.filePath(u"no/such"_s)), QStringList());
+    QCOMPARE(FirmwareFlasher::keepSettings(board, whole, QString()), QStringList());
     QCOMPARE(FirmwareFlasher::keepSettings(board, {}, dir.path()), QStringList());
     // And the tool gets it
     FirmwareFlasher flasher;

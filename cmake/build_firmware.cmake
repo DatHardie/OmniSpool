@@ -59,6 +59,11 @@ if(FQBN MATCHES "^[^:]+:nrf52:")
          --build-property "recipe.objcopy.zip.pattern=\"${CMAKE_COMMAND}\" -E true"
          --build-property "recipe.objcopy.uf2.pattern=\"${CMAKE_COMMAND}\" -E true")
 endif()
+# Two app slots of 6.25 MB, not in the ESP32-S3 board menu
+if(FQBN MATCHES "^esp32:.*FlashSize=16M")
+    list(APPEND _cli --build-property build.partitions=default_16MB
+                     --build-property upload.maximum_size=6553600)
+endif()
 execute_process(
     COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${_sketch}
     RESULT_VARIABLE _rc
