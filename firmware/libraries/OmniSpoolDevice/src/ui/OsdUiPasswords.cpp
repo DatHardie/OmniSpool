@@ -395,6 +395,41 @@ void Ui::passwordRepeatScreen()
     });
 }
 
+bool Ui::asksTransfer() const
+{
+    return m_hooks.transfer && m_hooks.transfer->asks() != Transfer::Asks::Nothing;
+}
+
+void Ui::transferScreen()
+{
+    osc::Question q = passwordKeyQuestion();
+    if (m_hooks.transfer->asks() == Transfer::Asks::Save) {
+        const std::vector<std::string> names = m_hooks.transfer->names();
+        q = {};
+        q.title = OSC_TR("OsdUi", "Passwords from the PC");
+        q.text = names.size() == 1 ? OSC_TR("OsdUi", "Save this tag password on the device?")
+                                   : OSC_TR("OsdUi", "Save these %1 tag passwords on the device?").arg(names.size());
+        const osc::Text hint = OSC_TR("OsdUi", "Only accept this if you have just started it in OmniSpool on the PC.");
+        std::string list;
+        for (const std::string &name : names)
+            list += "\n• " + name;
+        q.text = osc::Text("", "%1\n\n%2\n%3").arg(q.text).arg(hint).arg(list);
+        q.acceptText = OSC_TR("OsdUi", "Save");
+    }
+    questionScreen(q, [this](bool yes) {
+        m_hooks.transfer->answer(yes);
+        if (m_page == Page::TagPasswords || m_page == Page::TagPassword || m_page == Page::TagPasswordDelete
+            || m_page == Page::PasswordChoice || m_page == Page::PasswordName || m_page == Page::PasswordCreate)
+            loadTagPasswords(); // new ones come last
+        // The card may be gone: says why
+        if ((m_page == Page::TagPassword || m_page == Page::TagPasswordDelete)
+            && m_passwordRow >= static_cast<int>(m_tagPasswords.size()))
+            m_page = Page::TagPasswords;
+        if (m_page == Page::PasswordCreate && m_passwordsState == Secrets::State::Ok)
+            openInput(Page::PasswordName, m_newName, Keys::Layout::Letters); // saves it on OK
+    });
+}
+
 void Ui::passwordWorkScreen()
 {
     PasswordFiles &files = *m_hooks.passwordFiles;

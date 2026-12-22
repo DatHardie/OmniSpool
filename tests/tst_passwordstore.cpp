@@ -1,9 +1,14 @@
 #include "core/corebridge.h"
 #include "core/exportcrypto.h"
 #include "core/passwordstore.h"
+#include "core/passwordtransfer.h"
+#include "core/protocol.h"
+#include "core/readerconnection.h"
+#include "loopbackdevice.h"
 
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
@@ -55,6 +60,45 @@ struct Result
     int renamed = -1;
 };
 
+// The display device: takes lines, answers the last one
+class FakeDisplay
+{
+public:
+    explicit FakeDisplay(bool withCommand = true)
+    {
+        connection.attachDevice(&device);
+        QJsonArray cmds{u"ping"_s, u"select"_s};
+        if (withCommand)
+            cmds.append(u"pwdsave"_s);
+        device.feed(QJsonDocument(QJsonObject{{u"status"_s, u"ready"_s}, {u"device"_s, u"OmniSpool"_s},
+                                              {u"mcu"_s, u"ESP32-S3"_s}, {u"fw"_s, 1016},
+                                              {u"proto"_s, SP_PROTOCOL_VERSION}, {u"maxline"_s, 300},
+                                              {u"cmds"_s, cmds}}).toJson(QJsonDocument::Compact) + '\n');
+        device.takeWritten();
+    }
+    // Next line of the transfer; empty: none
+    QJsonObject line()
+    {
+        for (int i = 0; i < 100 && written.isEmpty(); ++i) {
+            QTest::qWait(1);
+            written = device.takeWritten();
+        }
+        const QJsonObject o = QJsonDocument::fromJson(std::exchange(written, {})).object();
+        id = o.value(u"id"_s);
+        return o;
+    }
+    void answer(QJsonObject reply)
+    {
+        reply.insert(u"id"_s, id);
+        reply.insert(u"cmd"_s, u"pwdsave"_s);
+        device.feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+    }
+    LoopbackDevice device;
+    ReaderConnection connection;
+    QByteArray written;
+    QJsonValue id;
+};
+
 } // namespace
 
 class TestPasswordStore : public QObject
@@ -62,6 +106,11 @@ class TestPasswordStore : public QObject
     Q_OBJECT
 
 private slots:
+    void transfer();
+    void transferFails_data();
+    void transferFails();
+    void transferRefused();
+    void transferTooMany();
     void initTestCase();
     void init();
     void generate();
@@ -647,6 +696,178 @@ void TestPasswordStore::exportForDeviceRejects()
     QVERIFY2(r.error.contains(u"cannot store the name \"xx"_s), qPrintable(r.error));
     QVERIFY(!QFile::exists(file));
     QVERIFY(exportTo(store, file, u"twelve chars"_s).ok);
+}
+
+// One line per tag, the last one asks on the screen
+void TestPasswordStore::transfer()
+{
+    QSettings().clear();
+    PasswordStore store(std::make_unique<AsyncPersistentBackend>());
+    for (const auto &[name, digits] : {std::pair{u"Regal"_s, u"11223344AABB"_s}, {u"Kiste Ä"_s, u"55667788CCDD"_s},
+                                       {u"Geheim"_s, u"99999999EEEE"_s}}) {
+        store.add(NtagPassword::fromHex(name, digits), [](bool, const QString &) {});
+        QTRY_VERIFY(store.contains(name));
+    }
+    store.setPasswordForUid(u"04A1B2C3D4E5F6"_s, u"Regal"_s);
+    store.setPasswordForUid(u"1B4EF15D"_s, u"Geheim"_s);
+    store.addPendingPasswordForUid(u"04A1B2C3D4E5F7"_s, u"Regal"_s);
+    store.addPendingPasswordForUid(u"04A1B2C3D4E5F7"_s, u"Geheim"_s);
+    FakeDisplay display;
+    PasswordTransfer transfer(&display.connection, &store);
+    int finished = 0;
+    bool good = false;
+    connect(&transfer, &PasswordTransfer::finished, this, [&](bool ok) { ++finished; good = ok; });
+    QString error;
+    QVERIFY2(transfer.start({u"Regal"_s, u"Kiste Ä"_s}, &error), qPrintable(error));
+    QVERIFY(transfer.isRunning());
+    QVERIFY(!transfer.start({u"Regal"_s}, &error)); // one at a time
+    const auto expected = [](int index, const QString &name, const QString &pwd, const QString &pack,
+                             const QString &uid, bool last) {
+        QJsonObject o{{u"cmd"_s, u"pwdsave"_s}, {u"index"_s, index}, {u"count"_s, 3}, {u"name"_s, name},
+                      {u"pwd"_s, pwd}, {u"pack"_s, pack}};
+        if (!uid.isEmpty())
+            o.insert(u"uid"_s, uid);
+        if (last)
+            o.insert(u"timeout"_s, 60000);
+        return o;
+    };
+    const auto next = [&display] {
+        QJsonObject o = display.line();
+        o.remove(u"id"_s);
+        return o;
+    };
+    QCOMPARE(next(), expected(0, u"Regal"_s, u"11223344"_s, u"AABB"_s, u"04A1B2C3D4E5F6"_s, false));
+    display.answer({{u"status"_s, u"ok"_s}, {u"index"_s, 0}});
+    QCOMPARE(next(), expected(1, u"Regal"_s, u"11223344"_s, u"AABB"_s, u"04A1B2C3D4E5F7"_s, false));
+    display.answer({{u"status"_s, u"ok"_s}, {u"index"_s, 1}});
+    QCOMPARE(next(), expected(2, u"Kiste Ä"_s, u"55667788"_s, u"CCDD"_s, {}, true));
+    QCOMPARE(finished, 0);
+    QVERIFY(display.connection.isTaskRunning());
+    display.answer({{u"status"_s, u"ok"_s}, {u"added"_s, 2}, {u"renamed"_s, 1}});
+    QCOMPARE(finished, 1);
+    QVERIFY(good && !transfer.isRunning());
+    QVERIFY(!display.connection.isTaskRunning());
+    QCOMPARE(transfer.result().count, 2);
+    QCOMPARE(transfer.result().added, 2);
+    QCOMPARE(transfer.result().renamed, 1);
+    QVERIFY(display.line().isEmpty());
+}
+
+void TestPasswordStore::transferFails_data()
+{
+    QTest::addColumn<int>("at"); // line with the error, -1: closed
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("message");
+    QTest::newRow("in use") << 0 << u"busy"_s << u"on its own screen"_s;
+    QTest::newRow("no card") << 0 << u"no_storage"_s << u"could not save it: No card"_s;
+    QTest::newRow("declined") << 1 << u"not_accepted"_s << u"nothing was saved"_s;
+    QTest::newRow("withdrawn") << 1 << u"cancelled"_s << u"No card"_s;
+    QTest::newRow("unplugged") << -1 << u"no_answer"_s << u"did not answer"_s;
+}
+
+void TestPasswordStore::transferFails()
+{
+    QFETCH(int, at);
+    QFETCH(QString, code);
+    QFETCH(QString, message);
+    QSettings().clear();
+    PasswordStore store(std::make_unique<AsyncPersistentBackend>());
+    for (const QString &name : {u"A"_s, u"B"_s}) {
+        store.add(NtagPassword::generate(name), [](bool, const QString &) {});
+        QTRY_VERIFY(store.contains(name));
+    }
+    FakeDisplay display;
+    PasswordTransfer transfer(&display.connection, &store);
+    int finished = 0;
+    connect(&transfer, &PasswordTransfer::finished, this, [&](bool ok) { finished += ok ? 100 : 1; });
+    QString error;
+    QVERIFY(transfer.start({u"A"_s, u"B"_s}, &error));
+    for (int i = 0; i < at; ++i) {
+        QVERIFY(!display.line().isEmpty());
+        display.answer({{u"status"_s, u"ok"_s}, {u"index"_s, i}});
+    }
+    QVERIFY(!display.line().isEmpty());
+    if (at < 0)
+        display.connection.close();
+    else
+        display.answer({{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, u"No card"_s}});
+    QTRY_COMPARE(finished, 1);
+    QCOMPARE(transfer.result().code, code);
+    QVERIFY2(transfer.result().message.contains(message), qPrintable(transfer.result().message));
+    QVERIFY(!display.connection.isTaskRunning());
+    QVERIFY(display.line().isEmpty());
+}
+
+// Before anything leaves the PC
+void TestPasswordStore::transferRefused()
+{
+    QSettings().clear();
+    PasswordStore store(std::make_unique<AsyncPersistentBackend>());
+    const QString tooLong(65, u'x');
+    for (const QString &name : {u"A"_s, tooLong}) {
+        store.add(NtagPassword::generate(name), [](bool, const QString &) {});
+        QTRY_VERIFY(store.contains(name));
+    }
+    QString error;
+    {
+        FakeDisplay other(false);
+        QVERIFY(!PasswordTransfer::isSupported(other.connection.readerInfo()));
+        PasswordTransfer transfer(&other.connection, &store);
+        QVERIFY(!transfer.start({u"A"_s}, &error));
+        QCOMPARE(error, PasswordTransfer::notSupportedMessage());
+        QVERIFY(other.line().isEmpty());
+    }
+    FakeDisplay display;
+    QVERIFY(PasswordTransfer::isSupported(display.connection.readerInfo()));
+    PasswordTransfer transfer(&display.connection, &store);
+    int finished = 0;
+    connect(&transfer, &PasswordTransfer::finished, this, [&] { ++finished; });
+    QVERIFY(!transfer.start({}, &error));
+    QVERIFY(!transfer.start({u"A"_s, tooLong}, &error));
+    QVERIFY(error.contains(tooLong));
+    const int token = display.connection.processes()->begin(u"Other"_s);
+    QVERIFY(!transfer.start({u"A"_s}, &error));
+    QVERIFY(error.contains(u"Other"_s));
+    display.connection.processes()->end(token);
+    QVERIFY(display.line().isEmpty());
+    QCOMPARE(finished, 0);
+    // A lost entry of the keychain
+    QVERIFY(transfer.start({u"A"_s, u"Gone"_s}, &error));
+    QTRY_COMPARE(finished, 1);
+    QCOMPARE(transfer.result().code, u"password"_s);
+    QVERIFY(display.line().isEmpty());
+    // Unplugged while the password store asks the user
+    QVERIFY(transfer.start({u"A"_s}, &error));
+    display.connection.close();
+    QCOMPARE(finished, 2);
+    QCOMPARE(transfer.result().code, u"no_answer"_s);
+    QVERIFY(!display.connection.isTaskRunning());
+    QVERIFY(display.line().isEmpty());
+    QCOMPARE(finished, 2);
+    QVERIFY(!transfer.start({u"A"_s}, &error));
+    QCOMPARE(error, u"Connect to the reader first."_s);
+}
+
+void TestPasswordStore::transferTooMany()
+{
+    QSettings().clear();
+    PasswordStore store(std::make_unique<AsyncPersistentBackend>());
+    store.add(NtagPassword::generate(u"A"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store.contains(u"A"_s));
+    for (int i = 0; i < 512; ++i)
+        store.setPasswordForUid(u"04A1B2C3D4%1"_s.arg(i, 4, 16, QChar(u'0')), u"A"_s);
+    FakeDisplay display;
+    PasswordTransfer transfer(&display.connection, &store);
+    int finished = 0;
+    connect(&transfer, &PasswordTransfer::finished, this, [&] { ++finished; });
+    QString error;
+    QVERIFY(transfer.start({u"A"_s}, &error));
+    QTRY_COMPARE(finished, 1);
+    QVERIFY(transfer.result().message.contains(u"512 of 511"_s));
+    QVERIFY(display.line().isEmpty());
+    store.clearUid(u"04A1B2C3D40000"_s);
+    QVERIFY(transfer.start({u"A"_s}, &error));
+    QCOMPARE(display.line().value(u"count"_s).toInt(), 511);
 }
 
 QTEST_GUILESS_MAIN(TestPasswordStore)

@@ -30,6 +30,8 @@ for, given for that specific action:
   link`, `spoolman unlink` (their Spoolman server), `passwords add`,
   `passwords remove`, `passwords import` (system keychain), `passwords
   export` (writes every saved tag password, encrypted, to a file),
+  `passwords send` and the firmware command `pwdsave` (save tag passwords
+  on a display board),
   `bambu read` without `--no-save` (their scan collection), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1`;
 - install software, change system settings or use root rights;

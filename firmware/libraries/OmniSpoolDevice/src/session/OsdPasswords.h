@@ -30,7 +30,11 @@ public:
         int renamed = 0; // of them
     };
 
+    // Hex, length of a known kind
+    static bool isUid(const std::string &uid);
+
     explicit Passwords(Secrets secrets);
+    State key() const { return m_secrets.key(); } // of the card
     ~Passwords() override { close(); }
     Passwords(const Passwords &) = delete;
     Passwords &operator=(const Passwords &) = delete;

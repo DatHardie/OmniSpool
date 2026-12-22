@@ -274,6 +274,9 @@ private slots:
     void firmwareFlashArguments();
     void passwords();
     void passwordsExportImport();
+    void passwordsSend();
+    void passwordsSendFails_data();
+    void passwordsSendFails();
     void raw();
 
 private:
@@ -525,7 +528,8 @@ void TestCli::capabilities()
         {u"passwords add"_s, {u"generate"_s}},
         {u"passwords remove"_s, {}},
         {u"passwords export"_s, {u"passphrase-stdin"_s, u"for-device"_s}},
-        {u"passwords import"_s, {u"passphrase-stdin"_s}}};
+        {u"passwords import"_s, {u"passphrase-stdin"_s}},
+        {u"passwords send"_s, {u"password"_s, u"all"_s}}};
     QStringList commands;
     QStringList options{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
     for (const auto &[name, names] : interface) {
@@ -541,7 +545,7 @@ void TestCli::capabilities()
                           u"reset"_s, u"reset-unrecoverable"_s, u"plain-http"_s,
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
-                          u"openprinttag-overwrite"_s}));
+                          u"openprinttag-overwrite"_s, u"password-send"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s}));
@@ -559,7 +563,7 @@ void TestCli::unusedOptions()
     const QJsonObject used = res.value(u"command_options"_s).toObject();
     const QStringList general{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
     const QStringList flags{u"no-save"_s, u"password-stdin"_s, u"spoolman-password-stdin"_s,
-                            u"archived"_s, u"generate"_s, u"passphrase-stdin"_s, u"for-device"_s, u"clear"_s};
+                            u"archived"_s, u"generate"_s, u"passphrase-stdin"_s, u"for-device"_s, u"all"_s, u"clear"_s};
     int refused = 0;
     for (auto it = used.begin(); it != used.end(); ++it) {
         for (const QJsonValue &v : res.value(u"options"_s).toArray()) {
@@ -3348,6 +3352,103 @@ void TestCli::passwords()
     cli::setSecretsFactory({});
     verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Lost"_s}, false, u"11223344\n"_s),
                 cli::Failed, u"no_keychain"_s);
+}
+
+void TestCli::passwordsSend()
+{
+    QHash<QString, QByteArray> secrets;
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"ntag"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    const QStringList send{u"--json"_s, u"passwords"_s, u"send"_s};
+    const QStringList yes{u"--confirm"_s, u"password-send"_s};
+    QJsonArray cmds = m_reader->identity.value(u"cmds"_s).toArray();
+    const QJsonObject without = m_reader->identity;
+    cmds.append(u"pwdsave"_s);
+    m_reader->identity.insert(u"cmds"_s, cmds);
+    m_reader->tag = [](const QJsonObject &cmd) {
+        const int index = cmd.value(u"index"_s).toInt();
+        if (index + 1 < cmd.value(u"count"_s).toInt())
+            return QJsonObject{{u"status"_s, u"ok"_s}, {u"index"_s, index}};
+        return QJsonObject{{u"status"_s, u"ok"_s}, {u"added"_s, 1}, {u"renamed"_s, 1}};
+    };
+    const auto lines = [this] {
+        QList<QJsonObject> list;
+        for (const QJsonObject &cmd : std::as_const(m_reader->sent)) {
+            if (cmd.value(u"cmd"_s) == u"pwdsave"_s)
+                list << cmd;
+        }
+        m_reader->sent.clear();
+        return list;
+    };
+    // Before connecting
+    verifyError(run(send), cli::Usage, u"missing_argument"_s);
+    verifyError(run(send + QStringList{u"--all"_s, u"--password"_s, u"Shelf"_s}), cli::Usage,
+                u"invalid_argument"_s);
+    verifyError(run(send + QStringList{u"--all"_s}), cli::Failed, u"no_passwords"_s);
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"11223344AABB\n"_s).exit, int(cli::Ok));
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Box"_s}, false, u"55667788CCDD\n"_s).exit, int(cli::Ok));
+    verifyError(run(send + QStringList{u"--password"_s, u"Nope"_s}), cli::Failed, u"not_found"_s);
+    QVERIFY(m_reader->commands.isEmpty());
+    // Not without the OK
+    verifyError(run(send + QStringList{u"--all"_s}), cli::Refused, u"declined"_s);
+    QVERIFY(lines().isEmpty());
+    Run r = run(send + QStringList{u"--password"_s, u"Shelf"_s} + yes);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(),
+             (QJsonObject{{u"count"_s, 1}, {u"added"_s, 1}, {u"renamed"_s, 1}}));
+    QVERIFY(r.err.contains(u"Confirm it on the screen of the device"_s));
+    QVERIFY(!(r.out + r.err).contains(u"11223344"_s));
+    QList<QJsonObject> sent = lines();
+    QCOMPARE(sent.size(), 1);
+    QCOMPARE(sent.first().value(u"pwd"_s).toString(), u"11223344"_s);
+    r = run(send + QStringList{u"--all"_s} + yes);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"count"_s).toInt(), 2);
+    QCOMPARE(lines().size(), 2);
+    // Another reader: said before the question
+    m_reader->identity = without;
+    verifyError(run(send + QStringList{u"--all"_s}), cli::ReaderProblem, u"not_supported"_s);
+    QVERIFY(lines().isEmpty());
+    // A name from another device
+    const QString tooLong(65, u'x');
+    QCOMPARE(run({u"passwords"_s, u"add"_s, tooLong}, false, u"11223344\n"_s).exit, int(cli::Ok));
+    verifyError(run(send + QStringList{u"--all"_s} + yes), cli::Usage, u"invalid_argument"_s);
+}
+
+void TestCli::passwordsSendFails_data()
+{
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<int>("exit");
+    QTest::newRow("declined on the screen") << u"not_accepted"_s << int(cli::Refused);
+    QTest::newRow("in use") << u"busy"_s << int(cli::ReaderProblem);
+    QTest::newRow("no card") << u"no_storage"_s << int(cli::Failed);
+    QTest::newRow("withdrawn") << u"cancelled"_s << int(cli::Failed);
+}
+
+void TestCli::passwordsSendFails()
+{
+    QFETCH(QString, code);
+    QFETCH(int, exit);
+    QHash<QString, QByteArray> secrets;
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"ntag"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"11223344AABB\n"_s).exit, int(cli::Ok));
+    QJsonArray cmds = m_reader->identity.value(u"cmds"_s).toArray();
+    cmds.append(u"pwdsave"_s);
+    m_reader->identity.insert(u"cmds"_s, cmds);
+    m_reader->tag = [code](const QJsonObject &) {
+        return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, u"No card"_s}};
+    };
+    const Run r = run({u"--json"_s, u"passwords"_s, u"send"_s, u"--all"_s, u"--confirm"_s, u"password-send"_s});
+    verifyError(r, exit, code);
+    QVERIFY(!r.json.value(u"message"_s).toString().isEmpty());
 }
 
 void TestCli::passwordsExportImport()

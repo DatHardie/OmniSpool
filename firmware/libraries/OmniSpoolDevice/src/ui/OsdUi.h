@@ -7,6 +7,7 @@
 #include "../session/OsdPasswordFiles.h"
 #include "../session/OsdSession.h"
 #include "../session/OsdSpoolman.h"
+#include "../session/OsdTransfer.h"
 #include "../session/OsdWifi.h"
 #include "OsdKeys.h"
 #include "OsdList.h"
@@ -59,6 +60,7 @@ struct Hooks
     // Both null: no tag passwords
     Passwords *passwords = nullptr; // closed outside of a process
     PasswordFiles *passwordFiles = nullptr;
+    Transfer *transfer = nullptr; // null: none from the PC
 };
 
 class Ui
@@ -256,6 +258,8 @@ private:
     void passwordExportScreen();
     void passwordRepeatScreen();
     void passwordWorkScreen();
+    bool asksTransfer() const;
+    void transferScreen();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
     void field(int y, int width, const std::string &hint, Action action);
@@ -283,9 +287,12 @@ private:
     bool m_process = false; // shown now
     // For a second tap on a new page
     static constexpr long long GuardMs = 400;
+    static constexpr long long SuddenMs = 1000; // question over any page
     static constexpr long long DrawnMs = 60; // the screen is visible
     std::array<int, 4> m_shown = {}; // page and its states
     long long m_shownAt = 0;
+
+    unsigned m_transferRevision = 0;
 
     // Data to write, kept until the next start
     const filaments::Table &m_table;

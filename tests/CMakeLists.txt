@@ -44,7 +44,7 @@ target_sources(tst_devicewifi PRIVATE fakedevice.h fakewifi.h ${_osds}/OsdSecret
 target_include_directories(tst_devicewifi PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_devicepasswords)
 target_sources(tst_devicepasswords PRIVATE fakedevice.h fakepasswords.h fakewifi.h ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp
-    ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp)
+    ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp)
 target_include_directories(tst_devicepasswords PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_devicespoolman)
 target_sources(tst_devicespoolman PRIVATE fakedevice.h fakewifi.h fakehttp.h ${_osds}/OsdSecrets.cpp
@@ -212,7 +212,7 @@ if(_fw_lvgl AND _fw_font)
     target_sources(tst_deviceui PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakewifi.h fakenfcv.h fakereaderv.h
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
         ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
-        ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp
+        ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp ${_osds}/OsdSession.cpp
         ${_osds}/OsdSpoolman.cpp ${_osds}/OsdJsonList.cpp
         ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp

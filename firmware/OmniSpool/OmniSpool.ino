@@ -216,7 +216,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1014 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1015 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -346,7 +346,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 38;
+static const int FW_VERSION = 39;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -397,6 +397,9 @@ enum ReqKey : uint8_t {
 #if WITH_CFG
   RK_END, RK_NAME, RK_VALUE, RK_FLAGS,
 #endif
+#if defined(OMNI_DISPLAY)
+  RK_INDEX,
+#endif
   RK_N
 };
 // JSON value types of a request
@@ -417,6 +420,9 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
 #if WITH_CFG
   SP_KEY_END, SP_KEY_NAME, SP_KEY_VALUE, SP_KEY_FLAGS,
 #endif
+#if defined(OMNI_DISPLAY)
+  SP_KEY_INDEX,
+#endif
 };
 
 // Commands listed in "cmds"
@@ -427,6 +433,9 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_MFC_WPROBE,
 #if WITH_CFG
   SP_CMD_CFG_GET, SP_CMD_CFG_SET, SP_CMD_I15_INV, SP_CMD_I15_XFER,
+#endif
+#if defined(OMNI_DISPLAY)
+  SP_CMD_PWD_SAVE,
 #endif
 };
 
@@ -1595,6 +1604,13 @@ static bool ntagCfgLocked(const byte cfg[8]) {
   return true;
 }
 
+// False after an error reply
+static bool ntagConfigure(const NtagStep *s, byte n) {
+  const int bad = ntagSteps(s, n);
+  if (bad >= 0) ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), bad);
+  return bad < 0;
+}
+
 // PWD und PACK zuerst, AUTH0 zuletzt (Datenblatt 8.8)
 static void handleNtagProtect() {
   if (!need(RK_NEWPWD) || !need(RK_PACK) || !need(RK_AUTH0)) return;
@@ -1613,10 +1629,11 @@ static void handleNtagProtect() {
   byte packPage[4] = { pack[0], pack[1], 0, 0 };
   byte cfg1[4] = { (byte)(cfg[4] & ~NTAG_ACCESS_PROT), 0, 0, 0 };
   byte cfg0[4] = { cfg[0], 0, cfg[2], (byte)auth0 };
-  const NtagStep steps[4] = { { (byte)(m->cfg0 + 2), newPwd }, { (byte)(m->cfg0 + 3), packPage },
-                              { (byte)(m->cfg0 + 1), cfg1 }, { m->cfg0, cfg0 } };
-  const int bad = ntagSteps(steps, 4);
-  if (bad >= 0) { ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), bad); return; }
+  // Off first: a torn PWD page would lock it
+  byte off[4] = { cfg[0], 0, cfg[2], 0xFF };
+  const NtagStep steps[5] = { { m->cfg0, off }, { (byte)(m->cfg0 + 2), newPwd },
+                              { (byte)(m->cfg0 + 3), packPage }, { (byte)(m->cfg0 + 1), cfg1 }, { m->cfg0, cfg0 } };
+  if (!ntagConfigure(steps, 5)) return;
   if (!ntagRestart()) return;
   // Without password the tag must refuse
   const int test = auth0 < 4 ? 4 : auth0;
@@ -1643,10 +1660,8 @@ static void handleNtagUnprotect() {
   byte cfg[8];
   if (!ntagReadCfg(m, cfg) || ntagCfgLocked(cfg)) return;
   byte cfg0[4] = { cfg[0], 0, cfg[2], 0xFF };
-  if (!ntagWritePage(m->cfg0, cfg0)) {
-    ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), m->cfg0);
-    return;
-  }
+  const NtagStep off = { m->cfg0, cfg0 };
+  if (!ntagConfigure(&off, 1)) return;
   if (!ntagRestart()) return;
   sendNtagOk(m);
 }
@@ -2681,6 +2696,46 @@ static void handleCfgSet() {
 }
 #endif
 
+#if defined(OMNI_DISPLAY)
+// Saves tag passwords, asked on the screen
+static void handlePwdSave() {
+  if (!need(RK_NAME) || !need(RK_PWD) || !need(RK_PACK)) {
+    osd::dropPasswords();
+    return;
+  }
+  byte pwd[4], pack[2];
+  const int32_t count = reqIsNull(RK_COUNT) ? 1 : reqInt(RK_COUNT, -1);
+  const int32_t index = reqIsNull(RK_INDEX) ? 0 : reqInt(RK_INDEX, -1);
+  // strlen: \u0000 would cut the name
+  if (g_req[RK_NAME].t != JT_STR || strlen(reqStr(RK_NAME)) != g_req[RK_NAME].n || !parseHex(reqStr(RK_PWD), pwd, 4)
+      || !parseHex(reqStr(RK_PACK), pack, 2) || (!reqIsNull(RK_UID) && !reqStr(RK_UID)[0])) {
+    osd::dropPasswords();
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid name, pwd, pack or uid"));
+    return;
+  }
+  const osd::PasswordReply reply = osd::savePassword(index, count, reqStr(RK_NAME), pwd, pack, reqStr(RK_UID),
+                                                     g_cardTimeoutMs, *g_out);
+  memset(pwd, 0, sizeof pwd);
+  memset(pack, 0, sizeof pack);
+  memset(g_req[RK_PWD].p, 0, 8); // line buffer
+  memset(g_req[RK_PACK].p, 0, 4);
+  if (!reply.code.empty()) {
+    jBegin(SP_ST_ERROR);
+    jStr(SP_KEY_CODE, reply.code.c_str());
+    jStr(SP_KEY_ERROR, reply.message.c_str());
+  } else {
+    jBegin(SP_ST_OK);
+    if (reply.saved) {
+      jInt(SP_KEY_ADDED, reply.added);
+      jInt(SP_KEY_RENAMED, reply.renamed);
+    } else {
+      jInt(SP_KEY_INDEX, index);
+    }
+  }
+  jEnd();
+}
+#endif
+
 static bool knownCmd(const char *cmd) {
   for (const char *const &c : SUPPORTED_CMDS)
     if (strcmp_P(cmd, (PGM_P)pgm_read_ptr(&c)) == 0) return true;
@@ -2797,10 +2852,14 @@ static void handleRequest() {
 #if WITH_CFG
       || strcmp_P(cmd, SP_CMD_CFG_GET) == 0 || strcmp_P(cmd, SP_CMD_CFG_SET) == 0
 #endif
+#if defined(OMNI_DISPLAY)
+      || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0
+#endif
       ;
 #if defined(OMNI_DISPLAY)
   // Reader shared with the screens, first come, first served
-  if ((!general || strcmp_P(cmd, SP_CMD_CFG_SET) == 0) && knownCmd(cmd) && !osd::admit(g_out)) {
+  if ((!general || strcmp_P(cmd, SP_CMD_CFG_SET) == 0 || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) && knownCmd(cmd)
+      && !osd::admit(g_out)) {
     sendError(SP_ERR_BUSY, F("The reader is in use on the screen of this device"));
     return;
   }
@@ -2852,6 +2911,10 @@ static void handleRequest() {
     handleI15Inv();
   } else if (strcmp_P(cmd, SP_CMD_I15_XFER) == 0) {
     handleI15Xfer();
+#endif
+#if defined(OMNI_DISPLAY)
+  } else if (strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) {
+    handlePwdSave();
 #endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));

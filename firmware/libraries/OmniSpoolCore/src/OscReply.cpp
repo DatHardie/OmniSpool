@@ -38,7 +38,11 @@ Text errorText(const JsonObject &message)
         return OSC_TR("ReaderConnection", "Another tag is on the reader.");
     if (code == SP_ERR_BUSY)
         return OSC_TR("ReaderConnection", "The reader is in use on its own screen.");
+    if (code == SP_ERR_NOT_ACCEPTED)
+        return OSC_TR("ReaderConnection", "Not confirmed on the screen of the device; nothing was saved.");
     const std::string text = stringAt(message, SP_KEY_ERROR);
+    if (code == SP_ERR_NO_STORAGE)
+        return OSC_TR("ReaderConnection", "The device could not save it: %1").arg(text);
     if (text.empty() && code.empty())
         return Text();
     return Text("", "%1").arg(text.empty() ? code : text);

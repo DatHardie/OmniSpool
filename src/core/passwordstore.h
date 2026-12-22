@@ -3,6 +3,8 @@
 
 #include "secretbackend.h"
 
+#include <OscPasswordExport.h>
+
 #include <QObject>
 #include <QStringList>
 
@@ -35,6 +37,7 @@ public:
     using Done = std::function<void(bool ok, const QString &error)>;
     using Fetched = std::function<void(bool ok, const NtagPassword &password, const QString &error)>;
     using Imported = std::function<void(bool ok, int added, int renamed, const QString &error)>;
+    using Collected = std::function<void(bool ok, const osc::pwexport::Content &content, const QString &error)>;
 
     explicit PasswordStore(std::unique_ptr<SecretBackend> backend, QObject *parent = nullptr);
     ~PasswordStore() override;
@@ -55,6 +58,10 @@ public:
     // false: the settings could not be saved
     bool addPendingPasswordForUid(const QString &uid, const QString &name);
 
+    // Saved passwords and their tags; wiped after done
+    void collect(const QStringList &names, Collected done);
+    // Reason why the display device cannot store it
+    static QString deviceNameProblem(const QString &name);
     // forDevice: a file the display device can open
     void exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice = false);
     void importFrom(const QString &path, const QString &passphrase, Imported done);
@@ -65,12 +72,12 @@ signals:
     void changed();
 
 private:
-    struct ExportState;
+    struct CollectState;
     struct ImportState;
 
     void setNames(const QStringList &names);
     void write(const NtagPassword &password, Done done);
-    void exportNext(std::shared_ptr<ExportState> state);
+    void collectNext(std::shared_ptr<CollectState> state);
     void importNext(std::shared_ptr<ImportState> state);
     void finishImport(const std::shared_ptr<ImportState> &state);
 

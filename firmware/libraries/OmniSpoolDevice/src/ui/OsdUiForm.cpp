@@ -209,7 +209,8 @@ void Ui::writeTag()
     if (!dataErrors(m_format).empty())
         lv_obj_scroll_to_y(m_form, LV_COORD_MAX, LV_ANIM_OFF); // the errors stand there
     else if (m_format == Format::OpenPrintTag)
-        m_session.begin(openPrintTagMode(request(), m_hooks.random), m_hooks.now());
+        m_session.begin(openPrintTagMode(request(), m_hooks.random, m_hooks.passwords, m_passwordName),
+                        m_hooks.now());
     else
         m_session.begin(openSpoolMode(m_filament.data, m_protection, m_hooks.passwords, m_passwordName), m_hooks.now());
 }
@@ -619,8 +620,7 @@ void Ui::protectionScreen()
     int y = 92;
     for (const auto &[protection, text] : choices) {
         const osc::TagProtection p = protection;
-        // Not for OpenPrintTag yet
-        if (p == osc::TagProtection::Password && (!m_hooks.passwords || m_format != Format::OpenSpool))
+        if (p == osc::TagProtection::Password && !m_hooks.passwords)
             continue;
         const bool lock = p == osc::TagProtection::Lock;
         lv_obj_t *r = box(m_screen, 12, y, 296, 72, color::Surface, 12);

@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 19** (firmware 38). Parts marked
+This document describes **protocol 20** (firmware 39). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -24,6 +24,7 @@ yet.
 - [Tag identification and raw access](#tag-identification-and-raw-access)
 - [ISO 15693 tags (NFC-V)](#iso-15693-tags-nfc-v)
 - [Device settings](#device-settings)
+- [Saved passwords](#saved-passwords)
 - [Planned commands](#planned-commands)
 - [Versioning](#versioning)
 - [Adding new commands](#adding-new-commands)
@@ -97,7 +98,7 @@ Readers send upper case.
 `ready` (after boot) and the reply to `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":38,"proto":19,
+{"status":"ready","device":"OmniSpool-ESP8266","fw":39,"proto":20,
  "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -170,11 +171,13 @@ released; the app only recognizes it and offers the update.
 | `write_failed` | Writing failed |
 | `verify_failed` | Read-back after writing differs |
 | `locked` | Tag or configuration is locked |
-| `busy` | The screen of the device uses the reader; nothing was done, try again later. Tag commands and `cfgset` only. The screen takes the reader no earlier than 3 seconds after the last of them |
-| `cancelled` | Reserved: stopped by `cancel` |
+| `busy` | The screen of the device uses the reader; nothing was done, try again later. Tag commands, `cfgset` and `pwdsave` only. The screen takes the reader no earlier than 3 seconds after the last of them |
+| `cancelled` | `pwdsave` withdrawn by the app; reserved for `cancel` |
 | `internal` | Firmware error |
 | `no_reader` | No reader chip answers at the configured pins |
 | `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
+| `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
+| `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why |
 
 ## Events
 
@@ -286,8 +289,9 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 - `ntagprotect`, `ntagunprotect` and `ntaglock` switch the field off and on
   after writing the configuration, so the change applies at once. Some
   tags that are no NXP original apply a new AUTH0 only after power-up.
-- `ntagprotect` writes PWD, PACK, CFG1 (PROT cleared: reading stays open)
-  and finally CFG0 with AUTH0. After the field reset it writes the
+- `ntagprotect` sets AUTH0 to 255 first, so an interrupted write never locks
+  the tag with a password nobody knows. Then it writes PWD, PACK, CFG1 (PROT
+  cleared: reading stays open) and finally CFG0 with AUTH0. After the field reset it writes the
   unchanged first protected user page (AUTH0, at least 4) without the
   password; if the tag accepts that, the answer is `verify_failed`
   "Password protection has no effect". It then reselects the tag and checks
@@ -631,6 +635,39 @@ without a line end; the app finds it there.
 nothing. After a failed `cfgset` the slot stays empty with the setting
 sent last; tag commands answer `no_reader`.
 
+## Saved passwords
+
+Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
+
+| Command | Request | Reply |
+|---------|---------|-------|
+| `pwdsave` | `name`, `pwd` (8 hex), `pack` (4 hex), optional `uid`, `index`, `count` | `ok` + `index`; after the last line `ok` + `added`, `renamed` |
+
+```json
+{"cmd":"pwdsave","id":7,"index":0,"count":2,"name":"Shelf","pwd":"11223344","pack":"AABB","uid":"04A1B2C3D4E5F6"}
+{"status":"ok","cmd":"pwdsave","id":7,"index":0}
+{"cmd":"pwdsave","id":8,"index":1,"count":2,"timeout":60000,"name":"Box","pwd":"55667788","pack":"CCDD"}
+{"status":"ok","cmd":"pwdsave","id":8,"added":2,"renamed":0}
+```
+
+- One line per password and tag, `count` lines in total (default 1, at most
+  511), `index` from 0 (default 0). A password with several tags comes once
+  per `uid`, with the same digits; without tags once without `uid`. Two
+  passwords for the same `uid` are both tried on that tag.
+- `name`: 1 to 64 bytes of UTF-8 without control characters and without
+  white space at the start or end.
+- After the last line the device asks on its screen and answers when the
+  user has chosen; `timeout` is the time for that. Nothing is saved before.
+- `index` 0 starts anew. Another gap or an invalid line is
+  `invalid_argument`; then, and 10 seconds after a line, the device forgets
+  the lines so far.
+- Bytes from the app while the device asks withdraw the question
+  (`cancelled`).
+- A name that is taken by another password gets a number (`renamed`). A
+  password the device has already is not saved twice.
+- No command returns names or passwords. The lines are not encrypted: send
+  them only over the cable.
+
 ## Planned commands
 
 Reserved names with draft request and reply shapes. They follow the
@@ -670,6 +707,7 @@ release.
 | 17 | `i15inv`, `i15xfer`, error `tag_error` (firmware 33) |
 | 18 | `select`: `sig`; `ntagwrite`, `mfcwrite`: `end`; NTAG configuration applies at once, `ntagprotect` checks the protection (firmware 36) |
 | 19 | `ready`, `ping`: `board` (firmware 38) |
+| 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 
 ### Compatibility rule
 

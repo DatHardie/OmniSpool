@@ -81,6 +81,7 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
 std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
                                         osc::TagProtection protection, bool passwordTried = true);
 // A password protects the tag, and none tried fits
+// NFC-V: true for every password, none is tried
 bool passwordUnknown(const osc::taganalysis::Report &report);
 // AUTHLIM: locks itself after too many wrong ones
 bool countsPasswords(const osc::taganalysis::Report &report);
@@ -88,11 +89,13 @@ bool countsPasswords(const osc::taganalysis::Report &report);
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text);
 
 using Random = std::function<osc::Bytes(std::size_t count)>;
-// request: valid, clears; protection None or Lock
-std::shared_ptr<Mode> openPrintTagMode(osc::opt::Request request, Random random);
+// request: valid, clears; protection: not Keep; passwordName: for Password
+std::shared_ptr<Mode> openPrintTagMode(osc::opt::Request request, Random random, Passwords *passwords,
+                                       std::string passwordName = {});
 // The rule of that mode, without its questions
+// passwordSaved: one that may fit the tag
 std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &report,
-                                           const osc::opt::Request &request);
+                                           const osc::opt::Request &request, bool passwordSaved);
 // RFC 9562 version 4, from 16 random bytes
 std::string randomUuid(osc::Bytes random);
 

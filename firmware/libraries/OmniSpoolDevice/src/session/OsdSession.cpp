@@ -246,7 +246,6 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
         }
         case Kind::Passwords: {
             std::vector<osc::Bytes> saved = passwords();
-            m_hasPasswords = !saved.empty();
             // Unasked never if the tag counts wrong ones
             next = m_analyzer.passwords(saved, m_mode != nullptr);
             for (osc::Bytes &password : saved)
@@ -266,9 +265,13 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
 std::vector<osc::Bytes> Session::passwords()
 {
     const std::string &uid = m_analyzer.report().identity.uid;
+    std::vector<osc::Bytes> saved;
     if (m_mode)
-        return m_mode->passwords(uid);
-    return m_hooks.passwords ? m_hooks.passwords(uid, &m_passwordProblem) : std::vector<osc::Bytes>();
+        saved = m_mode->passwords(uid);
+    else if (m_hooks.passwords)
+        saved = m_hooks.passwords(uid, &m_passwordProblem);
+    m_hasPasswords = !saved.empty();
+    return saved;
 }
 
 void Session::explain(std::vector<osc::Text> *reasons) const
@@ -290,8 +293,14 @@ void Session::analysed(long long nowMs)
     if (!m_mode) {
         m_seenUid = m_outdated ? std::string() : osc::tagid::cleanUid(report.identity.uid);
         m_view.card = cardOf(report, m_hooks.parseJson);
+        // The analysis asks for none on NFC-V tags
+        if (report.family == osc::taganalysis::Family::Type5 && passwordUnknown(report)) {
+            for (osc::Bytes &password : passwords())
+                osc::wipe(&password);
+        }
         m_view.card.needsPassword = passwordUnknown(report) && report.family != osc::taganalysis::Family::Type5;
-        explain(&m_view.card.resetBlockers);
+        if (report.family != osc::taganalysis::Family::Type5) // no reset at all
+            explain(&m_view.card.resetBlockers);
         m_analyzer.wipePasswords();
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
@@ -427,14 +436,21 @@ std::vector<osc::Text> Session::openSpoolReasons(const osc::Bytes &ndefMessage, 
         return {};
     std::vector<osc::Text> reasons = osd::openSpoolReasons(m_analyzer.report(), ndefMessage, protection,
                                                            protection != osc::TagProtection::Password);
-    explain(&reasons);
+    if (m_analyzer.report().family != osc::taganalysis::Family::Type5)
+        explain(&reasons);
     return reasons;
 }
 
 std::vector<osc::Text> Session::openPrintTagReasons(const osc::opt::Request &request, bool *ok) const
 {
     *ok = !m_mode && m_view.tag == View::Tag::Present;
-    return *ok ? osd::openPrintTagReasons(m_analyzer.report(), request) : std::vector<osc::Text>();
+    if (!*ok)
+        return {};
+    std::vector<osc::Text> reasons =
+        osd::openPrintTagReasons(m_analyzer.report(), request,
+                                 m_hasPasswords || request.protection == osc::TagProtection::Password);
+    explain(&reasons);
+    return reasons;
 }
 
 // Any tag, also the refused one

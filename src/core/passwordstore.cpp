@@ -240,14 +240,12 @@ QString PasswordStore::uniqueName(const QString &name, const QStringList &taken)
     return corebridge::fromStd(osc::pwexport::uniqueName(corebridge::toStd(name), corebridge::toStrings(taken)));
 }
 
-struct PasswordStore::ExportState
+struct PasswordStore::CollectState
 {
-    QString path;
-    QString passphrase;
-    bool forDevice = false;
+    ~CollectState() { osc::pwexport::wipe(&content); }
     QStringList names;
-    QList<NtagPassword> collected;
-    Done done;
+    osc::pwexport::Content content;
+    Collected done;
 };
 
 struct PasswordStore::ImportState
@@ -268,41 +266,70 @@ void PasswordStore::exportTo(const QString &path, const QString &passphrase, Don
         done(false, tr("This build has no encryption support (libsodium)."));
         return;
     }
-    for (const QString &name : names()) {
-        if (!forDevice || osc::pwexport::isDeviceName(corebridge::toStd(name)))
-            continue;
-        done(false, tr("The display device cannot store the name \"%1\": longer than %2 bytes or with control "
-                       "characters.").arg(name).arg(osc::pwexport::MaxDeviceName));
-        return;
+    if (forDevice) {
+        for (const QString &name : names()) {
+            if (const QString problem = deviceNameProblem(name); !problem.isEmpty()) {
+                done(false, problem);
+                return;
+            }
+        }
     }
-    auto state = std::make_shared<ExportState>();
-    state->path = path;
-    state->passphrase = passphrase;
-    state->forDevice = forDevice;
-    state->names = names();
-    state->done = std::move(done);
-    exportNext(state);
+    collect(names(), [path, passphrase, done = std::move(done), forDevice](
+                         bool ok, const osc::pwexport::Content &content, const QString &problem) {
+        if (!ok) {
+            done(false, problem);
+            return;
+        }
+        QString error;
+        const QByteArray file = exportcrypto::encrypt(corebridge::toQByteArray(osc::pwexport::contentText(content)),
+                                                      passphrase, &error, forDevice);
+        if (file.isEmpty()) {
+            done(false, error);
+            return;
+        }
+        QSaveFile out(path);
+        if (!out.open(QIODevice::WriteOnly) || out.write(file) != file.size() || !out.commit()) {
+            done(false, tr("Writing %1 failed: %2").arg(path, out.errorString()));
+            return;
+        }
+        done(true, {});
+    });
 }
 
-void PasswordStore::exportNext(std::shared_ptr<ExportState> state)
+QString PasswordStore::deviceNameProblem(const QString &name)
 {
+    if (osc::pwexport::isDeviceName(corebridge::toStd(name)))
+        return {};
+    return tr("The display device cannot store the name \"%1\": longer than %2 bytes or with control "
+              "characters.").arg(name).arg(osc::pwexport::MaxDeviceName);
+}
+
+void PasswordStore::collect(const QStringList &names, Collected done)
+{
+    auto state = std::make_shared<CollectState>();
+    state->names = names;
+    state->content.passwords.reserve(size_t(names.size())); // no copies while it grows
+    state->done = std::move(done);
+    collectNext(state);
+}
+
+void PasswordStore::collectNext(std::shared_ptr<CollectState> state)
+{
+    osc::pwexport::Content &content = state->content;
     // Backend arbeitet asynchron: Eintraege nacheinander lesen
-    if (state->collected.size() < state->names.size()) {
+    if (const auto index = qsizetype(content.passwords.size()); index < state->names.size()) {
         QPointer<PasswordStore> self(this);
-        fetch(state->names.at(state->collected.size()),
-              [self, state](bool ok, const NtagPassword &pw, const QString &error) {
-                  if (!ok || !self) {
-                      state->done(false, error);
-                      return;
-                  }
-                  state->collected.append(pw);
-                  self->exportNext(state);
-              });
+        fetch(state->names.at(index), [self, state](bool ok, const NtagPassword &pw, const QString &error) {
+            if (!ok || !self) {
+                state->done(false, {}, error);
+                return;
+            }
+            state->content.passwords.push_back(
+                {corebridge::toStd(pw.name), corebridge::toBytes(pw.pwd), corebridge::toBytes(pw.pack)});
+            self->collectNext(state);
+        });
         return;
     }
-    osc::pwexport::Content content;
-    for (const NtagPassword &pw : std::as_const(state->collected))
-        content.passwords.push_back({corebridge::toStd(pw.name), corebridge::toBytes(pw.pwd), corebridge::toBytes(pw.pack)});
     QSettings settings;
     settings.beginGroup(UidGroup);
     for (const QString &uid : settings.childKeys()) {
@@ -312,23 +339,13 @@ void PasswordStore::exportNext(std::shared_ptr<ExportState> state)
     settings.endGroup();
     settings.beginGroup(PendingGroup);
     for (const QString &uid : settings.childKeys()) {
-        for (const QString &name : pendingPasswordsForUid(uid))
-            content.pending.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
+        for (const QString &name : pendingPasswordsForUid(uid)) {
+            if (state->names.contains(name))
+                content.pending.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
+        }
     }
     settings.endGroup();
-    QString error;
-    const QByteArray file = exportcrypto::encrypt(corebridge::toQByteArray(osc::pwexport::contentText(content)),
-                                                  state->passphrase, &error, state->forDevice);
-    if (file.isEmpty()) {
-        state->done(false, error);
-        return;
-    }
-    QSaveFile out(state->path);
-    if (!out.open(QIODevice::WriteOnly) || out.write(file) != file.size() || !out.commit()) {
-        state->done(false, tr("Writing %1 failed: %2").arg(state->path, out.errorString()));
-        return;
-    }
-    state->done(true, {});
+    state->done(true, content, {});
 }
 
 void PasswordStore::importFrom(const QString &path, const QString &passphrase, Imported done)

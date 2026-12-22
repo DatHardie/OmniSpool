@@ -95,6 +95,7 @@ qt_add_library(omnispool_core STATIC
     src/core/openspoolwrite.cpp src/core/openspoolwrite.h
     src/core/passwordnames.h
     src/core/passwordstore.cpp src/core/passwordstore.h
+    src/core/passwordtransfer.cpp src/core/passwordtransfer.h
     src/core/protocol.h
     src/core/processtracker.cpp src/core/processtracker.h
     src/core/readerconnection.cpp src/core/readerconnection.h

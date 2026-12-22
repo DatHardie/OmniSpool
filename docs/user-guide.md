@@ -110,6 +110,7 @@ The **Passwords** menu exports the remembered passwords to an encrypted file and
 imports them again. **For the display device** makes a file the
 [LCDWIKI ES3C40P](hardware/esp.md#lcdwiki-es3c40p) can import. That file is easier to crack than a
 normal export: choose a long export password and delete the file after the import.
+**Send to the display device** saves passwords on this board over USB, without a file.
 
 ## Bambu Lab
 

@@ -3,6 +3,7 @@
 #include "../OmniSpoolDevice.h"
 #include "../session/OsdArbiter.h"
 #include "../session/OsdSession.h"
+#include "../session/OsdTransfer.h"
 #include "../ui/OsdFonts.h"
 #include "../ui/OsdUi.h"
 #include "OsdHttp.h"
@@ -15,11 +16,14 @@
 #include "OsdVault.h"
 
 #include <Arduino.h>
+#include <OscProtocol.h>
 #include <Preferences.h>
 #include <lvgl.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "esp_core_dump.h"
@@ -48,6 +52,13 @@ Wifi *g_wifi = nullptr;
 Spoolman *g_spoolman = nullptr;
 Passwords *g_passwords = nullptr;
 PasswordFiles *g_passwordFiles = nullptr;
+Transfer *g_transfer = nullptr;
+// pwdsave: from loop() to the UI task and back
+std::mutex g_transferLock;
+std::unique_ptr<Transfer::Line> g_transferLine;
+std::unique_ptr<Transfer::Answer> g_transferAnswer;
+bool g_transferCancelled = false;
+bool g_transferDropped = false; // before the next line
 std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
@@ -177,6 +188,31 @@ void exchange()
     }
 }
 
+// Passwords from the PC
+void takeTransfer()
+{
+    std::unique_ptr<Transfer::Line> line;
+    bool cancelled = false, dropped = false;
+    {
+        const std::lock_guard<std::mutex> lock(g_transferLock);
+        line = std::move(g_transferLine);
+        cancelled = std::exchange(g_transferCancelled, false);
+        dropped = std::exchange(g_transferDropped, false);
+    }
+    if (dropped)
+        g_transfer->drop();
+    if (line)
+        g_transfer->add(line.get(), now());
+    if (cancelled)
+        g_transfer->cancel();
+    g_transfer->tick(now());
+    Transfer::Answer answer;
+    if (!g_transfer->takeAnswer(&answer))
+        return;
+    const std::lock_guard<std::mutex> lock(g_transferLock);
+    g_transferAnswer = std::make_unique<Transfer::Answer>(std::move(answer));
+}
+
 // A new tag and every step wake it
 void keepAwake()
 {
@@ -189,7 +225,8 @@ void keepAwake()
         || view.state == View::State::Ask || view.state == View::State::Write;
     const PasswordFilesView::State files = g_passwordFiles->view().state;
     const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask
-        || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey;
+        || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey
+        || g_transfer->asks() != Transfer::Asks::Nothing;
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -215,11 +252,13 @@ void uiTask(void *)
         g_wifi->tick(now());
         g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected);
         g_passwordFiles->tick();
+        takeTransfer();
         g_ui->update();
         keepAwake();
 #if defined(OSD_SCRIPT)
         publishState();
         scriptCard();
+        answerTransfer();
         const std::uint32_t start = millis();
 #endif
         const std::uint32_t wait = lv_timer_handler();
@@ -266,6 +305,7 @@ bool begin(int firmware)
     g_passwords = new Passwords(secrets);
     g_passwordFiles = new PasswordFiles(storage, {backgroundKdf(), vault, json::parseObject, json::parsePasswords},
                                         g_passwords);
+    g_transfer = new Transfer(g_passwords);
     g_spoolman = new Spoolman(httpClient(), secrets, std::move(storage));
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
@@ -285,7 +325,8 @@ bool begin(int firmware)
                                           storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump) {
                                               return bambuCloneMode(dump, hmacSha256,
                                                                     [] { return g_session->readerInfo(); });
-                                          }, json::parseObject, g_passwords, g_passwordFiles});
+                                          }, json::parseObject, g_passwords, g_passwordFiles,
+                                          g_transfer});
     g_ui->create(lv_screen_active());
     vTaskPrioritySet(nullptr, ReaderPriority); // of loop()
     // Core 0; loop() and reader on core 1
@@ -311,6 +352,50 @@ void done(const Stream *port)
 {
     if (port != &screenLink())
         arbiter([](Arbiter &a) { a.pcDone(now()); return true; });
+}
+
+PasswordReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
+                           const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port)
+{
+    constexpr std::uint32_t SaveMs = 10000; // card and flash, after the tap
+    auto line = std::make_unique<Transfer::Line>();
+    line->index = index;
+    line->count = count;
+    line->password.name = name;
+    line->password.pwd.assign(reinterpret_cast<const char *>(pwd), 4);
+    line->password.pack.assign(reinterpret_cast<const char *>(pack), 2);
+    line->uid = uid;
+    line->waitMs = waitMs;
+    {
+        const std::lock_guard<std::mutex> lock(g_transferLock);
+        g_transferLine = std::move(line);
+        g_transferAnswer.reset();
+        g_transferCancelled = false;
+    }
+    PasswordReply reply;
+    bool cancelled = false;
+    for (const std::uint32_t start = millis(); millis() - start < waitMs + SaveMs; delay(5)) {
+        const std::lock_guard<std::mutex> lock(g_transferLock);
+        if (g_transferAnswer) {
+            reply.code = g_transferAnswer->code;
+            reply.message = g_transferAnswer->message.render(); // English
+            reply.saved = g_transferAnswer->saved;
+            reply.added = g_transferAnswer->added;
+            reply.renamed = g_transferAnswer->renamed;
+            return reply;
+        }
+        if (!cancelled && port.available() > 0)
+            cancelled = g_transferCancelled = true;
+    }
+    reply.code = SP_ERR_INTERNAL;
+    reply.message = "The screens do not answer";
+    return reply;
+}
+
+void dropPasswords()
+{
+    const std::lock_guard<std::mutex> lock(g_transferLock);
+    g_transferDropped = true;
 }
 
 #if defined(OSD_SCRIPT)

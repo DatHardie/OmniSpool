@@ -58,7 +58,7 @@ bool Ui::isSpoolmanPage() const
 void Ui::spoolmanChanged()
 {
     m_spoolmanRevision = m_hooks.spoolman->revision();
-    if (m_process)
+    if (m_process || asksTransfer())
         return;
     const SpoolmanView &view = m_hooks.spoolman->view();
     const bool list = view.listed && view.state != State::Ask && view.action != Job::List;

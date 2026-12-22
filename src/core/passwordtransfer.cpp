@@ -1,0 +1,155 @@
+#include "passwordtransfer.h"
+
+#include "corebridge.h"
+#include "passwordstore.h"
+#include "protocol.h"
+#include "readeraction.h"
+#include "readerconnection.h"
+
+#include <QPointer>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+constexpr int AskMs = 60000;    // for the tap on the screen
+constexpr int SaveMs = 15000;   // after it
+constexpr int MaxLines = 511;   // PROTOCOL.md, "count"
+} // namespace
+
+PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *store, QObject *parent)
+    : QObject(parent)
+    , m_connection(connection)
+    , m_store(store)
+    , m_action(new ReaderAction(connection, u"passwords"_s, this))
+{
+    connect(m_action, &ReaderAction::finished, this, &PasswordTransfer::onReply);
+    // While the password store asks the user
+    connect(connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
+        if (!open && m_collecting)
+            finish(u"no_answer"_s, tr("The reader did not answer."));
+    });
+}
+
+bool PasswordTransfer::isSupported(const ReaderInfo &info)
+{
+    return info.isSupported() && info.supports(proto::str(SP_CMD_PWD_SAVE));
+}
+
+QString PasswordTransfer::notSupportedMessage()
+{
+    return tr("The connected reader cannot save passwords. This needs a display device (LCDWIKI ES3C40P) with "
+              "current firmware.");
+}
+
+bool PasswordTransfer::start(const QStringList &names, QString *error)
+{
+    const auto refuse = [error](const QString &text) {
+        *error = text;
+        return false;
+    };
+    if (names.isEmpty())
+        return refuse(tr("No password selected."));
+    if (!m_connection->isOpen())
+        return refuse(tr("Connect to the reader first."));
+    if (const QString reason = m_connection->notReadyMessage(); !reason.isEmpty())
+        return refuse(reason);
+    if (!isSupported(m_connection->readerInfo()))
+        return refuse(notSupportedMessage());
+    if (m_running || m_connection->isTaskRunning())
+        return refuse(tr("Another action is still running (%1).").arg(m_connection->runningTask()));
+    for (const QString &name : names) {
+        if (const QString problem = PasswordStore::deviceNameProblem(name); !problem.isEmpty())
+            return refuse(problem);
+    }
+    m_running = m_collecting = true;
+    const int run = ++m_run;
+    m_result = {};
+    m_result.count = int(names.size());
+    m_lines.clear();
+    m_next = 0;
+    m_process = m_connection->processes()->begin(tr("Send passwords"));
+    QPointer<PasswordTransfer> self(this);
+    m_store->collect(names, [self, run](bool ok, const osc::pwexport::Content &content, const QString &problem) {
+        if (!self || !self->m_collecting || self->m_run != run)
+            return;
+        self->m_collecting = false;
+        if (!ok) {
+            self->finish(u"password"_s, problem);
+            return;
+        }
+        // One line per tag, at least one
+        for (const osc::pwexport::Password &password : content.passwords) {
+            const QJsonObject line{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_PWD_SAVE)},
+                                   {proto::str(SP_KEY_NAME), corebridge::fromStd(password.name)},
+                                   {proto::str(SP_KEY_PWD), corebridge::fromStd(osc::toHex(password.pwd))},
+                                   {proto::str(SP_KEY_PACK), corebridge::fromStd(osc::toHex(password.pack))}};
+            const qsizetype before = self->m_lines.size();
+            for (const osc::pwexport::Links *links : {&content.linked, &content.pending}) {
+                for (const auto &[uid, name] : *links) {
+                    if (name != password.name)
+                        continue;
+                    QJsonObject withTag = line;
+                    withTag.insert(proto::str(SP_KEY_UID), corebridge::fromStd(uid));
+                    self->m_lines.append(withTag);
+                }
+            }
+            if (self->m_lines.size() == before)
+                self->m_lines.append(line);
+        }
+        if (self->m_lines.size() > MaxLines) {
+            self->finish(u"invalid_argument"_s,
+                         tr("Too many passwords and tags for one transfer (%1 of %2). Select fewer passwords.")
+                             .arg(self->m_lines.size())
+                             .arg(MaxLines));
+            return;
+        }
+        self->sendNext();
+    });
+    return true;
+}
+
+void PasswordTransfer::sendNext()
+{
+    QJsonObject line = m_lines.at(m_next);
+    const bool last = m_next + 1 == m_lines.size();
+    line.insert(proto::str(SP_KEY_INDEX), int(m_next));
+    line.insert(proto::str(SP_KEY_COUNT), int(m_lines.size()));
+    if (last)
+        line.insert(proto::str(SP_KEY_TIMEOUT), AskMs);
+    ProcessTracker *processes = m_connection->processes();
+    processes->progress(m_process, int(m_next), int(m_lines.size()));
+    processes->setStep(m_process, last ? tr("Confirm on the screen of the device") : QString());
+    if (!m_action->start(tr("Send passwords"), line, last ? AskMs + SaveMs : 0))
+        finish(u"busy"_s, tr("The reader did not take the command."));
+}
+
+void PasswordTransfer::onReply(const QJsonObject &reply)
+{
+    if (!m_running)
+        return;
+    if (reply.isEmpty()) {
+        finish(u"no_answer"_s, tr("The reader did not answer."));
+        return;
+    }
+    if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
+        finish(ReaderConnection::errorCode(reply), ReaderConnection::errorText(reply));
+        return;
+    }
+    if (++m_next < m_lines.size()) {
+        sendNext();
+        return;
+    }
+    m_result.added = reply.value(proto::str(SP_KEY_ADDED)).toInt();
+    m_result.renamed = reply.value(proto::str(SP_KEY_RENAMED)).toInt();
+    finish({}, {});
+}
+
+void PasswordTransfer::finish(const QString &code, const QString &message)
+{
+    m_running = m_collecting = false;
+    m_lines.clear();
+    m_result.code = code;
+    m_result.message = message;
+    m_connection->processes()->end(m_process);
+    emit finished(code.isEmpty());
+}

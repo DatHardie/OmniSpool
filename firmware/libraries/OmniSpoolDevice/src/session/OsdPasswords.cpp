@@ -16,13 +16,6 @@ enum Field : std::uint8_t {
 constexpr std::uint8_t BackedUp = 1;
 constexpr std::size_t MaxEntries = 256;
 
-bool isUid(const std::string &uid)
-{
-    osc::Bytes bytes;
-    const std::size_t digits = uid.size();
-    return (digits == 8 || digits == 14 || digits == 16 || digits == 20) && osc::fromHex(uid, &bytes);
-}
-
 std::vector<std::string> namesOf(const std::vector<Passwords::Entry> &entries)
 {
     std::vector<std::string> names;
@@ -70,6 +63,13 @@ bool Passwords::eraseAll()
 {
     close();
     return m_secrets.erase(Record);
+}
+
+bool Passwords::isUid(const std::string &uid)
+{
+    osc::Bytes bytes;
+    const std::size_t digits = uid.size();
+    return (digits == 8 || digits == 14 || digits == 16 || digits == 20) && osc::fromHex(uid, &bytes);
 }
 
 Passwords::State Passwords::open()

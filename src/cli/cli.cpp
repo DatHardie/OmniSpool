@@ -12,6 +12,7 @@
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
 #include "core/passwordstore.h"
+#include "core/passwordtransfer.h"
 #include "core/protocol.h"
 #include "core/readeraction.h"
 #include "core/readerconnection.h"
@@ -132,7 +133,7 @@ int exitFor(const QString &code)
     // Flows use these only before the first write
     static const QStringList refused{u"refused"_s,       u"declined"_s,        u"tag_mismatch"_s,
                                      u"not_possible"_s,  u"password_needed"_s, u"not_protected"_s,
-                                     u"not_linked"_s};
+                                     u"not_linked"_s,    u"not_accepted"_s};
     if (refused.contains(code))
         return Refused;
     if (code == u"invalid_argument"_s)
@@ -156,7 +157,7 @@ const QStringList &questionIds()
                                  u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
                                  u"firmware-flash"_s, u"password-remove"_s,
                                  u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
-                                 u"openprinttag-overwrite"_s};
+                                 u"openprinttag-overwrite"_s, u"password-send"_s};
     return ids;
 }
 
@@ -397,6 +398,7 @@ private:
     Outcome passwordsRemove();
     Outcome passwordsExport();
     Outcome passwordsImport();
+    Outcome passwordsSend();
     Outcome readerSend();
 
     QTextStream &m_out;
@@ -469,6 +471,7 @@ const QList<Runner::Command> &Runner::commands()
         {u"passwords export"_s, Reader::No, &Runner::passwordsExport,
          passphrase + QStringList{u"for-device"_s}, u"<file>"_s},
         {u"passwords import"_s, Reader::No, &Runner::passwordsImport, passphrase, u"<file>"_s},
+        {u"passwords send"_s, Reader::Later, &Runner::passwordsSend, {u"password"_s, u"all"_s}, {}},
     };
     return list;
 }
@@ -520,10 +523,11 @@ int Runner::run(const QStringList &arguments)
         u"passphrase-stdin"_s, tr("Read the export password from stdin (passwords export/import)."));
     const QCommandLineOption forDevice(
         u"for-device"_s, tr("A file the display device can import (passwords export)."));
+    const QCommandLineOption all(u"all"_s, tr("Every saved password (passwords send)."));
     const QCommandLineOption clear(u"clear"_s, tr("New spool: empty main and aux first "
                                                   "(openprinttag write)."));
     parser.addOptions({help, port, json, timeout, wait, uid, noSave, confirm, passwordStdin,
-                       spoolmanPasswordStdin, archived, generate, passphraseStdin, forDevice, clear});
+                       spoolmanPasswordStdin, archived, generate, passphraseStdin, forDevice, all, clear});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
         {u"data"_s, tr("OpenSpool or OpenPrintTag data as JSON file, - for stdin.")},
@@ -600,6 +604,7 @@ int Runner::run(const QStringList &arguments)
             return invalid(tr("%1 does not use --%2.").arg(command->name, name));
     }
     const QList<std::pair<QString, QString>> exclusive{{u"password"_s, u"password-stdin"_s},
+                                                       {u"password"_s, u"all"_s},
                                                        {u"dump"_s, u"material"_s},
                                                        {u"dump"_s, u"variant"_s}};
     for (const auto &[one, other] : exclusive) {
@@ -633,7 +638,7 @@ int Runner::run(const QStringList &arguments)
             m_values.insert(o.names().first(), parser.value(o));
     }
     for (const QCommandLineOption &o : {passwordStdin, spoolmanPasswordStdin, archived, generate,
-                                        passphraseStdin, forDevice, clear}) {
+                                        passphraseStdin, forDevice, all, clear}) {
         if (parser.isSet(o))
             m_values.insert(o.names().first(), u"1"_s);
     }
@@ -2237,6 +2242,60 @@ Outcome Runner::passwordsImport()
     o.lines << tr("NTAG passwords imported: %1 new, %2 of them renamed (name already used).")
                    .arg(added)
                    .arg(renamed);
+    return o;
+}
+
+Outcome Runner::passwordsSend()
+{
+    if (!m_values.contains(u"password"_s) && !m_values.contains(u"all"_s))
+        return failure(Usage, u"missing_argument"_s, tr("passwords send needs --password or --all."));
+    PasswordStore store(systemSecrets());
+    const QStringList names = m_values.contains(u"all"_s) ? store.names() : QStringList{m_values.value(u"password"_s)};
+    if (names.isEmpty())
+        return failure(Failed, u"no_passwords"_s, tr("No saved passwords to send."));
+    for (const QString &name : names) {
+        if (!store.contains(name))
+            return failure(Failed, u"not_found"_s, tr("Unknown password: %1").arg(name));
+        if (const QString problem = PasswordStore::deviceNameProblem(name); !problem.isEmpty())
+            return failure(Usage, u"invalid_argument"_s, problem);
+    }
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    if (!PasswordTransfer::isSupported(m_conn.readerInfo()))
+        return notSupported(PasswordTransfer::notSupportedMessage());
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    bool yes = false;
+    asker.ask({u"password-send"_s, Question::Kind::Question, tr("Send passwords"),
+               tr("Send %n saved password(s) to the display device? They go over USB in clear text. The device saves "
+                  "them encrypted, the key is on its microSD card: anyone who has the device and the card can read "
+                  "them.", nullptr, int(names.size())),
+               {}, {}},
+              [&yes](bool answer) { yes = answer; });
+    if (!yes)
+        return declined(asker, u"declined"_s, {});
+    PasswordTransfer transfer(&m_conn, &store);
+    bool ok = false, done = false;
+    QObject::connect(&transfer, &PasswordTransfer::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    QString error;
+    if (!transfer.start(names, &error))
+        return failure(ReaderProblem, u"busy"_s, error);
+    log(tr("Confirm it on the screen of the device (60 seconds)."));
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const PasswordTransfer::Result &r = transfer.result();
+    if (!done)
+        return failure(Failed, u"password"_s, tr("The password store did not answer."));
+    if (!ok)
+        return failure(exitFor(r.code), r.code, r.message);
+    Outcome o;
+    o.result = {{u"count"_s, r.count}, {u"added"_s, r.added}, {u"renamed"_s, r.renamed}};
+    //: %1 = new entries, %2 = of them renamed
+    o.lines << tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
+                   .arg(r.added)
+                   .arg(r.renamed);
     return o;
 }
 

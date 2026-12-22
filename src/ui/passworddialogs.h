@@ -8,6 +8,7 @@
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QPushButton;
 
 // Neues NTAG-Passwort: Name, 8 Hex-Zeichen, Merken nur auf Wunsch
@@ -53,6 +54,24 @@ private:
     QLineEdit *m_second = nullptr;
     QCheckBox *m_device = nullptr;
     QLabel *m_hint;
+    QPushButton *m_ok;
+};
+
+// Saved passwords for the display device
+class SendPasswordsDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    explicit SendPasswordsDialog(const QStringList &names, QWidget *parent = nullptr);
+
+    QStringList selected() const;
+
+private:
+    void validate();
+
+    QListWidget *m_list;
+    QCheckBox *m_all;
     QPushButton *m_ok;
 };
 

@@ -4,6 +4,7 @@
 #include "core/filamentdb.h"
 #include "core/language.h"
 #include "core/passwordstore.h"
+#include "core/passwordtransfer.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "ui/bambutab.h"
@@ -37,7 +38,16 @@ MainWindow::MainWindow(QWidget *parent)
     , m_connection(new ReaderConnection(this))
     , m_filamentDb(new FilamentDb(this))
     , m_passwords(new PasswordStore(SecretBackend::createSystemBackend(), this))
+    , m_passwordTransfer(new PasswordTransfer(m_connection, m_passwords, this))
 {
+    connect(m_passwordTransfer, &PasswordTransfer::finished, this, [this](bool ok) {
+        const PasswordTransfer::Result &r = m_passwordTransfer->result();
+        //: %1 = new entries, %2 = of them renamed
+        appendLog(ok ? tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
+                           .arg(r.added)
+                           .arg(r.renamed)
+                     : r.message);
+    });
     //: %1 = version number, e.g. 0.0.1
     setWindowTitle(tr("OmniSpool %1 - RFID spool tags")
                        .arg(QCoreApplication::applicationVersion()));
@@ -147,6 +157,18 @@ void MainWindow::buildMenu()
     QAction *importAction = passwordMenu->addAction(tr("&Import NTAG passwords..."), this,
                                                     &MainWindow::importPasswords);
     importAction->setObjectName(u"importPasswords"_s);
+    QAction *sendAction = passwordMenu->addAction(tr("&Send to the display device..."), this,
+                                                  &MainWindow::sendPasswords);
+    sendAction->setObjectName(u"sendPasswords"_s);
+    const auto offerSend = [this, sendAction] {
+        const bool possible = PasswordTransfer::isSupported(m_connection->readerInfo());
+        sendAction->setEnabled(possible);
+        sendAction->setToolTip(possible ? QString() : PasswordTransfer::notSupportedMessage());
+    };
+    passwordMenu->setToolTipsVisible(true);
+    connect(m_connection, &ReaderConnection::readerReady, sendAction, offerSend);
+    connect(m_connection, &ReaderConnection::connectionChanged, sendAction, offerSend);
+    offerSend();
     // Export nur verschluesselt
     for (QAction *action : {exportAction, importAction}) {
         action->setEnabled(crypto);
@@ -196,6 +218,21 @@ void MainWindow::importPasswords()
                                                    .arg(renamed)
                                              : error);
                             });
+}
+
+void MainWindow::sendPasswords()
+{
+    if (m_passwords->names().isEmpty()) {
+        appendLog(tr("No saved passwords to send."));
+        return;
+    }
+    SendPasswordsDialog dialog(m_passwords->names(), this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    QString error;
+    appendLog(m_passwordTransfer->start(dialog.selected(), &error)
+                  ? tr("Sending the passwords. Confirm it on the screen of the device.")
+                  : error);
 }
 
 void MainWindow::appendLog(const QString &text)

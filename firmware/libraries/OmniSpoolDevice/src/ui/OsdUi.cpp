@@ -83,7 +83,7 @@ void Ui::update()
     if (m_pending) {
         const Action action = std::move(m_pending);
         m_pending = nullptr;
-        if (m_hooks.now() - m_shownAt >= GuardMs)
+        if (m_hooks.now() - m_shownAt >= (asksTransfer() ? SuddenMs : GuardMs))
             action();
     }
     if (!m_stale && m_hooks.wifi && m_wifiRevision != m_hooks.wifi->revision())
@@ -95,6 +95,8 @@ void Ui::update()
             spoolmanChanged();
     }
     if (m_page == Page::PasswordWork && !m_process && m_filesRevision != m_hooks.passwordFiles->revision())
+        m_stale = true;
+    if (m_hooks.transfer && m_transferRevision != m_hooks.transfer->revision())
         m_stale = true;
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
         rebuild();
@@ -117,7 +119,8 @@ void Ui::update()
 
 bool Ui::stays() const
 {
-    return !m_process && m_session.view().state == View::State::None && m_page != Page::Start && m_page != Page::Tag;
+    return !m_process && m_session.view().state == View::State::None
+        && (asksTransfer() || (m_page != Page::Start && m_page != Page::Tag));
 }
 
 void Ui::rebuild()
@@ -127,6 +130,7 @@ void Ui::rebuild()
     m_wifiRevision = m_hooks.wifi ? m_hooks.wifi->revision() : 0;
     m_spoolmanRevision = m_hooks.spoolman ? m_hooks.spoolman->revision() : 0;
     m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
+    m_transferRevision = m_hooks.transfer ? m_hooks.transfer->revision() : 0;
     m_step = m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
     if (m_form)
@@ -143,7 +147,9 @@ void Ui::rebuild()
     // The tag a page was about is gone
     if (m_page == Page::Tag && (m_process || m_session.view().tag != View::Tag::Present))
         m_page = Page::Start;
-    if (state == View::State::Ask)
+    if (asksTransfer())
+        transferScreen(); // the page below keeps its input
+    else if (state == View::State::Ask)
         questionScreen(m_session.view().question, [this](bool yes) { m_session.answer(yes, m_hooks.now()); });
     else if (m_process)
         processScreen();
@@ -159,6 +165,8 @@ void Ui::rebuild()
 std::array<int, 4> Ui::shownNow() const
 {
     std::array<int, 4> shown = {static_cast<int>(m_page), static_cast<int>(m_session.view().state), 0, 0};
+    if (asksTransfer())
+        return {-1, static_cast<int>(m_hooks.transfer->asks()), 0, 0};
     if (m_page == Page::WifiNetwork && m_hooks.wifi) {
         const WifiView &view = m_hooks.wifi->view();
         shown[2] = static_cast<int>(view.state);

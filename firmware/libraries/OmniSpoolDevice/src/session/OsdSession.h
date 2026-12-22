@@ -116,6 +116,7 @@ public:
     // Password: whether the chosen one fits is still open
     std::vector<osc::Text> openSpoolReasons(const osc::Bytes &ndefMessage, osc::TagProtection protection,
                                             bool *ok) const;
+    // Whether a saved one fits is still open
     std::vector<osc::Text> openPrintTagReasons(const osc::opt::Request &request, bool *ok) const;
 
     // Often, also without anything received

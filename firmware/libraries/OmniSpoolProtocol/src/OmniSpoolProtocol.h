@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 19
+#define SP_PROTOCOL_VERSION 20
 
 // Arduino: names stay in flash; SP_NO_PROGMEM: plain C++
 #if defined(ARDUINO) && !defined(SP_NO_PROGMEM)
@@ -100,6 +100,9 @@ static const char SP_KEY_TAGCODE[] SP_PROGMEM = "tagcode"; // tag_error: the tag
 // cfgget/cfgset, reader bus
 static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name
 static const char SP_KEY_VALUE[] SP_PROGMEM = "value"; // cfgget/cfgset: setting value
+static const char SP_KEY_INDEX[] SP_PROGMEM = "index"; // pwdsave: line of "count", from 0
+static const char SP_KEY_ADDED[] SP_PROGMEM = "added"; // pwdsave: new passwords
+static const char SP_KEY_RENAMED[] SP_PROGMEM = "renamed"; // pwdsave: of them, names were taken
 static const char SP_KEY_BUS[] SP_PROGMEM   = "bus";   // readers entry: SP_BUS_*
 static const char SP_BUS_SPI[] SP_PROGMEM   = "spi";
 static const char SP_BUS_I2C[] SP_PROGMEM   = "i2c";
@@ -138,6 +141,7 @@ static const char SP_CMD_CFG_GET[] SP_PROGMEM  = "cfgget";   // read device sett
 static const char SP_CMD_CFG_SET[] SP_PROGMEM  = "cfgset";   // change device setting
 static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: find tags
 static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: one request to a tag
+static const char SP_CMD_PWD_SAVE[] SP_PROGMEM = "pwdsave";  // display boards: save tag passwords
 
 // Reserved commands (planned, not implemented)
 static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running command
@@ -172,6 +176,8 @@ static const char SP_ERR_CANCELLED[] SP_PROGMEM        = "cancelled";
 static const char SP_ERR_INTERNAL[] SP_PROGMEM         = "internal";
 static const char SP_ERR_NO_READER[] SP_PROGMEM        = "no_reader"; // no reader chip answers
 static const char SP_ERR_TAG_ERROR[] SP_PROGMEM        = "tag_error"; // the tag refused the request
+static const char SP_ERR_NOT_ACCEPTED[] SP_PROGMEM     = "not_accepted"; // the user declined on the screen
+static const char SP_ERR_NO_STORAGE[] SP_PROGMEM       = "no_storage"; // the device cannot save it
 
 // --- Event names (SP_KEY_EVENT) -------------------------------
 static const char SP_EV_PROGRESS[] SP_PROGMEM = "progress"; // step of the running command

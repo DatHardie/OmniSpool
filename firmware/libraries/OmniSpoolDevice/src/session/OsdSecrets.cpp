@@ -173,6 +173,12 @@ bool Secrets::erase(const char *name) const
     return m_hooks.erase(name);
 }
 
+Secrets::State Secrets::key() const
+{
+    Key key;
+    return loadKey(&key);
+}
+
 Secrets::State Secrets::read(const char *name, Fields *fields) const
 {
     osc::Bytes record;

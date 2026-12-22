@@ -9,6 +9,8 @@ class DiagnosticsTab;
 class FilamentDb;
 class LogView;
 class PasswordStore;
+class PasswordTransfer;
+class QAction;
 class QTabWidget;
 class ReaderConnection;
 class ReaderPanel;
@@ -31,10 +33,12 @@ private:
     void openLogLink(const QString &href);
     void exportPasswords();
     void importPasswords();
+    void sendPasswords();
 
     ReaderConnection *m_connection;
     FilamentDb *m_filamentDb;
     PasswordStore *m_passwords;
+    PasswordTransfer *m_passwordTransfer;
     ReaderPanel *m_readerPanel;
     QTabWidget *m_tabs;
     DiagnosticsTab *m_diagnostics;

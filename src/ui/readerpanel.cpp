@@ -590,7 +590,7 @@ void ReaderPanel::updatePinNote()
         lines << (i2c ? tr("Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I\u00B2C.")
                       : tr("Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI."));
         lines << tr("On boards with 3.3 V signals, supply the PN532 with 3.3 V.");
-        lines << tr("The PN532 is tested with NTAG tags only; magic card functions stay off.");
+        lines << tr("The PN532 is tested over I²C only; magic card functions stay off.");
     }
     // Elechouse CLRC663 V1 manual and schematic
     if (selectedReader() == u"clrc663"_s && !roles.isEmpty()) {
@@ -601,8 +601,7 @@ void ReaderPanel::updatePinNote()
                     "or regulator output): measure it with only 5 V connected before wiring "
                     "it.");
         lines << tr("CLRC663 modules with a pin SD: connect SD to GND.");
-        lines << tr("The CLRC663 is tested with MIFARE Classic tags over SPI only; magic card functions "
-                    "stay off.");
+        lines << tr("The CLRC663 is tested over SPI only; magic card functions stay off.");
     }
     if (i2c && !roles.isEmpty())
         lines << tr("The reader gets these settings when the app connects.");

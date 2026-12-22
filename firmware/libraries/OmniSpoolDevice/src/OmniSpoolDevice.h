@@ -3,6 +3,9 @@
 
 #include <Stream.h>
 
+#include <cstdint>
+#include <string>
+
 // Screen, touch and UI task, display boards
 namespace osd {
 
@@ -15,6 +18,21 @@ Stream &link();
 bool admit(const Stream *port);
 // After every request from port
 void done(const Stream *port);
+
+// Reply to pwdsave
+struct PasswordReply
+{
+    std::string code; // SP_ERR_*, empty: ok
+    std::string message;
+    bool saved = false; // asked and saved
+    int added = 0, renamed = 0;
+};
+// One line of pwdsave; the last one waits for the user
+// More bytes from port withdraw the question
+PasswordReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
+                           const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port);
+// After an invalid line: forgets the ones before
+void dropPasswords();
 
 #if defined(OSD_SCRIPT)
 // Test build, never shipped: controlled by script

@@ -67,7 +67,7 @@ void Ui::wifiChanged()
 {
     m_wifiRevision = m_hooks.wifi->revision();
     fillStatusBar();
-    if (m_process)
+    if (m_process || asksTransfer()) // its list is not on the screen
         return;
     if (m_page == Page::Wifi)
         showNetworks();

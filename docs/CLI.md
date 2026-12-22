@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 17. What is tested on hardware:
+This document describes interface level 18. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -61,6 +61,7 @@ work:
 | `--type`, `--brand`, `--color-hex`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`, `--diameter`, `--note` | `openspool write` | The fields; they win over `--data` |
 | `--protect keep\|none\|password\|lock` | `openspool write`, `openprinttag write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password. `openprinttag write`: `password` and `lock` on ICODE SLIX2 only |
 | `--password <name>` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | A password saved in the system keychain |
+| `--password <name>`, `--all` | `passwords send` | One saved password, or all of them |
 | `--password-stdin` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only. OpenPrintTag uses the first 8 |
 | `--no-save` | `bambu read` | Do not save the dump |
 | `--dump <uid>` | `bambu clone` | This dump |
@@ -119,6 +120,7 @@ shell history would see them.
 | `passwords remove <name>` | no | `name` |
 | `passwords export <file>` | no | `file`, `count`; never overwrites a file |
 | `passwords import <file>` | no | `added`, `renamed` |
+| `passwords send` | yes | `count` (sent), `added`, `renamed`. Saves passwords on the LCDWIKI ES3C40P, with the UIDs of their tags; needs `--password` or `--all`. Confirm it on the screen of the board within 60 seconds |
 
 Every command that writes onto a tag runs the read-only tag analysis first
 and refuses without a write command when the tag does not fit (exit code 3),
@@ -169,8 +171,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":17,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":17,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":18,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":18,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -265,7 +267,7 @@ value as CBOR in lower-case hex. They go back unchanged with `--data`.
 | 0 | OK | |
 | 1 | Failed | all others |
 | 2 | Wrong call | `missing_argument`, `unknown_command`, `unknown_option`, `invalid_argument` |
-| 3 | Refused, nothing written | `refused` (write check), `declined` (question not confirmed), `tag_mismatch` (another tag than `--uid`, or than checked), `password_needed` (password missing or wrong), `not_possible`, `not_protected`, `not_linked` (spool without tag) |
+| 3 | Refused, nothing written | `refused` (write check), `declined` (question not confirmed), `tag_mismatch` (another tag than `--uid`, or than checked), `password_needed` (password missing or wrong), `not_possible`, `not_protected`, `not_linked` (spool without tag), `not_accepted` (not confirmed on the screen of the board) |
 | 4 | Reader | `connect_failed`, `not_identified`, `firmware_too_old`, `not_supported`, `no_reader` (no reader chip answers), `no_answer`, `unexpected_reply`, `busy` |
 
 The same situation has the same code in every command. Failed (1):
@@ -283,7 +285,8 @@ The same situation has the same code in every command. Failed (1):
   `version_mismatch`;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
   return it), `save_failed` (it could not be saved which password the tag
-  gets; nothing written);
+  gets; nothing written), `no_storage` (the board could not save them),
+  `cancelled` (stopped before the answer);
 - `failed`: anything else.
 
 ## Questions
@@ -306,6 +309,7 @@ the message names the missing `--confirm`).
 | `spoolman-unlink` | `spoolman unlink` | unlinking all tags of the spool | |
 | `firmware-flash` | `firmware flash` | replacing the firmware on the controller | |
 | `password-remove` | `passwords remove` | deleting a saved password | |
+| `password-send` | `passwords send` | sending saved passwords to the board, in clear text over USB | |
 | `reader-send` | `reader send` | sending a command that skips every check | always |
 | `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
 | `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data | |

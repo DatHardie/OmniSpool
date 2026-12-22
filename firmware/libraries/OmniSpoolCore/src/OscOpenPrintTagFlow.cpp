@@ -236,6 +236,22 @@ FlowNext WriteFlow::notFetched(const Text &error)
     return m_state == State::Fetch ? fail("password", error) : FlowNext();
 }
 
+void WriteFlow::wipePasswords()
+{
+    m_state = State::Idle;
+    for (std::vector<Bytes> *list : {&m_fetched, &m_readWriteKnown, &m_privacyKnown}) {
+        for (Bytes &password : *list)
+            wipe(&password);
+        list->clear();
+    }
+    wipe(&m_new);
+    for (Step &step : m_steps) {
+        wipe(&step.data);
+        wipe(&step.password);
+    }
+    m_steps.clear();
+}
+
 void WriteFlow::addStep(const Text &text, Bytes data, Stage stage)
 {
     Step s;

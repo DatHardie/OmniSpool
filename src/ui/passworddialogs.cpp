@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
@@ -168,4 +169,64 @@ void PassphraseDialog::validate()
     // The hints differ in length
     if (isVisible())
         resize(width(), std::max(height(), layout()->totalHeightForWidth(width())));
+}
+
+SendPasswordsDialog::SendPasswordsDialog(const QStringList &names, QWidget *parent)
+    : QDialog(parent)
+{
+    setWindowTitle(tr("Send passwords to the display device"));
+    auto *root = new QVBoxLayout(this);
+    auto *text = new QLabel(tr("The passwords go to the device over the USB cable in clear text. The device saves "
+                               "them encrypted, the key is on its microSD card: anyone who has the device and the "
+                               "card can read them."), this);
+    text->setWordWrap(true);
+    root->addWidget(text);
+    m_list = new QListWidget(this);
+    m_list->setObjectName(u"passwordList"_s);
+    for (const QString &name : names) {
+        auto *item = new QListWidgetItem(name, m_list);
+        const QString problem = PasswordStore::deviceNameProblem(name);
+        item->setFlags(problem.isEmpty() ? Qt::ItemIsEnabled | Qt::ItemIsUserCheckable : Qt::NoItemFlags);
+        item->setCheckState(Qt::Unchecked);
+        item->setToolTip(problem);
+    }
+    root->addWidget(m_list);
+    m_all = new QCheckBox(tr("Select all"), this);
+    m_all->setObjectName(u"selectAll"_s);
+    root->addWidget(m_all);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    m_ok = buttons->button(QDialogButtonBox::Ok);
+    m_ok->setText(tr("Send"));
+    root->addWidget(buttons);
+    connect(m_all, &QCheckBox::clicked, this, [this](bool on) {
+        for (int i = 0; i < m_list->count(); ++i) {
+            if (m_list->item(i)->flags() & Qt::ItemIsEnabled)
+                m_list->item(i)->setCheckState(on ? Qt::Checked : Qt::Unchecked);
+        }
+    });
+    connect(m_list, &QListWidget::itemChanged, this, &SendPasswordsDialog::validate);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    validate();
+}
+
+QStringList SendPasswordsDialog::selected() const
+{
+    QStringList names;
+    for (int i = 0; i < m_list->count(); ++i) {
+        if (m_list->item(i)->checkState() == Qt::Checked)
+            names << m_list->item(i)->text();
+    }
+    return names;
+}
+
+void SendPasswordsDialog::validate()
+{
+    int possible = 0;
+    for (int i = 0; i < m_list->count(); ++i)
+        possible += bool(m_list->item(i)->flags() & Qt::ItemIsEnabled);
+    const qsizetype count = selected().size();
+    m_ok->setEnabled(count > 0);
+    m_all->setEnabled(possible > 0);
+    m_all->setChecked(possible > 0 && count == possible);
 }

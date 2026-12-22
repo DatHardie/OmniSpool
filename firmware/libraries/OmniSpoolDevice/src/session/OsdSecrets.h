@@ -56,6 +56,7 @@ public:
     bool has(const char *name) const;
     bool erase(const char *name) const;
     State read(const char *name, Fields *fields) const;
+    State key() const; // of the card
     // createKey false: NoKey if the card has none
     State write(const char *name, const Fields &fields, bool createKey) const;
     osc::Bytes random(std::size_t count) const { return m_hooks.random(count); } // empty: none now

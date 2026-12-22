@@ -4,8 +4,10 @@
 
 #include "core/exportcrypto.h"
 
+#include <OscProtocol.h>
 #include <OsdPasswordFiles.h>
 #include <OsdPasswords.h>
+#include <OsdTransfer.h>
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,11 +26,13 @@ using osc::pwexport::Links;
 using osd::PasswordFiles;
 using osd::Passwords;
 using osd::Secrets;
+using osd::Transfer;
 using State = Secrets::State;
 using Files = osd::PasswordFilesView::State;
 
 Q_DECLARE_METATYPE(Secrets::State)
 Q_DECLARE_METATYPE(osd::PasswordFilesView::State)
+Q_DECLARE_METATYPE(osd::Transfer::Line)
 
 namespace {
 
@@ -132,6 +136,52 @@ private:
     std::unique_ptr<PasswordFiles> m_files;
 };
 
+struct TransferSetup : Setup
+{
+    Transfer transfer{&passwords};
+    Transfer::Answer answer;
+
+    static Transfer::Line line(int index, int count, const std::string &name = "Shelf",
+                               const std::string &digits = "11223344AABB", const std::string &uid = {})
+    {
+        const std::string pack = digits.size() > 8 ? digits.substr(8) : "";
+        return {index, count, {name, hex(digits.substr(0, 8)), hex(pack)}, uid, 60000};
+    }
+    // SP_ERR_*, "ok" or "asks"
+    std::string send(Transfer::Line l, long long now = 0)
+    {
+        const std::string *const given[] = {&l.password.pwd, &l.password.pack};
+        const std::size_t sizes[] = {l.password.pwd.size(), l.password.pack.size()};
+        transfer.add(&l, now);
+        for (int i = 0; i < 2; ++i) { // short ones lie in the string itself
+            const char *bytes = given[i]->data();
+            if (!given[i]->empty() || std::any_of(bytes, bytes + std::min<std::size_t>(sizes[i], 15), [](char c) { return c != 0; }))
+                return "not wiped";
+        }
+        return result();
+    }
+    std::string result()
+    {
+        if (!transfer.takeAnswer(&answer))
+            return transfer.asks() == Transfer::Asks::Nothing ? "nothing" : "asks";
+        return answer.code.empty() ? "ok" : answer.code;
+    }
+    // Two passwords, three tags
+    void sent()
+    {
+        QCOMPARE(send(line(0, 4, "Shelf", "11223344AABB", UidA)), std::string("ok"));
+        QVERIFY(!answer.saved);
+        QCOMPARE(send(line(1, 4, "Shelf", "11223344AABB", "1b4ef15d")), std::string("ok"));
+        QCOMPARE(send(line(2, 4, "Box", "55667788CCDD", UidB)), std::string("ok"));
+        QCOMPARE(transfer.asks(), Transfer::Asks::Nothing);
+        const unsigned revision = transfer.revision();
+        QCOMPARE(send(line(3, 4, "Shelf", "11223344AABB", UidB)), std::string("asks"));
+        QCOMPARE(transfer.asks(), Transfer::Asks::Save);
+        QVERIFY(transfer.revision() != revision);
+        QVERIFY(transfer.names() == std::vector<std::string>({"Shelf", "Box"}));
+    }
+};
+
 } // namespace
 
 class TestDevicePasswords : public QObject
@@ -191,6 +241,20 @@ private slots:
     void removesFile();
     void withApp();
     void suggestions();
+
+    // From the PC
+    void transfers();
+    void transferNewKey();
+    void transferRenames();
+    void transferDeclined();
+    void transferTimes();
+    void transferCancelled();
+    void transferRefused_data();
+    void transferRefused();
+    void transferNoStorage_data();
+    void transferNoStorage();
+    void transferBusy();
+    void transferNotSaved();
 };
 
 void TestDevicePasswords::nothingStored()
@@ -1171,6 +1235,225 @@ void TestDevicePasswords::suggestions()
     QCOMPARE(calls, 2);
     QVERIFY(osc::pwexport::isDevicePassphrase(text));
     QVERIFY(PasswordFiles::suggestion([](std::size_t) { return osc::Bytes(); }).empty());
+}
+
+void TestDevicePasswords::transfers()
+{
+    TransferSetup s;
+    s.filled();
+    QCOMPARE(s.passwords.create("Own", false), State::Ok);
+    s.passwords.close();
+    s.sent();
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    QVERIFY(s.answer.saved);
+    QCOMPARE(s.answer.added, 0); // had both
+    QCOMPARE(s.answer.renamed, 0);
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Nothing);
+    QVERIFY(s.transfer.names().empty());
+    QVERIFY(!s.passwords.isOpen());
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(names(s.passwords), std::string("Shelf+, Box+, Own"));
+    QCOMPARE(s.passwords.forUid(UidC), std::string("Shelf"));
+    QCOMPARE(s.result(), std::string("nothing")); // once only
+    s.transfer.answer(true);                      // nothing asked
+    QCOMPARE(s.result(), std::string("nothing"));
+}
+
+void TestDevicePasswords::transferNewKey()
+{
+    TransferSetup s;
+    s.sent();
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("asks"));
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Key);
+    QVERIFY(!s.card.files.count(Key));
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    QVERIFY(s.card.files.count(Key));
+    QCOMPARE(s.answer.added, 2);
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(names(s.passwords), std::string("Shelf+, Box+")); // the PC has them
+    QCOMPARE(s.passwords.forUid(UidA), std::string("Shelf"));
+    QCOMPARE(s.passwords.forUid(UidC), std::string("Shelf"));
+    // Two for one tag: both are tried
+    QCOMPARE(s.passwords.forUid(UidB), std::string("Box"));
+    QVERIFY(s.passwords.pendingForUid(UidB) == std::vector<std::string>({"Shelf"}));
+}
+
+void TestDevicePasswords::transferRenames()
+{
+    TransferSetup s;
+    s.filled();
+    s.passwords.close();
+    QCOMPARE(s.send(s.line(0, 1, "Shelf", "99999999AABB", UidC)), std::string("asks"));
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    QCOMPARE(s.answer.added, 1);
+    QCOMPARE(s.answer.renamed, 1);
+    s.again();
+    QCOMPARE(names(s.passwords), std::string("Shelf+, Box+, Shelf (2)+"));
+    QCOMPARE(s.passwords.forUid(UidC), std::string("Shelf (2)"));
+}
+
+void TestDevicePasswords::transferDeclined()
+{
+    TransferSetup s;
+    for (const bool atKey : {false, true}) {
+        s.sent();
+        if (atKey) {
+            s.transfer.answer(true);
+            QCOMPARE(s.transfer.asks(), Transfer::Asks::Key);
+        }
+        s.transfer.answer(false);
+        QCOMPARE(s.result(), std::string(SP_ERR_NOT_ACCEPTED));
+        QCOMPARE(s.transfer.asks(), Transfer::Asks::Nothing);
+        QVERIFY(!s.passwords.stored());
+        QVERIFY(s.card.files.empty());
+    }
+}
+
+void TestDevicePasswords::transferTimes()
+{
+    TransferSetup s;
+    s.transfer.tick(1000000);
+    QCOMPARE(s.result(), std::string("nothing"));
+    // Between two lines
+    QCOMPARE(s.send(s.line(0, 3), 1000), std::string("ok"));
+    s.transfer.tick(1000 + Transfer::GapMs - 1);
+    QCOMPARE(s.send(s.line(1, 3), 2000), std::string("ok"));
+    s.transfer.tick(2000 + Transfer::GapMs);
+    QCOMPARE(s.result(), std::string("nothing")); // nobody waits
+    QCOMPARE(s.send(s.line(2, 3), 2000 + Transfer::GapMs), std::string(SP_ERR_INVALID_ARGUMENT));
+    // For the user
+    QCOMPARE(s.send(s.line(0, 1), 5000), std::string("asks"));
+    s.transfer.tick(5000 + 59999);
+    QCOMPARE(s.result(), std::string("asks"));
+    s.transfer.tick(5000 + 60000);
+    QCOMPARE(s.result(), std::string(SP_ERR_NOT_ACCEPTED));
+    QVERIFY(!s.passwords.stored());
+}
+
+void TestDevicePasswords::transferCancelled()
+{
+    TransferSetup s;
+    s.transfer.cancel();
+    QCOMPARE(s.result(), std::string("nothing"));
+    s.sent();
+    s.transfer.cancel();
+    QCOMPARE(s.result(), std::string(SP_ERR_CANCELLED));
+    s.transfer.answer(true); // too late
+    QCOMPARE(s.result(), std::string("nothing"));
+    QVERIFY(!s.passwords.stored());
+    // From the beginning, also in the middle
+    QCOMPARE(s.send(s.line(0, 2)), std::string("ok"));
+    QCOMPARE(s.send(s.line(0, 1, "Other")), std::string("asks"));
+    QVERIFY(s.transfer.names() == std::vector<std::string>({"Other"}));
+}
+
+void TestDevicePasswords::transferRefused_data()
+{
+    QTest::addColumn<Transfer::Line>("line"); // after line 0 of 3 with "Shelf"
+    const auto row = [](const char *name, const Transfer::Line &line) { QTest::newRow(name) << line; };
+    row("gap", TransferSetup::line(2, 3));
+    row("again, long pack", TransferSetup::line(0, 3, "Shelf", "11223344AABBCC"));
+    row("other count", TransferSetup::line(1, 2));
+    row("negative index", TransferSetup::line(-1, 3));
+    row("no line", TransferSetup::line(0, 0));
+    row("negative count", TransferSetup::line(0, -1));
+    row("too many lines", TransferSetup::line(0, Transfer::MaxLines + 1));
+    row("no name", TransferSetup::line(1, 3, ""));
+    row("name too long", TransferSetup::line(1, 3, std::string(65, 'x')));
+    row("name with a line break", TransferSetup::line(1, 3, "a\nb"));
+    row("short password", TransferSetup::line(1, 3, "Box", "112233"));
+    row("no pack", TransferSetup::line(1, 3, "Box", "11223344"));
+    row("long pack", TransferSetup::line(1, 3, "Box", "11223344AABBCC"));
+    row("UID too short", TransferSetup::line(1, 3, "Box", "11223344AABB", "04A1B2"));
+    row("UID not hex", TransferSetup::line(1, 3, "Box", "11223344AABB", "04A1B2C3D4E5FX"));
+    row("same name, other password", TransferSetup::line(1, 3, "Shelf", "11223345AABB"));
+    row("same name, other pack", TransferSetup::line(1, 3, "Shelf", "11223344AABC"));
+}
+
+void TestDevicePasswords::transferRefused()
+{
+    QFETCH(Transfer::Line, line);
+    TransferSetup s;
+    QCOMPARE(s.send(s.line(0, 3)), std::string("ok"));
+    QCOMPARE(s.send(line), std::string(SP_ERR_INVALID_ARGUMENT));
+    QVERIFY(!s.answer.message.render().empty());
+    // Everything so far is gone
+    QCOMPARE(s.send(s.line(1, 3)), std::string(SP_ERR_INVALID_ARGUMENT));
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Nothing);
+    QCOMPARE(s.send(s.line(0, 1)), std::string("asks"));
+}
+
+// Told before the question
+void TestDevicePasswords::transferNoStorage_data()
+{
+    QTest::addColumn<QString>("fault");
+    QTest::addColumn<bool>("stored");
+    for (const bool stored : {false, true}) {
+        const char *with = stored ? "passwords stored" : "nothing stored";
+        QTest::addRow("no card, %s", with) << u"card"_s << stored;
+        QTest::addRow("not formatted, %s", with) << u"format"_s << stored;
+        QTest::addRow("damaged key file, %s", with) << u"damaged"_s << stored;
+    }
+    QTest::newRow("other card") << u"key"_s << true;
+    QTest::newRow("flash not readable") << u"flash"_s << true;
+}
+
+void TestDevicePasswords::transferNoStorage()
+{
+    QFETCH(QString, fault);
+    QFETCH(bool, stored);
+    TransferSetup s;
+    if (stored)
+        s.filled();
+    s.passwords.close();
+    if (fault == u"card"_s)
+        s.card.state = osd::Storage::State::NoCard;
+    else if (fault == u"format"_s)
+        s.card.state = osd::Storage::State::NoFileSystem;
+    else if (fault == u"damaged"_s)
+        s.card.files[Key] = "x";
+    else if (fault == u"key"_s)
+        s.card.files.erase(Key);
+    else
+        s.vault.loadFails = true;
+    QCOMPARE(s.send(s.line(0, 2)), std::string(SP_ERR_NO_STORAGE));
+    QVERIFY(!s.answer.message.render().empty());
+    QVERIFY(!s.passwords.isOpen());
+}
+
+// A process reads or writes them
+void TestDevicePasswords::transferBusy()
+{
+    TransferSetup s;
+    s.filled();
+    QCOMPARE(s.send(s.line(0, 1)), std::string(SP_ERR_BUSY));
+    QVERIFY(s.passwords.isOpen());
+    QCOMPARE(names(s.passwords), std::string("Shelf+, Box+"));
+}
+
+// Between question and answer
+void TestDevicePasswords::transferNotSaved()
+{
+    for (const bool card : {false, true}) {
+        TransferSetup s;
+        s.filled();
+        const osc::Bytes record = s.vault.records["tags"];
+        s.passwords.close();
+        QCOMPARE(s.send(s.line(0, 1, "New")), std::string("asks"));
+        if (card)
+            s.card.state = osd::Storage::State::NoCard;
+        else
+            s.vault.full = true;
+        s.transfer.answer(true);
+        QCOMPARE(s.result(), std::string(SP_ERR_NO_STORAGE));
+        QVERIFY(!s.answer.saved);
+        QCOMPARE(s.vault.records["tags"], record);
+        QVERIFY(!s.passwords.isOpen());
+    }
 }
 
 QTEST_GUILESS_MAIN(TestDevicePasswords)

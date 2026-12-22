@@ -4,9 +4,11 @@
 // !sd put NAME HEX (appends) | !sd get NAME FROM | !sd cut NAME | !sd names: files in PasswordFiles::Dir
 // !sd cut /PATH: any other file
 // !sd pw: state of the import or export and what is saved, no passwords
+// !sd pw clear: deletes all tag passwords
 // !net state | !net drop
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
+// !answer Y [Y2]: tap X 160 when the next passwords from the PC are on the screen (0: no tap)
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
@@ -71,6 +73,25 @@ Storage withFaults(Storage real)
                              : real.write(path, content, replace);
     };
     return s;
+}
+
+int g_transferTaps[2] = {}; // Y, 0: none
+
+void answerTransfer()
+{
+    static unsigned revision = 0;
+    static long long shownMs = 0;
+    if (g_transfer->revision() != revision) {
+        revision = g_transfer->revision();
+        shownMs = g_transfer->asks() != Transfer::Asks::Nothing ? now() : 0;
+    }
+    if (!shownMs || now() - shownMs < 2000)
+        return;
+    shownMs = 0;
+    if (g_transferTaps[0])
+        scriptTouch(160, g_transferTaps[0], g_transferTaps[0], 3);
+    g_transferTaps[0] = g_transferTaps[1];
+    g_transferTaps[1] = 0;
 }
 
 void scriptCard()
@@ -161,6 +182,9 @@ void scriptCard()
             c = c == '\n' ? ' ' : c;
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "state=%d ask=%s open=%d text=%.250s", static_cast<int>(v.state),
                  v.question.id.c_str(), g_passwords->isOpen(), text.c_str());
+    } else if (strcmp(g_cardLine, "pw clear") == 0) {
+        g_passwords->eraseAll();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok");
     } else if (strcmp(g_cardLine, "pw") == 0) {
         const PasswordFilesView &v = g_passwordFiles->view();
         const bool working = v.state == PasswordFilesView::State::Working;
@@ -242,6 +266,10 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.println("!ok");
     } else if (sscanf(line, "!drag %d %d %d %d", &x, &y, &to, &reads) == 4 && reads > 0) {
         scriptTouch(x, y, to, reads);
+        pc.println("!ok");
+    } else if (sscanf(line, "!answer %d %d", &x, &y) >= 1) {
+        g_transferTaps[0] = x;
+        g_transferTaps[1] = y;
         pc.println("!ok");
     } else if (strcmp(line, "!state") == 0) {
         char text[sizeof g_state];

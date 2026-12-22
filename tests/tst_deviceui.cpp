@@ -69,6 +69,7 @@ public:
         passwordFiles = std::make_unique<osd::PasswordFiles>(
             card.storage(), osd::PasswordFiles::Hooks{kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
                                                       fakepasswords::readContent}, passwords.get());
+        transfer = std::make_unique<osd::Transfer>(passwords.get());
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
@@ -92,7 +93,7 @@ public:
                                                                   [this] { return device->session.readerInfo(); });
                                                           },
                                                           corebridge::parseJsonObject, passwords.get(),
-                                                          passwordFiles.get()});
+                                                          passwordFiles.get(), transfer.get()});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
         ui->create(lv_screen_active());
@@ -239,6 +240,7 @@ public:
     fakepasswords::FakeKdf kdf;
     std::unique_ptr<osd::Passwords> passwords;
     std::unique_ptr<osd::PasswordFiles> passwordFiles;
+    std::unique_ptr<osd::Transfer> transfer;
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345, hidden = 12345;
@@ -358,6 +360,11 @@ private slots:
     void passwordDelete();
     void passwordsLocked();
     void passwordHint();
+    void transferScreens_data();
+    void transferScreens();
+    void transferKeepsPage();
+    void transferTooEarly();
+    void transferPagesBelow();
     void protectionScreens_data();
     void protectionScreens();
     void protectionByTouch();
@@ -1364,6 +1371,8 @@ void TestDeviceUi::bambuCloneAfterRead()
     QVERIFY(!s.shows("Clone this tag"));
 }
 
+void storePasswords(Screens *s, bool backedUp = true);
+
 void TestDeviceUi::openPrintTagScreens_data()
 {
     screens_data();
@@ -1461,6 +1470,28 @@ void TestDeviceUi::openPrintTagScreens()
     QVERIFY(s.tap(OSC_TR("OsdMode", "Replace")));
     QVERIFY(s.until([&] { return s.device->session.view().question.id == "lock-permanent"; }));
     shot("write-lock-others");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+
+    // With a saved password
+    storePasswords(&s, false);
+    s.ui->open(Page::Protection);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)")));
+    QVERIFY(s.tap(plain("Regal")));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    QVERIFY(s.tap(OSC_TR("OsdMode", "Replace")));
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(other->passwords[0x02] == fake::Bytes({0x11, 0x22, 0x33, 0x44}));
+    shot("write-done-password");
+    QVERIFY(s.tap(plain("OK")));
+    s.ui->open(Page::Protection);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None (tag stays writable)")));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    shot("write-replace-remove");
+    s.tap(80, 440);
 }
 
 // Only with a reader for ISO 15693
@@ -3010,7 +3041,7 @@ void addExport(Screens *s, const std::string &name = ExportFile)
     s->card.files[ExportDir + name] = card.files[ExportDir + ExportFile];
 }
 
-void storePasswords(Screens *s, bool backedUp = true)
+void storePasswords(Screens *s, bool backedUp)
 {
     osd::Passwords::Merged merged;
     s->passwords->open();
@@ -3359,7 +3390,173 @@ const osc::Text ProtectionRow = OSC_TR("NtagProtectionBox", "Write protection"),
                 PasswordRow = OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)"),
                 NewRow = OSC_TR("OsdUi", "New random password ...");
 
+// From the PC, all lines
+void addTransfer(Screens *s, const osc::pwexport::Content &content)
+{
+    int index = 0;
+    const int count = static_cast<int>(content.passwords.size());
+    osd::Transfer::Answer answer;
+    for (const osc::pwexport::Password &password : content.passwords) {
+        osd::Transfer::Line line{index++, count, password, {}, 60000};
+        s->transfer->add(&line, s->device->now);
+        QCOMPARE(s->transfer->takeAnswer(&answer), index < count);
+    }
+    s->show();
+    s->device->now += 500; // two taps earlier than on other pages
+}
+
 } // namespace
+
+void TestDeviceUi::transferScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::transferScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name, bool mayShorten = false) {
+        check(u"transfer-"_s + QString::fromUtf8(name) + suffix, mayShorten);
+    };
+    Screens s(language);
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+    addTransfer(&s, somePasswords());
+    shot("question");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    shot("key"); // the card has none
+    QVERIFY(!s.passwords->stored());
+    s.device->now += 500;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    shot("saved", true);
+    osd::Transfer::Answer answer;
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    QVERIFY(answer.saved);
+    QCOMPARE(s.ui->page(), Page::TagPasswords);
+    QVERIFY(s.shows("Regal")); // read again
+    osc::pwexport::Content one = somePasswords();
+    one.passwords.resize(1);
+    addTransfer(&s, one);
+    shot("one");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QVERIFY(s.shows("Werkstatt"));
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    QCOMPARE(answer.code, std::string("not_accepted"));
+    // Many: the list scrolls
+    osc::pwexport::Content many;
+    for (int i = 0; i < osd::Transfer::MaxLines; ++i)
+        many.passwords.push_back({"Regal " + std::to_string(i), somePasswords().passwords[0].pwd, "ab"});
+    addTransfer(&s, many);
+    shot("many");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    QCOMPARE(answer.code, std::string("no_storage"));
+}
+
+// Over any page; its input stays
+void TestDeviceUi::transferKeepsPage()
+{
+    Screens s;
+    storePasswords(&s);
+    pickJadeWhite(&s);
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.tap(NewRow));
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(typeExact(&s, u"x"_s));
+    const QString typed = u"Password 1x"_s;
+    QVERIFY(s.contains(qPrintable(typed)));
+    addTransfer(&s, {{{"Neu", "abcd", "ef"}}, {}, {}});
+    QVERIFY(s.contains("Save this tag password on the device?"));
+    QVERIFY(!s.contains(qPrintable(typed)));
+    // A tag comes and goes below it
+    FakeNtag tag(u"NTAG215"_s);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.contains("Save this tag password on the device?"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(s.contains(qPrintable(typed)));
+    osd::Transfer::Answer answer;
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    // Time over: back without a tap
+    addTransfer(&s, {{{"Neu", "abcd", "ef"}}, {}, {}});
+    s.device->now += 60000;
+    s.transfer->tick(s.device->now);
+    s.show();
+    QVERIFY(s.contains(qPrintable(typed)));
+    // A choice made before names the same password
+    s.tap(28, 56);
+    QVERIFY(s.shows("Neu"));
+}
+
+// Appears without the user: an ongoing tap is none
+void TestDeviceUi::transferTooEarly()
+{
+    Screens s;
+    addTransfer(&s, somePasswords());
+    s.device->now -= 500;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save"))); // 500 ms after it appeared
+    QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Save);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save"))); // 1000 ms
+    QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Key);
+}
+
+// The page below changes while the question covers it
+void TestDeviceUi::transferPagesBelow()
+{
+    const osc::pwexport::Content one = {{{"Neu", "abcd", "ef"}}, {}, {}};
+    for (const bool save : {true, false}) {
+        const osc::Text button = save ? OSC_TR("OsdUi", "Save") : OSC_TR("OsdUi", "Cancel");
+        {
+            Screens s; // the search ends
+            storePasswords(&s);
+            s.ui->open(Page::Settings);
+            s.show();
+            QVERIFY(s.tap(WifiTitle));
+            QCOMPARE(s.ui->page(), Page::Wifi);
+            addTransfer(&s, one);
+            s.radio.done(true);
+            s.air();
+            QVERIFY(s.contains("Save this tag password on the device?"));
+            QVERIFY(s.tap(button));
+            QCOMPARE(s.ui->page(), Page::Wifi);
+            QVERIFY(s.shows("Hidden network ..."));
+        }
+        for (const bool deleting : {false, true}) { // the card is pulled out
+            Screens s;
+            storePasswords(&s);
+            s.ui->open(Page::Settings);
+            s.show();
+            QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+            QVERIFY(s.tap(osc::Text("", "Regal")));
+            if (deleting)
+                QVERIFY(s.tap(OSC_TR("OsdUi", "Delete")));
+            addTransfer(&s, one);
+            s.card.state = osd::Storage::State::NoCard;
+            QVERIFY(s.tap(button));
+            QCOMPARE(s.ui->page(), Page::TagPasswords);
+            QVERIFY(s.contains("No microSD card found."));
+        }
+    }
+    Screens s; // the question brings the key a new password waits for
+    pickJadeWhite(&s);
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.tap(NewRow));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordCreate);
+    addTransfer(&s, one);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    s.device->now += 500;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(s.shows("Password 1"));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::Form);
+}
 
 void TestDeviceUi::protectionScreens_data()
 {

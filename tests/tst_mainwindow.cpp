@@ -218,6 +218,8 @@ private slots:
     void openSpoolWriteBlankTag();
     void newPasswordDialog();
     void exportPasswordDialog();
+    void sendPasswordsDialog();
+    void sendPasswords();
     void wiringLockedDuringTasks();
     void openSpoolWriteWithSessionPassword();
     void openSpoolWriteWithSavedPassword();
@@ -491,7 +493,7 @@ void TestMainWindow::feedReader(int limit)
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
     const QByteArray n = QByteArray::number(limit);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":19,"mcu":"ESP8266",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":20,"mcu":"ESP8266",)"
                    R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
@@ -1888,7 +1890,7 @@ void TestMainWindow::pn532Pins()
     QVERIFY(note->text().contains(u"SET0 on L, SET1 on H for SPI."_s));
     QVERIFY(note->text().contains(u"supply the PN532 with 3.3 V"_s));
     QVERIFY(!note->text().contains(u"flash chip"_s)); // ESP32 only
-    QVERIFY(note->text().contains(u"The PN532 is tested with NTAG tags only"_s));
+    QVERIFY(note->text().contains(u"The PN532 is tested over I²C only"_s));
     bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     QCOMPARE(panel->pinGpio(u"SDA"_s), 4);
     QCOMPARE(panel->pinGpio(u"SCL"_s), 5);
@@ -5722,6 +5724,80 @@ void TestMainWindow::exportPasswordDialog()
     PassphraseDialog import(PassphraseDialog::Purpose::Import);
     QVERIFY(!import.findChild<QCheckBox *>(u"exportForDevice"_s));
     QVERIFY(!import.forDevice());
+}
+
+void TestMainWindow::sendPasswordsDialog()
+{
+    const QString tooLong(65, u'x');
+    SendPasswordsDialog dialog({u"Shelf"_s, tooLong, u"Box"_s});
+    auto *names = dialog.findChild<QListWidget *>(u"passwordList"_s);
+    auto *all = dialog.findChild<QCheckBox *>(u"selectAll"_s);
+    auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    QVERIFY(!ok->isEnabled());
+    QVERIFY(dialog.selected().isEmpty());
+    QVERIFY(!(names->item(1)->flags() & Qt::ItemIsEnabled));
+    QVERIFY(names->item(1)->toolTip().contains(tooLong));
+    names->item(2)->setCheckState(Qt::Checked);
+    QCOMPARE(dialog.selected(), QStringList{u"Box"_s});
+    QVERIFY(ok->isEnabled());
+    QVERIFY(!all->isChecked());
+    names->item(0)->setCheckState(Qt::Checked);
+    QVERIFY(all->isChecked()); // all that fit
+    all->click();
+    QVERIFY(dialog.selected().isEmpty());
+    QVERIFY(!ok->isEnabled());
+    all->click();
+    QCOMPARE(dialog.selected(), (QStringList{u"Shelf"_s, u"Box"_s}));
+    SendPasswordsDialog none({tooLong});
+    QVERIFY(!none.findChild<QCheckBox *>(u"selectAll"_s)->isEnabled());
+    QVERIFY(!none.findChild<QCheckBox *>(u"selectAll"_s)->isChecked());
+}
+
+void TestMainWindow::sendPasswords()
+{
+    auto *action = m_window->findChild<QAction *>(u"sendPasswords"_s);
+    QVERIFY(!action->isEnabled());
+    QVERIFY(action->toolTip().contains(u"display device"_s));
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":1016,"proto":20,"mcu":"ESP32-S3",)"
+                   R"("cmds":["ping","select","pwdsave"]})" "\n");
+    QVERIFY(action->isEnabled());
+    action->trigger();
+    QVERIFY(logText().contains(u"No saved passwords to send."_s));
+    m_window->passwordStore()->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(m_window->passwordStore()->contains(u"Shelf"_s));
+    const auto send = [&](bool accept) {
+        QTimer::singleShot(0, m_window, [accept] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->findChild<QListWidget *>(u"passwordList"_s)->item(0)->setCheckState(Qt::Checked);
+            accept ? dialog->accept() : dialog->reject();
+        });
+        m_device->takeWritten();
+        action->trigger();
+    };
+    send(false);
+    QCoreApplication::processEvents();
+    QVERIFY(m_device->takeWritten().isEmpty());
+    send(true);
+    QByteArray written;
+    QTRY_VERIFY((written += m_device->takeWritten()).contains("11223344"));
+    QVERIFY(logText().contains(u"Confirm it on the screen of the device."_s));
+    // Neither console nor log show it
+    const QString console = child<QPlainTextEdit>(u"consoleOutput"_s)->toPlainText();
+    QVERIFY(console.contains(u"\"pwd\":\"***\""_s) && console.contains(u"\"pack\":\"***\""_s));
+    QVERIFY(console.contains(u"Shelf"_s));
+    QVERIFY(!(console + logText()).contains(u"11223344"_s));
+    QVERIFY(!(console + logText()).contains(u"AABB"_s, Qt::CaseInsensitive));
+    m_device->feedReply(R"({"status":"ok","cmd":"pwdsave","added":1,"renamed":0})");
+    QVERIFY(logText().contains(u"Passwords saved on the device: 1 new, 0 of them renamed"_s));
+    send(true);
+    written.clear();
+    QTRY_VERIFY((written += m_device->takeWritten()).contains("11223344"));
+    m_device->feedReply(R"({"status":"error","cmd":"pwdsave","code":"not_accepted","message":"x"})");
+    QVERIFY(logText().contains(u"Not confirmed on the screen of the device; nothing was saved."_s));
+    m_window->connection()->close();
+    QVERIFY(!action->isEnabled());
 }
 
 // Written down digits give the same key

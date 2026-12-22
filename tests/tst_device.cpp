@@ -149,6 +149,9 @@ private slots:
     void openPrintTagAuxDamaged();
     void openPrintTagUnusual();
     void openPrintTagNextTag();
+    void openPrintTagPassword();
+    void openPrintTagPasswordRefused();
+    void openPrintTagPasswordStopped();
     void nfcVReader();
     void arbiter();
 
@@ -3405,7 +3408,7 @@ void TestDevice::openPrintTagWrite()
         FakeReaderV reader({tag});
         d.place(&reader);
         QVERIFY(d.until(Tag::Present));
-        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
         QCOMPARE(d.session.view().subtitle.render(), "OpenPrintTag");
         QCOMPARE(d.session.view().subject.text, "Acme PLA · Pink");
         QCOMPARE(d.session.view().subject.colorHex, "FF00AA");
@@ -3437,7 +3440,7 @@ void TestDevice::openPrintTagWrite()
         other.main.erase("nominal_netto_full_weight");
         std::string uuid;
         for (const bool yes : {false, true, true}) {
-            d.session.begin(osd::openPrintTagMode(other, fakeRandom), d.now);
+            d.session.begin(osd::openPrintTagMode(other, fakeRandom, d.passwords), d.now);
             QVERIFY(d.until(State::Ask));
             QCOMPARE(d.session.view().question.id, "openprinttag-replace");
             d.session.answer(yes, d.now);
@@ -3503,7 +3506,7 @@ void TestDevice::openPrintTagRefused()
     else
         d.place(&reader);
     d.session.begin(osd::openPrintTagMode(
-                        pinkRequest(lock ? osc::TagProtection::Lock : osc::TagProtection::None), fakeRandom),
+                        pinkRequest(lock ? osc::TagProtection::Lock : osc::TagProtection::None), fakeRandom, d.passwords),
                     d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, kind == "large"_L1 ? State::Failed : State::Refused);
@@ -3527,7 +3530,7 @@ void TestDevice::openPrintTagLock()
             FakeReaderV reader({tag});
             d.place(&reader);
             if (content == "openprinttag-replace") {
-                d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+                d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
                 QVERIFY(d.until(State::Done));
                 d.session.leave(d.now);
             } else if (!content.isEmpty()) {
@@ -3536,7 +3539,7 @@ void TestDevice::openPrintTagLock()
                 tag->blocks[2] = {0x01, 0x54, 0x00, 0xFE};
             }
             const int before = tag->writes;
-            d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Lock), fakeRandom), d.now);
+            d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Lock), fakeRandom, d.passwords), d.now);
             QVERIFY(d.until(State::Ask));
             if (!content.isEmpty()) {
                 QCOMPARE(d.session.view().question.id, content.toStdString());
@@ -3563,7 +3566,7 @@ void TestDevice::openPrintTagLock()
             // Refused from now on
             const int after = tag->writes;
             d.session.leave(d.now);
-            d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+            d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
             QVERIFY(d.until([&] { return ended(d); }));
             QCOMPARE(d.session.view().state, State::Refused);
             QCOMPARE(tag->writes, after);
@@ -3581,13 +3584,13 @@ void TestDevice::openPrintTagLockResumed()
             FakeReaderV reader({tag});
             d.place(&reader);
             if (used) {
-                d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+                d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
                 QVERIFY(d.until(State::Done));
                 d.session.leave(d.now);
             }
             tag->lockRefused = 20;
             const osc::opt::Request lock = pinkRequest(osc::TagProtection::Lock);
-            d.session.begin(osd::openPrintTagMode(lock, fakeRandom), d.now);
+            d.session.begin(osd::openPrintTagMode(lock, fakeRandom, d.passwords), d.now);
             QVERIFY(d.until(State::Ask));
             if (used) {
                 d.session.answer(true, d.now);
@@ -3617,7 +3620,7 @@ void TestDevice::openPrintTagLockResumed()
                 osc::opt::Request other = lock;
                 other.main["material_name"] = osc::opt::textValue("Blue");
                 QVERIFY(!d.session.openPrintTagReasons(other, &present).empty());
-                d.session.begin(osd::openPrintTagMode(lock, fakeRandom), d.now);
+                d.session.begin(osd::openPrintTagMode(lock, fakeRandom, d.passwords), d.now);
             } else {
                 d.session.retry(d.now);
             }
@@ -3645,7 +3648,7 @@ void TestDevice::openPrintTagLockResumed()
     };
     const osc::opt::Request lock = pinkRequest(osc::TagProtection::Lock);
     const auto run = [&] {
-        d.session.begin(osd::openPrintTagMode(lock, fakeRandom), d.now);
+        d.session.begin(osd::openPrintTagMode(lock, fakeRandom, d.passwords), d.now);
         QVERIFY(d.until([&] { return ended(d); }));
         if (d.session.view().state != State::Ask)
             return;
@@ -3687,7 +3690,7 @@ void TestDevice::openPrintTagOtherRecords()
             const fake::Bytes block = tag->blocks[4]; // part of the link
             tag->lockRefused = finish ? 2 : -1;
             for (int run = finish ? 0 : 1; run < 2; ++run) {
-                d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Lock), fakeRandom), d.now);
+                d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Lock), fakeRandom, d.passwords), d.now);
                 QVERIFY(d.until(State::Ask));
                 if (tag->locked.empty()) {
                     QCOMPARE(d.session.view().question.id, "openprinttag-replace");
@@ -3721,7 +3724,7 @@ void TestDevice::openPrintTagOtherRecords()
         FakeReaderV reader({tag});
         initializeBehind(tag.get(), "U", '\0' + start + end);
         d.place(&reader);
-        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
         QVERIFY(d.until(State::Ask));
         const std::string text = d.session.view().question.text.render();
         QVERIFY2(text.find('\n' + start + (*end == 'c' ? "c" : "") + "...\n") != std::string::npos, text.c_str());
@@ -3735,7 +3738,7 @@ void TestDevice::openPrintTagAuxDamaged()
     const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
     FakeReaderV reader({tag});
     d.place(&reader);
-    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     d.session.leave(d.now);
     const auto record = [&] { return osc::opt::parseTag(memoryOf(*tag)); };
@@ -3747,7 +3750,7 @@ void TestDevice::openPrintTagAuxDamaged()
         tag->blocks[size_t(aux / 4)] = fake::Bytes(4, value);
         QVERIFY(record().hasMain());
         QVERIFY(!record().hasAux());
-        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
         QVERIFY(d.until(State::Ask));
         d.session.answer(true, d.now);
         QVERIFY(d.until(State::Done));
@@ -3763,7 +3766,7 @@ void TestDevice::openPrintTagUnusual()
     const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
     FakeReaderV reader({tag});
     d.place(&reader);
-    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     d.session.leave(d.now);
 
@@ -3776,7 +3779,7 @@ void TestDevice::openPrintTagUnusual()
     QVERIFY(d.until(Tag::Present));
     QVERIFY(d.session.view().card.content != Content::OpenPrintTag);
     const int before = tag->writes;
-    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Ask); // never replaced unasked
     d.session.answer(false, d.now);
@@ -3791,7 +3794,7 @@ void TestDevice::openPrintTagUnusual()
             const bool info = o.value(u"data"_s).toString().startsWith(u"AB"_s);
             return info && left-- > 0 ? error("write_failed") : reader.handle(o);
         };
-        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
         QVERIFY(d.until([&] { return ended(d); }));
         QCOMPARE(d.session.view().state, State::Refused);
         QCOMPARE(d.session.view().reasons.size(), size_t(1));
@@ -3807,7 +3810,7 @@ void TestDevice::openPrintTagUnusual()
         const bool info = o.value(u"data"_s).toString().startsWith(u"AB"_s);
         return info && left-- > 0 ? error("write_failed") : reader.handle(o);
     };
-    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Ask);
     d.session.answer(false, d.now);
@@ -3817,7 +3820,7 @@ void TestDevice::openPrintTagUnusual()
     d.tag = [&](const QJsonObject &o) {
         return o.value(u"data"_s).toString().startsWith(u"AB"_s) ? error("write_failed") : reader.handle(o);
     };
-    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Refused);
     QCOMPARE(d.session.view().reasons.size(), size_t(1));
@@ -3832,7 +3835,7 @@ void TestDevice::openPrintTagUnusual()
     d.place(&smallReader);
     osc::opt::Request request = pinkRequest();
     request.newInstanceUuid = osd::randomUuid({});
-    d.session.begin(osd::openPrintTagMode(request, fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(request, fakeRandom, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
     d.session.leave(d.now);
@@ -3848,7 +3851,7 @@ void TestDevice::openPrintTagNextTag()
     const std::shared_ptr<fake::TagV> a = fake::slix2Genuine(), b = fake::slix2();
     FakeReaderV first({a}), second({b});
     d.place(&first);
-    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     const int once = a->writes;
     d.session.retry(d.now);
@@ -3877,6 +3880,299 @@ void TestDevice::openPrintTagNextTag()
     QCOMPARE(d.session.view().card.content, Content::OpenPrintTag);
     QVERIFY(d.session.view().card.brand.empty());
     QVERIFY(!d.session.view().card.detail.isEmpty());
+}
+
+namespace {
+
+// Read, write, privacy, destroy; empty: not all equal
+osc::Bytes passwordOf(const fake::TagV &tag)
+{
+    const fake::Bytes &first = tag.passwords.at(0x01);
+    for (const uint8_t id : {0x02, 0x04, 0x08}) {
+        if (tag.passwords.at(id) != first)
+            return {};
+    }
+    return {first.begin(), first.end()};
+}
+
+bool isFactory(const fake::TagV &tag)
+{
+    return tag.passwords == fake::TagV({0xE0, 0x04, 0, 0, 0, 0, 0, 0}, fake::TagV::Kind::Slix2, 1).passwords;
+}
+
+} // namespace
+
+void TestDevice::openPrintTagPassword()
+{
+    Device d(Pn5180);
+    Saved saved(&d);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    d.place(&reader);
+    const auto write = [&](osc::TagProtection protection, const std::string &name) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(protection), fakeRandom, d.passwords, name), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    const auto message = [&] { return d.session.view().message.render(); };
+    std::string uid;
+    // New, the same again, another one
+    for (const std::string name : {"Shelf", "Shelf", "Box"}) {
+        write(osc::TagProtection::Password, name);
+        if (d.session.view().state == State::Ask) {
+            QCOMPARE(d.session.view().question.id, "openprinttag-replace");
+            QVERIFY(d.session.view().question.text.render().find("password") == std::string::npos);
+            d.session.answer(true, d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+        }
+        QVERIFY2(d.session.view().state == State::Done, message().c_str());
+        QVERIFY2(message().find("protected with password \"" + name + "\" (saved)") != std::string::npos, message().c_str());
+        QVERIFY2(message().find("Only this device has the password “" + name + "”") != std::string::npos, message().c_str());
+        QVERIFY2(message().find("Warning") == std::string::npos, message().c_str());
+        QVERIFY(!saved.passwords.isOpen());
+        QCOMPARE(passwordOf(*tag), saved.digits(name).substr(0, 4));
+        QCOMPARE(tag->conditions, uint8_t(0x02));
+        QCOMPARE(tag->pointer, osc::opt::parseTag(memoryOf(*tag)).aux.offset > 0
+                                   ? (osc::opt::parseTag(memoryOf(*tag)).payloadStart
+                                      + osc::opt::parseTag(memoryOf(*tag)).aux.offset) / 4 : -1);
+        QCOMPARE(osc::opt::textAt(mainOf(*tag), "write_protection"), "protect_page_unlockable");
+        uid = osc::toHex(osc::Bytes(tag->uid.rbegin(), tag->uid.rend()));
+        QCOMPARE(saved.links(uid), name);
+    }
+    // The form knows it, too
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(!saved.passwords.isOpen());
+    bool present = false;
+    for (const osc::TagProtection p : {osc::TagProtection::None, osc::TagProtection::Password, osc::TagProtection::Lock})
+        QVERIFY(d.session.openPrintTagReasons(pinkRequest(p), &present).empty());
+    QVERIFY(present);
+    // Exported: no note any more
+    saved.passwords.open();
+    saved.passwords.setBackedUp();
+    saved.passwords.close();
+    write(osc::TagProtection::Password, "Box");
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QVERIFY(message().find("Only this device") == std::string::npos);
+    // None asks first
+    const int before = tag->writes, others = tag->others;
+    write(osc::TagProtection::None, {});
+    QCOMPARE(d.session.view().state, State::Ask);
+    QCOMPARE(d.session.view().question.id, "openprinttag-replace");
+    QVERIFY(d.session.view().question.text.render().rfind("A password protects this tag.", 0) == 0);
+    d.session.answer(false, d.now);
+    QCOMPARE(d.session.view().state, State::None);
+    QVERIFY(!saved.passwords.isOpen());
+    QCOMPARE(tag->writes, before);
+    QCOMPARE(tag->others, others);
+    write(osc::TagProtection::None, {});
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY2(d.session.view().state == State::Done, message().c_str());
+    QVERIFY(message().find("password") == std::string::npos);
+    QVERIFY(isFactory(*tag));
+    QCOMPARE(tag->conditions, uint8_t(0));
+    QCOMPARE(saved.links(uid), std::string());
+    QVERIFY(!saved.passwords.isOpen());
+    // Protected, but nothing on it: own question
+    write(osc::TagProtection::Password, "Shelf");
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    for (fake::Bytes &block : tag->blocks)
+        block.assign(4, 0);
+    write(osc::TagProtection::None, {});
+    QCOMPARE(d.session.view().question.id, "protection-remove");
+    d.session.answer(false, d.now);
+    QCOMPARE(d.session.view().state, State::None);
+    QVERIFY(!saved.passwords.isOpen());
+    write(osc::TagProtection::None, {});
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QVERIFY(isFactory(*tag));
+    // Lock uses the saved one
+    write(osc::TagProtection::Password, "Shelf");
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    write(osc::TagProtection::Lock, {});
+    QCOMPARE(d.session.view().question.id, "openprinttag-replace");
+    QVERIFY(d.session.view().question.text.render().find("password") == std::string::npos);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return d.session.view().question.id == "lock-permanent"; }));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY2(d.session.view().state == State::Done, message().c_str());
+    QVERIFY(!tag->locked.empty());
+    QCOMPARE(d.claims, d.releases);
+}
+
+void TestDevice::openPrintTagPasswordRefused()
+{
+    Device d(Pn5180);
+    Saved saved(&d);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    d.place(&reader);
+    const auto write = [&](osc::TagProtection protection, const std::string &name) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(protection), fakeRandom, d.passwords, name), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        if (d.session.view().state == State::Ask) {
+            d.session.answer(true, d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+        }
+    };
+    const auto reason = [&] {
+        return d.session.view().reasons.empty() ? std::string() : d.session.view().reasons.back().render();
+    };
+    // Only saved ones
+    write(osc::TagProtection::Password, "Strange");
+    QCOMPARE(d.session.view().code, SP_ERR_INVALID_ARGUMENT);
+    QCOMPARE(tag->writes, 0);
+    write(osc::TagProtection::Password, "Shelf");
+    QCOMPARE(d.session.view().state, State::Done);
+    const std::map<uint8_t, fake::Bytes> digits = tag->passwords;
+
+    // Without the card: refused with the reason
+    const std::string noCard = "No microSD card found. Insert a card formatted with FAT32.";
+    saved.card.state = osd::Storage::State::NoCard;
+    const int writes = tag->writes, others = tag->others;
+    d.session.leave(d.now);
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    d.place(&reader);
+    QVERIFY(d.until(Tag::Present));
+    bool present = false;
+    std::vector<osc::Text> reasons =
+        d.session.openPrintTagReasons(pinkRequest(osc::TagProtection::None), &present);
+    QCOMPARE(reasons.size(), size_t(2));
+    QCOMPARE(reasons.back().render(), noCard);
+    for (const osc::TagProtection p : {osc::TagProtection::None, osc::TagProtection::Lock}) {
+        write(p, {});
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(reason(), noCard);
+    }
+    write(osc::TagProtection::Password, "Shelf");
+    QCOMPARE(d.session.view().code, SP_ERR_INVALID_ARGUMENT);
+    QCOMPARE(d.session.view().message.render(), noCard);
+    saved.card.state = osd::Storage::State::Ready;
+
+    // Changed elsewhere, not saved here
+    for (auto &[id, password] : tag->passwords)
+        password = {1, 2, 3, uint8_t(id)};
+    const std::vector<fake::Bytes> blocks = tag->blocks;
+    for (const char *name : {"", "Box"}) {
+        write(*name ? osc::TagProtection::Password : osc::TagProtection::None, name);
+        QCOMPARE(d.session.view().state, State::Failed);
+        QCOMPARE(d.session.view().code, "password_needed");
+        QVERIFY(!saved.passwords.isOpen());
+        QCOMPARE(tag->writes, writes);
+        QVERIFY(tag->blocks == blocks);
+        QCOMPARE(tag->pointer > 0, true);
+    }
+    // No link: refused without a try
+    saved.passwords.open();
+    saved.passwords.clearUid(osc::toHex(osc::Bytes(tag->uid.rbegin(), tag->uid.rend())));
+    saved.passwords.close();
+    const int tried = tag->others;
+    QVERIFY(tried > others);
+    const auto refused = [&] {
+        for (const osc::TagProtection p : {osc::TagProtection::None, osc::TagProtection::Lock}) {
+            write(p, {});
+            QCOMPARE(d.session.view().state, State::Refused);
+            QCOMPARE(d.session.view().reasons.size(), size_t(1));
+            QCOMPARE(reason(), "A password protects the tag, and OmniSpool does not know it.");
+        }
+        QCOMPARE(tag->others, tried);
+        QCOMPARE(tag->writes, writes);
+        d.session.leave(d.now);
+        d.noTag();
+        QVERIFY(d.until(Tag::None));
+        d.place(&reader);
+        QVERIFY(d.until(Tag::Present));
+        QCOMPARE(d.session.openPrintTagReasons(pinkRequest(osc::TagProtection::None), &present).size(), size_t(1));
+        // The chosen one may still fit
+        QVERIFY(d.session.openPrintTagReasons(pinkRequest(osc::TagProtection::Password), &present).empty());
+    };
+    refused();
+    // A device without saved passwords
+    d.passwords = nullptr;
+    refused();
+    write(osc::TagProtection::Password, "Shelf");
+    QCOMPARE(d.session.view().code, SP_ERR_INVALID_ARGUMENT);
+
+    // The new password cannot be noted: nothing written
+    d.passwords = &saved.passwords;
+    tag->passwords = digits;
+    saved.vault.full = true;
+    write(osc::TagProtection::Password, "Shelf");
+    QCOMPARE(d.session.view().code, "save_failed");
+    QVERIFY(d.session.view().message.render().find('\n') != std::string::npos);
+    QCOMPARE(tag->writes, writes);
+    QVERIFY(tag->passwords == digits);
+    QVERIFY(!saved.passwords.isOpen());
+}
+
+// The next write finds the right one of all saved
+void TestDevice::openPrintTagPasswordStopped()
+{
+    Device d(Pn5180);
+    Saved saved(&d);
+    const std::shared_ptr<fake::TagV> first = fake::slix2Genuine();
+    const std::string uid = osc::toHex(osc::Bytes(first->uid.rbegin(), first->uid.rend()));
+    FakeReaderV reader({first});
+    d.place(&reader);
+    const auto write = [&](const std::string &name) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Password), fakeRandom, d.passwords, name),
+                        d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        if (d.session.view().state == State::Ask) {
+            d.session.answer(true, d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+        }
+    };
+    write("Shelf");
+    QCOMPARE(d.session.view().state, State::Done);
+    const fake::TagV before = *first;
+    const osc::Bytes box = saved.digits("Box").substr(0, 4);
+    int stops = 0, mixed = 0;
+    // The answer to a command is lost, done or not
+    for (const bool done : {false, true}) {
+        for (int at = 0;; ++at) {
+            *first = before;
+            saved.passwords.open();
+            saved.passwords.setForUid(uid, "Shelf");
+            saved.passwords.close();
+            int count = 0;
+            bool hit = false;
+            d.tag = [&](const QJsonObject &o) {
+                if (o.value(u"cmd"_s) != u"i15xfer"_s || d.session.view().state != State::Write || count++ != at)
+                    return reader.handle(o);
+                hit = true;
+                if (done)
+                    reader.handle(o);
+                first->mute = true; // until the field goes off
+                return error("tag_lost");
+            };
+            write("Box");
+            d.tag = [&](const QJsonObject &o) { return reader.handle(o); };
+            if (!hit)
+                break;
+            ++stops;
+            mixed += passwordOf(*first).empty();
+            QVERIFY(!saved.passwords.isOpen());
+            first->mute = false;
+            write("Box");
+            const std::string text = d.session.view().message.render() + " at " + std::to_string(at);
+            QVERIFY2(d.session.view().state == State::Done, text.c_str());
+            QVERIFY2(passwordOf(*first) == box, text.c_str());
+            QCOMPARE(first->conditions, uint8_t(0x02));
+            QCOMPARE(saved.links(uid), "Box");
+        }
+    }
+    QVERIFY(stops > 40);
+    QVERIFY(mixed > 4);
 }
 
 void TestDevice::nfcVReader()

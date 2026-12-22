@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 38, protocol 19, command line level 17. The program needs reader firmware 32 or
+Reader firmware 39, protocol 20, command line level 18. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-22**
@@ -14,6 +14,12 @@ newer and offers the update after connecting.
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested
   with a genuine one)
 - A board that cannot read its firmware from the flash memory gets one clear message in the log
+- Tag passwords go to the LCDWIKI ES3C40P over USB, too: **Passwords → Send to the display device**
+  (`passwords send`), confirmed on its screen
+- Reader firmware 39: a break while a password is written to an NTAG no longer locks the tag with a
+  password nobody knows
+- LCDWIKI ES3C40P firmware v1015: the display also protects OpenPrintTag tags (ICODE SLIX2) with a
+  password (not tested)
 - LCDWIKI ES3C40P firmware v1014: the display protects OpenSpool tags with a saved or new random
   password and writes and resets tags whose password it has saved
 - LCDWIKI ES3C40P firmware v1013: tag passwords can be saved on the display device, encrypted with the

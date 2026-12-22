@@ -56,6 +56,8 @@ public:
     FlowNext noAnswer();
 
     const Result &result() const { return m_result; }
+    // After the end
+    void wipePasswords();
 
 private:
     enum class State { Idle, Checking, Checked, AskOverwrite, AskLock, Fetch, Steps };
