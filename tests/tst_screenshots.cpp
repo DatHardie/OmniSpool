@@ -13,6 +13,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QGroupBox>
 #include <QImage>
 #include <QJsonDocument>
 #include <QPlainTextEdit>
@@ -40,6 +41,7 @@ private slots:
     void openPrintTag();
     void bambu();
     void diagnostics();
+    void readerWiring();
 
 private:
     template<typename T>
@@ -236,6 +238,17 @@ void TestScreenshots::diagnostics()
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
     out->verticalScrollBar()->setValue(0);
     save(child<QTabWidget>(u"formatTabs"_s), u"diagnostics"_s);
+}
+
+// Another board than in the other pictures
+void TestScreenshots::readerWiring()
+{
+    m_window->connection()->close();
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    reader->setCurrentIndex(reader->findData(u"rc522"_s));
+    save(child<QGroupBox>(u"pinsBox"_s), u"reader-wiring"_s);
 }
 
 QTEST_MAIN(TestScreenshots)

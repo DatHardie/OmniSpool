@@ -1,25 +1,10 @@
 # Getting started
 
 You need a microcontroller board, an RFID reader module, a few wires and a USB
-cable. This page shows it with an ESP8266 board (NodeMCU or D1 mini) and an
-RC522; the wiring of other boards and readers is on the
-[hardware pages](hardware/README.md), the other steps are the same.
+cable. The [hardware page](hardware/README.md) lists the boards and modules. The
+steps are the same for all of them: OmniSpool shows the wiring for your choice.
 
-## 1. Wire the reader
-
-Both boards label the pins D0–D8 the same way:
-
-| NodeMCU / D1 mini | RC522 | Note |
-|---------|-------|------|
-| D5 (GPIO14, SCK) | SCK | |
-| D6 (GPIO12, MISO) | MISO | |
-| D7 (GPIO13, MOSI) | MOSI | |
-| D8 (GPIO15) | SDA (SS) | boot pin, must be LOW at power-up |
-| D3 (GPIO0) | RST | boot pin, must be HIGH at power-up |
-| 3V3 (NodeMCU: 3V) | 3.3V | **never 5 V** |
-| GND (NodeMCU: G) | GND | |
-
-## 2. Build the program
+## 1. Build the program
 
 There are no prebuilt binaries yet. With CMake, a compiler and Qt 6.7 or
 newer installed:
@@ -31,11 +16,33 @@ cmake --build build
 
 Options, packages and Windows notes: [Building](building.md).
 
+## 2. Wire the reader
+
+Start OmniSpool and pick **Microcontroller** and **RFID reader** in the sidebar. The
+box **Reader wiring** then shows the board pin for every signal of the reader and
+what to watch out for with this board and module, e.g. switch positions. Here for an
+ESP32 with an RC522:
+
+![Reader wiring in the sidebar](screenshots/reader-wiring.png)
+
+1. If the box offers a **Bus**, choose SPI or I²C.
+2. Unplug the board and connect every signal of the box. SDA / SS is called SDA, SS
+   or NSS on the modules.
+3. Connect GND and the supply voltage of the module
+   ([table](hardware/readers.md)). An RC522 takes 3.3 V, **never 5 V**.
+
+To use another pin for a signal with a list, choose it there; the reader gets it when
+OmniSpool connects. Signals marked *fixed* always use the pin shown. On the Arduino Uno,
+Nano, Mega 2560, Leonardo and Nano Every all pins are fixed.
+
+The pins of all boards are also on the [hardware pages](hardware/README.md#boards),
+with everything special about a board, e.g. level shifters for 5 V boards.
+
 ## 3. Flash the firmware
 
-Start OmniSpool, pick the microcontroller and the serial port in the sidebar
-and click **Flash firmware**. OmniSpool closes the connection, writes the
-firmware, connects again and checks that the reader reports the new version.
+Plug the board in, click **Refresh**, pick its serial port in the sidebar and click
+**Flash firmware**. OmniSpool closes the connection, writes the firmware, connects
+again and checks that the reader reports the new version.
 
 - **Update firmware**: after every connection OmniSpool compares the reader's
   firmware with the one it ships for that board. If the shipped one is newer, the sidebar shows the update; if the
@@ -72,16 +79,15 @@ the chip and what you can do with it. All functions are explained in the
 ### Serial port on Linux
 
 Serial ports belong to the group `uucp` (Arch) or `dialout` (Debian/Ubuntu).
-Either join that group or give the logged-in user access with a udev rule,
-e.g. for the CH340 of the NodeMCU in
-
-`/etc/udev/rules.d/70-omnispool-ch340.rules`:
+Either join that group or give the logged-in user access with a udev rule in
+`/etc/udev/rules.d/70-omnispool.rules`. `lsusb` shows the two IDs of your board, here
+those of a CH340:
 
 ```
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uaccess"
 ```
 
-Many ESP32 boards have a CP2102 instead: `10c4` and `ea60`.
+A CP2102, common on ESP32 boards, has `10c4` and `ea60`.
 
 ## If it does not work
 

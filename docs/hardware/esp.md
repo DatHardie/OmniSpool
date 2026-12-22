@@ -1,17 +1,16 @@
 # ESP8266 and ESP32
 
-## ESP8266
+Tested on an ESP8266 (NodeMCU Lolin V3) with an RC522 over SPI and an ESP32 with a PN532 over I²C
+([test status](../test-status.md#boards-and-readers)); the other chips are **experimental**.
 
-NodeMCU and D1 mini: wiring in [Getting started](../getting-started.md#1-wire-the-reader).
-Tested on a NodeMCU Lolin V3. Readers over I²C: SDA on D2, SCL on D1.
+## Wiring
 
-## ESP32
-
-Tested on an ESP32 with a PN532 over I²C ([test status](../test-status.md#boards-and-readers)); the other
-chips are **experimental**. Wiring (GPIO numbers), 3.3 V and GND as for the ESP8266:
+For the ESP8266 the labels on the board, for all others GPIO numbers. Supply: 3.3 V and GND (NodeMCU: 3V
+and G).
 
 | Chip | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL | Boot pins (level at power-up) |
 |------|---------:|----:|-----:|-----:|----:|---|-------------------------------|
+| ESP8266 (NodeMCU, D1 mini) | D8 | D5 | D7 | D6 | D3 | D2 / D1 | D3 and D4 HIGH, D8 LOW |
 | ESP32 | 5 | 18 | 23 | 19 | 4 | 21 / 22 | GPIO0 HIGH, GPIO12 LOW |
 | ESP32-S2 | 34 | 36 | 35 | 37 | 4 | 8 / 9 | GPIO0 HIGH, GPIO45 LOW |
 | ESP32-S3 | 10 | 12 | 11 | 13 | 4 | 8 / 9 | GPIO0 HIGH, GPIO45 LOW |
@@ -27,6 +26,8 @@ chip: with a wire on them the board does not start (`flash read err`). CMD is ne
 
 The sidebar also lets you choose other pins and warns about boot pins. ESP32-C2 and
 ESP32-C61 are not supported.
+
+## Flashing
 
 If the board does not start flashing by itself, hold BOOT, press and release EN/RST,
 then release BOOT. After flashing, press EN/RST if the reader does not report.

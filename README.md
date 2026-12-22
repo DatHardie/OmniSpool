@@ -55,9 +55,9 @@ with a PN532, LCDWIKI ES3C40P with a CLRC663 ([test status](docs/test-status.md#
 
 ## Quick start
 
-1. [Wire](docs/getting-started.md#1-wire-the-reader) the reader module to the board, for example an RC522 to a NodeMCU at 3.3 V.
-2. Build OmniSpool as [below](#building) and start it.
-3. Pick board and port in the sidebar, click **Flash firmware**, then **Connect**.
+1. Build OmniSpool as [below](#building) and start it.
+2. Pick your board and reader module in the sidebar and [wire](docs/getting-started.md#2-wire-the-reader) them as it shows. An RC522 takes 3.3 V, never 5 V.
+3. Pick the port, click **Flash firmware**, then **Connect**.
 4. Lay a tag on the reader and open **Diagnostics → Tag info**.
 
 Step by step: [Getting started](docs/getting-started.md).
