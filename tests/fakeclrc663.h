@@ -139,6 +139,7 @@ public:
     int writes = 0;          // register writes
     int eepromWrites = 0;    // WriteE2, WriteE2Page, StoreKeyE2
     int frames = 0;
+    uint8_t threshold = 0;   // RxThreshold of the last frame
     bool corruptNext = false;
     uint8_t nextError = 0;   // Error bits with the next reply
     bool noCollPos = false;  // CollPosValid stays 0
@@ -262,6 +263,7 @@ private:
     void transceive()
     {
         frames++;
+        threshold = m_regs[0x37];
         Bytes frame = takeFifo();
         const uint8_t txBits = m_regs[0x2E] & 0x07;
         m_regs[0x0A] = 0;

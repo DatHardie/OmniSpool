@@ -8,6 +8,7 @@ newer and offers the update after connecting.
 **2026-12-22**
 - LCDWIKI ES3C40P: readers over SPI on the connector with IO2 to IO21, tested with a CLRC663
 - CLRC663: MIFARE Classic works on hardware; before, noise broke every login
+- CLRC663: NTAGs can be written; before, the tag disturbed the answer while it saved a page
 - PN532: OmniSpool notices when an NTAG refuses a write, for example without the password; before,
   protecting a tag stopped with an error
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested

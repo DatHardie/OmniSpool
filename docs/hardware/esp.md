@@ -32,7 +32,7 @@ then release BOOT. After flashing, press EN/RST if the reader does not report.
 
 ## LCDWIKI ES3C40P
 
-**Experimental**, tested with a CLRC663 over SPI and MIFARE Classic tags. ESP32-S3 board with a 4.0" touch display.
+**Experimental**, tested with a CLRC663 over SPI, MIFARE Classic and NTAG tags. ESP32-S3 board with a 4.0" touch display.
 It has its own firmware image and works without a PC: the display shows the tag on the reader
 (chip, UID and the filament of OpenSpool, OpenPrintTag and Bambu Lab tags), writes OpenSpool and
 OpenPrintTag tags, clones Bambu Lab tags and resets tags. The gear opens the settings: when the

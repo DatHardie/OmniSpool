@@ -10,7 +10,8 @@ enum : uint8_t {
   Command = 0x00, FIFOControl = 0x02, FIFOLength = 0x04, FIFOData = 0x05, IRQ0 = 0x06,
   IRQ1 = 0x07, IRQ1En = 0x09, Error = 0x0A, Status = 0x0B, RxBitCtrl = 0x0C, RxColl = 0x0D,
   TControl = 0x0E, T0Control = 0x0F, T0ReloadHi = 0x10, T0ReloadLo = 0x11, T1Control = 0x14,
-  T1ReloadHi = 0x15, T1ReloadLo = 0x16, DrvMode = 0x28, TxDataNum = 0x2E, Version = 0x7F,
+  T1ReloadHi = 0x15, T1ReloadLo = 0x16, DrvMode = 0x28, TxDataNum = 0x2E, RxThreshold = 0x37,
+  Version = 0x7F,
 };
 // Commands, Table 46
 enum : uint8_t {
@@ -32,6 +33,7 @@ const uint8_t Antenna15693[18] = {
   0x89, 0xD0, 0x01, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
   0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0x94, 0x12, 0x07,
 };
+const uint8_t ThresholdWrite = 0xCC; // no noise from Ch, ACK up to Fh (measured)
 const uint8_t T0Ticks = 211; // 212 ticks of 211.875 kHz: 1 ms
 } // namespace
 
@@ -317,6 +319,19 @@ bool OsrClrc663::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const O
   reg(Command, CmdIdle);
   reg(TControl, 0x03);
   return !(reg(Error) & 0x02) && (reg(Status) & 0x20); // ProtErr, Crypto1On
+}
+
+bool OsrClrc663::ulWrite(uint8_t page, const uint8_t data[4]) {
+  const uint8_t cmd[6] = { 0xA2, page, data[0], data[1], data[2], data[3] };
+  const uint8_t normal = reg(RxThreshold);
+  reg(RxThreshold, ThresholdWrite);
+  bool ok = ack(cmd, 6) == 1;
+  if (!ok) { // disturbed: once more, harmless with same data
+    bus_->sleep(OSR_FRAME_MS); // until the tag is done
+    ok = ack(cmd, 6) == 1;
+  }
+  reg(RxThreshold, normal);
+  return ok;
 }
 
 void OsrClrc663::mfcStop() { reg(Status, reg(Status) & ~0x20); }
