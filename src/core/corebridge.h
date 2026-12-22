@@ -169,6 +169,8 @@ inline osc::Reply toReply(const QJsonObject &message)
         if (v.isString())
             reply.magic.push_back(toStd(v.toString()));
     }
+    for (const QJsonValue &block : message.value(QLatin1StringView(osc::KeyBlocks)).toArray())
+        reply.blocks.push_back(toStd(block.toString()));
     return reply;
 }
 

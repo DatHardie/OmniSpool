@@ -4,6 +4,7 @@
 // Qt-free core of OmniSpool, plain C++17
 #include "OscAnalyzer.h"
 #include "OscBambu.h"
+#include "OscBambuFlow.h"
 #include "OscBytes.h"
 #include "OscFlow.h"
 #include "OscGate.h"

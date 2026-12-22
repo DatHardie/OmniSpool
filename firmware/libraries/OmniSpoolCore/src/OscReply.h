@@ -16,6 +16,7 @@ struct Reply
     std::vector<JsonObject> tags; // objects in "tags" (i15inv)
     bool hasMagic = false;
     std::vector<std::string> magic; // strings in "magic" (select)
+    std::vector<std::string> blocks; // "blocks" (bamburead)
 
     bool isOk() const;    // status "ok"
     bool isError() const; // status "error"

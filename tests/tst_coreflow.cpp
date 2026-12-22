@@ -103,6 +103,48 @@ private:
     }
 };
 
+// Original tag: derived keys A, unreadable keys B
+osc::bambu::Dump original(const char *uid = "3A1C6DAE")
+{
+    osc::bambu::Dump d;
+    d.uid = uid;
+    const osc::Bytes id = hex(uid);
+    d.data = id + char(id[0] ^ id[1] ^ id[2] ^ id[3]) + hex("0804000102030405060708");
+    const std::vector<osc::Bytes> keys = osc::bambu::Dump::deriveKeysA(id, hmac);
+    for (int b = 1; b < 64; ++b)
+        d.data += b % 4 == 3 ? keys[size_t(b / 4)] + hex("87878769") + hex("B0B1B2B3B4B5") : osc::Bytes(16, char(b));
+    return d;
+}
+
+// The host splits "bamburead" for the reader
+QJsonObject readBambu(FakeClassic *tag)
+{
+    QStringList blocks;
+    const std::vector<osc::Bytes> keys =
+        osc::bambu::Dump::deriveKeysA(corebridge::toBytes(QByteArray::fromHex(tag->uid.toLatin1())), hmac);
+    for (int s = 0; s < 16; ++s) {
+        const QJsonObject r = tag->handle({{u"cmd"_s, u"mfcread"_s},
+                                           {u"block"_s, s * 4},
+                                           {u"count"_s, 4},
+                                           {u"key"_s, corebridge::fromStd(osc::toHex(keys[size_t(s)]))}});
+        const QString data = r.value(u"data"_s).toString();
+        if (data.size() != 128)
+            return {{u"status"_s, u"error"_s}, {u"code"_s, u"no_data"_s}, {u"message"_s, u"No Bambu tag"_s}};
+        for (int i = 0; i < 4; ++i)
+            blocks << data.mid(i * 32, 32);
+    }
+    return {{u"status"_s, u"ok"_s}, {u"uid"_s, tag->uid}, {u"blocks"_s, QJsonArray::fromStringList(blocks)}};
+}
+
+osc::ReaderInfo fullReader()
+{
+    osc::ReaderInfo info;
+    info.valid = true;
+    info.maxLine = 8192;
+    info.readers = {{"MFRC522", "92", {"14a"}, {SP_RAW_CRC, SP_RAW_BITS, SP_RAW_NOCRC}, "spi"}};
+    return info;
+}
+
 // Runs the flows like a device without Qt
 class Device
 {
@@ -152,7 +194,8 @@ public:
         return out;
     }
 
-    osc::FlowNext read(osc::openspool::ReadFlow *reader)
+    template <typename Flow>
+    osc::FlowNext read(Flow *reader)
     {
         return drive(reader, reader->start());
     }
@@ -176,7 +219,27 @@ public:
         return true;
     }
 
+    void clone(const osc::bambu::Dump &dump)
+    {
+        osc::Text error;
+        if (!cloner.start(dump, &error)) {
+            lines.push_back("invalid: " + error.render());
+            return;
+        }
+        const std::vector<osc::Text> reasons = cloner.check(analyze());
+        if (afterCheck)
+            afterCheck();
+        end = drive(&cloner, reasons.empty() ? cloner.cleared() : cloner.refused(osc::gate::Refused, reasons.front()));
+        const osc::FlowNext late = cloner.reply(::reply("ok"));
+        if (late.kind != Do::Failed || !late.code.empty())
+            lines.push_back("flow still runs");
+    }
+    void checkAms(const osc::bambu::Dump &dump) { end = drive(&cloner, cloner.checkAms(dump)); }
+
     Names names;
+    osc::ReaderInfo reader = fullReader();
+    osc::Text blocked;
+    osc::bambu::CloneFlow cloner{{[this] { return reader; }, [this] { return blocked; }}};
     osc::openspool::WriteFlow flow{&names}; // used again and again
     osc::mfcndef::Job job;
     std::string silent; // command without an answer
@@ -216,15 +279,33 @@ private:
         return out;
     }
 
+    // Only for flows that ask for it
+    template <typename Flow>
+    static osc::FlowNext missing(Flow *) { return {}; }
     static osc::FlowNext missing(osc::openspool::WriteFlow *flow) { return flow->notFetched(raw("Password unknown.")); }
-    static osc::FlowNext missing(osc::openspool::ReadFlow *) { return {}; }
+    template <typename Flow>
+    static osc::FlowNext got(Flow *, const std::pair<osc::Bytes, osc::Bytes> &) { return {}; }
     static osc::FlowNext got(osc::openspool::WriteFlow *flow, const std::pair<osc::Bytes, osc::Bytes> &s)
     {
         return flow->fetched(s.first, s.second);
     }
-    static osc::FlowNext got(osc::openspool::ReadFlow *, const std::pair<osc::Bytes, osc::Bytes> &) { return {}; }
+    template <typename Flow>
+    static osc::FlowNext answered(Flow *, bool) { return {}; }
     static osc::FlowNext answered(osc::openspool::WriteFlow *flow, bool yes) { return flow->answered(yes); }
-    static osc::FlowNext answered(osc::openspool::ReadFlow *, bool) { return {}; }
+    static osc::FlowNext answered(osc::bambu::CloneFlow *flow, bool yes) { return flow->answered(yes); }
+    template <typename Flow>
+    osc::FlowNext runJob(Flow *flow) { return flow->ended(run(flow->request())); }
+    osc::FlowNext runJob(osc::bambu::ReadFlow *) { return {}; }
+    osc::FlowNext runJob(osc::bambu::CloneFlow *flow)
+    {
+        osc::Sequence sequence;
+        osc::JobNext n = sequence.start(flow->steps());
+        while (n.kind == JobDo::Send) {
+            lines.push_back(command(n.command));
+            n = sequence.reply(answer(n.command));
+        }
+        return flow->ended(n.kind == JobDo::Finished, n.error, n.code, sequence.failedStep());
+    }
 
     template <typename Flow>
     osc::FlowNext drive(Flow *flow, osc::FlowNext n)
@@ -250,7 +331,7 @@ private:
             }
             case Do::Run:
                 show(n.logStarted);
-                n = flow->ended(run(flow->request()));
+                n = runJob(flow);
                 break;
             case Do::Finished:
                 lines.push_back("finished: " + n.message.render());
@@ -265,6 +346,36 @@ private:
     Handler m_tag;
 };
 
+// Magic tag, also sealed like a UFUID one
+Device magicDevice(FakeClassic *tag)
+{
+    return Device([tag](const QJsonObject &o) {
+        if (o.value(u"cmd"_s) == u"bamburead"_s)
+            return readBambu(tag);
+        const QString data = o.value(u"data"_s).toString();
+        if (o.value(u"cmd"_s) == u"raw"_s && (data == u"E100"_s || data == u"85000000000000000000000000000008"_s)) {
+            tag->gen1a = data == u"E100"_s;
+            if (!tag->gen1a)
+                tag->extraMagic.clear();
+            return QJsonObject{{u"status"_s, u"ok"_s}, {u"data"_s, u"0A"_s}};
+        }
+        return tag->handle(o);
+    });
+}
+
+// Gen 4 tag: its analysis needs no keys
+osc::taganalysis::Report blankReport(const char *uid)
+{
+    osc::taganalysis::Report r;
+    r.family = osc::taganalysis::Family::Classic;
+    r.identity.uid = uid;
+    r.identity.type = "MIFARE_1K";
+    r.identity.sak = "08";
+    r.identity.magicChecked = true;
+    r.identity.magic = {SP_MAGIC_GEN4GTU};
+    return r;
+}
+
 // Compares line by line, for readable failures
 void compare(const Lines &actual, const Lines &expected)
 {
@@ -276,6 +387,11 @@ void compare(const Lines &actual, const Lines &expected)
 bool contains(const Lines &lines, const std::string &line)
 {
     return std::find(lines.begin(), lines.end(), line) != lines.end();
+}
+
+bool resetHint(const osc::FlowNext &n)
+{
+    return n.hint == osc::FlowNext::Hint::Reset;
 }
 
 int count(const Lines &lines, const std::string &start)
@@ -351,6 +467,24 @@ private slots:
     void writeWrongTag();
     void writeTagChanged();
     void writeOutOfOrder();
+    void bambuRead();
+    void bambuReadFails_data();
+    void bambuReadFails();
+    void cloneCuid();
+    void cloneFuid();
+    void cloneUfuid();
+    void cloneUfuidSealing_data();
+    void cloneUfuidSealing();
+    void cloneGen4();
+    void cloneUnknown();
+    void cloneRefuses();
+    void cloneFails_data();
+    void cloneFails();
+    void cloneAms_data();
+    void cloneAms();
+    void cloneAmsAlone();
+    void cloneInvalid();
+    void cloneOutOfOrder();
 };
 
 void TestCoreFlow::ndefBlank()
@@ -1071,7 +1205,7 @@ void TestCoreFlow::writeNtag()
     const int writes = tag.writes;
     QVERIFY(d.write({message(), Protection::Keep, {}, false}));
     QCOMPARE(d.end.code, std::string("not_possible"));
-    QVERIFY(d.end.resetHint);
+    QVERIFY(resetHint(d.end));
     QCOMPARE(tag.writes, writes);
     // Not formatted yet: with the capability container
     FakeNtag raw(u"NTAG215"_s);
@@ -1119,7 +1253,7 @@ void TestCoreFlow::writeNtagPassword()
     d.lines.clear();
     QVERIFY(d.write({message(), Protection::Keep, "one", false}));
     QCOMPARE(d.lines.back(), std::string("failed password_needed: The password does not fit this tag; nothing written."));
-    QVERIFY(!d.end.resetHint);
+    QVERIFY(!resetHint(d.end));
     // Removed
     d.lines.clear();
     QVERIFY(d.write({message(), Protection::None, "two", false}));
@@ -1187,7 +1321,7 @@ void TestCoreFlow::writeNtagFails_data()
     QTest::addColumn<int>("protection");
     QTest::addColumn<QString>("code");
     QTest::addColumn<QString>("text");
-    QTest::addColumn<bool>("resetHint");
+    QTest::addColumn<bool>("hint");
     const auto error = [](const char *code, const char *text = "") {
         return QByteArray(R"({"status":"error","code":"%1","message":"%2"})").replace("%1", code).replace("%2", text);
     };
@@ -1216,7 +1350,7 @@ void TestCoreFlow::writeNtagFails()
     QFETCH(int, protection);
     QFETCH(QString, code);
     QFETCH(QString, text);
-    QFETCH(bool, resetHint);
+    QFETCH(bool, hint);
     FakeNtag tag(u"NTAG215"_s);
     bool checked = false;
     Device d([&](const QJsonObject &o) {
@@ -1227,7 +1361,7 @@ void TestCoreFlow::writeNtagFails()
     QVERIFY(d.end.kind == Do::Failed);
     QCOMPARE(QString::fromStdString(d.end.code), code);
     QCOMPARE(QString::fromStdString(d.end.message.render()), text);
-    QCOMPARE(d.end.resetHint, resetHint);
+    QCOMPARE(resetHint(d.end), hint);
     QVERIFY(d.names.saved.empty());
 }
 
@@ -1259,7 +1393,7 @@ void TestCoreFlow::removeNtagPassword()
     d.silent = "ntagunprotect";
     QVERIFY(d.write(remove));
     QCOMPARE(d.lines.back(), std::string("failed write_failed: The reader did not answer."));
-    QVERIFY(d.end.resetHint);
+    QVERIFY(resetHint(d.end));
     d.silent = "ntagwrite";
     QVERIFY(d.write({message(), Protection::Keep, {}, false}));
     QCOMPARE(d.lines.back(), std::string("failed write_failed: Writing failed. The tag may be partly written; write it again."));
@@ -1278,7 +1412,7 @@ void TestCoreFlow::removeNtagPassword()
         e.names = d.names;
         QVERIFY(e.write(remove));
         QCOMPARE(e.end.code, std::string(std::get<1>(c)));
-        QCOMPARE(e.end.resetHint, std::get<2>(c));
+        QCOMPARE(resetHint(e.end), std::get<2>(c));
         QCOMPARE(e.end.message.render(), std::string(std::get<2>(c) ? "why" : "The password does not fit this tag; nothing written."));
         QCOMPARE(e.names.saved["04A1B2C3D4E5F6"], std::string("one")); // still protected
     }
@@ -1328,7 +1462,7 @@ void TestCoreFlow::writeClassicPassword()
     d.afterCheck = [&tag] { tag.sectorsLeft = 5; };
     QVERIFY(d.write({message(), Protection::Password, "two", false}));
     QCOMPARE(d.end.code, std::string("write_failed"));
-    QVERIFY(d.end.resetHint);
+    QVERIFY(resetHint(d.end));
     QCOMPARE(d.names.saved["3A1C6DAE"], std::string("one"));
     QCOMPARE(d.names.pending["3A1C6DAE"], std::string("two"));
     tag.sectorsLeft = -1;
@@ -1384,7 +1518,7 @@ void TestCoreFlow::writeClassicLock()
     f.afterCheck = [&third] { third.sectorsLeft = 16 + 3; };
     QVERIFY(f.write({message(), Protection::Lock, {}, false}));
     QCOMPARE(f.end.code, std::string("lock_incomplete"));
-    QVERIFY(!f.end.resetHint);
+    QVERIFY(!resetHint(f.end));
 }
 
 void TestCoreFlow::writeClassicFails()
@@ -1403,7 +1537,7 @@ void TestCoreFlow::writeClassicFails()
     osc::FlowNext n = flow.notStarted(raw("Another %1"));
     QCOMPARE(n.code, std::string("busy"));
     QCOMPARE(n.message.render(), std::string("Another %1"));
-    QVERIFY(!n.resetHint);
+    QVERIFY(!resetHint(n));
     // Silence is no reason for a reset
     for (const bool silent : {true, false}) {
         run();
@@ -1414,7 +1548,7 @@ void TestCoreFlow::writeClassicFails()
         QVERIFY(n.kind == Do::Failed);
         QCOMPARE(n.code, o.code);
         QCOMPARE(n.message.render(), std::string("Why"));
-        QCOMPARE(n.resetHint, !silent);
+        QCOMPARE(resetHint(n), !silent);
     }
 }
 
@@ -1444,7 +1578,7 @@ void TestCoreFlow::writeWrongTag()
                                                                 {u"type"_s, QString::fromUtf8(std::get<1>(c))}}));
         QCOMPARE(n.code, std::string("wrong_tag"));
         QCOMPARE(n.message.render(), std::string(std::get<2>(c)));
-        QVERIFY(n.resetHint);
+        QVERIFY(resetHint(n));
     }
 }
 
@@ -1537,7 +1671,561 @@ void TestCoreFlow::writeOutOfOrder()
     flow.cleared();
     n = flow.noAnswer();
     QCOMPARE(n.code, std::string("no_answer"));
-    QVERIFY(!n.resetHint);
+    QVERIFY(!resetHint(n));
+}
+
+void TestCoreFlow::bambuRead()
+{
+    const osc::bambu::Dump dump = original();
+    FakeClassic tag(64);
+    tag.memory = corebridge::toQByteArray(dump.data);
+    Device d = magicDevice(&tag);
+    osc::bambu::ReadFlow flow(hmac);
+    const osc::FlowNext n = d.read(&flow);
+    QVERIFY(n.kind == Do::Finished && n.code.empty() && n.message.isEmpty());
+    COMPARE_LINES(d.lines, {
+        "> bamburead",
+        "log: Reading original Bambu tag (keys are derived from the UID) ...",
+        "log: Key A derived from the UID for 16 of 16 sectors (not readable from the tag).",
+        "finished: ",
+    });
+    QCOMPARE(flow.identity().uid, std::string("3A1C6DAE"));
+    QCOMPARE(flow.dump().uid, std::string("3A1C6DAE"));
+    QVERIFY(flow.dump().isValid());
+    QCOMPARE(osc::toHex(flow.dump().data.substr(48, 10)), osc::toHex(dump.data.substr(48, 10))); // key A, bits
+    // Only once
+    const osc::Reply good = corebridge::toReply(readBambu(&tag));
+    QVERIFY(flow.notSent().code.empty());
+    QVERIFY(flow.noAnswer().code.empty());
+    QVERIFY(flow.reply(good).kind == Do::Failed);
+    QVERIFY(flow.dump().isValid());
+    // Nothing left of the last tag
+    flow.start();
+    QCOMPARE(flow.reply(reply("error", "no_tag")).code, std::string("no_tag"));
+    QVERIFY(!flow.dump().isValid() && flow.identity().uid.empty());
+    QVERIFY(flow.notSent().code.empty());
+    QVERIFY(flow.reply(good).kind == Do::Failed);
+}
+
+void TestCoreFlow::bambuReadFails_data()
+{
+    QTest::addColumn<QByteArray>("answer");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<bool>("readerError");
+    QTest::addColumn<bool>("analyse");
+    QTest::newRow("no data") << R"({"status":"error","code":"no_data","message":"No %1"})"_ba << u"no_data"_s << u"No %1"_s
+                             << true << true;
+    QTest::newRow("read failed") << R"({"status":"error","code":"read_failed","message":"Bad"})"_ba << u"read_failed"_s
+                                 << u"Bad"_s << true << true;
+    QTest::newRow("no tag") << R"({"status":"error","code":"no_tag","message":"None"})"_ba << u"no_tag"_s << u"None"_s
+                            << true << false;
+    QTest::newRow("no code") << R"({"status":"error"})"_ba << u"failed"_s << QString() << true << false;
+    QTest::newRow("no blocks") << R"({"status":"ok","uid":"3A1C6DAE"})"_ba << u"unexpected_reply"_s
+                               << u"Unexpected Bambu response (block data)."_s << false << false;
+    QTest::newRow("odd block") << R"({"status":"ok","uid":"3A1C6DAE","blocks":["00",5]})"_ba << u"unexpected_reply"_s
+                               << u"Unexpected Bambu response (block data)."_s << false << false;
+}
+
+void TestCoreFlow::bambuReadFails()
+{
+    QFETCH(QByteArray, answer);
+    QFETCH(QString, code);
+    QFETCH(QString, text);
+    QFETCH(bool, readerError);
+    QFETCH(bool, analyse);
+    Device d([&](const QJsonObject &) { return QJsonDocument::fromJson(answer).object(); });
+    osc::bambu::ReadFlow flow(hmac);
+    const osc::FlowNext n = d.read(&flow);
+    QVERIFY(n.kind == Do::Failed);
+    QCOMPARE(QString::fromStdString(n.code), code);
+    QCOMPARE(QString::fromStdString(n.message.render()), text);
+    QCOMPARE(n.readerError, readerError);
+    QCOMPARE(n.hint == osc::FlowNext::Hint::Analyse, analyse);
+    QVERIFY(!flow.dump().isValid());
+    flow.start();
+    QCOMPARE(flow.notSent().code, std::string("busy"));
+    flow.start();
+    QCOMPARE(flow.noAnswer().code, std::string("no_answer"));
+}
+
+void TestCoreFlow::cloneCuid()
+{
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    Device d = magicDevice(&tag);
+    d.yes = false;
+    d.clone(dump);
+    COMPARE_LINES(d.lines, {
+        "> select",
+        "log: Detecting the card type ...",
+        d.lines[2],
+        "ask magic-cuid",
+        "log: Cancelled.",
+        "failed declined: Cancelled.",
+    });
+    QCOMPARE(tag.writes, 0);
+    d.yes = true;
+    d.lines.clear();
+    d.clone(dump);
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    QCOMPARE(d.lines[4], std::string("log: Writing a full clone of UID 11223344 (including the UID) ..."));
+    QCOMPARE(d.lines[5], std::string(KeepTag));
+    QVERIFY(contains(d.lines, "log: Reading the clone back ..."));
+    QVERIFY(contains(d.lines, "log: OK: Bambu clone written and verified (UID 11223344)."));
+    QVERIFY(contains(d.lines, "log: Checking whether the AMS can overwrite block 0 of UID 11223344 ..."));
+    // Block 0 stays writable
+    const std::string warning = "Block 0 accepts writes with key A. The AMS overwrites block 0 of such cards and makes "
+                                "them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card "
+                                "into the AMS.";
+    QCOMPARE(d.lines.back(), "finished: Warning: " + warning);
+    QVERIFY(d.end.kind == Do::Finished && d.end.code.empty());
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Writable);
+    QCOMPARE(d.cloner.result().amsWarning.render(), warning);
+    QVERIFY(d.cloner.result().verified);
+    QCOMPARE(d.cloner.result().card.uid, std::string("3A1C6DAE"));
+    QVERIFY(d.cloner.result().path == osc::tagid::ClonePath::Cuid);
+    // Nothing left of the last clone
+    osc::Text error;
+    QVERIFY(d.cloner.start(dump, &error));
+    QVERIFY(!d.cloner.result().verified);
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::NotChecked);
+}
+
+void TestCoreFlow::cloneFuid()
+{
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    tag.extraMagic = QStringList{u"fuid"_s};
+    // Takes block 0 only once
+    Device d([&tag](const QJsonObject &o) {
+        if (o.value(u"cmd"_s) == u"bamburead"_s)
+            return readBambu(&tag);
+        const QJsonObject r = tag.handle(o);
+        if (tag.uid == u"11223344"_s)
+            tag.block0Writable = false;
+        return r;
+    });
+    d.clone(dump);
+    QVERIFY(contains(d.lines, "ask magic-fuid"));
+    QCOMPARE(d.lines.back(), std::string("finished: OK: block 0 refuses writes with key A and key B. Cards like this "
+                                         "survive the AMS (RFID Tag Guide, issue #41)."));
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
+    QVERIFY(d.cloner.result().amsWarning.isEmpty());
+    // Both keys of sector 0, key B marked
+    const std::string keyA = osc::toHex(dump.data.substr(48, 6));
+    QVERIFY(contains(d.lines, "> mfcwprobe block 0 uid 11223344 key " + keyA));
+    QVERIFY(contains(d.lines, "> mfcwprobe block 0 uid 11223344 key B0B1B2B3B4B5 keyb"));
+    // The question names the UID
+    FakeClassic other(64);
+    other.extraMagic = QStringList{u"fuid"_s};
+    Device e = magicDevice(&other);
+    osc::Text error;
+    QVERIFY(e.cloner.start(dump, &error));
+    QVERIFY(e.cloner.check(e.analyze()).empty());
+    e.cloner.cleared();
+    const osc::FlowNext n = e.cloner.reply(corebridge::toReply(other.handle({{u"cmd"_s, u"select"_s}})));
+    QVERIFY(n.kind == Do::Ask && n.question.kind == osc::Question::Kind::Question);
+    QCOMPARE(n.question.text.render(), std::string("A FUID card takes the UID only once. After this write the card keeps "
+                                                   "UID 11223344 for good.\n\nWrite the clone?"));
+}
+
+void TestCoreFlow::cloneUfuid()
+{
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.gen1a = true;
+    tag.extraMagic = QStringList{u"uscuid"_s};
+    // Without short frames there is no way
+    Device d = magicDevice(&tag);
+    d.reader.readers[0].raw.clear();
+    d.clone(dump);
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot send the short frames a UFUID card needs."));
+    QCOMPARE(tag.writes, 0);
+    d.reader = fullReader();
+    d.lines.clear();
+    d.clone(dump);
+    QVERIFY(contains(d.lines, "ask magic-ufuid"));
+    QVERIFY(contains(d.lines, "log: Writing a full clone of UID 11223344 onto the UFUID card ..."));
+    QVERIFY(contains(d.lines, "log: Clone verified, sealing the UFUID card ..."));
+    QVERIFY(contains(d.lines, "log: OK: Bambu clone written, verified and sealed (UID 11223344)."));
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(d.cloner.result().verified);
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    QVERIFY(!tag.gen1a);
+}
+
+void TestCoreFlow::cloneUfuidSealing_data()
+{
+    QTest::addColumn<int>("how");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<bool>("hint");
+    const QString still = u"The card still answers magic commands: sealing is not confirmed."_s;
+    QTest::newRow("refused") << 0 << u"seal_failed"_s << u"Sealing failed: "_s << true;
+    QTest::newRow("still Gen 1a") << 1 << u"seal_unconfirmed"_s << still << false;
+    QTest::newRow("still Gen 1b") << 2 << u"seal_unconfirmed"_s << still << false;
+    QTest::newRow("still UFUID") << 3 << u"seal_unconfirmed"_s << still << false;
+    QTest::newRow("gone") << 4 << u"seal_unconfirmed"_s << still << false;
+}
+
+void TestCoreFlow::cloneUfuidSealing()
+{
+    QFETCH(int, how);
+    QFETCH(QString, code);
+    QFETCH(QString, text);
+    QFETCH(bool, hint);
+    FakeClassic tag(64);
+    tag.gen1a = true;
+    tag.extraMagic = QStringList{u"uscuid"_s};
+    bool sealed = false;
+    Device d([&](const QJsonObject &o) {
+        const QString cmd = o.value(u"cmd"_s).toString();
+        if (cmd == u"bamburead"_s)
+            return readBambu(&tag);
+        if (o.value(u"data"_s) == u"E100"_s) {
+            sealed = how != 0;
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}};
+        }
+        if (sealed && cmd == u"select"_s && how == 4)
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}};
+        QJsonObject r = tag.handle(o);
+        if (sealed && cmd == u"select"_s)
+            r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
+        return r;
+    });
+    if (how != 0) {
+        // Sealing itself goes through
+        osc::Text error;
+        QVERIFY(d.cloner.start(original("11223344"), &error));
+        QVERIFY(d.cloner.check(d.analyze()).empty());
+        d.cloner.cleared();
+        d.cloner.reply(corebridge::toReply(tag.handle({{u"cmd"_s, u"select"_s}})));
+        QVERIFY(d.cloner.answered(true).kind == Do::Run);
+        QCOMPARE(d.cloner.steps()[0].uids, std::vector<std::string>{"3A1C6DAE"}); // only the checked tag
+        d.cloner.ended(true, {}, {}, -1);
+        tag.memory = corebridge::toQByteArray(original("11223344").data);
+        tag.uid = u"11223344"_s;
+        osc::FlowNext n = d.cloner.reply(corebridge::toReply(readBambu(&tag)));
+        QVERIFY(n.kind == Do::Run);
+        QCOMPARE(n.description.render(), std::string("Seal UFUID card"));
+        QCOMPARE(d.cloner.steps().size(), size_t(8));
+        QCOMPARE(d.cloner.steps()[0].uids, std::vector<std::string>{"11223344"});
+        QVERIFY(!d.cloner.result().verified);
+        n = d.cloner.ended(true, {}, {}, -1);
+        QVERIFY(n.kind == Do::Send);
+        QCOMPARE(n.description.render(), std::string("Check sealing"));
+        QJsonObject r = tag.handle({{u"cmd"_s, u"select"_s}});
+        r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
+        d.end = how == 4 ? d.cloner.noAnswer() : d.cloner.reply(corebridge::toReply(r));
+    } else {
+        d.clone(original("11223344"));
+    }
+    QVERIFY(d.end.kind == Do::Failed);
+    QCOMPARE(QString::fromStdString(d.end.code), code);
+    QVERIFY(QString::fromStdString(d.end.message.render()).startsWith(text));
+    QCOMPARE(resetHint(d.end), hint);
+    QVERIFY(!d.cloner.result().verified);
+}
+
+void TestCoreFlow::cloneGen4()
+{
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.gen4 = true;
+    Device d = magicDevice(&tag);
+    d.clone(dump);
+    QCOMPARE(count(d.lines, "ask"), 0);
+    QCOMPARE(d.lines[3], std::string("log: Writing a full clone of UID 11223344 onto the Gen 4 card ..."));
+    QVERIFY(contains(d.lines, "log: OK: Bambu clone written and verified (UID 11223344)."));
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    QVERIFY(d.cloner.result().path == osc::tagid::ClonePath::Gen4Gtu);
+    // Blocks of an error reply do not count
+    osc::Text error;
+    QVERIFY(d.cloner.start(dump, &error));
+    QVERIFY(d.cloner.check(blankReport("11223344")).empty());
+    d.cloner.cleared();
+    QVERIFY(d.cloner.reply(corebridge::toReply(tag.handle({{u"cmd"_s, u"select"_s}}))).kind == Do::Run);
+    QCOMPARE(d.cloner.steps()[0].uids, std::vector<std::string>{"11223344"}); // only the checked tag
+    d.cloner.ended(true, {}, {}, -1);
+    QJsonObject r = readBambu(&tag);
+    r[u"status"_s] = u"error"_s;
+    QCOMPARE(d.cloner.reply(corebridge::toReply(r)).code, std::string("verify_failed"));
+}
+
+void TestCoreFlow::cloneUnknown()
+{
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.probesMagic = false;
+    tag.block0Writable = true;
+    Device d = magicDevice(&tag);
+    d.reader.readers[0].raw.clear();
+    d.reader.readers[0].chip = "PN532";
+    d.clone(dump);
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: The PN532 cannot check for magic cards yet; no clone is written."));
+    d.reader.readers.clear();
+    d.clone(dump);
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot check for magic cards yet; no clone is written."));
+    QCOMPARE(tag.writes, 0);
+    d.reader = fullReader();
+    d.reader.maxLine = 300; // more, shorter commands
+    d.lines.clear();
+    d.clone(dump);
+    QVERIFY(contains(d.lines, "log: The reader did not check for magic features; writing as on a Magic CUID Gen 2 card."));
+    QCOMPARE(count(d.lines, "ask"), 0);
+    QVERIFY(d.cloner.result().verified);
+    QVERIFY(count(d.lines, "> mfcwrite") > 5);
+}
+
+void TestCoreFlow::cloneRefuses()
+{
+    // No magic tag, by the check
+    FakeClassic plain(64);
+    Device d = magicDevice(&plain);
+    d.clone(original());
+    QCOMPARE(d.end.code, std::string("refused"));
+    QCOMPARE(d.lines.size(), size_t(1));
+    // Another tag after the check
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    Device e = magicDevice(&tag);
+    e.afterCheck = [&tag] { tag.uid = u"55667788"_s; };
+    e.clone(original());
+    QCOMPARE(e.lines.back(), std::string("failed tag_mismatch: The tag changed after the check; nothing written."));
+    // No longer magic
+    tag.uid = u"3A1C6DAE"_s;
+    e.afterCheck = [&tag] { tag.block0Writable = false; };
+    e.clone(original());
+    QCOMPARE(e.end.code, std::string("not_possible"));
+    QVERIFY(resetHint(e.end));
+    QCOMPARE(e.lines.back().rfind("failed not_possible: No Bambu clone possible: No writable magic card found", 0), size_t(0));
+    QCOMPARE(tag.writes, 0);
+}
+
+void TestCoreFlow::cloneFails_data()
+{
+    QTest::addColumn<QString>("cmd");
+    QTest::addColumn<int>("nth");
+    QTest::addColumn<QByteArray>("answer");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<bool>("hint");
+    const auto error = [](const char *code, const char *text = "") {
+        return QByteArray(R"({"status":"error","code":"%1","message":"%2"})").replace("%1", code).replace("%2", text);
+    };
+    const QString verify = u"Verification failed: the card does not read back as the dump."_s;
+    QTest::newRow("select") << u"select"_s << 0 << error("no_tag", "gone") << u"no_tag"_s << u"gone"_s << false;
+    QTest::newRow("select, no code") << u"select"_s << 0 << R"({"status":"error"})"_ba << u"failed"_s << QString() << false;
+    // Bound to the tag: the sequence selects first
+    QTest::newRow("no tag") << u"select"_s << 1 << error("no_tag") << u"no_tag"_s
+                            << u"Writing the clone failed: Step 1 failed: "_s << false;
+    QTest::newRow("other tag") << u"select"_s << 1 << error("tag_mismatch") << u"tag_mismatch"_s
+                               << u"Writing the clone failed: Step 1 failed: "_s << false;
+    QTest::newRow("odd error") << u"select"_s << 1 << error("tag_error", "Odd") << u"write_failed"_s
+                               << u"Writing the clone failed: "_s << true;
+    QTest::newRow("later") << u"raw"_s << 2 << error("no_tag") << u"write_failed"_s << u"Writing the clone failed: "_s << true;
+    QTest::newRow("read back") << u"bamburead"_s << 0 << error("no_data", "None") << u"verify_failed"_s << verify << true;
+    QTest::newRow("read back, no blocks") << u"bamburead"_s << 0 << R"({"status":"ok"})"_ba << u"verify_failed"_s << verify << true;
+}
+
+void TestCoreFlow::cloneFails()
+{
+    QFETCH(QString, cmd);
+    QFETCH(int, nth);
+    QFETCH(QByteArray, answer);
+    QFETCH(QString, code);
+    QFETCH(QString, text);
+    QFETCH(bool, hint);
+    FakeClassic tag(64);
+    tag.gen4 = true;
+    int left = -1;
+    Device d([&](const QJsonObject &o) {
+        if (left >= 0 && o.value(u"cmd"_s) == cmd && left-- == 0)
+            return QJsonDocument::fromJson(answer).object();
+        return o.value(u"cmd"_s) == u"bamburead"_s ? readBambu(&tag) : tag.handle(o);
+    });
+    d.afterCheck = [&left, nth] { left = nth; };
+    d.clone(original("11223344"));
+    QVERIFY(d.end.kind == Do::Failed);
+    QCOMPARE(QString::fromStdString(d.end.code), code);
+    const QString message = QString::fromStdString(d.end.message.render());
+    QVERIFY2(text.endsWith(u' ') ? message.startsWith(text) : message == text, qPrintable(message));
+    QCOMPARE(resetHint(d.end), hint);
+    QVERIFY(!d.cloner.result().verified);
+    // Other content than written
+    if (cmd == u"bamburead"_s) {
+        left = -1;
+        d.afterCheck = nullptr;
+        FakeClassic odd(64);
+        odd.gen4 = true;
+        Device e([&odd](const QJsonObject &o) {
+            if (o.value(u"cmd"_s) == u"bamburead"_s) {
+                odd.memory[20] = char(0x77);
+                return readBambu(&odd);
+            }
+            return odd.handle(o);
+        });
+        e.clone(original("11223344"));
+        QCOMPARE(e.end.code, std::string("verify_failed"));
+    }
+}
+
+void TestCoreFlow::cloneAms_data()
+{
+    QTest::addColumn<int>("how"); // see cloneAms()
+    QTest::addColumn<int>("ams");
+    QTest::addColumn<QString>("text");
+    using osc::bambu::Ams;
+    QTest::newRow("key B writes") << 0 << int(Ams::Writable) << u"Warning: Block 0 accepts writes with key B. The AMS"_s;
+    QTest::newRow("no result, key A") << 1 << int(Ams::NoResult)
+                                      << u"AMS check without result (key A); the card was not changed."_s;
+    QTest::newRow("no result, key B") << 2 << int(Ams::NoResult)
+                                      << u"AMS check without result (key B); the card was not changed."_s;
+    QTest::newRow("no answer") << 3 << int(Ams::NoResult)
+                               << u"AMS check without result (key A); the card was not changed."_s;
+    QTest::newRow("no short frames") << 4 << int(Ams::Skipped)
+                                     << u"AMS check skipped: this reader chip cannot test block 0 yet."_s;
+    QTest::newRow("not now") << 5 << int(Ams::NotChecked) << u"Later %1"_s;
+    QTest::newRow("text, not true") << 6 << int(Ams::Safe) << u"OK: block 0 refuses writes with key A and key B."_s;
+}
+
+// The clone is fine whatever the check says
+void TestCoreFlow::cloneAms()
+{
+    QFETCH(int, how);
+    QFETCH(int, ams);
+    QFETCH(QString, text);
+    FakeClassic tag(64);
+    tag.gen4 = true;
+    Device d([&](const QJsonObject &o) {
+        if (o.value(u"cmd"_s) == u"bamburead"_s)
+            return readBambu(&tag);
+        if (o.value(u"cmd"_s) != u"mfcwprobe"_s)
+            return tag.handle(o);
+        const bool keyB = o.value(u"keyb"_s).toBool();
+        if ((how == 1 && !keyB) || (how == 2 && keyB))
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}};
+        return QJsonObject{{u"status"_s, u"ok"_s}, {u"writable"_s, how == 6 ? QJsonValue(u"true"_s) : QJsonValue(how == 0 && keyB)}};
+    });
+    if (how == 3)
+        d.silent = "mfcwprobe";
+    if (how == 4)
+        d.reader.readers[0].raw.clear();
+    if (how == 5)
+        d.blocked = raw("Later %1");
+    d.clone(original("11223344"));
+    QVERIFY(d.end.kind == Do::Finished && d.end.code.empty());
+    QVERIFY(d.cloner.result().verified);
+    QCOMPARE(int(d.cloner.result().ams), ams);
+    QVERIFY2(QString::fromStdString(d.end.message.render()).startsWith(text), d.end.message.render().c_str());
+    QCOMPARE(d.cloner.result().amsWarning.isEmpty(), how != 0);
+}
+
+void TestCoreFlow::cloneAmsAlone()
+{
+    const osc::bambu::Dump dump = original();
+    FakeClassic tag(64);
+    tag.memory = corebridge::toQByteArray(dump.data);
+    Device d = magicDevice(&tag);
+    d.checkAms(dump);
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
+    QVERIFY(!d.cloner.result().verified);
+    QCOMPARE(d.lines[0], std::string("log: Checking whether the AMS can overwrite block 0 of UID 3A1C6DAE ..."));
+    // Not possible now: no code
+    d.checkAms({});
+    QVERIFY(d.end.kind == Do::Failed && d.end.code.empty());
+    QCOMPARE(d.end.message.render(), std::string("No dump loaded: the AMS check uses the keys of the cloned dump."));
+    d.reader.readers[0].raw.clear();
+    d.checkAms(dump);
+    QVERIFY(d.end.kind == Do::Failed && d.end.code.empty());
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Skipped);
+    d.blocked = raw("Busy");
+    d.checkAms(dump);
+    QCOMPARE(d.lines.back(), std::string("failed : Busy"));
+    QVERIFY(d.cloner.result().ams == osc::bambu::Ams::NotChecked); // nothing left of the last one
+    // Not sent
+    osc::bambu::CloneFlow flow({[] { return fullReader(); }, nullptr});
+    QVERIFY(flow.checkAms(dump).kind == Do::Send);
+    QCOMPARE(flow.notSent().code, std::string("busy"));
+    QVERIFY(flow.notSent().code.empty());
+}
+
+void TestCoreFlow::cloneInvalid()
+{
+    Device d([](const QJsonObject &) { return QJsonObject(); });
+    osc::bambu::Dump dump = original();
+    const auto error = [&](const char *sak, const char *atqa) {
+        return "invalid: Block 0 of dump 3A1C6DAE does not describe a MIFARE Classic tag with a 4-byte UID (SAK "
+               + std::string(sak) + ", ATQA " + atqa + "); writing it would make the card unusable.";
+    };
+    dump.data[5] = 0x20;
+    d.clone(dump);
+    dump.data[5] = 0x08;
+    dump.data[6] = 0x44;
+    d.clone(dump);
+    dump.data[6] = 0x04;
+    dump.data.resize(7);
+    d.clone(dump);
+    dump.data.clear();
+    d.clone(dump);
+    COMPARE_LINES(d.lines, {error("20", "0004"), error("08", "0044"), error("08", ""), error("", "")});
+}
+
+void TestCoreFlow::cloneOutOfOrder()
+{
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    Device d = magicDevice(&tag);
+    osc::bambu::CloneFlow &flow = d.cloner;
+    const osc::taganalysis::Report report = d.analyze();
+    const osc::Reply select = corebridge::toReply(tag.handle({{u"cmd"_s, u"select"_s}}));
+    // Nothing may write or look like success
+    const auto idle = [&](bool withCleared) {
+        std::vector<osc::FlowNext> all{flow.answered(true), flow.reply(reply("ok")), flow.noAnswer(), flow.notStarted(),
+                                       flow.ended(true, {}, {}, -1)};
+        if (withCleared)
+            all.push_back(flow.cleared());
+        return std::all_of(all.begin(), all.end(), [](const osc::FlowNext &n) { return n.kind == Do::Failed && n.code.empty(); });
+    };
+    osc::Text error;
+    QVERIFY(idle(true));
+    QVERIFY(flow.notSent().code.empty());
+    QVERIFY(flow.check(report).empty()); // not started
+    QVERIFY(idle(true));
+    QVERIFY(flow.start(original(), &error));
+    QVERIFY(idle(true));
+    QVERIFY(!flow.check({}).empty());
+    QVERIFY(idle(true));
+    QCOMPARE(flow.refused("no_tag", raw("None")).code, std::string("no_tag"));
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(idle(true));
+    QVERIFY(flow.start(original(), &error));
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(idle(false));
+    QVERIFY(flow.cleared().kind == Do::Send);
+    QVERIFY(flow.answered(true).kind == Do::Failed); // before the question
+    QVERIFY(flow.reply(select).kind == Do::Ask);
+    QVERIFY(flow.reply(select).kind == Do::Failed);
+    osc::FlowNext n = flow.answered(true);
+    QVERIFY(n.kind == Do::Run);
+    QCOMPARE(n.description.render(), std::string("Write Bambu clone"));
+    QCOMPARE(osc::stringAt(flow.steps()[0].command, "uid"), std::string("3A1C6DAE")); // only the checked tag
+    n = flow.notStarted();
+    QCOMPARE(n.code, std::string("busy"));
+    QVERIFY(idle(true));
+    // Silence while selecting
+    QVERIFY(flow.start(original(), &error));
+    flow.check(report);
+    flow.cleared();
+    n = flow.noAnswer();
+    QCOMPARE(n.code, std::string("no_answer"));
+    QVERIFY(n.message.isEmpty() && !n.readerError);
+    QVERIFY(idle(true));
 }
 
 QTEST_GUILESS_MAIN(TestCoreFlow)

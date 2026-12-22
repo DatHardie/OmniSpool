@@ -613,7 +613,7 @@ FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool resetHi
         log(text);
     m_state = State::Idle;
     FlowNext end = next(Kind::Failed);
-    end.resetHint = resetHint;
+    end.hint = resetHint ? FlowNext::Hint::Reset : FlowNext::Hint::None;
     end.code = code.empty() ? "failed" : code;
     end.readerError = text.isEmpty() && !m_readerError.empty();
     end.message = end.readerError ? Text("", "%1").arg(m_readerError) : text;

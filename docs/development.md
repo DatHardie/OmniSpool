@@ -33,11 +33,12 @@ mode may write, for `WriteGate`. `osc::Sequence` and `osc::mfcreset::Job` run co
 `CommandSequence` and `MfcResetJob`; `osc::tagreset::Flow` holds the order check, question,
 reset and its texts for `TagResetFlow`. `osc::mfcndef::Job` reads and writes NDEF on MIFARE
 Classic for `MfcNdefJob`; `osc::openspool::ReadFlow` and `WriteFlow` are the OpenSpool modes
-behind `OpenSpoolRead` and `OpenSpoolWrite`. A flow asks its host for the next step
-(`OscFlow.h`): send a command, ask a question, fetch a saved password, run a job. Reader
-commands in the library are flat `osc::JsonObject`s. JSON is parsed outside the library, which
-takes flat fields (`OscJson.h`). The app converts its Qt types with `src/core/corebridge.h`;
-`tst_corelib` and `tst_coreflow` test the library.
+behind `OpenSpoolRead` and `OpenSpoolWrite`. `osc::bambu::ReadFlow` and `CloneFlow` are the
+Bambu Lab modes behind `BambuRead`, which also keeps the dump, and `BambuClone`. A flow asks its
+host for the next step (`OscFlow.h`): send a command, ask a question, fetch a saved password,
+run a job. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed outside
+the library, which takes flat fields (`OscJson.h`). The app converts its Qt types with
+`src/core/corebridge.h`; `tst_corelib` and `tst_coreflow` test the library.
 
 Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,

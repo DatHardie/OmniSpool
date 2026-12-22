@@ -118,7 +118,7 @@ void OpenSpoolWrite::proceed(const osc::FlowNext &next)
     m_result.code = corebridge::orNull(next.code);
     if (!next.message.isEmpty())
         m_result.message = corebridge::toQString(next.message);
-    if (next.resetHint)
+    if (next.hint == osc::FlowNext::Hint::Reset)
         emit hint({Hint::Kind::Reset, m_result.identity.uid});
     end(next.kind == Kind::Finished);
 }

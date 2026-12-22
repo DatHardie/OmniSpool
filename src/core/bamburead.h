@@ -5,12 +5,15 @@
 #include "frontend.h"
 #include "tagidentity.h"
 
+#include <OscBambuFlow.h>
+
 #include <QObject>
 
 class ReaderAction;
 class ReaderConnection;
 
 // Reads an original Bambu tag, keeps its dump
+// The steps come from osc::bambu::ReadFlow
 class BambuRead : public QObject
 {
     Q_OBJECT
@@ -41,14 +44,12 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    void onRead(const QJsonObject &response);
-    void fail(const QString &code, const QString &error);
-    // Error reply, already logged by the connection
-    void failReader(const QJsonObject &response);
+    void proceed(const osc::FlowNext &next);
+    void keepDump();
 
-    ReaderConnection *m_connection;
     BambuDumpStore *m_store;
     ReaderAction *m_read;
+    osc::bambu::ReadFlow m_flow;
     Result m_result;
     bool m_save = true;
     bool m_running = false;

@@ -21,14 +21,16 @@ struct FlowNext
         Finished, // done
         Failed,   // code and message; also if nothing was due
     };
+    // What helps after a failure
+    enum class Hint { None, Analyse, Reset };
     Kind kind = Kind::Failed;
     std::vector<Text> log;        // shown first
     std::vector<Text> logStarted; // shown once command or job runs
     Text description;             // name of the command
     JsonObject command;
     Question question;
-    std::string password;   // name to fetch
-    bool resetHint = false; // a reset may help
+    std::string password; // name to fetch
+    Hint hint = Hint::None;
     std::string code;
     Text message;             // empty: unknown error
     bool readerError = false; // message is the reader's text

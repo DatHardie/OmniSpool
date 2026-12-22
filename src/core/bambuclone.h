@@ -5,9 +5,9 @@
 #include "frontend.h"
 #include "tagidentity.h"
 
-#include <QObject>
+#include <OscBambuFlow.h>
 
-#include <functional>
+#include <QObject>
 
 class CommandSequence;
 class ReaderAction;
@@ -15,12 +15,13 @@ class ReaderConnection;
 class WriteGate;
 
 // Writes a Bambu dump onto a magic card
+// The steps come from osc::bambu::CloneFlow
 class BambuClone : public QObject
 {
     Q_OBJECT
 
 public:
-    enum class Ams { NotChecked, Safe, Writable, NoResult, Skipped };
+    using Ams = osc::bambu::Ams;
     struct Result
     {
         BambuDump dump;
@@ -49,30 +50,17 @@ signals:
     void finished(bool ok);
 
 private:
-    enum class Step { Select, Verify, SealCheck, AmsA, AmsB };
-    void onSelected(const QJsonObject &response);
-    void confirm(const Question &question, std::function<void()> next);
-    void writeCuid(const QString &targetUid);
-    void onSequenceFinished(bool ok, const QString &error);
-    void onReply(const QJsonObject &response);
-    void onVerified(const QJsonObject &response);
-    bool startAms();
-    void probeBlock0(bool keyB);
-    void onAmsProbe(bool keyB, const QJsonObject &response);
-    bool send(Step step, const QString &description, const QJsonObject &command);
-    void succeed();
-    void fail(const QString &code, const QString &text, bool resetHint = false);
+    void proceed(const osc::FlowNext &next);
+    osc::Text blocked() const;
 
     ReaderConnection *m_connection;
     Asker *m_asker;
     WriteGate *m_gate;
     CommandSequence *m_sequence;
     ReaderAction *m_action;
+    osc::bambu::CloneFlow m_flow;
     Result m_result;
-    Step m_step = Step::Select;
-    bool m_sealing = false;
     bool m_running = false;
-    QString m_readerError; // text of the last error reply
 };
 
 #endif // BAMBUCLONE_H
