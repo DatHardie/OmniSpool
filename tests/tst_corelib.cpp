@@ -12,6 +12,8 @@
 #include <QTranslator>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <tuple>
 #include <type_traits>
 
@@ -126,6 +128,53 @@ osc::Reply error(const char *code)
     return r;
 }
 
+// A few fields of each type
+osc::opt::Spec openPrintTagSpec()
+{
+    using osc::opt::Type;
+    osc::opt::Spec s;
+    s.fields[int(osc::opt::Region::Main)] = {
+        {0, "material_type", Type::Enum, true, 0, {}, {}, "types"},
+        {1, "brand_name", Type::String, true, 8, {}, {}, {}},
+        {2, "density", Type::Number, false, 0, 0.0, 10.0, {}},
+        {3, "tags", Type::EnumArray, false, 2, {}, {}, "tags"},
+        {4, "temperature", Type::Int, false, 0, -5.0, 300.0, {}},
+        {5, "primary_color", Type::ColorRgba, false, 0, {}, {}, {}},
+        {6, "color_lab", Type::ColorLab, false, 0, {}, {}, {}},
+        {7, "instance_uuid", Type::Uuid, false, 0, {}, {}, {}},
+        {200, "opened", Type::Bool, false, 0, {}, {}, {}},
+        {201, "made", Type::Timestamp, false, 0, {}, {}, {}},
+    };
+    s.enums["types"] = {{0, "PLA", {}}, {30, "PETG", {}}};
+    s.enums["tags"] = {{0, "glitter", {"filled"}}, {1, "filled", {}}, {2, "matte", {}}};
+    return s;
+}
+
+osc::opt::Value doubleValue(double number)
+{
+    osc::opt::Value v;
+    v.kind = osc::opt::Value::Kind::Double;
+    v.number = number;
+    return v;
+}
+
+osc::opt::Value listValue(std::vector<osc::opt::Value> items)
+{
+    osc::opt::Value v;
+    v.kind = osc::opt::Value::Kind::List;
+    v.list = std::move(items);
+    v.text = "[…]";
+    return v;
+}
+
+osc::opt::Value kindValue(osc::opt::Value::Kind kind, bool flag = false)
+{
+    osc::opt::Value v;
+    v.kind = kind;
+    v.flag = flag;
+    return v;
+}
+
 const char KeyF[] = "FFFFFFFFFFFF";
 const char TransportTrailer[] = "FFFFFFFFFFFFFF078069FFFFFFFFFFFF";
 
@@ -174,6 +223,23 @@ private slots:
     void hkdfRfc5869();
     void hkdfLimits();
     void bambuDump();
+    void cborDecode_data();
+    void cborDecode();
+    void cborDamaged_data();
+    void cborDamaged();
+    void cborEncode();
+    void cborHalf();
+    void stringsToDouble_data();
+    void stringsToDouble();
+    void stringsNumberText();
+    void stringsUtf8();
+    void openPrintTagFields();
+    void openPrintTagApplies_data();
+    void openPrintTagApplies();
+    void openPrintTagRefuses_data();
+    void openPrintTagRefuses();
+    void openPrintTagKeeps();
+    void openPrintTagLayout();
     void stringsTrimmed();
     void stringsToInt_data();
     void stringsToInt();
@@ -767,6 +833,409 @@ void TestCoreLib::bambuDump()
     QCOMPARE(badUid.addDerivedKeys(hmac), 0);
 }
 
+void TestCoreLib::cborDecode_data()
+{
+    using K = osc::cbor::Value::Kind;
+    QTest::addColumn<QByteArray>("raw");
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<QString>("value");
+    // RFC 8949 Appendix A
+    QTest::newRow("0") << "00"_ba << int(K::Integer) << u"0"_s;
+    QTest::newRow("23") << "17"_ba << int(K::Integer) << u"23"_s;
+    QTest::newRow("24") << "1818"_ba << int(K::Integer) << u"24"_s;
+    QTest::newRow("1000") << "1903E8"_ba << int(K::Integer) << u"1000"_s;
+    QTest::newRow("1000000") << "1A000F4240"_ba << int(K::Integer) << u"1000000"_s;
+    QTest::newRow("largest") << "1B7FFFFFFFFFFFFFFF"_ba << int(K::Integer) << u"9223372036854775807"_s;
+    QTest::newRow("beyond 63 bits") << "1BFFFFFFFFFFFFFFFF"_ba << int(K::Double) << u"18446744073709552000"_s;
+    QTest::newRow("-1") << "20"_ba << int(K::Integer) << u"-1"_s;
+    QTest::newRow("-1000") << "3903E7"_ba << int(K::Integer) << u"-1000"_s;
+    QTest::newRow("half 1.5") << "F93E00"_ba << int(K::Double) << u"1.5"_s;
+    QTest::newRow("half -4") << "F9C400"_ba << int(K::Double) << u"-4"_s;
+    QTest::newRow("half subnormal") << "F90400"_ba << int(K::Double) << u"6.103515625e-05"_s;
+    QTest::newRow("single 100000") << "FA47C35000"_ba << int(K::Double) << u"100000"_s;
+    QTest::newRow("double 1.1") << "FB3FF199999999999A"_ba << int(K::Double) << u"1.1"_s;
+    QTest::newRow("bytes") << "4401020304"_ba << int(K::Bytes) << u"01020304"_s;
+    QTest::newRow("bytes in chunks") << "5F42010243030405FF"_ba << int(K::Bytes) << u"0102030405"_s;
+    QTest::newRow("text") << "6449455446"_ba << int(K::Text) << u"49455446"_s;
+    QTest::newRow("text in chunks") << "7F657374726561646D696E67FF"_ba << int(K::Text) << u"73747265616D696E67"_s;
+    QTest::newRow("no text") << "60"_ba << int(K::Text) << QString();
+    QTest::newRow("array") << "83010203"_ba << int(K::Array) << u"01 02 03 "_s;
+    QTest::newRow("open array") << "9F018202039F0405FFFF"_ba << int(K::Array) << u"01 820203 9F0405FF "_s;
+    QTest::newRow("false") << "F4"_ba << int(K::Bool) << u"0"_s;
+    QTest::newRow("true") << "F5"_ba << int(K::Bool) << u"1"_s;
+    QTest::newRow("null") << "F6"_ba << int(K::Other) << QString();
+    QTest::newRow("map") << "A10102"_ba << int(K::Other) << QString();
+    QTest::newRow("tagged") << "C11A514B67B0"_ba << int(K::Other) << QString();
+}
+
+void TestCoreLib::cborDecode()
+{
+    QFETCH(QByteArray, raw);
+    QFETCH(int, kind);
+    QFETCH(QString, value);
+    using K = osc::cbor::Value::Kind;
+    const osc::Bytes bytes = hex(raw);
+    QCOMPARE(osc::cbor::itemLength(bytes, 0), bytes.size());
+    QCOMPARE(osc::cbor::itemLength("\x01" + bytes + "\x02", 1), bytes.size());
+    const osc::cbor::Value v = osc::cbor::decode(bytes);
+    QCOMPARE(int(v.kind), kind);
+    std::string text;
+    if (v.kind == K::Integer)
+        text = std::to_string(v.integer);
+    else if (v.kind == K::Double)
+        text = osc::exactNumberText(v.number);
+    else if (v.kind == K::Bytes || v.kind == K::Text)
+        text = osc::toHex(v.data);
+    else if (v.kind == K::Bool)
+        text = v.flag ? "1" : "0";
+    for (const osc::Bytes &item : v.items)
+        text += osc::toHex(item) + ' ';
+    QCOMPARE(QString::fromStdString(text), value);
+    // Every shorter piece is damaged
+    for (size_t n = 0; n < bytes.size(); ++n)
+        QCOMPARE(osc::cbor::itemLength(bytes.substr(0, n), 0), size_t(0));
+}
+
+void TestCoreLib::cborDamaged_data()
+{
+    QTest::addColumn<QByteArray>("raw");
+    QTest::newRow("reserved length") << "1C"_ba;
+    QTest::newRow("open integer") << "1F"_ba;
+    QTest::newRow("open tag") << "DF01"_ba;
+    QTest::newRow("lone break") << "FF"_ba;
+    QTest::newRow("break after a tag") << "C1FF"_ba;
+    QTest::newRow("other chunk type") << "5F6161FF"_ba;
+    QTest::newRow("chunk in a chunk") << "5F5F4101FFFF"_ba;
+    QTest::newRow("no UTF-8") << "61C3"_ba;
+    QTest::newRow("surrogate") << "63EDA080"_ba;
+    QTest::newRow("key without value") << "BF01FF"_ba;
+    QTest::newRow("break in a fixed array") << "8201FF"_ba;
+    QTest::newRow("huge array") << "9BFFFFFFFFFFFFFFFF"_ba;
+    QTest::newRow("huge map") << "BB8000000000000000"_ba;
+    QTest::newRow("huge text") << "7BFFFFFFFFFFFFFFFF61"_ba;
+    QTest::newRow("short simple value") << "F810"_ba;
+}
+
+void TestCoreLib::cborDamaged()
+{
+    QFETCH(QByteArray, raw);
+    const osc::Bytes bytes = hex(raw);
+    QCOMPARE(osc::cbor::itemLength(bytes, 0), size_t(0));
+    QVERIFY(osc::cbor::decode(bytes).kind == osc::cbor::Value::Kind::Invalid);
+    QCOMPARE(osc::cbor::itemLength(bytes, bytes.size()), size_t(0));
+    QCOMPARE(osc::cbor::itemLength(bytes, 1000), size_t(0));
+}
+
+void TestCoreLib::cborEncode()
+{
+    namespace c = osc::cbor;
+    QCOMPARE(osc::toHex(c::integer(0)), std::string("00"));
+    QCOMPARE(osc::toHex(c::integer(23)), std::string("17"));
+    QCOMPARE(osc::toHex(c::integer(24)), std::string("1818"));
+    QCOMPARE(osc::toHex(c::integer(255)), std::string("18FF"));
+    QCOMPARE(osc::toHex(c::integer(256)), std::string("190100"));
+    QCOMPARE(osc::toHex(c::integer(65535)), std::string("19FFFF"));
+    QCOMPARE(osc::toHex(c::integer(65536)), std::string("1A00010000"));
+    QCOMPARE(osc::toHex(c::integer(4294967296)), std::string("1B0000000100000000"));
+    QCOMPARE(osc::toHex(c::integer(-1)), std::string("20"));
+    QCOMPARE(osc::toHex(c::integer(-25)), std::string("3818"));
+    QCOMPARE(osc::toHex(c::integer(std::numeric_limits<long long>::min())), std::string("3B7FFFFFFFFFFFFFFF"));
+    QCOMPARE(osc::toHex(c::head(3, 5)), std::string("65"));
+    QCOMPARE(osc::toHex(c::half(1.5f)), std::string("F93E00"));
+    QCOMPARE(osc::toHex(c::half(-4.0f)), std::string("F9C400"));
+    QCOMPARE(osc::toHex(c::single(100000.0f)), std::string("FA47C35000"));
+    QCOMPARE(osc::toHex(c::real(1.1)), std::string("FB3FF199999999999A"));
+    // Maps: tags belong to them
+    const c::MapHead closed = c::mapHead(hex("D9D9F7A201020304"), 0);
+    QCOMPARE(closed.size, size_t(4));
+    QVERIFY(!closed.indefinite);
+    QCOMPARE(closed.pairs, 2ull);
+    const c::MapHead open = c::mapHead(hex("00BFFF"), 1);
+    QCOMPARE(open.size, size_t(1));
+    QVERIFY(open.indefinite);
+    QCOMPARE(c::mapHead(hex("8101"), 0).size, size_t(0));
+    QCOMPARE(c::mapHead(hex("B8"), 0).size, size_t(0));
+    QCOMPARE(c::mapHead({}, 0).size, size_t(0));
+}
+
+void TestCoreLib::cborHalf()
+{
+    // IEEE 754 binary16: ties to even
+    QCOMPARE(osc::cbor::nearestHalf(1.0f), 1.0);
+    QCOMPARE(osc::cbor::nearestHalf(65504.0f), 65504.0);
+    QVERIFY(std::isinf(osc::cbor::nearestHalf(65520.0f)));
+    QCOMPARE(osc::cbor::nearestHalf(2049.0f), 2048.0);
+    QCOMPARE(osc::cbor::nearestHalf(2051.0f), 2052.0);
+    QCOMPARE(osc::cbor::nearestHalf(-2051.0f), -2052.0);
+    QCOMPARE(osc::cbor::nearestHalf(std::ldexp(1.0f, -24)), std::ldexp(1.0, -24)); // smallest
+    QCOMPARE(osc::cbor::nearestHalf(std::ldexp(1.0f, -26)), 0.0);
+    QCOMPARE(osc::cbor::nearestHalf(1.24f), 1.240234375);
+}
+
+void TestCoreLib::stringsToDouble_data()
+{
+    QTest::addColumn<QByteArray>("text");
+    QTest::addColumn<bool>("ok");
+    QTest::addColumn<double>("value");
+    QTest::newRow("whole") << "5"_ba << true << 5.0;
+    QTest::newRow("spaces") << " 1.5\t"_ba << true << 1.5;
+    QTest::newRow("sign") << "-.5"_ba << true << -0.5;
+    QTest::newRow("exponent") << "1e3"_ba << true << 1000.0;
+    QTest::newRow("empty") << ""_ba << false << 0.0;
+    QTest::newRow("comma") << "1,5"_ba << false << 0.0;
+    QTest::newRow("rest") << "1.5g"_ba << false << 0.0;
+    QTest::newRow("hex") << "0x10"_ba << false << 0.0;
+    QTest::newRow("infinite") << "inf"_ba << false << 0.0;
+    QTest::newRow("nan") << "nan"_ba << false << 0.0;
+    QTest::newRow("too large") << "1e999"_ba << false << 0.0;
+    QTest::newRow("two numbers") << "1 2"_ba << false << 0.0;
+}
+
+void TestCoreLib::stringsToDouble()
+{
+    QFETCH(QByteArray, text);
+    QFETCH(bool, ok);
+    QFETCH(double, value);
+    double out = 0;
+    QCOMPARE(osc::toDouble(text.toStdString(), &out), ok);
+    if (ok)
+        QCOMPARE(out, value);
+}
+
+void TestCoreLib::stringsNumberText()
+{
+    QCOMPARE(osc::numberText(1.25), std::string("1.25"));
+    QCOMPARE(osc::numberText(1234567), std::string("1.23457e+06"));
+    QCOMPARE(osc::numberText(-0.0), std::string("0"));
+    // The texts of QJsonDocument
+    for (const double v : {0.0, 1.0, -3.0, 0.1, 1.24, 1e15, 9007199254740992.0, 1e17, 1e20, 0.001, 0.0001, 1.5e-7, -1e300, 5e-324}) {
+        const QByteArray json = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
+        QCOMPARE(QByteArray::fromStdString(osc::exactNumberText(v)), json.mid(1, json.size() - 2));
+    }
+    long long whole = 0;
+    QVERIFY(osc::toLongLong("-9223372036854775808", &whole));
+    QCOMPARE(whole, std::numeric_limits<long long>::min());
+    QVERIFY(!osc::toLongLong("9223372036854775808", &whole));
+    QVERIFY(!osc::toLongLong("1.0", &whole));
+}
+
+void TestCoreLib::stringsUtf8()
+{
+    QVERIFY(osc::isUtf8(""));
+    QVERIFY(osc::isUtf8("a\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80"));
+    for (const char *bad : {"\x80", "\xC3", "\xC0\x80", "\xE2\x82", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xFF", "a\xC3(", "\xE0\x80\x80"})
+        QVERIFY2(!osc::isUtf8(bad), qPrintable(QString::fromLatin1(QByteArray(bad).toHex())));
+}
+
+void TestCoreLib::openPrintTagFields()
+{
+    using K = osc::opt::Value::Kind;
+    const osc::opt::Spec spec = openPrintTagSpec();
+    const auto section = osc::opt::decodeSection(
+        hex("BF00181E" "016341C3A4" "02F93E00" "03820001" "0424" "05441122334A" "0783010203" "18C8F5" "18C91A00000005" "19012C01FF"));
+    QVERIFY(!section.corrupt);
+    osc::opt::Fields unknown;
+    const osc::opt::Fields f = osc::opt::toFields(spec, osc::opt::Region::Main, section, &unknown);
+    QCOMPARE(f.at("material_type").text, std::string("PETG"));
+    QCOMPARE(f.at("brand_name").text, std::string("A\xC3\xA4"));
+    QCOMPARE(f.at("density").number, 1.5);
+    QCOMPARE(f.at("tags").list.size(), size_t(2));
+    QCOMPARE(f.at("tags").list[1].text, std::string("filled"));
+    QCOMPARE(f.at("temperature").integer, -5ll);
+    QCOMPARE(f.at("primary_color").text, std::string("#1122334a"));
+    QVERIFY(f.at("opened").kind == K::Bool && f.at("opened").flag);
+    QCOMPARE(f.at("made").integer, 5ll);
+    // Wrong type and unknown key: raw
+    QCOMPARE(f.count("instance_uuid"), size_t(0));
+    QCOMPARE(unknown.size(), size_t(2));
+    QCOMPARE(unknown.at("07").text, std::string("83010203"));
+    QCOMPARE(unknown.at("19012c").text, std::string("01"));
+    // Outside the limits: raw as well
+    unknown.clear();
+    QVERIFY(osc::opt::toFields(spec, osc::opt::Region::Main, osc::opt::decodeSection(hex("A10425")), &unknown).empty());
+    QCOMPARE(unknown.at("04").text, std::string("25"));
+    // Damaged map
+    QVERIFY(osc::opt::decodeSection(hex("A20001")).corrupt);
+    QVERIFY(osc::opt::decodeSection({}).corrupt);
+    osc::opt::Value yes;
+    yes.kind = osc::opt::Value::Kind::Bool;
+    QCOMPARE(osc::opt::valueText(yes), std::string("false"));
+    yes.flag = true;
+    QCOMPARE(osc::opt::valueText(yes), std::string("true"));
+    // Whole float: integer; wrong kinds stay raw
+    const auto one = [&](const char *map) {
+        unknown.clear();
+        return osc::opt::toFields(spec, osc::opt::Region::Main, osc::opt::decodeSection(hex(map)), &unknown);
+    };
+    QCOMPARE(osc::opt::valueText(one("A104F94900").at("temperature")), std::string("10"));
+    for (const char *bad : {"A104F93E00", "A1046135", "A1006150", "A10020", "A1001A00010000", "A107703031323334353637383941424344454647",
+                            "A10743010203", "A10750000000000000000000000000000000" "00", "A118C801", "A1054101", "A106820102"}) {
+        QVERIFY2(one(bad).empty(), bad);
+        QCOMPARE(unknown.size(), size_t(1));
+    }
+}
+
+void TestCoreLib::openPrintTagApplies_data()
+{
+    using osc::opt::integerValue;
+    using osc::opt::textValue;
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<osc::opt::Value>("value");
+    QTest::addColumn<QString>("bytes"); // of the value
+    QTest::newRow("enum") << u"material_type"_s << textValue("PETG") << u"181E"_s;
+    QTest::newRow("enum by number") << u"material_type"_s << integerValue(99) << u"1863"_s;
+    QTest::newRow("text at the limit") << u"brand_name"_s << textValue("12345678") << u"683132333435363738"_s;
+    QTest::newRow("whole number") << u"density"_s << integerValue(1) << u"01"_s;
+    QTest::newRow("half") << u"density"_s << doubleValue(1.5) << u"F93E00"_s;
+    QTest::newRow("number as text") << u"density"_s << textValue("1.5") << u"F93E00"_s;
+    QTest::newRow("largest number") << u"density"_s << integerValue(10) << u"0A"_s;
+    QTest::newRow("list") << u"tags"_s << listValue({textValue("glitter"), textValue("matte")}) << u"9F0002FF"_s;
+    QTest::newRow("empty list") << u"tags"_s << listValue({}) << u"9FFF"_s;
+    QTest::newRow("smallest integer") << u"temperature"_s << integerValue(-5) << u"24"_s;
+    QTest::newRow("integer as text") << u"temperature"_s << textValue("300") << u"19012C"_s;
+    QTest::newRow("RGB") << u"primary_color"_s << textValue("#ff8000") << u"43FF8000"_s;
+    QTest::newRow("RGBA") << u"primary_color"_s << textValue("#FF800080") << u"44FF800080"_s;
+    QTest::newRow("Lab at its limits") << u"color_lab"_s << listValue({integerValue(100), integerValue(150), integerValue(-150)})
+                                       << u"83186418963895"_s;
+    QTest::newRow("uuid") << u"instance_uuid"_s << textValue("00112233-4455-6677-8899-aabbccddeeff")
+                          << u"5000112233445566778899AABBCCDDEEFF"_s;
+    QTest::newRow("bool") << u"opened"_s << kindValue(osc::opt::Value::Kind::Bool, true) << u"F5"_s;
+}
+
+void TestCoreLib::openPrintTagApplies()
+{
+    QFETCH(QString, name);
+    QFETCH(osc::opt::Value, value);
+    QFETCH(QString, bytes);
+    const osc::opt::Spec spec = openPrintTagSpec();
+    std::vector<osc::opt::Entry> entries;
+    std::vector<osc::Text> errors;
+    QVERIFY(osc::opt::apply(spec, osc::opt::Region::Main, {{name.toStdString(), value}}, {}, &entries, &errors));
+    QVERIFY(errors.empty());
+    QCOMPARE(entries.size(), size_t(1));
+    QCOMPARE(QString::fromStdString(osc::toHex(entries[0].value)), bytes);
+    // Null takes it out again
+    QVERIFY(osc::opt::apply(spec, osc::opt::Region::Main, {{name.toStdString(), kindValue(osc::opt::Value::Kind::Null)}}, {},
+                            &entries, &errors));
+    QVERIFY(entries.empty());
+}
+
+void TestCoreLib::openPrintTagRefuses_data()
+{
+    using osc::opt::integerValue;
+    using osc::opt::textValue;
+    QTest::addColumn<QString>("name");
+    QTest::addColumn<osc::opt::Value>("value");
+    QTest::newRow("unknown field") << u"nope"_s << integerValue(1);
+    QTest::newRow("unknown enum value") << u"material_type"_s << textValue("Wood");
+    QTest::newRow("unknown enum number") << u"material_type"_s << integerValue(-1);
+    QTest::newRow("text too long") << u"brand_name"_s << textValue("1234567\xC3\xA4");
+    QTest::newRow("text from a number") << u"brand_name"_s << integerValue(5);
+    QTest::newRow("below the minimum") << u"temperature"_s << integerValue(-6);
+    QTest::newRow("above the maximum") << u"temperature"_s << integerValue(301);
+    QTest::newRow("no whole number") << u"temperature"_s << doubleValue(1.5);
+    QTest::newRow("number too large") << u"density"_s << doubleValue(10.5);
+    QTest::newRow("no number") << u"density"_s << textValue("1,5");
+    QTest::newRow("list too long") << u"tags"_s << listValue({textValue("glitter"), textValue("matte"), textValue("filled")});
+    QTest::newRow("unknown list item") << u"tags"_s << listValue({textValue("gold")});
+    QTest::newRow("no list") << u"tags"_s << textValue("matte");
+    QTest::newRow("short color") << u"primary_color"_s << textValue("#FF80");
+    QTest::newRow("no color") << u"primary_color"_s << textValue("#GG8000");
+    QTest::newRow("two Lab values") << u"color_lab"_s << listValue({integerValue(1), integerValue(2)});
+    QTest::newRow("Lab too light") << u"color_lab"_s << listValue({doubleValue(100.5), integerValue(0), integerValue(0)});
+    QTest::newRow("Lab too red") << u"color_lab"_s << listValue({integerValue(50), integerValue(151), integerValue(0)});
+    QTest::newRow("null uuid") << u"instance_uuid"_s << textValue("00000000-0000-0000-0000-000000000000");
+    QTest::newRow("short uuid") << u"instance_uuid"_s << textValue("00112233-4455-6677-8899-aabbccddee");
+    QTest::newRow("no bool") << u"opened"_s << textValue("yes");
+}
+
+void TestCoreLib::openPrintTagRefuses()
+{
+    QFETCH(QString, name);
+    QFETCH(osc::opt::Value, value);
+    std::vector<osc::opt::Entry> entries;
+    std::vector<osc::Text> errors;
+    QVERIFY(!osc::opt::apply(openPrintTagSpec(), osc::opt::Region::Main, {{name.toStdString(), value}}, {}, &entries, &errors));
+    QCOMPARE(errors.size(), size_t(1));
+    QVERIFY(errors[0].render().find(name.toStdString()) != std::string::npos);
+    QVERIFY(entries.empty());
+}
+
+void TestCoreLib::openPrintTagKeeps()
+{
+    const osc::opt::Spec spec = openPrintTagSpec();
+    using osc::opt::textValue;
+    const auto main = osc::opt::Region::Main;
+    // Unknown entries stay; sorted by key
+    std::vector<osc::opt::Entry> entries = osc::opt::decodeSection(hex("A3" "19012C01" "016141" "0000")).entries;
+    std::vector<osc::Text> errors;
+    QVERIFY(osc::opt::apply(spec, main, {{"brand_name", textValue("B")}}, {}, &entries, &errors));
+    QCOMPARE(osc::toHex(osc::opt::encodeSection(entries, false)), std::string("A3000001614219012C01"));
+    // Raw entries: change, remove, refuse
+    QVERIFY(osc::opt::apply(spec, main, {}, {{"19012c", textValue("02")}}, &entries, &errors));
+    QCOMPARE(osc::toHex(osc::opt::encodeSection(entries, true)), std::string("BF000001614219012C02FF"));
+    QVERIFY(osc::opt::apply(spec, main, {}, {{"19012c", kindValue(osc::opt::Value::Kind::Null)}}, &entries, &errors));
+    QCOMPARE(entries.size(), size_t(2));
+    QVERIFY(!osc::opt::apply(spec, main, {}, {{"0101", textValue("02")}}, &entries, &errors)); // two items
+    QVERIFY(!osc::opt::apply(spec, main, {}, {{"0A", textValue("1818FF")}}, &entries, &errors));
+    QCOMPARE(entries.size(), size_t(2));
+    // Texts about the whole main section
+    QCOMPARE(osc::opt::missingRecommended(spec, {{"brand_name", textValue("B")}}), list({"material_type"}));
+    QCOMPARE(osc::opt::impliedTagWarnings(spec, {{"tags", listValue({textValue("glitter")})}}).size(), size_t(1));
+    QVERIFY(osc::opt::impliedTagWarnings(spec, {{"tags", listValue({textValue("glitter"), textValue("filled")})}}).empty());
+}
+
+void TestCoreLib::openPrintTagLayout()
+{
+    const osc::opt::Layout layout = osc::opt::layoutFor(316, 4, true);
+    QCOMPARE(layout.capacity, 312); // multiple of 8
+    osc::Text error;
+    osc::Bytes image = osc::opt::initialize(layout, &error);
+    QVERIFY(!image.empty());
+    osc::opt::Record r = osc::opt::parseTag(image);
+    QVERIFY(r.found);
+    QVERIFY(r.hasMain());
+    QVERIFY(r.hasAux());
+    QCOMPARE(r.payloadStart + r.aux.offset, (r.payloadStart + r.aux.offset) / 4 * 4); // own blocks
+    // Exactly full, then one byte more
+    QVERIFY(osc::opt::writeArea(&image, r, osc::opt::Region::Main, osc::Bytes(size_t(r.main.size), '\x01'), &error));
+    const osc::Bytes before = image;
+    QVERIFY(!osc::opt::writeArea(&image, r, osc::opt::Region::Main, osc::Bytes(size_t(r.main.size) + 1, '\x01'), &error));
+    QVERIFY(image == before);
+    QVERIFY(!error.isEmpty());
+    // Without aux; aux cannot be written then
+    osc::opt::Layout single = layout;
+    single.auxSize = 0;
+    osc::Bytes noAux = osc::opt::initialize(single, &error);
+    osc::opt::Record alone = osc::opt::parseTag(noAux);
+    QVERIFY(alone.hasMain() && !alone.aux.present);
+    QVERIFY(!osc::opt::writeArea(&noAux, alone, osc::opt::Region::Aux, hex("A0"), &error));
+    QVERIFY(!osc::opt::writeArea(&noAux, osc::opt::Record(), osc::opt::Region::Main, hex("A0"), &error));
+    // Sections end at 512 bytes
+    osc::opt::Layout large = layout;
+    large.capacity = 2040;
+    osc::Bytes big = osc::opt::initialize(large, &error);
+    const osc::opt::Record wide = osc::opt::parseTag(big);
+    QVERIFY(wide.hasMain() && wide.main.size > 512);
+    QVERIFY(osc::opt::writeArea(&big, wide, osc::opt::Region::Main, osc::Bytes(512, '\x01'), &error));
+    QVERIFY(!osc::opt::writeArea(&big, wide, osc::opt::Region::Main, osc::Bytes(513, '\x01'), &error));
+    // Too small, or not to describe
+    for (const int capacity : {0, 8, 40, 2048}) {
+        osc::opt::Layout bad = layout;
+        bad.capacity = capacity;
+        QVERIFY2(osc::opt::initialize(bad, &error).empty(), qPrintable(QString::number(capacity)));
+    }
+    // Damaged tags
+    QVERIFY(!osc::opt::parseTag({}).found);
+    // The last record ends with the memory
+    QCOMPARE(osc::opt::parseTag(hex("E14001010306D10102550461")).uri, std::string("https://a"));
+    QCOMPARE(osc::opt::parseTag(hex("E14001010306D10102552361")).uri, std::string("urn:nfc:a"));
+    QCOMPARE(osc::opt::parseTag(hex("E14001010306D10102552461")).uri, std::string("a")); // no such prefix
+    QVERIFY(osc::opt::parseTag(hex("E14001010307D10102550461")).uri.empty());
+    QVERIFY(!osc::opt::parseTag(hex("E1")).found);
+    QVERIFY(!osc::opt::parseTag(before.substr(0, 30)).found);
+}
+
 void TestCoreLib::stringsTrimmed()
 {
     QCOMPARE(osc::trimmed(" \t\n x y \r\v\f"), std::string("x y"));
@@ -1325,7 +1794,7 @@ void TestCoreLib::analysisNtagAndType5()
     a::evaluate(&r, parse, nullptr);
     QVERIFY(r.content == a::Content::Unknown);
     QVERIFY(r.contentDetail.isEmpty());
-    // NFC-V: OpenPrintTag record goes to the hook
+    // NFC-V: OpenPrintTag record
     a::Report v;
     v.family = a::Family::Type5;
     v.identity.uid = "E004010812345678";
@@ -1335,15 +1804,19 @@ void TestCoreLib::analysisNtagAndType5()
     memory.resize(64, '\0'); // CC: 8 * 8 bytes
     for (size_t i = 0; i < memory.size(); i += 4)
         v.type5.blocks.push_back({memory.substr(i, 4), 0});
-    osc::Bytes seen;
-    a::evaluate(&v, parse, [&seen](const osc::Bytes &data) {
-        seen = data;
-        return std::string("PLA, Prusament");
-    });
+    const osc::opt::Spec spec = openPrintTagSpec();
+    a::evaluate(&v, parse, &spec);
     QVERIFY(v.content == a::Content::OpenPrintTag);
-    QCOMPARE(v.contentDetail.render(), std::string("PLA, Prusament"));
-    QCOMPARE(seen, memory);
-    a::evaluate(&v, parse, nullptr); // no hook: no detail
+    QVERIFY(v.contentDetail.isEmpty()); // no CBOR in the record
+    // meta: empty; main: brand and color
+    const osc::Bytes good = osc::ndef::encodeMessage(
+        {{osc::ndef::TnfMimeMedia, osc::opt::MimeType, hex("A0" "A2" "0163412531" "0543FF8000")}});
+    memory.replace(4, 2 + good.size(), osc::Bytes("\x03", 1) + char(good.size()) + good);
+    for (size_t i = 0; i < v.type5.blocks.size(); ++i)
+        v.type5.blocks[i].data = memory.substr(i * 4, 4);
+    a::evaluate(&v, parse, &spec);
+    QCOMPARE(v.contentDetail.render(), std::string("A%1, #ff8000"));
+    a::evaluate(&v, parse, nullptr); // no field table: no detail
     QVERIFY(v.content == a::Content::OpenPrintTag);
     QVERIFY(v.contentDetail.isEmpty());
     // Zeros, all readable: empty; one unreadable block: unknown

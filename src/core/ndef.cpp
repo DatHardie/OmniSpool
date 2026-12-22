@@ -8,15 +8,20 @@ namespace ndef {
 using corebridge::toBytes;
 using corebridge::toQByteArray;
 
+std::vector<osc::ndef::Record> toCore(const QList<Record> &records)
+{
+    std::vector<osc::ndef::Record> out;
+    out.reserve(size_t(records.size()));
+    for (const Record &r : records)
+        out.push_back({r.tnf, toBytes(r.type), toBytes(r.payload)});
+    return out;
+}
+
 QByteArray encodeMessage(const QList<Record> &records)
 {
     if (records.isEmpty())
         return {}; // null, as before
-    std::vector<osc::ndef::Record> in;
-    in.reserve(size_t(records.size()));
-    for (const Record &r : records)
-        in.push_back({r.tnf, toBytes(r.type), toBytes(r.payload)});
-    return toQByteArray(osc::ndef::encodeMessage(in));
+    return toQByteArray(osc::ndef::encodeMessage(toCore(records)));
 }
 
 QList<Record> decodeMessage(const QByteArray &message, bool *ok)

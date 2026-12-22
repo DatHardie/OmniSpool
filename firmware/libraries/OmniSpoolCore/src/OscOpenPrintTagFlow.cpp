@@ -1,0 +1,638 @@
+#include "OscOpenPrintTagFlow.h"
+
+#include "OscProtocol.h"
+#include "OscType5.h"
+#include "OscWriteCheck.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace osc::opt {
+
+using Kind = FlowNext::Kind;
+using type5::nxpRequest;
+
+namespace {
+
+// Factory passwords: SL2S2602 9.2.3
+const Bytes FactoryReadWrite(4, '\0');
+const Bytes FactoryPrivacy(4, '\x0F');
+
+// Bytes per read, as in the analysis
+constexpr int MaxReadBytes = 160;
+
+std::uint8_t codeOf(const Bytes &request)
+{
+    return request.empty() ? 0 : static_cast<std::uint8_t>(request[0]);
+}
+
+bool changesTag(std::uint8_t code)
+{
+    using namespace type5;
+    switch (code) {
+    case WriteSingle:
+    case LockBlock:
+    case WriteAfi:
+    case LockAfi:
+    case WriteDsfid:
+    case LockDsfid:
+    case ResetEas:
+    case LockEas:
+    case WritePassword:
+    case ProtectPage:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool isReadWrite(std::uint8_t id)
+{
+    return id == type5::ReadPassword || id == type5::WritePasswordId;
+}
+
+template <typename T>
+bool contains(const std::vector<T> &list, const T &value)
+{
+    return std::find(list.begin(), list.end(), value) != list.end();
+}
+
+template <typename T>
+void addOnce(std::vector<T> *list, const T &value)
+{
+    if (!contains(*list, value))
+        list->push_back(value);
+}
+
+// Request code and parameter bytes
+Bytes request(std::uint8_t code, const Bytes &parameters = {})
+{
+    return Bytes(1, static_cast<char>(code)) + parameters;
+}
+
+Bytes byte(int value)
+{
+    return Bytes(1, static_cast<char>(value));
+}
+
+} // namespace
+
+bool WriteFlow::start(Request request, std::string passwordName, Text *error)
+{
+    *this = WriteFlow(m_spec, m_names);
+    m_request = std::move(request);
+    m_passwordName = std::move(passwordName);
+    const std::vector<Text> errors = inputErrors(*m_spec, m_request);
+    if (!errors.empty()) {
+        *error = errors.front();
+        for (std::size_t i = 1; i < errors.size(); ++i)
+            *error = Text("", "%1 %2").arg(*error).arg(errors[i]);
+        return false;
+    }
+    if (!m_request.unprotectOnly && m_request.protection == TagProtection::Password && m_passwordName.empty()) {
+        *error = OSC_TR("OpenPrintTagWrite", "Choose or create a password first.");
+        return false;
+    }
+    m_state = State::Checking;
+    return true;
+}
+
+std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
+{
+    if (m_state != State::Checking && m_state != State::Checked)
+        return {}; // not started
+    m_state = State::Checking;
+    m_plan = plan(*m_spec, report, m_request);
+    if (m_plan.blockers.empty()) {
+        m_report = report;
+        m_state = State::Checked;
+    }
+    m_hasNoPassword = m_request.unprotectOnly && m_plan.blockers.size() == 1
+                      && m_plan.blockers.front().render() == writecheck::noPassword().render();
+    return m_plan.blockers;
+}
+
+FlowNext WriteFlow::refused(const std::string &code, const Text &message)
+{
+    m_state = State::Idle;
+    FlowNext end;
+    end.code = code;
+    end.message = message;
+    if (code == "refused" && m_hasNoPassword) {
+        end.code = "not_protected";
+        end.message = writecheck::noPassword();
+    }
+    return end;
+}
+
+FlowNext WriteFlow::cleared()
+{
+    if (m_state != State::Checked)
+        return {};
+    m_uid = m_report.identity.uid;
+    m_result.identity = m_report.identity;
+    m_result.main = m_plan.main;
+    m_result.aux = m_plan.aux;
+    for (const Text &w : m_plan.warnings)
+        warn(w);
+    if (!m_plan.overwrite)
+        return askLock();
+    Text content = taganalysis::contentName(m_report.content);
+    if (!m_report.contentDetail.isEmpty())
+        content = Text("", "%1 (%2)").arg(content).arg(m_report.contentDetail);
+    //: %1 = UID, %2 = content
+    const Text text = OSC_TR("OpenPrintTagWrite", "Tag %1 holds other data (%2). OmniSpool sets it up anew for "
+                                                  "OpenPrintTag; the old content is lost. Continue?");
+    return ask(State::AskOverwrite,
+               {"openprinttag-overwrite", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
+                Text(text).arg(m_uid).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}});
+}
+
+FlowNext WriteFlow::askLock()
+{
+    if (!m_plan.lock)
+        return fetchPasswords();
+    return ask(State::AskLock,
+               {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Lock tag permanently"),
+                OSC_TR("OpenPrintTagWrite", "After writing, the OpenPrintTag data of the tag is locked permanently "
+                                            "and can never be changed again; only the aux region stays writable. "
+                                            "Continue?"),
+                {}, {}});
+}
+
+FlowNext WriteFlow::answered(bool yes)
+{
+    if (m_state != State::AskOverwrite && m_state != State::AskLock)
+        return {};
+    if (!yes)
+        return fail("declined", OSC_TR("OpenPrintTagWrite", "Cancelled; nothing written."));
+    return m_state == State::AskOverwrite ? askLock() : fetchPasswords();
+}
+
+// Linked, pending, chosen, factory: as for MIFARE Classic
+FlowNext WriteFlow::fetchPasswords()
+{
+    const Plan &p = m_plan;
+    m_oldNames[0] = m_names->forUid(m_uid);
+    m_oldNames[1] = m_names->pendingForUid(m_uid);
+    for (const std::string &name : {m_oldNames[0], m_oldNames[1], m_passwordName}) {
+        if (!name.empty())
+            addOnce(&m_toFetch, name);
+    }
+    if (p.wasProtected && (p.needsPassword || p.unprotect || p.protect || p.lock) && m_toFetch.empty())
+        return fail("password_needed", OSC_TR("OpenPrintTagWrite", "The tag is password-protected. Choose its "
+                                                                   "password and try again."));
+    const bool setsNew = (p.protect || p.lock) && !m_passwordName.empty();
+    if (!p.unprotect && !p.protect && !setsNew && !(p.wasProtected && p.needsPassword))
+        return buildSteps();
+    if (p.wasProtected)
+        log(OSC_TR("OpenPrintTagWrite", "The tag is password-protected, using password \"%1\".")
+                .arg(m_toFetch.front()));
+    return fetchNext();
+}
+
+FlowNext WriteFlow::fetchNext()
+{
+    if (!m_toFetch.empty()) {
+        m_state = State::Fetch;
+        FlowNext out = next(Kind::Fetch);
+        out.password = m_toFetch.front();
+        return out;
+    }
+    const auto ordered = [this](const Bytes &factory) {
+        std::vector<Bytes> all;
+        if (!m_plan.wasProtected)
+            all.push_back(factory);
+        for (const Bytes &k : m_fetched)
+            addOnce(&all, k);
+        addOnce(&all, factory);
+        return all;
+    };
+    m_readWriteKnown = ordered(FactoryReadWrite);
+    m_privacyKnown = ordered(FactoryPrivacy);
+    if (!m_plan.protect && !m_plan.lock)
+        m_new.clear();
+    // Known even if this write stops half way
+    if (!m_new.empty() && m_names->contains(m_passwordName))
+        m_names->setPendingForUid(m_uid, m_passwordName);
+    return buildSteps();
+}
+
+FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &)
+{
+    if (m_state != State::Fetch)
+        return {};
+    if (m_toFetch.front() == m_passwordName)
+        m_new = pwd;
+    m_fetched.push_back(pwd);
+    m_toFetch.erase(m_toFetch.begin());
+    return fetchNext();
+}
+
+FlowNext WriteFlow::notFetched(const Text &error)
+{
+    return m_state == State::Fetch ? fail("password", error) : FlowNext();
+}
+
+void WriteFlow::addStep(const Text &text, Bytes data, Stage stage)
+{
+    Step s;
+    s.text = text;
+    s.data = std::move(data);
+    s.stage = stage;
+    m_steps.push_back(std::move(s));
+}
+
+void WriteFlow::addFieldOff(std::size_t at)
+{
+    Step off;
+    off.text = OSC_TR("OpenPrintTagWrite", "Switch the RF field off");
+    off.stage = Stage::Optional;
+    off.fieldOff = true;
+    m_steps.insert(m_steps.begin() + static_cast<std::ptrdiff_t>(at), std::move(off));
+}
+
+void WriteFlow::addAuth(std::uint8_t id, const Bytes &password, Stage stage)
+{
+    addStep(OSC_TR("OpenPrintTagWrite", "Get a random number"), nxpRequest(type5::GetRandomNumber, {}), stage);
+    addStep(OSC_TR("OpenPrintTagWrite", "Send the password"), {}, stage);
+    m_steps.back().passwordId = id;
+    m_steps.back().password = password;
+}
+
+void WriteFlow::addKnownAuth(std::uint8_t id, Stage stage)
+{
+    addAuth(id, {}, stage);
+    m_steps.back().knownPassword = true;
+}
+
+const std::vector<Bytes> &WriteFlow::candidates(std::uint8_t id) const
+{
+    return isReadWrite(id) ? m_readWriteKnown : m_privacyKnown;
+}
+
+void WriteFlow::addWritePassword(std::uint8_t id, const Bytes &password, Stage stage)
+{
+    addStep(OSC_TR("OpenPrintTagWrite", "Write a new password"),
+            nxpRequest(type5::WritePassword, byte(id) + password), stage);
+}
+
+// Consecutive blocks, one request each
+void WriteFlow::addVerify()
+{
+    std::vector<int> blocks = m_plan.blocks;
+    std::sort(blocks.begin(), blocks.end());
+    const type5::Memory &memory = m_report.type5;
+    for (std::size_t i = 0; i < blocks.size();) {
+        std::size_t k = i;
+        while (memory.multiple && k + 1 < blocks.size() && blocks[k + 1] == blocks[k] + 1
+               && static_cast<int>(k + 2 - i) * memory.blockSize <= MaxReadBytes)
+            ++k;
+        const int count = static_cast<int>(k - i) + 1;
+        addStep(OSC_TR("OpenPrintTagWrite", "Read back"), type5::readRequest(blocks[i], count, k > i, false),
+                Stage::Data);
+        m_steps.back().verifyFirst = blocks[i];
+        m_steps.back().verifyCount = count;
+        i = k + 1;
+    }
+}
+
+FlowNext WriteFlow::buildSteps()
+{
+    using namespace type5;
+    const Plan &p = m_plan;
+    const NxpInfo &nxp = m_report.type5.nxp;
+    if (p.unprotect) {
+        addKnownAuth(ReadPassword, Stage::Prepare);
+        addKnownAuth(WritePasswordId, Stage::Prepare);
+        addStep(OSC_TR("OpenPrintTagWrite", "Remove the page protection"),
+                nxpRequest(ProtectPage, byte(nxp.pointer) + '\0'), Stage::Prepare);
+        addWritePassword(ReadPassword, FactoryReadWrite, Stage::Prepare);
+        addWritePassword(WritePasswordId, FactoryReadWrite, Stage::Prepare);
+    } else if (p.wasProtected && (p.needsPassword || p.protect)) {
+        // Writing needs only the write password: Table 30
+        if (p.protect || (nxp.conditions & 0x11))
+            addKnownAuth(ReadPassword, Stage::Prepare);
+        addKnownAuth(WritePasswordId, Stage::Prepare);
+    }
+    // AFI and DSFID 0 before locking them
+    if (p.initialize || p.lock) {
+        // AFI and DSFID 0: technical details 3.3
+        const auto isSet = [](const Bytes &value) { return value.size() == 1 && value[0] != 0; };
+        if (isSet(m_report.identity.system.afi))
+            addStep(OSC_TR("OpenPrintTagWrite", "Set AFI to 0"), request(WriteAfi, byte(0)), Stage::Optional);
+        if (isSet(m_report.identity.dsfid))
+            addStep(OSC_TR("OpenPrintTagWrite", "Set DSFID to 0"), request(WriteDsfid, byte(0)),
+                    Stage::Optional);
+    }
+    const std::size_t size = static_cast<std::size_t>(m_report.type5.blockSize);
+    const auto addWrite = [this](int block, const Bytes &data) {
+        addStep(OSC_TR("OpenPrintTagWrite", "Write block %1").arg(block),
+                request(WriteSingle, byte(block) + data), Stage::Data);
+    };
+    if (p.invalidateCc)
+        addWrite(0, Bytes(size, '\0'));
+    for (const int block : p.blocks)
+        addWrite(block, p.image.substr(static_cast<std::size_t>(block) * size, size));
+    addVerify();
+    const bool hasNew = !m_new.empty();
+    if (p.protect) {
+        if (!p.wasProtected) {
+            addKnownAuth(ReadPassword, Stage::Protect);
+            addKnownAuth(WritePasswordId, Stage::Protect);
+        }
+        // Always: the tag may hold another one
+        if (hasNew) {
+            addWritePassword(ReadPassword, m_new, Stage::Protect);
+            addWritePassword(WritePasswordId, m_new, Stage::Protect);
+            addAuth(ReadPassword, m_new, Stage::Protect);
+            addAuth(WritePasswordId, m_new, Stage::Protect);
+        }
+        // A locked page protection refuses even the same
+        if (nxp.pointer != p.auxBlock || nxp.conditions != 0x02)
+            addStep(OSC_TR("OpenPrintTagWrite", "Protect blocks 0 to %1 against writing").arg(p.auxBlock - 1),
+                    nxpRequest(ProtectPage, byte(p.auxBlock) + '\x02'), Stage::Protect);
+        addStep(OSC_TR("OpenPrintTagWrite", "Check the page protection"), nxpRequest(NxpSystemInformation, {}),
+                Stage::Protect);
+        m_steps.back().checkPages = true;
+    }
+    if (p.lock) {
+        for (const int block : p.lockBlocks)
+            addStep(OSC_TR("OpenPrintTagWrite", "Lock block %1").arg(block), request(LockBlock, byte(block)),
+                    Stage::Protect);
+        addStep(OSC_TR("OpenPrintTagWrite", "Lock AFI"), request(LockAfi), Stage::Optional);
+        addStep(OSC_TR("OpenPrintTagWrite", "Lock DSFID"), request(LockDsfid), Stage::Optional);
+        addStep(OSC_TR("OpenPrintTagWrite", "Switch EAS off"), nxpRequest(ResetEas, {}), Stage::Optional);
+        addStep(OSC_TR("OpenPrintTagWrite", "Lock EAS"), nxpRequest(LockEas, {}), Stage::Optional);
+    }
+    // Privacy and destroy last: wrong ones mute
+    // Always: a stopped run may have left any
+    if (p.unprotect || ((p.protect || p.lock) && hasNew)) {
+        for (const std::uint8_t id : {PrivacyPassword, DestroyPassword}) {
+            addKnownAuth(id, Stage::Last);
+            addWritePassword(id, hasNew ? m_new : FactoryPrivacy, Stage::Last);
+        }
+    }
+    if (p.lock && !hasNew)
+        m_result.warnings.push_back(OSC_TR("OpenPrintTagWrite", "The privacy and destroy passwords stay as they "
+                                                                "are; choose a password to change them."));
+    m_state = State::Steps;
+    if (m_steps.empty()) {
+        log(OSC_TR("OpenPrintTagWrite", "Tag %1 already holds this data; nothing written.").arg(m_uid));
+        return succeed();
+    }
+    log(OSC_TR("OpenPrintTagWrite", "Keep the tag on the reader until writing is done."));
+    return nextStep();
+}
+
+FlowNext WriteFlow::nextStep()
+{
+    while (m_step < m_steps.size()) {
+        Step &s = m_steps[m_step++];
+        if (m_skipLast && s.stage == Stage::Last)
+            continue;
+        FlowNext out = next(Kind::Send);
+        out.description = s.text;
+        if (s.fieldOff) {
+            out.command = {{SP_KEY_CMD, jsonString(SP_CMD_FIELD)}, {SP_KEY_ON, jsonBool(false)}};
+            return out;
+        }
+        if (s.passwordId) {
+            // XOR with the random number twice: 9.5.3.2
+            Bytes x = s.knownPassword ? candidates(s.passwordId)[m_try[s.passwordId]] : s.password;
+            for (std::size_t i = 0; i < x.size() && m_random.size() == 2; ++i)
+                x[i] = static_cast<char>(x[i] ^ m_random[i % 2]);
+            s.data = nxpRequest(type5::SetPassword, byte(s.passwordId) + x);
+        }
+        out.command = type5::request(m_uid, s.data, false);
+        return out;
+    }
+    return succeed();
+}
+
+FlowNext WriteFlow::reply(const Reply &reply)
+{
+    return handle(reply, true);
+}
+
+FlowNext WriteFlow::noAnswer()
+{
+    return handle(Reply(), false);
+}
+
+FlowNext WriteFlow::notSent()
+{
+    if (m_state != State::Steps)
+        return {};
+    FlowNext end = fail("busy", {}); // the sender told why
+    end.message = m_endText;
+    return end;
+}
+
+FlowNext WriteFlow::handle(const Reply &reply, bool answer)
+{
+    if (m_state != State::Steps)
+        return {}; // no command is out
+    const Step s = m_steps[m_step - 1];
+    if (s.fieldOff) {
+        m_authed.clear();
+        return nextStep();
+    }
+    const std::uint8_t code = codeOf(s.data);
+    const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
+    if (!answer || !reply.isOk() || (code == type5::GetRandomNumber && data.size() != 2))
+        return failStep(s, reply, answer ? reply.code() : "no_answer");
+    if (code == type5::GetRandomNumber)
+        m_random = data;
+    if (s.knownPassword)
+        addOnce(&m_authed, s.passwordId);
+    if (code == type5::WritePassword) // now the new one
+        m_authed.erase(std::remove(m_authed.begin(), m_authed.end(), static_cast<std::uint8_t>(s.data[2])),
+                       m_authed.end());
+    m_written = m_written || changesTag(code);
+    if (code == type5::WriteSingle)
+        ++m_result.blocksWritten;
+    if (code == type5::LockBlock)
+        ++m_locked;
+    if (s.verifyFirst >= 0) {
+        const std::size_t size = static_cast<std::size_t>(m_report.type5.blockSize);
+        if (data != m_plan.image.substr(static_cast<std::size_t>(s.verifyFirst) * size,
+                                        static_cast<std::size_t>(s.verifyCount) * size)) {
+            //: %1 = first block
+            const Text text = OSC_TR("OpenPrintTagWrite", "Block %1 and the following read back other data than "
+                                                          "written; write the tag again.");
+            return fail("verify_failed", Text(text).arg(s.verifyFirst), true);
+        }
+    }
+    if (s.checkPages) {
+        const type5::NxpInfo info = type5::parseNxpInfo(data);
+        if (info.pointer != m_plan.auxBlock || info.conditions != 0x02)
+            return fail("protect_failed", OSC_TR("OpenPrintTagWrite", "The data is written, but the tag does not "
+                                                                      "report the page protection."));
+    }
+    return nextStep();
+}
+
+// After a wrong password: field off, next candidate
+bool WriteFlow::tryNextPassword(const Step &step)
+{
+    const std::uint8_t id = step.passwordId;
+    if (!step.knownPassword || m_try[id] + 1 >= candidates(id).size())
+        return false;
+    ++m_try[id];
+    const std::vector<Step> rest(m_steps.begin() + static_cast<std::ptrdiff_t>(m_step), m_steps.end());
+    m_steps.resize(m_step);
+    addFieldOff(m_step);
+    // The field reset forgets all passwords given
+    std::vector<std::uint8_t> again = m_authed;
+    again.push_back(id);
+    for (const std::uint8_t one : again)
+        addKnownAuth(one, step.stage);
+    m_steps.insert(m_steps.end(), rest.begin(), rest.end());
+    log(OSC_TR("OpenPrintTagWrite", "The password does not fit; trying the next known one."));
+    return true;
+}
+
+FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::string &code)
+{
+    Text reason = errorText(reply.message);
+    if (code == SP_ERR_TAG_ERROR) {
+        //: %1 = step, %2 = error code of the tag, hex
+        const Text text = OSC_TR("OpenPrintTagWrite", "%1: the tag refused (error %2).");
+        reason = Text(text).arg(step.text).arg(stringAt(reply.message, SP_KEY_TAGCODE));
+    }
+    const bool notSentToTag = code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH;
+    // A wrong password mutes the tag: tag_lost
+    if (step.passwordId && code == SP_ERR_TAG_LOST) {
+        if (tryNextPassword(step))
+            return nextStep();
+        addFieldOff(m_step);
+        if (step.stage == Stage::Last) {
+            m_skipLast = true;
+            warn(OSC_TR("OpenPrintTagWrite", "The privacy and destroy passwords could not be changed."));
+            return nextStep();
+        }
+        m_steps.resize(m_step + 1);
+        m_endCode = m_written || step.stage == Stage::Protect ? "protect_failed" : "password_needed";
+        m_endText = OSC_TR("OpenPrintTagWrite", "The password does not fit this tag.");
+        return nextStep(); // switches the field off, then ends
+    }
+    switch (step.stage) {
+    case Stage::Optional:
+    case Stage::Last: {
+        //: %1 = step, %2 = reason
+        const Text text = OSC_TR("OpenPrintTagWrite", "%1 failed: %2");
+        warn(Text(text).arg(step.text).arg(reason));
+        m_skipLast = m_skipLast || step.stage == Stage::Last;
+        return nextStep();
+    }
+    case Stage::Prepare:
+        if (m_written)
+            return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag stopped half way; run it "
+                                                                    "again. %1").arg(reason), true);
+        if (notSentToTag)
+            return fail(code, reason);
+        return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag failed; no data written. %1")
+                                        .arg(reason));
+    case Stage::Data:
+        if (!m_written && notSentToTag)
+            return fail(code, reason);
+        return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Writing failed; the tag may be partly written, "
+                                                                "write it again. %1").arg(reason), true);
+    case Stage::Protect:
+        break;
+    }
+    // Sent LOCK BLOCK may have locked
+    if (m_plan.lock && (m_locked > 0 || (codeOf(step.data) == type5::LockBlock && !notSentToTag)))
+        return fail("lock_incomplete", OSC_TR("OpenPrintTagWrite", "The data is written; the permanent lock "
+                                                                   "stopped half way: %1").arg(reason), true);
+    return fail("protect_failed", OSC_TR("OpenPrintTagWrite", "The data is written, the protection is not: %1 "
+                                                              "Write the tag again.").arg(reason));
+}
+
+FlowNext WriteFlow::succeed()
+{
+    // A failed password ends here
+    if (!m_endCode.empty())
+        return fail(m_endCode, m_endText);
+    const Plan &p = m_plan;
+    m_result.initialized = p.initialize;
+    if ((p.protect || p.lock) && !m_new.empty()) {
+        if (m_names->contains(m_passwordName)) {
+            m_names->setForUid(m_uid, m_passwordName);
+            log(OSC_TR("OpenPrintTagWrite", "Tag protected with password \"%1\" (saved).").arg(m_passwordName));
+        } else {
+            m_names->clearUid(m_uid);
+            log(OSC_TR("OpenPrintTagWrite", "Tag protected with password \"%1\". It is not saved: write down its "
+                                            "first 8 digits.").arg(m_passwordName));
+        }
+    } else if (p.unprotect) {
+        m_names->clearUid(m_uid);
+    }
+    // Privacy and destroy unchanged: old name stays known
+    if (m_skipLast) {
+        for (const std::string &name : m_oldNames) {
+            if (!name.empty() && name != m_passwordName && m_names->contains(name)) {
+                m_names->setPendingForUid(m_uid, name);
+                break;
+            }
+        }
+    }
+    m_result.protection = p.protect     ? TagProtection::Password
+                          : p.lock      ? TagProtection::Lock
+                          : p.unprotect ? TagProtection::None
+                                        : protectionOf(m_report).value_or(TagProtection::None);
+    //: %1 = UID
+    const Text removed = OSC_TR("OpenPrintTagWrite", "Protection of tag %1 removed.");
+    //: %1 = blocks, %2 = UID
+    const Text written = OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written (%1 blocks) and read back, tag %2.");
+    const Text message = m_request.unprotectOnly ? Text(removed).arg(m_uid)
+                                                 : Text(written).arg(m_result.blocksWritten).arg(m_uid);
+    log(message);
+    m_state = State::Idle;
+    FlowNext end = next(Kind::Finished);
+    end.message = message;
+    return end;
+}
+
+FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool analyse)
+{
+    m_state = State::Idle;
+    if (!text.isEmpty())
+        log(text);
+    FlowNext end = next(Kind::Failed);
+    end.code = code.empty() ? "failed" : code;
+    end.message = text;
+    if (analyse)
+        end.hint = FlowNext::Hint::Analyse;
+    return end;
+}
+
+FlowNext WriteFlow::ask(State state, Question question)
+{
+    m_state = state;
+    FlowNext out = next(Kind::Ask);
+    out.question = std::move(question);
+    return out;
+}
+
+FlowNext WriteFlow::next(Kind kind)
+{
+    FlowNext out;
+    out.kind = kind;
+    out.log = std::exchange(m_log, {});
+    return out;
+}
+
+void WriteFlow::log(const Text &text)
+{
+    m_log.push_back(text);
+}
+
+void WriteFlow::warn(const Text &text)
+{
+    m_result.warnings.push_back(text);
+    log(OSC_TR("OpenPrintTagWrite", "Warning: %1").arg(text));
+}
+
+} // namespace osc::opt

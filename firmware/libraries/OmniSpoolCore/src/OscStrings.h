@@ -8,10 +8,20 @@ namespace osc {
 
 // QString::trimmed: Unicode white space at both ends
 std::string trimmed(const std::string &utf8);
+// Strict: no overlong forms, no surrogates
+bool isUtf8(const std::string &bytes);
 // ASCII letters to upper case, other bytes unchanged
 std::string upperAscii(std::string text);
 // QString::toInt: up to NUL; blanks, sign, digits
 int toInt(const std::string &text, bool *ok = nullptr);
+// QString::toLongLong, read like toInt
+bool toLongLong(const std::string &text, long long *out);
+// QString::toDouble without infinity and nan
+bool toDouble(const std::string &text, double *out);
+// Six digits, like QString::number
+std::string numberText(double value);
+// As in QJsonDocument: as many digits as needed
+std::string exactNumberText(double value);
 // QString::toDouble(&ok) succeeds and is above 0
 bool isPositiveNumber(const std::string &text);
 

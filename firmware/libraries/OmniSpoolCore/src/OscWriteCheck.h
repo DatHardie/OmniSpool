@@ -8,6 +8,11 @@
 
 #include <vector>
 
+namespace osc::opt {
+struct Request;
+struct Spec;
+} // namespace osc::opt
+
 // May a mode write the analysed tag?
 // Reasons against a mode; empty allows it
 namespace osc::writecheck {
@@ -21,6 +26,9 @@ std::vector<Text> bambuClone(const taganalysis::Report &report);
 std::vector<Text> reset(const taganalysis::Report &report);
 // One block of an NFC-V tag
 std::vector<Text> type5Block(const taganalysis::Report &report, int block, const Bytes &data);
+// OpenPrintTag data and protection
+std::vector<Text> openPrintTag(const opt::Spec &spec, const taganalysis::Report &report, const opt::Request &request);
+std::vector<Text> openPrintTagUnprotect(const opt::Spec &spec, const taganalysis::Report &report);
 
 } // namespace osc::writecheck
 

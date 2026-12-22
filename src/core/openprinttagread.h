@@ -42,7 +42,7 @@ signals:
 
 private:
     void onAnalysed(bool ok, const QString &error);
-    void fail(const QString &code, const QString &text);
+    void end(const QString &code, const QString &text);
 
     TagAnalyzer *m_analyzer;
     Result m_result;

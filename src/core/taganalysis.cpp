@@ -121,18 +121,6 @@ QStringList classicTable(const Report &report)
 
 } // namespace
 
-std::string openPrintTagDetail(const osc::Bytes &data)
-{
-    const opt::Record record = opt::parseTag(corebridge::toQByteArray(data));
-    QJsonObject unknown;
-    const QJsonObject main = opt::toJson(opt::Spec::shipped(), opt::Region::Main, record.main.section, &unknown);
-    QStringList parts;
-    for (const char *key : {"material_type", "brand_name", "material_name", "primary_color"})
-        parts << main.value(QLatin1StringView(key)).toVariant().toString();
-    parts.removeAll(QString());
-    return corebridge::toStd(parts.join(u", "_s));
-}
-
 osc::taganalysis::Sector toCore(const Sector &s)
 {
     osc::taganalysis::Sector c;
@@ -201,7 +189,7 @@ SectorKind classify(const Sector &s)
 void evaluate(Report *report)
 {
     osc::taganalysis::Report c = toCore(*report);
-    osc::taganalysis::evaluate(&c, corebridge::parseJsonObject, openPrintTagDetail);
+    osc::taganalysis::evaluate(&c, corebridge::parseJsonObject, &opt::Spec::shipped().core());
     for (qsizetype i = 0; i < report->sectors.size(); ++i)
         report->sectors[i].kind = c.sectors[size_t(i)].kind;
     report->content = c.content;

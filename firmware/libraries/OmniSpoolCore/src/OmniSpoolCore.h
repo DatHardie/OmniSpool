@@ -6,6 +6,7 @@
 #include "OscBambu.h"
 #include "OscBambuFlow.h"
 #include "OscBytes.h"
+#include "OscCbor.h"
 #include "OscFlow.h"
 #include "OscGate.h"
 #include "OscHkdf.h"
@@ -19,6 +20,8 @@
 #include "OscNtag.h"
 #include "OscNtagSig.h"
 #include "OscOpenPrintTag.h"
+#include "OscOpenPrintTagFlow.h"
+#include "OscOpenPrintTagPlan.h"
 #include "OscOpenSpool.h"
 #include "OscOpenSpoolFlow.h"
 #include "OscPasswordNames.h"
@@ -36,6 +39,7 @@
 #include "OscTagResetFlow.h"
 #include "OscText.h"
 #include "OscType5.h"
+#include "OscType5Flow.h"
 #include "OscWriteCheck.h"
 
 #endif // OMNISPOOL_CORE_H

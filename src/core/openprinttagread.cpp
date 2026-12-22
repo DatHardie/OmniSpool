@@ -1,7 +1,7 @@
 #include "openprinttagread.h"
 
+#include "corebridge.h"
 #include "openprinttagwrite.h"
-#include "protocol.h"
 #include "tagreport.h"
 #include "taganalyzer.h"
 
@@ -39,58 +39,34 @@ bool OpenPrintTagRead::isRunning() const
 void OpenPrintTagRead::onAnalysed(bool ok, const QString &error)
 {
     if (!ok) {
-        fail(m_analyzer->errorCode(), error);
+        end(m_analyzer->errorCode().isEmpty() ? u"failed"_s : m_analyzer->errorCode(), error);
         return;
     }
     m_result.report = m_analyzer->report();
-    const taganalysis::Report &report = m_result.report;
-    if (report.family != taganalysis::Family::Type5) {
-        fail(proto::str(SP_ERR_WRONG_TAG),
-             tr("OpenPrintTag needs an NFC-V tag (ISO 15693): %1").arg(tagid::describe(report.identity)));
-        return;
+    const osc::opt::Reading reading =
+        osc::opt::read(opt::Spec::shipped().core(), taganalysis::toCore(m_result.report));
+    m_result.record = opt::fromCore(reading.record);
+    m_result.protection = opt::protectionJson(reading.protection);
+    for (opt::Region region : osc::opt::AllRegions) {
+        if (!reading.code.empty())
+            break;
+        const auto &data = reading.data[int(region)];
+        m_result.data.insert(opt::regionName(region),
+                             data ? QJsonValue(opt::fromCore(*data)) : QJsonValue(QJsonValue::Null));
+        if (const auto &unknown = reading.unknown[int(region)]; !unknown.empty())
+            m_result.unknown.insert(opt::regionName(region), opt::fromCore(unknown));
     }
-    if (!report.type5.isRead()) {
-        fail(proto::str(SP_ERR_READ_FAILED), tr("The memory of the tag could not be read."));
-        return;
-    }
-    m_result.protection = opt::protectionOf(report);
-    m_result.record = opt::parseTag(report.type5.data(report.identity.uid));
-    const opt::Record &r = m_result.record;
-    if (!r.found) {
-        fail(u"no_data"_s, r.error.isEmpty() ? tr("No OpenPrintTag data on the tag.") : r.error);
-        return;
-    }
-    if (r.main.section.corrupt) {
-        fail(u"invalid_data"_s, tr("The main section of the OpenPrintTag data is damaged."));
-        return;
-    }
-    const opt::Spec &spec = opt::Spec::shipped();
-    for (opt::Region region : {opt::Region::Meta, opt::Region::Main, opt::Region::Aux}) {
-        const opt::Area &a = r.area(region);
-        if (!a.present) {
-            m_result.data.insert(opt::regionName(region), QJsonValue::Null);
-            continue;
-        }
-        QJsonObject unknown;
-        m_result.data.insert(opt::regionName(region), opt::toJson(spec, region, a.section, &unknown));
-        if (!unknown.isEmpty())
-            m_result.unknown.insert(opt::regionName(region), unknown);
-    }
-    const QJsonObject main = m_result.data.value(u"main"_s).toObject();
-    //: %1 = brand, %2 = material name
-    emit logMessage(tr("OpenPrintTag data read: %1 %2.")
-                        .arg(main.value(u"brand_name"_s).toString(),
-                             main.value(u"material_name"_s).toString()));
-    emit finished(true);
+    end(corebridge::orNull(reading.code), corebridge::orNull(reading.message));
 }
 
-void OpenPrintTagRead::fail(const QString &code, const QString &text)
+void OpenPrintTagRead::end(const QString &code, const QString &text)
 {
-    m_result.code = code.isEmpty() ? u"failed"_s : code;
-    m_result.message = text;
+    m_result.code = code;
+    if (!code.isEmpty())
+        m_result.message = text;
     if (!text.isEmpty())
         emit logMessage(text);
-    emit finished(false);
+    emit finished(code.isEmpty());
 }
 
 QJsonObject OpenPrintTagRead::json(const Result &result)

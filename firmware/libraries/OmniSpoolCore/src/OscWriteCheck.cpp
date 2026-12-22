@@ -2,6 +2,7 @@
 
 #include "OscMfc.h"
 #include "OscNtag.h"
+#include "OscOpenPrintTagPlan.h"
 #include "OscTagReset.h"
 
 #include <algorithm>
@@ -227,6 +228,18 @@ std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)
     if (b.locked < 0)
         return {OSC_TR("writecheck", "The tag does not tell whether block %1 is locked.").arg(block)};
     return {};
+}
+
+std::vector<Text> openPrintTag(const opt::Spec &spec, const Report &report, const opt::Request &request)
+{
+    return opt::plan(spec, report, request).blockers;
+}
+
+std::vector<Text> openPrintTagUnprotect(const opt::Spec &spec, const Report &report)
+{
+    opt::Request request;
+    request.unprotectOnly = true;
+    return openPrintTag(spec, report, request);
 }
 
 } // namespace osc::writecheck

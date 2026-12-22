@@ -4,8 +4,9 @@
 #include "frontend.h"
 #include "tagidentity.h"
 
+#include <OscType5Flow.h>
+
 #include <QByteArray>
-#include <QJsonObject>
 #include <QObject>
 
 class ReaderAction;
@@ -13,6 +14,7 @@ class ReaderConnection;
 class WriteGate;
 
 // Writes one NFC-V block, reads it back
+// The steps come from osc::type5::WriteFlow
 class Type5Write : public QObject
 {
     Q_OBJECT
@@ -38,20 +40,14 @@ signals:
     void finished(bool ok);
 
 private:
-    void onCleared();
-    void write();
-    void onReply(const QJsonObject &response);
-    void fail(const QString &code, const QString &message);
+    void proceed(const osc::FlowNext &next);
 
-    ReaderConnection *m_connection;
     Asker *m_asker;
     WriteGate *m_gate;
     ReaderAction *m_action;
+    osc::type5::WriteFlow m_flow;
     Result m_result;
-    int m_block = 0;
-    QByteArray m_data;
     bool m_running = false;
-    bool m_verify = false; // reading back
 };
 
 #endif // TYPE5WRITE_H

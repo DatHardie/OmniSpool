@@ -113,7 +113,7 @@ void evaluateNtag(Report *report, const JsonParser &parseJson)
         report->content = Content::Empty;
 }
 
-void evaluateType5(Report *report, const JsonParser &parseJson, const OpenPrintTagDetail &openPrintTag)
+void evaluateType5(Report *report, const JsonParser &parseJson, const opt::Spec *spec)
 {
     if (!report->type5.isRead())
         return;
@@ -125,7 +125,7 @@ void evaluateType5(Report *report, const JsonParser &parseJson, const OpenPrintT
         // OpenPrintTag docs_src/nfc_data_format.md, section 2
         if (r.tnf == ndef::TnfMimeMedia && r.type == opt::MimeType) {
             report->content = Content::OpenPrintTag;
-            const std::string detail = openPrintTag ? openPrintTag(data) : std::string();
+            const std::string detail = spec ? opt::summary(*spec, data) : std::string();
             report->contentDetail = detail.empty() ? Text() : Text("", "%1").arg(detail);
             return;
         }
@@ -158,7 +158,7 @@ SectorKind classify(const Sector &s)
     return SectorKind::Other;
 }
 
-void evaluate(Report *report, const JsonParser &parseJson, const OpenPrintTagDetail &openPrintTag)
+void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec)
 {
     report->content = Content::Unknown;
     report->contentDetail = Text();
@@ -167,7 +167,7 @@ void evaluate(Report *report, const JsonParser &parseJson, const OpenPrintTagDet
     else if (report->family == Family::Ntag)
         evaluateNtag(report, parseJson);
     else if (report->family == Family::Type5)
-        evaluateType5(report, parseJson, openPrintTag);
+        evaluateType5(report, parseJson, spec);
 }
 
 Bytes ntagDeliveryData(const std::string &type, int bytes)

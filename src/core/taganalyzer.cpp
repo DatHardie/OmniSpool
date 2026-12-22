@@ -2,6 +2,7 @@
 
 #include "bambudumpstore.h"
 #include "corebridge.h"
+#include "openprinttag.h"
 #include "passwordstore.h"
 #include "readerconnection.h"
 
@@ -24,7 +25,7 @@ TagAnalyzer::TagAnalyzer(ReaderConnection *connection, PasswordStore *passwords,
     : QObject(parent)
     , m_connection(connection)
     , m_passwords(passwords)
-    , m_analyzer({corebridge::hmacSha256, corebridge::parseJsonObject, taganalysis::openPrintTagDetail,
+    , m_analyzer({corebridge::hmacSha256, corebridge::parseJsonObject, &opt::Spec::shipped().core(),
                   savedDump, [this] { return m_connection->readerInfo().hasFullRaw(); }})
 {
     connect(m_connection, &ReaderConnection::actionFinished, this, &TagAnalyzer::onActionFinished);

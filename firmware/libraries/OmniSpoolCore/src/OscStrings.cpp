@@ -1,6 +1,10 @@
 #include "OscStrings.h"
 
 #include <climits>
+#include <clocale>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace osc {
 
@@ -127,8 +131,15 @@ std::string upperAscii(std::string text)
 
 int toInt(const std::string &text, bool *ok)
 {
+    long long value = 0;
+    const bool valid = toLongLong(text, &value) && value >= INT_MIN && value <= INT_MAX;
     if (ok)
-        *ok = false;
+        *ok = valid;
+    return valid ? static_cast<int>(value) : 0;
+}
+
+bool toLongLong(const std::string &text, long long *out)
+{
     const std::string s = text.substr(0, text.find('\0')); // Qt stops at NUL
     size_t i = 0;
     while (i < s.size() && isBlank(s[i]))
@@ -137,25 +148,126 @@ int toInt(const std::string &text, bool *ok)
     if (i < s.size() && (s[i] == '+' || s[i] == '-'))
         negative = s[i++] == '-';
     const size_t digits = i;
-    long long value = 0;
+    long long value = 0; // negative: LLONG_MIN has no positive twin
     while (i < s.size() && isDigit(s[i])) {
-        value = value * 10 + (s[i++] - '0');
-        if (value > static_cast<long long>(INT_MAX) + 1)
-            return 0;
+        const int digit = s[i++] - '0';
+        if (value < (LLONG_MIN + digit) / 10)
+            return false;
+        value = value * 10 - digit;
     }
     if (i == digits)
-        return 0;
+        return false;
     while (i < s.size() && isBlank(s[i]))
         ++i;
+    if (i != s.size() || (!negative && value == LLONG_MIN))
+        return false;
+    *out = negative ? value : -value;
+    return true;
+}
+
+bool isUtf8(const std::string &s)
+{
+    static const char32_t least[] = {0, 0, 0x80, 0x800, 0x10000}; // by length
+    for (size_t i = 0; i < s.size();) {
+        size_t len = 0;
+        const char32_t c = decode(s, i, &len);
+        if (len == 0 || c < least[len] || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF)
+            return false;
+        i += len;
+    }
+    return true;
+}
+
+bool toDouble(const std::string &text, double *out)
+{
+    std::string s = trimmed(text);
+    // Digits, point, exponent; no "0x" or "inf"
+    size_t i = 0;
+    const auto digits = [&s, &i] {
+        const size_t start = i;
+        while (i < s.size() && isDigit(s[i]))
+            ++i;
+        return i - start;
+    };
+    if (i < s.size() && (s[i] == '+' || s[i] == '-'))
+        ++i;
+    size_t count = digits();
+    size_t point = std::string::npos;
+    if (i < s.size() && s[i] == '.') {
+        point = i++;
+        count += digits();
+    }
+    if (count == 0)
+        return false;
+    const bool zero = s.find_first_of("123456789") >= i;
+    if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
+        ++i;
+        if (i < s.size() && (s[i] == '+' || s[i] == '-'))
+            ++i;
+        if (digits() == 0)
+            return false;
+    }
     if (i != s.size())
-        return 0;
-    if (negative)
-        value = -value;
-    if (value > INT_MAX || value < INT_MIN)
-        return 0;
-    if (ok)
-        *ok = true;
-    return static_cast<int>(value);
+        return false;
+    // strtod reads the point of the locale
+    if (point != std::string::npos)
+        s.replace(point, 1, std::localeconv()->decimal_point);
+    const double value = std::strtod(s.c_str(), nullptr);
+    if (!std::isfinite(value) || (value == 0 && !zero))
+        return false; // too large or too small
+    *out = value;
+    return true;
+}
+
+namespace {
+
+// printf text without the point of the locale
+std::string printed(const char *format, int precision, double value)
+{
+    char text[40];
+    const int size = std::snprintf(text, sizeof text, format, precision, value);
+    std::string out(text, static_cast<size_t>(size));
+    const std::string point = std::localeconv()->decimal_point;
+    if (const size_t at = out.find(point); at != std::string::npos)
+        out.replace(at, point.size(), ".");
+    return out;
+}
+
+} // namespace
+
+std::string numberText(double value)
+{
+    return printed("%.*g", 6, value + 0.0); // no "-0"
+}
+
+std::string exactNumberText(double value)
+{
+    // Whole numbers up to 2^53 without exponent
+    if (value == std::floor(value) && std::fabs(value) <= 9007199254740992.0)
+        return std::to_string(static_cast<long long>(value));
+    std::string text;
+    for (int digits = 0; digits < 17; ++digits) {
+        text = printed("%.*e", digits, value);
+        double back = 0;
+        if (toDouble(text, &back) && back == value)
+            break;
+    }
+    // d.ddde+XX: the shorter form wins
+    const std::string sign = text[0] == '-' ? "-" : "";
+    text.erase(0, sign.size());
+    const size_t e = text.find('e');
+    std::string digits = text.substr(0, e);
+    if (digits.size() > 1)
+        digits.erase(1, 1);
+    const int count = static_cast<int>(digits.size());
+    const int whole = std::atoi(text.c_str() + e + 1) + 1; // digits before the point
+    if (whole <= 0 ? 1 - whole <= (count == 1 ? 3 : 4) : whole > count + 5)
+        return sign + (whole <= 0 ? "0." + std::string(static_cast<size_t>(-whole), '0') + digits : text);
+    if (whole <= 0)
+        return sign + text;
+    if (whole < count)
+        return sign + digits.insert(static_cast<size_t>(whole), 1, '.');
+    return sign + digits + std::string(static_cast<size_t>(whole - count), '0');
 }
 
 bool isPositiveNumber(const std::string &text)

@@ -24,7 +24,7 @@ public:
     {
         HmacSha256 hmac;
         JsonParser parseJson;
-        taganalysis::OpenPrintTagDetail openPrintTag;
+        const opt::Spec *openPrintTag = nullptr; // for details
         // Saved Bambu Lab dump; may be null
         std::function<bambu::Dump(const std::string &uid)> dump;
         // ReaderInfo::hasFullRaw() of the current reader

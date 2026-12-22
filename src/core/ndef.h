@@ -6,6 +6,8 @@
 #include <QByteArray>
 #include <QList>
 
+#include <vector>
+
 // NDEF-Nachrichten und TLV-Huelle (NFC Forum Type 2 Tag)
 namespace ndef {
 
@@ -18,6 +20,7 @@ struct Record
     QByteArray payload;
 };
 
+std::vector<osc::ndef::Record> toCore(const QList<Record> &records);
 QByteArray encodeMessage(const QList<Record> &records);
 QList<Record> decodeMessage(const QByteArray &message, bool *ok);
 

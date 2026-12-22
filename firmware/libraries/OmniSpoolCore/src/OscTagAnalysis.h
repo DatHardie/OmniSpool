@@ -10,9 +10,12 @@
 #include "OscType5.h"
 
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <vector>
+
+namespace osc::opt {
+struct Spec;
+}
 
 // What is on a tag: chip, keys, content
 namespace osc::taganalysis {
@@ -61,12 +64,10 @@ struct Report
     Text contentDetail;
 };
 
-// Summary of OpenPrintTag data in NFC-V memory
-using OpenPrintTagDetail = std::function<std::string(const Bytes &data)>;
-
 SectorKind classify(const Sector &sector);
 // Sets kinds and content from the raw data
-void evaluate(Report *report, const JsonParser &parseJson, const OpenPrintTagDetail &openPrintTag);
+// Without spec: no details of OpenPrintTag data
+void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec);
 // NXP data sheet Rev. 3.2, 8.5.6 Tables 5-7
 Bytes ntagDeliveryData(const std::string &type, int bytes);
 Text contentName(Content content);

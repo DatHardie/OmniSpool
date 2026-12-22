@@ -64,14 +64,14 @@ QStringList type5Block(const Report &report, int block, const QByteArray &data)
 
 QStringList openPrintTag(const Report &report, const opt::Request &request)
 {
-    return opt::plan(report, request).blockers;
+    return corebridge::toQStringList(
+        osc::writecheck::openPrintTag(opt::Spec::shipped().core(), toCore(report), opt::toCore(request)));
 }
 
 QStringList openPrintTagUnprotect(const Report &report)
 {
-    opt::Request request;
-    request.unprotectOnly = true;
-    return opt::plan(report, request).blockers;
+    return corebridge::toQStringList(
+        osc::writecheck::openPrintTagUnprotect(opt::Spec::shipped().core(), toCore(report)));
 }
 
 QStringList tagClone(const Report &report, const tagclone::Source &source)

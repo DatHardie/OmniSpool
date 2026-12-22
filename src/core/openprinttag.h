@@ -20,15 +20,15 @@
 namespace opt {
 
 using osc::opt::MimeType;
-inline constexpr int MaxRegion = 512;   // nfc_data_format.md 3.1
-inline constexpr int MaxCapacity = 2040; // 4-byte capability container
-inline constexpr int AuxSize = 32;      // recommended, section 2
-inline constexpr int MinAuxSize = 16;
+using osc::opt::MaxRegion;
+using osc::opt::MaxCapacity;
+using osc::opt::AuxSize;
+using osc::opt::MinAuxSize;
 
-enum class Region { Meta, Main, Aux };
+using osc::opt::Region;
 QString regionName(Region region);
 
-enum class Type { Int, Number, String, Enum, EnumArray, Timestamp, ColorRgba, ColorLab, Uuid, Bool };
+using osc::opt::Type;
 
 struct Item
 {
@@ -69,13 +69,19 @@ public:
     const Item *item(const QString &enumName, int key) const;
     QString source() const { return m_source; }
     QString updated() const { return m_updated; }
+    const osc::opt::Spec &core() const { return m_core; }
 
 private:
     QList<Field> m_fields[3];
     QMap<QString, QList<Item>> m_items;
     QString m_source;
     QString m_updated;
+    osc::opt::Spec m_core; // the same tables
 };
+
+// JSON values to OmniSpoolCore and back
+osc::opt::Fields toCore(const QJsonObject &fields);
+QJsonObject fromCore(const osc::opt::Fields &fields);
 
 // One map entry as raw CBOR
 struct Entry
@@ -95,6 +101,7 @@ struct Section
 
     const Entry *find(int key) const;
 };
+osc::opt::Section toCore(const Section &section);
 Section decodeSection(const QByteArray &region);
 // Canonical order (RFC 7049 3.9), like the reference
 QByteArray encodeSection(const QList<Entry> &entries, bool indefinite);
@@ -132,6 +139,7 @@ struct Record
 
     const Area &area(Region region) const;
 };
+Record fromCore(const osc::opt::Record &record);
 // data: the tag memory from block 0
 Record parseTag(const QByteArray &data);
 

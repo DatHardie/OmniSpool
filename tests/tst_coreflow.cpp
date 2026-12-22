@@ -1,8 +1,10 @@
 #include "core/corebridge.h"
 #include "core/mfc.h"
 #include "core/ntag.h"
+#include "core/openprinttag.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
+#include "fakereaderv.h"
 
 #include <OmniSpoolCore.h>
 
@@ -155,6 +157,8 @@ public:
     template <typename Fake>
     explicit Device(Fake *fake) : m_tag([fake](const QJsonObject &o) { return fake->handle(o); }) {}
 
+    QJsonObject handle(const QJsonObject &command) const { return m_tag(command); }
+
     osc::taganalysis::Report analyze()
     {
         using A = osc::Analyzer::Next::Kind;
@@ -236,11 +240,29 @@ public:
     }
     void checkAms(const osc::bambu::Dump &dump) { end = drive(&cloner, cloner.checkAms(dump)); }
 
+    bool write(osc::opt::Request request, const std::string &password = {})
+    {
+        osc::Text error;
+        if (!openPrintTag.start(std::move(request), password, &error)) {
+            lines.push_back("invalid: " + error.render());
+            return false;
+        }
+        gated(&openPrintTag);
+        return true;
+    }
+    void writeBlock(int number, const osc::Bytes &data)
+    {
+        block.start(number, data);
+        gated(&block);
+    }
+
     Names names;
     osc::ReaderInfo reader = fullReader();
     osc::Text blocked;
     osc::bambu::CloneFlow cloner{{[this] { return reader; }, [this] { return blocked; }}};
     osc::openspool::WriteFlow flow{&names}; // used again and again
+    osc::opt::WriteFlow openPrintTag{&opt::Spec::shipped().core(), &names};
+    osc::type5::WriteFlow block;
     osc::mfcndef::Job job;
     std::string silent; // command without an answer
     Lines lines;
@@ -253,6 +275,19 @@ public:
     int commands = 0;
 
 private:
+    // Gate, flow, and a late reply
+    template <typename Flow>
+    void gated(Flow *f)
+    {
+        const std::vector<osc::Text> reasons = f->check(analyze());
+        if (afterCheck)
+            afterCheck();
+        end = drive(f, reasons.empty() ? f->cleared() : f->refused(osc::gate::Refused, reasons.front()));
+        const osc::FlowNext late = f->reply(::reply("ok"));
+        if (late.kind != Do::Failed || !late.code.empty())
+            lines.push_back("flow still runs");
+    }
+
     osc::Reply answer(const osc::JsonObject &command) { return corebridge::toReply(m_tag(corebridge::toQJsonObject(command))); }
 
     void show(const std::vector<osc::Text> &log)
@@ -274,7 +309,10 @@ private:
         }
         if (osc::jsonValue(c, "keyb").text == "true")
             out += " keyb";
-        if (const std::string d = osc::stringAt(c, "data"); !d.empty())
+        const std::string d = osc::stringAt(c, "data");
+        if (osc::stringAt(c, "cmd") == "i15xfer")
+            out += " " + d;
+        else if (!d.empty())
             out += " data " + std::to_string(d.size() / 2);
         return out;
     }
@@ -283,9 +321,14 @@ private:
     template <typename Flow>
     static osc::FlowNext missing(Flow *) { return {}; }
     static osc::FlowNext missing(osc::openspool::WriteFlow *flow) { return flow->notFetched(raw("Password unknown.")); }
+    static osc::FlowNext missing(osc::opt::WriteFlow *flow) { return flow->notFetched(raw("Password unknown.")); }
     template <typename Flow>
     static osc::FlowNext got(Flow *, const std::pair<osc::Bytes, osc::Bytes> &) { return {}; }
     static osc::FlowNext got(osc::openspool::WriteFlow *flow, const std::pair<osc::Bytes, osc::Bytes> &s)
+    {
+        return flow->fetched(s.first, s.second);
+    }
+    static osc::FlowNext got(osc::opt::WriteFlow *flow, const std::pair<osc::Bytes, osc::Bytes> &s)
     {
         return flow->fetched(s.first, s.second);
     }
@@ -293,9 +336,13 @@ private:
     static osc::FlowNext answered(Flow *, bool) { return {}; }
     static osc::FlowNext answered(osc::openspool::WriteFlow *flow, bool yes) { return flow->answered(yes); }
     static osc::FlowNext answered(osc::bambu::CloneFlow *flow, bool yes) { return flow->answered(yes); }
+    static osc::FlowNext answered(osc::opt::WriteFlow *flow, bool yes) { return flow->answered(yes); }
+    static osc::FlowNext answered(osc::type5::WriteFlow *flow, bool yes) { return flow->answered(yes); }
     template <typename Flow>
     osc::FlowNext runJob(Flow *flow) { return flow->ended(run(flow->request())); }
     osc::FlowNext runJob(osc::bambu::ReadFlow *) { return {}; }
+    osc::FlowNext runJob(osc::opt::WriteFlow *) { return {}; }
+    osc::FlowNext runJob(osc::type5::WriteFlow *) { return {}; }
     osc::FlowNext runJob(osc::bambu::CloneFlow *flow)
     {
         osc::Sequence sequence;
@@ -376,12 +423,56 @@ osc::taganalysis::Report blankReport(const char *uid)
     return r;
 }
 
+using TagV = std::shared_ptr<fake::TagV>;
+
+// The host splits "select" for the reader
+Device nfcVDevice(FakeReaderV *reader)
+{
+    return Device([reader](const QJsonObject &o) {
+        if (o.value(u"cmd"_s) != u"select"_s)
+            return reader->handle(o);
+        const QJsonObject found = reader->handle({{u"cmd"_s, u"i15inv"_s}});
+        const QJsonObject tag = found.value(u"tags"_s).toArray().first().toObject();
+        if (tag.isEmpty())
+            return found;
+        const QJsonObject info =
+            reader->handle({{u"cmd"_s, u"i15xfer"_s}, {u"uid"_s, tag.value(u"uid"_s)}, {u"data"_s, u"2B"_s}});
+        return QJsonObject{{u"status"_s, u"ok"_s}, {u"type"_s, u"ISO15693"_s}, {u"uid"_s, tag.value(u"uid"_s)},
+                           {u"dsfid"_s, tag.value(u"dsfid"_s)}, {u"sysinfo"_s, info.value(u"data"_s)}};
+    });
+}
+
+osc::opt::Request pla()
+{
+    osc::opt::Request r;
+    r.main = {{"material_class", osc::opt::textValue("FFF")}, {"material_type", osc::opt::textValue("PLA")},
+              {"brand_name", osc::opt::textValue("Acme")}};
+    return r;
+}
+
+// Memory of a tag, without the counter block
+osc::Bytes memory(const fake::TagV &tag, size_t blocks = 79)
+{
+    osc::Bytes out;
+    for (size_t i = 0; i < std::min(blocks, tag.blocks.size()); ++i)
+        out.append(tag.blocks[i].begin(), tag.blocks[i].end());
+    return out;
+}
+
 // Compares line by line, for readable failures
 void compare(const Lines &actual, const Lines &expected)
 {
     for (size_t i = 0; i < std::min(actual.size(), expected.size()); ++i)
         QCOMPARE(QString::fromStdString(actual[i]), QString::fromStdString(expected[i]));
     QCOMPARE(actual.size(), expected.size());
+}
+
+Lines texts(const std::vector<osc::Text> &list)
+{
+    Lines out;
+    for (const osc::Text &t : list)
+        out.push_back(t.render());
+    return out;
 }
 
 bool contains(const Lines &lines, const std::string &line)
@@ -485,6 +576,21 @@ private slots:
     void cloneAmsAlone();
     void cloneInvalid();
     void cloneOutOfOrder();
+    void openPrintTagWrite();
+    void openPrintTagPassword();
+    void openPrintTagLock();
+    void openPrintTagFails_data();
+    void openPrintTagFails();
+    void openPrintTagSetup();
+    void openPrintTagStops();
+    void openPrintTagProtectionIgnored();
+    void openPrintTagPlans();
+    void openPrintTagInvalid();
+    void openPrintTagOutOfOrder();
+    void blockWrite();
+    void blockFails_data();
+    void blockFails();
+    void blockOutOfOrder();
 };
 
 void TestCoreFlow::ndefBlank()
@@ -2226,6 +2332,598 @@ void TestCoreFlow::cloneOutOfOrder()
     QCOMPARE(n.code, std::string("no_answer"));
     QVERIFY(n.message.isEmpty() && !n.readerError);
     QVERIFY(idle(true));
+}
+
+void TestCoreFlow::openPrintTagWrite()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    QVERIFY(d.write(pla()));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(count(d.lines, "ask"), 0);
+    QCOMPARE(tag->others, 0);
+    const osc::opt::WriteFlow::Result first = d.openPrintTag.result();
+    QCOMPARE(first.identity.uid, std::string("E0040108662F6FBC"));
+    QVERIFY(first.initialized);
+    QCOMPARE(first.blocksWritten, tag->writes);
+    QVERIFY(first.protection == Protection::None);
+    QCOMPARE(first.main.at("brand_name").text, std::string("Acme"));
+    QCOMPARE(first.main.count("instance_uuid"), size_t(0)); // an empty tag is new
+    const osc::opt::Record record = osc::opt::parseTag(memory(*tag));
+    QVERIFY(record.found);
+    QCOMPARE(osc::opt::summary(opt::Spec::shipped().core(), memory(*tag)), std::string("PLA, Acme"));
+    // Open maps: other apps can add fields
+    QCOMPARE(memory(*tag).at(size_t(record.payloadStart + record.main.offset)), '\xBF');
+    QVERIFY(first.aux.empty());
+    QVERIFY(contains(d.lines, "log: Warning: " + first.warnings.front().render()));
+    QVERIFY(contains(d.lines, "log: " + d.end.message.render()));
+    // The same again: nothing to write
+    const int writes = tag->writes;
+    d.lines.clear();
+    QVERIFY(d.write(pla()));
+    QCOMPARE(tag->writes, writes);
+    QVERIFY(contains(d.lines, "log: Tag E0040108662F6FBC already holds this data; nothing written."));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(d.openPrintTag.result().blocksWritten, 0);
+    QVERIFY(!d.openPrintTag.result().initialized);
+    // Another spool on the used tag: new instance
+    osc::opt::Request next = pla();
+    next.clear = true;
+    next.main["brand_name"] = osc::opt::textValue("Other");
+    next.newInstanceUuid = "b1f2c3d4-0001-4000-8000-00000000abcd";
+    QVERIFY(d.write(next));
+    QCOMPARE(count(d.lines, "ask"), 0);
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(d.openPrintTag.result().main.at("instance_uuid").text, next.newInstanceUuid);
+    // Another tag after the check
+    const TagV other = fake::slix2({0xE0, 0x04, 0x01, 0x08, 0x66, 0x2F, 0x6F, 0xBD});
+    d.afterCheck = [&] { reader.air.air.tags = {other}; other->powerOn(); };
+    next.main["brand_name"] = osc::opt::textValue("Third");
+    QVERIFY(d.write(next));
+    QCOMPARE(d.end.code, std::string("tag_mismatch"));
+    QCOMPARE(other->writes, 0);
+    // Foreign data: asks first
+    d.afterCheck = nullptr;
+    other->blocks[9] = {1, 2, 3, 4};
+    d.yes = false;
+    QVERIFY(d.write(pla()));
+    QCOMPARE(d.end.code, std::string("declined"));
+    QCOMPARE(other->writes, 0);
+    d.yes = true;
+    QVERIFY(d.write(pla()));
+    QVERIFY(contains(d.lines, "ask openprinttag-overwrite"));
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(d.openPrintTag.result().initialized);
+}
+
+void TestCoreFlow::openPrintTagPassword()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    const std::string uid = "E0040108662F6FBC";
+    osc::opt::Request request = pla();
+    request.protection = Protection::Password;
+    osc::Text error;
+    QVERIFY(!d.openPrintTag.start(request, "", &error));
+    QCOMPARE(error.render(), std::string("Choose or create a password first."));
+    QVERIFY(d.write(request, "one"));
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(contains(d.lines, "fetch one"));
+    QVERIFY(d.openPrintTag.result().protection == Protection::Password);
+    QCOMPARE(tag->passwords[0x02], (fake::Bytes{1, 2, 3, 4}));
+    QCOMPARE(d.names.saved[uid], std::string("one"));
+    QVERIFY(d.names.pending.empty());
+    QVERIFY(contains(d.lines, "log: " + d.end.message.render()));
+    // Keeps the protection; the saved name is enough
+    osc::opt::Request change = pla();
+    change.main["brand_name"] = osc::opt::textValue("Other");
+    QVERIFY(d.write(change));
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(d.openPrintTag.result().protection == Protection::Password);
+    // Wrong password: the tag is mute
+    d.names.saved.clear();
+    const osc::Bytes before = memory(*tag);
+    change.main["brand_name"] = osc::opt::textValue("Third");
+    QVERIFY(d.write(change, "two"));
+    QCOMPARE(d.end.code, std::string("password_needed"));
+    QCOMPARE(d.end.message.render(), std::string("The password does not fit this tag."));
+    QVERIFY(memory(*tag) == before);
+    QVERIFY(d.write(change));
+    QCOMPARE(d.end.code, std::string("password_needed"));
+    QVERIFY(d.write(change, "gone"));
+    QCOMPARE(d.end.code, std::string("password"));
+    // Off again, with the right one
+    osc::opt::Request off;
+    off.unprotectOnly = true;
+    QVERIFY(d.write(off, "one"));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(d.end.message.render(), "Protection of tag " + uid + " removed.");
+    QVERIFY(d.openPrintTag.result().protection == Protection::None);
+    QCOMPARE(int(tag->conditions), 0);
+    QVERIFY(d.write(off, "one"));
+    QCOMPARE(d.end.code, std::string("not_protected"));
+}
+
+void TestCoreFlow::openPrintTagLock()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    osc::opt::Request request = pla();
+    request.protection = Protection::Lock;
+    d.yes = false;
+    QVERIFY(d.write(request));
+    QCOMPARE(d.end.code, std::string("declined"));
+    QCOMPARE(tag->writes, 0);
+    d.yes = true;
+    d.lines.clear();
+    QVERIFY(d.write(request));
+    QCOMPARE(count(d.lines, "ask lock-permanent"), 1);
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(d.openPrintTag.result().protection == Protection::Lock);
+    const osc::opt::Record record = osc::opt::parseTag(memory(*tag));
+    const int aux = (record.payloadStart + record.aux.offset) / 4;
+    QCOMPARE(int(tag->locked.size()), aux); // aux stays writable
+    QCOMPARE(tag->locked.count(aux), size_t(0));
+    // Refused from now on
+    const int writes = tag->writes;
+    osc::opt::Request change = pla();
+    change.main["brand_name"] = osc::opt::textValue("Other");
+    QVERIFY(d.write(change));
+    QCOMPARE(d.end.code, std::string("refused"));
+    QCOMPARE(tag->writes, writes);
+    // Lock stops half way
+    const TagV half = fake::slix2();
+    half->lockRefused = 5;
+    FakeReaderV second({half});
+    Device e = nfcVDevice(&second);
+    QVERIFY(e.write(request));
+    QCOMPARE(e.end.code, std::string("lock_incomplete"));
+    QCOMPARE(half->locked.size(), size_t(5));
+}
+
+void TestCoreFlow::openPrintTagFails_data()
+{
+    QTest::addColumn<int>("fault");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("tag refuses a block") << 0 << u"write_failed"_s;
+    QTest::newRow("tag stores nothing") << 1 << u"verify_failed"_s;
+    QTest::newRow("tag taken away") << 2 << u"no_tag"_s;
+    QTest::newRow("reader silent") << 3 << u"write_failed"_s;
+}
+
+void TestCoreFlow::openPrintTagFails()
+{
+    QFETCH(int, fault);
+    QFETCH(QString, code);
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    d.afterCheck = [&] {
+        if (fault == 0)
+            tag->locked.insert(3);
+        else if (fault == 1)
+            tag->badWrites = true;
+        else if (fault == 2)
+            tag->gone = true;
+        else
+            d.silent = "i15xfer";
+    };
+    QVERIFY(d.write(pla()));
+    QVERIFY(d.end.kind == Do::Failed);
+    QCOMPARE(QString::fromStdString(d.end.code), code);
+    QVERIFY(!d.end.message.isEmpty());
+    // The tag may have changed: analyse again
+    QCOMPARE(d.end.hint == osc::FlowNext::Hint::Analyse, fault != 2);
+    QVERIFY(!contains(d.lines, "flow still runs"));
+}
+
+void TestCoreFlow::openPrintTagSetup()
+{
+    // Other content: CC off first, on last
+    const TagV tag = fake::slix2();
+    tag->blocks[0] = {0xE1, 0x40, 0x27, 0x01};
+    tag->blocks[1] = {0x03, 0x05, 0xD1, 0x01};
+    tag->blocks[2] = {0x01, 0x54, 0x02, 0xFE};
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    osc::opt::Request request = pla();
+    request.aux = {{"consumed_weight", osc::opt::integerValue(5)}};
+    QVERIFY(d.write(request, "one"));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(count(d.lines, "fetch"), 0); // nothing to unlock
+    QCOMPARE(d.openPrintTag.result().aux.at("consumed_weight").integer, 5ll);
+    const std::string xfer = "> i15xfer uid E0040108662F6FBC ";
+    Lines writes;
+    for (const std::string &l : d.lines) {
+        if (l.rfind(xfer + "21", 0) == 0)
+            writes.push_back(l.substr(xfer.size()));
+    }
+    QCOMPARE(writes.front(), std::string("210000000000"));
+    QCOMPARE(writes.back(), std::string("2100E1402701"));
+    QCOMPARE(count(writes, "2100"), 2);
+    QCOMPARE(tag->blocks[0], (fake::Bytes{0xE1, 0x40, 0x27, 0x01}));
+    // Reads neighbouring blocks back at once
+    QCOMPARE(count(d.lines, xfer + "20") + count(d.lines, xfer + "23"), 3);
+    const osc::opt::Record record = osc::opt::parseTag(memory(*tag));
+    QCOMPARE(memory(*tag).at(size_t(record.payloadStart + record.aux.offset)), '\xBF');
+    QCOMPARE(osc::opt::read(opt::Spec::shipped().core(), d.analyze()).data[int(osc::opt::Region::Aux)]
+                 ->at("consumed_weight").integer, 5ll);
+    // Blank: nothing to switch off first; AFI stays
+    const TagV blank = fake::slix2();
+    blank->afi = 5;
+    blank->afiLocked = true;
+    blank->dsfid = 7;
+    reader.air.air.tags = {blank};
+    blank->powerOn();
+    d.lines.clear();
+    QVERIFY(d.write(pla()));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(count(d.lines, xfer + "2100"), 1);
+    QCOMPARE(int(blank->dsfid), 0);
+    QCOMPARE(int(blank->afi), 5);
+    QCOMPARE(d.openPrintTag.result().warnings.back().render(),
+             std::string("Set AFI to 0 failed: Set AFI to 0: the tag refused (error 0F)."));
+    // Block 0 locked, but right: not written
+    const TagV locked = fake::slix2();
+    locked->blocks = {{0xE1, 0x40, 0x27, 0x01}};
+    locked->blocks.resize(80, fake::Bytes(4, 0));
+    locked->blocks[1] = {0x03, 0x05, 0xD1, 0x01};
+    locked->blocks[2] = {0x01, 0x54, 0x02, 0xFE};
+    locked->locked.insert(0);
+    reader.air.air.tags = {locked};
+    locked->powerOn();
+    d.lines.clear();
+    QVERIFY(d.write(pla()));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(count(d.lines, xfer + "2100"), 0);
+    // The last block does not keep its data
+    const TagV lost = fake::slix2();
+    FakeReaderV third({lost});
+    const Device inner = nfcVDevice(&third);
+    Device e([&](const QJsonObject &o) {
+        const QJsonObject r = inner.handle(o);
+        if (o.value(u"data"_s).toString().startsWith(u"2100"_s))
+            lost->blocks[0] = {0, 0, 0, 0};
+        return r;
+    });
+    QVERIFY(e.write(pla()));
+    QCOMPARE(e.end.code, std::string("verify_failed"));
+}
+
+void TestCoreFlow::openPrintTagStops()
+{
+    const std::string uid = "E0040108662F6FBC";
+    TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    const Device inner = nfcVDevice(&reader);
+    QString last; // the tag is taken away after this one
+    Device d([&](const QJsonObject &o) {
+        const QJsonObject r = inner.handle(o);
+        if (!last.isEmpty() && o.value(u"data"_s).toString().startsWith(last))
+            tag->gone = true;
+        return r;
+    });
+    // One block is written
+    last = u"21"_s;
+    QVERIFY(d.write(pla()));
+    QCOMPARE(d.end.code, std::string("write_failed"));
+    QVERIFY(d.end.hint == osc::FlowNext::Hint::Analyse);
+    // The new password is known beforehand
+    osc::opt::Request request = pla();
+    request.protection = Protection::Password;
+    tag->gone = false;
+    QVERIFY(d.write(request, "one"));
+    QCOMPARE(d.names.pending[uid], std::string("one"));
+    d.names.pending.clear();
+    d.names.unsaved = {"one"};
+    tag->gone = false;
+    QVERIFY(d.write(request, "one"));
+    QVERIFY(d.names.pending.empty());
+    d.names.unsaved.clear();
+    tag->gone = false;
+    last.clear();
+    QVERIFY(d.write(request, "one"));
+    QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(contains(d.lines, "log: Tag protected with password \"one\" (saved)."));
+    // Protection off, factory passwords not yet back
+    osc::opt::Request off;
+    off.unprotectOnly = true;
+    last = u"B6"_s;
+    QVERIFY(d.write(off));
+    QCOMPARE(d.end.code, std::string("write_failed"));
+    QVERIFY(d.end.message.render().find("half way") != std::string::npos);
+    QVERIFY(d.end.hint == osc::FlowNext::Hint::Analyse);
+    // Without a known password nothing is tried
+    tag->gone = false;
+    last.clear();
+    QVERIFY(d.write(request, "one"));
+    d.names.saved.clear();
+    const int others = tag->others;
+    QVERIFY(d.write(off));
+    QCOMPARE(d.end.code, std::string("password_needed"));
+    QCOMPARE(tag->others, others);
+    // Privacy password unknown: the old name stays known
+    for (const bool saved : {true, false}) {
+        tag->passwords[0x04] = {9, 9, 9, 9};
+        d.names.saved = {{uid, saved ? "one" : "two"}};
+        d.names.pending.clear();
+        d.names.unsaved = {saved ? "" : "one"};
+        QVERIFY(d.write(request, saved ? "two" : "one"));
+        QVERIFY(d.end.kind == Do::Finished);
+        QCOMPARE(d.openPrintTag.result().warnings.back().render(),
+                 std::string("The privacy and destroy passwords could not be changed."));
+        QCOMPARE(d.names.pending[uid], std::string(saved ? "one" : "two"));
+        QCOMPARE(d.names.saved[uid], std::string(saved ? "two" : ""));
+    }
+    // Same data, but another read password
+    tag = fake::slix2();
+    reader.air.air.tags = {tag};
+    tag->powerOn();
+    d.names = {};
+    osc::opt::Request marked = pla();
+    marked.main["write_protection"] = osc::opt::textValue("protect_page_unlockable");
+    QVERIFY(d.write(marked));
+    tag->passwords[0x01] = {9, 9, 9, 9};
+    osc::opt::Request same;
+    same.protection = Protection::Password;
+    const int writes = tag->writes;
+    QVERIFY(d.write(same, "one"));
+    QCOMPARE(tag->writes, writes);
+    QCOMPARE(d.end.code, std::string("protect_failed"));
+}
+
+void TestCoreFlow::openPrintTagProtectionIgnored()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    QVERIFY(d.write(pla()));
+    const osc::opt::Record record = osc::opt::parseTag(memory(*tag));
+    tag->pointer = (record.payloadStart + record.aux.offset) / 4; // right, but no protection
+    tag->protectIgnored = true;
+    osc::opt::Request request = pla();
+    request.protection = Protection::Password;
+    QVERIFY(d.write(request, "one"));
+    QCOMPARE(d.end.code, std::string("protect_failed"));
+    QVERIFY(d.openPrintTag.result().protection != Protection::Password);
+}
+
+void TestCoreFlow::openPrintTagPlans()
+{
+    const osc::opt::Spec &spec = opt::Spec::shipped().core();
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    osc::opt::Request marked = pla();
+    marked.main["write_protection"] = osc::opt::textValue("protect_page_unlockable");
+    QVERIFY(d.write(marked));
+    osc::taganalysis::Report report = d.analyze();
+    // Protection off corrects the field as well
+    osc::opt::Request request;
+    request.protection = Protection::None;
+    QCOMPARE(osc::opt::plan(spec, report, request).main.at("write_protection").text, std::string("no"));
+    request.protection = Protection::Keep;
+    QCOMPARE(osc::opt::plan(spec, report, request).main.at("write_protection").text, std::string("protect_page_unlockable"));
+    // Unknown protection: none can be set
+    request.protection = Protection::Password;
+    QVERIFY(osc::opt::plan(spec, report, request).blockers.empty());
+    report.type5.nxp.valid = false;
+    QCOMPARE(osc::opt::plan(spec, report, request).blockers.size(), size_t(1));
+    // Protection locked: only the same one fits
+    report.type5.nxp.valid = true;
+    report.type5.nxp.locks = 0x08;
+    report.type5.nxp.pointer = osc::opt::plan(spec, report, request).auxBlock;
+    report.type5.nxp.conditions = 0x02;
+    QVERIFY(osc::opt::plan(spec, report, request).blockers.empty());
+    report.type5.nxp.conditions = 0x22;
+    QCOMPARE(osc::opt::plan(spec, report, request).blockers.size(), size_t(1));
+    report.type5.nxp.conditions = 0x02;
+    report.type5.nxp.pointer -= 1;
+    QCOMPARE(osc::opt::plan(spec, report, request).blockers.size(), size_t(1));
+    request.protection = Protection::Keep;
+    const osc::opt::Plan kept = osc::opt::plan(spec, report, request);
+    QVERIFY(kept.blockers.empty() && !kept.protect);
+    QVERIFY(contains(texts(kept.warnings), "The page protection does not end where the aux region starts."));
+    // Values that do not fit each other
+    request.main = {{"min_print_temperature", osc::opt::integerValue(220)},
+                    {"max_print_temperature", osc::opt::integerValue(200)}};
+    osc::opt::Value tags;
+    tags.kind = osc::opt::Value::Kind::List;
+    tags.list = {osc::opt::textValue("emi_shielding")};
+    request.main["tags"] = tags;
+    const Lines warnings = texts(osc::opt::plan(spec, d.analyze(), request).warnings);
+    QVERIFY(contains(warnings, "min_print_temperature (220) is greater than max_print_temperature (200)."));
+    QVERIFY(contains(warnings, "Tag emi_shielding is set, but the tag conductive it implies is not."));
+    // Not read: no plan
+    report.type5.blocks.clear();
+    QVERIFY(!osc::opt::plan(spec, report, request).blockers.empty());
+    // Reading
+    const osc::opt::Reading reading = osc::opt::read(spec, d.analyze());
+    QVERIFY(reading.code.empty());
+    QCOMPARE(reading.data[int(osc::opt::Region::Main)]->at("brand_name").text, std::string("Acme"));
+    QVERIFY(reading.protection == Protection::None);
+    QCOMPARE(osc::opt::read(spec, {}).code, std::string("wrong_tag"));
+    QVERIFY(!osc::opt::read(spec, blankReport("3A1C6DAE")).code.empty());
+}
+
+void TestCoreFlow::openPrintTagInvalid()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    osc::opt::Request bad = pla();
+    bad.main["material_type"] = osc::opt::textValue("Wood%1");
+    QVERIFY(!d.write(bad));
+    QCOMPARE(d.lines.back(), std::string("invalid: material_type: unknown value Wood%1."));
+    bad = pla();
+    bad.main["nope"] = osc::opt::integerValue(1);
+    QVERIFY(!d.write(bad));
+    bad = pla();
+    bad.unknownMain = {{"zz", osc::opt::textValue("00")}};
+    QVERIFY(!d.write(bad));
+    // Another tag than the read one
+    osc::opt::Request read = pla();
+    read.keepInvalid = {"main.brand_name"};
+    read.readUid = "E004010800000000";
+    read.main["brand_name"] = osc::opt::Value{osc::opt::Value::Kind::Null, false, 0, 0, {}, {}};
+    QVERIFY(d.write(read));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(tag->others, 0);
+    // Wrong tag type
+    FakeNtag ntag(u"NTAG215"_s);
+    Device n(&ntag);
+    QVERIFY(n.write(pla()));
+    QCOMPARE(n.end.code, std::string("refused"));
+    QCOMPARE(n.end.message.render(), std::string("OpenPrintTag needs an NFC-V tag (ISO 15693)."));
+}
+
+void TestCoreFlow::openPrintTagOutOfOrder()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    const osc::taganalysis::Report report = d.analyze();
+    osc::opt::WriteFlow flow(&opt::Spec::shipped().core(), &d.names);
+    osc::Text error;
+    // Nothing may write or look like success
+    const auto idle = [&](bool withCleared) {
+        std::vector<osc::FlowNext> all{flow.answered(true), flow.reply(reply("ok")), flow.noAnswer(),
+                                       flow.fetched(hex("01020304"), hex("0506")), flow.notFetched(raw("x"))};
+        if (withCleared)
+            all.push_back(flow.cleared());
+        return std::all_of(all.begin(), all.end(), [](const osc::FlowNext &n) { return n.kind == Do::Failed && n.code.empty(); });
+    };
+    QVERIFY(idle(true));
+    QVERIFY(flow.notSent().code.empty());
+    QVERIFY(flow.check(report).empty()); // not started
+    QVERIFY(flow.cleared().kind == Do::Failed);
+    QVERIFY(flow.start(pla(), {}, &error));
+    QVERIFY(idle(true)); // no check yet
+    QVERIFY(!flow.check({}).empty());
+    QVERIFY(idle(true)); // reasons against it
+    QCOMPARE(flow.refused("no_tag", raw("None")).code, std::string("no_tag"));
+    QVERIFY(flow.start(pla(), {}, &error));
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(idle(false));
+    osc::FlowNext n = flow.cleared();
+    QVERIFY(n.kind == Do::Send);
+    QVERIFY(flow.cleared().kind == Do::Failed); // only once
+    QVERIFY(flow.answered(true).kind == Do::Failed);
+    QCOMPARE(flow.notSent().code, std::string("busy"));
+    QVERIFY(idle(true));
+    QVERIFY(flow.check(report).empty()); // ended: starts nothing
+    QVERIFY(idle(true));
+    // The question comes first
+    osc::opt::Request lock = pla();
+    lock.protection = Protection::Lock;
+    QVERIFY(flow.start(lock, {}, &error));
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(flow.cleared().kind == Do::Ask);
+    QVERIFY(flow.reply(reply("ok")).kind == Do::Failed);
+    QVERIFY(flow.cleared().kind == Do::Failed);
+    QVERIFY(flow.answered(true).kind == Do::Send);
+    QCOMPARE(tag->writes, 0);
+}
+
+void TestCoreFlow::blockWrite()
+{
+    const TagV tag = fake::slix2();
+    tag->blocks[20] = {9, 8, 7, 6};
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    d.writeBlock(20, hex("01020304"));
+    compare(d.lines, {"ask block-write", "> i15xfer uid E0040108662F6FBC 211401020304",
+                      "> i15xfer uid E0040108662F6FBC 2014",
+                      "log: Block 20 of tag E0040108662F6FBC written and read back: 01 02 03 04.",
+                      "finished: Block 20 of tag E0040108662F6FBC written and read back: 01 02 03 04."});
+    QCOMPARE(tag->blocks[20], (fake::Bytes{1, 2, 3, 4}));
+    QVERIFY(d.block.before() == hex("09080706"));
+    QCOMPARE(d.block.identity().uid, std::string("E0040108662F6FBC"));
+    // No: nothing happens
+    d.yes = false;
+    d.writeBlock(20, hex("05060708"));
+    QCOMPARE(d.end.code, std::string("declined"));
+    QCOMPARE(tag->writes, 1);
+}
+
+void TestCoreFlow::blockFails_data()
+{
+    QTest::addColumn<int>("block");
+    QTest::addColumn<int>("bytes");
+    QTest::addColumn<int>("fault");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("no such block") << 80 << 4 << -1 << u"refused"_s;
+    QTest::newRow("negative block") << -1 << 4 << -1 << u"refused"_s;
+    QTest::newRow("counter") << 79 << 4 << -1 << u"refused"_s;
+    QTest::newRow("too short") << 20 << 3 << -1 << u"refused"_s;
+    QTest::newRow("too long") << 20 << 5 << -1 << u"refused"_s;
+    QTest::newRow("locked") << 21 << 4 << -1 << u"refused"_s;
+    QTest::newRow("locked meanwhile") << 20 << 4 << 0 << u"write_failed"_s;
+    QTest::newRow("not stored") << 20 << 4 << 1 << u"verify_failed"_s;
+    QTest::newRow("taken away") << 20 << 4 << 2 << u"no_tag"_s;
+    QTest::newRow("reader silent") << 20 << 4 << 3 << u"write_failed"_s;
+}
+
+void TestCoreFlow::blockFails()
+{
+    QFETCH(int, block);
+    QFETCH(int, bytes);
+    QFETCH(int, fault);
+    QFETCH(QString, code);
+    const TagV tag = fake::slix2();
+    tag->locked.insert(21);
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    d.afterCheck = [&] {
+        if (fault == 0)
+            tag->locked.insert(20);
+        tag->badWrites = fault == 1;
+        tag->gone = fault == 2;
+        d.silent = fault == 3 ? "i15xfer" : "";
+    };
+    d.writeBlock(block, osc::Bytes(size_t(bytes), '\x01'));
+    QVERIFY(d.end.kind == Do::Failed);
+    QCOMPARE(QString::fromStdString(d.end.code), code);
+    QCOMPARE(tag->blocks[20], (fake::Bytes{0, 0, 0, 0}));
+    QCOMPARE(tag->writes, fault == 0 || fault == 1 ? 1 : 0);
+    QVERIFY(!contains(d.lines, "flow still runs"));
+}
+
+void TestCoreFlow::blockOutOfOrder()
+{
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    const osc::taganalysis::Report report = d.analyze();
+    osc::type5::WriteFlow flow;
+    const auto idle = [&](bool withCleared) {
+        std::vector<osc::FlowNext> all{flow.answered(true), flow.reply(reply("ok")), flow.noAnswer(), flow.notSent()};
+        if (withCleared)
+            all.push_back(flow.cleared());
+        return std::all_of(all.begin(), all.end(), [](const osc::FlowNext &n) { return n.kind == Do::Failed && n.code.empty(); });
+    };
+    QVERIFY(idle(true));
+    QVERIFY(!flow.check(report).empty()); // not started: no data
+    QVERIFY(idle(true));
+    flow.start(20, hex("01020304"));
+    QVERIFY(idle(true)); // no check yet
+    QVERIFY(!flow.check({}).empty());
+    QVERIFY(idle(true));
+    flow.start(20, hex("01020304"));
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(idle(false));
+    QVERIFY(flow.cleared().kind == Do::Ask);
+    QVERIFY(flow.cleared().kind == Do::Failed); // the question comes first
+    QVERIFY(flow.reply(reply("ok")).kind == Do::Failed);
+    QVERIFY(flow.answered(true).kind == Do::Send);
+    QCOMPARE(flow.notSent().code, std::string("busy"));
+    QVERIFY(idle(true));
+    flow.check(report); // ended: starts nothing
+    QVERIFY(idle(true));
+    QCOMPARE(tag->writes, 0);
 }
 
 QTEST_GUILESS_MAIN(TestCoreFlow)
