@@ -102,6 +102,46 @@ osc::Bytes hex(const char *text)
     return b;
 }
 
+using JobKind = osc::JobNext::Kind;
+
+// "cmd block key[b] data" of a job's command
+std::string line(const osc::JobNext &n)
+{
+    if (n.kind != JobKind::Send)
+        return n.kind == JobKind::Finished ? "finished" : "failed: " + n.error.render();
+    std::string out = osc::stringAt(n.command, "cmd");
+    if (osc::jsonValue(n.command, "block").kind == osc::JsonValue::Kind::Number)
+        out += " " + osc::jsonValue(n.command, "block").text;
+    if (const std::string key = osc::stringAt(n.command, "key"); !key.empty())
+        out += " " + key + (osc::jsonValue(n.command, "keyb").text == "true" ? "b" : "");
+    if (const std::string data = osc::stringAt(n.command, "data"); !data.empty())
+        out += " " + data;
+    return out;
+}
+
+osc::Reply error(const char *code)
+{
+    osc::Reply r = reply(R"({"status":"error","message":"text"})");
+    osc::jsonInsert(&r.message, "code", osc::jsonString(code));
+    return r;
+}
+
+const char KeyF[] = "FFFFFFFFFFFF";
+const char TransportTrailer[] = "FFFFFFFFFFFFFF078069FFFFFFFFFFFF";
+
+// Per sector: two keys A, one B
+osc::mfcreset::Request resetRequest(int blocks, std::vector<osc::mfcreset::TrailerWrite> trailers = {})
+{
+    osc::mfcreset::Request r;
+    r.uid = "3A1C6DAE";
+    r.tagBlocks = blocks;
+    const size_t sectors = size_t(osc::mfc::sectorCount(blocks));
+    r.keysA.assign(sectors, {hex("A0A1A2A3A4A5"), hex(KeyF)});
+    r.keysB.assign(sectors, {hex("B0B1B2B3B4B5")});
+    r.trailers = std::move(trailers);
+    return r;
+}
+
 } // namespace
 
 class TestCoreLib : public QObject
@@ -180,6 +220,15 @@ private slots:
     void analyzerFails_data();
     void analyzerFails();
     void gateDecides();
+    void sequenceRuns();
+    void sequenceStops();
+    void mfcResetRuns();
+    void mfcResetStops_data();
+    void mfcResetStops();
+    void mfcResetInvalid();
+    void tagResetJob();
+    void tagResetFlow();
+    void tagResetFlowRefuses();
 };
 
 void TestCoreLib::hexValid()
@@ -2624,6 +2673,407 @@ void TestCoreLib::gateDecides()
     QVERIFY(osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F6"));
     QVERIFY(!osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F7"));
     QVERIFY(!osc::gate::isCheckedTag({}, ""));
+}
+
+void TestCoreLib::sequenceRuns()
+{
+    const osc::JsonObject ping{{"cmd", osc::jsonString("ping")}};
+    const std::vector<osc::Step> steps{{ping, "0A", 250, osc::Text("", "First"), {}},
+                                       {ping, {}, 0, osc::Text(), {"04ab", "04CD"}}};
+    osc::Sequence s;
+    QCOMPARE(s.step(), -1);
+    osc::JobNext n = s.start(steps);
+    QCOMPARE(line(n), std::string("ping"));
+    QCOMPARE(n.timeoutMs, 250);
+    QCOMPARE(n.step.render(), std::string("First"));
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(0, 2));
+    QCOMPARE(s.step(), 0);
+    n = s.reply(reply(R"({"status":"ok","data":"0a"})"));
+    QCOMPARE(line(n), std::string("ping"));
+    QCOMPARE(n.timeoutMs, 0);
+    QVERIFY(n.step.isEmpty() && n.quiet.empty());
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(1, 2));
+    QCOMPARE(s.step(), 1);
+    n = s.reply(reply(R"({"status":"ok","uid":"04cd","data":"FF"})"));
+    QVERIFY(n.kind == JobKind::Finished);
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(2, 2));
+    QCOMPARE(s.step(), -1);
+    QCOMPARE(s.failedStep(), -1);
+    // Nothing is out: never a success
+    QVERIFY(s.reply(reply(R"({"status":"ok"})")).kind == JobKind::Failed);
+}
+
+void TestCoreLib::sequenceStops()
+{
+    const osc::JsonObject ping{{"cmd", osc::jsonString("ping")}};
+    const std::vector<osc::Step> steps{{ping, {}, 0, {}, {"04AB"}}, {ping, "0A", 0, {}, {"04AB"}}};
+    osc::Sequence s;
+    const auto second = [&] {
+        s.start(steps);
+        return s.reply(reply(R"({"status":"ok","uid":"04AB"})")).kind == JobKind::Send;
+    };
+    QCOMPARE(line(s.start({})), std::string("failed: The reader did not accept the command."));
+    s.start(steps);
+    osc::JobNext n = s.reply(reply(R"({"status":"ok","uid":"04CD"})"));
+    QCOMPARE(line(n), std::string("failed: Tag 04CD is on the reader instead of tag 04AB; nothing written."));
+    QCOMPARE(n.code, std::string("tag_mismatch"));
+    QCOMPARE(n.total, 0);
+    QCOMPARE(s.failedStep(), 0);
+    QCOMPARE(s.step(), -1);
+    QVERIFY(second());
+    n = s.reply(reply(R"({"status":"ok","data":"0A"})")); // no UID
+    QCOMPARE(line(n), std::string("failed: Tag  is on the reader instead of tag 04AB; stopped."));
+    QCOMPARE(s.failedStep(), 1);
+    QVERIFY(second());
+    n = s.reply(reply(R"({"status":"ok","uid":"04AB","data":"0b"})"));
+    QCOMPARE(line(n), std::string("failed: Step 2: the tag answered \"0B\" instead of \"0A\"."));
+    QVERIFY(n.code.empty());
+    QVERIFY(second());
+    n = s.reply(reply(R"({"status":"ok","uid":"04AB"})"));
+    QCOMPARE(line(n), std::string("failed: Step 2: the tag answered \"nothing\" instead of \"0A\"."));
+    // Neither ok nor error
+    QVERIFY(second());
+    QCOMPARE(line(s.reply(reply(R"({"uid":"04AB","data":"0A"})"))), std::string("failed: Step 2 failed: "));
+    // The reader's own text, not a translated code
+    QVERIFY(second());
+    n = s.reply(error("no_tag"));
+    QCOMPARE(line(n), std::string("failed: Step 2 failed: text"));
+    QCOMPARE(n.code, std::string("no_tag"));
+    QVERIFY(second());
+    QCOMPARE(line(s.notSent()), std::string("failed: The reader did not accept the command."));
+    QCOMPARE(s.failedStep(), 1);
+    QVERIFY(second());
+    QCOMPARE(line(s.noAnswer()), std::string("failed: The reader did not answer."));
+    // A new start forgets the failure
+    s.start(steps);
+    QCOMPARE(s.failedStep(), -1);
+}
+
+// Every way a trailer gets back
+void TestCoreLib::mfcResetRuns()
+{
+    using Write = osc::mfcreset::TrailerWrite;
+    const osc::Reply ok = reply(R"({"status":"ok"})");
+    const osc::Reply good = dataReply(hex("000000000000FF078069FFFFFFFFFFFF"));
+    const std::string trailer = TransportTrailer;
+    const std::string zero3(96, '0'), zero2(64, '0');
+    osc::mfcreset::Job job;
+    osc::JobNext n = job.start(resetRequest(20, {Write::KeyA, Write::KeyB, Write::KeyBThenKeyA, Write::Keep, Write::KeyA}));
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(0, 5));
+    // Sector 0: second key A, no block 0
+    QCOMPARE(line(n), "mfcwrite 3 A0A1A2A3A4A5 " + trailer);
+    QCOMPARE(osc::stringAt(n.command, "uid"), std::string("3A1C6DAE"));
+    QCOMPARE(n.quiet, list({"auth_failed", "write_failed"}));
+    QCOMPARE(n.step.render(), std::string("Sector 0: reset keys and access bits with key A 1 of 2"));
+    n = job.reply(error("auth_failed"));
+    QCOMPARE(line(n), "mfcwrite 3 FFFFFFFFFFFF " + trailer);
+    QCOMPARE(n.step.render(), std::string("Sector 0: reset keys and access bits with key A 2 of 2"));
+    n = job.reply(ok);
+    QCOMPARE(line(n), "mfcwrite 1 FFFFFFFFFFFF " + zero2);
+    QCOMPARE(n.step.render(), std::string("Sector 0: clear the data blocks"));
+    n = job.reply(ok);
+    QCOMPARE(line(n), std::string("mfcread 3 FFFFFFFFFFFF"));
+    QCOMPARE(osc::intAt(n.command, "count"), 1);
+    QCOMPARE(osc::stringAt(n.command, "uid"), std::string("3A1C6DAE"));
+    QCOMPARE(n.step.render(), std::string("Sector 0: check the transport state"));
+    // Sector 1: key B writes everything at once
+    n = job.reply(good);
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(1, 5));
+    QCOMPARE(line(n), "mfcwrite 7 B0B1B2B3B4B5b " + trailer);
+    QCOMPARE(n.step.render(), std::string("Sector 1: reset the access bits with key B 1 of 1"));
+    n = job.reply(ok);
+    QCOMPARE(line(n), "mfcwrite 4 FFFFFFFFFFFF " + zero3);
+    QVERIFY(job.reply(ok).kind == JobKind::Send);
+    // Sector 2: first the bits, then keys
+    n = job.reply(good);
+    QCOMPARE(line(n), std::string("mfcwrite 11 B0B1B2B3B4B5b A0A1A2A3A4A5FF078069B0B1B2B3B4B5"));
+    n = job.reply(ok);
+    QCOMPARE(line(n), "mfcwrite 11 A0A1A2A3A4A5 " + trailer);
+    QCOMPARE(n.step.render(), std::string("Sector 2: reset the keys"));
+    n = job.reply(ok);
+    QCOMPARE(line(n), "mfcwrite 8 FFFFFFFFFFFF " + zero3);
+    QVERIFY(job.reply(ok).kind == JobKind::Send);
+    // Sector 3: trailer never written
+    n = job.reply(good);
+    QCOMPARE(line(n), "mfcwrite 12 FFFFFFFFFFFF " + zero3);
+    QVERIFY(job.reply(ok).kind == JobKind::Send);
+    // Sector 4: key A may not write
+    n = job.reply(good);
+    QCOMPARE(line(n), "mfcwrite 19 A0A1A2A3A4A5 " + trailer);
+    n = job.reply(error("write_failed"));
+    QCOMPARE(line(n), std::string("mfcwrite 19 B0B1B2B3B4B5b A0A1A2A3A4A5FF078069B0B1B2B3B4B5"));
+    QVERIFY(job.reply(ok).kind == JobKind::Send);
+    QVERIFY(job.reply(ok).kind == JobKind::Send);
+    QVERIFY(job.reply(ok).kind == JobKind::Send);
+    n = job.reply(good);
+    QVERIFY(n.kind == JobKind::Finished);
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(5, 5));
+    QVERIFY(job.reply(good).kind == JobKind::Failed);
+    // 4K: large sectors have 15 data blocks
+    n = job.start(resetRequest(256, std::vector<Write>(40, Write::Keep)));
+    QCOMPARE(n.total, 40);
+    for (int s = 0; s < 32; ++s) {
+        job.reply(ok);
+        n = job.reply(good);
+    }
+    QCOMPARE(line(n), "mfcwrite 128 FFFFFFFFFFFF " + std::string(15 * 32, '0'));
+    QCOMPARE(line(job.reply(ok)), std::string("mfcread 143 FFFFFFFFFFFF"));
+}
+
+void TestCoreLib::mfcResetStops_data()
+{
+    using Write = osc::mfcreset::TrailerWrite;
+    QTest::addColumn<int>("write");
+    QTest::addColumn<QStringList>("replies"); // "ok", hex data or error code
+    QTest::addColumn<QString>("error");
+    const int a = int(Write::KeyA), b = int(Write::KeyBThenKeyA), keep = int(Write::Keep);
+    const QString noB = u"Sector 0: no known key B may change the access bits. A tag never returns key B; it has to "
+                        "come from a dump."_s;
+    QTest::newRow("no key A") << a << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"here"_s}
+                              << u"Sector 0 opens with none of the known keys A."_s;
+    QTest::newRow("no key B") << a << QStringList{u"write_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
+    QTest::newRow("key B may not") << b << QStringList{u"write_failed"_s, u"here"_s} << noB;
+    QTest::newRow("trailer") << a << QStringList{u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
+    QTest::newRow("bits") << b << QStringList{u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
+    QTest::newRow("unlock") << b << QStringList{u"ok"_s, u"auth_failed"_s, u"here"_s} << u"Authentication failed."_s;
+    QTest::newRow("data") << keep << QStringList{u"write_failed"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("read back") << keep << QStringList{u"ok"_s, u"read_failed"_s} << u"Reading failed."_s;
+    const QString wrong = u"Sector 0 does not read back in the transport state."_s;
+    for (const char *data : {"", "000000000000FF078069FFFFFFFFFF", "000000000000FF078068FFFFFFFFFFFF",
+                             "000000000000FF068069FFFFFFFFFFFF", "000000000000FF078069FFFFFFFFFFFE"})
+        QTest::newRow(QByteArray("state ").append(data)) << keep << QStringList{u"ok"_s, u"="_s + QLatin1StringView(data)} << wrong;
+    const QString removed = u"Tag 3A1C6DAE was removed during the reset. Put it back on the reader and reset again."_s;
+    QTest::newRow("removed") << keep << QStringList{u"write_failed"_s, u"no_tag"_s} << removed;
+    QTest::newRow("other tag") << keep << QStringList{u"write_failed"_s, u"other"_s} << removed;
+    QTest::newRow("error with UID") << keep << QStringList{u"write_failed"_s, u"halfhere"_s} << removed;
+    QTest::newRow("no answer") << keep << QStringList{u"silent"_s} << u"The reader did not answer."_s;
+    QTest::newRow("not sent") << keep << QStringList{u"ok"_s, u"notsent"_s}
+                              << u"The reader did not accept the command."_s;
+}
+
+void TestCoreLib::mfcResetStops()
+{
+    QFETCH(int, write);
+    QFETCH(QStringList, replies);
+    osc::mfcreset::Job job;
+    osc::JobNext n = job.start(resetRequest(20, std::vector<osc::mfcreset::TrailerWrite>(5, osc::mfcreset::TrailerWrite(write))));
+    for (const QString &r : std::as_const(replies)) {
+        QCOMPARE(n.kind, JobKind::Send);
+        if (r == u"here"_s || r == u"other"_s) {
+            QCOMPARE(line(n), std::string("select"));
+            QCOMPARE(n.step.render(), std::string("Check whether the tag is still on the reader"));
+        }
+        if (r == u"ok"_s)
+            n = job.reply(reply(R"({"status":"ok"})"));
+        else if (r == u"here"_s)
+            n = job.reply(reply(R"({"status":"ok","uid":"3a1c6dae"})"));
+        else if (r == u"halfhere"_s)
+            n = job.reply(reply(R"({"status":"error","uid":"3A1C6DAE"})"));
+        else if (r == u"other"_s)
+            n = job.reply(reply(R"({"status":"ok","uid":"11223344"})"));
+        else if (r.startsWith(u'='))
+            n = job.reply(dataReply(osc::looseHex(r.mid(1).toStdString())));
+        else if (r == u"silent"_s)
+            n = job.noAnswer();
+        else if (r == u"notsent"_s)
+            n = job.notSent();
+        else
+            n = job.reply(error(r.toLatin1()));
+    }
+    QCOMPARE(n.kind, JobKind::Failed);
+    QTEST(corebridge::toQString(n.error), "error");
+    QVERIFY(job.reply(reply(R"({"status":"ok"})")).kind == JobKind::Failed);
+}
+
+void TestCoreLib::mfcResetInvalid()
+{
+    using Write = osc::mfcreset::TrailerWrite;
+    std::vector<osc::mfcreset::Request> bad(10, resetRequest(64));
+    bad[0].uid.clear();
+    bad[1].tagBlocks = 0;
+    bad[2].tagBlocks = -64;
+    bad[3].keysA.pop_back();
+    bad[4].keysA[5].clear();
+    bad[5].keysA[0][1].pop_back();
+    bad[6].keysB[15] = {hex("00112233445566")};
+    bad[7].keysB.pop_back();
+    bad[8].trailers.assign(15, Write::KeyA);
+    bad[9] = resetRequest(3); // no whole sector
+    osc::mfcreset::Job job;
+    for (const osc::mfcreset::Request &r : bad) {
+        QCOMPARE(line(job.start(r)), std::string("failed: Invalid reset request (UID or keys)."));
+        QVERIFY(job.reply(reply(R"({"status":"ok"})")).kind == JobKind::Failed);
+    }
+    // Key B needed, but none given
+    osc::mfcreset::Request none = resetRequest(20, std::vector<Write>(5, Write::KeyB));
+    none.keysB.assign(5, {});
+    QCOMPARE(line(job.start(none)), std::string("failed: The reader did not accept the command."));
+    // Without trailers: all with key A
+    QCOMPARE(line(job.start(resetRequest(64))), "mfcwrite 3 A0A1A2A3A4A5 " + std::string(TransportTrailer));
+}
+
+void TestCoreLib::tagResetJob()
+{
+    namespace r = osc::tagreset;
+    const osc::Reply ok = reply(R"({"status":"ok"})");
+    r::Job job;
+    r::Plan p;
+    QCOMPARE(line(job.start(p)), std::string("failed: Nothing to reset."));
+    QVERIFY(job.reply(ok).kind == JobKind::Failed);
+    p.strategy = r::Strategy::Classic;
+    p.classic = resetRequest(20);
+    p.sequence = {{{{"cmd", osc::jsonString("ntagwrite")}}, {}, 0, {}, {}}};
+    p.blockers = {osc::Text("", "First."), osc::Text("", "Second.")};
+    QCOMPARE(line(job.start(p)), std::string("failed: First."));
+    p.blockers.clear();
+    QCOMPARE(line(job.start(p)), "mfcwrite 3 A0A1A2A3A4A5 " + std::string(TransportTrailer));
+    QCOMPARE(line(job.reply(ok)), "mfcwrite 1 FFFFFFFFFFFF " + std::string(64, '0'));
+    QCOMPARE(line(job.noAnswer()), std::string("failed: The reader did not answer."));
+    QVERIFY(job.reply(ok).kind == JobKind::Failed);
+    job.start(p);
+    QCOMPARE(line(job.notSent()), std::string("failed: The reader did not accept the command."));
+    QVERIFY(job.reply(ok).kind == JobKind::Failed);
+    // Every other family runs the steps
+    for (const r::Strategy s : {r::Strategy::Gen1Backdoor, r::Strategy::Gen4Gtu, r::Strategy::Ntag, r::Strategy::WrongType}) {
+        p.strategy = s;
+        QCOMPARE(line(job.start(p)), std::string("ntagwrite"));
+        QCOMPARE(line(job.reply(ok)), std::string("finished"));
+        job.start(p);
+        QCOMPARE(line(job.notSent()), std::string("failed: The reader did not accept the command."));
+        job.start(p);
+        QCOMPARE(line(job.noAnswer()), std::string("failed: The reader did not answer."));
+    }
+}
+
+// Blank MIFARE Classic 1K, block 0 not writable
+static osc::taganalysis::Report blankClassic()
+{
+    namespace a = osc::taganalysis;
+    a::Report c;
+    c.family = a::Family::Classic;
+    c.identity.uid = "3A1C6DAE";
+    c.identity.type = "MIFARE_1K";
+    c.block0Writable = 0;
+    for (int i = 0; i < 16; ++i) {
+        a::Sector s;
+        s.index = i;
+        s.keyA = s.keyB = {osc::mfc::transportKey(), osc::tagkeys::Source::Transport};
+        s.access = osc::Bytes("\xFF\x07\x80", 3);
+        s.gpb = 0x69;
+        c.sectors.push_back(s);
+    }
+    return c;
+}
+
+void TestCoreLib::tagResetFlow()
+{
+    using Flow = osc::tagreset::Flow;
+    using Do = Flow::Next::Kind;
+    QCOMPARE(Flow::mode().render(), std::string("Reset"));
+    Flow f;
+    f.start("3a1c6dae");
+    QVERIFY(f.check(blankClassic()).empty());
+    QVERIFY(f.plan().possible());
+    Flow::Next n = f.cleared();
+    QVERIFY(n.kind == Do::Ask);
+    QCOMPARE(n.question.id, std::string("reset"));
+    QVERIFY(n.question.kind == osc::Question::Kind::Warning);
+    QCOMPARE(n.question.title.render(), std::string("Reset tag"));
+    QCOMPARE(n.question.text.render(),
+             std::string("Reset tag 3A1C6DAE?\n\nAll 16 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks "
+                         "00.\n\nStays:\n- Block 0 with the UID and the manufacturer data stays."));
+    QCOMPARE(n.question.acceptText.render(), std::string("Reset"));
+    QVERIFY(n.question.checkText.isEmpty());
+    n = f.answered(true);
+    QVERIFY(n.kind == Do::Run);
+    QCOMPARE(n.log.size(), size_t(2));
+    QCOMPARE(n.log[0].render(), std::string("Resetting tag 3A1C6DAE ..."));
+    QCOMPARE(n.log[1].render(), osc::gate::keepTagHint().render());
+    n = f.ended(true, {});
+    QVERIFY(n.kind == Do::Finished && n.code.empty());
+    QCOMPARE(n.message.render(), std::string("Tag 3A1C6DAE reset."));
+    QVERIFY(f.ended(true, {}).kind == Do::Failed); // only once
+    // Stopped halfway
+    f.start({});
+    f.check(blankClassic());
+    f.cleared();
+    f.answered(true);
+    n = f.ended(false, osc::Text("", "Gone %1."));
+    QVERIFY(n.kind == Do::Failed);
+    QCOMPARE(n.code, std::string("reset_failed"));
+    QCOMPARE(n.message.render(), std::string("Reset of tag 3A1C6DAE stopped: Gone %1. Place the tag again and repeat "
+                                             "the reset to continue."));
+    // Perhaps an original: stronger question, two lines each
+    osc::taganalysis::Report bambu = blankClassic();
+    bambu.content = osc::taganalysis::Content::Bambu;
+    f.start({});
+    QVERIFY(f.check(bambu).empty());
+    n = f.cleared();
+    QCOMPARE(n.question.id, std::string("reset-unrecoverable"));
+    QCOMPARE(n.question.checkText.render(), std::string("I know what I am doing and want to erase this tag."));
+    QVERIFY(n.question.text.render().find("data stays.\n- Block 0 is not writable") != std::string::npos);
+}
+
+void TestCoreLib::tagResetFlowRefuses()
+{
+    using Flow = osc::tagreset::Flow;
+    using Do = Flow::Next::Kind;
+    const auto isRefusal = [](const Flow::Next &n, const char *code, const std::string &message) {
+        return n.kind == Do::Failed && n.code == code && n.message.render() == message;
+    };
+    Flow f;
+    // Never out of order: no question, no reset
+    QVERIFY(isRefusal(f.cleared(), "", ""));
+    QVERIFY(isRefusal(f.answered(true), "", ""));
+    QVERIFY(isRefusal(f.ended(true, {}), "", ""));
+    f.check(blankClassic());
+    QVERIFY(isRefusal(f.cleared(), "", "")); // not started
+    f.start({});
+    QVERIFY(isRefusal(f.cleared(), "", "")); // not checked yet
+    QVERIFY(isRefusal(f.answered(true), "", ""));
+    f.check(blankClassic());
+    QVERIFY(isRefusal(f.answered(true), "", "")); // not asked yet
+    QVERIFY(isRefusal(f.ended(true, {}), "", ""));
+    QVERIFY(f.cleared().kind == Do::Ask);
+    QVERIFY(isRefusal(f.answered(false), "declined", "Reset cancelled; the tag was not changed."));
+    QVERIFY(isRefusal(f.answered(true), "", "")); // answered once
+    // Analysis failed: the gate's code and text
+    f.start({});
+    QVERIFY(isRefusal(f.refused("no_tag", osc::Text("", "No tag.")), "no_tag", "No tag."));
+    // Another tag than the hint was for
+    f.start("11223344");
+    const std::string other = "Tag 3A1C6DAE is on the reader, but the hint was for tag 11223344; nothing was reset.";
+    const std::vector<osc::Text> reasons = f.check(blankClassic());
+    QCOMPARE(reasons.size(), size_t(1));
+    QCOMPARE(reasons[0].render(), other);
+    QVERIFY(isRefusal(f.cleared(), "", ""));
+    QVERIFY(isRefusal(f.refused("refused", osc::Text("", "Gate.")), "tag_mismatch", other));
+    // Not possible: all reasons in one text
+    osc::taganalysis::Report locked;
+    locked.family = osc::taganalysis::Family::Ntag;
+    locked.identity.uid = "04A1B2C3D4E5F6";
+    locked.ntag.uid = locked.identity.uid;
+    locked.ntag.type = "NTAG213";
+    locked.ntag.pages = 45;
+    locked.ntag.cc = hex("E110120F");
+    locked.ntag.lock = hex("0F00000000");
+    locked.ntag.data = osc::Bytes(144, '\0');
+    f.start({});
+    QCOMPARE(f.check(locked).size(), size_t(2));
+    QVERIFY(isRefusal(f.cleared(), "", ""));
+    QVERIFY(isRefusal(f.refused("refused", {}), "not_possible",
+                      "Reset not possible: Lock bits 0F00000000 are set; locked pages can never be written again. The "
+                      "capability container marks the tag read-only for good."));
+    // The refusal does not outlive a new start
+    f.start({});
+    QVERIFY(isRefusal(f.refused("no_answer", osc::Text("", "Silent.")), "no_answer", "Silent."));
+    // The job did not start
+    f.start({});
+    f.check(blankClassic());
+    f.cleared();
+    f.answered(true);
+    QVERIFY(isRefusal(f.notStarted(osc::Text("", "Busy.")), "busy", "Busy."));
+    QVERIFY(isRefusal(f.ended(true, {}), "", ""));
 }
 
 QTEST_MAIN(TestCoreLib)

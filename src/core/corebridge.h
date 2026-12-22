@@ -1,6 +1,7 @@
 #ifndef COREBRIDGE_H
 #define COREBRIDGE_H
 
+#include "frontend.h"
 #include "protocol.h"
 
 #include <OmniSpoolCore.h>
@@ -163,6 +164,14 @@ inline osc::Reply toReply(const QJsonObject &message)
             reply.magic.push_back(toStd(v.toString()));
     }
     return reply;
+}
+
+// Question of a flow, translated
+inline Question toQuestion(const osc::Question &q)
+{
+    const Question::Kind kind = q.kind == osc::Question::Kind::Warning ? Question::Kind::Warning
+                                                                       : Question::Kind::Question;
+    return {fromStd(q.id), kind, toQString(q.title), toQString(q.text), orNull(q.acceptText), orNull(q.checkText)};
 }
 
 // JSON parser hook for OmniSpoolCore

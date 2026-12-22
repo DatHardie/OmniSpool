@@ -11,6 +11,7 @@
 class ReaderConnection;
 
 // Runs reader commands, stops at first failure
+// The steps come from osc::Sequence
 class CommandSequence : public QObject
 {
     Q_OBJECT
@@ -28,7 +29,7 @@ public:
     explicit CommandSequence(ReaderConnection *connection, QObject *parent = nullptr);
 
     bool start(const QString &description, const QList<Step> &steps);
-    bool isRunning() const { return m_index >= 0; }
+    bool isRunning() const { return m_running; }
     // After a failure: step, reader code
     int failedStep() const { return m_failedStep; }
     QString errorCode() const { return m_errorCode; }
@@ -38,16 +39,17 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    void sendCurrent();
+    bool send(const osc::JobNext &next);
+    void proceed(const osc::JobNext &next);
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
-    void finish(bool ok, const QString &error, const QString &code = {});
 
     ReaderConnection *m_connection;
     int m_process = 0; // status bar token
     QString m_description;
-    QList<Step> m_steps;
-    int m_index = -1;
+    QList<Step> m_steps; // commands as given
+    osc::Sequence m_sequence;
+    bool m_running = false;
     int m_failedStep = -1;
     QString m_errorCode;
     int m_sent = 0;

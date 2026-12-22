@@ -1,7 +1,9 @@
 #ifndef OSC_SEQUENCE_H
 #define OSC_SEQUENCE_H
 
+#include "OscJob.h"
 #include "OscJson.h"
+#include "OscReply.h"
 #include "OscText.h"
 
 #include <string>
@@ -17,6 +19,32 @@ struct Step
     int timeoutMs = 0;
     Text text;                     // status bar step
     std::vector<std::string> uids; // allowed reply "uid", empty: any
+};
+
+// Runs steps, stops at the first failure
+class Sequence
+{
+public:
+    // Fails at once without steps
+    JobNext start(std::vector<Step> steps);
+    JobNext reply(const Reply &reply);
+    // The command could not be sent
+    JobNext notSent();
+    // Timeout, or the connection closed
+    JobNext noAnswer();
+
+    // Step whose command is out, else -1
+    int step() const { return m_index; }
+    // After a failure, else -1
+    int failedStep() const { return m_failedStep; }
+
+private:
+    JobNext send() const;
+    JobNext fail(const Text &error, const std::string &code = {});
+
+    std::vector<Step> m_steps;
+    int m_index = -1;
+    int m_failedStep = -1;
 };
 
 } // namespace osc

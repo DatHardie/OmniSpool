@@ -1124,40 +1124,40 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>CommandSequence</name>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="51"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="80"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="62"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="85"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="75"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="41"/>
         <source>Step %1 failed: %2</source>
         <extracomment>%1 = step number, %2 = reader error</extracomment>
         <translation>Schritt %1 fehlgeschlagen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="83"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="49"/>
         <source>Tag %1 is on the reader instead of tag %2; nothing written.</source>
         <extracomment>%1 = UID on the reader, %2 = expected UID</extracomment>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="84"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="50"/>
         <source>Tag %1 is on the reader instead of tag %2; stopped.</source>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2; abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="91"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="56"/>
         <source>Step %1: the tag answered &quot;%3&quot; instead of &quot;%2&quot;.</source>
         <extracomment>%1 = step number, %2 = expected answer, %3 = received answer</extracomment>
         <translation>Schritt %1: Der Tag antwortete „%3“ statt „%2“.</translation>
     </message>
     <message>
-        <location filename="../src/core/commandsequence.cpp" line="93"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="59"/>
         <source>nothing</source>
         <translation>nichts</translation>
     </message>
@@ -2588,91 +2588,90 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
 <context>
     <name>MfcResetJob</name>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="52"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="36"/>
         <source>Another MIFARE Classic action is still running.</source>
         <translation>Eine andere MIFARE-Classic-Aktion läuft noch.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="59"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="42"/>
         <source>Invalid reset request (UID or keys).</source>
         <translation>Ungültiger Auftrag zum Zurücksetzen (UID oder Schlüssel).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="65"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="47"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="69"/>
-        <location filename="../src/core/mfcresetjob.cpp" line="209"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="250"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="84"/>
+        <location filename="../src/core/mfcresetjob.cpp" line="63"/>
         <source>Reset MIFARE Classic tag</source>
         <translation>MIFARE-Classic-Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="97"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="68"/>
         <source>Sector %1: reset keys and access bits with key A %2 of %3</source>
         <extracomment>%1 = sector, %2 = key number, %3 = number of keys</extracomment>
         <translation>Sektor %1: Schlüssel und Zugriffsbits mit Schlüssel A %2 von %3 zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="103"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="73"/>
         <source>Sector %1: reset the access bits with key B %2 of %3</source>
         <extracomment>%1 = sector, %2 = key number, %3 = number of keys</extracomment>
         <translation>Sektor %1: Zugriffsbits mit Schlüssel B %2 von %3 zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="109"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="78"/>
         <source>Sector %1: reset the keys</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1: Schlüssel zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="112"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="81"/>
         <source>Sector %1: clear the data blocks</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1: Datenblöcke löschen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="115"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="84"/>
         <source>Sector %1: check the transport state</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1: Transportzustand prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="117"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="86"/>
         <source>Check whether the tag is still on the reader</source>
         <translation>Prüfen, ob der Tag noch auf dem Reader liegt</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="198"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="161"/>
         <source>Sector %1: no known key B may change the access bits. A tag never returns key B; it has to come from a dump.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1: Kein bekannter Schlüssel B darf die Zugriffsbits ändern. Ein Tag gibt Schlüssel B nie heraus; er muss aus einem Dump kommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="255"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="246"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="186"/>
         <source>Sector %1 opens with none of the known keys A.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 öffnet sich mit keinem der bekannten Schlüssel A.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="293"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="220"/>
         <source>Sector %1 does not read back in the transport state.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 liest sich nicht im Transportzustand zurück.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcresetjob.cpp" line="313"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="240"/>
         <source>Tag %1 was removed during the reset. Put it back on the reader and reset again.</source>
         <extracomment>%1 = tag UID</extracomment>
         <translation>Tag %1 wurde während des Zurücksetzens entfernt. Wieder auf den Reader legen und erneut zurücksetzen.</translation>
@@ -5348,43 +5347,43 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>TagResetFlow</name>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="53"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="69"/>
         <source>Tag %1 is on the reader, but the hint was for tag %2; nothing was reset.</source>
         <extracomment>%1 = UID on the reader, %2 = UID of the hint</extracomment>
         <translation>Auf dem Reader liegt Tag %1, der Hinweis galt Tag %2; nichts zurückgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="61"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="77"/>
         <source>Reset not possible: %1</source>
         <translation>Zurücksetzen nicht möglich: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="76"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="107"/>
         <source>Reset cancelled; the tag was not changed.</source>
         <translation>Zurücksetzen abgebrochen; das Tag wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="84"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="111"/>
         <source>Resetting tag %1 ...</source>
         <translation>Setze Tag %1 zurück …</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="95"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="125"/>
         <source>Reset of tag %1 stopped: %2 Place the tag again and repeat the reset to continue.</source>
         <translation>Zurücksetzen von Tag %1 abgebrochen: %2 Tag erneut auflegen und das Zurücksetzen wiederholen, um fortzufahren.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="100"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="132"/>
         <source>Tag %1 reset.</source>
         <translation>Tag %1 zurückgesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="113"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="144"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="115"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="146"/>
         <source>Reset tag %1?
 
 %2
@@ -5400,13 +5399,13 @@ Bleibt:
 %3</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="33"/>
-        <location filename="../src/core/tagresetflow.cpp" line="118"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="52"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="148"/>
         <source>Reset</source>
         <translation>Zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagresetflow.cpp" line="120"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="150"/>
         <source>I know what I am doing and want to erase this tag.</source>
         <translation>Ich weiß, was ich tue, und will dieses Tag löschen.</translation>
     </message>
@@ -5420,6 +5419,7 @@ Bleibt:
     </message>
     <message>
         <location filename="../src/core/tagreset.cpp" line="106"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="29"/>
         <source>Nothing to reset.</source>
         <translation>Nichts zurückzusetzen.</translation>
     </message>

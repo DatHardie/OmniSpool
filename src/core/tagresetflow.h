@@ -5,6 +5,8 @@
 #include "taganalysis.h"
 #include "tagreset.h"
 
+#include <OscTagResetFlow.h>
+
 #include <QObject>
 
 class PasswordStore;
@@ -13,6 +15,7 @@ class TagResetJob;
 class WriteGate;
 
 // Analysis, reset plan, question, reset
+// The order and texts come from osc::tagreset::Flow
 class TagResetFlow : public QObject
 {
     Q_OBJECT
@@ -42,15 +45,13 @@ signals:
 
 private:
     QStringList check(const taganalysis::Report &report);
-    void onCleared();
-    void onReset(bool ok, const QString &error);
-    Question question() const;
-    void fail(const QString &code, const QString &message);
+    void proceed(const osc::tagreset::Flow::Next &next);
+    void run(const osc::tagreset::Flow::Next &next);
 
     WriteGate *m_gate;
     TagResetJob *m_job;
     Asker *m_asker;
-    QString m_expected;
+    osc::tagreset::Flow m_flow;
     QString m_gateText; // last line of the gate
     Result m_result;
     bool m_running = false;

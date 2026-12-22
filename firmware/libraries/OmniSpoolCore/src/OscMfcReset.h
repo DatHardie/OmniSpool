@@ -2,6 +2,9 @@
 #define OSC_MFCRESET_H
 
 #include "OscBytes.h"
+#include "OscJob.h"
+#include "OscReply.h"
+#include "OscText.h"
 
 #include <string>
 #include <vector>
@@ -24,6 +27,42 @@ struct Request
     std::vector<std::vector<Bytes>> keysA; // per sector, tried in order
     std::vector<std::vector<Bytes>> keysB; // per sector, may be empty
     std::vector<TrailerWrite> trailers;    // per sector; empty: all KeyA
+};
+
+// Resets sector by sector
+class Job
+{
+public:
+    // Fails at once if the request is invalid
+    JobNext start(Request request);
+    JobNext reply(const Reply &reply);
+    // The command could not be sent
+    JobNext notSent();
+    // Timeout, or the connection closed
+    JobNext noAnswer();
+
+private:
+    enum class State { Idle, Trailer, Bits, Unlock, Data, Check, Present };
+
+    JobNext send(State state, JsonObject command);
+    Text stepText(State state) const;
+    JobNext write(State state, int block, const Bytes &data, const Bytes &key, bool keyB = false);
+    TrailerWrite trailerWrite() const;
+    JobNext startSector();
+    JobNext writeTrailer();
+    JobNext writeKeyB();
+    JobNext writeDataBlocks();
+    JobNext tryKeyB();
+    // Asks whether the tag is still there
+    JobNext failChecked(const Text &error);
+    JobNext fail(const Text &error);
+
+    Request m_request;
+    State m_state = State::Idle;
+    int m_sector = 0;
+    size_t m_keyA = 0;
+    size_t m_keyB = 0;
+    Text m_pendingError; // shown if the tag is still there
 };
 
 } // namespace osc::mfcreset

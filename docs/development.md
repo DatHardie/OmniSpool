@@ -20,8 +20,8 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 `OmniSpoolCore` builds without Qt, so firmware can use it as well. It holds byte and text helpers,
 NDEF, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool, tag
 keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan, the write
-checks of OpenSpool, Bambu Lab clones, reset and NFC-V blocks, and the splitting of long reader
-commands so far; `src/core/ndef`, `mfc`, `ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`,
+checks of OpenSpool, Bambu Lab clones, reset and NFC-V blocks, the splitting of long reader
+commands, and the reset itself so far; `src/core/ndef`, `mfc`, `ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`,
 `tagkeys`, `tagidentity`, `readerinfo`, `magicclone`, and `taganalysis`, `tagreset` and `writecheck`
 are thin Qt wrappers, except the text reports, the sector scan and tag clone checks, and the
 OpenPrintTag checks until they move.
@@ -29,7 +29,9 @@ OpenPrintTag checks until they move.
 Flows in the library do no input or output: `osc::Splitter` and `osc::Analyzer` return the next
 command and take the reply. `ReaderConnection` sends and receives; `TagAnalyzer` also fetches the
 saved passwords and shows the progress. `osc::gate` decides after the analysis whether a mode may
-write, for `WriteGate`. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed
+write, for `WriteGate`. `osc::Sequence` and `osc::mfcreset::Job` run commands for
+`CommandSequence` and `MfcResetJob`; `osc::tagreset::Flow` holds the order check, question, reset
+and its texts for `TagResetFlow`. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed
 outside the library, which takes flat fields (`OscJson.h`). The app converts its Qt types with
 `src/core/corebridge.h`; `tst_corelib` tests the library.
 

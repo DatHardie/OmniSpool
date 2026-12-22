@@ -1,0 +1,272 @@
+#include "OscMfcReset.h"
+
+#include "OscMfc.h"
+#include "OscProtocol.h"
+#include "OscStrings.h"
+
+#include <utility>
+
+namespace osc::mfcreset {
+
+namespace {
+
+// Transport access bits FF0780, GPB 69
+Bytes transportTrailer(const Bytes &keyA, const Bytes &keyB)
+{
+    return mfc::trailer(keyA, Bytes("\xFF\x07\x80", 3), 0x69, keyB);
+}
+
+bool validKeys(const std::vector<std::vector<Bytes>> &keys, int sectors, bool allowEmpty)
+{
+    if (keys.size() != size_t(sectors))
+        return false;
+    for (const std::vector<Bytes> &list : keys) {
+        if (list.empty() && !allowEmpty)
+            return false;
+        for (const Bytes &key : list) {
+            if (key.size() != 6)
+                return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+JobNext Job::start(Request request)
+{
+    const int sectors = request.tagBlocks > 0 ? mfc::sectorCount(request.tagBlocks) : 0;
+    if (request.uid.empty() || sectors <= 0 || !validKeys(request.keysA, sectors, false)
+        || !validKeys(request.keysB, sectors, true)
+        || (!request.trailers.empty() && request.trailers.size() != size_t(sectors)))
+        return fail(OSC_TR("MfcResetJob", "Invalid reset request (UID or keys)."));
+    m_request = std::move(request);
+    m_sector = 0;
+    JobNext next = startSector();
+    next.total = sectors;
+    return next;
+}
+
+JobNext Job::send(State state, JsonObject command)
+{
+    m_state = state;
+    JobNext next;
+    next.kind = JobNext::Kind::Send;
+    next.command = std::move(command);
+    jsonInsert(&next.command, SP_KEY_UID, jsonString(m_request.uid));
+    // Refused keys are tried in turn
+    next.quiet = {SP_ERR_AUTH_FAILED, SP_ERR_WRITE_FAILED};
+    next.step = stepText(state);
+    return next;
+}
+
+Text Job::stepText(State state) const
+{
+    switch (state) {
+    case State::Trailer: {
+        //: %1 = sector, %2 = key number, %3 = number of keys
+        const Text text = OSC_TR("MfcResetJob", "Sector %1: reset keys and access bits with key A %2 of %3");
+        return Text(text).arg(m_sector).arg(m_keyA + 1).arg(m_request.keysA[size_t(m_sector)].size());
+    }
+    case State::Bits: {
+        //: %1 = sector, %2 = key number, %3 = number of keys
+        const Text text = OSC_TR("MfcResetJob", "Sector %1: reset the access bits with key B %2 of %3");
+        return Text(text).arg(m_sector).arg(m_keyB + 1).arg(m_request.keysB[size_t(m_sector)].size());
+    }
+    case State::Unlock:
+        //: %1 = sector
+        return OSC_TR("MfcResetJob", "Sector %1: reset the keys").arg(m_sector);
+    case State::Data:
+        //: %1 = sector
+        return OSC_TR("MfcResetJob", "Sector %1: clear the data blocks").arg(m_sector);
+    case State::Check:
+        //: %1 = sector
+        return OSC_TR("MfcResetJob", "Sector %1: check the transport state").arg(m_sector);
+    case State::Present:
+        return OSC_TR("MfcResetJob", "Check whether the tag is still on the reader");
+    case State::Idle:
+        break;
+    }
+    return {};
+}
+
+JobNext Job::write(State state, int block, const Bytes &data, const Bytes &key, bool keyB)
+{
+    JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_MFC_WRITE)},
+                   {SP_KEY_BLOCK, jsonNumber(block)},
+                   {SP_KEY_DATA, jsonString(toHex(data))},
+                   {SP_KEY_KEY, jsonString(toHex(key))}};
+    if (keyB)
+        jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
+    return send(state, std::move(cmd));
+}
+
+TrailerWrite Job::trailerWrite() const
+{
+    return m_request.trailers.empty() ? TrailerWrite::KeyA : m_request.trailers[size_t(m_sector)];
+}
+
+// Fewest trailer writes: each risks the sector
+JobNext Job::startSector()
+{
+    m_keyA = 0;
+    m_keyB = 0;
+    switch (trailerWrite()) {
+    case TrailerWrite::Keep:
+        return writeDataBlocks();
+    case TrailerWrite::KeyB:
+    case TrailerWrite::KeyBThenKeyA:
+        return writeKeyB();
+    case TrailerWrite::KeyA:
+        break;
+    }
+    return writeTrailer();
+}
+
+// Works when the access bits allow key A
+JobNext Job::writeTrailer()
+{
+    const Bytes ff = mfc::transportKey();
+    return write(State::Trailer, mfc::trailerBlock(m_sector), transportTrailer(ff, ff),
+                 m_request.keysA[size_t(m_sector)][m_keyA]);
+}
+
+JobNext Job::writeDataBlocks()
+{
+    // Block 0 holds the UID
+    const int first = mfc::firstBlock(m_sector) + (m_sector == 0 ? 1 : 0);
+    const int count = mfc::trailerBlock(m_sector) - first;
+    return write(State::Data, first, Bytes(size_t(count) * 16, '\0'), mfc::transportKey());
+}
+
+// KeyB: whole transport trailer; else only the bits
+JobNext Job::writeKeyB()
+{
+    const std::vector<Bytes> &keysB = m_request.keysB[size_t(m_sector)];
+    if (m_keyB >= keysB.size())
+        return notSent();
+    const Bytes &keyB = keysB[m_keyB];
+    const Bytes ff = mfc::transportKey();
+    const Bytes data = trailerWrite() == TrailerWrite::KeyB
+                           ? transportTrailer(ff, ff)
+                           : transportTrailer(m_request.keysA[size_t(m_sector)][m_keyA], keyB);
+    return write(State::Bits, mfc::trailerBlock(m_sector), data, keyB, true);
+}
+
+// Key B may change access bits (Bambu 878787)
+JobNext Job::tryKeyB()
+{
+    if (m_keyB >= m_request.keysB[size_t(m_sector)].size()) {
+        //: %1 = sector number
+        const Text error = OSC_TR("MfcResetJob", "Sector %1: no known key B may change the access bits. A tag never "
+                                                 "returns key B; it has to come from a dump.");
+        return failChecked(Text(error).arg(m_sector));
+    }
+    return writeKeyB();
+}
+
+JobNext Job::reply(const Reply &reply)
+{
+    const bool ok = reply.isOk();
+    const std::string code = reply.code();
+    const bool authFailed = code == SP_ERR_AUTH_FAILED;
+    const bool writeFailed = code == SP_ERR_WRITE_FAILED;
+    const Bytes ff = mfc::transportKey();
+
+    switch (m_state) {
+    case State::Idle:
+        break; // no command is out
+    case State::Trailer:
+        if (ok)
+            return writeDataBlocks();
+        if (authFailed && ++m_keyA < m_request.keysA[size_t(m_sector)].size())
+            return writeTrailer();
+        if (authFailed) {
+            //: %1 = sector number
+            const Text error = OSC_TR("MfcResetJob", "Sector %1 opens with none of the known keys A.");
+            return failChecked(Text(error).arg(m_sector));
+        }
+        if (writeFailed) {
+            m_keyB = 0;
+            return tryKeyB();
+        }
+        return failChecked(errorText(reply.message));
+    case State::Bits:
+        if (ok && trailerWrite() == TrailerWrite::KeyB)
+            return writeDataBlocks();
+        if (ok)
+            return write(State::Unlock, mfc::trailerBlock(m_sector), transportTrailer(ff, ff),
+                         m_request.keysA[size_t(m_sector)][m_keyA]);
+        if (authFailed || writeFailed) {
+            ++m_keyB;
+            return tryKeyB();
+        }
+        return failChecked(errorText(reply.message));
+    case State::Unlock:
+        return ok ? writeDataBlocks() : failChecked(errorText(reply.message));
+    case State::Data:
+        if (!ok)
+            return failChecked(errorText(reply.message));
+        return send(State::Check, {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
+                                   {SP_KEY_BLOCK, jsonNumber(mfc::trailerBlock(m_sector))},
+                                   {SP_KEY_COUNT, jsonNumber(1)},
+                                   {SP_KEY_KEY, jsonString(toHex(ff))}});
+    case State::Check: {
+        if (!ok)
+            return fail(errorText(reply.message));
+        const Bytes trailer = looseHex(stringAt(reply.message, SP_KEY_DATA));
+        if (trailer.size() < 16 || trailer.compare(6, 10, transportTrailer(ff, ff), 6, 10) != 0) {
+            //: %1 = sector number
+            const Text error = OSC_TR("MfcResetJob", "Sector %1 does not read back in the transport state.");
+            return fail(Text(error).arg(m_sector));
+        }
+        const int sectors = mfc::sectorCount(m_request.tagBlocks);
+        ++m_sector;
+        JobNext next;
+        if (m_sector < sectors) {
+            next = startSector();
+        } else {
+            m_state = State::Idle;
+            next.kind = JobNext::Kind::Finished;
+        }
+        next.done = m_sector;
+        next.total = sectors;
+        return next;
+    }
+    case State::Present: {
+        if (ok && upperAscii(stringAt(reply.message, SP_KEY_UID)) == upperAscii(m_request.uid))
+            return fail(m_pendingError);
+        //: %1 = tag UID
+        const Text error = OSC_TR("MfcResetJob", "Tag %1 was removed during the reset. Put it back on the reader and "
+                                                 "reset again.");
+        return fail(Text(error).arg(m_request.uid));
+    }
+    }
+    return {};
+}
+
+JobNext Job::notSent()
+{
+    return fail(OSC_TR("MfcResetJob", "The reader did not accept the command."));
+}
+
+JobNext Job::noAnswer()
+{
+    return fail(OSC_TR("MfcResetJob", "The reader did not answer."));
+}
+
+JobNext Job::failChecked(const Text &error)
+{
+    m_pendingError = error;
+    return send(State::Present, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
+}
+
+JobNext Job::fail(const Text &error)
+{
+    m_state = State::Idle;
+    JobNext next;
+    next.error = error;
+    return next;
+}
+
+} // namespace osc::mfcreset
