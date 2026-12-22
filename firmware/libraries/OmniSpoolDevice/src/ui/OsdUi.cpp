@@ -1,0 +1,574 @@
+#include "OsdUi.h"
+
+#include "OsdWidgets.h"
+
+#include <iterator>
+#include <utility>
+
+namespace osd::ui {
+
+namespace {
+
+using texts::render;
+using Content = osc::taganalysis::Content;
+
+constexpr std::uint32_t Timeouts[] = {30, 60, 180, 300, 600, 1800, 0}; // user decision 2026-12-19
+
+std::string timeoutText(std::uint32_t seconds)
+{
+    if (seconds == 0)
+        return render(OSC_TR("OsdUi", "Never"));
+    if (seconds < 60)
+        return render(OSC_TR("OsdUi", "%1 s").arg(seconds));
+    return render(OSC_TR("OsdUi", "%1 min").arg(seconds / 60));
+}
+
+// Decimal comma in German
+std::string decimal(std::string number)
+{
+    const size_t dot = number.find('.');
+    if (dot != std::string::npos && texts::language() == texts::Language::German)
+        number[dot] = ',';
+    return number;
+}
+
+void append(std::string *text, const std::string &part)
+{
+    if (!part.empty())
+        *text += (text->empty() ? "" : " · ") + part;
+}
+
+std::string temperatures(const Card &card)
+{
+    if (card.maxTemp <= 0)
+        return {};
+    if (card.minTemp <= 0 || card.minTemp == card.maxTemp)
+        return std::to_string(card.maxTemp) + " °C";
+    return std::to_string(card.minTemp) + "–" + std::to_string(card.maxTemp) + " °C";
+}
+
+std::string filamentLine(const Card &card)
+{
+    std::string text = temperatures(card);
+    append(&text, card.diameter.empty() ? std::string() : decimal(card.diameter) + " mm");
+    append(&text, card.weight.empty() ? std::string() : card.weight + " g");
+    return text;
+}
+
+std::string contentTitle(Content content)
+{
+    switch (content) {
+    case Content::Unknown:
+        break;
+    case Content::Empty:
+        return render(OSC_TR("OsdUi", "Empty tag"));
+    case Content::OpenSpool:
+        return "OpenSpool";
+    case Content::Ndef:
+        return render(OSC_TR("OsdUi", "Other NDEF data"));
+    case Content::Bambu:
+        return "Bambu Lab";
+    case Content::Partial:
+        return render(OSC_TR("OsdUi", "Partly erased tag"));
+    case Content::OpenPrintTag:
+        return "OpenPrintTag";
+    }
+    return render(OSC_TR("OsdUi", "Unknown content"));
+}
+
+} // namespace
+
+Ui::Ui(Session &session, Settings settings, Hooks hooks)
+    : m_session(session), m_settings(settings), m_hooks(std::move(hooks))
+{
+}
+
+void Ui::create(lv_obj_t *screen)
+{
+    m_screen = screen;
+    lv_obj_remove_style_all(screen);
+    lv_obj_set_scrollable(screen, false);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(color::Background), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    rebuild();
+}
+
+void Ui::open(Page page)
+{
+    m_page = page;
+    m_stale = true;
+}
+
+void Ui::update()
+{
+    if (m_pending) {
+        const Action action = std::move(m_pending);
+        m_pending = nullptr;
+        action();
+    }
+    if (m_stale || m_revision != m_session.revision())
+        rebuild();
+    else if (m_stepRevision != m_session.stepRevision())
+        updateStep();
+}
+
+void Ui::rebuild()
+{
+    m_stale = false;
+    m_revision = m_session.revision();
+    m_step = nullptr;
+    m_bar = nullptr;
+    lv_obj_clean(m_screen);
+    m_actions.clear();
+    m_pending = nullptr; // its object is gone
+    const View::State state = m_session.view().state;
+    // The tag a page was about is gone
+    if (state != View::State::None || (m_page == Page::Tag && m_session.view().tag != View::Tag::Present))
+        m_page = Page::Start;
+    if (state == View::State::Ask)
+        questionScreen();
+    else if (state != View::State::None)
+        processScreen();
+    else if (m_page == Page::Start)
+        startScreen();
+    else if (m_page == Page::Tag)
+        tagScreen();
+    else if (m_page == Page::Settings)
+        settingsScreen();
+    else if (m_page == Page::Timeout)
+        timeoutScreen();
+    else
+        languageScreen();
+    updateStep();
+}
+
+void Ui::updateStep()
+{
+    m_stepRevision = m_session.stepRevision();
+    const View &view = m_session.view();
+    if (m_step)
+        lv_label_set_text(m_step, render(view.step).c_str());
+    if (!m_bar)
+        return;
+    lv_obj_set_hidden(m_bar, view.total <= 0);
+    if (view.total > 0) {
+        lv_bar_set_range(m_bar, 0, view.total);
+        lv_bar_set_value(m_bar, view.done, LV_ANIM_OFF);
+    }
+}
+
+// ---- Parts
+
+void Ui::tapped(lv_obj_t *object, Action action)
+{
+    // Not inside the event: it rebuilds the screen
+    m_actions.push_back([this, action = std::move(action)] { m_pending = action; });
+    onClick(
+        object, [](lv_event_t *e) { (*static_cast<Action *>(lv_event_get_user_data(e)))(); }, &m_actions.back());
+}
+
+void Ui::statusBar()
+{
+    const View &view = m_session.view();
+    std::string text;
+    std::uint32_t dot = color::GoodLight;
+    if (view.tag == View::Tag::Starting) {
+        text = render(OSC_TR("OsdUi", "Looking for the reader"));
+        dot = color::Disabled;
+    } else if (view.tag == View::Tag::NoReader) {
+        text = render(OSC_TR("OsdUi", "No reader"));
+        dot = color::Warning;
+    } else if (view.tag == View::Tag::PcBusy) {
+        text = view.chip.empty() ? render(OSC_TR("OsdUi", "The PC is using the reader"))
+                                 : render(OSC_TR("OsdUi", "%1 used by the PC").arg(view.chip));
+        dot = color::PcLight;
+    } else {
+        text = render(OSC_TR("OsdUi", "%1 ready").arg(view.chip));
+    }
+    circle(m_screen, 12, 9, 10, dot);
+    line(m_screen, 28, 4, 280, text, Size::Small, color::Muted);
+}
+
+void Ui::header(const std::string &title, Action back)
+{
+    lv_obj_t *t = line(m_screen, 60, 42, 200, title, Size::Large, color::Text);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    if (!back)
+        return;
+    lv_obj_t *b = box(m_screen, 0, 28, 56, 56, color::Background);
+    lv_obj_center(label(b, 0, 0, 0, LV_SYMBOL_LEFT, Size::Large, color::Text));
+    tapped(b, std::move(back));
+}
+
+lv_obj_t *Ui::actionButton(int index, int count, const std::string &text, std::uint32_t background, Action action)
+{
+    const int width = count == 1 ? 296 : 142;
+    lv_obj_t *b = button(m_screen, 12 + index * 154, 412, width, 56, text, background);
+    tapped(b, std::move(action));
+    return b;
+}
+
+// Bar and step text, filled by updateStep()
+void Ui::progress(int y, bool oneLine)
+{
+    m_bar = lv_bar_create(m_screen);
+    lv_obj_remove_style_all(m_bar);
+    lv_obj_set_pos(m_bar, 24, y);
+    lv_obj_set_size(m_bar, 272, 8);
+    for (const lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+        lv_obj_set_style_radius(m_bar, 4, part);
+        lv_obj_set_style_bg_opa(m_bar, LV_OPA_COVER, part);
+    }
+    lv_obj_set_style_bg_color(m_bar, lv_color_hex(color::Raised), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(m_bar, lv_color_hex(color::PrimaryLight), LV_PART_INDICATOR);
+    m_step = oneLine ? line(m_screen, 24, y + 16, 272, "", Size::Small, color::Muted)
+                     : centered(m_screen, y + 16, "", Size::Small, color::Muted);
+    lv_obj_set_style_text_align(m_step, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+void Ui::row(lv_obj_t *list, int index, const std::string &name, const std::string &value, bool more, Action action)
+{
+    lv_obj_t *r = box(list, 0, index * 56, 296, 55, color::Background);
+    line(r, 12, 15, 160, name, Size::Medium, color::Muted);
+    lv_obj_t *v = line(r, 150, 15, more ? 112 : 134, value, Size::Medium, color::Text);
+    lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+    if (more)
+        label(r, 272, 15, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+    box(list, 0, index * 56 + 55, 296, 1, color::Line);
+    if (action)
+        tapped(r, std::move(action));
+}
+
+void Ui::choice(lv_obj_t *list, int index, const std::string &name, bool selected, Action action)
+{
+    lv_obj_t *r = box(list, 0, index * 56, 296, 55, color::Background);
+    line(r, 12, 15, 230, name, Size::Medium, color::Text);
+    if (selected)
+        label(r, 264, 15, 0, LV_SYMBOL_OK, Size::Medium, color::PrimaryLight);
+    box(list, 0, index * 56 + 55, 296, 1, color::Line);
+    tapped(r, std::move(action));
+}
+
+// ---- Start
+
+void Ui::startScreen()
+{
+    statusBar();
+    label(m_screen, 16, 38, 0, "OmniSpool", Size::Large, color::Text);
+    lv_obj_t *gear = box(m_screen, 264, 28, 56, 56, color::Background);
+    lv_obj_center(label(gear, 0, 0, 0, LV_SYMBOL_SETTINGS, Size::Large, color::Text));
+    tapped(gear, [this] { open(Page::Settings); });
+    tagCard();
+    const View &view = m_session.view();
+    const Card &card = view.card;
+    const bool present = view.tag == View::Tag::Present;
+    std::string status; // empty: not known yet
+    if (present)
+        status = card.canReset ? render(OSC_TR("OsdUi", "possible")) : render(OSC_TR("OsdUi", "not possible"));
+    else if (view.tag == View::Tag::None)
+        status = render(OSC_TR("OsdUi", "no tag"));
+    tile(0, LV_SYMBOL_REFRESH, render(OSC_TR("OsdUi", "Reset tag")), status, present && card.canReset, [this] {
+        const View &v = m_session.view();
+        if (v.tag == View::Tag::Present && !v.card.canReset)
+            open(Page::Tag); // says why
+        else if (v.tag == View::Tag::Present)
+            m_session.begin(resetMode(v.card.uid), m_hooks.now());
+    });
+}
+
+void Ui::tagCard()
+{
+    const View &view = m_session.view();
+    lv_obj_t *c = box(m_screen, 12, 92, 296, 104, color::Surface, 12);
+    const auto message = [&](const std::string &title, const std::string &text, std::uint32_t text_color) {
+        lv_obj_t *t = line(c, 12, text.empty() ? 40 : 22, 272, title, Size::Medium, text_color);
+        lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_t *l = label(c, 12, 50, 272, text, Size::Small, color::Muted);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_height(l, 40);
+    };
+    switch (view.tag) {
+    case View::Tag::Starting:
+        message(render(OSC_TR("OsdUi", "Looking for the reader")), {}, color::Muted);
+        return;
+    case View::Tag::NoReader:
+        message(render(OSC_TR("OsdUi", "No reader found")),
+                render(OSC_TR("OsdUi", "Plug one into the I2C connector or check its wiring.")), color::Warning);
+        return;
+    case View::Tag::PcBusy:
+        outline(c, 2, color::Pc);
+        message(render(OSC_TR("OsdUi", "The PC is using the reader")),
+                render(OSC_TR("OsdUi", "This screen goes on when the PC is done.")), color::PcLight);
+        return;
+    case View::Tag::None:
+        message(render(OSC_TR("OsdUi", "Place a tag on the reader")), {}, color::Text);
+        return;
+    case View::Tag::Checking:
+        message(render(OSC_TR("OsdUi", "Reading the tag")), {}, color::Text);
+        lv_obj_set_y(lv_obj_get_child(c, 0), 18);
+        progress(148, true);
+        return;
+    case View::Tag::Failed:
+        outline(c, 2, color::Warning);
+        message(render(OSC_TR("OsdUi", "The tag could not be read")), render(view.error), color::Warning);
+        return;
+    case View::Tag::Present:
+        break;
+    }
+    const Card &card = view.card;
+    tapped(c, [this] { open(Page::Tag); });
+    lv_obj_t *dot = circle(c, 12, 18, 56, parseColor(card.colorHex, color::Surface));
+    outline(dot, 2, color::Line);
+    if (card.colorHex.empty())
+        lv_obj_center(label(dot, 0, 0, 0, card.content == Content::Empty ? "–" : "?", Size::Large, color::Muted));
+    std::string big = card.material;
+    append(&big, card.colorName);
+    std::string small = filamentLine(card);
+    if (big.empty()) {
+        big = contentTitle(card.content);
+        small = render(card.detail);
+    }
+    line(c, 80, 8, 180, card.brand, Size::Medium, color::Muted);
+    line(c, 80, 32, 206, big, Size::Large, color::Text);
+    line(c, 80, 62, 206, small, Size::Small, color::Muted);
+    // UID in full, chip as it fits
+    lv_obj_t *uid = label(c, 0, 82, 0, card.uid, Size::Small, color::Muted);
+    lv_obj_update_layout(uid);
+    const int width = lv_obj_get_width(uid);
+    lv_obj_set_x(uid, 284 - width);
+    line(c, 12, 82, 260 - width, render(card.chip), Size::Small, color::Muted);
+    if (!card.warning.isEmpty())
+        label(c, 266, 8, 0, LV_SYMBOL_WARNING, Size::Medium, color::Warning);
+}
+
+void Ui::tile(int index, const char *icon, const std::string &title, const std::string &status, bool possible,
+              Action action)
+{
+    lv_obj_t *t = box(m_screen, 12 + index % 2 * 154, 212 + index / 2 * 128, 142, 116, color::Surface, 12);
+    lv_obj_t *i = symbol(t, icon, false, possible ? color::PrimaryLight : color::Disabled);
+    lv_obj_set_pos(i, 14, 8);
+    lv_obj_t *l = label(t, 14, 40, 122, title, Size::Medium, possible ? color::Text : color::Disabled);
+    lv_obj_set_height(l, 2 * lv_font_get_line_height(fonts::get(Size::Medium)));
+    if (possible) {
+        circle(t, 14, 99, 8, color::GoodLight);
+        line(t, 28, 93, 108, status, Size::Small, color::GoodLight);
+    } else {
+        line(t, 14, 93, 122, status, Size::Small, color::Muted);
+    }
+    tapped(t, std::move(action));
+}
+
+// ---- Tag details
+
+void Ui::tagScreen()
+{
+    const Card &card = m_session.view().card;
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Tag")), [this] { open(Page::Start); });
+    lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 380);
+    int y = 0;
+    const auto field = [&](const std::string &name, const std::string &value, std::uint32_t text_color) {
+        if (value.empty())
+            return;
+        label(area, 4, y, 0, name, Size::Small, color::Muted);
+        lv_obj_t *l = label(area, 4, y + 20, 284, value, Size::Medium, text_color);
+        lv_obj_update_layout(l);
+        y += 20 + lv_obj_get_height(l) + 12;
+    };
+    field(render(OSC_TR("OsdUi", "Warning")), render(card.warning), color::Warning);
+    std::string blockers;
+    for (const osc::Text &blocker : card.resetBlockers)
+        blockers += (blockers.empty() ? "" : "\n") + render(blocker);
+    field(render(OSC_TR("OsdUi", "Reset not possible")), blockers, color::Text);
+    field(render(OSC_TR("OsdUi", "Chip")), render(card.chip), color::Text);
+    field("UID", card.uid, color::Text);
+    field(render(OSC_TR("OsdUi", "Content")), contentTitle(card.content), color::Text);
+    field(render(OSC_TR("OsdUi", "Details")), render(card.detail), color::Text);
+    field(render(OSC_TR("OsdUi", "Manufacturer")), card.brand, color::Text);
+    field(render(OSC_TR("OsdUi", "Material")), card.material, color::Text);
+    std::string shade = card.colorName;
+    append(&shade, card.colorHex.empty() ? std::string() : "#" + card.colorHex);
+    field(render(OSC_TR("OsdUi", "Color")), shade, color::Text);
+    field(render(OSC_TR("OsdUi", "Nozzle temperature")), temperatures(card), color::Text);
+    field(render(OSC_TR("OsdUi", "Diameter")), card.diameter.empty() ? "" : decimal(card.diameter) + " mm",
+          color::Text);
+    field(render(OSC_TR("OsdUi", "Weight")), card.weight.empty() ? "" : card.weight + " g", color::Text);
+}
+
+// ---- Settings
+
+void Ui::settingsScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Settings")), [this] { open(Page::Start); });
+    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
+    row(list, 0, render(OSC_TR("OsdUi", "Display off after")),
+        m_settings.canTurnOff ? timeoutText(m_settings.offSeconds) : render(OSC_TR("OsdUi", "Never")),
+        m_settings.canTurnOff, m_settings.canTurnOff ? Action([this] { open(Page::Timeout); }) : Action());
+    row(list, 1, render(OSC_TR("OsdUi", "Language")),
+        texts::language() == texts::Language::German ? "Deutsch" : "English", true,
+        [this] { open(Page::Language); });
+    row(list, 2, "Firmware", "v" + std::to_string(m_settings.firmware), false, {});
+}
+
+void Ui::timeoutScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Display off after")), [this] { open(Page::Settings); });
+    lv_obj_t *list = scrollArea(m_screen, 12, 84, 304, 392);
+    for (size_t i = 0; i < std::size(Timeouts); ++i) {
+        const std::uint32_t seconds = Timeouts[i];
+        choice(list, static_cast<int>(i), timeoutText(seconds), seconds == m_settings.offSeconds, [this, seconds] {
+            m_settings.offSeconds = seconds;
+            m_hooks.setOffSeconds(seconds);
+            open(Page::Settings);
+        });
+    }
+}
+
+void Ui::languageScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Language")), [this] { open(Page::Settings); });
+    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
+    // Each language under its own name
+    const std::pair<texts::Language, const char *> languages[] = {{texts::Language::English, "English"},
+                                                                  {texts::Language::German, "Deutsch"}};
+    int index = 0;
+    for (const auto &[language, name] : languages) {
+        const texts::Language l = language;
+        choice(list, index++, name, l == texts::language(), [this, l] {
+            texts::setLanguage(l);
+            m_hooks.setLanguage(l);
+            open(Page::Settings);
+        });
+    }
+}
+
+// ---- Process of a mode
+
+void Ui::emblem(Tone tone, const char *icon, const std::string &title)
+{
+    const std::uint32_t background = tone == Tone::Good      ? color::Good
+                                     : tone == Tone::Warning ? color::Warning
+                                     : tone == Tone::Bad     ? color::Danger
+                                                             : color::Raised;
+    lv_obj_t *c = circle(m_screen, 112, 96, 96, background);
+    lv_obj_center(symbol(c, icon, true, tone == Tone::Warning ? color::Background : color::White));
+    centered(m_screen, 204, title, Size::Large, color::Text);
+}
+
+void Ui::processScreen()
+{
+    const View &view = m_session.view();
+    const auto now = [this] { return m_hooks.now(); };
+    const Action leave = [this, now] { m_session.leave(now()); };
+    const bool running =
+        view.state == View::State::Wait || view.state == View::State::Check || view.state == View::State::Write;
+    statusBar();
+    header(render(view.title), view.state == View::State::Write ? Action() : leave);
+    if (running) {
+        const bool wait = view.state == View::State::Wait;
+        const bool write = view.state == View::State::Write;
+        emblem(Tone::Neutral, wait ? LV_SYMBOL_DOWN : write ? LV_SYMBOL_EDIT : LV_SYMBOL_EYE_OPEN,
+               wait    ? view.otherTag ? render(OSC_TR("OsdUi", "Place another tag"))
+                                       : render(OSC_TR("OsdUi", "Place the tag"))
+               : write ? render(OSC_TR("OsdUi", "Writing"))
+                       : render(OSC_TR("OsdUi", "Checking the tag")));
+        if (!wait)
+            progress(244);
+        if (write) {
+            lv_obj_t *hint = box(m_screen, 12, 0, 296, 0, color::Surface, 8);
+            lv_obj_t *l = label(hint, 16, 10, 268, render(osc::gate::keepTagHint()), Size::Small, color::Text);
+            lv_obj_update_layout(l);
+            const int height = lv_obj_get_height(l) + 20;
+            lv_obj_set_size(hint, 296, height);
+            lv_obj_set_y(hint, 468 - height);
+            box(hint, 0, 0, 4, height, color::Warning);
+        } else {
+            actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, leave);
+        }
+        return;
+    }
+    if (view.state == View::State::Done) {
+        emblem(Tone::Good, LV_SYMBOL_OK, render(OSC_TR("OsdUi", "Done")));
+        lv_obj_t *area = scrollArea(m_screen, 12, 240, 304, 164);
+        std::string text = render(view.message);
+        if (!view.warning.isEmpty())
+            text += "\n\n" + render(view.warning);
+        lv_obj_t *l = label(area, 4, 0, 288, text, Size::Small, color::Text);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        actionButton(0, 1, "OK", color::Primary, leave);
+        return;
+    }
+    const bool refused = view.state == View::State::Refused;
+    emblem(refused ? Tone::Warning : Tone::Bad, refused ? LV_SYMBOL_WARNING : LV_SYMBOL_CLOSE,
+           refused ? render(OSC_TR("OsdUi", "Nothing written")) : render(OSC_TR("OsdUi", "Not done")));
+    lv_obj_t *area = scrollArea(m_screen, 12, 240, 304, 164);
+    std::string text;
+    if (refused) {
+        for (const osc::Text &reason : view.reasons)
+            text += (text.empty() ? "• " : "\n• ") + render(reason);
+    } else {
+        text = render(view.message);
+    }
+    label(area, 4, 0, 288, text, Size::Small, color::Text);
+    actionButton(0, 2, render(OSC_TR("OsdUi", "Back")), color::Raised, leave);
+    if (!view.resetUid.empty()) {
+        actionButton(1, 2, render(OSC_TR("OsdUi", "Reset tag")), color::Primary,
+                     [this, now, uid = view.resetUid] {
+                         m_session.leave(now());
+                         m_session.begin(resetMode(uid), now());
+                     });
+    } else {
+        actionButton(1, 2, refused ? render(OSC_TR("OsdUi", "Other tag")) : render(OSC_TR("OsdUi", "Try again")),
+                     color::Primary, [this, now] { m_session.retry(now()); });
+    }
+}
+
+void Ui::questionScreen()
+{
+    const osc::Question &q = m_session.view().question;
+    const bool warning = q.kind == osc::Question::Kind::Warning;
+    statusBar();
+    lv_obj_t *band = box(m_screen, 0, 28, 320, 56, warning ? color::Danger : color::Primary);
+    lv_obj_t *icon = symbol(band, warning ? LV_SYMBOL_WARNING : LV_SYMBOL_BELL, false, color::White);
+    lv_obj_align(icon, LV_ALIGN_LEFT_MID, 16, 0);
+    line(band, 60, 14, 252, render(q.title), Size::Large, color::White);
+
+    const bool tick = !q.checkText.isEmpty();
+    lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, tick ? 168 : 240);
+    label(area, 4, 0, 288, render(q.text), Size::Small, color::Text);
+
+    const auto now = [this] { return m_hooks.now(); };
+    // "Cancel" as before: late taps never accept
+    actionButton(0, 1, q.acceptText.isEmpty() ? render(OSC_TR("OsdUi", "No")) : render(OSC_TR("OsdUi", "Cancel")),
+                 color::Raised, [this, now] { m_session.answer(false, now()); });
+    lv_obj_t *yes = button(m_screen, 12, 340, 296, 56,
+                           q.acceptText.isEmpty() ? render(OSC_TR("OsdUi", "Yes")) : render(q.acceptText),
+                           warning ? color::Danger : color::Primary);
+    tapped(yes, [this, now] { m_session.answer(true, now()); });
+    if (!tick)
+        return;
+    // Accepting needs the check mark
+    lv_obj_t *r = box(m_screen, 12, 268, 296, 64, color::Surface, 10);
+    lv_obj_t *b = box(r, 12, 18, 28, 28, color::Surface, 6);
+    outline(b, 2, color::Muted);
+    lv_obj_t *mark = label(b, 0, 0, 0, LV_SYMBOL_OK, Size::Small, color::White);
+    lv_obj_center(mark);
+    lv_obj_set_hidden(mark, true);
+    label(r, 52, 4, 238, render(q.checkText), Size::Small, color::Text);
+    lv_obj_set_state(yes, LV_STATE_DISABLED, true);
+    lv_obj_set_style_bg_color(yes, lv_color_hex(color::Raised), LV_STATE_DISABLED);
+    lv_obj_set_style_opa(yes, LV_OPA_50, LV_STATE_DISABLED);
+    m_actions.push_back([b, mark, yes] {
+        const bool on = lv_obj_is_hidden(mark);
+        lv_obj_set_hidden(mark, !on);
+        lv_obj_set_style_bg_color(b, lv_color_hex(on ? color::Danger : color::Surface), 0);
+        lv_obj_set_state(yes, LV_STATE_DISABLED, !on);
+    });
+    onClick(
+        r, [](lv_event_t *e) { (*static_cast<Action *>(lv_event_get_user_data(e)))(); }, &m_actions.back());
+}
+
+} // namespace osd::ui

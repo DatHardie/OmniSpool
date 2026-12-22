@@ -63,6 +63,10 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
   free NTAG215/216. It never locks a tag. NTAGs get their content back; MIFARE Classic tags stay
   NDEF formatted.
 
+`tst_deviceui` draws the screens of the display boards with the firmware's LVGL and taps through
+them, with an emulated reader. It is built with `-DOMNISPOOL_BUILD_FIRMWARE=ON`.
+`OMNISPOOL_DEVICE_SCREENSHOT_DIR=<folder>` writes every screen as PNG.
+
 `tst_openprinttag` compares OmniSpool's OpenPrintTag data byte for byte with the test data of the
 reference (`tests/openprinttag/`). With `OPT_DUMP_DIR=<folder>` it also writes its images for
 other tag sizes there; check them with `utils/rec_info.py --validate --opt-check` of

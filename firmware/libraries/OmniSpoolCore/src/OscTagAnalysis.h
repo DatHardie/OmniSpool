@@ -13,6 +13,9 @@
 #include <string>
 #include <vector>
 
+namespace osc::bambu {
+struct Dump;
+}
 namespace osc::opt {
 struct Spec;
 }
@@ -68,6 +71,10 @@ SectorKind classify(const Sector &sector);
 // Sets kinds and content from the raw data
 // Without spec: no details of OpenPrintTag data
 void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec);
+// NDEF message as read; found: false if none
+Bytes ndefMessage(const Report &report, bool *found);
+// All sectors of a Bambu tag, else invalid
+bambu::Dump bambuDump(const Report &report);
 // NXP data sheet Rev. 3.2, 8.5.6 Tables 5-7
 Bytes ntagDeliveryData(const std::string &type, int bytes);
 Text contentName(Content content);

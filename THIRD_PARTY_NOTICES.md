@@ -28,6 +28,8 @@ components and data.
 | [dfu-util](https://dfu-util.sourceforge.net/) 0.11, build [arduino/dfu-util](https://github.com/arduino/dfu-util) v0.11-arduino6 with [libusb](https://github.com/libusb/libusb) 1.0.30 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later; libusb LGPL-2.1-or-later |
 | [BOSSA](https://github.com/shumatech/BOSSA) (bossac), fork [arduino/BOSSA](https://github.com/arduino/BOSSA) 1.9.1-arduino7 | release binary shipped next to the app for "Flash firmware" (separate program) | BSD-3-Clause |
 | [LVGL](https://github.com/lvgl/lvgl) 9.6.1 with its built-in fonts (Montserrat, Font Awesome 5 symbols) and TinyTTF ([stb_truetype](https://github.com/nothings/stb) 1.26, stb_rect_pack 1.01) | reader firmware binary (LCDWIKI ES3C40P), display and touch | MIT; fonts OFL-1.1 (Montserrat, Font Awesome 5); bezier-easing in it MIT; stb_truetype and stb_rect_pack MIT or public domain, changes of the htcw fork MIT |
+| [cJSON](https://github.com/DaveGamble/cJSON) 1.7.19 (in the Arduino core for ESP32) | reader firmware binary (LCDWIKI ES3C40P), replies of the reader for the screens | MIT |
+| [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) 1.1.1 (in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), keys of Bambu Lab tags | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
 | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015, Regular, unhinted (file from [notofonts.github.io](https://github.com/notofonts/notofonts.github.io), downloaded when building) | reader firmware binary (LCDWIKI ES3C40P), screen font | OFL-1.1 |
 | [M5Unit-NFC](https://github.com/m5stack/M5Unit-NFC) 0.2.0 and [M5Utility](https://github.com/m5stack/M5Utility) 0.3.1 | MIFARE Classic Crypto1 in `firmware/libraries/OmniSpoolReaders/src/OsrCrypto1.cpp` (adapted), reader firmware binary | MIT |
 
@@ -201,7 +203,7 @@ license texts of the parts:
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
 | `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
 | `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
-| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `Apache-2.0.txt` |
+| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt` |
 
 No images for:
 

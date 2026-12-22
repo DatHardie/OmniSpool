@@ -61,6 +61,15 @@ Content ndefContent(const Bytes &message, bool found, const JsonParser &parseJso
     return Content::Ndef;
 }
 
+bambu::Dump sectorDump(const Report &report)
+{
+    bambu::Dump dump;
+    dump.uid = report.identity.uid;
+    for (const Sector &s : report.sectors)
+        dump.data += s.blocks;
+    return dump;
+}
+
 void evaluateClassic(Report *report, const JsonParser &parseJson)
 {
     std::vector<Sector> &sectors = report->sectors;
@@ -81,10 +90,7 @@ void evaluateClassic(Report *report, const JsonParser &parseJson)
         return;
     }
     if (n == 16 && bambu == n) {
-        bambu::Dump dump;
-        dump.uid = report->identity.uid;
-        for (const Sector &s : sectors)
-            dump.data += s.blocks;
+        const bambu::Dump dump = sectorDump(*report);
         report->content = Content::Bambu;
         std::string parts;
         for (const std::string &p : {dump.material(), dump.filamentName()}) {
@@ -95,7 +101,7 @@ void evaluateClassic(Report *report, const JsonParser &parseJson)
         return;
     }
     bool found = false;
-    const Bytes message = classicNdef(*report, &found);
+    const Bytes message = ndefMessage(*report, &found);
     report->content = ndefContent(message, found, parseJson, &report->contentDetail);
     if (report->content == Content::Unknown && transport > 0)
         report->content = Content::Partial;
@@ -107,7 +113,7 @@ void evaluateNtag(Report *report, const JsonParser &parseJson)
     if (!tag.isValid())
         return;
     bool found = false;
-    const Bytes message = ndef::findTlvMessage(tag.data, &found);
+    const Bytes message = ndefMessage(*report, &found);
     report->content = ndefContent(message, found, parseJson, &report->contentDetail);
     if (!found && allZero(tag.data))
         report->content = Content::Empty;
@@ -156,6 +162,23 @@ SectorKind classify(const Sector &s)
     if (s.keyA.key == mfc::ndefKeyA())
         return SectorKind::Ndef;
     return SectorKind::Other;
+}
+
+Bytes ndefMessage(const Report &report, bool *found)
+{
+    *found = false;
+    if (report.family == Family::Classic)
+        return classicNdef(report, found);
+    if (report.family == Family::Ntag && report.ntag.isValid())
+        return ndef::findTlvMessage(report.ntag.data, found);
+    if (report.family == Family::Type5 && report.type5.isRead())
+        return type5::ndefMessage(report.type5.data(tagid::cleanUid(report.identity.uid)), found);
+    return {};
+}
+
+bambu::Dump bambuDump(const Report &report)
+{
+    return report.content == Content::Bambu ? sectorDump(report) : bambu::Dump();
 }
 
 void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec)

@@ -1,0 +1,108 @@
+#include "OsdWidgets.h"
+
+#include <cstdlib>
+
+namespace osd::ui {
+
+lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, std::uint32_t background, int radius)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_bg_color(o, lv_color_hex(background), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    return o;
+}
+
+lv_obj_t *circle(lv_obj_t *parent, int x, int y, int size, std::uint32_t background)
+{
+    return box(parent, x, y, size, size, background, LV_RADIUS_CIRCLE);
+}
+
+void outline(lv_obj_t *object, int width, std::uint32_t border)
+{
+    lv_obj_set_style_border_width(object, width, 0);
+    lv_obj_set_style_border_color(object, lv_color_hex(border), 0);
+}
+
+lv_obj_t *label(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, std::uint32_t text_color)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, text.c_str());
+    lv_obj_set_style_text_font(l, fonts::get(size), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(text_color), 0);
+    lv_obj_set_pos(l, x, y);
+    if (w > 0) {
+        lv_obj_set_width(l, w);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    }
+    return l;
+}
+
+lv_obj_t *line(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, std::uint32_t text_color)
+{
+    lv_obj_t *l = label(parent, x, y, w, text, size, text_color);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(l, lv_font_get_line_height(fonts::get(size)));
+    return l;
+}
+
+lv_obj_t *centered(lv_obj_t *parent, int y, const std::string &text, Size size, std::uint32_t text_color)
+{
+    lv_obj_t *l = label(parent, 16, y, 288, text, size, text_color);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    return l;
+}
+
+lv_obj_t *symbol(lv_obj_t *parent, const char *symbol, bool large, std::uint32_t text_color)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, symbol);
+    lv_obj_set_style_text_font(l, fonts::symbols(large), 0);
+    lv_obj_set_style_text_color(l, lv_color_hex(text_color), 0);
+    return l;
+}
+
+void onClick(lv_obj_t *object, lv_event_cb_t clicked, void *user)
+{
+    lv_obj_set_clickable(object, true);
+    lv_obj_add_event_cb(object, clicked, LV_EVENT_CLICKED, user);
+    // Shown at once under the finger
+    lv_obj_set_style_bg_color(object, lv_color_hex(color::Line), LV_STATE_PRESSED);
+}
+
+lv_obj_t *button(lv_obj_t *parent, int x, int y, int w, int h, const std::string &text, std::uint32_t background)
+{
+    lv_obj_t *b = box(parent, x, y, w, h, background, 10);
+    lv_obj_t *l = label(b, 0, 0, w - 12, text, Size::Medium, color::White);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_center(l);
+    return b;
+}
+
+lv_obj_t *scrollArea(lv_obj_t *parent, int x, int y, int w, int h)
+{
+    lv_obj_t *o = box(parent, x, y, w, h, color::Background);
+    lv_obj_set_scrollable(o, true);
+    lv_obj_set_clickable(o, true);
+    lv_obj_set_scroll_dir(o, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(o, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_width(o, 4, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(o, lv_color_hex(color::Muted), LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(o, 2, LV_PART_SCROLLBAR);
+    return o;
+}
+
+std::uint32_t parseColor(const std::string &hex, std::uint32_t fallback)
+{
+    if ((hex.size() != 6 && hex.size() != 8) || hex.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos)
+        return fallback;
+    return static_cast<std::uint32_t>(std::strtoul(hex.substr(0, 6).c_str(), nullptr, 16));
+}
+
+} // namespace osd::ui

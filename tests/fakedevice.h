@@ -1,0 +1,214 @@
+#ifndef FAKEDEVICE_H
+#define FAKEDEVICE_H
+
+#include "core/corebridge.h"
+#include "core/mfc.h"
+#include "core/ntag.h"
+#include "core/readerinfo.h"
+#include "fakeclassic.h"
+#include "fakentag.h"
+#include "fakereaderv.h"
+
+#include <OsdSession.h>
+
+#include <QJsonDocument>
+#include <QTest>
+
+#include <functional>
+#include <string>
+
+// Session of a display board, emulated reader
+namespace fakedevice {
+
+using namespace Qt::StringLiterals;
+
+using Handler = std::function<QJsonObject(const QJsonObject &)>;
+
+inline constexpr char Rc522[] = R"({"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"})";
+inline constexpr char Pn532[] = R"({"chip":"PN532","ver":"32010607","rf":["14a"],"raw":[],"bus":"i2c"})";
+
+inline QJsonObject error(const char *code)
+{
+    return {{u"status"_s, u"error"_s},
+            {u"code"_s, QLatin1StringView(code)},
+            {u"message"_s, QLatin1StringView(code)}};
+}
+
+// The edge of the device, here with Qt
+inline osd::Incoming incoming(const QJsonObject &o)
+{
+    osd::Incoming in;
+    in.id = o.value(u"id"_s).toInt();
+    if (o.value(u"status"_s) == "event"_L1) {
+        in.kind = osd::Incoming::Kind::Progress;
+        in.done = o.value(u"done"_s).toInt();
+        in.total = o.value(u"total"_s).toInt();
+        return in;
+    }
+    in.kind = osd::Incoming::Kind::Reply;
+    in.reply = corebridge::toReply(o);
+    if (o.contains(u"cmds"_s)) {
+        in.kind = osd::Incoming::Kind::Identity;
+        in.info = ReaderInfo::fromMessage(o).core();
+    }
+    return in;
+}
+
+// Reader part and UI task of a device
+class Device
+{
+public:
+    explicit Device(const char *reader = Rc522, int limit = 300) : m_limit(limit)
+    {
+        chip = reader;
+        noTag();
+    }
+
+    void noTag()
+    {
+        tag = [](const QJsonObject &) { return error("no_tag"); };
+    }
+    template <typename Fake>
+    void place(Fake *fake)
+    {
+        tag = [fake](const QJsonObject &o) { return fake->handle(o); };
+    }
+
+    QJsonObject identity() const
+    {
+        QJsonObject o = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+        o.insert(u"status"_s, u"ok"_s);
+        const QByteArray list = '[' + chip + ']';
+        o.insert(u"readers"_s, QJsonDocument::fromJson(list).array());
+        o.insert(u"maxline"_s, m_limit);
+        o.insert(u"maxdata"_s, m_limit);
+        return o;
+    }
+
+    // One turn of the UI task; true: sent
+    bool turn()
+    {
+        session.tick(now);
+        const std::string line = session.takeLine();
+        if (line.empty()) {
+            now += 50;
+            return false;
+        }
+        if (int(line.size()) > m_limit)
+            qFatal("line of %d characters: %s", int(line.size()), line.c_str());
+        const QJsonObject cmd = QJsonDocument::fromJson(QByteArray::fromStdString(line)).object();
+        const QString name = cmd.value(u"cmd"_s).toString();
+        commands << name;
+        lines << cmd;
+        if (silent)
+            return true;
+        QJsonObject answer = name == "ping"_L1 ? identity() : chip == "{}" ? error("no_reader") : tag(cmd);
+        answer.insert(u"id"_s, cmd.value(u"id"_s));
+        now += name == "select"_L1 && answer.value(u"code"_s) == "no_tag"_L1 ? 300 : 20;
+        if (events)
+            session.received(incoming({{u"status"_s, u"event"_s},
+                                       {u"id"_s, cmd.value(u"id"_s)},
+                                       {u"done"_s, 3},
+                                       {u"total"_s, 7}}),
+                             now);
+        session.received(incoming(answer), now);
+        return true;
+    }
+    bool until(const std::function<bool()> &reached, int turns = 5000)
+    {
+        while (turns-- > 0) {
+            if (reached())
+                return true;
+            turn();
+        }
+        return false;
+    }
+    bool until(osd::View::Tag t)
+    {
+        return until([&] { return session.view().tag == t; });
+    }
+    bool until(osd::View::State s)
+    {
+        return until([&] { return session.view().state == s; });
+    }
+    void run(int ms)
+    {
+        for (const long long end = now + ms; now < end;)
+            turn();
+    }
+
+    QByteArray chip;
+    Handler tag;
+    long long now = 1000;
+    QStringList commands;
+    QList<QJsonObject> lines;
+    osd::Render render = [](const osc::Text &t) { return t.render(); };
+    bool silent = false;
+    bool events = false;
+    bool pc = false;
+    int claims = 0;
+    int releases = 0;
+
+private:
+    int m_limit;
+
+public:
+    osd::Session session{{corebridge::hmacSha256, corebridge::parseJsonObject,
+                          [this](const osc::Text &t) { return render(t); },
+                          [this] {
+                              if (pc)
+                                  return false;
+                              ++claims;
+                              return true;
+                          },
+                          [this] { ++releases; }, [this] { return pc; }}};
+};
+
+inline osc::Bytes openSpoolMessage()
+{
+    osc::openspool::Data d;
+    d.type = "PLA";
+    d.brand = "Acme";
+    d.colorHex = "FF00AA";
+    d.minTemp = 190;
+    d.maxTemp = 230;
+    d.colorName = "Pink";
+    d.material = "PLA Silk";
+    d.weight = "1000";
+    d.diameter = "1.75";
+    return osc::openspool::toNdefMessage(d);
+}
+
+inline void writeOpenSpool(FakeNtag *tag)
+{
+    const osc::Bytes tlv = osc::ndef::wrapTlv(openSpoolMessage());
+    tag->data.replace(0, qsizetype(tlv.size()), corebridge::toQByteArray(tlv));
+}
+
+inline void writeOpenSpool(FakeClassic *tag)
+{
+    QString error;
+    const QList<mfc::Write> plan = mfc::planNdef(tag->blocks(), corebridge::toQByteArray(openSpoolMessage()),
+                                                 mfc::Protection::None, {}, &error);
+    QVERIFY2(!plan.isEmpty(), qPrintable(error));
+    for (const mfc::Write &w : plan)
+        tag->memory.replace(w.block * 16, w.data.size(), w.data);
+}
+
+inline FakeClassic bambuTag()
+{
+    FakeClassic tag(64);
+    const osc::Bytes uid = corebridge::toBytes(QByteArray::fromHex(tag.uid.toLatin1()));
+    const std::vector<osc::Bytes> keys = osc::bambu::Dump::deriveKeysA(uid, corebridge::hmacSha256);
+    for (int s = 0; s < 16; ++s)
+        tag.setTrailer(s, corebridge::toQByteArray(keys[size_t(s)]), QByteArray::fromHex("878787"), 0x69,
+                       QByteArray(6, char(0xB0 + s)));
+    tag.memory.replace(2 * 16, 3, "PLA");
+    tag.memory.replace(4 * 16, 9, "PLA Basic");
+    tag.memory.replace(5 * 16, 4, QByteArray::fromHex("112233FF"));
+    return tag;
+}
+
+} // namespace fakedevice
+
+#endif // FAKEDEVICE_H

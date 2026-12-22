@@ -227,18 +227,18 @@ void TestDeviceTexts::everyEntryFound()
 void TestDeviceTexts::lookupFallsBack()
 {
     using osd::texts::Language;
-    const char *source = "Display stays on";
-    QCOMPARE(QByteArray(osd::texts::translate(Language::German, "OsdHome", source)), "Display bleibt an"_ba);
+    const char *source = "Settings";
+    QCOMPARE(QByteArray(osd::texts::translate(Language::German, "OsdUi", source)), "Einstellungen"_ba);
     // English, unknown text or context: the source pointer
-    QVERIFY(osd::texts::translate(Language::English, "OsdHome", source) == source);
+    QVERIFY(osd::texts::translate(Language::English, "OsdUi", source) == source);
     const char *unknown = "no such text";
-    QVERIFY(osd::texts::translate(Language::German, "OsdHome", unknown) == unknown);
+    QVERIFY(osd::texts::translate(Language::German, "OsdUi", unknown) == unknown);
     QVERIFY(osd::texts::translate(Language::German, "NoContext", source) == source);
-    QVERIFY(osd::texts::translate(Language::German, "osdhome", source) == source);
+    QVERIFY(osd::texts::translate(Language::German, "osdui", source) == source);
     const char *empty = "";
     QVERIFY(osd::texts::translate(Language::German, empty, empty) == empty);
     QVERIFY(osd::texts::translate(Language::German, nullptr, source) == source);
-    QVERIFY(osd::texts::translate(Language::German, "OsdHome", nullptr) == nullptr);
+    QVERIFY(osd::texts::translate(Language::German, "OsdUi", nullptr) == nullptr);
 }
 
 void TestDeviceTexts::renderWithArguments()
@@ -246,12 +246,12 @@ void TestDeviceTexts::renderWithArguments()
     using osd::texts::Language;
     osd::texts::setLanguage(Language::German);
     QCOMPARE(osd::texts::language(), Language::German);
-    QCOMPARE(osd::texts::render(OSC_TR("OsdHome", "Display off after %1 s").arg(180)),
-             std::string("Display aus nach 180 s"));
-    QCOMPARE(osd::texts::render(OSC_TR("OsdHome", "unknown %1").arg("x")), std::string("unknown x"));
+    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "%1 ready").arg("PN532")),
+             std::string("PN532 bereit"));
+    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "unknown %1").arg("x")), std::string("unknown x"));
     osd::texts::setLanguage(Language::English);
-    QCOMPARE(osd::texts::render(OSC_TR("OsdHome", "Display off after %1 s").arg(180)),
-             std::string("Display off after 180 s"));
+    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "%1 ready").arg("PN532")),
+             std::string("PN532 ready"));
 }
 
 void TestDeviceTexts::languageCodes_data()
@@ -281,7 +281,7 @@ void TestDeviceTexts::generatorSelects()
     const QString ts = writeTs(
         "<context><name>Zeta</name>"
         + message("../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp", "b", "<translation>B</translation>")
-        + message("../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp", "a", "<translation>A</translation>")
+        + message("../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp", "a", "<translation>A</translation>")
         + message("../src/core/mfc.cpp", "app only", "<translation>nur App</translation>")
         + message("../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp", "open",
                   "<translation type=\"unfinished\">offen</translation>")
@@ -309,7 +309,7 @@ void TestDeviceTexts::generatorEscapes()
 {
     const QString ts = writeTs(
         "<context><name>C</name>"
-        + message("../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp", "Say &quot;%1&quot;\\n?",
+        + message("../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp", "Say &quot;%1&quot;\\n?",
                   "<translation>Sag „%1“\nÄ\\</translation>")
         + "</context>");
     QString error;
@@ -321,7 +321,7 @@ void TestDeviceTexts::generatorEscapes()
     // ?? would start a trigraph
     const QString question = writeTs(
         "<context><name>D</name>"
-        + message("../firmware/libraries/OmniSpoolDevice/src/ui/OsdHome.cpp", "What?\?\?", "<translation>Was?\?!</translation>")
+        + message("../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp", "What?\?\?", "<translation>Was?\?!</translation>")
         + "</context>");
     QVERIFY2(devicetexts::generate(question, "German", &error).contains(R"({"D", "What?\?\?", "Was?\?!"},)"),
              qPrintable(error));

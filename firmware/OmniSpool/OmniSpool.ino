@@ -211,7 +211,7 @@
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1003 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1004 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_SPI       // IO10-13: display SPI bus
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -525,7 +525,9 @@ static bool g_lost = false;    // no or another tag after a reselect
 // ---------------------------------------------------------------------------
 // Serielle Zeile lesen
 // ---------------------------------------------------------------------------
-#ifdef USB_PORT
+#if defined(OMNI_DISPLAY)
+static const byte PORT_COUNT = 3; // screens as well
+#elif defined(USB_PORT)
 static const byte PORT_COUNT = 2;
 #else
 static const byte PORT_COUNT = 1;
@@ -542,6 +544,9 @@ static SerialIn g_inputs[PORT_COUNT] = {
   {&UART_PORT, g_lineBufs[0], 0, false},
 #ifdef USB_PORT
   {&USB_PORT, g_lineBufs[1], 0, false},
+#endif
+#if defined(OMNI_DISPLAY)
+  {&osd::link(), g_lineBufs[2], 0, false},
 #endif
 };
 static Stream *g_out = &UART_PORT; // reply to the requesting port
@@ -1030,7 +1035,11 @@ static void sendErrorAt(const char *code, const __FlashStringHelper *msg, int at
 }
 
 static void sendProgress(int done, int total) {
+#if defined(OMNI_DISPLAY)
+  if (!g_progressOn && g_out != &osd::link()) return;
+#else
   if (!g_progressOn) return;
+#endif
   jBegin(SP_ST_EVENT);
   jStrP(SP_KEY_EVENT, SP_EV_PROGRESS);
   jInt(SP_KEY_DONE, done);
@@ -2767,6 +2776,13 @@ static void handleRequest() {
       || strcmp_P(cmd, SP_CMD_CFG_GET) == 0 || strcmp_P(cmd, SP_CMD_CFG_SET) == 0
 #endif
       ;
+#if defined(OMNI_DISPLAY)
+  // Reader shared with the screens, first come, first served
+  if ((!general || strcmp_P(cmd, SP_CMD_CFG_SET) == 0) && knownCmd(cmd) && !osd::admit(g_out)) {
+    sendError(SP_ERR_BUSY, F("The reader is in use on the screen of this device"));
+    return;
+  }
+#endif
   if (!general && knownCmd(cmd) && !rdr && !refindReader()) {
     sendError(SP_ERR_NO_READER, F("No reader chip found (check the wiring)"));
     return;
@@ -2824,11 +2840,16 @@ void loop() {
   LineResult r = readLine();
   if (r == LINE_NONE) {
     // AVR, Due: 115 bytes in 10 ms
-#if !defined(__AVR__) && !defined(ARDUINO_ARCH_SAM)
+#if defined(OMNI_DISPLAY)
+    delay(2); // the screens wait for every answer
+#elif !defined(__AVR__) && !defined(ARDUINO_ARCH_SAM)
     delay(10);
 #endif
     return;
   }
+#if defined(OMNI_DISPLAY) && defined(OSD_SCRIPT)
+  if (r == LINE_OK && osd::script(g_reqText, g_out, USB_PORT)) return;
+#endif
 
   g_inRequest = true;
   g_reqId = 0;
@@ -2837,4 +2858,7 @@ void loop() {
   if (r == LINE_TOO_LONG) sendError(SP_ERR_LINE_TOO_LONG, F("Line too long"));
   else handleRequest();
   g_inRequest = false;
+#if defined(OMNI_DISPLAY)
+  osd::done(g_out);
+#endif
 }

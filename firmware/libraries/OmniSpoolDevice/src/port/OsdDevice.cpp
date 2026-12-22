@@ -1,0 +1,211 @@
+// UI task: session, screens, shared reader
+#if defined(ARDUINO_ARCH_ESP32)
+#include "../OmniSpoolDevice.h"
+#include "../session/OsdArbiter.h"
+#include "../session/OsdSession.h"
+#include "../ui/OsdFonts.h"
+#include "../ui/OsdUi.h"
+#include "OsdJson.h"
+#include "OsdLink.h"
+#include "OsdPanel.h"
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <lvgl.h>
+
+#include "esp_timer.h"
+#include "psa/crypto.h"
+#if defined(OSD_SCRIPT)
+#include "esp_heap_caps.h"
+#endif
+
+namespace osd {
+
+namespace {
+
+constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
+constexpr const char *Prefs = "omnispool";
+constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang";
+constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
+
+Session *g_session = nullptr;
+ui::Ui *g_ui = nullptr;
+std::uint32_t g_offSeconds = DefaultOffSeconds;
+Arbiter g_arbiter;
+portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
+
+long long now()
+{
+    return esp_timer_get_time() / 1000;
+}
+
+template <typename Use>
+bool arbiter(Use use)
+{
+    portENTER_CRITICAL(&g_arbiterLock);
+    const bool result = use(g_arbiter);
+    portEXIT_CRITICAL(&g_arbiterLock);
+    return result;
+}
+
+std::string hmacSha256(const std::string &key, const std::string &data)
+{
+    const psa_algorithm_t algorithm = PSA_ALG_HMAC(PSA_ALG_SHA_256);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, algorithm);
+    psa_key_id_t id = 0;
+    if (psa_crypto_init() != PSA_SUCCESS
+        || psa_import_key(&attributes, reinterpret_cast<const std::uint8_t *>(key.data()), key.size(), &id)
+            != PSA_SUCCESS)
+        return {};
+    std::uint8_t mac[32];
+    size_t size = 0;
+    const psa_status_t status = psa_mac_compute(id, algorithm, reinterpret_cast<const std::uint8_t *>(data.data()),
+                                                data.size(), mac, sizeof mac, &size);
+    psa_destroy_key(id);
+    return status == PSA_SUCCESS ? std::string(reinterpret_cast<const char *>(mac), size) : std::string();
+}
+
+void storeOffSeconds(std::uint32_t seconds)
+{
+    g_offSeconds = seconds;
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putUInt(PrefOffSeconds, seconds);
+        prefs.end();
+    }
+}
+
+void storeLanguage(texts::Language language)
+{
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putString(PrefLanguage, texts::code(language));
+        prefs.end();
+    }
+}
+
+void loadSettings()
+{
+    texts::Language language = texts::Language::English;
+    Preferences prefs;
+    if (prefs.begin(Prefs, true)) {
+        g_offSeconds = prefs.getUInt(PrefOffSeconds, DefaultOffSeconds); // 0: never
+        language = texts::fromCode(prefs.getString(PrefLanguage, "en").c_str());
+        prefs.end();
+    }
+    texts::setLanguage(language);
+}
+
+// Requests and replies, until nothing is left
+void exchange()
+{
+    std::string line;
+    while (screenLink().receive(&line))
+        g_session->received(json::parseLine(line), now());
+    g_session->tick(now());
+    for (;;) {
+        line = g_session->takeLine();
+        if (line.empty())
+            return;
+        screenLink().send(line); // else the request times out
+    }
+}
+
+// A new tag and every step wake it
+void keepAwake()
+{
+    static unsigned placed = 0;
+    static View::State state = View::State::None;
+    const View &view = g_session->view();
+    const bool running = view.state == View::State::Wait || view.state == View::State::Check
+        || view.state == View::State::Ask || view.state == View::State::Write;
+    if (running || view.placed != placed || view.state != state)
+        panel::wake();
+    placed = view.placed;
+    state = view.state;
+    if (panel::hasTouch()) // else nothing could wake it
+        panel::turnOffAfter(g_offSeconds * 1000);
+}
+
+#if defined(OSD_SCRIPT)
+#include "OsdScript.inc"
+#endif
+
+// The only user of lv_* and the session
+void uiTask(void *)
+{
+    lv_refr_now(nullptr);
+    panel::wake();
+    for (;;) {
+        exchange();
+        g_ui->update();
+        keepAwake();
+#if defined(OSD_SCRIPT)
+        publishState();
+#endif
+        const std::uint32_t wait = lv_timer_handler();
+        vTaskDelay(pdMS_TO_TICKS(wait < 5 ? wait + 1 : 5));
+    }
+}
+
+} // namespace
+
+bool begin(int firmware)
+{
+    loadSettings();
+    lv_init();
+    if (!panel::begin() || !screenLink().begin())
+        return false;
+    fonts::begin(); // else built-in font, no umlauts
+
+    Session::Hooks hooks;
+    hooks.hmac = hmacSha256;
+    hooks.parseJson = json::parseObject;
+    hooks.render = texts::render;
+    hooks.claim = [] { return arbiter([](Arbiter &a) { return a.claim(now()); }); };
+    hooks.release = [] { arbiter([](Arbiter &a) { a.release(); return true; }); };
+    hooks.pcActive = [] { return arbiter([](Arbiter &a) { return a.isPcActive(now()); }); };
+    g_session = new Session(hooks);
+    ui::Settings settings;
+    settings.firmware = firmware;
+    settings.offSeconds = g_offSeconds;
+    settings.canTurnOff = panel::hasTouch();
+    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage});
+    g_ui->create(lv_screen_active());
+    // Core 0; loop() and reader on core 1
+    if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)
+        return true;
+    screenLink().end();
+    return false;
+}
+
+Stream &link()
+{
+    return screenLink();
+}
+
+bool admit(const Stream *port)
+{
+    if (port == &screenLink())
+        return arbiter([](Arbiter &a) { return a.admitScreens(now()); });
+    return arbiter([](Arbiter &a) { return a.admitPc(); });
+}
+
+void done(const Stream *port)
+{
+    if (port != &screenLink())
+        arbiter([](Arbiter &a) { a.pcDone(now()); return true; });
+}
+
+#if defined(OSD_SCRIPT)
+bool script(const char *line, const Stream *port, Stream &pc)
+{
+    return runScript(line, port, pc);
+}
+#endif
+
+} // namespace osd
+#endif

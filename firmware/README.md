@@ -97,7 +97,11 @@ To check on real modules:
      with the font Noto Sans (built as library `OmniSpoolFont`, drawn by LVGL's TinyTTF). Screen
      texts are `OSC_TR` like in OmniSpoolCore; `src/i18n/OsdTextsDe.cpp` is generated from
      `translations/OmniSpool_de.ts` ([after a change](../docs/development.md#after-a-change)), and
-     the language is kept in the NVS key `lang`. LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
+     the language is kept in the NVS key `lang`. The screens send protocol commands like the PC, over
+     `src/port/OsdLink`, a third input of the sketch; `src/session` (tag watch, processes, no input
+     or output) and `src/ui` are tested on the PC by `tst_device` and `tst_deviceui`. The compiler
+     flag `-DOSD_SCRIPT` makes a test build, never to be shipped: the PC taps by command and can
+     answer the requests of the screens with another reader (`src/port/OsdScript.inc`). LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
      the draw buffers stay in internal RAM. `cmake --build build --target update_firmware_image_<id>` renews only
      this image (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, only its core).
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set

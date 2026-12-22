@@ -1,0 +1,155 @@
+#ifndef OSD_SESSION_H
+#define OSD_SESSION_H
+
+#include "OsdCard.h"
+#include "OsdMode.h"
+#include "OsdReader.h"
+
+#include <OmniSpoolCore.h>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace osd {
+
+// What the screens show
+struct View
+{
+    enum class Tag {
+        Starting, // no answer to "ping" yet
+        NoReader, // no reader chip found
+        PcBusy,   // the PC uses the reader
+        None,
+        Checking,
+        Present, // see card
+        Failed,  // see error
+    };
+    // Process screen of a mode
+    enum class State {
+        None,
+        Wait, // for a tag
+        Check,
+        Ask, // see question
+        Write,
+        Done,
+        Refused, // see reasons, nothing written
+        Failed,
+    };
+
+    std::string chip; // of the reader
+    Tag tag = Tag::Starting;
+    Card card;
+    osc::Text error;
+    unsigned placed = 0; // tags laid down so far
+    // Step under way; total 0: no progress
+    osc::Text step;
+    int done = 0;
+    int total = 0;
+
+    State state = State::None;
+    bool otherTag = false; // Wait: the refused tag still lies there
+    osc::Text title;
+    osc::Text message;
+    std::vector<osc::Text> reasons;
+    osc::Text warning; // tag may be no original
+    osc::Question question;
+    std::string code;     // of Refused and Failed
+    std::string resetUid; // resetting this tag helps, else empty
+};
+
+// Watches the reader and runs the modes
+// No input, output or clock of its own
+class Session
+{
+public:
+    struct Hooks
+    {
+        osc::HmacSha256 hmac;
+        osc::JsonParser parseJson;
+        Render render;
+        // Reader for one process; false: PC uses it
+        std::function<bool()> claim;
+        std::function<void()> release;
+        std::function<bool()> pcActive;
+    };
+
+    explicit Session(Hooks hooks);
+
+    // Changes with view(), except for the step
+    unsigned revision() const { return m_revision; }
+    // Changes with step, done and total
+    unsigned stepRevision() const { return m_stepRevision; }
+    const View &view() const { return m_view; }
+
+    // Screens; only while no process runs
+    void begin(std::shared_ptr<Mode> mode, long long nowMs);
+    void answer(bool yes, long long nowMs);
+    // The mode again, with any tag
+    void retry(long long nowMs);
+    // Leaves the process, unless it writes
+    void leave(long long nowMs);
+
+    // Often, also without anything received
+    void tick(long long nowMs);
+    void received(const Incoming &message, long long nowMs);
+    // Next line to send, empty: none
+    std::string takeLine() { return m_reader.takeLine(); }
+
+private:
+    enum class Doing { Nothing, Ping, Watch, Analyse, Flow, Job };
+
+    void changed() { ++m_revision; }
+    // The screen shows the result, reader free
+    bool hasEnded() const;
+    void idle(View::Tag tag, long long nextMs);
+    void ping(long long nowMs);
+    void watch(long long nowMs);
+    void watched(const osc::Reply &reply, long long nowMs);
+    void tagFound(const std::string &uid, long long nowMs);
+    void tagGone(long long nowMs);
+    void watchAgain(long long nextMs);
+    // First the reader, then the tag
+    void search(long long nowMs);
+    void searchAny(long long nowMs);
+    void analyse(long long nowMs);
+    void proceed(osc::Analyzer::Next next, long long nowMs);
+    void proceed(osc::FlowNext next, long long nowMs);
+    void runJob(osc::JobNext next, long long nowMs);
+    void analysed(long long nowMs);
+    void analysisFailed(const osc::Analyzer::Next &next, long long nowMs);
+    void show(View::State state);
+    void step(const osc::Text &text, int done, int total);
+    void ownStep(const osc::Text &text, int done, int total);
+    // Of one command, unless the step counts itself
+    void progress(int done, int total);
+    void end(const osc::FlowNext &next);
+    void noAnswer(long long nowMs);
+    osc::tagkeys::Keys keys() const { return {}; }
+
+    Hooks m_hooks;
+    Reader m_reader;
+    osc::Analyzer m_analyzer;
+    std::shared_ptr<Mode> m_mode;
+    View m_view;
+    unsigned m_revision = 1;
+    unsigned m_stepRevision = 1;
+    Doing m_doing = Doing::Nothing;
+    bool m_claimed = false;
+    std::string m_seenUid;    // analysed, also without success
+    std::string m_lyingUid;   // last tag found, until it is gone
+    bool m_lyingKnown = true; // false: a process may have changed it
+    std::string m_refusedUid; // the mode wants another tag
+    bool m_light = false;     // this watch only reads
+    int m_lightFails = 0;
+    int m_misses = 0; // watches in a row without tag
+    int m_lost = 0;   // analyses in a row without end
+    bool m_ownProgress = false; // the step counts itself
+    long long m_nextMs = 0; // of the next watch
+    long long m_endMs = 0; // of waiting for a tag or an answer
+};
+
+} // namespace osd
+
+#endif // OSD_SESSION_H

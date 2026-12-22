@@ -4473,8 +4473,7 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
     tabs->setCurrentIndex(1);
     QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
     QVERIFY(answerFake(other).isEmpty());
-    QVERIFY(logText().contains(u"Tag 11223344 is on the reader, but the hint was for tag 3A1C6DAE; "
-                               "nothing was reset."_s));
+    QVERIFY(logText().contains(u"Tag 11223344 is on the reader instead of tag 3A1C6DAE; nothing was reset."_s));
     QCOMPARE(other.writes, 0);
 
     // Confirmed: the tag is reset

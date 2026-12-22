@@ -30,6 +30,12 @@ omnispool_add_test(tst_corelib)
 omnispool_add_test(tst_coreflow)
 target_sources(tst_coreflow PRIVATE fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_coreflow PRIVATE ${_osr})
+# Session of the display boards, without LVGL
+set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
+omnispool_add_test(tst_device)
+target_sources(tst_device PRIVATE fakedevice.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
+    ${_osds}/OsdCard.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp ${_osds}/OsdSession.cpp)
+target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
 omnispool_add_test(tst_bambudumpstore)
@@ -144,3 +150,22 @@ add_custom_target(update_device_texts
     COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/i18n/OsdTextsDe.cpp"
     VERBATIM
 )
+
+# Screens of the display boards, with the firmware's LVGL
+if(_fw_lvgl AND _fw_font)
+    enable_language(C)
+    file(GLOB_RECURSE _lvgl_sources ${_fw_lvgl}/lvgl-9.6.1/src/*.c)
+    add_library(omnispool_lvgl STATIC EXCLUDE_FROM_ALL ${_lvgl_sources} ${_fw_font})
+    target_include_directories(omnispool_lvgl SYSTEM PUBLIC ${_fw_lvgl} ${_fw_lvgl}/lvgl-9.6.1
+        ${_fw_lvgl}/OmniSpoolFont/src)
+    target_compile_definitions(omnispool_lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
+    set(_osdu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/ui)
+    omnispool_add_test(tst_deviceui)
+    target_sources(tst_deviceui PRIVATE fakedevice.h fakenfcv.h fakereaderv.h
+        ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
+        ${_osds}/OsdCard.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp ${_osds}/OsdSession.cpp
+        ${_osdu}/OsdFonts.cpp ${_osdu}/OsdUi.cpp ${_osdu}/OsdWidgets.cpp
+        ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
+    target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
+    target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)
+endif()

@@ -29,10 +29,17 @@ then release BOOT. After flashing, press EN/RST if the reader does not report.
 
 ## LCDWIKI ES3C40P
 
-**Experimental, not tested with a reader.** ESP32-S3 board with a 4.0" touch display. It has
-its own firmware image. The display shows a test screen so far, in English or German (button on
-the screen, kept after a restart); it turns off after 30 seconds without a touch, and a touch turns
-it on again (that touch only wakes it).
+**Experimental, not tested with a reader of its own.** ESP32-S3 board with a 4.0" touch display.
+It has its own firmware image and works without a PC: the display shows the tag on the reader
+(chip, UID and the filament of OpenSpool and Bambu Lab tags) and resets tags. The gear opens the
+settings: when the display turns off (30 seconds as delivered) and the language, English or German.
+A touch or a new tag wakes the display; that touch does nothing else.
+
+The PC and the display share the reader, first come, first served: during a process on the display
+the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds
+after the last command, even if the PC still shows a question: finish there first.
+
+Plug the reader in before switching the board on. A reader that is unplugged later is not noticed.
 
 | Reader pin | Board |
 |---|---|

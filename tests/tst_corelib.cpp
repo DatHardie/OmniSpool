@@ -3515,7 +3515,7 @@ void TestCoreLib::tagResetFlowRefuses()
     QVERIFY(isRefusal(f.refused("no_tag", osc::Text("", "No tag.")), "no_tag", "No tag."));
     // Another tag than the hint was for
     f.start("11223344");
-    const std::string other = "Tag 3A1C6DAE is on the reader, but the hint was for tag 11223344; nothing was reset.";
+    const std::string other = "Tag 3A1C6DAE is on the reader instead of tag 11223344; nothing was reset.";
     const std::vector<osc::Text> reasons = f.check(blankClassic());
     QCOMPARE(reasons.size(), size_t(1));
     QCOMPARE(reasons[0].render(), other);

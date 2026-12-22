@@ -170,7 +170,7 @@ released; the app only recognizes it and offers the update.
 | `write_failed` | Writing failed |
 | `verify_failed` | Read-back after writing differs |
 | `locked` | Tag or configuration is locked |
-| `busy` | Reserved: reader cannot take the command now |
+| `busy` | The screen of the device uses the reader; nothing was done, try again later. Tag commands and `cfgset` only. The screen takes the reader no earlier than 3 seconds after the last of them |
 | `cancelled` | Reserved: stopped by `cancel` |
 | `internal` | Firmware error |
 | `no_reader` | No reader chip answers at the configured pins |

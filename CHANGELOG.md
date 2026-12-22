@@ -5,6 +5,11 @@
 Reader firmware 38, protocol 19, command line level 16. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
+**2026-12-22**
+- LCDWIKI ES3C40P firmware v1004: the display shows the tag on the reader and resets tags without
+  a PC; settings for the display timeout and the language
+- The app and `omnispool-cli` report a reader that is in use on its own display (`busy`)
+
 **2026-12-20**
 - LCDWIKI ES3C40P firmware v1003: screen font with umlauts (Noto Sans); the test screen switches
   between English and German and keeps the choice; the display turns off after 30 seconds

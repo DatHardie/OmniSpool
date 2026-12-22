@@ -121,7 +121,10 @@ OmniSpool stands on the work of these projects. Thank you!
   [nRF52](https://github.com/adafruit/Adafruit_nRF52_Arduino); Seeed
   [SAMD](https://github.com/Seeed-Studio/ArduinoCore-samd),
   [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino); [LVGL](https://github.com/lvgl/lvgl)
-  and the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) (display of the LCDWIKI ES3C40P)
+  with [stb](https://github.com/nothings/stb), the font
+  [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic)
+  ([file](https://github.com/notofonts/notofonts.github.io)), [cJSON](https://github.com/DaveGamble/cJSON) and
+  [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) (LCDWIKI ES3C40P)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
   [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),
   [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)
