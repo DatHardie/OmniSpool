@@ -7,14 +7,14 @@ components and data.
 | Component | Used in | License |
 |---|---|---|
 | [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`) | GPL-3.0 |
-| [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`) | MIT |
+| [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`); reader firmware binary (LCDWIKI ES3C40P), filament list of the screens | MIT |
 | [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) | `data/openprinttag.json` (field tables and lists, compiled by `tools/parsers/openprinttag.py`, built into the program); `tests/openprinttag/` (test vectors) | MIT |
 | [ndeflib](https://github.com/nfcpy/ndeflib) | list of NDEF URI prefixes in `src/core/openprinttag.cpp` | ISC |
 | [PyYAML](https://github.com/yaml/pyyaml) | `tools/update_sources.py` for the OpenPrintTag source; not shipped | MIT |
 | [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional; dynamically linked if installed, else 0.18.0 linked statically | BSD-3-Clause |
 | [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically | ISC |
-| [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `src/core/openspool.cpp` | AGPL-3.0 |
+| [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1 |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
 | [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
@@ -45,7 +45,8 @@ Source: https://github.com/queengooborg/Bambu-Lab-RFID-Library
 
 `data/filament_db.json` is compiled from the SpoolmanDB manufacturer files
 (`filaments/*.json`). The pinned commits of both sources are listed in
-`data/sources.json`.
+`data/sources.json`. `firmware/libraries/OmniSpoolDevice/src/data/OsdFilamentData.cpp`
+is generated from this file.
 
 ```
 MIT License
@@ -203,7 +204,7 @@ license texts of the parts:
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
 | `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
 | `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
-| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt` |
+| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto, filament data of SpoolmanDB | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt` |
 
 No images for:
 

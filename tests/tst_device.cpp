@@ -1,6 +1,7 @@
 #include "fakedevice.h"
 
 #include <OsdArbiter.h>
+#include <OsdFilament.h>
 
 #include <memory>
 
@@ -51,8 +52,37 @@ private slots:
     void misuse();
     void tooLongCommand();
     void unansweredQuestion();
+    void writeTags_data();
+    void writeTags();
+    void writeRefused_data();
+    void writeRefused();
+    void writeLock_data();
+    void writeLock();
+    void writeNewCc();
+    void writeTagChanged();
+    void writeSilentReader();
+    void writeNextTag();
+    void writeSameTagOnce();
+    void writeInvalid();
+    void openSpoolTile();
+    void pickColor();
+    void pickOwn();
+    void sizeAndHint();
     void arbiter();
+
+private:
+    static int writes(const Device &d);
 };
+
+// Commands that change a tag
+int TestDevice::writes(const Device &d)
+{
+    int n = 0;
+    for (const QString &c : d.commands)
+        n += c == "mfcwrite"_L1 || c == "ntagwrite"_L1 || c == "ntaglock"_L1 || c == "ntagprotect"_L1
+             || c == "ntagunprotect"_L1;
+    return n;
+}
 
 void TestDevice::startsWithPing()
 {
@@ -813,6 +843,464 @@ void TestDevice::unansweredQuestion()
     QCOMPARE(d.session.view().state, State::None);
     QCOMPARE(d.releases, 1);
     QCOMPARE(a.data, before);
+}
+
+void TestDevice::writeTags_data()
+{
+    QTest::addColumn<QString>("type");
+    QTest::addColumn<bool>("used");
+    for (const char *type : {"NTAG213", "NTAG215", "NTAG216", "1K", "4K"}) {
+        QTest::addRow("%s new", type) << QString::fromLatin1(type) << false;
+        QTest::addRow("%s used", type) << QString::fromLatin1(type) << true;
+    }
+}
+
+void TestDevice::writeTags()
+{
+    QFETCH(QString, type);
+    QFETCH(bool, used);
+    Device d;
+    FakeNtag ntag(type.startsWith("NTAG"_L1) ? type : u"NTAG215"_s);
+    FakeClassic classic(type == "4K"_L1 ? 256 : 64);
+    const bool isNtag = type.startsWith("NTAG"_L1);
+    if (isNtag) {
+        if (used)
+            writeOpenSpool(&ntag, type == "NTAG213"_L1 ? smallOpenSpoolData() : openSpoolData());
+        d.place(&ntag);
+    } else {
+        if (used)
+            writeOpenSpool(&classic);
+        d.place(&classic);
+    }
+    const qsizetype size = ntag.data.size();
+    osc::openspool::Data data = type == "NTAG213"_L1 ? smallOpenSpoolData() : openSpoolData();
+    data.brand.front() = 'B';
+    d.session.begin(osd::openSpoolMode(data, osc::TagProtection::None), d.now);
+    QCOMPARE(d.session.view().title.render(), "Write");
+    QCOMPARE(d.session.view().subtitle.render(), "OpenSpool");
+    QCOMPARE(d.session.view().subject.colorHex, "FF00AA");
+    QVERIFY(d.until([&] { return d.session.view().state != State::Wait && d.session.view().state != State::Check
+                                 && d.session.view().state != State::Write; }));
+    QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    const std::string message = d.session.view().message.render();
+    QVERIFY2(message.rfind("OpenSpool data written", 0) == 0, message.c_str());
+    QVERIFY(d.session.view().repeats);
+    QCOMPARE(d.releases, 1);
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(d.session.view().card.content, Content::OpenSpool);
+    QCOMPARE(d.session.view().card.brand, data.brand);
+    QCOMPARE(ntag.data.size(), size);
+}
+
+void TestDevice::writeRefused_data()
+{
+    QTest::addColumn<QString>("kind");
+    QTest::addColumn<QString>("reason");
+    QTest::newRow("Bambu Lab") << u"bambu"_s << u"Bambu Lab"_s;
+    QTest::newRow("locked NTAG") << u"locked"_s << u"locked (read-only)"_s;
+    QTest::newRow("NTAG with password") << u"ntagpwd"_s << u"does not know it"_s;
+    QTest::newRow("Classic with password") << u"classicpwd"_s << u"does not know it"_s;
+    QTest::newRow("too small") << u"small"_s << u"does not fit on the NTAG213"_s;
+}
+
+void TestDevice::writeRefused()
+{
+    QFETCH(QString, kind);
+    QFETCH(QString, reason);
+    for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Lock}) {
+        Device d;
+        FakeClassic classic = bambuTag();
+        FakeNtag ntag(kind == "small"_L1 ? u"NTAG213"_s : u"NTAG215"_s);
+        if (kind == "classicpwd"_L1) {
+            classic = FakeClassic(64);
+            QString error;
+            for (const mfc::Write &w : mfc::planNdef(64, corebridge::toQByteArray(openSpoolMessage()),
+                                                     mfc::Protection::Password, QByteArray::fromHex("A0B1C2D3E4F5"),
+                                                     &error))
+                classic.memory.replace(w.block * 16, w.data.size(), w.data);
+            QVERIFY2(error.isEmpty(), qPrintable(error));
+        }
+        if (kind == "locked"_L1)
+            ntag.lock = QByteArray::fromHex("FFFFFF0FBD");
+        if (kind == "ntagpwd"_L1)
+            ntag.auth0 = 4;
+        if (kind == "bambu"_L1 || kind == "classicpwd"_L1)
+            d.place(&classic);
+        else
+            d.place(&ntag);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), protection), d.now);
+        QVERIFY(d.until([&] { return d.session.view().state == State::Refused || d.session.view().state == State::Ask
+                                     || d.session.view().state == State::Done || d.session.view().state == State::Failed; }));
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(d.session.view().reasons.size(), size_t(1));
+        const std::string text = d.session.view().reasons.front().render();
+        QVERIFY2(QString::fromStdString(text).contains(reason), text.c_str());
+        const std::string uid = d.session.view().card.uid; // what the check saw
+        QVERIFY(!uid.empty());
+        d.pc = true;
+        QVERIFY(d.until(Tag::PcBusy));
+        QCOMPARE(d.session.view().card.uid, uid);
+        QCOMPARE(writes(d), 0);
+        QCOMPARE(d.releases, 1);
+    }
+}
+
+void TestDevice::writeLock_data()
+{
+    QTest::addColumn<bool>("ntag");
+    QTest::addColumn<QString>("answer");
+    for (const char *answer : {"yes", "no", "none"}) {
+        QTest::addRow("NTAG, %s", answer) << true << QString::fromLatin1(answer);
+        QTest::addRow("Classic, %s", answer) << false << QString::fromLatin1(answer);
+    }
+}
+
+void TestDevice::writeLock()
+{
+    QFETCH(bool, ntag);
+    QFETCH(QString, answer);
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    FakeClassic b(64);
+    if (ntag)
+        d.place(&a);
+    else
+        d.place(&b);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock), d.now);
+    QVERIFY(d.until(State::Ask));
+    const osc::Question &q = d.session.view().question;
+    QCOMPARE(q.id, "lock-permanent");
+    QCOMPARE(q.acceptText.render(), "Write and lock");
+    QVERIFY(!q.checkText.isEmpty());
+    QCOMPARE(writes(d), 0);
+    if (answer != "yes"_L1) {
+        if (answer == "no"_L1)
+            d.session.answer(false, d.now);
+        else
+            d.run(121000);
+        QCOMPARE(d.session.view().state, State::None);
+        QCOMPARE(writes(d), 0);
+        QCOMPARE(d.releases, 1);
+        return;
+    }
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    const std::string message = d.session.view().message.render();
+    QVERIFY2(message.find("OpenSpool data written") != std::string::npos, message.c_str());
+    QVERIFY2(message.find("\nTag locked permanently.") != std::string::npos, message.c_str());
+    // Refused from now on
+    d.session.leave(d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    QVERIFY(d.until(State::Refused));
+}
+
+void TestDevice::writeNewCc()
+{
+    for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Lock}) {
+        for (const bool yes : {false, true}) {
+            Device d;
+            FakeNtag a(u"NTAG215"_s);
+            a.cc = QByteArray(4, '\0');
+            d.place(&a);
+            d.session.begin(osd::openSpoolMode(openSpoolData(), protection), d.now);
+            QVERIFY(d.until(State::Ask));
+            const osc::Question &q = d.session.view().question;
+            QCOMPARE(q.id, protection == osc::TagProtection::None ? "ntag-cc" : "lock-permanent");
+            QVERIFY(q.text.render().find("one-time programmable") != std::string::npos);
+            QVERIFY(!q.checkText.isEmpty());
+            d.session.answer(yes, d.now);
+            QVERIFY(d.until(yes ? State::Done : State::None));
+            QCOMPARE(a.cc == ntag::defaultCc(u"NTAG215"_s), yes);
+            QCOMPARE(writes(d) > 0, yes);
+            QCOMPARE(d.releases, 1);
+        }
+    }
+}
+
+void TestDevice::writeTagChanged()
+{
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    FakeNtag b(u"NTAG215"_s);
+    b.uid = u"04AABBCCDDEE80"_s;
+    d.place(&a);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.place(&b);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Failed));
+    QCOMPARE(d.session.view().code, "tag_mismatch");
+    QCOMPARE(a.writes + b.writes, 0);
+    // Lifted during the question
+    d.session.retry(d.now);
+    QVERIFY(d.until(State::Ask));
+    d.noTag();
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Failed));
+    QCOMPARE(d.session.view().message.render(), "No tag on the reader.");
+    d.place(&b);
+    d.session.retry(d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(d.claims, d.releases);
+
+    // Lost while writing, then again
+    FakeClassic c(64);
+    int left = 2;
+    d.tag = [&](const QJsonObject &o) {
+        if (o.value(u"cmd"_s) == "mfcwrite"_L1 && left-- <= 0)
+            return error("tag_lost");
+        return c.handle(o);
+    };
+    d.session.leave(d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    QVERIFY(d.until(State::Failed));
+    QVERIFY(!d.session.view().resetUid.empty());
+    d.place(&c);
+    d.session.retry(d.now);
+    QVERIFY(d.until(State::Done));
+}
+
+void TestDevice::writeSilentReader()
+{
+    // Silent from the nth command of the flow
+    for (const char *from : {"ntagread", "ntagwrite"}) {
+        Device d;
+        FakeNtag a(u"NTAG215"_s);
+        d.place(&a);
+        bool asked = false;
+        d.tag = [&](const QJsonObject &o) {
+            if (asked && o.value(u"cmd"_s) == QLatin1StringView(from))
+                d.silent = true;
+            return a.handle(o);
+        };
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock), d.now);
+        QVERIFY(d.until(State::Ask));
+        asked = true;
+        d.session.answer(true, d.now);
+        // The command that turns silent is answered still
+        QVERIFY(d.until([&] { return d.silent; }));
+        QVERIFY(d.until(State::Failed));
+        const std::string message = d.session.view().message.render();
+        QVERIFY2(message.find("did not answer") != std::string::npos
+                     || message.find("could not be changed") != std::string::npos
+                     || message.find("Writing failed") != std::string::npos,
+                 message.c_str());
+        QCOMPARE(d.releases, 1);
+    }
+}
+
+void TestDevice::writeNextTag()
+{
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    FakeNtag b(u"NTAG215"_s);
+    b.uid = u"04AABBCCDDEE80"_s;
+    d.place(&a);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    QVERIFY(d.until(State::Done));
+    const int once = a.writes; // several commands
+    d.session.retry(d.now);
+    QVERIFY(d.session.view().otherTag);
+    d.run(3000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QCOMPARE(a.writes, once);
+    // Straight on to the next one
+    d.place(&b);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(a.writes, once);
+    QCOMPARE(b.writes, once);
+    QCOMPARE(d.claims, d.releases);
+    // Every tag passes the check
+    d.session.retry(d.now);
+    FakeClassic bambu = bambuTag();
+    d.place(&bambu);
+    QVERIFY(d.until(State::Refused));
+    // Left: the tag may be written again
+    d.session.leave(d.now);
+    d.place(&b);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(b.writes, 2 * once);
+}
+
+void TestDevice::writeSameTagOnce()
+{
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    d.place(&a);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    QVERIFY(d.until(State::Done));
+    const int once = a.writes;
+    // Never lifted: back to the start screen
+    d.session.retry(d.now);
+    const long long start = d.now;
+    QVERIFY(d.until(State::None));
+    QVERIFY(d.now - start >= 60000 && d.now - start < 62000);
+    QCOMPARE(a.writes, once);
+    QCOMPARE(d.claims, d.releases);
+
+    // Lifted and placed again
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(a.writes, 2 * once);
+    d.session.retry(d.now);
+    for (int i = 0; i < 5; ++i) {
+        d.noTag();
+        d.run(1500);
+        d.place(&a);
+        d.run(1500);
+        QCOMPARE(d.session.view().state, State::Wait);
+        QVERIFY(d.session.view().otherTag);
+    }
+    QCOMPARE(a.writes, 2 * once);
+    // The reader fails while it lies there
+    int failures = 6;
+    d.tag = [&](const QJsonObject &o) { return failures-- > 0 ? error("busy") : a.handle(o); };
+    d.run(5000);
+    QCOMPARE(a.writes, 2 * once);
+}
+
+void TestDevice::writeInvalid()
+{
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    d.place(&a);
+    osc::openspool::Data data = openSpoolData();
+    data.colorHex = "FF00";
+    d.session.begin(osd::openSpoolMode(data, osc::TagProtection::None), d.now);
+    QCOMPARE(d.session.view().state, State::Failed);
+    QVERIFY(!d.session.view().message.isEmpty());
+    d.run(5000);
+    QCOMPARE(writes(d), 0);
+    QCOMPARE(d.claims, d.releases);
+}
+
+void TestDevice::openSpoolTile()
+{
+    Device d;
+    bool present = true;
+    QVERIFY(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).empty());
+    QVERIFY(!present);
+    FakeNtag a(u"NTAG215"_s);
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).empty());
+    QVERIFY(present);
+    FakeNtag small(u"NTAG213"_s);
+    small.uid = u"04AABBCCDDEE80"_s;
+    d.place(&small);
+    QVERIFY(d.until([&] { return d.session.view().card.uid == "04AABBCCDDEE80"; }));
+    QCOMPARE(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).size(), size_t(1));
+    QVERIFY(present);
+}
+
+void TestDevice::pickColor()
+{
+    namespace fil = osd::filaments;
+    const fil::Maker makers[] = {{"Acme", 0, 2}};
+    const fil::Material materials[] = {{"PLA+", 0, 2}, {"HTPLA+", 2, 1}};
+    const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"Klar", 0x3CD8100C, 1, 8}, {"Red", 0xFF0000, 1, 6}};
+    const fil::Values values[] = {{200, 215, {1000}, {175}}, {0, 0, {250, 1000}, {175, 285}}};
+    const fil::Table t = {"", "", makers, materials, colors, values, 1, 2, 3, 2};
+
+    osd::Filament f;
+    f.data.note = "mine";
+    f.pickColor(t, 0, 0, 0);
+    QCOMPARE(f.color, 0);
+    QCOMPARE(f.data.brand, "Acme");
+    QCOMPARE(f.data.material, "PLA+");
+    QCOMPARE(f.data.type, osc::openspool::typeForMaterial("PLA+"));
+    QCOMPARE(f.data.colorName, "Pink");
+    QCOMPARE(f.data.colorHex, "00FF00");
+    QCOMPARE(f.data.minTemp, 200);
+    QCOMPARE(f.data.maxTemp, 215);
+    QCOMPARE(f.data.weight, "1000");
+    QCOMPARE(f.data.diameter, "1.75");
+    QCOMPARE(f.data.note, "mine");
+    QVERIFY(osc::openspool::validate(f.data).empty());
+    // Several values: none chosen; no temperature: by type
+    f.pickColor(t, 0, 0, 1);
+    QVERIFY(f.data.colorHex.empty());
+    QVERIFY(f.data.weight.empty());
+    QVERIFY(f.data.diameter.empty());
+    int lo = 0, hi = 0;
+    QVERIFY(osc::openspool::defaultTemperatures(f.data.type, &lo, &hi));
+    QCOMPARE(f.data.minTemp, lo);
+    QCOMPARE(f.data.maxTemp, hi);
+    QVERIFY(!osc::openspool::validate(f.data).empty()); // no color code
+    // Unknown type: nothing left over
+    f.pickColor(t, 0, 1, 2);
+    QVERIFY(f.data.type.empty());
+    QCOMPARE(f.data.minTemp, 0);
+    f.pickType(t, "PLA");
+    QCOMPARE(f.data.type, "PLA");
+    QCOMPARE(f.data.minTemp, lo);
+    // Out of range: unchanged
+    const std::string brand = f.data.brand;
+    f.pickColor(t, 1, 0, 0);
+    f.pickColor(t, 0, 2, 0);
+    f.pickColor(t, 0, 0, 3);
+    f.pickColor(t, -1, -1, -1);
+    QCOMPARE(f.data.brand, brand);
+    QCOMPARE(f.color, 2);
+}
+
+void TestDevice::pickOwn()
+{
+    osd::Filament f;
+    f.data.weight = "750";
+    f.pickOwn("Own", "PLA-CF", "#12ab34", {});
+    QCOMPARE(f.color, -1);
+    QCOMPARE(f.data.type, "PLA-CF");
+    QVERIFY(f.data.material.empty()); // the type says it
+    QCOMPARE(f.product(), "PLA-CF");
+    QCOMPARE(f.data.colorHex, "12AB34");
+    QVERIFY(f.data.colorName.empty());
+    QVERIFY(f.data.weight.empty());
+    QVERIFY(f.data.minTemp > 0);
+    QVERIFY(osc::openspool::validate(f.data).empty());
+    // Same product, next color
+    f.data.weight = "750";
+    f.pickOwn("Own", "PLA-CF", "000000", "Black");
+    QCOMPARE(f.data.weight, "750");
+    QCOMPARE(f.data.colorName, "Black");
+    f.pickOwn("Own", "PLA-CF", "00000", "Black");
+    QVERIFY(f.data.colorHex.empty());
+    // Correcting the type replaces the old one
+    f.pickType({}, "PETG");
+    QCOMPARE(f.product(), "PETG");
+    QVERIFY(osd::typeHint(f.data).isEmpty());
+    // A material with its own name stays
+    f.pickOwn("Own", "PLA Silk", "000000", {});
+    QCOMPARE(f.data.type, "PLA");
+    f.pickType({}, "PETG");
+    QCOMPARE(f.data.material, "PLA Silk");
+    QVERIFY(!osd::typeHint(f.data).isEmpty());
+}
+
+void TestDevice::sizeAndHint()
+{
+    QCOMPARE(osd::diameterText(175), "1.75");
+    QCOMPARE(osd::diameterText(285), "2.85");
+    QCOMPARE(osd::diameterText(300), "3");
+    QCOMPARE(osd::diameterText(205), "2.05");
+    QCOMPARE(osd::diameterText(250), "2.5");
+    osc::openspool::Data d = openSpoolData();
+    QVERIFY(osd::typeHint(d).isEmpty());
+    d.type = "PETG";
+    QVERIFY(!osd::typeHint(d).isEmpty());
+    d.type.clear();
+    QVERIFY(osd::typeHint(d).isEmpty());
+    d.type = "PLA";
+    const std::string text = osd::sizeText(osc::openspool::toNdefMessage(d)).render();
+    QVERIFY2(text.find("NTAG215, NTAG216, MIFARE Classic 1K, MIFARE Classic 4K") != std::string::npos, text.c_str());
+    QVERIFY(text.find("NTAG213") == std::string::npos);
+    d.note = std::string(4000, 'x');
+    const std::string large = osd::sizeText(osc::openspool::toNdefMessage(d)).render();
+    QVERIFY2(large.find("too large") != std::string::npos, large.c_str());
 }
 
 void TestDevice::arbiter()

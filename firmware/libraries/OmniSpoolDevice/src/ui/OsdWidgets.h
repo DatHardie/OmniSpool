@@ -18,7 +18,7 @@ namespace color {
 inline constexpr std::uint32_t Background = 0x101418, Surface = 0x1C232B, Raised = 0x2A3440, Line = 0x3A4756,
                                Text = 0xF2F5F7, Muted = 0xA9B4BF, Disabled = 0x66727E, Primary = 0x1565C0,
                                PrimaryLight = 0x64B5F6, Good = 0x2E7D32, GoodLight = 0x66BB6A, Warning = 0xF9A825,
-                               Danger = 0xC62828, Pc = 0x5E35B1, PcLight = 0xB39DDB, White = 0xFFFFFF;
+                               Danger = 0xC62828, DangerLight = 0xEF5350, Pc = 0x5E35B1, PcLight = 0xB39DDB, White = 0xFFFFFF;
 } // namespace color
 
 using Size = fonts::Size;

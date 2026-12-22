@@ -9,6 +9,13 @@
 
 namespace osd {
 
+// What the process writes, for the screens
+struct Subject
+{
+    std::string text;
+    std::string colorHex; // empty: none
+};
+
 // A function that writes tags: flow and job
 class Mode
 {
@@ -17,8 +24,12 @@ public:
 
     // Head of the process screen
     virtual osc::Text title() const = 0;
+    virtual osc::Text subtitle() const { return {}; }
     // Name for the write gate
     virtual osc::Text gateName() const = 0;
+    virtual Subject subject() const { return {}; }
+    // Done offers the same for the next tag
+    virtual bool repeats() const { return false; }
     // Before every tag; false: error says why
     virtual bool start(osc::Text *error) = 0;
     // The next start accepts any tag
@@ -43,6 +54,12 @@ public:
 
 // expectedUid: only this tag, empty: any
 std::shared_ptr<Mode> resetMode(std::string expectedUid);
+
+// data must be valid; protection: None or Lock
+std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtection protection);
+// The rule of that mode, without its question
+std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
+                                        osc::TagProtection protection);
 
 } // namespace osd
 

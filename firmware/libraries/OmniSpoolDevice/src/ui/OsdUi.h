@@ -1,14 +1,19 @@
 #ifndef OSD_UI_H
 #define OSD_UI_H
 
+#include "../data/OsdFilaments.h"
 #include "../i18n/OsdTexts.h"
+#include "../session/OsdFilament.h"
 #include "../session/OsdSession.h"
+#include "OsdKeys.h"
+#include "OsdList.h"
 
 #include <lvgl.h>
 
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,6 +25,7 @@ struct Settings
     int firmware = 0;
     std::uint32_t offSeconds = 0; // display timeout, 0: never
     bool canTurnOff = true;       // else no touch could wake it
+    std::vector<std::string> makers; // last used first
 };
 
 struct Hooks
@@ -28,19 +34,28 @@ struct Hooks
     // Store them
     std::function<void(std::uint32_t)> setOffSeconds;
     std::function<void(texts::Language)> setLanguage;
+    std::function<void(const std::vector<std::string> &)> setMakers;
 };
 
 class Ui
 {
 public:
-    enum class Page { Start, Tag, Settings, Timeout, Language };
+    enum class Page {
+        Start, Tag, Settings, Timeout, Language,
+        // Data for OpenSpool
+        OpenSpool, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
+        Diameter, Protection
+    };
+    static constexpr size_t MaxMakers = 5; // last used
 
-    Ui(Session &session, Settings settings, Hooks hooks);
+    Ui(Session &session, Settings settings, Hooks hooks, const filaments::Table &table = filaments::shipped());
 
     void create(lv_obj_t *screen);
     // After lv_timer_handler: taps and changes
     void update();
     void open(Page page);
+    Page page() const { return m_page; }
+    const Filament &filament() const { return m_filament; }
 
 private:
     using Action = std::function<void()>;
@@ -48,18 +63,24 @@ private:
 
     void rebuild();
     void updateStep();
+    // Input pages stay when only the tag changes
+    bool stays() const;
     void tapped(lv_obj_t *object, Action action);
     // Parts of the screens
     void statusBar();
-    void header(const std::string &title, Action back);
+    void fillStatusBar();
+    void header(const std::string &title, Action back, const std::string &subtitle = {});
     lv_obj_t *actionButton(int index, int count, const std::string &text, std::uint32_t background, Action action);
     void progress(int y, bool oneLine = false);
-    void row(lv_obj_t *list, int index, const std::string &name, const std::string &value, bool more, Action action);
+    void row(lv_obj_t *list, int y, int height, const std::string &name, const std::string &value, bool more,
+             Action action);
     void choice(lv_obj_t *list, int index, const std::string &name, bool selected, Action action);
     // Screens
+    void pageScreen();
     void startScreen();
     void tagCard();
-    void tile(int index, const char *icon, const std::string &title, const std::string &status, bool possible,
+    enum class TileStatus { Neutral, Good, Off };
+    void tile(int index, const char *icon, const std::string &title, const std::string &text, TileStatus status,
               Action action);
     void tagScreen();
     void settingsScreen();
@@ -67,7 +88,45 @@ private:
     void languageScreen();
     void processScreen();
     void questionScreen();
-    void emblem(Tone tone, const char *icon, const std::string &title);
+    void emblem(int y, Tone tone, const char *icon, const std::string &title);
+    void subjectBand();
+    void result(int y, int height, bool resetLink);
+    void reset(const std::string &uid);
+
+    // Data for OpenSpool (OsdUiOpenSpool.cpp)
+    void openSpoolScreen();
+    void dataChanged();
+    void updateFit();
+    void writeOpenSpool();
+    void makersScreen();
+    void pickMaker(const std::string &name);
+    void openMaterials(int maker);
+    void openColors(int material);
+    void openMakers();
+    void picked();
+    void materialsScreen();
+    void colorsScreen();
+    void typesScreen();
+    void ownMakerScreen();
+    void hexScreen();
+    void colorNameScreen();
+    void temperatureScreen();
+    void stepper(int y, const std::string &name, bool lower);
+    void showTemperatures();
+    void weightScreen();
+    void ownWeightScreen();
+    void diameterScreen();
+    void protectionScreen();
+    // Search field and list; last row: own entry
+    void searchList(const std::string &title, const std::string &subtitle, Action back, List::Fill fill,
+                    std::function<void(int)> pick);
+    void search();
+    // Text or number with keys
+    void openInput(Page page, std::string text, Keys::Layout layout);
+    void field(int y, int width, const std::string &hint, Action action);
+    void updateField();
+    void keys(size_t maxLetters, std::function<bool()> valid, Action done);
+    void inputChanged();
 
     Session &m_session;
     Settings m_settings;
@@ -82,6 +141,40 @@ private:
     // Updated in place while a step runs
     lv_obj_t *m_step = nullptr;
     lv_obj_t *m_bar = nullptr;
+    lv_obj_t *m_status = nullptr;
+    bool m_process = false; // shown now
+
+    // Data for OpenSpool, kept until the next start
+    const filaments::Table &m_table;
+    Filament m_filament;
+    osc::TagProtection m_protection = osc::TagProtection::None;
+    osc::Bytes m_message; // empty: data not valid
+    lv_obj_t *m_form = nullptr;
+    lv_obj_t *m_fit = nullptr;
+    int m_formY = 0;
+    // Picked so far, before the color
+    bool m_chain = false; // else one value of the form
+    int m_maker = -1;     // of the table, -1: own one
+    int m_material = -1;
+    std::string m_ownMaker;
+    std::string m_ownMaterial;
+    lv_obj_t *m_temperatures[2] = {};
+    int m_minBefore = 0, m_maxBefore = 0; // back restores them
+    // Lists
+    std::unique_ptr<List> m_list;
+    std::vector<int> m_found; // table index, -1: own, below: last used
+    bool m_searching = false; // keys are open
+    lv_obj_t *m_count = nullptr;
+    // Input
+    std::unique_ptr<Keys> m_keys;
+    Keys::Layout m_layout = Keys::Layout::Letters;
+    std::string m_text;
+    std::string m_hint;
+    std::function<bool()> m_valid;
+    bool m_changed = false;
+    lv_obj_t *m_field = nullptr;
+    lv_obj_t *m_cursor = nullptr;
+    lv_obj_t *m_swatch = nullptr;
 };
 
 } // namespace osd::ui

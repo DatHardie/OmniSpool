@@ -50,13 +50,15 @@ struct View
 
     State state = State::None;
     bool otherTag = false; // Wait: the refused tag still lies there
-    osc::Text title;
+    osc::Text title, subtitle;
     osc::Text message;
     std::vector<osc::Text> reasons;
     osc::Text warning; // tag may be no original
     osc::Question question;
     std::string code;     // of Refused and Failed
     std::string resetUid; // resetting this tag helps, else empty
+    Subject subject;      // what the process writes
+    bool repeats = false; // Done: retry() takes the next tag
 };
 
 // Watches the reader and runs the modes
@@ -87,9 +89,14 @@ public:
     void begin(std::shared_ptr<Mode> mode, long long nowMs);
     void answer(bool yes, long long nowMs);
     // The mode again, with any tag
+    // After Done: any but the one just written
     void retry(long long nowMs);
     // Leaves the process, unless it writes
     void leave(long long nowMs);
+
+    // Against writing; ok: a tag is present
+    std::vector<osc::Text> openSpoolReasons(const osc::Bytes &ndefMessage, osc::TagProtection protection,
+                                            bool *ok) const;
 
     // Often, also without anything received
     void tick(long long nowMs);
@@ -113,6 +120,7 @@ private:
     // First the reader, then the tag
     void search(long long nowMs);
     void searchAny(long long nowMs);
+    void waitForOther(const std::string &uid, long long nowMs);
     void analyse(long long nowMs);
     void proceed(osc::Analyzer::Next next, long long nowMs);
     void proceed(osc::FlowNext next, long long nowMs);
@@ -141,6 +149,7 @@ private:
     std::string m_lyingUid;   // last tag found, until it is gone
     bool m_lyingKnown = true; // false: a process may have changed it
     std::string m_refusedUid; // the mode wants another tag
+    std::string m_writtenUid; // never twice in a row
     bool m_light = false;     // this watch only reads
     int m_lightFails = 0;
     int m_misses = 0; // watches in a row without tag

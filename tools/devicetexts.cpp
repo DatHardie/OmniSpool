@@ -19,7 +19,8 @@ bool onDevice(const QString &location)
         || location.contains("firmware/libraries/OmniSpoolDevice/"_L1);
 }
 
-// C string literal; octal escapes always end
+} // namespace
+
 QByteArray literal(const QByteArray &text)
 {
     QByteArray out = "\"";
@@ -38,8 +39,6 @@ QByteArray literal(const QByteArray &text)
     }
     return out + '"';
 }
-
-} // namespace
 
 QList<Entry> read(const QString &tsFile, QString *error)
 {

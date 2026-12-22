@@ -6,6 +6,8 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
+- LCDWIKI ES3C40P firmware v1005: the display writes OpenSpool tags, with the SpoolmanDB filament
+  list or your own values
 - LCDWIKI ES3C40P firmware v1004: the display shows the tag on the reader and resets tags without
   a PC; settings for the display timeout and the language
 - The app and `omnispool-cli` report a reader that is in use on its own display (`busy`)

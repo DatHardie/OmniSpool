@@ -13,6 +13,9 @@
 #include <Preferences.h>
 #include <lvgl.h>
 
+#include <string>
+#include <vector>
+
 #include "esp_timer.h"
 #include "psa/crypto.h"
 #if defined(OSD_SCRIPT)
@@ -25,7 +28,7 @@ namespace {
 
 constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
 constexpr const char *Prefs = "omnispool";
-constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang";
+constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 
 Session *g_session = nullptr;
@@ -87,6 +90,34 @@ void storeLanguage(texts::Language language)
     }
 }
 
+// One per line
+void storeMakers(const std::vector<std::string> &makers)
+{
+    std::string text;
+    for (const std::string &maker : makers)
+        text += maker + '\n';
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putString(PrefMakers, text.c_str());
+        prefs.end();
+    }
+}
+
+std::vector<std::string> loadMakers()
+{
+    std::vector<std::string> makers;
+    Preferences prefs;
+    if (!prefs.begin(Prefs, true))
+        return makers;
+    const std::string text = prefs.getString(PrefMakers, "").c_str();
+    prefs.end();
+    for (size_t from = 0, to; (to = text.find('\n', from)) != std::string::npos; from = to + 1) {
+        if (to > from && makers.size() < ui::Ui::MaxMakers)
+            makers.push_back(text.substr(from, to - from));
+    }
+    return makers;
+}
+
 void loadSettings()
 {
     texts::Language language = texts::Language::English;
@@ -145,8 +176,12 @@ void uiTask(void *)
         keepAwake();
 #if defined(OSD_SCRIPT)
         publishState();
+        const std::uint32_t start = millis();
 #endif
         const std::uint32_t wait = lv_timer_handler();
+#if defined(OSD_SCRIPT)
+        countFrame(millis() - start);
+#endif
         vTaskDelay(pdMS_TO_TICKS(wait < 5 ? wait + 1 : 5));
     }
 }
@@ -173,7 +208,8 @@ bool begin(int firmware)
     settings.firmware = firmware;
     settings.offSeconds = g_offSeconds;
     settings.canTurnOff = panel::hasTouch();
-    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage});
+    settings.makers = loadMakers();
+    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers});
     g_ui->create(lv_screen_active());
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)

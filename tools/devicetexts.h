@@ -19,6 +19,8 @@ struct Entry
 QList<Entry> read(const QString &tsFile, QString *error);
 // C++ source of the table, empty on error
 QByteArray generate(const QString &tsFile, const char *table, QString *error);
+// C string literal; octal escapes always end
+QByteArray literal(const QByteArray &text);
 
 } // namespace devicetexts
 

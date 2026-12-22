@@ -31,9 +31,13 @@ then release BOOT. After flashing, press EN/RST if the reader does not report.
 
 **Experimental, not tested with a reader of its own.** ESP32-S3 board with a 4.0" touch display.
 It has its own firmware image and works without a PC: the display shows the tag on the reader
-(chip, UID and the filament of OpenSpool and Bambu Lab tags) and resets tags. The gear opens the
-settings: when the display turns off (30 seconds as delivered) and the language, English or German.
-A touch or a new tag wakes the display; that touch does nothing else.
+(chip, UID and the filament of OpenSpool and Bambu Lab tags), writes OpenSpool tags and resets tags.
+The gear opens the settings: when the display turns off (30 seconds as delivered) and the language,
+English or German. A touch or a new tag wakes the display; that touch does nothing else.
+
+**OpenSpool**: choose manufacturer, material and color from the built-in SpoolmanDB list, or enter
+your own values. Write protection is none or a permanent lock. The display cannot write or reset
+tags with a password; use the app for them.
 
 The PC and the display share the reader, first come, first served: during a process on the display
 the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds

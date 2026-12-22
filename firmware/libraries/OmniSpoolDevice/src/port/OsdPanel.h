@@ -17,7 +17,7 @@ void turnOffAfter(std::uint32_t offMs);
 bool isOn();
 #if defined(OSD_SCRIPT)
 // Instead of a finger, short tap
-void touch(int x, int y);
+void touch(int x, int fromY, int toY, int reads);
 #endif
 
 } // namespace osd::panel

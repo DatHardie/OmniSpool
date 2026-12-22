@@ -1,0 +1,225 @@
+#include "devicefilaments.h"
+#include "core/filamentdb.h"
+
+#include <OsdFilaments.h>
+
+#include <QFile>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+namespace fil = osd::filaments;
+
+// Filament table of the display boards
+class TestDeviceFilaments : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void tableIsCurrent();
+    void everyEntry();
+    void bounds();
+    void hexCodes();
+    void fold_data();
+    void fold();
+    void search();
+    void generatorRefuses_data();
+    void generatorRefuses();
+
+private:
+    FilamentDb m_db;
+};
+
+namespace {
+
+const QString DbFile = QStringLiteral(OMNISPOOL_SOURCE_DIR "/data/filament_db.json");
+const QString TableFile =
+    QStringLiteral(OMNISPOOL_SOURCE_DIR "/firmware/libraries/OmniSpoolDevice/src/data/OsdFilamentData.cpp");
+
+const fil::Maker Makers[] = {{"Ünal", 0, 2}, {"Broken", 1, 9}, {"Lost", 7, 1}};
+const fil::Material Materials[] = {{"PLA", 0, 2}, {"PETG", 2, 5}};
+const fil::Color Colors[] = {{"Grün", 0x00FF00, 0, 6}, {"Klar", 0x3CD8100C, 0, 8}, {"Weiß™", 0, 3, 0}};
+const fil::Values ValueSets[] = {{190, 220, {1000}, {175}}};
+const fil::Table Small = {"source", "2026-01-01", Makers, Materials, Colors, ValueSets, 3, 2, 3, 1};
+
+ColorEntry color(const QString &hex, const QList<int> &weights = {1000},
+                 const QList<double> &diameters = {1.75}, int minTemp = 190)
+{
+    ColorEntry c;
+    c.name = u"Red"_s;
+    c.material = u"PLA"_s;
+    c.hex = hex;
+    c.weights = weights;
+    c.diameters = diameters;
+    c.minTemp = minTemp;
+    c.maxTemp = 220;
+    return c;
+}
+
+} // namespace
+
+void TestDeviceFilaments::initTestCase()
+{
+    qputenv("OMNISPOOL_FILAMENT_DB", DbFile.toUtf8());
+    QVERIFY(m_db.load());
+}
+
+void TestDeviceFilaments::tableIsCurrent()
+{
+    QString error;
+    const QByteArray table =
+        devicefilaments::generate(m_db.manufacturers(), m_db.source(), m_db.updated(), &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_DEVICE_FILAMENTS") == 1) {
+        QFile out(TableFile);
+        QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(out.write(table), table.size());
+        return;
+    }
+    QFile in(TableFile);
+    QVERIFY(in.open(QIODevice::ReadOnly | QIODevice::Text)); // CRLF checkouts
+    QVERIFY2(in.readAll() == table,
+             "OsdFilamentData.cpp is stale: cmake --build build --target update_device_filaments");
+}
+
+void TestDeviceFilaments::everyEntry()
+{
+    const fil::Table &t = fil::shipped();
+    QCOMPARE(QString::fromUtf8(t.source), m_db.source());
+    QCOMPARE(QString::fromUtf8(t.updated), m_db.updated());
+    QCOMPARE(qsizetype(t.makerCount), m_db.manufacturers().size());
+    int seen = 0;
+    for (const Manufacturer &m : m_db.manufacturers()) {
+        const int maker = fil::findMaker(t, m.name.toStdString());
+        QVERIFY(maker >= 0);
+        const fil::Range materials = fil::materials(t, maker);
+        QCOMPARE(qsizetype(materials.count), m.materials.size());
+        for (int i = 0; i < materials.count; ++i) {
+            const int material = materials.first + i;
+            QCOMPARE(QString::fromUtf8(t.materials[material].name), m.materials[i]);
+            const QList<ColorEntry> wanted = m_db.colorsFor(m.name, m.materials[i]);
+            const fil::Range colors = fil::colors(t, material);
+            QCOMPARE(qsizetype(colors.count), wanted.size());
+            for (int k = 0; k < colors.count; ++k, ++seen) {
+                const fil::Color &c = t.colors[colors.first + k];
+                const ColorEntry &w = wanted[k];
+                QCOMPARE(QString::fromUtf8(c.name), w.name);
+                QCOMPARE(QString::fromStdString(fil::hex(c)), w.hex.toUpper());
+                const fil::Values *v = fil::values(t, colors.first + k);
+                QVERIFY(v);
+                QCOMPARE(int(v->minTemp), w.minTemp);
+                QCOMPARE(int(v->maxTemp), w.maxTemp);
+                for (int n = 0; n < fil::Values::MaxWeights; ++n)
+                    QCOMPARE(int(v->weights[n]), w.weights.value(n, 0));
+                for (int n = 0; n < fil::Values::MaxDiameters; ++n)
+                    QCOMPARE(v->diameters[n] / 100.0, w.diameters.value(n, 0.0));
+            }
+        }
+    }
+    QCOMPARE(seen, int(t.colorCount));
+}
+
+void TestDeviceFilaments::bounds()
+{
+    QCOMPARE(int(fil::materials(Small, 0).count), 2);
+    QCOMPARE(int(fil::materials(Small, 1).count), 1); // cut at the end
+    QCOMPARE(int(fil::materials(Small, 2).count), 0);
+    QCOMPARE(int(fil::materials(Small, 3).count), 0);
+    QCOMPARE(int(fil::materials(Small, -1).count), 0);
+    QCOMPARE(int(fil::colors(Small, 0).count), 2);
+    QCOMPARE(int(fil::colors(Small, 1).count), 1);
+    QCOMPARE(int(fil::colors(Small, 2).count), 0);
+    QCOMPARE(int(fil::colors(Small, -1).count), 0);
+    QVERIFY(fil::values(Small, 0));
+    QVERIFY(!fil::values(Small, 2)); // no such value set
+    QVERIFY(!fil::values(Small, 3));
+    QVERIFY(!fil::values(Small, -1));
+    QCOMPARE(fil::findMaker(Small, "Lost"), 2);
+    QCOMPARE(fil::findMaker(Small, "lost"), 2);
+    QCOMPARE(fil::findMaker(Small, "los"), -1);
+    QCOMPARE(fil::findMaker(Small, ""), -1);
+}
+
+void TestDeviceFilaments::hexCodes()
+{
+    QCOMPARE(fil::hex(Colors[0]), std::string("00FF00"));
+    QCOMPARE(fil::hex(Colors[1]), std::string("3CD8100C"));
+    QCOMPARE(fil::hex(Colors[2]), std::string());
+}
+
+void TestDeviceFilaments::fold_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("folded");
+    QTest::newRow("empty") << QString() << QString();
+    QTest::newRow("ascii") << u"PLA-CF Red 2"_s << u"pla-cf red 2"_s;
+    QTest::newRow("umlauts") << u"ÄÖÜäöü"_s << u"aouaou"_s;
+    QTest::newRow("accents") << u"ÀÅÇÉÎÑÓØÚÝ àåçéîñóøúýÿ"_s << u"aaceinoouy aaceinoouyy"_s;
+    QTest::newRow("two letters") << u"ß Æ æ Þ þ"_s << u"ss ae ae th th"_s;
+    QTest::newRow("no letters") << u"×÷™’"_s << u"×÷™’"_s;
+}
+
+void TestDeviceFilaments::fold()
+{
+    QFETCH(QString, text);
+    QFETCH(QString, folded);
+    QCOMPARE(QString::fromStdString(fil::fold(text.toStdString())), folded);
+    QCOMPARE(fil::fold("a\xC3"), std::string("a\xC3")); // cut UTF-8
+    QCOMPARE(fil::fold("\xC3" "A"), std::string("\xC3" "a"));
+}
+
+void TestDeviceFilaments::search()
+{
+    using List = std::vector<uint16_t>;
+    QCOMPARE(fil::searchMakers(Small, ""), (List{0, 1, 2}));
+    QCOMPARE(fil::searchMakers(Small, "UNA"), (List{0}));
+    QCOMPARE(fil::searchMakers(Small, "ün"), (List{0}));
+    QCOMPARE(fil::searchMakers(Small, "x"), List());
+    const fil::Range all{0, 3};
+    QCOMPARE(fil::searchColors(Small, all, "r"), (List{0, 1}));
+    QCOMPARE(fil::searchColors(Small, all, "weiss"), (List{2}));
+    QCOMPARE(fil::searchColors(Small, {1, 1}, "r"), (List{1}));
+    QCOMPARE(fil::searchColors(Small, {2, 40}, ""), (List{2}));
+    QCOMPARE(fil::searchColors(Small, {3, 1}, ""), List());
+}
+
+void TestDeviceFilaments::generatorRefuses_data()
+{
+    QTest::addColumn<ColorEntry>("entry");
+    QTest::addColumn<bool>("ok");
+    QTest::newRow("valid") << color(u"FF0000"_s) << true;
+    QTest::newRow("no color") << color({}) << true;
+    QTest::newRow("8 digits") << color(u"ff0000aa"_s) << true;
+    QTest::newRow("7 digits") << color(u"FF00001"_s) << false;
+    QTest::newRow("not hex") << color(u"FF00GG"_s) << false;
+    QTest::newRow("6 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 65535}) << true;
+    QTest::newRow("7 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 6, 7}) << false;
+    QTest::newRow("weight 0") << color(u"FF0000"_s, {0}) << false;
+    QTest::newRow("weight 65536") << color(u"FF0000"_s, {65536}) << false;
+    QTest::newRow("no diameter") << color(u"FF0000"_s, {}, {}) << true;
+    QTest::newRow("4 diameters") << color(u"FF0000"_s, {}, {1, 2, 3, 4}) << false;
+    QTest::newRow("diameter 1.755") << color(u"FF0000"_s, {}, {1.755}) << false;
+    QTest::newRow("diameter -1") << color(u"FF0000"_s, {}, {-1}) << false;
+    QTest::newRow("temperature -1") << color(u"FF0000"_s, {}, {}, -1) << false;
+}
+
+void TestDeviceFilaments::generatorRefuses()
+{
+    QFETCH(ColorEntry, entry);
+    QFETCH(bool, ok);
+    QString error;
+    const Manufacturer m{u"Maker \"1\""_s, {u"PLA"_s}, {entry}};
+    const QByteArray table = devicefilaments::generate({m}, u"s"_s, u"d"_s, &error);
+    QCOMPARE(!table.isEmpty(), ok);
+    QCOMPARE(error.isEmpty(), ok);
+    QCOMPARE(table.contains("\"Maker \\\"1\\\"\""), ok);
+
+    // Colors without a listed material, and nothing
+    QVERIFY(devicefilaments::generate({{u"M"_s, {u"ABS"_s}, {entry}}}, {}, {}, &error).isEmpty());
+    QVERIFY(!error.isEmpty());
+    QVERIFY(devicefilaments::generate({}, {}, {}, &error).isEmpty());
+    QVERIFY(!error.isEmpty());
+}
+
+QTEST_GUILESS_MAIN(TestDeviceFilaments)
+#include "tst_devicefilaments.moc"

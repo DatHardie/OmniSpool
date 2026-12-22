@@ -76,7 +76,8 @@ bool touchRead(std::uint8_t *r, size_t n)
 
 #if defined(OSD_SCRIPT)
 volatile int g_scriptReads = 0; // left with a finger
-lv_point_t g_scriptPoint = {};
+int g_scriptCount = 1;
+lv_point_t g_scriptFrom = {}, g_scriptTo = {};
 #endif
 
 void readTouch(lv_indev_t *, lv_indev_data_t *data)
@@ -85,8 +86,10 @@ void readTouch(lv_indev_t *, lv_indev_data_t *data)
 #if defined(OSD_SCRIPT)
     g_pressed = g_scriptReads > 0;
     if (g_pressed) {
-        g_point = g_scriptPoint;
         --g_scriptReads;
+        const int left = g_scriptReads;
+        g_point.x = g_scriptTo.x;
+        g_point.y = g_scriptTo.y + (g_scriptFrom.y - g_scriptTo.y) * left / g_scriptCount;
     } else
 #endif
     // Failed read: keep the last state
@@ -214,11 +217,13 @@ bool isOn()
 }
 
 #if defined(OSD_SCRIPT)
-void touch(int x, int y)
+void touch(int x, int fromY, int toY, int reads)
 {
-    g_scriptPoint.x = x;
-    g_scriptPoint.y = y;
-    g_scriptReads = 3;
+    g_scriptFrom.x = g_scriptTo.x = x;
+    g_scriptFrom.y = fromY;
+    g_scriptTo.y = toY;
+    g_scriptCount = reads;
+    g_scriptReads = reads;
 }
 #endif
 

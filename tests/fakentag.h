@@ -133,6 +133,17 @@ public:
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             return reply;
         }
+        if (name == QStringLiteral("ntaglock")) {
+            ++writes;
+            if (access & 0x40)
+                return error(reply, "locked");
+            if (auth0 < pages && !authed)
+                return error(reply, "auth_failed");
+            lock = QByteArray::fromHex("FFFFFF0FBD");
+            access |= 0x40;
+            reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
+            return reply;
+        }
         return error(reply, "unknown_command");
     }
 

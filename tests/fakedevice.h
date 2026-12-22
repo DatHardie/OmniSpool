@@ -164,7 +164,7 @@ public:
                           [this] { ++releases; }, [this] { return pc; }}};
 };
 
-inline osc::Bytes openSpoolMessage()
+inline osc::openspool::Data openSpoolData()
 {
     osc::openspool::Data d;
     d.type = "PLA";
@@ -176,12 +176,27 @@ inline osc::Bytes openSpoolMessage()
     d.material = "PLA Silk";
     d.weight = "1000";
     d.diameter = "1.75";
-    return osc::openspool::toNdefMessage(d);
+    return d;
 }
 
-inline void writeOpenSpool(FakeNtag *tag)
+// Fits the 144 bytes of an NTAG213
+inline osc::openspool::Data smallOpenSpoolData()
 {
-    const osc::Bytes tlv = osc::ndef::wrapTlv(openSpoolMessage());
+    osc::openspool::Data d = openSpoolData();
+    d.brand = "A";
+    d.colorName = d.material = d.weight = d.diameter = {};
+    return d;
+}
+
+inline osc::Bytes openSpoolMessage()
+{
+    return osc::openspool::toNdefMessage(openSpoolData());
+}
+
+inline void writeOpenSpool(FakeNtag *tag, const osc::openspool::Data &data = openSpoolData())
+{
+    const osc::Bytes tlv = osc::ndef::wrapTlv(osc::openspool::toNdefMessage(data));
+    QVERIFY(qsizetype(tlv.size()) <= tag->data.size());
     tag->data.replace(0, qsizetype(tlv.size()), corebridge::toQByteArray(tlv));
 }
 

@@ -52,12 +52,13 @@ public:
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
-        settings.firmware = 1004;
+        settings.firmware = 1005;
         settings.offSeconds = 30;
         ui = std::make_unique<osd::ui::Ui>(device->session, settings,
                                            osd::ui::Hooks{[this] { return device->now; },
                                                           [this](std::uint32_t s) { offSeconds = s; },
-                                                          [this](Language l) { stored = l; }});
+                                                          [this](Language l) { stored = l; },
+                                                          [this](const std::vector<std::string> &m) { makers = m; }});
         ui->create(lv_screen_active());
         show();
     }
@@ -116,15 +117,57 @@ public:
         return nullptr;
     }
     static bool shows(const char *wanted) { return find(QString::fromUtf8(wanted)); }
+    static bool contains(const char *wanted)
+    {
+        for (lv_obj_t *label : labels()) {
+            if (text(label).contains(QString::fromUtf8(wanted)))
+                return true;
+        }
+        return false;
+    }
+    // Keys: last object of the screen
+    bool key(const QString &wanted)
+    {
+        for (lv_obj_t *label : labels(lv_obj_get_child(lv_screen_active(), -1))) {
+            if (text(label) != wanted)
+                continue;
+            lv_area_t a;
+            lv_obj_get_coords(label, &a);
+            tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+            return true;
+        }
+        return false;
+    }
+    bool type(const QString &letters)
+    {
+        for (const QChar c : letters) {
+            if (!key(QString(c)))
+                return false;
+        }
+        return true;
+    }
+    // Finger from one height to another
+    void drag(int from, int to, int step = 8)
+    {
+        g_down = true;
+        for (int y = from; from > to ? y > to : y < to; y += from > to ? -step : step) {
+            g_finger = {160, y};
+            lvgl(20);
+        }
+        g_down = false;
+        lvgl(40); // one reading of the touch
+        ui->update();
+    }
 
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345;
     Language stored = Language::English;
+    std::vector<std::string> makers;
 };
 
 // Every text lies inside screen and parent
-QString misplaced()
+QString misplaced(bool mayShorten = false)
 {
     QStringList bad;
     for (lv_obj_t *label : Screens::labels()) {
@@ -137,6 +180,10 @@ QString misplaced()
         if (a.x1 < p.x1 || a.x2 > p.x2 || a.x2 >= Width || (!scrolls && (a.y1 < p.y1 || a.y2 > p.y2)))
             bad << u"%1 (%2,%3)-(%4,%5) in (%6,%7)-(%8,%9)"_s.arg(Screens::text(label)).arg(a.x1).arg(a.y1).arg(a.x2)
                        .arg(a.y2).arg(p.x1).arg(p.y1).arg(p.x2).arg(p.y2);
+        // Shortened by LVGL, unlike "Other ..."
+        const QString shown = Screens::text(label);
+        if (!mayShorten && shown.endsWith("..."_L1) && !shown.endsWith(" ..."_L1))
+            bad << shown;
         // Higher than its own fixed height or cut
         lv_point_t size;
         const bool dots = lv_label_get_long_mode(label) == LV_LABEL_LONG_MODE_DOTS;
@@ -180,6 +227,15 @@ private slots:
     void settingsByTouch();
     void tagPageCloses();
     void stepInPlace();
+    void openSpoolScreens_data();
+    void openSpoolScreens();
+    void writeByTouch();
+    void longList();
+    void searchByKeys();
+    void ownFilament();
+    void values();
+    void inputStays();
+    void lockByTouch();
     void colors();
     void cleanupTestCase();
 
@@ -315,7 +371,7 @@ void TestDeviceUi::screens()
         QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
         shot("start-bambu");
         // Not possible: the tile tells why
-        s.tap(83, 270);
+        s.tap(237, 270);
         QCOMPARE(s.device->session.view().state, State::None);
         QVERIFY(!s.device->session.view().card.resetBlockers.empty());
         shot("tag-bambu");
@@ -391,7 +447,7 @@ void TestDeviceUi::longTexts()
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     QVERIFY(!s.device->session.view().card.warning.isEmpty());
     QVERIFY(s.shows(clone.uid.toLatin1().constData()));
-    QVERIFY2(misplaced().isEmpty(), qPrintable(misplaced()));
+    QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
     // The longest step stays inside the card
     FakeClassic classic(64);
     classic.block0Writable = true;
@@ -427,7 +483,7 @@ void TestDeviceUi::settingsByTouch()
     s.tap(292, 56);
     QVERIFY(s.shows("Display off after"));
     QVERIFY(s.shows("30 s"));
-    QVERIFY(s.shows("v1004"));
+    QVERIFY(s.shows("v1005"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Display off after")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "%1 min").arg(5)));
     QCOMPARE(s.offSeconds, 300u);
@@ -476,6 +532,443 @@ void TestDeviceUi::stepInPlace()
             s.show();
     }
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+}
+
+namespace {
+
+osc::Text plain(const char *text)
+{
+    return osc::Text("", "%1").arg(text);
+}
+
+// Bambu Lab, PLA, Jade White through the lists
+void pickJadeWhite(Screens *s)
+{
+    s->ui->open(Page::OpenSpool);
+    s->show();
+    s->tap(160, 130);
+    s->tap(160, 116); // search field
+    QVERIFY(s->type(u"bambu"_s));
+    QVERIFY(s->tap(plain("Bambu Lab")));
+    QVERIFY(s->tap(plain("PLA")));
+    s->tap(160, 116);
+    QVERIFY(s->type(u"jade"_s));
+    QVERIFY(s->tap(plain("Jade White")));
+    QCOMPARE(s->ui->filament().data.colorName, "Jade White");
+}
+
+} // namespace
+
+void TestDeviceUi::openSpoolScreens_data()
+{
+    screens_data();
+}
+
+void TestDeviceUi::openSpoolScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(QString::fromUtf8(name) + suffix); };
+    Screens s(language);
+    FakeNtag tag(u"NTAG215"_s);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    shot("start-empty");
+    s.tap(83, 270);
+    shot("form-empty");
+    s.tap(160, 130);
+    shot("makers");
+    s.tap(160, 116);
+    shot("makers-keys");
+    QVERIFY(s.type(u"bam"_s));
+    shot("makers-search");
+    QVERIFY(s.tap(plain("Bambu Lab")));
+    shot("materials");
+    QVERIFY(s.tap(plain("PLA")));
+    shot("colors");
+    s.tap(160, 116);
+    QVERIFY(s.type(u"jade"_s));
+    shot("colors-search");
+    QVERIFY(s.key(u"OK"_s));
+    shot("colors-found");
+    QVERIFY(s.tap(plain("Jade White")));
+    shot("form");
+    s.drag(380, 200);
+    lvgl(1000);
+    shot("form-end");
+    // A range beside the longest name
+    s.drag(200, 400);
+    lvgl(1000);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
+    shot("types");
+    QVERIFY(s.tap(plain("ABS")));
+    s.ui->open(Page::Temperature);
+    s.show();
+    for (int i = 0; i < 4; ++i)
+        s.tap(280, 284); // plus, "to"
+    QVERIFY(s.tap(plain("OK")));
+    s.drag(200, 400);
+    lvgl(1000);
+    shot("form-range");
+    s.ui->open(Page::Temperature);
+    s.show();
+    shot("temperature");
+    s.ui->open(Page::Weight);
+    s.show();
+    shot("weight");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other weight ...")));
+    shot("weight-own");
+    s.ui->open(Page::Diameter);
+    s.show();
+    shot("diameter");
+    s.ui->open(Page::Protection);
+    s.show();
+    shot("protection");
+    // Own color of the same material
+    s.ui->open(Page::OpenSpool);
+    s.show();
+    s.tap(160, 130);
+    QVERIFY(s.tap(plain("Bambu Lab"))); // last used
+    QVERIFY(s.tap(plain("PLA")));
+    s.tap(160, 116);
+    QVERIFY(s.type(u"zzz"_s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Custom color (hex) ...")));
+    shot("hex-empty");
+    QVERIFY(s.type(u"64B5F6"_s));
+    shot("hex");
+    QVERIFY(s.key(u"OK"_s));
+    s.drag(380, 200);
+    lvgl(1000);
+    shot("form-own");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Color name")));
+    shot("color-name");
+    QVERIFY(s.key(u"123"_s));
+    shot("keys-digits");
+    QVERIFY(s.key(u"#+="_s));
+    shot("keys-symbols");
+    s.ui->open(Page::Start);
+    s.show();
+    shot("start-fits");
+    // Process
+    s.tap(83, 270);
+    s.device->noTag();
+    s.tap(160, 440);
+    shot("write-wait");
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Write; }));
+    shot("write-running");
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    shot("write-done");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Next tag")));
+    shot("write-next");
+    FakeClassic bambu = bambuTag();
+    s.device->place(&bambu);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
+    shot("write-refused");
+    s.tap(80, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.drag(380, 200);
+    lvgl(1000);
+    shot("form-not-fitting");
+    s.ui->open(Page::Protection);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Lock permanently (can never be changed again)")));
+    s.device->place(&tag);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    shot("write-lock");
+    s.tap(160, 440);
+    // Blank tag without capability container
+    tag.cc = QByteArray(4, '\0');
+    s.ui->open(Page::Protection);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None (tag stays writable)")));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    shot("write-format");
+}
+
+void TestDeviceUi::writeByTouch()
+{
+    Screens s;
+    FakeNtag a(u"NTAG215"_s);
+    FakeNtag b(u"NTAG215"_s);
+    b.uid = u"04AABBCCDDEE80"_s;
+    s.device->place(&a);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(!s.shows("fits"));
+    pickJadeWhite(&s);
+    const osc::openspool::Data &d = s.ui->filament().data;
+    QCOMPARE(d.brand, "Bambu Lab");
+    QCOMPARE(d.material, "PLA");
+    QCOMPARE(d.type, "PLA");
+    QCOMPARE(d.colorHex, "FFFFFF");
+    QCOMPARE(s.makers, std::vector<std::string>{"Bambu Lab"});
+    s.tap(28, 56);
+    QVERIFY(s.shows("fits"));
+    s.tap(83, 270);
+    QVERIFY(s.tap(plain(LV_SYMBOL_UPLOAD "  Write tag")));
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(s.contains("OpenSpool data written"));
+    const int once = a.writes;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Next tag")));
+    s.device->run(2000);
+    s.show();
+    QVERIFY(s.shows("Place another tag"));
+    s.device->place(&b);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QCOMPARE(a.writes, once);
+    QVERIFY(b.writes > 0);
+    // Back to the form with its data
+    QVERIFY(s.tap(plain("OK")));
+    QVERIFY(s.shows("PLA · Jade White"));
+    // Not at all without data
+    Screens empty;
+    empty.ui->open(Page::OpenSpool);
+    empty.show();
+    empty.tap(160, 440);
+    QCOMPARE(empty.device->session.view().state, State::None);
+}
+
+void TestDeviceUi::longList()
+{
+    Screens s;
+    s.ui->open(Page::OpenSpool);
+    s.show();
+    s.tap(160, 130);
+    const int makers = osd::filaments::shipped().makerCount;
+    QVERIFY(s.shows(qPrintable(u"Manufacturers: %1"_s.arg(makers))));
+    // Few objects, whatever the length
+    QVERIFY2(s.labels().size() < 50, qPrintable(QString::number(s.labels().size())));
+    QVERIFY(s.shows("3D Printing Canada"));
+    // Dragging is no tap
+    s.drag(460, 200);
+    lvgl(2000);
+    s.show();
+    QVERIFY(s.shows("Manufacturer"));
+    // To the end and back
+    for (int i = 0; i < 40; ++i)
+        s.drag(470, 180, 40);
+    lvgl(3000);
+    s.show();
+    QVERIFY(s.shows("Other manufacturer ..."));
+    QVERIFY2(misplaced().isEmpty(), qPrintable(misplaced()));
+    for (int i = 0; i < 60; ++i)
+        s.drag(180, 470, 40);
+    lvgl(3000);
+    s.show();
+    QVERIFY(s.shows("3D Printing Canada"));
+    // Stopping the moving list picks nothing
+    s.drag(470, 180, 40);
+    s.tap(160, 300);
+    QVERIFY(s.shows("Manufacturer"));
+    QVERIFY(s.find(u"Manufacturers: %1"_s.arg(makers)));
+    lvgl(2000);
+    // The row under the finger
+    QString wanted;
+    for (lv_obj_t *l : s.labels()) {
+        lv_area_t a;
+        lv_obj_get_coords(l, &a);
+        if (a.y1 > 250 && a.y2 < 330 && !lv_obj_is_hidden(lv_obj_get_parent(l)) && !s.text(l).isEmpty()
+            && s.text(l) != QString::fromUtf8(LV_SYMBOL_OK)) {
+            wanted = s.text(l);
+            s.tap(160, (a.y1 + a.y2) / 2);
+            break;
+        }
+    }
+    QVERIFY(!wanted.isEmpty());
+    QVERIFY(!s.shows(qPrintable(u"Manufacturers: %1"_s.arg(makers))));
+    QVERIFY2(s.contains(qPrintable(wanted)), qPrintable(wanted));
+}
+
+void TestDeviceUi::searchByKeys()
+{
+    Screens s;
+    s.ui->open(Page::OpenSpool);
+    s.show();
+    s.tap(160, 130);
+    s.tap(160, 116);
+    QVERIFY(s.type(u"zzz"_s));
+    QVERIFY(!s.shows("Bambu Lab"));
+    QVERIFY(s.shows("Other manufacturer ..."));
+    // Erase one by one, then held
+    QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+    QVERIFY(s.shows("zz"));
+    g_finger = {296, 388};
+    g_down = true;
+    lvgl(2000);
+    g_down = false;
+    lvgl();
+    s.show();
+    QVERIFY(s.shows("Search"));
+    // Capitals for one letter, found all the same
+    QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_UP)));
+    QVERIFY(s.key(u"B"_s));
+    QVERIFY(s.type(u"ambu"_s));
+    QVERIFY(s.shows("Bambu"));
+    QVERIFY(s.shows("Bambu Lab"));
+    // OK keeps the text and closes the keys
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.contains("Manufacturers: "));
+    QVERIFY(s.shows("Bambu"));
+    // The typed text becomes the own name
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
+    QVERIFY(s.key(u"q"_s));
+    QVERIFY(s.shows("Bambuq"));
+}
+
+void TestDeviceUi::ownFilament()
+{
+    Screens s(Language::German);
+    s.ui->open(Page::OpenSpool);
+    s.show();
+    s.tap(160, 130);
+    s.ui->open(Page::OwnMaker);
+    s.show();
+    // OK without a name does nothing
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("Hersteller"));
+    QVERIFY(s.key(u"Ü"_s));
+    QVERIFY(s.type(u"x"_s));
+    QVERIFY(s.key(u" "_s));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("Üx"));
+    QVERIFY(s.tap(plain("ABS")));
+    QVERIFY(s.type(u"12AB3"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("#12AB3")); // too short
+    QVERIFY(s.type(u"4F"_s));    // the seventh is ignored
+    QVERIFY(s.key(u"OK"_s));
+    const osd::Filament &f = s.ui->filament();
+    QCOMPARE(f.color, -1);
+    QCOMPARE(f.data.brand, "Üx");
+    QCOMPARE(f.data.type, "ABS");
+    QCOMPARE(f.data.colorHex, "12AB34");
+    QCOMPARE(s.makers, std::vector<std::string>{"Üx"});
+    // A known name leads to its list
+    s.tap(160, 130);
+    s.tap(160, 116);
+    QVERIFY(s.type(u"sunlux"_s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
+    QCOMPARE(s.ui->page(), Page::OwnMaker);
+    QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::Materials);
+    QVERIFY(s.shows("Sunlu"));
+    s.ui->open(Page::OpenSpool);
+    s.show();
+    s.tap(160, 130);
+    QVERIFY(s.shows("Üx")); // last used
+}
+
+void TestDeviceUi::values()
+{
+    Screens s;
+    pickJadeWhite(&s);
+    const osc::openspool::Data &d = s.ui->filament().data;
+    const int from = d.minTemp;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
+    s.tap(40, 164); // minus, "from"
+    QCOMPARE(d.minTemp, from - 5);
+    // Back discards
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::OpenSpool);
+    QCOMPARE(d.minTemp, from);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
+    s.tap(40, 164);
+    s.tap(280, 284); // plus, "to"
+    QCOMPARE(d.maxTemp, from + 5);
+    // Held: to the end, both stay in order
+    g_finger = {40, 284};
+    g_down = true;
+    lvgl(20000);
+    g_down = false;
+    lvgl();
+    QCOMPARE(d.maxTemp, 5);
+    QCOMPARE(d.minTemp, 5);
+    g_finger = {280, 164};
+    g_down = true;
+    lvgl(20000);
+    g_down = false;
+    lvgl();
+    QCOMPARE(d.minTemp, 500);
+    QCOMPARE(d.maxTemp, 500);
+    QVERIFY(s.tap(plain("OK")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Weight")));
+    QVERIFY(s.tap(OSC_TR("OpenSpoolTab", "not set")));
+    QCOMPARE(d.weight, "");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Weight")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other weight ...")));
+    QVERIFY(s.type(u"00"_s));
+    QVERIFY(s.key(u"OK"_s)); // zero is no weight
+    QCOMPARE(d.weight, "");
+    QVERIFY(s.type(u"7501"_s)); // five digits at most
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(d.weight, "750");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Diameter")));
+    QVERIFY(s.tap(plain("2.85 mm")));
+    QCOMPARE(d.diameter, "2.85");
+    // The checked type changes nothing
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
+    QCOMPARE(s.ui->page(), Page::Types);
+    QVERIFY(s.tap(plain("PLA")));
+    QCOMPARE(s.ui->page(), Page::OpenSpool);
+    QCOMPARE(d.minTemp, 500);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
+    QVERIFY(s.tap(plain("PETG")));
+    QCOMPARE(s.ui->page(), Page::OpenSpool);
+    QCOMPARE(d.type, "PETG");
+    QCOMPARE(d.minTemp, from); // of the color
+    QVERIFY(s.contains("does not fit the material PLA"));
+}
+
+// Laying down a tag must not disturb typing
+void TestDeviceUi::inputStays()
+{
+    Screens s;
+    s.ui->open(Page::OpenSpool);
+    s.show();
+    s.tap(160, 130);
+    s.tap(160, 116);
+    QVERIFY(s.type(u"ba"_s));
+    lv_obj_t *keys = lv_obj_get_child(lv_screen_active(), -1);
+    FakeNtag tag(u"NTAG215"_s);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QCOMPARE(lv_obj_get_child(lv_screen_active(), -1), keys);
+    QVERIFY(s.type(u"mbu"_s));
+    QVERIFY(s.shows("bambu"));
+    s.device->pc = true;
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::PcBusy; }));
+    QVERIFY(s.contains("used by the PC"));
+    QCOMPARE(lv_obj_get_child(lv_screen_active(), -1), keys);
+}
+
+void TestDeviceUi::lockByTouch()
+{
+    Screens s;
+    FakeNtag tag(u"NTAG215"_s);
+    s.device->place(&tag);
+    pickJadeWhite(&s);
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Write protection")));
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Lock permanently (can never be changed again)")));
+    QVERIFY(s.shows("permanent"));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    // Not without the check mark
+    s.tap(160, 368);
+    QCOMPARE(s.device->session.view().state, State::Ask);
+    QCOMPARE(tag.writes, 0);
+    s.tap(160, 300);
+    s.tap(160, 368);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(s.contains("Tag locked permanently."));
+    QVERIFY(tag.access & 0x40);
+    // Leaving the page forgets the lock
+    QVERIFY(s.tap(plain("OK")));
+    s.tap(28, 56);
+    s.tap(83, 270);
+    QVERIFY(!s.shows("permanent"));
 }
 
 void TestDeviceUi::colors()

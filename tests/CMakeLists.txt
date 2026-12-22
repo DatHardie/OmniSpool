@@ -34,7 +34,8 @@ target_include_directories(tst_coreflow PRIVATE ${_osr})
 set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
 target_sources(tst_device PRIVATE fakedevice.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-    ${_osds}/OsdCard.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp ${_osds}/OsdSession.cpp)
+    ${_osds}/OsdCard.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
+    ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
@@ -151,6 +152,23 @@ add_custom_target(update_device_texts
     VERBATIM
 )
 
+# Filament list of the display boards: table from data/filament_db.json
+set(_osdd ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/data)
+omnispool_add_test(tst_devicefilaments)
+target_sources(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicefilaments.cpp
+    ${PROJECT_SOURCE_DIR}/tools/devicefilaments.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
+    ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilaments.h
+    ${_osdd}/OsdFilamentData.cpp)
+target_include_directories(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osdd})
+target_compile_definitions(tst_devicefilaments PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_custom_target(update_device_filaments
+    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_FILAMENTS=1
+            $<TARGET_FILE:tst_devicefilaments> tableIsCurrent
+    DEPENDS tst_devicefilaments
+    COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/data/OsdFilamentData.cpp"
+    VERBATIM
+)
+
 # Screens of the display boards, with the firmware's LVGL
 if(_fw_lvgl AND _fw_font)
     enable_language(C)
@@ -163,8 +181,10 @@ if(_fw_lvgl AND _fw_font)
     omnispool_add_test(tst_deviceui)
     target_sources(tst_deviceui PRIVATE fakedevice.h fakenfcv.h fakereaderv.h
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-        ${_osds}/OsdCard.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp ${_osds}/OsdSession.cpp
-        ${_osdu}/OsdFonts.cpp ${_osdu}/OsdUi.cpp ${_osdu}/OsdWidgets.cpp
+        ${_osds}/OsdCard.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
+        ${_osds}/OsdSession.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
+        ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp
+        ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiOpenSpool.cpp ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)

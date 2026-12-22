@@ -45,7 +45,7 @@ void Session::idle(View::Tag tag, long long nextMs)
 {
     m_doing = Doing::Nothing;
     m_nextMs = nextMs;
-    if (tag != View::Tag::Present)
+    if (tag != View::Tag::Present && !m_mode) // a refusal still names its tag
         m_view.card = {};
     if (tag != View::Tag::Present && tag != View::Tag::Failed)
         m_seenUid.clear();
@@ -177,8 +177,8 @@ void Session::tagFound(const std::string &uid, long long nowMs)
     if (placed)
         ++m_view.placed;
     if (m_mode && !hasEnded()) {
-        if (uid == m_refusedUid && nowMs < m_endMs)
-            watchAgain(nowMs + PauseMs);
+        if (uid == m_refusedUid)
+            waitForOther(uid, nowMs);
         else
             searchAny(nowMs);
     } else if (m_view.state == View::State::Done && placed) {
@@ -258,6 +258,12 @@ void Session::analysed(long long nowMs)
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
     }
+    m_view.card = cardOf(report, m_hooks.parseJson);
+    const std::string uid = osc::tagid::cleanUid(report.identity.uid);
+    if (!uid.empty() && uid == m_writtenUid) {
+        waitForOther(uid, nowMs);
+        return;
+    }
     m_view.reasons = m_mode->check(report);
     std::vector<std::string> shown;
     for (const osc::Text &reason : m_view.reasons)
@@ -315,11 +321,15 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs)
     m_doing = Doing::Nothing;
     m_mode = std::move(mode);
     m_view.title = m_mode->title();
+    m_view.subtitle = m_mode->subtitle();
     m_view.message = {};
     m_view.warning = {};
+    m_view.card = {};
     m_view.reasons.clear();
     m_view.code.clear();
     m_view.resetUid.clear();
+    m_view.subject = m_mode->subject();
+    m_view.repeats = m_mode->repeats();
     m_claimed = m_hooks.claim();
     osc::FlowNext failed;
     if (!m_claimed) {
@@ -355,6 +365,13 @@ void Session::search(long long nowMs)
         analyse(nowMs);
 }
 
+std::vector<osc::Text> Session::openSpoolReasons(const osc::Bytes &ndefMessage, osc::TagProtection protection,
+                                                 bool *ok) const
+{
+    *ok = !m_mode && m_view.tag == View::Tag::Present;
+    return *ok ? osd::openSpoolReasons(m_analyzer.report(), ndefMessage, protection) : std::vector<osc::Text>();
+}
+
 // Any tag, also the refused one
 void Session::searchAny(long long nowMs)
 {
@@ -366,9 +383,28 @@ void Session::searchAny(long long nowMs)
     analyse(nowMs);
 }
 
+// The refused or written tag still lies there
+void Session::waitForOther(const std::string &uid, long long nowMs)
+{
+    if (nowMs >= m_endMs) {
+        if (uid == m_writtenUid)
+            leave(nowMs);
+        else
+            searchAny(nowMs);
+        return;
+    }
+    m_refusedUid = uid;
+    if (m_view.state != View::State::Wait || !m_view.otherTag) {
+        m_view.otherTag = true;
+        show(View::State::Wait);
+    }
+    watchAgain(nowMs + PauseMs);
+}
+
 void Session::retry(long long nowMs)
 {
-    if (m_view.state != View::State::Refused && m_view.state != View::State::Failed)
+    const bool next = m_view.state == View::State::Done && m_view.repeats;
+    if (!next && m_view.state != View::State::Refused && m_view.state != View::State::Failed)
         return;
     std::shared_ptr<Mode> mode = std::move(m_mode);
     m_mode.reset();
@@ -378,7 +414,7 @@ void Session::retry(long long nowMs)
     const bool gone = m_lyingKnown && m_lyingUid.empty();
     if (gone)
         m_refusedUid.clear();
-    else if (m_view.state == View::State::Refused && m_view.code != SP_ERR_TAG_MISMATCH)
+    else if (next || (m_view.state == View::State::Refused && m_view.code != SP_ERR_TAG_MISMATCH))
         m_refusedUid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
     mode->takeAnyTag();
     begin(std::move(mode), nowMs);
@@ -401,6 +437,7 @@ void Session::leave(long long nowMs)
     m_reader.abandon();
     m_mode.reset();
     m_refusedUid.clear();
+    m_writtenUid.clear();
     m_view.otherTag = false;
     if (m_claimed)
         m_hooks.release();
@@ -426,6 +463,7 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
             osc::Text error;
             if (m_reader.start(next.command, WatchMs, nowMs, &error))
                 return;
+            m_view.message = error;
             next = m_mode->notSent();
             break;
         }
@@ -477,11 +515,17 @@ void Session::end(const osc::FlowNext &next)
     if (m_claimed)
         m_hooks.release();
     m_claimed = false;
-    if (!next.message.isEmpty())
+    if (next.readerError)
+        m_view.message = osc::errorText({{SP_KEY_CODE, osc::jsonString(next.code)},
+                                         {SP_KEY_ERROR, osc::jsonString(next.message.render())}});
+    else if (!next.message.isEmpty())
         m_view.message = next.message;
+    else if (next.code == "no_answer")
+        m_view.message = OSC_TR("OpenSpoolWrite", "The reader did not answer.");
     m_view.code = next.code;
     m_view.question = {};
     if (next.kind == osc::FlowNext::Kind::Finished) {
+        m_writtenUid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
         show(View::State::Done);
         return;
     }
