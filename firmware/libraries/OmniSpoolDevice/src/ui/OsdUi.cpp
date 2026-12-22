@@ -174,6 +174,8 @@ std::array<int, 4> Ui::shownNow() const
         shown[2] = m_source.error.isEmpty();
     } else if (m_page == Page::PasswordWork) {
         shown[2] = static_cast<int>(m_hooks.passwordFiles->view().state);
+    } else if (m_page == Page::PasswordChoice || m_page == Page::PasswordCreate) {
+        shown[2] = static_cast<int>(m_passwordsState);
     }
     return shown;
 }
@@ -269,6 +271,12 @@ void Ui::pageScreen()
         return passwordRepeatScreen();
     case Page::PasswordWork:
         return passwordWorkScreen();
+    case Page::PasswordChoice:
+        return passwordChoiceScreen();
+    case Page::PasswordName:
+        return passwordNameScreen();
+    case Page::PasswordCreate:
+        return passwordCreateScreen();
     }
 }
 
@@ -428,10 +436,12 @@ void Ui::startScreen()
         tiles.push_back({LV_SYMBOL_REFRESH, render(OSC_TR("OsdUi", "Reset tag")), render(OSC_TR("OsdUi", "Reset")), status,
                          present && card.canReset ? TileStatus::Good : TileStatus::Off, [this] {
                              const View &v = m_session.view();
-                             if (v.tag == View::Tag::Present && !v.card.canReset)
+                             // The card may be in by now
+                             const bool tries = v.card.canReset || (m_hooks.passwords && v.card.needsPassword);
+                             if (v.tag == View::Tag::Present && !tries)
                                  open(Page::Tag); // says why
                              else if (v.tag == View::Tag::Present)
-                                 m_session.begin(resetMode(v.card.uid), m_hooks.now());
+                                 m_session.begin(resetMode(v.card.uid, m_hooks.passwords), m_hooks.now());
                          }});
     }
     if (view.nfcV && isOffered(mode::OpenPrintTag))
@@ -832,7 +842,7 @@ void Ui::result(int y, int height, const std::string &link, Action action)
 void Ui::reset(const std::string &uid)
 {
     m_session.leave(m_hooks.now());
-    m_session.begin(resetMode(uid), m_hooks.now());
+    m_session.begin(resetMode(uid, m_hooks.passwords), m_hooks.now());
 }
 
 void Ui::processScreen()

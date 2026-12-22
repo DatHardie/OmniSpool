@@ -147,7 +147,7 @@ Secrets::State Secrets::makeKey(Key *key) const
 {
     key->key.bytes = m_hooks.random(KeyBytes);
     if (key->key.bytes.size() != KeyBytes)
-        return State::NotStored;
+        return State::NoRandom;
     key->id = idOf(key->key.bytes);
     if (key->id.size() != IdBytes)
         return State::NotStored;
@@ -219,7 +219,7 @@ Secrets::State Secrets::write(const char *name, const Fields &fields, bool creat
         return state;
     const osc::Bytes nonce = m_hooks.random(NonceBytes), head = Version + key.id;
     if (nonce.size() != NonceBytes)
-        return State::NotStored;
+        return State::NoRandom;
     const osc::Bytes sealed = m_hooks.seal(key.key.bytes, nonce, adOf(name, head), plain.bytes);
     const osc::Bytes record = head + nonce + sealed;
     if (sealed.size() != plain.bytes.size() + TagBytes || !m_hooks.store(name, record))
@@ -255,6 +255,8 @@ osc::Text Secrets::text(State state)
         return OSC_TR("OsdSecrets", "The saved password is damaged. Enter it again.");
     case State::KeyNotSaved:
         return OSC_TR("OsdSecrets", "The key could not be saved on the microSD card.");
+    case State::NoRandom:
+        return OSC_TR("OsdSecrets", "No secure random numbers. Restart the device and try again.");
     case State::NotStored:
     case State::Full:
         return OSC_TR("OsdSecrets", "The password could not be saved in the device.");

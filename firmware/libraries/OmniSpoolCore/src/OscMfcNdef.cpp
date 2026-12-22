@@ -138,6 +138,26 @@ JobNext Job::noAnswer()
     return writeFailed(OSC_TR("MfcNdefJob", "The reader did not answer."));
 }
 
+void Request::wipeKeys()
+{
+    wipe(&newKeyB);
+    wipe(&keyBCandidates);
+}
+
+void Job::wipeKeys()
+{
+    m_request.wipeKeys();
+    wipe(&m_candidates);
+    wipe(&m_firstKey);
+    wipe(&m_passwordKey);
+    for (mfc::Write &write : m_writes) // trailers
+        wipe(&write.data);
+    m_writes.clear();
+    for (Key &key : m_keys)
+        wipe(&key.key);
+    m_keys.clear();
+}
+
 JobNext Job::reply(const Reply &reply)
 {
     const bool ok = reply.isOk();

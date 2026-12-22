@@ -1,4 +1,5 @@
 #include "fakedevice.h"
+#include "fakewifi.h"
 
 #include <OsdArbiter.h>
 #include <OsdFilament.h>
@@ -77,6 +78,29 @@ private slots:
     void writeSameTagOnce();
     void writeInvalid();
     void openSpoolTile();
+    void passwordWrites_data();
+    void passwordWrites();
+    void passwordReset_data();
+    void passwordReset();
+    void passwordUnknown_data();
+    void passwordUnknown();
+    void passwordNotStarted();
+    void passwordNotNoted_data();
+    void passwordNotNoted();
+    void passwordCardPulled();
+    void passwordRemovedWithCc();
+    void passwordFactory();
+    void passwordOnlyForPassword();
+    void passwordLimitedTries();
+    void passwordLimitedPending_data();
+    void passwordLimitedPending();
+    void passwordHalfReset_data();
+    void passwordHalfReset();
+    void passwordOtherFamily();
+    void passwordReadAgain();
+    void passwordBreaks_data();
+    void passwordBreaks();
+    void passwordsClosed();
     void pickColor();
     void pickOwn();
     void pickSpool_data();
@@ -382,7 +406,7 @@ void TestDevice::movingTag()
         QCOMPARE(losses, 997);
         // In a process: wait for it
         losses = 2;
-        d.session.begin(osd::resetMode({}), d.now);
+        d.session.begin(osd::resetMode({}, d.passwords), d.now);
         QVERIFY(d.until([&] { return losses == 1; }));
         QVERIFY(d.session.view().state != State::Failed);
         QVERIFY(d.until([&] { return d.session.view().state >= State::Ask; }));
@@ -396,7 +420,7 @@ void TestDevice::shortWaitForReads()
     FakeClassic a(64);
     writeOpenSpool(&a);
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     int reads = 0;
     for (const QJsonObject &o : std::as_const(d.lines)) {
@@ -473,7 +497,7 @@ void TestDevice::resetNtag()
     writeOpenSpool(&a);
     d.place(&a);
     QVERIFY(d.until(Tag::Present));
-    d.session.begin(osd::resetMode(d.session.view().card.uid), d.now);
+    d.session.begin(osd::resetMode(d.session.view().card.uid, d.passwords), d.now);
     QCOMPARE(d.session.view().state, State::Wait);
     QCOMPARE(d.session.view().title.render(), "Reset tag");
     QCOMPARE(d.claims, 1);
@@ -504,7 +528,7 @@ void TestDevice::resetClassic()
     writeOpenSpool(&a);
     QVERIFY(a.memory != delivered);
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now); // before the first answer
+    d.session.begin(osd::resetMode({}, d.passwords), d.now); // before the first answer
     QVERIFY(d.until(State::Ask));
     d.session.answer(true, d.now);
     const unsigned revision = d.session.revision();
@@ -529,7 +553,7 @@ void TestDevice::resetBambuClone()
     a.block0Writable = true;
     const QByteArray block0 = a.block(0);
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     QCOMPARE(d.session.view().question.id, "reset");
     d.session.answer(true, d.now);
@@ -539,7 +563,7 @@ void TestDevice::resetBambuClone()
     // Other keys B stay unknown
     d.session.leave(d.now);
     d.place(&b);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Refused);
     QCOMPARE(b.writes, 0);
@@ -552,7 +576,7 @@ void TestDevice::resetDeclined()
     writeOpenSpool(&a);
     const QByteArray before = a.data;
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.session.answer(false, d.now);
     QCOMPARE(d.session.view().state, State::None);
@@ -560,7 +584,7 @@ void TestDevice::resetDeclined()
     QCOMPARE(d.releases, 1);
     QCOMPARE(a.data, before);
     // Leaving the question is a no as well
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.session.leave(d.now);
     QCOMPARE(d.session.view().state, State::None);
@@ -579,7 +603,7 @@ void TestDevice::resetRefused()
     a.lock = QByteArray::fromHex("FFFFFF0FBD");
     const QByteArray before = a.data;
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     QCOMPARE(d.session.view().code, "not_possible");
     QCOMPARE(d.session.view().reasons.size(), size_t(1));
@@ -606,7 +630,7 @@ void TestDevice::resetOtherTag()
     writeOpenSpool(&a);
     const QByteArray before = a.data;
     d.place(&a);
-    d.session.begin(osd::resetMode("3A1C6DAE"), d.now);
+    d.session.begin(osd::resetMode("3A1C6DAE", d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     QCOMPARE(d.session.view().code, "tag_mismatch");
     QCOMPARE(d.session.view().resetUid, a.uid.toStdString()); // offer for this tag
@@ -621,7 +645,7 @@ void TestDevice::refusedTagNotAgain()
     FakeNtag a(u"NTAG215"_s);
     a.lock = QByteArray::fromHex("FFFFFF0FBD");
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     d.session.retry(d.now);
     d.run(5000);
@@ -655,7 +679,7 @@ void TestDevice::refusedTagNotAgain()
     QVERIFY(d.until(Tag::Present));
     QCOMPARE(d.claims, d.releases);
     // Silent reader meanwhile
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     d.session.retry(d.now);
     d.run(1000);
@@ -670,7 +694,7 @@ void TestDevice::nextTagAfterResult()
     FakeNtag a(u"NTAG215"_s);
     writeOpenSpool(&a);
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.session.answer(true, d.now);
     QVERIFY(d.until(State::Done));
@@ -692,7 +716,7 @@ void TestDevice::nextTagAfterResult()
     QVERIFY(d.until(Tag::Present));
     QCOMPARE(d.session.view().card.uid, "04AABBCCDDEE80");
     // Reasons stay, but the tag counts
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     d.run(2000);
     d.place(&a);
@@ -708,7 +732,7 @@ void TestDevice::readerChangedAtResult()
     FakeNtag a(u"NTAG215"_s);
     a.lock = QByteArray::fromHex("FFFFFF0FBD");
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     d.pc = true;
     d.run(1000);
@@ -727,7 +751,7 @@ void TestDevice::readerChangedAtResult()
     QCOMPARE(d.session.view().chip, "PN532");
     d.session.leave(d.now);
     // Later: the result screen asked
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     d.pc = true;
     d.run(1000);
@@ -750,7 +774,7 @@ void TestDevice::resetWaitsForTag()
 {
     Device d;
     QVERIFY(d.until(Tag::None));
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     d.run(20000);
     QCOMPARE(d.session.view().state, State::Wait);
     FakeNtag a(u"NTAG215"_s);
@@ -761,7 +785,7 @@ void TestDevice::resetWaitsForTag()
     d.session.leave(d.now);
     // Nobody places one
     d.noTag();
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     const long long start = d.now;
     QVERIFY(d.until(State::Failed));
     QCOMPARE(d.session.view().code, "no_tag");
@@ -781,7 +805,7 @@ void TestDevice::resetTagLost()
     FakeClassic a(64);
     writeOpenSpool(&a);
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     int writes = 2;
     d.tag = [&](const QJsonObject &o) {
@@ -807,7 +831,7 @@ void TestDevice::resetSilentReader()
     FakeNtag a(u"NTAG215"_s);
     writeOpenSpool(&a);
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.silent = true;
     d.session.answer(true, d.now);
@@ -821,7 +845,7 @@ void TestDevice::resetWhilePcWorks()
 {
     Device d;
     d.pc = true;
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QCOMPARE(d.session.view().state, State::Failed);
     QCOMPARE(d.session.view().code, "busy");
     QVERIFY(!d.session.view().message.isEmpty());
@@ -878,7 +902,7 @@ void TestDevice::lateReplies()
     d.silent = true;
     QVERIFY(d.until([&] { return d.turn(); }));
     d.silent = false;
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     for (int id = 1; id < 60; ++id) {
         if (id != d.commands.size() + 1)
             d.session.received(incoming({{u"status"_s, u"error"_s}, {u"code"_s, u"internal"_s}, {u"id"_s, id}}),
@@ -900,8 +924,8 @@ void TestDevice::misuse()
     d.session.begin(nullptr, d.now);
     QCOMPARE(d.session.view().state, State::None);
     QCOMPARE(d.claims, 0);
-    d.session.begin(osd::resetMode({}), d.now);
-    d.session.begin(osd::resetMode({}), d.now); // the first one goes on
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now); // the first one goes on
     QCOMPARE(d.claims, 1);
     d.session.retry(d.now);
     QCOMPARE(d.claims, 1);
@@ -916,7 +940,7 @@ void TestDevice::tooLongCommand()
     const QByteArray before = a.memory;
     d.place(&a);
     QVERIFY(d.until(Tag::Present));
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.session.answer(true, d.now);
     QCOMPARE(d.session.view().state, State::Failed);
@@ -932,7 +956,7 @@ void TestDevice::unansweredQuestion()
     writeOpenSpool(&a);
     const QByteArray before = a.data;
     d.place(&a);
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.run(115000);
     QCOMPARE(d.session.view().state, State::Ask);
@@ -972,7 +996,7 @@ void TestDevice::writeTags()
     const qsizetype size = ntag.data.size();
     osc::openspool::Data data = type == "NTAG213"_L1 ? smallOpenSpoolData() : openSpoolData();
     data.brand.front() = 'B';
-    d.session.begin(osd::openSpoolMode(data, osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(data, osc::TagProtection::None, d.passwords), d.now);
     QCOMPARE(d.session.view().title.render(), "Write");
     QCOMPARE(d.session.view().subtitle.render(), "OpenSpool");
     QCOMPARE(d.session.view().subject.colorHex, "FF00AA");
@@ -1020,13 +1044,15 @@ void TestDevice::writeRefused()
         }
         if (kind == "locked"_L1)
             ntag.lock = QByteArray::fromHex("FFFFFF0FBD");
-        if (kind == "ntagpwd"_L1)
+        if (kind == "ntagpwd"_L1) {
             ntag.auth0 = 4;
+            ntag.pwd = QByteArray::fromHex("A1B2C3D4");
+        }
         if (kind == "bambu"_L1 || kind == "classicpwd"_L1)
             d.place(&classic);
         else
             d.place(&ntag);
-        d.session.begin(osd::openSpoolMode(openSpoolData(), protection), d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), protection, d.passwords), d.now);
         QVERIFY(d.until([&] { return d.session.view().state == State::Refused || d.session.view().state == State::Ask
                                      || d.session.view().state == State::Done || d.session.view().state == State::Failed; }));
         QCOMPARE(d.session.view().state, State::Refused);
@@ -1064,7 +1090,7 @@ void TestDevice::writeLock()
         d.place(&a);
     else
         d.place(&b);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     const osc::Question &q = d.session.view().question;
     QCOMPARE(q.id, "lock-permanent");
@@ -1088,7 +1114,7 @@ void TestDevice::writeLock()
     QVERIFY2(message.find("\nTag locked permanently.") != std::string::npos, message.c_str());
     // Refused from now on
     d.session.leave(d.now);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
 }
 
@@ -1100,7 +1126,7 @@ void TestDevice::writeNewCc()
             FakeNtag a(u"NTAG215"_s);
             a.cc = QByteArray(4, '\0');
             d.place(&a);
-            d.session.begin(osd::openSpoolMode(openSpoolData(), protection), d.now);
+            d.session.begin(osd::openSpoolMode(openSpoolData(), protection, d.passwords), d.now);
             QVERIFY(d.until(State::Ask));
             const osc::Question &q = d.session.view().question;
             QCOMPARE(q.id, protection == osc::TagProtection::None ? "ntag-cc" : "lock-permanent");
@@ -1122,7 +1148,7 @@ void TestDevice::writeTagChanged()
     FakeNtag b(u"NTAG215"_s);
     b.uid = u"04AABBCCDDEE80"_s;
     d.place(&a);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock, d.passwords), d.now);
     QVERIFY(d.until(State::Ask));
     d.place(&b);
     d.session.answer(true, d.now);
@@ -1152,7 +1178,7 @@ void TestDevice::writeTagChanged()
         return c.handle(o);
     };
     d.session.leave(d.now);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
     QVERIFY(d.until(State::Failed));
     QVERIFY(!d.session.view().resetUid.empty());
     d.place(&c);
@@ -1173,7 +1199,7 @@ void TestDevice::writeSilentReader()
                 d.silent = true;
             return a.handle(o);
         };
-        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock), d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock, d.passwords), d.now);
         QVERIFY(d.until(State::Ask));
         asked = true;
         d.session.answer(true, d.now);
@@ -1196,7 +1222,7 @@ void TestDevice::writeNextTag()
     FakeNtag b(u"NTAG215"_s);
     b.uid = u"04AABBCCDDEE80"_s;
     d.place(&a);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     const int once = a.writes; // several commands
     d.session.retry(d.now);
@@ -1218,7 +1244,7 @@ void TestDevice::writeNextTag()
     // Left: the tag may be written again
     d.session.leave(d.now);
     d.place(&b);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     QCOMPARE(b.writes, 2 * once);
 }
@@ -1228,7 +1254,7 @@ void TestDevice::writeSameTagOnce()
     Device d;
     FakeNtag a(u"NTAG215"_s);
     d.place(&a);
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     const int once = a.writes;
     // Never lifted: back to the start screen
@@ -1240,7 +1266,7 @@ void TestDevice::writeSameTagOnce()
     QCOMPARE(d.claims, d.releases);
 
     // Lifted and placed again
-    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
     QVERIFY(d.until(State::Done));
     QCOMPARE(a.writes, 2 * once);
     d.session.retry(d.now);
@@ -1267,7 +1293,7 @@ void TestDevice::writeInvalid()
     d.place(&a);
     osc::openspool::Data data = openSpoolData();
     data.colorHex = "FF00";
-    d.session.begin(osd::openSpoolMode(data, osc::TagProtection::None), d.now);
+    d.session.begin(osd::openSpoolMode(data, osc::TagProtection::None, d.passwords), d.now);
     QCOMPARE(d.session.view().state, State::Failed);
     QVERIFY(!d.session.view().message.isEmpty());
     d.run(5000);
@@ -1292,6 +1318,747 @@ void TestDevice::openSpoolTile()
     QVERIFY(d.until([&] { return d.session.view().card.uid == "04AABBCCDDEE80"; }));
     QCOMPARE(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).size(), size_t(1));
     QVERIFY(present);
+}
+
+namespace {
+
+// Two passwords of the device, both not exported
+struct Saved
+{
+    fakedevice::FakeCard card;
+    fakewifi::FakeVault vault;
+    osd::Passwords passwords{osd::Secrets(card.storage(), vault.hooks())};
+
+    explicit Saved(Device *d)
+    {
+        d->passwords = &passwords;
+        if (passwords.open() != osd::Secrets::State::Ok || passwords.create("Shelf", true) != osd::Secrets::State::Ok
+            || passwords.create("Box", false) != osd::Secrets::State::Ok)
+            qFatal("no passwords");
+        passwords.close();
+    }
+    osc::Bytes digits(const std::string &name)
+    {
+        passwords.open();
+        const osd::Passwords::Entry *entry = passwords.entry(name);
+        const osc::Bytes found = entry ? entry->password.pwd + entry->password.pack : osc::Bytes();
+        passwords.close();
+        return found;
+    }
+    // "linked/pending, pending"
+    std::string links(const std::string &uid)
+    {
+        passwords.open();
+        std::string text = passwords.forUid(uid);
+        for (const std::string &name : passwords.pendingForUid(uid))
+            text += "/" + name;
+        passwords.close();
+        return text;
+    }
+};
+
+// One of both kinds
+struct AnyTag
+{
+    AnyTag(Device *d, bool isNtag) : ntag(isNtag)
+    {
+        d->tag = [this](const QJsonObject &o) { return handle(o); };
+    }
+    QJsonObject handle(const QJsonObject &o) { return ntag ? a.handle(o) : b.handle(o); }
+    std::string uid() const { return (ntag ? a.uid : b.uid).toStdString(); }
+    // PWD and PACK, empty: none
+    osc::Bytes password() const
+    {
+        if (ntag)
+            return a.auth0 < a.pages ? corebridge::toBytes(a.pwd + a.pack) : osc::Bytes();
+        const QByteArray keyB = b.memory.mid(7 * 16 + 10, 6);
+        return keyB == QByteArray(6, char(0xFF)) ? osc::Bytes() : corebridge::toBytes(keyB);
+    }
+    FakeNtag a{u"NTAG215"_s};
+    FakeClassic b{64};
+    bool ntag;
+};
+
+void tagKinds()
+{
+    QTest::addColumn<bool>("ntag");
+    QTest::newRow("NTAG") << true;
+    QTest::newRow("Classic") << false;
+}
+
+} // namespace
+
+void TestDevice::passwordWrites_data()
+{
+    tagKinds();
+}
+
+void TestDevice::passwordWrites()
+{
+    QFETCH(bool, ntag);
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, ntag);
+    const auto write = [&](osc::TagProtection protection, const std::string &name) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), protection, d.passwords, name), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    // New, the same again, another one
+    for (const std::string name : {"Shelf", "Shelf", "Box"}) {
+        write(osc::TagProtection::Password, name);
+        const std::string message = d.session.view().message.render();
+        QVERIFY2(d.session.view().state == State::Done, message.c_str());
+        QVERIFY2(message.find("protected with password \"" + name + "\" (saved)") != std::string::npos, message.c_str());
+        QVERIFY2(message.find("Only this device has the password “" + name + "”") != std::string::npos, message.c_str());
+        QVERIFY(!saved.passwords.isOpen());
+        QVERIFY(tag.password() == saved.digits(name));
+        QCOMPARE(saved.links(tag.uid()), name);
+    }
+    // The start screen knows it, too
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(d.session.view().card.canReset);
+    QVERIFY(!saved.passwords.isOpen());
+    bool present = false;
+    QVERIFY(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).empty());
+    // Exported: no note any more
+    saved.passwords.open();
+    saved.passwords.setBackedUp();
+    saved.passwords.close();
+    write(osc::TagProtection::Password, "Box");
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(d.session.view().message.render().find("Only this device") == std::string::npos);
+    // None asks first
+    const int before = writes(d);
+    write(osc::TagProtection::None, {});
+    QCOMPARE(d.session.view().state, State::Ask);
+    QCOMPARE(d.session.view().question.id, std::string("protection-remove"));
+    QVERIFY(d.session.view().question.text.render().find("“Box”") != std::string::npos);
+    d.session.answer(false, d.now);
+    QCOMPARE(d.session.view().state, State::None);
+    QCOMPARE(writes(d), before);
+    QVERIFY(!saved.passwords.isOpen());
+    write(osc::TagProtection::None, {});
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QVERIFY(tag.password().empty());
+    QCOMPARE(saved.links(tag.uid()), std::string());
+    // Not protected: no question
+    write(osc::TagProtection::None, {});
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(d.claims, d.releases);
+}
+
+void TestDevice::passwordReset_data()
+{
+    tagKinds();
+}
+
+void TestDevice::passwordReset()
+{
+    QFETCH(bool, ntag);
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, ntag);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until(State::Done));
+    // Without the card: refused with the reason
+    saved.card.state = osd::Storage::State::NoCard;
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(!d.session.view().card.canReset);
+    QCOMPARE(d.session.view().card.resetBlockers.back().render(), "No microSD card found. Insert a card formatted with FAT32.");
+    const int before = writes(d);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Refused));
+    QCOMPARE(d.session.view().reasons.back().render(), "No microSD card found. Insert a card formatted with FAT32.");
+    QCOMPARE(writes(d), before);
+    // Inserted meanwhile
+    saved.card.state = osd::Storage::State::Ready;
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    d.session.begin(osd::resetMode(d.session.view().card.uid, d.passwords), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    if (d.session.view().state == State::Ask)
+        d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QVERIFY(tag.password().empty());
+    QCOMPARE(saved.links(tag.uid()), std::string());
+    QVERIFY(!saved.passwords.isOpen());
+}
+
+void TestDevice::passwordUnknown_data()
+{
+    tagKinds();
+}
+
+void TestDevice::passwordUnknown()
+{
+    QFETCH(bool, ntag);
+    Device other, d;
+    Saved elsewhere(&other), saved(&d);
+    AnyTag tag(&other, ntag);
+    elsewhere.vault.drawn = 500;
+    elsewhere.passwords.open();
+    QCOMPARE(elsewhere.passwords.create("Strange", false), osd::Secrets::State::Ok);
+    elsewhere.passwords.close();
+    other.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, other.passwords, "Strange"),
+                        other.now);
+    QVERIFY(other.until(State::Done));
+    d.tag = [&](const QJsonObject &o) { return tag.handle(o); };
+    for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Password}) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), protection, d.passwords,
+                                           protection == osc::TagProtection::Password ? "Shelf" : ""), d.now);
+        QVERIFY(d.until(State::Refused));
+        QCOMPARE(d.session.view().reasons.size(), size_t(1));
+        QVERIFY(d.session.view().reasons[0].render().find("does not know it") != std::string::npos);
+        QVERIFY(!saved.passwords.isOpen());
+    }
+    QCOMPARE(writes(d), 0);
+    QCOMPARE(saved.links(tag.uid()), std::string());
+    // Whether the chosen one fits is still open
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    bool present = false;
+    QCOMPARE(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).size(), size_t(1));
+    QVERIFY(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::Password, &present).empty());
+    // The same digits under another name: chosen, it fits
+    osd::Passwords::Merged merged;
+    elsewhere.passwords.open();
+    osc::pwexport::Content content = elsewhere.passwords.content();
+    content.linked.clear();
+    content.pending.clear();
+    saved.passwords.open();
+    QCOMPARE(saved.passwords.merge(content, false, &merged), osd::Secrets::State::Ok);
+    saved.passwords.close();
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Strange"), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(saved.links(tag.uid()), std::string("Strange"));
+}
+
+void TestDevice::passwordNotStarted()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    const auto begin = [&](const std::string &name) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, name), d.now);
+        return d.session.view().message.render();
+    };
+    QCOMPARE(begin("Gone"), "Choose or create a password first.");
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(begin(""), "Choose or create a password first.");
+    saved.card.state = osd::Storage::State::NoCard;
+    QCOMPARE(begin("Shelf"), "No microSD card found. Insert a card formatted with FAT32.");
+    QCOMPARE(d.session.view().state, State::Failed);
+    saved.card.state = osd::Storage::State::Ready;
+    saved.card.files.clear();
+    QVERIFY(begin("Shelf").find("does not have the key") != std::string::npos);
+    QVERIFY(!saved.passwords.isOpen());
+    d.session.leave(d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, nullptr, "Shelf"), d.now);
+    QCOMPARE(d.session.view().state, State::Failed);
+    d.run(3000);
+    QCOMPARE(writes(d), 0);
+    QCOMPARE(d.claims, d.releases);
+    // No protection needs no card
+    d.session.leave(d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+    QVERIFY(d.until(State::Done));
+}
+
+void TestDevice::passwordNotNoted_data()
+{
+    tagKinds();
+}
+
+// Nothing is written unless the device notes it first
+void TestDevice::passwordNotNoted()
+{
+    QFETCH(bool, ntag);
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, ntag);
+    saved.vault.full = true;
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(d.session.view().code, std::string("save_failed"));
+    const std::string message = d.session.view().message.render();
+    QVERIFY2(message.find("nothing written.\nThe tag passwords could not be saved") != std::string::npos, message.c_str());
+    QCOMPARE(writes(d), 0);
+    QVERIFY(!saved.passwords.isOpen());
+    saved.vault.full = false;
+    d.session.retry(d.now);
+    QVERIFY(d.until(State::Done));
+}
+
+// After the first write the card is not needed
+void TestDevice::passwordCardPulled()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    d.tag = [&](const QJsonObject &o) {
+        if (o.value(u"cmd"_s) == "ntagwrite"_L1)
+            saved.card.state = osd::Storage::State::NoCard;
+        return tag.handle(o);
+    };
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    saved.card.state = osd::Storage::State::Ready;
+    QVERIFY(tag.password() == saved.digits("Shelf"));
+    QCOMPARE(saved.links(tag.uid()), std::string("/Shelf")); // known all the same
+    d.tag = [&](const QJsonObject &o) { return tag.handle(o); };
+    d.session.leave(d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(saved.links(tag.uid()), std::string("Shelf"));
+}
+
+void TestDevice::passwordRemovedWithCc()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    const osc::Bytes digits = saved.digits("Box");
+    tag.a.cc = QByteArray(4, '\0');
+    tag.a.auth0 = 4;
+    tag.a.pwd = corebridge::toQByteArray(digits.substr(0, 4));
+    tag.a.pack = corebridge::toQByteArray(digits.substr(4));
+    saved.passwords.open();
+    saved.passwords.setForUid(tag.uid(), "Box");
+    saved.passwords.close();
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    const osc::Question &q = d.session.view().question;
+    QCOMPARE(q.id, std::string("ntag-cc"));
+    QVERIFY(q.text.render().find("“Box”") != std::string::npos);
+    QVERIFY(q.text.render().find("one-time programmable") != std::string::npos);
+    QVERIFY(!q.checkText.isEmpty());
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QVERIFY(tag.password().empty());
+}
+
+// The form still knows the name of an earlier choice
+void TestDevice::passwordOnlyForPassword()
+{
+    for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Lock}) {
+        Device d;
+        Saved saved(&d);
+        AnyTag tag(&d, true);
+        const auto write = [&] {
+            d.session.leave(d.now);
+            d.session.begin(osd::openSpoolMode(openSpoolData(), protection, d.passwords, "Shelf"), d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+        };
+        // Has it, but the device does not know
+        const osc::Bytes digits = saved.digits("Shelf");
+        tag.a.auth0 = 4;
+        tag.a.pwd = corebridge::toQByteArray(digits.substr(0, 4));
+        tag.a.pack = corebridge::toQByteArray(digits.substr(4));
+        write();
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(writes(d), 0);
+        tag.a.auth0 = 0xFF;
+        write();
+        if (protection == osc::TagProtection::Lock)
+            d.session.answer(true, d.now);
+        QVERIFY(d.until(State::Done));
+        QVERIFY(d.session.view().message.render().find("password") == std::string::npos);
+    }
+}
+
+// AUTHLIM: wrong passwords lock the tag for good
+void TestDevice::passwordLimitedTries()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    int wrong = 0;
+    bool stop = false;
+    d.tag = [&](const QJsonObject &o) {
+        const bool protect = o.value(u"cmd"_s) == "ntagprotect"_L1;
+        const QJsonObject reply = tag.handle(o);
+        wrong = reply.value(u"code"_s) == "auth_failed"_L1 ? wrong + 1 : o.contains(u"pwd"_s) ? 0 : wrong;
+        return stop && protect ? error("tag_lost") : reply;
+    };
+    const auto write = [&](const std::string &name) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, name), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    tag.a.access = 3;
+    write("Shelf");
+    QCOMPARE(d.session.view().state, State::Done);
+    write("Box");
+    QCOMPARE(d.session.view().state, State::Done);
+    stop = true;
+    write("Shelf"); // the tag has it, the reply is lost
+    QCOMPARE(d.session.view().state, State::Failed);
+    stop = false;
+    QCOMPARE(saved.links(tag.uid()), std::string("Box/Shelf"));
+    // Laid down again and again: no guess
+    d.session.leave(d.now);
+    for (int i = 0; i < 5; ++i) {
+        const auto lying = d.tag;
+        d.noTag();
+        d.run(2000);
+        d.tag = lying;
+        QVERIFY(d.until(Tag::Present));
+        QVERIFY(!d.session.view().card.canReset);
+        QVERIFY(d.session.view().card.needsPassword);
+        QCOMPARE(d.session.view().card.resetBlockers.size(), size_t(1));
+        QCOMPARE(d.session.view().card.resetBlockers[0].render(),
+                 "A password protects the tag, and it counts wrong ones. The saved password is only tried when writing "
+                 "or resetting.");
+    }
+    QCOMPARE(wrong, 0);
+    // One for each request
+    write("Shelf");
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(wrong, 1);
+    QCOMPARE(d.session.view().reasons.size(), size_t(1));
+    QCOMPARE(d.session.view().reasons[0].render(),
+             "The tag refused the saved password “Box”. It counts wrong passwords and locks itself for good after too "
+             "many of them. The next try uses “Shelf”.");
+    write("Shelf");
+    QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    QCOMPARE(saved.links(tag.uid()), std::string("Shelf"));
+    QCOMPARE(wrong, 0);
+    // A single one is no proof
+    tag.a.pwd = QByteArray(4, '\x77');
+    d.session.leave(d.now);
+    for (int i = 0; i < 5; ++i) {
+        QVERIFY(d.until(Tag::Present));
+        QVERIFY(!d.session.view().card.canReset);
+        d.session.checkAgain();
+        d.run(3000);
+    }
+    QCOMPARE(wrong, 0);
+    const QByteArray before = tag.a.data;
+    write("Box");
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(wrong, 1);
+    write("Box");
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(wrong, 2);
+    QCOMPARE(d.session.view().reasons[0].render(),
+             "The tag refused the saved password “Box”. It counts wrong passwords and locks itself for good after too "
+             "many of them.");
+    QCOMPARE(tag.a.data, before);
+    // Not readable: the limit is unknown
+    tag.a.access = 0x82;
+    wrong = 0;
+    d.session.leave(d.now);
+    d.run(5000);
+    QCOMPARE(wrong, 0);
+    write("Box");
+    QCOMPARE(wrong, 1);
+}
+
+void TestDevice::passwordLimitedPending_data()
+{
+    QTest::addColumn<int>("access");
+    QTest::addColumn<bool>("reset"); // else protection None
+    for (const int access : {0, 3}) {
+        QTest::addRow("reset, limit %d", access) << access << true;
+        QTest::addRow("none, limit %d", access) << access << false;
+    }
+}
+
+// The change was cut, the tag has the new one
+void TestDevice::passwordLimitedPending()
+{
+    QFETCH(int, access);
+    QFETCH(bool, reset);
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    bool stop = false;
+    int wrong = 0;
+    d.tag = [&](const QJsonObject &o) {
+        const QJsonObject reply = tag.handle(o);
+        wrong += reply.value(u"code"_s) == "auth_failed"_L1;
+        return stop && o.value(u"cmd"_s) == "ntagprotect"_L1 ? error("tag_lost") : reply;
+    };
+    tag.a.access = access;
+    for (const char *name : {"Shelf", "Box"}) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, name), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        stop = true;
+    }
+    stop = false;
+    QCOMPARE(saved.links(tag.uid()), std::string("Shelf/Box"));
+    QCOMPARE(wrong, 0);
+    const auto begin = [&] {
+        d.session.leave(d.now);
+        d.session.begin(reset ? osd::resetMode({}, d.passwords)
+                              : osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    if (access) {
+        begin();
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(wrong, 1);
+        const std::string reason = d.session.view().reasons.back().render();
+        QVERIFY2(reason.find("“Shelf”") != std::string::npos && reason.find("“Box”") != std::string::npos,
+                 reason.c_str());
+    }
+    begin();
+    QCOMPARE(d.session.view().state, State::Ask);
+    QCOMPARE(d.session.view().question.id, std::string(reset ? "reset" : "protection-remove"));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(tag.password().empty());
+    QCOMPARE(saved.links(tag.uid()), std::string());
+}
+
+void TestDevice::passwordHalfReset_data()
+{
+    QTest::addColumn<int>("access");
+    QTest::newRow("no limit") << 0;
+    QTest::newRow("limit") << 1;
+}
+
+// PWD is written before AUTH0
+void TestDevice::passwordHalfReset()
+{
+    QFETCH(int, access);
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    int wrong = 0;
+    bool stop = false;
+    d.tag = [&](const QJsonObject &o) {
+        if (stop && o.value(u"cmd"_s) == "ntagprotect"_L1) {
+            tag.a.pwd = QByteArray::fromHex(o.value(u"newpwd"_s).toString().toLatin1());
+            return error("tag_lost");
+        }
+        const QJsonObject reply = tag.handle(o);
+        wrong += reply.value(u"code"_s) == "auth_failed"_L1;
+        return reply;
+    };
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until(State::Done));
+    tag.a.access = access;
+    for (const bool cut : {true, false}) {
+        stop = cut;
+        d.session.leave(d.now);
+        d.session.begin(osd::resetMode({}, d.passwords), d.now);
+        QVERIFY(d.until(State::Ask));
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, cut ? State::Failed : State::Done);
+        QCOMPARE(tag.a.pwd, QByteArray(4, '\xFF'));
+        QVERIFY(tag.password().empty());
+    }
+    QCOMPARE(wrong, 0);
+    QCOMPARE(saved.links(tag.uid()), std::string());
+}
+
+// The card cannot help there
+void TestDevice::passwordOtherFamily()
+{
+    Device d(Pn5180);
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until(State::Done));
+    saved.card.state = osd::Storage::State::NoCard;
+    d.session.leave(d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Refused));
+    QCOMPARE(d.session.view().reasons.back().render(), "No microSD card found. Insert a card formatted with FAT32.");
+    d.noTag();
+    d.run(2000);
+    const std::shared_ptr<fake::TagV> other = fake::slix2Genuine();
+    other->pointer = 40;
+    other->conditions = 0x02;
+    FakeReaderV reader({other});
+    d.place(&reader);
+    d.session.retry(d.now); // the same process goes on
+    QVERIFY(d.until(State::Refused));
+    for (const osc::Text &reason : d.session.view().reasons)
+        QVERIFY2(reason.render().find("microSD") == std::string::npos, reason.render().c_str());
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(!d.session.view().card.needsPassword);
+}
+
+// The tag stays on the reader
+void TestDevice::passwordReadAgain()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until(State::Done));
+    saved.card.state = osd::Storage::State::NoCard;
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(!d.session.view().card.canReset);
+    QVERIFY(d.session.view().card.needsPassword);
+    saved.card.state = osd::Storage::State::Ready;
+    d.run(5000);
+    QVERIFY(!d.session.view().card.canReset);
+    const unsigned placed = d.session.view().placed;
+    d.session.checkAgain();
+    d.run(5000);
+    QCOMPARE(d.session.view().tag, Tag::Present);
+    QVERIFY(d.session.view().card.canReset);
+    QVERIFY(!d.session.view().card.needsPassword);
+    QCOMPARE(d.session.view().placed, placed);
+    // Read once, not all the time
+    const auto commands = d.commands.size();
+    d.run(500);
+    const auto pause = d.commands.size() - commands;
+    d.run(500);
+    QVERIFY(d.commands.size() - commands <= 2 * pause + 2);
+    // During a process: nothing
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.checkAgain();
+    QCOMPARE(d.session.view().state, State::Ask);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+}
+
+// Left by a stopped reset: no question, the user has no such password
+void TestDevice::passwordFactory()
+{
+    for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Password}) {
+        Device d;
+        Saved saved(&d);
+        AnyTag tag(&d, true);
+        tag.a.auth0 = 4;
+        d.session.begin(osd::openSpoolMode(openSpoolData(), protection, d.passwords,
+                                           protection == osc::TagProtection::Password ? "Shelf" : ""), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        QVERIFY(tag.password() == (protection == osc::TagProtection::Password ? saved.digits("Shelf") : osc::Bytes()));
+    }
+}
+
+void TestDevice::passwordBreaks_data()
+{
+    QTest::addColumn<bool>("ntag");
+    QTest::addColumn<bool>("answered"); // the command still ran
+    QTest::addColumn<QString>("what");
+    for (const char *what : {"protect", "change", "remove", "reset"}) {
+        for (const bool ntag : {true, false}) {
+            QTest::addRow("%s, %s, not run", ntag ? "NTAG" : "Classic", what) << ntag << false << QString::fromLatin1(what);
+            QTest::addRow("%s, %s, run", ntag ? "NTAG" : "Classic", what) << ntag << true << QString::fromLatin1(what);
+        }
+    }
+}
+
+// Lost at every write command, then the restart
+void TestDevice::passwordBreaks()
+{
+    QFETCH(bool, ntag);
+    QFETCH(bool, answered);
+    QFETCH(QString, what);
+    for (int at = 0;; ++at) {
+        QVERIFY(at < 100);
+        Device d;
+        Saved saved(&d);
+        AnyTag tag(&d, ntag);
+        const auto begin = [&](bool same) {
+            d.session.leave(d.now);
+            const std::string name = same || what != "change"_L1 ? "Shelf" : "Box";
+            if (what == "reset"_L1 && !same)
+                d.session.begin(osd::resetMode({}, d.passwords), d.now);
+            else if (what == "remove"_L1 && !same)
+                d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+            else
+                d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, name),
+                                d.now);
+            bool reached = d.until([&] { return ended(d); });
+            if (reached && d.session.view().state == State::Ask) {
+                d.session.answer(true, d.now);
+                reached = d.until([&] { return ended(d); });
+            }
+            return reached;
+        };
+        if (what != "protect"_L1) {
+            QVERIFY(begin(true));
+            QCOMPARE(d.session.view().state, State::Done);
+        }
+        int left = at;
+        bool broken = false;
+        d.tag = [&](const QJsonObject &o) {
+            const QString cmd = o.value(u"cmd"_s).toString();
+            if (broken)
+                return error("no_tag");
+            if ((cmd.startsWith("ntag"_L1) && cmd != "ntagread"_L1) || cmd == "mfcwrite"_L1) {
+                if (left-- == 0) {
+                    broken = true;
+                    if (answered)
+                        tag.handle(o);
+                    return error("tag_lost");
+                }
+            }
+            return tag.handle(o);
+        };
+        QVERIFY(begin(false));
+        if (!broken) { // more commands than writes
+            QCOMPARE(d.session.view().state, State::Done);
+            QVERIFY(at > 1);
+            return;
+        }
+        QCOMPARE(d.session.view().state, State::Failed);
+        QVERIFY(!saved.passwords.isOpen());
+        // Restart
+        Device again;
+        again.passwords = &saved.passwords;
+        again.tag = [&](const QJsonObject &o) { return tag.handle(o); };
+        const bool toBox = what == "change"_L1;
+        again.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, again.passwords,
+                                               toBox ? "Box" : "Shelf"), again.now);
+        QVERIFY(again.until([&] { return ended(again); }));
+        QVERIFY2(again.session.view().state == State::Done,
+                 qPrintable(u"command %1: "_s.arg(at) + QString::fromStdString(again.session.view().message.render()
+                     + (again.session.view().reasons.empty() ? "" : again.session.view().reasons[0].render()))));
+        QVERIFY(tag.password() == saved.digits(toBox ? "Box" : "Shelf"));
+        QCOMPARE(saved.links(tag.uid()), std::string(toBox ? "Box" : "Shelf"));
+    }
+}
+
+void TestDevice::passwordsClosed()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    // Waiting
+    d.noTag();
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    d.run(1000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QVERIFY(saved.passwords.isOpen());
+    d.session.leave(d.now);
+    QVERIFY(!saved.passwords.isOpen());
+    // Asking, no answer
+    d.tag = [&](const QJsonObject &o) { return tag.handle(o); };
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    QVERIFY(saved.passwords.isOpen());
+    d.run(121000);
+    QCOMPARE(d.session.view().state, State::None);
+    QVERIFY(!saved.passwords.isOpen());
+    // The PC uses the reader
+    d.pc = true;
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QCOMPARE(d.session.view().state, State::Failed);
+    QVERIFY(!saved.passwords.isOpen());
 }
 
 void TestDevice::pickColor()
@@ -1857,7 +2624,7 @@ void TestDevice::dumpOpensClone()
         QCOMPARE(d.session.view().card.canReset, stored);
         if (!stored)
             continue;
-        d.session.begin(osd::resetMode({}), d.now);
+        d.session.begin(osd::resetMode({}, d.passwords), d.now);
         QVERIFY(d.until(State::Ask));
         d.session.answer(true, d.now);
         QVERIFY(d.until([&] { return ended(d); }));
@@ -1972,7 +2739,7 @@ void TestDevice::cloneMagic()
     // Nothing of it stays in the next process
     d.session.leave(d.now);
     d.noTag();
-    d.session.begin(osd::resetMode({}), d.now);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.session.view().caution.isEmpty());
 }
 
@@ -2171,7 +2938,7 @@ void TestDevice::cloneBreaks()
     if (tag.memory != FakeClassic(64).memory) {
         QVERIFY(resettable);
         // The UID may be the old or the new one
-        d.session.begin(osd::resetMode({}), d.now);
+        d.session.begin(osd::resetMode({}, d.passwords), d.now);
         QVERIFY(d.until(State::Ask));
         d.session.answer(true, d.now);
         QVERIFY(d.until([&] { return ended(d); }));

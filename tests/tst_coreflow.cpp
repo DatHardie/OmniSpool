@@ -572,6 +572,7 @@ private slots:
     void readOutOfOrder();
     void writeNtag();
     void writeNtagPassword();
+    void wipesPasswords();
     void stoppedPasswordChanges();
     void factoryPasswordLeft();
     void passwordNotNoted();
@@ -1421,6 +1422,44 @@ void TestCoreFlow::writeNtag()
                               "programmable) for the NTAG215."));
 }
 
+// After the end nothing holds the digits
+void TestCoreFlow::wipesPasswords()
+{
+    FakeClassic classic(64);
+    Device c(&classic);
+    QVERIFY(c.write({message(), Protection::Password, "one", false}));
+    QVERIFY(c.write({message(), Protection::Password, "two", false}));
+    QCOMPARE(c.flow.request().newKeyB, c.names.secrets["two"].first + c.names.secrets["two"].second);
+    QVERIFY(!c.flow.request().keyBCandidates.empty());
+    c.flow.wipePasswords();
+    c.job.wipeKeys();
+    QVERIFY(c.flow.request().newKeyB.empty());
+    QVERIFY(c.flow.request().keyBCandidates.empty());
+    QVERIFY(c.job.outcome().ok);
+    // Used again
+    QVERIFY(c.write({message(), Protection::Password, "one", false}));
+    QVERIFY(c.end.kind == Do::Finished);
+    // Reset plans of both kinds
+    FakeNtag ntag(u"NTAG215"_s);
+    Device n(&ntag);
+    QVERIFY(n.write({message(), Protection::Password, "one", false}));
+    for (Device *d : {&c, &n}) {
+        osc::tagreset::Flow flow;
+        flow.start({});
+        QVERIFY(flow.check(d->analyze()).empty());
+        const osc::tagreset::Plan &plan = flow.plan();
+        QCOMPARE(plan.classic.keysB.empty(), d == &n);
+        QCOMPARE(plan.sequence.empty(), d == &c);
+        osc::tagreset::Job job;
+        QVERIFY(job.start(plan).kind == JobDo::Send);
+        flow.wipePasswords();
+        job.wipePasswords();
+        QVERIFY(plan.classic.keysB.empty());
+        QVERIFY(plan.sequence.empty());
+        QVERIFY(!plan.possible());
+    }
+}
+
 void TestCoreFlow::writeNtagPassword()
 {
     FakeNtag tag(u"NTAG215"_s);
@@ -1585,6 +1624,26 @@ void TestCoreFlow::factoryPasswordLeft()
     tries = 0;
     QVERIFY(d.analyze().ntagPassword.empty());
     QCOMPARE(tries, 1);
+    // Not asked to try
+    {
+        using A = osc::Analyzer::Next::Kind;
+        osc::Analyzer analyzer({hmac, corebridge::parseJsonObject, nullptr, nullptr, [] { return true; }});
+        for (const bool tryLimited : {false, true}) {
+            tag.pwd = QByteArray::fromHex("11223344");
+            tries = 0;
+            osc::Analyzer::Next next = analyzer.start({});
+            while (next.kind == A::Send || next.kind == A::Passwords)
+                next = next.kind == A::Passwords
+                    ? analyzer.passwords({hex("11223344AABB")}, tryLimited)
+                    : analyzer.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(next.command))));
+            QVERIFY(next.kind == A::Finished);
+            QCOMPARE(tries, tryLimited ? 1 : 0);
+            QCOMPARE(analyzer.report().ntagPassword, tryLimited ? hex("11223344AABB") : osc::Bytes());
+            analyzer.wipePasswords();
+            QCOMPARE(analyzer.report().ntagPassword, tryLimited ? osc::Bytes(6, '\0') : osc::Bytes());
+        }
+        tag.pwd = QByteArray(4, '\x77');
+    }
     // No saved password: not against a limit, known or not
     d.names.saved.clear();
     d.names.pending.clear();

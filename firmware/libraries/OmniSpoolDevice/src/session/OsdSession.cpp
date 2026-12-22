@@ -219,6 +219,9 @@ void Session::analyse(long long nowMs)
 {
     m_doing = Doing::Analyse;
     m_ownProgress = false;
+    m_outdated = false;
+    m_passwordProblem = {};
+    m_hasPasswords = false;
     proceed(m_analyzer.start(keys()), nowMs);
 }
 
@@ -241,9 +244,15 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
             next = m_analyzer.notSent();
             break;
         }
-        case Kind::Passwords:
-            next = m_analyzer.passwords({});
+        case Kind::Passwords: {
+            std::vector<osc::Bytes> saved = passwords();
+            m_hasPasswords = !saved.empty();
+            // Unasked never if the tag counts wrong ones
+            next = m_analyzer.passwords(saved, m_mode != nullptr);
+            for (osc::Bytes &password : saved)
+                osc::wipe(&password);
             break;
+        }
         case Kind::Finished:
             analysed(nowMs);
             return;
@@ -254,13 +263,36 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
     }
 }
 
+std::vector<osc::Bytes> Session::passwords()
+{
+    const std::string &uid = m_analyzer.report().identity.uid;
+    if (m_mode)
+        return m_mode->passwords(uid);
+    return m_hooks.passwords ? m_hooks.passwords(uid, &m_passwordProblem) : std::vector<osc::Bytes>();
+}
+
+void Session::explain(std::vector<osc::Text> *reasons) const
+{
+    const osc::taganalysis::Report &report = m_analyzer.report();
+    if (reasons->empty() || !passwordUnknown(report))
+        return;
+    if (!m_passwordProblem.isEmpty())
+        reasons->push_back(m_passwordProblem);
+    else if (m_hasPasswords && countsPasswords(report))
+        replaceUnknown(reasons, OSC_TR("OsdSession", "A password protects the tag, and it counts wrong ones. The saved "
+                                                     "password is only tried when writing or resetting."));
+}
+
 void Session::analysed(long long nowMs)
 {
     const osc::taganalysis::Report &report = m_analyzer.report();
     m_lost = 0;
     if (!m_mode) {
-        m_seenUid = osc::tagid::cleanUid(report.identity.uid);
+        m_seenUid = m_outdated ? std::string() : osc::tagid::cleanUid(report.identity.uid);
         m_view.card = cardOf(report, m_hooks.parseJson);
+        m_view.card.needsPassword = passwordUnknown(report) && report.family != osc::taganalysis::Family::Type5;
+        explain(&m_view.card.resetBlockers);
+        m_analyzer.wipePasswords();
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
     }
@@ -303,6 +335,7 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
         proceed(m_mode->refused(verdict.code, verdict.message), nowMs);
         return;
     }
+    m_analyzer.wipePasswords();
     if (isLost(next.code) && ++m_lost < Losses) {
         idle(Tag::Checking, nowMs + PauseMs); // lifted, or still moving
     } else if (next.code == SP_ERR_BUSY) {
@@ -390,7 +423,12 @@ std::vector<osc::Text> Session::openSpoolReasons(const osc::Bytes &ndefMessage, 
                                                  bool *ok) const
 {
     *ok = !m_mode && m_view.tag == View::Tag::Present;
-    return *ok ? osd::openSpoolReasons(m_analyzer.report(), ndefMessage, protection) : std::vector<osc::Text>();
+    if (!*ok)
+        return {};
+    std::vector<osc::Text> reasons = osd::openSpoolReasons(m_analyzer.report(), ndefMessage, protection,
+                                                           protection != osc::TagProtection::Password);
+    explain(&reasons);
+    return reasons;
 }
 
 std::vector<osc::Text> Session::openPrintTagReasons(const osc::opt::Request &request, bool *ok) const
@@ -463,6 +501,7 @@ void Session::leave(long long nowMs)
         return;
     m_reader.abandon();
     m_mode.reset();
+    m_analyzer.wipePasswords();
     m_refusedUid.clear();
     m_writtenUid.clear();
     m_view.otherTag = false;
@@ -472,6 +511,12 @@ void Session::leave(long long nowMs)
     m_view.question = {};
     show(View::State::None);
     idle(View::Tag::None, nowMs); // the tag is read anew
+}
+
+void Session::checkAgain()
+{
+    m_seenUid.clear();
+    m_outdated = true;
 }
 
 void Session::proceed(osc::FlowNext next, long long nowMs)
@@ -501,7 +546,7 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
             show(View::State::Ask);
             return;
         case Kind::Fetch:
-            next = m_mode->notFetched(OSC_TR("OsdSession", "This device has no saved tag passwords."));
+            next = m_mode->fetch(next.password);
             break;
         case Kind::Run:
             if (m_view.state != View::State::Write)
@@ -539,6 +584,7 @@ void Session::end(const osc::FlowNext &next)
     m_nextMs = 0;
     m_lyingKnown = false;
     m_misses = 0;
+    m_analyzer.wipePasswords();
     if (m_claimed)
         m_hooks.release();
     m_claimed = false;

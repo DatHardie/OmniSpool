@@ -202,6 +202,9 @@ void planNtag(const Report &report, Plan *p)
     if (cfgLocked) {
         p->keeps.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK) and stays."));
     } else {
+        // Else a stop leaves a protected tag with FFFFFFFF
+        if (protectedTag)
+            p->sequence.push_back({withAuth({{SP_KEY_CMD, jsonString(SP_CMD_NTAG_UNPROTECT)}}), {}, 0, Text(), {}});
         p->sequence.push_back({withAuth({{SP_KEY_CMD, jsonString(SP_CMD_NTAG_PROTECT)},
                                          {SP_KEY_NEWPWD, jsonString("FFFFFFFF")},
                                          {SP_KEY_PACK, jsonString("0000")},

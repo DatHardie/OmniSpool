@@ -2,6 +2,7 @@
 #define OSD_MODE_H
 
 #include "OsdDumps.h"
+#include "OsdPasswords.h"
 
 #include <OmniSpoolCore.h>
 
@@ -45,6 +46,8 @@ public:
     virtual bool changesUid() const { return false; }
     // Before every tag; false: error says why
     virtual bool start(osc::Text *error) = 0;
+    // For the analysis: PWD and PACK this tag may have
+    virtual std::vector<osc::Bytes> passwords(const std::string &) { return {}; }
     // The next start accepts any tag
     virtual void takeAnyTag() {}
     // As in the flows of OmniSpoolCore
@@ -56,7 +59,7 @@ public:
     virtual osc::FlowNext reply(const osc::Reply &) { return {}; }
     virtual osc::FlowNext notSent() { return {}; }
     virtual osc::FlowNext noAnswer() { return {}; }
-    virtual osc::FlowNext notFetched(const osc::Text &) { return {}; }
+    virtual osc::FlowNext fetch(const std::string &) { return {}; }
     // Run: the job, then jobEnded()
     virtual osc::JobNext startJob() { return {}; }
     virtual osc::JobNext jobReply(const osc::Reply &) { return {}; }
@@ -65,14 +68,24 @@ public:
     virtual osc::FlowNext jobEnded(const osc::JobNext &) { return {}; }
 };
 
-// expectedUid: only this tag, empty: any
-std::shared_ptr<Mode> resetMode(std::string expectedUid);
+// passwords, all modes: may be null, else open only during a process
 
-// data must be valid; protection: None or Lock
-std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtection protection);
+// expectedUid: only this tag, empty: any
+std::shared_ptr<Mode> resetMode(std::string expectedUid, Passwords *passwords);
+
+// data must be valid; protection: not Keep; passwordName: for Password
+std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtection protection, Passwords *passwords,
+                                    std::string passwordName = {});
 // The rule of that mode, without its question
+// passwordTried: false: the chosen one may still fit
 std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
-                                        osc::TagProtection protection);
+                                        osc::TagProtection protection, bool passwordTried = true);
+// A password protects the tag, and none tried fits
+bool passwordUnknown(const osc::taganalysis::Report &report);
+// AUTHLIM: locks itself after too many wrong ones
+bool countsPasswords(const osc::taganalysis::Report &report);
+// Says more than that OmniSpool does not know it
+void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text);
 
 using Random = std::function<osc::Bytes(std::size_t count)>;
 // request: valid, clears; protection None or Lock

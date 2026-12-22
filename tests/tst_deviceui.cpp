@@ -94,6 +94,7 @@ public:
                                                           corebridge::parseJsonObject, passwords.get(),
                                                           passwordFiles.get()});
         device->dumps = card.dumps();
+        device->passwords = passwords.get();
         ui->create(lv_screen_active());
         show();
     }
@@ -357,6 +358,12 @@ private slots:
     void passwordDelete();
     void passwordsLocked();
     void passwordHint();
+    void protectionScreens_data();
+    void protectionScreens();
+    void protectionByTouch();
+    void protectionNoCard();
+    void protectionCardLater();
+    void protectionLater();
     void modesAnyChoice_data();
     void modesAnyChoice();
     void modesOff();
@@ -448,7 +455,7 @@ void TestDeviceUi::screens()
         shot("reset-done");
         s.device->noTag();
         s.tap(160, 440);
-        s.device->session.begin(osd::resetMode({}), s.device->now);
+        s.device->session.begin(osd::resetMode({}, nullptr), s.device->now);
         s.show();
         shot("reset-wait");
         s.tap(160, 440);
@@ -456,7 +463,7 @@ void TestDeviceUi::screens()
         FakeNtag locked(u"NTAG215"_s);
         locked.lock = QByteArray::fromHex("FFFFFF0FBD");
         s.device->place(&locked);
-        s.device->session.begin(osd::resetMode({}), s.device->now);
+        s.device->session.begin(osd::resetMode({}, nullptr), s.device->now);
         QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
         shot("reset-locked");
         QVERIFY(s.tap(OSC_TR("OsdUi", "Other tag")));
@@ -468,14 +475,14 @@ void TestDeviceUi::screens()
         // Another tag than the one asked for
         s.device->place(&tag);
         s.tap(160, 440);
-        s.device->session.begin(osd::resetMode("00112233445566"), s.device->now);
+        s.device->session.begin(osd::resetMode("00112233445566", nullptr), s.device->now);
         QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
         shot("reset-refused");
         s.tap(80, 440);
         s.device->tag = [&](const QJsonObject &o) {
             return o.value(u"cmd"_s) == "select"_L1 ? tag.handle(o) : error("read_failed");
         };
-        s.device->session.begin(osd::resetMode({}), s.device->now);
+        s.device->session.begin(osd::resetMode({}, nullptr), s.device->now);
         QVERIFY(s.until([&] { return s.device->session.view().state == State::Failed; }));
         shot("reset-failed");
         s.tap(80, 440);
@@ -3344,6 +3351,289 @@ void TestDeviceUi::passwordHint()
         QVERIFY(s.contains("Save tag passwords?"));
         QCOMPARE(s.contains("Saved Wi-Fi and Spoolman data still need"), stored);
     }
+}
+
+namespace {
+
+const osc::Text ProtectionRow = OSC_TR("NtagProtectionBox", "Write protection"),
+                PasswordRow = OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)"),
+                NewRow = OSC_TR("OsdUi", "New random password ...");
+
+} // namespace
+
+void TestDeviceUi::protectionScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::protectionScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name, bool mayShorten = false) {
+        check(u"protection-"_s + QString::fromUtf8(name) + suffix, mayShorten);
+    };
+    const osc::Text yes = OSC_TR("OsdUi", "Yes"), again = OSC_TR("OsdUi", "Try again");
+    Screens s(language, Rc522, true);
+    FakeNtag tag(u"NTAG215"_s);
+    pickJadeWhite(&s);
+    QVERIFY(s.tap(ProtectionRow));
+    shot("page");
+    QVERIFY(s.tap(PasswordRow));
+    shot("choice-empty");
+    QVERIFY(s.tap(NewRow));
+    shot("name");
+    s.card.files.clear(); // the key of the Wi-Fi
+    QVERIFY(s.key(u"OK"_s));
+    shot("key-question");
+    s.card.fault = osd::Storage::Written::Failed;
+    QVERIFY(s.tap(yes));
+    shot("key-not-saved");
+    s.card.fault = osd::Storage::Written::Ok;
+    QVERIFY(s.tap(again));
+    QVERIFY(s.tap(yes));
+    shot("form");
+    storePasswords(&s, false);
+    QVERIFY(s.tap(ProtectionRow));
+    shot("page-password");
+    QVERIFY(s.tap(PasswordRow));
+    shot("choice", true);
+    s.tap(160, 116 + 56 * 3);
+    shot("form-long", true);
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.tap(NewRow));
+    QVERIFY(typeExact(&s, u"x"_s));
+    s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE));
+    shot("name-2");
+    s.tap(28, 56);
+    s.tap(160, 116 + 56);
+    s.device->place(&tag);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    shot("done");
+    QVERIFY(s.tap(plain("OK")));
+    s.tap(28, 56);
+    s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
+    s.show();
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    shot("remove-question");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    s.card.state = osd::Storage::State::NoCard;
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
+    shot("refused-no-card");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")) || s.tap(plain("OK")) || (s.tap(80, 440), true));
+    s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
+    s.show();
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    shot("choice-no-card");
+}
+
+void TestDeviceUi::protectionByTouch()
+{
+    Screens s;
+    FakeNtag tag(u"NTAG215"_s);
+    s.device->place(&tag);
+    pickJadeWhite(&s);
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.tap(NewRow));
+    QVERIFY(s.shows("Password 1"));
+    for (int i = 0; i < 10; ++i)
+        s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE));
+    QVERIFY(s.key(u"OK"_s)); // empty
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(typeExact(&s, u"Shelf "_s));
+    QVERIFY(s.key(u"OK"_s)); // blank at the end
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(typeExact(&s, u"3"_s));
+    QVERIFY(s.key(u"OK"_s));
+    // No: nothing is saved, the name stays
+    QVERIFY(s.contains("Save tag passwords?"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(s.shows("Shelf 3"));
+    QVERIFY(!s.passwords->stored() && s.card.files.empty());
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QCOMPARE(s.ui->page(), Page::Form);
+    QVERIFY(s.shows("“Shelf 3”"));
+    QVERIFY(!s.passwords->isOpen());
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(s.contains("(saved)"));
+    QCOMPARE(tag.auth0, int(osc::ntag::ProtectFromPage));
+    QVERIFY(tag.pwd != QByteArray(4, char(0xFF)));
+    const QByteArray digits = tag.pwd;
+    // Leaving the page forgets the choice
+    QVERIFY(s.tap(plain("OK")));
+    QVERIFY(s.shows("“Shelf 3”"));
+    s.tap(28, 56);
+    s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
+    s.show();
+    QVERIFY(!s.shows("“Shelf 3”"));
+    FakeNtag other(u"NTAG215"_s);
+    other.uid = u"04A1B2C3D4E5FF"_s;
+    s.device->place(&other);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(!s.contains("Shelf 3"));
+    QVERIFY(s.tap(plain("OK")));
+    s.device->place(&tag);
+    // The name is taken
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.contains("Tags: 1 · not exported yet"));
+    QVERIFY(s.tap(NewRow));
+    for (int i = 0; i < 10; ++i)
+        s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE));
+    QVERIFY(typeExact(&s, u"Shelf 3"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(s.shows("This name is taken."));
+    QVERIFY(typeExact(&s, u"b"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::Form);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(tag.pwd != digits);
+    // The reset tile knows it
+    QVERIFY(s.tap(plain("OK")));
+    s.tap(28, 56);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.device->session.view().card.canReset);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    QVERIFY(!s.device->session.view().question.text.isEmpty());
+    s.device->session.answer(true, s.device->now);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QCOMPARE(tag.auth0, 0xFF);
+}
+
+// The tag lies there while the card or the password comes
+void TestDeviceUi::protectionLater()
+{
+    Screens s;
+    storePasswords(&s, true);
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = u"04A1B2C3D4E5F6"_s;
+    tag.auth0 = 4;
+    tag.pwd = QByteArray::fromHex("11223344");
+    s.card.state = osd::Storage::State::NoCard;
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    const osc::Text reset = OSC_TR("OsdUi", "Reset tag");
+    QVERIFY(s.tap(reset));
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
+    QVERIFY(s.contains("No microSD card found."));
+    s.tap(80, 440);
+    QCOMPARE(s.ui->page(), Page::Start);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.shows("not possible"));
+    QVERIFY(s.tap(reset));
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    s.tap(160, 440);
+    QCOMPARE(s.ui->page(), Page::Start);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.shows("possible"));
+    // Deleted meanwhile, then imported again
+    for (const bool stored : {false, true}) {
+        s.passwords->eraseAll();
+        if (stored)
+            storePasswords(&s, true);
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+        s.tap(28, 56);
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::Start);
+        s.device->run(3000);
+        s.show();
+        QVERIFY(s.shows(stored ? "possible" : "not possible"));
+    }
+}
+
+void TestDeviceUi::protectionNoCard()
+{
+    Screens s;
+    s.card.state = osd::Storage::State::NoCard;
+    pickJadeWhite(&s);
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.tap(NewRow)); // nothing saved: no card needed yet
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordCreate);
+    QVERIFY(s.contains("No microSD card found."));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.contains("Save tag passwords?"));
+    s.vault.radio = false;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QVERIFY(s.contains("No secure random numbers."));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::PasswordName);
+    QVERIFY(s.shows("Password 1"));
+    s.vault.radio = true;
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QCOMPARE(s.ui->page(), Page::Form);
+    // Double tap: no password from the list
+    for (int i = 0; i < 6; ++i) {
+        s.passwords->open();
+        QCOMPARE(s.passwords->create("More " + std::to_string(i), true), osd::Secrets::State::Ok);
+        s.passwords->close();
+    }
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    s.card.state = osd::Storage::State::Ready;
+    s.tapTwice(160, 440);
+    QCOMPARE(s.ui->page(), Page::PasswordChoice);
+    s.tap(28, 56);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Form);
+    // Saved ones need it
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    QVERIFY(s.contains("No microSD card found."));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.contains("Tags: 0 · not exported yet"));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Protection);
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None (tag stays writable)")));
+    QVERIFY(s.shows("none"));
+}
+
+// The form names the card until it was read
+void TestDeviceUi::protectionCardLater()
+{
+    Screens s;
+    storePasswords(&s, true);
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = u"04A1B2C3D4E5F6"_s;
+    tag.auth0 = 4;
+    tag.pwd = QByteArray::fromHex("11223344");
+    pickJadeWhite(&s);
+    s.card.state = osd::Storage::State::NoCard;
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.contains("No microSD card found."));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.tap(ProtectionRow));
+    QVERIFY(s.tap(PasswordRow));
+    s.tap(28, 56);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Form);
+    s.device->run(3000);
+    s.show();
+    QVERIFY(!s.contains("No microSD card found."));
+    QVERIFY(!s.contains("Not for the tag"));
 }
 
 void TestDeviceUi::modesAnyChoice_data()

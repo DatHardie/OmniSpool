@@ -13,6 +13,8 @@ newer and offers the update after connecting.
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested
   with a genuine one)
 - A board that cannot read its firmware from the flash memory gets one clear message in the log
+- LCDWIKI ES3C40P firmware v1014: the display protects OpenSpool tags with a saved or new random
+  password and writes and resets tags whose password it has saved
 - LCDWIKI ES3C40P firmware v1013: tag passwords can be saved on the display device, encrypted with the
   key on the microSD card, and imported and exported as files; writing tags with them comes later
 - Password export: **For the display device** (`passwords export --for-device`) writes a file the

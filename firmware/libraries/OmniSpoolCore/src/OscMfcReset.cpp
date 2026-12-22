@@ -255,6 +255,14 @@ JobNext Job::noAnswer()
     return fail(OSC_TR("MfcResetJob", "The reader did not answer."));
 }
 
+void Request::wipeKeys()
+{
+    for (std::vector<std::vector<Bytes>> *keys : {&keysA, &keysB}) {
+        for (std::vector<Bytes> &sector : *keys)
+            wipe(&sector);
+    }
+}
+
 JobNext Job::failChecked(const Text &error)
 {
     m_pendingError = error;

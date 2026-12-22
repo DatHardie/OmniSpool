@@ -25,6 +25,8 @@ struct Request
     bool keepProtection = false;       // Write: protection as found
     Bytes newKeyB;                     // Password
     std::vector<Bytes> keyBCandidates; // current key B, tried in order
+
+    void wipeKeys();
 };
 
 struct Outcome
@@ -55,6 +57,8 @@ public:
 
     // Complete after the end
     const Outcome &outcome() const { return m_out; }
+    // After the end
+    void wipeKeys();
 
 private:
     enum class State { Idle, ReadMad, ReadMad2, CheckBlank, CheckFormatted, ReadNdef, CheckLock, FindKeyB, Write };

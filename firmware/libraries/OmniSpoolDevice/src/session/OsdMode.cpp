@@ -13,42 +13,7 @@ namespace osd {
 
 namespace {
 
-class ResetMode : public Mode
-{
-public:
-    explicit ResetMode(std::string expectedUid) : m_expected(std::move(expectedUid)) {}
-
-    osc::Text title() const override { return OSC_TR("OsdMode", "Reset tag"); }
-    osc::Text gateName() const override { return osc::tagreset::Flow::mode(); }
-    bool start(osc::Text *) override
-    {
-        m_flow.start(m_expected);
-        return true;
-    }
-    void takeAnyTag() override { m_expected.clear(); }
-    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override { return m_flow.check(report); }
-    osc::FlowNext refused(const std::string &code, const osc::Text &message) override
-    {
-        return m_flow.refused(code, message);
-    }
-    osc::FlowNext cleared() override { return m_flow.cleared(); }
-    osc::FlowNext answered(bool yes) override { return m_flow.answered(yes); }
-    osc::JobNext startJob() override { return m_job.start(m_flow.plan()); }
-    osc::JobNext jobReply(const osc::Reply &reply) override { return m_job.reply(reply); }
-    osc::JobNext jobNotSent() override { return m_job.notSent(); }
-    osc::JobNext jobNoAnswer() override { return m_job.noAnswer(); }
-    osc::FlowNext jobEnded(const osc::JobNext &end) override
-    {
-        return m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error);
-    }
-
-private:
-    std::string m_expected;
-    osc::tagreset::Flow m_flow;
-    osc::tagreset::Job m_job;
-};
-
-// This device saves no tag passwords yet
+// Without saved passwords
 class NoPasswords : public osc::PasswordNames
 {
 public:
@@ -60,27 +25,152 @@ public:
     void clearUid(const std::string &) override {}
 };
 
-// The job tries only the transport key
-bool passwordUnknown(const osc::taganalysis::Report &report)
+// The saved passwords during one process
+class OpenPasswords
 {
-    using osc::taganalysis::Sector;
-    if (report.family == osc::taganalysis::Family::Ntag)
-        return report.ntag.isPasswordProtected();
-    if (report.family == osc::taganalysis::Family::Type5)
-        return report.type5.nxp.isProtected();
-    return report.family == osc::taganalysis::Family::Classic
-           && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
-                  return s.kind == osc::taganalysis::SectorKind::Ndef && s.keyB.key != osc::mfc::transportKey();
-              });
+public:
+    explicit OpenPasswords(Passwords *saved) : m_saved(saved) {}
+    ~OpenPasswords() { close(); }
+    OpenPasswords(const OpenPasswords &) = delete;
+    OpenPasswords &operator=(const OpenPasswords &) = delete;
+
+    osc::PasswordNames *names() { return m_saved ? static_cast<osc::PasswordNames *>(m_saved) : &m_none; }
+    Passwords *saved() const { return m_saved; }
+    Passwords::State open()
+    {
+        if (m_saved && !m_saved->isOpen())
+            m_state = m_saved->open();
+        return m_state;
+    }
+    void close()
+    {
+        if (m_saved)
+            m_saved->close();
+    }
+    // Also after a tag that asked for none
+    void start() { m_uid.clear(); }
+    std::vector<osc::Bytes> forTag(const std::string &uid, const std::string &chosen)
+    {
+        m_uid = uid;
+        m_chosen = chosen;
+        return m_saved && open() == Passwords::State::Ok ? m_saved->forTag(uid, chosen) : std::vector<osc::Bytes>();
+    }
+    // Why none of the saved ones fits
+    std::vector<osc::Text> explained(std::vector<osc::Text> reasons, const osc::taganalysis::Report &report)
+    {
+        if (!m_saved || reasons.empty() || report.identity.uid != m_uid || !passwordUnknown(report))
+            return reasons;
+        if (m_state != Passwords::State::Ok) {
+            reasons.push_back(Passwords::text(m_state));
+            return reasons;
+        }
+        if (!countsPasswords(report))
+            return reasons;
+        std::string next; // only one was tried
+        const std::string name = m_saved->refusedFirst(m_uid, m_chosen, &next);
+        if (name.empty())
+            return reasons;
+        osc::Text text = OSC_TR("OsdMode", "The tag refused the saved password “%1”. It counts wrong passwords and "
+                                           "locks itself for good after too many of them.").arg(name);
+        if (!next.empty())
+            text = osc::Text("", "%1 %2").arg(text).arg(OSC_TR("OsdMode", "The next try uses “%1”.").arg(next));
+        replaceUnknown(&reasons, text);
+        return reasons;
+    }
+
+private:
+    Passwords *m_saved;
+    NoPasswords m_none;
+    std::string m_uid; // of the tag they were asked for
+    std::string m_chosen;
+    Passwords::State m_state = Passwords::State::Ok;
+};
+
+osc::Text notKnown()
+{
+    return OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it.");
 }
+
+bool hasEnded(const osc::FlowNext &next)
+{
+    return next.kind == osc::FlowNext::Kind::Finished || next.kind == osc::FlowNext::Kind::Failed;
+}
+
+class ResetMode : public Mode
+{
+public:
+    ResetMode(std::string expectedUid, Passwords *passwords)
+        : m_expected(std::move(expectedUid)), m_passwords(passwords)
+    {
+    }
+
+    osc::Text title() const override { return OSC_TR("OsdMode", "Reset tag"); }
+    osc::Text gateName() const override { return osc::tagreset::Flow::mode(); }
+    ~ResetMode() override { wipe(); }
+    bool start(osc::Text *) override
+    {
+        m_passwords.start();
+        m_flow.start(m_expected);
+        return true;
+    }
+    std::vector<osc::Bytes> passwords(const std::string &uid) override { return m_passwords.forTag(uid, {}); }
+    void takeAnyTag() override { m_expected.clear(); }
+    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
+    {
+        m_uid = report.identity.uid;
+        return m_passwords.explained(m_flow.check(report), report);
+    }
+    osc::FlowNext refused(const std::string &code, const osc::Text &message) override
+    {
+        return closed(m_flow.refused(code, message));
+    }
+    osc::FlowNext cleared() override { return closed(m_flow.cleared()); }
+    osc::FlowNext answered(bool yes) override { return closed(m_flow.answered(yes)); }
+    osc::JobNext startJob() override { return m_job.start(m_flow.plan()); }
+    osc::JobNext jobReply(const osc::Reply &reply) override { return m_job.reply(reply); }
+    osc::JobNext jobNotSent() override { return m_job.notSent(); }
+    osc::JobNext jobNoAnswer() override { return m_job.noAnswer(); }
+    osc::FlowNext jobEnded(const osc::JobNext &end) override
+    {
+        const osc::FlowNext next = m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error);
+        if (next.kind == osc::FlowNext::Kind::Finished)
+            m_passwords.names()->clearUid(m_uid);
+        return closed(next);
+    }
+
+private:
+    osc::FlowNext closed(osc::FlowNext next)
+    {
+        if (hasEnded(next)) {
+            m_passwords.close();
+            wipe();
+        }
+        return next;
+    }
+    void wipe()
+    {
+        m_flow.wipePasswords();
+        m_job.wipePasswords();
+    }
+
+    std::string m_expected;
+    std::string m_uid;
+    OpenPasswords m_passwords;
+    osc::tagreset::Flow m_flow;
+    osc::tagreset::Job m_job;
+};
 
 class OpenSpoolMode : public Mode
 {
 public:
-    OpenSpoolMode(osc::openspool::Data data, osc::TagProtection protection)
-        : m_data(std::move(data)), m_protection(protection)
+    OpenSpoolMode(osc::openspool::Data data, osc::TagProtection protection, Passwords *passwords,
+                  std::string passwordName)
+        : m_data(std::move(data)), m_protection(protection), m_passwords(passwords)
     {
+        if (protection == osc::TagProtection::Password)
+            m_passwordName = std::move(passwordName);
     }
+    ~OpenSpoolMode() override { wipe(); }
 
     osc::Text title() const override { return OSC_TR("OsdMode", "Write"); }
     osc::Text subtitle() const override { return gateName(); }
@@ -104,25 +194,42 @@ public:
         m_message = osc::openspool::toNdefMessage(m_data);
         m_held.reset();
         m_notes = {};
-        return m_flow.start({m_message, m_protection, {}, false}, error);
+        m_passwords.start();
+        const bool withPassword = m_protection == osc::TagProtection::Password;
+        const Passwords::State state = withPassword ? m_passwords.open() : Passwords::State::Ok;
+        // Only saved ones: the device shows no digits
+        const bool known = withPassword && m_passwords.names()->contains(m_passwordName);
+        *error = Passwords::text(state);
+        if (error->isEmpty() && m_flow.start({m_message, m_protection, known ? m_passwordName : "", false}, error))
+            return true;
+        m_passwords.close();
+        return false;
+    }
+    std::vector<osc::Bytes> passwords(const std::string &uid) override
+    {
+        return m_passwords.forTag(uid, m_passwordName);
     }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
         m_newCc = report.family == osc::taganalysis::Family::Ntag
                   && osc::ntag::planWrite(report.ntag, m_message).startPage == 3;
+        m_removed = m_protection == osc::TagProtection::None && m_passwords.saved()
+            ? m_passwords.saved()->nameFor(report.identity.uid, passwordOf(report))
+            : std::string();
         // Always first: the flow remembers the tag
         const std::vector<osc::Text> reasons = m_flow.check(report);
-        return reasons.empty() ? openSpoolReasons(report, m_message, m_protection) : reasons;
+        return m_passwords.explained(
+            reasons.empty() ? openSpoolReasons(report, m_message, m_protection) : reasons, report);
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
     {
-        return m_flow.refused(code, message);
+        return noted(m_flow.refused(code, message));
     }
     osc::FlowNext cleared() override
     {
         const osc::Text cc = OSC_TR("OsdMode", "This tag has no NDEF format yet. Writing gives it one (capability "
                                                "container, one-time programmable); this cannot be undone.");
-        osc::FlowNext next = m_flow.cleared();
+        osc::FlowNext next = noted(m_flow.cleared());
         osc::Question &q = next.question;
         if (next.kind == osc::FlowNext::Kind::Ask) {
             if (m_newCc)
@@ -140,6 +247,20 @@ public:
             q.acceptText = OSC_TR("OpenSpoolTab", "Write tag");
             q.checkText = OSC_TR("OsdMode", "I know that this cannot be undone.");
         }
+        if (!m_removed.empty()) {
+            const osc::Text text = OSC_TR("OsdMode", "The password “%1” protects this tag. Write protection is set to "
+                                                     "none: writing removes the password, then anyone can change the "
+                                                     "tag.").arg(m_removed);
+            if (m_held) {
+                q.text = osc::Text("", "%1\n\n%2").arg(text).arg(q.text);
+                return next;
+            }
+            m_held = std::move(next);
+            next = {};
+            next.kind = osc::FlowNext::Kind::Ask;
+            next.question = {"protection-remove", osc::Question::Kind::Warning, OSC_TR("OsdMode", "Remove password?"),
+                             text, OSC_TR("OpenSpoolTab", "Write tag"), {}};
+        }
         return next;
     }
     osc::FlowNext answered(bool yes) override
@@ -153,12 +274,17 @@ public:
             next.code = "declined";
             next.message = OSC_TR("OpenSpoolWrite", "Cancelled.");
         }
-        return next;
+        return noted(std::move(next));
     }
     osc::FlowNext reply(const osc::Reply &reply) override { return noted(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return noted(m_flow.notSent()); }
     osc::FlowNext noAnswer() override { return noted(m_flow.noAnswer()); }
-    osc::FlowNext notFetched(const osc::Text &error) override { return noted(m_flow.notFetched(error)); }
+    osc::FlowNext fetch(const std::string &name) override
+    {
+        const Passwords::Entry *entry = m_passwords.saved() ? m_passwords.saved()->entry(name) : nullptr;
+        return noted(entry ? m_flow.fetched(entry->password.pwd, entry->password.pack)
+                           : m_flow.notFetched(OSC_TR("OsdMode", "This password is not saved in the device.")));
+    }
 
     osc::JobNext startJob() override
     {
@@ -175,16 +301,48 @@ public:
     }
 
 private:
+    // Verified by the analysis, else empty
+    static osc::Bytes passwordOf(const osc::taganalysis::Report &report)
+    {
+        if (report.family == osc::taganalysis::Family::Ntag)
+            return report.ntag.isPasswordProtected() ? report.ntagPassword : osc::Bytes();
+        for (const osc::taganalysis::Sector &s : report.sectors) {
+            if (s.kind == osc::taganalysis::SectorKind::Ndef && s.keyB.source == osc::tagkeys::Source::Password)
+                return s.keyB.key;
+        }
+        return {};
+    }
+    void note(const osc::Text &line)
+    {
+        m_notes = m_notes.isEmpty() ? line : osc::Text("", "%1\n%2").arg(m_notes).arg(line);
+    }
     // The result shows all lines of the flow
     osc::FlowNext noted(osc::FlowNext next)
     {
         for (const osc::Text &line : next.log) {
             if (std::strcmp(line.context(), "OpenSpoolWrite") == 0)
-                m_notes = m_notes.isEmpty() ? line : osc::Text("", "%1\n%2").arg(m_notes).arg(line);
+                note(line);
         }
-        if (next.kind == osc::FlowNext::Kind::Finished)
+        if (!hasEnded(next))
+            return next;
+        const Passwords *saved = m_passwords.saved();
+        if (next.kind == osc::FlowNext::Kind::Finished) {
+            const Passwords::Entry *entry = saved ? saved->entry(m_passwordName) : nullptr;
+            if (entry && !entry->backedUp)
+                note(OSC_TR("OsdMode", "Only this device has the password “%1”. Export it in the settings.")
+                         .arg(m_passwordName));
             next.message = m_notes;
+        } else if (next.code == "save_failed" && saved) {
+            next.message = osc::Text("", "%1\n%2").arg(next.message).arg(Passwords::text(saved->last()));
+        }
+        m_passwords.close();
+        wipe();
         return next;
+    }
+    void wipe()
+    {
+        m_flow.wipePasswords();
+        m_job.wipeKeys();
     }
 
     osc::openspool::Data m_data;
@@ -193,8 +351,10 @@ private:
     bool m_newCc = false;
     std::optional<osc::FlowNext> m_held; // until the question is answered
     osc::Text m_notes;
-    NoPasswords m_names;
-    osc::openspool::WriteFlow m_flow{&m_names};
+    std::string m_passwordName; // empty: none chosen
+    std::string m_removed;      // password that writing removes
+    OpenPasswords m_passwords;
+    osc::openspool::WriteFlow m_flow{m_passwords.names()};
     osc::mfcndef::Job m_job;
     bool m_started = false;
 };
@@ -326,7 +486,10 @@ public:
     osc::FlowNext reply(const osc::Reply &reply) override { return worded(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return worded(m_flow.notSent()); }
     osc::FlowNext noAnswer() override { return worded(m_flow.noAnswer()); }
-    osc::FlowNext notFetched(const osc::Text &error) override { return worded(m_flow.notFetched(error)); }
+    osc::FlowNext fetch(const std::string &) override
+    {
+        return worded(m_flow.notFetched(OSC_TR("OsdMode", "This password is not saved in the device.")));
+    }
 
 private:
     // At most 100 bytes, whole characters
@@ -480,22 +643,52 @@ private:
 
 } // namespace
 
-std::shared_ptr<Mode> resetMode(std::string expectedUid)
+std::shared_ptr<Mode> resetMode(std::string expectedUid, Passwords *passwords)
 {
-    return std::make_shared<ResetMode>(std::move(expectedUid));
+    return std::make_shared<ResetMode>(std::move(expectedUid), passwords);
 }
 
-std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtection protection)
+std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtection protection, Passwords *passwords,
+                                    std::string passwordName)
 {
-    return std::make_shared<OpenSpoolMode>(std::move(data), protection);
+    return std::make_shared<OpenSpoolMode>(std::move(data), protection, passwords, std::move(passwordName));
+}
+
+bool passwordUnknown(const osc::taganalysis::Report &report)
+{
+    using osc::taganalysis::Sector;
+    if (report.family == osc::taganalysis::Family::Ntag)
+        return report.ntag.isPasswordProtected() && report.ntagPassword.empty();
+    if (report.family == osc::taganalysis::Family::Type5)
+        return report.type5.nxp.isProtected();
+    // The job tries the transport key and the passwords
+    return report.family == osc::taganalysis::Family::Classic
+           && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
+                  return s.kind == osc::taganalysis::SectorKind::Ndef && s.keyB.key != osc::mfc::transportKey()
+                         && s.keyB.source != osc::tagkeys::Source::Password;
+              });
+}
+
+bool countsPasswords(const osc::taganalysis::Report &report)
+{
+    return report.family == osc::taganalysis::Family::Ntag && (report.ntag.access & 0x07);
+}
+
+void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text)
+{
+    const std::string unknown = notKnown().render();
+    reasons->erase(std::remove_if(reasons->begin(), reasons->end(),
+                                  [&unknown](const osc::Text &reason) { return reason.render() == unknown; }),
+                   reasons->end());
+    reasons->push_back(text);
 }
 
 std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
-                                        osc::TagProtection protection)
+                                        osc::TagProtection protection, bool passwordTried)
 {
     std::vector<osc::Text> reasons = osc::writecheck::openSpool(report, ndefMessage, protection);
-    if (reasons.empty() && passwordUnknown(report))
-        reasons.push_back(OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it."));
+    if (reasons.empty() && passwordTried && passwordUnknown(report))
+        reasons.push_back(notKnown());
     return reasons;
 }
 
@@ -523,7 +716,7 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
     finishesLock(report, &same);
     std::vector<osc::Text> reasons = osc::writecheck::openPrintTag(openprinttag::shipped(), report, same);
     if (reasons.empty() && passwordUnknown(report))
-        reasons.push_back(OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it."));
+        reasons.push_back(notKnown());
     // Silent is not unprotected
     if (reasons.empty() && !report.type5.nxp.valid && osc::type5::isSlix2(osc::tagid::cleanUid(report.identity.uid)))
         reasons.push_back(OSC_TR("OsdMode", "The tag does not tell whether a password protects it."));

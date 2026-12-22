@@ -14,6 +14,7 @@ using State = Secrets::State;
 using Work = PasswordFilesView::State;
 
 constexpr std::size_t MaxPassphrase = osc::pwexport::MaxDevicePassphrase;
+constexpr std::size_t MaxPasswordName = 30; // letters
 
 osc::Question keyQuestion()
 {
@@ -35,6 +36,15 @@ bool isLocked(State state)
 
 } // namespace
 
+osc::Question Ui::passwordKeyQuestion() const
+{
+    osc::Question q = keyQuestion();
+    if ((m_hooks.wifi && m_hooks.wifi->hasRecord()) || (m_hooks.spoolman && m_hooks.spoolman->hasRecord()))
+        q.text = osc::Text("", "%1\n\n%2").arg(q.text).arg(
+            OSC_TR("OsdUi", "Saved Wi-Fi and Spoolman data still need the card used so far."));
+    return q;
+}
+
 // The key of another card stays important
 osc::Question Ui::withPasswordHint(osc::Question q) const
 {
@@ -46,18 +56,31 @@ osc::Question Ui::withPasswordHint(osc::Question q) const
 
 // ---- List
 
-void Ui::openTagPasswords()
+// Names and numbers only
+void Ui::loadTagPasswords()
 {
-    osc::wipe(&m_text);
-    osc::wipe(&m_passphrase);
-    m_removed = {};
-    m_hooks.passwordFiles->finish();
     Passwords &passwords = *m_hooks.passwords;
     m_tagPasswords.clear();
     m_passwordsState = passwords.open();
     for (const Passwords::Entry &entry : passwords.entries())
         m_tagPasswords.push_back({entry.password.name, passwords.tags(entry.password.name), entry.backedUp});
     passwords.close();
+}
+
+std::string Ui::passwordDetail(const TagPassword &p)
+{
+    return render(p.backedUp ? OSC_TR("OsdUi", "Tags: %1").arg(p.tags)
+                             : OSC_TR("OsdUi", "Tags: %1 · not exported yet").arg(p.tags));
+}
+
+void Ui::openTagPasswords()
+{
+    osc::wipe(&m_text);
+    osc::wipe(&m_passphrase);
+    m_removed = {};
+    m_hooks.passwordFiles->finish();
+    loadTagPasswords();
+    m_session.checkAgain();
     open(Page::TagPasswords);
 }
 
@@ -92,8 +115,7 @@ void Ui::tagPasswordsScreen()
     const auto fill = [this](int index, List::Row *r) {
         const TagPassword &p = m_tagPasswords[static_cast<std::size_t>(index)];
         r->name = p.name;
-        r->detail = render(p.backedUp ? OSC_TR("OsdUi", "Tags: %1").arg(p.tags)
-                                      : OSC_TR("OsdUi", "Tags: %1 · not exported yet").arg(p.tags));
+        r->detail = passwordDetail(p);
     };
     m_list = std::make_unique<List>(m_screen, 92, 312, fill, [this](int index) {
         m_pending = [this, index] {
@@ -156,6 +178,114 @@ void Ui::tagPasswordDeleteScreen()
         if (state != State::Ok)
             m_passwordsState = state;
     });
+}
+
+// ---- For the tag to write
+
+void Ui::openPasswordChoice()
+{
+    osc::wipe(&m_text);
+    loadTagPasswords();
+    if (m_passwordsState == State::Ok && m_session.lacksPasswords())
+        m_session.checkAgain();
+    open(Page::PasswordChoice);
+}
+
+// Emblem, reason and the way to try again
+void Ui::passwordsUnavailable()
+{
+    emblem(88, Tone::Warning, LV_SYMBOL_WARNING, render(OSC_TR("OsdUi", "Not available")));
+    lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 100);
+    lv_obj_set_style_text_align(label(area, 4, 0, 288, render(Passwords::text(m_passwordsState)), Size::Small, color::Text),
+                                LV_TEXT_ALIGN_CENTER, 0);
+}
+
+void Ui::passwordChoiceScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Password")), [this] { open(Page::Protection); });
+    if (m_passwordsState != State::Ok) {
+        passwordsUnavailable();
+        actionButton(0, 1, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { openPasswordChoice(); });
+        return;
+    }
+    const auto fill = [this](int index, List::Row *r) {
+        if (index == 0) {
+            r->name = render(OSC_TR("OsdUi", "New random password ..."));
+            return;
+        }
+        const TagPassword &p = m_tagPasswords[static_cast<std::size_t>(index - 1)];
+        r->name = p.name;
+        r->detail = passwordDetail(p);
+        r->selected = m_protection == osc::TagProtection::Password && p.name == m_passwordName;
+    };
+    m_list = std::make_unique<List>(m_screen, 92, 388, fill, [this](int index) {
+        m_pending = [this, index] {
+            if (index == 0) {
+                std::string name;
+                for (int i = 1; name.empty() || isTaken(name); ++i)
+                    //: default name, %1 = number
+                    name = render(OSC_TR("OsdUi", "Password %1").arg(i));
+                m_mismatch = false;
+                return openInput(Page::PasswordName, std::move(name), Keys::Layout::Letters);
+            }
+            m_protection = osc::TagProtection::Password;
+            m_passwordName = m_tagPasswords[static_cast<std::size_t>(index - 1)].name;
+            open(Page::Form);
+        };
+    });
+    m_list->setCount(static_cast<int>(m_tagPasswords.size()) + 1, 0);
+}
+
+bool Ui::isTaken(const std::string &name) const
+{
+    return std::any_of(m_tagPasswords.begin(), m_tagPasswords.end(), [&name](const TagPassword &p) { return p.name == name; });
+}
+
+void Ui::passwordNameScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "New password")), [this] { openPasswordChoice(); });
+    field(92, 296, render(OSC_TR("OsdUi", "Name")), {});
+    label(m_screen, 16, 146, 288,
+          render(m_mismatch ? OSC_TR("OsdUi", "This name is taken.")
+                            : OSC_TR("OsdUi", "The device draws random digits and does not show them. Export the password "
+                                              "later, so that there is a copy.")),
+          Size::Small, m_mismatch ? color::Warning : color::Muted);
+    keys(MaxPasswordName, [this] { return osc::pwexport::isDeviceName(m_text); }, [this] {
+        m_mismatch = isTaken(m_text);
+        m_stale = true;
+        if (m_mismatch)
+            return;
+        m_newName = m_text;
+        createPassword(false);
+    });
+}
+
+void Ui::createPassword(bool createKey)
+{
+    Passwords &passwords = *m_hooks.passwords;
+    m_passwordsState = passwords.open();
+    if (m_passwordsState == State::Ok)
+        m_passwordsState = passwords.create(m_newName, createKey);
+    passwords.close();
+    if (m_passwordsState != State::Ok)
+        return open(Page::PasswordCreate);
+    m_protection = osc::TagProtection::Password;
+    m_passwordName = m_newName;
+    open(Page::Form);
+}
+
+// The key question, or why it failed
+void Ui::passwordCreateScreen()
+{
+    const Action back = [this] { openInput(Page::PasswordName, m_newName, Keys::Layout::Letters); };
+    if (m_passwordsState == State::NoKey && !m_hooks.passwords->stored())
+        return questionScreen(passwordKeyQuestion(), [this, back](bool yes) { yes ? createPassword(true) : back(); });
+    statusBar();
+    header(render(OSC_TR("OsdUi", "New password")), back);
+    passwordsUnavailable();
+    actionButton(0, 1, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { createPassword(false); });
 }
 
 // ---- Import and export
@@ -270,11 +400,7 @@ void Ui::passwordWorkScreen()
     PasswordFiles &files = *m_hooks.passwordFiles;
     const PasswordFilesView &view = files.view();
     if (view.state == Work::AskKey) {
-        osc::Question q = keyQuestion();
-        if ((m_hooks.wifi && m_hooks.wifi->hasRecord()) || (m_hooks.spoolman && m_hooks.spoolman->hasRecord()))
-            q.text = osc::Text("", "%1\n\n%2").arg(q.text).arg(
-                OSC_TR("OsdUi", "Saved Wi-Fi and Spoolman data still need the card used so far."));
-        return questionScreen(q, [this](bool yes) {
+        return questionScreen(passwordKeyQuestion(), [this](bool yes) {
             m_hooks.passwordFiles->answerKey(yes);
             if (!yes)
                 openTagPasswords();

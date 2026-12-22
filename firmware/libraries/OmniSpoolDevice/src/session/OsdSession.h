@@ -85,6 +85,8 @@ public:
         std::function<bool()> pcActive;
         // Saved Bambu Lab dump; may be null
         std::function<osc::bambu::Dump(const std::string &uid)> dump;
+        // Outside of a process; as Passwords::lookUp(), may be null
+        std::function<std::vector<osc::Bytes>(const std::string &uid, osc::Text *problem)> passwords;
     };
 
     explicit Session(Hooks hooks);
@@ -105,8 +107,13 @@ public:
     void retry(long long nowMs);
     // Leaves the process, unless it writes
     void leave(long long nowMs);
+    // Other passwords saved: reads the tag again
+    void checkAgain();
+    // The last analysis could not read the saved ones
+    bool lacksPasswords() const { return !m_passwordProblem.isEmpty(); }
 
     // Against writing; ok: a tag is present
+    // Password: whether the chosen one fits is still open
     std::vector<osc::Text> openSpoolReasons(const osc::Bytes &ndefMessage, osc::TagProtection protection,
                                             bool *ok) const;
     std::vector<osc::Text> openPrintTagReasons(const osc::opt::Request &request, bool *ok) const;
@@ -138,6 +145,9 @@ private:
     void proceed(osc::Analyzer::Next next, long long nowMs);
     void proceed(osc::FlowNext next, long long nowMs);
     void runJob(osc::JobNext next, long long nowMs);
+    std::vector<osc::Bytes> passwords();
+    // The card may be why no password fits
+    void explain(std::vector<osc::Text> *reasons) const;
     void analysed(long long nowMs);
     void analysisFailed(const osc::Analyzer::Next &next, long long nowMs);
     void show(View::State state);
@@ -158,7 +168,10 @@ private:
     unsigned m_stepRevision = 1;
     Doing m_doing = Doing::Nothing;
     bool m_claimed = false;
+    osc::Text m_passwordProblem; // of the last analysis
+    bool m_hasPasswords = false; // saved ones for its tag
     std::string m_seenUid;    // analysed, also without success
+    bool m_outdated = false;  // while it is analysed
     std::string m_lyingUid;   // last tag found, until it is gone
     bool m_lyingKnown = true; // false: a process may have changed it
     std::string m_refusedUid; // the mode wants another tag

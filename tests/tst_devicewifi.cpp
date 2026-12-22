@@ -304,7 +304,7 @@ void TestDeviceWifi::keyNeverReplaced()
     }
     card.fault = osd::Storage::Written::Ok;
     vault.radio = false; // no true random numbers
-    QCOMPARE(secrets.write("wifi", fields(), true), Secret::NotStored);
+    QCOMPARE(secrets.write("wifi", fields(), true), Secret::NoRandom);
     QVERIFY(card.files.empty() && vault.records.empty());
     card.state = osd::Storage::State::NoCard;
     QCOMPARE(secrets.write("wifi", fields(), true), Secret::NoCard);
@@ -423,7 +423,7 @@ void TestDeviceWifi::newerKey()
 void TestDeviceWifi::secretTexts()
 {
     QVERIFY(Secrets::text(Secret::Ok).isEmpty());
-    for (int i = 1; i <= int(Secret::NotStored); ++i)
+    for (int i = 1; i <= int(Secret::NoRandom); ++i)
         QVERIFY2(!Secrets::text(Secret(i)).isEmpty(), qPrintable(QString::number(i)));
     QVERIFY(Secrets::text(Secret::BadKey).render().find("/OmniSpool/device-key.txt") != std::string::npos);
 }

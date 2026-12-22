@@ -156,6 +156,13 @@ private slots:
     void links();
     void linksRefused();
     void removes();
+    void creates();
+    void createRefused();
+    void createAsksForKey();
+    void createNeverFactory();
+    void createFull();
+    void forTags();
+    void refused();
     void backedUp();
     void newerFields();
     void damaged_data();
@@ -412,13 +419,15 @@ void TestDevicePasswords::failsUnchanged()
     s.filled();
     const Content before = s.passwords.content();
     (random ? s.vault.radio : s.vault.full) = !random;
+    const State why = random ? State::NoRandom : State::NotStored;
     QVERIFY(!s.passwords.addPendingForUid(UidC, "Box"));
-    QCOMPARE(s.passwords.last(), State::NotStored);
+    QCOMPARE(s.passwords.last(), why);
     s.passwords.setForUid(UidC, "Box");
-    QCOMPARE(s.passwords.last(), State::NotStored);
+    QCOMPARE(s.passwords.last(), why);
     s.passwords.clearUid(UidA);
-    QCOMPARE(s.passwords.last(), State::NotStored);
-    QCOMPARE(s.passwords.remove("Box"), State::NotStored);
+    QCOMPARE(s.passwords.last(), why);
+    QCOMPARE(s.passwords.remove("Box"), why);
+    QCOMPARE(s.passwords.create("New", false), why);
     QCOMPARE(names(s.passwords), std::string("Shelf+, Box+"));
     QVERIFY(s.passwords.content().linked == before.linked);
     QVERIFY(s.passwords.content().pending == before.pending);
@@ -606,7 +615,8 @@ void TestDevicePasswords::texts()
     QVERIFY(Passwords::text(State::Ok).isEmpty());
     std::vector<std::string> seen;
     for (const State state : {State::NoCard, State::NoFileSystem, State::NoKey, State::OtherKey, State::BadKey,
-                              State::Newer, State::Damaged, State::KeyNotSaved, State::NotStored, State::NotReadable, State::Full}) {
+                              State::Newer, State::Damaged, State::KeyNotSaved, State::NotStored, State::NotReadable, State::Full,
+                              State::NoRandom}) {
         const std::string text = Passwords::text(state).source();
         QVERIFY2(std::find(seen.begin(), seen.end(), text) == seen.end(), text.c_str());
         seen.push_back(text);
@@ -997,6 +1007,153 @@ void TestDevicePasswords::withApp()
 #else
     QSKIP("built without libsodium");
 #endif
+}
+
+void TestDevicePasswords::creates()
+{
+    Setup s;
+    s.filled();
+    QCOMPARE(s.passwords.create("Regal ü", false), State::Ok);
+    const Passwords::Entry *entry = s.passwords.entry("Regal ü");
+    QVERIFY(entry && !entry->backedUp);
+    QCOMPARE(entry->password.pwd.size(), std::size_t(4));
+    QCOMPARE(entry->password.pack.size(), std::size_t(2));
+    const osc::Bytes digits = entry->password.pwd + entry->password.pack;
+    QCOMPARE(s.passwords.create("Other", false), State::Ok);
+    entry = s.passwords.entry("Other");
+    QVERIFY(entry->password.pwd + entry->password.pack != digits);
+    // As after a restart
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(names(s.passwords), std::string("Shelf+, Box+, Regal ü, Other"));
+    entry = s.passwords.entry("Regal ü");
+    QVERIFY(entry->password.pwd + entry->password.pack == digits);
+    QVERIFY(!s.passwords.entry("regal ü"));
+}
+
+void TestDevicePasswords::createRefused()
+{
+    Setup s;
+    QCOMPARE(s.passwords.create("New", true), State::NotStored); // not open
+    s.filled();
+    const auto records = s.vault.records;
+    for (const std::string &name : {std::string(), std::string("Box"), std::string(" x"), std::string("x "),
+                                    std::string("a\nb"), std::string(65, 'x'), std::string("\xC3")})
+        QCOMPARE(s.passwords.create(name, true), State::NotStored);
+    QVERIFY(s.vault.records == records);
+    QCOMPARE(s.passwords.create(std::string(64, 'x'), false), State::Ok);
+    s.card.state = osd::Storage::State::NoCard;
+    QCOMPARE(s.passwords.create("New", true), State::NoCard);
+    QVERIFY(!s.passwords.contains("New"));
+}
+
+void TestDevicePasswords::createAsksForKey()
+{
+    Setup s;
+    QCOMPARE(s.passwords.open(), State::Ok);
+    QCOMPARE(s.passwords.create("New", false), State::NoKey);
+    QVERIFY(!s.passwords.stored());
+    QVERIFY(s.card.files.empty());
+    QCOMPARE(s.passwords.create("New", true), State::Ok);
+    QVERIFY(s.card.files.count(Key));
+    // The key is gone: never a second one
+    s.card.files.clear();
+    QCOMPARE(s.passwords.create("More", true), State::NoKey);
+    QVERIFY(s.card.files.empty());
+    QCOMPARE(names(s.passwords), std::string("New"));
+}
+
+void TestDevicePasswords::createNeverFactory()
+{
+    FakeCard card;
+    FakeVault vault;
+    Secrets::Hooks hooks = vault.hooks();
+    int calls = 0;
+    hooks.random = [&, random = hooks.random](std::size_t count) {
+        return count == 6 && ++calls == 1 ? hex("FFFFFFFF1234") : random(count);
+    };
+    Passwords passwords{Secrets(card.storage(), hooks)};
+    QCOMPARE(passwords.open(), State::Ok);
+    QCOMPARE(passwords.create("New", true), State::Ok);
+    QCOMPARE(calls, 2);
+    QVERIFY(passwords.entry("New")->password.pwd != hex("FFFFFFFF"));
+}
+
+void TestDevicePasswords::createFull()
+{
+    Setup s;
+    QCOMPARE(s.passwords.open(), State::Ok);
+    State state = State::Ok;
+    int count = 0;
+    for (; state == State::Ok && count < 300; ++count)
+        state = s.passwords.create(std::to_string(count) + std::string(60, 'x'), true);
+    QCOMPARE(state, State::Full);
+    QCOMPARE(s.passwords.entries().size(), std::size_t(count - 1));
+    QVERIFY(count > 47);
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(s.passwords.entries().size(), std::size_t(count - 1));
+}
+
+void TestDevicePasswords::forTags()
+{
+    Setup s;
+    osc::Text problem;
+    QVERIFY(s.passwords.lookUp(UidA, &problem).empty()); // nothing stored
+    QVERIFY(problem.isEmpty());
+    s.filled();
+    const osc::Bytes shelf = hex("11223344AABB"), box = hex("55667788CCDD");
+    using All = std::vector<osc::Bytes>;
+    QVERIFY(s.passwords.forTag(UidA) == All({shelf}));
+    QVERIFY(s.passwords.forTag("04a1b2c3d4e5f6") == All({shelf}));
+    QVERIFY(s.passwords.forTag(UidA, "Box") == All({shelf, box}));
+    QVERIFY(s.passwords.forTag(UidA, "Shelf") == All({shelf}));
+    QVERIFY(s.passwords.forTag(UidB) == All({shelf, box}));
+    QVERIFY(s.passwords.forTag(UidC).empty());
+    QVERIFY(s.passwords.forTag(UidC, "Box") == All({box}));
+    QVERIFY(s.passwords.forTag(UidC, "Nobody").empty());
+    QCOMPARE(s.passwords.nameFor(UidB, box), std::string("Box"));
+    QCOMPARE(s.passwords.nameFor(UidA, box), std::string());
+    // Left as it was
+    QVERIFY(s.passwords.lookUp(UidA, &problem) == All({shelf}));
+    QVERIFY(s.passwords.isOpen());
+    s.passwords.close();
+    QVERIFY(s.passwords.lookUp(UidB, &problem) == All({shelf, box}));
+    QVERIFY(!s.passwords.isOpen());
+    QVERIFY(problem.isEmpty());
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.passwords.lookUp(UidA, &problem).empty());
+    QCOMPARE(problem.render(), Passwords::text(State::NoCard).render());
+    QVERIFY(!s.passwords.isOpen());
+}
+
+// By a tag that counts them
+void TestDevicePasswords::refused()
+{
+    Setup s;
+    s.filled();
+    const osc::Bytes shelf = hex("11223344AABB"), box = hex("55667788CCDD");
+    using All = std::vector<osc::Bytes>;
+    std::string next = "x";
+    QCOMPARE(s.passwords.refusedFirst(UidC, {}, &next), std::string());
+    QCOMPARE(next, std::string());
+    QCOMPARE(s.passwords.refusedFirst(UidB, {}, &next), std::string("Shelf"));
+    QCOMPARE(next, std::string("Box"));
+    QVERIFY(s.passwords.forTag(UidB) == All({box, shelf}));
+    QVERIFY(s.passwords.forTag(UidA, "Box") == All({shelf, box})); // another tag
+    // Also after the next opening
+    s.passwords.close();
+    s.passwords.open();
+    QVERIFY(s.passwords.forTag(UidB) == All({box, shelf}));
+    QCOMPARE(s.passwords.refusedFirst(UidB, {}, &next), std::string("Box"));
+    QCOMPARE(next, std::string());
+    QVERIFY(s.passwords.forTag(UidB) == All({shelf, box}));
+    // Until something changes
+    s.passwords.refusedFirst(UidB, {}, &next);
+    QVERIFY(s.passwords.forTag(UidB) == All({box, shelf}));
+    QCOMPARE(s.passwords.create("New", false), State::Ok);
+    QVERIFY(s.passwords.forTag(UidB) == All({shelf, box}));
+    // A single one
+    QCOMPARE(s.passwords.refusedFirst(UidA, {}, &next), std::string("Shelf"));
+    QCOMPARE(next, std::string());
 }
 
 void TestDevicePasswords::suggestions()

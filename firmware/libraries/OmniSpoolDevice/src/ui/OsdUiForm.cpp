@@ -135,8 +135,10 @@ void Ui::formScreen()
         open(Page::Temperature);
     });
     value(render(OSC_TR("NtagProtectionBox", "Write protection")),
-          m_protection == osc::TagProtection::Lock ? render(OSC_TR("OsdUi", "permanent"))
-                                                   : render(OSC_TR("OsdUi", "none")),
+          //: %1 = name of a password
+          m_protection == osc::TagProtection::Password ? render(OSC_TR("OsdUi", "“%1”").arg(m_passwordName))
+          : m_protection == osc::TagProtection::Lock   ? render(OSC_TR("OsdUi", "permanent"))
+                                                       : render(OSC_TR("OsdUi", "none")),
           [this] { open(Page::Protection); });
     value(render(OSC_TR("OsdUi", "Weight")), orNotSet(d.weight, " g"), [this] { open(Page::Weight); });
     value(render(OSC_TR("OsdUi", "Diameter")), orNotSet(decimal(d.diameter), " mm"), [this] { open(Page::Diameter); });
@@ -209,7 +211,7 @@ void Ui::writeTag()
     else if (m_format == Format::OpenPrintTag)
         m_session.begin(openPrintTagMode(request(), m_hooks.random), m_hooks.now());
     else
-        m_session.begin(openSpoolMode(m_filament.data, m_protection), m_hooks.now());
+        m_session.begin(openSpoolMode(m_filament.data, m_protection, m_hooks.passwords, m_passwordName), m_hooks.now());
 }
 
 // ---- Manufacturer, material, color
@@ -611,10 +613,15 @@ void Ui::protectionScreen()
     header(render(OSC_TR("NtagProtectionBox", "Write protection")), [this] { open(Page::Form); });
     const std::pair<osc::TagProtection, osc::Text> choices[] = {
         {osc::TagProtection::None, OSC_TR("NtagProtectionBox", "None (tag stays writable)")},
+        {osc::TagProtection::Password,
+         OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)")},
         {osc::TagProtection::Lock, OSC_TR("NtagProtectionBox", "Lock permanently (can never be changed again)")}};
     int y = 92;
     for (const auto &[protection, text] : choices) {
         const osc::TagProtection p = protection;
+        // Not for OpenPrintTag yet
+        if (p == osc::TagProtection::Password && (!m_hooks.passwords || m_format != Format::OpenSpool))
+            continue;
         const bool lock = p == osc::TagProtection::Lock;
         lv_obj_t *r = box(m_screen, 12, y, 296, 72, color::Surface, 12);
         lv_obj_t *l = label(r, 16, 0, 228, render(text), Size::Medium, lock ? color::DangerLight : color::Text);
@@ -622,6 +629,8 @@ void Ui::protectionScreen()
         if (m_protection == p)
             lv_obj_align(label(r, 0, 0, 0, LV_SYMBOL_OK, Size::Medium, color::PrimaryLight), LV_ALIGN_RIGHT_MID, -14, 0);
         tapped(r, [this, p] {
+            if (p == osc::TagProtection::Password)
+                return openPasswordChoice();
             m_protection = p;
             open(Page::Form);
         });

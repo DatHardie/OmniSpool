@@ -68,4 +68,11 @@ void wipe(std::string *secret)
     secret->clear();
 }
 
+void wipe(std::vector<std::string> *secrets)
+{
+    for (std::string &secret : *secrets)
+        wipe(&secret);
+    secrets->clear();
+}
+
 } // namespace osc

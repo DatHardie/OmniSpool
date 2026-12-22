@@ -30,6 +30,7 @@ public:
         NotStored,
         NotReadable, // the flash
         Full,        // too long for a record
+        NoRandom,    // no true random numbers
     };
     using Fields = std::vector<std::pair<std::uint8_t, std::string>>;
     // By the port; empty result: failed
@@ -57,6 +58,7 @@ public:
     State read(const char *name, Fields *fields) const;
     // createKey false: NoKey if the card has none
     State write(const char *name, const Fields &fields, bool createKey) const;
+    osc::Bytes random(std::size_t count) const { return m_hooks.random(count); } // empty: none now
     // Empty for Ok
     static osc::Text text(State state);
 

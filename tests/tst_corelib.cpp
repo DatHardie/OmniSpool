@@ -2957,10 +2957,11 @@ void TestCoreLib::analyzerNtag()
         a.reply(reply(select));
         a.passwords({hex("010203040506")});
         a.reply(readable ? read(4, 0) : reply(refused));
-        // The factory password comes last
         n = a.reply(reply(refused));
-        QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("FFFFFFFF"));
-        n = a.reply(reply(refused));
+        if (readable) { // the factory password comes last
+            QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("FFFFFFFF"));
+            n = a.reply(reply(refused));
+        } // else: limit unknown, only one
         QVERIFY(n.kind == (readable ? Kind::Finished : Kind::Failed));
         QCOMPARE(n.code, std::string(readable ? "" : "auth_failed"));
         QVERIFY(a.report().ntagPassword.empty());

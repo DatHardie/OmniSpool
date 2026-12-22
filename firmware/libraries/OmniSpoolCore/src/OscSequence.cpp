@@ -85,6 +85,15 @@ JobNext Sequence::noAnswer()
     return fail(OSC_TR("CommandSequence", "The reader did not answer."));
 }
 
+void Sequence::wipeCommands()
+{
+    for (Step &step : m_steps) {
+        for (auto &member : step.command)
+            wipe(&member.second.text);
+    }
+    m_steps.clear();
+}
+
 JobNext Sequence::fail(const Text &error, const std::string &code)
 {
     m_failedStep = m_index;

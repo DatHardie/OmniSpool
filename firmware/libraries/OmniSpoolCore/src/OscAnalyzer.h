@@ -57,7 +57,8 @@ public:
     Next start(const tagkeys::Keys &moreKeys);
     Next reply(const Reply &reply);
     // saved: PWD + PACK each
-    Next passwords(const std::vector<Bytes> &saved);
+    // tryLimited: one try despite AUTHLIM
+    Next passwords(const std::vector<Bytes> &saved, bool tryLimited = true);
     // The command could not be sent
     Next notSent();
     // Timeout, or the connection closed
@@ -65,6 +66,8 @@ public:
 
     const taganalysis::Report &report() const { return m_report; }
     const tagkeys::Keys &keys() const { return m_keys; }
+    // The report keeps only that one fitted
+    void wipePasswords();
 
 private:
     enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
@@ -106,6 +109,7 @@ private:
     int m_typeProbe = 0; // key of the wrong-type probe
     int m_password = -1; // NTAG: -1 without password
     size_t m_saved = 0;  // NTAG: without the factory password
+    bool m_tryLimited = true;
     // NFC-V: request, abilities of the tag
     int m_count = 0;   // blocks asked for
     int m_singles = 0; // blocks left to read one by one

@@ -272,6 +272,7 @@ bool begin(int firmware)
         g_dumps->find(uid, &dump);
         return dump;
     };
+    hooks.passwords = [](const std::string &uid, osc::Text *problem) { return g_passwords->lookUp(uid, problem); };
     g_session = new Session(hooks);
     ui::Settings settings;
     settings.firmware = firmware;

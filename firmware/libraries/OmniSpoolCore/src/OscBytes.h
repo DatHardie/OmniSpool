@@ -3,6 +3,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace osc {
 
@@ -17,6 +18,7 @@ bool fromHex(std::string_view hex, Bytes *out);
 Bytes looseHex(std::string_view hex);
 // Overwrites a password or key, then clears it
 void wipe(std::string *secret);
+void wipe(std::vector<std::string> *secrets);
 
 } // namespace osc
 

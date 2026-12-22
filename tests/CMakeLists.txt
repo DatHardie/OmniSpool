@@ -33,9 +33,9 @@ target_include_directories(tst_coreflow PRIVATE ${_osr})
 # Session of the display boards, without LVGL
 set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
-target_sources(tst_device PRIVATE fakedevice.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-    ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
-    ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp
+target_sources(tst_device PRIVATE fakedevice.h fakewifi.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
+    ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdReader.cpp
+    ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp
     ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_device PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")

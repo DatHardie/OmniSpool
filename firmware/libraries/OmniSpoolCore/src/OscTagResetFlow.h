@@ -27,6 +27,8 @@ public:
     JobNext notSent();
     // Timeout, or the connection closed
     JobNext noAnswer();
+    // After the end
+    void wipePasswords();
 
 private:
     bool m_isClassic = false;
@@ -56,6 +58,8 @@ public:
 
     // Complete after check()
     const Plan &plan() const { return m_plan; }
+    // After the end; the plan is then empty
+    void wipePasswords();
 
 private:
     enum class State { Idle, Checking, Checked, Asking, Running };

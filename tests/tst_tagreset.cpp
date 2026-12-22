@@ -690,7 +690,15 @@ void TestTagReset::ntagOpenSpoolWithPassword()
     const tagreset::Plan p = tagreset::plan(m_analyzer->report());
     QVERIFY(p.possible());
     QString error;
-    QVERIFY2(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }, &error), qPrintable(error));
+    QStringList sent;
+    QVERIFY2(reset(p, [&](const QJsonObject &c) {
+        sent.append(c.value(u"cmd"_s).toString());
+        // Else a stop there leaves an unknown password
+        if (sent.last() == u"ntagprotect"_s && tag.auth0 != 255)
+            sent.append(u"protected"_s);
+        return tag.handle(c);
+    }, &error), qPrintable(error));
+    QCOMPARE(sent.mid(sent.indexOf(u"ntagwrite"_s)), QStringList({u"ntagwrite"_s, u"ntagunprotect"_s, u"ntagprotect"_s}));
     QCOMPARE(tag.data, ntagDeliveryData(u"NTAG215"_s, 504));
     QCOMPARE(tag.pwd, h("FFFFFFFF"));
     QCOMPARE(tag.pack, h("0000"));

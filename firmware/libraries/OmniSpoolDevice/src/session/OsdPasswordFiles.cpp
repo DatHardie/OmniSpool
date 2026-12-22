@@ -211,8 +211,7 @@ void PasswordFiles::exportAll(const std::string &passphrase)
     m_file.salt = m_hooks.crypto.random(osc::pwexport::SaltBytes);
     m_file.nonce = m_hooks.crypto.random(osc::pwexport::NonceBytes);
     if (m_file.salt.size() != osc::pwexport::SaltBytes || m_file.nonce.size() != osc::pwexport::NonceBytes)
-        return end(State::Failed, OSC_TR("OsdPasswords", "No secure random numbers. Restart the device and try "
-                                                         "again."));
+        return end(State::Failed, Passwords::text(Passwords::State::NoRandom));
     startKdf(passphrase);
 }
 

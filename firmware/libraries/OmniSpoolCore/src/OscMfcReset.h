@@ -27,6 +27,8 @@ struct Request
     std::vector<std::vector<Bytes>> keysA; // per sector, tried in order
     std::vector<std::vector<Bytes>> keysB; // per sector, may be empty
     std::vector<TrailerWrite> trailers;    // per sector; empty: all KeyA
+
+    void wipeKeys();
 };
 
 // Resets sector by sector
@@ -40,6 +42,8 @@ public:
     JobNext notSent();
     // Timeout, or the connection closed
     JobNext noAnswer();
+    // After the end
+    void wipeKeys() { m_request.wipeKeys(); }
 
 private:
     enum class State { Idle, Trailer, Bits, Unlock, Data, Check, Present };

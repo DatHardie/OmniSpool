@@ -152,6 +152,15 @@ void scriptCard()
             all += name + ' ';
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "count=%u %.200s %.60s", static_cast<unsigned>(names.size()), all.c_str(),
                  problem.render().c_str());
+    } else if (strcmp(g_cardLine, "view") == 0) {
+        const View &v = g_session->view();
+        std::string text = (v.state == View::State::Ask ? v.question.text
+                            : v.reasons.empty()         ? v.message
+                                                        : v.reasons.back()).render();
+        for (char &c : text)
+            c = c == '\n' ? ' ' : c;
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "state=%d ask=%s open=%d text=%.250s", static_cast<int>(v.state),
+                 v.question.id.c_str(), g_passwords->isOpen(), text.c_str());
     } else if (strcmp(g_cardLine, "pw") == 0) {
         const PasswordFilesView &v = g_passwordFiles->view();
         const bool working = v.state == PasswordFilesView::State::Working;

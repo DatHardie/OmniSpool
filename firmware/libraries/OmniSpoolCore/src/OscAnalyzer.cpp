@@ -37,9 +37,35 @@ bool isLost(const std::string &code)
 
 } // namespace
 
+void Analyzer::wipePasswords()
+{
+    const auto wipeAll = [](std::vector<tagkeys::Key> *keys) {
+        for (tagkeys::Key &k : *keys) {
+            if (k.source == tagkeys::Source::Password)
+                wipe(&k.key);
+        }
+    };
+    for (Bytes &password : m_keys.ntagPasswords)
+        wipe(&password);
+    for (std::vector<tagkeys::Key> &keys : m_keys.classicB)
+        wipeAll(&keys);
+    wipeAll(&m_candidates);
+    for (taganalysis::Sector &s : m_report.sectors) {
+        if (s.keyB.source == tagkeys::Source::Password) {
+            wipe(&s.keyB.key);
+            s.keyB.key.assign(6, '\0');
+        }
+    }
+    if (!m_report.ntagPassword.empty()) {
+        wipe(&m_report.ntagPassword);
+        m_report.ntagPassword.assign(6, '\0');
+    }
+}
+
 Analyzer::Next Analyzer::start(const tagkeys::Keys &moreKeys)
 {
     m_moreKeys = moreKeys;
+    wipePasswords(); // of the last tag
     m_report = Report();
     m_keys = tagkeys::Keys();
     m_done = m_total = 0;
@@ -252,8 +278,9 @@ Analyzer::Next Analyzer::onSelected(const Reply &reply)
     return next;
 }
 
-Analyzer::Next Analyzer::passwords(const std::vector<Bytes> &saved)
+Analyzer::Next Analyzer::passwords(const std::vector<Bytes> &saved, bool tryLimited)
 {
+    m_tryLimited = tryLimited;
     if (m_state != State::Keys)
         return fail({}, {}); // not asked for
     for (const Bytes &password : saved)
@@ -367,10 +394,8 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     if (ok)
         m_report.ntag = ntag::fromReply(reply);
     // AUTHLIM: too many wrong passwords lock the tag for good
-    if (ok && m_report.ntag.access & 0x07)
-        m_keys.ntagPasswords.resize(std::min<size_t>(m_saved, 1));
-    else if (!ok && m_saved == 0) // the limit is not readable
-        m_keys.ntagPasswords.clear();
+    if (m_password < 0 && (!ok || m_report.ntag.access & 0x07)) // or not readable
+        m_keys.ntagPasswords.resize(std::min<size_t>(m_saved, m_tryLimited ? 1 : 0));
     const bool tryPassword = !ok || m_report.ntag.isPasswordProtected();
     if (tryPassword && m_password + 1 < int(m_keys.ntagPasswords.size())) {
         ++m_password;

@@ -40,7 +40,8 @@ display turns off (30 seconds as delivered) and the language, English or German.
 wakes the display; that touch does nothing else.
 
 - **OpenSpool and OpenPrintTag**: choose manufacturer, material and color from the built-in
-  SpoolmanDB list, or enter your own values. Write protection is none or a permanent lock.
+  SpoolmanDB list, or enter your own values. Write protection is none, a permanent lock or, for
+  OpenSpool, a password saved on the board (see Tag passwords below).
 - **OpenPrintTag** needs a [reader for NFC-V](readers.md), not tested. It always writes a new spool
   and asks before it replaces data.
 - **Read Bambu tag** saves the dump of an original tag on a microSD card, as
@@ -53,7 +54,8 @@ wakes the display; that touch does nothing else.
   tag, **Clone this tag** copies it. Only Gen 2/CUID is tested.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink
   it, or to write the spool's data as OpenSpool or OpenPrintTag.
-- The display cannot write or reset tags with a password; use the app for them.
+- NTAG and MIFARE Classic tags with a password can be written and reset if the board has saved the
+  password for the tag. For OpenPrintTag tags with a password use the app.
 - Turn off what you do not use under gear → **Start screen**.
 
 The microSD card needs FAT32; cards over 32 GB are usually sold with exFAT. The board never
@@ -72,8 +74,11 @@ display asks first. For `https://` with a certificate from an authority of your 
 one, save that certificate as `OmniSpool/ca.pem` (PEM, at most 8 KB) on the card. The board does not
 notice expired or revoked certificates.
 
-**Tag passwords** (gear → Tag passwords) are saved like the Wi-Fi password and need the card. The
-display does not use them for tags yet.
+**Tag passwords** (gear → Tag passwords) are saved like the Wi-Fi password and need the card. To
+protect an OpenSpool tag, choose **Write protection → Password** and a saved password or a new random
+one. The display never shows the digits. Export new passwords: if the board is lost, or the card
+without a copy of its key file, these tags stay read-only for good. Writing with protection **None**
+asks before it removes a password.
 
 - **Import**: in OmniSpool choose **Passwords → Export NTAG passwords**, tick **For the display
   device** and copy the file to `OmniSpool/passwords` on the card. Then delete the file, on the

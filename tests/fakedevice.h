@@ -233,6 +233,7 @@ public:
     int claims = 0;
     int releases = 0;
     std::shared_ptr<const osd::Dumps> dumps; // null: no card slot
+    osd::Passwords *passwords = nullptr;
 
 private:
     int m_limit;
@@ -252,6 +253,9 @@ public:
                               if (dumps)
                                   dumps->find(uid, &dump);
                               return dump;
+                          },
+                          [this](const std::string &uid, osc::Text *problem) {
+                              return passwords ? passwords->lookUp(uid, problem) : std::vector<osc::Bytes>();
                           }}};
 };
 

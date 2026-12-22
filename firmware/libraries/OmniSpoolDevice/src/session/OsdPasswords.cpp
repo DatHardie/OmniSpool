@@ -31,6 +31,16 @@ std::vector<std::string> namesOf(const std::vector<Passwords::Entry> &entries)
     return names;
 }
 
+// Fewer than MaxEntries are taken
+std::uint8_t freeSlot(const std::vector<Passwords::Entry> &entries)
+{
+    std::uint8_t slot = 0;
+    while (std::any_of(entries.begin(), entries.end(),
+                       [slot](const Passwords::Entry &entry) { return entry.slot == slot; }))
+        ++slot;
+    return slot;
+}
+
 // "name (2)", cut to the space of the device
 std::string freeName(const std::string &name, const std::vector<std::string> &taken)
 {
@@ -186,8 +196,10 @@ Passwords::State Passwords::change(Data next, bool createKey)
             state = m_secrets.write(Record, after, createKey);
         else if (state == State::Ok && !m_secrets.erase(Record))
             state = State::NotStored;
-        if (state == State::Ok)
+        if (state == State::Ok) {
             std::swap(m_data, next);
+            m_refused.clear();
+        }
     }
     osd::wipe(&before);
     osd::wipe(&after);
@@ -216,6 +228,101 @@ osc::pwexport::Content Passwords::content() const
     content.linked = m_data.linked;
     content.pending = m_data.pending;
     return content;
+}
+
+std::vector<const Passwords::Entry *> Passwords::candidates(const std::string &uid, const std::string &chosen) const
+{
+    std::vector<std::string> names = pendingForUid(uid);
+    names.insert(names.begin(), forUid(uid));
+    names.push_back(chosen);
+    std::vector<const Entry *> found;
+    for (const std::string &name : names) {
+        const Entry *entry = find(m_data, name);
+        if (entry && std::find(found.begin(), found.end(), entry) == found.end())
+            found.push_back(entry);
+    }
+    std::stable_partition(found.begin(), found.end(), [&](const Entry *entry) {
+        return !isRefused(uid, entry->password.name);
+    });
+    return found;
+}
+
+bool Passwords::isRefused(const std::string &uid, const std::string &name) const
+{
+    return std::find(m_refused.begin(), m_refused.end(), std::make_pair(uid, name)) != m_refused.end();
+}
+
+std::string Passwords::refusedFirst(const std::string &uid, const std::string &chosen, std::string *next)
+{
+    next->clear();
+    std::vector<const Entry *> known = candidates(uid, chosen);
+    if (known.empty())
+        return {};
+    const std::string name = known.front()->password.name;
+    if (!isRefused(uid, name))
+        m_refused.emplace_back(uid, name);
+    known = candidates(uid, chosen);
+    if (!isRefused(uid, known.front()->password.name)) {
+        *next = known.front()->password.name;
+        return name;
+    }
+    // All were: from the start again
+    m_refused.erase(std::remove_if(m_refused.begin(), m_refused.end(),
+                                   [&uid](const auto &refused) { return refused.first == uid; }),
+                    m_refused.end());
+    return name;
+}
+
+std::vector<osc::Bytes> Passwords::forTag(const std::string &uid, const std::string &chosen) const
+{
+    std::vector<osc::Bytes> found;
+    for (const Entry *entry : candidates(uid, chosen))
+        found.push_back(entry->password.pwd + entry->password.pack);
+    return found;
+}
+
+std::string Passwords::nameFor(const std::string &uid, const osc::Bytes &password) const
+{
+    for (const Entry *entry : candidates(uid, {})) {
+        if (entry->password.pwd + entry->password.pack == password)
+            return entry->password.name;
+    }
+    return {};
+}
+
+std::vector<osc::Bytes> Passwords::lookUp(const std::string &uid, osc::Text *problem)
+{
+    *problem = {};
+    if (m_open)
+        return forTag(uid);
+    if (!stored())
+        return {};
+    *problem = text(open());
+    const std::vector<osc::Bytes> found = forTag(uid);
+    close();
+    return found;
+}
+
+Passwords::State Passwords::create(const std::string &name, bool createKey)
+{
+    if (!m_open || !osc::pwexport::isDeviceName(name) || contains(name))
+        return m_last = State::NotStored;
+    if (m_data.entries.size() == MaxEntries)
+        return m_last = State::Full;
+    Secret drawn(m_secrets.random(6));
+    // As delivered: no protection
+    while (drawn.bytes.compare(0, 4, osc::tagkeys::factoryPassword(), 0, 4) == 0)
+        drawn.bytes = m_secrets.random(6);
+    if (drawn.bytes.size() != 6)
+        return m_last = State::NoRandom;
+    Data next;
+    next.entries.reserve(m_data.entries.size() + 1); // no copies while it grows
+    next = m_data;
+    Entry entry;
+    entry.slot = freeSlot(next.entries);
+    entry.password = {name, drawn.bytes.substr(0, 4), drawn.bytes.substr(4)};
+    next.entries.push_back(std::move(entry));
+    return change(std::move(next), createKey);
 }
 
 Passwords::State Passwords::remove(const std::string &name)
@@ -276,9 +383,7 @@ Passwords::State Passwords::merge(const osc::pwexport::Content &content, bool cr
         }
         if (taken || !good)
             name = freeName(good ? name : "?", namesOf(next.entries));
-        while (std::any_of(next.entries.begin(), next.entries.end(),
-                           [&entry](const Entry &other) { return other.slot == entry.slot; }))
-            ++entry.slot;
+        entry.slot = freeSlot(next.entries);
         ++count.added;
         count.renamed += name != password.name;
         names.emplace_back(password.name, name);

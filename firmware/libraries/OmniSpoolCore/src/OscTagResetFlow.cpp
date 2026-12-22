@@ -47,6 +47,22 @@ JobNext Job::noAnswer()
     return m_isClassic ? m_classic.noAnswer() : m_sequence.noAnswer();
 }
 
+void Job::wipePasswords()
+{
+    m_classic.wipeKeys();
+    m_sequence.wipeCommands();
+}
+
+void Flow::wipePasswords()
+{
+    m_plan.classic.wipeKeys();
+    for (Step &step : m_plan.sequence) {
+        for (auto &member : step.command)
+            wipe(&member.second.text);
+    }
+    m_plan = {};
+}
+
 Text Flow::mode()
 {
     return OSC_TR("TagResetFlow", "Reset");

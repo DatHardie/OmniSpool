@@ -106,6 +106,8 @@ public:
     const tagid::Identity &identity() const { return m_identity; }
     // On success: as left behind
     TagProtection protection() const { return m_protection; }
+    // After the end
+    void wipePasswords();
 
 private:
     enum class State { Idle, Checking, Checked, Asking, Select, Inspect, Write, Protect, Unprotect, Lock,

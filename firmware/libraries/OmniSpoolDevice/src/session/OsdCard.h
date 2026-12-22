@@ -27,6 +27,7 @@ struct Card
     osc::Text warning;    // may be no original chip
     bool canReset = false;
     std::vector<osc::Text> resetBlockers; // why not
+    bool needsPassword = false; // unknown when it was read
 };
 
 Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson);

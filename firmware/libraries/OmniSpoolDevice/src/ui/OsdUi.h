@@ -74,7 +74,7 @@ public:
         SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
-        PasswordWork
+        PasswordWork, PasswordChoice, PasswordName, PasswordCreate
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -120,6 +120,12 @@ private:
         std::string text;
         TileStatus status = TileStatus::Neutral;
         Action action;
+    };
+    struct TagPassword
+    {
+        std::string name;
+        int tags = 0;
+        bool backedUp = false;
     };
     void showTiles(std::vector<Tile> tiles);
     void wideTile(lv_obj_t *t, int height, const Tile &tile);
@@ -229,6 +235,16 @@ private:
     void cloneSourceScreen();
     // Tag passwords (OsdUiPasswords.cpp)
     osc::Question withPasswordHint(osc::Question q) const;
+    osc::Question passwordKeyQuestion() const;
+    void loadTagPasswords();
+    void passwordsUnavailable();
+    static std::string passwordDetail(const TagPassword &p);
+    void openPasswordChoice();
+    void passwordChoiceScreen();
+    void passwordNameScreen();
+    bool isTaken(const std::string &name) const;
+    void createPassword(bool createKey);
+    void passwordCreateScreen();
     void openTagPasswords();
     void tagPasswordsScreen();
     void tagPasswordScreen();
@@ -276,6 +292,7 @@ private:
     Filament m_filament;
     Format m_format = Format::OpenSpool;
     osc::TagProtection m_protection = osc::TagProtection::None;
+    std::string m_passwordName; // for Password
     osc::Bytes m_message; // empty: data not valid
     lv_obj_t *m_form = nullptr;
     lv_obj_t *m_fit = nullptr;
@@ -342,13 +359,8 @@ private:
     };
     Source m_source;
     // Tag passwords
-    struct TagPassword
-    {
-        std::string name;
-        int tags = 0;
-        bool backedUp = false;
-    };
     std::vector<TagPassword> m_tagPasswords;
+    std::string m_newName;
     Secrets::State m_passwordsState = Secrets::State::Ok;
     int m_passwordRow = -1; // of its page
     unsigned m_filesRevision = 0;

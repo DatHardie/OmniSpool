@@ -292,6 +292,16 @@ FlowNext WriteFlow::noAnswer()
     return handle(Reply(), false);
 }
 
+void WriteFlow::wipePasswords()
+{
+    wipe(&m_verified);
+    wipe(&m_tagPwd);
+    for (auto &key : m_keys)
+        wipe(&key.second);
+    m_keys.clear();
+    m_job.wipeKeys();
+}
+
 FlowNext WriteFlow::reply(const Reply &reply)
 {
     return handle(reply, true);

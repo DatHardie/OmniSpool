@@ -37,6 +37,8 @@ public:
     int step() const { return m_index; }
     // After a failure, else -1
     int failedStep() const { return m_failedStep; }
+    // After the end: the commands may hold passwords
+    void wipeCommands();
 
 private:
     JobNext send() const;
