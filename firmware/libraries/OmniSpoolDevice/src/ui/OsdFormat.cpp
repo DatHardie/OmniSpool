@@ -21,7 +21,7 @@ void append(std::string *text, const std::string &part)
 std::string temperatures(int minTemp, int maxTemp)
 {
     if (maxTemp <= 0)
-        return {};
+        return minTemp > 0 ? std::to_string(minTemp) + " °C" : std::string();
     if (minTemp <= 0 || minTemp == maxTemp)
         return std::to_string(maxTemp) + " °C";
     return std::to_string(minTemp) + "–" + std::to_string(maxTemp) + " °C";

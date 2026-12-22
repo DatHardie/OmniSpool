@@ -1,5 +1,7 @@
 #include "OsdSession.h"
 
+#include "../data/OsdOpenPrintTag.h"
+
 #include <OscProtocol.h>
 
 #include <utility>
@@ -19,6 +21,7 @@ constexpr int Misses = 2; // one lost answer is no removal
 constexpr int Losses = 3; // analyses, a tag may still move
 constexpr int LightFails = 3;
 constexpr size_t Type5UidDigits = 16;
+constexpr int Type5Blocks = 2048; // more would fill the RAM
 constexpr int WaitMs = 60000; // for the tag of a process
 constexpr int AskMs = 120000; // for an answer, then "no"
 
@@ -36,8 +39,8 @@ bool isLost(const std::string &code)
 
 Session::Session(Hooks hooks)
     : m_hooks(std::move(hooks)), m_reader(m_hooks.hmac, m_hooks.render),
-      m_analyzer({m_hooks.hmac, m_hooks.parseJson, nullptr, nullptr,
-                  [this] { return m_reader.info().hasFullRaw(); }})
+      m_analyzer({m_hooks.hmac, m_hooks.parseJson, &openprinttag::shipped(), nullptr,
+                  [this] { return m_reader.info().hasFullRaw(); }, Type5Blocks})
 {
 }
 
@@ -329,6 +332,7 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs)
     m_view.code.clear();
     m_view.resetUid.clear();
     m_view.subject = m_mode->subject();
+    m_view.keepHint = m_mode->keepHint();
     m_view.repeats = m_mode->repeats();
     m_claimed = m_hooks.claim();
     osc::FlowNext failed;
@@ -370,6 +374,12 @@ std::vector<osc::Text> Session::openSpoolReasons(const osc::Bytes &ndefMessage, 
 {
     *ok = !m_mode && m_view.tag == View::Tag::Present;
     return *ok ? osd::openSpoolReasons(m_analyzer.report(), ndefMessage, protection) : std::vector<osc::Text>();
+}
+
+std::vector<osc::Text> Session::openPrintTagReasons(const osc::opt::Request &request, bool *ok) const
+{
+    *ok = !m_mode && m_view.tag == View::Tag::Present;
+    return *ok ? osd::openPrintTagReasons(m_analyzer.report(), request) : std::vector<osc::Text>();
 }
 
 // Any tag, also the refused one
@@ -555,6 +565,7 @@ void Session::received(const Incoming &message, long long nowMs)
     case Doing::Ping:
         m_reader.setInfo(message.info);
         m_view.chip = message.info.readers.empty() ? std::string() : message.info.readers.front().chip;
+        m_view.nfcV = message.info.hasRf(SP_RF_15693);
         changed();
         if (m_claimed)
             message.info.valid ? search(nowMs) : searchAny(nowMs);

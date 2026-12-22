@@ -136,6 +136,7 @@ struct Record
     int payloadStart = 0; // from block 0
     int payloadSize = 0;
     std::string uri;      // first URI record, if any
+    int preceding = 0;    // bytes of the records before
     Area meta;
     Area main;
     Area aux;

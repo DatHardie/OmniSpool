@@ -24,26 +24,41 @@ bool fits(int value, bool zero)
     return value >= (zero ? 0 : 1) && value <= Max;
 }
 
+// In units of 1/scale; -1: not exact
+int scaled(double value, int scale)
+{
+    const double units = std::round(value * scale);
+    return units >= 0 && units <= Max && std::abs(value * scale - units) < 1e-6 ? int(units) : -1;
+}
+
 // Row of the value table, empty on error
 QByteArray valueRow(const ColorEntry &c)
 {
     if (c.weights.size() > Values::MaxWeights || c.diameters.size() > Values::MaxDiameters
-        || !fits(c.minTemp, true) || !fits(c.maxTemp, true))
+        || !fits(c.minTemp, true) || !fits(c.maxTemp, true) || !fits(c.minBed, true) || !fits(c.maxBed, true))
         return {};
-    QByteArray weights, diameters;
+    QByteArray weights, diameters, spools;
+    qsizetype known = 0;
     for (const int w : c.weights) {
-        if (!fits(w, false))
+        const int spool = scaled(c.spoolWeights.value(w, 0), 10);
+        if (!fits(w, false) || spool < 0)
             return {};
+        known += c.spoolWeights.contains(w);
         weights += (weights.isEmpty() ? "" : ", ") + QByteArray::number(w);
+        spools += (spools.isEmpty() ? "" : ", ") + QByteArray::number(spool);
     }
     for (const double d : c.diameters) {
-        const double hundredths = std::round(d * 100);
-        if (!(hundredths >= 1 && hundredths <= Max) || std::abs(d * 100 - hundredths) > 1e-6)
+        const int hundredths = scaled(d, 100);
+        if (hundredths < 1)
             return {};
-        diameters += (diameters.isEmpty() ? "" : ", ") + QByteArray::number(int(hundredths));
+        diameters += (diameters.isEmpty() ? "" : ", ") + QByteArray::number(hundredths);
     }
+    const int density = scaled(c.density, 10000);
+    if (density < 0 || known != c.spoolWeights.size())
+        return {};
     return QByteArray::number(c.minTemp) + ", " + QByteArray::number(c.maxTemp) + ", {" + weights
-           + "}, {" + diameters + '}';
+           + "}, {" + diameters + "}, " + QByteArray::number(c.minBed) + ", " + QByteArray::number(c.maxBed) + ", "
+           + QByteArray::number(density) + ", {" + spools + '}';
 }
 
 QByteArray row(const QString &name, qsizetype first, qsizetype count)
@@ -77,7 +92,7 @@ QByteArray generate(const QList<Manufacturer> &makers, const QString &source,
                 }
                 const QByteArray value = valueRow(c);
                 if (value.isEmpty()) {
-                    *error = u"%1 %2: temperature, weight or diameter does not fit"_s.arg(m.name, c.name);
+                    *error = u"%1 %2: a value does not fit"_s.arg(m.name, c.name);
                     return {};
                 }
                 if (!values.contains(value)) {

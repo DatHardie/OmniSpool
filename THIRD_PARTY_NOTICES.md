@@ -8,8 +8,8 @@ components and data.
 |---|---|---|
 | [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`) | GPL-3.0 |
 | [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`); reader firmware binary (LCDWIKI ES3C40P), filament list of the screens | MIT |
-| [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) | `data/openprinttag.json` (field tables and lists, compiled by `tools/parsers/openprinttag.py`, built into the program); `tests/openprinttag/` (test vectors) | MIT |
-| [ndeflib](https://github.com/nfcpy/ndeflib) | list of NDEF URI prefixes in `src/core/openprinttag.cpp` | ISC |
+| [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) | `data/openprinttag.json` (field tables and lists, compiled by `tools/parsers/openprinttag.py`, built into the program); reader firmware binary (LCDWIKI ES3C40P); `tests/openprinttag/` (test vectors) | MIT |
+| [ndeflib](https://github.com/nfcpy/ndeflib) | list of NDEF URI prefixes in `firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | ISC |
 | [PyYAML](https://github.com/yaml/pyyaml) | `tools/update_sources.py` for the OpenPrintTag source; not shipped | MIT |
 | [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional; dynamically linked if installed, else 0.18.0 linked statically | BSD-3-Clause |
@@ -75,7 +75,9 @@ SOFTWARE.
 ## OpenPrintTag
 
 `data/openprinttag.json` is compiled from the field and list files of the
-OpenPrintTag specification (`data/*.yaml`). `tests/openprinttag/` holds the
+OpenPrintTag specification (`data/*.yaml`);
+`firmware/libraries/OmniSpoolDevice/src/data/OsdOpenPrintTagData.cpp` is
+generated from this file. `tests/openprinttag/` holds the
 test vectors of `tests/encode_decode/`, the YAML files converted to JSON,
 with the license text. The pinned commit is listed in `data/sources.json`.
 
@@ -91,8 +93,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## ndeflib
 
-The list of URI prefixes in `src/core/openprinttag.cpp` follows
-`src/ndef/uri.py` of ndeflib (commit 2afb429).
+The list of URI prefixes in `firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp`
+follows `src/ndef/uri.py` of ndeflib (commit 2afb429).
 
 ```
 ISC License
@@ -204,7 +206,7 @@ license texts of the parts:
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
 | `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
 | `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
-| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto, filament data of SpoolmanDB | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt` |
+| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto, filament data of SpoolmanDB, field tables of OpenPrintTag, URI prefixes of ndeflib | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt`, `OpenPrintTag.txt`, `ndeflib.txt` |
 
 No images for:
 

@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "psa/crypto.h"
 #if defined(OSD_SCRIPT)
@@ -49,6 +50,13 @@ bool arbiter(Use use)
     const bool result = use(g_arbiter);
     portEXIT_CRITICAL(&g_arbiterLock);
     return result;
+}
+
+osc::Bytes randomBytes(std::size_t count)
+{
+    osc::Bytes bytes(count, '\0');
+    esp_fill_random(bytes.data(), count);
+    return bytes;
 }
 
 std::string hmacSha256(const std::string &key, const std::string &data)
@@ -209,7 +217,7 @@ bool begin(int firmware)
     settings.offSeconds = g_offSeconds;
     settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
-    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers});
+    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes});
     g_ui->create(lv_screen_active());
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)

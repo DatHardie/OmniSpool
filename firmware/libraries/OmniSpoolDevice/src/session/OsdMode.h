@@ -3,6 +3,7 @@
 
 #include <OmniSpoolCore.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -28,6 +29,8 @@ public:
     // Name for the write gate
     virtual osc::Text gateName() const = 0;
     virtual Subject subject() const { return {}; }
+    // While it writes
+    virtual osc::Text keepHint() const { return osc::gate::keepTagHint(); }
     // Done offers the same for the next tag
     virtual bool repeats() const { return false; }
     // Before every tag; false: error says why
@@ -60,6 +63,15 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
 // The rule of that mode, without its question
 std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
                                         osc::TagProtection protection);
+
+using Random = std::function<osc::Bytes(std::size_t count)>;
+// request: valid, clears; protection None or Lock
+std::shared_ptr<Mode> openPrintTagMode(osc::opt::Request request, Random random);
+// The rule of that mode, without its questions
+std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &report,
+                                           const osc::opt::Request &request);
+// RFC 9562 version 4, from 16 random bytes
+std::string randomUuid(osc::Bytes random);
 
 } // namespace osd
 

@@ -39,6 +39,7 @@ struct View
     };
 
     std::string chip; // of the reader
+    bool nfcV = false; // the reader reads ISO 15693
     Tag tag = Tag::Starting;
     Card card;
     osc::Text error;
@@ -58,6 +59,7 @@ struct View
     std::string code;     // of Refused and Failed
     std::string resetUid; // resetting this tag helps, else empty
     Subject subject;      // what the process writes
+    osc::Text keepHint;   // Write: about lifting the tag
     bool repeats = false; // Done: retry() takes the next tag
 };
 
@@ -97,6 +99,7 @@ public:
     // Against writing; ok: a tag is present
     std::vector<osc::Text> openSpoolReasons(const osc::Bytes &ndefMessage, osc::TagProtection protection,
                                             bool *ok) const;
+    std::vector<osc::Text> openPrintTagReasons(const osc::opt::Request &request, bool *ok) const;
 
     // Often, also without anything received
     void tick(long long nowMs);

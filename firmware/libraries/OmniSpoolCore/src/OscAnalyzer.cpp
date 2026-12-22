@@ -196,6 +196,8 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
     case State::Type5Nxp:
         if (isLost(code))
             return failed();
+        if (code == SP_ERR_WRITE_FAILED && m_sigTries < SigTries)
+            return readNxpInfo();
         // Unknown if the tag refuses
         if (ok)
             m_report.type5.nxp = type5::parseNxpInfo(data);
@@ -392,6 +394,7 @@ Analyzer::Next Analyzer::startType5()
     const type5::SystemInfo &info = m_report.identity.system;
     m_report.type5.blockSize = info.blockSize;
     m_singles = 0;
+    m_sigTries = 0;
     m_multiple = true;
     m_option = true;
     m_optionWorks = m_plainWorks = false;
@@ -406,6 +409,11 @@ Analyzer::Next Analyzer::readType5()
 {
     const int total = m_report.identity.system.blocks;
     const int first = int(m_report.type5.blocks.size());
+    if (m_hooks.type5MaxBlocks > 0 && total > m_hooks.type5MaxBlocks) {
+        //: %1 = blocks of the tag, %2 = limit
+        const Text text = OSC_TR("TagAnalyzer", "The tag reports %1 blocks; this device reads at most %2.");
+        return fail(Text(text).arg(total).arg(m_hooks.type5MaxBlocks), {});
+    }
     if (first >= (total > 0 ? total : Type5MaxBlocks))
         return readNxpInfo();
     if (total > 0)
@@ -467,6 +475,7 @@ Analyzer::Next Analyzer::readNxpInfo()
     const std::string &uid = m_report.identity.uid;
     if (!type5::isSlix2(tagid::cleanUid(uid)))
         return finish();
+    ++m_sigTries;
     return send(State::Type5Nxp, type5::request(uid, type5::nxpRequest(type5::NxpSystemInformation, {}), false));
 }
 

@@ -6,6 +6,9 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
+- LCDWIKI ES3C40P firmware v1006: the display reads and writes OpenPrintTag tags (not tested with a
+  real tag)
+- OpenPrintTag: writing a new spool also repairs a damaged area for the printer
 - LCDWIKI ES3C40P firmware v1005: the display writes OpenSpool tags, with the SpoolmanDB filament
   list or your own values
 - LCDWIKI ES3C40P firmware v1004: the display shows the tag on the reader and resets tags without

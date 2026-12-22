@@ -29,6 +29,7 @@ public:
         std::function<bambu::Dump(const std::string &uid)> dump;
         // ReaderInfo::hasFullRaw() of the current reader
         std::function<bool()> fullRaw;
+        int type5MaxBlocks = 0; // more: refused, 0: no limit
     };
 
     // What to do now
@@ -112,7 +113,7 @@ private:
     bool m_option = true;   // lock status with the data
     bool m_optionWorks = false;
     bool m_plainWorks = false;
-    int m_sigTries = 0; // READ SIGNATURE requests sent
+    int m_sigTries = 0; // sent: READ SIGNATURE, NXP system information
     tagkeys::Source m_preferA = tagkeys::Source::Transport;
     tagkeys::Source m_preferB = tagkeys::Source::Transport;
 };

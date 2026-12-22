@@ -101,8 +101,9 @@ apply as well, not only ours:
   texts in `firmware/images/licenses` are kept by hand, CONTRIBUTING.md
   §4), `docs/screenshots/` from `update_screenshots`,
   `firmware/libraries/OmniSpoolDevice/src/i18n/OsdTextsDe.cpp` from
-  `update_device_texts`, `OsdFilamentData.cpp` in `src/data` there from
-  `update_device_filaments`.
+  `update_device_texts`, `OsdFilamentData.cpp` and `OsdOpenPrintTagData.cpp`
+  in `src/data` there from `update_device_filaments` and
+  `update_device_openprinttag`.
 - Keep documentation, translations and screenshots in sync with
   the change (CONTRIBUTING.md §6).
 - Every mode that writes tags checks the tag through `WriteGate` and a
@@ -132,6 +133,7 @@ cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
 cmake --build build --target update_device_texts       # after translating texts of OmniSpoolCore or device screens
 cmake --build build --target update_device_filaments   # after data/filament_db.json changes
+cmake --build build --target update_device_openprinttag # after data/openprinttag.json changes
 cmake --build build --target update_firmware_images    # after FW_VERSION changes; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and all cores
 cmake --build build --target update_firmware_image_<id> # after FW_VERSION_<ID> changes of a board image; needs -DOMNISPOOL_BUILD_FIRMWARE=ON
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md

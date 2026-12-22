@@ -14,6 +14,9 @@ struct Values
     uint16_t minTemp, maxTemp;        // °C, 0: unknown
     uint16_t weights[MaxWeights];     // g, 0: none
     uint16_t diameters[MaxDiameters]; // 1/100 mm, 0: none
+    uint16_t minBed, maxBed;          // °C, 0: unknown
+    uint16_t density;                 // 1/10000 g/cm³, 0: unknown
+    uint16_t spools[MaxWeights];      // empty, 1/10 g, by weight
 };
 
 struct Color

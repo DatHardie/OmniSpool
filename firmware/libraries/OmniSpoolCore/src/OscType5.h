@@ -74,6 +74,9 @@ struct NxpInfo
     bool writeProtectedL() const { return conditions & 0x02; }
     bool writeProtectedH() const { return conditions & 0x20; }
     bool isProtected() const { return conditions & 0x33; }
+    bool afiLocked() const { return locks & 0x01; }
+    bool easLocked() const { return locks & 0x02; }
+    bool dsfidLocked() const { return locks & 0x04; }
     bool protectionLocked() const { return locks & 0x08; }
     // Write protected by password, from the conditions
     bool writeProtected(int block) const;

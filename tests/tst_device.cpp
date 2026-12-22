@@ -2,6 +2,8 @@
 
 #include <OsdArbiter.h>
 #include <OsdFilament.h>
+#include <OsdMode.h>
+#include "../data/OsdOpenPrintTag.h"
 
 #include <memory>
 
@@ -68,6 +70,17 @@ private slots:
     void pickColor();
     void pickOwn();
     void sizeAndHint();
+    void openPrintTagData();
+    void openPrintTagWrite();
+    void openPrintTagRefused_data();
+    void openPrintTagRefused();
+    void openPrintTagLock();
+    void openPrintTagLockResumed();
+    void openPrintTagOtherRecords();
+    void openPrintTagAuxDamaged();
+    void openPrintTagUnusual();
+    void openPrintTagNextTag();
+    void nfcVReader();
     void arbiter();
 
 private:
@@ -197,13 +210,18 @@ void TestDevice::otherCards()
 
 void TestDevice::nfcVCard()
 {
-    Device d(R"({"chip":"PN5180","ver":"41","rf":["14a","15693"],"raw":["crc"],"bus":"spi"})");
+    Device d(Pn5180);
     const std::shared_ptr<fake::TagV> tag = fake::slix2();
     FakeReaderV reader({tag});
     d.place(&reader);
     QVERIFY(d.until(Tag::Present));
     QCOMPARE(d.session.view().card.uid.size(), size_t(16));
     QCOMPARE(d.session.view().card.content, Content::Empty);
+    // The most blocks read
+    FakeReaderV large({fake::st25dv(2048)});
+    d.place(&large);
+    QVERIFY(d.until(Tag::Checking));
+    QVERIFY(d.until(Tag::Present));
 }
 
 void TestDevice::tagLiftedAndSwapped()
@@ -1301,6 +1319,659 @@ void TestDevice::sizeAndHint()
     d.note = std::string(4000, 'x');
     const std::string large = osd::sizeText(osc::openspool::toNdefMessage(d)).render();
     QVERIFY2(large.find("too large") != std::string::npos, large.c_str());
+}
+
+void TestDevice::openPrintTagData()
+{
+    namespace fil = osd::filaments;
+    using osc::opt::textAt;
+    const auto number = [](const osc::opt::Request &r, const char *field) {
+        return osc::opt::valueAt(r.main, field).toDouble();
+    };
+    const auto missing = [](const osc::opt::Request &r, const char *field) {
+        return osc::opt::valueAt(r.main, field).kind == osc::opt::Value::Kind::Missing;
+    };
+    const fil::Maker makers[] = {{"Acme", 0, 2}};
+    const fil::Material materials[] = {{"pla", 0, 2}, {"PLA+", 2, 1}};
+    const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"Klar", 0x3CD8100C, 1, 8}, {"Red", 0xFF0000, 1, 6}};
+    const fil::Values values[] = {{200, 215, {750, 1000}, {175}, 50, 60, 11965, {0, 2192}},
+                                  {0, 0, {1000}, {285}, 0, 0, 0, {}}};
+    const fil::Table t = {"", "", makers, materials, colors, values, 1, 2, 3, 2};
+    const auto request = [&](const osd::Filament &f) {
+        const osc::opt::Request r = osd::openPrintTagRequest(f, t, osc::TagProtection::None);
+        const std::vector<osc::Text> errors = osc::opt::inputErrors(osd::openprinttag::shipped(), r);
+        if (!errors.empty())
+            QTest::qFail(errors.front().render().c_str(), __FILE__, __LINE__);
+        return r;
+    };
+
+    osd::Filament f;
+    f.pickColor(t, 0, 0, 0);
+    f.data.weight = "1000";
+    osc::opt::Request r = request(f);
+    QVERIFY(r.clear);
+    QCOMPARE(textAt(r.main, "material_class"), "FFF");
+    QCOMPARE(textAt(r.main, "material_type"), "PLA"); // as listed
+    QCOMPARE(textAt(r.main, "brand_name"), "Acme");
+    QCOMPARE(textAt(r.main, "material_name"), "Pink");
+    QCOMPARE(textAt(r.main, "primary_color"), "#00FF00");
+    QCOMPARE(number(r, "min_print_temperature"), 200.0);
+    QCOMPARE(number(r, "max_print_temperature"), 215.0);
+    QCOMPARE(number(r, "min_bed_temperature"), 50.0);
+    QCOMPARE(number(r, "max_bed_temperature"), 60.0);
+    QCOMPARE(number(r, "density"), 1.1965);
+    QCOMPARE(number(r, "filament_diameter"), 1.75);
+    QCOMPARE(number(r, "nominal_netto_full_weight"), 1000.0);
+    QCOMPARE(number(r, "empty_container_weight"), 219.2);
+    // The empty spool belongs to the weight
+    for (const char *weight : {"750", "500", ""}) {
+        f.data.weight = weight;
+        QVERIFY2(missing(request(f), "empty_container_weight"), weight);
+    }
+
+    // Typical temperatures are no data of the product
+    f.pickColor(t, 0, 1, 2);
+    QVERIFY(f.data.minTemp > 0);
+    r = request(f);
+    for (const char *field : {"material_type", "min_print_temperature", "max_print_temperature", "min_bed_temperature",
+                              "density", "empty_container_weight"})
+        QVERIFY2(missing(r, field), field);
+    f.typicalTemps = false; // taken over by the user
+    QCOMPARE(number(request(f), "min_print_temperature"), double(f.data.minTemp));
+    f.pickMaterialType(t, "PLA");
+    QCOMPARE(f.data.material, "PLA+"); // listed: only the type
+    QCOMPARE(textAt(request(f).main, "material_type"), "PLA");
+    // 8 digits: no color code
+    f.pickColor(t, 0, 0, 1);
+    QVERIFY(missing(request(f), "primary_color"));
+
+    // Own product: no values of the list
+    f.pickOwn("Mine", "PEEK", "123456", {});
+    r = request(f);
+    QCOMPARE(textAt(r.main, "material_type"), "PEEK");
+    QVERIFY(missing(r, "material_name"));
+    QVERIFY(missing(r, "density"));
+    QVERIFY(missing(r, "filament_diameter"));
+    f.pickMaterialType(t, "PETG");
+    QCOMPARE(f.data.type, "PETG");
+    QCOMPARE(f.product(), "PETG");
+    f.pickMaterialType(t, {});
+    QVERIFY(missing(request(f), "material_type"));
+    QCOMPARE(f.product(), "PETG");
+
+    // Types that only OpenSpool lists keep their name
+    f.pickOwn("Mine", "PLA-CF", "123456", {});
+    QVERIFY(f.materialType.empty());
+    f.pickMaterialType(t, "PLA");
+    QCOMPARE(f.data.type, "PLA-CF");
+    QCOMPARE(f.product(), "PLA-CF");
+    QCOMPARE(f.materialType, "PLA");
+    // Own temperatures stay with the same type
+    f.pickOwn("Mine", "PA", "123456", {});
+    f.data.minTemp = 270;
+    f.data.maxTemp = 280;
+    f.typicalTemps = false;
+    f.pickMaterialType(t, "PA6");
+    QCOMPARE(f.data.minTemp, 270);
+    QCOMPARE(number(request(f), "max_print_temperature"), 280.0);
+    // Named by the type, also after "not set"
+    f.pickOwn("Mine", "PA12", "123456", {});
+    f.pickMaterialType(t, {});
+    f.pickMaterialType(t, "PETG");
+    QCOMPARE(f.product(), "PETG");
+    QCOMPARE(f.data.type, "PETG");
+
+    // Limits of the text fields, in bytes
+    const osc::opt::Spec &spec = osd::openprinttag::shipped();
+    const auto fits = [&](const std::string &brand, const std::string &name) {
+        f.data.brand = brand;
+        f.data.colorName = name;
+        return osc::opt::inputErrors(spec, osd::openPrintTagRequest(f, t, osc::TagProtection::None)).empty();
+    };
+    QVERIFY(fits(std::string(31, 'b'), std::string(63, 'n')));
+    QVERIFY(!fits(std::string(32, 'b'), "n"));
+    QVERIFY(!fits("b", std::string(64, 'n')));
+    std::string umlauts;
+    for (int i = 0; i < 16; ++i)
+        umlauts += "\xC3\xBC";
+    QVERIFY(!fits(umlauts, "n"));
+
+    QCOMPARE(osd::materialTypeFor(" petg "), "PETG");
+    QVERIFY(osd::materialTypeFor("PLA+").empty());
+    QVERIFY(osd::materialTypeFor("").empty());
+    QCOMPARE(osd::randomUuid(osc::Bytes(16, '\xFF')), "FFFFFFFF-FFFF-4FFF-BFFF-FFFFFFFFFFFF");
+    QCOMPARE(osd::randomUuid({}), "00000000-0000-4000-8000-000000000000");
+}
+
+namespace {
+
+osc::opt::Request pinkRequest(osc::TagProtection protection = osc::TagProtection::None)
+{
+    osd::Filament f;
+    f.data = openSpoolData();
+    f.materialType = "PLA";
+    return osd::openPrintTagRequest(f, {}, protection);
+}
+
+bool ended(const Device &d)
+{
+    const State s = d.session.view().state;
+    return s == State::Done || s == State::Refused || s == State::Failed || s == State::Ask || s == State::None;
+}
+
+osc::Bytes memoryOf(const fake::TagV &tag)
+{
+    osc::Bytes data;
+    for (const fake::Bytes &block : tag.blocks)
+        data.append(block.begin(), block.end());
+    return data;
+}
+
+// Main fields on the tag
+osc::opt::Fields mainOf(const fake::TagV &tag)
+{
+    osc::Bytes data;
+    for (const fake::Bytes &b : tag.blocks)
+        data.append(reinterpret_cast<const char *>(b.data()), b.size());
+    osc::opt::Fields unknown;
+    return osc::opt::toFields(osd::openprinttag::shipped(), osc::opt::Region::Main,
+                              osc::opt::parseTag(data).main.section, &unknown);
+}
+
+} // namespace
+
+void TestDevice::openPrintTagWrite()
+{
+    for (const bool st : {false, true}) {
+        Device d(Pn5180);
+        const std::shared_ptr<fake::TagV> tag = st ? fake::st25dv() : fake::slix2Genuine();
+        FakeReaderV reader({tag});
+        d.place(&reader);
+        QVERIFY(d.until(Tag::Present));
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        QCOMPARE(d.session.view().subtitle.render(), "OpenPrintTag");
+        QCOMPARE(d.session.view().subject.text, "Acme PLA · Pink");
+        QCOMPARE(d.session.view().subject.colorHex, "FF00AA");
+        QVERIFY(d.until([&] { return ended(d); }));
+        QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+        QVERIFY(d.session.view().message.render().rfind("OpenPrintTag data written", 0) == 0);
+        osc::opt::Fields main = mainOf(*tag);
+        QCOMPARE(osc::opt::textAt(main, "material_type"), "PLA");
+        QCOMPARE(osc::opt::textAt(main, "primary_color"), "#ff00aa");
+        QCOMPARE(osc::opt::valueAt(main, "filament_diameter").toDouble(), 1.75);
+        QVERIFY(osc::opt::textAt(main, "instance_uuid").empty()); // new tag: UID counts
+        d.session.leave(d.now);
+        QVERIFY(d.until(Tag::Present));
+        const osd::Card &card = d.session.view().card;
+        QCOMPARE(card.content, Content::OpenPrintTag);
+        QCOMPARE(card.brand, "Acme");
+        QCOMPARE(card.material, "PLA");
+        QCOMPARE(card.colorName, "Pink");
+        QCOMPARE(card.colorHex, "FF00AA");
+        QCOMPARE(card.minTemp, 190);
+        QCOMPARE(card.maxTemp, 230);
+        QCOMPARE(card.diameter, "1.75");
+        QCOMPARE(card.weight, "1000");
+        QVERIFY(card.detail.isEmpty());
+
+        // Used tag: asked first, then replaced completely
+        const int before = tag->writes;
+        osc::opt::Request other = pinkRequest();
+        other.main.erase("nominal_netto_full_weight");
+        std::string uuid;
+        for (const bool yes : {false, true, true}) {
+            d.session.begin(osd::openPrintTagMode(other, fakeRandom), d.now);
+            QVERIFY(d.until(State::Ask));
+            QCOMPARE(d.session.view().question.id, "openprinttag-replace");
+            d.session.answer(yes, d.now);
+            if (!yes) {
+                QCOMPARE(d.session.view().state, State::None);
+                QCOMPARE(tag->writes, before);
+                QVERIFY(d.until(Tag::Present));
+                continue;
+            }
+            QVERIFY(d.until(State::Done));
+            main = mainOf(*tag);
+            QCOMPARE(osc::opt::valueAt(main, "nominal_netto_full_weight").kind, osc::opt::Value::Kind::Missing);
+            const std::string now = osc::opt::textAt(main, "instance_uuid");
+            QCOMPARE(now.size(), size_t(36));
+            QCOMPARE(now[14], '4');
+            QVERIFY(now != uuid); // of its own every time
+            uuid = now;
+            d.session.leave(d.now);
+            QVERIFY(d.until(Tag::Present));
+        }
+    }
+}
+
+void TestDevice::openPrintTagRefused_data()
+{
+    QTest::addColumn<QString>("kind");
+    QTest::addColumn<bool>("lock");
+    QTest::addColumn<QString>("reason");
+    QTest::newRow("NTAG") << u"ntag"_s << false << u"NFC-V"_s;
+    QTest::newRow("Classic") << u"classic"_s << false << u"NFC-V"_s;
+    QTest::newRow("password") << u"password"_s << false << u"A password protects the tag"_s;
+    QTest::newRow("password, lock") << u"password"_s << true << u"A password protects the tag"_s;
+    QTest::newRow("locked") << u"locked"_s << false << u"Block 0 is locked"_s;
+    QTest::newRow("ST25DV, lock") << u"st"_s << true << u"ICODE SLIX2 tags only"_s;
+    QTest::newRow("too small") << u"small"_s << false << u"too small"_s;
+    QTest::newRow("too many blocks") << u"large"_s << false << u"2048"_s;
+}
+
+void TestDevice::openPrintTagRefused()
+{
+    QFETCH(QString, kind);
+    QFETCH(bool, lock);
+    QFETCH(QString, reason);
+    Device d(Pn5180);
+    FakeNtag ntag(u"NTAG215"_s);
+    FakeClassic classic(64);
+    std::shared_ptr<fake::TagV> tag = kind == "st"_L1      ? fake::st25dv()
+                                      : kind == "large"_L1 ? fake::st25dv(2049)
+                                                           : fake::slix2Genuine();
+    if (kind == "small"_L1)
+        tag->blocks.resize(8);
+    if (kind == "password"_L1) {
+        tag->pointer = 40;
+        tag->conditions = 0x02;
+    }
+    for (int i = 0; kind == "locked"_L1 && i < int(tag->blocks.size()); ++i)
+        tag->locked.insert(i);
+    FakeReaderV reader({tag});
+    if (kind == "ntag"_L1)
+        d.place(&ntag);
+    else if (kind == "classic"_L1)
+        d.place(&classic);
+    else
+        d.place(&reader);
+    d.session.begin(osd::openPrintTagMode(
+                        pinkRequest(lock ? osc::TagProtection::Lock : osc::TagProtection::None), fakeRandom),
+                    d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, kind == "large"_L1 ? State::Failed : State::Refused);
+    std::string text = d.session.view().message.render();
+    for (const osc::Text &r : d.session.view().reasons)
+        text += "\n" + r.render();
+    QVERIFY2(QString::fromStdString(text).contains(reason), text.c_str());
+    QCOMPARE(tag->writes, 0);
+    QCOMPARE(tag->others, 0);
+    QCOMPARE(writes(d), 0);
+    QCOMPARE(d.releases, 1);
+}
+
+void TestDevice::openPrintTagLock()
+{
+    // Before the lock question: nothing, other data, OpenPrintTag
+    for (const QByteArray content : {"", "openprinttag-overwrite", "openprinttag-replace"}) {
+        for (const bool yes : {false, true}) {
+            Device d(Pn5180);
+            const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+            FakeReaderV reader({tag});
+            d.place(&reader);
+            if (content == "openprinttag-replace") {
+                d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+                QVERIFY(d.until(State::Done));
+                d.session.leave(d.now);
+            } else if (!content.isEmpty()) {
+                tag->blocks[0] = {0xE1, 0x40, 0x28, 0x01};
+                tag->blocks[1] = {0x03, 0x05, 0xD1, 0x01};
+                tag->blocks[2] = {0x01, 0x54, 0x00, 0xFE};
+            }
+            const int before = tag->writes;
+            d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Lock), fakeRandom), d.now);
+            QVERIFY(d.until(State::Ask));
+            if (!content.isEmpty()) {
+                QCOMPARE(d.session.view().question.id, content.toStdString());
+                d.session.answer(true, d.now);
+                QVERIFY(d.until(State::Ask));
+            }
+            const osc::Question &q = d.session.view().question;
+            QCOMPARE(q.id, "lock-permanent");
+            QCOMPARE(q.acceptText.render(), "Write and lock");
+            QVERIFY(!q.checkText.isEmpty());
+            QCOMPARE(tag->writes, before);
+            QVERIFY(tag->locked.empty());
+            d.session.answer(yes, d.now);
+            if (!yes) {
+                QCOMPARE(d.session.view().state, State::None);
+                QCOMPARE(tag->writes, before);
+                QCOMPARE(tag->others, 0);
+                continue;
+            }
+            QVERIFY(d.until([&] { return ended(d); }));
+            QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+            QVERIFY(tag->locked.count(0));
+            QVERIFY(!tag->locked.count(int(tag->blocks.size()) - 2)); // aux stays writable
+            // Refused from now on
+            const int after = tag->writes;
+            d.session.leave(d.now);
+            d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+            QCOMPARE(d.session.view().state, State::Refused);
+            QCOMPARE(tag->writes, after);
+        }
+    }
+}
+
+// A stopped lock goes on, same UUID
+void TestDevice::openPrintTagLockResumed()
+{
+    for (const bool used : {false, true}) {
+        for (const bool again : {false, true}) { // same mode, or chosen anew
+            Device d(Pn5180);
+            const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+            FakeReaderV reader({tag});
+            d.place(&reader);
+            if (used) {
+                d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+                QVERIFY(d.until(State::Done));
+                d.session.leave(d.now);
+            }
+            tag->lockRefused = 20;
+            const osc::opt::Request lock = pinkRequest(osc::TagProtection::Lock);
+            d.session.begin(osd::openPrintTagMode(lock, fakeRandom), d.now);
+            QVERIFY(d.until(State::Ask));
+            if (used) {
+                d.session.answer(true, d.now);
+                QVERIFY(d.until(State::Ask));
+            }
+            d.session.answer(true, d.now);
+            QVERIFY(d.until(State::Failed));
+            QCOMPARE(d.session.view().code, "lock_incomplete");
+            QVERIFY(tag->locked.count(0) || tag->locked.count(11));
+            std::vector<fake::Bytes> blocks = tag->blocks;
+            const int before = tag->writes;
+            tag->lockRefused = -1;
+            const bool printed = used && again;
+            if (printed) { // {consumed weight: 5}
+                const osc::Bytes data = memoryOf(*tag);
+                const osc::opt::Record r = osc::opt::parseTag(data);
+                tag->blocks[size_t(r.payloadStart + r.aux.offset) / 4] = {0xA1, 0x00, 0x05, 0x00};
+                blocks = tag->blocks;
+            }
+            if (again) {
+                d.session.leave(d.now);
+                QVERIFY(d.until(Tag::Present));
+                bool present = false;
+                QVERIFY(d.session.openPrintTagReasons(lock, &present).empty());
+                QVERIFY(present);
+                // Other data is still refused
+                osc::opt::Request other = lock;
+                other.main["material_name"] = osc::opt::textValue("Blue");
+                QVERIFY(!d.session.openPrintTagReasons(other, &present).empty());
+                d.session.begin(osd::openPrintTagMode(lock, fakeRandom), d.now);
+            } else {
+                d.session.retry(d.now);
+            }
+            QVERIFY(d.until([&] { return ended(d); }));
+            QCOMPARE(d.session.view().question.id, "lock-permanent"); // nothing to replace
+            d.session.answer(true, d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+            QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+            QCOMPARE(tag->writes, before);
+            QVERIFY(tag->blocks == blocks);
+            QVERIFY(tag->locked.count(20));
+            QVERIFY(d.session.view().message.render().rfind("The data of tag ", 0) == 0);
+        }
+    }
+
+    // Lifted with AFI, DSFID and EAS left
+    Device d(Pn5180);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    d.tag = [&](const QJsonObject &o) {
+        const QString code = o.value(u"data"_s).toString().left(2);
+        const bool after = o.value(u"cmd"_s) == "i15xfer"_L1
+            && QStringList({u"28"_s, u"2A"_s, u"A3"_s, u"A4"_s}).contains(code);
+        return after ? error("no_tag") : reader.handle(o);
+    };
+    const osc::opt::Request lock = pinkRequest(osc::TagProtection::Lock);
+    const auto run = [&] {
+        d.session.begin(osd::openPrintTagMode(lock, fakeRandom), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        if (d.session.view().state != State::Ask)
+            return;
+        QCOMPARE(d.session.view().question.id, "lock-permanent");
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    run();
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(d.session.view().message.render().find("Lock AFI failed") != std::string::npos);
+    QVERIFY(!tag->afiLocked && !tag->dsfidLocked && !tag->easLocked);
+    const int before = tag->writes;
+    d.session.leave(d.now);
+    d.place(&reader);
+    tag->dsfidLocked = true; // not sent again
+    run();
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(d.session.view().message.render().rfind("The data of tag ", 0) == 0);
+    QVERIFY(d.session.view().message.render().find("failed") == std::string::npos);
+    QVERIFY(tag->afiLocked && tag->dsfidLocked && tag->easLocked && !tag->eas);
+    QCOMPARE(tag->writes, before);
+    // Complete: nothing left to do
+    d.session.leave(d.now);
+    run();
+    QCOMPARE(d.session.view().state, State::Refused);
+}
+
+// Records in front stay and are locked too
+void TestDevice::openPrintTagOtherRecords()
+{
+    const std::string link = "https://example.com/a%2";
+    for (const bool uri : {true, false}) {
+        for (const bool finish : {false, true}) {
+            Device d(Pn5180);
+            const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+            FakeReaderV reader({tag});
+            initializeBehind(tag.get(), uri ? "U" : "T", '\0' + link);
+            d.place(&reader);
+            const fake::Bytes block = tag->blocks[4]; // part of the link
+            tag->lockRefused = finish ? 2 : -1;
+            for (int run = finish ? 0 : 1; run < 2; ++run) {
+                d.session.begin(osd::openPrintTagMode(pinkRequest(osc::TagProtection::Lock), fakeRandom), d.now);
+                QVERIFY(d.until(State::Ask));
+                if (tag->locked.empty()) {
+                    QCOMPARE(d.session.view().question.id, "openprinttag-replace");
+                    QVERIFY(d.session.view().question.text.render().find("; it stays.") != std::string::npos);
+                    d.session.answer(true, d.now);
+                    QVERIFY(d.until(State::Ask));
+                }
+                if (run == 1)
+                    break;
+                d.session.answer(true, d.now);
+                QVERIFY(d.until(State::Failed));
+                QCOMPARE(d.session.view().code, "lock_incomplete");
+                d.session.leave(d.now);
+                tag->lockRefused = -1;
+            }
+            QCOMPARE(d.session.view().question.id, "lock-permanent");
+            const std::string text = d.session.view().question.text.render();
+            QVERIFY2(text.find("it stays and is locked too.") != std::string::npos, text.c_str());
+            QCOMPARE(text.find('\n' + link + "\n\n") != std::string::npos, uri);
+            d.session.answer(true, d.now);
+            QVERIFY(d.until(State::Done));
+            QVERIFY(tag->locked.count(4));
+            QVERIFY(tag->blocks[4] == block);
+        }
+    }
+    // A long link is cut between characters
+    const std::string start = "https://example.com/" + std::string(79, 'b');
+    for (const char *end : {"\xC3\xA4", "cd"}) {
+        Device d(Pn5180);
+        const std::shared_ptr<fake::TagV> tag = fake::st25dv(256);
+        FakeReaderV reader({tag});
+        initializeBehind(tag.get(), "U", '\0' + start + end);
+        d.place(&reader);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        QVERIFY(d.until(State::Ask));
+        const std::string text = d.session.view().question.text.render();
+        QVERIFY2(text.find('\n' + start + (*end == 'c' ? "c" : "") + "...\n") != std::string::npos, text.c_str());
+    }
+}
+
+// Writing replaces a damaged aux region too
+void TestDevice::openPrintTagAuxDamaged()
+{
+    Device d(Pn5180);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    d.place(&reader);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    QVERIFY(d.until(State::Done));
+    d.session.leave(d.now);
+    const auto record = [&] { return osc::opt::parseTag(memoryOf(*tag)); };
+    const osc::opt::Record good = record();
+    QVERIFY(good.hasAux());
+    const int aux = good.payloadStart + good.aux.offset;
+    QCOMPARE(aux % 4, 0);
+    for (const uint8_t value : {0x00, 0xFF}) { // both no map
+        tag->blocks[size_t(aux / 4)] = fake::Bytes(4, value);
+        QVERIFY(record().hasMain());
+        QVERIFY(!record().hasAux());
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        QVERIFY(d.until(State::Ask));
+        d.session.answer(true, d.now);
+        QVERIFY(d.until(State::Done));
+        QVERIFY(record().hasAux());
+        QVERIFY(record().aux.section.entries.empty());
+        d.session.leave(d.now);
+    }
+}
+
+void TestDevice::openPrintTagUnusual()
+{
+    Device d(Pn5180);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    d.place(&reader);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    QVERIFY(d.until(State::Done));
+    d.session.leave(d.now);
+
+    // No end mark: no valid NDEF message
+    QCOMPARE(tag->blocks[2][0] & 0x40, 0x40);
+    tag->blocks[2][0] &= uint8_t(~0x40);
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    d.place(&reader);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(d.session.view().card.content != Content::OpenPrintTag);
+    const int before = tag->writes;
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Ask); // never replaced unasked
+    d.session.answer(false, d.now);
+    QCOMPARE(tag->writes, before);
+
+    // One lost answer does not hide the password
+    tag->pointer = 40;
+    tag->conditions = 0x02;
+    for (const int lost : {1, 2}) {
+        int left = lost;
+        d.tag = [&](const QJsonObject &o) {
+            const bool info = o.value(u"data"_s).toString().startsWith(u"AB"_s);
+            return info && left-- > 0 ? error("write_failed") : reader.handle(o);
+        };
+        d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(d.session.view().reasons.size(), size_t(1));
+        QVERIFY(QString::fromStdString(d.session.view().reasons.front().render()).contains(u"A password protects"_s));
+        QCOMPARE(tag->writes, before);
+        d.session.leave(d.now);
+    }
+    // Nor does it lock out a free tag
+    tag->pointer = 0;
+    tag->conditions = 0;
+    int left = 1;
+    d.tag = [&](const QJsonObject &o) {
+        const bool info = o.value(u"data"_s).toString().startsWith(u"AB"_s);
+        return info && left-- > 0 ? error("write_failed") : reader.handle(o);
+    };
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Ask);
+    d.session.answer(false, d.now);
+    QCOMPARE(tag->writes, before);
+
+    // Never an answer: unknown, so refused
+    d.tag = [&](const QJsonObject &o) {
+        return o.value(u"data"_s).toString().startsWith(u"AB"_s) ? error("write_failed") : reader.handle(o);
+    };
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(d.session.view().reasons.size(), size_t(1));
+    QVERIFY(QString::fromStdString(d.session.view().reasons.front().render()).contains(u"does not tell"_s));
+    QCOMPARE(tag->writes, before);
+    d.session.leave(d.now);
+
+    // A used tag needs room for the UUID
+    const std::shared_ptr<fake::TagV> small = fake::slix2();
+    small->blocks.resize(28);
+    FakeReaderV smallReader({small});
+    d.place(&smallReader);
+    osc::opt::Request request = pinkRequest();
+    request.newInstanceUuid = osd::randomUuid({});
+    d.session.begin(osd::openPrintTagMode(request, fakeRandom), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    bool present = false;
+    QVERIFY(!d.session.openPrintTagReasons(request, &present).empty());
+    QVERIFY(present);
+}
+
+void TestDevice::openPrintTagNextTag()
+{
+    Device d(Pn5180);
+    const std::shared_ptr<fake::TagV> a = fake::slix2Genuine(), b = fake::slix2();
+    FakeReaderV first({a}), second({b});
+    d.place(&first);
+    d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom), d.now);
+    QVERIFY(d.until(State::Done));
+    const int once = a->writes;
+    d.session.retry(d.now);
+    d.run(3000);
+    QCOMPARE(a->writes, once); // never the same tag twice
+    QVERIFY(d.session.view().otherTag);
+    d.place(&second);
+    QVERIFY(d.until(State::Done));
+    QVERIFY(b->writes > 0);
+    QCOMPARE(a->writes, once);
+
+    // Damaged data: the card says so
+    d.session.leave(d.now);
+    const osc::opt::Record good = osc::opt::parseTag([&] {
+        osc::Bytes data;
+        for (const fake::Bytes &block : b->blocks)
+            data.append(reinterpret_cast<const char *>(block.data()), block.size());
+        return data;
+    }());
+    const size_t at = size_t(good.payloadStart + good.main.offset);
+    b->blocks[at / 4][at % 4] = 0xFF;
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    d.place(&second);
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(d.session.view().card.content, Content::OpenPrintTag);
+    QVERIFY(d.session.view().card.brand.empty());
+    QVERIFY(!d.session.view().card.detail.isEmpty());
+}
+
+void TestDevice::nfcVReader()
+{
+    for (const char *chip : {Rc522, Pn532, Pn5180}) {
+        Device d(chip);
+        QVERIFY(d.until(Tag::None));
+        QCOMPARE(d.session.view().nfcV, chip == Pn5180);
+        bool present = true;
+        d.session.openPrintTagReasons(pinkRequest(), &present);
+        QVERIFY(!present);
+    }
 }
 
 void TestDevice::arbiter()

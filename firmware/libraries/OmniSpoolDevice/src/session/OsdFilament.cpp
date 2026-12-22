@@ -1,5 +1,7 @@
 #include "OsdFilament.h"
 
+#include "../data/OsdOpenPrintTag.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -37,6 +39,7 @@ void Filament::pickColor(const filaments::Table &table, int maker, int material,
     const int weight = single(values->weights), diameter = single(values->diameters);
     data.weight = weight ? std::to_string(weight) : std::string();
     data.diameter = diameter ? diameterText(diameter) : std::string();
+    materialType = materialTypeFor(data.material);
     pickType(table, typeFor(data.material));
 }
 
@@ -55,19 +58,36 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
     pickType({}, typeFor(material));
     if (data.type == material)
         data.material.clear(); // the type says it, saves bytes
+    materialType = materialTypeFor(material);
 }
 
 void Filament::pickType(const filaments::Table &table, const std::string &type)
 {
     data.type = type;
+    if (color < 0 && data.material.empty())
+        materialType = materialTypeFor(type);
     const filaments::Values *values = filaments::values(table, color);
     data.minTemp = data.maxTemp = 0;
-    if (values && values->minTemp > 0) {
+    typicalTemps = !(values && values->minTemp > 0);
+    if (!typicalTemps) {
         data.minTemp = values->minTemp;
         data.maxTemp = values->maxTemp;
     } else {
         osc::openspool::defaultTemperatures(type, &data.minTemp, &data.maxTemp);
     }
+}
+
+void Filament::pickMaterialType(const filaments::Table &table, const std::string &type)
+{
+    // Only a product named like a listed type
+    const std::string named = materialTypeFor(product());
+    if (color < 0 && !type.empty() && !named.empty() && named != type) {
+        data.material.clear();
+        pickType(table, typeFor(type));
+        if (data.type != type)
+            data.material = type;
+    }
+    materialType = type;
 }
 
 std::string diameterText(int hundredths)
@@ -107,6 +127,83 @@ osc::Text sizeText(const osc::Bytes &ndefMessage)
     if (fits.empty())
         return OSC_TR("OpenSpoolTab", "%1 bytes on the tag: too large for every NTAG.").arg(size);
     return OSC_TR("OpenSpoolTab", "%1 bytes on the tag, fits %2.").arg(size).arg(fits);
+}
+
+std::string materialTypeFor(const std::string &material)
+{
+    const std::string wanted = filaments::fold(osc::trimmed(material));
+    for (const osc::opt::Item &item : openprinttag::shipped().items("material_type")) {
+        if (filaments::fold(item.name) == wanted)
+            return item.name;
+    }
+    return {};
+}
+
+osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments::Table &table,
+                                      osc::TagProtection protection)
+{
+    const osc::openspool::Data &d = filament.data;
+    osc::opt::Request r;
+    r.clear = true;
+    r.protection = protection;
+    const auto text = [&r](const char *field, const std::string &value) {
+        if (!value.empty())
+            r.main[field] = osc::opt::textValue(value);
+    };
+    const auto number = [&r](const char *field, double value) {
+        if (value > 0)
+            r.main[field] = osc::opt::numberValue(value);
+    };
+    text("material_class", "FFF");
+    text("brand_name", d.brand);
+    text("material_name", d.colorName);
+    text("material_type", filament.materialType);
+    text("primary_color", d.colorHex.empty() ? std::string() : '#' + d.colorHex);
+    double diameter = 0;
+    osc::toDouble(d.diameter, &diameter);
+    number("filament_diameter", diameter);
+    const int weight = osc::toInt(d.weight);
+    number("nominal_netto_full_weight", weight);
+    if (!filament.typicalTemps) {
+        number("min_print_temperature", d.minTemp);
+        number("max_print_temperature", d.maxTemp);
+    }
+    const filaments::Values *v = filaments::values(table, filament.color);
+    if (!v)
+        return r;
+    number("min_bed_temperature", v->minBed);
+    number("max_bed_temperature", v->maxBed);
+    number("density", v->density / 10000.0);
+    for (int i = 0; i < filaments::Values::MaxWeights; ++i) {
+        if (weight > 0 && v->weights[i] == weight)
+            number("empty_container_weight", v->spools[i] / 10.0);
+    }
+    return r;
+}
+
+osc::Text openPrintTagSize(const osc::opt::Request &request)
+{
+    const osc::opt::Spec &spec = openprinttag::shipped();
+    std::vector<osc::opt::Entry> entries;
+    std::vector<osc::Text> errors;
+    osc::opt::apply(spec, osc::opt::Region::Main, request.main, {}, &entries, &errors);
+    const int size = static_cast<int>(osc::opt::encodeSection(entries, true).size());
+    osc::Text room;
+    for (const auto &[chip, usable] : {std::pair{"ICODE SLIX2", 316}, std::pair{"ST25DV04KC", 512},
+                                       std::pair{"ICODE SLIX", 112}}) {
+        osc::Text error;
+        const int capacity =
+            osc::opt::parseTag(osc::opt::initialize(osc::opt::layoutFor(usable, 4, true), &error)).main.size;
+        const osc::Text one = (size <= capacity ? OSC_TR("OpenPrintTagTab", "%1 (%2)")
+                                                : OSC_TR("OpenPrintTagTab", "%1 (%2, too small)"))
+                                  .arg(chip)
+                                  .arg(capacity);
+        room = room.isEmpty() ? one : osc::Text("", "%1, %2").arg(room).arg(one);
+    }
+    return OSC_TR("OpenPrintTagTab", "Main section: %1 bytes. Room on a new tag: %2. On a tag that holds "
+                                     "OpenPrintTag already, the room it has counts.")
+        .arg(size)
+        .arg(room);
 }
 
 } // namespace osd

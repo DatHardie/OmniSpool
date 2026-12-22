@@ -203,7 +203,8 @@ Plan plan(const Spec &spec, const Report &report, const Request &request)
     const Bytes mainBytes = encodeSection(mainEntries, true);
     const Bytes auxBytes = encodeSection(auxEntries, true);
     // Order on the tag does not count
-    const bool auxChanged = auxBytes != encodeSection(auxOld, true);
+    const bool auxDamaged = record.aux.present && record.aux.section.corrupt;
+    const bool auxChanged = auxBytes != encodeSection(auxOld, true) || (request.clear && usable && auxDamaged);
     Bytes image = data;
     Record target = record;
     Text error;

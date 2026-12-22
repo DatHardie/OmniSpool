@@ -771,6 +771,7 @@ Record parseTag(const Bytes &data)
                 r.error = OSC_TR("opt", "The OpenPrintTag record is split into chunks.");
                 return r;
             }
+            r.preceding = pos - message;
             r.payloadStart = payload;
             r.payloadSize = static_cast<int>(payloadLength);
             setUpRegions(&r, mid(payload, payloadLength));

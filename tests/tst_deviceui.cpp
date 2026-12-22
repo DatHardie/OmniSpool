@@ -58,7 +58,8 @@ public:
                                            osd::ui::Hooks{[this] { return device->now; },
                                                           [this](std::uint32_t s) { offSeconds = s; },
                                                           [this](Language l) { stored = l; },
-                                                          [this](const std::vector<std::string> &m) { makers = m; }});
+                                                          [this](const std::vector<std::string> &m) { makers = m; },
+                                                          fakeRandom});
         ui->create(lv_screen_active());
         show();
     }
@@ -229,6 +230,9 @@ private slots:
     void stepInPlace();
     void openSpoolScreens_data();
     void openSpoolScreens();
+    void openPrintTagScreens_data();
+    void openPrintTagScreens();
+    void openPrintTagTile();
     void writeByTouch();
     void longList();
     void searchByKeys();
@@ -544,7 +548,7 @@ osc::Text plain(const char *text)
 // Bambu Lab, PLA, Jade White through the lists
 void pickJadeWhite(Screens *s)
 {
-    s->ui->open(Page::OpenSpool);
+    s->ui->open(Page::Form);
     s->show();
     s->tap(160, 130);
     s->tap(160, 116); // search field
@@ -625,7 +629,7 @@ void TestDeviceUi::openSpoolScreens()
     s.show();
     shot("protection");
     // Own color of the same material
-    s.ui->open(Page::OpenSpool);
+    s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
     QVERIFY(s.tap(plain("Bambu Lab"))); // last used
@@ -688,6 +692,193 @@ void TestDeviceUi::openSpoolScreens()
     shot("write-format");
 }
 
+void TestDeviceUi::openPrintTagScreens_data()
+{
+    screens_data();
+}
+
+void TestDeviceUi::openPrintTagScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"opt-"_s + QString::fromUtf8(name) + suffix); };
+    Screens s(language, Pn5180);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    s.device->place(&reader);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    shot("start-empty");
+    s.tap(83, 400);
+    shot("form-empty");
+    pickJadeWhite(&s);
+    shot("form");
+    s.drag(400, 190);
+    lvgl(1000);
+    shot("form-end");
+    for (int i = 0; i < 2; ++i) {
+        s.drag(190, 400);
+        lvgl(1000);
+    }
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
+    shot("types");
+    QVERIFY(s.tap(OSC_TR("OpenSpoolTab", "not set")));
+    s.drag(400, 190);
+    lvgl(1000);
+    shot("form-no-type");
+    for (int i = 0; i < 2; ++i) {
+        s.drag(190, 400);
+        lvgl(1000);
+    }
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
+    QVERIFY(s.tap(plain("PLA")));
+    s.ui->open(Page::Start);
+    s.show();
+    shot("start-fits");
+    if (language == Language::English)
+        QVERIFY(s.shows("fits") && s.shows("does not fit")); // OpenSpool does not
+    // Process
+    s.tap(83, 400);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Write; }));
+    shot("write-running");
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    shot("write-done");
+    QVERIFY(s.tap(plain("OK")));
+    s.ui->open(Page::Start);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    shot("start-card");
+    s.ui->open(Page::Tag);
+    s.show();
+    shot("tag");
+    s.ui->open(Page::Start);
+    s.show();
+    s.tap(83, 400);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    shot("write-replace");
+    s.tap(80, 440);
+    s.ui->open(Page::Protection);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Lock permanently (can never be changed again)")));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    QVERIFY(s.tap(OSC_TR("OsdMode", "Replace")));
+    QVERIFY(s.until([&] { return s.device->session.view().question.id == "lock-permanent"; }));
+    shot("write-lock");
+    s.tap(80, 440);
+    FakeNtag ntag(u"NTAG215"_s);
+    s.device->place(&ntag);
+    s.ui->open(Page::Form);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.drag(400, 190);
+    lvgl(1000);
+    shot("form-not-fitting");
+    if (language == Language::English)
+        QVERIFY(s.contains("needs an NFC-V tag"));
+
+    // Records in front of the data
+    const std::shared_ptr<fake::TagV> other = fake::slix2Genuine();
+    initializeBehind(other.get(), "U", std::string(1, '\4') + "example.com/spools/4711");
+    FakeReaderV otherReader({other});
+    s.device->place(&otherReader);
+    QVERIFY(s.until([&] { return s.device->session.view().card.content == osc::taganalysis::Content::OpenPrintTag; }));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    QCOMPARE(s.device->session.view().question.id, "openprinttag-replace");
+    shot("write-replace-others");
+    QVERIFY(s.tap(OSC_TR("OsdMode", "Replace")));
+    QVERIFY(s.until([&] { return s.device->session.view().question.id == "lock-permanent"; }));
+    shot("write-lock-others");
+}
+
+// Only with a reader for ISO 15693
+void TestDeviceUi::openPrintTagTile()
+{
+    Screens without;
+    QVERIFY(without.until([&] { return without.device->session.view().tag == Tag::None; }));
+    QVERIFY(!without.shows("Write OpenPrintTag"));
+    Screens s(Language::English, Pn5180);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QVERIFY(s.shows("Write OpenPrintTag"));
+    s.device->pc = true; // stays while the PC reads
+    s.device->run(3000);
+    s.show();
+    QVERIFY(s.shows("Write OpenPrintTag"));
+    s.device->pc = false;
+
+    // One selection for both formats
+    pickJadeWhite(&s);
+    QVERIFY(s.shows("OpenSpool"));
+    s.tap(28, 56);
+    s.tap(83, 400);
+    QVERIFY(s.shows("OpenPrintTag"));
+    QVERIFY(s.shows("PLA · Jade White"));
+    QVERIFY(s.shows("Bed temp."));
+    s.tap(28, 56);
+    s.tap(83, 270);
+    QVERIFY(!s.shows("Bed temp."));
+
+    // The other form starts at the top
+    s.drag(400, 190);
+    lvgl(1000);
+    s.tap(28, 56);
+    s.tap(83, 400);
+    QVERIFY(s.shows("Filament type"));
+    // A listed product keeps its material
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
+    QVERIFY(s.tap(plain("PETG")));
+    QCOMPARE(s.ui->filament().materialType, "PETG");
+    QCOMPARE(s.ui->filament().data.type, "PLA");
+    QCOMPARE(s.ui->filament().product(), "PLA");
+
+    // Room for the data, not a UUID
+    const osc::opt::Request noUuid =
+        osd::openPrintTagRequest(s.ui->filament(), osd::filaments::shipped(), osc::TagProtection::None);
+    int blocks = 20;
+    for (bool present = false; blocks < 60; ++blocks) {
+        const std::shared_ptr<fake::TagV> small = fake::slix2();
+        small->blocks.resize(size_t(blocks));
+        initializeBehind(small.get(), "T", "x");
+        FakeReaderV reader({small});
+        s.device->noTag();
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        s.device->place(&reader);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+        if (!s.device->session.openPrintTagReasons(noUuid, &present).empty())
+            continue;
+        s.ui->open(Page::Start);
+        s.show();
+        QVERIFY(!s.shows("fits"));
+        QVERIFY(s.shows("does not fit"));
+        break;
+    }
+    QVERIFY(blocks < 60);
+    s.device->noTag();
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    s.tap(83, 400);
+
+    // Own product: typical temperatures count once taken over
+    s.tap(160, 130);
+    s.tap(160, 116);
+    QVERIFY(s.type(u"zzz"_s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.tap(plain("PETG")));
+    QVERIFY(s.type(u"64B5F6"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::Form);
+    QCOMPARE(s.ui->filament().materialType, "PETG");
+    QVERIFY(s.ui->filament().data.minTemp > 0);
+    QVERIFY(s.ui->filament().typicalTemps);
+    QVERIFY(!s.shows("Bed temp."));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
+    s.tap(28, 56); // back takes nothing over
+    QVERIFY(s.ui->filament().typicalTemps);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
+    QVERIFY(s.tap(plain("OK")));
+    QVERIFY(!s.ui->filament().typicalTemps);
+}
+
 void TestDeviceUi::writeByTouch()
 {
     Screens s;
@@ -724,7 +915,7 @@ void TestDeviceUi::writeByTouch()
     QVERIFY(s.shows("PLA · Jade White"));
     // Not at all without data
     Screens empty;
-    empty.ui->open(Page::OpenSpool);
+    empty.ui->open(Page::Form);
     empty.show();
     empty.tap(160, 440);
     QCOMPARE(empty.device->session.view().state, State::None);
@@ -733,7 +924,7 @@ void TestDeviceUi::writeByTouch()
 void TestDeviceUi::longList()
 {
     Screens s;
-    s.ui->open(Page::OpenSpool);
+    s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
     const int makers = osd::filaments::shipped().makerCount;
@@ -784,7 +975,7 @@ void TestDeviceUi::longList()
 void TestDeviceUi::searchByKeys()
 {
     Screens s;
-    s.ui->open(Page::OpenSpool);
+    s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
     s.tap(160, 116);
@@ -820,7 +1011,7 @@ void TestDeviceUi::searchByKeys()
 void TestDeviceUi::ownFilament()
 {
     Screens s(Language::German);
-    s.ui->open(Page::OpenSpool);
+    s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
     s.ui->open(Page::OwnMaker);
@@ -855,7 +1046,7 @@ void TestDeviceUi::ownFilament()
     QVERIFY(s.key(u"OK"_s));
     QCOMPARE(s.ui->page(), Page::Materials);
     QVERIFY(s.shows("Sunlu"));
-    s.ui->open(Page::OpenSpool);
+    s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
     QVERIFY(s.shows("Üx")); // last used
@@ -872,7 +1063,7 @@ void TestDeviceUi::values()
     QCOMPARE(d.minTemp, from - 5);
     // Back discards
     s.tap(28, 56);
-    QCOMPARE(s.ui->page(), Page::OpenSpool);
+    QCOMPARE(s.ui->page(), Page::Form);
     QCOMPARE(d.minTemp, from);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
     s.tap(40, 164);
@@ -912,11 +1103,11 @@ void TestDeviceUi::values()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
     QCOMPARE(s.ui->page(), Page::Types);
     QVERIFY(s.tap(plain("PLA")));
-    QCOMPARE(s.ui->page(), Page::OpenSpool);
+    QCOMPARE(s.ui->page(), Page::Form);
     QCOMPARE(d.minTemp, 500);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Filament type")));
     QVERIFY(s.tap(plain("PETG")));
-    QCOMPARE(s.ui->page(), Page::OpenSpool);
+    QCOMPARE(s.ui->page(), Page::Form);
     QCOMPARE(d.type, "PETG");
     QCOMPARE(d.minTemp, from); // of the color
     QVERIFY(s.contains("does not fit the material PLA"));
@@ -926,7 +1117,7 @@ void TestDeviceUi::values()
 void TestDeviceUi::inputStays()
 {
     Screens s;
-    s.ui->open(Page::OpenSpool);
+    s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
     s.tap(160, 116);

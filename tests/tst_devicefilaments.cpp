@@ -113,6 +113,11 @@ void TestDeviceFilaments::everyEntry()
                     QCOMPARE(int(v->weights[n]), w.weights.value(n, 0));
                 for (int n = 0; n < fil::Values::MaxDiameters; ++n)
                     QCOMPARE(v->diameters[n] / 100.0, w.diameters.value(n, 0.0));
+                QCOMPARE(int(v->minBed), w.minBed);
+                QCOMPARE(int(v->maxBed), w.maxBed);
+                QCOMPARE(v->density / 10000.0, w.density);
+                for (int n = 0; n < fil::Values::MaxWeights; ++n)
+                    QCOMPARE(v->spools[n] / 10.0, w.spoolWeights.value(w.weights.value(n, 0), 0.0));
             }
         }
     }
@@ -201,6 +206,21 @@ void TestDeviceFilaments::generatorRefuses_data()
     QTest::newRow("diameter 1.755") << color(u"FF0000"_s, {}, {1.755}) << false;
     QTest::newRow("diameter -1") << color(u"FF0000"_s, {}, {-1}) << false;
     QTest::newRow("temperature -1") << color(u"FF0000"_s, {}, {}, -1) << false;
+    const auto with = [](double density, int bed, const QMap<int, double> &spools) {
+        ColorEntry c = color(u"FF0000"_s, {1000});
+        c.density = density;
+        c.maxBed = bed;
+        c.spoolWeights = spools;
+        return c;
+    };
+    QTest::newRow("bed, density, spool") << with(1.1965, 110, {{1000, 219.2}}) << true;
+    QTest::newRow("bed -1") << with(1.24, -1, {}) << false;
+    QTest::newRow("density 1.23456") << with(1.23456, 60, {}) << false;
+    QTest::newRow("density 7") << with(7, 60, {}) << false;
+    QTest::newRow("density -1") << with(-1, 60, {}) << false;
+    QTest::newRow("spool 0.05") << with(1.24, 60, {{1000, 0.05}}) << false;
+    QTest::newRow("spool 6554") << with(1.24, 60, {{1000, 6554}}) << false;
+    QTest::newRow("spool of another weight") << with(1.24, 60, {{750, 200}}) << false;
 }
 
 void TestDeviceFilaments::generatorRefuses()

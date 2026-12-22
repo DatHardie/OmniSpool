@@ -9,6 +9,7 @@
 #include "fakentag.h"
 #include "fakereaderv.h"
 
+#include <OscOpenPrintTag.h>
 #include <OsdSession.h>
 
 #include <QJsonDocument>
@@ -25,6 +26,7 @@ using namespace Qt::StringLiterals;
 using Handler = std::function<QJsonObject(const QJsonObject &)>;
 
 inline constexpr char Rc522[] = R"({"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"})";
+inline constexpr char Pn5180[] = R"({"chip":"PN5180","ver":"41","rf":["14a","15693"],"raw":["crc"],"bus":"spi"})";
 inline constexpr char Pn532[] = R"({"chip":"PN532","ver":"32010607","rf":["14a"],"raw":[],"bus":"i2c"})";
 
 inline QJsonObject error(const char *code)
@@ -179,6 +181,14 @@ inline osc::openspool::Data openSpoolData()
     return d;
 }
 
+// Other bytes with every call
+inline osc::Bytes fakeRandom(std::size_t count)
+{
+    static char next = 0;
+    ++next;
+    return osc::Bytes(count, next);
+}
+
 // Fits the 144 bytes of an NTAG213
 inline osc::openspool::Data smallOpenSpoolData()
 {
@@ -222,6 +232,19 @@ inline FakeClassic bambuTag()
     tag.memory.replace(4 * 16, 9, "PLA Basic");
     tag.memory.replace(5 * 16, 4, QByteArray::fromHex("112233FF"));
     return tag;
+}
+
+// Empty OpenPrintTag data behind a well-known record
+inline void initializeBehind(fake::TagV *tag, const std::string &type, const std::string &payload)
+{
+    // Last block of a SLIX2: its counter
+    osc::opt::Layout layout = osc::opt::layoutFor(int(tag->blocks.size() - 1) * 4, 4, true);
+    layout.preceding = {{1, type, payload}};
+    osc::Text problem;
+    const osc::Bytes data = osc::opt::initialize(layout, &problem);
+    QVERIFY2(!data.empty(), problem.render().c_str());
+    for (size_t i = 0; i < data.size(); ++i)
+        tag->blocks[i / 4][i % 4] = uint8_t(data[i]);
 }
 
 } // namespace fakedevice

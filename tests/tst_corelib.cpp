@@ -2972,7 +2972,11 @@ void TestCoreLib::analyzerSlix2()
         n = a.reply(dataReply(osc::Bytes(4 * 5, '\0')));
         QCOMPARE(osc::stringAt(n.command, "data"), std::string("AB04"));
         QCOMPARE(n.quiet, list({"auth_failed", "read_failed", "tag_error", "write_failed"}));
-        n = a.reply(reply(silent));
+        // Silent: asked three times, then unknown
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(osc::stringAt(n.command, "data"), std::string("AB04"));
+            n = a.reply(reply(silent));
+        }
         QVERIFY(!a.report().type5.nxp.valid);
         for (const osc::Reply &r : answers) {
             QVERIFY(n.kind == Kind::Send);
@@ -2999,7 +3003,7 @@ void TestCoreLib::analyzerSlix2()
         a.reply(reply(R"({"status":"ok","uid":"E0040108662F6FBC","type":"ISO15693","dsfid":"00",)"
                       R"("sysinfo":"0FBC6F2F66080104E00000030301"})"));
         a.reply(dataReply(osc::Bytes(4 * 5, '\0')));
-        if (!first)
+        for (int i = 0; !first && i < 3; ++i)
             a.reply(reply(silent));
         const osc::Analyzer::Next n = a.reply(reply(R"({"status":"error","code":"no_tag"})"));
         QVERIFY(n.kind == Kind::Failed);

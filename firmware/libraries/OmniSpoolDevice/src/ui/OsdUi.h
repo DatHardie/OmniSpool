@@ -35,6 +35,7 @@ struct Hooks
     std::function<void(std::uint32_t)> setOffSeconds;
     std::function<void(texts::Language)> setLanguage;
     std::function<void(const std::vector<std::string> &)> setMakers;
+    Random random; // secure bytes
 };
 
 class Ui
@@ -42,10 +43,11 @@ class Ui
 public:
     enum class Page {
         Start, Tag, Settings, Timeout, Language,
-        // Data for OpenSpool
-        OpenSpool, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
+        // Data to write, for both formats
+        Form, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
         Diameter, Protection
     };
+    enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
 
     Ui(Session &session, Settings settings, Hooks hooks, const filaments::Table &table = filaments::shipped());
@@ -54,6 +56,7 @@ public:
     // After lv_timer_handler: taps and changes
     void update();
     void open(Page page);
+    void openForm(Format format);
     Page page() const { return m_page; }
     const Filament &filament() const { return m_filament; }
 
@@ -93,11 +96,15 @@ private:
     void result(int y, int height, bool resetLink);
     void reset(const std::string &uid);
 
-    // Data for OpenSpool (OsdUiOpenSpool.cpp)
-    void openSpoolScreen();
+    // Data to write (OsdUiForm.cpp)
+    void formScreen();
     void dataChanged();
     void updateFit();
-    void writeOpenSpool();
+    void writeTag();
+    osc::opt::Request request() const;
+    std::vector<osc::Text> dataErrors(Format format) const;
+    std::vector<osc::Text> tagReasons(Format format, bool *present) const;
+    void writeTile(int index, const osc::Text &title, Format format);
     void makersScreen();
     void pickMaker(const std::string &name);
     void openMaterials(int maker);
@@ -144,9 +151,10 @@ private:
     lv_obj_t *m_status = nullptr;
     bool m_process = false; // shown now
 
-    // Data for OpenSpool, kept until the next start
+    // Data to write, kept until the next start
     const filaments::Table &m_table;
     Filament m_filament;
+    Format m_format = Format::OpenSpool;
     osc::TagProtection m_protection = osc::TagProtection::None;
     osc::Bytes m_message; // empty: data not valid
     lv_obj_t *m_form = nullptr;

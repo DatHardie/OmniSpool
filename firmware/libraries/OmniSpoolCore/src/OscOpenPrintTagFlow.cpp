@@ -360,10 +360,14 @@ FlowNext WriteFlow::buildSteps()
         for (const int block : p.lockBlocks)
             addStep(OSC_TR("OpenPrintTagWrite", "Lock block %1").arg(block), request(LockBlock, byte(block)),
                     Stage::Protect);
-        addStep(OSC_TR("OpenPrintTagWrite", "Lock AFI"), request(LockAfi), Stage::Optional);
-        addStep(OSC_TR("OpenPrintTagWrite", "Lock DSFID"), request(LockDsfid), Stage::Optional);
-        addStep(OSC_TR("OpenPrintTagWrite", "Switch EAS off"), nxpRequest(ResetEas, {}), Stage::Optional);
-        addStep(OSC_TR("OpenPrintTagWrite", "Lock EAS"), nxpRequest(LockEas, {}), Stage::Optional);
+        if (!nxp.afiLocked())
+            addStep(OSC_TR("OpenPrintTagWrite", "Lock AFI"), request(LockAfi), Stage::Optional);
+        if (!nxp.dsfidLocked())
+            addStep(OSC_TR("OpenPrintTagWrite", "Lock DSFID"), request(LockDsfid), Stage::Optional);
+        if (!nxp.easLocked()) {
+            addStep(OSC_TR("OpenPrintTagWrite", "Switch EAS off"), nxpRequest(ResetEas, {}), Stage::Optional);
+            addStep(OSC_TR("OpenPrintTagWrite", "Lock EAS"), nxpRequest(LockEas, {}), Stage::Optional);
+        }
     }
     // Privacy and destroy last: wrong ones mute
     // Always: a stopped run may have left any

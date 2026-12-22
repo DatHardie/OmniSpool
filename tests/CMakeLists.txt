@@ -35,7 +35,8 @@ set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
 target_sources(tst_device PRIVATE fakedevice.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
     ${_osds}/OsdCard.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
-    ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp)
+    ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp
+    ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
@@ -169,6 +170,22 @@ add_custom_target(update_device_filaments
     VERBATIM
 )
 
+# OpenPrintTag of the display boards: tables from data/openprinttag.json
+omnispool_add_test(tst_deviceopenprinttag)
+target_sources(tst_deviceopenprinttag PRIVATE ${PROJECT_SOURCE_DIR}/tools/deviceopenprinttag.cpp
+    ${PROJECT_SOURCE_DIR}/tools/deviceopenprinttag.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
+    ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTag.h
+    ${_osdd}/OsdOpenPrintTagData.cpp)
+target_include_directories(tst_deviceopenprinttag PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osdd})
+target_compile_definitions(tst_deviceopenprinttag PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_custom_target(update_device_openprinttag
+    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_OPENPRINTTAG=1
+            $<TARGET_FILE:tst_deviceopenprinttag> tableIsCurrent
+    DEPENDS tst_deviceopenprinttag
+    COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/data/OsdOpenPrintTagData.cpp"
+    VERBATIM
+)
+
 # Screens of the display boards, with the firmware's LVGL
 if(_fw_lvgl AND _fw_font)
     enable_language(C)
@@ -183,8 +200,9 @@ if(_fw_lvgl AND _fw_font)
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
         ${_osds}/OsdCard.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
         ${_osds}/OsdSession.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
+        ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp
-        ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiOpenSpool.cpp ${_osdu}/OsdWidgets.cpp
+        ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiForm.cpp ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)

@@ -28,7 +28,7 @@ std::string filamentLine(const Card &card)
 {
     std::string text = temperatures(card.minTemp, card.maxTemp);
     append(&text, card.diameter.empty() ? std::string() : decimal(card.diameter) + " mm");
-    append(&text, card.weight.empty() ? std::string() : card.weight + " g");
+    append(&text, card.weight.empty() ? std::string() : decimal(card.weight) + " g");
     return text;
 }
 
@@ -144,8 +144,8 @@ void Ui::pageScreen()
         return timeoutScreen();
     case Page::Language:
         return languageScreen();
-    case Page::OpenSpool:
-        return openSpoolScreen();
+    case Page::Form:
+        return formScreen();
     case Page::Makers:
         return makersScreen();
     case Page::Materials:
@@ -311,18 +311,9 @@ void Ui::startScreen()
     const View &view = m_session.view();
     const Card &card = view.card;
     const bool present = view.tag == View::Tag::Present;
-    // Known only with data to write
-    std::string fit;
-    TileStatus fits = TileStatus::Neutral;
-    bool known = false;
-    if (!m_message.empty()) {
-        const bool ok = m_session.openSpoolReasons(m_message, m_protection, &known).empty();
-        if (known)
-            fit = ok ? render(OSC_TR("OsdUi", "fits")) : render(OSC_TR("OsdUi", "does not fit"));
-        if (known && ok)
-            fits = TileStatus::Good;
-    }
-    tile(0, LV_SYMBOL_EDIT, render(OSC_TR("OsdUi", "Write OpenSpool")), fit, fits, [this] { open(Page::OpenSpool); });
+    writeTile(0, OSC_TR("OsdUi", "Write OpenSpool"), Format::OpenSpool);
+    if (view.nfcV)
+        writeTile(2, OSC_TR("OsdUi", "Write OpenPrintTag"), Format::OpenPrintTag);
     std::string status; // empty: not known yet
     if (present)
         status = card.canReset ? render(OSC_TR("OsdUi", "possible")) : render(OSC_TR("OsdUi", "not possible"));
@@ -403,6 +394,22 @@ void Ui::tagCard()
         label(c, 266, 8, 0, LV_SYMBOL_WARNING, Size::Medium, color::Warning);
 }
 
+void Ui::writeTile(int index, const osc::Text &title, Format format)
+{
+    // Known only with data to write
+    std::string fit;
+    TileStatus fits = TileStatus::Neutral;
+    bool known = false;
+    if (!m_filament.data.brand.empty() && dataErrors(format).empty()) {
+        const bool ok = tagReasons(format, &known).empty();
+        if (known)
+            fit = ok ? render(OSC_TR("OsdUi", "fits")) : render(OSC_TR("OsdUi", "does not fit"));
+        if (known && ok)
+            fits = TileStatus::Good;
+    }
+    tile(index, LV_SYMBOL_EDIT, render(title), fit, fits, [this, format] { openForm(format); });
+}
+
 void Ui::tile(int index, const char *icon, const std::string &title, const std::string &text, TileStatus status,
               Action action)
 {
@@ -455,7 +462,7 @@ void Ui::tagScreen()
     field(render(OSC_TR("OsdUi", "Nozzle temperature")), temperatures(card.minTemp, card.maxTemp), color::Text);
     field(render(OSC_TR("OsdUi", "Diameter")), card.diameter.empty() ? "" : decimal(card.diameter) + " mm",
           color::Text);
-    field(render(OSC_TR("OsdUi", "Weight")), card.weight.empty() ? "" : card.weight + " g", color::Text);
+    field(render(OSC_TR("OsdUi", "Weight")), card.weight.empty() ? "" : decimal(card.weight) + " g", color::Text);
 }
 
 // ---- Settings
@@ -529,7 +536,12 @@ void Ui::subjectBand()
     lv_obj_t *band = box(m_screen, 12, 92, 296, 48, color::Raised, 10);
     lv_obj_t *dot = circle(band, 12, 12, 24, parseColor(subject.colorHex, color::Background));
     outline(dot, 1, color::Line);
-    line(band, 48, 11, 236, subject.text, Size::Medium, color::Text);
+    lv_obj_t *l = label(band, 48, 11, 0, subject.text, Size::Medium, color::Text);
+    lv_obj_update_layout(l);
+    if (lv_obj_get_width(l) > 236) {
+        lv_obj_delete(l);
+        line(band, 48, 14, 236, subject.text, Size::Small, color::Text);
+    }
 }
 
 // Reasons or message; the tag after a refusal
@@ -602,7 +614,7 @@ void Ui::processScreen()
             progress(below + 4);
         if (write) {
             lv_obj_t *hint = box(m_screen, 12, 0, 296, 0, color::Surface, 8);
-            lv_obj_t *l = label(hint, 16, 10, 268, render(osc::gate::keepTagHint()), Size::Small, color::Text);
+            lv_obj_t *l = label(hint, 16, 10, 268, render(view.keepHint), Size::Small, color::Text);
             lv_obj_update_layout(l);
             const int hintHeight = lv_obj_get_height(l) + 20;
             lv_obj_set_size(hint, 296, hintHeight);
