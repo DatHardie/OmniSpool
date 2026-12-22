@@ -14,6 +14,8 @@ newer and offers the update after connecting.
 - LCDWIKI ES3C40P firmware v1007: the display reads original Bambu Lab tags and saves the dumps on a
   microSD card (not tested with an original tag)
 - Bambu Lab: dumps copied into the user data folder are found without an index
+- Bambu Lab: dumps with invalid access bits, 13 of the shipped ones, are refused before the first
+  write
 - LCDWIKI ES3C40P firmware v1006: the display reads and writes OpenPrintTag tags (not tested with a
   real tag)
 - OpenPrintTag: writing a new spool also repairs a damaged area for the printer

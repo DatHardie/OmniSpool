@@ -354,6 +354,8 @@ QJsonArray TestMainWindow::blocks(const char *material, const char *name, const 
     data.replace(2 * 16, qstrlen(material), material);
     data.replace(4 * 16, qstrlen(name), name);
     data.replace(5 * 16, 4, QByteArray::fromHex(rgba));
+    for (int s = 0; s < 16; ++s)
+        data.replace((s * 4 + 3) * 16 + 6, 4, QByteArray::fromHex("87878769"));
     QJsonArray out;
     for (int i = 0; i < 64; ++i)
         out.append(QString::fromLatin1(data.mid(i * 16, 16).toHex().toUpper()));

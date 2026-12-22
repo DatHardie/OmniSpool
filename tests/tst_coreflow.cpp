@@ -2383,6 +2383,21 @@ void TestCoreFlow::cloneInvalid()
     QVERIFY(d.cloner.start(dump, &none));
     COMPARE_LINES(d.lines, {"invalid: Dump 3A1C6DAE is incomplete or belongs to another UID.",
                             "invalid: Dump 3A1C6DAF is incomplete or belongs to another UID."});
+    // Access bits as in some published dumps
+    d.lines.clear();
+    dump = original();
+    dump.data.replace(9 * 64 + 48 + 6, 4, 4, '\0');
+    d.clone(dump);
+    dump = original();
+    dump.data.replace(15 * 64 + 48 + 6, 4, "\x04\x00\x46\x8E", 4);
+    d.clone(dump);
+    const std::string blocked = "; written to a tag, they would block that sector for good.";
+    COMPARE_LINES(d.lines, {"invalid: Dump 3A1C6DAE has invalid access bits in sector 9" + blocked,
+                            "invalid: Dump 3A1C6DAE has invalid access bits in sector 15" + blocked});
+    // Others are fine, the 4th byte is free
+    dump = original();
+    dump.data.replace(5 * 64 + 48 + 6, 4, "\xFF\x07\x80\x00", 4);
+    QVERIFY(d.cloner.start(dump, &none));
 }
 
 void TestCoreFlow::cloneOutOfOrder()

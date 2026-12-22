@@ -2,6 +2,7 @@
 
 #include "OscGate.h"
 #include "OscMagicClone.h"
+#include "OscMfc.h"
 #include "OscProtocol.h"
 #include "OscSplitter.h"
 #include "OscStrings.h"
@@ -100,6 +101,17 @@ bool CloneFlow::start(Dump dump, Text *error)
         //: %1 = UID
         *error = OSC_TR("BambuClone", "Dump %1 is incomplete or belongs to another UID.").arg(m_dump.uid);
         return false;
+    }
+    // The reader would refuse it after block 0
+    for (int sector = 0; sector < Dump::BlockCount / 4; ++sector) {
+        if (!mfc::accessBytesValid(b.substr(size_t(sector * 4 + 3) * 16 + 6, 3))) {
+            //: %1 = UID, %2 = sector number
+            *error = OSC_TR("BambuClone", "Dump %1 has invalid access bits in sector %2; written to a tag, they would "
+                                          "block that sector for good.")
+                         .arg(m_dump.uid)
+                         .arg(sector);
+            return false;
+        }
     }
     m_state = State::Checking;
     return true;

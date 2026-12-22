@@ -16,6 +16,7 @@ const Entry German[] = {
     {"BambuClone", "Clone verified, sealing the UFUID card ...", "Klon gepr\303\274ft, versiegle die UFUID-Karte \342\200\246"},
     {"BambuClone", "Detect card type", "Kartentyp erkennen"},
     {"BambuClone", "Detecting the card type ...", "Erkenne den Kartentyp \342\200\246"},
+    {"BambuClone", "Dump %1 has invalid access bits in sector %2; written to a tag, they would block that sector for good.", "Der Dump %1 hat ung\303\274ltige Zugriffsbits in Sektor %2; auf ein Tag geschrieben, w\303\274rden sie diesen Sektor dauerhaft sperren."},
     {"BambuClone", "Dump %1 is incomplete or belongs to another UID.", "Der Dump %1 ist unvollst\303\244ndig oder geh\303\266rt zu einer anderen UID."},
     {"BambuClone", "FUID card", "FUID-Karte"},
     {"BambuClone", "Magic CUID Gen 2 card", "Magic-CUID-Gen-2-Karte"},
