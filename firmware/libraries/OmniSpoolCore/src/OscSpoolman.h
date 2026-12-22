@@ -1,0 +1,245 @@
+#ifndef OSC_SPOOLMAN_H
+#define OSC_SPOOLMAN_H
+
+#include "OscBytes.h"
+#include "OscJson.h"
+#include "OscQuestion.h"
+#include "OscText.h"
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+// Spoolman API v1: spools and native tag links
+// Requests and replies only, no network access
+namespace osc::spoolman {
+
+// One spool from GET /api/v1/spool
+struct Spool
+{
+    int id = 0;
+    int filamentId = 0; // 0: not sent
+    std::string filament;
+    std::string vendor;
+    std::string material;
+    std::string colorHex; // several: comma separated
+    std::optional<double> remainingWeight;
+    bool archived = false;
+    std::vector<std::string> tags;
+};
+
+// One filament from GET /api/v1/filament
+struct Filament
+{
+    int id = 0;
+    std::string name;
+    std::string vendor;
+    std::string material;
+    std::string colorHex; // several: comma separated
+    std::vector<std::string> tags;
+};
+
+// Current owner of a tag UID (409 reply)
+struct Holder
+{
+    int spoolId = 0;
+    int filamentId = 0;
+    bool isValid() const { return spoolId > 0 || filamentId > 0; }
+};
+
+// Native tags exist since Spoolman 0.27.0
+constexpr int MinMajor = 0, MinMinor = 27, MinPatch = 0;
+
+bool versionAtLeast(const std::string &version, int major, int minor, int patch);
+bool supportsTags(const std::string &version);
+std::string minimumVersion();
+// Upper-case hex as in Spoolman, empty if invalid
+std::string normalizeUid(const std::string &uid);
+
+// Server address for a device: ASCII, no IPv6
+struct Server
+{
+    bool secure = false; // https
+    std::string host;
+    int port = 0; // 0: not given
+    std::string path; // without "/" at the end
+    bool isValid() const { return !host.empty(); }
+    std::string text() const; // empty if invalid
+};
+// The message never holds the text: maybe passwords
+Server parseServer(const std::string &text, Text *error);
+
+struct Request
+{
+    std::string verb;
+    std::string path; // below the server address
+    std::string query;
+    std::string body; // JSON
+};
+
+struct Response
+{
+    enum class Kind { Answer, Timeout, Unreachable };
+    Kind kind = Kind::Unreachable;
+    int status = 0; // HTTP, of Answer
+    Bytes body;
+    std::string location; // of a redirect
+    // Reason phrase, time limit in s, or cause
+    std::string detail;
+};
+
+// The caller's JSON reader, see OscSpoolmanJson.h
+struct Parser
+{
+    JsonParser object;
+    std::function<bool(const Bytes &json, std::vector<Spool> *spools)> spools;
+    std::function<bool(const Bytes &json, std::vector<Filament> *filaments)> filaments;
+};
+
+enum class Error { None, Input, Network, Timeout, Http, BadReply, TooOld, Conflict };
+// Stable name, as in the CLI
+std::string errorCode(Error error);
+
+struct Result
+{
+    Error error = Error::None;
+    int httpStatus = 0;
+    Text message;
+    Holder holder;
+    bool ok() const { return error == Error::None; }
+};
+
+// One action on the server, a few requests
+class Job
+{
+public:
+    struct Next
+    {
+        bool finished = false; // see the getters
+        Request request;       // else this, then answered()
+        std::vector<Text> log; // shown first
+    };
+
+    explicit Job(Parser parser) : m_parser(std::move(parser)) {}
+
+    Next check();
+    Next fetchSpools(bool withArchived);
+    Next findSpools(const std::string &uid);
+    Next findFilaments(const std::string &uid);
+    Next link(int spoolId, const std::string &uid, const std::string &format);
+    Next move(const Holder &from, int spoolId, const std::string &uid, const std::string &format);
+    Next unlink(int spoolId, const std::vector<std::string> &uids);
+    Next answered(const Response &response);
+
+    const Result &result() const { return m_result; }
+    const std::string &version() const { return m_version; }
+    const std::vector<Spool> &spools() const { return m_spools; }
+    const std::vector<Filament> &filaments() const { return m_filaments; }
+
+private:
+    enum class Kind { Check, Spools, FindSpools, FindFilaments, Link, Move, Unlink };
+    enum class State { Idle, Info, List, Delete, Post };
+
+    Next begin(Kind kind, const std::vector<std::string> &uids, int spoolId, const std::string &format);
+    Next send(State state, const char *verb, const std::string &path, const std::string &query = {},
+              const std::string &body = {});
+    Next finish();
+    Next fail(Error error, const Text &message);
+    Next afterInfo();
+    Next onList(const Bytes &body);
+    Next deleteTag();
+    Next onDeleted();
+    Next postTag();
+    Next onPosted(const Bytes &body);
+
+    Parser m_parser;
+    Kind m_kind = Kind::Check;
+    State m_state = State::Idle;
+    std::vector<std::string> m_uids; // normalized
+    std::size_t m_index = 0;
+    int m_spoolId = 0;
+    std::string m_format;
+    Holder m_from;
+    Result m_result;
+    std::string m_version;
+    std::vector<Spool> m_spools;
+    std::vector<Filament> m_filaments;
+    std::vector<Text> m_log;
+};
+
+// One action with its questions and messages
+class Flow
+{
+public:
+    struct Next
+    {
+        enum class Kind {
+            None,     // nothing was due
+            Ask,      // question, then answer()
+            Login,    // set user and password, then loggedIn()
+            Send,     // request, then answered()
+            Finished, // outcome()
+        };
+        Kind kind = Kind::None;
+        std::vector<Text> log; // shown first
+        Question question;
+        Request request;
+    };
+    struct Outcome
+    {
+        std::string code; // empty on success
+        Text message;     // last logged text
+        int httpStatus = 0;
+        std::string version;
+        std::vector<Spool> spools;
+        std::vector<Filament> filaments;
+        Holder holder; // owner after a conflict
+        bool moveTried = false;
+        bool sent = false; // the server answered a request
+        bool ok() const { return code.empty(); }
+    };
+
+    explicit Flow(Parser parser) : m_job(std::move(parser)) {}
+
+    // What to do; begin() starts it
+    void check() { m_action = Action::Check; }
+    void spools(bool withArchived);
+    // Conflict: asks spoolman-move, then moves
+    void link(int spoolId, const std::string &uid);
+    void unlink(int spoolId, const std::vector<std::string> &uids);
+    // Spool first, then filament
+    void find(const std::string &uid);
+
+    // Set if login data would go unencrypted
+    Next begin(const std::string &plainServer);
+    Next answer(bool yes);
+    Next loggedIn();
+    Next answered(const Response &response);
+
+    const Outcome &outcome() const { return m_outcome; }
+
+private:
+    enum class Action { Check, Spools, Link, Move, Unlink, FindSpools, FindFilaments };
+
+    Next run(Action action);
+    Next advance(Job::Next next);
+    Next ended();
+    Next finish(const Text &message);
+    Next declined(const Text &message);
+    const std::string &uid() const { return m_uids.front(); }
+
+    Job m_job;
+    Action m_action = Action::Check;
+    Next::Kind m_due = Next::Kind::None; // the last step
+    bool m_archived = false;
+    int m_spoolId = 0;
+    std::vector<std::string> m_uids;
+    std::vector<Text> m_log;
+    Outcome m_outcome;
+};
+
+} // namespace osc::spoolman
+
+#endif // OSC_SPOOLMAN_H

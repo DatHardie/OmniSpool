@@ -51,6 +51,14 @@ const QByteArray FilamentList = R"([
  {"id":8,"density":1.24,"diameter":1.75,"extra":{},"tags":[{"uid":"AABB"}]}
 ])"_ba;
 
+using Flow = osc::spoolman::Flow;
+using Response = osc::spoolman::Response;
+
+Response answered(int status, const char *body = "")
+{
+    return {Response::Kind::Answer, status, body, {}, {}};
+}
+
 } // namespace
 
 class TestSpoolman : public QObject
@@ -68,6 +76,10 @@ private slots:
     void serverUrl_data();
     void serverUrl();
     void serverUrlHidesPassword();
+    void deviceServer_data();
+    void deviceServer();
+    void flowOrder();
+    void flowAgain();
     void normalizeUid_data();
     void normalizeUid();
     void parseSpools();
@@ -119,6 +131,7 @@ private slots:
     void tabReadUid();
     void tabReadUidInvalid();
     void tabLinkNeedsNewServer();
+    void tabUnlinkNeedsNewServer();
     void tabLinkAndRefresh();
     void tabMoveAfterConflict();
     void tabMoveDeclined();
@@ -331,6 +344,140 @@ void TestSpoolman::serverUrlHidesPassword()
     QVERIFY(!error.contains(u"topsecret"_s));
 }
 
+// Same address as in the app, or refused
+void TestSpoolman::deviceServer_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QString>("expected"); // empty = refused
+    for (const auto &[text, expected] : std::initializer_list<std::pair<QString, QString>>{
+             {u"http://spoolman.local:7912"_s, u"http://spoolman.local:7912"_s},
+             {u"http://spoolman.local:7912/"_s, u"http://spoolman.local:7912"_s},
+             {u"  https://Example.org/Spool_man//  "_s, u"https://example.org/Spool_man"_s},
+             {u"HTTP://10.0.0.2"_s, u"http://10.0.0.2"_s},
+             {u"http://my_host"_s, u"http://my_host"_s},
+             {u"http://a.1b:1"_s, u"http://a.1b:1"_s},
+             {u"http://h:65535/a/b"_s, u"http://h:65535/a/b"_s},
+             {QString(), {}},
+             {u"   "_s, {}},
+             {u"spoolman.local:7912"_s, {}},
+             {u"ftp://spoolman.local"_s, {}},
+             {u"httpx://spoolman.local"_s, {}},
+             {u"http:/spoolman.local"_s, {}},
+             {u"http://"_s, {}},
+             {u"http://:7912"_s, {}},
+             {u"http://user:pw@spoolman.local"_s, {}},
+             {u"http://spoolman.local/?a=1"_s, {}},
+             {u"http://spoolman.local?a=1"_s, {}},
+             {u"http://spoolman.local/#x"_s, {}},
+             {u"http://h:0"_s, {}},
+             {u"http://h:65536"_s, {}},
+             {u"http://h:"_s, {}},
+             {u"http://h:80:81"_s, {}},
+             {u"http://h:8a"_s, {}},
+             {u"http://h:+8"_s, {}},
+             {u"http://a..b"_s, {}},
+             {u"http://a."_s, {}},
+             {u"http://-a"_s, {}},
+             {u"http://a b"_s, {}},
+             {u"http://h/a b"_s, {}},
+             {u"http://h/%41"_s, {}},
+             {u"http://h\r\nHost: x"_s, {}},
+             {u"http://h/a\r\nHost: x"_s, {}},
+             {u"http://1.2.3"_s, {}},
+             {u"http://010.0.0.1"_s, {}},
+             {u"http://10.0.0.256"_s, {}},
+             {u"http://0x10"_s, {}},
+             {u"http://1.0b1"_s, {}},
+             {u"http://[::1]:7912"_s, {}},
+             {u"http://m\u00fcller.de"_s, {}},
+             {u"http://"_s + QString(64, u'a'), {}},
+             {u"http://"_s + u"a."_s.repeated(127) + u'a', {}},
+         })
+        QTest::newRow(qPrintable(text.left(60).simplified() + u' ' + QString::number(text.size()))) << text << expected;
+}
+
+void TestSpoolman::deviceServer()
+{
+    QFETCH(const QString, text);
+    QFETCH(const QString, expected);
+    osc::Text error;
+    const osc::spoolman::Server server = osc::spoolman::parseServer(text.toStdString(), &error);
+    QCOMPARE(QString::fromStdString(server.text()), expected);
+    QCOMPARE(server.isValid(), !expected.isEmpty());
+    QCOMPARE(error.isEmpty(), !expected.isEmpty());
+    QVERIFY(!QString::fromStdString(error.render()).contains(u"pw"_s));
+    QCOMPARE(server.secure, expected.startsWith(u"https"_s));
+    if (!expected.isEmpty())
+        QCOMPARE(SpoolmanClient::serverUrl(text).toString(), expected);
+    QCOMPARE(osc::spoolman::parseServer(text.toStdString(), nullptr).text(), server.text());
+}
+
+// Calls that are not due change nothing
+void TestSpoolman::flowOrder()
+{
+    using Kind = Flow::Next::Kind;
+    const Response info = answered(200, R"({"version":"0.27.1"})");
+    Flow flow(SpoolmanClient::parser());
+    QVERIFY(flow.answered(info).kind == Kind::None);
+    QVERIFY(flow.loggedIn().kind == Kind::None);
+    flow.link(5, "04a1b2c3");
+    QVERIFY(flow.begin("http://h").kind == Kind::Ask);
+    QVERIFY(flow.loggedIn().kind == Kind::None);
+    QVERIFY(flow.answer(true).kind == Kind::Login);
+    QVERIFY(flow.answer(true).kind == Kind::None);
+    QCOMPARE(flow.loggedIn().request.path, "/api/v1/info");
+    QVERIFY(flow.loggedIn().kind == Kind::None);
+    QCOMPARE(flow.answered(info).request.path, "/api/v1/spool/5/tag");
+    Flow::Next next = flow.answered(answered(409, R"({"message":"x","spool_id":3})"));
+    QVERIFY(next.kind == Kind::Ask);
+    QCOMPARE(next.question.id, "spoolman-move");
+    // A late reply is no success
+    QVERIFY(flow.answered(answered(200, "{}")).kind == Kind::None);
+    QCOMPARE(flow.outcome().code, "conflict");
+    QCOMPARE(flow.answer(true).request.path, "/api/v1/info");
+    QVERIFY(flow.answer(true).kind == Kind::None);
+    next = flow.answered(info);
+    QCOMPARE(next.request.verb, "DELETE");
+    QCOMPARE(next.request.path, "/api/v1/spool/3/tag/04A1B2C3");
+    next = flow.answered(answered(204));
+    QCOMPARE(next.request.verb, "POST");
+    QCOMPARE(next.request.body, R"({"uid":"04A1B2C3"})");
+    next = flow.answered(answered(201, "{}"));
+    QVERIFY(next.kind == Kind::Finished && flow.outcome().ok() && flow.outcome().moveTried);
+    QVERIFY(flow.answered(answered(500)).kind == Kind::None);
+    QVERIFY(flow.outcome().ok());
+}
+
+// The same flow a second time
+void TestSpoolman::flowAgain()
+{
+    using Kind = Flow::Next::Kind;
+    const Response info = answered(200, R"({"version":"0.27.1"})");
+    Flow flow(SpoolmanClient::parser());
+    flow.find("04a1b2c3");
+    for (int i = 0; i < 2; ++i) {
+        flow.begin({});
+        flow.loggedIn();
+        QCOMPARE(flow.answered(info).request.path, "/api/v1/spool");
+        QCOMPARE(flow.answered(answered(200, "[]")).request.path, "/api/v1/info");
+        QCOMPARE(flow.answered(info).request.path, "/api/v1/filament");
+        QVERIFY(flow.answered(answered(200, "[]")).kind == Kind::Finished);
+        QVERIFY(flow.outcome().ok() && flow.outcome().spools.empty());
+    }
+    flow.link(5, "04a1b2c3");
+    for (int i = 0; i < 2; ++i) {
+        flow.begin({});
+        flow.loggedIn();
+        QCOMPARE(flow.answered(info).request.verb, "POST");
+        flow.answered(answered(409, R"({"filament_id":7})"));
+        flow.answer(true);
+        QCOMPARE(flow.answered(info).request.path, "/api/v1/filament/7/tag/04A1B2C3");
+        QVERIFY(flow.answered({Response::Kind::Timeout, 0, {}, {}, "10"}).kind == Kind::Finished);
+        QCOMPARE(flow.outcome().code, "timeout");
+        QVERIFY(flow.outcome().moveTried && !flow.outcome().sent);
+    }
+}
+
 void TestSpoolman::normalizeUid_data()
 {
     QTest::addColumn<QString>("uid");
@@ -346,6 +493,7 @@ void TestSpoolman::normalizeUid_data()
     QTest::newRow("not hex") << u"04G1"_s << QString();
     QTest::newRow("65+ digits") << QString(66, u'A') << QString();
     QTest::newRow("slash") << u"04/A1"_s << QString();
+    QTest::newRow("ligature") << u"04a1b2\uFB00"_s << u"04A1B2FF"_s;
 }
 
 void TestSpoolman::normalizeUid()
@@ -563,6 +711,7 @@ void TestSpoolman::linkTooOld()
     m_fake->reply(200, info);
     const SpoolmanClient::Result r = linkAndWait(5, Uid);
     QCOMPARE(r.error, SpoolmanClient::Error::TooOld);
+    QCOMPARE(r.httpStatus, 0);
     QCOMPARE(r.message, u"Spoolman 0.27.0 or newer is needed (this server: %1)."_s.arg(shown));
     // No POST to an old server
     QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/info"_ba});
@@ -591,6 +740,7 @@ void TestSpoolman::moveTooOld()
     QCOMPARE(result.error, SpoolmanClient::Error::TooOld);
     QCOMPARE(result.message,
              u"Spoolman 0.27.0 or newer is needed (this server: %1)."_s.arg(shown));
+    QCOMPARE(result.httpStatus, 0);
     // No DELETE to an old server
     QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/info"_ba});
     QCOMPARE(log.size(), 0);
@@ -1339,6 +1489,21 @@ void TestSpoolman::tabMoveDeclined()
     QTest::qWait(300);
     QCOMPARE(m_fake->requests.size(), 3);
     QVERIFY(!QApplication::activeModalWidget());
+}
+
+void TestSpoolman::tabUnlinkNeedsNewServer()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
+    m_fake->reply(200, R"({"version":"0.26.1"})"_ba);
+    answerNextDialog(QMessageBox::Yes);
+    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
+    QTRY_VERIFY(logContains(log, u"Spoolman 0.27.0 or newer is needed (this server: 0.26.1)."_s));
+    // Nothing changed: the list stays
+    QTest::qWait(50);
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba}));
 }
 
 void TestSpoolman::tabUnlink()

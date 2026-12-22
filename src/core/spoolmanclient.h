@@ -1,19 +1,20 @@
 #ifndef SPOOLMANCLIENT_H
 #define SPOOLMANCLIENT_H
 
+#include <OscSpoolman.h>
+
 #include <QByteArray>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
-#include <QUrlQuery>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QNetworkAccessManager;
-class QNetworkReply;
 
 // One spool from GET /api/v1/spool
 struct SpoolmanSpool
@@ -46,15 +47,8 @@ class SpoolmanClient : public QObject
     Q_OBJECT
 
 public:
-    enum class Error { None, Input, Network, Timeout, Http, BadReply, TooOld, Conflict };
-
-    // Current owner of a tag UID (409 reply)
-    struct Holder
-    {
-        int spoolId = 0;
-        int filamentId = 0;
-        bool isValid() const { return spoolId > 0 || filamentId > 0; }
-    };
+    using Error = osc::spoolman::Error;
+    using Holder = osc::spoolman::Holder; // of a 409 reply
 
     struct Result
     {
@@ -73,10 +67,6 @@ public:
         std::function<void(const Result &result, const QList<SpoolmanFilament> &filaments)>;
 
     static constexpr int DefaultTimeoutMs = 10000;
-    // Native tags exist since Spoolman 0.27.0
-    static constexpr int MinMajor = 0;
-    static constexpr int MinMinor = 27;
-    static constexpr int MinPatch = 0;
 
     explicit SpoolmanClient(QObject *parent = nullptr);
 
@@ -103,20 +93,20 @@ public:
                  Done done);
     void unlinkTags(int spoolId, const QStringList &uids, Done done);
 
+    // One request of osc::spoolman; needs a valid server
+    using Answered = std::function<void(const osc::spoolman::Response &response)>;
+    void exchange(const osc::spoolman::Request &request, Answered answered);
+    static osc::spoolman::Parser parser();
+    static QList<SpoolmanSpool> fromCore(const std::vector<osc::spoolman::Spool> &spools);
+    static QList<SpoolmanFilament> fromCore(const std::vector<osc::spoolman::Filament> &filaments);
+
 signals:
     void logMessage(const QString &text);
 
 private:
-    using Handler = std::function<void(const Result &result, const QByteArray &body)>;
+    using Job = osc::spoolman::Job;
 
-    static Result failure(Error error, const QString &message, int httpStatus = 0);
-    void send(const QByteArray &verb, const QString &path, const QUrlQuery &query,
-              const QByteArray &body, Handler handler);
-    Result resultOf(QNetworkReply *reply, const QByteArray &body) const;
-    void requireTags(std::function<void()> next, Done fail);
-    void postTag(int spoolId, const QString &uid, const QString &format, Done done);
-    void deleteTag(const Holder &holder, const QString &uid, Done done);
-    void unlinkNext(int spoolId, QStringList uids, Done done);
+    void run(const std::shared_ptr<Job> &job, const Job::Next &next, const Done &done);
 
     QNetworkAccessManager *m_nam;
     QUrl m_server;

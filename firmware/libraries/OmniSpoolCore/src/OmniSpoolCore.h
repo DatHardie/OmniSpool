@@ -30,6 +30,7 @@
 #include "OscReply.h"
 #include "OscSequence.h"
 #include "OscSplitter.h"
+#include "OscSpoolman.h"
 #include "OscStrings.h"
 #include "OscTagAnalysis.h"
 #include "OscTagIdentity.h"

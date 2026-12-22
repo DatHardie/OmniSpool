@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 
 // Spoolman steps shared by GUI and CLI
 class SpoolmanLink : public QObject
@@ -41,7 +42,6 @@ public:
     void setCredentials(Credentials credentials) { m_credentials = std::move(credentials); }
     bool isBusy() const { return m_busy; }
 
-    static QString errorCode(SpoolmanClient::Error error);
     // Settings and keychain names of the app
     static QString urlKey() { return QStringLiteral("spoolman/url"); }
     static QString userKey() { return QStringLiteral("spoolman/user"); }
@@ -68,14 +68,11 @@ signals:
     void logMessage(const QString &text);
 
 private:
-    // Server, plain http question, credentials
-    void run(std::function<void()> request, Done done);
-    void finish(Result result, const Done &done);
-    Result fromClient(const SpoolmanClient::Result &r) const;
-    void say(Result *result, const QString &text);
-    void offerMove(const SpoolmanClient::Holder &holder, int spoolId, const QString &uid,
-                   Done done);
-    void findFilament(const QString &uid, Done done);
+    using Flow = osc::spoolman::Flow;
+
+    // Server, then the flow to its end
+    void run(const std::shared_ptr<Flow> &flow, const Done &done);
+    void step(const std::shared_ptr<Flow> &flow, const Flow::Next &next, const Done &done);
 
     SpoolmanClient *m_client;
     Asker *m_asker;
@@ -83,7 +80,6 @@ private:
     QString m_server;
     QString m_user;
     QStringList m_plainHttpAllowed;
-    QString m_lastLog; // last client text
     bool m_busy = false;
 };
 

@@ -1,0 +1,121 @@
+#ifndef OSC_SPOOLMANJSON_H
+#define OSC_SPOOLMANJSON_H
+
+#include "OscSpoolman.h"
+
+#include <cmath>
+#include <limits>
+
+// Spools and filaments from any JSON tree
+// Value has these functions:
+// isAbsent() (missing or null), isObject(), isArray(), isString()
+// isNumber(), isBool(), at(key), text(), number(), boolean()
+// each(function): stops at false
+namespace osc::spoolman::json {
+
+// Positive integer id, otherwise 0
+template <typename Value>
+int positiveId(const Value &value)
+{
+    if (!value.isNumber())
+        return 0;
+    const double id = value.number();
+    return id > 0 && id <= std::numeric_limits<int>::max() && id == std::floor(id) ? static_cast<int>(id) : 0;
+}
+
+// Missing or null is empty; other types fail
+template <typename Value>
+bool optionalText(const Value &value, std::string *out)
+{
+    *out = value.isString() ? value.text() : std::string();
+    return value.isString() || value.isAbsent();
+}
+
+template <typename Value>
+bool readVendor(const Value &vendor, std::string *out)
+{
+    out->clear();
+    return vendor.isAbsent() || (vendor.isObject() && optionalText(vendor.at("name"), out));
+}
+
+template <typename Value>
+bool readTags(const Value &tags, std::vector<std::string> *out)
+{
+    out->clear();
+    if (!tags.isArray())
+        return tags.isAbsent();
+    return tags.each([out](const Value &tag) {
+        const bool good = tag.isObject() && tag.at("uid").isString();
+        if (good)
+            out->push_back(tag.at("uid").text());
+        return good;
+    });
+}
+
+// One color, else the multi-color list
+template <typename Value>
+bool readColor(const Value &filament, std::string *color)
+{
+    std::string several;
+    if (!optionalText(filament.at("color_hex"), color) || !optionalText(filament.at("multi_color_hexes"), &several))
+        return false;
+    if (color->empty())
+        *color = several;
+    return true;
+}
+
+template <typename Value>
+bool readFilament(const Value &value, Filament *filament)
+{
+    if (!value.isObject())
+        return false;
+    filament->id = positiveId(value.at("id"));
+    return filament->id != 0 && optionalText(value.at("name"), &filament->name)
+        && optionalText(value.at("material"), &filament->material) && readColor(value, &filament->colorHex)
+        && readVendor(value.at("vendor"), &filament->vendor) && readTags(value.at("tags"), &filament->tags);
+}
+
+template <typename Value>
+bool readSpool(const Value &value, Spool *spool)
+{
+    if (!value.isObject())
+        return false;
+    spool->id = positiveId(value.at("id"));
+    if (spool->id == 0)
+        return false;
+    const Value filament = value.at("filament");
+    if (!filament.isAbsent()) {
+        if (!filament.isObject())
+            return false;
+        spool->filamentId = positiveId(filament.at("id"));
+        if (!optionalText(filament.at("name"), &spool->filament)
+            || !optionalText(filament.at("material"), &spool->material) || !readColor(filament, &spool->colorHex)
+            || !readVendor(filament.at("vendor"), &spool->vendor))
+            return false;
+    }
+    const Value remaining = value.at("remaining_weight"), archived = value.at("archived");
+    if ((!remaining.isNumber() && !remaining.isAbsent()) || (!archived.isBool() && !archived.isAbsent()))
+        return false;
+    if (remaining.isNumber())
+        spool->remainingWeight = remaining.number();
+    spool->archived = archived.isBool() && archived.boolean();
+    return readTags(value.at("tags"), &spool->tags);
+}
+
+// Spools or filaments; empty if one is wrong
+template <typename Value, typename Entry>
+bool readList(const Value &list, bool (*read)(const Value &, Entry *), std::vector<Entry> *out)
+{
+    out->clear();
+    const bool good = list.isArray() && list.each([read, out](const Value &value) {
+        out->emplace_back();
+        return read(value, &out->back());
+    });
+    if (!good)
+        out->clear();
+    return good;
+}
+
+} // namespace osc::spoolman::json
+
+#endif // OSC_SPOOLMANJSON_H

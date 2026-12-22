@@ -1,5 +1,9 @@
 #include "spoolmanclient.h"
 
+#include "corebridge.h"
+
+#include <OscSpoolmanJson.h>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -7,143 +11,47 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QRegularExpression>
 
-#include <array>
-#include <limits>
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
+namespace spoolman = osc::spoolman;
+
 namespace {
 
-const auto ApiPath = "/api/v1"_L1;
-// Column size in Spoolman (spoolman/tags/__init__.py)
-constexpr qsizetype MaxUidHexDigits = 64;
-
-// Positive integer id, otherwise 0
-int positiveId(const QJsonValue &value)
+// For OscSpoolmanJson.h
+class Value
 {
-    if (!value.isDouble())
-        return 0;
-    const qint64 id = value.toInteger(0);
-    return id > 0 && id <= std::numeric_limits<int>::max() ? int(id) : 0;
-}
+public:
+    explicit Value(QJsonValue value) : m_value(std::move(value)) {}
 
-// Missing or null is empty; other types fail
-bool optionalString(const QJsonObject &object, QLatin1StringView key, QString *out)
-{
-    const QJsonValue value = object.value(key);
-    if (value.isUndefined() || value.isNull()) {
-        out->clear();
-        return true;
-    }
-    if (!value.isString())
-        return false;
-    *out = value.toString();
-    return true;
-}
-
-bool isAbsent(const QJsonValue &value)
-{
-    return value.isUndefined() || value.isNull();
-}
-
-bool parseVendor(const QJsonObject &filament, QString *out)
-{
-    const QJsonValue vendor = filament.value("vendor"_L1);
-    if (isAbsent(vendor)) {
-        out->clear();
-        return true;
-    }
-    return vendor.isObject() && optionalString(vendor.toObject(), "name"_L1, out);
-}
-
-bool parseTags(const QJsonValue &tags, QStringList *out)
-{
-    out->clear();
-    if (isAbsent(tags))
-        return true;
-    if (!tags.isArray())
-        return false;
-    for (const QJsonValue &tag : tags.toArray()) {
-        const QJsonValue uid = tag.toObject().value("uid"_L1);
-        if (!uid.isString())
-            return false;
-        out->append(uid.toString());
-    }
-    return true;
-}
-
-// One color, else the multi-color list
-bool parseColor(const QJsonObject &filament, QString *color)
-{
-    QString multiColor;
-    if (!optionalString(filament, "color_hex"_L1, color)
-        || !optionalString(filament, "multi_color_hexes"_L1, &multiColor))
-        return false;
-    if (color->isEmpty())
-        *color = multiColor;
-    return true;
-}
-
-bool parseFilament(const QJsonValue &value, SpoolmanFilament *filament)
-{
-    if (!value.isObject())
-        return false;
-    const QJsonObject o = value.toObject();
-    filament->id = positiveId(o.value("id"_L1));
-    return filament->id != 0 && optionalString(o, "name"_L1, &filament->name)
-        && optionalString(o, "material"_L1, &filament->material)
-        && parseColor(o, &filament->colorHex)
-        && parseVendor(o, &filament->vendor) && parseTags(o.value("tags"_L1), &filament->tags);
-}
-
-bool parseSpool(const QJsonValue &value, SpoolmanSpool *spool)
-{
-    if (!value.isObject())
-        return false;
-    const QJsonObject o = value.toObject();
-    spool->id = positiveId(o.value("id"_L1));
-    if (spool->id == 0)
-        return false;
-
-    const QJsonValue filament = o.value("filament"_L1);
-    if (!isAbsent(filament)) {
-        if (!filament.isObject())
-            return false;
-        const QJsonObject f = filament.toObject();
-        spool->filamentId = positiveId(f.value("id"_L1));
-        if (!optionalString(f, "name"_L1, &spool->filament)
-            || !optionalString(f, "material"_L1, &spool->material)
-            || !parseColor(f, &spool->colorHex)) {
-            return false;
-        }
-        if (!parseVendor(f, &spool->vendor))
-            return false;
+    bool isAbsent() const { return m_value.isUndefined() || m_value.isNull(); }
+    bool isObject() const { return m_value.isObject(); }
+    bool isArray() const { return m_value.isArray(); }
+    bool isString() const { return m_value.isString(); }
+    bool isNumber() const { return m_value.isDouble(); }
+    bool isBool() const { return m_value.isBool(); }
+    Value at(const char *key) const { return Value(m_value[QLatin1StringView(key)]); }
+    std::string text() const { return corebridge::toStd(m_value.toString()); }
+    double number() const { return m_value.toDouble(); }
+    bool boolean() const { return m_value.toBool(); }
+    template <typename Each>
+    bool each(Each each) const
+    {
+        const QJsonArray values = m_value.toArray();
+        return std::all_of(values.begin(), values.end(), [&each](const QJsonValue &v) { return each(Value(v)); });
     }
 
-    const QJsonValue remaining = o.value("remaining_weight"_L1);
-    if (remaining.isDouble())
-        spool->remainingWeight = remaining.toDouble();
-    else if (!isAbsent(remaining))
-        return false;
+private:
+    QJsonValue m_value;
+};
 
-    const QJsonValue archived = o.value("archived"_L1);
-    if (archived.isBool())
-        spool->archived = archived.toBool();
-    else if (!isAbsent(archived))
-        return false;
-
-    return parseTags(o.value("tags"_L1), &spool->tags);
-}
-
-bool hasTag(const QStringList &tags, const QString &normalized)
+template <typename Entry>
+bool readList(const osc::Bytes &json, bool (*read)(const Value &, Entry *), std::vector<Entry> *out)
 {
-    for (const QString &tag : tags) {
-        if (SpoolmanClient::normalizeUid(tag) == normalized)
-            return true;
-    }
-    return false;
+    const QJsonDocument doc = QJsonDocument::fromJson(corebridge::toQByteArray(json));
+    return spoolman::json::readList(Value(doc.array()), read, out) && doc.isArray();
 }
 
 } // namespace
@@ -188,90 +96,67 @@ QUrl SpoolmanClient::serverUrl(const QString &text, QString *error)
 
 bool SpoolmanClient::versionAtLeast(const QString &version, int major, int minor, int patch)
 {
-    QString text = version.trimmed();
-    if (text.startsWith(u'v', Qt::CaseInsensitive))
-        text.remove(0, 1);
-    qsizetype end = 0;
-    while (end < text.size()
-           && ((text.at(end) >= u'0' && text.at(end) <= u'9') || text.at(end) == u'.')) {
-        ++end;
-    }
-    while (end > 0 && text.at(end - 1) == u'.')
-        --end;
-    if (end == 0)
-        return false;
-    const QStringList parts = text.left(end).split(u'.');
-    std::array<int, 3> have{0, 0, 0};
-    for (qsizetype i = 0; i < parts.size(); ++i) {
-        bool ok = false;
-        const int n = parts.at(i).toInt(&ok);
-        if (!ok)
-            return false;
-        if (i < 3)
-            have[size_t(i)] = n;
-    }
-    const std::array<int, 3> want{major, minor, patch};
-    if (have != want)
-        return have > want;
-    // Pre-release of the minimum is older (SemVer 11)
-    const QString suffix = text.mid(end);
-    return suffix.isEmpty() || suffix.startsWith(u'+');
+    return spoolman::versionAtLeast(corebridge::toStd(version), major, minor, patch);
 }
 
 bool SpoolmanClient::supportsTags(const QString &version)
 {
-    return versionAtLeast(version, MinMajor, MinMinor, MinPatch);
+    return spoolman::supportsTags(corebridge::toStd(version));
+}
+
+QString SpoolmanClient::minimumVersion()
+{
+    return corebridge::fromStd(spoolman::minimumVersion());
 }
 
 QString SpoolmanClient::normalizeUid(const QString &uid)
 {
-    // Same rules as spoolman/tags/__init__.py normalize_uid()
-    static const QRegularExpression separators(u"[\\s:_.-]+"_s);
-    static const QRegularExpression hexOnly(u"^[0-9A-F]+$"_s);
-    QString s = uid;
-    s.remove(separators);
-    s = s.toUpper();
-    if (s.startsWith("0X"_L1))
-        s.remove(0, 2);
-    if (s.isEmpty() || s.size() > MaxUidHexDigits || s.size() % 2 != 0
-        || !hexOnly.match(s).hasMatch()) {
-        return {};
-    }
-    return s;
+    return corebridge::orNull(spoolman::normalizeUid(corebridge::toStd(uid.toUpper())));
 }
 
 QList<SpoolmanSpool> SpoolmanClient::parseSpools(const QByteArray &json, bool *ok)
 {
-    *ok = false;
-    const QJsonDocument doc = QJsonDocument::fromJson(json);
-    if (!doc.isArray())
-        return {};
-    QList<SpoolmanSpool> spools;
-    for (const QJsonValue &value : doc.array()) {
-        SpoolmanSpool spool;
-        if (!parseSpool(value, &spool))
-            return {};
-        spools.append(spool);
-    }
-    *ok = true;
-    return spools;
+    std::vector<spoolman::Spool> spools;
+    *ok = parser().spools(corebridge::toBytes(json), &spools);
+    return fromCore(spools);
 }
 
 QList<SpoolmanFilament> SpoolmanClient::parseFilaments(const QByteArray &json, bool *ok)
 {
-    *ok = false;
-    const QJsonDocument doc = QJsonDocument::fromJson(json);
-    if (!doc.isArray())
-        return {};
-    QList<SpoolmanFilament> filaments;
-    for (const QJsonValue &value : doc.array()) {
-        SpoolmanFilament filament;
-        if (!parseFilament(value, &filament))
-            return {};
-        filaments.append(filament);
-    }
-    *ok = true;
-    return filaments;
+    std::vector<spoolman::Filament> filaments;
+    *ok = parser().filaments(corebridge::toBytes(json), &filaments);
+    return fromCore(filaments);
+}
+
+spoolman::Parser SpoolmanClient::parser()
+{
+    return {corebridge::parseJsonObject,
+            [](const osc::Bytes &json, std::vector<spoolman::Spool> *spools) {
+                return readList(json, spoolman::json::readSpool<Value>, spools);
+            },
+            [](const osc::Bytes &json, std::vector<spoolman::Filament> *filaments) {
+                return readList(json, spoolman::json::readFilament<Value>, filaments);
+            }};
+}
+
+QList<SpoolmanSpool> SpoolmanClient::fromCore(const std::vector<spoolman::Spool> &spools)
+{
+    using corebridge::fromStd;
+    QList<SpoolmanSpool> list;
+    for (const spoolman::Spool &s : spools)
+        list.append({s.id, s.filamentId, fromStd(s.filament), fromStd(s.vendor), fromStd(s.material),
+                     fromStd(s.colorHex), s.remainingWeight, s.archived, corebridge::toQStringList(s.tags)});
+    return list;
+}
+
+QList<SpoolmanFilament> SpoolmanClient::fromCore(const std::vector<spoolman::Filament> &filaments)
+{
+    using corebridge::fromStd;
+    QList<SpoolmanFilament> list;
+    for (const spoolman::Filament &f : filaments)
+        list.append({f.id, fromStd(f.name), fromStd(f.vendor), fromStd(f.material), fromStd(f.colorHex),
+                     corebridge::toQStringList(f.tags)});
+    return list;
 }
 
 bool SpoolmanClient::setServer(const QString &text, QString *error)
@@ -295,32 +180,12 @@ void SpoolmanClient::setTimeout(int milliseconds)
     m_timeoutMs = milliseconds;
 }
 
-SpoolmanClient::Result SpoolmanClient::failure(Error error, const QString &message,
-                                               int httpStatus)
+void SpoolmanClient::exchange(const spoolman::Request &r, Answered answered)
 {
-    Result r;
-    r.error = error;
-    r.message = message;
-    r.httpStatus = httpStatus;
-    return r;
-}
-
-QString SpoolmanClient::minimumVersion()
-{
-    return u"%1.%2.%3"_s.arg(MinMajor).arg(MinMinor).arg(MinPatch);
-}
-
-void SpoolmanClient::send(const QByteArray &verb, const QString &path, const QUrlQuery &query,
-                          const QByteArray &body, Handler handler)
-{
-    if (!m_server.isValid()) {
-        handler(failure(Error::Input, tr("Enter the address of the Spoolman server.")), {});
-        return;
-    }
     QUrl url = m_server;
-    url.setPath(m_server.path() + ApiPath + path);
-    if (!query.isEmpty())
-        url.setQuery(query);
+    url.setPath(m_server.path() + corebridge::fromStd(r.path));
+    if (!r.query.empty())
+        url.setQuery(corebridge::fromStd(r.query));
     QNetworkRequest request(url);
     request.setTransferTimeout(m_timeoutMs);
     // A redirect could carry the password elsewhere
@@ -331,315 +196,92 @@ void SpoolmanClient::send(const QByteArray &verb, const QString &path, const QUr
         const QByteArray token = QString(m_user + u':' + m_password).toUtf8().toBase64();
         request.setRawHeader("Authorization"_ba, "Basic "_ba + token);
     }
-    if (!body.isEmpty())
+    if (!r.body.empty())
         request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json"_ba);
-    QNetworkReply *reply = m_nam->sendCustomRequest(request, verb, body);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, handler] {
+    QNetworkReply *reply = m_nam->sendCustomRequest(request, QByteArray::fromStdString(r.verb),
+                                                    QByteArray::fromStdString(r.body));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, answered] {
         reply->deleteLater();
-        // An aborted reply is closed
-        const QByteArray data = reply->isOpen() ? reply->readAll() : QByteArray();
-        handler(resultOf(reply, data), data);
+        const QNetworkReply::NetworkError error = reply->error();
+        const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
+        spoolman::Response response;
+        if (error == QNetworkReply::OperationCanceledError || error == QNetworkReply::TimeoutError) {
+            response.kind = spoolman::Response::Kind::Timeout;
+            response.detail = corebridge::toStd(u"%1"_s.arg(m_timeoutMs / 1000.0));
+        } else if (!status.isValid()) {
+            response.detail = corebridge::toStd(reply->errorString());
+        } else {
+            response.kind = spoolman::Response::Kind::Answer;
+            response.status = status.toInt();
+            // An aborted reply is closed
+            response.body = corebridge::toBytes(reply->isOpen() ? reply->readAll() : QByteArray());
+            response.location = corebridge::toStd(QString::fromUtf8(reply->rawHeader("Location"_ba)));
+            response.detail =
+                corebridge::toStd(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString());
+        }
+        answered(response);
     });
 }
 
-SpoolmanClient::Result SpoolmanClient::resultOf(QNetworkReply *reply,
-                                                const QByteArray &body) const
+void SpoolmanClient::run(const std::shared_ptr<Job> &job, const Job::Next &next, const Done &done)
 {
-    const QNetworkReply::NetworkError error = reply->error();
-    if (error == QNetworkReply::OperationCanceledError || error == QNetworkReply::TimeoutError) {
-        return failure(Error::Timeout, tr("The Spoolman server did not answer within %1 s.")
-                                           .arg(m_timeoutMs / 1000.0));
+    for (const osc::Text &text : next.log)
+        emit logMessage(corebridge::toQString(text));
+    if (next.finished) {
+        const spoolman::Result &r = job->result();
+        done({r.error, r.httpStatus, corebridge::toQString(r.message), r.holder});
+        return;
     }
-    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-    if (!status.isValid()) {
-        return failure(Error::Network,
-                       tr("The Spoolman server cannot be reached: %1").arg(reply->errorString()));
+    if (!m_server.isValid()) {
+        done({Error::Input, 0, tr("Enter the address of the Spoolman server."), {}});
+        return;
     }
-    const int code = status.toInt();
-    if (code >= 200 && code < 300) {
-        Result ok;
-        ok.httpStatus = code;
-        return ok;
-    }
-    if (code >= 300 && code < 400) {
-        return failure(Error::Http,
-                       tr("The Spoolman server redirects to %1. Check the server address "
-                          "(http or https, base path).")
-                           .arg(QString::fromUtf8(reply->rawHeader("Location"_ba))),
-                       code);
-    }
-    // Spoolman error bodies carry "message"
-    QString detail = QJsonDocument::fromJson(body).object().value("message"_L1).toString();
-    if (detail.isEmpty())
-        detail = reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
-    const QString message = detail.isEmpty()
-        ? tr("The Spoolman server answered with HTTP %1.").arg(code)
-        : tr("The Spoolman server answered with HTTP %1: %2").arg(QString::number(code), detail);
-    return failure(Error::Http, message, code);
+    exchange(next.request, [this, job, done](const spoolman::Response &response) {
+        run(job, job->answered(response), done);
+    });
 }
 
 void SpoolmanClient::checkServer(InfoDone done)
 {
-    send("GET"_ba, u"/info"_s, {}, {}, [done](const Result &r, const QByteArray &body) {
-        if (!r.ok()) {
-            done(r, {});
-            return;
-        }
-        const QJsonValue version = QJsonDocument::fromJson(body).object().value("version"_L1);
-        if (!version.isString()) {
-            done(failure(Error::BadReply, tr("Unexpected reply from the Spoolman server."),
-                         r.httpStatus),
-                 {});
-            return;
-        }
-        done(r, version.toString());
-    });
-}
-
-void SpoolmanClient::requireTags(std::function<void()> next, Done fail)
-{
-    checkServer([next, fail](const Result &r, const QString &version) {
-        if (!r.ok()) {
-            fail(r);
-            return;
-        }
-        if (!supportsTags(version)) {
-            fail(failure(Error::TooOld,
-                         tr("Spoolman %1 or newer is needed (this server: %2).")
-                             .arg(minimumVersion(), version.isEmpty() ? tr("unknown") : version)));
-            return;
-        }
-        next();
-    });
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->check(), [job, done](const Result &r) { done(r, corebridge::fromStd(job->version())); });
 }
 
 void SpoolmanClient::fetchSpools(bool withArchived, SpoolsDone done)
 {
-    QUrlQuery query;
-    if (withArchived)
-        query.addQueryItem(u"allow_archived"_s, u"true"_s);
-    send("GET"_ba, u"/spool"_s, query, {}, [done](const Result &r, const QByteArray &body) {
-        if (!r.ok()) {
-            done(r, {});
-            return;
-        }
-        bool ok = false;
-        const QList<SpoolmanSpool> spools = parseSpools(body, &ok);
-        if (!ok) {
-            done(failure(Error::BadReply, tr("Unexpected reply from the Spoolman server."),
-                         r.httpStatus),
-                 {});
-            return;
-        }
-        done(r, spools);
-    });
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->fetchSpools(withArchived), [job, done](const Result &r) { done(r, fromCore(job->spools())); });
 }
 
 void SpoolmanClient::findSpoolsByTag(const QString &uid, SpoolsDone done)
 {
-    const QString normalized = normalizeUid(uid);
-    if (normalized.isEmpty()) {
-        done(failure(Error::Input, tr("Invalid tag UID: %1").arg(uid)), {});
-        return;
-    }
-    const auto fail = [done](const Result &r) { done(r, {}); };
-    requireTags([this, normalized, done] {
-        QUrlQuery query;
-        query.addQueryItem(u"tag"_s, normalized);
-        query.addQueryItem(u"allow_archived"_s, u"true"_s);
-        send("GET"_ba, u"/spool"_s, query, {},
-             [normalized, done](const Result &r, const QByteArray &body) {
-                 if (!r.ok()) {
-                     done(r, {});
-                     return;
-                 }
-                 bool ok = false;
-                 const QList<SpoolmanSpool> spools = parseSpools(body, &ok);
-                 if (!ok) {
-                     done(failure(Error::BadReply,
-                                  tr("Unexpected reply from the Spoolman server."),
-                                  r.httpStatus),
-                          {});
-                     return;
-                 }
-                 // Do not trust the filter alone
-                 QList<SpoolmanSpool> matches;
-                 for (const SpoolmanSpool &spool : spools) {
-                     if (hasTag(spool.tags, normalized))
-                         matches.append(spool);
-                 }
-                 done(r, matches);
-             });
-    }, fail);
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->findSpools(corebridge::toStd(uid)),
+        [job, done](const Result &r) { done(r, fromCore(job->spools())); });
 }
 
 void SpoolmanClient::findFilamentsByTag(const QString &uid, FilamentsDone done)
 {
-    const QString normalized = normalizeUid(uid);
-    if (normalized.isEmpty()) {
-        done(failure(Error::Input, tr("Invalid tag UID: %1").arg(uid)), {});
-        return;
-    }
-    const auto fail = [done](const Result &r) { done(r, {}); };
-    requireTags([this, normalized, done] {
-        QUrlQuery query;
-        query.addQueryItem(u"tag"_s, normalized);
-        send("GET"_ba, u"/filament"_s, query, {},
-             [normalized, done](const Result &r, const QByteArray &body) {
-                 if (!r.ok()) {
-                     done(r, {});
-                     return;
-                 }
-                 bool ok = false;
-                 const QList<SpoolmanFilament> filaments = parseFilaments(body, &ok);
-                 if (!ok) {
-                     done(failure(Error::BadReply,
-                                  tr("Unexpected reply from the Spoolman server."),
-                                  r.httpStatus),
-                          {});
-                     return;
-                 }
-                 QList<SpoolmanFilament> matches;
-                 for (const SpoolmanFilament &filament : filaments) {
-                     if (hasTag(filament.tags, normalized))
-                         matches.append(filament);
-                 }
-                 done(r, matches);
-             });
-    }, fail);
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->findFilaments(corebridge::toStd(uid)),
+        [job, done](const Result &r) { done(r, fromCore(job->filaments())); });
 }
 
 void SpoolmanClient::linkTag(int spoolId, const QString &uid, const QString &format, Done done)
 {
-    const QString normalized = normalizeUid(uid);
-    if (normalized.isEmpty() || spoolId <= 0) {
-        done(failure(Error::Input, tr("Invalid tag UID or spool: %1, %2")
-                                       .arg(uid, QString::number(spoolId))));
-        return;
-    }
-    requireTags([this, spoolId, normalized, format, done] {
-        postTag(spoolId, normalized, format, done);
-    }, done);
-}
-
-void SpoolmanClient::postTag(int spoolId, const QString &uid, const QString &format, Done done)
-{
-    QJsonObject body{{u"uid"_s, uid}};
-    if (!format.isEmpty())
-        body.insert(u"format"_s, format);
-    send("POST"_ba, u"/spool/%1/tag"_s.arg(spoolId), {},
-         QJsonDocument(body).toJson(QJsonDocument::Compact),
-         [uid, done](const Result &result, const QByteArray &reply) {
-             Result r = result;
-             if (r.httpStatus == 409) {
-                 const QJsonObject o = QJsonDocument::fromJson(reply).object();
-                 r.error = Error::Conflict;
-                 r.holder.spoolId = positiveId(o.value("spool_id"_L1));
-                 r.holder.filamentId = positiveId(o.value("filament_id"_L1));
-                 if (r.holder.spoolId > 0) {
-                     r.message = tr("Tag %1 is already linked to spool %2.")
-                                     .arg(uid, QString::number(r.holder.spoolId));
-                 } else if (r.holder.filamentId > 0) {
-                     r.message = tr("Tag %1 is already linked to filament %2.")
-                                     .arg(uid, QString::number(r.holder.filamentId));
-                 }
-             }
-             done(r);
-         });
-}
-
-void SpoolmanClient::deleteTag(const Holder &holder, const QString &uid, Done done)
-{
-    const QString path = holder.spoolId > 0
-        ? u"/spool/%1/tag/%2"_s.arg(QString::number(holder.spoolId), uid)
-        : u"/filament/%1/tag/%2"_s.arg(QString::number(holder.filamentId), uid);
-    send("DELETE"_ba, path, {}, {}, [done](const Result &r, const QByteArray &) { done(r); });
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->link(spoolId, corebridge::toStd(uid), corebridge::toStd(format)), done);
 }
 
 void SpoolmanClient::moveTag(const Holder &from, int spoolId, const QString &uid,
                              const QString &format, Done done)
 {
-    const QString normalized = normalizeUid(uid);
-    if (normalized.isEmpty() || spoolId <= 0 || !from.isValid()) {
-        done(failure(Error::Input, tr("Invalid tag UID or spool: %1, %2")
-                                       .arg(uid, QString::number(spoolId))));
-        return;
-    }
-    const QString source = from.spoolId > 0 ? tr("spool %1").arg(from.spoolId)
-                                            : tr("filament %1").arg(from.filamentId);
-    // Two requests: Spoolman has no atomic move
-    requireTags([this, from, source, spoolId, normalized, format, done] {
-        deleteTag(from, normalized,
-                  [this, source, spoolId, normalized, format, done](const Result &result) {
-            if (!result.ok()) {
-                Result r = result;
-                r.message = tr("Unlinking tag %1 from %2 failed: %3")
-                                .arg(normalized, source, result.message);
-                done(r);
-                return;
-            }
-            emit logMessage(tr("Step 1 of 2: tag %1 unlinked from %2.").arg(normalized, source));
-            postTag(spoolId, normalized, format,
-                    [this, spoolId, normalized, done](const Result &r2) {
-                Result r = r2;
-                if (r.ok()) {
-                    emit logMessage(tr("Step 2 of 2: tag %1 linked to spool %2.")
-                                        .arg(normalized, QString::number(spoolId)));
-                } else {
-                    r.message = tr("Step 2 of 2 failed, tag %1 is now not linked to anything: %2")
-                                    .arg(normalized, r2.message);
-                }
-                done(r);
-            });
-        });
-    }, done);
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->move(from, spoolId, corebridge::toStd(uid), corebridge::toStd(format)), done);
 }
 
 void SpoolmanClient::unlinkTags(int spoolId, const QStringList &uids, Done done)
 {
-    QStringList normalized;
-    for (const QString &uid : uids) {
-        const QString n = normalizeUid(uid);
-        if (n.isEmpty() || spoolId <= 0) {
-            done(failure(Error::Input, tr("Invalid tag UID or spool: %1, %2")
-                                           .arg(uid, QString::number(spoolId))));
-            return;
-        }
-        normalized.append(n);
-    }
-    if (normalized.isEmpty()) {
-        done(failure(Error::Input, tr("Spool %1 has no linked tag.").arg(spoolId)));
-        return;
-    }
-    requireTags([this, spoolId, normalized, done] { unlinkNext(spoolId, normalized, done); },
-                done);
-}
-
-void SpoolmanClient::unlinkNext(int spoolId, QStringList uids, Done done)
-{
-    if (uids.isEmpty()) {
-        done(Result());
-        return;
-    }
-    const QString uid = uids.takeFirst();
-    Holder holder;
-    holder.spoolId = spoolId;
-    deleteTag(holder, uid, [this, spoolId, uid, uids, done](const Result &result) {
-        // Removed meanwhile: the others still go
-        if (result.httpStatus == 404) {
-            emit logMessage(tr("Tag %1 was no longer linked to spool %2.")
-                                .arg(uid, QString::number(spoolId)));
-            unlinkNext(spoolId, uids, done);
-            return;
-        }
-        if (!result.ok()) {
-            Result r = result;
-            r.message = tr("Unlinking tag %1 from spool %2 failed: %3")
-                            .arg(uid, QString::number(spoolId), result.message);
-            done(r);
-            return;
-        }
-        emit logMessage(tr("Tag %1 unlinked from spool %2.").arg(uid, QString::number(spoolId)));
-        unlinkNext(spoolId, uids, done);
-    });
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->unlink(spoolId, corebridge::toStrings(uids)), done);
 }

@@ -20,7 +20,8 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 `OmniSpoolCore` builds without Qt, so firmware can use it as well. It holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
 OpenPrintTag, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
-the write checks, the splitting of long reader commands, and the reset itself; `src/core/ndef`, `mfc`,
+the write checks, the splitting of long reader commands, the reset itself, and the Spoolman
+requests; `src/core/ndef`, `mfc`,
 `ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
 `readerinfo`, `magicclone`, and `taganalysis`, `tagreset` and `writecheck` are thin Qt wrappers, except
 the text reports, and the sector scan and tag clone checks. The app loads the OpenPrintTag field
@@ -36,7 +37,8 @@ Classic for `MfcNdefJob`; `osc::openspool::ReadFlow` and `WriteFlow` are the Ope
 behind `OpenSpoolRead` and `OpenSpoolWrite`. `osc::bambu::ReadFlow` and `CloneFlow` are the
 Bambu Lab modes behind `BambuRead`, which also keeps the dump, and `BambuClone`. `osc::opt::read` and
 `osc::opt::WriteFlow` are the OpenPrintTag modes behind `OpenPrintTagRead` and `OpenPrintTagWrite`,
-`osc::type5::WriteFlow` writes one NFC-V block for `Type5Write`. A flow asks its
+`osc::type5::WriteFlow` writes one NFC-V block for `Type5Write`. `osc::spoolman::Flow` finds, links,
+moves and unlinks tags for `SpoolmanLink`; `SpoolmanClient` sends its HTTP requests. A flow asks its
 host for the next step (`OscFlow.h`): send a command, ask a question, fetch a saved password,
 run a job. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed outside
 the library, which takes flat fields (`OscJson.h`). The app converts its Qt types with
