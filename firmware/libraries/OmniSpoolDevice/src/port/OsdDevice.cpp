@@ -8,11 +8,13 @@
 #include "OsdJson.h"
 #include "OsdLink.h"
 #include "OsdPanel.h"
+#include "OsdSd.h"
 
 #include <Arduino.h>
 #include <Preferences.h>
 #include <lvgl.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,7 @@ constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 
 Session *g_session = nullptr;
 ui::Ui *g_ui = nullptr;
+std::shared_ptr<const Dumps> g_dumps;
 std::uint32_t g_offSeconds = DefaultOffSeconds;
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
@@ -184,6 +187,7 @@ void uiTask(void *)
         keepAwake();
 #if defined(OSD_SCRIPT)
         publishState();
+        scriptCard();
         const std::uint32_t start = millis();
 #endif
         const std::uint32_t wait = lv_timer_handler();
@@ -198,6 +202,7 @@ void uiTask(void *)
 
 bool begin(int firmware)
 {
+    esp_log_level_set("*", ESP_LOG_NONE); // the PC reads this port
     loadSettings();
     lv_init();
     if (!panel::begin() || !screenLink().begin())
@@ -211,13 +216,24 @@ bool begin(int firmware)
     hooks.claim = [] { return arbiter([](Arbiter &a) { return a.claim(now()); }); };
     hooks.release = [] { arbiter([](Arbiter &a) { a.release(); return true; }); };
     hooks.pcActive = [] { return arbiter([](Arbiter &a) { return a.isPcActive(now()); }); };
+    Storage storage = sdStorage();
+#if defined(OSD_SCRIPT)
+    storage = withFaults(std::move(storage));
+#endif
+    g_dumps = std::make_shared<Dumps>(std::move(storage), json::parseDump);
+    hooks.dump = [](const std::string &uid) {
+        osc::bambu::Dump dump;
+        g_dumps->find(uid, &dump);
+        return dump;
+    };
     g_session = new Session(hooks);
     ui::Settings settings;
     settings.firmware = firmware;
     settings.offSeconds = g_offSeconds;
     settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
-    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes});
+    g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
+                                          [] { return bambuReadMode(hmacSha256, g_dumps); }});
     g_ui->create(lv_screen_active());
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)

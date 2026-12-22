@@ -59,7 +59,12 @@ public:
                                                           [this](std::uint32_t s) { offSeconds = s; },
                                                           [this](Language l) { stored = l; },
                                                           [this](const std::vector<std::string> &m) { makers = m; },
-                                                          fakeRandom});
+                                                          fakeRandom,
+                                                          [this] {
+                                                              return osd::bambuReadMode(corebridge::hmacSha256,
+                                                                                        device->dumps);
+                                                          }});
+        device->dumps = card.dumps();
         ui->create(lv_screen_active());
         show();
     }
@@ -160,6 +165,7 @@ public:
         ui->update();
     }
 
+    FakeCard card;
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345;
@@ -230,6 +236,8 @@ private slots:
     void stepInPlace();
     void openSpoolScreens_data();
     void openSpoolScreens();
+    void bambuReadScreens_data();
+    void bambuReadScreens();
     void openPrintTagScreens_data();
     void openPrintTagScreens();
     void openPrintTagTile();
@@ -690,6 +698,116 @@ void TestDeviceUi::openSpoolScreens()
     s.tap(160, 440);
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     shot("write-format");
+}
+
+void TestDeviceUi::bambuReadScreens_data()
+{
+    screens_data();
+}
+
+void TestDeviceUi::bambuReadScreens()
+{
+    using Card = osd::Storage::State;
+    using Written = osd::Storage::Written;
+    QFETCH(Language, language);
+    const bool english = language == Language::English;
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"bambu-"_s + QString::fromUtf8(name) + suffix); };
+    const osc::Text tile = OSC_TR("BambuRead", "Read Bambu tag");
+    Screens s(language);
+    const auto state = [&] { return s.device->session.view().state; };
+    const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    shot("start-none");
+    FakeNtag ntag(u"NTAG215"_s);
+    s.device->place(&ntag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    if (english)
+        QVERIFY(s.shows("no Bambu tag"));
+    shot("start-other");
+    // No card
+    s.card.state = Card::NoCard;
+    QVERIFY(s.tap(tile));
+    QCOMPARE(state(), State::Failed);
+    shot("no-card");
+    s.card.state = Card::NoFileSystem;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QCOMPARE(state(), State::Failed);
+    shot("no-file-system");
+    s.card.state = Card::Ready;
+    // Another tag
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Refused);
+    if (english)
+        QVERIFY(s.shows("Not saved"));
+    shot("refused");
+    FakeClassic a = bambuTag(), b = bambuTag("5A2B3C4D"), c = bambuTag("0A2B3C4D");
+    s.device->place(&a);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other tag")));
+    QVERIFY(s.until([&] { return state() == State::Check; }));
+    if (english)
+        QVERIFY(s.contains("Reading the tag"));
+    shot("reading");
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Done);
+    shot("saved");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Next tag")));
+    s.device->run(2000);
+    s.show();
+    QCOMPARE(state(), State::Wait);
+    shot("next");
+    // Faults of the card
+    s.card.fault = Written::Full;
+    s.device->place(&b);
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Failed);
+    shot("full");
+    s.card.fault = Written::Failed;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.until(ended));
+    shot("save-failed");
+    s.card.fault = Written::Ok;
+    // A file that is not readable now
+    s.card.readFaults = 4;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Failed);
+    shot("kept");
+    s.card.readFaults = 0;
+    // Sectors that do not read
+    s.device->tag = [&](const QJsonObject &o) {
+        const int block = o.value(u"block"_s).toInt();
+        const bool all = o.value(u"cmd"_s) == "mfcread"_L1 && o.value(u"count"_s).toInt() == 4;
+        return all && block % 8 == 4 ? error("read_failed") : c.handle(o);
+    };
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.until(ended));
+    QCOMPARE(s.device->session.view().code, "read_failed");
+    shot("sectors");
+    // Known already
+    s.device->place(&a);
+    s.device->session.leave(s.device->now);
+    s.ui->open(Page::Start);
+    QVERIFY(s.until([&] { return s.device->session.view().card.content == osc::taganalysis::Content::Bambu; }));
+    shot("start-bambu");
+    QVERIFY(s.tap(tile));
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Done);
+    shot("known");
+    QCOMPARE(s.card.files.size(), size_t(1));
+    QVERIFY(!s.device->commands.contains(u"mfcwrite"_s) && !s.device->commands.contains(u"ntagwrite"_s));
+
+    // Four tiles
+    Screens four(language, Pn5180);
+    four.device->place(&a);
+    QVERIFY(four.until([&] { return four.device->session.view().tag == Tag::Present; }));
+    if (english)
+        QVERIFY(four.shows("Write OpenPrintTag") && four.shows("Read Bambu tag"));
+    shot("start-four");
+    four.tap(237, 400);
+    QVERIFY(four.until([&] { return four.device->session.view().state == State::Done; }));
+    QCOMPARE(four.card.files.size(), size_t(1));
 }
 
 void TestDeviceUi::openPrintTagScreens_data()

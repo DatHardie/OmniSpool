@@ -1,6 +1,7 @@
 #ifndef FAKEDEVICE_H
 #define FAKEDEVICE_H
 
+#include "core/bambudumpstore.h"
 #include "core/corebridge.h"
 #include "core/mfc.h"
 #include "core/ntag.h"
@@ -10,12 +11,15 @@
 #include "fakereaderv.h"
 
 #include <OscOpenPrintTag.h>
+#include <OsdDumps.h>
 #include <OsdSession.h>
 
 #include <QJsonDocument>
 #include <QTest>
 
 #include <functional>
+#include <map>
+#include <memory>
 #include <string>
 
 // Session of a display board, emulated reader
@@ -55,6 +59,54 @@ inline osd::Incoming incoming(const QJsonObject &o)
     }
     return in;
 }
+
+// The edge of the device, here with Qt
+inline osc::bambu::Dump parseDump(const osc::Bytes &json)
+{
+    const QJsonObject o = QJsonDocument::fromJson(corebridge::toQByteArray(json)).object();
+    const BambuDump dump = BambuDump::fromJsonBlocks(o.value(u"uid"_s).toString(), o.value(u"blocks"_s).toArray());
+    return {dump.uid.toStdString(), corebridge::toBytes(dump.data)};
+}
+
+// microSD card in memory, outlives its dumps()
+class FakeCard
+{
+public:
+    static std::string scan(const std::string &uid) { return "/OmniSpool/bambu_scans/" + uid + ".json"; }
+
+    std::shared_ptr<const osd::Dumps> dumps()
+    {
+        osd::Storage storage;
+        storage.state = [this] { return state; };
+        storage.read = [this](const std::string &path, osc::Bytes *content) {
+            if (onRead)
+                onRead();
+            if (state != osd::Storage::State::Ready || readFaults-- > 0)
+                return osd::Storage::Read::Failed;
+            const auto it = files.find(path);
+            if (it == files.end())
+                return osd::Storage::Read::Missing;
+            *content = it->second;
+            return osd::Storage::Read::Ok;
+        };
+        storage.write = [this](const std::string &path, const osc::Bytes &content, bool replace) {
+            ++writes;
+            if (!replace && files.count(path))
+                return osd::Storage::Written::Failed;
+            if (fault == osd::Storage::Written::Ok)
+                files[path] = content;
+            return fault;
+        };
+        return std::make_shared<osd::Dumps>(std::move(storage), parseDump);
+    }
+
+    std::map<std::string, osc::Bytes> files;
+    osd::Storage::State state = osd::Storage::State::Ready;
+    osd::Storage::Written fault = osd::Storage::Written::Ok;
+    std::function<void()> onRead;
+    int readFaults = 0; // the next reads that fail
+    int writes = 0;
+};
 
 // Reader part and UI task of a device
 class Device
@@ -150,6 +202,7 @@ public:
     bool pc = false;
     int claims = 0;
     int releases = 0;
+    std::shared_ptr<const osd::Dumps> dumps; // null: no card slot
 
 private:
     int m_limit;
@@ -163,7 +216,13 @@ public:
                               ++claims;
                               return true;
                           },
-                          [this] { ++releases; }, [this] { return pc; }}};
+                          [this] { ++releases; }, [this] { return pc; },
+                          [this](const std::string &uid) {
+                              osc::bambu::Dump dump;
+                              if (dumps)
+                                  dumps->find(uid, &dump);
+                              return dump;
+                          }}};
 };
 
 inline osc::openspool::Data openSpoolData()
@@ -220,9 +279,12 @@ inline void writeOpenSpool(FakeClassic *tag)
         tag->memory.replace(w.block * 16, w.data.size(), w.data);
 }
 
-inline FakeClassic bambuTag()
+inline FakeClassic bambuTag(const QByteArray &hexUid = "3A1C6DAE")
 {
     FakeClassic tag(64);
+    tag.uid = QString::fromLatin1(hexUid);
+    tag.memory.replace(0, 4, QByteArray::fromHex(hexUid));
+    tag.memory[4] = char(tag.memory[0] ^ tag.memory[1] ^ tag.memory[2] ^ tag.memory[3]);
     const osc::Bytes uid = corebridge::toBytes(QByteArray::fromHex(tag.uid.toLatin1()));
     const std::vector<osc::Bytes> keys = osc::bambu::Dump::deriveKeysA(uid, corebridge::hmacSha256);
     for (int s = 0; s < 16; ++s)
@@ -245,6 +307,16 @@ inline void initializeBehind(fake::TagV *tag, const std::string &type, const std
     QVERIFY2(!data.empty(), problem.render().c_str());
     for (size_t i = 0; i < data.size(); ++i)
         tag->blocks[i / 4][i % 4] = uint8_t(data[i]);
+}
+
+// Dump file with all keys, as collected
+inline QByteArray appDump(const FakeClassic &tag)
+{
+    BambuDump dump;
+    dump.uid = tag.uid;
+    dump.data = tag.memory;
+    return QJsonDocument(QJsonObject{{u"uid"_s, dump.uid}, {u"blocks"_s, dump.toJsonBlocks()}})
+        .toJson(QJsonDocument::Compact);
 }
 
 } // namespace fakedevice

@@ -40,7 +40,15 @@ display; that touch does nothing else.
   SpoolmanDB list, or enter your own values. Write protection is none or a permanent lock.
 - **OpenPrintTag** needs a [reader for NFC-V](readers.md), not tested. It always writes a new spool
   and asks before it replaces data.
+- **Read Bambu tag** saves the dump of an original tag on a microSD card, as
+  `OmniSpool/bambu_scans/<UID>.json`. The app uses it once you copy it into your
+  [own dumps](../user-guide.md#where-your-data-is).
+- **Reset tag** resets Bambu Lab clones only with their dump on the card. Copy OmniSpool's folder
+  `data/bambu_dumps` to `OmniSpool/bambu_dumps` on the card for that.
 - The display cannot write or reset tags with a password; use the app for them.
+
+The microSD card, not tested, needs FAT32; cards over 32 GB are usually sold with exFAT. The board
+never formats a card and never replaces a complete dump.
 
 The PC and the display share the reader, first come, first served: during a process on the display
 the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds

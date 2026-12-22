@@ -314,6 +314,16 @@ void Ui::startScreen()
     writeTile(0, OSC_TR("OsdUi", "Write OpenSpool"), Format::OpenSpool);
     if (view.nfcV)
         writeTile(2, OSC_TR("OsdUi", "Write OpenPrintTag"), Format::OpenPrintTag);
+    if (m_hooks.readBambu) {
+        const bool bambu = present && card.content == Content::Bambu;
+        const std::string text = present ? bambu ? render(OSC_TR("OsdUi", "possible"))
+                                                 : render(OSC_TR("OsdUi", "no Bambu tag"))
+            : view.tag == View::Tag::None ? render(OSC_TR("OsdUi", "no tag"))
+                                          : std::string();
+        tile(view.nfcV ? 3 : 2, LV_SYMBOL_DOWNLOAD, render(OSC_TR("BambuRead", "Read Bambu tag")), text,
+             bambu ? TileStatus::Good : TileStatus::Neutral,
+             [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); });
+    }
     std::string status; // empty: not known yet
     if (present)
         status = card.canReset ? render(OSC_TR("OsdUi", "possible")) : render(OSC_TR("OsdUi", "not possible"));
@@ -608,8 +618,9 @@ void Ui::processScreen()
         emblem(top, Tone::Neutral, wait ? LV_SYMBOL_DOWN : write ? LV_SYMBOL_EDIT : LV_SYMBOL_EYE_OPEN,
                wait    ? view.otherTag ? render(OSC_TR("OsdUi", "Place another tag"))
                                        : render(OSC_TR("OsdUi", "Place the tag"))
-               : write ? render(OSC_TR("OsdUi", "Writing"))
-                       : render(OSC_TR("OsdUi", "Checking the tag")));
+               : write         ? render(OSC_TR("OsdUi", "Writing"))
+               : view.writes   ? render(OSC_TR("OsdUi", "Checking the tag"))
+                               : render(OSC_TR("OsdUi", "Reading the tag")));
         if (!wait)
             progress(below + 4);
         if (write) {
@@ -635,7 +646,9 @@ void Ui::processScreen()
     }
     const bool refused = view.state == View::State::Refused;
     emblem(top, refused ? Tone::Warning : Tone::Bad, refused ? LV_SYMBOL_WARNING : LV_SYMBOL_CLOSE,
-           refused ? render(OSC_TR("OsdUi", "Nothing written")) : render(OSC_TR("OsdUi", "Not done")));
+           !refused      ? render(OSC_TR("OsdUi", "Not done"))
+           : view.writes ? render(OSC_TR("OsdUi", "Nothing written"))
+                         : render(OSC_TR("OsdUi", "Not saved")));
     // Resetting helps some tags, not too long data
     const bool canReset = !view.resetUid.empty();
     result(below, height, canReset && subject);

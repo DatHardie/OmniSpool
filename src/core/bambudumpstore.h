@@ -64,7 +64,17 @@ private:
     bool registerScan(const BambuDump &dump);
     void adoptOldScans();
     void addScans();
-    QString matchingDump(const BambuDump &dump) const;
+    void adoptLooseScans();
+    // First dump of each variant
+    struct First
+    {
+        QString uid;
+        BambuDump dump;
+        qsizetype count = 0; // dumps of the variant
+    };
+    QList<First> firstDumps() const;
+    static QString matchingDump(const BambuDump &dump, const QList<First> &firsts);
+    bool addScan(const BambuDump &dump, const QList<First> &firsts);
     bool writeScanIndex() const;
 
     QString m_dir;

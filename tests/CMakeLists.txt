@@ -34,7 +34,7 @@ target_include_directories(tst_coreflow PRIVATE ${_osr})
 set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
 target_sources(tst_device PRIVATE fakedevice.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-    ${_osds}/OsdCard.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
+    ${_osds}/OsdCard.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
     ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp
     ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
@@ -198,7 +198,7 @@ if(_fw_lvgl AND _fw_font)
     omnispool_add_test(tst_deviceui)
     target_sources(tst_deviceui PRIVATE fakedevice.h fakenfcv.h fakereaderv.h
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-        ${_osds}/OsdCard.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
+        ${_osds}/OsdCard.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
         ${_osds}/OsdSession.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp

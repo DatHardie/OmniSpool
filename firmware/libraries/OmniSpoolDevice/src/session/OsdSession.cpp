@@ -39,7 +39,7 @@ bool isLost(const std::string &code)
 
 Session::Session(Hooks hooks)
     : m_hooks(std::move(hooks)), m_reader(m_hooks.hmac, m_hooks.render),
-      m_analyzer({m_hooks.hmac, m_hooks.parseJson, &openprinttag::shipped(), nullptr,
+      m_analyzer({m_hooks.hmac, m_hooks.parseJson, &openprinttag::shipped(), m_hooks.dump,
                   [this] { return m_reader.info().hasFullRaw(); }, Type5Blocks})
 {
 }
@@ -268,6 +268,10 @@ void Session::analysed(long long nowMs)
         return;
     }
     m_view.reasons = m_mode->check(report);
+    if (!m_mode->writes()) {
+        proceed(m_view.reasons.empty() ? m_mode->cleared() : m_mode->refused(osc::gate::Refused, {}), nowMs);
+        return;
+    }
     std::vector<std::string> shown;
     for (const osc::Text &reason : m_view.reasons)
         shown.push_back(m_hooks.render(reason));
@@ -285,6 +289,10 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
             if (m_view.state != View::State::Wait)
                 show(View::State::Wait);
             analyse(nowMs);
+            return;
+        }
+        if (!m_mode->writes()) {
+            proceed(m_mode->refused(next.code, next.error), nowMs);
             return;
         }
         const osc::gate::Verdict verdict =
@@ -334,6 +342,7 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs)
     m_view.subject = m_mode->subject();
     m_view.keepHint = m_mode->keepHint();
     m_view.repeats = m_mode->repeats();
+    m_view.writes = m_mode->writes();
     m_claimed = m_hooks.claim();
     osc::FlowNext failed;
     if (!m_claimed) {
@@ -534,6 +543,7 @@ void Session::end(const osc::FlowNext &next)
         m_view.message = OSC_TR("OpenSpoolWrite", "The reader did not answer.");
     m_view.code = next.code;
     m_view.question = {};
+    m_view.subject = m_mode->subject(); // read meanwhile
     if (next.kind == osc::FlowNext::Kind::Finished) {
         m_writtenUid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
         show(View::State::Done);

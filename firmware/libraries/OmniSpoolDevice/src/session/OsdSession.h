@@ -58,7 +58,8 @@ struct View
     osc::Question question;
     std::string code;     // of Refused and Failed
     std::string resetUid; // resetting this tag helps, else empty
-    Subject subject;      // what the process writes
+    Subject subject;      // what the process writes or reads
+    bool writes = true;   // false: the mode only reads
     osc::Text keepHint;   // Write: about lifting the tag
     bool repeats = false; // Done: retry() takes the next tag
 };
@@ -77,6 +78,8 @@ public:
         std::function<bool()> claim;
         std::function<void()> release;
         std::function<bool()> pcActive;
+        // Saved Bambu Lab dump; may be null
+        std::function<osc::bambu::Dump(const std::string &uid)> dump;
     };
 
     explicit Session(Hooks hooks);

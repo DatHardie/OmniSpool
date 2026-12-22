@@ -1,6 +1,8 @@
 #ifndef OSD_MODE_H
 #define OSD_MODE_H
 
+#include "OsdDumps.h"
+
 #include <OmniSpoolCore.h>
 
 #include <functional>
@@ -10,14 +12,14 @@
 
 namespace osd {
 
-// What the process writes, for the screens
+// What the process writes or reads
 struct Subject
 {
     std::string text;
     std::string colorHex; // empty: none
 };
 
-// A function that writes tags: flow and job
+// A function for tags: flow and job
 class Mode
 {
 public:
@@ -31,6 +33,8 @@ public:
     virtual Subject subject() const { return {}; }
     // While it writes
     virtual osc::Text keepHint() const { return osc::gate::keepTagHint(); }
+    // false: only reads, so without write gate
+    virtual bool writes() const { return true; }
     // Done offers the same for the next tag
     virtual bool repeats() const { return false; }
     // Before every tag; false: error says why
@@ -72,6 +76,9 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
                                            const osc::opt::Request &request);
 // RFC 9562 version 4, from 16 random bytes
 std::string randomUuid(osc::Bytes random);
+
+// Saves the dump of a Bambu Lab tag
+std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps);
 
 } // namespace osd
 

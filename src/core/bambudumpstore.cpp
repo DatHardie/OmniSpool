@@ -211,6 +211,7 @@ bool BambuDumpStore::load()
                                       : readJsonObject(QDir(m_scanDir).filePath(u"index.json"_s));
     adoptOldScans();
     addScans();
+    adoptLooseScans();
     return !m_index.isEmpty();
 }
 
@@ -247,6 +248,29 @@ void BambuDumpStore::addScans()
     for (auto it = scans.begin(); it != scans.end(); ++it) {
         if (!m_index.value(u"meta").toObject().contains(it.key()))
             addEntry(m_index, it.key(), it.value().toObject());
+    }
+}
+
+// Files copied in, e.g. from the microSD card
+// Only in memory: loading changes no file
+void BambuDumpStore::adoptLooseScans()
+{
+    static const QRegularExpression name(u"^([0-9A-F]{8,20})\\.json$"_s);
+    if (m_scanDir.isEmpty())
+        return;
+    QList<First> firsts;
+    const QStringList files = QDir(m_scanDir).entryList({u"*.json"_s}, QDir::Files, QDir::Name);
+    for (const QString &file : files) {
+        const QString uid = name.match(file).captured(1);
+        if (uid.isEmpty() || m_index.value(u"meta").toObject().contains(uid))
+            continue;
+        const BambuDump dump = readDump(uid);
+        if (!dump.isValid() || dump.uid != uid || !dump.data.startsWith(QByteArray::fromHex(uid.toLatin1())))
+            continue;
+        if (firsts.isEmpty())
+            firsts = firstDumps();
+        if (addScan(dump, firsts))
+            firsts.append({uid, dump, 1});
     }
 }
 
@@ -329,6 +353,11 @@ bool BambuDumpStore::saveScan(const BambuDump &dump, QString *path)
 
 bool BambuDumpStore::registerScan(const BambuDump &dump)
 {
+    return addScan(dump, firstDumps()) && writeScanIndex();
+}
+
+bool BambuDumpStore::addScan(const BambuDump &dump, const QList<First> &firsts)
+{
     // Schluessel: Name (Block 4) / RGBA (Block 5)
     QString material = dump.material();
     if (material.isEmpty() || m_index.value(u"meta").toObject().contains(dump.uid))
@@ -337,7 +366,7 @@ bool BambuDumpStore::registerScan(const BambuDump &dump)
     QString color = dump.colorRgba();
     // Collection entry found: use its color name
     const QJsonObject match =
-        m_index.value(u"meta").toObject().value(matchingDump(dump)).toObject();
+        m_index.value(u"meta").toObject().value(matchingDump(dump, firsts)).toObject();
     if (!match.isEmpty()) {
         material = match.value(u"material").toString();
         name = match.value(u"name").toString();
@@ -347,17 +376,12 @@ bool BambuDumpStore::registerScan(const BambuDump &dump)
                             {u"color"_s, color}, {u"source"_s, u"scan"_s}};
     addEntry(m_index, dump.uid, entry);
     addEntry(m_scanIndex, dump.uid, entry);
-    return writeScanIndex();
+    return true;
 }
 
-// First dump of the best matching index entry
-QString BambuDumpStore::matchingDump(const BambuDump &dump) const
+QList<BambuDumpStore::First> BambuDumpStore::firstDumps() const
 {
-    const QString variant = dump.variantId();
-    const QString name = dump.filamentName();
-    QString best;
-    int bestScore = 0;
-    qsizetype bestCount = 0;
+    QList<First> list;
     const QJsonObject materials = m_index.value(u"materials").toObject();
     for (auto m = materials.begin(); m != materials.end(); ++m) {
         const QJsonObject variants = m.value().toObject();
@@ -365,21 +389,35 @@ QString BambuDumpStore::matchingDump(const BambuDump &dump) const
             const QJsonArray uids = v.value().toArray();
             if (uids.isEmpty())
                 continue;
-            const BambuDump first = readDump(uids.first().toString());
-            if (!first.isValid())
-                continue;
-            // Variant ID first, else name and color
-            int score = 0;
-            if (!variant.isEmpty() && first.variantId() == variant)
-                score = 2;
-            else if (!name.isEmpty() && first.filamentName() == name
-                     && first.colorRgba() == dump.colorRgba())
-                score = 1;
-            if (score > bestScore || (score > 0 && score == bestScore && uids.size() > bestCount)) {
-                best = uids.first().toString();
-                bestScore = score;
-                bestCount = uids.size();
-            }
+            const QString uid = uids.first().toString();
+            const BambuDump dump = readDump(uid);
+            if (dump.isValid())
+                list.append({uid, dump, uids.size()});
+        }
+    }
+    return list;
+}
+
+// First dump of the best matching index entry
+QString BambuDumpStore::matchingDump(const BambuDump &dump, const QList<First> &firsts)
+{
+    const QString variant = dump.variantId();
+    const QString name = dump.filamentName();
+    QString best;
+    int bestScore = 0;
+    qsizetype bestCount = 0;
+    for (const First &first : firsts) {
+        // Variant ID first, else name and color
+        int score = 0;
+        if (!variant.isEmpty() && first.dump.variantId() == variant)
+            score = 2;
+        else if (!name.isEmpty() && first.dump.filamentName() == name
+                 && first.dump.colorRgba() == dump.colorRgba())
+            score = 1;
+        if (score > bestScore || (score > 0 && score == bestScore && first.count > bestCount)) {
+            best = first.uid;
+            bestScore = score;
+            bestCount = first.count;
         }
     }
     return best;

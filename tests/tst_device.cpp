@@ -5,6 +5,8 @@
 #include <OsdMode.h>
 #include "../data/OsdOpenPrintTag.h"
 
+#include <QTemporaryDir>
+
 #include <memory>
 
 using namespace Qt::StringLiterals;
@@ -15,6 +17,13 @@ namespace {
 using Tag = osd::View::Tag;
 using State = osd::View::State;
 using Content = osc::taganalysis::Content;
+
+bool ended(const Device &d)
+{
+    const State s = d.session.view().state;
+    return s == State::Done || s == State::Refused || s == State::Failed || s == State::Ask || s == State::None;
+}
+
 } // namespace
 
 class TestDevice : public QObject
@@ -70,6 +79,19 @@ private slots:
     void pickColor();
     void pickOwn();
     void sizeAndHint();
+    void bambuRead();
+    void bambuReadStored_data();
+    void bambuReadStored();
+    void bambuReadReplacesInvalid_data();
+    void bambuReadReplacesInvalid();
+    void bambuReadKeepsFiles_data();
+    void bambuReadKeepsFiles();
+    void dumpNeverReplacesUnseen();
+    void bambuReadCardFaults();
+    void bambuReadOtherTags();
+    void bambuReadErrors();
+    void dumpOpensClone();
+    void dumpFileNames();
     void openPrintTagData();
     void openPrintTagWrite();
     void openPrintTagRefused_data();
@@ -1321,6 +1343,434 @@ void TestDevice::sizeAndHint()
     QVERIFY2(large.find("too large") != std::string::npos, large.c_str());
 }
 
+void TestDevice::bambuRead()
+{
+    Device d;
+    FakeCard card;
+    d.dumps = card.dumps();
+    FakeClassic a = bambuTag(), b = bambuTag("5A2B3C4D");
+    const auto read = [&] { return osd::bambuReadMode(corebridge::hmacSha256, d.dumps); };
+    d.session.begin(read(), d.now);
+    QVERIFY(!d.session.view().writes);
+    d.run(2000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    d.place(&a);
+    QVERIFY(d.until(State::Check));
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    QCOMPARE(d.session.view().message.render(), "Dump saved: /OmniSpool/bambu_scans/3A1C6DAE.json");
+    QCOMPARE(d.session.view().subject.text, "PLA Basic");
+    QCOMPARE(d.session.view().subject.colorHex, "112233FF");
+    QVERIFY(d.session.view().repeats);
+    QCOMPARE(card.files.size(), size_t(1));
+
+    // The next tag; the same one never twice
+    d.session.retry(d.now);
+    d.run(3000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QVERIFY(d.session.view().otherTag);
+    QVERIFY(d.session.view().subject.text.empty());
+    d.place(&b);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(card.files.size(), size_t(2));
+    QCOMPARE(writes(d), 0);
+    QCOMPARE(d.claims, d.releases);
+
+    // Same file as the app, keys A derived
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BambuDumpStore app(dir.filePath(u"collection"_s), dir.filePath(u"scans"_s));
+    for (const FakeClassic *tag : {&a, &b}) {
+        BambuDump dump;
+        dump.uid = tag->uid;
+        dump.data = tag->memory;
+        for (int s = 0; s < 16; ++s) // key B never reads back
+            dump.data.replace(mfc::trailerBlock(s) * 16 + 10, 6, QByteArray(6, '\0'));
+        QString path;
+        QVERIFY(app.saveScan(dump, &path));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(corebridge::toQByteArray(card.files[FakeCard::scan(tag->uid.toStdString())]), file.readAll());
+    }
+    // Copied from the card, the app finds them
+    QTemporaryDir copy;
+    for (const auto &[path, content] : card.files) {
+        QFile file(copy.filePath(QString::fromStdString(path).section(u'/', -1)));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(corebridge::toQByteArray(content)) > 0);
+    }
+    BambuDumpStore other(dir.filePath(u"collection"_s), copy.path());
+    other.load();
+    QCOMPARE(other.uids(u"PLA"_s, u"PLA Basic / #112233FF"_s), QStringList({u"3A1C6DAE"_s, u"5A2B3C4D"_s}));
+}
+
+void TestDevice::bambuReadStored_data()
+{
+    QTest::addColumn<QByteArray>("file");
+    QTest::addColumn<bool>("collection");
+    QTest::addColumn<int>("state");
+    const QByteArray full = appDump(bambuTag());
+    QByteArray other = full;
+    other.replace("504C41204261736963", "504C41204D61747465"); // PLA Matte
+    QVERIFY(other != full);
+    QTest::newRow("scan with key B") << full << false << int(State::Done);
+    QTest::newRow("collection") << full << true << int(State::Done);
+    QTest::newRow("spaced, other order")
+        << QJsonDocument::fromJson(full).toJson(QJsonDocument::Indented) << false << int(State::Done);
+    QTest::newRow("other content") << other << false << int(State::Refused);
+    QTest::newRow("other content in the collection") << other << true << int(State::Refused);
+}
+
+void TestDevice::bambuReadStored()
+{
+    QFETCH(const QByteArray, file);
+    QFETCH(const bool, collection);
+    QFETCH(const int, state);
+    Device d;
+    FakeCard card;
+    d.dumps = card.dumps();
+    const std::string path = collection ? "/OmniSpool/bambu_dumps/3A1C6DAE.json" : FakeCard::scan("3A1C6DAE");
+    card.files[path] = corebridge::toBytes(file);
+    FakeClassic a = bambuTag();
+    d.place(&a);
+    d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(int(d.session.view().state), state);
+    if (d.session.view().state == State::Done)
+        QVERIFY(d.session.view().message.render().find("already stored") != std::string::npos);
+    else
+        QVERIFY(d.session.view().reasons.front().render().find("differs") != std::string::npos);
+    QVERIFY(d.session.view().resetUid.empty()); // resetting is no help here
+    QCOMPARE(card.files.size(), size_t(1));
+    QCOMPARE(corebridge::toQByteArray(card.files[path]), file);
+    QCOMPARE(card.writes, 0);
+    QCOMPARE(writes(d), 0);
+}
+
+// Such a file counts as none
+void TestDevice::bambuReadReplacesInvalid_data()
+{
+    QTest::addColumn<QByteArray>("file");
+    const QByteArray full = appDump(bambuTag());
+    QTest::newRow("empty") << QByteArray();
+    QTest::newRow("half") << full.left(full.size() / 2);
+    QTest::newRow("no JSON") << QByteArray("x");
+    QJsonObject o = QJsonDocument::fromJson(full).object();
+    QJsonArray blocks = o.value(u"blocks"_s).toArray();
+    blocks.append(blocks.first());
+    o.insert(u"blocks"_s, blocks);
+    QTest::newRow("65 blocks") << QJsonDocument(o).toJson(QJsonDocument::Compact);
+    blocks.removeLast();
+    blocks[5] = 7;
+    o.insert(u"blocks"_s, blocks);
+    QTest::newRow("number as block") << QJsonDocument(o).toJson(QJsonDocument::Compact);
+}
+
+void TestDevice::bambuReadReplacesInvalid()
+{
+    QFETCH(const QByteArray, file);
+    Device d;
+    FakeCard card;
+    d.dumps = card.dumps();
+    card.files[FakeCard::scan("3A1C6DAE")] = corebridge::toBytes(file);
+    FakeClassic a = bambuTag();
+    d.place(&a);
+    d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(card.writes, 1);
+    osc::bambu::Dump dump;
+    QCOMPARE(d.dumps->find("3A1C6DAE", &dump), osd::Dumps::Found::Dump);
+}
+
+void TestDevice::bambuReadKeepsFiles_data()
+{
+    QTest::addColumn<QByteArray>("file");
+    QTest::addColumn<int>("readFaults");
+    QTest::addColumn<int>("state");
+    const QByteArray full = appDump(bambuTag());
+    QTest::newRow("not readable now") << full << 2 << int(State::Failed);
+    QTest::newRow("broken, not readable now") << full.left(100) << 2 << int(State::Failed);
+    QTest::newRow("other UID") << QByteArray(full).replace("\"uid\":\"3A1C6DAE\"", "\"uid\":\"3A1C6DAF\"") << 0
+                               << int(State::Failed);
+    QTest::newRow("UID in small letters")
+        << QByteArray(full).replace("\"uid\":\"3A1C6DAE\"", "\"uid\":\"3a1c6dae\"") << 0 << int(State::Done);
+}
+
+void TestDevice::bambuReadKeepsFiles()
+{
+    QFETCH(const QByteArray, file);
+    QFETCH(const int, readFaults);
+    QFETCH(const int, state);
+    Device d;
+    FakeCard card;
+    d.dumps = card.dumps();
+    const std::string path = FakeCard::scan("3A1C6DAE");
+    card.files[path] = corebridge::toBytes(file);
+    FakeClassic a = bambuTag();
+    d.place(&a);
+    d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    QVERIFY(d.until(State::Check));
+    card.readFaults = readFaults; // both folders
+    QVERIFY(d.until([&] { return ended(d); }));
+    QVERIFY(card.readFaults <= 0);
+    QCOMPARE(int(d.session.view().state), state);
+    if (d.session.view().state == State::Failed) {
+        QCOMPARE(d.session.view().code, "save_failed");
+        QVERIFY(d.session.view().message.render().find("It stays") != std::string::npos);
+    }
+    QCOMPARE(card.writes, 0);
+    QCOMPARE(corebridge::toQByteArray(card.files[path]), file);
+}
+
+// A file nobody saw is never replaced
+void TestDevice::dumpNeverReplacesUnseen()
+{
+    FakeCard card;
+    const std::shared_ptr<const osd::Dumps> dumps = card.dumps();
+    osc::bambu::Dump dump = parseDump(corebridge::toBytes(appDump(bambuTag())));
+    const std::string path = FakeCard::scan(dump.uid);
+    card.files[path] = "x";
+    QCOMPARE(dumps->save(dump, false), osd::Storage::Written::Failed);
+    QCOMPARE(card.files[path], "x");
+    osc::bambu::Dump found;
+    QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::Broken);
+    QCOMPARE(dumps->save(dump, true), osd::Storage::Written::Ok);
+    QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::Dump);
+    card.state = osd::Storage::State::NoCard;
+    QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::Kept);
+    card.state = osd::Storage::State::Ready;
+    // A broken file of the collection stops nothing
+    card.files.clear();
+    card.files["/OmniSpool/bambu_dumps/3A1C6DAE.json"] = "x";
+    QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::None);
+}
+
+void TestDevice::bambuReadCardFaults()
+{
+    using Card = osd::Storage::State;
+    using Written = osd::Storage::Written;
+    FakeClassic a = bambuTag();
+    const auto text = [](const Device &d) { return QString::fromStdString(d.session.view().message.render()); };
+    for (const Card state : {Card::NoCard, Card::NoFileSystem}) {
+        Device d;
+        FakeCard card;
+        d.dumps = card.dumps();
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present)); // needs no card
+        QCOMPARE(d.session.view().card.content, Content::Bambu);
+        card.state = state;
+        const qsizetype sent = d.commands.size();
+        d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+        QCOMPARE(d.session.view().state, State::Failed); // before any command
+        QVERIFY2(text(d).contains(u"FAT32"_s) && text(d).contains(u"exFAT"_s) == (state == Card::NoFileSystem),
+                 qPrintable(text(d)));
+        QCOMPARE(d.commands.size(), sent);
+        QCOMPARE(d.claims, d.releases);
+        // Inserted meanwhile
+        card.state = Card::Ready;
+        d.session.retry(d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        QCOMPARE(card.files.size(), size_t(1));
+    }
+    for (const Written fault : {Written::Full, Written::Failed}) {
+        Device d;
+        FakeCard card;
+        d.dumps = card.dumps();
+        d.place(&a);
+        card.fault = fault;
+        d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Failed);
+        QCOMPARE(d.session.view().code, "save_failed");
+        QVERIFY(text(d).contains(fault == Written::Full ? u"full"_s : u"could not be saved"_s));
+        QVERIFY(card.files.empty());
+        card.fault = Written::Ok;
+        d.session.retry(d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        QCOMPARE(d.claims, d.releases);
+    }
+    // Pulled out while the tag is read
+    Device d;
+    FakeCard card;
+    d.dumps = card.dumps();
+    d.place(&a);
+    d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    QVERIFY(d.until(State::Check));
+    card.state = Card::NoCard;
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(d.session.view().code, "save_failed");
+    QVERIFY2(text(d).contains(u"No microSD card"_s), qPrintable(text(d)));
+    QVERIFY(card.files.empty());
+}
+
+void TestDevice::bambuReadOtherTags()
+{
+    FakeNtag ntag(u"NTAG215"_s);
+    FakeClassic empty(64), large(256), openSpool(64), foreign = bambuTag();
+    writeOpenSpool(&openSpool);
+    foreign.setTrailer(7, mfc::transportKey(), QByteArray::fromHex("FF0780"), 0x69, mfc::transportKey());
+    const std::shared_ptr<fake::TagV> slix2 = fake::slix2();
+    FakeReaderV nfcV({slix2});
+    const std::vector<Handler> tags = {
+        [&](const QJsonObject &o) { return ntag.handle(o); },      [&](const QJsonObject &o) { return empty.handle(o); },
+        [&](const QJsonObject &o) { return large.handle(o); },     [&](const QJsonObject &o) { return openSpool.handle(o); },
+        [&](const QJsonObject &o) { return foreign.handle(o); },   [&](const QJsonObject &o) { return nfcV.handle(o); },
+    };
+    for (const Handler &tag : tags) {
+        Device d(Pn5180);
+        FakeCard card;
+        d.dumps = card.dumps();
+        d.tag = tag;
+        d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(d.session.view().reasons.size(), size_t(1));
+        QVERIFY(d.session.view().reasons.front().render().find("Bambu Lab tags") != std::string::npos);
+        QVERIFY(d.session.view().resetUid.empty());
+        QVERIFY(d.session.view().subject.text.empty());
+        QCOMPARE(writes(d), 0);
+        QCOMPARE(slix2->writes, 0);
+        // Another tag after that
+        FakeClassic a = bambuTag("5A2B3C4D");
+        d.session.retry(d.now);
+        QVERIFY(d.until(State::Wait));
+        d.place(&a);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        QCOMPARE(card.files.size(), size_t(1));
+        QCOMPARE(d.claims, d.releases);
+    }
+}
+
+void TestDevice::bambuReadErrors()
+{
+    FakeClassic a = bambuTag();
+    FakeCard card;
+    const auto begin = [&](Device &d) {
+        d.dumps = card.dumps();
+        d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
+    };
+    const auto isRead = [](const QJsonObject &o, int block, int count) {
+        return o.value(u"cmd"_s) == "mfcread"_L1 && o.value(u"block"_s).toInt() == block
+            && o.value(u"count"_s).toInt() == count;
+    };
+    {
+        // Two sectors do not read, their trailers do
+        Device d;
+        d.tag = [&](const QJsonObject &o) {
+            return isRead(o, 12, 4) || isRead(o, 16, 4) ? error("read_failed") : a.handle(o);
+        };
+        begin(d);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Failed);
+        QCOMPARE(d.session.view().code, "read_failed");
+        QCOMPARE(d.session.view().message.render(), "Sectors 3\u20134 could not be read; the dump was not saved.");
+        d.place(&a);
+        d.session.retry(d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        card.files.clear();
+    }
+    {
+        // Lifted half way, then placed again
+        Device d;
+        int left = 8;
+        d.tag = [&](const QJsonObject &o) { return left-- > 0 ? a.handle(o) : error("no_tag"); };
+        begin(d);
+        QVERIFY(d.until([&] { return left < -3; }));
+        QCOMPARE(d.session.view().state, State::Wait);
+        QVERIFY(card.files.empty());
+        d.place(&a);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        card.files.clear();
+    }
+    {
+        // The reader falls silent
+        Device d;
+        d.place(&a);
+        begin(d);
+        QVERIFY(d.until(State::Check));
+        d.silent = true;
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Failed);
+        QVERIFY(d.session.view().message.render().find("written") == std::string::npos);
+        QCOMPARE(d.claims, d.releases);
+    }
+    {
+        // Left while it reads
+        Device d;
+        d.place(&a);
+        begin(d);
+        QVERIFY(d.until(State::Check));
+        d.session.leave(d.now);
+        QCOMPARE(d.session.view().state, State::None);
+        d.run(3000);
+        QCOMPARE(d.claims, d.releases);
+    }
+    {
+        Device d;
+        d.pc = true;
+        begin(d);
+        QCOMPARE(d.session.view().state, State::Failed);
+        QCOMPARE(d.session.view().code, "busy");
+    }
+    QVERIFY(card.files.empty());
+}
+
+// Its dump gives the keys B
+void TestDevice::dumpOpensClone()
+{
+    for (const bool stored : {false, true}) {
+        Device d;
+        FakeCard card;
+        d.dumps = card.dumps();
+        FakeClassic a = bambuTag();
+        a.block0Writable = true;
+        if (stored)
+            card.files["/OmniSpool/bambu_dumps/3A1C6DAE.json"] = corebridge::toBytes(appDump(a));
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present));
+        QCOMPARE(d.session.view().card.canReset, stored);
+        if (!stored)
+            continue;
+        d.session.begin(osd::resetMode({}), d.now);
+        QVERIFY(d.until(State::Ask));
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+        for (int s = 0; s < 16; ++s)
+            QCOMPARE(a.keyA(s), mfc::transportKey());
+        QCOMPARE(card.writes, 0);
+    }
+}
+
+void TestDevice::dumpFileNames()
+{
+    FakeCard card;
+    const std::shared_ptr<const osd::Dumps> dumps = card.dumps();
+    int reads = 0;
+    card.onRead = [&] { ++reads; };
+    osc::bambu::Dump found;
+    for (const char *uid : {"", "../3A1C6DAE", "a/b", "A.B", "A B", "123456789012345678901", "\xC3\xA4"}) {
+        QCOMPARE(dumps->find(uid, &found), osd::Dumps::Found::None);
+        osc::bambu::Dump dump;
+        dump.uid = uid;
+        dump.data = osc::Bytes(64 * 16, '\0');
+        QCOMPARE(dump.isValid(), *uid != '\0');
+        QCOMPARE(dumps->save(dump, true), osd::Storage::Written::Failed);
+    }
+    QCOMPARE(reads, 0);
+    QCOMPARE(card.writes, 0);
+    osc::bambu::Dump none;
+    none.uid = "3A1C6DAE";
+    QCOMPARE(dumps->save(none, true), osd::Storage::Written::Failed);
+}
+
 void TestDevice::openPrintTagData()
 {
     namespace fil = osd::filaments;
@@ -1453,11 +1903,6 @@ osc::opt::Request pinkRequest(osc::TagProtection protection = osc::TagProtection
     return osd::openPrintTagRequest(f, {}, protection);
 }
 
-bool ended(const Device &d)
-{
-    const State s = d.session.view().state;
-    return s == State::Done || s == State::Refused || s == State::Failed || s == State::Ask || s == State::None;
-}
 
 osc::Bytes memoryOf(const fake::TagV &tag)
 {

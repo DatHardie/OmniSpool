@@ -40,6 +40,8 @@ private slots:
     void oldScansWithBadEntriesSkipped();
     void brokenScanIndexIgnored();
     void scanInCollectionListedOnce();
+    void looseScansAdopted();
+    void badLooseScansSkipped();
     void noScanFolderNoSave();
     void uidIsNoPath_data();
     void uidIsNoPath();
@@ -525,6 +527,88 @@ void TestBambuDumpStore::scanInCollectionListedOnce()
     QVERIFY(store.load());
     QCOMPARE(store.uids(u"PLA"_s, u"PLA Basic / Black"_s), (QStringList{u"U1"_s, u"U2"_s}));
     QCOMPARE(store.totalDumps(), 3);
+}
+
+// Files without an index entry
+// As on the tag: UID in block 0
+static QJsonObject scanOf(const QString &uid, QJsonArray list)
+{
+    if (!list.isEmpty())
+        list[0] = uid.leftJustified(32, u'0');
+    return {{u"uid"_s, uid}, {u"blocks"_s, list}};
+}
+
+void TestBambuDumpStore::looseScansAdopted()
+{
+    QVERIFY(QDir().mkpath(m_scanDir));
+    const auto path = [this](const QString &name) { return QDir(m_scanDir).filePath(name + u".json"_s); };
+    const QJsonObject red = scanOf(u"ABCD0001"_s, blocks("PETG", "PETG HF", "FF0000FF"));
+    writeJson(path(u"ABCD0001"_s), red);
+    {
+        // An own scan with its entry
+        BambuDumpStore first(m_dir, m_scanDir);
+        QVERIFY(first.saveScan(BambuDump::fromJsonBlocks(u"ABCD0002"_s, blocks("ABS", "ABS", "00FF00FF"))));
+    }
+    writeJson(path(u"ABCD0003"_s), scanOf(u"ABCD0003"_s, blocks("PETG", "PETG HF", "FF0000FF")));
+    const QByteArray index = fileBytes(path(u"index"_s));
+    BambuDumpStore store(m_dir, m_scanDir);
+    store.load();
+    const QStringList both{u"ABCD0001"_s, u"ABCD0003"_s};
+    QCOMPARE(store.uids(u"PETG"_s, u"PETG HF / #FF0000FF"_s), both);
+    QCOMPARE(store.uids(u"ABS"_s, u"ABS / #00FF00FF"_s), QStringList{u"ABCD0002"_s});
+    // Loading changes no file
+    QCOMPARE(fileBytes(path(u"index"_s)), index);
+    QCOMPARE(QJsonDocument::fromJson(fileBytes(path(u"ABCD0001"_s))).object(), red);
+    // The next own scan enters them
+    QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(u"ABCD0004"_s, blocks("ABS", "ABS", "00FF00FF"))));
+    const QByteArray after = fileBytes(path(u"index"_s));
+    QVERIFY(after.contains("ABCD0001") && after.contains("ABCD0003") && after.contains("ABCD0004"));
+    BambuDumpStore again(m_dir, m_scanDir);
+    again.load();
+    QCOMPARE(again.totalDumps(), store.totalDumps());
+    QCOMPARE(again.uids(u"PETG"_s, u"PETG HF / #FF0000FF"_s), both);
+
+    // A damaged index: the files are still found
+    QFile damaged(path(u"index"_s));
+    QVERIFY(damaged.open(QIODevice::WriteOnly) && damaged.write("{") == 1);
+    damaged.close();
+    BambuDumpStore third(m_dir, m_scanDir);
+    third.load();
+    QCOMPARE(third.uids(u"PETG"_s, u"PETG HF / #FF0000FF"_s), both);
+    QCOMPARE(fileBytes(path(u"index"_s)), QByteArray("{"));
+}
+
+void TestBambuDumpStore::badLooseScansSkipped()
+{
+    BambuDumpStore none(m_dir, m_scanDir);
+    none.load();
+    const int total = none.totalDumps();
+    QVERIFY(!QDir(m_scanDir).exists()); // looking makes no folder
+
+    QVERIFY(QDir().mkpath(m_scanDir + u"/ABCD0009.json"_s)); // a folder
+    const QJsonArray good = blocks("PETG", "PETG HF", "FF0000FF");
+    const auto write = [&](const QString &name, const QJsonObject &o) {
+        writeJson(QDir(m_scanDir).filePath(name), o);
+    };
+    QJsonArray few = good;
+    few.removeLast();
+    write(u"ABCD0001.json"_s, scanOf(u"ABCD0001"_s, few));
+    write(u"ABCD0002.json"_s, scanOf(u"ABCD0003"_s, good)); // other UID inside
+    write(u"copy of ABCD0004.json"_s, scanOf(u"copy of ABCD0004"_s, good));
+    write(u"ABCD0005.json"_s, scanOf(u"ABCD0005"_s, blocks("", "", ""))); // no material
+    write(u"ABCD0006.json.tmp"_s, scanOf(u"ABCD0006"_s, good));
+    write(u"abcd0008.json"_s, scanOf(u"abcd0008"_s, good)); // readers report capitals
+    write(u"ABCD.json"_s, scanOf(u"ABCD"_s, good));
+    QJsonObject renamed = scanOf(u"ABCD000B"_s, good); // blocks of another tag
+    renamed.insert(u"uid"_s, u"ABCD000A"_s);
+    write(u"ABCD000A.json"_s, renamed);
+    QFile broken(QDir(m_scanDir).filePath(u"ABCD0007.json"_s));
+    QVERIFY(broken.open(QIODevice::WriteOnly) && broken.write("{\"uid\":\"ABCD0007\",\"blo") > 0);
+    broken.close();
+    BambuDumpStore store(m_dir, m_scanDir);
+    store.load();
+    QCOMPARE(store.totalDumps(), total);
+    QVERIFY(!QFile::exists(QDir(m_scanDir).filePath(u"index.json"_s)));
 }
 
 void TestBambuDumpStore::uidIsNoPath_data()

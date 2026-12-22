@@ -2,6 +2,8 @@
 
 #include "../data/OsdOpenPrintTag.h"
 
+#include <OscProtocol.h>
+
 #include <algorithm>
 #include <cstring>
 #include <optional>
@@ -376,6 +378,116 @@ private:
     osc::opt::WriteFlow m_flow{&openprinttag::shipped(), &m_names};
 };
 
+// The analysis has read the whole tag
+class BambuReadMode : public Mode
+{
+public:
+    BambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps)
+        : m_hmac(std::move(hmac)), m_dumps(std::move(dumps))
+    {
+    }
+
+    osc::Text title() const override { return OSC_TR("BambuRead", "Read Bambu tag"); }
+    osc::Text gateName() const override { return title(); }
+    Subject subject() const override { return m_subject; }
+    bool writes() const override { return false; }
+    bool repeats() const override { return true; }
+
+    bool start(osc::Text *error) override
+    {
+        switch (m_dumps->state()) {
+        case Storage::State::Ready:
+            return true;
+        case Storage::State::NoCard:
+            *error = OSC_TR("OsdMode", "No microSD card found. Insert a card formatted with FAT32.");
+            return false;
+        case Storage::State::NoFileSystem:
+            break;
+        }
+        *error = OSC_TR("OsdMode", "The microSD card cannot be read. This device needs FAT32; cards over 32 GB "
+                                   "come with exFAT.");
+        return false;
+    }
+    void takeAnyTag() override { m_subject = {}; }
+    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
+    {
+        using osc::taganalysis::Sector;
+        m_subject = {};
+        m_unread.clear();
+        m_found = Dumps::Found::None;
+        if (report.identity.classicBlocks() != 64)
+            return {OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")};
+        bool some = false;
+        for (const Sector &s : report.sectors) {
+            some = some || s.kind == osc::taganalysis::SectorKind::Bambu;
+            if (s.blocks.empty())
+                m_unread.push_back(s.index);
+        }
+        if (some && !m_unread.empty())
+            return {}; // a read error, no other tag
+        if (report.content != osc::taganalysis::Content::Bambu)
+            return {OSC_TR("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")};
+        m_dump = osc::taganalysis::bambuDump(report);
+        m_dump.addDerivedKeys(m_hmac);
+        m_subject = {m_dump.filamentName().empty() ? m_dump.material() : m_dump.filamentName(),
+                     osc::openspool::normalizeHex(m_dump.colorRgba())};
+        osc::bambu::Dump stored;
+        m_found = m_dumps->find(m_dump.uid, &stored);
+        if (m_found == Dumps::Found::Dump && !osc::bambu::Dump::sameClone(stored, m_dump))
+            return {OSC_TR("BambuRead", "Warning: the tag differs from the stored dump %1; the "
+                                        "stored file is kept.").arg(m_dump.uid)};
+        return {};
+    }
+    osc::FlowNext refused(const std::string &code, const osc::Text &message) override
+    {
+        return ended(message, code);
+    }
+    osc::FlowNext cleared() override
+    {
+        if (!m_unread.empty())
+            return ended(OSC_TR("OsdMode", "Sectors %1 could not be read; the dump was not saved.")
+                             .arg(osc::taganalysis::sectorList(m_unread)),
+                         SP_ERR_READ_FAILED);
+        if (m_found == Dumps::Found::Dump)
+            return ended(OSC_TR("OsdMode", "This tag is already stored; its file stays as it is."), {});
+        osc::Text noCard;
+        if (m_found == Dumps::Found::Kept && !start(&noCard)) // pulled out meanwhile
+            return ended(noCard, "save_failed");
+        if (m_found == Dumps::Found::Kept)
+            return ended(OSC_TR("OsdMode", "The microSD card has a file for this tag that cannot be read or belongs "
+                                           "to another tag. It stays; the dump was not saved."),
+                         "save_failed");
+        switch (m_dumps->save(m_dump, m_found == Dumps::Found::Broken)) {
+        case Storage::Written::Ok:
+            return ended(OSC_TR("BambuRead", "Dump saved: %1").arg(Dumps::scanPath(m_dump.uid)), {});
+        case Storage::Written::Full:
+            return ended(OSC_TR("OsdMode", "The microSD card is full; the dump was not saved."), "save_failed");
+        case Storage::Written::Failed:
+            break;
+        }
+        return ended(OSC_TR("BambuRead", "Dump could not be saved in %1.").arg(Dumps::ScanDir), "save_failed");
+    }
+    osc::FlowNext answered(bool) override { return {}; } // asks nothing
+
+private:
+    // code empty: done
+    static osc::FlowNext ended(const osc::Text &message, const std::string &code)
+    {
+        osc::FlowNext next;
+        next.kind = code.empty() ? osc::FlowNext::Kind::Finished : osc::FlowNext::Kind::Failed;
+        next.code = code;
+        next.message = message;
+        return next;
+    }
+
+    osc::HmacSha256 m_hmac;
+    std::shared_ptr<const Dumps> m_dumps;
+    osc::bambu::Dump m_dump;
+    Subject m_subject;
+    std::vector<int> m_unread;
+    Dumps::Found m_found = Dumps::Found::None;
+};
+
 } // namespace
 
 std::shared_ptr<Mode> resetMode(std::string expectedUid)
@@ -395,6 +507,11 @@ std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, 
     if (reasons.empty() && passwordUnknown(report))
         reasons.push_back(OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it."));
     return reasons;
+}
+
+std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps)
+{
+    return std::make_shared<BambuReadMode>(std::move(hmac), std::move(dumps));
 }
 
 std::shared_ptr<Mode> openPrintTagMode(osc::opt::Request request, Random random)

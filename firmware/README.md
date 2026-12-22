@@ -98,7 +98,8 @@ To check on real modules:
      texts are `OSC_TR` like in OmniSpoolCore; `src/i18n/OsdTextsDe.cpp` is generated from
      `translations/OmniSpool_de.ts` ([after a change](../docs/development.md#after-a-change)), and
      the language is kept in the NVS key `lang`. The filament list `src/data/OsdFilamentData.cpp` and
-     the field tables `OsdOpenPrintTagData.cpp` are generated from `data/`; the NVS key `makers` holds the last used manufacturers. The screens send protocol commands like the PC, over
+     the field tables `OsdOpenPrintTagData.cpp` are generated from `data/`; the NVS key `makers` holds the last used manufacturers.
+     The microSD card (`src/port/OsdSd.cpp`) uses the SDMMC driver of ESP-IDF with FAT. The screens send protocol commands like the PC, over
      `src/port/OsdLink`, a third input of the sketch; `src/session` (tag watch, processes, no input
      or output) and `src/ui` are tested on the PC by `tst_device` and `tst_deviceui`. The compiler
      flag `-DOSD_SCRIPT` makes a test build, never to be shipped: the PC taps by command and can

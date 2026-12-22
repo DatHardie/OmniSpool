@@ -173,6 +173,8 @@ copied.
 
 - **Own Bambu dumps**: `bambu_dumps/` in your user data folder, on Linux
   `~/.local/share/OmniSpool/OmniSpool/`. Updates never touch them.
+  Dumps from the microSD card of an [LCDWIKI ES3C40P](hardware/esp.md#lcdwiki-es3c40p) can be copied
+  there.
 - **Passwords**: in the system keychain.
 - **Filament list**: shipped with the program; **Load SpoolmanDB from the web** in
   the OpenSpool tab saves the newest one as `filament_db.json` in the same user

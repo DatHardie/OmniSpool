@@ -1,5 +1,6 @@
 // Test build only, part of OsdDevice.cpp
 // !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
+// !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd fault none|card|format|read|full|write
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
@@ -41,6 +42,64 @@ void publishState()
     arbiter([&text](Arbiter &) { memcpy(g_state, text, sizeof g_state); return true; });
 }
 
+// ---- microSD card, used by the UI task only
+char g_fault[8] = "none";
+char g_cardLine[64] = ""; // request, empty: none
+char g_cardAnswer[320] = "";
+volatile bool g_cardAsked = false;
+
+Storage withFaults(Storage real)
+{
+    const auto is = [](const char *fault) { return strcmp(g_fault, fault) == 0; };
+    Storage s = real;
+    s.state = [=] {
+        return is("card") ? Storage::State::NoCard : is("format") ? Storage::State::NoFileSystem : real.state();
+    };
+    s.read = [=](const std::string &path, osc::Bytes *content) {
+        return is("read") ? Storage::Read::Failed : real.read(path, content);
+    };
+    s.write = [=](const std::string &path, const osc::Bytes &content, bool replace) {
+        return is("full")    ? Storage::Written::Full
+               : is("write") ? Storage::Written::Failed
+                             : real.write(path, content, replace);
+    };
+    return s;
+}
+
+void scriptCard()
+{
+    if (!g_cardAsked)
+        return;
+    char uid[24] = "";
+    unsigned from = 0;
+    const long long start = now();
+    const Storage card = sdStorage();
+    if (strcmp(g_cardLine, "state") == 0) {
+        const int state = static_cast<int>(card.state());
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "state=%d ms=%d", state, static_cast<int>(now() - start));
+    } else if (sscanf(g_cardLine, "find %20[0-9A-Za-z]", uid) == 1) {
+        osc::bambu::Dump dump;
+        const int found = static_cast<int>(g_dumps->find(uid, &dump));
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "found=%d ms=%d trailer=%s", found,
+                 static_cast<int>(now() - start), dump.isValid() ? dump.blockHex(3).c_str() : "");
+    } else if (sscanf(g_cardLine, "file %20[0-9A-Za-z] %u", uid, &from) == 2) {
+        osc::Bytes content;
+        const bool ok = card.state() == Storage::State::Ready
+            && card.read(Dumps::scanPath(uid), &content) == Storage::Read::Ok;
+        const std::string part = from < content.size() ? content.substr(from, 200) : std::string();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d size=%u part=%s", ok, static_cast<unsigned>(content.size()),
+                 part.c_str());
+    } else if (sscanf(g_cardLine, "remove %20[0-9A-Za-z]", uid) == 1) {
+        const std::string name = "/sd" + Dumps::scanPath(uid);
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", unlink(name.c_str()) == 0);
+    } else if (sscanf(g_cardLine, "fault %7s", g_fault) == 1) {
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "fault=%s", g_fault);
+    } else {
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "unknown");
+    }
+    g_cardAsked = false;
+}
+
 bool runScript(const char *line, const Stream *port, Stream &pc)
 {
     if (port == &screenLink()) {
@@ -64,6 +123,13 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         arbiter([&text](Arbiter &) { memcpy(text, g_state, sizeof text); return true; });
         pc.print("!state ");
         pc.println(text);
+    } else if (strncmp(line, "!sd ", 4) == 0 && strlen(line + 4) < sizeof g_cardLine && !g_cardAsked) {
+        strcpy(g_cardLine, line + 4);
+        g_cardAsked = true;
+        for (int i = 0; g_cardAsked && i < 3000; ++i)
+            delay(5);
+        pc.print("!sd ");
+        pc.println(g_cardAsked ? "timeout" : g_cardAnswer);
     } else if (sscanf(line, "!reader %d", &x) == 1) {
         g_pcReader = x != 0;
         pc.println("!ok");

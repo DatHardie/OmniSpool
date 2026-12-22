@@ -36,6 +36,8 @@ struct Hooks
     std::function<void(texts::Language)> setLanguage;
     std::function<void(const std::vector<std::string> &)> setMakers;
     Random random; // secure bytes
+    // Null: this device cannot save dumps
+    std::function<std::shared_ptr<Mode>()> readBambu;
 };
 
 class Ui

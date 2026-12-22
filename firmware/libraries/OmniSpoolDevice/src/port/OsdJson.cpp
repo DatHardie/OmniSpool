@@ -167,6 +167,17 @@ bool parseObject(const osc::Bytes &json, osc::JsonObject *object)
     return true;
 }
 
+osc::bambu::Dump parseDump(const osc::Bytes &json)
+{
+    const Tree root = parse(json);
+    const cJSON *blocks = member(root.get(), "blocks");
+    const std::vector<std::string> hex = strings(blocks);
+    // strings() leaves out what is no text
+    if (cJSON_GetArraySize(blocks) != static_cast<int>(hex.size()))
+        return {};
+    return osc::bambu::Dump::fromHexBlocks(text(root.get(), "uid"), hex);
+}
+
 Incoming parseLine(const std::string &line)
 {
     Incoming in;
