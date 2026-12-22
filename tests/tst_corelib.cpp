@@ -2968,13 +2968,13 @@ static osc::taganalysis::Report blankClassic()
 void TestCoreLib::tagResetFlow()
 {
     using Flow = osc::tagreset::Flow;
-    using Do = Flow::Next::Kind;
+    using Do = osc::FlowNext::Kind;
     QCOMPARE(Flow::mode().render(), std::string("Reset"));
     Flow f;
     f.start("3a1c6dae");
     QVERIFY(f.check(blankClassic()).empty());
     QVERIFY(f.plan().possible());
-    Flow::Next n = f.cleared();
+    osc::FlowNext n = f.cleared();
     QVERIFY(n.kind == Do::Ask);
     QCOMPARE(n.question.id, std::string("reset"));
     QVERIFY(n.question.kind == osc::Question::Kind::Warning);
@@ -2986,9 +2986,9 @@ void TestCoreLib::tagResetFlow()
     QVERIFY(n.question.checkText.isEmpty());
     n = f.answered(true);
     QVERIFY(n.kind == Do::Run);
-    QCOMPARE(n.log.size(), size_t(2));
-    QCOMPARE(n.log[0].render(), std::string("Resetting tag 3A1C6DAE ..."));
-    QCOMPARE(n.log[1].render(), osc::gate::keepTagHint().render());
+    QCOMPARE(n.logStarted.size(), size_t(2));
+    QCOMPARE(n.logStarted[0].render(), std::string("Resetting tag 3A1C6DAE ..."));
+    QCOMPARE(n.logStarted[1].render(), osc::gate::keepTagHint().render());
     n = f.ended(true, {});
     QVERIFY(n.kind == Do::Finished && n.code.empty());
     QCOMPARE(n.message.render(), std::string("Tag 3A1C6DAE reset."));
@@ -3017,8 +3017,8 @@ void TestCoreLib::tagResetFlow()
 void TestCoreLib::tagResetFlowRefuses()
 {
     using Flow = osc::tagreset::Flow;
-    using Do = Flow::Next::Kind;
-    const auto isRefusal = [](const Flow::Next &n, const char *code, const std::string &message) {
+    using Do = osc::FlowNext::Kind;
+    const auto isRefusal = [](const osc::FlowNext &n, const char *code, const std::string &message) {
         return n.kind == Do::Failed && n.code == code && n.message.render() == message;
     };
     Flow f;

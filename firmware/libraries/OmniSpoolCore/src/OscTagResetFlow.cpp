@@ -82,42 +82,42 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
     return {};
 }
 
-Flow::Next Flow::refused(const std::string &code, const Text &message)
+FlowNext Flow::refused(const std::string &code, const Text &message)
 {
     // check() left its own code and text
     return m_code.empty() ? fail(code, message) : fail(m_code, m_message);
 }
 
-Flow::Next Flow::cleared()
+FlowNext Flow::cleared()
 {
     if (m_state != State::Checked)
         return {};
     m_state = State::Asking;
-    Next next;
-    next.kind = Next::Kind::Ask;
+    FlowNext next;
+    next.kind = FlowNext::Kind::Ask;
     next.question = question();
     return next;
 }
 
-Flow::Next Flow::answered(bool yes)
+FlowNext Flow::answered(bool yes)
 {
     if (m_state != State::Asking)
         return {};
     if (!yes)
         return fail("declined", OSC_TR("TagResetFlow", "Reset cancelled; the tag was not changed."));
     m_state = State::Running;
-    Next next;
-    next.kind = Next::Kind::Run;
-    next.log = {OSC_TR("TagResetFlow", "Resetting tag %1 ...").arg(m_uid), gate::keepTagHint()};
+    FlowNext next;
+    next.kind = FlowNext::Kind::Run;
+    next.logStarted = {OSC_TR("TagResetFlow", "Resetting tag %1 ...").arg(m_uid), gate::keepTagHint()};
     return next;
 }
 
-Flow::Next Flow::notStarted(const Text &error)
+FlowNext Flow::notStarted(const Text &error)
 {
     return fail("busy", error);
 }
 
-Flow::Next Flow::ended(bool ok, const Text &error)
+FlowNext Flow::ended(bool ok, const Text &error)
 {
     if (m_state != State::Running)
         return {};
@@ -127,8 +127,8 @@ Flow::Next Flow::ended(bool ok, const Text &error)
                                         .arg(m_uid)
                                         .arg(error));
     m_state = State::Idle;
-    Next next;
-    next.kind = Next::Kind::Finished;
+    FlowNext next;
+    next.kind = FlowNext::Kind::Finished;
     next.message = OSC_TR("TagResetFlow", "Tag %1 reset.").arg(m_uid);
     return next;
 }
@@ -151,10 +151,10 @@ Question Flow::question() const
     return q;
 }
 
-Flow::Next Flow::fail(const std::string &code, const Text &message)
+FlowNext Flow::fail(const std::string &code, const Text &message)
 {
     m_state = State::Idle;
-    Next next;
+    FlowNext next;
     next.code = code;
     next.message = message;
     return next;

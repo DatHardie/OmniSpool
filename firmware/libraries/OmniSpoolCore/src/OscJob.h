@@ -18,6 +18,7 @@ struct JobNext
         Failed,   // error and code; also if none was running
     };
     Kind kind = Kind::Failed;
+    std::vector<Text> log; // shown first
     JsonObject command;
     int timeoutMs = 0;              // 0: default
     std::vector<std::string> quiet; // expected error codes

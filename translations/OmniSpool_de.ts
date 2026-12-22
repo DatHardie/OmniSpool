@@ -2354,232 +2354,226 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
 <context>
     <name>MfcNdefJob</name>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="39"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="45"/>
         <source>Another MIFARE Classic action is still running.</source>
         <translation>Eine andere MIFARE-Classic-Aktion läuft noch.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="61"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="40"/>
         <source>NDEF needs a MIFARE Classic 1K or 4K tag.</source>
         <translation>NDEF braucht einen MIFARE-Classic-1K- oder -4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="74"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="53"/>
         <source>Key B must have 6 bytes.</source>
         <translation>Schlüssel B muss 6 Bytes haben.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="81"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="202"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="341"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="350"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="404"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="470"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="611"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="127"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="91"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="69"/>
         <source>Read MIFARE Classic tag</source>
         <translation>MIFARE-Classic-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="93"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="71"/>
         <source>Write MIFARE Classic tag</source>
         <translation>MIFARE-Classic-Tag schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="95"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="73"/>
         <source>Change MIFARE Classic protection</source>
         <translation>MIFARE-Classic-Schutz ändern</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="126"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="81"/>
         <source>Sectors %1–%2</source>
         <extracomment>%1 = first sector, %2 = last sector</extracomment>
         <translation>Sektoren %1–%2</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="129"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="84"/>
         <source>Sector %1</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="133"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="88"/>
         <source>Read the application directory (MAD)</source>
         <translation>Anwendungsverzeichnis (MAD) lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="135"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="90"/>
         <source>Read the second application directory (MAD2)</source>
         <translation>Zweites Anwendungsverzeichnis (MAD2) lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="138"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="93"/>
         <source>%1: check whether the tag is blank</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: prüfen, ob der Tag leer ist</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="141"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="96"/>
         <source>%1: check the format</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: Format prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="144"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="99"/>
         <source>%1: read the NDEF data</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: NDEF-Daten lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="146"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="101"/>
         <source>Read the access bits</source>
         <translation>Zugriffsbits lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="149"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="104"/>
         <source>Find key B: try key %1 of %2</source>
         <extracomment>%1 = key number, %2 = number of keys</extracomment>
         <translation>Schlüssel B suchen: Schlüssel %1 von %2 probieren</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="152"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="107"/>
         <source>%1: write</source>
         <translation>%1: schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="152"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="107"/>
         <source>%1: lock</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: sperren</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="180"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="134"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="207"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="154"/>
         <source>No MAD found, checking for a blank tag.</source>
         <translation>Keine MAD gefunden, prüfe auf einen leeren Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="213"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="160"/>
         <source>The tag is not NDEF formatted (the MAD key was not accepted).</source>
         <translation>Der Tag ist nicht NDEF-formatiert (der MAD-Schlüssel wurde nicht angenommen).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="164"/>
         <source>MAD2 (sector 16) does not accept the MAD key.</source>
         <translation>MAD2 (Sektor 16) nimmt den MAD-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="381"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="286"/>
         <source>The tag is only partly formatted; writing it completely.</source>
         <translation>Der Tag ist nur teilweise formatiert; er wird vollständig geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="426"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="324"/>
         <source>The tag is neither blank nor NDEF formatted: sector %1 does not accept the transport key.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Der Tag ist weder leer noch NDEF-formatiert: Sektor %1 nimmt den Transportschlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="250"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="184"/>
         <source>Sector %1 does not accept the NDEF key.</source>
         <translation>Sektor %1 nimmt den NDEF-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="252"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="185"/>
         <source>An NDEF sector does not accept the NDEF key.</source>
         <translation>Ein NDEF-Sektor nimmt den NDEF-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="277"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="225"/>
         <source>No NDEF message on the tag.</source>
         <translation>Keine NDEF-Nachricht auf dem Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="283"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="188"/>
         <source>The NDEF sectors do not accept the NDEF key A.</source>
         <translation>Die NDEF-Sektoren nehmen den NDEF-Schlüssel A nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="509"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="392"/>
         <source>Key B found.</source>
         <translation>Schlüssel B gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="331"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="246"/>
         <source>The MAD lists other applications. OmniSpool does not overwrite them.</source>
         <translation>Die MAD führt andere Anwendungen. OmniSpool überschreibt sie nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="335"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="249"/>
         <source>The tag uses a different NDEF sector layout. OmniSpool needs every sector for NDEF.</source>
         <translation>Der Tag nutzt eine andere NDEF-Sektoraufteilung. OmniSpool braucht jeden Sektor für NDEF.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="359"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="269"/>
         <source>Sector %1 is not in transport configuration; OmniSpool cannot format it.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 ist nicht im Auslieferungszustand; OmniSpool kann ihn nicht formatieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="376"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="282"/>
         <source>Blank tag, formatting it for NDEF.</source>
         <translation>Leerer Tag, formatiere ihn für NDEF.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="412"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="437"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="314"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="334"/>
         <source>The tag is locked (read-only) for good.</source>
         <translation>Der Tag ist dauerhaft gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="441"/>
-        <location filename="../src/core/mfcndefjob.cpp" line="491"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="336"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="379"/>
         <source>The access bits of the NDEF sectors do not allow writing with key B.</source>
         <translation>Die Zugriffsbits der NDEF-Sektoren erlauben kein Schreiben mit Schlüssel B.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="495"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="382"/>
         <source>The tag is protected with a password that is not known. Enter the tag password.</source>
         <translation>Der Tag ist mit einem unbekannten Passwort geschützt. Bitte das Tag-Passwort angeben.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="524"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="406"/>
         <source>MAD sector %1 needs a change, but its key B is not known.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Der MAD-Sektor %1 müsste geändert werden, aber sein Schlüssel B ist nicht bekannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="622"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="496"/>
         <source>The data is written completely, but locking stopped at sector %1: %2 Sectors locked before it stay locked for good, the others are still writable. The tag stays readable.</source>
         <extracomment>%1 = sector number, %2 = reason</extracomment>
         <translation>Die Daten sind vollständig geschrieben, aber das Sperren brach bei Sektor %1 ab: %2 Davor gesperrte Sektoren bleiben dauerhaft gesperrt, die übrigen sind noch beschreibbar. Der Tag bleibt lesbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="631"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="505"/>
         <source>The sector does not accept the key.</source>
         <translation>Der Sektor nimmt den Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="646"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="518"/>
         <source>The reader reported an unexpected block.</source>
         <translation>Der Reader hat einen unerwarteten Block gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="531"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="412"/>
         <source>MAD sector %1 is already correct; it keeps its keys and access bits (its key B is not known).</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>MAD-Sektor %1 ist schon richtig; er behält seine Schlüssel und Zugriffsbits (sein Schlüssel B ist unbekannt).</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="635"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="507"/>
         <source>Sector %1 does not accept the key. The tag may be partly written; write it again.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 nimmt den Schlüssel nicht an. Der Tag ist eventuell teilweise beschrieben; bitte erneut schreiben.</translation>
@@ -3398,57 +3392,57 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
 <context>
     <name>OpenSpoolRead</name>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="30"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="22"/>
         <source>Identify tag</source>
         <translation>Tag erkennen</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="33"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="24"/>
         <source>Checking the tag ... (place the tag on the reader)</source>
         <translation>Prüfe den Tag … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="53"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="62"/>
         <source>Read OpenSpool tag</source>
         <translation>OpenSpool-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="68"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="75"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="69"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="76"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
         <translation>OpenSpool braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="79"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="41"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="89"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="48"/>
         <source>No NDEF data on the tag (empty or not formatted).</source>
         <translation>Keine NDEF-Daten auf dem Tag (leer oder nicht formatiert).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="108"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="103"/>
         <source>Protection: none.</source>
         <translation>Schutz: keiner.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="111"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="106"/>
         <source>Protection: password (key B).</source>
         <translation>Schutz: Passwort (Schlüssel B).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="114"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="109"/>
         <source>Protection: locked (read-only).</source>
         <translation>Schutz: gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolread.cpp" line="129"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="128"/>
         <source>OpenSpool data read: %1 %2, #%3, %4-%5 °C.</source>
         <translation>OpenSpool-Daten gelesen: %1 %2, #%3, %4–%5 °C.</translation>
     </message>
@@ -3598,153 +3592,151 @@ Quelle: %3</translation>
 <context>
     <name>OpenSpoolWrite</name>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="78"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="169"/>
         <source>Choose or create a password first.</source>
         <translation>Erst ein Passwort auswählen oder anlegen.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="100"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="473"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="211"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="577"/>
         <source>Lock tag permanently</source>
         <translation>Tag dauerhaft sperren</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="93"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="212"/>
         <source>After writing, the tag is locked permanently and can never be changed again. Continue?</source>
         <translation>Nach dem Schreiben wird der Tag dauerhaft gesperrt und lässt sich nie wieder ändern. Fortfahren?</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="97"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="217"/>
         <source>This is a magic tag: block 0 with the UID stays writable even after locking, so the UID can still be changed.</source>
         <translation>Das ist ein Magic-Tag: Block 0 mit der UID bleibt auch nach dem Sperren beschreibbar, die UID lässt sich also weiter ändern.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="110"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="231"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="118"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="237"/>
         <source>Identify tag</source>
         <translation>Tag erkennen</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="120"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="239"/>
         <source>Checking the tag ... (place the tag on the reader)</source>
         <translation>Prüfe den Tag … (Tag auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="175"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="310"/>
         <source>Unexpected answer from the reader (NTAG data).</source>
         <translation>Unerwartete Antwort vom Reader (NTAG-Daten).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="182"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="315"/>
         <source>OpenSpool data written (%1 bytes, UID %2).</source>
         <translation>OpenSpool-Daten geschrieben (%1 Bytes, UID %2).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="187"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="213"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="322"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="339"/>
         <source>The password does not fit this tag; nothing written.</source>
         <translation>Das Passwort passt nicht zu diesem Tag; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="192"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="326"/>
         <source>Writing failed. The tag may be partly written; write it again.</source>
         <translation>Schreiben fehlgeschlagen. Der Tag ist eventuell nur teilweise beschrieben; erneut schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="201"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="208"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="299"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="225"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="369"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="347"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="498"/>
         <source>Tag locked permanently.</source>
         <translation>Tag dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="226"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="355"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="348"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="486"/>
         <source>Password protection removed from the tag.</source>
         <translation>Passwortschutz vom Tag entfernt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="85"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="243"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="391"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="469"/>
+        <location filename="../src/core/openspoolwrite.cpp" line="64"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="369"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="550"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="581"/>
         <source>Remove tag password</source>
         <translation>Tag-Passwort entfernen</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="85"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="243"/>
-        <location filename="../src/core/openspoolwrite.cpp" line="448"/>
+        <location filename="../src/core/openspoolwrite.cpp" line="64"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="370"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="561"/>
         <source>Write OpenSpool tag</source>
         <translation>OpenSpool-Tag schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="250"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="375"/>
         <source>Note: this tag has a 7-byte UID. OpenSpool&apos;s firmware reads such MIFARE Classic tags only if it is built with ESPHome 2026.10.0 or newer.</source>
         <translation>Hinweis: Dieser Tag hat eine 7-Byte-UID. Die OpenSpool-Firmware liest solche MIFARE-Classic-Tags nur, wenn sie mit ESPHome 2026.10.0 oder neuer gebaut ist.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="258"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="385"/>
         <source>OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.</source>
         <translation>OmniSpool schreibt NDEF nur auf MIFARE Classic 1K und 4K.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="259"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="386"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
         <translation>OpenSpool braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="359"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="488"/>
         <source>OpenSpool data written to the MIFARE Classic tag (UID %1).</source>
         <translation>OpenSpool-Daten auf den MIFARE-Classic-Tag geschrieben (UID %1).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="371"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="499"/>
         <source>Data sectors locked permanently. The directory (MAD) is not locked: its key B is not known.</source>
         <translation>Datensektoren dauerhaft gesperrt. Das Verzeichnis (MAD) ist nicht gesperrt: Sein Schlüssel B ist nicht bekannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="404"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="525"/>
         <source>The tag is not NDEF formatted yet: writing the capability container (one-time programmable) for the %1.</source>
         <translation>Der Tag ist noch nicht NDEF-formatiert: schreibe den Capability Container (einmal programmierbar) für den %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="422"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="541"/>
         <source>The tag is password-protected. Choose its password and try again.</source>
         <translation>Der Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="425"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="542"/>
         <source>The tag is password-protected, using password &quot;%1&quot;.</source>
         <translation>Der Tag ist passwortgeschützt, verwende Passwort „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="492"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="451"/>
         <source>Protect tag with password</source>
         <translation>Tag mit Passwort schützen</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="500"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="595"/>
         <source>Tag protected with password &quot;%1&quot; (saved).</source>
         <translation>Tag mit Passwort „%1“ geschützt (gespeichert).</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="503"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="598"/>
         <source>Tag protected with password &quot;%1&quot;. It is not saved: write down all 12 digits.</source>
         <translation>Tag mit Passwort „%1“ geschützt. Es ist nicht gespeichert: alle 12 Ziffern aufschreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="524"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="606"/>
         <source>The data is written, but the protection could not be changed: %1</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Die Daten sind geschrieben, aber der Schutz konnte nicht geändert werden: %1</translation>

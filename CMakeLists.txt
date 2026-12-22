@@ -48,7 +48,7 @@ target_include_directories(omnispool_corelib PUBLIC firmware/libraries/OmniSpool
     PRIVATE firmware/libraries/OmniSpoolProtocol/src)
 # No RTTI, as Arduino builds it
 if(MSVC)
-    target_compile_options(omnispool_corelib PRIVATE /GR-)
+    target_compile_options(omnispool_corelib PRIVATE /GR- /utf-8)
 else()
     target_compile_options(omnispool_corelib PRIVATE -fno-rtti)
 endif()
@@ -93,6 +93,7 @@ qt_add_library(omnispool_core STATIC
     src/core/openspool.cpp src/core/openspool.h
     src/core/openspoolread.cpp src/core/openspoolread.h
     src/core/openspoolwrite.cpp src/core/openspoolwrite.h
+    src/core/passwordnames.h
     src/core/passwordstore.cpp src/core/passwordstore.h
     src/core/protocol.h
     src/core/processtracker.cpp src/core/processtracker.h

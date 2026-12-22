@@ -27,13 +27,17 @@ are thin Qt wrappers, except the text reports, the sector scan and tag clone che
 OpenPrintTag checks until they move.
 
 Flows in the library do no input or output: `osc::Splitter` and `osc::Analyzer` return the next
-command and take the reply. `ReaderConnection` sends and receives; `TagAnalyzer` also fetches the
-saved passwords and shows the progress. `osc::gate` decides after the analysis whether a mode may
-write, for `WriteGate`. `osc::Sequence` and `osc::mfcreset::Job` run commands for
-`CommandSequence` and `MfcResetJob`; `osc::tagreset::Flow` holds the order check, question, reset
-and its texts for `TagResetFlow`. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed
-outside the library, which takes flat fields (`OscJson.h`). The app converts its Qt types with
-`src/core/corebridge.h`; `tst_corelib` tests the library.
+command and take the reply. `ReaderConnection` sends and receives; `TagAnalyzer` also fetches
+the saved passwords and shows the progress. `osc::gate` decides after the analysis whether a
+mode may write, for `WriteGate`. `osc::Sequence` and `osc::mfcreset::Job` run commands for
+`CommandSequence` and `MfcResetJob`; `osc::tagreset::Flow` holds the order check, question,
+reset and its texts for `TagResetFlow`. `osc::mfcndef::Job` reads and writes NDEF on MIFARE
+Classic for `MfcNdefJob`; `osc::openspool::ReadFlow` and `WriteFlow` are the OpenSpool modes
+behind `OpenSpoolRead` and `OpenSpoolWrite`. A flow asks its host for the next step
+(`OscFlow.h`): send a command, ask a question, fetch a saved password, run a job. Reader
+commands in the library are flat `osc::JsonObject`s. JSON is parsed outside the library, which
+takes flat fields (`OscJson.h`). The app converts its Qt types with `src/core/corebridge.h`;
+`tst_corelib` and `tst_coreflow` test the library.
 
 Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,

@@ -70,6 +70,12 @@ inline QString toQString(const osc::Text &text)
     }));
 }
 
+// Text that is already translated
+inline osc::Text shown(const QString &text)
+{
+    return text.isEmpty() ? osc::Text() : osc::Text("", "%1").arg(toStd(text));
+}
+
 // Null when empty, as before returned {}
 inline QString orNull(const std::string &text)
 {

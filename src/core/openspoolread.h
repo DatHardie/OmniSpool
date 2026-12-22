@@ -6,6 +6,8 @@
 #include "openspool.h"
 #include "tagidentity.h"
 
+#include <OscOpenSpoolFlow.h>
+
 #include <QObject>
 
 class MfcNdefJob;
@@ -13,6 +15,7 @@ class ReaderAction;
 class ReaderConnection;
 
 // Reads OpenSpool data from NTAG or MIFARE Classic
+// The steps come from osc::openspool::ReadFlow
 class OpenSpoolRead : public QObject
 {
     Q_OBJECT
@@ -41,18 +44,11 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    void onSelected(const QJsonObject &response);
-    void onNtag(const QJsonObject &response);
-    void onMfcFinished(bool ok, const QString &error, const QByteArray &message);
-    void decode(const QByteArray &message);
-    void fail(const QString &code, const QString &error);
-    // Error reply, already logged by the connection
-    void failReader(const QJsonObject &response);
+    void proceed(const osc::FlowNext &next);
 
-    ReaderConnection *m_connection;
-    ReaderAction *m_select;
-    ReaderAction *m_ntag;
+    ReaderAction *m_action;
     MfcNdefJob *m_mfc;
+    osc::openspool::ReadFlow m_flow;
     Result m_result;
     bool m_running = false;
 };

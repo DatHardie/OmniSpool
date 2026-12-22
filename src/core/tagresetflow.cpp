@@ -5,16 +5,6 @@
 
 #include <QPointer>
 
-namespace {
-
-// Already translated
-osc::Text shown(const QString &text)
-{
-    return osc::Text("", "%1").arg(corebridge::toStd(text));
-}
-
-} // namespace
-
 TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *passwords, Asker *asker,
                            QObject *parent)
     : QObject(parent)
@@ -25,11 +15,11 @@ TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *password
     connect(m_gate, &WriteGate::logMessage, this, [this](const QString &text) { m_gateText = text; });
     connect(m_gate, &WriteGate::refused, this, [this] {
         if (m_running)
-            proceed(m_flow.refused(corebridge::toStd(m_gate->code()), shown(m_gateText)));
+            proceed(m_flow.refused(corebridge::toStd(m_gate->code()), corebridge::shown(m_gateText)));
     });
     connect(m_job, &TagResetJob::finished, this, [this](bool ok, const QString &error) {
         if (m_running)
-            proceed(m_flow.ended(ok, shown(error)));
+            proceed(m_flow.ended(ok, corebridge::shown(error)));
     });
 }
 
@@ -63,9 +53,9 @@ QStringList TagResetFlow::check(const taganalysis::Report &report)
     return corebridge::toQStringList(reasons);
 }
 
-void TagResetFlow::proceed(const osc::tagreset::Flow::Next &next)
+void TagResetFlow::proceed(const osc::FlowNext &next)
 {
-    using Kind = osc::tagreset::Flow::Next::Kind;
+    using Kind = osc::FlowNext::Kind;
     if (next.kind == Kind::Ask) {
         QPointer<TagResetFlow> self(this);
         m_asker->ask(corebridge::toQuestion(next.question), [self](bool yes) {
@@ -85,13 +75,13 @@ void TagResetFlow::proceed(const osc::tagreset::Flow::Next &next)
     emit finished(ok, ok ? QString() : m_result.message);
 }
 
-void TagResetFlow::run(const osc::tagreset::Flow::Next &next)
+void TagResetFlow::run(const osc::FlowNext &next)
 {
     QString startError;
     if (!m_job->start(m_result.plan, &startError)) {
-        proceed(m_flow.notStarted(shown(startError)));
+        proceed(m_flow.notStarted(corebridge::shown(startError)));
         return;
     }
-    for (const osc::Text &text : next.log)
+    for (const osc::Text &text : next.logStarted)
         emit stepMessage(corebridge::toQString(text));
 }

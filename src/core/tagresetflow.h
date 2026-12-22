@@ -45,8 +45,8 @@ signals:
 
 private:
     QStringList check(const taganalysis::Report &report);
-    void proceed(const osc::tagreset::Flow::Next &next);
-    void run(const osc::tagreset::Flow::Next &next);
+    void proceed(const osc::FlowNext &next);
+    void run(const osc::FlowNext &next);
 
     WriteGate *m_gate;
     TagResetJob *m_job;
