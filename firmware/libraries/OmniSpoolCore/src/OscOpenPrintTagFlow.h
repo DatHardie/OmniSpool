@@ -92,7 +92,7 @@ private:
     const std::vector<Bytes> &candidates(std::uint8_t id) const;
     bool tryNextPassword(const Step &step);
     FlowNext nextStep();
-    FlowNext handle(const Reply &reply, bool answer);
+    FlowNext handle(const Reply &reply, const std::string &failure);
     FlowNext failStep(const Step &step, const Reply &reply, const std::string &code);
     FlowNext succeed();
     FlowNext fail(const std::string &code, const Text &text, bool analyse = false);

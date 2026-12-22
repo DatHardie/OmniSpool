@@ -3537,6 +3537,15 @@ void TestCoreLib::tagResetFlowRefuses()
     QVERIFY(isRefusal(f.refused("refused", {}), "not_possible",
                       "Reset not possible: Lock bits 0F00000000 are set; locked pages can never be written again. The "
                       "capability container marks the tag read-only for good."));
+    // The last check counts, also after the question
+    f.start({});
+    QVERIFY(f.check(blankClassic()).empty());
+    QVERIFY(!f.check(locked).empty());
+    QVERIFY(isRefusal(f.cleared(), "", ""));
+    QVERIFY(f.check(blankClassic()).empty());
+    QVERIFY(f.cleared().kind == Do::Ask);
+    f.check(locked);
+    QCOMPARE(f.answered(true).logStarted[0].render(), std::string("Resetting tag 3A1C6DAE ..."));
     // The refusal does not outlive a new start
     f.start({});
     QVERIFY(isRefusal(f.refused("no_answer", osc::Text("", "Silent.")), "no_answer", "Silent."));

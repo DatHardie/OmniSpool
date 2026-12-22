@@ -412,24 +412,26 @@ FlowNext WriteFlow::nextStep()
 
 FlowNext WriteFlow::reply(const Reply &reply)
 {
-    return handle(reply, true);
+    return handle(reply, {});
 }
 
 FlowNext WriteFlow::noAnswer()
 {
-    return handle(Reply(), false);
+    return handle(Reply(), "no_answer");
 }
 
 FlowNext WriteFlow::notSent()
 {
     if (m_state != State::Steps)
         return {};
+    if (m_written) // the tag is changed already
+        return handle(Reply(), SP_ERR_BUSY);
     FlowNext end = fail("busy", {}); // the sender told why
     end.message = m_endText;
     return end;
 }
 
-FlowNext WriteFlow::handle(const Reply &reply, bool answer)
+FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
 {
     if (m_state != State::Steps)
         return {}; // no command is out
@@ -440,8 +442,8 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
     }
     const std::uint8_t code = codeOf(s.data);
     const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
-    if (!answer || !reply.isOk() || (code == type5::GetRandomNumber && data.size() != 2))
-        return failStep(s, reply, answer ? reply.code() : "no_answer");
+    if (!failure.empty() || !reply.isOk() || (code == type5::GetRandomNumber && data.size() != 2))
+        return failStep(s, reply, failure.empty() ? reply.code() : failure);
     if (code == type5::GetRandomNumber)
         m_random = data;
     if (s.knownPassword)
@@ -501,7 +503,9 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         const Text text = OSC_TR("OpenPrintTagWrite", "%1: the tag refused (error %2).");
         reason = Text(text).arg(step.text).arg(stringAt(reply.message, SP_KEY_TAGCODE));
     }
-    const bool notSentToTag = code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH;
+    if (code == SP_ERR_BUSY)
+        reason = OSC_TR("CommandSequence", "The reader did not accept the command.");
+    const bool notSentToTag = code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH || code == SP_ERR_BUSY;
     // A wrong password mutes the tag: tag_lost
     if (step.passwordId && code == SP_ERR_TAG_LOST) {
         if (tryNextPassword(step))

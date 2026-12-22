@@ -4,6 +4,7 @@
 #include "OscMagicClone.h"
 #include "OscProtocol.h"
 #include "OscSplitter.h"
+#include "OscStrings.h"
 #include "OscWriteCheck.h"
 
 #include <cstdint>
@@ -95,6 +96,11 @@ bool CloneFlow::start(Dump dump, Text *error)
                      .arg(hexAt(b, 7, 1) + (b.size() < 8 ? std::string() : hexAt(b, 6, 1)));
         return false;
     }
+    if (!m_dump.isValid() || osc::toHex(b.substr(0, 4)) != upperAscii(m_dump.uid)) {
+        //: %1 = UID
+        *error = OSC_TR("BambuClone", "Dump %1 is incomplete or belongs to another UID.").arg(m_dump.uid);
+        return false;
+    }
     m_state = State::Checking;
     return true;
 }
@@ -113,10 +119,11 @@ FlowNext CloneFlow::checkAms(Dump dump)
 
 std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
 {
+    if (m_state != State::Checking && m_state != State::Checked)
+        return {}; // not started
     m_checked = report.identity;
     const std::vector<Text> reasons = writecheck::bambuClone(report);
-    if (reasons.empty() && m_state == State::Checking)
-        m_state = State::Checked;
+    m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
 
@@ -290,6 +297,9 @@ FlowNext CloneFlow::writeCuid()
 
 FlowNext CloneFlow::notSent()
 {
+    // The clone is on the card already
+    if (m_state == State::Verify || m_state == State::SealCheck || m_result.verified)
+        return noAnswer();
     return m_state == State::Idle ? FlowNext() : fail("busy", {}); // the sender told why
 }
 
@@ -339,7 +349,10 @@ FlowNext CloneFlow::onVerified(const Reply &reply)
 FlowNext CloneFlow::onSealChecked(const Reply &reply)
 {
     const tagid::Identity card = tagid::fromReply(tagid::selectReply(reply));
-    if (!card.isValid() || card.hasMagic(SP_MAGIC_GEN1A) || card.hasMagic(SP_MAGIC_GEN1B)
+    if (!card.isValid() || upperAscii(card.uid) != upperAscii(m_dump.uid))
+        return fail("seal_unconfirmed",
+                    OSC_TR("BambuClone", "No or another tag is on the reader: sealing is not confirmed."));
+    if (card.hasMagic(SP_MAGIC_GEN1A) || card.hasMagic(SP_MAGIC_GEN1B)
         || card.hasMagic(SP_MAGIC_USCUID))
         return fail("seal_unconfirmed",
                     OSC_TR("BambuClone", "The card still answers magic commands: sealing is not confirmed."));

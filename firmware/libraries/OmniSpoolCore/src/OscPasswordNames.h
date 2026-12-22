@@ -11,10 +11,10 @@ class PasswordNames
 public:
     virtual ~PasswordNames() = default;
     virtual bool contains(const std::string &name) const = 0;
-    // Empty if none
+    // Only names contains() knows, else empty
     virtual std::string forUid(const std::string &uid) const = 0;
     virtual void setForUid(const std::string &uid, const std::string &name) = 0;
-    // Password of a possibly stopped write
+    // Password of a possibly stopped write, likewise
     virtual std::string pendingForUid(const std::string &uid) const = 0;
     virtual void setPendingForUid(const std::string &uid, const std::string &name) = 0;
     // Forgets both

@@ -61,6 +61,11 @@ void Flow::start(std::string expectedUid)
 
 std::vector<Text> Flow::check(const taganalysis::Report &report)
 {
+    if (m_state != State::Checking && m_state != State::Checked)
+        return {}; // not started
+    m_state = State::Checking;
+    m_code.clear();
+    m_message = {};
     m_uid = report.identity.uid;
     m_plan = tagreset::plan(report);
     if (!m_expected.empty() && upperAscii(m_uid) != upperAscii(m_expected)) {
@@ -77,8 +82,7 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
         m_message = OSC_TR("TagResetFlow", "Reset not possible: %1").arg(joined(blockers, "%1 %2"));
         return blockers;
     }
-    if (m_state == State::Checking)
-        m_state = State::Checked;
+    m_state = State::Checked;
     return {};
 }
 

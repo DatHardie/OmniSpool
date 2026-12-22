@@ -38,7 +38,7 @@ struct Request
     bool clear = false; // new spool: empty main and aux
     TagProtection protection = TagProtection::Keep;
     bool unprotectOnly = false;
-    std::string newInstanceUuid; // for a reused tag
+    std::string newInstanceUuid; // always set it: for a reused tag
     // Fields with invalid values on the read tag
     std::vector<std::string> keepInvalid; // main.<name>, aux.<name>
     std::string readUid;                  // applies only to this tag

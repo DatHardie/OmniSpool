@@ -245,7 +245,12 @@ private:
         return w;
     }
     static QJsonArray blocks(const char *material, const char *name,
-                             const char *rgba = "000000FF");
+                             const char *rgba = "000000FF", const QString &uid = {});
+    // As the stored dump of that UID
+    static QJsonArray storedBlocks(const char *material, const QString &uid)
+    {
+        return blocks(material, "PLA Basic", "000000FF", uid);
+    }
     QString logText() const { return child<QPlainTextEdit>(u"log"_s)->toPlainText(); }
     // Link targets in the log, in order
     QStringList logLinks() const;
@@ -339,9 +344,12 @@ private:
     LoopbackDevice *m_device = nullptr;
 };
 
-QJsonArray TestMainWindow::blocks(const char *material, const char *name, const char *rgba)
+QJsonArray TestMainWindow::blocks(const char *material, const char *name, const char *rgba,
+                                  const QString &uid)
 {
     QByteArray data(64 * 16, 0);
+    if (const QByteArray b = QByteArray::fromHex(uid.toLatin1()); b.size() == 4)
+        data.replace(0, 5, b + char(b[0] ^ b[1] ^ b[2] ^ b[3])); // BCC
     data.replace(5, 3, QByteArray::fromHex("080400")); // SAK, ATQA as in real dumps
     data.replace(2 * 16, qstrlen(material), material);
     data.replace(4 * 16, qstrlen(name), name);
@@ -379,11 +387,11 @@ void TestMainWindow::init()
     QDir(m_dumpDir).removeRecursively();
     QDir(m_scanDir).removeRecursively();
     QDir().mkpath(m_dumpDir);
-    for (const char *uid : {"U1", "U2"}) {
-        QFile f(QDir(m_dumpDir).filePath(QString::fromLatin1(uid) + u".json"_s));
+    for (const QString &uid : {u"0A0B0C0D"_s, u"1A2B3C4D"_s}) {
+        QFile f(QDir(m_dumpDir).filePath(uid + u".json"_s));
         QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(QJsonDocument(QJsonObject{{u"uid"_s, QString::fromLatin1(uid)},
-                                          {u"blocks"_s, blocks("PLA", "PLA Basic")}})
+        f.write(QJsonDocument(QJsonObject{{u"uid"_s, uid},
+                                          {u"blocks"_s, storedBlocks("PLA", uid)}})
                     .toJson());
     }
     const QJsonObject meta{{u"material"_s, u"PLA"_s}, {u"name"_s, u"PLA Basic"_s},
@@ -392,8 +400,8 @@ void TestMainWindow::init()
     QVERIFY(index.open(QIODevice::WriteOnly));
     index.write(QJsonDocument(QJsonObject{
         {u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{
-                             {u"PLA Basic / Black"_s, QJsonArray{u"U1"_s, u"U2"_s}}}}}},
-        {u"meta"_s, QJsonObject{{u"U1"_s, meta}, {u"U2"_s, meta}}}}).toJson());
+                             {u"PLA Basic / Black"_s, QJsonArray{u"0A0B0C0D"_s, u"1A2B3C4D"_s}}}}}},
+        {u"meta"_s, QJsonObject{{u"0A0B0C0D"_s, meta}, {u"1A2B3C4D"_s, meta}}}}).toJson());
     index.close();
 
     QFile db(m_dbPath);
@@ -673,7 +681,7 @@ void TestMainWindow::answerCheck(const std::function<QJsonObject(const QJsonObje
 QString TestMainWindow::clonedUid() const
 {
     // Last clone in the log
-    static const QRegularExpression re(u"full clone of UID (U[12])"_s);
+    static const QRegularExpression re(u"full clone of UID ([0-9A-F]{8})"_s);
     QString uid;
     for (QRegularExpressionMatchIterator it = re.globalMatch(logText()); it.hasNext();)
         uid = it.next().captured(1);
@@ -2497,7 +2505,7 @@ void TestMainWindow::bambuCloneGen4()
     QCOMPARE(steps, 65);
     const QString uid = clonedUid();
     QVERIFY(!uid.isEmpty());
-    answerBambuRead(uid, blocks("PLA", "PLA Basic"), verify);
+    answerBambuRead(uid, storedBlocks("PLA", uid), verify);
     QVERIFY(logText().contains(u"OK: Bambu clone written and verified (UID %1)."_s.arg(uid)));
     answerAmsCheck(false);
     QVERIFY(m_device->takeWritten().isEmpty());
@@ -2515,7 +2523,7 @@ void TestMainWindow::bambuCloneVerifyFails()
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
     int steps = 0;
     QJsonObject verify = answerMagicSteps(&steps);
-    answerBambuRead(clonedUid(), blocks("PETG", "PLA Basic"), verify);
+    answerBambuRead(clonedUid(), storedBlocks("PETG", clonedUid()), verify);
     QVERIFY(logText().contains(u"Verification failed"_s));
 
     // Writing stops at the first wrong answer
@@ -2643,7 +2651,7 @@ void TestMainWindow::bambuCloneUfuidSeals()
     const QJsonObject verify = answerMagicSteps(&steps);
     QCOMPARE(steps, 4 + 128 + 1);
     const QString uid = clonedUid();
-    answerBambuRead(uid, blocks("PLA", "PLA Basic"), verify);
+    answerBambuRead(uid, storedBlocks("PLA", uid), verify);
     QVERIFY(logText().contains(u"sealing the UFUID card"_s));
     const QJsonObject check = answerMagicSteps(&steps, uid);
     QCOMPARE(steps, 7);
@@ -2659,11 +2667,11 @@ void TestMainWindow::bambuCloneUfuidSeals()
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["uscuid"])");
     const QJsonObject verify2 = answerMagicSteps(&steps);
-    answerBambuRead(clonedUid(), blocks("PLA", "PLA Basic"), verify2);
+    answerBambuRead(clonedUid(), storedBlocks("PLA", clonedUid()), verify2);
     const QJsonObject check2 = answerMagicSteps(&steps, clonedUid());
-    reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0A0B0C0D"_s}, {u"type"_s, u"MIFARE_1K"_s},
+    reply(check2, {{u"status"_s, u"ok"_s}, {u"uid"_s, clonedUid()}, {u"type"_s, u"MIFARE_1K"_s},
                    {u"magic"_s, QJsonArray{}}});
-    QVERIFY(logText().contains(u"verified and sealed (UID 0A0B0C0D)"_s));
+    QVERIFY(logText().contains(u"verified and sealed (UID %1)"_s.arg(clonedUid())));
 }
 
 // 64 blocks as a reader returns them
@@ -5324,10 +5332,10 @@ void TestMainWindow::bambuVariantShowsColor()
     QVERIFY(index.open(QIODevice::WriteOnly));
     index.write(QJsonDocument(QJsonObject{
         {u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{
-                             {u"PLA Basic / Black"_s, QJsonArray{u"U1"_s, u"U2"_s}},
+                             {u"PLA Basic / Black"_s, QJsonArray{u"0A0B0C0D"_s, u"1A2B3C4D"_s}},
                              {u"PLA Basic / Clear"_s, QJsonArray{u"U3"_s}},
                              {u"PLA Basic / Gray"_s, QJsonArray{u"MISSING"_s}}}}}},
-        {u"meta"_s, QJsonObject{{u"U1"_s, meta("Black")}, {u"U2"_s, meta("Black")},
+        {u"meta"_s, QJsonObject{{u"0A0B0C0D"_s, meta("Black")}, {u"1A2B3C4D"_s, meta("Black")},
                                 {u"U3"_s, meta("Clear")}, {u"MISSING"_s, meta("Gray")}}}})
                     .toJson());
     index.close();

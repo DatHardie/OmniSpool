@@ -176,14 +176,15 @@ bool WriteFlow::start(WriteRequest request, Text *error)
 
 std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
 {
+    if (m_state != State::Checking && m_state != State::Checked)
+        return {}; // not started
     m_checked = report.identity;
     m_block0Writable = report.block0Writable == 1;
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
                              : writecheck::openSpool(report, m_request.message, m_request.protection);
     m_hasNoPassword = reasons.size() == 1 && reasons.front().render() == writecheck::noPassword().render();
-    if (reasons.empty() && m_state == State::Checking)
-        m_state = State::Checked;
+    m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
 
@@ -277,6 +278,9 @@ FlowNext WriteFlow::notSent()
     FlowNext end;
     if (m_state == State::Idle)
         return end;
+    // The data is on the tag already
+    if (m_state == State::Protect || m_state == State::Lock || (m_state == State::Unprotect && !m_request.removeOnly))
+        return failProtection(OSC_TR("CommandSequence", "The reader did not accept the command."));
     m_state = State::Idle;
     end.code = "busy"; // the sender told why
     return end;

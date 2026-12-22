@@ -143,7 +143,7 @@ struct Point // Jacobian; z == 0 is infinity
 class Math
 {
 public:
-    explicit Math(const Curve &c) : c(c) {}
+    explicit Math(const Curve &curve) : c(curve) {}
 
     U mul(const U &a, const U &b) const { return mulMod(a, b, c.p); }
     U plus(const U &a, const U &b) const { return addMod(a, b, c.p); }

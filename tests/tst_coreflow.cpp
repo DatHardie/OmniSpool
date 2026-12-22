@@ -265,6 +265,7 @@ public:
     osc::type5::WriteFlow block;
     osc::mfcndef::Job job;
     std::string silent; // command without an answer
+    std::string cut;    // from this command on nothing is sent
     Lines lines;
     bool yes = true;            // answer to questions
     int failAt = -1;            // job command without good answer
@@ -357,10 +358,16 @@ private:
     template <typename Flow>
     osc::FlowNext drive(Flow *flow, osc::FlowNext n)
     {
+        bool gone = false;
         for (;;) {
             show(n.log);
             switch (n.kind) {
             case Do::Send:
+                gone = gone || (!cut.empty() && command(n.command).find(cut) != std::string::npos);
+                if (gone) {
+                    n = flow->notSent();
+                    break;
+                }
                 lines.push_back(command(n.command));
                 show(n.logStarted);
                 n = !silent.empty() && osc::stringAt(n.command, "cmd") == silent ? flow->noAnswer()
@@ -541,6 +548,7 @@ private slots:
     void ndefReaderErrors_data();
     void ndefReaderErrors();
     void ndefOutOfOrder();
+    void notSentAfterWriting();
     void readTags();
     void readFails_data();
     void readFails();
@@ -1134,6 +1142,15 @@ void TestCoreFlow::ndefOutOfOrder()
     QVERIFY(job.reply(reply("ok")).kind == JobDo::Failed);
     QVERIFY(!job.outcome().ok);
     QCOMPARE(job.outcome().code, std::string("no_tag"));
+    // Neither does a late timeout after locking
+    FakeClassic locked(64);
+    Device d(&locked);
+    osc::mfcndef::Request lock = request(osc::mfcndef::Kind::Write);
+    lock.protection = osc::mfc::Protection::Lock;
+    QVERIFY(d.run(lock).ok);
+    for (const osc::JobNext &late : {d.job.noAnswer(), d.job.notSent()})
+        QVERIFY(late.kind == JobDo::Failed && late.code.empty() && late.error.isEmpty());
+    QVERIFY(d.job.outcome().ok && d.job.outcome().code.empty() && !d.job.outcome().lockIncomplete);
     // An unexpected block is no written sector
     job.start(request(osc::mfcndef::Kind::Write));
     job.reply(reply("error", "auth_failed"));
@@ -1145,6 +1162,67 @@ void TestCoreFlow::ndefOutOfOrder()
     n = job.reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, 2}}));
     QCOMPARE(n.error.render(), std::string("The reader reported an unexpected block."));
     QCOMPARE(n.code, std::string("write_failed"));
+}
+
+// The result names what was written
+void TestCoreFlow::notSentAfterWriting()
+{
+    const std::string why = "The reader did not accept the command.";
+    // OpenSpool
+    FakeNtag ntag(u"NTAG215"_s);
+    Device n(&ntag);
+    n.names.secrets["one"] = {hex("01020304"), hex("0506")};
+    n.cut = "> ntagwrite";
+    QVERIFY(n.write({message(), Protection::Password, "one", false}));
+    QCOMPARE(n.lines.back(), std::string("failed busy: "));
+    for (const auto &[cut, protection] : {std::pair{"> ntagprotect", Protection::Password},
+                                          std::pair{"> ntaglock", Protection::Lock},
+                                          std::pair{"> ntagunprotect", Protection::None}}) {
+        n.cut.clear();
+        if (protection == Protection::None)
+            QVERIFY(n.write({message(), Protection::Password, "one", false}));
+        n.cut = cut;
+        QVERIFY(n.write({message(), protection, "one", false}));
+        QCOMPARE(n.lines.back(), "failed protect_failed: The data is written, but the protection could not be changed: " + why);
+        QVERIFY(resetHint(n.end));
+    }
+    QVERIFY(n.write({{}, Protection::Keep, "one", true}));
+    QCOMPARE(n.lines.back(), std::string("failed busy: ")); // nothing changed
+    // Bambu clone
+    FakeClassic magic(64);
+    magic.gen4 = true;
+    Device b = magicDevice(&magic);
+    b.cut = "> bamburead";
+    b.clone(original("11223344"));
+    QCOMPARE(b.end.code, std::string("verify_failed"));
+    b.cut = "> mfcwprobe";
+    b.clone(original("11223344"));
+    QVERIFY(b.end.kind == Do::Finished);
+    QVERIFY(b.cloner.result().verified);
+    QVERIFY(b.cloner.result().ams == osc::bambu::Ams::NoResult);
+    // OpenPrintTag: first command, then after the first block
+    const TagV tag = fake::slix2();
+    FakeReaderV reader({tag});
+    Device o = nfcVDevice(&reader);
+    o.cut = " 21";
+    QVERIFY(o.write(pla()));
+    QCOMPARE(o.lines.back(), std::string("failed busy: "));
+    QCOMPARE(tag->writes, 0);
+    o.cut = " 2103";
+    QVERIFY(o.write(pla()));
+    QVERIFY(tag->writes > 0);
+    QCOMPARE(o.end.code, std::string("write_failed"));
+    QVERIFY(o.end.message.render().find(why) != std::string::npos);
+    QVERIFY(o.end.hint == osc::FlowNext::Hint::Analyse);
+    // Before the first lock command nothing is locked
+    osc::opt::Request lock = pla();
+    lock.protection = Protection::Lock;
+    o.cut = " 22";
+    QVERIFY(o.write(lock));
+    QCOMPARE(o.lines.back(), "failed protect_failed: The data is written, the protection is not: " + why + " Write the tag again.");
+    o.cut = " 2205";
+    QVERIFY(o.write(lock));
+    QCOMPARE(o.end.code, std::string("lock_incomplete"));
 }
 
 void TestCoreFlow::readTags()
@@ -1748,6 +1826,9 @@ void TestCoreFlow::writeOutOfOrder()
     QVERIFY(idle(true));
     QVERIFY(!flow.check({}).empty());
     QVERIFY(idle(true));
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(!flow.check({}).empty()); // the last check counts
+    QVERIFY(idle(true));
     QCOMPARE(flow.refused("no_tag", raw("None")).code, std::string("no_tag"));
     // Only the missing password is no refusal
     QVERIFY(flow.start({{}, Protection::Keep, {}, true}, &error));
@@ -1975,7 +2056,10 @@ void TestCoreFlow::cloneUfuidSealing_data()
     QTest::newRow("still Gen 1a") << 1 << u"seal_unconfirmed"_s << still << false;
     QTest::newRow("still Gen 1b") << 2 << u"seal_unconfirmed"_s << still << false;
     QTest::newRow("still UFUID") << 3 << u"seal_unconfirmed"_s << still << false;
-    QTest::newRow("gone") << 4 << u"seal_unconfirmed"_s << still << false;
+    const QString other = u"No or another tag is on the reader: sealing is not confirmed."_s;
+    QTest::newRow("gone") << 4 << u"seal_unconfirmed"_s << other << false;
+    QTest::newRow("other tag") << 5 << u"seal_unconfirmed"_s << other << false;
+    QTest::newRow("not sent") << 6 << u"seal_unconfirmed"_s << other << false;
 }
 
 void TestCoreFlow::cloneUfuidSealing()
@@ -2026,7 +2110,13 @@ void TestCoreFlow::cloneUfuidSealing()
         QCOMPARE(n.description.render(), std::string("Check sealing"));
         QJsonObject r = tag.handle({{u"cmd"_s, u"select"_s}});
         r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
-        d.end = how == 4 ? d.cloner.noAnswer() : d.cloner.reply(corebridge::toReply(r));
+        if (how == 5) {
+            r[u"uid"_s] = u"55667788"_s;
+            r[u"magic"_s] = QJsonArray();
+        }
+        d.end = how == 4   ? d.cloner.noAnswer()
+                : how == 6 ? d.cloner.notSent()
+                           : d.cloner.reply(corebridge::toReply(r));
     } else {
         d.clone(original("11223344"));
     }
@@ -2280,6 +2370,19 @@ void TestCoreFlow::cloneInvalid()
     dump.data.clear();
     d.clone(dump);
     COMPARE_LINES(d.lines, {error("20", "0004"), error("08", "0044"), error("08", ""), error("", "")});
+    // Cut off, or of another tag
+    d.lines.clear();
+    dump = original();
+    dump.data.pop_back();
+    d.clone(dump);
+    dump = original();
+    dump.uid = "3A1C6DAF";
+    d.clone(dump);
+    dump.uid = "3a1c6dae";
+    osc::Text none;
+    QVERIFY(d.cloner.start(dump, &none));
+    COMPARE_LINES(d.lines, {"invalid: Dump 3A1C6DAE is incomplete or belongs to another UID.",
+                            "invalid: Dump 3A1C6DAF is incomplete or belongs to another UID."});
 }
 
 void TestCoreFlow::cloneOutOfOrder()
@@ -2305,7 +2408,8 @@ void TestCoreFlow::cloneOutOfOrder()
     QVERIFY(idle(true));
     QVERIFY(flow.start(original(), &error));
     QVERIFY(idle(true));
-    QVERIFY(!flow.check({}).empty());
+    QVERIFY(flow.check(report).empty());
+    QVERIFY(!flow.check({}).empty()); // the last check counts
     QVERIFY(idle(true));
     QCOMPARE(flow.refused("no_tag", raw("None")).code, std::string("no_tag"));
     QVERIFY(flow.check(report).empty());
@@ -2758,6 +2862,11 @@ void TestCoreFlow::openPrintTagInvalid()
     bad.main["material_type"] = osc::opt::textValue("Wood%1");
     QVERIFY(!d.write(bad));
     QCOMPARE(d.lines.back(), std::string("invalid: material_type: unknown value Wood%1."));
+    // Cut within a character: unreadable later
+    bad = pla();
+    bad.main["brand_name"] = osc::opt::textValue("Acme\xC3");
+    QVERIFY(!d.write(bad));
+    QCOMPARE(d.lines.back(), std::string("invalid: brand_name expects a text."));
     bad = pla();
     bad.main["nope"] = osc::opt::integerValue(1);
     QVERIFY(!d.write(bad));

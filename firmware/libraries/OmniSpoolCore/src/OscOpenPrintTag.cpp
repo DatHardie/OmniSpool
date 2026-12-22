@@ -55,7 +55,10 @@ Value decodeNumber(const cbor::Value &v)
     // Python round(): exact value, ties to even
     const double p = d * 1000;
     double q = std::nearbyint(p);
-    const double e = std::fma(d, 1000, -p); // rounding error of p
+    // Rounding error of p; newlib's fma() is inexact
+    const double c = d * 134217729; // 2^27 + 1: splits d
+    const double high = c - (c - d);
+    const double e = high * 1000 - p + (d - high) * 1000;
     if (std::abs(p - q) == 0.5 && e != 0)
         q = e > 0 ? std::ceil(p) : std::floor(p);
     return numberValue(q / 1000);
@@ -184,7 +187,8 @@ Bytes encodeValue(const Spec &spec, const Field &f, const Value &v, Text *error)
         return inRange(f, d, error) ? encodeNumber(d) : Bytes();
     }
     case Type::String:
-        if (v.kind != Value::Kind::Text)
+        // Invalid UTF-8 makes the whole section unreadable
+        if (v.kind != Value::Kind::Text || !isUtf8(v.text))
             return expects(OSC_TR("opt", "a text"));
         if (f.maxLength > 0 && v.text.size() > static_cast<std::size_t>(f.maxLength)) {
             //: %1 = field, %2 = bytes allowed, %3 = bytes given

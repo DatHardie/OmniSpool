@@ -124,12 +124,16 @@ JobNext Job::read(State state, int block, int count, const Bytes &key, bool keyB
 
 JobNext Job::notSent()
 {
+    if (m_state == State::Idle)
+        return {}; // no command is out
     const Text error = OSC_TR("MfcNdefJob", "The reader did not accept the command.");
     return m_state == State::Write ? writeFailed(error) : fail(error, "busy");
 }
 
 JobNext Job::noAnswer()
 {
+    if (m_state == State::Idle)
+        return {}; // no command is out
     m_replyCode = "no_answer";
     return writeFailed(OSC_TR("MfcNdefJob", "The reader did not answer."));
 }
