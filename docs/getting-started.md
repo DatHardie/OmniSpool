@@ -1,8 +1,9 @@
 # Getting started
 
-You need an ESP8266 board (NodeMCU or D1 mini), an RC522 module, seven wires
-and a USB cable. This is the combination we test with; other boards and
-readers are on the [hardware pages](hardware/README.md).
+You need a microcontroller board, an RFID reader module, a few wires and a USB
+cable. This page shows it with an ESP8266 board (NodeMCU or D1 mini) and an
+RC522; the wiring of other boards and readers is on the
+[hardware pages](hardware/README.md), the other steps are the same.
 
 ## 1. Wire the reader
 

@@ -3,12 +3,12 @@
 A reader is a small microcontroller board with an RFID reader module, connected
 to the computer over USB.
 
-**Our recommendation:** ESP8266 NodeMCU with an RC522 module
-([Getting started](../getting-started.md)). It is the combination we have tested
-most. Everything else is marked *(experimental)* in the sidebar: it
-builds and passes automated tests, but has not been tried with a reader yet,
-except a Raspberry Pi Pico with an RC522, an ESP32 with a PN532 and the
-LCDWIKI ES3C40P with a CLRC663 ([test status](../test-status.md)).
+**Tested with tags so far:** ESP8266 NodeMCU and Raspberry Pi Pico with an RC522,
+ESP32 with a PN532, LCDWIKI ES3C40P with a CLRC663. The
+[test status](../test-status.md#boards-and-readers) names the last firmware tested on
+each. The other boards are marked *(experimental)* in the sidebar: they build and
+pass automated tests, but have not been tried with a reader yet. Reader modules
+other than the RC522 carry the mark, too: they are not or only partly tested.
 Reports are welcome.
 
 **Without a PC:** the [LCDWIKI ES3C40P](lcdwiki-es3c40p.md) has a touch display and

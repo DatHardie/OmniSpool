@@ -1,6 +1,6 @@
 # LCDWIKI ES3C40P: reader with a display
 
-**Experimental.** An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows what is
+An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows what is
 on a tag, writes OpenSpool and OpenPrintTag tags, clones Bambu Lab tags, links tags in Spoolman and
 resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
 

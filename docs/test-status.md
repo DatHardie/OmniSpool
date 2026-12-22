@@ -4,16 +4,15 @@ What we have tried on real hardware. Everything not listed here is covered by au
 with simulated readers, tags and servers only, and counts as **not tested**. Reports with other
 boards, readers and tags are welcome.
 
-Our readers, all on Linux: NodeMCU Lolin V3 (ESP8266, CH340) and Raspberry Pi Pico, each with an RC522, an
-ESP32 with a PN532 and the LCDWIKI ES3C40P with a CLRC663.
-Dates are the last test. The latest rounds ran through the command line, which shares its functions
+We do not test every version on every board: [Boards and readers](#boards-and-readers) names the last
+firmware tested on each. Tests ran on Linux unless [Computers](#computers) says otherwise. Dates are the last test. The latest rounds ran through the command line, which shares its functions
 with the app.
 
 ## Functions
 
 | Function | Works with | Last test | Not tested |
 |---|---|---|---|
-| Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P from the command line, all on Linux | firmware 39 (Pico), 38 (NodeMCU), 2026-12-22 | firmware 39 on the NodeMCU, flashing on Windows and macOS, flashing other boards |
+| Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P from the command line, all on Linux | firmware 39, 2026-12-22 | flashing on Windows and macOS, flashing other boards |
 | Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 38, 2026-12-22 | during a write |
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 38, 2026-12-22 | NTAG from NXP, 4K, Mini, other magic cards |
 | OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 39 (NTAG), 38 (Gen 2/CUID), 2026-12-22; fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
@@ -29,12 +28,13 @@ with the app.
 
 ## Boards and readers
 
-| Board | What worked |
-|---|---|
-| Raspberry Pi Pico with RC522 | read, write and reset of two Gen 2/CUID tags (firmware 35, 2026-12-17); update to firmware 36 from the app (2026-12-18), to 37, 38 and 39 from the command line; NTAG213 clone (firmware 38) and NTAG215 clone (firmware 39): OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset (2026-12-22) |
-| ESP32 (two boards), ESP32-C3 | firmware starts and answers, no reader attached (firmware 24, 2026-12-14) |
-| ESP32 with PN532 over I²C | NTAG216 clone on the command line: OpenSpool written, overwritten and read, tag password set, kept and removed, writing without the password or with a wrong one refused, reset (firmware 38 with the PN532 fix of 2026-12-22, 2026-12-22); the same with a Gen 2/CUID tag, a write refused by its access bits is reported (2026-12-22); not tested: SPI |
-| LCDWIKI ES3C40P with CLRC663 over SPI | [below](#lcdwiki-es3c40p) |
+| Board | Reader | Last tested firmware | What worked |
+|---|---|---|---|
+| Raspberry Pi Pico | RC522 over SPI | 39, 2026-12-22 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with an NTAG213 clone (firmware 38, 2026-12-22); read, write and reset of Gen 2/CUID tags (firmware 35, 2026-12-17) |
+| LCDWIKI ES3C40P | CLRC663 over SPI | v1019, 2026-12-22 (reader part as firmware 39) | [below](#lcdwiki-es3c40p) |
+| ESP32 | PN532 over I²C | 38 with the PN532 fix of 2026-12-22 | NTAG216 clone and Gen 2/CUID tag: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset |
+| NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
+| ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
 
 No other board has been tried. No reader except the RC522 and the CLRC663 over SPI
 and the PN532 over I²C has been tried.

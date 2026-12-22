@@ -7,7 +7,8 @@ Tested on a NodeMCU Lolin V3. Readers over I²C: SDA on D2, SCL on D1.
 
 ## ESP32
 
-**Experimental.** Wiring (GPIO numbers), 3.3 V and GND as for the ESP8266:
+Tested on an ESP32 with a PN532 over I²C ([test status](../test-status.md#boards-and-readers)); the other
+chips are **experimental**. Wiring (GPIO numbers), 3.3 V and GND as for the ESP8266:
 
 | Chip | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL | Boot pins (level at power-up) |
 |------|---------:|----:|-----:|-----:|----:|---|-------------------------------|

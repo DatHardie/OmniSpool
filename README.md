@@ -1,8 +1,8 @@
 # OmniSpool
 
 OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools: a desktop program
-for Windows, Linux and macOS, plus firmware for a small USB reader you build from an ESP8266
-board and an RC522 module, or for one with a touch display that works without a PC.
+for Windows, Linux and macOS, plus firmware for a small USB reader you build from a
+microcontroller board and an RFID module, or for one with a touch display that works without a PC.
 
 ![OmniSpool main window](docs/screenshots/main-window.png)
 
@@ -45,13 +45,13 @@ More is planned, see the [roadmap](ROADMAP.md).
 ✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
 [all tags](docs/supported-tags.md)
 
-**Reader:** we recommend and test an ESP8266 NodeMCU with an RC522. ESP32, Raspberry Pi Pico,
-Arduino, maker and toolhead boards and seven other reader modules are experimental:
-[hardware](docs/hardware/README.md).
+**Reader:** ESP8266, ESP32, Raspberry Pi Pico, Arduino, maker and toolhead boards with one of eight
+reader modules: [hardware](docs/hardware/README.md). Tested so far: NodeMCU and Pico with an RC522, ESP32
+with a PN532, LCDWIKI ES3C40P with a CLRC663 ([test status](docs/test-status.md#boards-and-readers)).
 
 ## Quick start
 
-1. [Wire](docs/getting-started.md#1-wire-the-reader) the RC522 to the NodeMCU, at 3.3 V.
+1. [Wire](docs/getting-started.md#1-wire-the-reader) the reader module to the board, for example an RC522 to a NodeMCU at 3.3 V.
 2. Build OmniSpool as [below](#building) and start it.
 3. Pick board and port in the sidebar, click **Flash firmware**, then **Connect**.
 4. Lay a tag on the reader and open **Diagnostics → Tag info**.

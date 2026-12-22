@@ -303,7 +303,7 @@ const QList<Mcu> &mcus()
     // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
     static const QList<Mcu> list = {
         {u"esp8266_d1mini"_s, u"ESP8266 (NodeMCU / D1 mini)"_s, u"espressif"_s, true, true, false},
-        {u"esp32"_s, u"ESP32"_s, u"espressif"_s, true, true, true, true},
+        {u"esp32"_s, u"ESP32"_s, u"espressif"_s, true, true, true},
         {u"esp32s2"_s, u"ESP32-S2"_s, u"espressif"_s, true, true, false, true},
         {u"esp32s3"_s, u"ESP32-S3"_s, u"espressif"_s, true, true, true, true},
         {u"esp32c3"_s, u"ESP32-C3"_s, u"espressif"_s, true, true, true, true},
@@ -312,8 +312,8 @@ const QList<Mcu> &mcus()
         {u"esp32h2"_s, u"ESP32-H2"_s, u"espressif"_s, true, false, true, true},
         {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, false, false, true},
         {u"esp32s31"_s, u"ESP32-S31"_s, u"espressif"_s, true, true, true, true},
-        {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3 (LCDWIKI ES3C40P)"_s, u"espressif"_s, true, true, true, true},
-        {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true, true},
+        {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3 (LCDWIKI ES3C40P)"_s, u"espressif"_s, true, true, true},
+        {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true},
         {u"rp2350"_s, u"RP2350 (Pico 2 / Pico 2 W)"_s, u"raspberrypi"_s, true, true, true, true},
         // Arduino boards; Uno R4 WiFi radio: ESP32-S3 module
         {u"avr"_s, u"ATmega328P (Arduino Uno / Nano)"_s, u"microchip"_s, true, false, false, true},

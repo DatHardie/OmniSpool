@@ -21,6 +21,8 @@ newer and offers the update after connecting.
     a speaker can be heard)
   - firmware updates from the PC keep what is saved on the board; signed updates over Wi-Fi are prepared
     and hidden until there is a key ([building.md](docs/building.md#updates-over-wi-fi))
+- Sidebar: Raspberry Pi Pico, ESP32 and LCDWIKI ES3C40P are no longer marked experimental, they are tested
+  with a reader
 - CLRC663: MIFARE Classic works on hardware; before, noise broke every login
 - CLRC663: NTAGs can be written; before, the tag disturbed the answer while it saved a page
 - PN532: OmniSpool notices when an NTAG refuses a write, for example without the password; before,

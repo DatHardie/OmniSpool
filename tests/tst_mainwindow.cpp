@@ -1237,21 +1237,22 @@ void TestMainWindow::plannedEntriesDisabled()
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
-    const QStringList experimental{u"esp32"_s, u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s,
+    // Tested with a reader and tags, docs/test-status.md
+    const QStringList tested{u"esp8266_d1mini"_s, u"esp32"_s, u"rp2040"_s, u"esp32s3_lcdwiki_es3c40p"_s};
+    const QStringList experimental{u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s,
                                    u"esp32c5"_s, u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s,
-                                   u"esp32s31"_s, u"rp2040"_s, u"rp2350"_s, u"avr"_s,
+                                   u"esp32s31"_s, u"rp2350"_s, u"avr"_s,
                                    u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
                                    u"ra4m1"_s, u"ra4m1_wifi"_s, u"samd21_feather_m0"_s,
                                    u"samd21_qtpy_m0"_s, u"samd21_xiao"_s, u"samd21_mkrwifi1010"_s,
                                    u"samd21_nano33iot"_s, u"samd51_feather_m4"_s,
                                    u"samd51_itsybitsy_m4"_s, u"samd51_metro_m4"_s, u"sam3x8e"_s,
                                    u"nrf52840_feather"_s, u"nrf52840_xiao"_s,
-                                   u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s,
-                                   u"esp32s3_lcdwiki_es3c40p"_s};
-    for (const QString &id : experimental)
+                                   u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s};
+    for (const QString &id : tested + experimental)
         QVERIFY2(enabled(mcu, id), qPrintable(id));
     QCOMPARE(mcu->findData(u"picow"_s), -1); // one entry per chip
-    // All but the ESP8266: experimental, with a tooltip
+    // All others: experimental, with a tooltip
     for (const QString &id : experimental) {
         const int idx = mcu->findData(id);
         QVERIFY2(mcu->itemText(idx).endsWith(u" (experimental)"_s), qPrintable(id));
@@ -1260,16 +1261,16 @@ void TestMainWindow::plannedEntriesDisabled()
     }
     QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3 (experimental)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3_lcdwiki_es3c40p"_s)),
-             u"ESP32-S3 (LCDWIKI ES3C40P) (experimental)"_s);
-    QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)), u"RP2040 (Pico / Pico W) (experimental)"_s);
+             u"ESP32-S3 (LCDWIKI ES3C40P)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)), u"RP2040 (Pico / Pico W)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2350"_s)),
              u"RP2350 (Pico 2 / Pico 2 W) (experimental)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"ra4m1_wifi"_s)),
              u"RA4M1 (Arduino Uno R4 WiFi) (experimental)"_s);
-    {
-        const int idx = mcu->findData(u"esp8266_d1mini"_s);
-        QVERIFY(!mcu->itemText(idx).contains(u"experimental"_s));
-        QVERIFY(mcu->itemData(idx, Qt::ToolTipRole).isNull());
+    for (const QString &id : tested) {
+        const int idx = mcu->findData(id);
+        QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
+        QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).isNull(), qPrintable(id));
     }
     QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266 (NodeMCU / D1 mini)"_s);
 
@@ -3208,7 +3209,7 @@ void TestMainWindow::flashPicoFlow()
     });
     QTest::mouseClick(flash, Qt::LeftButton);
     QVERIFY(question.startsWith(u"Write the OmniSpool firmware v33 (protocol 16) to the "
-                                "RP2040 (Pico / Pico W) (experimental)?"_s));
+                                "RP2040 (Pico / Pico W)?"_s));
     QVERIFY(question.contains(u"hold BOOTSEL"_s));
     QVERIFY(!question.contains(u"OMNISPOOL_TEST_NO_PORT"_s));
     QTRY_VERIFY_WITH_TIMEOUT(logText().contains(u"Firmware written."_s), 5000);
