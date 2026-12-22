@@ -13,6 +13,7 @@ namespace {
 // Own choice: quick, but idle for the PC
 constexpr int WatchMs = 300;        // one search for a tag
 constexpr int ReadMs = 1000;        // for a tag while it is read
+constexpr int ReturnMs = 10000;     // after a question, as the reader without a timeout
 constexpr int PauseMs = 200;        // between two searches
 constexpr int PresentPauseMs = 700; // while a tag lies there
 constexpr int NoReaderPauseMs = 3000;
@@ -238,7 +239,10 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
         case Kind::Send: {
             // The first command waits for the tag
             if (m_view.state == View::State::Wait && osc::stringAt(next.command, SP_KEY_CMD) != SP_CMD_SELECT) {
-                m_view.laid += m_searched;
+                if (m_searched) {
+                    ++m_view.laid;
+                    m_lyingKnown = false; // the next watch does not count it again
+                }
                 show(View::State::Check);
             }
             ownStep(next.step, next.done, next.total);
@@ -388,6 +392,7 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::stri
         m_refusedUid = osc::tagid::cleanUid(otherThan);
     m_reader.abandon();
     m_doing = Doing::Nothing;
+    m_answered = false;
     m_mode = std::move(mode);
     m_view.title = m_mode->title();
     m_view.subtitle = m_mode->subtitle();
@@ -517,6 +522,7 @@ void Session::answer(bool yes, long long nowMs)
     if (!m_mode || m_view.state != View::State::Ask)
         return;
     m_view.question = {};
+    m_answered = yes;
     if (yes)
         show(View::State::Write);
     proceed(m_mode->answered(yes), nowMs);
@@ -560,7 +566,7 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
             m_ownProgress = false;
             m_doing = Doing::Flow;
             osc::Text error;
-            if (m_reader.start(next.command, WatchMs, nowMs, &error))
+            if (m_reader.start(next.command, tagWait(), nowMs, &error))
                 return;
             m_view.message = error;
             next = m_mode->notSent();
@@ -592,13 +598,19 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
     }
 }
 
+// The user may have lifted it to answer
+int Session::tagWait()
+{
+    return std::exchange(m_answered, false) ? ReturnMs : WatchMs;
+}
+
 void Session::runJob(osc::JobNext next, long long nowMs)
 {
     using Kind = osc::JobNext::Kind;
     while (next.kind == Kind::Send) {
         ownStep(next.step, next.done, next.total);
         osc::Text error;
-        if (m_reader.start(next.command, WatchMs, nowMs, &error))
+        if (m_reader.start(next.command, tagWait(), nowMs, &error))
             return;
         next = m_mode->jobNotSent();
     }

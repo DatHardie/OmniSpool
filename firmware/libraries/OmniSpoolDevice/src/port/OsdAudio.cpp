@@ -5,6 +5,7 @@
 
 #include <Arduino.h>
 
+#include <algorithm>
 #include <atomic>
 #include <iterator>
 
@@ -25,9 +26,22 @@ i2c_master_dev_handle_t g_codec = nullptr;
 i2s_chan_handle_t g_channel = nullptr;
 TaskHandle_t g_task = nullptr;
 std::atomic<int> g_next{0}; // tone * 256 + volume, 0: none
+
+struct Request
+{
+    std::uint8_t sound = 0, volume = 0; // sound 0: none
+    std::uint8_t time = 0;              // 100 ms, 0: no end
+    std::uint8_t count = 0;             // the same one again
+    bool operator==(const Request &o) const
+    {
+        return sound == o.sound && volume == o.volume && time == o.time && count == o.count;
+    }
+};
+std::atomic<Request> g_run{Request()};
 #if defined(OSD_SCRIPT)
 std::atomic<unsigned> g_played{0}, g_failed{0};
-std::atomic<int> g_last{0};
+std::atomic<int> g_last{0}, g_running{0};
+std::atomic<unsigned> g_blocks{0}, g_slowest{0};
 #endif
 
 struct Register
@@ -99,15 +113,61 @@ bool send(const std::int16_t *samples, std::size_t count)
 // Needs the clock; before the first tone nobody else uses the bus
 bool g_codecRuns = false;
 
+std::int16_t g_samples[256]; // of the task
+constexpr std::int16_t Silence[256] = {};
+
+bool playTone(int next)
+{
+    bool sent = true;
+    Synth synth(next / 256, next % 256);
+    for (std::size_t n = std::size(g_samples); n == std::size(g_samples);) {
+        n = synth.fill(g_samples, std::size(g_samples));
+        sent = (n == 0 || send(g_samples, n)) && sent;
+    }
+#if defined(OSD_SCRIPT)
+    g_last = next / 256;
+    ++g_played;
+#endif
+    return sent;
+}
+
+// Until another request or a tone; over: its time is up
+bool playRunning(const Request &request, bool *over)
+{
+    bool sent = true;
+    Running running(request.sound, request.volume);
+    int left = request.time * (Synth::Rate / 10);
+    for (bool last = false; !last;) {
+        *over = request.time && left <= 0;
+        last = *over || g_next != 0 || !(g_run.load() == request);
+#if defined(OSD_SCRIPT)
+        const unsigned long start = micros();
+#endif
+        running.fill(g_samples, std::size(g_samples), last);
+#if defined(OSD_SCRIPT)
+        g_slowest = std::max<unsigned>(g_slowest, micros() - start);
+        ++g_blocks;
+        g_running = last ? 0 : request.sound;
+#endif
+        sent = send(g_samples, std::size(g_samples)) && sent;
+        left -= static_cast<int>(std::size(g_samples));
+    }
+    for (int i = 0; i < 3; ++i)
+        send(Silence, std::size(Silence)); // sets the next tone apart
+    return sent;
+}
+
 void playTask(void *)
 {
-    static std::int16_t samples[256];
-    static constexpr std::int16_t Silence[256] = {};
+    Request over; // its time is up
     for (;;) {
         bool sent = true;
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        int next = g_next.exchange(0);
-        if (!next || i2s_channel_enable(g_channel) != ESP_OK)
+        const auto runs = [&over] {
+            const Request request = g_run;
+            return request.sound && !(request == over);
+        };
+        if ((!g_next && !runs()) || i2s_channel_enable(g_channel) != ESP_OK)
             continue;
         // Again after an error
         g_codecRuns = g_codecRuns || startCodec();
@@ -116,16 +176,18 @@ void playTask(void *)
             // The amplifier needs about 100 ms, FM8002E
             for (int i = 0; i < 5; ++i)
                 sent = send(Silence, std::size(Silence)) && sent;
-            for (; next; next = g_next.exchange(0)) {
-                Synth synth(next / 256, next % 256);
-                for (std::size_t n = std::size(samples); n == std::size(samples);) {
-                    n = synth.fill(samples, std::size(samples));
-                    sent = (n == 0 || send(samples, n)) && sent;
+            for (;;) {
+                if (const int next = g_next.exchange(0)) {
+                    sent = playTone(next) && sent;
+                } else if (runs()) {
+                    const Request request = g_run;
+                    bool ended = false;
+                    sent = playRunning(request, &ended) && sent;
+                    if (ended || request.time)
+                        over = request; // a preview does not go on after a tone
+                } else {
+                    break;
                 }
-#if defined(OSD_SCRIPT)
-                g_last = next / 256;
-                ++g_played;
-#endif
             }
             // Longer than the DMA buffers hold
             for (int i = 0; i < 8; ++i)
@@ -171,10 +233,21 @@ void play(int tone, int volume)
     xTaskNotifyGive(g_task);
 }
 
+void run(int sound, int volume, int ms)
+{
+    if (!g_task)
+        return;
+    const Request before = g_run;
+    g_run = Request{static_cast<std::uint8_t>(sound), static_cast<std::uint8_t>(volume),
+                    static_cast<std::uint8_t>(std::min(ms / 100, 255)), static_cast<std::uint8_t>(before.count + 1)};
+    xTaskNotifyGive(g_task);
+}
+
 #if defined(OSD_SCRIPT)
 State state()
 {
-    return {g_played, g_failed, g_task ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(g_task)) : 0, g_last};
+    return {g_played, g_failed, g_task ? static_cast<unsigned>(uxTaskGetStackHighWaterMark(g_task)) : 0, g_last,
+            g_running, g_blocks, g_slowest};
 }
 #endif
 

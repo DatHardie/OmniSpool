@@ -14,6 +14,9 @@ newer and offers the update after connecting.
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested
   with a genuine one)
 - A board that cannot read its firmware from the flash memory gets one clear message in the log
+- LCDWIKI ES3C40P firmware v1018: a sound while a process started on the screen reads or writes the tag,
+  so that you know how long to hold still: electric arc, humming, ticking, crackling or off. After a
+  question the board waits 10 seconds for the tag, also when it writes OpenSpool
 - LCDWIKI ES3C40P firmware v1017: tones for a placed tag, success, errors and questions, each one of
   your choice or off
 - LCDWIKI ES3C40P firmware v1016: signed updates over Wi-Fi from the GitHub releases, prepared; the page

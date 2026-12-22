@@ -59,8 +59,11 @@ wakes the display; that touch does nothing else.
 - Turn off what you do not use under gear → **Start screen**.
 - With a speaker on the 2-pin connector the board plays a tone when a tag is placed and, when it
   reads, writes, clones or resets a tag, for success, for a refusal or an error, and for a question.
-  Choose each tone, or none, and the volume under gear → **Tones**. Commands from the PC make no
-  sound. The speaker: 8 Ω with 1.5 W or 4 Ω with 2 W. Not tested: whether it can be heard.
+  Another sound runs as long as it works on the tag: hold the tag still. The sound also stops when the
+  tag loses contact and during a question. You may lift the tag to answer; put it back within 10
+  seconds. Choose each sound, or none, and the volume under gear → **Tones**. Commands from the PC and
+  reading on the start screen make no sound, except for the placed tag. The speaker: 8 Ω with 1.5 W or
+  4 Ω with 2 W. Not tested: whether it can be heard.
 
 The microSD card needs FAT32; cards over 32 GB are usually sold with exFAT. The board never
 formats a card and never replaces a complete dump.

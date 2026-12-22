@@ -101,6 +101,9 @@ public:
                                                           [this](const osd::SoundSettings &s) { sounds = s; },
                                                           [this](int tone, int volume) {
                                                               played.push_back({tone, volume});
+                                                          },
+                                                          [this](int sound, int volume) {
+                                                              tried.push_back({sound, volume});
                                                           }});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
@@ -253,6 +256,7 @@ public:
     std::unique_ptr<osd::Update> update;
     osd::SoundSettings sounds; // stored
     std::vector<std::pair<int, int>> played; // tone, volume
+    std::vector<std::pair<int, int>> tried;  // running sound, volume
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345, hidden = 12345;
@@ -3730,6 +3734,21 @@ void TestDeviceUi::soundScreens()
         QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
         s.tap(28, 56);
     }
+    // The sound during it, played for a moment
+    QVERIFY(!s.sounds.isSilent());
+    s.played.clear();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "In progress")));
+    check(u"tones-running"_s + suffix);
+    for (const auto &[name, number] : {std::pair(OSC_TR("OsdUi", "Crackling"), 4), std::pair(OSC_TR("OsdUi", "Electric arc"), 1),
+                                       std::pair(OSC_TR("OsdUi", "Off"), 0)}) {
+        QVERIFY(s.tap(name));
+        QCOMPARE(s.tried.back(), (std::pair<int, int>{number, 5}));
+        QCOMPARE(s.sounds.running, number);
+        QCOMPARE(s.ui->page(), Page::Sound);
+    }
+    QCOMPARE(s.tried.size(), size_t(3));
+    QVERIFY(s.played.empty());
+    s.tap(28, 56);
     QVERIFY(s.sounds.isSilent());
     // Without a tone for success the volume still sounds
     QVERIFY(s.tap(OSC_TR("OsdUi", "Volume")));

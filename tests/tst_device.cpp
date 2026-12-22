@@ -155,6 +155,8 @@ private slots:
     void openPrintTagPasswordStopped();
     void nfcVReader();
     void tones();
+    void placedOnce();
+    void returnsAfterQuestion();
     void arbiter();
 
 private:
@@ -4194,11 +4196,13 @@ void TestDevice::tones()
 {
     Device d;
     std::vector<int> played;
-    osd::Sounds sounds([&](int tone, int) { played.push_back(tone); });
+    // Running sound: 100 on, -100 off
+    osd::Sounds sounds([&](int tone, int) { played.push_back(tone); },
+                       [&](int sound, int) { played.push_back(sound ? 100 : -100); });
     const auto run = [&](int ms) {
         for (const long long end = d.now + ms; d.now < end;) {
             d.turn();
-            sounds.tick(d.session.view());
+            sounds.tick(d.session.view(), d.now, 0);
         }
         return std::exchange(played, {});
     };
@@ -4228,15 +4232,17 @@ void TestDevice::tones()
     d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QCOMPARE(run(5000), Tones());
     d.place(&a);
-    QCOMPARE(run(5000), (Tones{1, 4}));
+    QCOMPARE(run(5000), (Tones{100, 1, -100, 4}));
+    d.tag = [&](const QJsonObject &o) { d.now += 300; return a.handle(o); };
     d.session.answer(true, d.now);
-    QCOMPARE(run(5000), Tones{2});
+    QCOMPARE(run(5000), (Tones{100, -100, 2}));
+    d.place(&a);
     d.session.leave(d.now);
     run(5000);
     // It lies there already: only the question
     writeOpenSpool(&a);
     d.session.begin(osd::resetMode({}, d.passwords), d.now);
-    QCOMPARE(run(5000), Tones{4});
+    QCOMPARE(run(5000), (Tones{100, -100, 4}));
     d.session.leave(d.now);
     run(5000);
     // The same error at once again
@@ -4246,6 +4252,74 @@ void TestDevice::tones()
     d.session.retry(d.now);
     QCOMPARE(d.session.view().state, State::Failed);
     QCOMPARE(run(100), Tones{3});
+}
+
+// One tone for each time a tag is laid down
+void TestDevice::placedOnce()
+{
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    QVERIFY(d.until(Tag::None));
+    const unsigned laid = d.session.view().laid;
+    // Left while it checks
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    d.run(3000);
+    QCOMPARE(d.session.view().laid, laid);
+    writeOpenSpool(&a);
+    d.place(&a);
+    QVERIFY(d.until(State::Check));
+    QCOMPARE(d.session.view().laid, laid + 1);
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    d.run(3000);
+    QCOMPARE(d.session.view().laid, laid + 1);
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(d.session.view().laid, laid + 2);
+    // The one just written once more
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+    QVERIFY(d.until(State::Done));
+    d.session.retry(d.now);
+    d.run(2000);
+    d.noTag();
+    d.run(2000);
+    QCOMPARE(d.session.view().laid, laid + 2);
+    d.place(&a);
+    d.run(3000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QCOMPARE(d.session.view().laid, laid + 3);
+}
+
+// Lifted to answer: as long as the reader waits by itself
+void TestDevice::returnsAfterQuestion()
+{
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    d.place(&a);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.lines.clear();
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(d.lines.first().value(u"cmd"_s).toString(), u"select"_s);
+    QCOMPARE(d.lines.first().value(u"timeout"_s).toInt(), 10000);
+    d.lines.removeFirst();
+    for (const QJsonObject &o : std::as_const(d.lines))
+        QVERIFY(o.value(u"timeout"_s).toInt() < 10000);
+    // Another tag instead: refused
+    FakeNtag b(u"NTAG215"_s), c(u"NTAG215"_s);
+    c.uid = u"04AABBCCDDEE80"_s;
+    b.uid = u"04AABBCCDDEE11"_s;
+    d.session.leave(d.now);
+    d.place(&b);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Lock, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.place(&c);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Failed));
+    QCOMPARE(d.session.view().code, "tag_mismatch");
 }
 
 void TestDevice::arbiter()

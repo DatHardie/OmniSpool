@@ -19,6 +19,9 @@ bool admit(const Stream *port);
 // After every request from port
 void done(const Stream *port);
 
+// The reader looks for a tag, or has found it
+void waitsForTag(bool waits);
+
 // Reply to pwdsave
 struct PasswordReply
 {
@@ -38,6 +41,8 @@ void dropPasswords();
 // Test build, never shipped: controlled by script
 // Request from port; true: handled here
 bool script(const char *line, const Stream *port, Stream &pc);
+// true: act as if no tag were there
+bool isTagAway();
 #endif
 
 } // namespace osd

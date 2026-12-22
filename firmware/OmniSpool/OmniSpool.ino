@@ -216,7 +216,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1017 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1018 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -976,7 +976,19 @@ static void fieldReset() {
 // WUPA also wakes halted tags
 static bool selectCard() {
   g_session = false;
+#if defined(OMNI_DISPLAY) && defined(OSD_SCRIPT)
+  if (osd::isTagAway()) return false;
+#endif
   return rdr->wakeup(g_tag);
+}
+
+// Display boards: no sound without the tag
+static inline void tagWait(bool waits) {
+#if defined(OMNI_DISPLAY)
+  osd::waitsForTag(waits);
+#else
+  (void)waits;
+#endif
 }
 
 static bool waitForCard(unsigned long timeoutMs) {
@@ -984,9 +996,11 @@ static bool waitForCard(unsigned long timeoutMs) {
   fieldOn();
   unsigned long start = millis();
   while (millis() - start < timeoutMs) {
-    if (selectCard()) return true;
+    if (selectCard()) { tagWait(false); return true; }
+    tagWait(true);
     delay(30);
   }
+  tagWait(false);
   return false;
 }
 
@@ -2144,7 +2158,8 @@ static void handleI15Inv() {
   OsrI15Tag tags[8];
   byte n;
   const uint32_t start = millis();
-  while ((n = osrI15Inventory(*rdr, tags, 8)) == 0 && millis() - start < g_cardTimeoutMs) delay(30);
+  while ((n = osrI15Inventory(*rdr, tags, 8)) == 0 && millis() - start < g_cardTimeoutMs) { tagWait(true); delay(30); }
+  tagWait(false);
   if (!n) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
   jBegin(SP_ST_OK);
   jArr(SP_KEY_TAGS);
@@ -2175,8 +2190,9 @@ static bool i15Wait(uint8_t uid[8], bool given) {
   const uint32_t start = millis();
   for (;;) {
     OsrI15Tag t;
-    if (given && osrI15Present(*rdr, uid)) return true;
+    if (given && osrI15Present(*rdr, uid)) { tagWait(false); return true; }
     if (osrI15Inventory(*rdr, &t, 1)) {
+      tagWait(false);
       if (given && memcmp(t.uid, uid, 8) != 0) {
         i15Error(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), t.uid);
         return false;
@@ -2185,8 +2201,10 @@ static bool i15Wait(uint8_t uid[8], bool given) {
       return true;
     }
     if (millis() - start >= g_cardTimeoutMs) break;
+    tagWait(true);
     delay(30);
   }
+  tagWait(false);
   sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)"));
   return false;
 }

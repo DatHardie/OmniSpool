@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -60,7 +61,8 @@ Passwords *g_passwords = nullptr;
 PasswordFiles *g_passwordFiles = nullptr;
 Transfer *g_transfer = nullptr;
 Update *g_update = nullptr; // null: no key in this firmware
-Sounds g_sounds(audio::play);
+std::atomic<std::uint32_t> g_waitsSince{0}; // for a tag, 0: does not
+Sounds g_sounds(audio::play, [](int sound, int volume) { audio::run(sound, volume); });
 bool g_confirmed = false;   // this firmware works
 // pwdsave: from loop() to the UI task and back
 std::mutex g_transferLock;
@@ -304,7 +306,8 @@ void uiTask(void *)
         confirm();
         g_ui->update();
         keepAwake();
-        g_sounds.tick(g_session->view());
+        const std::uint32_t since = g_waitsSince;
+        g_sounds.tick(g_session->view(), now(), since ? static_cast<int>(millis() - since) + 1 : 0);
 #if defined(OSD_SCRIPT)
         publishState();
         scriptCard();
@@ -388,7 +391,8 @@ bool begin(int firmware, const char *board)
                                                                     [] { return g_session->readerInfo(); });
                                           }, json::parseObject, g_passwords, g_passwordFiles,
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
-                                          speaker ? audio::play : nullptr});
+                                          speaker ? audio::play : nullptr,
+                                          [](int sound, int volume) { audio::run(sound, volume, 2000); }});
     if (settings.triedFirmware >= firmware)
         g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());
@@ -416,6 +420,14 @@ void done(const Stream *port)
 {
     if (port != &screenLink())
         arbiter([](Arbiter &a) { a.pcDone(now()); return true; });
+}
+
+void waitsForTag(bool waits)
+{
+    if (!waits)
+        g_waitsSince = 0;
+    else if (!g_waitsSince)
+        g_waitsSince = std::max<std::uint32_t>(1, millis());
 }
 
 PasswordReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
@@ -463,6 +475,11 @@ void dropPasswords()
 }
 
 #if defined(OSD_SCRIPT)
+bool isTagAway()
+{
+    return g_awayMs && millis() - g_awayFrom < g_awayMs;
+}
+
 bool script(const char *line, const Stream *port, Stream &pc)
 {
     return runScript(line, port, pc);

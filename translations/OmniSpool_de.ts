@@ -3774,7 +3774,7 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="314"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="624"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="636"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
@@ -4270,12 +4270,12 @@ Den Tag jetzt nicht tauschen.</translation>
 <context>
     <name>OsdSession</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="292"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="296"/>
         <source>A password protects the tag, and it counts wrong ones. The saved password is only tried when writing or resetting.</source>
         <translation>Ein Passwort schützt den Tag, und er zählt falsche Passwörter. Das gespeicherte wird erst beim Schreiben oder Zurücksetzen versucht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="411"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="416"/>
         <source>The PC is using the reader. Try again when it is done.</source>
         <translation>Der PC benutzt den Reader. Erneut versuchen, wenn er fertig ist.</translation>
     </message>
@@ -4613,7 +4613,7 @@ Den Tag jetzt nicht tauschen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="738"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="42"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="46"/>
         <source>Tones</source>
         <translation>Töne</translation>
     </message>
@@ -5552,80 +5552,110 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Installiert. Das Gerät startet neu …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="14"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="15"/>
         <source>Click</source>
         <extracomment>name of a tone</extracomment>
         <translation>Klick</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="16"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="17"/>
         <source>Rising</source>
         <extracomment>name of a tone</extracomment>
         <translation>Aufsteigend</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="18"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="19"/>
         <source>Low, twice</source>
         <extracomment>name of a tone</extracomment>
         <translation>Tief, zweimal</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="20"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="21"/>
         <source>Bell</source>
         <extracomment>name of a tone</extracomment>
         <translation>Glocke</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="22"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="23"/>
         <source>Falling</source>
         <extracomment>name of a tone</extracomment>
         <translation>Absteigend</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="24"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="25"/>
         <source>Three tones</source>
         <extracomment>name of a tone</extracomment>
         <translation>Drei Töne</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="26"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="27"/>
         <source>Double beep</source>
         <extracomment>name of a tone</extracomment>
         <translation>Doppelpiep</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="35"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="36"/>
         <source>Off</source>
         <extracomment>no tone</extracomment>
         <translation>Aus</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="16"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="45"/>
+        <source>Electric arc</source>
+        <extracomment>sound while reading or writing</extracomment>
+        <translation>Lichtbogen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="47"/>
+        <source>Humming</source>
+        <extracomment>sound while reading or writing</extracomment>
+        <translation>Summen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="49"/>
+        <source>Ticking</source>
+        <extracomment>sound while reading or writing</extracomment>
+        <translation>Ticken</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSounds.cpp" line="51"/>
+        <source>Crackling</source>
+        <extracomment>sound while reading or writing</extracomment>
+        <translation>Knacken</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="18"/>
         <source>Tag placed</source>
         <extracomment>tone when a tag is placed</extracomment>
         <translation>Tag aufgelegt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="18"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="20"/>
         <source>Success</source>
         <extracomment>tone when reading or writing worked</extracomment>
         <translation>Erfolg</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="20"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="22"/>
         <source>Refused or error</source>
         <extracomment>tone when a tag is refused or an error occurs</extracomment>
         <translation>Fehlschlag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="22"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="24"/>
         <source>Question</source>
         <extracomment>tone when the device asks something</extracomment>
         <translation>Frage</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="44"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="75"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="26"/>
+        <source>In progress</source>
+        <extracomment>sound while reading or writing</extracomment>
+        <translation>Vorgang läuft</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="48"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="88"/>
         <source>Volume</source>
         <translation>Lautstärke</translation>
     </message>

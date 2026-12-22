@@ -9,12 +9,14 @@
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
 // !answer Y [Y2]: tap X 160 when the next passwords from the PC are on the screen (0: no tap)
-// !tone state | !tone T V (tone, volume)
+// !away DELAY MS: no tag is found from DELAY ms on, for MS ms
+// !tone state | !tone T V (tone, volume) | !tone run S V MS (sound, volume)
 // !ota state | !ota clear | !ota add HEX (description) | !ota size N
 // !ota fault none|404|503|hop|loop|away|flip|cut|long|stall|slow
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
+std::uint32_t g_awayFrom = 0, g_awayMs = 0; // reader task only
 // Since the last tap or drag
 volatile unsigned g_frames = 0, g_frameSum = 0, g_frameMax = 0;
 
@@ -215,12 +217,15 @@ void scriptCard()
     unsigned from = 0;
     const long long start = now();
     const Storage card = sdStorage();
-    int tone = 0, volume = 0;
+    int tone = 0, volume = 0, ms = 0;
     if (strncmp(g_cardLine, "tone ", 5) == 0) {
         if (sscanf(g_cardLine + 5, "%d %d", &tone, &volume) == 2)
             audio::play(tone, volume);
+        else if (sscanf(g_cardLine + 5, "run %d %d %d", &tone, &volume, &ms) == 3)
+            audio::run(tone, volume, ms);
         const audio::State s = audio::state();
-        snprintf(g_cardAnswer, sizeof g_cardAnswer, "played=%u failed=%u stack=%u last=%d", s.played, s.failed, s.stack, s.last);
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "played=%u failed=%u stack=%u last=%d running=%d blocks=%u slowest=%u",
+                 s.played, s.failed, s.stack, s.last, s.running, s.blocks, s.slowest);
     } else if (strncmp(g_cardLine, "ota ", 4) == 0) {
         scriptOta(g_cardLine + 4, g_cardAnswer, sizeof g_cardAnswer);
     } else if (strcmp(g_cardLine, "state") == 0) {
@@ -391,6 +396,10 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
     } else if (sscanf(line, "!answer %d %d", &x, &y) >= 1) {
         g_transferTaps[0] = x;
         g_transferTaps[1] = y;
+        pc.println("!ok");
+    } else if (sscanf(line, "!away %d %d", &x, &y) == 2) {
+        g_awayFrom = millis() + x;
+        g_awayMs = y;
         pc.println("!ok");
     } else if (strcmp(line, "!state") == 0) {
         char text[sizeof g_state];

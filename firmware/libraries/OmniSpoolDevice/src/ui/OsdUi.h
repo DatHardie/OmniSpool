@@ -70,6 +70,7 @@ struct Hooks
     // Both null: no speaker
     std::function<void(const SoundSettings &)> setSounds; // stores them
     std::function<void(int tone, int volume)> play;
+    std::function<void(int sound, int volume)> tryRunning; // for a moment, 0: stop
 };
 
 class Ui
@@ -279,7 +280,7 @@ private:
     void soundsScreen();
     void soundScreen();
     void volumeScreen();
-    void soundsChanged(int tone);
+    void soundsChanged();
     void leaveFirmware();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);

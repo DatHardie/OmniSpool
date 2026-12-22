@@ -148,6 +148,8 @@ private:
     void proceed(osc::Analyzer::Next next, long long nowMs);
     void proceed(osc::FlowNext next, long long nowMs);
     void runJob(osc::JobNext next, long long nowMs);
+    // For the next command, if it looks for the tag
+    int tagWait();
     std::vector<osc::Bytes> passwords();
     // The card may be why no password fits
     void explain(std::vector<osc::Text> *reasons) const;
@@ -179,6 +181,7 @@ private:
     bool m_lyingKnown = true; // false: a process may have changed it
     bool m_afterPc = false;   // the PC may have changed it
     bool m_searched = false;  // Wait: no tag was there
+    bool m_answered = false;  // yes, and nothing sent since
     std::string m_refusedUid; // the mode wants another tag
     std::string m_writtenUid; // never twice in a row
     bool m_light = false;     // this watch only reads
