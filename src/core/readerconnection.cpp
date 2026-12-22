@@ -79,6 +79,7 @@ void ReaderConnection::attachDevice(QIODevice *device)
     m_device = device;
     m_buffer.clear();
     m_discardLine = false; // the old connection's line
+    m_bootFailed = false;
     connect(device, &QIODevice::readyRead, this, &ReaderConnection::onReadyRead);
     emit connectionChanged(true);
 }
@@ -335,10 +336,11 @@ void ReaderConnection::processLine(const QByteArray &line)
             if (c.unicode() < 0x20 || c.unicode() == 0x7F || c == QChar::ReplacementCharacter)
                 c = u'?';
         }
-        emit logMessage(tr("Reader sent an unknown line: %1").arg(text));
+        logUnknownLine(text);
         if (!doc.isObject())
             return;
     }
+    m_bootFailed = false;
     QJsonObject message = doc.object();
     QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_EVENT)) {
@@ -388,6 +390,21 @@ void ReaderConnection::processLine(const QByteArray &line)
             onReaderIdentified(message);
     }
     startSubscription();
+}
+
+// The ESP32 boot ROM repeats its lines without end
+void ReaderConnection::logUnknownLine(const QString &text)
+{
+    if (m_bootFailed)
+        return;
+    emit logMessage(tr("Reader sent an unknown line: %1").arg(text));
+    // Header at 0x1000 or 0x0 unreadable (esptool, "Boot Mode Selection")
+    m_bootFailed = text.contains(u"flash read err"_s) || text.contains(u"invalid header"_s, Qt::CaseInsensitive);
+    if (m_bootFailed) {
+        emit logMessage(tr("The board does not start: it cannot read firmware from its flash memory. Is a wire "
+                           "on a pin of the flash chip (ESP32: CMD, CLK, SD0 to SD3 or D0 to D3)? Unplug USB and "
+                           "move it. Otherwise flash the firmware again. Further lines of this kind are hidden."));
+    }
 }
 
 void ReaderConnection::onReaderIdentified(const QJsonObject &message)

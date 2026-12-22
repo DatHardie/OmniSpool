@@ -219,6 +219,8 @@ public:
             std::copy(b.begin() + 2, b.end(), pages.begin() + p * 4);
             return ack();
         }
+        if (b[0] == 0x3C && b.size() == 2 && !signature.empty())
+            return Frame{withCrc(signature), 0};
         if (b[0] == 0x1B && b.size() == 5) {
             if (std::equal(b.begin() + 1, b.end(), pages.begin() + (m_cfg0 + 2) * 4)) {
                 m_pwdOk = true;
@@ -239,6 +241,7 @@ public:
         return false;
     }
 
+    Bytes signature; // READ_SIG, empty: no answer
     Bytes pages;
 
 private:

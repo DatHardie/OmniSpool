@@ -21,6 +21,9 @@ Tested on a NodeMCU Lolin V3. Readers over I²C: SDA on D2, SCL on D1.
 | ESP32-P4 | 26 | 36 | 32 | 33 | 4 | 7 / 8 | GPIO35 HIGH |
 | ESP32-S31 | 37 | 40 | 38 | 39 | 4 | 2 / 3 | GPIO61 HIGH |
 
+On the ESP32 leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free. They belong to the flash
+chip: with a wire on them the board does not start (`flash read err`). CMD is next to 5V.
+
 The sidebar also lets you choose other pins and warns about boot pins. ESP32-C2 and
 ESP32-C61 are not supported.
 
@@ -29,7 +32,7 @@ then release BOOT. After flashing, press EN/RST if the reader does not report.
 
 ## LCDWIKI ES3C40P
 
-**Experimental, not tested with a reader of its own.** ESP32-S3 board with a 4.0" touch display.
+**Experimental**, tested with a CLRC663 over SPI and MIFARE Classic tags. ESP32-S3 board with a 4.0" touch display.
 It has its own firmware image and works without a PC: the display shows the tag on the reader
 (chip, UID and the filament of OpenSpool, OpenPrintTag and Bambu Lab tags), writes OpenSpool and
 OpenPrintTag tags, clones Bambu Lab tags and resets tags. The gear opens the settings: when the
@@ -87,14 +90,26 @@ after the last command, even if the PC still shows a question: finish there firs
 
 Plug the reader in before switching the board on. A reader that is unplugged later is not noticed.
 
-| Reader pin | Board |
-|---|---|
-| SDA | IIC header, IIC_SDA (GPIO16) |
-| SCL | IIC header, IIC_SCL (GPIO15) |
-| RST, IRQ, VEN | IO2, IO14, IO21 or IO3 (GPIO3 is a strapping pin) |
+Connect the reader over I²C or SPI. The board looks for it on I²C first.
 
-- Readers over I²C only: the SPI bus drives the display. The I²C bus also serves the touch
-  controller and the audio codec, so the reader setting accepts no other SDA/SCL, no reset
-  or IRQ on these pins and not their addresses (0x18, 0x38).
+| I²C | Board |
+|---|---|
+| SDA | IIC connector, IO16 |
+| SCL | IIC connector, IO15 |
+| IRQ, VEN | the other connector: IRQ to IO3, VEN to IO2 |
+| 3.3 V, GND | IIC connector |
+
+| SPI | Board |
+|---|---|
+| SS (NSS, SDA) | IO21 |
+| SCK (SCL) | IO14 |
+| MOSI | IO2 |
+| MISO | IO3 |
+| 3.3 V, GND | IIC connector: the connector with IO2 to IO21 carries only signals |
+
+- Connect RST of an RC522 to 3.3 V. Over SPI the PN5180 does not fit, and the PN7160 fits only
+  over I²C.
+- The I²C bus also serves the touch controller and the audio codec, so the reader setting accepts
+  no other SDA/SCL, no reset or IRQ on these pins and not their addresses (0x18, 0x38).
 - Flash it as *ESP32-S3 (LCDWIKI ES3C40P)*. A reader with this firmware gets only this image;
   the general ESP32-S3 firmware would drive pins of the display and the audio codec.

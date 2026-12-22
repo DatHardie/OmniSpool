@@ -28,15 +28,17 @@ Protocol names and tables are in flash (`PROGMEM`, `SP_PROGMEM`).
 ## Reader drivers
 
 `libraries/OmniSpoolReaders` also builds on the PC for the tests. At boot the firmware tries the
-board's SPI pins, then I²C: first a CLRC663 (reading only), then an MFRC522, a PN532 and an
+board's SPI pins, then I²C (boards with a shared I²C bus the other way round): first a CLRC663
+(identified by reading only), then an MFRC522, a PN532 and an
 ST25R3916. A PN5180, PN7150 or PN7160 is used only when `cfgset` names it. 8-bit AVR boards have
-the MFRC522 over SPI and no `cfgset` (flash full). Only the MFRC522 is tested on hardware.
+the MFRC522 over SPI and no `cfgset` (flash full). Tested on hardware: the MFRC522, the PN532 over I²C with NTAG tags and the CLRC663 over SPI with
+MIFARE Classic tags.
 
 | Driver | After | Details taken from other projects (no code copied unless noted) |
 |---|---|---|
 | `OsrMfrc522` | NXP MFRC522 Rev. 3.9 | |
 | `OsrPn532` | NXP UM0701-02 | |
-| `OsrClrc663` (also MFRC630, MFRC631) | NXP CLRC663 Rev. 5.4 | NXP NFC Reader Library v05.19.00, `phhalHw_Rc663_Int.c`: no ISO 15693 on MFRC630/631, TxClkMode 001 is ASK 100 % |
+| `OsrClrc663` (also MFRC630, MFRC631) | NXP CLRC663 Rev. 5.4 | NXP NFC Reader Library v05.19.00, `phhalHw_Rc663_Int.c`: no ISO 15693 on MFRC630/631, TxClkMode 001 is ASK 100 %. Measured on a CLRC66301/02 at 3.3 V: with TxAmp, DrvCon and RxThreshold of Tables 278 and 288 noise broke every MIFARE Classic login; carrier 1000 mV below TVDD, CwMax off and MinLevel 8 read without errors. ISO 15693 changed the same way (less noise measured, no tag tried) |
 | `OsrPn5180` | NXP PN5180 Rev. 4.3 | |
 | `OsrPn71xx` (PN7150, PN7160, PN7161) | NXP UM10936 Rev. 1.8, UM11495 Rev. 1.8, NCI 1.0 | Electronic Cats PN7150 library 3.1.1 and Happy-Hare: CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`, `pn7160_driver.py:33`), offsets in RF_INTF_ACTIVATED_NTF (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`), status 0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Linux `include/net/nfc/nci.h`: NCI 2.0 values for ISO 15693 |
 | `OsrSt25r3916` (also ST25R3916B) | ST DS12484 Rev. 8, DS13541 Rev. 11 | M5Unit-NFC 0.2.0, `unit_ST25R3916_nfca.cpp`: collision position and first byte after a split byte (`:342-372`), received parity (`:616`, `:761-762`) |
@@ -89,7 +91,9 @@ To check on real modules:
      `board`), `FW_VERSION_<ID>` (own version count, above `FW_VERSION`; read by
      `build_firmware.cmake`, `firmware.cmake` and `tst_firmwareflasher`) and `OMNI_FW_VERSION`.
      `OMNI_SHARED_WIRE`: Wire starts once in `setup()` on `OMNI_SDA`/`OMNI_SCL` and is never
-     ended, because touch and codec share it; `cfgset` accepts only these pins. `OMNI_PINS`
+     ended, because touch and codec share it; `cfgset` accepts only these pins. The reader's SPI is
+     SPI3 on `OMNI_SCK`/`OMNI_MISO`/`OMNI_MOSI`, started only while a reader is searched or used
+     there; the display has SPI2. `OMNI_PINS`
      limits RST/IRQ to the free header pins, `OMNI_I2C_TAKEN` keeps reader addresses off the
      board's own I²C chips. `OMNI_DISPLAY` starts `libraries/OmniSpoolDevice`: LVGL in its own
      task on core 0, touch as an own device on Wire's I²C bus; its `extras/lv_conf.h` goes next

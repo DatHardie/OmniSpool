@@ -50,6 +50,7 @@ private slots:
     void greetingRetriesAfterCutLine();
     void errorTexts();
     void unknownLineHasNoControlCharacters();
+    void bootFailureIsToldOnce();
     void readyAfterBootOutput();
     void requestIdsIncrease();
     void replyMatchedById_data();
@@ -530,6 +531,39 @@ void TestReaderConnection::unknownLineHasNoControlCharacters()
         for (const QChar c : entry.at(0).toString())
             QVERIFY(c.unicode() >= 0x20 && c.unicode() != 0x7F && c != QChar::ReplacementCharacter);
     }
+}
+
+// Seen on an ESP32 with a wire on GPIO11
+void TestReaderConnection::bootFailureIsToldOnce()
+{
+    m_conn->attachDevice(m_device);
+    QSignalSpy lines(m_conn, &ReaderConnection::lineReceived);
+    const auto count = [this](const QString &part) {
+        return std::count_if(m_log->cbegin(), m_log->cend(),
+                             [&](const QList<QVariant> &entry) { return entry.at(0).toString().contains(part); });
+    };
+    const QByteArray boot = "ets Jun  8 2016 00:22:57\r\n\r\nrst:0x10 (RTCWDT_RTC_RESET),boot:0x13 "
+                            "(SPI_FAST_FLASH_BOOT)\r\nflash read err, 1000\r\nets_main.c 371 \r\n";
+    for (int i = 0; i < 20; ++i)
+        m_device->feed(boot);
+    QCOMPARE(lines.count(), 80); // the raw log keeps all
+    QCOMPARE(count(u"does not start"_s), 1);
+    QCOMPARE(count(u"unknown line"_s), 3);
+    // The reader answers: later lines count again
+    m_device->feed(R"({"status":"ready","device":"X","fw":38,"proto":19,"readers":[]})" "\n");
+    m_device->feed("garbage\n");
+    QCOMPARE(count(u"unknown line: garbage"_s), 1);
+    m_device->feed("invalid header: 0xffffffff\r\ninvalid header: 0xffffffff\r\n");
+    QCOMPARE(count(u"does not start"_s), 2);
+    QCOMPARE(count(u"unknown line: invalid header"_s), 1);
+    // A new connection tells it again
+    m_conn->close();
+    LoopbackDevice other;
+    other.open(QIODevice::ReadWrite);
+    m_conn->attachDevice(&other);
+    other.feed(boot);
+    QCOMPARE(count(u"does not start"_s), 3);
+    m_conn->close();
 }
 
 // ESP8266 reset: boot output and "ready" in one line

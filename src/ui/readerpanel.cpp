@@ -412,7 +412,7 @@ void ReaderPanel::fillReaders()
                          r.id, r.supported);
         if (r.experimental) {
             m_reader->setItemData(m_reader->count() - 1,
-                                  tr("Experimental: the driver is not tested on hardware yet."),
+                                  tr("Experimental: the driver is not or only partly tested on hardware."),
                                   Qt::ToolTipRole);
         }
     }
@@ -568,6 +568,10 @@ void ReaderPanel::updatePinNote()
                              .arg(hw::pinLabel(mcu, gpio));
         }
     }
+    // ESP32-DevKitC V4 user guide, notes on J2 and J3
+    if (mcu == u"esp32"_s && !roles.isEmpty())
+        lines << tr("Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free: they belong to the flash chip, and "
+                    "the ESP32 does not start with a wire on them.");
     const bool i2c = selectedBus() == hw::BusI2c;
     // RP2040 Table 280: SDA 4n with SCL 4n+1, or 4n+2 with 4n+3
     const int sda = pinGpio(u"SDA"_s), scl = pinGpio(u"SCL"_s);
@@ -582,8 +586,11 @@ void ReaderPanel::updatePinNote()
     if (selectedReader() == u"pn532"_s && !roles.isEmpty()) {
         lines << (i2c ? tr("PN532 module switches: 1 ON, 2 OFF for I\u00B2C.")
                       : tr("PN532 module switches: 1 OFF, 2 ON for SPI."));
-        lines << tr("The PN532 is not tested on hardware yet; magic card functions stay "
-                    "off.");
+        // ITEAD PN532 NFC module
+        lines << (i2c ? tr("Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I\u00B2C.")
+                      : tr("Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI."));
+        lines << tr("On boards with 3.3 V signals, supply the PN532 with 3.3 V.");
+        lines << tr("The PN532 is tested with NTAG tags only; magic card functions stay off.");
     }
     // Elechouse CLRC663 V1 manual and schematic
     if (selectedReader() == u"clrc663"_s && !roles.isEmpty()) {
@@ -593,8 +600,9 @@ void ReaderPanel::updatePinNote()
         lines << tr("The CLRC663 module documents disagree on pin 3V3 (logic supply input "
                     "or regulator output): measure it with only 5 V connected before wiring "
                     "it.");
-        lines << tr("The CLRC663 is not tested on hardware yet; magic card functions stay "
-                    "off.");
+        lines << tr("CLRC663 modules with a pin SD: connect SD to GND.");
+        lines << tr("The CLRC663 is tested with MIFARE Classic tags over SPI only; magic card functions "
+                    "stay off.");
     }
     if (i2c && !roles.isEmpty())
         lines << tr("The reader gets these settings when the app connects.");
@@ -606,9 +614,13 @@ void ReaderPanel::updatePinNote()
         lines << tr("The reader gets these pins when the app connects.");
     // Toolhead boards: connector, supply, power
     const hw::BoardInfo board = hw::boardInfo(mcu);
-    if (i2c && (board.flags & hw::DisplaySpi))
-        lines << tr("On this board SPI drives the display; the reader runs on I\u00B2C.");
-    else if (i2c && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
+    if ((board.flags & hw::DisplayBoard) && !roles.isEmpty()) {
+        if (!i2c)
+            lines << tr("The connector with IO2 to IO21 carries only signals: GND and 3.3 V are on the IIC "
+                        "connector.");
+        if (selectedReader() == u"rc522"_s)
+            lines << tr("Connect RST of the RC522 to 3.3 V.");
+    } else if (i2c && !(board.flags & hw::DisplayBoard) && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
              && (findReader(selectedReader()) && (findReader(selectedReader())->buses & hw::BusSpi)))
         lines << tr("This board has no SPI at its connectors; the reader runs on I\u00B2C.");
     if (board.supplyMv == 5000)

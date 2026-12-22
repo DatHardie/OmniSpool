@@ -340,8 +340,8 @@ for magic card features.
 - `ats`: answer to RATS without CRC, if the tag answers.
 - `sig`: answer to READ_SIG (`3C 00`, NXP NTAG213/215/216 data sheet
   §8.9) of tags whose GET_VERSION says NTAG: 32 bytes, empty if the tag
-  does not answer. The app checks it against the NXP key (AN11350). Not on
-  8-bit AVR boards.
+  does not answer, missing if the reader could not receive the answer. The
+  app checks it against the NXP key (AN11350). Not on 8-bit AVR boards.
 - `magic`: features found by the probes below; an empty list means none
   was found. Missing `magic` means the front end did not probe (it cannot
   send the frames). The list is open: the app ignores unknown values.
@@ -571,7 +571,8 @@ without a line end; the app finds it there.
 
 - A chip not listed in `chips`, or a bus the board does not offer
   (toolhead boards with I²C only), is `not_supported`.
-- `auto` (after boot): the board's SPI pins, then I²C. On each bus a
+- `auto` (after boot): the board's SPI pins, then I²C; boards whose I²C bus
+  also serves other chips search I²C first. On each bus a
   CLRC663 (I²C 0x2B to 0x28), an MFRC522 (0x28), a PN532 (0x24) and an
   ST25R3916 (0x50), in this order.
 - `mfrc522,spi[,ss=<gpio>][,rst=<gpio>]`
@@ -622,8 +623,8 @@ without a line end; the app finds it there.
   stops SPI. An `i2c` setting may use these pins; the next `spi` setting or
   `auto` sets up SPI again.
 - Boards whose I²C bus also serves other chips (touch screen, audio codec)
-  accept no other `sda` and `scl` than their own, no `rst`, `busy` or `irq`
-  on these two pins and no `addr` of those chips: `invalid_argument`. The
+  accept no other `sda` and `scl` than their own, no `ss`, `rst`, `busy` or
+  `irq` on these two pins and no `addr` of those chips: `invalid_argument`. The
   bus stays on.
 
 `cfgget` returns the setting in the same form, `auto` while `auto` found

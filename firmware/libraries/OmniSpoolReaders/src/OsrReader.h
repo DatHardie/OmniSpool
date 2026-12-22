@@ -76,7 +76,7 @@ public:
   OSR_MIFARE_VIRTUAL bool read16(uint8_t addr, uint8_t out[16]);
   // 1 ACK, 0 NAK, -1 no valid answer
   int8_t ack(const uint8_t *tx, uint8_t len);
-  // PN532: through its own MIFARE commands
+  // PN532: through its own MIFARE command
   OSR_MIFARE_VIRTUAL bool mfcWrite(uint8_t block, const uint8_t data[16]);
   OSR_MIFARE_VIRTUAL bool ulWrite(uint8_t page, const uint8_t data[4]);
 

@@ -40,10 +40,11 @@ public:
   // MIFARE commands through InDataExchange (UM0701-02 7.3.8)
   bool read16(uint8_t addr, uint8_t out[16]) override;
   bool mfcWrite(uint8_t block, const uint8_t data[16]) override;
-  bool ulWrite(uint8_t page, const uint8_t data[4]) override;
+  // Not ulWrite: InDataExchange hides the NAK
 
-  // Frame plus I2C status byte fits 32-byte Wire buffers
-  static const uint8_t FRAME_MAX = 31;
+  // READ_SIG: status, 32 bytes, CRC. A 32-byte Wire buffer
+  // cuts it: OSR_ERROR
+  static const uint8_t FRAME_MAX = 44;
 
 private:
   int cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respMax, uint16_t timeoutMs);

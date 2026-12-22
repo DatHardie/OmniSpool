@@ -249,6 +249,30 @@ private slots:
         QCOMPARE(rx[0] & 0x0F, 0x0A);
     }
 
+    // READ_SIG: longest answer
+    void transceiveLongAnswer()
+    {
+        auto tag = ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        const uint8_t cmd[2] = {0x3C, 0x00};
+        uint8_t rx[34], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_TIMEOUT);
+        for (int i = 0; i < 32; i++)
+            tag->signature.push_back(uint8_t(0xA0 + i));
+        n = sizeof(rx);
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(Bytes(rx, rx + n), tag->signature);
+        QCOMPARE(bits, uint8_t(0));
+        // Cut by a 32-byte Wire buffer: no timeout
+        m_bus.chip.wireMax = 32;
+        n = sizeof(rx);
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        uint8_t out[16];
+        QVERIFY(m_pn->read16(4, out)); // short answers still fit
+    }
+
     void transceiveNoAnswer()
     {
         ntag215();

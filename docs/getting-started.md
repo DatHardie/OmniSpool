@@ -74,17 +74,21 @@ the chip and what you can do with it. All functions are explained in the
 Serial ports belong to the group `uucp` (Arch) or `dialout` (Debian/Ubuntu).
 Either join that group or give the logged-in user access with a udev rule,
 e.g. for the CH340 of the NodeMCU in
+
 `/etc/udev/rules.d/70-omnispool-ch340.rules`:
 
 ```
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uaccess"
 ```
 
+Many ESP32 boards have a CP2102 instead: `10c4` and `ea60`.
+
 ## If it does not work
 
 | What you see | What to check |
 |---|---|
 | No *Reader ready* | Right port? Other program on the port? Flash the firmware, press EN/RST. |
+| *The board does not start* | Unplug USB, remove the wires of the reader, plug in again. On an ESP32 no wire may be on CMD, CLK or SD0 to SD3. |
 | Firmware too old | Tag functions are refused below firmware 32; click **Update firmware**. |
 | Reader buttons are disabled | No reader connected, or another action is running (status bar). |
 | *No reader chip found (check the wiring)* | The board answers, the reader chip does not: check wiring, 3.3 V and the reader chosen in the sidebar. |

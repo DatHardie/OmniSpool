@@ -229,12 +229,6 @@ bool OsrPn532::mfcWrite(uint8_t block, const uint8_t data[16]) {
   return exchange(d, sizeof(d), r, sizeof(r)) == 1;
 }
 
-bool OsrPn532::ulWrite(uint8_t page, const uint8_t data[4]) {
-  const uint8_t d[6] = { 0xA2, page, data[0], data[1], data[2], data[3] };
-  uint8_t r[1];
-  return exchange(d, sizeof(d), r, sizeof(r)) == 1;
-}
-
 // InCommunicateThru; CRC_A by the host, CIU CRC off
 OsrStatus OsrPn532::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits, bool crc,
                                uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits,

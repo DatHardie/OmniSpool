@@ -70,6 +70,8 @@ public:
         Bytes b = m_out.empty() ? Bytes() : m_out.front();
         if (!m_out.empty())
             m_out.pop_front();
+        if (wireMax && b.size() + 1 > wireMax) // status byte first
+            b.resize(wireMax - 1);
         b.resize(n, 0x00);
         return b;
     }
@@ -107,6 +109,7 @@ public:
     int listed = 0;      // InListPassiveTarget calls
     int busyPolls = 0;   // RDY = 0 this often before a response
     uint8_t ic = 0x32;   // GetFirmwareVersion IC
+    size_t wireMax = 0;  // Wire buffer, 0: large enough
     bool dropAck = false;
     bool silent = false; // ACK, then no response
     bool corruptNext = false;
@@ -223,8 +226,9 @@ private:
             const uint8_t st = ackStep({0xA0, c[1]});
             return {st ? st : ackStep(Bytes(c.begin() + 2, c.end()))};
         }
+        // Measured (V1.6, NTAG216): a NAK is no error
         if (c[0] == 0xA2 && c.size() == 6)
-            return {ackStep(c)};
+            return {uint8_t(ackStep(c) == 0x01 ? 0x01 : 0x00)};
         return {0x10}; // invalid parameter
     }
 

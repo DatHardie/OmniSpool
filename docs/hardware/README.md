@@ -7,7 +7,8 @@ to the computer over USB.
 ([Getting started](../getting-started.md)). It is the combination we test every
 version with. Everything else is marked *(experimental)* in the sidebar: it
 builds and passes automated tests, but has not been tried with a reader yet,
-except a Raspberry Pi Pico with an RC522 ([test status](../test-status.md)).
+except a Raspberry Pi Pico with an RC522, an ESP32 with a PN532 and the
+LCDWIKI ES3C40P with a CLRC663 ([test status](../test-status.md)).
 Reports are welcome.
 
 ## Boards
@@ -29,8 +30,9 @@ with an STM32 chip. [Build it yourself](../building.md#boards-without-a-shipped-
 |---|---|---|---|---|---|---|---|
 | RC522 | SPI, I²C | RST | 3.3 V | ✅ | ☑️ | ✅ | ❌ |
 | M5Stack RFID2 | I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
-| PN532 | SPI, I²C | – | 3.3–5 V | ☑️ | ☑️ | not yet | ❌ |
-| CLRC663, MFRC630, MFRC631 | SPI, I²C | – | 5 V | ☑️ | ☑️ | not yet | ☑️ CLRC663 |
+| PN532 | SPI, I²C | – | 3.3–5 V | ☑️ | ✅ | not yet | ❌ |
+| CLRC663 | SPI, I²C | – | 3.3 V or 5 V, see the module | ✅ | ☑️ | not yet | ☑️ |
+| MFRC630, MFRC631 | SPI, I²C | – | 5 V | ☑️ | ☑️ | not yet | ❌ |
 | PN5180 | SPI | BUSY, RST | 5 V and 3.3 V | ☑️ | ☑️ | not yet | ☑️ |
 | PN7150, PN7160 | I²C, PN7160 also SPI | IRQ, VEN | 3.3 V, RF part up to 5 V | ☑️ | ☑️ | ❌ | ☑️ |
 | ST25R3916 | SPI, I²C | IRQ (optional) | 5 V | ☑️ | ☑️ | not yet | ⏳ |

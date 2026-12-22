@@ -100,6 +100,7 @@ private:
     void onRestart();
     void sendGreeting();
     void processLine(const QByteArray &line);
+    void logUnknownLine(const QString &text);
     void writeLine(const QByteArray &line);
     void finishAction();
     void onReaderIdentified(const QJsonObject &message);
@@ -114,6 +115,7 @@ private:
     QSerialPort *m_serial = nullptr;
     QByteArray m_buffer;
     bool m_discardLine = false;
+    bool m_bootFailed = false; // told once, until the reader answers
     QTimer m_timer;
     QTimer m_greetingTimer;
     int m_timeoutMs = 120000; // Bambu scan may exceed 60 s

@@ -1274,12 +1274,12 @@ void TestMainWindow::plannedEntriesDisabled()
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     QVERIFY(enabled(reader, u"rc522"_s));
     QVERIFY(!reader->itemText(reader->findData(u"rc522"_s)).contains(u"experimental"_s));
-    // PN532: driver not tested on hardware
+    // PN532: driver only partly tested on hardware
     QVERIFY(enabled(reader, u"pn532"_s));
     QCOMPARE(reader->itemText(reader->findData(u"pn532"_s)), u"PN532 (experimental)"_s);
     QVERIFY(reader->itemData(reader->findData(u"pn532"_s), Qt::ToolTipRole)
                 .toString()
-                .contains(u"not tested on hardware"_s));
+                .contains(u"not or only partly tested on hardware"_s));
     QVERIFY(enabled(reader, u"clrc663"_s));
     QCOMPARE(reader->itemText(reader->findData(u"clrc663"_s)), u"CLRC663 / MFRC630 (experimental)"_s);
     QVERIFY(enabled(reader, u"pn5180"_s));
@@ -1530,21 +1530,33 @@ void TestMainWindow::toolheadBoards()
     QVERIFY(note.contains(u"carry no supply voltage"_s));
     QVERIFY(note.contains(u"solder pads"_s));
     QVERIFY(note.contains(u"jumper J1 USBPWR"_s));
-    // ES3C40P: I2C on IIC, SPI drives the display
+    // ES3C40P: I2C on IIC, SPI on the other header
     mcu->setCurrentIndex(mcu->findData(u"esp32s3_lcdwiki_es3c40p"_s));
     QCOMPARE(vendor->currentData().toString(), u"espressif"_s);
-    QVERIFY(!child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel));
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    QVERIFY(bus->isVisibleTo(panel));
+    bus->setCurrentIndex(bus->findData(int(hw::BusSpi)));
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 21);
+    QCOMPARE(panel->pinGpio(u"MISO"_s), 3);
+    QVERIFY(!panel->findChild<QComboBox *>(u"pin_SDA / SS"_s)); // no other pin
+    QVERIFY(!panel->findChild<QComboBox *>(u"pin_RST"_s));
+    note = panel->pinNote();
+    QVERIFY(note.contains(u"GND and 3.3 V are on the IIC"_s));
+    const QString rst = u"Connect RST of the RC522 to 3.3 V."_s;
+    QCOMPARE(note.contains(rst), child<QComboBox>(u"readerCombo"_s)->currentData() == u"rc522"_s);
+    bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     QCOMPARE(panel->pinGpio(u"SDA"_s), 16);
     QCOMPARE(panel->pinGpio(u"SCL"_s), 15);
     note = panel->pinNote();
-    QVERIFY(note.contains(u"SPI drives the display"_s));
+    QVERIFY(!note.contains(u"only signals"_s));
+    QCOMPARE(note.contains(rst), child<QComboBox>(u"readerCombo"_s)->currentData() == u"rc522"_s);
     QVERIFY(!note.contains(u"no SPI at its connectors"_s));
     QVERIFY(!note.contains(u"supplies"_s));
     QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
     // Plain boards: no such notes
     mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
     QVERIFY(!panel->pinNote().contains(u"supplies"_s));
-    QVERIFY(!panel->pinNote().contains(u"SPI drives the display"_s));
+    QVERIFY(!panel->pinNote().contains(u"only signals"_s));
 }
 
 void TestMainWindow::feedReaderSetting(const QByteArray &readers, const QByteArray &chips)
@@ -1873,7 +1885,10 @@ void TestMainWindow::pn532Pins()
     QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 15);
     QVERIFY(!m_window->findChild<QComboBox *>(u"pin_RST"_s)); // RSTPD_N not wired
     QVERIFY(note->text().contains(u"PN532 module switches: 1 OFF, 2 ON for SPI."_s));
-    QVERIFY(note->text().contains(u"The PN532 is not tested on hardware yet"_s));
+    QVERIFY(note->text().contains(u"SET0 on L, SET1 on H for SPI."_s));
+    QVERIFY(note->text().contains(u"supply the PN532 with 3.3 V"_s));
+    QVERIFY(!note->text().contains(u"flash chip"_s)); // ESP32 only
+    QVERIFY(note->text().contains(u"The PN532 is tested with NTAG tags only"_s));
     bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     QCOMPARE(panel->pinGpio(u"SDA"_s), 4);
     QCOMPARE(panel->pinGpio(u"SCL"_s), 5);
@@ -1883,6 +1898,12 @@ void TestMainWindow::pn532Pins()
     QCOMPARE(address->currentText(), u"0x24 (fixed)"_s);
     QCOMPARE(address->currentData().toInt(), 0x24);
     QVERIFY(note->text().contains(u"PN532 module switches: 1 ON, 2 OFF for I\u00B2C."_s));
+    QVERIFY(note->text().contains(u"SET0 on H, SET1 on L for I\u00B2C."_s));
+    auto *board = child<QComboBox>(u"mcuCombo"_s);
+    const int before = board->currentIndex();
+    board->setCurrentIndex(board->findData(u"esp32"_s));
+    QVERIFY(note->text().contains(u"Leave the pins CMD, CLK and SD0 to SD3"_s));
+    board->setCurrentIndex(before);
     // 8-bit AVR firmware: MFRC522 only
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     mcu->setCurrentIndex(mcu->findData(u"avr"_s));

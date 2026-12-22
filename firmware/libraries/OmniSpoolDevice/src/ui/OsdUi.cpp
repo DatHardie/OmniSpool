@@ -476,7 +476,7 @@ void Ui::tagCard()
         return;
     case View::Tag::NoReader:
         message(render(OSC_TR("OsdUi", "No reader found")),
-                render(OSC_TR("OsdUi", "Plug one into the I2C connector or check its wiring.")), color::Warning);
+                render(OSC_TR("OsdUi", "Connect one or check its wiring.")), color::Warning);
         return;
     case View::Tag::PcBusy:
         outline(c, 2, color::Pc);

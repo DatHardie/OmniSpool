@@ -91,7 +91,7 @@ enum BoardFlag {
     FiveVoltJumper = 64,   // Nano 33 IoT: VUSB only with SJ1
     FiveVoltUnclear = 128, // documents disagree on the 5 V pin
     UsbBudget500 = 256,    // 500 mA from USB for all outputs
-    DisplaySpi = 512,      // SPI bus drives the display
+    DisplayBoard = 512,    // I2C shared with touch, SPI header without supply
     BoardImage = 1024      // firmware for this board only
 };
 struct BoardInfo

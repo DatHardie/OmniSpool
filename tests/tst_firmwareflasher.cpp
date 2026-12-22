@@ -671,7 +671,8 @@ void TestFirmwareFlasher::st25rPins()
                 ++irqs;
                 QVERIFY2(r.optional && !r.fixed && r.defaultGpio == -1, qPrintable(m.id));
             }
-            QCOMPARE(irqs, 1);
+            // Display board: no pin left next to SPI
+            QCOMPARE(irqs, bus == hw::BusSpi && (hw::boardInfo(m.id).flags & hw::DisplayBoard) ? 0 : 1);
             roles.removeIf([](const hw::PinRole &r) { return r.role == u"IRQ"_s; });
             QCOMPARE(roles.size(), pn532.size());
             for (qsizetype i = 0; i < roles.size(); ++i) {
@@ -1994,12 +1995,31 @@ void TestFirmwareFlasher::toolheadBoards()
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0x000a, 0x2e8a), QStringList{u"rp2040"_s});
     QVERIFY(hw::mcuCandidates(u"STM32G0B2"_s, 0x5740, 0x0483).isEmpty());
     QVERIFY(hw::needsDtr(0x2e8a, 0xf00a));
-    // ES3C40P: I2C on IIC, SPI drives the display
+    // ES3C40P: I2C on IIC, SPI on the other header
     const QString es = u"esp32s3_lcdwiki_es3c40p"_s;
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a), QStringList{u"esp32s3"_s});
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0), QStringList{u"esp32s3"_s});
-    QVERIFY(hw::readerPins(es, u"rc522"_s, hw::BusSpi).isEmpty());
-    QVERIFY(hw::readerPins(es, u"pn5180"_s, hw::BusSpi).isEmpty());
+    // Four pins: no RST, IRQ, BUSY or VEN left
+    for (const QString &reader : {u"rc522"_s, u"pn532"_s, u"clrc663"_s, u"st25r3916"_s}) {
+        const QList<hw::PinRole> spi = hw::readerPins(es, reader, hw::BusSpi);
+        QStringList wires;
+        QHash<QString, int> pins;
+        for (const hw::PinRole &r : spi) {
+            QVERIFY2(r.fixed && !r.optional, qPrintable(reader + r.role));
+            wires << u"%1=%2"_s.arg(r.role).arg(r.defaultGpio);
+            pins.insert(r.role, r.defaultGpio);
+        }
+        QCOMPARE(wires, (QStringList{u"SDA / SS=21"_s, u"SCK=14"_s, u"MOSI=2"_s, u"MISO=3"_s}));
+        QVERIFY2(hw::readerSetting(es, reader, hw::BusSpi, 0, pins).endsWith(u",spi,ss=21,rst=-1"_s),
+                 qPrintable(reader));
+    }
+    for (const QString &reader : {u"pn5180"_s, u"pn7160"_s, u"pn7150"_s})
+        QVERIFY2(hw::readerPins(es, reader, hw::BusSpi).isEmpty(), qPrintable(reader));
+    // IRQ on the pin SPI only reads
+    const QList<hw::PinRole> nci = hw::readerPins(es, u"pn7160"_s, hw::BusI2c);
+    QCOMPARE(nci.size(), 4);
+    QCOMPARE(nci.at(2).defaultGpio, 3);
+    QCOMPARE(nci.at(3).defaultGpio, 2);
     const QList<hw::PinRole> pn532 = hw::readerPins(es, u"pn532"_s, hw::BusI2c);
     QCOMPARE(pn532.size(), 2);
     QCOMPARE(pn532.at(0).defaultGpio, 16);
@@ -2007,14 +2027,14 @@ void TestFirmwareFlasher::toolheadBoards()
     QCOMPARE(pn532.at(1).defaultGpio, 15);
     QVERIFY(pn532.at(1).fixed);
     QCOMPARE(hw::readerSetting(es, u"pn532"_s, hw::BusI2c, 0x24, {}), u"pn532,i2c,addr=36"_s);
-    QVERIFY(hw::readerSetting(es, u"rc522"_s, hw::BusSpi, 0x28, {}).isEmpty());
+    QVERIFY(hw::readerSetting(es, u"pn5180"_s, hw::BusSpi, 0, {}).isEmpty());
     QCOMPARE(hw::pinLabel(es, 16), u"IIC_SDA (16)"_s);
     QList<int> header;
     for (const hw::BoardPin &p : hw::boardPins(es))
         header << p.gpio;
     std::sort(header.begin(), header.end());
     QCOMPARE(header, (QList<int>{2, 3, 14, 15, 16, 21}));
-    QCOMPARE(hw::boardInfo(es).flags, hw::DisplaySpi | hw::BoardImage);
+    QCOMPARE(hw::boardInfo(es).flags, hw::DisplayBoard | hw::BoardImage);
     QCOMPARE(hw::boardInfo(u"esp32s3"_s).flags, 0);
 }
 
@@ -2058,11 +2078,14 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
         const QList<hw::PinRole> spi = hw::readerPins(id, u"rc522"_s, hw::BusSpi);
         QCOMPARE(spi.isEmpty(), noSpi);
         if (!noSpi) {
+            const bool rst = v.value(u"RST_PIN"_s) >= 0;
+            QCOMPARE(spi.size(), rst ? 5 : 4);
             QCOMPARE(spi.at(0).defaultGpio, v.value(u"SS_PIN"_s));
-            QCOMPARE(spi.at(1).defaultGpio, v.value(u"RST_PIN"_s));
-            QCOMPARE(spi.at(2).defaultGpio, v.value(u"OMNI_SCK"_s));
-            QCOMPARE(spi.at(3).defaultGpio, v.value(u"OMNI_MOSI"_s));
-            QCOMPARE(spi.at(4).defaultGpio, v.value(u"OMNI_MISO"_s));
+            if (rst)
+                QCOMPARE(spi.at(1).defaultGpio, v.value(u"RST_PIN"_s));
+            QCOMPARE(spi.at(rst + 1).defaultGpio, v.value(u"OMNI_SCK"_s));
+            QCOMPARE(spi.at(rst + 2).defaultGpio, v.value(u"OMNI_MOSI"_s));
+            QCOMPARE(spi.at(rst + 3).defaultGpio, v.value(u"OMNI_MISO"_s));
         }
         const QList<hw::PinRole> i2c = hw::readerPins(id, u"rfid2"_s, hw::BusI2c);
         QCOMPARE(i2c.size(), 2);
@@ -2090,10 +2113,10 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
             QCOMPARE(listed, header);
         }
         // Display boards share I2C with touch
-        QCOMPARE(block.contains(u"#define OMNI_SHARED_WIRE"_s), bool(hw::boardInfo(id).flags & hw::DisplaySpi));
+        QCOMPARE(block.contains(u"#define OMNI_SHARED_WIRE"_s), bool(hw::boardInfo(id).flags & hw::DisplayBoard));
         // Display boards get LVGL from firmware.cmake
         QCOMPARE(block.contains(u"#define OMNI_DISPLAY"_s), displayIds.contains(id));
-        QCOMPARE(block.contains(u"#define OMNI_I2C_TAKEN"_s), bool(hw::boardInfo(id).flags & hw::DisplaySpi));
+        QCOMPARE(block.contains(u"#define OMNI_I2C_TAKEN"_s), bool(hw::boardInfo(id).flags & hw::DisplayBoard));
     }
 }
 

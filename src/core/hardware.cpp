@@ -247,9 +247,10 @@ const QList<MakerBoard> &makerBoards()
          17, 22, 18, 19, 16, 22, 23, 0x2e8a, {0xf00a}, true, {0, SolderPads, u"J1 USBPWR"_s}},
         // ES3C40P: no USB ID, generic S3 shares 303a:1001
         {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3"_s,
-         {{u"IIC_SDA"_s, 16}, {u"IIC_SCL"_s, 15}, {u"IO2"_s, 2}, {u"IO14"_s, 14}, {u"IO21"_s, 21},
-          {u"IO3"_s, 3}},
-         -1, -1, -1, -1, -1, 16, 15, 0, {}, false, {0, DisplaySpi | BoardImage, {}}},
+         // IO3 first: IRQ there, the firmware never drives it
+         {{u"IIC_SDA"_s, 16}, {u"IIC_SCL"_s, 15}, {u"IO3"_s, 3}, {u"IO2"_s, 2}, {u"IO14"_s, 14},
+          {u"IO21"_s, 21}},
+         21, -1, 14, 2, 3, 16, 15, 0, {}, false, {0, DisplayBoard | BoardImage, {}}},
     };
     return list;
 }
@@ -499,9 +500,17 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     };
     // Maker boards: SPI and Wire fixed by the core
     if (const MakerBoard *m = maker) {
-        if (bus == BusSpi)
-            return m->sck < 0 ? QList<PinRole>()
-                              : spiRoles(m->ss, m->rst, m->sck, m->mosi, m->miso, m->sda, m->scl);
+        if (bus == BusSpi) {
+            QList<PinRole> roles;
+            if (m->sck >= 0)
+                roles = spiRoles(m->ss, m->rst, m->sck, m->mosi, m->miso, m->sda, m->scl);
+            // Display boards: four pins, none left for others
+            if ((m->info.flags & DisplayBoard) && !roles.isEmpty()) {
+                roles.removeIf([](const PinRole &r) { return r.role == u"RST" || r.role == u"IRQ"; });
+                roles[0].fixed = true;
+            }
+            return roles;
+        }
         if (m->sda < 0)
             return {};
         QList<PinRole> roles{{u"SDA"_s, m->sda, true}, {u"SCL"_s, m->scl, true}};

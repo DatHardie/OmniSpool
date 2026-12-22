@@ -47,6 +47,11 @@
 
 #include <Arduino.h>
 #include <SPI.h>
+#ifdef OMNISPOOL_BOARD_ES3C40P
+// SPI3 for the reader, the display uses SPI2
+static SPIClass g_spi3(HSPI);
+#define SPI g_spi3
+#endif
 #include <OmniSpoolProtocol.h>
 #include <OsrMfrc522.h>
 #include <OsrSpiBus.h>
@@ -213,10 +218,13 @@
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
 #define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1013 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
-#define OMNI_NO_SPI       // IO10-13: display SPI bus
+#define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
-#define SS_PIN  -1
+#define SS_PIN  21   // header with IO2, IO3, IO14, IO21
 #define RST_PIN -1
+#define OMNI_SCK 14
+#define OMNI_MISO 3
+#define OMNI_MOSI 2
 #define OMNI_SDA 16  // IIC_SDA, also touch and codec
 #define OMNI_SCL 15  // IIC_SCL
 #define OMNI_PINS { 2, 3, 14, 21 } // free header pins
@@ -1141,7 +1149,7 @@ static void addIdentity() {
 #if WITH_CFG
   jArr(SP_KEY_CHIPS);
   for (byte i = 0; i < sizeof(CHIP_NAMES) / sizeof(CHIP_NAMES[0]); i++) {
-#if defined(OMNI_NO_SPI)
+#if defined(OMNI_NO_SPI) || defined(OMNI_NO_PN5180)
     if (i == CHIP_PN5180) continue; // SPI only
 #endif
     jItem((PGM_P)pgm_read_ptr(&CHIP_NAMES[i]));
@@ -1347,7 +1355,7 @@ static bool parseHex(const char *hex, byte *out, size_t len) {
 
 // Befehl mit CRC senden, Antwort ohne CRC liefern
 static bool ntagTransceive(const byte *cmd, byte len, byte *resp, byte respLen) {
-  byte back[34], n = sizeof(back), bits = 0; // READ_SIG: 32 bytes and CRC
+  byte back[16], n = sizeof(back), bits = 0;
   if (rdr->transceive(cmd, len, 0, true, back, &n, &bits, OSR_FRAME_MS) != OSR_OK || bits
       || n != respLen)
     return false;
@@ -1726,12 +1734,12 @@ static void handleSelect() {
   }
 #if WITH_CFG
   // NTAG: originality signature (data sheet 8.9)
-  byte sig[32];
-  const bool ntag = hasGetver && (getver[2] & 0x0F) == 0x04;
-  bool hasSig = false;
+  byte sig[34], sigLen = sizeof(sig), sigBits = 0; // with CRC
+  bool ntag = hasGetver && (getver[2] & 0x0F) == 0x04;
   if (ntag) {
     const byte cmd[2] = { NTAG_READ_SIG, 0x00 };
-    hasSig = ntagTransceive(cmd, 2, sig, sizeof(sig));
+    // Broken answer: unknown, not "no answer"
+    ntag = rdr->transceive(cmd, 2, 0, true, sig, &sigLen, &sigBits, OSR_FRAME_MS) != OSR_ERROR;
   }
 #endif
   const char *magic[9];
@@ -1815,7 +1823,7 @@ static void handleSelect() {
   jStrP(SP_KEY_TYPE, typeName(tag.sak));
   if (hasGetver) jHex(SP_KEY_GETVER, getver, sizeof(getver));
 #if WITH_CFG
-  if (ntag) jHex(SP_KEY_SIG, sig, hasSig ? sizeof(sig) : 0); // empty: no answer
+  if (ntag) jHex(SP_KEY_SIG, sig, sigLen == 32 && !sigBits ? 32 : 0); // empty: no answer
 #endif
   if (probe) {
     jArr(SP_KEY_MAGIC);
@@ -2341,9 +2349,16 @@ static bool spiPin(long p) {
 }
 
 #if defined(OMNI_SHARED_WIRE)
-// Started once in setup(): touch shares it
-static void wireEnd() {}
+// Wire runs from setup() on: touch shares it
+// SPI only when used: its pins may be IRQ, VEN
+static void wireEnd() {
+  SPI.begin(OMNI_SCK, OMNI_MISO, OMNI_MOSI, -1);
+  // Weakest edges: stronger ones garbled commands (measured)
+  for (int pin : { OMNI_SCK, OMNI_MOSI, SS_PIN })
+    gpio_set_drive_capability((gpio_num_t)pin, GPIO_DRIVE_CAP_0);
+}
 static bool wireBegin() {
+  SPI.end();
   g_wire = &Wire;
   return g_wireOn;
 }
@@ -2493,7 +2508,11 @@ static bool findEither() {
 static bool autoFind() {
 #if WITH_CFG
   g_cfg = DEFAULT_CFG;
-#if !defined(OMNI_NO_SPI)
+#if defined(OMNI_SHARED_WIRE)
+  g_cfg.i2c = true; // first: SPI drives header pins
+  if (findEither()) return true;
+  g_cfg = DEFAULT_CFG;
+#elif !defined(OMNI_NO_SPI)
   if (findEither()) return true;
   g_cfg = DEFAULT_CFG;
   g_cfg.i2c = true;
@@ -2526,7 +2545,9 @@ static bool parseReaderCfg(char *v, ReaderCfg &c, bool &supported) {
   if (!tok) return false;
   if (strcmp_P(tok, SP_CHIP_PN532) == 0) { c.chip = CHIP_PN532; c.rst = -1; }
   else if (strcmp_P(tok, SP_CHIP_CLRC663) == 0) { c.chip = CHIP_CLRC663; c.rst = -1; }
+#if !defined(OMNI_NO_PN5180)
   else if (strcmp_P(tok, SP_CHIP_PN5180) == 0) c.chip = CHIP_PN5180;
+#endif
   else if (strcmp_P(tok, SP_CHIP_PN7150) == 0) c.chip = CHIP_PN7150;
   else if (strcmp_P(tok, SP_CHIP_PN7160) == 0) c.chip = CHIP_PN7160;
   else if (strcmp_P(tok, SP_CHIP_ST25R3916) == 0) { c.chip = CHIP_ST25R3916; c.rst = -1; }
@@ -2574,6 +2595,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c, bool &supported) {
   // Shared bus: its own pins, no GPIO role
   if (c.sda >= 0 && (c.sda != OMNI_SDA || c.scl != OMNI_SCL)) return false;
   if (c.rst == OMNI_SDA || c.rst == OMNI_SCL || c.busy == OMNI_SDA || c.busy == OMNI_SCL) return false;
+  if (!c.i2c && (c.ss == OMNI_SDA || c.ss == OMNI_SCL)) return false;
 #if defined(OMNI_I2C_TAKEN)
   for (uint8_t a : g_i2cTaken)
     if (c.i2c && c.addr == a) return false; // board chip, not a reader
@@ -2698,7 +2720,7 @@ void setup() {
   SPI.setRX(OMNI_MISO);
   SPI.setTX(OMNI_MOSI);
 #endif
-#if !defined(OMNI_NO_SPI)
+#if !defined(OMNI_NO_SPI) && !defined(OMNI_SHARED_WIRE)
   SPI.begin();
 #endif
 #if defined(OMNI_SHARED_WIRE)
