@@ -238,7 +238,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="33"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="390"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="323"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="335"/>
         <source>Read Bambu tag</source>
         <translation>Bambu-Tag lesen</translation>
     </message>
@@ -270,13 +270,13 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/core/bamburead.cpp" line="72"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="459"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="462"/>
         <source>Dump saved: %1</source>
         <translation>Dump gespeichert: %1</translation>
     </message>
     <message>
         <location filename="../src/core/bamburead.cpp" line="75"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="465"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="468"/>
         <source>Dump could not be saved in %1.</source>
         <translation>Dump konnte nicht in %1 gespeichert werden.</translation>
     </message>
@@ -3843,11 +3843,13 @@ Quelle: %3</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="402"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="231"/>
         <source>No microSD card found. Insert a card formatted with FAT32.</source>
         <translation>Keine microSD-Karte gefunden. Eine mit FAT32 formatierte Karte einlegen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="407"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="233"/>
         <source>The microSD card cannot be read. This device needs FAT32; cards over 32 GB come with exFAT.</source>
         <translation>Die microSD-Karte ist nicht lesbar. Dieses Gerät braucht FAT32; Karten über 32 GB haben ab Werk exFAT.</translation>
     </message>
@@ -3862,19 +3864,52 @@ Quelle: %3</translation>
         <translation>Dieser Tag ist schon gespeichert; die Datei bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="454"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="457"/>
         <source>The microSD card has a file for this tag that cannot be read or belongs to another tag. It stays; the dump was not saved.</source>
         <translation>Auf der microSD-Karte liegt für diesen Tag eine Datei, die nicht lesbar ist oder zu einem anderen Tag gehört. Sie bleibt; der Dump wurde nicht gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="461"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="464"/>
         <source>The microSD card is full; the dump was not saved.</source>
         <translation>Die microSD-Karte ist voll; der Dump wurde nicht gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="528"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="531"/>
         <source>The tag does not tell whether a password protects it.</source>
         <translation>Der Tag verrät nicht, ob ihn ein Passwort schützt.</translation>
+    </message>
+</context>
+<context>
+    <name>OsdSecrets</name>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="237"/>
+        <source>This microSD card does not have the key of the saved password. Insert the right card or enter the password again.</source>
+        <translation>Diese microSD-Karte enthält nicht den Schlüssel des gespeicherten Passworts. Die richtige Karte einlegen oder das Passwort neu eingeben.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="240"/>
+        <source>The key file %1 cannot be read. Restore it from your copy.</source>
+        <translation>Die Schlüsseldatei %1 ist nicht lesbar. Bitte aus der Kopie wiederherstellen.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="242"/>
+        <source>Saved by a newer firmware.</source>
+        <translation>Von einer neueren Firmware gespeichert.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="244"/>
+        <source>The saved password is damaged. Enter it again.</source>
+        <translation>Das gespeicherte Passwort ist beschädigt. Bitte neu eingeben.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="246"/>
+        <source>The key could not be saved on the microSD card.</source>
+        <translation>Der Schlüssel konnte nicht auf der microSD-Karte gespeichert werden.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="248"/>
+        <source>The password could not be saved in the device.</source>
+        <translation>Das Passwort konnte nicht im Gerät gespeichert werden.</translation>
     </message>
 </context>
 <context>
@@ -3894,7 +3929,7 @@ Quelle: %3</translation>
     <name>OsdUi</name>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="21"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="486"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="503"/>
         <source>Never</source>
         <translation>Nie</translation>
     </message>
@@ -3929,175 +3964,175 @@ Quelle: %3</translation>
         <translation>Unbekannter Inhalt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="216"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="355"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="227"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="367"/>
         <source>Looking for the reader</source>
         <translation>Suche den Reader</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="219"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="230"/>
         <source>No reader</source>
         <translation>Kein Reader</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="223"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="234"/>
         <source>%1 used by the PC</source>
         <translation>%1 vom PC belegt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="226"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="237"/>
         <source>%1 ready</source>
         <translation>%1 bereit</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="332"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="589"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="657"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="344"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="606"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="674"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="321"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="331"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="333"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="343"/>
         <source>no tag</source>
         <translation>kein Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="319"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="329"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="331"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="341"/>
         <source>possible</source>
         <translation>möglich</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="329"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="341"/>
         <source>not possible</source>
         <translation>nicht möglich</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="358"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="370"/>
         <source>No reader found</source>
         <translation>Kein Reader gefunden</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="359"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="371"/>
         <source>Plug one into the I2C connector or check its wiring.</source>
         <translation>Am I2C-Stecker anschließen oder Verdrahtung prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="222"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="363"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="233"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="375"/>
         <source>The PC is using the reader</source>
         <translation>Der PC benutzt den Reader</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="416"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="428"/>
         <source>fits</source>
         <translation>passt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="416"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="428"/>
         <source>does not fit</source>
         <translation>passt nicht</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="314"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="326"/>
         <source>Write OpenSpool</source>
         <translation>OpenSpool schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="316"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="328"/>
         <source>Write OpenPrintTag</source>
         <translation>OpenPrintTag schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="320"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="332"/>
         <source>no Bambu tag</source>
         <translation>kein Bambu-Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="364"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="376"/>
         <source>This screen goes on when the PC is done.</source>
         <translation>Weiter geht es, wenn der PC fertig ist.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="367"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="379"/>
         <source>Place a tag on the reader</source>
         <translation>Tag auf den Reader legen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="370"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="623"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="382"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="640"/>
         <source>Reading the tag</source>
         <translation>Lese den Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="376"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="388"/>
         <source>The tag could not be read</source>
         <translation>Tag nicht lesbar</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="447"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="459"/>
         <source>Tag</source>
         <translation>Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="458"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="470"/>
         <source>Warning</source>
         <translation>Warnung</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="462"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="474"/>
         <source>Reset not possible</source>
         <translation>Zurücksetzen nicht möglich</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="463"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="475"/>
         <source>Chip</source>
         <translation>Chip</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="465"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="477"/>
         <source>Content</source>
         <translation>Inhalt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="466"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="478"/>
         <source>Details</source>
         <translation>Einzelheiten</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="467"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="479"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="234"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="391"/>
         <source>Manufacturer</source>
         <translation>Hersteller</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="468"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="480"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="271"/>
         <source>Material</source>
         <translation>Material</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="471"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="483"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="310"/>
         <source>Color</source>
         <translation>Farbe</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="472"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="484"/>
         <source>Nozzle temperature</source>
         <translation>Düsentemperatur</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="473"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="485"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="139"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="577"/>
         <source>Diameter</source>
         <translation>Durchmesser</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="475"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="487"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="138"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="537"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="565"/>
@@ -4105,100 +4140,112 @@ Quelle: %3</translation>
         <translation>Gewicht</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="483"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="495"/>
         <source>Settings</source>
         <translation>Einstellungen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="485"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="498"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="499"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="91"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="157"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="235"/>
+        <source>Wi-Fi</source>
+        <translation>WLAN</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="502"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="515"/>
         <source>Display off after</source>
         <translation>Display aus nach</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="488"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="513"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="505"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="530"/>
         <source>Language</source>
         <translation>Sprache</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="492"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="509"/>
         <source>Filament list</source>
         <translation>Filamentliste</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="619"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="636"/>
         <source>Place another tag</source>
         <translation>Anderen Tag auflegen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="620"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="637"/>
         <source>Place the tag</source>
         <translation>Tag auflegen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="621"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="638"/>
         <source>Writing</source>
         <translation>Schreibe</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="622"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="639"/>
         <source>Checking the tag</source>
         <translation>Prüfe den Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="635"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="680"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="652"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="695"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="256"/>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="640"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="657"/>
         <source>Done</source>
         <translation>Fertig</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="644"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="661"/>
         <source>Next tag</source>
         <translation>Nächster Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="650"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="667"/>
         <source>Nothing written</source>
         <translation>Nichts geschrieben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="649"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="666"/>
         <source>Not done</source>
         <translation>Nicht erledigt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="651"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="668"/>
         <source>Not saved</source>
         <translation>Nicht gespeichert</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="655"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="672"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="256"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="264"/>
         <source>Back</source>
         <translation>Zurück</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="660"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="677"/>
         <source>Other tag</source>
         <translation>Anderer Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="660"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="677"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="268"/>
         <source>Try again</source>
         <translation>Erneut versuchen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="680"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="695"/>
         <source>No</source>
         <translation>Nein</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="683"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="698"/>
         <source>Yes</source>
         <translation>Ja</translation>
     </message>
@@ -4329,6 +4376,164 @@ Quelle: %3</translation>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="566"/>
         <source>Grams without the spool</source>
         <translation>Gramm ohne Spule</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="22"/>
+        <source>Connecting ...</source>
+        <translation>Verbinden ...</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="24"/>
+        <source>Connected</source>
+        <translation>Verbunden</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="26"/>
+        <source>No connection</source>
+        <translation>Keine Verbindung</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="28"/>
+        <source>not set up</source>
+        <translation>nicht eingerichtet</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="34"/>
+        <source>Saved network</source>
+        <translation>Gespeichertes Netz</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="40"/>
+        <source>Save this network?</source>
+        <translation>Netz speichern?</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="42"/>
+        <source>Name and password are encrypted with a new key. The key is saved on the microSD card: %1. Copy this file to a safe place; without it, saved passwords are lost.
+
+Without the card, the device does not connect after a restart. Anyone who has the device and the card can read the password.</source>
+        <extracomment>%1 = file on the microSD card</extracomment>
+        <translation>Name und Passwort werden mit einem neuen Schlüssel verschlüsselt. Der Schlüssel liegt auf der microSD-Karte: %1. Diese Datei an einen sicheren Ort kopieren; ohne sie sind gespeicherte Passwörter verloren.
+
+Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät und Karte hat, kann das Passwort lesen.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="106"/>
+        <source>open</source>
+        <translation>offen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="109"/>
+        <source>Hidden network ...</source>
+        <translation>Verstecktes Netz ...</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="134"/>
+        <source>Searching for networks ...</source>
+        <translation>Netze werden gesucht ...</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="135"/>
+        <source>The search failed.</source>
+        <translation>Die Suche ist fehlgeschlagen.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="136"/>
+        <source>Networks: %1 · 2.4 GHz, WPA2/WPA3</source>
+        <translation>Netze: %1 · 2,4 GHz, WPA2/WPA3</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="158"/>
+        <source>Network name</source>
+        <translation>Netzname</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="185"/>
+        <source>Hidden network</source>
+        <translation>Verstecktes Netz</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="186"/>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="199"/>
+        <source>No usable microSD card: the password is kept only until the next start.</source>
+        <translation>Keine nutzbare microSD-Karte: Das Passwort bleibt nur bis zum nächsten Start.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="200"/>
+        <source>8 to 63 characters, empty for an open network</source>
+        <translation>8 bis 63 Zeichen, leer bei offenem Netz</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="201"/>
+        <source>8 to 63 characters</source>
+        <translation>8 bis 63 Zeichen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="248"/>
+        <source>Forget network</source>
+        <translation>Netz vergessen</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="262"/>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="266"/>
+        <source>Enter password</source>
+        <translation>Passwort eingeben</translation>
+    </message>
+</context>
+<context>
+    <name>OsdWifi</name>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="365"/>
+        <source>The password is probably wrong. A weak signal can cause this too.</source>
+        <translation>Das Passwort ist wahrscheinlich falsch. Auch ein schwaches Signal kann die Ursache sein.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="367"/>
+        <source>Network not found. It may be out of reach or use 5 GHz only.</source>
+        <translation>Netz nicht gefunden. Es ist vielleicht außer Reichweite oder nutzt nur 5 GHz.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="369"/>
+        <source>The network was found, but its protection does not match the entry.</source>
+        <translation>Das Netz wurde gefunden, aber seine Verschlüsselung passt nicht zur Eingabe.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="371"/>
+        <source>The network gave no address (DHCP).</source>
+        <translation>Das Netz hat keine Adresse vergeben (DHCP).</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="373"/>
+        <source>The connection failed (code %1).</source>
+        <translation>Die Verbindung ist fehlgeschlagen (Code %1).</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="375"/>
+        <source>Wi-Fi did not start.</source>
+        <translation>Das WLAN ist nicht gestartet.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="378"/>
+        <source>The saved password needs the microSD card with its key. Insert the card and try again.</source>
+        <translation>Für das gespeicherte Passwort wird die microSD-Karte mit seinem Schlüssel gebraucht. Karte einlegen und erneut versuchen.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="386"/>
+        <source>The password is not saved; it is needed again after the next start.</source>
+        <translation>Das Passwort ist nicht gespeichert; nach dem nächsten Start wird es erneut gebraucht.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdWifi.cpp" line="388"/>
+        <source>Not saved: the key file %1 is from a newer firmware.</source>
+        <translation>Nicht gespeichert: Die Schlüsseldatei %1 stammt von einer neueren Firmware.</translation>
     </message>
 </context>
 <context>
@@ -7598,8 +7803,8 @@ Neu: %4</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="179"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="505"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="525"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="508"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="528"/>
         <source>A password protects the tag, and OmniSpool does not know it.</source>
         <translation>Ein Passwort schützt das Tag, und OmniSpool kennt es nicht.</translation>
     </message>

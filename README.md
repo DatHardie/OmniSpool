@@ -124,8 +124,12 @@ OmniSpool stands on the work of these projects. Thank you!
   with [stb](https://github.com/nothings/stb), the font
   [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic)
   ([file](https://github.com/notofonts/notofonts.github.io)), [cJSON](https://github.com/DaveGamble/cJSON),
-  [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/) and
-  [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) (LCDWIKI ES3C40P)
+  [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/),
+  [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto), [wpa_supplicant](https://w1.fi/wpa_supplicant/),
+  [lwIP](https://savannah.nongnu.org/projects/lwip/), Espressif's
+  [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
+  [esp-phy-lib](https://github.com/espressif/esp-phy-lib) and
+  [esp-coex-lib](https://github.com/espressif/esp-coex-lib) (LCDWIKI ES3C40P)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
   [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),
   [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)

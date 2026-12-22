@@ -63,8 +63,10 @@ Storage::Read read(const std::string &path, osc::Bytes *content)
     while (size < bytes.size() && (n = ::read(file, &bytes[size], bytes.size() - size)) > 0)
         size += static_cast<size_t>(n);
     close(file);
-    if (n < 0 || size > MaxBytes)
+    if (n < 0 || size > MaxBytes) {
+        osc::wipe(&bytes); // maybe a part of the key
         return Storage::Read::Failed;
+    }
     bytes.resize(size);
     *content = std::move(bytes);
     return Storage::Read::Ok;
@@ -93,7 +95,9 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
     bool ok = size == content.size() && fsync(file) == 0;
     ok = close(file) == 0 && ok;
     osc::Bytes back;
-    if (ok && read(path, &back) == Storage::Read::Ok && back == content)
+    ok = ok && read(path, &back) == Storage::Read::Ok && back == content;
+    osc::wipe(&back);
+    if (ok)
         return Storage::Written::Ok;
     unlink(name.c_str());
     return full ? Storage::Written::Full : Storage::Written::Failed;

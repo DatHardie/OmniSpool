@@ -1,6 +1,7 @@
 // Test build only, part of OsdDevice.cpp
 // !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
 // !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd fault none|card|format|read|full|write
+// !net state | !net drop
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
@@ -42,7 +43,7 @@ void publishState()
     arbiter([&text](Arbiter &) { memcpy(g_state, text, sizeof g_state); return true; });
 }
 
-// ---- microSD card, used by the UI task only
+// ---- microSD card and Wi-Fi, used by the UI task only
 char g_fault[8] = "none";
 char g_cardLine[64] = ""; // request, empty: none
 char g_cardAnswer[320] = "";
@@ -92,6 +93,17 @@ void scriptCard()
     } else if (sscanf(g_cardLine, "remove %20[0-9A-Za-z]", uid) == 1) {
         const std::string name = "/sd" + Dumps::scanPath(uid);
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", unlink(name.c_str()) == 0);
+    } else if (strcmp(g_cardLine, "net state") == 0) { // no names, no address
+        const WifiView &v = g_wifi->view();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer,
+                 "state=%d error=%d reason=%d stored=%d secret=%d ask=%d address=%d searching=%d waits=%d failed=%d "
+                 "found=%u revision=%u",
+                 static_cast<int>(v.state), static_cast<int>(v.error), v.reason, v.stored, static_cast<int>(v.secret),
+                 v.askKey, !v.address.empty(), v.searching, v.searchWaits, v.searchFailed,
+                 static_cast<unsigned>(v.found.size()), g_wifi->revision());
+    } else if (strcmp(g_cardLine, "net drop") == 0) {
+        wifiRadio().leave();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "dropped");
     } else if (sscanf(g_cardLine, "fault %7s", g_fault) == 1) {
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "fault=%s", g_fault);
     } else {
@@ -123,12 +135,14 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         arbiter([&text](Arbiter &) { memcpy(text, g_state, sizeof text); return true; });
         pc.print("!state ");
         pc.println(text);
-    } else if (strncmp(line, "!sd ", 4) == 0 && strlen(line + 4) < sizeof g_cardLine && !g_cardAsked) {
-        strcpy(g_cardLine, line + 4);
+    } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0)
+               && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
+        const bool net = line[1] == 'n';
+        strcpy(g_cardLine, line + (net ? 1 : 4));
         g_cardAsked = true;
         for (int i = 0; g_cardAsked && i < 3000; ++i)
             delay(5);
-        pc.print("!sd ");
+        pc.print(net ? "!net " : "!sd ");
         pc.println(g_cardAsked ? "timeout" : g_cardAnswer);
     } else if (sscanf(line, "!reader %d", &x) == 1) {
         g_pcReader = x != 0;

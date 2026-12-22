@@ -1,4 +1,5 @@
 #include "fakedevice.h"
+#include "fakewifi.h"
 
 #include <OsdFonts.h>
 #include <OsdUi.h>
@@ -46,9 +47,14 @@ void lvgl(int ms = 100)
 class Screens
 {
 public:
-    explicit Screens(Language language = Language::English, const char *reader = Rc522)
+    explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false)
         : device(std::make_unique<Device>(reader))
     {
+        const osd::Secrets secrets(card.storage(), vault.hooks());
+        if (saved)
+            secrets.write("wifi", {{1, "Heimnetz"}, {2, "correct horse"}}, true);
+        wifi = std::make_unique<osd::Wifi>(radio.radio(), secrets);
+        wifi->begin(0);
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
@@ -63,7 +69,8 @@ public:
                                                           [this] {
                                                               return osd::bambuReadMode(corebridge::hmacSha256,
                                                                                         device->dumps);
-                                                          }});
+                                                          },
+                                                          wifi.get()});
         device->dumps = card.dumps();
         ui->create(lv_screen_active());
         show();
@@ -73,6 +80,20 @@ public:
     {
         ui->update();
         lvgl();
+    }
+    // Wi-Fi goes on, too
+    void air(long long ms = 0)
+    {
+        device->now += ms;
+        wifi->tick(device->now);
+        show();
+    }
+    void refuse(int reason)
+    {
+        for (int i = 0; i < 2; ++i) { // tried twice
+            radio.lost(reason);
+            air();
+        }
     }
     template <typename Until>
     bool until(Until reached)
@@ -166,6 +187,9 @@ public:
     }
 
     FakeCard card;
+    fakewifi::FakeVault vault;
+    fakewifi::FakeRadio radio;
+    std::unique_ptr<osd::Wifi> wifi;
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345;
@@ -249,6 +273,17 @@ private slots:
     void inputStays();
     void lockByTouch();
     void colors();
+    void wifiScreens_data();
+    void wifiScreens();
+    void wifiByTouch();
+    void wifiAllCharacters();
+    void wifiBack();
+    void wifiBackAfterFailure();
+    void wifiDoubleTap();
+    void wifiAgain();
+    void wifiProtection();
+    void wifiLongNames();
+    void wifiListChanges();
     void cleanupTestCase();
 
 private:
@@ -1287,6 +1322,551 @@ void TestDeviceUi::colors()
     QCOMPARE(parseColor("ff00aa80", 1), 0xFF00AAu);
     for (const char *bad : {"", "FF00A", "FF00AA8", "GG0000", "FF 0AA", "-1FFFF", "#FF00AA"})
         QCOMPARE(parseColor(bad, 1), 1u);
+}
+
+// ---- Wi-Fi
+
+namespace {
+
+const std::vector<osd::Network> Networks = {{"Heimnetz", "WPA2", -48},   {"Werkstatt", "WPA2/WPA3", -63},
+                                            {"Café am Markt", "", -71},  {"Gäste 2.4", "WPA3", -80},
+                                            {"Drucker", "WPA2", -90}};
+
+const osc::Text WifiTitle = OSC_TR("OsdUi", "Wi-Fi");
+
+// Settings, "Wi-Fi", search done
+void openList(Screens *s, const std::vector<osd::Network> &networks = Networks)
+{
+    s->radio.networks = networks;
+    s->ui->open(Page::Settings);
+    s->show();
+    QVERIFY(s->tap(WifiTitle));
+    s->radio.done();
+    s->air();
+}
+
+bool tapText(Screens *s, const char *text)
+{
+    return s->tap(osc::Text("", text));
+}
+
+// Any printable character, from its layout
+bool typeExact(Screens *s, const QString &text)
+{
+    for (const QChar c : text) {
+        const bool capital = c >= u'A' && c <= u'Z';
+        const QString wanted = capital ? c.toLower() : c;
+        bool done = false;
+        for (int i = 0; i < 4 && !done; ++i) {
+            if (capital && s->key(QString::fromUtf8(LV_SYMBOL_UP)))
+                done = s->key(c);
+            else if (!capital)
+                done = s->key(wanted);
+            if (done)
+                break;
+            // 123 -> #+= -> ABC
+            if (!s->key(u"#+="_s) && !s->key(u"ABC"_s) && !s->key(u"123"_s))
+                return false;
+        }
+        if (!done)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+void TestDeviceUi::wifiScreens_data()
+{
+    screens_data();
+}
+
+void TestDeviceUi::wifiScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"wifi-"_s + QString::fromUtf8(name) + suffix); };
+    const osc::Text again = OSC_TR("OsdUi", "Try again");
+    {
+        Screens s(language);
+        s.ui->open(Page::Settings);
+        s.show();
+        shot("settings-off");
+        QVERIFY(s.tap(WifiTitle));
+        shot("searching");
+        s.radio.done(false);
+        s.air();
+        shot("search-failed");
+        openList(&s);
+        shot("list");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Hidden network ...")));
+        shot("name");
+        QVERIFY(s.type(u"kel"_s));
+        shot("name-typed");
+        QVERIFY(s.key(u"OK"_s));
+        shot("password-hidden-network");
+        s.tap(28, 56);
+        QVERIFY(tapText(&s, "Heimnetz"));
+        shot("password");
+        QVERIFY(typeExact(&s, u"Blau-Wal 7"_s));
+        shot("password-typed");
+        s.tap(284, 116);
+        shot("password-visible");
+        QVERIFY(s.key(u"#+="_s));
+        shot("password-symbols");
+        QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+        shot("joining");
+        s.radio.address();
+        s.air();
+        shot("question");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+        shot("connected-not-saved");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+        shot("connected");
+        s.ui->open(Page::Settings);
+        s.show();
+        shot("settings-connected");
+        openList(&s);
+        shot("list-connected");
+        s.ui->open(Page::Start);
+        s.show();
+        shot("start-connected");
+        s.radio.lost(200);
+        s.air();
+        shot("start-lost");
+    }
+    {
+        Screens s(language, Rc522, true);
+        s.ui->open(Page::WifiNetwork);
+        s.show();
+        shot("joining-saved");
+        s.radio.lost(201);
+        s.air();
+        shot("not-found");
+        QVERIFY(s.tap(again));
+        s.radio.lost(2);
+        s.air();
+        shot("refused");
+        QVERIFY(s.tap(again));
+        s.radio.lost(202);
+        s.air();
+        shot("wrong-password");
+        s.ui->open(Page::WifiNetwork);
+        s.wifi->retry(s.device->now);
+        s.radio.lost(211);
+        s.air();
+        shot("protection");
+    }
+    // Every state of the key file
+    const QByteArray other = "OmniSpool device key 1\nkey=" + QByteArray(64, '0') + "\nid=";
+    const osc::Bytes id = corebridge::hmacSha256(osc::Bytes(32, '\0'), "omnispool-device-key/1").substr(0, 8);
+    const std::pair<const char *, std::string> files[] = {
+        {"no-card", {}}, {"damaged-key", "x"}, {"other-key", other.toStdString() + osc::toHex(id)}};
+    for (const auto &[name, file] : files) {
+        Screens s(language, Rc522, true);
+        s.card.files[osd::Secrets::KeyPath] = file;
+        if (file.empty())
+            s.card.state = osd::Storage::State::NoCard;
+        s.radio.lost(201);
+        s.air();
+        s.wifi->begin(s.device->now); // as after a restart
+        s.ui->open(Page::WifiNetwork);
+        s.show();
+        shot(name);
+        QCOMPARE(s.wifi->view().error, osd::WifiView::Error::Secret);
+        if (!file.empty())
+            continue;
+        openList(&s);
+        shot("list-no-card");
+        QVERIFY(tapText(&s, "Heimnetz"));
+        shot("password-no-card");
+    }
+}
+
+void TestDeviceUi::wifiByTouch()
+{
+    Screens s;
+    s.tap(292, 56); // gear
+    QVERIFY(s.shows("not set up"));
+    QCOMPARE(s.radio.calls(), "");
+    QVERIFY(s.tap(WifiTitle));
+    QCOMPARE(s.radio.calls(), "start, search");
+    QVERIFY(s.shows("Searching for networks ..."));
+    s.radio.networks = Networks;
+    s.radio.done();
+    s.air();
+    QVERIFY(s.shows("Networks: 5 · 2.4 GHz, WPA2/WPA3"));
+    s.tap(292, 56); // again
+    QCOMPARE(s.radio.calls(), "start, search");
+    s.radio.done();
+    s.air();
+    QVERIFY(tapText(&s, "Heimnetz"));
+    QVERIFY(s.shows("8 to 63 characters"));
+    // Too short: "OK" does nothing
+    QVERIFY(s.type(u"geheim7"_s.first(6)));
+    QVERIFY(s.shows("••••••"));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.radio.calls(), "");
+    QVERIFY(s.type(u"xy"_s));
+    s.tap(284, 116); // eye
+    QVERIFY(s.shows("geheimxy"));
+    s.tap(284, 116);
+    QVERIFY(!s.contains("geheim"));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.radio.calls(), "start, join Heimnetz");
+    QCOMPARE(s.radio.lastPassword, "geheimxy");
+    QVERIFY(s.shows("Connecting ..."));
+    QVERIFY(!s.shows("Forget network"));
+    s.radio.address();
+    s.air();
+    QVERIFY(s.shows("Save this network?"));
+    QVERIFY(s.card.files.empty());
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QCOMPARE(s.card.files.size(), size_t(1));
+    QCOMPARE(s.vault.records.size(), size_t(1));
+    QVERIFY(s.shows("Connected") && s.shows("192.0.2.7"));
+    QVERIFY(!s.shows("Save"));
+    QVERIFY(s.tap(osc::Text("", "OK")));
+    QVERIFY(s.shows("Heimnetz")); // in the settings
+    // An open network joins at once
+    openList(&s);
+    s.radio.calls();
+    QVERIFY(tapText(&s, "Café am Markt"));
+    s.air();
+    QCOMPARE(s.radio.calls(), "leave, start, join Café am Markt");
+    QCOMPARE(s.radio.lastPassword, "");
+    s.radio.address();
+    s.air();
+    QVERIFY(s.shows("Connected"));
+    QCOMPARE(s.card.files.size(), size_t(1)); // same key, no question
+    // Forget: only from the list
+    QVERIFY(!s.shows("Forget network"));
+    openList(&s);
+    QVERIFY(tapText(&s, "Café am Markt"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Forget network")));
+    s.air();
+    QVERIFY(s.vault.records.empty());
+    QCOMPARE(s.wifi->view().state, osd::WifiView::State::Off);
+    s.tap(28, 56);
+    QVERIFY(s.shows("not set up"));
+}
+
+void TestDeviceUi::wifiAllCharacters()
+{
+    QString all;
+    for (char c = 0x20; c < 0x7F; ++c)
+        all += QLatin1Char(c);
+    QCOMPARE(all.size(), 95);
+    for (const Language language : {Language::English, Language::German}) {
+        for (const QString &part : {all.first(63), all.last(63)}) {
+            Screens s(language);
+            openList(&s);
+            QVERIFY(tapText(&s, "Heimnetz"));
+            QVERIFY2(typeExact(&s, part), qPrintable(part));
+            QVERIFY(typeExact(&s, u"x"_s)); // no 64th one
+            s.tap(284, 116);
+            QVERIFY(s.contains(part.last(10).toUtf8().constData()));
+            QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+            QCOMPARE(QString::fromStdString(s.radio.lastPassword), part);
+        }
+        // No key gives another character than ASCII
+        Screens s(language);
+        openList(&s);
+        QVERIFY(tapText(&s, "Heimnetz"));
+        for (int i = 0; i < 3; ++i) {
+            for (lv_obj_t *label : s.labels(lv_obj_get_child(lv_screen_active(), -1))) {
+                const QString key = s.text(label);
+                QVERIFY2(key.size() > 1 || key.at(0).unicode() < 0x7F || key.at(0).unicode() >= 0xF000, qPrintable(key));
+            }
+            QVERIFY(s.key(u"#+="_s) || s.key(u"ABC"_s) || s.key(u"123"_s));
+        }
+    }
+    // Names may have umlauts, up to 32 bytes
+    Screens s(Language::German);
+    openList(&s);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Hidden network ...")));
+    QVERIFY(s.key(u"OK"_s)); // empty: nothing happens
+    QVERIFY(s.shows("Netzname"));
+    QVERIFY(s.type(QString(16, u'ä')));
+    QVERIFY(s.key(u"a"_s));
+    s.radio.calls();
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(!s.shows("Passwort")); // 33 bytes
+    QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("Passwort"));
+    QVERIFY(s.key(u"OK"_s)); // maybe an open one
+    QCOMPARE(QString::fromStdString(s.radio.calls()), u"start, join "_s + QString(16, u'ä'));
+}
+
+void TestDeviceUi::wifiBack()
+{
+    Screens s(Language::English, Rc522, true);
+    s.radio.address();
+    s.air();
+    openList(&s);
+    QVERIFY(tapText(&s, "Werkstatt"));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    // Leaving forgets the input
+    s.radio.calls();
+    s.tap(28, 56);
+    s.radio.done();
+    s.air();
+    QVERIFY(tapText(&s, "Werkstatt"));
+    QVERIFY(!s.contains("•"));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    s.radio.calls();
+    QVERIFY(s.key(u"OK"_s));
+    s.air();
+    QCOMPARE(s.radio.calls(), "leave, start, join Werkstatt");
+    // Cancel: back to the stored one
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    s.air();
+    QCOMPARE(QString::fromStdString(s.radio.calls()), u"leave, start, join Heimnetz"_s);
+    QCOMPARE(s.wifi->view().ssid, "Heimnetz");
+    s.radio.address();
+    s.air();
+    // Its page changes nothing
+    QVERIFY(tapText(&s, "Heimnetz"));
+    s.radio.calls();
+    s.tap(28, 56);
+    QCOMPARE(s.wifi->view().state, osd::WifiView::State::Connected);
+    QVERIFY(!QString::fromStdString(s.radio.calls()).contains("leave"_L1));
+}
+
+void TestDeviceUi::wifiBackAfterFailure()
+{
+    // Wrong password, then away from the password page
+    Screens s(Language::English, Rc522, true);
+    s.radio.address();
+    s.air();
+    openList(&s);
+    QVERIFY(tapText(&s, "Werkstatt"));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.air();
+    s.refuse(202);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Enter password")));
+    s.radio.calls();
+    s.tap(28, 56);
+    s.air();
+    QCOMPARE(QString::fromStdString(s.radio.calls()), u"start, join Heimnetz"_s);
+    // A lost one that is not stored stays
+    Screens t;
+    t.card.state = osd::Storage::State::NoCard;
+    openList(&t);
+    QVERIFY(tapText(&t, "Heimnetz"));
+    QVERIFY(t.type(u"abcdefgh"_s));
+    QVERIFY(t.key(u"OK"_s));
+    t.radio.address();
+    t.air();
+    t.radio.lost(200);
+    t.air();
+    QVERIFY(t.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(!t.shows("Cancel"));
+    QVERIFY(t.tap(OSC_TR("OsdUi", "Back")));
+    QCOMPARE(t.wifi->view().ssid, "Heimnetz");
+    QCOMPARE(t.wifi->view().state, osd::WifiView::State::Joining);
+    t.radio.address();
+    t.air();
+    QCOMPARE(t.wifi->view().state, osd::WifiView::State::Connected);
+}
+
+void TestDeviceUi::wifiDoubleTap()
+{
+    // "Yes" twice: the network stays
+    Screens s;
+    openList(&s);
+    QVERIFY(tapText(&s, "Heimnetz"));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.radio.address();
+    s.air();
+    QVERIFY(s.shows("Save this network?"));
+    s.tap(160, 368);
+    s.tap(160, 368);
+    s.air();
+    QCOMPARE(s.vault.records.size(), size_t(1));
+    QCOMPARE(s.wifi->view().state, osd::WifiView::State::Connected);
+    // "Save" later, opened from the list
+    Screens t;
+    t.card.state = osd::Storage::State::NoCard;
+    openList(&t);
+    QVERIFY(tapText(&t, "Heimnetz"));
+    QVERIFY(t.type(u"abcdefgh"_s));
+    QVERIFY(t.key(u"OK"_s));
+    t.radio.address();
+    t.air();
+    openList(&t);
+    QVERIFY(tapText(&t, "Heimnetz"));
+    QVERIFY(t.shows("Forget network"));
+    t.card.state = osd::Storage::State::Ready;
+    QVERIFY(t.tap(OSC_TR("OsdUi", "Save")));
+    t.tap(160, 368);
+    t.tap(160, 368);
+    t.air();
+    QCOMPARE(t.vault.records.size(), size_t(1));
+    QCOMPARE(t.wifi->view().state, osd::WifiView::State::Connected);
+}
+
+void TestDeviceUi::wifiProtection()
+{
+    // Hidden network without its password
+    Screens s;
+    openList(&s);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Hidden network ...")));
+    QVERIFY(s.type(u"keller"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.refuse(210);
+    QVERIFY(s.contains("its protection does not match"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Enter password")));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.radio.lastPassword, "abcdefgh");
+    // The stored one is open now
+    for (const bool found : {true, false}) {
+        Screens t(Language::English, Rc522, true);
+        t.radio.lost(211);
+        t.air();
+        t.radio.networks.clear();
+        if (found)
+            t.radio.networks.push_back({"Heimnetz", {}, -50});
+        t.wifi->search(t.device->now);
+        t.radio.done();
+        t.air();
+        t.ui->open(Page::WifiNetwork);
+        t.show();
+        t.radio.calls();
+        QVERIFY(t.tap(OSC_TR("OsdUi", "Enter password")));
+        if (!found) {
+            QVERIFY(t.shows("8 to 63 characters, empty for an open network"));
+            QVERIFY(t.key(u"OK"_s));
+        }
+        t.air();
+        QCOMPARE(QString::fromStdString(t.radio.calls()), u"start, join Heimnetz"_s);
+        QCOMPARE(t.radio.lastPassword, "");
+    }
+}
+
+void TestDeviceUi::wifiAgain()
+{
+    // Entered wrongly: the input is still there
+    Screens s;
+    openList(&s);
+    QVERIFY(tapText(&s, "Heimnetz"));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.refuse(202);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Enter password")));
+    QVERIFY(s.shows("••••••••"));
+    QVERIFY(s.type(u"i"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.radio.lastPassword, "abcdefghi");
+    s.refuse(201);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QCOMPARE(s.radio.calls().substr(0, 5), "start");
+    s.radio.address();
+    s.air();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    QVERIFY(s.contains("is not saved"));
+    QVERIFY(s.vault.records.empty());
+    // The password of a stored network changed
+    Screens t(Language::English, Rc522, true);
+    t.radio.lost(202);
+    t.air();
+    t.ui->open(Page::WifiNetwork);
+    t.show();
+    QVERIFY(t.tap(OSC_TR("OsdUi", "Enter password")));
+    QVERIFY(t.shows("Heimnetz"));
+    QVERIFY(!t.contains("•"));
+    QVERIFY(t.type(u"newsecret"_s));
+    QVERIFY(t.key(u"OK"_s));
+    t.air();
+    t.radio.address();
+    t.air();
+    QVERIFY(t.wifi->view().stored);
+    osd::Secrets::Fields fields;
+    QCOMPARE(osd::Secrets(t.card.storage(), t.vault.hooks()).read("wifi", &fields), osd::Secrets::State::Ok);
+    QCOMPARE(fields.at(1).second, "newsecret");
+    // Card inserted after the start
+    Screens u(Language::English, Rc522, true);
+    u.radio.lost(201);
+    u.air();
+    u.card.state = osd::Storage::State::NoCard;
+    u.wifi->begin(u.device->now);
+    u.ui->open(Page::WifiNetwork);
+    u.show();
+    QVERIFY(u.shows("Saved network"));
+    u.card.state = osd::Storage::State::Ready;
+    u.radio.calls();
+    QVERIFY(u.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(u.shows("Heimnetz"));
+    QVERIFY(u.shows("Connecting ..."));
+}
+
+void TestDeviceUi::wifiLongNames()
+{
+    const std::string wide(32, 'W'), odd("a\nb\xFF\x01", 5);
+    Screens s;
+    openList(&s, {{wide, "WPA2/WPA3", -40}, {odd, "WPA2", -50}});
+    QVERIFY(s.shows("a?b??"));
+    QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
+    s.tap(100, 140);
+    QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
+    QVERIFY(typeExact(&s, QString(63, u'W')));
+    s.tap(284, 116);
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
+    s.radio.address("192.168.100.200");
+    s.air();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
+    // The raw name goes to the radio
+    openList(&s, {{odd, "WPA2", -50}});
+    QVERIFY(tapText(&s, "a?b??"));
+    QVERIFY(s.type(u"abcdefgh"_s));
+    s.radio.calls();
+    QVERIFY(s.key(u"OK"_s));
+    s.air();
+    QCOMPARE(s.radio.calls(), "leave, start, join " + odd);
+}
+
+void TestDeviceUi::wifiListChanges()
+{
+    // New rows under the finger: no wrong network
+    Screens s;
+    openList(&s, {{"First", "", -40}, {"Second", "", -50}});
+    lv_area_t a;
+    lv_obj_get_coords(s.find(u"First"_s), &a);
+    g_finger = {a.x1 + 5, a.y1 + 5};
+    s.wifi->search(s.device->now);
+    s.show();
+    g_down = true;
+    lvgl();
+    s.radio.networks = {{"Second", "", -40}, {"First", "", -50}};
+    s.radio.done();
+    s.air();
+    s.radio.calls();
+    g_down = false;
+    lvgl();
+    s.show();
+    QCOMPARE(s.radio.calls(), "");
+    QVERIFY(s.shows("Second"));
+    // Many networks scroll
+    std::vector<osd::Network> many;
+    for (int i = 0; i < 40; ++i)
+        many.push_back({"Net " + std::to_string(i), "WPA2", -40 - i});
+    openList(&s, many);
+    for (int i = 0; i < 12; ++i)
+        s.drag(440, 200);
+    lvgl(1500);
+    QVERIFY(s.shows("Hidden network ..."));
+    QVERIFY(s.shows("Net 39"));
 }
 
 void TestDeviceUi::cleanupTestCase()

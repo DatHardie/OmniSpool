@@ -21,11 +21,13 @@ public:
         std::string colorHex; // of the dot
         bool dot = false;
         bool selected = false;
+        int bars = -1; // signal, 0 to 4
     };
     using Fill = std::function<void(int index, Row *row)>;
 
     // picked runs inside an LVGL event
-    List(lv_obj_t *parent, int y, int height, Fill fill, std::function<void(int)> picked);
+    // bars: rows may show a signal
+    List(lv_obj_t *parent, int y, int height, Fill fill, std::function<void(int)> picked, bool bars = false);
     List(const List &) = delete;
     List &operator=(const List &) = delete;
 
@@ -38,6 +40,7 @@ private:
         List *list = nullptr;
         int index = -1;
         lv_obj_t *box = nullptr, *dot = nullptr, *name = nullptr, *detail = nullptr, *value = nullptr, *mark = nullptr;
+        lv_obj_t *bars[4] = {};
     };
 
     void refresh();

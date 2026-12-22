@@ -83,6 +83,8 @@ void Ui::update()
         m_pending = nullptr;
         action();
     }
+    if (!m_stale && m_hooks.wifi && m_wifiRevision != m_hooks.wifi->revision())
+        wifiChanged();
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
         rebuild();
         return;
@@ -107,7 +109,8 @@ void Ui::rebuild()
 {
     m_stale = false;
     m_revision = m_session.revision();
-    m_step = m_bar = m_status = m_fit = m_count = m_field = m_cursor = m_swatch = nullptr;
+    m_wifiRevision = m_hooks.wifi ? m_hooks.wifi->revision() : 0;
+    m_step = m_bar = m_status = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
     if (m_form)
         m_formY = lv_obj_get_scroll_y(m_form);
@@ -123,7 +126,7 @@ void Ui::rebuild()
     if (m_page == Page::Tag && (m_process || m_session.view().tag != View::Tag::Present))
         m_page = Page::Start;
     if (state == View::State::Ask)
-        questionScreen();
+        questionScreen(m_session.view().question, [this](bool yes) { m_session.answer(yes, m_hooks.now()); });
     else if (m_process)
         processScreen();
     else
@@ -170,6 +173,14 @@ void Ui::pageScreen()
         return diameterScreen();
     case Page::Protection:
         return protectionScreen();
+    case Page::Wifi:
+        return wifiScreen();
+    case Page::WifiName:
+        return wifiNameScreen();
+    case Page::WifiPassword:
+        return wifiPasswordScreen();
+    case Page::WifiNetwork:
+        return wifiNetworkScreen();
     }
 }
 
@@ -226,7 +237,8 @@ void Ui::fillStatusBar()
         text = render(OSC_TR("OsdUi", "%1 ready").arg(view.chip));
     }
     circle(m_status, 12, 9, 10, dot);
-    line(m_status, 28, 4, 280, text, Size::Small, color::Muted);
+    line(m_status, 28, 4, 254, text, Size::Small, color::Muted);
+    wifiSymbol();
 }
 
 void Ui::header(const std::string &title, Action back, const std::string &subtitle)
@@ -482,14 +494,19 @@ void Ui::settingsScreen()
     statusBar();
     header(render(OSC_TR("OsdUi", "Settings")), [this] { open(Page::Start); });
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
-    row(list, 0, 56, render(OSC_TR("OsdUi", "Display off after")),
+    int y = 0;
+    if (m_hooks.wifi) {
+        row(list, y, 56, render(OSC_TR("OsdUi", "Wi-Fi")), wifiSetting(), true, [this] { openWifi(); });
+        y += 56;
+    }
+    row(list, y, 56, render(OSC_TR("OsdUi", "Display off after")),
         m_settings.canTurnOff ? timeoutText(m_settings.offSeconds) : render(OSC_TR("OsdUi", "Never")),
         m_settings.canTurnOff, m_settings.canTurnOff ? Action([this] { open(Page::Timeout); }) : Action());
-    row(list, 56, 56, render(OSC_TR("OsdUi", "Language")),
+    row(list, y + 56, 56, render(OSC_TR("OsdUi", "Language")),
         texts::language() == texts::Language::German ? "Deutsch" : "English", true,
         [this] { open(Page::Language); });
-    row(list, 112, 56, "Firmware", "v" + std::to_string(m_settings.firmware), false, {});
-    row(list, 168, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
+    row(list, y + 112, 56, "Firmware", "v" + std::to_string(m_settings.firmware), false, {});
+    row(list, y + 168, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
 }
 
 void Ui::timeoutScreen()
@@ -661,9 +678,8 @@ void Ui::processScreen()
                      color::Primary, again);
 }
 
-void Ui::questionScreen()
+void Ui::questionScreen(const osc::Question &q, std::function<void(bool)> answer)
 {
-    const osc::Question &q = m_session.view().question;
     const bool warning = q.kind == osc::Question::Kind::Warning;
     statusBar();
     lv_obj_t *band = box(m_screen, 0, 28, 320, 56, warning ? color::Danger : color::Primary);
@@ -675,14 +691,13 @@ void Ui::questionScreen()
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, tick ? 168 : 240);
     label(area, 4, 0, 288, render(q.text), Size::Small, color::Text);
 
-    const auto now = [this] { return m_hooks.now(); };
     // "Cancel" as before: late taps never accept
     actionButton(0, 1, q.acceptText.isEmpty() ? render(OSC_TR("OsdUi", "No")) : render(OSC_TR("OsdUi", "Cancel")),
-                 color::Raised, [this, now] { m_session.answer(false, now()); });
+                 color::Raised, [answer] { answer(false); });
     lv_obj_t *yes = button(m_screen, 12, 340, 296, 56,
                            q.acceptText.isEmpty() ? render(OSC_TR("OsdUi", "Yes")) : render(q.acceptText),
                            warning ? color::Danger : color::Primary);
-    tapped(yes, [this, now] { m_session.answer(true, now()); });
+    tapped(yes, [answer] { answer(true); });
     if (!tick)
         return;
     // Accepting needs the check mark

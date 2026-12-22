@@ -22,7 +22,8 @@ public:
         std::function<void(Layout)> layout; // another one is wanted
     };
 
-    Keys(lv_obj_t *parent, Layout layout, Events events);
+    // ascii: no umlauts, for passwords
+    Keys(lv_obj_t *parent, Layout layout, bool ascii, Events events);
     Keys(const Keys &) = delete;
     Keys &operator=(const Keys &) = delete;
 

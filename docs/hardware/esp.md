@@ -50,6 +50,12 @@ display; that touch does nothing else.
 The microSD card, not tested, needs FAT32; cards over 32 GB are usually sold with exFAT. The board
 never formats a card and never replaces a complete dump.
 
+**Wi-Fi** (gear → Wi-Fi): 2.4 GHz networks, open or with WPA2 or WPA3 (WPA3 not tested). The board
+saves one network, encrypted; the key is on the microSD card in `OmniSpool/device-key.txt`. Keep a
+copy of this file in a safe place: without it, saved passwords are lost. Without a card the board
+forgets the network at the next start. Whoever has the board and the card can read the password, and
+so can malware on a PC the board is plugged into.
+
 The PC and the display share the reader, first come, first served: during a process on the display
 the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds
 after the last command, even if the PC still shows a question: finish there first.

@@ -59,4 +59,13 @@ Bytes looseHex(std::string_view hex)
     return bytes;
 }
 
+void wipe(std::string *secret)
+{
+    secret->resize(secret->capacity());
+    volatile char *bytes = secret->data(); // not optimized away
+    for (size_t i = 0; i < secret->size(); ++i)
+        bytes[i] = 0;
+    secret->clear();
+}
+
 } // namespace osc

@@ -38,6 +38,9 @@ target_sources(tst_device PRIVATE fakedevice.h fakenfcv.h fakereaderv.h ${_osr}/
     ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp
     ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
+omnispool_add_test(tst_devicewifi)
+target_sources(tst_devicewifi PRIVATE fakedevice.h fakewifi.h ${_osds}/OsdSecrets.cpp ${_osds}/OsdWifi.cpp)
+target_include_directories(tst_devicewifi PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
 omnispool_add_test(tst_bambudumpstore)
@@ -196,13 +199,13 @@ if(_fw_lvgl AND _fw_font)
     target_compile_definitions(omnispool_lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
     set(_osdu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/ui)
     omnispool_add_test(tst_deviceui)
-    target_sources(tst_deviceui PRIVATE fakedevice.h fakenfcv.h fakereaderv.h
+    target_sources(tst_deviceui PRIVATE fakedevice.h fakewifi.h fakenfcv.h fakereaderv.h
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
         ${_osds}/OsdCard.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
-        ${_osds}/OsdSession.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
+        ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp
-        ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiForm.cpp ${_osdu}/OsdWidgets.cpp
+        ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiForm.cpp ${_osdu}/OsdUiWifi.cpp ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)

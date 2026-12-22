@@ -8,7 +8,9 @@
 #include "OsdJson.h"
 #include "OsdLink.h"
 #include "OsdPanel.h"
+#include "OsdRadio.h"
 #include "OsdSd.h"
+#include "OsdVault.h"
 
 #include <Arduino.h>
 #include <Preferences.h>
@@ -18,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "esp_core_dump.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "psa/crypto.h"
@@ -37,6 +40,7 @@ constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 Session *g_session = nullptr;
 ui::Ui *g_ui = nullptr;
 std::shared_ptr<const Dumps> g_dumps;
+Wifi *g_wifi = nullptr;
 std::uint32_t g_offSeconds = DefaultOffSeconds;
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
@@ -181,8 +185,10 @@ void uiTask(void *)
 {
     lv_refr_now(nullptr);
     panel::wake();
+    g_wifi->begin(now());
     for (;;) {
         exchange();
+        g_wifi->tick(now());
         g_ui->update();
         keepAwake();
 #if defined(OSD_SCRIPT)
@@ -203,6 +209,8 @@ void uiTask(void *)
 bool begin(int firmware)
 {
     esp_log_level_set("*", ESP_LOG_NONE); // the PC reads this port
+    if (esp_core_dump_image_check() != ESP_ERR_NOT_FOUND)
+        esp_core_dump_image_erase(); // stacks may hold passwords
     loadSettings();
     lv_init();
     if (!panel::begin() || !screenLink().begin())
@@ -220,7 +228,8 @@ bool begin(int firmware)
 #if defined(OSD_SCRIPT)
     storage = withFaults(std::move(storage));
 #endif
-    g_dumps = std::make_shared<Dumps>(std::move(storage), json::parseDump);
+    g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
+    g_wifi = new Wifi(wifiRadio(), Secrets(std::move(storage), vaultHooks(hmacSha256)));
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
         g_dumps->find(uid, &dump);
@@ -233,7 +242,7 @@ bool begin(int firmware)
     settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
-                                          [] { return bambuReadMode(hmacSha256, g_dumps); }});
+                                          [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi});
     g_ui->create(lv_screen_active());
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)

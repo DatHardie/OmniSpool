@@ -644,7 +644,13 @@ void Ui::field(int y, int width, const std::string &hint, Action action)
 void Ui::updateField()
 {
     const bool hint = m_text.empty();
-    const std::string text = hint ? m_hint : m_page == Page::Hex ? "#" + m_text : m_text;
+    std::string text = hint ? m_hint : std::string();
+    if (m_page == Page::WifiPassword && !m_visible) {
+        for (size_t i = 0; i < m_text.size(); ++i)
+            text += "•";
+    } else if (!hint) {
+        text = m_page == Page::Hex ? "#" + m_text : m_text;
+    }
     lv_label_set_text(m_field, text.c_str());
     lv_obj_set_style_text_color(m_field, lv_color_hex(hint ? color::Muted : color::Text), 0);
     lv_obj_update_layout(m_field);
@@ -678,10 +684,11 @@ void Ui::keys(size_t maxLetters, std::function<bool()> valid, Action done)
         m_layout = layout;
         m_pending = [this] { m_stale = true; };
     };
-    m_keys = std::make_unique<Keys>(m_screen, m_layout, std::move(events));
+    const bool password = m_page == Page::WifiPassword, exact = password || m_page == Page::WifiName;
+    m_keys = std::make_unique<Keys>(m_screen, m_layout, password, std::move(events));
     m_keys->setOk(m_valid());
     // Names start with a capital
-    m_keys->setShift(m_layout == Keys::Layout::Letters && m_text.empty() && !m_searching);
+    m_keys->setShift(m_layout == Keys::Layout::Letters && m_text.empty() && !m_searching && !exact);
 }
 
 void Ui::inputChanged()

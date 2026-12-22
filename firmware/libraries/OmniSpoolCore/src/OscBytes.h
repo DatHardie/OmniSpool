@@ -15,6 +15,8 @@ std::string toHex(std::string_view bytes);
 bool fromHex(std::string_view hex, Bytes *out);
 // As QByteArray::fromHex: skips other characters
 Bytes looseHex(std::string_view hex);
+// Overwrites a password or key, then clears it
+void wipe(std::string *secret);
 
 } // namespace osc
 

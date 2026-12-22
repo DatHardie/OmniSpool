@@ -13,7 +13,7 @@ constexpr std::uint32_t StillMs = 100;
 
 } // namespace
 
-List::List(lv_obj_t *parent, int y, int height, Fill fill, std::function<void(int)> picked)
+List::List(lv_obj_t *parent, int y, int height, Fill fill, std::function<void(int)> picked, bool bars)
     : m_area(scrollArea(parent, 12, y, 304, height)), m_fill(std::move(fill)), m_picked(std::move(picked)),
       m_slots(static_cast<size_t>((height - 1) / RowHeight + 2))
 {
@@ -30,6 +30,8 @@ List::List(lv_obj_t *parent, int y, int height, Fill fill, std::function<void(in
         s.value = line(s.box, 196, 18, 92, "", Size::Small, color::Muted);
         lv_obj_set_style_text_align(s.value, LV_TEXT_ALIGN_RIGHT, 0);
         s.mark = label(s.box, 264, 15, 0, LV_SYMBOL_OK, Size::Medium, color::PrimaryLight);
+        for (int i = 0; bars && i < 4; ++i)
+            s.bars[i] = box(s.box, 262 + 6 * i, 32 - 5 * i, 4, 6 + 5 * i, color::Line);
         onClick(
             s.box,
             [](lv_event_t *e) {
@@ -60,6 +62,7 @@ List::List(lv_obj_t *parent, int y, int height, Fill fill, std::function<void(in
 void List::setCount(int count, int scrollY)
 {
     m_count = count;
+    m_pressed = -1; // the rows changed under the finger
     for (Slot &s : m_slots)
         s.index = -1;
     lv_obj_set_y(m_end, std::max(count * RowHeight - 1, 0));
@@ -91,7 +94,7 @@ void List::bind(Slot *slot, int index)
     Row row;
     m_fill(index, &row);
     const int x = row.dot ? 52 : 12;
-    const int right = !row.value.empty() ? 190 : row.selected ? 258 : 288;
+    const int right = !row.value.empty() ? 190 : row.selected || row.bars >= 0 ? 254 : 288;
     lv_obj_set_y(slot->box, index * RowHeight);
     lv_obj_set_hidden(slot->dot, !row.dot);
     lv_obj_set_style_bg_color(slot->dot, lv_color_hex(parseColor(row.colorHex, color::Background)), 0);
@@ -103,6 +106,10 @@ void List::bind(Slot *slot, int index)
     lv_obj_set_width(slot->detail, right - x);
     lv_label_set_text(slot->value, row.value.c_str());
     lv_obj_set_hidden(slot->mark, !row.selected);
+    for (int i = 0; slot->bars[0] && i < 4; ++i) {
+        lv_obj_set_hidden(slot->bars[i], row.bars < 0);
+        lv_obj_set_style_bg_color(slot->bars[i], lv_color_hex(i < row.bars ? color::PrimaryLight : color::Line), 0);
+    }
 }
 
 } // namespace osd::ui

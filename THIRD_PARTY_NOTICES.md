@@ -13,7 +13,7 @@ components and data.
 | [PyYAML](https://github.com/yaml/pyyaml) | `tools/update_sources.py` for the OpenPrintTag source; not shipped | MIT |
 | [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional; dynamically linked if installed, else 0.18.0 linked statically | BSD-3-Clause |
-| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically | ISC |
+| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically; reader firmware binary (LCDWIKI ES3C40P), 1.0.22 from the Arduino core for ESP32, saved passwords | ISC |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1 |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
@@ -31,6 +31,7 @@ components and data.
 | [cJSON](https://github.com/DaveGamble/cJSON) 1.7.19 (in the Arduino core for ESP32) | reader firmware binary (LCDWIKI ES3C40P), replies of the reader for the screens | MIT |
 | [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) 1.1.1 (in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), keys of Bambu Lab tags | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
 | [FatFs](http://elm-chan.org/fsw/ff/) R0.16 and the SD/MMC driver derived from [OpenBSD](https://www.openbsd.org/) (both in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), microSD card | FatFs license (BSD style); ISC |
+| Wi-Fi libraries of Espressif ([esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib), [esp-phy-lib](https://github.com/espressif/esp-phy-lib), [esp-coex-lib](https://github.com/espressif/esp-coex-lib)), [wpa_supplicant](https://w1.fi/wpa_supplicant/) and [lwIP](https://savannah.nongnu.org/projects/lwip/) (all in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), Wi-Fi | Apache-2.0; wpa_supplicant and lwIP BSD-3-Clause |
 | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015, Regular, unhinted (file from [notofonts.github.io](https://github.com/notofonts/notofonts.github.io), downloaded when building) | reader firmware binary (LCDWIKI ES3C40P), screen font | OFL-1.1 |
 | [M5Unit-NFC](https://github.com/m5stack/M5Unit-NFC) 0.2.0 and [M5Utility](https://github.com/m5stack/M5Utility) 0.3.1 | MIFARE Classic Crypto1 in `firmware/libraries/OmniSpoolReaders/src/OsrCrypto1.cpp` (adapted), reader firmware binary | MIT |
 
@@ -158,7 +159,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## libsodium
 
 Optional: encrypted export of the NTAG passwords (Argon2id,
-XChaCha20-Poly1305).
+XChaCha20-Poly1305). LCDWIKI ES3C40P: saved Wi-Fi password.
 Source: https://github.com/jedisct1/libsodium
 
 ```
@@ -207,7 +208,7 @@ license texts of the parts:
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
 | `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
 | `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
-| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto, filament data of SpoolmanDB, field tables of OpenPrintTag, URI prefixes of ndeflib, FatFs, SD/MMC driver | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt`, `OpenPrintTag.txt`, `ndeflib.txt`, `FatFs.txt`, `sdmmc.txt` |
+| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto, filament data of SpoolmanDB, field tables of OpenPrintTag, URI prefixes of ndeflib, FatFs, SD/MMC driver, Wi-Fi libraries, wpa_supplicant, lwIP, libsodium | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt`, `OpenPrintTag.txt`, `ndeflib.txt`, `FatFs.txt`, `sdmmc.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `libsodium.txt` |
 
 No images for:
 

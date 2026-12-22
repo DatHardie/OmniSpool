@@ -5,6 +5,7 @@
 #include "../i18n/OsdTexts.h"
 #include "../session/OsdFilament.h"
 #include "../session/OsdSession.h"
+#include "../session/OsdWifi.h"
 #include "OsdKeys.h"
 #include "OsdList.h"
 
@@ -38,6 +39,7 @@ struct Hooks
     Random random; // secure bytes
     // Null: this device cannot save dumps
     std::function<std::shared_ptr<Mode>()> readBambu;
+    Wifi *wifi = nullptr; // null: no Wi-Fi
 };
 
 class Ui
@@ -47,7 +49,8 @@ public:
         Start, Tag, Settings, Timeout, Language,
         // Data to write, for both formats
         Form, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
-        Diameter, Protection
+        Diameter, Protection,
+        Wifi, WifiName, WifiPassword, WifiNetwork
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -92,7 +95,7 @@ private:
     void timeoutScreen();
     void languageScreen();
     void processScreen();
-    void questionScreen();
+    void questionScreen(const osc::Question &q, std::function<void(bool)> answer);
     void emblem(int y, Tone tone, const char *icon, const std::string &title);
     void subjectBand();
     void result(int y, int height, bool resetLink);
@@ -130,6 +133,19 @@ private:
     void searchList(const std::string &title, const std::string &subtitle, Action back, List::Fill fill,
                     std::function<void(int)> pick);
     void search();
+    // Wi-Fi (OsdUiWifi.cpp)
+    std::string wifiSetting() const;
+    void wifiSymbol();
+    void wifiChanged();
+    void openWifi();
+    void wifiScreen();
+    void showNetworks();
+    void pickNetwork(const Network &network);
+    void wifiNameScreen();
+    void openPassword(bool keep);
+    void wifiPasswordScreen();
+    void wifiNetworkScreen();
+    void enterAgain();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
     void field(int y, int width, const std::string &hint, Action action);
@@ -185,6 +201,15 @@ private:
     lv_obj_t *m_field = nullptr;
     lv_obj_t *m_cursor = nullptr;
     lv_obj_t *m_swatch = nullptr;
+    // Wi-Fi
+    unsigned m_wifiRevision = 0;
+    std::vector<Network> m_networks; // rows after the current one
+    bool m_current = false;          // the list starts with it
+    Network m_network;               // password asked for
+    bool m_hidden = false;           // its name was entered
+    bool m_cardReady = false;
+    bool m_visible = false; // the password
+    lv_obj_t *m_refresh = nullptr;
 };
 
 } // namespace osd::ui

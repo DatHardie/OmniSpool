@@ -21,7 +21,7 @@ using Rows = std::vector<std::vector<Cell>>;
 constexpr char Space[] = " ", Shift[] = LV_SYMBOL_UP, Erase[] = LV_SYMBOL_BACKSPACE, Ok[] = "OK", ToLetters[] = "ABC",
                ToDigits[] = "123", ToSymbols[] = "#+=";
 
-Rows rowsOf(Keys::Layout layout)
+Rows rowsOf(Keys::Layout layout, bool ascii)
 {
     const bool german = texts::language() == texts::Language::German;
     switch (layout) {
@@ -31,7 +31,7 @@ Rows rowsOf(Keys::Layout layout)
                 {{"a", 30}, {"s", 30}, {"d", 30}, {"f", 30}, {"g", 30}, {"h", 30}, {"j", 30}, {"k", 30}, {"l", 30}},
                 {{Shift, 46}, {german ? "y" : "z", 30}, {"x", 30}, {"c", 30}, {"v", 30}, {"b", 30}, {"n", 30},
                  {"m", 30}, {Erase, 46}},
-                german ? std::vector<Cell>{{ToDigits, 46}, {"ä", 30}, {"ö", 30}, {"ü", 30}, {Space, 76}, {".", 30},
+                german && !ascii ? std::vector<Cell>{{ToDigits, 46}, {"ä", 30}, {"ö", 30}, {"ü", 30}, {Space, 76}, {".", 30},
                                            {Ok, 64}}
                        : std::vector<Cell>{{ToDigits, 62}, {",", 30}, {Space, 124}, {".", 30}, {Ok, 64}}};
     case Keys::Layout::Digits:
@@ -45,7 +45,8 @@ Rows rowsOf(Keys::Layout layout)
         return {{{"[", 30}, {"]", 30}, {"{", 30}, {"}", 30}, {"#", 30}, {"%", 30}, {"^", 30}, {"*", 30}, {"+", 30},
                  {"=", 30}},
                 {{"_", 30}, {"\\", 30}, {"|", 30}, {"~", 30}, {"<", 30}, {">", 30}, {"`", 30}},
-                {{ToDigits, 46}, {"ä", 53}, {"ö", 53}, {"ü", 53}, {"ß", 53}, {Erase, 46}},
+                ascii ? std::vector<Cell>{{ToDigits, 46}, {"-", 53}, {"/", 53}, {"@", 53}, {"!", 53}, {Erase, 46}}
+                      : std::vector<Cell>{{ToDigits, 46}, {"ä", 53}, {"ö", 53}, {"ü", 53}, {"ß", 53}, {Erase, 46}},
                 {{ToLetters, 62}, {",", 30}, {Space, 124}, {".", 30}, {Ok, 64}}};
     case Keys::Layout::Hex:
         return {{{"1", 62}, {"2", 62}, {"3", 62}, {"A", 62}, {"B", 62}},
@@ -73,10 +74,10 @@ std::string capital(const std::string &letter)
 
 } // namespace
 
-Keys::Keys(lv_obj_t *parent, Layout layout, Events events) : m_events(std::move(events))
+Keys::Keys(lv_obj_t *parent, Layout layout, bool ascii, Events events) : m_events(std::move(events))
 {
     lv_obj_t *back = box(parent, 0, Top, 320, 480 - Top, color::Surface);
-    const Rows rows = rowsOf(layout);
+    const Rows rows = rowsOf(layout, ascii);
     size_t count = 0;
     for (const std::vector<Cell> &row : rows)
         count += row.size();

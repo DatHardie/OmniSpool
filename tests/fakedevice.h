@@ -74,7 +74,9 @@ class FakeCard
 public:
     static std::string scan(const std::string &uid) { return "/OmniSpool/bambu_scans/" + uid + ".json"; }
 
-    std::shared_ptr<const osd::Dumps> dumps()
+    std::shared_ptr<const osd::Dumps> dumps() { return std::make_shared<osd::Dumps>(storage(), parseDump); }
+
+    osd::Storage storage()
     {
         osd::Storage storage;
         storage.state = [this] { return state; };
@@ -97,7 +99,7 @@ public:
                 files[path] = content;
             return fault;
         };
-        return std::make_shared<osd::Dumps>(std::move(storage), parseDump);
+        return storage;
     }
 
     std::map<std::string, osc::Bytes> files;
