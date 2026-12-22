@@ -223,15 +223,26 @@ private:
 };
 
 // Again while nothing comes; negative: failed
-template <typename Read>
-std::int64_t patiently(unsigned id, std::int64_t last, Read read)
+template <typename Go, typename Read>
+std::int64_t patiently(Go go, std::int64_t last, Read read)
 {
     const std::int64_t end = std::min(esp_timer_get_time() + LimitS * 1000000LL, last);
     std::int64_t got = 0;
     do {
         got = read();
-    } while (got == -ESP_ERR_HTTP_EAGAIN && g_wanted == id && esp_timer_get_time() < end);
+    } while (got == -ESP_ERR_HTTP_EAGAIN && go() && esp_timer_get_time() < end);
     return got;
+}
+
+// Else a wrong name looks like no answer
+bool resolves(const std::string &host)
+{
+    const addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
+    addrinfo *address = nullptr;
+    if (getaddrinfo(host.c_str(), nullptr, &hints, &address) != 0)
+        return false;
+    freeaddrinfo(address);
+    return true;
 }
 
 // true: no known authority for the certificate
@@ -240,14 +251,10 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     Response &r = reply->response;
     const bool secure = call.server.secure;
     const int port = call.server.port > 0 ? call.server.port : secure ? 443 : 80;
-    // Else a wrong name looks like no answer
-    const addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
-    addrinfo *address = nullptr;
-    if (getaddrinfo(call.server.host.c_str(), nullptr, &hints, &address) != 0) {
+    if (!resolves(call.server.host)) {
         r = unreachable(OSC_TR("OsdHttp", "host not found"));
         return false;
     }
-    freeaddrinfo(address);
     if (g_wanted != id)
         return false;
 
@@ -303,7 +310,8 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     }
     esp_http_client_set_timeout_ms(client, SliceMs);
     const std::int64_t asked = esp_timer_get_time();
-    std::int64_t got = patiently(id, asked + LimitS * 1000000LL, [&client] { return esp_http_client_fetch_headers(client); });
+    const auto wanted = [id] { return g_wanted == id; };
+    std::int64_t got = patiently(wanted, asked + LimitS * 1000000LL, [&client] { return esp_http_client_fetch_headers(client); });
     if (got < 0) {
         r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(OSC_TR("OsdHttp", "no answer"));
         return false;
@@ -318,7 +326,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     Body text(kind);
     static char piece[2048]; // one task only
     for (bool more = true; more && g_wanted == id;) {
-        got = patiently(id, last, [&client] { return esp_http_client_read(client, piece, sizeof piece); });
+        got = patiently(wanted, last, [&client] { return esp_http_client_read(client, piece, sizeof piece); });
         if (got > 0 && esp_timer_get_time() >= last) {
             r = timedOut(limit); // piece by piece, but too slow
             return false;
@@ -337,6 +345,26 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     return false;
 }
 
+// Off while a request runs, else each packet waits
+class NoPowerSave
+{
+public:
+    NoPowerSave() { count(1); }
+    ~NoPowerSave() { count(-1); }
+    NoPowerSave(const NoPowerSave &) = delete;
+    NoPowerSave &operator=(const NoPowerSave &) = delete;
+
+private:
+    static void count(int more)
+    {
+        static std::mutex lock;
+        static int users = 0;
+        const std::lock_guard<std::mutex> hold(lock);
+        users += more;
+        esp_wifi_set_ps(users ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM); // the default
+    }
+};
+
 void run(void *)
 {
     for (;;) {
@@ -351,13 +379,14 @@ void run(void *)
         if (!call)
             continue;
         auto reply = std::make_unique<Http::Reply>();
-        esp_wifi_set_ps(WIFI_PS_NONE); // else each packet waits
-        if (perform(*call, id, reply.get()) && !call->ca.empty() && g_wanted == id) {
-            call->ca.clear(); // cross-signed ones need the bundle alone
-            *reply = {};
-            perform(*call, id, reply.get());
+        {
+            const NoPowerSave fast;
+            if (perform(*call, id, reply.get()) && !call->ca.empty() && g_wanted == id) {
+                call->ca.clear(); // cross-signed ones need the bundle alone
+                *reply = {};
+                perform(*call, id, reply.get());
+            }
         }
-        esp_wifi_set_ps(WIFI_PS_MIN_MODEM); // the default
         call.reset(); // wipes the password
         const std::lock_guard<std::mutex> lock(g_lock);
         if (g_wanted == id)
@@ -400,7 +429,85 @@ bool next(Http::Reply *reply)
     return true;
 }
 
+osc::Text seconds(int limit)
+{
+    return OSC_TR("OsdHttp", "no answer within %1 seconds").arg(limit);
+}
+
+// location: where to go on, else empty
+osc::Text fetchOnce(const Fetch &fetch, const std::string &url, std::int64_t last, int *status, std::string *location)
+{
+    const std::size_t from = url.find("://") + 3;
+    if (!resolves(url.substr(from, url.find_first_of(":/?", from) - from)))
+        return OSC_TR("OsdHttp", "host not found");
+    esp_http_client_config_t config = {};
+    config.url = url.c_str();
+    config.user_agent = "OmniSpool";
+    config.timeout_ms = LimitS * 1000;
+    config.disable_auto_redirect = true; // checked first
+    config.event_handler = onEvent;
+    config.user_data = location;
+    config.crt_bundle_attach = esp_crt_bundle_attach;
+    config.buffer_size = 4096; // long addresses in the header
+    config.buffer_size_tx = 2560;
+    config.addr_type = HTTP_ADDR_TYPE_INET;
+    const Client client(config);
+    if (!client)
+        return OSC_TR("OsdHttp", "out of memory");
+    const esp_err_t opened = esp_http_client_open(client, 0);
+    if (opened != ESP_OK) {
+        int tls = 0;
+        esp_http_client_get_and_clear_last_tls_error(client, &tls, nullptr);
+        return tls ? OSC_TR("OsdHttp", "no encrypted connection (code %1)").arg(tls)
+                   : reasonOf(esp_http_client_get_errno(client));
+    }
+    esp_http_client_set_timeout_ms(client, SliceMs);
+    const auto wanted = [&fetch] { return !fetch.stop(); };
+    std::int64_t got = patiently(wanted, last, [&client] { return esp_http_client_fetch_headers(client); });
+    if (got < 0)
+        return got == -ESP_ERR_HTTP_EAGAIN ? seconds(LimitS) : OSC_TR("OsdHttp", "no answer");
+    *status = esp_http_client_get_status_code(client);
+    if (*status != 200)
+        return {};
+    location->clear();
+    auto piece = std::make_unique<char[]>(4096);
+    for (bool more = true; more && wanted();) {
+        got = patiently(wanted, last, [&] { return esp_http_client_read(client, piece.get(), 4096); });
+        if (got > 0 && esp_timer_get_time() >= last)
+            return seconds(fetch.limitS);
+        if (got > 0 && !fetch.take(piece.get(), static_cast<std::size_t>(got)))
+            return {};
+        more = got > 0;
+        vTaskDelay(1); // the idle task is watched
+    }
+    if (got < 0 || !esp_http_client_is_complete_data_received(client))
+        return got == -ESP_ERR_HTTP_EAGAIN ? seconds(LimitS) : OSC_TR("OsdHttp", "connection lost");
+    return {};
+}
+
 } // namespace
+
+osc::Text fetch(const Fetch &fetch, int *status)
+{
+    constexpr int MaxHops = 5;
+    const std::int64_t last = esp_timer_get_time() + fetch.limitS * 1000000LL;
+    std::string url = fetch.url;
+    osc::Text error;
+    const NoPowerSave fast;
+    for (int hop = 0; hop <= MaxHops; ++hop) {
+        std::string location;
+        *status = 0;
+        error = fetchOnce(fetch, url, last, status, &location);
+        if (!error.isEmpty() || *status < 300 || *status > 399 || fetch.stop())
+            break;
+        if (hop == MaxHops || !fetch.mayFollow(location)) {
+            error = OSC_TR("OsdHttp", "the server sends the download on to another address");
+            break;
+        }
+        url = std::move(location);
+    }
+    return error;
+}
 
 #if defined(OSD_SCRIPT)
 unsigned httpStackLeft()

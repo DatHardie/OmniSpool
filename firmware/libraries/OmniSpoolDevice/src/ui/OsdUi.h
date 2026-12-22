@@ -8,6 +8,7 @@
 #include "../session/OsdSession.h"
 #include "../session/OsdSpoolman.h"
 #include "../session/OsdTransfer.h"
+#include "../session/OsdUpdate.h"
 #include "../session/OsdWifi.h"
 #include "OsdKeys.h"
 #include "OsdList.h"
@@ -38,6 +39,8 @@ struct Settings
     bool canTurnOff = true;       // else no touch could wake it
     std::vector<std::string> makers; // last used first
     std::uint32_t hiddenModes = 0;   // bits of mode::
+    int triedFirmware = 0; // update before this start, 0: none
+    bool checksFirmware = false; // the update may still go back
 };
 
 struct Hooks
@@ -61,6 +64,7 @@ struct Hooks
     Passwords *passwords = nullptr; // closed outside of a process
     PasswordFiles *passwordFiles = nullptr;
     Transfer *transfer = nullptr; // null: none from the PC
+    Update *update = nullptr; // null: only from the PC
 };
 
 class Ui
@@ -76,7 +80,7 @@ public:
         SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
-        PasswordWork, PasswordChoice, PasswordName, PasswordCreate
+        PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -88,6 +92,7 @@ public:
     void update();
     void open(Page page);
     void openForm(Format format);
+    void confirmed(); // this firmware stays
     Page page() const { return m_page; }
     const Filament &filament() const { return m_filament; }
 
@@ -107,6 +112,7 @@ private:
     void header(const std::string &title, Action back, const std::string &subtitle = {});
     lv_obj_t *actionButton(int index, int count, const std::string &text, std::uint32_t background, Action action);
     void progress(int y, bool oneLine = false);
+    static void styleBar(lv_obj_t *bar, int y);
     void row(lv_obj_t *list, int y, int height, const std::string &name, const std::string &value, bool more,
              Action action);
     void choice(lv_obj_t *list, int index, const std::string &name, bool selected, Action action);
@@ -260,6 +266,10 @@ private:
     void passwordWorkScreen();
     bool asksTransfer() const;
     void transferScreen();
+    // Updates (OsdUiUpdate.cpp)
+    void firmwareScreen();
+    void showLoaded();
+    void leaveFirmware();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
     void field(int y, int width, const std::string &hint, Action action);
@@ -293,6 +303,9 @@ private:
     long long m_shownAt = 0;
 
     unsigned m_transferRevision = 0;
+    unsigned m_updateRevision = 0;
+    lv_obj_t *m_loadBar = nullptr;
+    lv_obj_t *m_loadText = nullptr;
 
     // Data to write, kept until the next start
     const filaments::Table &m_table;

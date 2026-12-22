@@ -10,7 +10,7 @@
 namespace osd {
 
 // After Wire.begin; false: no display
-bool begin(int firmware);
+bool begin(int firmware, const char *board);
 
 // Port of the screens for the reader part
 Stream &link();

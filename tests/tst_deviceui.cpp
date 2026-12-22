@@ -1,6 +1,7 @@
 #include "fakedevice.h"
 #include "fakehttp.h"
 #include "fakepasswords.h"
+#include "fakeupdate.h"
 #include "fakewifi.h"
 
 #include <OsdFonts.h>
@@ -55,7 +56,7 @@ class Screens
 {
 public:
     explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
-                     bool withSpoolman = false)
+                     bool withSpoolman = false, int triedFirmware = 0)
         : device(std::make_unique<Device>(reader))
     {
         const osd::Secrets secrets(card.storage(), vault.hooks());
@@ -70,11 +71,14 @@ public:
             card.storage(), osd::PasswordFiles::Hooks{kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
                                                       fakepasswords::readContent}, passwords.get());
         transfer = std::make_unique<osd::Transfer>(passwords.get());
+        update = std::make_unique<osd::Update>(releases.port(), corebridge::parseJsonObject, fakeupdate::Board, 1005);
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
         settings.firmware = 1005;
         settings.offSeconds = 30;
+        settings.triedFirmware = triedFirmware;
+        settings.checksFirmware = triedFirmware == settings.firmware;
         ui = std::make_unique<osd::ui::Ui>(device->session, settings,
                                            osd::ui::Hooks{[this] { return device->now; },
                                                           [this](std::uint32_t s) { offSeconds = s; },
@@ -93,7 +97,7 @@ public:
                                                                   [this] { return device->session.readerInfo(); });
                                                           },
                                                           corebridge::parseJsonObject, passwords.get(),
-                                                          passwordFiles.get(), transfer.get()});
+                                                          passwordFiles.get(), transfer.get(), update.get()});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
         ui->create(lv_screen_active());
@@ -241,6 +245,8 @@ public:
     std::unique_ptr<osd::Passwords> passwords;
     std::unique_ptr<osd::PasswordFiles> passwordFiles;
     std::unique_ptr<osd::Transfer> transfer;
+    fakeupdate::FakeUpdate releases;
+    std::unique_ptr<osd::Update> update;
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345, hidden = 12345;
@@ -365,6 +371,9 @@ private slots:
     void transferKeepsPage();
     void transferTooEarly();
     void transferPagesBelow();
+    void updateScreens_data();
+    void updateScreens();
+    void updateTried();
     void protectionScreens_data();
     void protectionScreens();
     void protectionByTouch();
@@ -3556,6 +3565,107 @@ void TestDeviceUi::transferPagesBelow()
     QVERIFY(s.shows("Password 1"));
     QVERIFY(s.key(u"OK"_s));
     QCOMPARE(s.ui->page(), Page::Form);
+}
+
+void TestDeviceUi::updateScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::updateScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"update-"_s + QString::fromUtf8(name) + suffix); };
+    const osc::Text look = OSC_TR("OsdUi", "Look for an update"), cancel = OSC_TR("OsdUi", "Cancel");
+    Screens s(language, Rc522, true);
+    const auto next = [&s] {
+        s.update->tick(s.device->now);
+        s.show();
+    };
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.tap(osc::Text("", "Firmware")));
+    QCOMPARE(s.ui->page(), Page::Firmware);
+    shot("start");
+    QVERIFY(s.tap(look));
+    shot("offline");
+    QVERIFY(s.releases.asked.empty());
+    s.radio.address();
+    s.air();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    shot("looking");
+    QCOMPARE(s.releases.asked.size(), size_t(1));
+    s.releases.offers(s.releases.text(1005));
+    next();
+    shot("current");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Look again")));
+    s.releases.offers(s.releases.text(1006, "3040352"));
+    next();
+    shot("found");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
+    shot("loading-0");
+    s.releases.loaded = 1520176;
+    next();
+    shot("loading-half");
+    QVERIFY(s.contains(language == Language::German ? "1,6 von 3,1 MB" : "1.6 of 3.1 MB"));
+    s.tap(28, 56); // no way back now
+    QCOMPARE(s.ui->page(), Page::Firmware);
+    QVERIFY(s.tap(cancel));
+    QCOMPARE(s.releases.abandoned, 1);
+    QCOMPARE(s.update->view().state, osd::UpdateView::State::Idle);
+    QVERIFY(s.tap(look));
+    s.releases.offers(s.releases.text(1006));
+    next();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
+    s.releases.reply = osd::UpdatePort::Reply{200, {}, OSC_TR("OsdUpdate", "The download is damaged. The firmware did not change."), {}};
+    next();
+    shot("damaged");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    s.releases.offers(s.releases.text(1006));
+    next();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
+    s.releases.reply = osd::UpdatePort::Reply{200, {}, {}, {}};
+    next();
+    shot("done");
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Firmware);
+}
+
+// First start after an update
+void TestDeviceUi::updateTried()
+{
+    for (const bool worked : {true, false}) {
+        Screens s(Language::English, Rc522, false, false, worked ? 1005 : 1006);
+        s.ui->open(Page::Firmware);
+        s.show();
+        if (worked) {
+            // It may still go back
+            check(u"update-checking"_s);
+            QVERIFY(s.contains("Checking the new version. Leave the device switched on."));
+            QVERIFY(!s.contains("The update worked."));
+            QVERIFY(!s.shows("Look for an update"));
+            s.tap(28, 56);
+            QVERIFY(s.tap(osc::Text("", "Firmware"))); // not read yet
+            QVERIFY(s.contains("Checking the new version."));
+            s.ui->confirmed();
+            s.show();
+        }
+        check(worked ? u"update-worked"_s : u"update-went-back"_s);
+        QCOMPARE(s.contains("The update worked."), worked);
+        QCOMPARE(s.contains("v1006 did not finish its first start. The device went back to v1005."), !worked);
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::Settings);
+        QVERIFY(s.tap(osc::Text("", "Firmware"))); // told once
+        QVERIFY(!s.contains("The update worked."));
+        QVERIFY(!s.contains("first start"));
+    }
+    // Flashed from the PC since then
+    Screens s(Language::English, Rc522, false, false, 1004);
+    s.ui->open(Page::Firmware);
+    s.show();
+    QVERIFY(!s.contains("The update worked."));
+    QVERIFY(!s.contains("first start"));
 }
 
 void TestDeviceUi::protectionScreens_data()

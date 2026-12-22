@@ -73,6 +73,31 @@ instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE,
 `firmware/libraries/OmniSpoolProtocol` and `firmware/libraries/OmniSpoolReaders` into your
 sketchbook's `libraries` folder first. The ESP32 core takes about 7 GB on disk.
 
+### Updates over Wi-Fi
+
+The LCDWIKI ES3C40P can load a new firmware from the latest GitHub release. It only installs
+files signed with the key whose public part is compiled in. The repository holds no key yet, so
+the shipped firmware does not show the page.
+
+1. Create the key once, with OpenSSL 3.0 or newer, and keep it and its passphrase outside the
+   repository. Without it no device takes another update over Wi-Fi, only over USB:
+
+   ```bash
+   openssl genpkey -algorithm ed25519 -aes256 -out update-key.pem
+   python3 -I tools/make_device_update.py --public update-key.pem
+   ```
+
+2. Put the printed public key into `OSD_UPDATE_KEY` in
+   `firmware/libraries/OmniSpoolDevice/src/port/OsdOta.cpp` and renew the image.
+3. For every release, sign the image from `firmware/images` and attach both files to the release:
+
+   ```bash
+   python3 -I tools/make_device_update.py --key update-key.pem --out release
+   ```
+
+To change the key, put the new public key into the firmware, but sign this one release with the
+old key and `--new-public` with the new public key.
+
 ## Platforms
 
 | Platform | State |

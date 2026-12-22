@@ -10,6 +10,7 @@
 #include "OsdJson.h"
 #include "OsdKdf.h"
 #include "OsdLink.h"
+#include "OsdOta.h"
 #include "OsdPanel.h"
 #include "OsdRadio.h"
 #include "OsdSd.h"
@@ -32,6 +33,8 @@
 #include "psa/crypto.h"
 #if defined(OSD_SCRIPT)
 #include "esp_heap_caps.h"
+#include "esp_ota_ops.h"
+#include "lwip/sockets.h"
 
 #include <sys/stat.h>
 #endif
@@ -53,6 +56,8 @@ Spoolman *g_spoolman = nullptr;
 Passwords *g_passwords = nullptr;
 PasswordFiles *g_passwordFiles = nullptr;
 Transfer *g_transfer = nullptr;
+Update *g_update = nullptr; // null: no key in this firmware
+bool g_confirmed = false;   // this firmware works
 // pwdsave: from loop() to the UI task and back
 std::mutex g_transferLock;
 std::unique_ptr<Transfer::Line> g_transferLine;
@@ -213,6 +218,18 @@ void takeTransfer()
     g_transferAnswer = std::make_unique<Transfer::Answer>(std::move(answer));
 }
 
+// Else the next start goes back to the version before
+void confirm()
+{
+    constexpr long long StableMs = 10000;
+    // The reader part has answered: both tasks run
+    if (g_confirmed || now() < StableMs || g_session->view().tag == View::Tag::Starting)
+        return;
+    g_confirmed = true;
+    confirmFirmware();
+    g_ui->confirmed();
+}
+
 // A new tag and every step wake it
 void keepAwake()
 {
@@ -226,7 +243,8 @@ void keepAwake()
     const PasswordFilesView::State files = g_passwordFiles->view().state;
     const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask
         || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey
-        || g_transfer->asks() != Transfer::Asks::Nothing;
+        || g_transfer->asks() != Transfer::Asks::Nothing
+        || (g_update && g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed);
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -253,6 +271,9 @@ void uiTask(void *)
         g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected);
         g_passwordFiles->tick();
         takeTransfer();
+        if (g_update)
+            g_update->tick(now());
+        confirm();
         g_ui->update();
         keepAwake();
 #if defined(OSD_SCRIPT)
@@ -271,7 +292,7 @@ void uiTask(void *)
 
 } // namespace
 
-bool begin(int firmware)
+bool begin(int firmware, const char *board)
 {
     esp_log_level_set("*", ESP_LOG_NONE); // the PC reads this port
     if (esp_core_dump_image_check() != ESP_ERR_NOT_FOUND)
@@ -313,6 +334,12 @@ bool begin(int firmware)
         return dump;
     };
     hooks.passwords = [](const std::string &uid, osc::Text *problem) { return g_passwords->lookUp(uid, problem); };
+    if (canUpdate()) {
+        UpdatePort port = updatePort();
+        port.claim = hooks.claim;
+        port.release = hooks.release;
+        g_update = new Update(std::move(port), json::parseObject, board, firmware, updateServer());
+    }
     g_session = new Session(hooks);
     ui::Settings settings;
     settings.firmware = firmware;
@@ -320,13 +347,17 @@ bool begin(int firmware)
     settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
     settings.hiddenModes = g_hiddenModes;
+    settings.triedFirmware = g_update ? updateNote() : 0;
+    settings.checksFirmware = settings.triedFirmware == firmware;
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
                                           storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump) {
                                               return bambuCloneMode(dump, hmacSha256,
                                                                     [] { return g_session->readerInfo(); });
                                           }, json::parseObject, g_passwords, g_passwordFiles,
-                                          g_transfer});
+                                          g_transfer, g_update});
+    if (settings.triedFirmware >= firmware)
+        g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());
     vTaskPrioritySet(nullptr, ReaderPriority); // of loop()
     // Core 0; loop() and reader on core 1

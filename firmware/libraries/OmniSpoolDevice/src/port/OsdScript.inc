@@ -9,6 +9,8 @@
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
 // !answer Y [Y2]: tap X 160 when the next passwords from the PC are on the screen (0: no tap)
+// !ota state | !ota clear | !ota add HEX (description) | !ota size N
+// !ota fault none|404|503|hop|loop|away|flip|cut|long|stall|slow
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
@@ -75,6 +77,116 @@ Storage withFaults(Storage real)
     return s;
 }
 
+// ---- Releases page on the device itself, 127.0.0.1:8080
+// Image from the unused partition spiffs
+char g_otaFault[8] = "none";
+osc::Bytes g_otaFile; // description
+volatile unsigned g_otaSize = 0;
+
+void otaAnswer(int client)
+{
+    char request[1500] = "";
+    for (int got = 0, n = 0; !strstr(request, "\r\n\r\n"); request[got += n] = '\0') {
+        n = recv(client, request + got, sizeof request - 1 - got, 0);
+        if (n <= 0)
+            return;
+    }
+    const auto is = [](const char *fault) { return strcmp(g_otaFault, fault) == 0; };
+    const bool image = strstr(request, ".ota.bin "), hopped = strstr(request, " /hop/");
+    const auto header = [client](const char *status, unsigned size, const char *more = "") {
+        char text[400];
+        const int n = snprintf(text, sizeof text, "HTTP/1.1 %s\r\nContent-Length: %u\r\nConnection: close\r\n%s\r\n", status,
+                               size, more);
+        send(client, text, n, 0);
+    };
+    if (is("404") || is("503"))
+        return header(g_otaFault, 0);
+    if (is("loop") || is("away") || (is("hop") && !hopped)) {
+        char to[160];
+        snprintf(to, sizeof to, "Location: http://127.0.0.%d:8080/hop/OmniSpool-esp32s3_lcdwiki_es3c40p.ota%s\r\n",
+                 is("away") ? 2 : 1, image ? ".bin" : "");
+        return header("302 Found", 0, to);
+    }
+    if (!image) {
+        header("200 OK", g_otaFile.size());
+        send(client, g_otaFile.data(), g_otaFile.size(), 0);
+        return;
+    }
+    const esp_partition_t *from = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
+    const unsigned size = g_otaSize + (is("long") ? 4096 : 0), half = g_otaSize / 2;
+    header("200 OK", size);
+    static char piece[4096];
+    for (unsigned at = 0; at < size;) {
+        const unsigned n = std::min<unsigned>(sizeof piece, size - at);
+        esp_partition_read_raw(from, at, piece, n);
+        if (is("flip") && at <= half && half < at + n)
+            piece[half - at] ^= 1;
+        if (is("cut") && at >= half)
+            return;
+        if (is("stall") && at >= half)
+            return vTaskDelay(pdMS_TO_TICKS(20000));
+        if (is("slow"))
+            vTaskDelay(pdMS_TO_TICKS(50));
+        for (unsigned sent = 0; sent < n;) {
+            const int k = send(client, piece + sent, n - sent, 0);
+            if (k <= 0)
+                return;
+            sent += k;
+        }
+        at += n;
+    }
+}
+
+void otaServer(void *)
+{
+    const int server = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address = {};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(8080);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(server, reinterpret_cast<sockaddr *>(&address), sizeof address);
+    listen(server, 2);
+    for (;;) {
+        const int client = accept(server, nullptr, nullptr);
+        if (client < 0) {
+            vTaskDelay(100);
+            continue;
+        }
+        otaAnswer(client);
+        close(client);
+    }
+}
+
+void scriptOta(const char *line, char *answer, std::size_t size)
+{
+    static bool runs = false; // needs the network started
+    if (!runs)
+        runs = xTaskCreatePinnedToCore(otaServer, "releases", 8192, nullptr, 1, nullptr, 0) == pdPASS;
+    char hex[440] = "";
+    unsigned value = 0;
+    if (strcmp(line, "clear") == 0)
+        g_otaFile.clear();
+    else if (sscanf(line, "add %439s", hex) == 1) {
+        osc::Bytes bytes;
+        osc::fromHex(hex, &bytes);
+        g_otaFile += bytes;
+    } else if (sscanf(line, "size %u", &value) == 1)
+        g_otaSize = value;
+    else if (sscanf(line, "fault %7s", g_otaFault) != 1 && strcmp(line, "state") != 0) {
+        snprintf(answer, size, "unknown");
+        return;
+    }
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+    esp_ota_get_state_partition(running, &state);
+    const UpdateView v = g_update ? g_update->view() : UpdateView();
+    snprintf(answer, size, "can=%d state=%d version=%d size=%u loaded=%u file=%u running=%s image=%x tried=%d up=%u stack=%u ramlow=%u text=%.90s",
+             g_update != nullptr, static_cast<int>(v.state), v.version, static_cast<unsigned>(v.size),
+             static_cast<unsigned>(v.loaded), static_cast<unsigned>(g_otaFile.size()), running->label,
+             static_cast<unsigned>(state), updateNote(), static_cast<unsigned>(now() / 1000), updateStackLeft(),
+             static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)), v.message.render().c_str());
+}
+
 int g_transferTaps[2] = {}; // Y, 0: none
 
 void answerTransfer()
@@ -102,7 +214,9 @@ void scriptCard()
     unsigned from = 0;
     const long long start = now();
     const Storage card = sdStorage();
-    if (strcmp(g_cardLine, "state") == 0) {
+    if (strncmp(g_cardLine, "ota ", 4) == 0) {
+        scriptOta(g_cardLine + 4, g_cardAnswer, sizeof g_cardAnswer);
+    } else if (strcmp(g_cardLine, "state") == 0) {
         const int state = static_cast<int>(card.state());
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "state=%d ms=%d", state, static_cast<int>(now() - start));
     } else if (sscanf(g_cardLine, "find %20[0-9A-Za-z]", uid) == 1) {
@@ -277,7 +391,7 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.print("!state ");
         pc.println(text);
     } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0
-                || strncmp(line, "!web ", 5) == 0)
+                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0)
                && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
         const bool sd = line[1] == 's';
         strcpy(g_cardLine, line + (sd ? 4 : 1));

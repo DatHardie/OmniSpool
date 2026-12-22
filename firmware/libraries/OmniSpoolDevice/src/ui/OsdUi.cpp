@@ -98,6 +98,8 @@ void Ui::update()
         m_stale = true;
     if (m_hooks.transfer && m_transferRevision != m_hooks.transfer->revision())
         m_stale = true;
+    if (m_page == Page::Firmware && m_updateRevision != m_hooks.update->revision())
+        m_stale = true;
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
         rebuild();
         return;
@@ -107,6 +109,8 @@ void Ui::update()
         fillStatusBar();
         updateFit();
     }
+    if (m_loadBar)
+        showLoaded();
     if (m_changed)
         inputChanged();
     if (m_loading && m_hooks.now() - m_shownAt >= DrawnMs)
@@ -131,6 +135,8 @@ void Ui::rebuild()
     m_spoolmanRevision = m_hooks.spoolman ? m_hooks.spoolman->revision() : 0;
     m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
     m_transferRevision = m_hooks.transfer ? m_hooks.transfer->revision() : 0;
+    m_updateRevision = m_hooks.update ? m_hooks.update->revision() : 0;
+    m_loadBar = m_loadText = nullptr;
     m_step = m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
     if (m_form)
@@ -184,6 +190,8 @@ std::array<int, 4> Ui::shownNow() const
         shown[2] = static_cast<int>(m_hooks.passwordFiles->view().state);
     } else if (m_page == Page::PasswordChoice || m_page == Page::PasswordCreate) {
         shown[2] = static_cast<int>(m_passwordsState);
+    } else if (m_page == Page::Firmware) {
+        shown[2] = static_cast<int>(m_hooks.update->view().state);
     }
     return shown;
 }
@@ -285,6 +293,8 @@ void Ui::pageScreen()
         return passwordNameScreen();
     case Page::PasswordCreate:
         return passwordCreateScreen();
+    case Page::Firmware:
+        return firmwareScreen();
     }
 }
 
@@ -368,19 +378,24 @@ lv_obj_t *Ui::actionButton(int index, int count, const std::string &text, std::u
     return b;
 }
 
+void Ui::styleBar(lv_obj_t *bar, int y)
+{
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_pos(bar, 24, y);
+    lv_obj_set_size(bar, 272, 8);
+    for (const lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
+        lv_obj_set_style_radius(bar, 4, part);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, part);
+    }
+    lv_obj_set_style_bg_color(bar, lv_color_hex(color::Raised), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(color::PrimaryLight), LV_PART_INDICATOR);
+}
+
 // Bar and step text, filled by updateStep()
 void Ui::progress(int y, bool oneLine)
 {
     m_bar = lv_bar_create(m_screen);
-    lv_obj_remove_style_all(m_bar);
-    lv_obj_set_pos(m_bar, 24, y);
-    lv_obj_set_size(m_bar, 272, 8);
-    for (const lv_part_t part : {LV_PART_MAIN, LV_PART_INDICATOR}) {
-        lv_obj_set_style_radius(m_bar, 4, part);
-        lv_obj_set_style_bg_opa(m_bar, LV_OPA_COVER, part);
-    }
-    lv_obj_set_style_bg_color(m_bar, lv_color_hex(color::Raised), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(m_bar, lv_color_hex(color::PrimaryLight), LV_PART_INDICATOR);
+    styleBar(m_bar, y);
     m_step = oneLine ? line(m_screen, 24, y + 16, 272, "", Size::Small, color::Muted)
                      : centered(m_screen, y + 16, "", Size::Small, color::Muted);
     lv_obj_set_style_text_align(m_step, LV_TEXT_ALIGN_CENTER, 0);
@@ -715,7 +730,8 @@ void Ui::settingsScreen()
     row(list, y + 56, 56, render(OSC_TR("OsdUi", "Language")),
         texts::language() == texts::Language::German ? "Deutsch" : "English", true,
         [this] { open(Page::Language); });
-    row(list, y + 112, 56, "Firmware", "v" + std::to_string(m_settings.firmware), false, {});
+    row(list, y + 112, 56, "Firmware", "v" + std::to_string(m_settings.firmware), m_hooks.update != nullptr,
+        m_hooks.update ? Action([this] { open(Page::Firmware); }) : Action());
     row(list, y + 168, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
 }
 

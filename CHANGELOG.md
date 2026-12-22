@@ -14,6 +14,9 @@ newer and offers the update after connecting.
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested
   with a genuine one)
 - A board that cannot read its firmware from the flash memory gets one clear message in the log
+- LCDWIKI ES3C40P firmware v1016: signed updates over Wi-Fi from the GitHub releases, prepared; the page
+  stays hidden until there is a key
+  ([building.md](docs/building.md#updates-over-wi-fi))
 - Tag passwords go to the LCDWIKI ES3C40P over USB, too: **Passwords → Send to the display device**
   (`passwords send`), confirmed on its screen
 - Reader firmware 39: a break while a password is written to an NTAG no longer locks the tag with a
