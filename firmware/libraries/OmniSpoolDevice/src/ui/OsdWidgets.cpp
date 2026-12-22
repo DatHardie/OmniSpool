@@ -51,12 +51,17 @@ lv_obj_t *line(lv_obj_t *parent, int x, int y, int w, const std::string &text, S
     return l;
 }
 
-lv_obj_t *fitted(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, Size smaller,
-                 std::uint32_t text_color)
+int textWidth(const std::string &text, Size size)
 {
     lv_point_t full;
     lv_text_get_size(&full, text.c_str(), fonts::get(size), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    if (full.x <= w)
+    return full.x;
+}
+
+lv_obj_t *fitted(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, Size smaller,
+                 std::uint32_t text_color)
+{
+    if (textWidth(text, size) <= w)
         return line(parent, x, y, w, text, size, text_color);
     const int less = lv_font_get_line_height(fonts::get(size)) - lv_font_get_line_height(fonts::get(smaller));
     return line(parent, x, y + less / 2, w, text, smaller, text_color);

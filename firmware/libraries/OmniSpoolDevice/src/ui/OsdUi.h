@@ -190,6 +190,7 @@ private:
     // from: the page to go back to
     void openSpoolmanSettings(Page from);
     void spoolmanSettingsScreen();
+    static std::string shownServer(const std::string &server);
     void leaveSpoolmanSettings(Page to);
     bool keepsPassword() const;
     void spoolmanServerScreen();

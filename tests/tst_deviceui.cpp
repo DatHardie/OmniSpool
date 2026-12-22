@@ -57,7 +57,7 @@ public:
             secrets.write("wifi", {{1, "Heimnetz"}, {2, "correct horse"}}, true);
         wifi = std::make_unique<osd::Wifi>(radio.radio(), secrets);
         wifi->begin(0);
-        spoolman = std::make_unique<osd::Spoolman>(server.http(), secrets);
+        spoolman = std::make_unique<osd::Spoolman>(server.http(), secrets, card.storage());
         spoolman->begin();
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
@@ -308,6 +308,7 @@ private slots:
     void wifiListChanges();
     void spoolmanScreens_data();
     void spoolmanScreens();
+    void spoolmanHttps();
     void spoolmanSetUp();
     void spoolmanPassword();
     void spoolmanLink();
@@ -2076,6 +2077,17 @@ void TestDeviceUi::spoolmanScreens()
         shot("settings");
         QVERIFY(s.tap(title));
         shot("setup-stored");
+        // Longer: below the name
+        const osd::Secrets secrets(s.card.storage(), s.vault.hooks());
+        QCOMPARE(secrets.write("spoolman", {{1, "https://spoolman.local:7912"}, {2, ""}, {3, ""}}, false),
+                 osd::Secrets::State::Ok);
+        s.spoolman->begin();
+        s.ui->open(Page::Settings);
+        s.show();
+        shot("settings-https");
+        QVERIFY(s.tap(title));
+        shot("setup-https");
+        storeServer(&s);
         // The list cannot be loaded
         s.ui->open(Page::Start);
         s.show();
@@ -2112,6 +2124,41 @@ void TestDeviceUi::spoolmanScreens()
     }
 }
 
+// Encrypted: no question about the login
+void TestDeviceUi::spoolmanHttps()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    s.net();
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+    QVERIFY(typeExact(&s, u"s://spoolman.local"_s));
+    QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+    QVERIFY(s.shows("https://spoolman.local"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "User name")));
+    QVERIFY(typeExact(&s, u"hans"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.card.files[osd::Spoolman::CaPath] = "made up";
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/info");
+    QCOMPARE(s.server.server, "https://spoolman.local");
+    QCOMPARE(s.server.ca, "made up");
+    QVERIFY(s.shows("Save this server?"));
+    // The authority cannot be read
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.card.readFaults = 1;
+    QVERIFY(tapText(&s, "OK"));
+    s.net();
+    QCOMPARE(s.server.calls(), "");
+    QVERIFY(s.contains("It may have up to 8 KB."));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool");
+}
+
 // From the empty start screen to the list
 void TestDeviceUi::spoolmanSetUp()
 {
@@ -2122,7 +2169,7 @@ void TestDeviceUi::spoolmanSetUp()
     QVERIFY(tapText(&s, "Spoolman"));
     QVERIFY(!s.shows("Connect") && !s.shows("Password") && !s.shows("Forget server"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
-    // Only http:// with a host
+    // Not without a host
     QVERIFY(s.key(u"OK"_s));
     QVERIFY(s.shows("Address") && !s.shows("User name"));
     QVERIFY(typeExact(&s, u"10.0.0.7:7912/"_s));

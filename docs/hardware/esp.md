@@ -60,9 +60,11 @@ forgets the network at the next start. Whoever has the board and the card can re
 so can malware on a PC the board is plugged into.
 
 **Spoolman** (gear → Spoolman) needs Wi-Fi and Spoolman 0.27.0 or newer. Enter the address with
-`http://` and port, for example `http://spoolman.local:7912`; HTTPS is not possible yet. Address and
-login are saved like the Wi-Fi password. A login goes over the network unencrypted, so the display
-asks first.
+`http://` or `https://` and port, for example `http://spoolman.local:7912`. Address and login are
+saved like the Wi-Fi password. With `http://` a login goes over the network unencrypted, so the
+display asks first. For `https://` with a certificate from an authority of your own, or a self-signed
+one, save that certificate as `OmniSpool/ca.pem` (PEM, at most 8 KB) on the card. The board does not
+notice expired or revoked certificates.
 
 The PC and the display share the reader, first come, first served: during a process on the display
 the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds

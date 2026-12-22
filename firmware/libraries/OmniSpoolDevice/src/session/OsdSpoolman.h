@@ -24,6 +24,7 @@ struct Http
         ~Call() { osc::wipe(&password); }
         osc::spoolman::Server server;
         std::string user, password;
+        std::string ca; // PEM, trusted besides the known ones
         osc::spoolman::Request request;
     };
     struct Reply
@@ -77,7 +78,10 @@ public:
     using View = SpoolmanView;
     static constexpr std::size_t MaxServer = 200, MaxUser = 64, MaxPassword = 128;
 
-    Spoolman(Http http, Secrets secrets);
+    // For an authority of one's own
+    static constexpr const char *CaPath = "/OmniSpool/ca.pem";
+
+    Spoolman(Http http, Secrets secrets, Storage card);
     Spoolman(const Spoolman &) = delete;
     Spoolman &operator=(const Spoolman &) = delete;
 
@@ -129,11 +133,13 @@ private:
 
     Http m_http;
     Secrets m_secrets;
+    Storage m_card;
     View m_view;
     unsigned m_revision = 0;
     Flow m_flow;
     Http::Reply m_reply; // of the last call
     std::string m_password; // for one action, or not stored
+    std::string m_ca;       // CaPath, for one action
     bool m_entered = false;
     bool m_online = false;
     bool m_archived = false; // asked for

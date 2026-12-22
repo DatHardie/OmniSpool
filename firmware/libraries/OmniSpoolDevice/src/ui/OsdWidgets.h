@@ -30,6 +30,7 @@ void outline(lv_obj_t *object, int width, std::uint32_t border);
 lv_obj_t *label(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, std::uint32_t text_color);
 // One line, too long texts end with dots
 lv_obj_t *line(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, std::uint32_t text_color);
+int textWidth(const std::string &text, Size size);
 // The smaller size for too long texts
 lv_obj_t *fitted(lv_obj_t *parent, int x, int y, int w, const std::string &text, Size size, Size smaller,
                  std::uint32_t text_color);

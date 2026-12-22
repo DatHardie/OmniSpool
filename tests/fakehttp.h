@@ -30,6 +30,7 @@ public:
             server = call->server.text();
             user = call->user;
             password = call->password;
+            ca = call->ca;
             m_call = std::move(call);
         };
         h.next = [this](osd::Http::Reply *reply) {
@@ -74,7 +75,7 @@ public:
     int failStatus = 500;
     std::string badList;       // instead of a list
     std::vector<std::string> lines;
-    std::string server, user, password; // of the last call
+    std::string server, user, password, ca; // of the last call
     int abandoned = 0;
 
 private:

@@ -12,6 +12,7 @@
 #include <strings.h>
 #include <utility>
 
+#include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_timer.h"
@@ -19,6 +20,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/netdb.h"
+#include "mbedtls/ssl.h"
+#include "mbedtls/x509_crt.h"
 #include "sodium.h"
 
 namespace osd {
@@ -30,7 +33,7 @@ using osc::spoolman::Response;
 constexpr int LimitS = 10;  // without any answer, as in the app
 constexpr int ObjectLimitS = 20, ListLimitS = 60; // all of a slow answer
 constexpr int SliceMs = 500; // how fast abandon() works
-constexpr std::uint32_t StackBytes = 8192;
+constexpr std::uint32_t StackBytes = 12288;
 constexpr std::size_t MaxBody = 65536, MaxElement = 65536, MaxElements = 5000;
 constexpr std::size_t MaxKept = 1024 * 1024; // texts of a list
 
@@ -73,6 +76,43 @@ private:
     esp_http_client_handle_t m_client;
 };
 
+// Certificate of the user's own authority
+class OwnCa
+{
+public:
+    explicit OwnCa(const std::string &pem)
+    {
+        mbedtls_x509_crt_init(&m_chain);
+        if (pem.empty())
+            return;
+        // The size includes the end mark
+        m_good = mbedtls_x509_crt_parse(&m_chain, reinterpret_cast<const unsigned char *>(pem.c_str()), pem.size() + 1) == 0;
+        s_trusted = m_good ? &m_chain : nullptr;
+    }
+    ~OwnCa()
+    {
+        s_trusted = nullptr;
+        mbedtls_x509_crt_free(&m_chain);
+    }
+    OwnCa(const OwnCa &) = delete;
+    OwnCa &operator=(const OwnCa &) = delete;
+    bool isGood() const { return m_good; }
+
+    // The known authorities stay valid
+    static esp_err_t attach(void *config)
+    {
+        const esp_err_t attached = esp_crt_bundle_attach(config);
+        if (attached == ESP_OK && s_trusted)
+            mbedtls_ssl_conf_ca_chain(static_cast<mbedtls_ssl_config *>(config), s_trusted, nullptr);
+        return attached;
+    }
+
+private:
+    static inline mbedtls_x509_crt *s_trusted = nullptr; // one task only
+    mbedtls_x509_crt m_chain;
+    bool m_good = true;
+};
+
 esp_err_t onEvent(esp_http_client_event_t *event)
 {
     if (event->event_id == HTTP_EVENT_ON_HEADER && strcasecmp(event->header_key, "Location") == 0)
@@ -111,6 +151,18 @@ osc::Text reasonOf(int error)
         return OSC_TR("OsdHttp", "computer not reachable");
     }
     return OSC_TR("OsdHttp", "no connection (code %1)").arg(error);
+}
+
+osc::Text tlsReasonOf(int code)
+{
+    switch (-code) {
+    case MBEDTLS_ERR_X509_FATAL_ERROR: // by the list of authorities
+        return OSC_TR("OsdHttp", "its certificate is not trusted. With an authority of your own, save its certificate "
+                                 "as %1 on the microSD card").arg(Spoolman::CaPath);
+    case MBEDTLS_ERR_X509_CERT_VERIFY_FAILED:
+        return OSC_TR("OsdHttp", "its certificate is for another address or not accepted");
+    }
+    return OSC_TR("OsdHttp", "no encrypted connection (code %1)").arg(code);
 }
 
 Response unreachable(const osc::Text &detail)
@@ -192,7 +244,8 @@ std::int64_t patiently(unsigned id, std::int64_t last, Read read)
     return got;
 }
 
-void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
+// true: no known authority for the certificate
+bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
 {
     Response &r = reply->response;
     const bool secure = call.server.secure;
@@ -202,12 +255,17 @@ void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     addrinfo *address = nullptr;
     if (getaddrinfo(call.server.host.c_str(), nullptr, &hints, &address) != 0) {
         r = unreachable(OSC_TR("OsdHttp", "host not found"));
-        return;
+        return false;
     }
     freeaddrinfo(address);
     if (g_wanted != id)
-        return;
+        return false;
 
+    const OwnCa ca(call.ca); // outlives the client
+    if (!ca.isGood()) {
+        r = unreachable(OSC_TR("OsdHttp", "the file %1 on the microSD card is not a certificate").arg(Spoolman::CaPath));
+        return false;
+    }
     std::string location;
     const std::string path = call.server.path + call.request.path;
     esp_http_client_config_t config = {};
@@ -225,6 +283,7 @@ void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     config.event_handler = onEvent;
     config.user_data = &location;
     config.transport_type = secure ? HTTP_TRANSPORT_OVER_SSL : HTTP_TRANSPORT_OVER_TCP;
+    config.crt_bundle_attach = secure ? OwnCa::attach : nullptr;
     config.buffer_size = 2048;
     config.buffer_size_tx = 1024;
     config.addr_type = HTTP_ADDR_TYPE_INET;
@@ -233,7 +292,7 @@ void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     if (!client || !addLogin(client, call)
         || (!body.empty() && esp_http_client_set_header(client, "Content-Type", "application/json") != ESP_OK)) {
         r = unreachable(OSC_TR("OsdHttp", "out of memory"));
-        return;
+        return false;
     }
     const std::int64_t start = esp_timer_get_time();
     const esp_err_t opened = esp_http_client_open(client, static_cast<int>(body.size()));
@@ -241,20 +300,23 @@ void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
         const int error = esp_http_client_get_errno(client);
         const bool late = opened == ESP_ERR_HTTP_CONNECTING || error == ETIMEDOUT || error == EINPROGRESS
             || esp_timer_get_time() - start >= LimitS * 1000000LL;
-        r = late ? timedOut() : unreachable(reasonOf(error));
-        return;
+        int tls = 0; // 0: failed before the encryption
+        if (secure)
+            esp_http_client_get_and_clear_last_tls_error(client, &tls, nullptr); // the core keeps no flags
+        r = tls ? unreachable(tlsReasonOf(tls)) : late ? timedOut() : unreachable(reasonOf(error));
+        return -tls == MBEDTLS_ERR_X509_FATAL_ERROR;
     }
     if (!body.empty()
         && esp_http_client_write(client, body.data(), static_cast<int>(body.size())) != static_cast<int>(body.size())) {
         r = unreachable(OSC_TR("OsdHttp", "connection lost"));
-        return;
+        return false;
     }
     esp_http_client_set_timeout_ms(client, SliceMs);
     const std::int64_t asked = esp_timer_get_time();
     std::int64_t got = patiently(id, asked + LimitS * 1000000LL, [&client] { return esp_http_client_fetch_headers(client); });
     if (got < 0) {
         r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(OSC_TR("OsdHttp", "no answer"));
-        return;
+        return false;
     }
     r.status = esp_http_client_get_status_code(client);
     const ListKind kind = r.status == 200 ? listOf(call.request) : ListKind::None;
@@ -269,7 +331,7 @@ void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
         got = patiently(id, last, [&client] { return esp_http_client_read(client, piece, sizeof piece); });
         if (got > 0 && esp_timer_get_time() >= last) {
             r = timedOut(limit); // piece by piece, but too slow
-            return;
+            return false;
         }
         more = got > 0 && text.take(piece, static_cast<std::size_t>(got));
         if (more)
@@ -277,11 +339,12 @@ void perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     }
     if (got < 0 || (got == 0 && !esp_http_client_is_complete_data_received(client))) {
         r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(OSC_TR("OsdHttp", "connection lost"));
-        return;
+        return false;
     }
     r.kind = Response::Kind::Answer;
     r.location = std::move(location);
     text.moveTo(reply);
+    return false;
 }
 
 void run(void *)
@@ -299,7 +362,11 @@ void run(void *)
             continue;
         auto reply = std::make_unique<Http::Reply>();
         esp_wifi_set_ps(WIFI_PS_NONE); // else each packet waits
-        perform(*call, id, reply.get());
+        if (perform(*call, id, reply.get()) && !call->ca.empty() && g_wanted == id) {
+            call->ca.clear(); // cross-signed ones need the bundle alone
+            *reply = {};
+            perform(*call, id, reply.get());
+        }
         esp_wifi_set_ps(WIFI_PS_MIN_MODEM); // the default
         call.reset(); // wipes the password
         const std::lock_guard<std::mutex> lock(g_lock);

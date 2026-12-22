@@ -130,7 +130,8 @@ OmniSpool stands on the work of these projects. Thank you!
   [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
   [esp-phy-lib](https://github.com/espressif/esp-phy-lib),
   [esp-coex-lib](https://github.com/espressif/esp-coex-lib),
-  [http_parser](https://github.com/nodejs/http-parser) and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
+  [http_parser](https://github.com/nodejs/http-parser), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
+  and the root certificates of Mozilla [converted by curl](https://curl.se/docs/caextract.html)
   (LCDWIKI ES3C40P)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
   [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),

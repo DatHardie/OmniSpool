@@ -247,9 +247,9 @@ bool begin(int firmware)
     storage = withFaults(std::move(storage));
 #endif
     g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
-    const Secrets secrets(std::move(storage), vaultHooks(hmacSha256));
+    const Secrets secrets(storage, vaultHooks(hmacSha256));
     g_wifi = new Wifi(wifiRadio(), secrets);
-    g_spoolman = new Spoolman(httpClient(), secrets);
+    g_spoolman = new Spoolman(httpClient(), secrets, std::move(storage));
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
         g_dumps->find(uid, &dump);

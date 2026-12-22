@@ -359,6 +359,12 @@ bool Ui::keepsPassword() const
     return m_keepPassword && view.hasPassword && m_server == view.server && m_user == view.user;
 }
 
+// http:// is the usual case
+std::string Ui::shownServer(const std::string &server)
+{
+    return server.rfind("http://", 0) == 0 ? server.substr(7) : server;
+}
+
 void Ui::spoolmanSettingsScreen()
 {
     const SpoolmanView &view = m_hooks.spoolman->view();
@@ -366,9 +372,8 @@ void Ui::spoolmanSettingsScreen()
     statusBar();
     header("Spoolman", [this] { leaveSpoolmanSettings(m_setupFrom); });
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 176);
-    const std::size_t scheme = m_server.find("//");
-    row(list, 0, 56, render(OSC_TR("OsdUi", "Address")), scheme == std::string::npos ? none : m_server.substr(scheme + 2),
-        true, [this] {
+    row(list, 0, 56, render(OSC_TR("OsdUi", "Address")), m_server.empty() ? none : shownServer(m_server), true,
+        [this] {
             openInput(Page::SpoolmanServer, m_server.empty() ? "http://" : m_server, Keys::Layout::Letters);
         });
     row(list, 56, 56, render(OSC_TR("OsdUi", "User name")), m_user.empty() ? none : m_user, true,
@@ -410,12 +415,9 @@ void Ui::spoolmanServerScreen()
     header(render(OSC_TR("OsdUi", "Address")), [this] { open(Page::SpoolmanSettings); });
     field(92, 296, "http://", {});
     //: keep the example address
-    label(m_screen, 16, 150, 288, render(OSC_TR("OsdUi", "With http:// and port, e.g. http://spoolman.local:7912")),
+    label(m_screen, 16, 150, 288, render(OSC_TR("OsdUi", "With http:// or https:// and port, e.g. http://spoolman.local:7912")),
           Size::Small, color::Muted);
-    keys(Spoolman::MaxServer, [this] {
-        const osc::spoolman::Server server = osc::spoolman::parseServer(m_text, nullptr);
-        return server.isValid() && !server.secure;
-    }, [this] {
+    keys(Spoolman::MaxServer, [this] { return osc::spoolman::parseServer(m_text, nullptr).isValid(); }, [this] {
         m_server = osc::spoolman::parseServer(m_text, nullptr).text();
         open(Page::SpoolmanSettings);
     });

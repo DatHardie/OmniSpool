@@ -40,7 +40,7 @@ struct Setup
     FakeCard card;
     FakeVault vault;
     FakeServer server;
-    Spoolman spoolman{server.http(), Secrets(card.storage(), vault.hooks())};
+    Spoolman spoolman{server.http(), Secrets(card.storage(), vault.hooks()), card.storage()};
     bool online = true;
 
     Setup()
@@ -99,6 +99,7 @@ private slots:
     void badAddress();
     void keyQuestion();
     void plainHttp();
+    void https();
     void passwordPerAction();
     void keepPassword();
     void otherServerDropsPassword();
@@ -126,6 +127,7 @@ private slots:
     void linkMoves();
     void linkMoveDeclined();
     void linkMoveFails();
+    void linkMoveKeepsAuthority();
     void linkWritesUndisturbed();
     void unlink();
     void unlinkFails();
@@ -210,7 +212,7 @@ void TestDeviceSpoolman::setUpAndRestart()
     QVERIFY(s.view().stored && !s.view().askKey);
     QCOMPARE(s.server.calls(), "GET /api/v1/info");
 
-    Spoolman again(s.server.http(), s.secrets());
+    Spoolman again(s.server.http(), s.secrets(), s.card.storage());
     again.begin();
     QCOMPARE(again.view().server, Address);
     QVERIFY(again.view().stored);
@@ -318,7 +320,6 @@ void TestDeviceSpoolman::badAddress_data()
     QTest::newRow("empty") << ""_ba;
     QTest::newRow("no scheme") << "spoolman.local:7912"_ba;
     QTest::newRow("password inside") << "http://me:pw@host"_ba;
-    QTest::newRow("https") << "https://host"_ba;
 }
 
 void TestDeviceSpoolman::badAddress()
@@ -375,7 +376,7 @@ void TestDeviceSpoolman::plainHttp()
     s.run();
     QCOMPARE(s.view().state, State::Done);
     // After a restart once more
-    Spoolman again(s.server.http(), s.secrets());
+    Spoolman again(s.server.http(), s.secrets(), s.card.storage());
     again.begin();
     again.tick(true);
     again.load(false);
@@ -383,6 +384,64 @@ void TestDeviceSpoolman::plainHttp()
     // Without user name there is nothing to protect
     s.spoolman.setUp("http://other", {}, {});
     QCOMPARE(s.view().state, State::Working);
+}
+
+// The login needs no question here
+void TestDeviceSpoolman::https()
+{
+    Setup s;
+    s.run();
+    s.spoolman.setUp("https://spoolman.local", "me", Password);
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.server, "https://spoolman.local");
+    QCOMPARE(s.server.password, Password);
+    QVERIFY(s.server.ca.empty());
+    s.spoolman.answerKey(true);
+    QVERIFY(s.view().stored);
+    // After a restart, with the authority read again
+    s.card.files[Spoolman::CaPath] = "made up";
+    {
+        Spoolman again(s.server.http(), s.secrets(), s.card.storage());
+        again.begin();
+        again.tick(true);
+        again.load(false);
+        for (int i = 0; i < 20; ++i)
+            again.tick(true);
+        QCOMPARE(again.view().state, State::Done);
+        QCOMPARE(s.server.server, "https://spoolman.local");
+        QCOMPARE(s.server.password, Password);
+        QCOMPARE(s.server.ca, "made up");
+    }
+    // Without encryption it asks again
+    s.spoolman.setUp("http://spoolman.local", "me", Password);
+    QCOMPARE(s.view().state, State::Ask);
+    s.spoolman.answer(false);
+    // Not readable: no request without it
+    s.spoolman.setUp("https://spoolman.local", {}, {});
+    s.run();
+    s.server.calls();
+    s.card.readFaults = 1;
+    s.spoolman.load(false);
+    s.run();
+    QCOMPARE(s.view().code, "ca");
+    QCOMPARE(s.text(), "The certificate file /OmniSpool/ca.pem cannot be read. It may have up to 8 KB.");
+    QVERIFY(s.server.calls().empty());
+    s.spoolman.retry();
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    // Without the card only the known ones
+    s.card.state = osd::Storage::State::NoCard;
+    s.spoolman.setUp("https://spoolman.local", {}, {});
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QVERIFY(s.server.ca.empty());
+    // Not read for http://
+    s.card.state = osd::Storage::State::Ready;
+    s.spoolman.setUp(Address, {}, {});
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QVERIFY(s.server.ca.empty());
 }
 
 void TestDeviceSpoolman::passwordPerAction()
@@ -485,7 +544,7 @@ void TestDeviceSpoolman::cardGone()
 
     // Without the card at the start
     s.card.state = osd::Storage::State::NoCard;
-    Spoolman again(s.server.http(), s.secrets());
+    Spoolman again(s.server.http(), s.secrets(), s.card.storage());
     again.begin();
     QCOMPARE(again.view().code, "secret");
     QVERIFY(again.view().stored && again.view().server.empty());
@@ -876,6 +935,30 @@ void TestDeviceSpoolman::linkMoveFails()
     s.spoolman.retry();
     s.run();
     QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.spools[0].tags.size(), std::size_t(1));
+}
+
+// The authority is read once, before the first step
+void TestDeviceSpoolman::linkMoveKeepsAuthority()
+{
+    Setup s;
+    s.listed();
+    s.card.files[Spoolman::CaPath] = "made up";
+    s.spoolman.setUp("https://spoolman.local", {}, {});
+    s.run();
+    s.spoolman.load(false);
+    s.run();
+    s.spoolman.setTag("04AAAAAAAAAAAA");
+    s.run();
+    s.spoolman.link(42);
+    s.run();
+    QCOMPARE(s.view().state, State::Ask);
+    s.card.readFaults = 1;
+    s.spoolman.answer(true);
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.ca, "made up");
+    QCOMPARE(s.card.readFaults, 1); // not even tried
     QCOMPARE(s.server.spools[0].tags.size(), std::size_t(1));
 }
 

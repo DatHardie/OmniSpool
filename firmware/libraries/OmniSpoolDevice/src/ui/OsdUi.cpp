@@ -337,8 +337,13 @@ void Ui::row(lv_obj_t *list, int y, int height, const std::string &name, const s
     lv_obj_update_layout(n);
     // Name in full, value as it fits
     const int left = 12 + lv_obj_get_width(n) + 8, right = more ? 264 : 284;
-    lv_obj_t *v = fitted(r, left, text, right - left, value, Size::Medium, Size::Small, color::Text);
-    lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+    if (height >= 56 && textWidth(value, Size::Small) > right - left) {
+        lv_obj_set_y(n, 3);
+        line(r, 12, 30, right - 12, value, Size::Small, color::Text);
+    } else {
+        lv_obj_t *v = fitted(r, left, text, right - left, value, Size::Medium, Size::Small, color::Text);
+        lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
+    }
     if (more)
         label(r, 272, text, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
     box(list, 0, y + height - 1, 296, 1, color::Line);
@@ -619,7 +624,7 @@ void Ui::settingsScreen()
     if (m_hooks.spoolman) {
         const SpoolmanView &view = m_hooks.spoolman->view();
         row(list, y, 56, "Spoolman",
-            !view.server.empty() ? view.server.substr(view.server.find("//") + 2)
+            !view.server.empty() ? shownServer(view.server)
                 : render(view.stored ? OSC_TR("OsdUi", "Saved server") : OSC_TR("OsdUi", "not set up")),
             true, [this] { openSpoolmanSettings(Page::Settings); });
         y += 56;

@@ -41,8 +41,8 @@ bool hasTag(const Spool &spool, const std::string &uid)
     });
 }
 
-Spoolman::Spoolman(Http http, Secrets secrets)
-    : m_http(std::move(http)), m_secrets(std::move(secrets)), m_flow(parser())
+Spoolman::Spoolman(Http http, Secrets secrets, Storage card)
+    : m_http(std::move(http)), m_secrets(std::move(secrets)), m_card(std::move(card)), m_flow(parser())
 {
 }
 
@@ -306,10 +306,13 @@ void Spoolman::start(Action action)
     changed();
     if (m_view.server.empty())
         return fail("secret", secretText(m_view.secret));
-    if (osc::spoolman::parseServer(m_view.server, nullptr).secure)
-        return fail("invalid_argument", OSC_TR("OsdSpoolman", "This firmware connects over http:// only."));
     if (!m_online)
         return fail("offline", OSC_TR("OsdSpoolman", "No Wi-Fi connection."));
+    m_ca.clear();
+    if (osc::spoolman::parseServer(m_view.server, nullptr).secure && m_card.state() == Storage::State::Ready
+        && m_card.read(CaPath, &m_ca) == Storage::Read::Failed)
+        return fail("ca", OSC_TR("OsdSpoolman", "The certificate file %1 cannot be read. It may have up to 8 KB.")
+                              .arg(CaPath));
     switch (action) {
     case Action::None:
     case Action::Check:
@@ -383,6 +386,7 @@ void Spoolman::send(osc::spoolman::Request request)
     call->password.reserve(MaxPassword + 1);
     call->password.append(m_password);
     call->request = std::move(request);
+    call->ca = m_ca;
     m_http.send(std::move(call));
 }
 

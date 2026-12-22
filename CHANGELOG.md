@@ -6,6 +6,8 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
+- LCDWIKI ES3C40P firmware v1010: the display also connects to Spoolman over HTTPS, with a public
+  certificate (not tested) or one of your own
 - LCDWIKI ES3C40P firmware v1009: the display lists the spools of a Spoolman server, links and unlinks
   tags and writes the data of a spool (http only, not tested with a real server)
 - LCDWIKI ES3C40P: modes you do not use can be turned off in the settings
