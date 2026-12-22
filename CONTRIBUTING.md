@@ -113,7 +113,8 @@ After a change that users can see:
   then translate the new entries in `translations/OmniSpool_de.ts`; texts of
   `OmniSpoolCore` and of the device screens then need
   `cmake --build build --target update_device_texts`;
-- update the screenshots: `cmake --build build --target update_screenshots`
+- update the screenshots: `cmake --build build --target update_screenshots`,
+  for the device screens `update_device_screenshots`,
   and commit the changed `docs/screenshots/*.png`;
 - update the documentation, each fact in one place only:
 

@@ -64,7 +64,7 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/librarie
 
 | Board | Package index for `--additional-urls` | `--fqbn` |
 |---|---|---|
-| ESP32-S3 | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default` |
+| ESP32-S3, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`) | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default` |
 | Raspberry Pi Pico | `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` | `rp2040:rp2040:rpipico`, Pico 2: `rp2040:rp2040:rpipico2` |
 | all others | | [cmake/firmware.cmake](../cmake/firmware.cmake) |
 
@@ -103,5 +103,5 @@ old key and `--new-public` with the new public key.
 | Platform | State |
 |---|---|
 | Linux x86_64 | built and tested, our main platform |
-| Windows 11 x86_64, MinGW | built, all automated tests pass; with a reader only partly tested ([test status](test-status.md)) |
+| Windows 11 x86_64, MinGW | built, all automated tests passed on 2026-12-16, not tested since; with a reader only partly tested ([test status](test-status.md)) |
 | Windows with MSVC, macOS, ARM | not tested |

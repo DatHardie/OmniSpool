@@ -6,7 +6,21 @@ Reader firmware 39, protocol 20, command line level 18. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
-- LCDWIKI ES3C40P: readers over SPI on the connector with IO2 to IO21, tested with a CLRC663
+- LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1019,
+  [its page](docs/hardware/lcdwiki-es3c40p.md)):
+  - shows the tag on the reader, resets tags and writes OpenSpool and OpenPrintTag tags (OpenPrintTag not
+    tested with a real tag)
+  - reads original Bambu Lab tags (not tested with one) and clones dumps from a microSD card onto magic
+    tags (tested with Gen 2/CUID)
+  - lists the spools of a Spoolman server over Wi-Fi, links and unlinks tags (not tested with a real
+    server) and writes the data of a spool; http and https
+  - protects tags with saved or new passwords; they come from the PC over USB (**Passwords → Send to the
+    display device**, `passwords send`) or as a file (**For the display device**, `passwords export
+    --for-device`)
+  - sounds while it works on a tag and at the end, each one of your choice or off (not tested: whether
+    a speaker can be heard)
+  - firmware updates from the PC keep what is saved on the board; signed updates over Wi-Fi are prepared
+    and hidden until there is a key ([building.md](docs/building.md#updates-over-wi-fi))
 - CLRC663: MIFARE Classic works on hardware; before, noise broke every login
 - CLRC663: NTAGs can be written; before, the tag disturbed the answer while it saved a page
 - PN532: OmniSpool notices when an NTAG refuses a write, for example without the password; before,
@@ -14,65 +28,19 @@ newer and offers the update after connecting.
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested
   with a genuine one)
 - A board that cannot read its firmware from the flash memory gets one clear message in the log
-- LCDWIKI ES3C40P firmware v1018: a sound while a process started on the screen reads or writes the tag,
-  so that you know how long to hold still: electric arc, humming, ticking, crackling or off. After a
-  question the board waits 10 seconds for the tag, also when it writes OpenSpool
-- LCDWIKI ES3C40P firmware v1017: tones for a placed tag, success, errors and questions, each one of
-  your choice or off
-- LCDWIKI ES3C40P firmware v1016: signed updates over Wi-Fi from the GitHub releases, prepared; the page
-  stays hidden until there is a key
-  ([building.md](docs/building.md#updates-over-wi-fi))
-- Tag passwords go to the LCDWIKI ES3C40P over USB, too: **Passwords → Send to the display device**
-  (`passwords send`), confirmed on its screen
 - Reader firmware 39: a break while a password is written to an NTAG no longer locks the tag with a
-  password nobody knows
-- LCDWIKI ES3C40P firmware v1015: the display also protects OpenPrintTag tags (ICODE SLIX2) with a
-  password (not tested)
-- LCDWIKI ES3C40P firmware v1014: the display protects OpenSpool tags with a saved or new random
-  password and writes and resets tags whose password it has saved
-- LCDWIKI ES3C40P firmware v1013: tag passwords can be saved on the display device, encrypted with the
-  key on the microSD card, and imported and exported as files; writing tags with them comes later
-- Password export: **For the display device** (`passwords export --for-device`) writes a file the
-  LCDWIKI ES3C40P can import
+  password nobody knows (the break is not tested on a real tag)
 - Tag passwords: after an interrupted password change or reset, every password the tag may have is
   tried, the factory one too; nothing is written if the new password cannot be noted
-- LCDWIKI ES3C40P firmware v1012: more room for the firmware
-- Updating the LCDWIKI ES3C40P over USB keeps what is saved on it (language, Wi-Fi, Spoolman server)
-- LCDWIKI ES3C40P firmware v1011: the display clones Bambu Lab tags onto magic tags, from the dump
-  collection or your own scans on the microSD card (tested with Gen 2/CUID), and resets clones
-  without their dump
-- LCDWIKI ES3C40P firmware v1010: the display also connects to Spoolman over HTTPS, with a public
-  certificate (not tested) or one of your own
-- LCDWIKI ES3C40P firmware v1009: the display lists the spools of a Spoolman server, links and unlinks
-  tags and writes the data of a spool (http only; linking not tested with a real server)
-- LCDWIKI ES3C40P: modes you do not use can be turned off in the settings
-- LCDWIKI ES3C40P firmware v1008: Wi-Fi, set up on the display; the password is saved encrypted, its
-  key on the microSD card
-- LCDWIKI ES3C40P firmware v1007: the display reads original Bambu Lab tags and saves the dumps on a
-  microSD card (not tested with an original tag)
 - Bambu Lab: dumps copied into the user data folder are found without an index
 - Bambu Lab: dumps with invalid access bits, 13 of the shipped ones, are refused before the first
   write
 - Bambu Lab: key B comes from the UID, too; clones of own scans are complete, and clones can be reset
   without their dump
-- LCDWIKI ES3C40P firmware v1006: the display reads and writes OpenPrintTag tags (not tested with a
-  real tag)
 - OpenPrintTag: writing a new spool also repairs a damaged area for the printer
-- LCDWIKI ES3C40P firmware v1005: the display writes OpenSpool tags, with the SpoolmanDB filament
-  list or your own values
-- LCDWIKI ES3C40P firmware v1004: the display shows the tag on the reader and resets tags without
-  a PC; settings for the display timeout and the language
 - The app and `omnispool-cli` report a reader that is in use on its own display (`busy`)
 
-**2026-12-20**
-- LCDWIKI ES3C40P firmware v1003: screen font with umlauts (Noto Sans); the test screen switches
-  between English and German and keeps the choice; the display turns off after 30 seconds
-
 **2026-12-19**
-- LCDWIKI ES3C40P firmware v1002: display and touch with a test screen; the display turns off
-  after 3 minutes without a touch, a touch wakes it
-- LCDWIKI ES3C40P (ESP32-S3 with display): own firmware image (v1001), reader over I²C on the
-  IIC header
 - Reader firmware 38, protocol 19: firmware can name the board it was built for (`board`); the
   app and `omnispool-cli` then flash only that board's firmware onto it
 - ICODE SLIX2: OmniSpool reads the NXP signature and warns about tags that are no NXP original,

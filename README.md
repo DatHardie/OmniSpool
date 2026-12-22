@@ -2,7 +2,7 @@
 
 OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools: a desktop program
 for Windows, Linux and macOS, plus firmware for a small USB reader you build from an ESP8266
-board and an RC522 module.
+board and an RC522 module, or for one with a touch display that works without a PC.
 
 ![OmniSpool main window](docs/screenshots/main-window.png)
 
@@ -25,6 +25,8 @@ board and an RC522 module.
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
 - **Reader included**: firmware for 48 boards, flashed from the app
+- **Without a PC**: the [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with its touch display
+  writes, clones and resets tags and lists your spools from Spoolman
 - **Command line**: `omnispool-cli` with JSON output for scripts and other programs
 - English and German
 
@@ -34,7 +36,7 @@ More is planned, see the [roadmap](ROADMAP.md).
 
 | Tag | Spoolman | OpenSpool | OpenPrintTag | Bambu Lab clone |
 |---|---|---|---|---|
-| NTAG215, NTAG216 | ☑️ | ☑️ | ❌ | ❌ |
+| NTAG215, NTAG216 | ☑️ | ✅ tested with clones | ❌ | ❌ |
 | MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ |
 | Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ✅ the AMS can damage it |
 | Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ☑️ |
@@ -121,12 +123,13 @@ OmniSpool stands on the work of these projects. Thank you!
   [nRF52](https://github.com/adafruit/Adafruit_nRF52_Arduino); Seeed
   [SAMD](https://github.com/Seeed-Studio/ArduinoCore-samd),
   [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino); [LVGL](https://github.com/lvgl/lvgl)
-  with [stb](https://github.com/nothings/stb), the font
+  with [stb](https://github.com/nothings/stb), [bezier-easing](https://github.com/gre/bezier-easing),
+  [Montserrat](https://github.com/JulietaUla/Montserrat) and [Font Awesome 5](https://fontawesome.com), the font
   [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic)
   ([file](https://github.com/notofonts/notofonts.github.io)), [cJSON](https://github.com/DaveGamble/cJSON),
   [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/),
   [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto), [wpa_supplicant](https://w1.fi/wpa_supplicant/),
-  [lwIP](https://savannah.nongnu.org/projects/lwip/), Espressif's
+  [lwIP](https://savannah.nongnu.org/projects/lwip/), [TLSF](https://github.com/mattconte/tlsf), Xtensa code of Cadence, Espressif's
   [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311), [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
   [esp-phy-lib](https://github.com/espressif/esp-phy-lib),
   [esp-coex-lib](https://github.com/espressif/esp-coex-lib),

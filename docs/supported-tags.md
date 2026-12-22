@@ -1,7 +1,7 @@
 # Supported tags
 
 **Diagnostics → Tag info** shows what the tag on your reader can do. A tag that does not fit is
-left untouched, and OmniSpool says why. The diagnostics functions work with every tag in this
+left untouched, and OmniSpool says why. The diagnostics functions are made for every tag in this
 table.
 
 ✅ works, tested by us on hardware ([test status](test-status.md)) ·
@@ -13,7 +13,7 @@ OpenPrintTag needs an NFC-V tag; all other tags in this table are ❌ for it.
 |-----|----------|-----------|-----------|
 | NTAG215, NTAG216 | ☑️ | ☑️ read, write, protect | ❌ not MIFARE Classic |
 | NTAG213 | ☑️ | ☑️ if the data fits (144 bytes) | ❌ |
-| NTAG21x of other vendors (e.g. Feiju) and clones⁶ | ☑️ | ☑️ as NTAG21x, with a warning | ❌ |
+| NTAG21x of other vendors (e.g. Feiju) and clones⁶ | ☑️ | ✅ read, write, password, with a warning (clones); ☑️ permanent lock | ❌ |
 | MIFARE Classic 1K/4K, UID fixed | ☑️ | ✅ read, write, password (1K); ☑️ 4K, permanent lock¹ | ❌ UID cannot be changed |
 | MIFARE Mini | ☑️ | ❌ OmniSpool writes NDEF only on 1K/4K | ❌ |
 | Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ | ❌ sectors are read-only | ✅ read (one tag); write never⁵ |
@@ -47,7 +47,7 @@ OmniSpool warns and [checks the card](user-guide.md#bambu-lab).
 
 ⁶ OmniSpool reads the NXP signature of an NTAG or ICODE SLIX2 and warns when it is missing or
 invalid: such a tag may behave differently. Three NTAG clones we tried (NTAG213, 215, 216) applied
-a new password only after they left the reader. Firmware 36 restarts the tag after a password change
+a new password only after they left the reader. OmniSpool restarts the tag after a password change
 and checks that the password protects. Boards with an 8-bit AVR do not read the signature. ICODE
 SLIX2: NXP does not publish the key; OmniSpool uses the one from Proxmark3. The SLIX2 check is not
 tested with real tags.

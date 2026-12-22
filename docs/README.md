@@ -7,6 +7,7 @@
 - [Supported tags](supported-tags.md): which tag works with which tab
 - [Hardware](hardware/README.md): boards and reader modules, wiring
   - [Reader modules](hardware/readers.md), [ESP8266 and ESP32](hardware/esp.md),
+    [LCDWIKI ES3C40P with a display](hardware/lcdwiki-es3c40p.md),
     [Raspberry Pi Pico](hardware/raspberry-pi-pico.md), [Arduino](hardware/arduino.md),
     [maker boards](hardware/maker-boards.md), [toolhead boards](hardware/toolhead-boards.md)
 - [Test status](test-status.md): what we have tried on real hardware

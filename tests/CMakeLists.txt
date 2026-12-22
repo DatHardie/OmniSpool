@@ -230,4 +230,18 @@ if(_fw_lvgl AND _fw_font)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
     target_compile_definitions(tst_deviceui PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)
+    # Pictures of docs/hardware/lcdwiki-es3c40p.md
+    set(_screens ${PROJECT_BINARY_DIR}/device-screens)
+    set(_shots ${PROJECT_SOURCE_DIR}/docs/screenshots)
+    add_custom_target(update_device_screenshots
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${_screens}
+        COMMAND ${CMAKE_COMMAND} -E env ${_test_env} "OMNISPOOL_DEVICE_SCREENSHOT_DIR=${_screens}"
+                $<TARGET_FILE:tst_deviceui>
+        COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/start-openspool-en.png ${_shots}/device-start.png
+        COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/form-en.png ${_shots}/device-openspool.png
+        COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/spoolman-spool-linked-en.png ${_shots}/device-spoolman.png
+        DEPENDS tst_deviceui
+        COMMENT "Rendering docs/screenshots/device-*.png"
+        VERBATIM
+    )
 endif()

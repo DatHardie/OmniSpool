@@ -37,8 +37,7 @@ and click **Flash firmware**. OmniSpool closes the connection, writes the
 firmware, connects again and checks that the reader reports the new version.
 
 - **Update firmware**: after every connection OmniSpool compares the reader's
-  firmware with the one it ships for that microcontroller (the reader's
-  `mcu`). If the shipped one is newer, the sidebar shows the update; if the
+  firmware with the one it ships for that board. If the shipped one is newer, the sidebar shows the update; if the
   reader's protocol is too old for this program, a dialog offers it right
   away. OmniSpool needs reader firmware 32 (protocol 16) or newer.
 - **Other file...** writes your own file instead, e.g. from arduino-cli; its

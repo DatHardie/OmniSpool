@@ -108,7 +108,7 @@ others from switching the tag off for good. **Lock permanently** also locks AFI,
 
 The **Passwords** menu exports the remembered passwords to an encrypted file and
 imports them again. **For the display device** makes a file the
-[LCDWIKI ES3C40P](hardware/esp.md#lcdwiki-es3c40p) can import. That file is easier to crack than a
+[LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#tag-passwords) can import. That file is easier to crack than a
 normal export: choose a long export password and delete the file after the import.
 **Send to the display device** saves passwords on this board over USB, without a file.
 
@@ -178,7 +178,7 @@ copied.
 
 - **Own Bambu dumps**: `bambu_dumps/` in your user data folder, on Linux
   `~/.local/share/OmniSpool/OmniSpool/`. Updates never touch them.
-  Dumps from the microSD card of an [LCDWIKI ES3C40P](hardware/esp.md#lcdwiki-es3c40p) can be copied
+  Dumps from the microSD card of an [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#use) can be copied
   there.
 - **Passwords**: in the system keychain.
 - **Filament list**: shipped with the program; **Load SpoolmanDB from the web** in

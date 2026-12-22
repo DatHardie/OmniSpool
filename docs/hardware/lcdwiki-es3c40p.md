@@ -1,0 +1,126 @@
+# LCDWIKI ES3C40P: reader with a display
+
+**Experimental.** An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows what is
+on a tag, writes OpenSpool and OpenPrintTag tags, clones Bambu Lab tags, links tags in Spoolman and
+resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
+
+**Not tested:** OpenPrintTag, linking tags on a real Spoolman server, WPA3, original Bambu Lab tags, magic tags
+other than Gen 2/CUID, an RC522 or an I²C reader on the board itself, and whether a speaker can be heard
+([test status](../test-status.md#lcdwiki-es3c40p)).
+
+| Start screen | OpenSpool | Spool in Spoolman |
+|---|---|---|
+| ![Start screen with a tag](../screenshots/device-start.png) | ![OpenSpool form](../screenshots/device-openspool.png) | ![Spool with its tag](../screenshots/device-spoolman.png) |
+
+You need the board and a [reader module](readers.md). A microSD card keeps Wi-Fi and Spoolman server over a
+restart and holds the Bambu Lab dumps; tag passwords work only with the card in the board. It needs FAT32;
+cards over 32 GB are usually sold with exFAT. The board never formats a card.
+
+## Connect the reader
+
+Over I²C or SPI; the board looks for it on I²C first. Plug it in before you switch the board on: a reader
+that is unplugged later is not noticed. Do not take a PN7150 or PN7160 for use without a PC: the board does
+not find them by itself, only after you picked them in OmniSpool, and forgets that at every restart.
+
+| I²C | Board |
+|---|---|
+| SDA | IIC connector, IO16 |
+| SCL | IIC connector, IO15 |
+| IRQ, VEN (PN7150, PN7160) | the other connector: IRQ to IO3, VEN to IO2 |
+| 3.3 V, GND | IIC connector |
+
+| SPI | Board |
+|---|---|
+| SS (NSS, SDA) | IO21 |
+| SCK (SCL) | IO14 |
+| MOSI | IO2 |
+| MISO | IO3 |
+| 3.3 V, GND | IIC connector: the connector with IO2 to IO21 carries only signals |
+
+- Connect RST of an RC522 to 3.3 V. Over SPI the PN5180 does not fit, and the PN7160 fits only over I²C.
+- The I²C bus also serves the touch controller and the audio codec, so the reader setting accepts no
+  other SDA/SCL, no reset or IRQ on these pins and not their addresses (0x18, 0x38).
+
+Then flash it as in [Getting started](../getting-started.md#3-flash-the-firmware). In the sidebar pick
+*ESP32-S3 (LCDWIKI ES3C40P)*, **never** *ESP32-S3*: the general firmware would drive pins of the display and
+the audio codec. OmniSpool refuses it only when the board already runs its own firmware.
+
+## Use
+
+Lay a tag on the reader: the start screen shows chip, UID and filament. Tap what you want to do. The board
+checks the tag first and says why if it cannot do it. With more than four tiles the names are shorter, for
+example **Reset**.
+
+- **OpenSpool, OpenPrintTag**: choose manufacturer, material and color from the built-in SpoolmanDB list, or
+  enter your own values. Write protection is none, a permanent lock or a [saved password](#tag-passwords).
+  OpenPrintTag needs a [reader for NFC-V](readers.md) and always writes a new spool.
+- **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
+  to write the spool's data as OpenSpool or OpenPrintTag.
+- **Read Bambu tag** saves the dump of an original tag on the card, as `OmniSpool/bambu_scans/<UID>.json`.
+  The app uses it once you copy it into your [own dumps](../user-guide.md#where-your-data-is).
+- **Clone Bambu tag** writes a dump onto an empty [magic tag](../user-guide.md#bambu-lab) and needs an
+  RC522. Choose material and color from OmniSpool's collection, or one of your own scans. For the
+  collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
+  card. For each clone the board picks one of its dumps at random; a few colors have only one, so their
+  clones share the UID.
+- **Reset tag** makes a MIFARE Classic or NTAG tag blank again, not NFC-V tags. Do not reset original Bambu
+  Lab tags: OmniSpool cannot restore them.
+
+If a question comes up, you may lift the tag to answer; put it back within 10 seconds.
+
+The gear opens the settings: Wi-Fi, Spoolman, tag passwords, which tiles the start screen shows, when the
+display turns off (30 seconds as delivered), tones and the language, English or German. A touch or a new tag
+wakes the display; that touch does nothing else.
+
+### Tones
+
+The 2-pin connector takes a speaker, 8 Ω with 1.5 W or 4 Ω with 2 W. While the board works on a tag, a sound
+runs: hold the tag still until it ends. It also stops when the tag loses contact and during a question.
+Short tones tell a placed tag, success, a refusal or an error, and a question. Choose each sound, or none,
+and the volume under gear → **Tones**. Commands from the PC make no sound, and reading on the start screen
+makes only the tone for the placed tag.
+
+### Wi-Fi and Spoolman
+
+Wi-Fi: 2.4 GHz, open or with WPA2 or WPA3. Spoolman: version 0.27.0 or newer; enter the address with
+`http://` or `https://` and port, for example `http://spoolman.local:7912`.
+
+- Both are saved encrypted. The key is on the card in `OmniSpool/device-key.txt`: keep a copy in a safe
+  place, without it everything saved is lost. The board needs the card at every start. If you enter them
+  without a card, it forgets them at the next start.
+- Whoever has the board and the card can read the saved passwords, and so can malware on a PC the board is
+  plugged into.
+- With `http://` a login goes over the network unencrypted; the display asks first.
+- For `https://` with a certificate of your own, save that certificate, or the one of your authority, as
+  `OmniSpool/ca.pem` (PEM, at most 8 KB) on the card. The board does not notice expired or revoked
+  certificates.
+
+### Tag passwords
+
+They are saved encrypted in the same way. To protect a tag, choose **Write protection → Password** and a
+saved password or a new random one. The display never shows the digits. A tag with a password can be written
+and reset if the board has saved the password for this tag; OpenPrintTag tags can only be written. With
+write protection **None**, writing removes the password after a question.
+
+**Export new passwords.** If the board is lost, or the card without a copy of its key file, these tags stay
+read-only for good.
+
+- **Export** (gear → **Tag passwords**) writes `OmniSpool/passwords/omnispool-passwords-001.json` (then 002
+  and so on), which OmniSpool and other boards can import. The export password needs 12 characters; the
+  display can suggest one.
+- **Import**: in OmniSpool choose **Passwords → Export NTAG passwords**, tick **For the display device** and
+  copy the file to `OmniSpool/passwords` on the card. On the display tap gear → **Tag passwords** →
+  **Import**, choose the file and enter its export password. Then delete the file, on the display or the PC.
+- **From the PC over USB**: in OmniSpool choose **Passwords → Send to the display device**, then confirm on
+  the display. The passwords go over the cable in clear text: confirm only what you have just started
+  yourself.
+
+There is room for 47 passwords with one tag each, more with short names.
+
+## Together with a PC
+
+The PC and the display share the reader, first come, first served: during a process on the display the PC
+gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds after the last
+command, even if the PC still shows a question: finish there first.
+
+Updating the firmware from the PC keeps what is saved on the board.

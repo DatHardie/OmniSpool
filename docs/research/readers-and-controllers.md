@@ -13,11 +13,12 @@ Gen1a = magic MFC card unlocked with the 7-bit command 0x40 and 0x43
 without CRC; NCI = NFC Controller Interface; CDC = USB serial (ACM);
 DTR/RTS = serial control lines.
 
-**What became of it (2026-12-17):** the firmware has its own drivers instead of the libraries
+**What became of it (2026-12-22):** the firmware has its own drivers instead of the libraries
 compared below, for the MFRC522, PN532, CLRC663, PN5180, PN7150, PN7160 and ST25R3916
 ([drivers](../../firmware/README.md#reader-drivers)). From the candidates, the Arduino, SAMD21, SAMD51,
 nRF52840, SAM3X8E, STM32F401 and STM32F411 boards and toolhead boards with an STM32G0B1, STM32G431,
-STM32H723 or RP2040 were added ([hardware](../hardware/README.md)).
+STM32H723 or RP2040 were added ([hardware](../hardware/README.md)), and the LCDWIKI ES3C40P with a touch display.
+The RC522, the PN532 and the CLRC663 were tried on hardware ([test status](../test-status.md)).
 
 ## Contents
 

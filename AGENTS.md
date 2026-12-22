@@ -103,7 +103,8 @@ apply as well, not only ours:
   `firmware/images/OmniSpool-*` from `update_firmware_images` or
   `update_firmware_image_<id>` (the license
   texts in `firmware/images/licenses` are kept by hand, CONTRIBUTING.md
-  §4), `docs/screenshots/` from `update_screenshots`,
+  §4), `docs/screenshots/` from `update_screenshots`
+  and `update_device_screenshots`,
   `firmware/libraries/OmniSpoolDevice/src/i18n/OsdTextsDe.cpp` from
   `update_device_texts`, `OsdFilamentData.cpp` and `OsdOpenPrintTagData.cpp`
   in `src/data` there from `update_device_filaments` and
@@ -135,6 +136,7 @@ cmake --build build                                    # build
 ctest --test-dir build --output-on-failure             # all tests
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
+cmake --build build --target update_device_screenshots # after changes of the device screens; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and the ESP32 core
 cmake --build build --target update_device_texts       # after translating texts of OmniSpoolCore or device screens
 cmake --build build --target update_device_filaments   # after data/filament_db.json changes
 cmake --build build --target update_device_openprinttag # after data/openprinttag.json changes

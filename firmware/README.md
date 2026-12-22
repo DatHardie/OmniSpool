@@ -31,8 +31,9 @@ Protocol names and tables are in flash (`PROGMEM`, `SP_PROGMEM`).
 board's SPI pins, then I²C (boards with a shared I²C bus the other way round): first a CLRC663
 (identified by reading only), then an MFRC522, a PN532 and an
 ST25R3916. A PN5180, PN7150 or PN7160 is used only when `cfgset` names it. 8-bit AVR boards have
-the MFRC522 over SPI and no `cfgset` (flash full). Tested on hardware: the MFRC522, the PN532 over I²C with NTAG tags and the CLRC663 over SPI with
-MIFARE Classic tags.
+the MFRC522 over SPI and no `cfgset` (flash full). Tested on hardware with a
+MIFARE Classic tag and NTAG clones: the MFRC522 over SPI, the PN532 over I²C and the CLRC663 over SPI
+([test status](../docs/test-status.md)).
 
 | Driver | After | Details taken from other projects (no code copied unless noted) |
 |---|---|---|
@@ -115,7 +116,7 @@ To check on real modules:
      Secrets are encrypted (`src/port/OsdVault.cpp`) in the NVS name space `osd_secrets`; the key is a
      file on the card. The screens send protocol commands like the PC, over
      `src/port/OsdLink`, a third input of the sketch; `src/session` (tag watch, processes, no input
-     or output) and `src/ui` are tested on the PC by `tst_device` and `tst_deviceui`. The compiler
+     or output) and `src/ui` are tested on the PC by the test programs `tst_device*`. The compiler
      flag `-DOSD_SCRIPT` makes a test build, never to be shipped: the PC taps by command and can
      answer the requests of the screens with another reader (`src/port/OsdScript.inc`). LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
      the draw buffers stay in internal RAM. `cmake --build build --target update_firmware_image_<id>` renews only

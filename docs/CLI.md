@@ -147,7 +147,7 @@ can be written, and refuses it otherwise. Started again with the same two
 tags it writes only what is missing.
 
 `firmware flash` needs the port of the board, except for boards flashed over
-their boot loader drive or DFU (UF2 boards, `ra4m1`, the Black Pill boards).
+their boot loader drive or DFU (UF2 boards, `ra4m1`, all boards with an STM32 chip).
 Without `--board` it asks the reader for its chip; with `--board` and a port
 the firmware goes through it asks for its `board` (no answer within about
 10 s: it flashes all the same). A reader that reports a `board` gets only that

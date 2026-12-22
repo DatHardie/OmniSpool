@@ -5,7 +5,7 @@ tested on hardware: [test status](docs/test-status.md).
 
 ## Next: towards the first release
 
-- **Hardware tests** of everything marked "not tested", above all NTAG215/216, MIFARE Classic 4K, the
+- **Hardware tests** of everything marked "not tested", above all NTAGs from NXP, MIFARE Classic 4K, the
   permanent lock, more magic cards, the other reader modules and boards, NFC-V and OpenPrintTag
   tags, and reading our tags with OpenSpool's ESPHome firmware.
 - **Builds and packages** of app and firmware for Windows, Linux and macOS, x86_64 and ARM64, built and tested
@@ -36,4 +36,6 @@ Candidates and requirements: [research](docs/research/readers-and-controllers.md
 - Update the filament database and the Bambu dumps from within the app
 - Write back to Spoolman, connect other programs such as Home Assistant
 - Command line: a lasting connection for front ends in other languages
-- A display for use next to the printer, with touch and hardware buttons on the reader
+- Updates of the LCDWIKI ES3C40P over Wi-Fi from the GitHub releases; the firmware can do it, a signing
+  key and releases are missing
+- Hardware buttons on the reader

@@ -20,8 +20,8 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 `OmniSpoolCore` builds without Qt, so firmware can use it as well. It holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
 OpenPrintTag, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
-the write checks, the splitting of long reader commands, the reset itself, and the Spoolman
-requests; `src/core/ndef`, `mfc`,
+the write checks, the splitting of long reader commands, the reset itself, the export file
+of tag passwords (the encryption is in `src/core/exportcrypto`), and the Spoolman requests; `src/core/ndef`, `mfc`,
 `ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
 `readerinfo`, `magicclone`, and `taganalysis`, `tagreset` and `writecheck` are thin Qt wrappers, except
 the text reports, and the sector scan and tag clone checks. The app loads the OpenPrintTag field
@@ -66,7 +66,8 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
   NDEF formatted.
 
 `tst_deviceui` draws the screens of the display boards with the firmware's LVGL and taps through
-them, with an emulated reader. It is built with `-DOMNISPOOL_BUILD_FIRMWARE=ON`.
+them, with an emulated reader. It is built with `-DOMNISPOOL_BUILD_FIRMWARE=ON` if
+arduino-cli and the ESP32 core are installed.
 `OMNISPOOL_DEVICE_SCREENSHOT_DIR=<folder>` writes every screen as PNG.
 
 `tst_openprinttag` compares OmniSpool's OpenPrintTag data byte for byte with the test data of the
@@ -80,7 +81,8 @@ Environment variables, also honored by the programs:
 |---|---|
 | `OMNISPOOL_NO_KEYCHAIN=1` | do not use the system keychain |
 | `OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB` | other folders or file for the data |
-| `OMNISPOOL_ESPTOOL`, `OMNISPOOL_FIRMWARE_DIR`, `OMNISPOOL_UF2_DRIVES` | other esptool, firmware folder, boot loader drive |
+| `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC` | other flashing tools |
+| `OMNISPOOL_FIRMWARE_DIR`, `OMNISPOOL_UF2_DRIVES` | other firmware folder, boot loader drive |
 
 ## After a change
 
@@ -91,6 +93,7 @@ Environment variables, also honored by the programs:
 | `data/filament_db.json` | `cmake --build build --target update_device_filaments` (`tst_devicefilaments` fails while the list is stale) |
 | `data/openprinttag.json` | `cmake --build build --target update_device_openprinttag` (`tst_deviceopenprinttag` fails while the tables are stale) |
 | User interface | `cmake --build build --target update_screenshots` |
+| Device screens | `cmake --build build --target update_device_screenshots` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON`, arduino-cli and the ESP32 core) |
 | `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and all Arduino cores) |
 | `FW_VERSION_<ID>` of a board image | `cmake --build build --target update_firmware_image_<id>` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core) |
 
