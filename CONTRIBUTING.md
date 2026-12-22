@@ -52,9 +52,15 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
     `QCoreApplication::translate()`), `QT_NO_CAST_FROM_ASCII` stays on,
     string literals as `u"..."_s` / `"..."_L1`;
   - `src/core/` contains no widgets (`omnispool_core` links no Qt Widgets);
-    one class per tab, panel or dialog in `src/ui/`; flows live in the core
-    so that the app and `omnispool-cli` share them;
+    one class per tab, panel or dialog in `src/ui/`;
   - asynchronous callbacks guard their objects (`QPointer`).
+- **Every rule once**: what more than one of app, `omnispool-cli` and
+  display needs (tag formats, limits, write checks, flows with their
+  questions, password rules, Spoolman) goes into `OmniSpoolCore`. `src/core/`
+  wraps it for Qt, does input and output and holds what only the PC does.
+  `src/ui/`, `src/cli/` and `OmniSpoolDevice` show, ask and pass on. Do not
+  copy a rule, table or message into another layer; move it
+  ([layers](docs/development.md#layers)).
 - **Qt-free core**: `firmware/libraries/OmniSpoolCore/` uses only C++17,
   the standard library and the protocol names (through `OscProtocol.h`):
   no Qt, no Arduino headers, no RTTI (built with
@@ -66,7 +72,7 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 - **Protocol**: all command, status and key names come from
   `firmware/libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`. Change
   [firmware/PROTOCOL.md](firmware/PROTOCOL.md) and the header first, then the
-  firmware, then the app. **From the first release on, protocol changes must
+  firmware, then `OmniSpoolCore`, then app and screens. **From the first release on, protocol changes must
   stay compatible in both directions** (older app with newer firmware and the
   other way round); the rule is in
   [PROTOCOL.md](firmware/PROTOCOL.md#compatibility-rule). Commands that write
@@ -79,9 +85,11 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, all cores of `cmake/firmware.cmake`) and
   commit them with the source; `tst_firmwareflasher` compares the versions.
   A board image with its own count (`FW_VERSION_<ID>`, above `FW_VERSION`)
-  raises only that count when only its board block changes, and
-  `update_firmware_image_<id>` renews just that image. A change of shared
-  firmware code raises both; a protocol change renews all images.
+  raises only that count when only its board block, `OmniSpoolDevice` or
+  `OmniSpoolCore` changes what the board does (only display boards contain
+  these two), and `update_firmware_image_<id>` renews just that image. A
+  change of the sketch or the reader drivers raises both; a protocol change
+  renews all images.
   Without all cores, say so in the pull request. A new core needs its license
   texts in `firmware/images/licenses` and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#reader-firmware-images);
@@ -124,7 +132,7 @@ After a change that users can see:
   | How a tab or tool works | [docs/user-guide.md](docs/user-guide.md) |
   | Tags, boards, reader modules, wiring | [docs/supported-tags.md](docs/supported-tags.md), [docs/hardware/](docs/hardware/README.md) |
   | A test on real hardware | [docs/test-status.md](docs/test-status.md) |
-  | Build options, folders, tests | [docs/building.md](docs/building.md), [docs/development.md](docs/development.md) |
+  | Build options, folders, layers, tests | [docs/building.md](docs/building.md), [docs/development.md](docs/development.md) |
   | Command line, protocol | [docs/CLI.md](docs/CLI.md), [firmware/PROTOCOL.md](firmware/PROTOCOL.md) |
   | Anything users notice | one line in [CHANGELOG.md](CHANGELOG.md); finished items leave [ROADMAP.md](ROADMAP.md) |
 
@@ -133,31 +141,32 @@ After a change that users can see:
 
 Required for every mode that writes tags, now and in the future:
 
-- Check before writing. Add a function `writecheck::<mode>()` in
-  `src/core/writecheck.cpp` (modes the device runs too: `osc::writecheck::<mode>()`
-  in `OscWriteCheck.cpp` of `OmniSpoolCore`, wrapped in `src/core/writecheck.cpp`)
-  that returns the reasons why the mode cannot write the analysed tag (empty
-  if it can), and start every write through
-  `WriteGate::start()`. The gate runs the read-only tag analysis and either
-  refuses without sending a write command (reason, analysis line, reset
-  hint) or calls the write flow. A missing password or other input is no
-  reason to refuse; the write flow asks for it.
-- When writing still fails (write error), log a short reason and emit
-  `logLink(ui::resetHint(uid))`, the clickable hint. Not for "no tag".
+- Check before writing. Add a function `osc::writecheck::<mode>()` in
+  `OscWriteCheck.cpp` of `OmniSpoolCore` (modes only the PC has:
+  `writecheck::<mode>()` in `src/core/writecheck.cpp`) that returns the
+  reasons why the mode cannot write the analysed tag (empty if it can). Start
+  every write through `WriteGate::start()`, on a display as an `osd::Mode`
+  with `writes()`. Both run the read-only tag analysis, let `osc::gate`
+  decide, and either refuse without sending a write command (reason,
+  analysis line, reset hint) or call the write flow. A missing password or
+  other input is no reason to refuse; the write flow asks for it. Only a
+  display, where no password can be typed, refuses a tag whose password it
+  does not know.
+- When writing still fails (write error), the flow gives a short reason and
+  sets `FlowNext::Hint::Reset`. Not for "no tag". `src/core` reports hints as
+  `Hint`; tabs turn them into log links with `ui::linkFor()`, the command
+  line prints them.
 - Commands, options, JSON keys, codes and question IDs of `omnispool-cli`
   change only compatibly ([docs/CLI.md](docs/CLI.md#compatibility-rule));
   add every new one to `tst_cli`.
-- Ask before risky steps through an `Asker` (`src/core/frontend.h`) with a
-  stable question ID (e.g. `magic-cuid`), not with a `QMessageBox` in the
-  flow; the GUI shows the question with `DialogAsker`. Core classes report
-  follow-up hints as `Hint`; tabs turn them into log links with
-  `ui::linkFor()`.
+- Ask before risky steps with an `osc::Question` of the flow
+  (`FlowNext::Kind::Ask`) and a stable question ID (e.g. `magic-cuid`), not
+  with a `QMessageBox`. On the PC an `Asker` (`src/core/frontend.h`) shows
+  it, in the app `DialogAsker`; a display shows it itself.
 - Report steps of long processes to `ReaderConnection::processes()` so the
   status bar shows them.
 - Bind every button that sends reader commands with `ui::needsReader()`:
   it is enabled only while a reader is connected and idle.
-
-Do not copy this logic into a tab.
 
 Forms with filament fields (brand, filament type, material, color, color
 code) use `FilamentChecks` (`src/ui/filamentchecks.h`) for the checks

@@ -16,7 +16,7 @@ struct Request;
 
 // May a mode write the analysed tag?
 // Each function returns the reasons against it; empty allows it.
-// A new mode that writes tags adds its function here.
+// Modes only the PC has; others: OscWriteCheck.h
 namespace writecheck {
 
 QStringList openSpool(const taganalysis::Report &report, const QByteArray &ndefMessage,

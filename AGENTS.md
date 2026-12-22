@@ -93,6 +93,21 @@ apply as well, not only ours:
 - When the request is unclear, ask. Collect the questions for larger changes
   before you start.
 
+## Where logic belongs
+
+Every rule exists once ([layers](docs/development.md#layers)):
+
+- What more than one of app, `omnispool-cli` and display needs goes into
+  `firmware/libraries/OmniSpoolCore` (`osc::`, no Qt, no Arduino): tag
+  formats, limits, checks before writing, flows with their questions,
+  password rules, Spoolman.
+- `src/core` wraps it for Qt, does input and output and holds what only the
+  PC does. `src/ui`, `src/cli` and `OmniSpoolDevice` show, ask and pass on;
+  they contain no such rules.
+- Search `OmniSpoolCore` and `src/core` before you write a rule, table or
+  message. If a second place needs it, move it there; never copy it, not
+  even "as in the app".
+
 ## Stay in scope
 
 - Make the smallest change that solves the task. No drive-by reformatting,
@@ -111,10 +126,10 @@ apply as well, not only ours:
   `update_device_openprinttag`.
 - Keep documentation, translations and screenshots in sync with
   the change (CONTRIBUTING.md §6).
-- Every mode that writes tags checks the tag through `WriteGate` and a
-  `writecheck::<mode>()` function before it writes and refuses without a
-  write attempt (CONTRIBUTING.md §6). This is a hard requirement for new
-  modes.
+- Every mode that writes tags checks the tag with a
+  `writecheck::<mode>()` function behind `osc::gate` before it writes and
+  refuses without a write attempt (CONTRIBUTING.md §6). This is a hard
+  requirement for new modes.
 
 ## Data, secrets, licenses
 

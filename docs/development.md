@@ -7,24 +7,41 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 
 | Folder | Content |
 |---|---|
-| `src/core/` | Everything without windows: protocol, tag formats, write checks, flashing. Shared by app and command line |
+| `src/core/` | Qt without windows: wrappers around `OmniSpoolCore`, input and output, what only the PC does. Shared by app and command line |
 | `src/ui/`, `src/mainwindow.*` | The app: sidebar, one class per tab and dialog |
 | `src/cli/` | `omnispool-cli`, [interface](CLI.md) |
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
-| `firmware/libraries/` | Protocol constants, reader chip drivers and `OmniSpoolCore`, plain C++17 code without Qt; `OmniSpoolDevice` (display boards, LVGL) |
+| `firmware/libraries/` | Protocol constants, reader chip drivers, `OmniSpoolCore` (shared logic, plain C++17 without Qt), `OmniSpoolDevice` (display boards, LVGL) |
 | `firmware/images/` | Built firmware per board |
 | `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them; `tools/devicetexts.*`, `tools/devicefilaments.*` and `tools/deviceopenprinttag.*` make the tables of the device screens |
 | `tests/` | Test programs, models of reader chips and tags |
 | `translations/` | German translation |
 
-`OmniSpoolCore` builds without Qt, so firmware can use it as well. It holds byte and text helpers,
+## Layers
+
+Every rule exists once. App, command line and display use the same one:
+
+| Layer | Holds | Does not hold |
+|---|---|---|
+| `OmniSpoolCore` (`osc::`) | Tag formats and their limits, tag analysis, checks before writing, flows with their questions and texts, password rules, Spoolman | Input and output, timers, Qt, Arduino |
+| `src/core/` | Qt wrappers, serial port, HTTP, files, keychain, processes; what only the PC does | A second version of a rule from `OmniSpoolCore`; widgets |
+| `src/ui/`, `src/cli/` | Forms, dialogs, output | Tag rules, commands that write |
+| `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
+| `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` (8-bit boards cannot build it) |
+
+Only the PC does, so only `src/core` has: text reports, sector scan, tag clone, the UUIDs of
+OpenPrintTag, own colors, refreshing the filament database, flashing with its board tables, the
+system keychain and sending passwords to a display. If the display needs one of these, move it.
+
+`OmniSpoolCore` holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
 OpenPrintTag, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
 the write checks, the splitting of long reader commands, the reset itself, the export file
-of tag passwords (the encryption is in `src/core/exportcrypto`), and the Spoolman requests; `src/core/ndef`, `mfc`,
+of tag passwords (the encryption is in `src/core/exportcrypto`, on the display in `OsdKdf`), and the
+Spoolman requests; `src/core/ndef`, `mfc`,
 `ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
 `readerinfo`, `magicclone`, and `taganalysis`, `tagreset` and `writecheck` are thin Qt wrappers, except
-the text reports, and the sector scan and tag clone checks. The app loads the OpenPrintTag field
+for the PC-only parts named above. The app loads the OpenPrintTag field
 tables from `data/openprinttag.json` and hands them to the library as `osc::opt::Spec`.
 
 Flows in the library do no input or output: `osc::Splitter` and `osc::Analyzer` return the next
@@ -41,8 +58,13 @@ Bambu Lab modes behind `BambuRead`, which also keeps the dump, and `BambuClone`.
 moves and unlinks tags for `SpoolmanLink`; `SpoolmanClient` sends its HTTP requests. A flow asks its
 host for the next step (`OscFlow.h`): send a command, ask a question, fetch a saved password,
 run a job. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed outside
-the library, which takes flat fields (`OscJson.h`). The app converts its Qt types with
-`src/core/corebridge.h`; `tst_corelib` and `tst_coreflow` test the library.
+the library, which takes flat fields (`OscJson.h`); templates over the host's JSON type read the
+nested lists of Spoolman and the password export (`OscSpoolmanJson.h`, `OscPasswordExportJson.h`).
+The app converts its Qt types with `src/core/corebridge.h`.
+
+On a display `osd::Session` analyses the tag, lets `osc::gate` decide and drives the flow of the
+chosen mode; `osd::Reader` sends through `osc::Splitter`, `osd::Spoolman` drives
+`osc::spoolman::Flow`. `tst_corelib` and `tst_coreflow` test the library, `tst_device*` the display.
 
 Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,

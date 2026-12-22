@@ -118,7 +118,9 @@ To check on real modules:
      `src/port/OsdLink`, a third input of the sketch; `src/session` (tag watch, processes, no input
      or output) and `src/ui` are tested on the PC by the test programs `tst_device*`. The compiler
      flag `-DOSD_SCRIPT` makes a test build, never to be shipped: the PC taps by command and can
-     answer the requests of the screens with another reader (`src/port/OsdScript.inc`). LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
+     answer the requests of the screens with another reader (`src/port/OsdScript.inc`). Tag formats,
+     checks before writing, flows and Spoolman come from `OmniSpoolCore`; `src/session` only drives
+     them ([layers](../docs/development.md#layers)). LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
      the draw buffers stay in internal RAM. `cmake --build build --target update_firmware_image_<id>` renews only
      this image (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, only its core).
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
@@ -180,8 +182,8 @@ To check on real modules:
 - Commands/status values/keys **only** from `OmniSpoolProtocol.h`. They
   are in flash (`SP_PROGMEM`): write them with `jStrP()`/`jItem()` and
   compare with `strcmp_P()`, never with the RAM functions. Only
-  `OmniSpoolCore` includes the header without flash (`OscProtocol.h`,
-  `SP_NO_PROGMEM`) and compares with `std::string`.
+  `OmniSpoolCore` and `OmniSpoolDevice` include the header without flash
+  (`OscProtocol.h`, `SP_NO_PROGMEM`) and compare with `std::string`.
 - Error behavior: always `status=error` with an English message — the app
   displays it verbatim — and a `code` from `SP_ERR_*`.
 - Replies echo `cmd` and `id` of the request; events only after
@@ -189,4 +191,4 @@ To check on real modules:
 - One action at a time: if an action is already running, ignore further
   requests (the app only ever sends one at a time anyway).
 - For new protocol features always update `PROTOCOL.md` + header first,
-  then firmware, then app.
+  then firmware, then `OmniSpoolCore`, then app and screens.

@@ -53,7 +53,7 @@ else()
     target_compile_options(omnispool_corelib PRIVATE -fno-rtti)
 endif()
 
-# Kern ohne Widgets: GUI, CLI und Tests nutzen ihn
+# Qt layer without widgets for GUI, CLI, tests
 qt_add_library(omnispool_core STATIC
     src/core/bambudumpstore.cpp src/core/bambudumpstore.h
     src/core/bambuclone.cpp src/core/bambuclone.h
@@ -174,7 +174,7 @@ set_target_properties(OmniSpool PROPERTIES
     MACOSX_BUNDLE ON
 )
 
-# Kommandozeile: nur der Kern, keine Widgets (docs/CLI.md)
+# Command line without widgets (docs/CLI.md)
 qt_add_library(omnispool_cli STATIC src/cli/cli.cpp src/cli/cli.h)
 target_link_libraries(omnispool_cli PUBLIC omnispool_core)
 qt_add_executable(omnispool-cli src/cli/main.cpp)

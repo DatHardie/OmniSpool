@@ -314,7 +314,8 @@ and treats the `ok` answer like `ready`.
 ## Tag identification and raw access
 
 The firmware moves bytes; the app knows the formats, keys and magic card
-sequences. Bambu Lab tags have no command of their own: the app derives the
+sequences (so do the screens of a display board, which send the same
+commands). Bambu Lab tags have no command of their own: the app derives the
 keys from the UID (HKDF-SHA256), reads them sector by sector with `mfcread`
 and writes clones with `mfcwrite`.
 
@@ -741,5 +742,7 @@ a newer app with an older firmware (it may then offer fewer functions).
 3. Firmware: add a `handle*()` function, the dispatch in `handleRequest()`
    and the name in `cmds`. Reply with `ok` or `error`; `jEnd()` adds `cmd`
    and `id`. A command that writes checks `uid` first.
-4. App: check `ReaderInfo::supports()` before sending; the tab sends the
-   command with `startAction()` and evaluates `actionFinished`.
+4. `OmniSpoolCore`: check `osc::ReaderInfo::supports()`, build the command
+   and read the reply in a flow; app, `omnispool-cli` and display drive it
+   ([layers](../docs/development.md#layers)). A tab builds no command that
+   writes.
