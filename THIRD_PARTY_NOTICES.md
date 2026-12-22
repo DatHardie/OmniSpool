@@ -13,11 +13,13 @@ components and data.
 | [PyYAML](https://github.com/yaml/pyyaml) | `tools/update_sources.py` for the OpenPrintTag source; not shipped | MIT |
 | [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | Qt app, optional; dynamically linked if installed, else 0.18.0 linked statically | BSD-3-Clause |
-| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically; reader firmware binary (LCDWIKI ES3C40P), 1.0.22 from the Arduino core for ESP32, saved passwords | ISC |
+| [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically; reader firmware binary (LCDWIKI ES3C40P), 1.0.22 from the Arduino core for ESP32, saved passwords and signature of updates | ISC |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1 |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
-| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
+| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 and Espressif's component esp_diagnostics 1.3.4 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
+| [TLSF](https://github.com/mattconte/tlsf) (in ESP-IDF) | reader firmware binary (ESP32 family), memory allocator | BSD-3-Clause, © 2006-2016 Matthew Conte |
+| Xtensa HAL and interrupt code of Cadence Design Systems (in ESP-IDF) | reader firmware binary (ESP32, ESP32-S2, ESP32-S3, LCDWIKI ES3C40P) | MIT, © 1999-2019 Cadence Design Systems, Inc. |
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
 | [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.3.1 (in arduino-pico) | reader firmware binary (RP2040, RP2350) | BSD-3-Clause |
 | [TinyUSB](https://github.com/hathach/tinyusb) 0.18.0 (in the Pico SDK) | reader firmware binary (RP2040, RP2350), USB port | MIT |
@@ -30,10 +32,10 @@ components and data.
 | [LVGL](https://github.com/lvgl/lvgl) 9.6.1 with its built-in fonts (Montserrat, Font Awesome 5 symbols) and TinyTTF ([stb_truetype](https://github.com/nothings/stb) 1.26, stb_rect_pack 1.01) | reader firmware binary (LCDWIKI ES3C40P), display and touch | MIT; fonts OFL-1.1 (Montserrat, Font Awesome 5); bezier-easing in it MIT; stb_truetype and stb_rect_pack MIT or public domain, changes of the htcw fork MIT |
 | [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311) of Espressif (esp-bsp) | register values of the audio codec in `firmware/libraries/OmniSpoolDevice/src/port/OsdAudio.cpp`; reader firmware binary (LCDWIKI ES3C40P), tones | Apache-2.0, © Espressif Systems (Shanghai) CO LTD |
 | [cJSON](https://github.com/DaveGamble/cJSON) 1.7.19 (in the Arduino core for ESP32) | reader firmware binary (LCDWIKI ES3C40P), replies of the reader for the screens | MIT |
-| [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) 1.1.1 (in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), keys of Bambu Lab tags | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
+| [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) 1.1.1 (in ESP-IDF) | reader firmware binary (ESP32 family); LCDWIKI ES3C40P: also keys of Bambu Lab tags | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
 | [FatFs](http://elm-chan.org/fsw/ff/) R0.16 and the SD/MMC driver derived from [OpenBSD](https://www.openbsd.org/) (both in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), microSD card | FatFs license (BSD style); ISC |
 | Wi-Fi libraries of Espressif ([esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib), [esp-phy-lib](https://github.com/espressif/esp-phy-lib), [esp-coex-lib](https://github.com/espressif/esp-coex-lib)), [wpa_supplicant](https://w1.fi/wpa_supplicant/) and [lwIP](https://savannah.nongnu.org/projects/lwip/) (all in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), Wi-Fi | Apache-2.0; wpa_supplicant and lwIP BSD-3-Clause |
-| [http_parser](https://github.com/nodejs/http-parser) 2.7.0 and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.1.1 (both in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), requests to Spoolman | MIT; Mbed TLS Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
+| [http_parser](https://github.com/nodejs/http-parser) 2.7.0 and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.1.1 (both in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), requests to Spoolman, download of updates | MIT; Mbed TLS Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
 | Root certificates of Mozilla, [converted by curl](https://curl.se/docs/caextract.html), as [cacrt_all.pem](https://github.com/espressif/esp-idf/blob/v6.1.1/components/mbedtls/esp_crt_bundle/cacrt_all.pem) of 2026-02-11 in ESP-IDF v6.1.1 | reader firmware binary (LCDWIKI ES3C40P), names and keys of the authorities for HTTPS | MPL-2.0 |
 | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015, Regular, unhinted (file from [notofonts.github.io](https://github.com/notofonts/notofonts.github.io), downloaded when building) | reader firmware binary (LCDWIKI ES3C40P), screen font | OFL-1.1 |
 | [M5Unit-NFC](https://github.com/m5stack/M5Unit-NFC) 0.2.0 and [M5Utility](https://github.com/m5stack/M5Utility) 0.3.1 | MIFARE Classic Crypto1 in `firmware/libraries/OmniSpoolReaders/src/OsrCrypto1.cpp` (adapted), reader firmware binary | MIT |
@@ -163,7 +165,8 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Optional: encrypted export of the NTAG passwords (Argon2id,
 XChaCha20-Poly1305). LCDWIKI ES3C40P: saved Wi-Fi, Spoolman
-and tag passwords, export files of tag passwords. Its Argon2 code
+and tag passwords, export files of tag passwords, signature (Ed25519)
+and SHA-256 of updates over Wi-Fi. Its Argon2 code
 is by Daniel Dinu and Dmitry Khovratovich, CC0 1.0.
 Source: https://github.com/jedisct1/libsodium
 
@@ -206,14 +209,15 @@ license texts of the parts:
 |---|---|---|
 | all | Arduino cores and their SPI and Wire libraries | `LGPL-2.1.txt` |
 | all except AVR and megaAVR | C library newlib or picolibc | `newlib.txt`, `picolibc.txt` |
+| all except AVR and megaAVR | MIFARE Classic cipher adapted from M5Unit-NFC and M5Utility | in the section below |
 | `esp8266_*` | Espressif SDK, lwIP, umm_malloc | `ESP8266-SDK.txt`, `lwIP.txt`, `umm_malloc.txt` |
-| `esp32*` | ESP-IDF, FreeRTOS | `Apache-2.0.txt`, `FreeRTOS.txt`; more in the section below |
+| `esp32*` | ESP-IDF, FreeRTOS, TF-PSA-Crypto, memory allocator TLSF; `esp32`, `esp32s2` and `esp32s3*` also Xtensa code of Cadence | `Apache-2.0.txt`, `FreeRTOS.txt`, `TLSF.txt`, `Xtensa.txt`; more in the section below |
 | `rp2040*`, `rp2350` | Raspberry Pi Pico SDK, TinyUSB | in the section below |
 | `avr`, `atmega*` | avr-libc, USB code of the core (`atmega32u4`) | `avr-libc.txt`, `USBCore.txt` |
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
 | `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
 | `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
-| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, TF-PSA-Crypto, filament data of SpoolmanDB, field tables of OpenPrintTag, URI prefixes of ndeflib, FatFs, SD/MMC driver, Wi-Fi libraries, wpa_supplicant, lwIP, libsodium, http_parser, Mbed TLS, root certificates of Mozilla | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt`, `OpenPrintTag.txt`, `ndeflib.txt`, `FatFs.txt`, `sdmmc.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `libsodium.txt`, `http_parser.txt`, `MPL-2.0.txt` |
+| `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, filament data of SpoolmanDB, field tables of OpenPrintTag, URI prefixes of ndeflib, FatFs, SD/MMC driver, Wi-Fi libraries, wpa_supplicant, lwIP, libsodium, http_parser, Mbed TLS, root certificates of Mozilla, register values of es8311 | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt`, `OpenPrintTag.txt`, `ndeflib.txt`, `FatFs.txt`, `sdmmc.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `libsodium.txt`, `http_parser.txt`, `MPL-2.0.txt` |
 
 No images for:
 
@@ -369,10 +373,11 @@ Only these numbers are used, no code.
 
 ## Bambu key derivation
 
-The firmware and the app derive Bambu Lab tag keys with HKDF-SHA256 as documented by the
+The app and the screens of the LCDWIKI ES3C40P derive Bambu Lab tag keys with HKDF-SHA256 as documented by the
 [Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)
-(`deriveKeys.py`). The firmware contains its own SHA-256/HMAC/HKDF
-implementation, the app uses Qt's HMAC-SHA256 with its own HKDF; only the publicly documented parameters (master key, info
+(`deriveKeys.py`). The HKDF is our own code
+(`firmware/libraries/OmniSpoolCore/src/OscHkdf.cpp`), HMAC-SHA256 comes from Qt and, on the board, from
+TF-PSA-Crypto. Only the publicly documented parameters (master key, info
 string) are used, no code was copied. That repository has no license.
 
 ## NXP NTAG213/215/216
@@ -382,7 +387,7 @@ NXP data sheet "NTAG213/215/216 – NFC Forum Type 2 Tag compliant IC with
 144/504/888 bytes user memory", Rev. 3.2. No content of the data sheet is
 included.
 
-The app checks the originality signature with its own ECDSA code on the
+The app and the screens of the LCDWIKI ES3C40P check the originality signature with our own ECDSA code on the
 curve secp128r1 (SEC 2) and NXP's public key for NTAG21x from NXP AN11350,
 as listed in [Proxmark3](https://github.com/RfidResearchGroup/proxmark3)
 (`client/src/crypto/originality.c`, commit 4f771a39; GPL-3.0-or-later). The
@@ -392,9 +397,9 @@ no code.
 
 ## NXP ICODE SLIX2
 
-The app checks the originality signature of ICODE SLIX2 tags (NXP data sheet
+They check the originality signature of ICODE SLIX2 tags (NXP data sheet
 SL2S2602 Rev. 4.2, 9.2.2: ECDSA on secp128r1) with the same code as for
-NTAG. NXP does not publish the public key; the app uses the key Proxmark3
+NTAG. NXP does not publish the public key; OmniSpool uses the key Proxmark3
 lists for "NXP ICODE DNA, ICODE 3, ICODE SLIX2"
 (`client/src/crypto/originality.c`, commit 4f771a39; GPL-3.0-or-later). The
 tests use three signatures from Proxmark3 `tools/recover_pk.py` (same

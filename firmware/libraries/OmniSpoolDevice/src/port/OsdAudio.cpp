@@ -50,7 +50,8 @@ struct Register
 };
 
 // Playback only, clock from MCLK = 256 * sample rate, slave, I2S 16 bit.
-// Values from Espressif's es8311 component (esp-bsp 850ee48, Apache-2.0)
+// Values from Espressif's es8311 component (esp-bsp 850ee48)
+// Copyright (c) Espressif Systems (Shanghai) CO LTD, Apache-2.0
 constexpr Register Setup[] = {
     {0x00, 0x00}, {0x00, 0x80},               // out of reset, power on
     {0x01, 0x3F},                             // all clocks, MCLK pin
