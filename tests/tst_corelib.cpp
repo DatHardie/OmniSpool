@@ -2800,7 +2800,7 @@ void TestCoreLib::analyzerNtag()
     a.passwords({hex("010203040506"), hex("AABBCCDDEEFF")});
     n = a.reply(read(4, 0));
     QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("01020304"));
-    QCOMPARE(n.step.render(), std::string("Read the NTAG memory with password 1 of 2"));
+    QCOMPARE(n.step.render(), std::string("Read the NTAG memory with password 1 of 3"));
     n = a.reply(reply(refused));
     QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("AABBCCDD"));
     QVERIFY(a.reply(read(4, 0)).kind == Kind::Finished);
@@ -2821,11 +2821,21 @@ void TestCoreLib::analyzerNtag()
         a.reply(reply(select));
         a.passwords({hex("010203040506")});
         a.reply(readable ? read(4, 0) : reply(refused));
+        // The factory password comes last
+        n = a.reply(reply(refused));
+        QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("FFFFFFFF"));
         n = a.reply(reply(refused));
         QVERIFY(n.kind == (readable ? Kind::Finished : Kind::Failed));
         QCOMPARE(n.code, std::string(readable ? "" : "auth_failed"));
         QVERIFY(a.report().ntagPassword.empty());
     }
+    // A limit of attempts: only one
+    a.start({});
+    a.reply(reply(select));
+    a.passwords({hex("010203040506"), hex("AABBCCDDEEFF")});
+    n = a.reply(read(4, 3));
+    QCOMPARE(n.step.render(), std::string("Read the NTAG memory with password 1 of 1"));
+    QVERIFY(a.reply(reply(refused)).kind == Kind::Finished);
 }
 
 void TestCoreLib::analyzerType5()

@@ -2,6 +2,7 @@
 #define OSC_PASSWORDNAMES_H
 
 #include <string>
+#include <vector>
 
 namespace osc {
 
@@ -14,10 +15,11 @@ public:
     // Only names contains() knows, else empty
     virtual std::string forUid(const std::string &uid) const = 0;
     virtual void setForUid(const std::string &uid, const std::string &name) = 0;
-    // Password of a possibly stopped write, likewise
-    virtual std::string pendingForUid(const std::string &uid) const = 0;
-    virtual void setPendingForUid(const std::string &uid, const std::string &name) = 0;
-    // Forgets both
+    // Passwords of possibly stopped writes, likewise
+    virtual std::vector<std::string> pendingForUid(const std::string &uid) const = 0;
+    // One more, until setForUid() or clearUid(); false: not stored
+    virtual bool addPendingForUid(const std::string &uid, const std::string &name) = 0;
+    // Forgets all
     virtual void clearUid(const std::string &uid) = 0;
 };
 

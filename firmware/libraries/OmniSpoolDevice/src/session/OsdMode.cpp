@@ -55,8 +55,8 @@ public:
     bool contains(const std::string &) const override { return false; }
     std::string forUid(const std::string &) const override { return {}; }
     void setForUid(const std::string &, const std::string &) override {}
-    std::string pendingForUid(const std::string &) const override { return {}; }
-    void setPendingForUid(const std::string &, const std::string &) override {}
+    std::vector<std::string> pendingForUid(const std::string &) const override { return {}; }
+    bool addPendingForUid(const std::string &, const std::string &) override { return true; }
     void clearUid(const std::string &) override {}
 };
 

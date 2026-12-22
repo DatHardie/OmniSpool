@@ -50,9 +50,10 @@ public:
     QString passwordForUid(const QString &uid) const;
     void setPasswordForUid(const QString &uid, const QString &name);
     void clearUid(const QString &uid);
-    // Password of a possibly stopped write
-    QString pendingPasswordForUid(const QString &uid) const;
-    void setPendingPasswordForUid(const QString &uid, const QString &name);
+    // Passwords of possibly stopped writes
+    QStringList pendingPasswordsForUid(const QString &uid) const;
+    // false: the settings could not be saved
+    bool addPendingPasswordForUid(const QString &uid, const QString &name);
 
     void exportTo(const QString &path, const QString &passphrase, Done done);
     void importFrom(const QString &path, const QString &passphrase, Imported done);

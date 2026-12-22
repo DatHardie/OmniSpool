@@ -1070,13 +1070,13 @@ void TestOpenPrintTag::knownPasswords()
     QVERIFY(write(pla(), &r));
     // Stopped before PROTECT PAGE: P1, not protected
     tag->passwords[0x01] = tag->passwords[0x02] = bytesOf(Pw);
-    m_store->setPendingPasswordForUid(Uid, u"P1"_s);
+    QVERIFY(m_store->addPendingPasswordForUid(Uid, u"P1"_s));
     opt::Request request = pla();
     request.protection = TagProtection::Password;
     QVERIFY2(write(request, &r, u"P2"_s), qPrintable(r.message));
     checkProtected(*tag, Pw2);
     QCOMPARE(m_store->passwordForUid(Uid), u"P2"_s);
-    QVERIFY(m_store->pendingPasswordForUid(Uid).isEmpty());
+    QVERIFY(m_store->pendingPasswordsForUid(Uid).isEmpty());
     QVERIFY(!tag->mute);
     // Read password changed, write password not
     auto mixed = fake::slix2();

@@ -182,8 +182,13 @@ void PasswordStore::remove(const QString &name, Done done)
         for (const auto group : {UidGroup, PendingGroup}) {
             settings.beginGroup(group);
             for (const QString &uid : settings.childKeys()) {
-                if (settings.value(uid).toString() == name)
+                QStringList left = settings.value(uid).toStringList();
+                if (!left.removeAll(name))
+                    continue;
+                if (left.isEmpty())
                     settings.remove(uid);
+                else
+                    settings.setValue(uid, left);
             }
             settings.endGroup();
         }
@@ -212,15 +217,21 @@ void PasswordStore::clearUid(const QString &uid)
     settings.remove(pendingKey(uid));
 }
 
-QString PasswordStore::pendingPasswordForUid(const QString &uid) const
+QStringList PasswordStore::pendingPasswordsForUid(const QString &uid) const
 {
-    const QString name = QSettings().value(pendingKey(uid)).toString();
-    return contains(name) ? name : QString();
+    QStringList known = QSettings().value(pendingKey(uid)).toStringList();
+    known.removeIf([this](const QString &name) { return !contains(name); });
+    return known;
 }
 
-void PasswordStore::setPendingPasswordForUid(const QString &uid, const QString &name)
+bool PasswordStore::addPendingPasswordForUid(const QString &uid, const QString &name)
 {
-    QSettings().setValue(pendingKey(uid), name);
+    QSettings settings;
+    QStringList all = settings.value(pendingKey(uid)).toStringList();
+    if (!all.contains(name))
+        settings.setValue(pendingKey(uid), all << name);
+    settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
 QString PasswordStore::uniqueName(const QString &name, const QStringList &taken)
@@ -391,8 +402,14 @@ void PasswordStore::finishImport(const std::shared_ptr<ImportState> &state)
     for (auto it = state->uids.begin(); it != state->uids.end(); ++it) {
         const QString original = it.value().toString();
         const QString name = state->renamed.value(original, original);
-        if (passwordForUid(it.key()).isEmpty() && contains(name))
+        const QString linked = passwordForUid(it.key());
+        if (!contains(name) || linked == name)
+            continue;
+        // Which one is right shows the tag
+        if (linked.isEmpty() && pendingPasswordsForUid(it.key()).isEmpty())
             setPasswordForUid(it.key(), name);
+        else
+            addPendingPasswordForUid(it.key(), name);
     }
     state->done(true, state->added, state->renamedCount, {});
 }

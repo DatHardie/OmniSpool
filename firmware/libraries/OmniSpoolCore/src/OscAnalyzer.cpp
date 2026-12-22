@@ -259,6 +259,9 @@ Analyzer::Next Analyzer::passwords(const std::vector<Bytes> &saved)
     for (const Bytes &password : saved)
         tagkeys::addPassword(&m_keys, password);
     if (m_report.family == Family::Ntag) {
+        // A stopped reset leaves the factory password active
+        m_saved = m_keys.ntagPasswords.size();
+        tagkeys::addPassword(&m_keys, tagkeys::factoryPassword());
         m_password = -1;
         return readNtag();
     }
@@ -363,6 +366,11 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     }
     if (ok)
         m_report.ntag = ntag::fromReply(reply);
+    // AUTHLIM: too many wrong passwords lock the tag for good
+    if (ok && m_report.ntag.access & 0x07)
+        m_keys.ntagPasswords.resize(std::min<size_t>(m_saved, 1));
+    else if (!ok && m_saved == 0) // the limit is not readable
+        m_keys.ntagPasswords.clear();
     const bool tryPassword = !ok || m_report.ntag.isPasswordProtected();
     if (tryPassword && m_password + 1 < int(m_keys.ntagPasswords.size())) {
         ++m_password;

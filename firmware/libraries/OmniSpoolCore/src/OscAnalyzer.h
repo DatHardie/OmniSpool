@@ -105,6 +105,7 @@ private:
     int m_candidate = 0;
     int m_typeProbe = 0; // key of the wrong-type probe
     int m_password = -1; // NTAG: -1 without password
+    size_t m_saved = 0;  // NTAG: without the factory password
     // NFC-V: request, abilities of the tag
     int m_count = 0;   // blocks asked for
     int m_singles = 0; // blocks left to read one by one

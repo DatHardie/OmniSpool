@@ -6,6 +6,8 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
+- Tag passwords: after an interrupted password change or reset, every password the tag may have is
+  tried, the factory one too; nothing is written if the new password cannot be noted
 - LCDWIKI ES3C40P firmware v1012: more room for the firmware
 - Updating the LCDWIKI ES3C40P over USB keeps what is saved on it (language, Wi-Fi, Spoolman server)
 - LCDWIKI ES3C40P firmware v1011: the display clones Bambu Lab tags onto magic tags, from the dump

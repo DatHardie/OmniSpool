@@ -85,6 +85,11 @@ void addPassword(Keys *keys, const Bytes &pwdPack)
         keys->ntagPasswords.push_back(pwdPack);
 }
 
+Bytes factoryPassword()
+{
+    return Bytes(4, '\xFF') + Bytes(2, '\0');
+}
+
 void addKeys(Keys *keys, const Keys &more)
 {
     for (size_t s = 0; s < std::min(keys->classicA.size(), more.classicA.size()); ++s) {

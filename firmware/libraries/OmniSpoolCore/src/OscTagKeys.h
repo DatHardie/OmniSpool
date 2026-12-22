@@ -32,6 +32,8 @@ struct Keys
 Keys forUid(const std::string &uid, int sectors, const bambu::Dump &dump, const HmacSha256 &hmac);
 // OmniSpool password: MFC key B, NTAG PWD+PACK
 void addPassword(Keys *keys, const Bytes &pwdPack);
+// NTAG21x as delivered: PWD FFFFFFFF, PACK 0000
+Bytes factoryPassword();
 // Keys known from elsewhere, per sector
 void addKeys(Keys *keys, const Keys &more);
 Text sourceName(Source source);

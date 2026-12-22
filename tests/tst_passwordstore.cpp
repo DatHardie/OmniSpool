@@ -1,13 +1,19 @@
 #include "core/exportcrypto.h"
 #include "core/passwordstore.h"
 
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
@@ -303,22 +309,46 @@ void TestPasswordStore::addNeedsReadableStore()
 void TestPasswordStore::pendingPassword()
 {
     PasswordStore store(std::make_unique<MemorySecretBackend>());
-    for (const QString &name : {u"Old"_s, u"New"_s})
+    for (const QString &name : {u"Old"_s, u"New"_s, u"Newer, 2"_s})
         store.add(NtagPassword::generate(name), [](bool ok, const QString &) { QVERIFY(ok); });
     const QString uid = u"3a1c6dae"_s;
-    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
+    QVERIFY(store.pendingPasswordsForUid(uid).isEmpty());
     store.setPasswordForUid(uid, u"Old"_s);
-    store.setPendingPasswordForUid(uid, u"New"_s);
+    QVERIFY(store.addPendingPasswordForUid(uid, u"New"_s));
     QCOMPARE(store.passwordForUid(u"3A1C6DAE"_s), u"Old"_s); // both stay known
-    QCOMPARE(store.pendingPasswordForUid(u"3A1C6DAE"_s), u"New"_s);
-    store.setPasswordForUid(uid, u"New"_s); // the write succeeded
-    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
-    store.setPendingPasswordForUid(uid, u"Old"_s);
+    QCOMPARE(store.pendingPasswordsForUid(u"3A1C6DAE"_s), QStringList{u"New"_s});
+    // Stopped twice: every one stays known
+    QVERIFY(store.addPendingPasswordForUid(uid, u"Newer, 2"_s));
+    QVERIFY(store.addPendingPasswordForUid(uid, u"New"_s));
+    QCOMPARE(store.pendingPasswordsForUid(uid), (QStringList{u"New"_s, u"Newer, 2"_s}));
+    QVERIFY(store.addPendingPasswordForUid(uid, u"unknown"_s));
+    QCOMPARE(store.pendingPasswordsForUid(uid).size(), 2);
+    store.remove(u"New"_s, [](bool ok, const QString &) { QVERIFY(ok); });
+    QCOMPARE(store.pendingPasswordsForUid(uid), QStringList{u"Newer, 2"_s});
+    store.setPasswordForUid(uid, u"Newer, 2"_s); // the write succeeded
+    QVERIFY(store.pendingPasswordsForUid(uid).isEmpty());
+    store.addPendingPasswordForUid(uid, u"Old"_s);
     store.clearUid(uid);
-    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
-    store.setPendingPasswordForUid(uid, u"Old"_s);
+    QVERIFY(store.pendingPasswordsForUid(uid).isEmpty());
+    // Settings not writable
+#ifdef Q_OS_UNIX
+    if (::geteuid() != 0) {
+        const QString readOnly = m_dir.filePath(u"readonly"_s);
+        QVERIFY(QDir().mkpath(readOnly));
+        QVERIFY(QFile::setPermissions(readOnly, QFile::ReadOwner | QFile::ExeOwner));
+        const auto restore = qScopeGuard([&] {
+            QFile::setPermissions(readOnly, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dir.path());
+        });
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, readOnly);
+        QVERIFY(!store.addPendingPasswordForUid(uid, u"Old"_s));
+    }
+#endif
+    // Single name, as saved before
+    QSettings().setValue(u"ntag/uidPending/3A1C6DAE"_s, u"Old"_s);
+    QCOMPARE(store.pendingPasswordsForUid(uid), QStringList{u"Old"_s});
     store.remove(u"Old"_s, [](bool ok, const QString &) { QVERIFY(ok); });
-    QVERIFY(store.pendingPasswordForUid(uid).isEmpty());
+    QVERIFY(store.pendingPasswordsForUid(uid).isEmpty());
 }
 
 void TestPasswordStore::uidMapping()
@@ -430,12 +460,14 @@ void TestPasswordStore::importKeepsExistingEntries()
         QVERIFY(add(source, pw("Regal", "11223344", "AABB")).ok);
         source.setPasswordForUid(u"04AA"_s, u"Regal"_s);
         source.setPasswordForUid(u"04BB"_s, u"Regal"_s);
+        source.setPasswordForUid(u"04CC"_s, u"Regal"_s);
         QVERIFY(exportTo(source, file, u"geheim-123"_s).ok);
     }
     QSettings().clear();
     PasswordStore target(std::make_unique<MemorySecretBackend>());
     QVERIFY(add(target, pw("Regal", "99999999", "0000")).ok);
     target.setPasswordForUid(u"04AA"_s, u"Regal"_s);
+    target.addPendingPasswordForUid(u"04CC"_s, u"Regal"_s);
     const Result r = importFrom(target, file, u"geheim-123"_s);
     QVERIFY2(r.ok, qPrintable(r.error));
     QCOMPARE(r.added, 1);
@@ -445,6 +477,11 @@ void TestPasswordStore::importKeepsExistingEntries()
     QCOMPARE(fetch(target, u"Regal (2)"_s).password.pwd, QByteArray::fromHex("11223344"));
     QCOMPARE(target.passwordForUid(u"04AA"_s), u"Regal"_s);     // nicht ueberschrieben
     QCOMPARE(target.passwordForUid(u"04BB"_s), u"Regal (2)"_s); // neu, umbenannt
+    // Changed elsewhere: both are tried
+    QCOMPARE(target.pendingPasswordsForUid(u"04AA"_s), QStringList{u"Regal (2)"_s});
+    QVERIFY(target.pendingPasswordsForUid(u"04BB"_s).isEmpty());
+    QCOMPARE(target.pendingPasswordsForUid(u"04CC"_s), (QStringList{u"Regal"_s, u"Regal (2)"_s}));
+    QVERIFY(target.passwordForUid(u"04CC"_s).isEmpty());
 }
 
 void TestPasswordStore::importRejects()

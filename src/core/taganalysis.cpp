@@ -241,6 +241,8 @@ QList<Field> summary(const Report &report)
         if (report.ntag.isPasswordProtected())
             out << Field{tr("Password:"), {report.ntagPassword.isEmpty()
                                                ? tr("set, not known to OmniSpool")
+                                           : corebridge::toBytes(report.ntagPassword) == osc::tagkeys::factoryPassword()
+                                               ? tr("set, the factory password fits")
                                                : tr("set, the stored password fits")}};
         const QByteArray cc = ntag::defaultCc(report.ntag.type);
         if (report.ntag.cc != cc)

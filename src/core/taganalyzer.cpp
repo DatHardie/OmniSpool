@@ -88,7 +88,7 @@ void TagAnalyzer::proceed(const osc::Analyzer::Next &next)
         const QString uid = corebridge::fromStd(m_analyzer.report().identity.uid);
         QStringList names;
         if (m_passwords)
-            names = {m_passwords->passwordForUid(uid), m_passwords->pendingPasswordForUid(uid)};
+            names = QStringList{m_passwords->passwordForUid(uid)} + m_passwords->pendingPasswordsForUid(uid);
         names.removeAll(QString());
         names.removeDuplicates();
         m_saved.clear();

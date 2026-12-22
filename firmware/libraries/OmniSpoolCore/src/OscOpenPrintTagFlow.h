@@ -107,7 +107,7 @@ private:
     Plan m_plan;
     Result m_result;
     std::string m_uid;
-    std::string m_oldNames[2];          // link and pending before this run
+    std::vector<std::string> m_oldNames; // link and pending before this run
     std::vector<std::string> m_toFetch; // names left
     std::vector<Bytes> m_fetched;
     Bytes m_new; // chosen password

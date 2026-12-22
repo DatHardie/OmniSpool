@@ -173,12 +173,13 @@ FlowNext WriteFlow::answered(bool yes)
 FlowNext WriteFlow::fetchPasswords()
 {
     const Plan &p = m_plan;
-    m_oldNames[0] = m_names->forUid(m_uid);
-    m_oldNames[1] = m_names->pendingForUid(m_uid);
-    for (const std::string &name : {m_oldNames[0], m_oldNames[1], m_passwordName}) {
-        if (!name.empty())
-            addOnce(&m_toFetch, name);
-    }
+    m_oldNames = m_names->pendingForUid(m_uid);
+    if (const std::string linked = m_names->forUid(m_uid); !linked.empty())
+        m_oldNames.insert(m_oldNames.begin(), linked);
+    for (const std::string &name : m_oldNames)
+        addOnce(&m_toFetch, name);
+    if (!m_passwordName.empty())
+        addOnce(&m_toFetch, m_passwordName);
     if (p.wasProtected && (p.needsPassword || p.unprotect || p.protect || p.lock) && m_toFetch.empty())
         return fail("password_needed", OSC_TR("OpenPrintTagWrite", "The tag is password-protected. Choose its "
                                                                    "password and try again."));
@@ -213,8 +214,9 @@ FlowNext WriteFlow::fetchNext()
     if (!m_plan.protect && !m_plan.lock)
         m_new.clear();
     // Known even if this write stops half way
-    if (!m_new.empty() && m_names->contains(m_passwordName))
-        m_names->setPendingForUid(m_uid, m_passwordName);
+    if (!m_new.empty() && m_names->contains(m_passwordName) && !m_names->addPendingForUid(m_uid, m_passwordName))
+        return fail("save_failed", OSC_TR("OpenPrintTagWrite", "It could not be saved which password the tag gets; "
+                                                               "nothing written."));
     return buildSteps();
 }
 
@@ -580,10 +582,8 @@ FlowNext WriteFlow::succeed()
     // Privacy and destroy unchanged: old name stays known
     if (m_skipLast) {
         for (const std::string &name : m_oldNames) {
-            if (!name.empty() && name != m_passwordName && m_names->contains(name)) {
-                m_names->setPendingForUid(m_uid, name);
-                break;
-            }
+            if (name != m_passwordName && m_names->contains(name))
+                m_names->addPendingForUid(m_uid, name);
         }
     }
     m_result.protection = p.protect     ? TagProtection::Password

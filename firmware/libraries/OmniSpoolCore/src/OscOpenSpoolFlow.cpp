@@ -179,6 +179,7 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     if (m_state != State::Checking && m_state != State::Checked)
         return {}; // not started
     m_checked = report.identity;
+    m_verified = report.ntagPassword;
     m_block0Writable = report.block0Writable == 1;
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
@@ -379,10 +380,7 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
             log(OSC_TR("OpenSpoolWrite", "Note: this tag has a 7-byte UID. OpenSpool's firmware reads such MIFARE "
                                          "Classic tags only if it is built with ESPHome 2026.10.0 or newer."));
         // Key B is PWD plus PACK
-        for (const std::string &n : {m_names->forUid(id.uid), m_names->pendingForUid(id.uid), m_request.passwordName}) {
-            if (!n.empty() && std::find(m_toFetch.begin(), m_toFetch.end(), n) == m_toFetch.end())
-                m_toFetch.push_back(n);
-        }
+        m_toFetch = knownNames(id.uid);
         return fetchKeys();
     }
     return fail(SP_ERR_WRONG_TAG,
@@ -418,9 +416,8 @@ FlowNext WriteFlow::runMfc()
         case TagProtection::Password:
             m_job.protection = mfc::Protection::Password;
             m_job.newKeyB = m_keys[name];
-            // Known even if this write stops half way
-            if (m_names->contains(name))
-                m_names->setPendingForUid(m_job.uid, name);
+            if (!notePassword(m_job.uid))
+                return failNote();
             break;
         case TagProtection::Lock:
             m_job.protection = mfc::Protection::Lock;
@@ -441,9 +438,15 @@ FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &pack)
         m_keys[m_toFetch.front()] = pwd + pack;
         m_toFetch.erase(m_toFetch.begin());
         return fetchKeys();
-    case State::FetchCurrent:
+    case State::FetchCurrent: {
+        const std::string name = m_toFetch.front();
+        m_toFetch.erase(m_toFetch.begin());
+        if (!m_toFetch.empty() && pwd + pack != m_verified)
+            return fetch(State::FetchCurrent, m_toFetch.front());
+        log(OSC_TR("OpenSpoolWrite", "The tag is password-protected, using password \"%1\".").arg(name));
         m_tagPwd = pwd;
         return afterTagPassword();
+    }
     case State::FetchNew: {
         JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_PROTECT)},
                        {SP_KEY_UID, jsonString(m_tag.uid)},
@@ -532,19 +535,49 @@ FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
     return withTagPassword();
 }
 
+// Linked, pending, chosen
+std::vector<std::string> WriteFlow::knownNames(const std::string &uid) const
+{
+    std::vector<std::string> all = m_names->pendingForUid(uid), names;
+    all.insert(all.begin(), m_names->forUid(uid));
+    all.push_back(m_request.passwordName);
+    for (const std::string &name : all) {
+        if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end())
+            names.push_back(name);
+    }
+    return names;
+}
+
 FlowNext WriteFlow::withTagPassword()
 {
     if (!m_tag.isPasswordProtected())
         return afterTagPassword();
-    // Saved mapping before the chosen one
-    std::string name = m_names->forUid(m_tag.uid);
-    if (name.empty())
-        name = m_request.passwordName;
-    if (name.empty())
+    // Left by a stopped reset
+    if (m_verified == tagkeys::factoryPassword()) {
+        m_tagPwd = m_verified.substr(0, 4);
+        return afterTagPassword();
+    }
+    m_toFetch = knownNames(m_tag.uid);
+    // None of the saved ones fits: the chosen one
+    if (m_verified.empty() && m_toFetch.size() > 1)
+        m_toFetch = {m_request.passwordName.empty() ? m_toFetch.front() : m_request.passwordName};
+    if (m_toFetch.empty())
         return fail("password_needed",
                     OSC_TR("OpenSpoolWrite", "The tag is password-protected. Choose its password and try again."));
-    log(OSC_TR("OpenSpoolWrite", "The tag is password-protected, using password \"%1\".").arg(name));
-    return fetch(State::FetchCurrent, name);
+    return fetch(State::FetchCurrent, m_toFetch.front());
+}
+
+// Known even if this write stops half way
+bool WriteFlow::notePassword(const std::string &uid)
+{
+    return m_request.protection != TagProtection::Password || !m_names->contains(m_request.passwordName)
+        || m_names->addPendingForUid(uid, m_request.passwordName);
+}
+
+FlowNext WriteFlow::failNote()
+{
+    return fail("save_failed", OSC_TR("OpenSpoolWrite", "It could not be saved which password the tag gets; nothing "
+                                                        "written."));
 }
 
 // Unprotect, or write the data
@@ -555,6 +588,8 @@ FlowNext WriteFlow::afterTagPassword()
                     {{SP_KEY_CMD, jsonString(SP_CMD_NTAG_UNPROTECT)},
                      {SP_KEY_UID, jsonString(m_tag.uid)},
                      {SP_KEY_PWD, jsonString(toHex(m_tagPwd))}});
+    if (!notePassword(m_tag.uid))
+        return failNote();
     const ntag::WritePlan plan = ntag::planWrite(m_tag, m_request.message);
     JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_WRITE)},
                    {SP_KEY_UID, jsonString(m_tag.uid)},

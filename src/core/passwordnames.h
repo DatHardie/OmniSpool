@@ -21,13 +21,16 @@ public:
     {
         m_store->setPasswordForUid(corebridge::fromStd(uid), corebridge::fromStd(name));
     }
-    std::string pendingForUid(const std::string &uid) const override
+    std::vector<std::string> pendingForUid(const std::string &uid) const override
     {
-        return corebridge::toStd(m_store->pendingPasswordForUid(corebridge::fromStd(uid)));
+        std::vector<std::string> names;
+        for (const QString &name : m_store->pendingPasswordsForUid(corebridge::fromStd(uid)))
+            names.push_back(corebridge::toStd(name));
+        return names;
     }
-    void setPendingForUid(const std::string &uid, const std::string &name) override
+    bool addPendingForUid(const std::string &uid, const std::string &name) override
     {
-        m_store->setPendingPasswordForUid(corebridge::fromStd(uid), corebridge::fromStd(name));
+        return m_store->addPendingPasswordForUid(corebridge::fromStd(uid), corebridge::fromStd(name));
     }
     void clearUid(const std::string &uid) override { m_store->clearUid(corebridge::fromStd(uid)); }
 

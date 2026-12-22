@@ -281,7 +281,8 @@ The same situation has the same code in every command. Failed (1):
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
   `version_mismatch`;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
-  return it);
+  return it), `save_failed` (it could not be saved which password the tag
+  gets; nothing written);
 - `failed`: anything else.
 
 ## Questions
