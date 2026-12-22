@@ -481,6 +481,7 @@ private slots:
         QTest::newRow("4K tag") << 4 << u"needs the same kind of tag, not a MIFARE Classic 4K"_s << true;
         QTest::newRow("NTAG") << 5 << u"needs the same kind of tag, not a NTAG215"_s << true;
         QTest::newRow("other SAK") << 6 << u"needs the same kind of tag"_s << true;
+        QTest::newRow("other SAK for good") << 7 << u"needs the same kind of tag"_s << false;
     }
     void refusedTarget()
     {
@@ -498,7 +499,8 @@ private slots:
             writeBambu(to);
         if (kind == 3)
             to.setTrailer(7, h("010203040506"), h("FF0780"), 0x69, mfc::transportKey());
-        if (kind == 6) {
+        if (kind >= 6) {
+            to.block0Writable = kind == 6;
             to.sakFromBlock0 = true;
             to.memory[5] = '\0';
             to.memory[6] = 0x44;

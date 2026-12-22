@@ -61,19 +61,22 @@ void planWrongType(const Report &report, Plan *p)
         p->blockers.push_back(OSC_TR("tagreset", "Block 0 has a wrong BCC; OmniSpool does not repair that."));
         return;
     }
+    if (report.block0Writable != 1) {
+        p->blockers.push_back(OSC_TR("tagreset", "Block 0 accepts no writes with the known keys, or the tag did not "
+                                                 "answer the check; OmniSpool does not repair it."));
+        return;
+    }
     b[5] = char(0x08);
     b[6] = char(0x04);
     b[7] = char(0x00);
-    // MAD access bits: only key B writes data
-    const bool keyB = report.wrongTypeKeyB || report.wrongTypeKey == mfc::madKeyA();
     JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_MFC_WRITE)},
                    {SP_KEY_BLOCK, jsonNumber(0)},
                    {SP_KEY_BLOCK0, jsonBool(true)},
                    {SP_KEY_ANYTYPE, jsonBool(true)},
-                   {SP_KEY_KEY, jsonString(toHex(mfc::transportKey()))},
+                   {SP_KEY_KEY, jsonString(toHex(report.wrongTypeKeyB ? mfc::transportKey() : report.wrongTypeKey))},
                    {SP_KEY_UID, jsonString(report.identity.uid)},
                    {SP_KEY_DATA, jsonString(toHex(b))}};
-    if (keyB)
+    if (report.wrongTypeKeyB)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
     p->strategy = Strategy::WrongType;
     p->sequence.push_back({cmd, {}, 0, OSC_TR("tagreset", "Write SAK and ATQA of block 0"), {}});

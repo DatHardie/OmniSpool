@@ -825,6 +825,7 @@ const Entry German[] = {
     {"tagreset", "A password protects the tag, and OmniSpool does not know it.", "Ein Passwort sch\303\274tzt das Tag, und OmniSpool kennt es nicht."},
     {"tagreset", "ACCESS byte %1: counter and limit bits stay.", "ACCESS-Byte %1: Z\303\244hler- und Limit-Bits bleiben."},
     {"tagreset", "All %1 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00.", "Alle %1 Sektoren: Schl\303\274ssel FFFFFFFFFFFF, Zugriffsbits FF0780, Datenbl\303\266cke 00."},
+    {"tagreset", "Block 0 accepts no writes with the known keys, or the tag did not answer the check; OmniSpool does not repair it.", "Block 0 nimmt mit den bekannten Schl\303\274sseln nichts an, oder das Tag hat auf die Pr\303\274fung nicht geantwortet; OmniSpool repariert ihn nicht."},
     {"tagreset", "Block 0 gets SAK 08 and ATQA 0004 (MIFARE Classic 1K) back. Then run the reset again for the sectors.", "Block 0 bekommt SAK 08 und ATQA 0004 (MIFARE Classic 1K) zur\303\274ck. Danach das Zur\303\274cksetzen f\303\274r die Sektoren noch einmal starten."},
     {"tagreset", "Block 0 has a wrong BCC; OmniSpool does not repair that.", "Block 0 hat eine falsche BCC; das repariert OmniSpool nicht."},
     {"tagreset", "Block 0 is not writable (or not checked): this may be an original Bambu Lab tag or a sealed clone. OmniSpool cannot turn it back into a Bambu tag.", "Block 0 ist nicht beschreibbar (oder nicht gepr\303\274ft): Das kann ein Original-Tag von Bambu Lab oder ein versiegelter Klon sein. OmniSpool kann es nicht wieder zu einem Bambu-Tag machen."},

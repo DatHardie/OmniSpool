@@ -459,6 +459,30 @@ void TestTagReset::wrongTypeRescue()
     QCOMPARE(m_analyzer->report().wrongTypeKey, mfc::madKeyA());
     QVERIFY2(reset(tagreset::plan(m_analyzer->report()), serveTag, &error), qPrintable(error));
     QCOMPARE(tag.block(0).mid(5, 3), h("080400"));
+    tag.block0Obeys = true;
+    // MAD key A, but key A writes
+    tag.memory.replace(5, 3, h("004400"));
+    tag.setTrailer(0, mfc::madKeyA(), h("FF0780"), 0x69, mfc::transportKey());
+    QVERIFY(analyze(serveTag));
+    QVERIFY2(reset(tagreset::plan(m_analyzer->report()), serveTag, &error), qPrintable(error));
+    QCOMPARE(tag.block(0).mid(5, 3), h("080400"));
+    // Refused before writing: other key B, locked for good, block 0 read-only
+    tag.memory.replace(5, 3, h("004400"));
+    const auto refused = [&] {
+        const int writes = tag.writes;
+        const bool ok = analyze(serveTag) && m_analyzer->report().wrongType();
+        const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+        return ok && !p.possible() && p.sequence.isEmpty() && tag.writes == writes
+               && p.blockers.join(u'\n').contains(u"Block 0 accepts no writes with the known keys"_s);
+    };
+    tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("112233445566"));
+    QVERIFY(refused());
+    tag.setTrailer(0, mfc::madKeyA(), h("078F0F"), 0xC1, mfc::transportKey());
+    QVERIFY(refused());
+    tag.setTrailer(0, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
+    tag.block0Writable = false;
+    QVERIFY(refused());
+    tag.block0Writable = true;
     // Unknown keys: only a probe, nothing found
     tag.memory.replace(5, 3, h("004400"));
     tag.setTrailer(0, h("112233445566"), h("FF0780"), 0x69, h("112233445566"));

@@ -83,6 +83,8 @@ private slots:
     void passwordWrites();
     void passwordReset_data();
     void passwordReset();
+    void passwordWrongType_data();
+    void passwordWrongType();
     void passwordUnknown_data();
     void passwordUnknown();
     void passwordNotStarted();
@@ -1493,6 +1495,65 @@ void TestDevice::passwordReset()
     QVERIFY(tag.password().empty());
     QCOMPARE(saved.links(tag.uid()), std::string());
     QVERIFY(!saved.passwords.isOpen());
+}
+
+// Block 0 repaired: the sectors keep their password
+void TestDevice::passwordWrongType_data()
+{
+    QTest::addColumn<bool>("other");
+    QTest::addColumn<bool>("locked");
+    QTest::addColumn<bool>("obeys");
+    QTest::newRow("this tag") << false << false << false;
+    QTest::newRow("another tag before") << true << false << false;
+    QTest::newRow("password in sector 0") << false << true << false;
+    QTest::newRow("password keeps block 0") << false << true << true;
+}
+
+void TestDevice::passwordWrongType()
+{
+    QFETCH(bool, other);
+    QFETCH(bool, locked);
+    QFETCH(bool, obeys);
+    Device d;
+    Saved saved(&d);
+    FakeNtag before(u"NTAG215"_s);
+    FakeClassic tag(64);
+    d.place(&tag);
+    if (locked) {
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+        QVERIFY(d.until(State::Done));
+        d.session.leave(d.now);
+    }
+    tag.block0Writable = true;
+    tag.block0Obeys = obeys;
+    tag.sakFromBlock0 = true;
+    tag.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE500440003EF37C33A19A090"));
+    const std::string uid = tag.uid.toStdString();
+    saved.passwords.open();
+    saved.passwords.setForUid(uid, "Shelf");
+    saved.passwords.close();
+    const int written = writes(d);
+    if (other)
+        d.place(&before);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    if (other) {
+        QVERIFY(d.until([&] { return saved.passwords.isOpen(); }));
+        d.noTag(); // lifted while it is read
+        d.run(3000);
+        d.place(&tag);
+    }
+    QVERIFY(d.until([&] { return ended(d); }));
+    if (obeys) {
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(writes(d), written);
+    } else {
+        QCOMPARE(d.session.view().state, State::Ask);
+        d.session.answer(true, d.now);
+        QVERIFY(d.until(State::Done));
+        QCOMPARE(tag.block(0), QByteArray::fromHex("3A1C6DAEE508040003EF37C33A19A090"));
+    }
+    QVERIFY(!saved.passwords.isOpen());
+    QCOMPARE(saved.links(uid), std::string("Shelf"));
 }
 
 void TestDevice::passwordUnknown_data()

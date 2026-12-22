@@ -1999,14 +1999,26 @@ void TestCoreLib::resetPlans()
     w.family = a::Family::Other;
     w.identity.uid = "11223344";
     w.wrongTypeBlock0 = osc::Bytes("\x11\x22\x33\x44\x44\x18\x02\x00", 8) + osc::Bytes(8, '\0');
+    w.wrongTypeKey = osc::mfc::transportKey();
+    w.block0Writable = 1;
     QVERIFY(!r::plan(w).possible());
     w.identity.magicChecked = true;
+    // Only after the write probe
+    for (const int writable : {-1, 0}) {
+        w.block0Writable = writable;
+        QVERIFY(!r::plan(w).possible());
+        QVERIFY(r::plan(w).sequence.empty());
+    }
+    w.block0Writable = 1;
     p = r::plan(w);
     QVERIFY(p.strategy == r::Strategy::WrongType);
     QCOMPARE(osc::jsonValue(p.sequence[0].command, "data").text.substr(0, 16), std::string("1122334444080400"));
     QVERIFY(osc::jsonValue(p.sequence[0].command, "keyb").kind == osc::JsonValue::Kind::Missing);
     w.wrongTypeKey = osc::mfc::madKeyA();
+    QCOMPARE(osc::jsonValue(r::plan(w).sequence[0].command, "key").text, std::string("A0A1A2A3A4A5"));
+    w.wrongTypeKeyB = true;
     QVERIFY(osc::jsonValue(r::plan(w).sequence[0].command, "keyb").kind == osc::JsonValue::Kind::Bool);
+    QCOMPARE(osc::jsonValue(r::plan(w).sequence[0].command, "key").text, std::string("FFFFFFFFFFFF"));
     w.wrongTypeBlock0[4] = '\x00'; // bad BCC
     QCOMPARE(r::plan(w).blockers[0].render(), std::string("Block 0 has a wrong BCC; OmniSpool does not repair that."));
     // NTAG: write and protect; lock bits block it
@@ -3201,9 +3213,29 @@ void TestCoreLib::analyzerOther()
     a.reply(reply(select));
     a.reply(reply(refused));
     n = a.reply(dataReply(osc::Bytes(16, '\x07')));
-    QVERIFY(n.kind == Kind::Finished && a.report().wrongType());
-    QCOMPARE(osc::toHex(a.report().wrongTypeKey), std::string("A0A1A2A3A4A5"));
-    QVERIFY(!a.report().wrongTypeKeyB);
+    // Which key writes block 0?
+    const char *yes = R"({"status":"ok","writable":true})";
+    const char *no = R"({"status":"ok","writable":false})";
+    const char *lost = R"({"status":"error","code":"tag_lost"})";
+    struct { const char *keyA, *keyB; int writable; } const probes[] = {
+        {yes, nullptr, 1}, {no, yes, 1}, {refused, yes, 1}, {no, no, 0}, {no, refused, 0}, {refused, refused, -1}, {lost, lost, -1}};
+    for (const auto &probe : probes) {
+        QCOMPARE(osc::compactJson(n.command), std::string(R"({"anytype":true,"block":0,"cmd":"mfcwprobe","key":"A0A1A2A3A4A5","uid":"11223344"})"));
+        n = a.reply(reply(probe.keyA));
+        if (probe.keyB) {
+            QCOMPARE(osc::compactJson(n.command),
+                     std::string(R"({"anytype":true,"block":0,"cmd":"mfcwprobe","key":"FFFFFFFFFFFF","keyb":true,"uid":"11223344"})"));
+            n = a.reply(reply(probe.keyB));
+        }
+        QVERIFY(n.kind == Kind::Finished && a.report().wrongType());
+        QCOMPARE(a.report().block0Writable, probe.writable);
+        QCOMPARE(osc::toHex(a.report().wrongTypeKey), std::string("A0A1A2A3A4A5"));
+        QCOMPARE(a.report().wrongTypeKeyB, probe.keyB != nullptr);
+        a.start({});
+        a.reply(reply(select));
+        a.reply(reply(refused));
+        n = a.reply(dataReply(osc::Bytes(16, '\x07')));
+    }
     a.start({});
     a.reply(reply(select));
     a.reply(reply(refused));

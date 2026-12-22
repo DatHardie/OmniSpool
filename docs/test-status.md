@@ -31,7 +31,7 @@ with the app.
 | Board | Reader | Last tested firmware | What worked |
 |---|---|---|---|
 | Raspberry Pi Pico | RC522 over SPI | 39, 2026-12-22 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with an NTAG213 clone (firmware 38, 2026-12-22); read, write and reset of Gen 2/CUID tags (firmware 35, 2026-12-17) |
-| LCDWIKI ES3C40P | CLRC663 over SPI | v1019, 2026-12-22 (reader part as firmware 39) | [below](#lcdwiki-es3c40p) |
+| LCDWIKI ES3C40P | CLRC663 over SPI | v1020, 2026-12-22 (reader part as firmware 39) | [below](#lcdwiki-es3c40p) |
 | ESP32 | PN532 over I²C | 38 with the PN532 fix of 2026-12-22 | NTAG216 clone and Gen 2/CUID tag: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
@@ -41,7 +41,7 @@ and the PN532 over I²C has been tried.
 
 ### LCDWIKI ES3C40P
 
-Firmware v1001 to v1019, 2026-12-19 to 2026-12-22, each part with the version that brought it; the later ones as
+Firmware v1001 to v1020, 2026-12-19 to 2026-12-22, each part with the version that brought it; the later ones as
 test builds that a script can tap. NTAG means clones. Until v1013, and for NTAG213, NTAG215 and
 Bambu Lab in every version, the screens used the RC522 of another board through the PC.
 
@@ -52,7 +52,7 @@ Bambu Lab in every version, the screens used the RC522 of another board through 
 | CLRC663 over SPI | Gen 2/CUID tag and NTAG216 from the command line and on the display: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset | NFC-V, I²C, distance, 3.3 V and GND from the IIC connector (ours came from another board) |
 | OpenSpool | Gen 2/CUID tag, NTAG213, NTAG215, NTAG216; data too large for the tag refused | permanent lock |
 | OpenPrintTag | – | everything |
-| Reset | Gen 2/CUID tag, also after a break in the middle of writing; NTAG213, NTAG215, NTAG216 | an NTAG right after a break |
+| Reset | Gen 2/CUID tag, also after a break in the middle of writing; NTAG213, NTAG215, NTAG216 | an NTAG right after a break, a magic tag that claims another type |
 | Bambu Lab | a clone read and its dump saved; clones from the collection and from an own scan on a Gen 2/CUID tag equal to the dump, also after a break; reset of a clone with and without its dump | an RC522 on the board itself, reading with the CLRC663, an original tag, Gen 4, FUID, UFUID |
 | Wi-Fi | WPA2 and open, wrong password, lost network, no address | WPA3 |
 | Spoolman | a real 0.27.1 over http: connected, spools listed, NTAG216 and Gen 2/CUID tag linked. Simulated server: 1000 spools, login, link, move, unlink, errors, lost connections; https with an own authority, a self-signed certificate and a test authority added to the built-in list, wrong name and unknown authority refused | moving and unlinking on a real server, https with a certificate of a public authority |

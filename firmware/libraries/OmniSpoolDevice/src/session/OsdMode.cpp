@@ -166,7 +166,9 @@ public:
     osc::FlowNext jobEnded(const osc::JobNext &end) override
     {
         const osc::FlowNext next = m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error);
-        if (next.kind == osc::FlowNext::Kind::Finished)
+        // Repairing block 0 leaves the sectors protected
+        if (next.kind == osc::FlowNext::Kind::Finished
+            && m_flow.plan().strategy != osc::tagreset::Strategy::WrongType)
             m_passwords.names()->clearUid(m_uid);
         return closed(next);
     }

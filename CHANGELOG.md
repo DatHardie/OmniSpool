@@ -6,7 +6,7 @@ Reader firmware 39, protocol 20, command line level 18. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
-- LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1019,
+- LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1020,
   [its page](docs/hardware/lcdwiki-es3c40p.md)):
   - shows the tag on the reader, resets tags and writes OpenSpool and OpenPrintTag tags (OpenPrintTag not
     tested with a real tag)
@@ -47,6 +47,9 @@ newer and offers the update after connecting.
   protects it; the last two also refuse blocks a password protects (not tested with a real tag)
 - Tag passwords: importing a file again no longer adds passwords that an earlier import renamed
 - After a reset, OmniSpool forgets which password the tag had
+- Reset of a magic tag whose block 0 claims another type: OmniSpool first checks, without writing, whether
+  and with which key block 0 accepts writes, and refuses otherwise; the display keeps the password of the
+  tag (tested with a simulated tag)
 - Bambu Lab: after an interrupted clone, the link in the log resets the tag with its old or new UID, and
   the check before cloning tries the saved password of the tag
 - The app and `omnispool-cli` report a reader that is in use on its own display (`busy`)

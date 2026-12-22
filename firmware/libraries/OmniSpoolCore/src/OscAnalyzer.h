@@ -86,6 +86,7 @@ private:
     Next readNtag();
     Next onNtag(const Reply &reply);
     Next probeType();
+    Next probeBlock0(const Bytes &key);
     Next startType5();
     Next readType5();
     Next onType5(const Bytes &data);

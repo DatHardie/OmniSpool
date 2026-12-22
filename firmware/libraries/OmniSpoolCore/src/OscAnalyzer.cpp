@@ -200,6 +200,11 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
             const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
             m_report.block0Writable = writable.kind == JsonValue::Kind::Bool && writable.text == "true" ? 1 : 0;
         }
+        // Key A may only read
+        if (m_report.wrongType() && m_report.block0Writable != 1 && !m_report.wrongTypeKeyB) {
+            m_report.wrongTypeKeyB = true;
+            return probeBlock0(mfc::transportKey());
+        }
         return finish();
     case State::NtagRead:
         return onNtag(reply);
@@ -208,7 +213,7 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
             m_report.wrongTypeBlock0 = data;
             m_report.wrongTypeKey = looseHex(TypeProbes[m_typeProbe].key);
             m_report.wrongTypeKeyB = TypeProbes[m_typeProbe].keyB;
-            return finish();
+            return probeBlock0(m_report.wrongTypeKey);
         }
         if (refused) {
             ++m_typeProbe;
@@ -365,12 +370,22 @@ Analyzer::Next Analyzer::nextSector()
         return readSector();
     }
     const Sector &first = m_report.sectors[0];
-    if (!first.opened() || !m_hooks.fullRaw || !m_hooks.fullRaw())
+    return first.opened() ? probeBlock0(first.keyA.key) : finish();
+}
+
+Analyzer::Next Analyzer::probeBlock0(const Bytes &key)
+{
+    if (!m_hooks.fullRaw || !m_hooks.fullRaw())
         return finish();
     // Half write probe, nothing is written
-    return send(State::ProbeBlock0, {{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
-                                     {SP_KEY_BLOCK, jsonNumber(0)},
-                                     {SP_KEY_KEY, jsonString(toHex(first.keyA.key))}});
+    JsonObject command{{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
+                       {SP_KEY_BLOCK, jsonNumber(0)},
+                       {SP_KEY_KEY, jsonString(toHex(key))}};
+    if (m_report.wrongType())
+        jsonInsert(&command, SP_KEY_ANYTYPE, jsonBool(true));
+    if (m_report.wrongTypeKeyB)
+        jsonInsert(&command, SP_KEY_KEYB, jsonBool(true));
+    return send(State::ProbeBlock0, std::move(command));
 }
 
 Analyzer::Next Analyzer::readNtag()
