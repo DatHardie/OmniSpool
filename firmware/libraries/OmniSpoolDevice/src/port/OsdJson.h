@@ -5,6 +5,7 @@
 
 #include <OscBambu.h>
 #include <OscJson.h>
+#include <OscPasswordExport.h>
 #include <OscSpoolman.h>
 
 #include <string>
@@ -19,6 +20,8 @@ osc::bambu::Dump parseDump(const osc::Bytes &text);
 // One element of a list; false: not usable
 bool parseSpool(const std::string &json, osc::spoolman::Spool *spool);
 bool parseFilament(const std::string &json, osc::spoolman::Filament *filament);
+// Decrypted content of a password export
+osc::pwexport::State parsePasswords(const osc::Bytes &json, osc::pwexport::Content *content);
 // One line of the reader part
 Incoming parseLine(const std::string &line);
 

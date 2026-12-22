@@ -69,6 +69,7 @@ public:
     unsigned revision() const { return m_revision; } // changes with the view
     Storage::State card() const { return m_secrets.card(); }
     bool entered() const { return m_entered; } // cancel() ends the attempt
+    bool hasRecord() const { return m_hasRecord; }
 
     void begin(long long nowMs); // the stored network
     void tick(long long nowMs);

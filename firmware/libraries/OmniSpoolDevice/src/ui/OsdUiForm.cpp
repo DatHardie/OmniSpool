@@ -655,7 +655,8 @@ void Ui::field(int y, int width, const std::string &hint, Action action)
 
 bool Ui::isPassword() const
 {
-    return m_page == Page::WifiPassword || m_page == Page::SpoolmanPassword;
+    return m_page == Page::WifiPassword || m_page == Page::SpoolmanPassword || m_page == Page::PasswordImport
+        || m_page == Page::PasswordExport || m_page == Page::PasswordRepeat;
 }
 
 // With an eye that shows the letters

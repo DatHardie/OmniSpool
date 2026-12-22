@@ -4,6 +4,8 @@
 #include "core/openspool.h"
 #include "core/tagidentity.h"
 
+#include <OscPasswordExportJson.h>
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
@@ -279,6 +281,10 @@ private slots:
     void analyzerKeyOrder();
     void analyzerDump();
     void analyzerNtag();
+    void exportBase64();
+    void exportFile();
+    void exportContent();
+    void exportNames();
     void analyzerType5();
     void analyzerType5Limits();
     void analyzerSlix2();
@@ -2773,6 +2779,136 @@ void TestCoreLib::analyzerDump()
     a.start({});
     a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"09","type":"MIFARE_MINI"})"));
     QCOMPARE(asked.size(), size_t(1));
+}
+
+// Same as Qt, which stands for other programs
+void TestCoreLib::exportBase64()
+{
+    using namespace osc::pwexport;
+    for (int size = 0; size < 70; ++size) {
+        QByteArray bytes(size, '\0');
+        for (int i = 0; i < size; ++i)
+            bytes[i] = char(i * 37 + size);
+        const std::string text = toBase64(corebridge::toBytes(bytes));
+        QCOMPARE(QByteArray::fromStdString(text), bytes.toBase64());
+        osc::Bytes back = "x";
+        QVERIFY(fromBase64(text, &back));
+        QCOMPARE(corebridge::toQByteArray(back), bytes);
+    }
+    for (const char *wrong : {"A", "AA", "AAA", "A===", "====", "AA=A", "=AAA", "AAAA=", "AAAA====", "AA==AAAA", "AB==",
+                              "AAB=", "A-AA", "AA A", "AAA\n"}) {
+        osc::Bytes kept = "x";
+        QVERIFY2(!fromBase64(wrong, &kept), wrong);
+        QCOMPARE(kept, std::string("x"));
+    }
+}
+
+void TestCoreLib::exportFile()
+{
+    using namespace osc::pwexport;
+    File file{Device, osc::Bytes(16, 's'), osc::Bytes(24, 'n'), osc::Bytes(16, 'c')};
+    osc::JsonObject json;
+    QVERIFY(corebridge::parseJsonObject(fileText(file), &json));
+    File back;
+    QVERIFY(readFile(json, Device.memory, &back) == State::Ok);
+    QCOMPARE(back.cost.passes, 5);
+    QCOMPARE(back.cost.memory, 7u * 1024 * 1024);
+    QCOMPARE(back.salt, file.salt);
+    QCOMPARE(back.nonce, file.nonce);
+    QCOMPARE(back.cipher, file.cipher);
+    QVERIFY(readFile(json, Device.memory - 1, &back) == State::TooMuchMemory);
+    const auto with = [&json](const char *key, osc::JsonValue value) {
+        osc::JsonObject changed = json;
+        osc::jsonInsert(&changed, key, std::move(value));
+        File out;
+        return readFile(changed, MaxMemory, &out);
+    };
+    QVERIFY(with("format", osc::jsonString("omnispool-ntag-passwords")) == State::Foreign);
+    QVERIFY(with("version", osc::jsonNumber(2)) == State::Foreign);
+    QVERIFY(with("version", osc::jsonString("1")) == State::Foreign);
+    QVERIFY(with("kdf", osc::jsonString("scrypt")) == State::Foreign);
+    QVERIFY(with("opslimit", osc::jsonNumber(MaxPasses)) == State::Ok);
+    for (const long long passes : {-1, 0, MaxPasses + 1})
+        QVERIFY(with("opslimit", osc::jsonNumber(passes)) == State::Damaged);
+    QVERIFY(with("memlimit", osc::jsonNumber(8192)) == State::Ok);
+    QVERIFY(with("memlimit", osc::jsonNumber(MaxMemory)) == State::Ok);
+    for (const long long memory : {-1LL, 0LL, 8191LL, MaxMemory + 1LL, 1LL << 36})
+        QVERIFY(with("memlimit", osc::jsonNumber(memory)) == State::Damaged);
+    QVERIFY(with("salt", osc::jsonString(toBase64(osc::Bytes(15, 's')))) == State::Damaged);
+    QVERIFY(with("nonce", osc::jsonString(toBase64(osc::Bytes(25, 'n')))) == State::Damaged);
+    QVERIFY(with("ciphertext", osc::jsonString(toBase64(osc::Bytes(15, 'c')))) == State::Damaged);
+    QVERIFY(with("ciphertext", osc::jsonString("!")) == State::Damaged);
+    QVERIFY(with("salt", {}) == State::Damaged);
+    QVERIFY(readFile({}, MaxMemory, &back) == State::Foreign);
+}
+
+void TestCoreLib::exportContent()
+{
+    using namespace osc::pwexport;
+    const auto read = [](const std::string &text, Content *content) {
+        const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(text));
+        return readContent(corebridge::Value(doc.object()), content);
+    };
+    Content content;
+    content.passwords = {{"Shelf \"1\" ü\\", hex("11223344"), hex("AABB")}, {"New", hex("00000000"), hex("0000")}};
+    content.linked = {{"04AA", "New"}, {"04BB", "Shelf \"1\" ü\\"}};
+    content.pending = {{"04AA", "New"}, {"04CC", "New"}, {"04CC", "Shelf \"1\" ü\\"}};
+    Content back;
+    QVERIFY(read(contentText(content), &back) == State::Ok);
+    QCOMPARE(back.passwords.size(), size_t(2));
+    QCOMPARE(back.passwords[0].name, content.passwords[0].name);
+    QCOMPARE(back.passwords[0].pwd, content.passwords[0].pwd);
+    QCOMPARE(back.passwords[0].pack, content.passwords[0].pack);
+    QCOMPARE(back.passwords[1].pwd, osc::Bytes(4, '\0'));
+    QVERIFY(back.linked == content.linked);
+    QVERIFY(back.pending == content.pending);
+    // As every version before wrote it
+    content.pending.clear();
+    content.passwords.pop_back();
+    content.linked = {{"04BB", "x"}};
+    content.passwords[0].name = "x";
+    QCOMPARE(contentText(content),
+             std::string(R"({"format":"omnispool-ntag-passwords","passwords":[{"name":"x","pack":"AABB","pwd":"11223344"}],)"
+                         R"("uids":{"04BB":"x"},"version":1})"));
+    QVERIFY(read(contentText({}), &back) == State::Ok);
+    QVERIFY(back.passwords.empty() && back.linked.empty() && back.pending.empty());
+    QVERIFY(read("{}", &back) == State::Foreign);
+    QVERIFY(read(R"({"format":"other","passwords":[]})", &back) == State::Foreign);
+    const std::string start = R"({"format":"omnispool-ntag-passwords","passwords":)";
+    for (const char *wrong : {"{}", "[1]", "[{}]", R"([{"name":" ","pwd":"11223344","pack":"AABB"}])",
+                              R"([{"name":"x","pwd":"1122334","pack":"AABB"}])",
+                              R"([{"name":"x","pwd":"1122334455","pack":"AABB"}])",
+                              R"([{"name":"x","pwd":"11223344","pack":"AA"}])",
+                              R"([{"name":"x","pwd":"11223344"}])", R"([{"name":1,"pwd":"11223344","pack":"AABB"}])"}) {
+        QVERIFY2(read(start + wrong + '}', &back) == State::Damaged, wrong);
+        QVERIFY(back.passwords.empty());
+    }
+    // Wrong links are left out
+    QVERIFY(read(start + R"([{"name":" x ","pwd":"11223344","pack":"aabb"}],"uids":{"04AA":1,"04BB":" x"},)"
+                         R"("pending":{"04AA":"x","04CC":[1,"x"]}})", &back) == State::Ok);
+    QCOMPARE(back.passwords[0].name, std::string("x"));
+    QVERIFY(back.linked == (Links{{"04BB", "x"}}));
+    QVERIFY(back.pending == (Links{{"04CC", "x"}}));
+    QVERIFY(read(start + R"([],"uids":[],"pending":3})", &back) == State::Ok);
+}
+
+void TestCoreLib::exportNames()
+{
+    using namespace osc::pwexport;
+    QVERIFY(isDevicePassphrase("twelve chars"));
+    QVERIFY(isDevicePassphrase("~ !\"#$%&'()*+"));
+    QVERIFY(isDevicePassphrase(std::string(128, 'x')));
+    QVERIFY(!isDevicePassphrase(std::string(129, 'x')));
+    for (const char *wrong : {"", "eleven char", "zwölf Zeichen", "twelve chars\n", "twelve chars\x7F"})
+        QVERIFY2(!isDevicePassphrase(wrong), wrong);
+    QVERIFY(isDeviceName("x"));
+    QVERIFY(isDeviceName(std::string(62, 'x') + "ü"));
+    for (const std::string &wrong : {std::string(), std::string(63, 'x') + "ü", std::string(" x"), std::string("x "),
+                                     std::string("x\ty"), std::string("x\0y", 3), std::string("x\xFF")})
+        QVERIFY2(!isDeviceName(wrong), wrong.c_str());
+    QCOMPARE(uniqueName("a", {}), std::string("a"));
+    QCOMPARE(uniqueName("a", {"b"}), std::string("a"));
+    QCOMPARE(uniqueName("a", {"a", "a (2)"}), std::string("a (3)"));
 }
 
 void TestCoreLib::analyzerNtag()

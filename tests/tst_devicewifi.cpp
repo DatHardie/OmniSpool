@@ -170,10 +170,12 @@ void TestDeviceWifi::badFields()
     FakeVault vault;
     const Secrets secrets(card.storage(), vault.hooks());
     QCOMPARE(secrets.write("wifi", {{0, "x"}}, false), Secret::NotStored);
-    QCOMPARE(secrets.write("wifi", {{1, std::string(1021, 'x')}}, false), Secret::NotStored);
+    QCOMPARE(secrets.write("wifi", {{1, std::string(4093, 'x')}}, false), Secret::Full);
+    QCOMPARE(secrets.write("wifi", {{1, std::string(4000, 'x')}, {2, std::string(90, 'x')}}, false), Secret::Full);
+    QCOMPARE(secrets.write("wifi", {{1, std::string(65536 + 5, 'x')}}, false), Secret::Full);
     QVERIFY(vault.records.empty());
     // Largest one, and none
-    for (const Secrets::Fields &good : {Secrets::Fields{{1, std::string(1020, 'x')}}, Secrets::Fields{}}) {
+    for (const Secrets::Fields &good : {Secrets::Fields{{1, std::string(4092, 'x')}}, Secrets::Fields{}}) {
         QCOMPARE(secrets.write("wifi", good, false), Secret::Ok);
         Secrets::Fields out;
         QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
@@ -339,7 +341,7 @@ void TestDeviceWifi::recordFaults()
     vault.records["wifi"] = good;
     vault.loadFails = true;
     QVERIFY(secrets.has("wifi"));
-    QCOMPARE(secrets.read("wifi", &out), Secret::Damaged);
+    QCOMPARE(secrets.read("wifi", &out), Secret::NotReadable);
     vault.loadFails = false;
     QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
 }

@@ -69,6 +69,18 @@ display asks first. For `https://` with a certificate from an authority of your 
 one, save that certificate as `OmniSpool/ca.pem` (PEM, at most 8 KB) on the card. The board does not
 notice expired or revoked certificates.
 
+**Tag passwords** (gear → Tag passwords) are saved like the Wi-Fi password and need the card. The
+display does not use them for tags yet.
+
+- **Import**: in OmniSpool choose **Passwords → Export NTAG passwords**, tick **For the display
+  device** and copy the file to `OmniSpool/passwords` on the card. Then delete the file, on the
+  display or on the PC.
+- **Export** writes `OmniSpool/passwords/omnispool-passwords-001.json` (then 002 and so on), which
+  OmniSpool and other boards can import. The export password needs 12 characters; the display can
+  suggest one.
+
+There is room for 47 passwords with one tag each, more with short names.
+
 The PC and the display share the reader, first come, first served: during a process on the display
 the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds
 after the last command, even if the PC still shows a question: finish there first.

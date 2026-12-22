@@ -84,7 +84,7 @@ public:
                 stored();
             return true;
         };
-        h.erase = [this](const char *name) { return records.erase(name) == 1; };
+        h.erase = [this](const char *name) { return !eraseFails && records.erase(name) == 1; };
         return h;
     }
 #ifdef OMNISPOOL_HAVE_SODIUM
@@ -116,7 +116,7 @@ public:
 
     std::map<std::string, Bytes> records;
     bool radio = true; // else no true random numbers
-    bool full = false, loadFails = false;
+    bool full = false, loadFails = false, eraseFails = false;
     int loads = 0, drawn = 0;
     std::function<void()> stored; // called after storing
 };

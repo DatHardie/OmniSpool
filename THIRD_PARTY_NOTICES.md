@@ -161,8 +161,9 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ## libsodium
 
 Optional: encrypted export of the NTAG passwords (Argon2id,
-XChaCha20-Poly1305). LCDWIKI ES3C40P: saved Wi-Fi and
-Spoolman passwords.
+XChaCha20-Poly1305). LCDWIKI ES3C40P: saved Wi-Fi, Spoolman
+and tag passwords, export files of tag passwords. Its Argon2 code
+is by Daniel Dinu and Dmitry Khovratovich, CC0 1.0.
 Source: https://github.com/jedisct1/libsodium
 
 ```

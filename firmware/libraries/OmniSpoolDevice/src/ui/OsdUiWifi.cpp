@@ -206,7 +206,7 @@ void Ui::wifiNetworkScreen()
     const WifiView &view = wifi.view();
     const auto now = [this] { return m_hooks.now(); };
     if (view.askKey)
-        return questionScreen(keyQuestion(), [this](bool yes) {
+        return questionScreen(withPasswordHint(keyQuestion()), [this](bool yes) {
             m_network.ssid = m_hooks.wifi->view().ssid; // just answered, see below
             m_hooks.wifi->answerKey(yes);
         });

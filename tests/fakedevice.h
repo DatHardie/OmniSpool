@@ -124,6 +124,7 @@ public:
                 names->erase(names->begin(), names->end() - std::ptrdiff_t(max));
             return names->empty() ? osd::Storage::Read::Missing : osd::Storage::Read::Ok;
         };
+        storage.remove = [this](const std::string &path) { return fault == osd::Storage::Written::Ok && files.erase(path); };
         return storage;
     }
 

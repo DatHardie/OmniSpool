@@ -94,6 +94,8 @@ void Ui::update()
         if (!m_stale && m_spoolmanRevision != m_hooks.spoolman->revision())
             spoolmanChanged();
     }
+    if (m_page == Page::PasswordWork && !m_process && m_filesRevision != m_hooks.passwordFiles->revision())
+        m_stale = true;
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
         rebuild();
         return;
@@ -124,6 +126,7 @@ void Ui::rebuild()
     m_revision = m_session.revision();
     m_wifiRevision = m_hooks.wifi ? m_hooks.wifi->revision() : 0;
     m_spoolmanRevision = m_hooks.spoolman ? m_hooks.spoolman->revision() : 0;
+    m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
     m_step = m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
     if (m_form)
@@ -169,6 +172,8 @@ std::array<int, 4> Ui::shownNow() const
         shown[3] = m_dumpsError.isEmpty();
     } else if (m_page == Page::CloneSource) {
         shown[2] = m_source.error.isEmpty();
+    } else if (m_page == Page::PasswordWork) {
+        shown[2] = static_cast<int>(m_hooks.passwordFiles->view().state);
     }
     return shown;
 }
@@ -248,6 +253,22 @@ void Ui::pageScreen()
         return cloneScansScreen();
     case Page::CloneSource:
         return cloneSourceScreen();
+    case Page::TagPasswords:
+        return tagPasswordsScreen();
+    case Page::TagPassword:
+        return tagPasswordScreen();
+    case Page::TagPasswordDelete:
+        return tagPasswordDeleteScreen();
+    case Page::PasswordFiles:
+        return passwordFilesScreen();
+    case Page::PasswordImport:
+        return passwordImportScreen();
+    case Page::PasswordExport:
+        return passwordExportScreen();
+    case Page::PasswordRepeat:
+        return passwordRepeatScreen();
+    case Page::PasswordWork:
+        return passwordWorkScreen();
     }
 }
 
@@ -654,6 +675,13 @@ void Ui::settingsScreen()
             !view.server.empty() ? shownServer(view.server)
                 : render(view.stored ? OSC_TR("OsdUi", "Saved server") : OSC_TR("OsdUi", "not set up")),
             true, [this] { openSpoolmanSettings(Page::Settings); });
+        y += 56;
+    }
+    if (m_hooks.passwords) {
+        //: tag passwords
+        row(list, y, 56, render(OSC_TR("OsdUi", "Tag passwords")),
+            render(m_hooks.passwords->stored() ? OSC_TR("OsdUi", "saved") : OSC_TR("OsdUi", "none saved")), true,
+            [this] { openTagPasswords(); });
         y += 56;
     }
     const std::uint32_t known = knownModes(), shown = known & ~m_settings.hiddenModes;

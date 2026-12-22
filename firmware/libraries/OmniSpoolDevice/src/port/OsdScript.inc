@@ -1,6 +1,9 @@
 // Test build only, part of OsdDevice.cpp
 // !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
 // !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd index | !sd scans | !sd ca NAME | !sd fault none|card|format|read|full|write
+// !sd put NAME HEX (appends) | !sd get NAME FROM | !sd cut NAME | !sd names: files in PasswordFiles::Dir
+// !sd cut /PATH: any other file
+// !sd pw: state of the import or export and what is saved, no passwords
 // !net state | !net drop
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
@@ -33,13 +36,14 @@ void publishState()
     char text[sizeof g_state];
     snprintf(text, sizeof text,
              "tag=%d state=%d code=%s uid=%s content=%d reset=%d done=%d/%d on=%d stack=%u ram=%u block=%u psram=%u "
-             "page=%d frames=%u avg=%u max=%u",
+             "large=%u page=%d frames=%u avg=%u max=%u",
              static_cast<int>(v.tag), static_cast<int>(v.state), v.code.c_str(), v.card.uid.c_str(),
              static_cast<int>(v.card.content), v.card.canReset, v.done, v.total, panel::isOn(),
              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
-             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), static_cast<int>(g_ui->page()),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)), static_cast<int>(g_ui->page()),
              static_cast<unsigned>(g_frames), static_cast<unsigned>(g_frames ? g_frameSum / g_frames : 0),
              static_cast<unsigned>(g_frameMax));
     arbiter([&text](Arbiter &) { memcpy(g_state, text, sizeof g_state); return true; });
@@ -47,7 +51,7 @@ void publishState()
 
 // ---- microSD card and Wi-Fi, used by the UI task only
 char g_fault[8] = "none";
-char g_cardLine[64] = ""; // request, empty: none
+char g_cardLine[512] = ""; // request, empty: none
 char g_cardAnswer[320] = "";
 volatile bool g_cardAsked = false;
 
@@ -73,7 +77,7 @@ void scriptCard()
 {
     if (!g_cardAsked)
         return;
-    char uid[24] = "";
+    char uid[24] = "", file[64] = "", hex[440] = "";
     unsigned from = 0;
     const long long start = now();
     const Storage card = sdStorage();
@@ -124,6 +128,46 @@ void scriptCard()
         if (out)
             fclose(out);
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d size=%u", out != nullptr, size);
+    } else if (sscanf(g_cardLine, "put %63s %439s", file, hex) == 2) {
+        osc::Bytes bytes;
+        mkdir((std::string("/sd") + PasswordFiles::Dir).c_str(), 0777);
+        FILE *out = osc::fromHex(hex, &bytes) ? fopen((std::string("/sd") + PasswordFiles::Dir + '/' + file).c_str(), "a") : nullptr;
+        const bool ok = out && fwrite(bytes.data(), 1, bytes.size(), out) == bytes.size();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", out && fclose(out) == 0 && ok);
+    } else if (sscanf(g_cardLine, "get %63s %u", file, &from) == 2) {
+        osc::Bytes content;
+        card.pieces(std::string(PasswordFiles::Dir) + '/' + file, [&content](const char *data, std::size_t size) {
+            content.append(data, size);
+            return true;
+        });
+        const std::string part = from < content.size() ? content.substr(from, 200) : std::string();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "size=%u part=%s", static_cast<unsigned>(content.size()), part.c_str());
+    } else if (sscanf(g_cardLine, "cut %63s", file) == 1) {
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", card.remove(file[0] == '/' ? file : std::string(PasswordFiles::Dir) + '/' + file));
+    } else if (strcmp(g_cardLine, "names") == 0) {
+        std::vector<std::string> names;
+        const osc::Text problem = g_passwordFiles->list(&names);
+        std::string all;
+        for (const std::string &name : names)
+            all += name + ' ';
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "count=%u %.200s %.60s", static_cast<unsigned>(names.size()), all.c_str(),
+                 problem.render().c_str());
+    } else if (strcmp(g_cardLine, "pw") == 0) {
+        const PasswordFilesView &v = g_passwordFiles->view();
+        const bool working = v.state == PasswordFilesView::State::Working;
+        const int opened = working ? -1 : static_cast<int>(g_passwords->open());
+        int links = 0, backedUp = 0;
+        for (const Passwords::Entry &e : g_passwords->entries()) {
+            links += g_passwords->tags(e.password.name);
+            backedUp += e.backedUp;
+        }
+        snprintf(g_cardAnswer, sizeof g_cardAnswer,
+                 "state=%d exporting=%d wrong=%d file=%s stored=%d opened=%d count=%u links=%d backedup=%d ms=%d text=%.120s",
+                 static_cast<int>(v.state), v.exporting, v.wrongPassphrase, v.file.c_str(), g_passwords->stored(), opened,
+                 static_cast<unsigned>(g_passwords->entries().size()), links, backedUp, static_cast<int>(now() - start),
+                 v.message.render().c_str());
+        if (!working)
+            g_passwords->close();
     } else if (strcmp(g_cardLine, "net state") == 0) { // no names, no address
         const WifiView &v = g_wifi->view();
         snprintf(g_cardAnswer, sizeof g_cardAnswer,

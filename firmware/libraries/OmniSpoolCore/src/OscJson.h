@@ -45,6 +45,8 @@ int intAt(const JsonObject &object, const std::string &key, int fallback = 0);
 void jsonInsert(JsonObject *object, const std::string &key, JsonValue value);
 // Compact, keys sorted; skips Missing and Other
 std::string compactJson(const JsonObject &object);
+// String literal as QJsonDocument writes it
+std::string jsonQuoted(const std::string &text);
 // Compact text, keys sorted, like QJsonDocument
 std::string jsonText(std::vector<std::pair<std::string, std::string>> members);
 

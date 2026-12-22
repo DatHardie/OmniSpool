@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 16. What is tested on hardware:
+This document describes interface level 17. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -76,6 +76,7 @@ work:
 | `--file <path>` | `firmware flash` | This file instead of the shipped firmware |
 | `--generate` | `passwords add` | Random password |
 | `--passphrase-stdin` | `passwords export`, `passwords import` | Read the export password from stdin |
+| `--for-device` | `passwords export` | A file the LCDWIKI ES3C40P can import: export password of 12 to 128 ASCII characters, names of at most 64 bytes. The device has room for 47 passwords with one tag each, more with short names. It is easier to crack than a normal export |
 
 Passwords are never taken from the command line, where other users and the
 shell history would see them.
@@ -168,8 +169,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":16,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":16,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":17,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":17,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.

@@ -13,6 +13,8 @@
 #include <QRegularExpressionValidator>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 NewPasswordDialog::NewPasswordDialog(const QStringList &takenNames, bool storeAvailable,
@@ -114,8 +116,13 @@ PassphraseDialog::PassphraseDialog(Purpose purpose, QWidget *parent)
         m_second->setEchoMode(QLineEdit::Password);
         form->addRow(tr("Repeat:"), m_second);
         connect(m_second, &QLineEdit::textChanged, this, &PassphraseDialog::validate);
+        m_device = new QCheckBox(tr("For the display device (LCDWIKI ES3C40P)"), this);
+        m_device->setObjectName(u"exportForDevice"_s);
+        connect(m_device, &QCheckBox::toggled, this, &PassphraseDialog::validate);
     }
     root->addLayout(form);
+    if (m_device)
+        root->addWidget(m_device);
     m_hint = new QLabel(this);
     m_hint->setObjectName(u"passphraseHint"_s);
     m_hint->setWordWrap(true);
@@ -134,19 +141,31 @@ QString PassphraseDialog::passphrase() const
     return m_first->text();
 }
 
+bool PassphraseDialog::forDevice() const
+{
+    return m_device && m_device->isChecked();
+}
+
 void PassphraseDialog::validate()
 {
     QString problem;
     if (m_purpose == Purpose::Export) {
-        if (m_first->text().size() < exportcrypto::MinPassphraseLength)
-            problem = tr("At least %1 characters.").arg(exportcrypto::MinPassphraseLength);
-        else if (m_first->text() != m_second->text())
+        problem = exportcrypto::passphraseProblem(m_first->text(), forDevice());
+        if (problem.isEmpty() && m_first->text() != m_second->text())
             problem = tr("The passwords do not match.");
     } else if (m_first->text().isEmpty()) {
         problem = tr("Enter the export password.");
     }
     m_ok->setEnabled(problem.isEmpty());
     m_hint->setText(problem.isEmpty() && m_purpose == Purpose::Export
-                        ? tr("Without this password the export file cannot be opened.")
+                        ? forDevice()
+                            //: %1 = folder on the microSD card
+                            ? tr("Copy the file to the folder %1 of the microSD card. It is easier to crack than a "
+                                 "normal export: choose a long password and delete the file after the import.")
+                                  .arg(u"OmniSpool/passwords"_s)
+                            : tr("Without this password the export file cannot be opened.")
                         : problem);
+    // The hints differ in length
+    if (isVisible())
+        resize(width(), std::max(height(), layout()->totalHeightForWidth(width())));
 }

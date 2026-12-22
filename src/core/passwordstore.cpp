@@ -1,10 +1,12 @@
 #include "passwordstore.h"
 
+#include "corebridge.h"
 #include "exportcrypto.h"
+
+#include <OscPasswordExportJson.h>
 
 #include <QFile>
 #include <QHash>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
@@ -20,7 +22,6 @@ namespace {
 const auto NamesKey = "ntag/passwordNames"_L1;
 const auto UidGroup = "ntag/uidPassword"_L1;
 const auto PendingGroup = "ntag/uidPending"_L1;
-const auto ExportFormat = "omnispool-ntag-passwords"_L1;
 
 QString secretKey(const QString &name)
 {
@@ -236,16 +237,14 @@ bool PasswordStore::addPendingPasswordForUid(const QString &uid, const QString &
 
 QString PasswordStore::uniqueName(const QString &name, const QStringList &taken)
 {
-    QString candidate = name;
-    for (int i = 2; taken.contains(candidate); ++i)
-        candidate = u"%1 (%2)"_s.arg(name).arg(i);
-    return candidate;
+    return corebridge::fromStd(osc::pwexport::uniqueName(corebridge::toStd(name), corebridge::toStrings(taken)));
 }
 
 struct PasswordStore::ExportState
 {
     QString path;
     QString passphrase;
+    bool forDevice = false;
     QStringList names;
     QList<NtagPassword> collected;
     Done done;
@@ -255,22 +254,31 @@ struct PasswordStore::ImportState
 {
     QList<NtagPassword> entries;
     qsizetype index = 0;
-    QJsonObject uids;
+    osc::pwexport::Links linked;
+    osc::pwexport::Links pending;
     QHash<QString, QString> renamed;
     int added = 0;
     int renamedCount = 0;
     Imported done;
 };
 
-void PasswordStore::exportTo(const QString &path, const QString &passphrase, Done done)
+void PasswordStore::exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice)
 {
     if (!exportcrypto::available()) {
         done(false, tr("This build has no encryption support (libsodium)."));
         return;
     }
+    for (const QString &name : names()) {
+        if (!forDevice || osc::pwexport::isDeviceName(corebridge::toStd(name)))
+            continue;
+        done(false, tr("The display device cannot store the name \"%1\": longer than %2 bytes or with control "
+                       "characters.").arg(name).arg(osc::pwexport::MaxDeviceName));
+        return;
+    }
     auto state = std::make_shared<ExportState>();
     state->path = path;
     state->passphrase = passphrase;
+    state->forDevice = forDevice;
     state->names = names();
     state->done = std::move(done);
     exportNext(state);
@@ -292,24 +300,25 @@ void PasswordStore::exportNext(std::shared_ptr<ExportState> state)
               });
         return;
     }
-    QJsonArray passwords;
-    for (const NtagPassword &pw : std::as_const(state->collected)) {
-        passwords.append(QJsonObject{{u"name"_s, pw.name},
-                                     {u"pwd"_s, QString::fromLatin1(pw.pwd.toHex().toUpper())},
-                                     {u"pack"_s, QString::fromLatin1(pw.pack.toHex().toUpper())}});
-    }
-    QJsonObject uids;
+    osc::pwexport::Content content;
+    for (const NtagPassword &pw : std::as_const(state->collected))
+        content.passwords.push_back({corebridge::toStd(pw.name), corebridge::toBytes(pw.pwd), corebridge::toBytes(pw.pack)});
     QSettings settings;
     settings.beginGroup(UidGroup);
     for (const QString &uid : settings.childKeys()) {
-        if (state->names.contains(settings.value(uid).toString()))
-            uids.insert(uid, settings.value(uid).toString());
+        if (const QString name = settings.value(uid).toString(); state->names.contains(name))
+            content.linked.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
     }
-    const QJsonObject plain{{u"format"_s, ExportFormat}, {u"version"_s, 1},
-                            {u"passwords"_s, passwords}, {u"uids"_s, uids}};
+    settings.endGroup();
+    settings.beginGroup(PendingGroup);
+    for (const QString &uid : settings.childKeys()) {
+        for (const QString &name : pendingPasswordsForUid(uid))
+            content.pending.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
+    }
+    settings.endGroup();
     QString error;
-    const QByteArray file = exportcrypto::encrypt(
-        QJsonDocument(plain).toJson(QJsonDocument::Compact), state->passphrase, &error);
+    const QByteArray file = exportcrypto::encrypt(corebridge::toQByteArray(osc::pwexport::contentText(content)),
+                                                  state->passphrase, &error, state->forDevice);
     if (file.isEmpty()) {
         state->done(false, error);
         return;
@@ -335,24 +344,22 @@ void PasswordStore::importFrom(const QString &path, const QString &passphrase, I
         done(false, 0, 0, error);
         return;
     }
-    const QJsonObject root = QJsonDocument::fromJson(plain).object();
-    if (root.value(u"format").toString() != ExportFormat) {
+    osc::pwexport::Content content;
+    switch (osc::pwexport::readContent(corebridge::Value(QJsonDocument::fromJson(plain).object()), &content)) {
+    case osc::pwexport::State::Ok:
+        break;
+    case osc::pwexport::State::Foreign:
         done(false, 0, 0, tr("The file is not an OmniSpool password export."));
+        return;
+    default:
+        done(false, 0, 0, tr("The password export contains an invalid entry."));
         return;
     }
     auto state = std::make_shared<ImportState>();
-    for (const QJsonValue &v : root.value(u"passwords").toArray()) {
-        const QJsonObject o = v.toObject();
-        const NtagPassword pw{o.value(u"name").toString().trimmed(),
-                              QByteArray::fromHex(o.value(u"pwd").toString().toLatin1()),
-                              QByteArray::fromHex(o.value(u"pack").toString().toLatin1())};
-        if (!pw.isValid()) {
-            done(false, 0, 0, tr("The password export contains an invalid entry."));
-            return;
-        }
-        state->entries.append(pw);
-    }
-    state->uids = root.value(u"uids").toObject();
+    for (const osc::pwexport::Password &p : content.passwords)
+        state->entries.append({corebridge::fromStd(p.name), corebridge::toQByteArray(p.pwd), corebridge::toQByteArray(p.pack)});
+    state->linked = std::move(content.linked);
+    state->pending = std::move(content.pending);
     state->done = std::move(done);
     importNext(state);
 }
@@ -399,17 +406,24 @@ void PasswordStore::importNext(std::shared_ptr<ImportState> state)
 
 void PasswordStore::finishImport(const std::shared_ptr<ImportState> &state)
 {
-    for (auto it = state->uids.begin(); it != state->uids.end(); ++it) {
-        const QString original = it.value().toString();
-        const QString name = state->renamed.value(original, original);
-        const QString linked = passwordForUid(it.key());
+    const auto nameOf = [&state](const std::string &text) {
+        const QString original = corebridge::fromStd(text);
+        return state->renamed.value(original, original);
+    };
+    for (const auto &[id, text] : state->linked) {
+        const QString uid = corebridge::fromStd(id), name = nameOf(text), linked = passwordForUid(uid);
         if (!contains(name) || linked == name)
             continue;
         // Which one is right shows the tag
-        if (linked.isEmpty() && pendingPasswordsForUid(it.key()).isEmpty())
-            setPasswordForUid(it.key(), name);
+        if (linked.isEmpty() && pendingPasswordsForUid(uid).isEmpty())
+            setPasswordForUid(uid, name);
         else
-            addPendingPasswordForUid(it.key(), name);
+            addPendingPasswordForUid(uid, name);
+    }
+    for (const auto &[id, text] : state->pending) {
+        const QString uid = corebridge::fromStd(id), name = nameOf(text);
+        if (contains(name) && passwordForUid(uid) != name)
+            addPendingPasswordForUid(uid, name);
     }
     state->done(true, state->added, state->renamedCount, {});
 }

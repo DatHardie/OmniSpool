@@ -7,6 +7,7 @@
 #include "../ui/OsdUi.h"
 #include "OsdHttp.h"
 #include "OsdJson.h"
+#include "OsdKdf.h"
 #include "OsdLink.h"
 #include "OsdPanel.h"
 #include "OsdRadio.h"
@@ -27,6 +28,8 @@
 #include "psa/crypto.h"
 #if defined(OSD_SCRIPT)
 #include "esp_heap_caps.h"
+
+#include <sys/stat.h>
 #endif
 
 namespace osd {
@@ -43,6 +46,8 @@ ui::Ui *g_ui = nullptr;
 std::shared_ptr<const Dumps> g_dumps;
 Wifi *g_wifi = nullptr;
 Spoolman *g_spoolman = nullptr;
+Passwords *g_passwords = nullptr;
+PasswordFiles *g_passwordFiles = nullptr;
 std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
@@ -182,7 +187,9 @@ void keepAwake()
     const SpoolmanView::State now = g_spoolman->view().state;
     const bool running = view.state == View::State::Wait || view.state == View::State::Check
         || view.state == View::State::Ask || view.state == View::State::Write;
-    const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask;
+    const PasswordFilesView::State files = g_passwordFiles->view().state;
+    const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask
+        || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey;
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -207,6 +214,7 @@ void uiTask(void *)
         exchange();
         g_wifi->tick(now());
         g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected);
+        g_passwordFiles->tick();
         g_ui->update();
         keepAwake();
 #if defined(OSD_SCRIPT)
@@ -247,8 +255,17 @@ bool begin(int firmware)
     storage = withFaults(std::move(storage));
 #endif
     g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
-    const Secrets secrets(storage, vaultHooks(hmacSha256));
-    g_wifi = new Wifi(wifiRadio(), secrets);
+    const Radio radio = wifiRadio();
+    Secrets::Hooks vault = vaultHooks(hmacSha256);
+    // Passwords also come without a network
+    vault.random = [start = radio.start, random = vault.random](std::size_t count) {
+        return start() ? random(count) : osc::Bytes();
+    };
+    const Secrets secrets(storage, vault);
+    g_wifi = new Wifi(radio, secrets);
+    g_passwords = new Passwords(secrets);
+    g_passwordFiles = new PasswordFiles(storage, {backgroundKdf(), vault, json::parseObject, json::parsePasswords},
+                                        g_passwords);
     g_spoolman = new Spoolman(httpClient(), secrets, std::move(storage));
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
@@ -267,8 +284,9 @@ bool begin(int firmware)
                                           storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump) {
                                               return bambuCloneMode(dump, hmacSha256,
                                                                     [] { return g_session->readerInfo(); });
-                                          }, json::parseObject});
+                                          }, json::parseObject, g_passwords, g_passwordFiles});
     g_ui->create(lv_screen_active());
+    vTaskPrioritySet(nullptr, ReaderPriority); // of loop()
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)
         return true;

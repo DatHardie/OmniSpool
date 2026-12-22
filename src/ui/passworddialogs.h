@@ -43,6 +43,7 @@ public:
     explicit PassphraseDialog(Purpose purpose, QWidget *parent = nullptr);
 
     QString passphrase() const;
+    bool forDevice() const;
 
 private:
     void validate();
@@ -50,6 +51,7 @@ private:
     Purpose m_purpose;
     QLineEdit *m_first;
     QLineEdit *m_second = nullptr;
+    QCheckBox *m_device = nullptr;
     QLabel *m_hint;
     QPushButton *m_ok;
 };

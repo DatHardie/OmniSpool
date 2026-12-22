@@ -2,10 +2,14 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 38, protocol 19, command line level 16. The program needs reader firmware 32 or
+Reader firmware 38, protocol 19, command line level 17. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-22**
+- LCDWIKI ES3C40P firmware v1013: tag passwords can be saved on the display device, encrypted with the
+  key on the microSD card, and imported and exported as files; writing tags with them comes later
+- Password export: **For the display device** (`passwords export --for-device`) writes a file the
+  LCDWIKI ES3C40P can import
 - Tag passwords: after an interrupted password change or reset, every password the tag may have is
   tried, the factory one too; nothing is written if the new password cannot be noted
 - LCDWIKI ES3C40P firmware v1012: more room for the firmware
@@ -16,7 +20,7 @@ newer and offers the update after connecting.
 - LCDWIKI ES3C40P firmware v1010: the display also connects to Spoolman over HTTPS, with a public
   certificate (not tested) or one of your own
 - LCDWIKI ES3C40P firmware v1009: the display lists the spools of a Spoolman server, links and unlinks
-  tags and writes the data of a spool (http only, not tested with a real server)
+  tags and writes the data of a spool (http only; linking not tested with a real server)
 - LCDWIKI ES3C40P: modes you do not use can be turned off in the settings
 - LCDWIKI ES3C40P firmware v1008: Wi-Fi, set up on the display; the password is saved encrypted, its
   key on the microSD card

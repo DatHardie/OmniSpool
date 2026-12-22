@@ -1,3 +1,4 @@
+#include "core/corebridge.h"
 #include "core/exportcrypto.h"
 #include "core/passwordstore.h"
 
@@ -82,12 +83,15 @@ private slots:
     void importRejects();
     void exportRejectsShortPassphrase();
     void exportWithoutCryptoFails();
+    void importFirstFormat();
+    void exportForDevice();
+    void exportForDeviceRejects();
 
 private:
     static NtagPassword pw(const char *name, const char *pwd, const char *pack);
     static Result add(PasswordStore &store, const NtagPassword &p);
     static Result fetch(PasswordStore &store, const QString &name);
-    static Result exportTo(PasswordStore &store, const QString &path, const QString &pass);
+    static Result exportTo(PasswordStore &store, const QString &path, const QString &pass, bool forDevice = false);
     static Result importFrom(PasswordStore &store, const QString &path, const QString &pass);
     void requireCrypto();
 
@@ -126,14 +130,14 @@ Result TestPasswordStore::fetch(PasswordStore &store, const QString &name)
     return r;
 }
 
-Result TestPasswordStore::exportTo(PasswordStore &store, const QString &path, const QString &pass)
+Result TestPasswordStore::exportTo(PasswordStore &store, const QString &path, const QString &pass, bool forDevice)
 {
     Result r;
     store.exportTo(path, pass, [&r](bool ok, const QString &error) {
         r.finished = true;
         r.ok = ok;
         r.error = error;
-    });
+    }, forDevice);
     if (!QTest::qWaitFor([&r] { return r.finished; }, 30000))
         r.error = u"timeout"_s;
     return r;
@@ -553,6 +557,96 @@ void TestPasswordStore::exportWithoutCryptoFails()
     QVERIFY2(r.error.contains(u"libsodium"_s), qPrintable(r.error));
     QVERIFY(!QFile::exists(file));
     QVERIFY(!importFrom(store, file, u"geheim-123"_s).ok);
+}
+
+// Made with PyNaCl, not with this code
+void TestPasswordStore::importFirstFormat()
+{
+    requireCrypto();
+    const char *cipher =
+        "tR+cFUpk8h2+kIALuWSxk6nH3F7c9g+H4q3NeR4BahvLqbTJB7CHvQpbAIY+fYwcXEZDDlWUV/8k"
+        "K428q7c1f6BmuLgK6KlpCTe5laXMzbx/5f4DMzi5r78/77msOOt2OkFcytyTm7g1x8gJ4PirdRCY"
+        "cVN+O/4JKUgfD8XOdLwR/KZx7dxkt91s6VytyhsuIEj0MBANMQ/j+dakyQ==";
+    const QJsonObject o{{u"format"_s, u"omnispool-ntag-passwords-encrypted"_s}, {u"version"_s, 1},
+                        {u"kdf"_s, u"argon2id13"_s}, {u"opslimit"_s, 3}, {u"memlimit"_s, 268435456},
+                        {u"salt"_s, u"AAECAwQFBgcICQoLDA0ODw=="_s},
+                        {u"nonce"_s, u"ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7"_s},
+                        {u"ciphertext"_s, QLatin1StringView(cipher)}};
+    const QString file = m_dir.filePath(u"first.json"_s);
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(QJsonDocument(o).toJson());
+    f.close();
+    PasswordStore store(std::make_unique<MemorySecretBackend>());
+    const Result r = importFrom(store, file, u"correct horse"_s);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.added, 1);
+    QCOMPARE(fetch(store, u"Regal ü"_s).password.digits(), u"11223344AABB"_s);
+    QCOMPARE(store.passwordForUid(u"04AA"_s), u"Regal ü"_s);
+}
+
+void TestPasswordStore::exportForDevice()
+{
+    requireCrypto();
+    const QString file = m_dir.filePath(u"device.json"_s);
+    {
+        PasswordStore store(std::make_unique<MemorySecretBackend>());
+        QVERIFY(add(store, pw("Regal", "11223344", "AABB")).ok);
+        QVERIFY(add(store, pw("Neu", "55667788", "CCDD")).ok);
+        store.setPasswordForUid(u"04AA"_s, u"Regal"_s);
+        store.addPendingPasswordForUid(u"04AA"_s, u"Neu"_s);
+        store.addPendingPasswordForUid(u"04BB"_s, u"Neu"_s);
+        store.addPendingPasswordForUid(u"04BB"_s, u"Regal"_s);
+        QVERIFY(exportTo(store, file, u"twelve chars"_s, true).ok);
+    }
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::ReadOnly));
+    const QByteArray text = f.readAll();
+    const QJsonObject o = QJsonDocument::fromJson(text).object();
+    QCOMPARE(o.value(u"opslimit").toInt(), 5);
+    QCOMPARE(o.value(u"memlimit").toInt(), 7 * 1024 * 1024);
+    // The device accepts it, a normal one not
+    osc::JsonObject json;
+    osc::pwexport::File parsed;
+    QVERIFY(corebridge::parseJsonObject(corebridge::toBytes(text), &json));
+    QVERIFY(osc::pwexport::readFile(json, osc::pwexport::Device.memory, &parsed) == osc::pwexport::State::Ok);
+    osc::jsonInsert(&json, "memlimit", osc::jsonNumber(osc::pwexport::Computer.memory));
+    QVERIFY(osc::pwexport::readFile(json, osc::pwexport::Device.memory, &parsed)
+            == osc::pwexport::State::TooMuchMemory);
+    QSettings().clear();
+    PasswordStore fresh(std::make_unique<MemorySecretBackend>());
+    const Result r = importFrom(fresh, file, u"twelve chars"_s);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.added, 2);
+    QCOMPARE(fresh.passwordForUid(u"04AA"_s), u"Regal"_s);
+    QCOMPARE(fresh.pendingPasswordsForUid(u"04AA"_s), QStringList{u"Neu"_s});
+    QCOMPARE(fresh.passwordForUid(u"04BB"_s), QString());
+    QCOMPARE(fresh.pendingPasswordsForUid(u"04BB"_s), (QStringList{u"Neu"_s, u"Regal"_s}));
+}
+
+void TestPasswordStore::exportForDeviceRejects()
+{
+    requireCrypto();
+    PasswordStore store(std::make_unique<MemorySecretBackend>());
+    const QString file = m_dir.filePath(u"rejected.json"_s);
+    QVERIFY(add(store, pw("Regal", "11223344", "AABB")).ok);
+    for (const QString &pass : {u"eleven char"_s, u"zwölf Zeichen"_s, u"twelve chars\t"_s, QString(129, u'x')}) {
+        const Result r = exportTo(store, file, pass, true);
+        QVERIFY(!r.ok);
+        QVERIFY2(r.error.contains(u"12 to 128 characters"_s), qPrintable(r.error));
+        QVERIFY(exportcrypto::passphraseProblem(pass, false).isEmpty());
+    }
+    // 64 bytes fit, 65 do not
+    const QByteArray longest = QByteArray(62, 'x') + "ü";
+    QVERIFY(add(store, pw(longest.constData(), "11223344", "AABB")).ok);
+    QVERIFY(exportTo(store, file, u"twelve chars"_s, true).ok);
+    QVERIFY(QFile::remove(file));
+    QVERIFY(add(store, pw(("x" + longest).constData(), "11223344", "AABB")).ok);
+    const Result r = exportTo(store, file, u"twelve chars"_s, true);
+    QVERIFY(!r.ok);
+    QVERIFY2(r.error.contains(u"cannot store the name \"xx"_s), qPrintable(r.error));
+    QVERIFY(!QFile::exists(file));
+    QVERIFY(exportTo(store, file, u"twelve chars"_s).ok);
 }
 
 QTEST_GUILESS_MAIN(TestPasswordStore)

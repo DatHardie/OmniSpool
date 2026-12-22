@@ -28,6 +28,8 @@ public:
         Damaged,     // the record
         KeyNotSaved,
         NotStored,
+        NotReadable, // the flash
+        Full,        // too long for a record
     };
     using Fields = std::vector<std::pair<std::uint8_t, std::string>>;
     // By the port; empty result: failed

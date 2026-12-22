@@ -4,6 +4,7 @@
 #include "../data/OsdFilaments.h"
 #include "../i18n/OsdTexts.h"
 #include "../session/OsdFilament.h"
+#include "../session/OsdPasswordFiles.h"
 #include "../session/OsdSession.h"
 #include "../session/OsdSpoolman.h"
 #include "../session/OsdWifi.h"
@@ -55,6 +56,9 @@ struct Hooks
     std::shared_ptr<const Dumps> dumps;
     std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &)> cloneBambu;
     osc::JsonParser parseJson; // for the index of the dumps
+    // Both null: no tag passwords
+    Passwords *passwords = nullptr; // closed outside of a process
+    PasswordFiles *passwordFiles = nullptr;
 };
 
 class Ui
@@ -68,7 +72,9 @@ public:
         Wifi, WifiName, WifiPassword, WifiNetwork,
         Spools, Spool, SpoolUnlink, SpoolmanResult,
         SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
-        CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource
+        CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
+        TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
+        PasswordWork
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -221,6 +227,19 @@ private:
     void drawSource();
     void cloneRead(const std::string &uid);
     void cloneSourceScreen();
+    // Tag passwords (OsdUiPasswords.cpp)
+    osc::Question withPasswordHint(osc::Question q) const;
+    void openTagPasswords();
+    void tagPasswordsScreen();
+    void tagPasswordScreen();
+    void tagPasswordDeleteScreen();
+    void openPasswordFiles();
+    void passwordFilesScreen();
+    void openPassphrase(Page page);
+    void passwordImportScreen();
+    void passwordExportScreen();
+    void passwordRepeatScreen();
+    void passwordWorkScreen();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
     void field(int y, int width, const std::string &hint, Action action);
@@ -322,6 +341,23 @@ private:
         bool used = false;
     };
     Source m_source;
+    // Tag passwords
+    struct TagPassword
+    {
+        std::string name;
+        int tags = 0;
+        bool backedUp = false;
+    };
+    std::vector<TagPassword> m_tagPasswords;
+    Secrets::State m_passwordsState = Secrets::State::Ok;
+    int m_passwordRow = -1; // of its page
+    unsigned m_filesRevision = 0;
+    std::vector<std::string> m_passwordFiles;
+    osc::Text m_filesError;
+    std::string m_passwordFile;
+    std::string m_passphrase; // until it is repeated
+    bool m_mismatch = false;
+    osc::Text m_removed; // after an import
 };
 
 } // namespace osd::ui

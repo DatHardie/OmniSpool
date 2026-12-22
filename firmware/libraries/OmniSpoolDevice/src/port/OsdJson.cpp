@@ -1,16 +1,20 @@
 #if __has_include(<cJSON.h>)
 #include "OsdJson.h"
+#include "OsdMemory.h"
 
+#include <OscPasswordExportJson.h>
 #include <OscProtocol.h>
 #include <OscSpoolmanJson.h>
 #include <OscStrings.h>
 
 #include <cJSON.h>
 
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 
 namespace osd::json {
@@ -131,7 +135,7 @@ int number(const cJSON *object, const char *key, int fallback)
     return static_cast<int>(item->valuedouble);
 }
 
-// For OscSpoolmanJson.h
+// For OscSpoolmanJson.h and OscPasswordExportJson.h
 class Value
 {
 public:
@@ -156,6 +160,12 @@ public:
                 return false;
         }
         return true;
+    }
+    template <typename Use>
+    void members(Use use) const
+    {
+        const cJSON *item = nullptr;
+        cJSON_ArrayForEach(item, m_item) use(item->string, Value(item));
     }
 
 private:
@@ -220,6 +230,24 @@ bool parseFilament(const std::string &json, osc::spoolman::Filament *filament)
 {
     const Tree root = parse(json);
     return osc::spoolman::json::readFilament(Value(root.get()), filament);
+}
+
+osc::pwexport::State parsePasswords(const osc::Bytes &json, osc::pwexport::Content *content)
+{
+    const ListMemory memory; // up to 42 KB in small blocks
+    const Tree root = parse(json);
+    const osc::pwexport::State state = osc::pwexport::readContent(Value(root.get()), content);
+    // Freed memory keeps its content
+    const cJSON *item = nullptr;
+    cJSON_ArrayForEach(item, member(root.get(), "passwords"))
+    {
+        for (const char *key : {"pwd", "pack"}) {
+            const cJSON *secret = member(item, key);
+            if (cJSON_IsString(secret))
+                std::fill_n(static_cast<volatile char *>(secret->valuestring), std::strlen(secret->valuestring), '\0');
+        }
+    }
+    return state;
 }
 
 Incoming parseLine(const std::string &line)

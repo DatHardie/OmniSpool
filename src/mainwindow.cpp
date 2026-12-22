@@ -173,7 +173,7 @@ void MainWindow::exportPasswords()
     m_passwords->exportTo(path, dialog.passphrase(), [this, path](bool ok, const QString &error) {
         QGuiApplication::restoreOverrideCursor();
         appendLog(ok ? tr("NTAG passwords exported (encrypted): %1").arg(path) : error);
-    });
+    }, dialog.forDevice());
 }
 
 void MainWindow::importPasswords()

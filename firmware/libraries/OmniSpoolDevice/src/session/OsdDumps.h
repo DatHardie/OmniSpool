@@ -27,6 +27,7 @@ struct Storage
     std::function<Read(const std::string &path, const std::function<bool(const char *, std::size_t)> &take)> pieces;
     // File names in a folder, the last ones
     std::function<Read(const std::string &dir, std::size_t max, std::vector<std::string> *names)> list;
+    std::function<bool(const std::string &path)> remove;
 };
 
 // Why the card cannot be used; Ready: empty

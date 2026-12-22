@@ -211,7 +211,7 @@
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1012 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1013 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_SPI       // IO10-13: display SPI bus
 #define OMNI_SHARED_WIRE  // touch and codec share it

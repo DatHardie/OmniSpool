@@ -524,7 +524,7 @@ void TestCli::capabilities()
         {u"passwords list"_s, {}},
         {u"passwords add"_s, {u"generate"_s}},
         {u"passwords remove"_s, {}},
-        {u"passwords export"_s, {u"passphrase-stdin"_s}},
+        {u"passwords export"_s, {u"passphrase-stdin"_s, u"for-device"_s}},
         {u"passwords import"_s, {u"passphrase-stdin"_s}}};
     QStringList commands;
     QStringList options{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
@@ -559,7 +559,7 @@ void TestCli::unusedOptions()
     const QJsonObject used = res.value(u"command_options"_s).toObject();
     const QStringList general{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
     const QStringList flags{u"no-save"_s, u"password-stdin"_s, u"spoolman-password-stdin"_s,
-                            u"archived"_s, u"generate"_s, u"passphrase-stdin"_s, u"clear"_s};
+                            u"archived"_s, u"generate"_s, u"passphrase-stdin"_s, u"for-device"_s, u"clear"_s};
     int refused = 0;
     for (auto it = used.begin(); it != used.end(); ++it) {
         for (const QJsonValue &v : res.value(u"options"_s).toArray()) {
@@ -3389,6 +3389,17 @@ void TestCli::passwordsExportImport()
     verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s},
                     false, u"long enough phrase\n"_s),
                 cli::Usage, u"invalid_argument"_s);
+    // For the display device: less memory, longer password
+    const QString device = m_dir.filePath(u"device.json"_s);
+    QFile::remove(device);
+    const QStringList forDevice{u"--json"_s, u"passwords"_s, u"export"_s, device, u"--passphrase-stdin"_s,
+                                u"--for-device"_s};
+    verifyError(run(forDevice, false, u"eleven char\n"_s), cli::Failed, u"failed"_s);
+    QVERIFY(!QFile::exists(device));
+    QCOMPARE(run(forDevice, false, u"twelve chars\n"_s).exit, int(cli::Ok));
+    QFile small(device);
+    QVERIFY(small.open(QIODevice::ReadOnly));
+    QCOMPARE(QJsonDocument::fromJson(small.readAll()).object().value(u"memlimit").toInt(), 7 * 1024 * 1024);
     // Into an empty store
     secrets.clear();
     QSettings().remove(u"ntag"_s);

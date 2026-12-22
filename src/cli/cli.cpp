@@ -466,7 +466,8 @@ const QList<Runner::Command> &Runner::commands()
         {u"passwords list"_s, Reader::No, &Runner::passwordsList, {}, {}},
         {u"passwords add"_s, Reader::No, &Runner::passwordsAdd, {u"generate"_s}, u"<name>"_s},
         {u"passwords remove"_s, Reader::No, &Runner::passwordsRemove, {}, u"<name>"_s},
-        {u"passwords export"_s, Reader::No, &Runner::passwordsExport, passphrase, u"<file>"_s},
+        {u"passwords export"_s, Reader::No, &Runner::passwordsExport,
+         passphrase + QStringList{u"for-device"_s}, u"<file>"_s},
         {u"passwords import"_s, Reader::No, &Runner::passwordsImport, passphrase, u"<file>"_s},
     };
     return list;
@@ -517,10 +518,12 @@ int Runner::run(const QStringList &arguments)
     const QCommandLineOption generate(u"generate"_s, tr("Create a random password (passwords add)."));
     const QCommandLineOption passphraseStdin(
         u"passphrase-stdin"_s, tr("Read the export password from stdin (passwords export/import)."));
+    const QCommandLineOption forDevice(
+        u"for-device"_s, tr("A file the display device can import (passwords export)."));
     const QCommandLineOption clear(u"clear"_s, tr("New spool: empty main and aux first "
                                                   "(openprinttag write)."));
     parser.addOptions({help, port, json, timeout, wait, uid, noSave, confirm, passwordStdin,
-                       spoolmanPasswordStdin, archived, generate, passphraseStdin, clear});
+                       spoolmanPasswordStdin, archived, generate, passphraseStdin, forDevice, clear});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
         {u"data"_s, tr("OpenSpool or OpenPrintTag data as JSON file, - for stdin.")},
@@ -630,7 +633,7 @@ int Runner::run(const QStringList &arguments)
             m_values.insert(o.names().first(), parser.value(o));
     }
     for (const QCommandLineOption &o : {passwordStdin, spoolmanPasswordStdin, archived, generate,
-                                        passphraseStdin, clear}) {
+                                        passphraseStdin, forDevice, clear}) {
         if (parser.isSet(o))
             m_values.insert(o.names().first(), u"1"_s);
     }
@@ -2192,7 +2195,7 @@ Outcome Runner::passwordsExport()
             ok = success;
             error = text;
             finished();
-        });
+        }, m_values.contains(u"for-device"_s));
     });
     if (!ok)
         return failure(Failed, u"failed"_s, error);

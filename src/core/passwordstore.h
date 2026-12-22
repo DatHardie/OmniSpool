@@ -55,7 +55,8 @@ public:
     // false: the settings could not be saved
     bool addPendingPasswordForUid(const QString &uid, const QString &name);
 
-    void exportTo(const QString &path, const QString &passphrase, Done done);
+    // forDevice: a file the display device can open
+    void exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice = false);
     void importFrom(const QString &path, const QString &passphrase, Imported done);
 
     static QString uniqueName(const QString &name, const QStringList &taken);

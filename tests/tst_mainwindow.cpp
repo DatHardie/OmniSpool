@@ -217,6 +217,7 @@ private slots:
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
     void newPasswordDialog();
+    void exportPasswordDialog();
     void wiringLockedDuringTasks();
     void openSpoolWriteWithSessionPassword();
     void openSpoolWriteWithSavedPassword();
@@ -5657,6 +5658,49 @@ void TestMainWindow::openSpoolWriteBlankTag()
     QVERIFY(logText().contains(u"OpenSpool data written (140 bytes"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
     QVERIFY(!m_window->connection()->isBusy());
+}
+
+// The display device needs a longer password
+void TestMainWindow::exportPasswordDialog()
+{
+    PassphraseDialog dialog(PassphraseDialog::Purpose::Export);
+    auto *first = dialog.findChild<QLineEdit *>(u"passphrase"_s);
+    auto *second = dialog.findChild<QLineEdit *>(u"passphraseRepeat"_s);
+    auto *device = dialog.findChild<QCheckBox *>(u"exportForDevice"_s);
+    auto *hint = dialog.findChild<QLabel *>(u"passphraseHint"_s);
+    auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    QVERIFY(!ok->isEnabled());
+    dialog.show();
+    const auto enter = [&](const QString &text) {
+        first->setText(text);
+        second->setText(text);
+    };
+    const auto fits = [&] {
+        QCoreApplication::processEvents();
+        return hint->height() >= hint->heightForWidth(hint->width());
+    };
+    QVERIFY(fits());
+    enter(u"1234567"_s);
+    QVERIFY(!ok->isEnabled());
+    enter(u"zwölf Zeichen"_s);
+    QVERIFY(ok->isEnabled());
+    QVERIFY(!dialog.forDevice());
+    device->setChecked(true);
+    QVERIFY(!ok->isEnabled());
+    QVERIFY(hint->text().contains(u"12"_s));
+    QVERIFY(fits());
+    enter(u"eleven char"_s);
+    QVERIFY(!ok->isEnabled());
+    enter(u"twelve chars"_s);
+    QVERIFY(ok->isEnabled());
+    QVERIFY(dialog.forDevice());
+    QVERIFY(hint->text().contains(u"OmniSpool/passwords"_s));
+    QVERIFY(fits());
+    second->setText(u"twelve char"_s);
+    QVERIFY(!ok->isEnabled());
+    PassphraseDialog import(PassphraseDialog::Purpose::Import);
+    QVERIFY(!import.findChild<QCheckBox *>(u"exportForDevice"_s));
+    QVERIFY(!import.forDevice());
 }
 
 // Written down digits give the same key

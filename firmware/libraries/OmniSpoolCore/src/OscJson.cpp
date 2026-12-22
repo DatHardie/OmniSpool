@@ -117,6 +117,14 @@ std::string compactJson(const JsonObject &object)
     return out + '}';
 }
 
+std::string jsonQuoted(const std::string &text)
+{
+    std::string out;
+    out.reserve(text.size() + 2);
+    appendString(out, text);
+    return out;
+}
+
 std::string jsonText(std::vector<std::pair<std::string, std::string>> members)
 {
     // Stable: the last duplicate wins, as in QJsonObject

@@ -1,0 +1,87 @@
+#ifndef OSD_PASSWORDS_H
+#define OSD_PASSWORDS_H
+
+#include "OsdSecrets.h"
+
+#include <OmniSpoolCore.h>
+
+#include <string>
+#include <vector>
+
+namespace osd {
+
+// Tag passwords of the device, see Secrets
+// In RAM only between open() and close()
+class Passwords : public osc::PasswordNames
+{
+public:
+    using State = Secrets::State;
+    struct Entry
+    {
+        osc::pwexport::Password password;
+        bool backedUp = false; // in an export file or from one
+        std::uint8_t slot = 0; // others refer to it
+        std::uint8_t flags = 0; // of a newer firmware
+    };
+    struct Merged
+    {
+        int added = 0;
+        int renamed = 0; // of them
+    };
+
+    explicit Passwords(Secrets secrets);
+    ~Passwords() override { close(); }
+    Passwords(const Passwords &) = delete;
+    Passwords &operator=(const Passwords &) = delete;
+
+    // Without the card
+    bool stored() const { return m_secrets.has(Record); }
+    bool eraseAll();
+    // Nothing stored: Ok, also without the card
+    State open();
+    void close();
+    bool isOpen() const { return m_open; }
+
+    const std::vector<Entry> &entries() const { return m_data.entries; }
+    int tags(const std::string &name) const; // that may have it
+    osc::pwexport::Content content() const;
+    // These store at once; else all stays as it was
+    State remove(const std::string &name);
+    // As the import of the app; never replaces a password
+    // NoKey: ask, then again with createKey
+    State merge(const osc::pwexport::Content &content, bool createKey, Merged *merged);
+    State setBackedUp(); // all
+    State last() const { return m_last; } // of the last change
+    static osc::Text text(State state); // empty for Ok
+
+    bool contains(const std::string &name) const override { return find(m_data, name) != nullptr; }
+    std::string forUid(const std::string &uid) const override;
+    void setForUid(const std::string &uid, const std::string &name) override;
+    std::vector<std::string> pendingForUid(const std::string &uid) const override;
+    bool addPendingForUid(const std::string &uid, const std::string &name) override;
+    void clearUid(const std::string &uid) override;
+
+private:
+    static constexpr const char *Record = "tags";
+    struct Data
+    {
+        std::vector<Entry> entries;
+        osc::pwexport::Links linked, pending;
+        Secrets::Fields others; // of a newer firmware
+    };
+
+    static const Entry *find(const Data &data, const std::string &name);
+    static bool read(const Secrets::Fields &fields, Data *data);
+    static Secrets::Fields fields(const Data &data);
+    static void wipe(Data *data);
+    State change(Data next, bool createKey = false);
+
+    Secrets m_secrets;
+    Data m_data;
+    bool m_open = false;
+    State m_last = State::Ok;
+};
+
+} // namespace osd
+
+#endif // OSD_PASSWORDS_H

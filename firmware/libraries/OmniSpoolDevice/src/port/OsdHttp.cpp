@@ -3,6 +3,7 @@
 
 #include "../session/OsdJsonList.h"
 #include "OsdJson.h"
+#include "OsdMemory.h"
 
 #include <algorithm>
 #include <atomic>
@@ -13,7 +14,6 @@
 #include <utility>
 
 #include "esp_crt_bundle.h"
-#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -43,16 +43,6 @@ std::unique_ptr<Http::Reply> g_reply;
 unsigned g_callId = 0;
 std::atomic<unsigned> g_wanted{0}; // id of the last call
 TaskHandle_t g_task = nullptr;
-
-// Small blocks go to PSRAM: long lists
-class ListMemory
-{
-public:
-    ListMemory() { heap_caps_malloc_extmem_enable(0); }
-    ~ListMemory() { heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL); }
-    ListMemory(const ListMemory &) = delete;
-    ListMemory &operator=(const ListMemory &) = delete;
-};
 
 // Ends the client, then its login data
 class Client

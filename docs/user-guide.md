@@ -107,7 +107,9 @@ password are used. The protection leaves the aux region writable, and the passwo
 others from switching the tag off for good. **Lock permanently** also locks AFI, DSFID and EAS.
 
 The **Passwords** menu exports the remembered passwords to an encrypted file and
-imports them again.
+imports them again. **For the display device** makes a file the
+[LCDWIKI ES3C40P](hardware/esp.md#lcdwiki-es3c40p) can import. That file is easier to crack than a
+normal export: choose a long export password and delete the file after the import.
 
 ## Bambu Lab
 

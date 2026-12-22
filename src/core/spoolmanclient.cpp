@@ -20,32 +20,7 @@ namespace spoolman = osc::spoolman;
 
 namespace {
 
-// For OscSpoolmanJson.h
-class Value
-{
-public:
-    explicit Value(QJsonValue value) : m_value(std::move(value)) {}
-
-    bool isAbsent() const { return m_value.isUndefined() || m_value.isNull(); }
-    bool isObject() const { return m_value.isObject(); }
-    bool isArray() const { return m_value.isArray(); }
-    bool isString() const { return m_value.isString(); }
-    bool isNumber() const { return m_value.isDouble(); }
-    bool isBool() const { return m_value.isBool(); }
-    Value at(const char *key) const { return Value(m_value[QLatin1StringView(key)]); }
-    std::string text() const { return corebridge::toStd(m_value.toString()); }
-    double number() const { return m_value.toDouble(); }
-    bool boolean() const { return m_value.toBool(); }
-    template <typename Each>
-    bool each(Each each) const
-    {
-        const QJsonArray values = m_value.toArray();
-        return std::all_of(values.begin(), values.end(), [&each](const QJsonValue &v) { return each(Value(v)); });
-    }
-
-private:
-    QJsonValue m_value;
-};
+using corebridge::Value;
 
 template <typename Entry>
 bool readList(const osc::Bytes &json, bool (*read)(const Value &, Entry *), std::vector<Entry> *out)

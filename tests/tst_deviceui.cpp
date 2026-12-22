@@ -1,5 +1,6 @@
 #include "fakedevice.h"
 #include "fakehttp.h"
+#include "fakepasswords.h"
 #include "fakewifi.h"
 
 #include <OsdFonts.h>
@@ -8,6 +9,7 @@
 
 #include <QDir>
 #include <QImage>
+#include <QRegularExpression>
 #include <QTest>
 
 #include <memory>
@@ -63,6 +65,10 @@ public:
         wifi->begin(0);
         spoolman = std::make_unique<osd::Spoolman>(server.http(), secrets, card.storage());
         spoolman->begin();
+        passwords = std::make_unique<osd::Passwords>(secrets);
+        passwordFiles = std::make_unique<osd::PasswordFiles>(
+            card.storage(), osd::PasswordFiles::Hooks{kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
+                                                      fakepasswords::readContent}, passwords.get());
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
@@ -85,7 +91,8 @@ public:
                                                                   dump, corebridge::hmacSha256,
                                                                   [this] { return device->session.readerInfo(); });
                                                           },
-                                                          corebridge::parseJsonObject});
+                                                          corebridge::parseJsonObject, passwords.get(),
+                                                          passwordFiles.get()});
         device->dumps = card.dumps();
         ui->create(lv_screen_active());
         show();
@@ -108,6 +115,12 @@ public:
     {
         for (int i = 0; i < 20; ++i)
             spoolman->tick(online);
+        show();
+    }
+    // The key derivation ends
+    void derived()
+    {
+        passwordFiles->tick();
         show();
     }
     void refuse(int reason)
@@ -222,6 +235,9 @@ public:
     fakehttp::FakeServer server;
     std::unique_ptr<osd::Wifi> wifi;
     std::unique_ptr<osd::Spoolman> spoolman;
+    fakepasswords::FakeKdf kdf;
+    std::unique_ptr<osd::Passwords> passwords;
+    std::unique_ptr<osd::PasswordFiles> passwordFiles;
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345, hidden = 12345;
@@ -334,6 +350,13 @@ private slots:
     void spoolmanForm();
     void spoolmanWithoutCard();
     void spoolmanOffline();
+    void passwordScreens_data();
+    void passwordScreens();
+    void passwordImport();
+    void passwordExport();
+    void passwordDelete();
+    void passwordsLocked();
+    void passwordHint();
     void modesAnyChoice_data();
     void modesAnyChoice();
     void modesOff();
@@ -2947,6 +2970,381 @@ void TestDeviceUi::spoolmanOffline()
 }
 
 // ---- Modes on the start screen
+
+// ---- Tag passwords
+
+// Made up
+osc::pwexport::Content somePasswords()
+{
+    return {{{"Regal", "\x11\x22\x33\x44", "\xAA\xBB"},
+             {"A long name with 64 characters, as many as this device accepts..", "\x55\x66\x77\x88", "\xCC\xDD"},
+             {"Werkstatt", std::string(4, '\1'), std::string(2, '\2')}},
+            {{"04A1B2C3D4E5F6", "Regal"}, {"04A1B2C3D4E5F7", "Regal"}},
+            {{"04A1B2C3D4E5F8", "Werkstatt"}}};
+}
+
+const std::string ExportDir = std::string(osd::PasswordFiles::Dir) + '/', ExportFile = "omnispool-passwords-001.json";
+
+// Export file of another device
+void addExport(Screens *s, const std::string &name = ExportFile)
+{
+    FakeCard card;
+    fakewifi::FakeVault vault;
+    vault.drawn = 500;
+    fakepasswords::FakeKdf kdf;
+    osd::Passwords passwords(osd::Secrets(card.storage(), vault.hooks()));
+    osd::PasswordFiles files(card.storage(), {kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
+                                              fakepasswords::readContent}, &passwords);
+    osd::Passwords::Merged merged;
+    passwords.open();
+    passwords.merge(somePasswords(), true, &merged);
+    files.exportAll("correct horse");
+    files.tick();
+    s->card.files[ExportDir + name] = card.files[ExportDir + ExportFile];
+}
+
+void storePasswords(Screens *s, bool backedUp = true)
+{
+    osd::Passwords::Merged merged;
+    s->passwords->open();
+    QCOMPARE(s->passwords->merge(somePasswords(), true, &merged), osd::Secrets::State::Ok);
+    s->passwords->close();
+    if (backedUp)
+        return;
+    // As created on the device
+    const osd::Secrets secrets(s->card.storage(), s->vault.hooks());
+    osd::Secrets::Fields fields;
+    QCOMPARE(secrets.read("tags", &fields), osd::Secrets::State::Ok);
+    fields[2].second[1] = 0;
+    QCOMPARE(secrets.write("tags", fields, false), osd::Secrets::State::Ok);
+}
+
+void TestDeviceUi::passwordScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::passwordScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name, bool mayShorten = false) {
+        check(u"passwords-"_s + QString::fromUtf8(name) + suffix, mayShorten);
+    };
+    const osc::Text title = OSC_TR("OsdUi", "Tag passwords"), importText = OSC_TR("OsdUi", "Import"),
+                    exportText = OSC_TR("OsdUi", "Export"), yes = OSC_TR("OsdUi", "Yes"), ok("", "OK"),
+                    remove = OSC_TR("OsdUi", "Delete"), again = OSC_TR("OsdUi", "Try again");
+    {
+        Screens s(language);
+        s.ui->open(Page::Settings);
+        s.show();
+        shot("settings");
+        QVERIFY(s.tap(title));
+        shot("empty");
+        QVERIFY(s.tap(importText));
+        shot("no-files");
+        s.card.state = osd::Storage::State::NoCard;
+        QVERIFY(s.tap(again));
+        shot("no-card");
+        s.card.state = osd::Storage::State::Ready;
+        addExport(&s);
+        addExport(&s, "a file name that is longer than its row.json");
+        QVERIFY(s.tap(again));
+        shot("files", true);
+        s.tap(160, 116);
+        shot("import", true);
+        QVERIFY(typeExact(&s, u"correct horsf"_s));
+        QVERIFY(s.key(u"OK"_s));
+        shot("decrypting");
+        s.derived();
+        shot("wrong");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Enter again")));
+        QVERIFY(typeExact(&s, u"correct horse"_s));
+        QVERIFY(s.key(u"OK"_s));
+        s.derived();
+        shot("key-question");
+        QVERIFY(s.tap(yes));
+        shot("imported");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Delete the file")));
+        shot("file-deleted");
+        QVERIFY(s.tap(ok));
+        shot("list", true);
+    }
+    {
+        Screens s(language);
+        storePasswords(&s, false);
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(s.tap(title));
+        shot("list-not-exported", true);
+        s.tap(160, 116 + 2 * 56);
+        shot("password");
+        QVERIFY(s.tap(remove));
+        shot("delete-not-exported");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+        s.tap(28, 56);
+        s.tap(160, 116 + 56);
+        shot("password-long", true);
+        QVERIFY(s.tap(remove));
+        shot("delete");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+        s.tap(28, 56);
+        QVERIFY(s.tap(exportText));
+        shot("export");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Suggest one to write down")));
+        shot("suggestion");
+        QVERIFY(s.key(u"OK"_s));
+        shot("repeat");
+        QVERIFY(typeExact(&s, u"something else"_s));
+        QVERIFY(s.key(u"OK"_s));
+        shot("mismatch");
+        s.tap(28, 56);
+        QVERIFY(typeExact(&s, u"correct horse"_s));
+        QVERIFY(s.key(u"OK"_s));
+        QVERIFY(typeExact(&s, u"correct horse"_s));
+        QVERIFY(s.key(u"OK"_s));
+        shot("encrypting");
+        s.derived();
+        shot("exported");
+        s.passwordFiles->importFile("omnispool-passwords-009.json", "x");
+        s.show();
+        shot("not-readable");
+        QVERIFY(s.tap(ok));
+        s.card.files[osd::Secrets::KeyPath] = "damaged";
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(s.tap(title));
+        shot("bad-key");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Delete all")));
+        shot("delete-all");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+        s.card.files.erase(osd::Secrets::KeyPath);
+        QVERIFY(s.tap(again));
+        shot("no-key");
+        s.vault.records["tags"][0] = 2;
+        QVERIFY(s.tap(again));
+        shot("newer");
+        s.card.state = osd::Storage::State::NoFileSystem;
+        s.vault.records["tags"][0] = 1;
+        QVERIFY(s.tap(again));
+        shot("no-file-system");
+    }
+}
+
+void TestDeviceUi::passwordImport()
+{
+    Screens s;
+    addExport(&s);
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.shows("none saved"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+    QVERIFY(s.shows("None saved"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Import")));
+    s.tap(160, 116);
+    QCOMPARE(s.ui->page(), Page::PasswordImport);
+    QVERIFY(s.type(u"correct"_s)); // too short
+    s.key(u"OK"_s);
+    QCOMPARE(s.ui->page(), Page::PasswordImport);
+    QVERIFY(typeExact(&s, u" horse"_s));
+    QVERIFY(!s.contains("horse")); // hidden
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordWork);
+    QVERIFY(s.shows("Decrypting ..."));
+    s.tap(28, 56); // no way out now
+    QCOMPARE(s.ui->page(), Page::PasswordWork);
+    s.derived();
+    QVERIFY(s.contains("Save tag passwords?"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    QVERIFY(s.shows("None saved"));
+    QVERIFY(!s.passwords->stored());
+    // Again, now with a key
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Import")));
+    s.tap(160, 116);
+    QVERIFY(typeExact(&s, u"correct horse"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.derived();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QVERIFY(s.contains("New passwords: 3"));
+    QVERIFY(s.card.files.count(ExportDir + ExportFile));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Delete the file")));
+    QVERIFY(s.contains("The file is deleted."));
+    QVERIFY(!s.card.files.count(ExportDir + ExportFile));
+    QVERIFY(!s.shows("Delete the file"));
+    QVERIFY(s.tap(osc::Text("", "OK")));
+    QCOMPARE(s.ui->page(), Page::TagPasswords);
+    QVERIFY(s.shows("Regal"));
+    QVERIFY(s.shows("Tags: 2"));
+    s.tap(28, 56);
+    QVERIFY(s.shows("saved"));
+    // The next result does not know the deleted file
+    addExport(&s);
+    s.passwordFiles->importFile(ExportFile, "correct horse");
+    s.ui->open(Page::PasswordWork);
+    s.derived();
+    QVERIFY(s.contains("New passwords: 0"));
+    QVERIFY(s.shows("Delete the file"));
+    QVERIFY(!s.contains("The file is deleted."));
+}
+
+void TestDeviceUi::passwordExport()
+{
+    Screens s;
+    storePasswords(&s, false);
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+    QVERIFY(s.shows("Tags: 1 · not exported yet"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Export")));
+    QVERIFY(s.type(u"elevenchars"_s));
+    s.key(u"OK"_s);
+    QCOMPARE(s.ui->page(), Page::PasswordExport);
+    // No random numbers: nothing happens
+    s.vault.radio = false;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Suggest one to write down")));
+    QVERIFY(s.key(u"OK"_s)); // still too short
+    QCOMPARE(s.ui->page(), Page::PasswordExport);
+    s.vault.radio = true;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Suggest one to write down")));
+    QString suggested;
+    for (lv_obj_t *label : Screens::labels()) {
+        const QString text = Screens::text(label);
+        if (QRegularExpression(u"^([a-z]{4} ){3}[a-z]{4}$"_s).match(text).hasMatch())
+            suggested = text;
+    }
+    QVERIFY(!suggested.isEmpty()); // shown
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordRepeat);
+    QVERIFY(!s.contains(suggested.toUtf8().constData()));
+    QVERIFY(typeExact(&s, suggested.chopped(1)));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordRepeat);
+    QVERIFY(s.contains("Not the same export password."));
+    QVERIFY(typeExact(&s, suggested.last(1)));
+    QVERIFY(s.key(u"OK"_s));
+    QCOMPARE(s.ui->page(), Page::PasswordWork);
+    QVERIFY(s.shows("Encrypting ..."));
+    s.derived();
+    QVERIFY(s.contains("/OmniSpool/passwords/omnispool-passwords-001.json"));
+    QVERIFY(!s.shows("Delete the file"));
+    QVERIFY(s.tap(osc::Text("", "OK")));
+    QVERIFY(s.shows("Tags: 1"));
+    // Opens with the suggested one
+    s.passwordFiles->importFile(ExportFile, suggested.toStdString());
+    s.passwordFiles->tick();
+    QCOMPARE(s.passwordFiles->view().state, osd::PasswordFilesView::State::Done);
+}
+
+void TestDeviceUi::passwordDelete()
+{
+    Screens s;
+    storePasswords(&s);
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+    QVERIFY(s.tap(osc::Text("", "Regal")));
+    QCOMPARE(s.ui->page(), Page::TagPassword);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Delete")));
+    QVERIFY(s.contains("“Regal”, known tags: 2."));
+    s.tap(160, 368); // without the check mark
+    QCOMPARE(s.ui->page(), Page::TagPasswordDelete);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QCOMPARE(s.ui->page(), Page::TagPassword);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Delete")));
+    s.tap(160, 300);
+    s.vault.full = true;
+    s.tap(160, 368);
+    QCOMPARE(s.ui->page(), Page::TagPasswords);
+    QVERIFY(s.contains("could not be saved in the device"));
+    s.vault.full = false;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.tap(osc::Text("", "Regal")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Delete")));
+    s.tap(160, 300);
+    s.tap(160, 368);
+    QCOMPARE(s.ui->page(), Page::TagPasswords);
+    QVERIFY(!s.shows("Regal"));
+    QVERIFY(s.shows("Werkstatt"));
+    QCOMPARE(s.passwords->open(), osd::Secrets::State::Ok);
+    QCOMPARE(s.passwords->entries().size(), size_t(2));
+}
+
+void TestDeviceUi::passwordsLocked()
+{
+    Screens s;
+    storePasswords(&s);
+    s.ui->open(Page::Settings);
+    s.show();
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+    QVERIFY(s.shows("Not available"));
+    QVERIFY(!s.shows("Delete all")); // maybe only the card is missing
+    s.card.state = osd::Storage::State::Ready;
+    s.vault.loadFails = true;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(!s.shows("Delete all"));
+    s.vault.loadFails = false;
+    const osc::Bytes key = s.card.files[osd::Secrets::KeyPath];
+    s.card.files.erase(osd::Secrets::KeyPath);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Delete all")));
+    s.tap(160, 300);
+    s.tap(160, 440);
+    QVERIFY(s.passwords->stored());
+    s.card.files[osd::Secrets::KeyPath] = key;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.shows("Regal"));
+    s.card.files.erase(osd::Secrets::KeyPath);
+    s.tap(28, 56);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Delete all")));
+    s.tap(160, 300);
+    s.tap(160, 368);
+    QVERIFY(!s.passwords->stored());
+    QVERIFY(s.shows("None saved"));
+}
+
+// A new key for the Wi-Fi: the old card is still needed
+void TestDeviceUi::passwordHint()
+{
+    for (const bool stored : {false, true}) {
+        Screens s;
+        if (stored)
+            storePasswords(&s);
+        s.card.files.clear();
+        s.wifi->join("Heimnetz", "correct horse", s.device->now);
+        s.ui->open(Page::WifiNetwork);
+        s.radio.address();
+        s.air();
+        QVERIFY(s.contains("Save this network?"));
+        QCOMPARE(s.contains("still need the card used so far"), stored);
+    }
+    // The other way round
+    for (const bool stored : {false, true}) {
+        Screens s;
+        if (stored) {
+            s.wifi->join("Heimnetz", "correct horse", s.device->now);
+            s.radio.address();
+            s.wifi->tick(s.device->now);
+            s.wifi->answerKey(true);
+            QVERIFY(s.wifi->hasRecord());
+        }
+        s.card.files.clear();
+        addExport(&s);
+        if (stored) { // another network, not saved
+            s.wifi->join("Heimnetz", "other horse", s.device->now);
+            s.radio.address();
+            s.wifi->tick(s.device->now);
+            s.wifi->answerKey(false);
+            QVERIFY(!s.wifi->view().stored);
+        }
+        s.passwordFiles->importFile(ExportFile, "correct horse");
+        s.ui->open(Page::PasswordWork);
+        s.derived();
+        QVERIFY(s.contains("Save tag passwords?"));
+        QCOMPARE(s.contains("Saved Wi-Fi and Spoolman data still need"), stored);
+    }
+}
 
 void TestDeviceUi::modesAnyChoice_data()
 {

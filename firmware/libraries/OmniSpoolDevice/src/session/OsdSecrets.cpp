@@ -10,7 +10,7 @@ namespace {
 constexpr std::size_t KeyBytes = 32, NonceBytes = 24, IdBytes = 8, TagBytes = 16;
 constexpr std::size_t HeadBytes = 1 + IdBytes; // version, key ID
 constexpr std::size_t PadBytes = 64;           // hides the length
-constexpr std::size_t MaxPlain = 1024, MaxKeyFile = 1024;
+constexpr std::size_t MaxPlain = 4096, MaxKeyFile = 1024;
 constexpr char Version = 1;
 constexpr const char *FirstLine = "OmniSpool device key ";
 
@@ -24,17 +24,19 @@ osc::Bytes adOf(const char *name, const osc::Bytes &head)
     return ad + head;
 }
 
-bool pack(const Secrets::Fields &fields, osc::Bytes *plain)
+Secrets::State pack(const Secrets::Fields &fields, osc::Bytes *plain)
 {
     std::size_t size = 0;
     for (const auto &field : fields) {
-        if (field.first == 0 || field.second.size() > 0xFFFF)
-            return false;
+        if (field.first == 0)
+            return Secrets::State::NotStored;
+        if (field.second.size() > MaxPlain)
+            return Secrets::State::Full;
         size += 3 + field.second.size();
     }
     size = (size / PadBytes + 1) * PadBytes; // at least one zero
     if (size > MaxPlain)
-        return false;
+        return Secrets::State::Full;
     plain->reserve(size);
     for (const auto &field : fields) {
         *plain += static_cast<char>(field.first);
@@ -43,13 +45,18 @@ bool pack(const Secrets::Fields &fields, osc::Bytes *plain)
         *plain += field.second;
     }
     plain->resize(size, '\0');
-    return true;
+    return Secrets::State::Ok;
 }
 
 bool unpack(const osc::Bytes &plain, Secrets::Fields *fields)
 {
     const auto at = [&plain](std::size_t i) { return static_cast<std::uint8_t>(plain[i]); };
-    std::size_t from = 0;
+    // No reallocation: it would leave copies
+    std::size_t from = 0, count = 0;
+    for (; from + 2 < plain.size() && at(from) != 0; ++count)
+        from += 3 + (at(from + 1) | at(from + 2) << 8);
+    fields->reserve(count);
+    from = 0;
     while (from < plain.size() && at(from) != 0) {
         if (plain.size() - from < 3)
             return false;
@@ -169,7 +176,9 @@ bool Secrets::erase(const char *name) const
 Secrets::State Secrets::read(const char *name, Fields *fields) const
 {
     osc::Bytes record;
-    if (m_hooks.load(name, &record) != Storage::Read::Ok || record.empty())
+    if (m_hooks.load(name, &record) != Storage::Read::Ok)
+        return State::NotReadable;
+    if (record.empty())
         return State::Damaged;
     if (record[0] != Version)
         return static_cast<std::uint8_t>(record[0]) > Version ? State::Newer : State::Damaged;
@@ -200,14 +209,16 @@ Secrets::State Secrets::open(const char *name, const osc::Bytes &record, const K
 Secrets::State Secrets::write(const char *name, const Fields &fields, bool createKey) const
 {
     Key key;
-    State state = loadKey(&key);
+    Secret plain;
+    State state = pack(fields, &plain.bytes); // before a new key
+    if (state == State::Ok)
+        state = loadKey(&key);
     if (state == State::NoKey && createKey)
         state = makeKey(&key);
     if (state != State::Ok)
         return state;
     const osc::Bytes nonce = m_hooks.random(NonceBytes), head = Version + key.id;
-    Secret plain;
-    if (nonce.size() != NonceBytes || !pack(fields, &plain.bytes))
+    if (nonce.size() != NonceBytes)
         return State::NotStored;
     const osc::Bytes sealed = m_hooks.seal(key.key.bytes, nonce, adOf(name, head), plain.bytes);
     const osc::Bytes record = head + nonce + sealed;
@@ -245,7 +256,10 @@ osc::Text Secrets::text(State state)
     case State::KeyNotSaved:
         return OSC_TR("OsdSecrets", "The key could not be saved on the microSD card.");
     case State::NotStored:
+    case State::Full:
         return OSC_TR("OsdSecrets", "The password could not be saved in the device.");
+    case State::NotReadable:
+        return OSC_TR("OsdSecrets", "The memory of the device cannot be read. Restart the device.");
     }
     return {};
 }

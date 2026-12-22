@@ -1,15 +1,39 @@
 // LVGL heap in PSRAM, internal RAM for DMA
 #if defined(ARDUINO_ARCH_ESP32)
+#include "OsdMemory.h"
+
 #include <lvgl.h>
 
 #include <cstdint>
+#include <mutex>
 
 #include "esp_heap_caps.h"
 
 namespace {
 constexpr std::uint32_t Psram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
 constexpr std::uint32_t Internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+
+std::mutex g_listLock;
+int g_lists = 0;
 } // namespace
+
+namespace osd {
+
+ListMemory::ListMemory()
+{
+    const std::lock_guard<std::mutex> lock(g_listLock);
+    if (g_lists++ == 0)
+        heap_caps_malloc_extmem_enable(0);
+}
+
+ListMemory::~ListMemory()
+{
+    const std::lock_guard<std::mutex> lock(g_listLock);
+    if (--g_lists == 0)
+        heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+}
+
+} // namespace osd
 
 // LV_STDLIB_CUSTOM in extras/lv_conf.h
 extern "C" {

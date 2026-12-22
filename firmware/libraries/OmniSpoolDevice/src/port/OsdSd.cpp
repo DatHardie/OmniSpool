@@ -84,6 +84,7 @@ Storage::Read pieces(const std::string &path, const std::function<bool(const cha
     ssize_t n = 0;
     while ((n = ::read(file, &piece[0], piece.size())) > 0 && take(piece.data(), static_cast<size_t>(n))) {
     }
+    osc::wipe(&piece); // maybe the key
     close(file);
     return n < 0 ? Storage::Read::Failed : Storage::Read::Ok;
 }
@@ -120,6 +121,24 @@ void makeFolders(const std::string &file)
         mkdir((Root + file.substr(0, at)).c_str(), 0777);
 }
 
+// Of any size
+bool holds(const std::string &path, const osc::Bytes &content)
+{
+    std::size_t at = 0;
+    bool same = true;
+    const Storage::Read read = pieces(path, [&](const char *data, std::size_t size) {
+        same = content.compare(at, size, data, size) == 0;
+        at += size;
+        return same;
+    });
+    return read == Storage::Read::Ok && same && at == content.size();
+}
+
+bool remove(const std::string &path)
+{
+    return unlink((Root + path).c_str()) == 0;
+}
+
 Storage::Written write(const std::string &path, const osc::Bytes &content, bool replace)
 {
     makeFolders(path);
@@ -135,10 +154,7 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
     const bool full = n < 0 && errno == ENOSPC;
     bool ok = size == content.size() && fsync(file) == 0;
     ok = close(file) == 0 && ok;
-    osc::Bytes back;
-    ok = ok && read(path, &back) == Storage::Read::Ok && back == content;
-    osc::wipe(&back);
-    if (ok)
+    if (ok && holds(path, content))
         return Storage::Written::Ok;
     unlink(name.c_str());
     return full ? Storage::Written::Full : Storage::Written::Failed;
@@ -148,7 +164,7 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
 
 Storage sdStorage()
 {
-    return {mount, read, write, pieces, list};
+    return {mount, read, write, pieces, list, remove};
 }
 
 } // namespace osd

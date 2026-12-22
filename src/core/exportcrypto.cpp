@@ -1,8 +1,8 @@
 #include "exportcrypto.h"
 
+#include "corebridge.h"
+
 #include <QCoreApplication>
-#include <QJsonDocument>
-#include <QJsonObject>
 
 #ifdef OMNISPOOL_HAVE_SODIUM
 #include <sodium.h>
@@ -14,34 +14,34 @@ namespace exportcrypto {
 
 namespace {
 
-const auto Format = "omnispool-ntag-passwords-encrypted"_L1;
-const auto Kdf = "argon2id13"_L1;
-constexpr int Version = 1;
-
 #ifdef OMNISPOOL_HAVE_SODIUM
-const QByteArray &associatedData()
+static_assert(osc::pwexport::KeyBytes == crypto_aead_xchacha20poly1305_ietf_KEYBYTES);
+static_assert(osc::pwexport::SaltBytes == crypto_pwhash_SALTBYTES);
+static_assert(osc::pwexport::NonceBytes == crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+static_assert(osc::pwexport::TagBytes == crypto_aead_xchacha20poly1305_ietf_ABYTES);
+
+const osc::Bytes &associatedData()
 {
-    static const QByteArray ad = "omnispool-ntag-passwords-encrypted/1"_ba;
+    static const osc::Bytes ad = osc::pwexport::AssociatedData;
     return ad;
 }
 
-auto *bytes(QByteArray &a)
+auto *bytes(osc::Bytes &a)
 {
     return reinterpret_cast<unsigned char *>(a.data());
 }
 
-auto *bytes(const QByteArray &a)
+auto *bytes(const osc::Bytes &a)
 {
-    return reinterpret_cast<const unsigned char *>(a.constData());
+    return reinterpret_cast<const unsigned char *>(a.data());
 }
 
-bool deriveKey(unsigned char *key, const QString &passphrase, const QByteArray &salt,
-               unsigned long long ops, size_t mem)
+bool deriveKey(unsigned char *key, const QString &passphrase, const osc::pwexport::File &file)
 {
     const QByteArray pass = passphrase.toUtf8();
     return crypto_pwhash(key, crypto_aead_xchacha20poly1305_ietf_KEYBYTES, pass.constData(),
-                         quint64(pass.size()), bytes(salt), ops, mem,
-                         crypto_pwhash_ALG_ARGON2ID13) == 0;
+                         quint64(pass.size()), bytes(file.salt), quint64(file.cost.passes),
+                         file.cost.memory, crypto_pwhash_ALG_ARGON2ID13) == 0;
 }
 #endif
 
@@ -56,99 +56,98 @@ bool available()
 #endif
 }
 
-QByteArray encrypt(const QByteArray &plain, const QString &passphrase, QString *error)
+QString passphraseProblem(const QString &passphrase, bool forDevice)
+{
+    if (forDevice && !osc::pwexport::isDevicePassphrase(corebridge::toStd(passphrase)))
+        return QCoreApplication::translate("exportcrypto", "For the display device, the export password needs %1 to %2 "
+                                                           "characters: only a–z, A–Z, digits and ASCII symbols.")
+            .arg(MinDevicePassphraseLength)
+            .arg(MaxDevicePassphraseLength);
+    if (passphrase.size() < MinPassphraseLength)
+        return QCoreApplication::translate("exportcrypto", "The export password needs at least %1 characters.")
+            .arg(MinPassphraseLength);
+    return {};
+}
+
+QByteArray encrypt(const QByteArray &plain, const QString &passphrase, QString *error, bool forDevice)
 {
 #ifdef OMNISPOOL_HAVE_SODIUM
     if (!available()) {
         *error = QCoreApplication::translate("exportcrypto", "The encryption library could not be initialized.");
         return {};
     }
-    if (passphrase.size() < MinPassphraseLength) {
-        *error = QCoreApplication::translate("exportcrypto", "The export password needs at least %1 characters.").arg(MinPassphraseLength);
+    *error = passphraseProblem(passphrase, forDevice);
+    if (!error->isEmpty())
         return {};
-    }
-    QByteArray salt(crypto_pwhash_SALTBYTES, '\0');
-    QByteArray nonce(crypto_aead_xchacha20poly1305_ietf_NPUBBYTES, '\0');
-    randombytes_buf(salt.data(), size_t(salt.size()));
-    randombytes_buf(nonce.data(), size_t(nonce.size()));
-    const unsigned long long ops = crypto_pwhash_OPSLIMIT_MODERATE;
-    const size_t mem = crypto_pwhash_MEMLIMIT_MODERATE;
-    unsigned char key[crypto_aead_xchacha20poly1305_ietf_KEYBYTES];
-    if (!deriveKey(key, passphrase, salt, ops, mem)) {
+    osc::pwexport::File file;
+    file.cost = forDevice ? osc::pwexport::Device : osc::pwexport::Computer;
+    file.salt.resize(osc::pwexport::SaltBytes);
+    file.nonce.resize(osc::pwexport::NonceBytes);
+    randombytes_buf(file.salt.data(), file.salt.size());
+    randombytes_buf(file.nonce.data(), file.nonce.size());
+    unsigned char key[osc::pwexport::KeyBytes];
+    if (!deriveKey(key, passphrase, file)) {
         *error = QCoreApplication::translate("exportcrypto", "Not enough memory to derive the key.");
         return {};
     }
-    QByteArray cipher(plain.size() + crypto_aead_xchacha20poly1305_ietf_ABYTES, '\0');
-    unsigned long long cipherLen = 0;
-    crypto_aead_xchacha20poly1305_ietf_encrypt(bytes(cipher), &cipherLen, bytes(plain),
-                                               quint64(plain.size()), bytes(associatedData()),
-                                               quint64(associatedData().size()), nullptr,
-                                               bytes(nonce), key);
+    file.cipher.resize(size_t(plain.size()) + osc::pwexport::TagBytes);
+    unsigned long long size = 0;
+    crypto_aead_xchacha20poly1305_ietf_encrypt(
+        bytes(file.cipher), &size, reinterpret_cast<const unsigned char *>(plain.constData()), quint64(plain.size()),
+        bytes(associatedData()), associatedData().size(), nullptr, bytes(file.nonce), key);
     sodium_memzero(key, sizeof(key));
-    cipher.resize(qsizetype(cipherLen));
-    const QJsonObject file{{u"format"_s, Format},
-                           {u"version"_s, Version},
-                           {u"kdf"_s, Kdf},
-                           {u"opslimit"_s, double(ops)},
-                           {u"memlimit"_s, double(mem)},
-                           {u"salt"_s, QString::fromLatin1(salt.toBase64())},
-                           {u"nonce"_s, QString::fromLatin1(nonce.toBase64())},
-                           {u"ciphertext"_s, QString::fromLatin1(cipher.toBase64())}};
-    return QJsonDocument(file).toJson(QJsonDocument::Indented);
+    file.cipher.resize(size);
+    return corebridge::toQByteArray(osc::pwexport::fileText(file));
 #else
     Q_UNUSED(plain)
     Q_UNUSED(passphrase)
+    Q_UNUSED(forDevice)
     *error = QCoreApplication::translate("exportcrypto", "This build has no encryption support (libsodium).");
     return {};
 #endif
 }
 
-QByteArray decrypt(const QByteArray &file, const QString &passphrase, QString *error)
+QByteArray decrypt(const QByteArray &content, const QString &passphrase, QString *error)
 {
 #ifdef OMNISPOOL_HAVE_SODIUM
     if (!available()) {
         *error = QCoreApplication::translate("exportcrypto", "The encryption library could not be initialized.");
         return {};
     }
-    const QJsonObject o = QJsonDocument::fromJson(file).object();
-    if (o.value(u"format").toString() != Format || o.value(u"version").toInt() != Version
-        || o.value(u"kdf").toString() != Kdf) {
+    osc::JsonObject json;
+    osc::pwexport::File file;
+    switch (corebridge::parseJsonObject(corebridge::toBytes(content), &json)
+                ? osc::pwexport::readFile(json, osc::pwexport::MaxMemory, &file)
+                : osc::pwexport::State::Foreign) {
+    case osc::pwexport::State::Ok:
+        break;
+    case osc::pwexport::State::Foreign:
         *error = QCoreApplication::translate("exportcrypto", "The file is not an OmniSpool password export.");
         return {};
-    }
-    const double ops = o.value(u"opslimit").toDouble();
-    const double mem = o.value(u"memlimit").toDouble();
-    const QByteArray salt = QByteArray::fromBase64(o.value(u"salt").toString().toLatin1());
-    const QByteArray nonce = QByteArray::fromBase64(o.value(u"nonce").toString().toLatin1());
-    const QByteArray cipher = QByteArray::fromBase64(o.value(u"ciphertext").toString().toLatin1());
-    // Grenzen schuetzen vor Speicher-Angriffen per Datei
-    if (ops < crypto_pwhash_OPSLIMIT_MIN || ops > crypto_pwhash_OPSLIMIT_SENSITIVE
-        || mem < crypto_pwhash_MEMLIMIT_MIN || mem > crypto_pwhash_MEMLIMIT_SENSITIVE
-        || salt.size() != crypto_pwhash_SALTBYTES
-        || nonce.size() != crypto_aead_xchacha20poly1305_ietf_NPUBBYTES
-        || cipher.size() < qsizetype(crypto_aead_xchacha20poly1305_ietf_ABYTES)) {
+    case osc::pwexport::State::Damaged:
+    case osc::pwexport::State::TooMuchMemory:
         *error = QCoreApplication::translate("exportcrypto", "The password export is damaged.");
         return {};
     }
-    unsigned char key[crypto_aead_xchacha20poly1305_ietf_KEYBYTES];
-    if (!deriveKey(key, passphrase, salt, (unsigned long long)ops, size_t(mem))) {
+    unsigned char key[osc::pwexport::KeyBytes];
+    if (!deriveKey(key, passphrase, file)) {
         *error = QCoreApplication::translate("exportcrypto", "Not enough memory to derive the key.");
         return {};
     }
-    QByteArray plain(cipher.size(), '\0');
-    unsigned long long plainLen = 0;
+    QByteArray plain(qsizetype(file.cipher.size()), '\0');
+    unsigned long long size = 0;
     const int rc = crypto_aead_xchacha20poly1305_ietf_decrypt(
-        bytes(plain), &plainLen, nullptr, bytes(cipher), quint64(cipher.size()),
-        bytes(associatedData()), quint64(associatedData().size()), bytes(nonce), key);
+        reinterpret_cast<unsigned char *>(plain.data()), &size, nullptr, bytes(file.cipher), file.cipher.size(),
+        bytes(associatedData()), associatedData().size(), bytes(file.nonce), key);
     sodium_memzero(key, sizeof(key));
     if (rc != 0) {
         *error = QCoreApplication::translate("exportcrypto", "Wrong export password or damaged file.");
         return {};
     }
-    plain.resize(qsizetype(plainLen));
+    plain.resize(qsizetype(size));
     return plain;
 #else
-    Q_UNUSED(file)
+    Q_UNUSED(content)
     Q_UNUSED(passphrase)
     *error = QCoreApplication::translate("exportcrypto", "This build has no encryption support (libsodium).");
     return {};

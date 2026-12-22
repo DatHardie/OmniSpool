@@ -1,17 +1,24 @@
 #ifndef EXPORTCRYPTO_H
 #define EXPORTCRYPTO_H
 
+#include <OscPasswordExport.h>
+
 #include <QByteArray>
 #include <QString>
 
 // Passwort-Export: Argon2id + XChaCha20-Poly1305 (libsodium)
 namespace exportcrypto {
 
-inline constexpr int MinPassphraseLength = 8;
+inline constexpr int MinPassphraseLength = int(osc::pwexport::MinPassphrase);
+inline constexpr int MinDevicePassphraseLength = int(osc::pwexport::MinDevicePassphrase);
+inline constexpr int MaxDevicePassphraseLength = int(osc::pwexport::MaxDevicePassphrase);
 
 bool available();
-QByteArray encrypt(const QByteArray &plain, const QString &passphrase, QString *error);
-QByteArray decrypt(const QByteArray &file, const QString &passphrase, QString *error);
+// Empty: the passphrase is good enough
+QString passphraseProblem(const QString &passphrase, bool forDevice);
+// forDevice: less memory, so the display device can open it
+QByteArray encrypt(const QByteArray &plain, const QString &passphrase, QString *error, bool forDevice = false);
+QByteArray decrypt(const QByteArray &content, const QString &passphrase, QString *error);
 
 } // namespace exportcrypto
 

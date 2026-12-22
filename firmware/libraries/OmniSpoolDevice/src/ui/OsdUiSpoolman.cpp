@@ -278,7 +278,7 @@ void Ui::spoolmanResultScreen()
     const SpoolmanView &view = spoolman.view();
     const bool check = view.action == Job::Check;
     if (view.askKey)
-        return questionScreen(keyQuestion(), [this](bool yes) { m_hooks.spoolman->answerKey(yes); });
+        return questionScreen(withPasswordHint(keyQuestion()), [this](bool yes) { m_hooks.spoolman->answerKey(yes); });
     if (view.state == State::Ask)
         return questionScreen(view.question, [this](bool yes) { m_hooks.spoolman->answer(yes); });
     if (view.state == State::Idle) { // not moved

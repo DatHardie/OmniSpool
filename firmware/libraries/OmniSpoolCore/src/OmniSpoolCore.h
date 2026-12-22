@@ -24,6 +24,7 @@
 #include "OscOpenPrintTagPlan.h"
 #include "OscOpenSpool.h"
 #include "OscOpenSpoolFlow.h"
+#include "OscPasswordExport.h"
 #include "OscPasswordNames.h"
 #include "OscQuestion.h"
 #include "OscReaderInfo.h"
