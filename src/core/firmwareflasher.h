@@ -5,8 +5,10 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QStringList>
+#include <QTemporaryDir>
 
 #include <functional>
+#include <memory>
 
 class QFile;
 class QProcess;
@@ -62,6 +64,8 @@ public:
     static QString portLocation(const QString &portName);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
+    // Display boards: writes around the settings, parts in dir
+    static QStringList keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir);
     // Second try (Nano with the old boot loader), else empty
     static QStringList fallbackArguments(const QString &mcuId, const QString &port,
                                          const QString &file, const QString &program = {});
@@ -110,6 +114,7 @@ private:
     void processDone(bool ok, const QString &error);
 
     QProcess *m_process = nullptr;
+    std::unique_ptr<QTemporaryDir> m_parts;
     QString m_program;
     QStringList m_fallback;
     bool m_cancelled = false;

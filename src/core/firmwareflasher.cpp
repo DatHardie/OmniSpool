@@ -656,6 +656,29 @@ QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port
     return args << u"0x0"_s << file;
 }
 
+// The partition nvs is blank in the merged image
+QStringList FirmwareFlasher::keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir)
+{
+    constexpr qsizetype NvsStart = 0x9000, NvsEnd = 0xe000;
+    if (mcuId != "esp32s3_lcdwiki_es3c40p"_L1 || arguments.size() < 2)
+        return arguments;
+    QFile in(arguments.last());
+    if (!in.open(QIODevice::ReadOnly))
+        return arguments;
+    const QByteArray image = in.readAll();
+    if (image.size() <= NvsEnd || image.mid(NvsStart, NvsEnd - NvsStart).count('\xff') != NvsEnd - NvsStart)
+        return arguments;
+    QStringList parts;
+    for (const auto &[offset, content] : {std::pair(u"0x0"_s, image.first(NvsStart)),
+                                          std::pair(u"0xe000"_s, image.sliced(NvsEnd))}) {
+        QFile out(QDir(dir).filePath(offset + u".bin"_s));
+        if (!out.open(QIODevice::WriteOnly) || out.write(content) != content.size() || !out.flush())
+            return arguments;
+        parts << offset << out.fileName();
+    }
+    return arguments.first(arguments.size() - 2) + parts;
+}
+
 QStringList FirmwareFlasher::fallbackArguments(const QString &mcuId, const QString &port,
                                                const QString &file, const QString &program)
 {
@@ -1055,7 +1078,10 @@ bool FirmwareFlasher::startTool(const QString &mcuId, const QString &port, const
     const PortBoard *b = findPortBoard(mcuId);
     if (!b) {
         const QString location = port.isEmpty() ? QString() : portLocation(port);
-        return start(program, arguments(mcuId, location, file, program),
+        if (isRunning())
+            return false;
+        m_parts = std::make_unique<QTemporaryDir>();
+        return start(program, keepSettings(mcuId, arguments(mcuId, location, file, program), m_parts->path()),
                      fallbackArguments(mcuId, location, file, program));
     }
     if (isRunning() || program.isEmpty() || file.isEmpty() || (b->touch && port.isEmpty()))
@@ -1199,6 +1225,7 @@ void FirmwareFlasher::processDone(bool ok, const QString &error)
         }
         m_portStep = PortStep::Idle;
     }
+    m_parts.reset();
     emit runningChanged(false);
     emit finished(ok, error);
 }

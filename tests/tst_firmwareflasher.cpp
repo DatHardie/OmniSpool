@@ -74,6 +74,7 @@ private slots:
     void repositoryImages();
     void findEsptoolFromEnvironment();
     void flashSucceeds();
+    void flashKeepsSettings();
     void flashFails();
     void startRejectsInvalid();
     void startFailsForNonProgram();
@@ -1175,6 +1176,55 @@ void TestFirmwareFlasher::flashSucceeds()
     const QString write = u"Write the firmware"_s;
     QCOMPARE(phases, (QStringList{u"Connect to the controller"_s, write, write, write,
                                   u"Restart the controller"_s}));
+}
+
+void TestFirmwareFlasher::flashKeepsSettings()
+{
+    const QString board = u"esp32s3_lcdwiki_es3c40p"_s, port = u"COM7"_s;
+    QTemporaryDir dir;
+    const auto write = [&](const QString &name, const QByteArray &content) {
+        QFile f(dir.filePath(name));
+        return f.open(QIODevice::WriteOnly) && f.write(content) == content.size() ? f.fileName() : QString();
+    };
+    const auto read = [](const QString &name) {
+        QFile f(name);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray front(0x9000, 'a'), blank(0x5000, '\xff'), back(0x3000, 'b');
+    const QString image = write(u"fw.bin"_s, front + blank + back);
+    const QStringList whole = FirmwareFlasher::arguments(board, port, image);
+    const QStringList args = FirmwareFlasher::keepSettings(board, whole, dir.path());
+    QCOMPARE(args.size(), whole.size() + 2);
+    QCOMPARE(args.first(whole.size() - 2), whole.first(whole.size() - 2));
+    QCOMPARE(args.at(args.size() - 4), u"0x0"_s);
+    QCOMPARE(read(args.at(args.size() - 3)), front);
+    QCOMPARE(args.at(args.size() - 2), u"0xe000"_s);
+    QCOMPARE(read(args.last()), back);
+    // The shipped image has this layout
+    const QString shipped = QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/OmniSpool-esp32s3_lcdwiki_es3c40p.bin");
+    QCOMPARE(FirmwareFlasher::keepSettings(board, FirmwareFlasher::arguments(board, port, shipped), dir.path()).size(),
+             whole.size() + 2);
+    // Written whole: other boards, other files
+    QByteArray used = front + blank + back;
+    used[0x9000 + 100] = 0;
+    for (const QString &file : {write(u"used.bin"_s, used), write(u"short.bin"_s, front + blank),
+                                write(u"empty.bin"_s, {}), dir.filePath(u"missing.bin"_s)}) {
+        const QStringList all = FirmwareFlasher::arguments(board, port, file);
+        QCOMPARE(FirmwareFlasher::keepSettings(board, all, dir.path()), all);
+    }
+    const QStringList other = FirmwareFlasher::arguments(u"esp32s3"_s, port, image);
+    QCOMPARE(FirmwareFlasher::keepSettings(u"esp32s3"_s, other, dir.path()), other);
+    QCOMPARE(FirmwareFlasher::keepSettings(board, whole, dir.filePath(u"no/such"_s)), whole);
+    QCOMPARE(FirmwareFlasher::keepSettings(board, {}, dir.path()), QStringList());
+    // And the tool gets it
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QVERIFY(flasher.startTool(board, u"OMNISPOOL_NO_PORT"_s, image, FirmwareFlasher::findEsptool()));
+    QVERIFY(!flasher.startTool(board, u"OMNISPOOL_NO_PORT"_s, image, FirmwareFlasher::findEsptool()));
+    QTRY_COMPARE(finished.count(), 1);
+    const QStringList written = writtenArguments();
+    QCOMPARE(written.at(written.size() - 2), u"0xe000"_s);
+    QVERIFY(!QFile::exists(written.last())); // removed again
 }
 
 void TestFirmwareFlasher::flashFails()
