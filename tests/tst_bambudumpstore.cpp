@@ -29,7 +29,7 @@ private slots:
     void scanWithoutMaterialIsNotIndexed();
     void scanWithoutNameUsesPlaceholder();
     void rejectsInvalidScan();
-    void derivesKeyA();
+    void derivesKeys();
     void derivedKeysMatchCollection();
     void addDerivedKeysFillsOnlyZeros();
     void addDerivedKeysRejectsInvalid();
@@ -207,7 +207,7 @@ void TestBambuDumpStore::savesScanUnderCollectionKey()
     QVERIFY(reloaded.load());
     QCOMPARE(reloaded.totalDumps(), 4);
     QCOMPARE(reloaded.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);
-    // Loading adds the derived key A
+    // Loading adds the derived keys
     BambuDump expected = scan;
     QCOMPARE(expected.addDerivedKeys(), 16);
     QCOMPARE(reloaded.readDump(u"C0FFEE01"_s).data, expected.data);
@@ -313,8 +313,8 @@ void TestBambuDumpStore::rejectsInvalidScan()
     QCOMPARE(store.totalDumps(), 3);
 }
 
-// Vector from the shipped dump 000AF845.json
-void TestBambuDumpStore::derivesKeyA()
+// Vectors from the shipped dumps 000AF845 and 8C077C63
+void TestBambuDumpStore::derivesKeys()
 {
     const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex("000AF845"));
     QCOMPARE(keys.size(), 16);
@@ -322,9 +322,14 @@ void TestBambuDumpStore::derivesKeyA()
     QCOMPARE(keys.at(1), QByteArray::fromHex("97DFA622295E"));
     QCOMPARE(keys.at(15), QByteArray::fromHex("9F97F53CE15D"));
     QVERIFY(BambuDump::deriveKeysA(QByteArray()).isEmpty());
+    const QList<QByteArray> keysB = BambuDump::deriveKeysB(QByteArray::fromHex("8C077C63"));
+    QCOMPARE(keysB.size(), 16);
+    QCOMPARE(keysB.at(0), QByteArray::fromHex("DA4CC84DBAC1"));
+    QCOMPARE(keysB.at(15), QByteArray::fromHex("8E2458C8437B"));
+    QVERIFY(BambuDump::deriveKeysB(QByteArray()).isEmpty());
 }
 
-// Every non-zero key A of the collection
+// Every non-zero key of the collection
 void TestBambuDumpStore::derivedKeysMatchCollection()
 {
     QDirIterator it(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps"), {u"*.json"_s}, QDir::Files);
@@ -341,15 +346,18 @@ void TestBambuDumpStore::derivedKeysMatchCollection()
         QVERIFY2(original.isValid(), qPrintable(path));
         BambuDump filled = original;
         filled.addDerivedKeys();
-        const QList<QByteArray> keys = BambuDump::deriveKeysA(QByteArray::fromHex(original.uid.toLatin1()));
+        const QByteArray uid = QByteArray::fromHex(original.uid.toLatin1());
+        const QList<QByteArray> keys = BambuDump::deriveKeysA(uid), keysB = BambuDump::deriveKeysB(uid);
         for (int sector = 0; sector < 16; ++sector) {
             const qsizetype at = qsizetype(sector * 4 + 3) * BambuDump::BlockSize;
-            QVERIFY2(filled.data.mid(at, 6) == keys.at(sector),
+            QVERIFY2(filled.data.mid(at, 6) == keys.at(sector) && filled.data.mid(at + 10, 6) == keysB.at(sector),
                      qPrintable(u"%1 sector %2"_s.arg(original.uid).arg(sector)));
-            // Only key A of trailers may change
-            QCOMPARE(filled.data.mid(at + 6, 10), original.data.mid(at + 6, 10));
+            // Only keys of trailers may change
+            QCOMPARE(filled.data.mid(at + 6, 4), original.data.mid(at + 6, 4));
             if (original.data.mid(at, 6) != QByteArray(6, '\0'))
                 QCOMPARE(filled.data.mid(at, 6), original.data.mid(at, 6));
+            if (original.data.mid(at + 10, 6) != QByteArray(6, '\0'))
+                QCOMPARE(filled.data.mid(at + 10, 6), original.data.mid(at + 10, 6));
         }
         QCOMPARE(filled.data.size(), original.data.size());
         ++dumps;
@@ -363,11 +371,18 @@ void TestBambuDumpStore::addDerivedKeysFillsOnlyZeros()
 {
     BambuDump dump = BambuDump::fromJsonBlocks(u"000AF845"_s, blocks("PLA", "PLA Basic", "000000FF"));
     const QByteArray own = QByteArray::fromHex("112233445566");
-    dump.data.replace(7 * 16, 6, own); // sector 1: own key
+    dump.data.replace(7 * 16, 6, own); // sector 1: own keys
+    dump.data.replace(7 * 16 + 10, 6, own);
+    dump.data.replace(11 * 16, 6, own); // sector 2: own key A
     QCOMPARE(dump.addDerivedKeys(), 15);
     QCOMPARE(dump.data.mid(3 * 16, 6), QByteArray::fromHex("5CD3F9B4DAC7"));
     QCOMPARE(dump.data.mid(7 * 16, 6), own);
-    QCOMPARE(dump.data.mid(3 * 16 + 6, 10), QByteArray(10, '\0'));
+    QCOMPARE(dump.data.mid(3 * 16 + 6, 4), QByteArray(4, '\0'));
+    const QList<QByteArray> keysB = BambuDump::deriveKeysB(QByteArray::fromHex("000AF845"));
+    QCOMPARE(dump.data.mid(3 * 16 + 10, 6), keysB.at(0));
+    QCOMPARE(dump.data.mid(7 * 16 + 10, 6), own);
+    QCOMPARE(dump.data.mid(11 * 16, 6), own);
+    QCOMPARE(dump.data.mid(11 * 16 + 10, 6), keysB.at(2));
     QCOMPARE(dump.addDerivedKeys(), 0);
 }
 

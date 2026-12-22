@@ -1873,7 +1873,7 @@ void TestCoreFlow::bambuRead()
     COMPARE_LINES(d.lines, {
         "> bamburead",
         "log: Reading original Bambu tag (keys are derived from the UID) ...",
-        "log: Key A derived from the UID for 16 of 16 sectors (not readable from the tag).",
+        "log: Keys derived from the UID for 16 of 16 sectors (not readable from the tag).",
         "finished: ",
     });
     QCOMPARE(flow.identity().uid, std::string("3A1C6DAE"));
@@ -2383,6 +2383,13 @@ void TestCoreFlow::cloneInvalid()
     QVERIFY(d.cloner.start(dump, &none));
     COMPARE_LINES(d.lines, {"invalid: Dump 3A1C6DAE is incomplete or belongs to another UID.",
                             "invalid: Dump 3A1C6DAF is incomplete or belongs to another UID."});
+    // Wrong check byte: the raw frames would write it
+    d.lines.clear();
+    dump = original();
+    dump.data[4] = char(dump.data[4] ^ 1);
+    d.clone(dump);
+    COMPARE_LINES(d.lines, {"invalid: Block 0 of dump 3A1C6DAE has a wrong check byte (BCC); writing it would make the "
+                            "card unusable."});
     // Access bits as in some published dumps
     d.lines.clear();
     dump = original();

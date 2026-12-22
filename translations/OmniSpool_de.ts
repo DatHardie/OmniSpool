@@ -9,32 +9,32 @@
         <translation>Block 0 von Dump %1 beschreibt keinen MIFARE-Classic-Tag mit 4-Byte-UID (SAK %2, ATQA %3); ihn zu schreiben würde die Karte unbrauchbar machen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="155"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="161"/>
         <source>Detect card type</source>
         <translation>Kartentyp erkennen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="157"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="163"/>
         <source>Detecting the card type ...</source>
         <translation>Erkenne den Kartentyp …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="366"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="372"/>
         <source>No or another tag is on the reader: sealing is not confirmed.</source>
         <translation>Auf dem Reader liegt kein oder ein anderer Tag: Die Versiegelung ist nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="370"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="376"/>
         <source>The card still answers magic commands: sealing is not confirmed.</source>
         <translation>Die Karte antwortet noch auf Magic-Befehle: Die Versiegelung ist nicht bestätigt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="372"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="378"/>
         <source>OK: Bambu clone written, verified and sealed (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben, geprüft und versiegelt (UID %1).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="246"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="252"/>
         <source>No Bambu clone possible: %1</source>
         <translation>Kein Bambu-Klon möglich: %1</translation>
     </message>
@@ -45,29 +45,35 @@
         <translation>Der Dump %1 ist unvollständig oder gehört zu einer anderen UID.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="109"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="107"/>
+        <source>Block 0 of dump %1 has a wrong check byte (BCC); writing it would make the card unusable.</source>
+        <extracomment>%1 = UID, BCC = check byte of the UID</extracomment>
+        <translation>Block 0 des Dumps %1 hat ein falsches Prüfbyte (BCC); geschrieben würde er den Tag unbrauchbar machen.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="115"/>
         <source>Dump %1 has invalid access bits in sector %2; written to a tag, they would block that sector for good.</source>
         <extracomment>%1 = UID, %2 = sector number</extracomment>
         <translation>Der Dump %1 hat ungültige Zugriffsbits in Sektor %2; auf ein Tag geschrieben, würden sie diesen Sektor dauerhaft sperren.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="251"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="257"/>
         <source>The %1 cannot check for magic cards yet; no clone is written.</source>
         <extracomment>%1 = reader chip, e.g. PN532</extracomment>
         <translation>Der %1 kann Magic-Karten noch nicht prüfen; es wird kein Klon geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="254"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="260"/>
         <source>The reader did not check for magic features; writing as on a Magic CUID Gen 2 card.</source>
         <translation>Der Reader hat keine Magic-Eigenschaften geprüft; es wird wie auf eine Magic-CUID-Gen-2-Karte geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="257"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="263"/>
         <source>Magic CUID Gen 2 card</source>
         <translation>Magic-CUID-Gen-2-Karte</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="258"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="264"/>
         <source>The AMS writes to block 0 of Gen 2 (CUID) cards and can make them unusable (Bambu Research Group RFID Tag Guide, issue #41). Gen 4, FUID and UFUID cards work.
 
 Write the clone anyway?</source>
@@ -76,12 +82,12 @@ Write the clone anyway?</source>
 Klon trotzdem schreiben?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="263"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="269"/>
         <source>FUID card</source>
         <translation>FUID-Karte</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="264"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="270"/>
         <source>A FUID card takes the UID only once. After this write the card keeps UID %1 for good.
 
 Write the clone?</source>
@@ -90,17 +96,17 @@ Write the clone?</source>
 Klon schreiben?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="271"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="277"/>
         <source>The reader cannot send the short frames a UFUID card needs.</source>
         <translation>Der Reader kann die kurzen Frames nicht senden, die eine UFUID-Karte braucht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="272"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="278"/>
         <source>UFUID card</source>
         <translation>UFUID-Karte</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="273"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="279"/>
         <source>The clone is written through the Gen 1 backdoor, read back and then the card is sealed: afterwards it no longer accepts magic commands, and its content and UID stay as written for good. The AMS ignores unsealed cards.
 
 Write and seal?</source>
@@ -109,82 +115,82 @@ Write and seal?</source>
 Schreiben und versiegeln?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="295"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="301"/>
         <source>Write Bambu clone (UFUID)</source>
         <translation>Bambu-Klon schreiben (UFUID)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="297"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="303"/>
         <source>Writing a full clone of UID %1 onto the UFUID card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die UFUID-Karte …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="281"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="287"/>
         <source>Write Bambu clone (Gen 4)</source>
         <translation>Bambu-Klon schreiben (Gen 4)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="283"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="289"/>
         <source>Writing a full clone of UID %1 onto the Gen 4 card ...</source>
         <translation>Schreibe einen Vollklon von UID %1 auf die Gen-4-Karte …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="292"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="298"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="304"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="310"/>
         <source>Write Bambu clone</source>
         <translation>Bambu-Klon schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="306"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="312"/>
         <source>Writing a full clone of UID %1 (including the UID) ...</source>
         <translation>Schreibe einen Vollklon von UID %1 (einschließlich UID) …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="327"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="333"/>
         <source>Sealing failed: %1</source>
         <translation>Versiegeln fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="336"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="342"/>
         <source>Writing the clone failed: %1</source>
         <translation>Schreiben des Klons fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="328"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="334"/>
         <source>Check sealing</source>
         <translation>Versiegelung prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="339"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="345"/>
         <source>Verify Bambu clone</source>
         <translation>Bambu-Klon prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="341"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="347"/>
         <source>Reading the clone back ...</source>
         <translation>Lese den Klon zurück …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="351"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="357"/>
         <source>Verification failed: the card does not read back as the dump.</source>
         <translation>Prüfung fehlgeschlagen: Die Karte liest sich nicht wie der Dump zurück.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="357"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="363"/>
         <source>OK: Bambu clone written and verified (UID %1).</source>
         <translation>OK: Bambu-Klon geschrieben und geprüft (UID %1).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="353"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="359"/>
         <source>Seal UFUID card</source>
         <translation>UFUID-Karte versiegeln</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="355"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="361"/>
         <source>Clone verified, sealing the UFUID card ...</source>
         <translation>Klon geprüft, versiegle die UFUID-Karte …</translation>
     </message>
@@ -199,42 +205,42 @@ Schreiben und versiegeln?</translation>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="391"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="397"/>
         <source>No dump loaded: the AMS check uses the keys of the cloned dump.</source>
         <translation>Kein Dump geladen: Die AMS-Prüfung nutzt die Schlüssel des geklonten Dumps.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="396"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="402"/>
         <source>AMS check skipped: this reader chip cannot test block 0 yet.</source>
         <translation>AMS-Prüfung übersprungen: Dieser Reader-Chip kann Block 0 noch nicht prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="399"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="405"/>
         <source>Checking whether the AMS can overwrite block 0 of UID %1 ...</source>
         <translation>Prüfe, ob das AMS Block 0 von UID %1 überschreiben kann ...</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="414"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="420"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="422"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="428"/>
         <source>AMS check without result (key %1); the card was not changed.</source>
         <translation>AMS-Prüfung ohne Ergebnis (Schlüssel %1); die Karte wurde nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="428"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="434"/>
         <source>Block 0 accepts writes with key %1. The AMS overwrites block 0 of such cards and makes them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card into the AMS.</source>
         <translation>Block 0 ist mit Schlüssel %1 beschreibbar. Das AMS überschreibt Block 0 solcher Karten und macht sie unbrauchbar (Bambu Research Group RFID Tag Guide, Issue #41). Diese Karte nicht ins AMS legen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="432"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="438"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="438"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="444"/>
         <source>OK: block 0 refuses writes with key A and key B. Cards like this survive the AMS (RFID Tag Guide, issue #41).</source>
         <translation>OK: Block 0 verweigert das Schreiben mit Schlüssel A und Schlüssel B. Solche Karten übersteht das AMS (RFID Tag Guide, Issue #41).</translation>
     </message>
@@ -261,8 +267,8 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="60"/>
-        <source>Key A derived from the UID for %1 of 16 sectors (not readable from the tag).</source>
-        <translation>Schlüssel A für %1 von 16 Sektoren aus der UID abgeleitet (vom Tag nicht lesbar).</translation>
+        <source>Keys derived from the UID for %1 of 16 sectors (not readable from the tag).</source>
+        <translation>Schlüssel für %1 von 16 Sektoren aus der UID abgeleitet (vom Tag nicht lesbar).</translation>
     </message>
     <message>
         <location filename="../src/core/bamburead.cpp" line="63"/>
@@ -7863,42 +7869,42 @@ Neu: %4</translation>
 <context>
     <name>tagkeys</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="100"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="104"/>
         <source>transport</source>
         <translation>Transport</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="102"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="106"/>
         <source>MAD</source>
         <translation>MAD</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="104"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="108"/>
         <source>NDEF</source>
         <translation>NDEF</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="106"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="110"/>
         <source>Bambu</source>
         <translation>Bambu</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="108"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="112"/>
         <source>dump</source>
         <translation>Dump</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="110"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="114"/>
         <source>zero</source>
         <translation>Null</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="112"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="116"/>
         <source>password</source>
         <translation>Passwort</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="114"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagKeys.cpp" line="118"/>
         <source>readable</source>
         <translation>lesbar</translation>
     </message>

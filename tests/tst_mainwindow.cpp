@@ -4576,7 +4576,7 @@ void TestMainWindow::bambuReadSavesDump()
     QVERIFY(index.open(QIODevice::ReadOnly));
     QCOMPARE(index.readAll(), collectionIndex);
     // Saved with the derived key A
-    QVERIFY(logText().contains(u"Key A derived from the UID for 16 of 16 sectors"_s));
+    QVERIFY(logText().contains(u"Keys derived from the UID for 16 of 16 sectors"_s));
     const QByteArray keyA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0);
     QCOMPARE(BambuDumpStore(m_dumpDir).readDump(u"C0FFEE01"_s).data.mid(3 * 16, 6), keyA);
     QFile saved(QDir(m_scanDir).filePath(u"C0FFEE01.json"_s));

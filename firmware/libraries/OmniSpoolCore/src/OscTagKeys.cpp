@@ -41,11 +41,13 @@ Keys forUid(const std::string &uid, int sectors, const bambu::Dump &dump, const 
     const Bytes zero(6, '\0');
     // Bambu Lab tags are 1K
     Bytes uidBytes;
-    std::vector<Bytes> bambuKeys;
+    std::vector<Bytes> bambuKeys, bambuKeysB;
     // One final \n, as tagid accepts it
     const std::string hex = !uid.empty() && uid.back() == '\n' ? uid.substr(0, uid.size() - 1) : uid;
-    if (sectors == 16 && fromHex(hex, &uidBytes))
+    if (sectors == 16 && fromHex(hex, &uidBytes)) {
         bambuKeys = bambu::Dump::deriveKeysA(uidBytes, hmac);
+        bambuKeysB = bambu::Dump::deriveKeysB(uidBytes, hmac);
+    }
     const bool useDump = dump.isValid() && sectors == 16 && equalNoCase(dump.uid, uid);
     for (int s = 0; s < sectors; ++s) {
         std::vector<Key> a;
@@ -63,8 +65,10 @@ Keys forUid(const std::string &uid, int sectors, const bambu::Dump &dump, const 
             if (slice(t, 10, 6) != zero)
                 append(&b, slice(t, 10, 6), Source::Dump);
         }
+        if (bambuKeysB.size() == 16)
+            append(&b, bambuKeysB[size_t(s)], Source::Bambu);
         append(&a, zero, Source::Zero);
-        append(&b, zero, Source::Zero); // clones of own scans
+        append(&b, zero, Source::Zero); // older clones of own scans
         keys.classicA.push_back(a);
         keys.classicB.push_back(b);
     }

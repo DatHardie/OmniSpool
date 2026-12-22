@@ -784,6 +784,11 @@ void TestCoreLib::bambuDump()
     QCOMPARE(osc::toHex(keys[0]), std::string("5CD3F9B4DAC7"));
     QCOMPARE(osc::toHex(keys[15]), std::string("9F97F53CE15D"));
     QVERIFY(b::Dump::deriveKeysA({}, hmac).empty());
+    const std::vector<osc::Bytes> keysB = b::Dump::deriveKeysB(hex("8C077C63"), hmac); // shipped dump
+    QCOMPARE(keysB.size(), size_t(16));
+    QCOMPARE(osc::toHex(keysB[0]), std::string("DA4CC84DBAC1"));
+    QCOMPARE(osc::toHex(keysB[15]), std::string("8E2458C8437B"));
+    QVERIFY(b::Dump::deriveKeysB({}, hmac).empty());
     // Blocks: text, colour, trailers
     std::vector<std::string> blocks(64, std::string(32, '0'));
     blocks[1] = "4130302D4B30202020" + std::string(14, '0'); // "A00-K0" plus spaces
@@ -799,6 +804,7 @@ void TestCoreLib::bambuDump()
     QVERIFY(d.text(-1).empty());
     QCOMPARE(d.addDerivedKeys(hmac), 16);
     QCOMPARE(osc::toHex(d.data.substr(3 * 16, 6)), std::string("5CD3F9B4DAC7"));
+    QCOMPARE(d.data.substr(63 * 16 + 10, 6), b::Dump::deriveKeysB(hex("000AF845"), hmac)[15]);
     QCOMPARE(d.addDerivedKeys(hmac), 0); // keys already there
     // Clone: keys of trailers do not count
     b::Dump c = b::Dump::fromHexBlocks("000af845", blocks);
@@ -1478,9 +1484,12 @@ void TestCoreLib::tagKeys()
     QCOMPARE(keys.classicA[0].size(), size_t(5)); // transport, MAD, NDEF, Bambu, zero
     QCOMPARE(osc::toHex(keys.classicA[0][3].key), std::string("5CD3F9B4DAC7"));
     QVERIFY(keys.classicA[0][3].source == k::Source::Bambu);
-    QCOMPARE(keys.classicB[0].size(), size_t(2));
+    QCOMPARE(keys.classicB[0].size(), size_t(3)); // transport, Bambu, zero
+    QCOMPARE(keys.classicB[0][1].key, osc::bambu::Dump::deriveKeysB(hex("000AF845"), hmac)[0]);
+    QVERIFY(keys.classicB[0][1].source == k::Source::Bambu);
     // 4K: no Bambu keys; bad UID: none either
     QCOMPARE(k::forUid("000AF845", 40, none, hmac).classicA[0].size(), size_t(4));
+    QCOMPARE(k::forUid("000AF845", 40, none, hmac).classicB[0].size(), size_t(2));
     QCOMPARE(k::forUid("0G0AF845", 16, none, hmac).classicA[0].size(), size_t(4));
     QVERIFY(k::forUid("000AF845", 0, none, hmac).classicA.empty());
     // Dump keys of the same UID, any case
@@ -1490,7 +1499,7 @@ void TestCoreLib::tagKeys()
     keys = k::forUid("000AF845", 16, dump, hmac);
     QCOMPARE(osc::toHex(keys.classicB[0][1].key), std::string("B1B2B3B4B5B6"));
     QVERIFY(keys.classicB[0][1].source == k::Source::Dump);
-    QCOMPARE(k::forUid("11223344", 16, dump, hmac).classicB[0].size(), size_t(2));
+    QCOMPARE(k::forUid("11223344", 16, dump, hmac).classicB[0].size(), size_t(3));
     // Password once, wrong length ignored
     k::addPassword(&keys, "123456");
     k::addPassword(&keys, "123456");

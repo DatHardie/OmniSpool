@@ -48,6 +48,7 @@ private slots:
     void silentReader();
     void resetNtag();
     void resetClassic();
+    void resetBambuClone();
     void resetDeclined();
     void resetRefused();
     void resetOtherTag();
@@ -493,6 +494,35 @@ void TestDevice::resetClassic()
     QVERIFY(d.session.stepRevision() > step);
     QVERIFY(d.until(State::Done));
     QCOMPARE(a.memory, delivered);
+}
+
+// Keys from the UID, no dump on a card
+void TestDevice::resetBambuClone()
+{
+    Device d;
+    FakeClassic a = bambuTag(), b = bambuTag("5A2B3C4D");
+    const std::vector<osc::Bytes> keysB =
+        osc::bambu::Dump::deriveKeysB(corebridge::toBytes(QByteArray::fromHex("3A1C6DAE")), corebridge::hmacSha256);
+    for (int s = 0; s < 16; ++s)
+        a.setTrailer(s, a.block(s * 4 + 3).left(6), QByteArray::fromHex("878787"), 0x69,
+                     corebridge::toQByteArray(keysB[size_t(s)]));
+    a.block0Writable = true;
+    const QByteArray block0 = a.block(0);
+    d.place(&a);
+    d.session.begin(osd::resetMode({}), d.now);
+    QVERIFY(d.until(State::Ask));
+    QCOMPARE(d.session.view().question.id, "reset");
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(a.block(0), block0);
+    QCOMPARE(a.block(4), QByteArray(16, '\0'));
+    // Other keys B stay unknown
+    d.session.leave(d.now);
+    d.place(&b);
+    d.session.begin(osd::resetMode({}), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(b.writes, 0);
 }
 
 void TestDevice::resetDeclined()
@@ -1445,7 +1475,7 @@ void TestDevice::bambuRead()
     QCOMPARE(writes(d), 0);
     QCOMPARE(d.claims, d.releases);
 
-    // Same file as the app, keys A derived
+    // Same file as the app, keys derived
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     BambuDumpStore app(dir.filePath(u"collection"_s), dir.filePath(u"scans"_s));
@@ -1455,6 +1485,7 @@ void TestDevice::bambuRead()
         dump.data = tag->memory;
         for (int s = 0; s < 16; ++s) // key B never reads back
             dump.data.replace(mfc::trailerBlock(s) * 16 + 10, 6, QByteArray(6, '\0'));
+        dump.addDerivedKeys();
         QString path;
         QVERIFY(app.saveScan(dump, &path));
         QFile file(path);

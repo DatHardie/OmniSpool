@@ -155,8 +155,10 @@ Makes a used tag blank again: OpenSpool tags, clones on magic cards, NTAGs. It
 shows what it will do and asks first. The UID always stays. An interrupted reset
 continues when you start it again.
 
-Not possible: permanently locked tags, tags with unknown keys or passwords, and
-original Bambu tags that are not in the collection.
+Not possible: permanently locked tags and tags with unknown keys or passwords.
+
+Do not reset original Bambu Lab tags: OmniSpool cannot restore them. It asks an extra
+question before.
 
 ### Clone tag
 

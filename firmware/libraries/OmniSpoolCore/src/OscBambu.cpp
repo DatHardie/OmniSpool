@@ -84,16 +84,20 @@ int Dump::addDerivedKeys(const HmacSha256 &hmac)
     Bytes bytes;
     if (!isValid() || !fromHex(uid, &bytes) || bytes.empty())
         return 0;
-    const std::vector<Bytes> keys = deriveKeysA(bytes, hmac);
-    if (keys.size() < 16)
+    const std::vector<Bytes> keysA = deriveKeysA(bytes, hmac), keysB = deriveKeysB(bytes, hmac);
+    if (keysA.size() < 16 || keysB.size() < 16)
         return 0;
     int filled = 0;
     for (int sector = 0; sector < 16; ++sector) {
         const std::size_t at = std::size_t(sector * 4 + 3) * BlockSize;
-        if (data.compare(at, 6, Bytes(6, '\0')) != 0)
-            continue;
-        data.replace(at, 6, keys[std::size_t(sector)]);
-        ++filled;
+        const auto fill = [this](std::size_t key, const Bytes &derived) {
+            if (data.compare(key, 6, Bytes(6, '\0')) != 0)
+                return false;
+            data.replace(key, 6, derived);
+            return true;
+        };
+        const bool a = fill(at, keysA[std::size_t(sector)]), b = fill(at + 10, keysB[std::size_t(sector)]);
+        filled += a || b ? 1 : 0;
     }
     return filled;
 }
@@ -115,17 +119,32 @@ Dump Dump::fromHexBlocks(const std::string &uid, const std::vector<std::string> 
     return dump;
 }
 
+namespace {
+
 // HKDF-SHA256 (RFC 5869) as RFID Tag Guide deriveKeys.py
-std::vector<Bytes> Dump::deriveKeysA(const Bytes &uid, const HmacSha256 &hmac)
+std::vector<Bytes> deriveKeys(const Bytes &uid, const Bytes &info, const HmacSha256 &hmac)
 {
     static const Bytes master("\x9a\x75\x9c\xf2\xc4\xf7\xca\xff\x22\x2c\xb9\x76\x9b\x41\xbc\x96", 16);
     if (uid.empty())
         return {};
-    const Bytes okm = hkdfSha256(uid, master, Bytes("RFID-A\0", 7), 16 * 6, hmac);
+    const Bytes okm = hkdfSha256(uid, master, info, 16 * 6, hmac);
     std::vector<Bytes> keys;
     for (std::size_t i = 0; i + 6 <= okm.size(); i += 6)
         keys.push_back(okm.substr(i, 6));
     return keys;
+}
+
+} // namespace
+
+std::vector<Bytes> Dump::deriveKeysA(const Bytes &uid, const HmacSha256 &hmac)
+{
+    return deriveKeys(uid, Bytes("RFID-A\0", 7), hmac);
+}
+
+// Matches every key B of the shipped dumps
+std::vector<Bytes> Dump::deriveKeysB(const Bytes &uid, const HmacSha256 &hmac)
+{
+    return deriveKeys(uid, Bytes("RFID-B\0", 7), hmac);
 }
 
 bool Dump::sameClone(const Dump &a, const Dump &b)

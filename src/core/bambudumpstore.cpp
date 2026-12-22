@@ -106,6 +106,14 @@ QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
     return keys;
 }
 
+QList<QByteArray> BambuDump::deriveKeysB(const QByteArray &uid)
+{
+    QList<QByteArray> keys;
+    for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysB(corebridge::toBytes(uid), corebridge::hmacSha256))
+        keys.append(corebridge::toQByteArray(k));
+    return keys;
+}
+
 int BambuDump::addDerivedKeys()
 {
     osc::bambu::Dump d = toCore(*this);

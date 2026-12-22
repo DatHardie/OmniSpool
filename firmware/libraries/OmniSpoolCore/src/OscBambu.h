@@ -27,12 +27,14 @@ struct Dump
     std::string colorRgba() const;
     std::string toHex() const;
     std::string blockHex(int block) const;
-    // Key A never reads back: fill zeros
+    // Keys never read back: fill zeros
+    // Returns the number of sectors filled
     int addDerivedKeys(const HmacSha256 &hmac);
 
     // 64 blocks of 32 hex digits, else invalid
     static Dump fromHexBlocks(const std::string &uid, const std::vector<std::string> &blocks);
     static std::vector<Bytes> deriveKeysA(const Bytes &uid, const HmacSha256 &hmac);
+    static std::vector<Bytes> deriveKeysB(const Bytes &uid, const HmacSha256 &hmac);
     // Trailers: compare access bits, keys read 00
     static bool sameClone(const Dump &a, const Dump &b);
 };

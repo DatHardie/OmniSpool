@@ -55,9 +55,9 @@ FlowNext ReadFlow::reply(const Reply &reply)
         return fail("unexpected_reply", OSC_TR("BambuRead", "Unexpected Bambu response (block data)."));
     FlowNext next;
     next.kind = Kind::Finished;
-    // Key A reads back as 00
+    // Keys read back as 00
     if (const int filled = dump.addDerivedKeys(m_hmac); filled > 0)
-        next.log = {OSC_TR("BambuRead", "Key A derived from the UID for %1 of 16 sectors (not readable from the tag).")
+        next.log = {OSC_TR("BambuRead", "Keys derived from the UID for %1 of 16 sectors (not readable from the tag).")
                         .arg(filled)};
     m_dump = std::move(dump);
     m_running = false;
@@ -100,6 +100,12 @@ bool CloneFlow::start(Dump dump, Text *error)
     if (!m_dump.isValid() || osc::toHex(b.substr(0, 4)) != upperAscii(m_dump.uid)) {
         //: %1 = UID
         *error = OSC_TR("BambuClone", "Dump %1 is incomplete or belongs to another UID.").arg(m_dump.uid);
+        return false;
+    }
+    if (!mfc::block0Valid(b.substr(0, 16))) {
+        //: %1 = UID, BCC = check byte of the UID
+        *error = OSC_TR("BambuClone", "Block 0 of dump %1 has a wrong check byte (BCC); writing it would make the card "
+                                      "unusable.").arg(m_dump.uid);
         return false;
     }
     // The reader would refuse it after block 0
