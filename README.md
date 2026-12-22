@@ -6,6 +6,10 @@ microcontroller board and an RFID module, or for one with a touch display that w
 
 ![OmniSpool main window](docs/screenshots/main-window.png)
 
+The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display works without a PC:
+
+<img src="docs/screenshots/device-start.png" width="200" alt="Display: tag on the reader and what it can do"> <img src="docs/screenshots/device-openspool.png" width="200" alt="Display: OpenSpool form"> <img src="docs/screenshots/device-spoolman.png" width="200" alt="Display: spool in Spoolman linked to the tag">
+
 > **Status:** early development, version 0.0.1, no prebuilt binaries yet. What we have tried on
 > real hardware: [test status](docs/test-status.md).
 >
@@ -36,7 +40,7 @@ More is planned, see the [roadmap](ROADMAP.md).
 
 | Tag | Spoolman | OpenSpool | OpenPrintTag | Bambu Lab clone |
 |---|---|---|---|---|
-| NTAG215, NTAG216 | ☑️ | ✅ tested with clones | ❌ | ❌ |
+| NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ❌ |
 | MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ |
 | Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ✅ the AMS can damage it |
 | Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ☑️ |

@@ -17,7 +17,7 @@ with the app.
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 38, 2026-12-22 | NTAG from NXP, 4K, Mini, other magic cards |
 | OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 39 (NTAG), 38 (Gen 2/CUID), 2026-12-22; fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | NTAG; the current version, which locks in another order |
-| Spoolman: link, move, unlink, find | Spoolman 0.27.1 | 2026-12-12 | reverse proxy, HTTPS, login |
+| Spoolman: link, move, unlink, find | Spoolman 0.27.1; NTAG216 clone and Gen 2/CUID tag linked and found (2026-12-22) | 2026-12-12 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
 | Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 38, 2026-12-22 | Gen 4, UFUID, FUID |
 | Reset tag | Gen 2/CUID, also after an interrupted write; NTAG213/215/216 clones | firmware 39 (NTAG215), 38 (the others), 2026-12-22 | NTAG from NXP, Gen 1a, Gen 4, UFUID |
@@ -55,7 +55,7 @@ Bambu Lab in every version, the screens used the RC522 of another board through 
 | Reset | Gen 2/CUID tag, also after a break in the middle of writing; NTAG213, NTAG215, NTAG216 | an NTAG right after a break |
 | Bambu Lab | a clone read and its dump saved; clones from the collection and from an own scan on a Gen 2/CUID tag equal to the dump, also after a break; reset of a clone with and without its dump | an RC522 on the board itself, reading with the CLRC663, an original tag, Gen 4, FUID, UFUID |
 | Wi-Fi | WPA2 and open, wrong password, lost network, no address | WPA3 |
-| Spoolman | a real 0.27.1 over http: connected, spools listed. Simulated server: 1000 spools, login, link, move, unlink, errors, lost connections; https with an own authority, a self-signed certificate and a test authority added to the built-in list, wrong name and unknown authority refused | linking on a real server, https with a certificate of a public authority |
+| Spoolman | a real 0.27.1 over http: connected, spools listed, NTAG216 and Gen 2/CUID tag linked. Simulated server: 1000 spools, login, link, move, unlink, errors, lost connections; https with an own authority, a self-signed certificate and a test authority added to the built-in list, wrong name and unknown authority refused | moving and unlinking on a real server, https with a certificate of a public authority |
 | Tag passwords | new, set, changed, removed; exported and imported in files another program wrote and read; missing and full card, new key; up to 40 sent over USB from the command line, declined, timed out | sending from the app, OpenPrintTag tags with a password, a break with a MIFARE Classic tag |
 | Update over Wi-Fi | with a throwaway key and a server on the board itself: both slots, back after a crash and a hang, wrong signature, other board, damaged, cut off and stalled download, cancel, restart while it loads | a release on GitHub |
 | Sounds | during a process, silent at a question and without a tag (simulated); 300 reads in 20 seconds without an error, with and without the sound | whether the speaker can be heard, a tag lifted while it is written |

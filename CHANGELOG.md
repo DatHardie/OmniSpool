@@ -12,8 +12,8 @@ newer and offers the update after connecting.
     tested with a real tag)
   - reads original Bambu Lab tags (not tested with one) and clones dumps from a microSD card onto magic
     tags (tested with Gen 2/CUID)
-  - lists the spools of a Spoolman server over Wi-Fi, links and unlinks tags (not tested with a real
-    server) and writes the data of a spool; http and https
+  - lists the spools of a Spoolman server over Wi-Fi, links and unlinks tags (moving and unlinking not
+    tested with a real server) and writes the data of a spool; http and https
   - protects tags with saved or new passwords; they come from the PC over USB (**Passwords → Send to the
     display device**, `passwords send`) or as a file (**For the display device**, `passwords export
     --for-device`)
