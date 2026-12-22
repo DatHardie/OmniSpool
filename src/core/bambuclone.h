@@ -10,6 +10,7 @@
 #include <QObject>
 
 class CommandSequence;
+class PasswordStore;
 class ReaderAction;
 class ReaderConnection;
 class WriteGate;
@@ -33,7 +34,8 @@ public:
         QString message; // last text, for the CLI
     };
 
-    BambuClone(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
+    // passwords may be null
+    BambuClone(ReaderConnection *connection, PasswordStore *passwords, Asker *asker, QObject *parent = nullptr);
     // false: not started, reason in the log
     bool start(const BambuDump &dump);
     // AMS check of block 0 alone

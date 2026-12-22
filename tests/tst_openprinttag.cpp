@@ -890,6 +890,19 @@ void TestOpenPrintTag::refusedWithoutWriting()
     QCOMPARE(r.code, u"refused"_s);
     QVERIFY(r.message.contains(u"Blocks that cannot be written: 5."_s));
     QCOMPARE(tag->writes + tag->others, 0);
+    // Protection not told: not taken for unprotected
+    auto untold = fake::slix2();
+    untold->noNxpInfo = true;
+    connectReader({untold});
+    QVERIFY(!write(pla(), &r));
+    QCOMPARE(r.code, u"refused"_s);
+    QVERIFY2(r.message.contains(u"does not tell whether a password protects it"_s), qPrintable(r.message));
+    opt::Request only;
+    only.unprotectOnly = true;
+    QVERIFY(!write(only, &r));
+    QCOMPARE(r.code, u"refused"_s); // not "not_protected"
+    QVERIFY2(r.message.contains(u"does not tell whether a password protects it"_s), qPrintable(r.message));
+    QCOMPARE(untold->writes + untold->others, 0);
     // Invalid data: refused before the reader
     opt::Request bad = pla();
     bad.main.insert(u"filament_diameter"_s, 1750);

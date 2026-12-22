@@ -29,6 +29,8 @@ public:
     bool start(const QString &mode, Check check, std::function<void()> cleared);
     // Also tried while checking
     void setMoreKeys(const tagkeys::Keys &keys);
+    // See TagAnalyzer
+    void setTryLimited(bool on);
     bool isRunning() const;
     const taganalysis::Report &report() const;
     // After refused(): "refused", or why the analysis failed

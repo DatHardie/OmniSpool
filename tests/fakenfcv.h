@@ -131,6 +131,7 @@ public:
     bool pageLocked = false;
     bool protectIgnored = false; // acknowledges PROTECT PAGE only
     Bytes signature;             // READ SIGNATURE; empty: not supported
+    bool noNxpInfo = false;      // GET NXP SYSTEM INFORMATION fails
     int signatureLost = 0;       // READ SIGNATURE answers lost
     int lockRefused = -1;        // LOCK BLOCK of this block fails
     bool afiLocked = false;
@@ -319,6 +320,8 @@ private:
                 return out;
             }
         case 0xAB: { // GET NXP SYSTEM INFORMATION, Table 71
+            if (noNxpInfo)
+                return error(0x0F);
             const uint8_t locks = uint8_t(afiLocked | easLocked << 1 | dsfidLocked << 2 | pageLocked << 3);
             // Feature flag bit 9: ORIGINALITY SIG (Table 74)
             const uint8_t sig = signature.empty() ? 0x00 : 0x01;

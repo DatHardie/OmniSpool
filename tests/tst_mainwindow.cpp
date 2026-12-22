@@ -159,6 +159,7 @@ private slots:
     void bambuReadSavesDump();
     void bambuReadKeepsStoredDump();
     void resetOpenSpoolCard();
+    void resetWrongTypeKeepsPassword();
     void resetOriginalNeedsCheckBox();
     void resetRefusals();
     void cloneTag();
@@ -167,8 +168,10 @@ private slots:
     void openPrintTagTab();
     void openPrintTagTabModes();
     void openPrintTagFromDatabase();
+    void colorCodeWithTransparency();
     void filamentDbOpenPrintTagValues();
     void bambuErrorsPointToReset();
+    void bambuCloneUsesSavedPassword();
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
     void dataPathOverrides();
@@ -419,7 +422,8 @@ void TestMainWindow::init()
              R"({"name":"Basic White","material":"PLA+","hex":"FFFFFF","temp":[210,210],)"
              R"("weights":[250,1000],"diameters":[1.75,2.85]},)"
              R"({"name":"Plain Red","material":"PETG","hex":"FF0000"},)"
-             R"({"name":"Hot","material":"PEEK","hex":"AA5500","temp":[370,410]}]}]})");
+             R"({"name":"Hot","material":"PEEK","hex":"AA5500","temp":[370,410]},)"
+             R"({"name":"Clear","material":"PEEK","hex":"00FFFFFF"}]}]})");
     db.close();
 
     m_window = new MainWindow;
@@ -4732,10 +4736,20 @@ void TestMainWindow::resetOpenSpoolCard()
     QVERIFY(analysis.contains(u"\n1–15    D3F7D3F7D3F7 (NDEF)  FFFFFFFFFFFF (transport)  7F0788\n"_s));
     QVERIFY(analysis.contains(u"Reset:    possible"_s));
     const int writes = tag.writes;
+    PasswordStore *store = m_window->passwordStore();
+    store->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(u"Shelf"_s));
+    store->setPasswordForUid(tag.uid, u"Shelf"_s);
 
+    answerDialogs({u"Cancel"_s});
+    QTest::mouseClick(child<QPushButton>(u"resetTagButton"_s), Qt::LeftButton);
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(tag.writes, writes);
+    QCOMPARE(store->passwordForUid(tag.uid), u"Shelf"_s);
     answerDialogs({u"Reset"_s});
     QTest::mouseClick(child<QPushButton>(u"resetTagButton"_s), Qt::LeftButton);
     QVERIFY(answerFake(tag).isEmpty());
+    QVERIFY(store->passwordForUid(tag.uid).isEmpty()); // no password left on it
     QVERIFY(tag.writes > writes);
     const QString out = child<QPlainTextEdit>(u"toolsOutput"_s)->toPlainText();
     QVERIFY2(out.contains(u"Tag 3A1C6DAE reset."_s), qPrintable(out));
@@ -4747,6 +4761,26 @@ void TestMainWindow::resetOpenSpoolCard()
             QCOMPARE(tag.block(b), QByteArray(16, '\0'));
     }
     QVERIFY(!logText().contains(u"Reader error"_s));
+}
+
+// Block 0 repaired: the sectors keep their password
+void TestMainWindow::resetWrongTypeKeepsPassword()
+{
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    tag.sakFromBlock0 = true;
+    tag.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE500440003EF37C33A19A090"));
+    PasswordStore *store = m_window->passwordStore();
+    store->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(u"Shelf"_s));
+    store->setPasswordForUid(tag.uid, u"Shelf"_s);
+    connectLoopback();
+    feedReader();
+    answerDialogs({u"Reset"_s});
+    QTest::mouseClick(child<QPushButton>(u"resetTagButton"_s), Qt::LeftButton);
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(tag.block(0), QByteArray::fromHex("3A1C6DAEE508040003EF37C33A19A090"));
+    QCOMPARE(store->passwordForUid(tag.uid), u"Shelf"_s);
 }
 
 void TestMainWindow::resetOriginalNeedsCheckBox()
@@ -5186,6 +5220,71 @@ void TestMainWindow::openPrintTagFromDatabase()
         QVERIFY2(text(field).isEmpty(), field);
     material->setCurrentText(u"PETG"_s);
     QCOMPARE(type->currentData().toString(), u"PETG"_s);
+    // No match: not the type of the material before
+    material->setCurrentText(u"PLA+"_s);
+    QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null));
+}
+
+// SpoolmanDB does not say where the alpha digits stand
+void TestMainWindow::colorCodeWithTransparency()
+{
+    const QString told = u"The color list has the code 00FFFFFF for Clear."_s;
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    auto *optName = tab->findChild<QComboBox *>(u"optName"_s);
+    auto *optColor = tab->findChild<QLineEdit *>(u"optColor"_s);
+    tab->findChild<QComboBox *>(u"optBrand"_s)->setCurrentText(u"Acme"_s);
+    tab->findChild<QComboBox *>(u"optDbMaterial"_s)->setCurrentText(u"PEEK"_s);
+    pick(optName, u"Hot"_s);
+    QCOMPARE(optColor->text(), u"AA5500"_s);
+    QVERIFY(dialogDuring([&] { pick(optName, u"Clear"_s); }, {}).isEmpty());
+    QCOMPARE(optColor->text(), QString()); // not the code of Hot
+    QVERIFY2(logText().contains(told), qPrintable(logText()));
+
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PEEK"_s);
+    pick(color, u"Clear"_s);
+    QCOMPARE(hex->text(), QString());
+    QVERIFY(!color->itemData(color->currentIndex(), Qt::DecorationRole).isValid());
+    QCOMPARE(logText().count(told), 2);
+    // Own code: no question, stays
+    hex->setText(u"FEFEFE"_s);
+    QVERIFY(namesDuring([&] { emit hex->editingFinished(); }, {u"X"_s}).isEmpty());
+    QCOMPARE(hex->text(), u"FEFEFE"_s);
+    QVERIFY(!dialogDuring([&] { pick(color, u"Hot"_s); }, u"Keep both"_s).isEmpty());
+    QVERIFY(dialogDuring([&] { pick(color, u"Clear"_s); }, {}).isEmpty());
+    QCOMPARE(hex->text(), u"FEFEFE"_s);
+    // Typed, although filled in before: stays
+    hex->clear();
+    pick(color, u"Hot"_s);
+    QCOMPARE(hex->text(), u"AA5500"_s);
+    hex->clear();
+    QTest::keyClicks(hex, u"AA5500"_s);
+    pick(color, u"Clear"_s);
+    QCOMPARE(hex->text(), u"AA5500"_s);
+
+    // Read from a tag: stays; 8 digits are valid here
+    for (const QString &code : {u"00FFFFFF"_s, u"AA5500"_s}) {
+        tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Clear"_s},
+                        {u"primary_color"_s, QString(u'#' + code.toLower())}}, {});
+        tab->findChild<QComboBox *>(u"optDbMaterial"_s)->setCurrentText(u"PEEK"_s);
+        const qsizetype before = logText().count(told);
+        pick(optName, u"Clear"_s);
+        QCOMPARE(optColor->text(), code);
+        QCOMPARE(logText().count(told), before + (code == u"AA5500"_s));
+    }
+    // Cleared by the check before writing: writing stops
+    connectReader();
+    optColor->clear();
+    pick(optName, u"Hot"_s);
+    QCOMPARE(optColor->text(), u"AA5500"_s);
+    optName->setEditText(u"Clear"_s);
+    m_device->takeWritten();
+    tab->findChild<QPushButton *>(u"optWrite"_s)->click();
+    QCOMPARE(optColor->text(), QString());
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
 }
 
 // Density, bed temperature, empty spool: compile_filaments.py
@@ -5328,6 +5427,8 @@ void TestMainWindow::bambuErrorsPointToReset()
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
     QCOMPARE(logText().count(hint), 3);
+    // UID of the tag or of the dump: any tag
+    QCOMPARE(logLinks().last(), u"omnispool:reset"_s);
 
     // Tag gone before the check
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -5339,6 +5440,43 @@ void TestMainWindow::bambuErrorsPointToReset()
                                "reader."_s));
     QCOMPARE(logText().count(hint), 3);
     QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+// Saved password: the check knows that a reset works
+void TestMainWindow::bambuCloneUsesSavedPassword()
+{
+    writeHexDumps();
+    PasswordStore *store = m_window->passwordStore();
+    store->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(u"Shelf"_s));
+    FakeClassic card(64);
+    card.block0Writable = true;
+    card.setTrailer(1, QByteArray::fromHex("D3F7D3F7D3F7"), QByteArray::fromHex("787788"), 0x40,
+                    QByteArray::fromHex("11223344AABB"));
+    connectLoopback();
+    feedReader();
+    selectBambuVariant();
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    QCOMPARE(logLinks(), QStringList{u"omnispool:analyse"_s});
+    store->setPasswordForUid(card.uid, u"Shelf"_s);
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    QCOMPARE(logLinks().last(), u"omnispool:reset?uid="_s + card.uid);
+    QCOMPARE(card.writes, 0);
+
+    // NTAG that counts wrong passwords: none is sent
+    FakeNtag ntag = ntagFake("NTAG216", "E1106D00", 4, QByteArray(888, '\0'));
+    ntag.access = 0x01; // AUTHLIM 1
+    store->setPasswordForUid(ntag.uid, u"Shelf"_s);
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    int passwords = 0;
+    answerCheck([&](const QJsonObject &c) {
+        passwords += c.contains(u"pwd"_s);
+        return ntag.handle(c);
+    });
+    QCOMPARE(passwords, 0);
+    QVERIFY(logText().contains(u"needs a MIFARE Classic 1K card"_s));
 }
 
 void TestMainWindow::bambuVariantShowsColor()

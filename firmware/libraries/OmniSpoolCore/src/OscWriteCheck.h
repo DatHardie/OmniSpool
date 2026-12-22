@@ -26,6 +26,10 @@ std::vector<Text> bambuClone(const taganalysis::Report &report);
 std::vector<Text> reset(const taganalysis::Report &report);
 // One block of an NFC-V tag
 std::vector<Text> type5Block(const taganalysis::Report &report, int block, const Bytes &data);
+// ICODE SLIX2 without system information; else empty
+Text protectionUntold(const taganalysis::Report &report);
+// As type5Block, for writes that send no password
+std::vector<Text> type5BlockOpen(const taganalysis::Report &report, int block, const Bytes &data);
 // OpenPrintTag data and protection
 std::vector<Text> openPrintTag(const opt::Spec &spec, const taganalysis::Report &report, const opt::Request &request);
 std::vector<Text> openPrintTagUnprotect(const opt::Spec &spec, const taganalysis::Report &report);

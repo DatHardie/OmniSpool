@@ -43,7 +43,8 @@ Writes and reads filament data in the
 
 1. Pick or type **brand**, **type**, **material** and **color**. OmniSpool fills
    in color code and nozzle temperatures from SpoolmanDB; you can change
-   everything.
+   everything. For some transparent colors it leaves the color code empty and
+   says so in the log: enter it yourself.
 2. Below the buttons you see which tags the data fits on, or what is missing.
 3. Choose the [write protection](#write-protection-and-passwords) and click
    **Write tag**.
@@ -69,7 +70,8 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 
 1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
    what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. The
-   **material type** follows only if the database material is exactly one of the OpenPrintTag list.
+   **material type** follows only if the database material is exactly one of the OpenPrintTag list;
+   otherwise it is set to none.
 2. Fields that the form does not show: choose one under **Other fields**, click **Add field** and
    type the value; lists separated by commas.
 3. Choose **Change these fields** or **New spool**, the

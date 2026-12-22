@@ -40,6 +40,15 @@ newer and offers the update after connecting.
 - Bambu Lab: key B comes from the UID, too; clones of own scans are complete, and clones can be reset
   without their dump
 - OpenPrintTag: writing a new spool also repairs a damaged area for the printer
+- OpenPrintTag: the material type no longer stays when the next material of the filament list has none
+- Filament list: 34 colors have a code with 8 digits, and the list does not tell which of them are the
+  transparency; the form leaves the color code empty instead of writing a wrong color
+- ICODE SLIX2: OpenPrintTag, `type5 write` and clones refuse a tag that does not tell whether a password
+  protects it; the last two also refuse blocks a password protects (not tested with a real tag)
+- Tag passwords: importing a file again no longer adds passwords that an earlier import renamed
+- After a reset, OmniSpool forgets which password the tag had
+- Bambu Lab: after an interrupted clone, the link in the log resets the tag with its old or new UID, and
+  the check before cloning tries the saved password of the tag
 - The app and `omnispool-cli` report a reader that is in use on its own display (`busy`)
 
 **2026-12-19**

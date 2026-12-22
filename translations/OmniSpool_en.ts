@@ -4,7 +4,7 @@
 <context>
     <name>Cli</name>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="2270"/>
+        <location filename="../src/cli/cli.cpp" line="2275"/>
         <source>Send %n saved password(s) to the display device? They go over USB in clear text. The device saves them encrypted, the key is on its microSD card: anyone who has the device and the card can read them.</source>
         <translation type="unfinished">
             <numerusform></numerusform>

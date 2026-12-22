@@ -52,7 +52,7 @@ QString swatchHtml(const QColor &color, int size)
 
 }
 
-BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
+BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidget *parent)
     : QWidget(parent)
     , m_connection(connection)
 {
@@ -106,7 +106,7 @@ BambuTab::BambuTab(ReaderConnection *connection, QWidget *parent)
     connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(m_dump); });
     for (QPushButton *b : {m_read, m_clone, m_amsCheck})
         ui::needsReader(b, m_connection);
-    m_cloner = new BambuClone(m_connection, &m_asker, this);
+    m_cloner = new BambuClone(m_connection, passwords, &m_asker, this);
     connect(m_cloner, &BambuClone::logMessage, this, &BambuTab::logMessage);
     connect(m_cloner, &BambuClone::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_cloner, &BambuClone::amsWarning, this,

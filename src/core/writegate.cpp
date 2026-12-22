@@ -47,6 +47,11 @@ void WriteGate::setMoreKeys(const tagkeys::Keys &keys)
     m_analyzer->setMoreKeys(keys);
 }
 
+void WriteGate::setTryLimited(bool on)
+{
+    m_analyzer->setTryLimited(on);
+}
+
 bool WriteGate::isRunning() const
 {
     return m_analyzer->isRunning();

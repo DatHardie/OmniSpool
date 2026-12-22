@@ -98,7 +98,7 @@ shell history would see them.
 | `classic scan` | yes | `tag`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `sectors_writable`. **Writes** the first block of each sector back unchanged to test writing; checked before like every write |
 | `type2 details` | yes | `tag` and the keys of `type2` (see below) |
 | `type5 details` | yes | `tag` and the keys of `type5` (see below) |
-| `type5 write` | yes | `tag`, `block`, `before` (its old content), `data`. Writes one block with WRITE SINGLE BLOCK and reads it back; needs `--block` and `--hex`. Refuses locked blocks, blocks whose lock status the tag does not tell, unreadable ones, blocks above 255 and block 79 of an ICODE SLIX2 (a counter) |
+| `type5 write` | yes | `tag`, `block`, `before` (its old content), `data`. Writes one block with WRITE SINGLE BLOCK and reads it back; needs `--block` and `--hex`. Refuses locked blocks, blocks a password protects, an ICODE SLIX2 that does not tell its protection, blocks whose lock status the tag does not tell, unreadable ones, blocks above 255 and block 79 of an ICODE SLIX2 (a counter) |
 | `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, `color_name`, `material`, `weight` (g), `diameter` (mm), `note` |
 | `openspool write` | yes | `tag`, `protection`, `warnings` |
 | `openspool unprotect` | yes | `tag` |

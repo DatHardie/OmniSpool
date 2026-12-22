@@ -19,15 +19,16 @@ osc::bambu::Dump toCore(const BambuDump &dump)
 
 } // namespace
 
-BambuClone::BambuClone(ReaderConnection *connection, Asker *asker, QObject *parent)
+BambuClone::BambuClone(ReaderConnection *connection, PasswordStore *passwords, Asker *asker, QObject *parent)
     : QObject(parent)
     , m_connection(connection)
     , m_asker(asker)
-    , m_gate(new WriteGate(connection, nullptr, this))
+    , m_gate(new WriteGate(connection, passwords, this))
     , m_sequence(new CommandSequence(connection, this))
     , m_action(new ReaderAction(connection, u"bambu-clone"_s, this))
     , m_flow({[this] { return m_connection->readerInfo().core(); }, [this] { return blocked(); }})
 {
+    m_gate->setTryLimited(false); // never writes NTAGs
     connect(m_gate, &WriteGate::logMessage, this, &BambuClone::logMessage);
     connect(m_gate, &WriteGate::hint, this, &BambuClone::hint);
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
@@ -145,7 +146,7 @@ void BambuClone::proceed(const osc::FlowNext &next)
     if (r.ams == Ams::Writable)
         emit amsWarning(corebridge::toQString(r.amsWarning));
     if (next.hint == osc::FlowNext::Hint::Reset)
-        emit hint({Hint::Kind::Reset, m_gate->report().identity.uid});
+        emit hint({Hint::Kind::Reset, {}}); // block 0 may be written: old or new UID
     m_running = false;
     emit finished(next.kind == Kind::Finished);
 }

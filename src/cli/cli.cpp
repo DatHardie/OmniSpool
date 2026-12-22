@@ -1144,6 +1144,10 @@ Outcome Runner::declined(const CliAsker &asker, const QString &code, const QStri
 
 void Runner::logHint(const Hint &hint)
 {
+    if (hint.kind == Hint::Kind::Reset && hint.uid.isEmpty()) {
+        log(tr("Hint: \"tag reset\" shows what is on the tag and resets it where possible."));
+        return;
+    }
     log(hint.kind == Hint::Kind::Reset
             ? tr("Hint: \"tag reset\" shows what is on tag %1 and resets it where possible.")
                   .arg(hint.uid)
@@ -1690,8 +1694,9 @@ Outcome Runner::bambuClone()
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
+    PasswordStore passwords(systemSecrets());
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
-    BambuClone flow(&m_conn, &asker);
+    BambuClone flow(&m_conn, &passwords, &asker);
     QObject::connect(&flow, &BambuClone::logMessage, [this](const QString &t) { log(t); });
     QObject::connect(&flow, &BambuClone::hint, [this](const Hint &h) { logHint(h); });
     bool done = false;

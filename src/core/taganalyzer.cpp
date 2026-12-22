@@ -126,7 +126,7 @@ void TagAnalyzer::onActionFinished(const QString &actionId, const QJsonObject &r
 void TagAnalyzer::fetchPasswords(QStringList names)
 {
     if (names.isEmpty()) {
-        proceed(m_analyzer.passwords(m_saved));
+        proceed(m_analyzer.passwords(m_saved, m_tryLimited));
         return;
     }
     const QString name = names.takeFirst();

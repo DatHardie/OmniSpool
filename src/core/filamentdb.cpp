@@ -1,5 +1,7 @@
 #include "filamentdb.h"
 
+#include "openspool.h"
+
 #include <QCoreApplication>
 #include <QDate>
 #include <QDir>
@@ -83,6 +85,12 @@ template<typename T> void addSorted(QList<T> *list, T value)
 }
 
 } // namespace
+
+QString ColorEntry::rgb() const
+{
+    const QString code = openspool::normalizeHex(hex);
+    return code.size() == 6 ? code : QString();
+}
 
 FilamentDb::FilamentDb(QObject *parent)
     : QObject(parent)

@@ -2127,8 +2127,22 @@ void TestCoreLib::writeChecksType5()
     QVERIFY(w::type5Block(r, 5, "abcd")[0].render().find("not readable") != std::string::npos);
     r.type5.blocks[6].locked = -1;
     QCOMPARE(w::type5Block(r, 6, "abcd")[0].render(), std::string("The tag does not tell whether block 6 is locked."));
+    // Writes that send no password
+    QCOMPARE(w::type5BlockOpen(r, 4, "abcd")[0].render(), std::string("Block 4 is locked."));
+    QCOMPARE(w::type5BlockOpen(r, 3, "abcd")[0].render(),
+             std::string("The tag does not tell whether a password protects it."));
+    r.type5.nxp.valid = true;
+    QVERIFY(w::type5BlockOpen(r, 3, "abcd").empty());
+    r.type5.nxp.pointer = 16;
+    r.type5.nxp.conditions = 0x20; // page H
+    QVERIFY(w::type5BlockOpen(r, 15, "abcd").empty());
+    QCOMPARE(w::type5BlockOpen(r, 16, "abcd")[0].render(), std::string("Block 16 is protected by a password."));
+    r.type5.nxp.conditions = 0x10; // reading only
+    QVERIFY(w::type5BlockOpen(r, 16, "abcd").empty());
+    r.type5.nxp = {};
     r.identity.uid = "E002010812345678"; // not NXP: block 79 is data
     QVERIFY(w::type5Block(r, 79, "abcd").empty());
+    QVERIFY(w::type5BlockOpen(r, 79, "abcd").empty());
 }
 
 void TestCoreLib::jsonAccess()

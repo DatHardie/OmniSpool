@@ -50,6 +50,7 @@ FilamentChecks::FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *di
         m_hexPause->setSingleShot(true);
         m_hexPause->setInterval(HexPauseMs);
         connect(m_fields.hex, &QLineEdit::textEdited, m_hexPause, qOverload<>(&QTimer::start));
+        connect(m_fields.hex, &QLineEdit::textEdited, this, [this] { m_filledHex.clear(); });
         connect(m_hexPause, &QTimer::timeout, this,
                 [this] { later([this] { checkHex(); }); });
         connect(m_fields.hex, &QLineEdit::editingFinished, this, [this] {
@@ -97,8 +98,8 @@ void FilamentChecks::fillColors()
     const auto add = [combo](const ColorEntry &c, const QString &tip) {
         combo->addItem(c.name);
         const int index = combo->count() - 1;
-        const QColor color(u'#' + c.hex);
-        if (!c.hex.isEmpty() && color.isValid())
+        const QColor color(u'#' + c.rgb());
+        if (color.isValid())
             combo->setItemData(index, color, Qt::DecorationRole);
         if (!tip.isEmpty())
             combo->setItemData(index, tip, Qt::ToolTipRole);
@@ -128,6 +129,7 @@ void FilamentChecks::accept()
     m_checkedMaterial = text(m_fields.material);
     m_checkedColor = text(m_fields.color);
     m_checkedHex = m_fields.hex ? m_fields.hex->text().trimmed() : QString();
+    m_filledHex.clear();
     updateDeleteButton();
 }
 
@@ -151,7 +153,7 @@ void FilamentChecks::checkRead()
         const QString color = text(m_fields.color);
         const QString hex = openspool::normalizeHex(m_fields.hex->text());
         const std::optional<ColorEntry> known = knownColor(color);
-        const QString knownHex = known ? openspool::normalizeHex(known->hex) : QString();
+        const QString knownHex = known ? known->rgb() : QString();
         if (!hex.isEmpty() && !knownHex.isEmpty() && hex != knownHex) {
             //: %1 = color code, %2 = color, %3 = color code in the list
             emit logMessage(tr("The tag has the color code %1 for %2; the color list has %3.")
@@ -248,17 +250,33 @@ bool FilamentChecks::checkColor(bool picked)
     m_checking = true;
     bool kept = true;
     const std::optional<ColorEntry> known = knownColor(color);
-    const QString knownHex = known ? openspool::normalizeHex(known->hex) : QString();
-    if (!knownHex.isEmpty() && hexText.isEmpty()) {
+    const QString knownHex = known ? known->rgb() : QString();
+    if (known && knownHex.isEmpty() && !known->hex.isEmpty()) {
+        if (!decided && openspool::normalizeHex(hexText) != openspool::normalizeHex(known->hex)) {
+            // Not the code of the color picked before
+            if (!m_filledHex.isEmpty() && hexText == m_filledHex) {
+                m_fields.hex->clear();
+                m_filledHex.clear();
+                kept = false;
+            }
+            //: %1 = color, %2 = color code with 8 digits
+            emit logMessage(tr("The color list has the code %2 for %1. It does not tell which digits are the "
+                               "transparency: enter the color code yourself.")
+                                .arg(color, known->hex));
+        }
+    } else if (!knownHex.isEmpty() && hexText.isEmpty()) {
         m_fields.hex->setText(knownHex);
+        m_filledHex = knownHex;
     } else if (!knownHex.isEmpty() && !decided && openspool::normalizeHex(hexText) != knownHex) {
         //: %1 = color code, %2 = color, %3 = its color code
         kept = keepBoth(tr("Color and color code"),
                         tr("The color code %1 does not fit the color %2 (%3).")
                             .arg(hexText, color, knownHex),
                         tr("Use color code %1").arg(knownHex));
-        if (!kept)
+        if (!kept) {
             m_fields.hex->setText(knownHex);
+            m_filledHex = knownHex;
+        }
     }
     m_checkedColor = text(m_fields.color);
     m_checkedHex = m_fields.hex->text().trimmed();
@@ -279,7 +297,7 @@ bool FilamentChecks::checkHex()
     const QString color = text(m_fields.color);
     const QString hex = openspool::normalizeHex(hexText);
     const std::optional<ColorEntry> known = knownColor(color);
-    const QString knownHex = known ? openspool::normalizeHex(known->hex) : QString();
+    const QString knownHex = known ? known->rgb() : QString();
     // Only codes the tag can take
     if (hex.size() == 6 && !knownHex.isEmpty() && hex != knownHex) {
         const QString name = askColorName(color, knownHex, hex);

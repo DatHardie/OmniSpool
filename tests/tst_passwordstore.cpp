@@ -535,6 +535,30 @@ void TestPasswordStore::importKeepsExistingEntries()
     QVERIFY(target.pendingPasswordsForUid(u"04BB"_s).isEmpty());
     QCOMPARE(target.pendingPasswordsForUid(u"04CC"_s), (QStringList{u"Regal"_s, u"Regal (2)"_s}));
     QVERIFY(target.passwordForUid(u"04CC"_s).isEmpty());
+    // Imported again: the renamed one is known
+    target.clearUid(u"04BB"_s);
+    const Result again = importFrom(target, file, u"geheim-123"_s);
+    QVERIFY2(again.ok, qPrintable(again.error));
+    QCOMPARE(again.added, 0);
+    QCOMPARE(again.renamed, 0);
+    QCOMPARE(target.names(), (QStringList{u"Regal"_s, u"Regal (2)"_s}));
+    QCOMPARE(target.passwordForUid(u"04BB"_s), u"Regal (2)"_s);
+    // The other "Regal" deleted: still known
+    bool removed = false;
+    target.remove(u"Regal"_s, [&removed](bool ok, const QString &) { removed = ok; });
+    QVERIFY(removed);
+    QCOMPARE(importFrom(target, file, u"geheim-123"_s).added, 0);
+    QCOMPARE(target.names(), QStringList{u"Regal (2)"_s});
+    QVERIFY(target.pendingPasswordsForUid(u"04BB"_s).isEmpty());
+    // Same digits under an unrelated name: added
+    PasswordStore other(std::make_unique<MemorySecretBackend>());
+    for (const char *name : {"Alt", "Regal x", "Regal (2) alt", "Regalbrett (2)"})
+        QVERIFY(add(other, pw(name, "11223344", "AABB")).ok);
+    QVERIFY(add(other, pw("Regal", "99999999", "0000")).ok);
+    const Result third = importFrom(other, file, u"geheim-123"_s);
+    QCOMPARE(third.added, 1);
+    QCOMPARE(third.renamed, 1);
+    QVERIFY(other.contains(u"Regal (2)"_s));
 }
 
 void TestPasswordStore::importRejects()

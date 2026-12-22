@@ -30,6 +30,8 @@ public:
     void setProcessName(const QString &name);
     // Also tried, e.g. keys of a clone
     void setMoreKeys(const tagkeys::Keys &keys) { m_moreKeys = keys; }
+    // One saved password also on tags that count wrong ones
+    void setTryLimited(bool on) { m_tryLimited = on; }
     bool isRunning() const { return m_state != State::Idle; }
     // Both complete after finished()
     const taganalysis::Report &report() const { return m_report; }
@@ -63,6 +65,7 @@ private:
     int m_step = 0;
     int m_run = 0;
     bool m_answered = false;
+    bool m_tryLimited = true;
 };
 
 #endif // TAGANALYZER_H

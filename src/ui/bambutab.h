@@ -10,6 +10,7 @@
 class QComboBox;
 class QLabel;
 class QPushButton;
+class PasswordStore;
 class ReaderConnection;
 class BambuClone;
 class BambuRead;
@@ -20,7 +21,7 @@ class BambuTab : public QWidget
     Q_OBJECT
 
 public:
-    explicit BambuTab(ReaderConnection *connection, QWidget *parent = nullptr);
+    BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidget *parent = nullptr);
 
     const BambuDumpStore &store() const { return m_store; }
     bool pickRandomDump();

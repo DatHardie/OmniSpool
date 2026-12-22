@@ -230,6 +230,25 @@ std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)
     return {};
 }
 
+Text protectionUntold(const Report &report)
+{
+    if (report.type5.nxp.valid || !type5::isSlix2(tagid::cleanUid(report.identity.uid)))
+        return {};
+    return OSC_TR("writecheck", "The tag does not tell whether a password protects it.");
+}
+
+std::vector<Text> type5BlockOpen(const Report &report, int block, const Bytes &data)
+{
+    std::vector<Text> reasons = type5Block(report, block, data);
+    if (!reasons.empty())
+        return reasons;
+    if (const Text untold = protectionUntold(report); !untold.isEmpty())
+        return {untold};
+    if (report.type5.nxp.writeProtected(block))
+        return {OSC_TR("writecheck", "Block %1 is protected by a password.").arg(block)};
+    return {};
+}
+
 std::vector<Text> openPrintTag(const opt::Spec &spec, const Report &report, const opt::Request &request)
 {
     return opt::plan(spec, report, request).blockers;

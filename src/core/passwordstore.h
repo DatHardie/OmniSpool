@@ -79,6 +79,8 @@ private:
     void write(const NtagPassword &password, Done done);
     void collectNext(std::shared_ptr<CollectState> state);
     void importNext(std::shared_ptr<ImportState> state);
+    void importUnlessKnown(std::shared_ptr<ImportState> state, const NtagPassword &password, QStringList names);
+    void importAs(std::shared_ptr<ImportState> state, const NtagPassword &password, const QString &name);
     void finishImport(const std::shared_ptr<ImportState> &state);
 
     std::unique_ptr<SecretBackend> m_backend;

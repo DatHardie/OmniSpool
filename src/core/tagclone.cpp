@@ -328,7 +328,7 @@ void planType5(const Source &source, const Report &target, Plan *p)
         const QByteArray data = copied ? wanted.blocks.at(i).data : QByteArray(memory.blockSize, '\0');
         if (memory.blocks.at(i).data == data)
             continue;
-        const QStringList against = writecheck::type5Block(target, i, data);
+        const QStringList against = writecheck::type5BlockOpen(target, i, data);
         if (!against.isEmpty()) {
             reasons << against;
             refused << i;

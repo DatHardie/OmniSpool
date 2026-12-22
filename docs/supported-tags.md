@@ -29,7 +29,7 @@ OpenPrintTag needs an NFC-V tag; all other tags in this table are ❌ for it.
 | NFC-V tag⁴ | OpenPrintTag |
 |---|---|
 | ICODE SLIX2⁶ | ☑️ read, write, password, permanent lock |
-| Other NFC-V tags (e.g. ICODE SLIX, ST25DV) | ☑️ read, write; no protection; small tags hold fewer fields |
+| Other NFC-V tags (e.g. ICODE SLIX, ST25DV) | ☑️ read, write; no protection, and a password set by another program is not detected; small tags hold fewer fields |
 
 ¹ Of the known OpenSpool readers, only OpenSpool's ESPHome firmware reads MIFARE Classic
 tags, with a 7-byte UID only from ESPHome 2026.10.0 on.

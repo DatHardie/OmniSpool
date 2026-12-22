@@ -30,6 +30,8 @@ QStringList reset(const taganalysis::Report &report);
 QStringList sectorScan(const taganalysis::Report &report);
 // One block of an NFC-V tag
 QStringList type5Block(const taganalysis::Report &report, int block, const QByteArray &data);
+// As type5Block, for writes that send no password
+QStringList type5BlockOpen(const taganalysis::Report &report, int block, const QByteArray &data);
 // OpenPrintTag data and protection
 QStringList openPrintTag(const taganalysis::Report &report, const opt::Request &request);
 QStringList openPrintTagUnprotect(const taganalysis::Report &report);

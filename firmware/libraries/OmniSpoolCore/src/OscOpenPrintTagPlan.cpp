@@ -280,8 +280,11 @@ Plan plan(const Spec &spec, const Report &report, const Request &request)
         ? OSC_TR("opt", "Protection needs an aux region that starts at a block border.")
         : OSC_TR("opt", "Protection needs the aux region behind the main region.");
     const Text locked = OSC_TR("opt", "The page protection of this tag is locked for good.");
+    const Text untold = writecheck::protectionUntold(report);
     if (request.unprotectOnly) {
-        if (!slix2 || !p.wasProtected)
+        if (!untold.isEmpty())
+            p.blockers.push_back(untold);
+        else if (!slix2 || !p.wasProtected)
             p.blockers.push_back(writecheck::noPassword());
         else if (nxp.protectionLocked())
             p.blockers.push_back(locked);
@@ -333,6 +336,9 @@ Plan plan(const Spec &spec, const Report &report, const Request &request)
         p.needsPassword = std::any_of(p.blocks.begin(), p.blocks.end(), isProtected)
                           || std::any_of(p.lockBlocks.begin(), p.lockBlocks.end(), isProtected);
     }
+    // Silent is not unprotected
+    if (p.blockers.empty() && !untold.isEmpty())
+        p.blockers.push_back(untold);
     return p;
 }
 

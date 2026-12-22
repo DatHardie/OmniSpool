@@ -22,6 +22,9 @@ struct ColorEntry
     int minBed = 0;           // bed temperature, 0 = unknown
     int maxBed = 0;
     QMap<int, double> spoolWeights; // net weight: empty spool, g
+
+    // RRGGBB; empty for 8 digits: place of alpha unknown
+    QString rgb() const;
 };
 
 struct Manufacturer

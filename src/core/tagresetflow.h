@@ -48,6 +48,7 @@ private:
     void proceed(const osc::FlowNext &next);
     void run(const osc::FlowNext &next);
 
+    PasswordStore *m_passwords;
     WriteGate *m_gate;
     TagResetJob *m_job;
     Asker *m_asker;

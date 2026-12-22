@@ -33,7 +33,7 @@ void WriteFlow::start(int block, Bytes data)
 
 std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
 {
-    const std::vector<Text> reasons = writecheck::type5Block(report, m_block, m_data);
+    const std::vector<Text> reasons = writecheck::type5BlockOpen(report, m_block, m_data);
     if (m_state != State::Checking && m_state != State::Checked)
         return reasons; // not started
     m_state = State::Checking;

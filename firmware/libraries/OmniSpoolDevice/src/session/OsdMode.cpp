@@ -787,9 +787,6 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
     std::vector<osc::Text> reasons = osc::writecheck::openPrintTag(openprinttag::shipped(), report, same);
     if (reasons.empty() && !passwordSaved && passwordUnknown(report))
         reasons.push_back(notKnown());
-    // Silent is not unprotected
-    if (reasons.empty() && !report.type5.nxp.valid && osc::type5::isSlix2(osc::tagid::cleanUid(report.identity.uid)))
-        reasons.push_back(OSC_TR("OsdMode", "The tag does not tell whether a password protects it."));
     return reasons;
 }
 

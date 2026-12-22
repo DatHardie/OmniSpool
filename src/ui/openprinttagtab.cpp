@@ -573,8 +573,7 @@ void OpenPrintTagTab::onMaterialChanged()
     // Only an exact match with the list
     const int i = m_type->findData(m_dbMaterial->currentText().trimmed(), Qt::UserRole,
                                    Qt::MatchFixedString);
-    if (i > 0)
-        m_type->setCurrentIndex(i);
+    m_type->setCurrentIndex(std::max(0, i));
     updatePreview();
 }
 

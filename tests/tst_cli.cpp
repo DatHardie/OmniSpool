@@ -1599,6 +1599,8 @@ void TestCli::type5WriteRefused_data()
     QTest::newRow("behind the end") << u"80"_s << u"CAFE0001"_s;
     QTest::newRow("too short") << u"5"_s << u"CAFE"_s;
     QTest::newRow("too long") << u"5"_s << u"CAFE000102"_s;
+    QTest::newRow("password") << u"20"_s << u"CAFE0001"_s;
+    QTest::newRow("protection not told") << u"5"_s << u"CAFE0001"_s;
 }
 
 void TestCli::type5WriteRefused()
@@ -1607,6 +1609,9 @@ void TestCli::type5WriteRefused()
     QFETCH(QString, hex);
     auto tag = fake::slix2();
     tag->locked = {1};
+    tag->pointer = 16; // page H from block 16
+    tag->conditions = 0x20;
+    tag->noNxpInfo = QByteArray(QTest::currentDataTag()) == "protection not told";
     useNfcV({tag});
     verifyError(run({u"--json"_s, u"type5"_s, u"write"_s, u"--block"_s, block, u"--hex"_s, hex,
                      u"--confirm"_s, u"block-write"_s}),

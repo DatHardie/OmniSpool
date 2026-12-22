@@ -955,6 +955,16 @@ private slots:
         QCOMPARE(code(), u"refused"_s);
         QVERIFY2(message().contains(u"cannot be written: 3–4. Block 3 is locked."_s), qPrintable(message()));
         QCOMPARE(b->writes, 0);
+        // Password: refused, nothing sent
+        b->locked.clear();
+        b->pointer = 4;
+        b->conditions = 0x20;
+        QVERIFY(!write(rb));
+        QCOMPARE(code(), u"refused"_s);
+        QVERIFY2(message().contains(u"Block 4 is protected by a password."_s), qPrintable(message()));
+        QCOMPARE(b->writes, 0);
+        b->conditions = 0;
+        b->locked = {3, 4, 50};
         // Locked, but already as wanted
         b->blocks[3] = a->blocks[3];
         b->blocks[4] = a->blocks[4];

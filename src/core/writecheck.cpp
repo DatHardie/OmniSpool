@@ -62,6 +62,11 @@ QStringList type5Block(const Report &report, int block, const QByteArray &data)
     return corebridge::toQStringList(osc::writecheck::type5Block(toCore(report), block, corebridge::toBytes(data)));
 }
 
+QStringList type5BlockOpen(const Report &report, int block, const QByteArray &data)
+{
+    return corebridge::toQStringList(osc::writecheck::type5BlockOpen(toCore(report), block, corebridge::toBytes(data)));
+}
+
 QStringList openPrintTag(const Report &report, const opt::Request &request)
 {
     return corebridge::toQStringList(

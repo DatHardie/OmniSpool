@@ -388,36 +388,55 @@ void PasswordStore::importNext(std::shared_ptr<ImportState> state)
         return;
     }
     const NtagPassword pw = state->entries.at(state->index++);
-    QPointer<PasswordStore> self(this);
-    const auto store = [self, state](const NtagPassword &entry, const QString &original) {
-        self->add(entry, [self, state, entry, original](bool ok, const QString &error) {
-            if (!ok || !self) {
-                state->done(false, state->added, state->renamedCount, error);
-                return;
-            }
-            ++state->added;
-            if (entry.name != original) {
-                ++state->renamedCount;
-                state->renamed.insert(original, entry.name);
-            }
-            self->importNext(state);
-        });
-    };
-    if (!contains(pw.name)) {
-        store(pw, pw.name);
+    // Same name, or renamed by an earlier import: uniqueName()
+    static const QRegularExpression number(u"^ \\([0-9]+\\)\\z"_s);
+    QStringList known;
+    for (const QString &name : names()) {
+        if (name == pw.name)
+            known.prepend(name);
+        else if (name.startsWith(pw.name) && number.match(name.mid(pw.name.size())).hasMatch())
+            known << name;
+    }
+    importUnlessKnown(state, pw, known);
+}
+
+void PasswordStore::importUnlessKnown(std::shared_ptr<ImportState> state, const NtagPassword &password, QStringList names)
+{
+    if (names.isEmpty()) {
+        importAs(state, password, uniqueName(password.name, this->names()));
         return;
     }
-    // Nichts ueberschreiben: anderes Passwort bekommt neuen Namen
-    fetch(pw.name, [self, state, pw, store](bool ok, const NtagPassword &existing, const QString &) {
+    const QString name = names.takeFirst();
+    QPointer<PasswordStore> self(this);
+    fetch(name, [self, state, password, names, name](bool ok, const NtagPassword &existing, const QString &) {
         if (!self)
             return;
-        if (ok && existing.pwd == pw.pwd && existing.pack == pw.pack) {
-            self->importNext(state);
+        if (!ok || existing.pwd != password.pwd || existing.pack != password.pack) {
+            self->importUnlessKnown(state, password, names);
             return;
         }
-        NtagPassword copy = pw;
-        copy.name = uniqueName(pw.name, self->names());
-        store(copy, pw.name);
+        if (name != password.name)
+            state->renamed.insert(password.name, name);
+        self->importNext(state);
+    });
+}
+
+void PasswordStore::importAs(std::shared_ptr<ImportState> state, const NtagPassword &password, const QString &name)
+{
+    NtagPassword entry = password;
+    entry.name = name;
+    QPointer<PasswordStore> self(this);
+    add(entry, [self, state, name, original = password.name](bool ok, const QString &error) {
+        if (!ok || !self) {
+            state->done(false, state->added, state->renamedCount, error);
+            return;
+        }
+        ++state->added;
+        if (name != original) {
+            ++state->renamedCount;
+            state->renamed.insert(original, name);
+        }
+        self->importNext(state);
     });
 }
 

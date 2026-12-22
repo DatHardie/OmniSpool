@@ -85,6 +85,7 @@ private:
     QString m_checkedMaterial;
     QString m_checkedColor;
     QString m_checkedHex;
+    QString m_filledHex; // filled in here, not edited since
     bool m_checking = false;
 };
 

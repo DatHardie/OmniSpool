@@ -67,7 +67,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto *spoolman = new SpoolmanTab(m_connection, m_tabs);
     auto *openSpool = new OpenSpoolTab(m_filamentDb, m_connection, m_passwords, m_tabs);
     auto *openPrintTag = new OpenPrintTagTab(m_filamentDb, m_connection, m_passwords, m_tabs);
-    auto *bambu = new BambuTab(m_connection, m_tabs);
+    auto *bambu = new BambuTab(m_connection, m_passwords, m_tabs);
     auto *diagnostics = new DiagnosticsTab(m_connection, m_passwords, m_tabs);
     m_diagnostics = diagnostics;
     m_tabs->addTab(spoolman, u"Spoolman"_s);

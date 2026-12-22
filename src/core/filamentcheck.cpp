@@ -27,14 +27,14 @@ QStringList warnings(const OpenSpoolData &data, const FilamentDb &db)
     QString knownHex;
     for (const ColorEntry &c : db.colorsFor(data.brand, data.material)) {
         if (c.name == data.colorName) {
-            knownHex = openspool::normalizeHex(c.hex);
+            knownHex = c.rgb();
             break;
         }
     }
     if (knownHex.isEmpty()) {
         for (const ColorEntry &c : filamentcolors::ownColors(data.brand, data.material)) {
             if (c.name == data.colorName) {
-                knownHex = openspool::normalizeHex(c.hex);
+                knownHex = c.rgb();
                 break;
             }
         }
