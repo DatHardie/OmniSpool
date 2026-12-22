@@ -19,6 +19,15 @@
 #include <tuple>
 #include <type_traits>
 
+// Pure functions of OmniSpool.ino, see CMakeLists.txt
+namespace sketch {
+using byte = std::uint8_t;
+static struct { byte sak; } g_tag;
+#define PROGMEM
+#include "sketchtables.h"
+#undef PROGMEM
+} // namespace sketch
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -217,6 +226,7 @@ private slots:
     void ntagSignature();
     void textNested();
     void mfcAccess();
+    void sketchTables();
     void mfcLayoutAndMad();
     void mfcPlanErrors();
     void ntagPlan();
@@ -574,6 +584,57 @@ void TestCoreLib::textNested()
     QCOMPARE(self.render(), std::string("a before a before %2"));
     // Markers inside arguments stay literal
     QCOMPARE(OSC_TR("tst_corelib", "%1 before %2").arg("%2").arg("b").render(), std::string("%2 before b"));
+}
+
+// The reader refuses by itself: same rules in both
+void TestCoreLib::sketchTables()
+{
+    namespace m = osc::mfc;
+    const std::tuple<int, const char *, int, int> types[] = {
+        {0x09, "MIFARE_MINI", 20, 5}, {0x08, "MIFARE_1K", 64, 16}, {0x18, "MIFARE_4K", 256, 40}};
+    for (const auto &[sak, type, blocks, sectors] : types) {
+        sketch::g_tag.sak = sketch::byte(sak);
+        osc::tagid::Identity identity;
+        identity.type = type;
+        QCOMPARE(identity.classicBlocks(), blocks);
+        QCOMPARE(sketch::mfcBlockCount(), blocks);
+        QCOMPARE(m::sectorCount(blocks), sectors);
+        QCOMPARE(int(sketch::sectorCount()), sectors);
+    }
+    for (int block = 0; block < 256; ++block) {
+        QCOMPARE(int(sketch::sectorOf(sketch::byte(block))), m::sectorOf(block));
+        QCOMPARE(sketch::isTrailer(block), m::isTrailer(block));
+    }
+    for (int i = 0; i < 4096; ++i) {
+        const osc::Bytes good = m::accessBytes({std::uint8_t(i & 7), std::uint8_t(i >> 3 & 7),
+                                               std::uint8_t(i >> 6 & 7), std::uint8_t(i >> 9)});
+        for (int bit = -1; bit < 24; ++bit) {
+            osc::Bytes access = good;
+            if (bit >= 0)
+                access[size_t(bit / 8)] = char(access[size_t(bit / 8)] ^ (1 << (bit % 8)));
+            const osc::Bytes trailer = osc::Bytes(6, '\0') + access.substr(0, 3) + osc::Bytes(7, '\0');
+            QCOMPARE(m::accessBytesValid(access.substr(0, 3)), bit < 0);
+            QCOMPARE(sketch::accessBitsValid(reinterpret_cast<const sketch::byte *>(trailer.data())), bit < 0);
+        }
+    }
+    for (int storage = 0; storage < 256; ++storage) {
+        osc::tagid::Identity identity;
+        identity.getver = hex("0004040201000003");
+        identity.getver[6] = char(storage);
+        std::string expected;
+        for (const sketch::NtagModel &model : sketch::NTAG_MODELS) {
+            if (model.storage == storage)
+                expected = model.name;
+        }
+        QCOMPARE(identity.ntagModel(), expected);
+    }
+    for (const sketch::NtagModel &model : sketch::NTAG_MODELS) {
+        QCOMPARE(int(model.dynLock), model.lastUser + 1);
+        QCOMPARE(int(model.cfg0), model.dynLock + 1);
+        const osc::Bytes cc = osc::ntag::defaultCc(model.name);
+        QCOMPARE(cc.size(), size_t(4));
+        QVERIFY((model.lastUser - 3) * 4 >= 8 * std::uint8_t(cc[2]));
+    }
 }
 
 void TestCoreLib::mfcAccess()

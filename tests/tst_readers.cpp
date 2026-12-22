@@ -354,35 +354,8 @@ private slots:
             QCOMPARE(int(m_bus.chip.regValue(uint8_t(e.first))), e.second);
     }
 
-    // Several tags: a 1 at the collision wins
-    void severalTags_data()
-    {
-        QTest::addColumn<QByteArray>("a");
-        QTest::addColumn<QByteArray>("b");
-        QTest::addColumn<bool>("first");
-        const auto row = [](const char *name, const char *a, const char *b, bool first) {
-            QTest::newRow(name) << QByteArray::fromHex(a) << QByteArray::fromHex(b) << first;
-        };
-        row("bit 1", "DEADBEE1", "DFADBEE0", false);
-        row("bit 12", "11002233", "11082233", false);
-        row("bit 12, other order", "11082233", "11002233", true);
-        row("bit 32", "11223344", "112233C4", false);
-        row("second cascade level", "04112233445566", "04112233C45566", false);
-        row("4 and 7 bytes, other ATQA", "04112233445566", "DEADBEEF", false);
-    }
-    void severalTags()
-    {
-        QFETCH(QByteArray, a);
-        QFETCH(QByteArray, b);
-        QFETCH(bool, first);
-        for (const QByteArray &uid : {a, b})
-            m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes(uid.begin(), uid.end()),
-                                                             uid.size() == 7 ? 0x0044 : 0x0004, 0x08));
-        QVERIFY(m_rc->begin());
-        OsrTag t{};
-        QVERIFY(m_rc->wakeup(t));
-        QCOMPARE(QByteArray(reinterpret_cast<const char *>(t.uid), t.uidLen), first ? a : b);
-    }
+    void severalTags_data() { checks::severalTags_data(false); }
+    void severalTags() { checks::severalTags(*m_rc, m_bus.chip); }
 
     void errorRegister_data()
     {
@@ -410,16 +383,7 @@ private slots:
         QVERIFY(!m_rc->mfcAuth(4, ffKey(), false, t));
     }
 
-    // The third reply is the SAK
-    void corruptSak()
-    {
-        mfc();
-        QVERIFY(m_rc->begin());
-        OsrTag t{};
-        m_bus.chip.corruptIn = 3;
-        QVERIFY(!m_rc->wakeup(t));
-        QVERIFY(m_rc->wakeup(t) || m_rc->wakeup(t));
-    }
+    void corruptSak() { checks::corruptSak(*m_rc, m_bus.chip); }
 
     void noAnswerIsNoAck()
     {

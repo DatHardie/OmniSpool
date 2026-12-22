@@ -27,6 +27,26 @@ endfunction()
 set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
 
 omnispool_add_test(tst_corelib)
+# Tag tables and checks of the sketch, for comparison
+set(_ino ${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_ino})
+file(READ ${_ino} _ino_text)
+set(_ino_code "")
+foreach(_re "enum PiccType [^\n]*" "struct NtagModel {[^}]*}[^\n]*"
+        "static const char NTAG213_NAME[^\n]*" "static const char NTAG215_NAME[^\n]*"
+        "static const char NTAG216_NAME[^\n]*"
+        "static const NtagModel NTAG_MODELS[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n}[^\n]*"
+        "static PiccType piccType.byte sak. {[^}]*}[^}]*}" "static byte sectorCount.. {[^}]*}"
+        "static byte sectorOf.byte blockAddr. {[^}]*}" "static int mfcBlockCount.. {[^}]*}"
+        "static bool isTrailer.int block. {[^}]*}" "static bool accessBitsValid[^{]*{[^}]*}")
+    string(REGEX MATCH "${_re}" _part "${_ino_text}")
+    if("${_part}" STREQUAL "")
+        message(FATAL_ERROR "OmniSpool.ino: \"${_re}\" not found, used by tst_corelib")
+    endif()
+    string(APPEND _ino_code "${_part}\n")
+endforeach()
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sketch/sketchtables.h CONTENT "${_ino_code}")
+target_include_directories(tst_corelib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sketch)
 omnispool_add_test(tst_coreflow)
 target_sources(tst_coreflow PRIVATE fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_coreflow PRIVATE ${_osr})

@@ -145,6 +145,7 @@ public:
     int txConfig = -1, rxConfig = -1;
     uint8_t fwMajor = 0x04, fwMinor = 0x01;
     bool corruptNext = false;
+    int corruptIn = 0;       // the same for the n-th reply
     uint32_t nextStatus = 0;  // RX_STATUS bits with the next reply
     bool authLies = false;    // status 0 without MFC_CRYPTO_ON
     bool stuckState = false;  // transceive state stays Idle
@@ -269,7 +270,7 @@ private:
                 }
             }
         }
-        if (corruptNext && !r.bytes.empty()) {
+        if ((corruptNext || (corruptIn > 0 && --corruptIn == 0)) && !r.bytes.empty()) {
             r.bytes.back() ^= 0xFF;
             corruptNext = false;
         }

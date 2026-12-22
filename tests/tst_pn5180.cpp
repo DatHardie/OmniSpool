@@ -176,6 +176,10 @@ private slots:
         QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{uint8_t(expected), 0x3C, 0x11, 0x22}));
     }
 
+    void severalTags_data() { checks::severalTags_data(true); }
+    void severalTags() { checks::severalTags(*m_pn, m_bus.chip); }
+    void corruptSak() { checks::corruptSak(*m_pn, m_bus.chip); }
+
     void haltThenWakeup()
     {
         auto tag = ntag215();

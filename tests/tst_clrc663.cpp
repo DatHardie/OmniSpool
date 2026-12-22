@@ -196,6 +196,10 @@ private slots:
         QCOMPARE(t.sak, uint8_t(0x08));
     }
 
+    void severalTags_data() { checks::severalTags_data(true); }
+    void severalTags() { checks::severalTags(*m_rc, m_bus.chip); }
+    void corruptSak() { checks::corruptSak(*m_rc, m_bus.chip); }
+
     void haltThenWakeup()
     {
         auto tag = ntag215();

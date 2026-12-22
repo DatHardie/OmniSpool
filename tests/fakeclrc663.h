@@ -141,6 +141,7 @@ public:
     int frames = 0;
     uint8_t threshold = 0;   // RxThreshold of the last frame
     bool corruptNext = false;
+    int corruptIn = 0;       // the same for the n-th reply
     uint8_t nextError = 0;   // Error bits with the next reply
     bool noCollPos = false;  // CollPosValid stays 0
     bool errFirst = false;   // ErrIRQ before RxIRQ (section 8.1)
@@ -303,7 +304,7 @@ private:
                 }
             }
         }
-        if (corruptNext && !r.bytes.empty()) {
+        if ((corruptNext || (corruptIn > 0 && --corruptIn == 0)) && !r.bytes.empty()) {
             r.bytes.back() ^= 0xFF;
             corruptNext = false;
         }

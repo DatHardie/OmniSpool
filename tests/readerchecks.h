@@ -127,6 +127,11 @@ void oddAnswers(Reader &rc, Chip &chip)
     QCOMPARE(int(rc.ack(cmd, 2)), 1);
     answer = fake::Frame{{0x0A}, 0}; // a whole byte is no ACK
     QCOMPARE(int(rc.ack(cmd, 2)), -1);
+    for (const fake::Frame &bad : {fake::Frame{{0x0A, 0x0A}, 0}, fake::Frame{fake::withCrc({1, 2}), 3}}) {
+        answer = bad; // too short, last byte incomplete
+        uint8_t rx[18], len = sizeof(rx), bits = 0;
+        QCOMPARE(rc.transceive(cmd, 2, 0, true, rx, &len, &bits, OSR_FRAME_MS), OSR_ERROR);
+    }
     // After a NAK no data part
     int n = 0;
     answer = fake::nak(0x04);
@@ -137,6 +142,53 @@ void oddAnswers(Reader &rc, Chip &chip)
     const uint8_t data[16] = {};
     QVERIFY(!rc.mfcWrite(4, data));
     QCOMPARE(int(picky->commands.size()), 1);
+}
+
+// Several tags: a 1 at the collision wins
+inline void severalTags_data(bool three)
+{
+    QTest::addColumn<QList<QByteArray>>("uids");
+    QTest::addColumn<QByteArray>("selected");
+    const auto row = [](const char *name, const QList<QByteArray> &uids, const char *selected) {
+        QList<QByteArray> bytes;
+        for (const QByteArray &uid : uids)
+            bytes << QByteArray::fromHex(uid);
+        QTest::newRow(name) << bytes << QByteArray::fromHex(selected);
+    };
+    row("bit 1", {"DEADBEE1", "DFADBEE0"}, "DFADBEE0");
+    row("bit 12", {"11002233", "11082233"}, "11082233");
+    row("bit 12, other order", {"11082233", "11002233"}, "11082233");
+    row("bit 32", {"11223344", "112233C4"}, "112233C4");
+    row("second cascade level", {"04112233445566", "04112233C45566"}, "04112233C45566");
+    row("4 and 7 bytes, other ATQA", {"04112233445566", "DEADBEEF"}, "DEADBEEF");
+    if (three) // collisions in two bytes
+        row("three tags, bits 12 and 20", {"11002233", "11082233", "11082A33"}, "11082A33");
+}
+template<class Reader, class Chip>
+void severalTags(Reader &rc, Chip &chip)
+{
+    QFETCH(QList<QByteArray>, uids);
+    QFETCH(QByteArray, selected);
+    chip.setTag(nullptr);
+    for (const QByteArray &uid : uids)
+        chip.addTag(std::make_shared<fake::Tag14A>(Bytes(uid.begin(), uid.end()),
+                                                   uid.size() == 7 ? 0x0044 : 0x0004, 0x08));
+    QVERIFY(rc.begin());
+    OsrTag t{};
+    QVERIFY(rc.wakeup(t));
+    QCOMPARE(QByteArray(reinterpret_cast<const char *>(t.uid), t.uidLen), selected);
+}
+
+// The third reply is the SAK
+template<class Reader, class Chip>
+void corruptSak(Reader &rc, Chip &chip)
+{
+    chip.setTag(std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, false));
+    QVERIFY(rc.begin());
+    OsrTag t{};
+    chip.corruptIn = 3;
+    QVERIFY(!rc.wakeup(t));
+    QVERIFY(rc.wakeup(t) || rc.wakeup(t));
 }
 
 // ISO 15693 and back, both tag kinds
