@@ -2,6 +2,7 @@
 #include "OsdJson.h"
 
 #include <OscProtocol.h>
+#include <OscSpoolmanJson.h>
 #include <OscStrings.h>
 
 #include <cJSON.h>
@@ -130,6 +131,37 @@ int number(const cJSON *object, const char *key, int fallback)
     return static_cast<int>(item->valuedouble);
 }
 
+// For OscSpoolmanJson.h
+class Value
+{
+public:
+    explicit Value(const cJSON *item) : m_item(item) {}
+    bool isAbsent() const { return !m_item || cJSON_IsNull(m_item); }
+    bool isObject() const { return cJSON_IsObject(m_item); }
+    bool isArray() const { return cJSON_IsArray(m_item); }
+    bool isString() const { return cJSON_IsString(m_item); }
+    bool isNumber() const { return cJSON_IsNumber(m_item); }
+    bool isBool() const { return cJSON_IsBool(m_item); }
+    Value at(const char *key) const { return Value(member(m_item, key)); }
+    std::string text() const { return m_item->valuestring; }
+    double number() const { return m_item->valuedouble; }
+    bool boolean() const { return cJSON_IsTrue(m_item); }
+    template <typename Use>
+    bool each(Use use) const
+    {
+        const cJSON *item = nullptr;
+        cJSON_ArrayForEach(item, m_item)
+        {
+            if (!use(Value(item)))
+                return false;
+        }
+        return true;
+    }
+
+private:
+    const cJSON *m_item;
+};
+
 osc::ReaderInfo info(const cJSON *root)
 {
     osc::ReaderInfo r;
@@ -176,6 +208,18 @@ osc::bambu::Dump parseDump(const osc::Bytes &json)
     if (cJSON_GetArraySize(blocks) != static_cast<int>(hex.size()))
         return {};
     return osc::bambu::Dump::fromHexBlocks(text(root.get(), "uid"), hex);
+}
+
+bool parseSpool(const std::string &json, osc::spoolman::Spool *spool)
+{
+    const Tree root = parse(json);
+    return osc::spoolman::json::readSpool(Value(root.get()), spool);
+}
+
+bool parseFilament(const std::string &json, osc::spoolman::Filament *filament)
+{
+    const Tree root = parse(json);
+    return osc::spoolman::json::readFilament(Value(root.get()), filament);
 }
 
 Incoming parseLine(const std::string &line)

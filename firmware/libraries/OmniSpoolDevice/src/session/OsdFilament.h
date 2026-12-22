@@ -23,6 +23,9 @@ struct Filament
     // A new product clears weight and diameter
     void pickOwn(const std::string &brand, const std::string &material, const std::string &hex,
                  const std::string &name);
+    // Values of Spoolman first, gaps from the table
+    // Maker and material may stay empty
+    void pickSpool(const filaments::Table &table, const osc::spoolman::Spool &spool);
     // With temperatures of the color or type
     void pickType(const filaments::Table &table, const std::string &type);
     // For OpenPrintTag; an own product takes its name

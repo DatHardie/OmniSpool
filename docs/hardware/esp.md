@@ -45,16 +45,24 @@ display; that touch does nothing else.
   [own dumps](../user-guide.md#where-your-data-is).
 - **Reset tag** resets Bambu Lab clones only with their dump on the card. Copy OmniSpool's folder
   `data/bambu_dumps` to `OmniSpool/bambu_dumps` on the card for that.
+- **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink
+  it, or to write the spool's data as OpenSpool or OpenPrintTag.
 - The display cannot write or reset tags with a password; use the app for them.
+- Turn off what you do not use under gear → **Start screen**.
 
-The microSD card, not tested, needs FAT32; cards over 32 GB are usually sold with exFAT. The board
-never formats a card and never replaces a complete dump.
+The microSD card needs FAT32; cards over 32 GB are usually sold with exFAT. The board never
+formats a card and never replaces a complete dump.
 
 **Wi-Fi** (gear → Wi-Fi): 2.4 GHz networks, open or with WPA2 or WPA3 (WPA3 not tested). The board
 saves one network, encrypted; the key is on the microSD card in `OmniSpool/device-key.txt`. Keep a
 copy of this file in a safe place: without it, saved passwords are lost. Without a card the board
 forgets the network at the next start. Whoever has the board and the card can read the password, and
 so can malware on a PC the board is plugged into.
+
+**Spoolman** (gear → Spoolman) needs Wi-Fi and Spoolman 0.27.0 or newer. Enter the address with
+`http://` and port, for example `http://spoolman.local:7912`; HTTPS is not possible yet. Address and
+login are saved like the Wi-Fi password. A login goes over the network unencrypted, so the display
+asks first.
 
 The PC and the display share the reader, first come, first served: during a process on the display
 the PC gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds

@@ -86,7 +86,7 @@ void Ui::formScreen()
         m_protection = osc::TagProtection::None; // never by accident
         open(Page::Start);
     });
-    const bool chosen = !d.brand.empty();
+    const bool chosen = !d.brand.empty() || !m_filament.product().empty() || !d.colorHex.empty();
     lv_obj_t *card = box(m_screen, 12, 92, 296, 80, color::Surface, 12);
     lv_obj_t *dot = circle(card, 12, 16, 48, parseColor(d.colorHex, color::Surface));
     outline(dot, 2, color::Line);
@@ -121,6 +121,9 @@ void Ui::formScreen()
         });
         y += 48;
     };
+    if (own)
+        value(render(OSC_TR("OsdUi", "Manufacturer")), orNotSet(d.brand, ""),
+              [this] { openInput(Page::OwnMaker, m_filament.data.brand, Keys::Layout::Letters); });
     value(render(OSC_TR("OsdUi", "Filament type")), orNotSet(openPrintTag ? m_filament.materialType : d.type, ""),
           [this] { open(Page::Types); });
     // Typical ones are no data of the product
@@ -362,7 +365,7 @@ void Ui::searchList(const std::string &title, const std::string &subtitle, Actio
     search();
 }
 
-void Ui::search()
+void Ui::search(bool keepPlace)
 {
     m_found.clear();
     std::vector<std::uint16_t> found;
@@ -372,15 +375,18 @@ void Ui::search()
         count = OSC_TR("OsdUi", "Manufacturers: %1");
         for (size_t i = 0; m_text.empty() && i < m_settings.makers.size(); ++i)
             m_found.push_back(FirstRecent - static_cast<int>(i));
+    } else if (m_page == Page::Spools) {
+        m_found = searchSpools(m_hooks.spoolman->view().spools, m_text);
+        count = OSC_TR("OsdUi", "Spools: %1");
     } else {
         found = filaments::searchColors(m_table, filaments::colors(m_table, m_material), m_text);
         count = OSC_TR("OsdUi", "Colors: %1");
     }
+    if (m_count)
+        lv_label_set_text(m_count, render(count.arg(static_cast<int>(m_page == Page::Spools ? m_found.size() : found.size()))).c_str());
     m_found.insert(m_found.end(), found.begin(), found.end());
     m_found.push_back(OwnRow);
-    if (m_count)
-        lv_label_set_text(m_count, render(count.arg(static_cast<int>(found.size()))).c_str());
-    m_list->setCount(static_cast<int>(m_found.size()), 0);
+    m_list->setCount(static_cast<int>(m_found.size()), keepPlace ? m_list->scrollY() : 0);
 }
 
 // ---- Own manufacturer or color
@@ -388,9 +394,15 @@ void Ui::search()
 void Ui::ownMakerScreen()
 {
     statusBar();
-    header(render(OSC_TR("OsdUi", "Manufacturer")), [this] { openMakers(); });
+    header(render(OSC_TR("OsdUi", "Manufacturer")), [this] { m_chain ? openMakers() : open(Page::Form); });
     field(92, 296, render(OSC_TR("OsdUi", "Name")), {});
-    keys(MaxName, [this] { return !osc::trimmed(m_text).empty(); }, [this] { pickMaker(osc::trimmed(m_text)); });
+    keys(MaxName, [this] { return !osc::trimmed(m_text).empty(); }, [this] {
+        if (m_chain)
+            return pickMaker(osc::trimmed(m_text));
+        m_filament.data.brand = osc::trimmed(m_text);
+        dataChanged();
+        open(Page::Form);
+    });
 }
 
 void Ui::typesScreen()
@@ -641,11 +653,33 @@ void Ui::field(int y, int width, const std::string &hint, Action action)
     updateField();
 }
 
+bool Ui::isPassword() const
+{
+    return m_page == Page::WifiPassword || m_page == Page::SpoolmanPassword;
+}
+
+// With an eye that shows the letters
+void Ui::passwordField(int y)
+{
+    field(y, 240, render(OSC_TR("OsdUi", "Password")), {});
+    lv_obj_t *eye = box(m_screen, 260, y, 48, 48, color::Raised, 10);
+    lv_obj_t *icon = label(eye, 0, 0, 0, m_visible ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN, Size::Medium, color::Text);
+    lv_obj_center(icon);
+    // In place: the keys keep their state
+    m_actions.push_back([this, icon] {
+        m_visible = !m_visible;
+        lv_label_set_text(icon, m_visible ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
+        updateField();
+    });
+    onClick(
+        eye, [](lv_event_t *e) { (*static_cast<Action *>(lv_event_get_user_data(e)))(); }, &m_actions.back());
+}
+
 void Ui::updateField()
 {
     const bool hint = m_text.empty();
     std::string text = hint ? m_hint : std::string();
-    if (m_page == Page::WifiPassword && !m_visible) {
+    if (isPassword() && !m_visible) {
         for (size_t i = 0; i < m_text.size(); ++i)
             text += "•";
     } else if (!hint) {
@@ -684,8 +718,9 @@ void Ui::keys(size_t maxLetters, std::function<bool()> valid, Action done)
         m_layout = layout;
         m_pending = [this] { m_stale = true; };
     };
-    const bool password = m_page == Page::WifiPassword, exact = password || m_page == Page::WifiName;
-    m_keys = std::make_unique<Keys>(m_screen, m_layout, password, std::move(events));
+    const bool ascii = isPassword() || m_page == Page::SpoolmanServer || m_page == Page::SpoolmanUser;
+    const bool exact = ascii || m_page == Page::WifiName;
+    m_keys = std::make_unique<Keys>(m_screen, m_layout, ascii, std::move(events));
     m_keys->setOk(m_valid());
     // Names start with a capital
     m_keys->setShift(m_layout == Keys::Layout::Letters && m_text.empty() && !m_searching && !exact);

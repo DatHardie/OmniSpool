@@ -2,6 +2,8 @@
 // !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
 // !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd fault none|card|format|read|full|write
 // !net state | !net drop
+// !web state | !web set URL | !web login USER PASSWORD URL
+// !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
@@ -104,6 +106,35 @@ void scriptCard()
     } else if (strcmp(g_cardLine, "net drop") == 0) {
         wifiRadio().leave();
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "dropped");
+    } else if (strncmp(g_cardLine, "web ", 4) == 0) {
+        const char *what = g_cardLine + 4;
+        int number = 0;
+        char user[16] = "", password[16] = "", url[48] = "";
+        if (sscanf(what, "login %15s %15s %47s", user, password, url) == 3)
+            g_spoolman->setUp(url, user, std::string(password));
+        else if (strncmp(what, "set ", 4) == 0)
+            g_spoolman->setUp(what + 4, "", {});
+        else if (sscanf(what, "list %d", &number) == 1)
+            g_spoolman->load(number != 0);
+        else if (sscanf(what, "link %d", &number) == 1)
+            g_spoolman->link(number);
+        else if (sscanf(what, "tag %15s", user) == 1) // not on its own pages
+            g_spoolman->setTag(user);
+        else if (strcmp(what, "unlink") == 0)
+            g_spoolman->unlink();
+        else if (strcmp(what, "yes") == 0 || strcmp(what, "no") == 0)
+            g_spoolman->answer(what[0] == 'y');
+        else if (strcmp(what, "cancel") == 0)
+            g_spoolman->cancel();
+        const SpoolmanView &v = g_spoolman->view(); // no address, no user
+        snprintf(g_cardAnswer, sizeof g_cardAnswer,
+                 "state=%d action=%d code=%s http=%d key=%d stored=%d listed=%d spools=%u owner=%d spool=%d filament=%d "
+                 "stack=%u ramlow=%u psram=%u text=%.90s",
+                 static_cast<int>(v.state), static_cast<int>(v.action), v.code.c_str(), v.httpStatus, v.askKey,
+                 v.stored, v.listed, static_cast<unsigned>(v.spools.size()), v.ownerKnown, v.spool ? v.spool->id : 0,
+                 v.filament ? v.filament->id : 0, httpStackLeft(),
+                 static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), v.message.render().c_str());
     } else if (sscanf(g_cardLine, "fault %7s", g_fault) == 1) {
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "fault=%s", g_fault);
     } else {
@@ -135,14 +166,15 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         arbiter([&text](Arbiter &) { memcpy(text, g_state, sizeof text); return true; });
         pc.print("!state ");
         pc.println(text);
-    } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0)
+    } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0
+                || strncmp(line, "!web ", 5) == 0)
                && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
-        const bool net = line[1] == 'n';
-        strcpy(g_cardLine, line + (net ? 1 : 4));
+        const bool sd = line[1] == 's';
+        strcpy(g_cardLine, line + (sd ? 4 : 1));
         g_cardAsked = true;
         for (int i = 0; g_cardAsked && i < 3000; ++i)
             delay(5);
-        pc.print(net ? "!net " : "!sd ");
+        pc.print(sd ? "!sd " : "!net ");
         pc.println(g_cardAsked ? "timeout" : g_cardAnswer);
     } else if (sscanf(line, "!reader %d", &x) == 1) {
         g_pcReader = x != 0;

@@ -42,6 +42,7 @@ struct View
     bool nfcV = false; // the reader reads ISO 15693
     Tag tag = Tag::Starting;
     Card card;
+    std::string uid; // also of Checking and Failed
     osc::Text error;
     unsigned placed = 0; // tags laid down so far
     // Step under way; total 0: no progress

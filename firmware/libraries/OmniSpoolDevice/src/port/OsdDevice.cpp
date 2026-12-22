@@ -5,6 +5,7 @@
 #include "../session/OsdSession.h"
 #include "../ui/OsdFonts.h"
 #include "../ui/OsdUi.h"
+#include "OsdHttp.h"
 #include "OsdJson.h"
 #include "OsdLink.h"
 #include "OsdPanel.h"
@@ -34,14 +35,15 @@ namespace {
 
 constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
 constexpr const char *Prefs = "omnispool";
-constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers";
+constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 
 Session *g_session = nullptr;
 ui::Ui *g_ui = nullptr;
 std::shared_ptr<const Dumps> g_dumps;
 Wifi *g_wifi = nullptr;
-std::uint32_t g_offSeconds = DefaultOffSeconds;
+Spoolman *g_spoolman = nullptr;
+std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
 
@@ -96,6 +98,15 @@ void storeOffSeconds(std::uint32_t seconds)
     }
 }
 
+void storeHiddenModes(std::uint32_t modes)
+{
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putUInt(PrefHidden, modes);
+        prefs.end();
+    }
+}
+
 void storeLanguage(texts::Language language)
 {
     Preferences prefs;
@@ -139,6 +150,7 @@ void loadSettings()
     Preferences prefs;
     if (prefs.begin(Prefs, true)) {
         g_offSeconds = prefs.getUInt(PrefOffSeconds, DefaultOffSeconds); // 0: never
+        g_hiddenModes = prefs.getUInt(PrefHidden, 0);
         language = texts::fromCode(prefs.getString(PrefLanguage, "en").c_str());
         prefs.end();
     }
@@ -165,13 +177,17 @@ void keepAwake()
 {
     static unsigned placed = 0;
     static View::State state = View::State::None;
+    static SpoolmanView::State request = SpoolmanView::State::Idle;
     const View &view = g_session->view();
+    const SpoolmanView::State now = g_spoolman->view().state;
     const bool running = view.state == View::State::Wait || view.state == View::State::Check
         || view.state == View::State::Ask || view.state == View::State::Write;
-    if (running || view.placed != placed || view.state != state)
+    const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask;
+    if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
     state = view.state;
+    request = now;
     if (panel::hasTouch()) // else nothing could wake it
         panel::turnOffAfter(g_offSeconds * 1000);
 }
@@ -186,9 +202,11 @@ void uiTask(void *)
     lv_refr_now(nullptr);
     panel::wake();
     g_wifi->begin(now());
+    g_spoolman->begin();
     for (;;) {
         exchange();
         g_wifi->tick(now());
+        g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected);
         g_ui->update();
         keepAwake();
 #if defined(OSD_SCRIPT)
@@ -229,7 +247,9 @@ bool begin(int firmware)
     storage = withFaults(std::move(storage));
 #endif
     g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
-    g_wifi = new Wifi(wifiRadio(), Secrets(std::move(storage), vaultHooks(hmacSha256)));
+    const Secrets secrets(std::move(storage), vaultHooks(hmacSha256));
+    g_wifi = new Wifi(wifiRadio(), secrets);
+    g_spoolman = new Spoolman(httpClient(), secrets);
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
         g_dumps->find(uid, &dump);
@@ -241,8 +261,10 @@ bool begin(int firmware)
     settings.offSeconds = g_offSeconds;
     settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
+    settings.hiddenModes = g_hiddenModes;
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
-                                          [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi});
+                                          [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
+                                          storeHiddenModes});
     g_ui->create(lv_screen_active());
     // Core 0; loop() and reader on core 1
     if (xTaskCreatePinnedToCore(uiTask, "ui", StackBytes, nullptr, 1, nullptr, 0) == pdPASS)

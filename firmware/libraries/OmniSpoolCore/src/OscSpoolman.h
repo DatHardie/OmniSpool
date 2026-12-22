@@ -16,6 +16,14 @@
 // Requests and replies only, no network access
 namespace osc::spoolman {
 
+// Of the filament; 0: not given
+struct Values
+{
+    int extruderTemp = 0; // °C
+    double weight = 0;    // g, full spool without the reel
+    double diameter = 0;  // mm
+};
+
 // One spool from GET /api/v1/spool
 struct Spool
 {
@@ -28,6 +36,7 @@ struct Spool
     std::optional<double> remainingWeight;
     bool archived = false;
     std::vector<std::string> tags;
+    Values values;
 };
 
 // One filament from GET /api/v1/filament
@@ -39,6 +48,7 @@ struct Filament
     std::string material;
     std::string colorHex; // several: comma separated
     std::vector<std::string> tags;
+    Values values;
 };
 
 // Current owner of a tag UID (409 reply)
@@ -87,7 +97,7 @@ struct Response
     Bytes body;
     std::string location; // of a redirect
     // Reason phrase, time limit in s, or cause
-    std::string detail;
+    Text detail;
 };
 
 // The caller's JSON reader, see OscSpoolmanJson.h
@@ -137,6 +147,9 @@ public:
     const std::string &version() const { return m_version; }
     const std::vector<Spool> &spools() const { return m_spools; }
     const std::vector<Filament> &filaments() const { return m_filaments; }
+    // Long lists: moved, not copied
+    std::vector<Spool> takeSpools() { return std::move(m_spools); }
+    std::vector<Filament> takeFilaments() { return std::move(m_filaments); }
 
 private:
     enum class Kind { Check, Spools, FindSpools, FindFilaments, Link, Move, Unlink };
@@ -219,6 +232,7 @@ public:
     Next answered(const Response &response);
 
     const Outcome &outcome() const { return m_outcome; }
+    Outcome takeOutcome() { return std::move(m_outcome); }
 
 private:
     enum class Action { Check, Spools, Link, Move, Unlink, FindSpools, FindFilaments };

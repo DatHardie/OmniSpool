@@ -5,12 +5,14 @@
 #include "../i18n/OsdTexts.h"
 #include "../session/OsdFilament.h"
 #include "../session/OsdSession.h"
+#include "../session/OsdSpoolman.h"
 #include "../session/OsdWifi.h"
 #include "OsdKeys.h"
 #include "OsdList.h"
 
 #include <lvgl.h>
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -21,12 +23,18 @@
 // Screens of the device, LVGL only
 namespace osd::ui {
 
+// Modes on offer; stored bits, keep them
+namespace mode {
+inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Bambu = 8, Spoolman = 16;
+} // namespace mode
+
 struct Settings
 {
     int firmware = 0;
     std::uint32_t offSeconds = 0; // display timeout, 0: never
     bool canTurnOff = true;       // else no touch could wake it
     std::vector<std::string> makers; // last used first
+    std::uint32_t hiddenModes = 0;   // bits of mode::
 };
 
 struct Hooks
@@ -40,6 +48,8 @@ struct Hooks
     // Null: this device cannot save dumps
     std::function<std::shared_ptr<Mode>()> readBambu;
     Wifi *wifi = nullptr; // null: no Wi-Fi
+    Spoolman *spoolman = nullptr; // needs the Wi-Fi
+    std::function<void(std::uint32_t)> setHiddenModes; // stores them
 };
 
 class Ui
@@ -50,7 +60,9 @@ public:
         // Data to write, for both formats
         Form, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
         Diameter, Protection,
-        Wifi, WifiName, WifiPassword, WifiNetwork
+        Wifi, WifiName, WifiPassword, WifiNetwork,
+        Spools, Spool, SpoolUnlink, SpoolmanResult,
+        SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -70,6 +82,7 @@ private:
     enum class Tone { Neutral, Good, Warning, Bad };
 
     void rebuild();
+    std::array<int, 4> shownNow() const;
     void updateStep();
     // Input pages stay when only the tag changes
     bool stays() const;
@@ -88,8 +101,22 @@ private:
     void startScreen();
     void tagCard();
     enum class TileStatus { Neutral, Good, Off };
-    void tile(int index, const char *icon, const std::string &title, const std::string &text, TileStatus status,
-              Action action);
+    struct Tile
+    {
+        const char *icon = nullptr;
+        std::string title, brief; // brief: for small tiles
+        std::string text;
+        TileStatus status = TileStatus::Neutral;
+        Action action;
+    };
+    void showTiles(std::vector<Tile> tiles);
+    void wideTile(lv_obj_t *t, int height, const Tile &tile);
+    void smallTile(lv_obj_t *t, const Tile &tile);
+    void largeTile(lv_obj_t *t, const Tile &tile);
+    std::uint32_t knownModes() const; // of this device and reader
+    bool isOffered(std::uint32_t mode) const { return !(m_settings.hiddenModes & mode); }
+    void modesScreen();
+    void fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color);
     void tagScreen();
     void settingsScreen();
     void timeoutScreen();
@@ -109,7 +136,7 @@ private:
     osc::opt::Request request() const;
     std::vector<osc::Text> dataErrors(Format format) const;
     std::vector<osc::Text> tagReasons(Format format, bool *present) const;
-    void writeTile(int index, const osc::Text &title, Format format);
+    Tile writeTile(const osc::Text &title, const char *brief, Format format);
     void makersScreen();
     void pickMaker(const std::string &name);
     void openMaterials(int maker);
@@ -132,7 +159,7 @@ private:
     // Search field and list; last row: own entry
     void searchList(const std::string &title, const std::string &subtitle, Action back, List::Fill fill,
                     std::function<void(int)> pick);
-    void search();
+    void search(bool keepPlace = false);
     // Wi-Fi (OsdUiWifi.cpp)
     std::string wifiSetting() const;
     void wifiSymbol();
@@ -146,9 +173,33 @@ private:
     void wifiPasswordScreen();
     void wifiNetworkScreen();
     void enterAgain();
+    // Spoolman (OsdUiSpoolman.cpp)
+    bool isSpoolmanPage() const;
+    void spoolmanChanged();
+    void openSpools();
+    void loadSpools();
+    void spoolsScreen();
+    void showSpools();
+    void spoolRow(int index, List::Row *r) const;
+    std::string tagOwner() const;
+    std::string tagLine() const;
+    void spoolScreen();
+    void unlinkScreen();
+    void fillForm(const osc::spoolman::Spool &spool, Format format);
+    void spoolmanResultScreen();
+    // from: the page to go back to
+    void openSpoolmanSettings(Page from);
+    void spoolmanSettingsScreen();
+    void leaveSpoolmanSettings(Page to);
+    bool keepsPassword() const;
+    void spoolmanServerScreen();
+    void spoolmanUserScreen();
+    void spoolmanPasswordScreen();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
     void field(int y, int width, const std::string &hint, Action action);
+    void passwordField(int y);
+    bool isPassword() const;
     void updateField();
     void keys(size_t maxLetters, std::function<bool()> valid, Action done);
     void inputChanged();
@@ -167,7 +218,12 @@ private:
     lv_obj_t *m_step = nullptr;
     lv_obj_t *m_bar = nullptr;
     lv_obj_t *m_status = nullptr;
+    lv_obj_t *m_subtitle = nullptr;
     bool m_process = false; // shown now
+    // For a second tap on a new page
+    static constexpr long long GuardMs = 400;
+    std::array<int, 4> m_shown = {}; // page and its states
+    long long m_shownAt = 0;
 
     // Data to write, kept until the next start
     const filaments::Table &m_table;
@@ -210,6 +266,12 @@ private:
     bool m_cardReady = false;
     bool m_visible = false; // the password
     lv_obj_t *m_refresh = nullptr;
+    // Spoolman
+    unsigned m_spoolmanRevision = 0;
+    osc::spoolman::Spool m_spool; // of its page
+    Page m_setupFrom = Page::Settings;
+    std::string m_server, m_user, m_password; // entered, not checked yet
+    bool m_keepPassword = false;              // the one of the device
 };
 
 } // namespace osd::ui

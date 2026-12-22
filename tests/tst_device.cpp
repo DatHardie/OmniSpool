@@ -78,6 +78,8 @@ private slots:
     void openSpoolTile();
     void pickColor();
     void pickOwn();
+    void pickSpool_data();
+    void pickSpool();
     void sizeAndHint();
     void bambuRead();
     void bambuReadStored_data();
@@ -306,8 +308,10 @@ void TestDevice::lyingTagOnlyRead()
     d.place(&b);
     QVERIFY(d.until(Tag::Checking));
     QCOMPARE(d.session.view().placed, 2u);
+    QCOMPARE(d.session.view().uid, "04AABBCCDDEE80");
     QVERIFY(d.until(Tag::Present));
     QCOMPARE(d.session.view().card.uid, "04AABBCCDDEE80");
+    QCOMPARE(d.session.view().uid, "04AABBCCDDEE80");
 }
 
 void TestDevice::failedAnalysisNotRepeated()
@@ -325,8 +329,11 @@ void TestDevice::failedAnalysisNotRepeated()
     const int before = reads;
     d.run(5000);
     QCOMPARE(reads, before);
+    QCOMPARE(d.session.view().tag, Tag::Failed);
+    QCOMPARE(QString::fromStdString(d.session.view().uid), a.uid);
     d.noTag();
     QVERIFY(d.until(Tag::None));
+    QVERIFY(d.session.view().uid.empty());
 }
 
 void TestDevice::movingTag()
@@ -1286,6 +1293,67 @@ void TestDevice::pickColor()
     f.pickColor(t, -1, -1, -1);
     QCOMPARE(f.data.brand, brand);
     QCOMPARE(f.color, 2);
+}
+
+// vendor|material|filament|colors|temperature|weight|diameter
+void TestDevice::pickSpool_data()
+{
+    QTest::addColumn<QString>("spool");
+    // brand|type|material|name|hex|min|max|weight|diameter|index
+    QTest::addColumn<QString>("form");
+    QTest::newRow("listed") << u"Acme|PLA+|Pink||0|0|0"_s << u"Acme|PLA|PLA+|Pink|00FF00|200|215|1000|1.75|0"_s;
+    QTest::newRow("same color") << u"ACME|pla+|pink|00ff00|0|0|0"_s << u"Acme|PLA|PLA+|Pink|00FF00|200|215|1000|1.75|0"_s;
+    QTest::newRow("other shade") << u"Acme|PLA+|Pink|FF00FF|0|0|0"_s << u"Acme|PLA|PLA+|Pink|FF00FF|200|215|1000|1.75|-1"_s;
+    QTest::newRow("values of the server") << u"Acme|PLA+|Pink|00FF00|222|750.4|2.85"_s
+                                          << u"Acme|PLA|PLA+|Pink|00FF00|222|222|750|2.85|0"_s;
+    QTest::newRow("not listed") << u"Own|PETG|Blue|0000FF|240|1000|1.75"_s << u"Own|PETG||Blue|0000FF|240|240|1000|1.75|-1"_s;
+    QTest::newRow("type temperature") << u"Own|PETG|Blue|0000FF|0|0|0"_s << u"Own|PETG||Blue|0000FF|?|?||" "|-1"_s;
+    QTest::newRow("alpha") << u"Own|PETG|Blue|0000FF80|240|0|0"_s << u"Own|PETG||Blue|0000FF|240|240|||-1"_s;
+    QTest::newRow("several colors") << u"Own|PETG|Silk|FF0000,00FF00|240|0|0"_s << u"Own|PETG||Silk|FF0000|240|240|||-1"_s;
+    QTest::newRow("bad color") << u"Own|PETG|Blue|12345|240|0|0"_s << u"Own|PETG||Blue||240|240|||-1"_s;
+    QTest::newRow("no maker") << u"|PETG|Blue|0000FF|240|0|0"_s << u"|PETG||Blue|0000FF|240|240|||-1"_s;
+    QTest::newRow("no material") << u"Own||Blue|0000FF|240|0|0"_s << u"Own|||Blue|0000FF|240|240|||-1"_s;
+    QTest::newRow("blend") << u"Own|PC+ABS|Blue|0000FF|240|0|0"_s << u"Own||PC+ABS|Blue|0000FF|240|240|||-1"_s;
+    QTest::newRow("too hot") << u"Own|PETG|Blue|0000FF|501|1e9|1000"_s << u"Own|PETG||Blue|0000FF|?|?|||-1"_s;
+    QTest::newRow("too small") << u"Own|PETG|Blue|0000FF|240|0.4|0.004"_s << u"Own|PETG||Blue|0000FF|240|240|||-1"_s;
+    QTest::newRow("spaces") << u" Own | PETG | Blue |0000FF|240|0|0"_s << u"Own|PETG||Blue|0000FF|240|240|||-1"_s;
+}
+
+void TestDevice::pickSpool()
+{
+    QFETCH(QString, spool);
+    QFETCH(QString, form);
+    namespace fil = osd::filaments;
+    const fil::Maker makers[] = {{"Acme", 0, 1}};
+    const fil::Material materials[] = {{"PLA+", 0, 1}};
+    const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}};
+    const fil::Values values[] = {{200, 215, {1000}, {175}}};
+    const fil::Table t = {"", "", makers, materials, colors, values, 1, 1, 1, 1};
+    const QStringList in = spool.split(u'|');
+    osc::spoolman::Spool s;
+    s.vendor = in[0].toStdString();
+    s.material = in[1].toStdString();
+    s.filament = in[2].toStdString();
+    s.colorHex = in[3].toStdString();
+    s.values = {in[4].toInt(), in[5].toDouble(), in[6].toDouble()};
+    s.remainingWeight = 123; // never on the tag
+
+    osd::Filament f;
+    f.data.weight = "9";
+    f.data.diameter = "9";
+    f.data.minTemp = 9;
+    f.pickSpool(t, s);
+    const osc::openspool::Data &d = f.data;
+    int lo = 0, hi = 0;
+    osc::openspool::defaultTemperatures(d.type, &lo, &hi);
+    const bool typical = form.contains(u"|?|?|"_s);
+    const auto degrees = [typical](int value, int usual) { return typical && value == usual ? u"?"_s : QString::number(value); };
+    const QStringList got = {QString::fromStdString(d.brand), QString::fromStdString(d.type), QString::fromStdString(d.material),
+                             QString::fromStdString(d.colorName), QString::fromStdString(d.colorHex), degrees(d.minTemp, lo),
+                             degrees(d.maxTemp, hi), QString::fromStdString(d.weight), QString::fromStdString(d.diameter),
+                             QString::number(f.color)};
+    QCOMPARE(got.join(u'|'), form);
+    QCOMPARE(f.typicalTemps, typical);
 }
 
 void TestDevice::pickOwn()

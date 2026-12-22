@@ -128,8 +128,10 @@ OmniSpool stands on the work of these projects. Thank you!
   [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto), [wpa_supplicant](https://w1.fi/wpa_supplicant/),
   [lwIP](https://savannah.nongnu.org/projects/lwip/), Espressif's
   [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
-  [esp-phy-lib](https://github.com/espressif/esp-phy-lib) and
-  [esp-coex-lib](https://github.com/espressif/esp-coex-lib) (LCDWIKI ES3C40P)
+  [esp-phy-lib](https://github.com/espressif/esp-phy-lib),
+  [esp-coex-lib](https://github.com/espressif/esp-coex-lib),
+  [http_parser](https://github.com/nodejs/http-parser) and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
+  (LCDWIKI ES3C40P)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
   [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),
   [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)

@@ -100,8 +100,11 @@ To check on real modules:
      the language is kept in the NVS key `lang`. The filament list `src/data/OsdFilamentData.cpp` and
      the field tables `OsdOpenPrintTagData.cpp` are generated from `data/`; the NVS key `makers` holds the last used manufacturers.
      The microSD card (`src/port/OsdSd.cpp`) uses the SDMMC driver of ESP-IDF with FAT.
-     Wi-Fi (`src/port/OsdRadio.cpp`) starts with a saved network or on its page. Secrets are encrypted
-     (`src/port/OsdVault.cpp`) in the NVS name space `osd_secrets`; the key is a file on the card. The screens send protocol commands like the PC, over
+     Wi-Fi (`src/port/OsdRadio.cpp`) starts with a saved network or on its page. Requests to Spoolman
+     (`src/port/OsdHttp.cpp`) run in their own task; `src/session/OsdJsonList` cuts the lists into
+     elements, so that only one is in memory. The NVS key `modes_off` holds the modes turned off.
+     Secrets are encrypted (`src/port/OsdVault.cpp`) in the NVS name space `osd_secrets`; the key is a
+     file on the card. The screens send protocol commands like the PC, over
      `src/port/OsdLink`, a third input of the sketch; `src/session` (tag watch, processes, no input
      or output) and `src/ui` are tested on the PC by `tst_device` and `tst_deviceui`. The compiler
      flag `-DOSD_SCRIPT` makes a test build, never to be shipped: the PC taps by command and can

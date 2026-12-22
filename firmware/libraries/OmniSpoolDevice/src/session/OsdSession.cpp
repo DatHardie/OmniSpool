@@ -50,8 +50,11 @@ void Session::idle(View::Tag tag, long long nextMs)
     m_nextMs = nextMs;
     if (tag != View::Tag::Present && !m_mode) // a refusal still names its tag
         m_view.card = {};
-    if (tag != View::Tag::Present && tag != View::Tag::Failed)
+    if (tag != View::Tag::Present && tag != View::Tag::Failed) {
         m_seenUid.clear();
+        if (tag != View::Tag::Checking)
+            m_view.uid.clear();
+    }
     step({}, 0, 0);
     if (m_view.tag != tag) {
         m_view.tag = tag;
@@ -175,7 +178,7 @@ void Session::tagFound(const std::string &uid, long long nowMs)
         m_lightFails = 0;
         m_lost = 0;
     }
-    m_lyingUid = uid;
+    m_lyingUid = m_view.uid = uid;
     m_lyingKnown = true;
     if (placed)
         ++m_view.placed;

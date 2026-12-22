@@ -3,6 +3,7 @@
 #include "../data/OsdOpenPrintTag.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace osd {
@@ -13,6 +14,26 @@ namespace {
 template <size_t N> int single(const uint16_t (&values)[N])
 {
     return values[0] != 0 && (N == 1 || values[1] == 0) ? values[0] : 0;
+}
+
+// First color, without alpha
+std::string colorOf(const osc::spoolman::Spool &spool)
+{
+    std::string hex = osc::openspool::normalizeHex(spool.colorHex.substr(0, spool.colorHex.find(',')));
+    hex.resize(std::min<std::size_t>(hex.size(), 6));
+    return hex;
+}
+
+// Index of the same name, else -1
+template <typename Entry>
+int findNamed(const Entry *entries, filaments::Range range, const std::string &name)
+{
+    const std::string wanted = filaments::fold(osc::trimmed(name));
+    for (int i = range.first; i < range.first + range.count && !wanted.empty(); ++i) {
+        if (filaments::fold(entries[i].name) == wanted)
+            return i;
+    }
+    return -1;
 }
 
 std::string typeFor(const std::string &material)
@@ -59,6 +80,35 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
     if (data.type == material)
         data.material.clear(); // the type says it, saves bytes
     materialType = materialTypeFor(material);
+}
+
+void Filament::pickSpool(const filaments::Table &table, const osc::spoolman::Spool &spool)
+{
+    const std::string brand = osc::trimmed(spool.vendor), product = osc::trimmed(spool.material);
+    const std::string hex = colorOf(spool);
+    data.weight.clear();
+    data.diameter.clear();
+    const int maker = filaments::findMaker(table, brand);
+    const int material = findNamed(table.materials, filaments::materials(table, maker), product);
+    const int found = findNamed(table.colors, filaments::colors(table, material), spool.filament);
+    pickOwn(brand, product, hex, osc::trimmed(spool.filament));
+    if (found >= 0) {
+        pickColor(table, maker, material, found);
+        // Another shade is not this entry
+        if (!hex.empty() && hex != data.colorHex) {
+            data.colorHex = hex;
+            color = -1;
+        }
+    }
+    const osc::spoolman::Values &v = spool.values;
+    if (v.extruderTemp > 0 && v.extruderTemp <= osc::openspool::MaxTemp) {
+        data.minTemp = data.maxTemp = v.extruderTemp;
+        typicalTemps = false;
+    }
+    if (v.weight >= 0.5 && v.weight < 100000)
+        data.weight = std::to_string(std::lround(v.weight));
+    if (v.diameter >= 0.005 && v.diameter < 100)
+        data.diameter = diameterText(static_cast<int>(std::lround(v.diameter * 100)));
 }
 
 void Filament::pickType(const filaments::Table &table, const std::string &type)

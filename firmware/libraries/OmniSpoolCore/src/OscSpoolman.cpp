@@ -314,10 +314,10 @@ Job::Next Job::answered(const Response &response)
         m_result.error = Error::Http;
         // Spoolman error bodies carry "message"
         JsonObject object;
-        std::string detail = m_parser.object(response.body, &object) ? stringAt(object, "message") : std::string();
-        if (detail.empty())
-            detail = response.detail;
-        m_result.message = detail.empty()
+        const std::string message =
+            m_parser.object(response.body, &object) ? stringAt(object, "message") : std::string();
+        const Text detail = message.empty() ? response.detail : Text("", "%1").arg(message);
+        m_result.message = detail.isEmpty()
             ? OSC_TR("SpoolmanClient", "The Spoolman server answered with HTTP %1.").arg(status)
             : OSC_TR("SpoolmanClient", "The Spoolman server answered with HTTP %1: %2").arg(status).arg(detail);
     }
@@ -607,8 +607,8 @@ Flow::Next Flow::ended()
     m_outcome.httpStatus = r.httpStatus;
     m_outcome.sent = r.ok() || r.httpStatus > 0;
     m_outcome.version = m_action == Action::Check ? m_job.version() : std::string();
-    m_outcome.spools = m_job.spools();
-    m_outcome.filaments = m_job.filaments();
+    m_outcome.spools = m_job.takeSpools();
+    m_outcome.filaments = m_job.takeFilaments();
     if (m_action == Action::Move)
         m_outcome.moveTried = true; // holder: the former owner
     else

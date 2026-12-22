@@ -183,18 +183,7 @@ void Ui::wifiPasswordScreen()
         m_hooks.wifi->cancel(m_hooks.now()); // failed: back to the stored one
         open(Page::Wifi);
     }, m_hidden ? render(OSC_TR("OsdUi", "Hidden network")) : m_network.protection);
-    field(92, 240, render(OSC_TR("OsdUi", "Password")), {});
-    lv_obj_t *eye = box(m_screen, 260, 92, 48, 48, color::Raised, 10);
-    lv_obj_t *icon = label(eye, 0, 0, 0, m_visible ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN, Size::Medium, color::Text);
-    lv_obj_center(icon);
-    // In place: the keys keep their state
-    m_actions.push_back([this, icon] {
-        m_visible = !m_visible;
-        lv_label_set_text(icon, m_visible ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
-        updateField();
-    });
-    onClick(
-        eye, [](lv_event_t *e) { (*static_cast<Action *>(lv_event_get_user_data(e)))(); }, &m_actions.back());
+    passwordField(92);
     const osc::Text hint = !m_cardReady
         ? OSC_TR("OsdUi", "No usable microSD card: the password is kept only until the next start.")
         : m_hidden ? OSC_TR("OsdUi", "8 to 63 characters, empty for an open network")

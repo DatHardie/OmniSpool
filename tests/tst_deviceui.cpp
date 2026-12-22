@@ -1,4 +1,5 @@
 #include "fakedevice.h"
+#include "fakehttp.h"
 #include "fakewifi.h"
 
 #include <OsdFonts.h>
@@ -47,7 +48,8 @@ void lvgl(int ms = 100)
 class Screens
 {
 public:
-    explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false)
+    explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
+                     bool withSpoolman = false)
         : device(std::make_unique<Device>(reader))
     {
         const osd::Secrets secrets(card.storage(), vault.hooks());
@@ -55,6 +57,8 @@ public:
             secrets.write("wifi", {{1, "Heimnetz"}, {2, "correct horse"}}, true);
         wifi = std::make_unique<osd::Wifi>(radio.radio(), secrets);
         wifi->begin(0);
+        spoolman = std::make_unique<osd::Spoolman>(server.http(), secrets);
+        spoolman->begin();
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
@@ -70,7 +74,8 @@ public:
                                                               return osd::bambuReadMode(corebridge::hmacSha256,
                                                                                         device->dumps);
                                                           },
-                                                          wifi.get()});
+                                                          wifi.get(), withSpoolman ? spoolman.get() : nullptr,
+                                                          [this](std::uint32_t modes) { hidden = modes; }});
         device->dumps = card.dumps();
         ui->create(lv_screen_active());
         show();
@@ -86,6 +91,13 @@ public:
     {
         device->now += ms;
         wifi->tick(device->now);
+        show();
+    }
+    // Requests and replies until nothing changes
+    void net(bool online = true)
+    {
+        for (int i = 0; i < 20; ++i)
+            spoolman->tick(online);
         show();
     }
     void refuse(int reason)
@@ -105,12 +117,20 @@ public:
     // Finger on a point
     void tap(int x, int y)
     {
+        device->now += 500; // not a double tap
         g_finger = {x, y};
         g_down = true;
         lvgl();
         g_down = false;
         lvgl();
         show();
+    }
+    // A second tap without a pause
+    void tapTwice(int x, int y)
+    {
+        tap(x, y);
+        device->now -= 300;
+        tap(x, y);
     }
     // On the label with this text
     bool tap(const osc::Text &text)
@@ -189,10 +209,12 @@ public:
     FakeCard card;
     fakewifi::FakeVault vault;
     fakewifi::FakeRadio radio;
+    fakehttp::FakeServer server;
     std::unique_ptr<osd::Wifi> wifi;
+    std::unique_ptr<osd::Spoolman> spoolman;
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
-    std::uint32_t offSeconds = 12345;
+    std::uint32_t offSeconds = 12345, hidden = 12345;
     Language stored = Language::English;
     std::vector<std::string> makers;
 };
@@ -284,11 +306,25 @@ private slots:
     void wifiProtection();
     void wifiLongNames();
     void wifiListChanges();
+    void spoolmanScreens_data();
+    void spoolmanScreens();
+    void spoolmanSetUp();
+    void spoolmanPassword();
+    void spoolmanLink();
+    void spoolmanDoubleTap();
+    void spoolmanAgain();
+    void spoolmanCardInserted();
+    void spoolmanForm();
+    void spoolmanWithoutCard();
+    void spoolmanOffline();
+    void modesAnyChoice_data();
+    void modesAnyChoice();
+    void modesOff();
     void cleanupTestCase();
 
 private:
     // Checks the screen; PNG with OMNISPOOL_DEVICE_SCREENSHOT_DIR
-    void check(const QString &name);
+    void check(const QString &name, bool mayShorten = false);
     QString m_dir = qEnvironmentVariable("OMNISPOOL_DEVICE_SCREENSHOT_DIR");
 };
 
@@ -310,14 +346,14 @@ void TestDeviceUi::initTestCase()
     QVERIFY(osd::fonts::begin());
 }
 
-void TestDeviceUi::check(const QString &name)
+void TestDeviceUi::check(const QString &name, bool mayShorten)
 {
     lvgl();
     if (!m_dir.isEmpty()) {
         QVERIFY(QDir().mkpath(m_dir));
         QVERIFY(g_panel.save(m_dir + u'/' + name + u".png"_s));
     }
-    QVERIFY2(misplaced().isEmpty(), qPrintable(name + u":\n"_s + misplaced()));
+    QVERIFY2(misplaced(mayShorten).isEmpty(), qPrintable(name + u":\n"_s + misplaced(mayShorten)));
     QVERIFY2(missingGlyphs().isEmpty(), qPrintable(name + u":\n"_s + missingGlyphs()));
 }
 
@@ -1350,6 +1386,16 @@ bool tapText(Screens *s, const char *text)
     return s->tap(osc::Text("", text));
 }
 
+// Long texts end with "..."
+bool tapStart(Screens *s, const char *start)
+{
+    for (lv_obj_t *label : Screens::labels()) {
+        if (Screens::text(label).startsWith(QString::fromUtf8(start)))
+            return tapText(s, lv_label_get_text(label));
+    }
+    return false;
+}
+
 // Any printable character, from its layout
 bool typeExact(Screens *s, const QString &text)
 {
@@ -1872,6 +1918,610 @@ void TestDeviceUi::wifiListChanges()
 void TestDeviceUi::cleanupTestCase()
 {
     osd::texts::setLanguage(Language::English);
+}
+
+// ---- Spoolman
+
+namespace {
+
+constexpr char Address[] = "http://spoolman.local:7912";
+constexpr char Uid[] = "04A1B2C3D4E580";
+
+void fillServer(fakehttp::FakeServer *server)
+{
+    server->spools = {
+        {7, R"("name":"Jade White","material":"PLA Basic","color_hex":"FFFFFF","vendor":{"name":"Bambu Lab"})", false,
+         {}, R"("remaining_weight":812.4)"},
+        {12, R"("name":"Galaxy Black with a very long name","material":"PETG","color_hex":"1A1A1D80",)"
+             R"("vendor":{"name":"Manufacturer with a long name"},"settings_extruder_temp":240,"weight":1000,)"
+             R"("diameter":1.75)", false, {}, R"("remaining_weight":1000)"},
+        {31, R"("material":"PLA","multi_color_hexes":"FF0000,00FF00")", false, {}, {}},
+        {40, R"("name":"Blue","material":"PLA","color_hex":"0000FF","vendor":{"name":"Acme"})", true, {},
+         R"("remaining_weight":0)"},
+    };
+    server->filaments = {{101, R"("name":"Blue","material":"PLA")", false, {}, {}}};
+}
+
+// A server stored before
+void storeServer(Screens *s, const std::string &user = {}, const std::string &password = {})
+{
+    const osd::Secrets secrets(s->card.storage(), s->vault.hooks());
+    QCOMPARE(secrets.write("spoolman", {{1, Address}, {2, user}, {3, password}}, true), osd::Secrets::State::Ok);
+    s->spoolman->begin();
+    s->show();
+}
+
+} // namespace
+
+void TestDeviceUi::spoolmanScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::spoolmanScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name, bool mayShorten = false) {
+        check(u"spoolman-"_s + QString::fromUtf8(name) + suffix, mayShorten);
+    };
+    const osc::Text title("", "Spoolman"), yes = OSC_TR("OsdUi", "Yes"), again = OSC_TR("OsdUi", "Try again");
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    {
+        Screens five(language, Pn5180, false, true);
+        QVERIFY(five.until([&] { return five.device->session.view().tag == Tag::None; }));
+        shot("start-five");
+        five.device->place(&tag);
+        QVERIFY(five.until([&] { return five.device->session.view().tag == Tag::Present; }));
+        shot("start-five-tag");
+    }
+    {
+        Screens s(language, Rc522, false, true);
+        fillServer(&s.server);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        shot("start-new");
+        QVERIFY(s.tap(title));
+        shot("setup-empty");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
+        shot("address");
+        QVERIFY(typeExact(&s, u"spoolman.local:7912"_s));
+        shot("address-typed");
+        QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "User name")));
+        shot("user");
+        QVERIFY(typeExact(&s, u"hans"_s));
+        QVERIFY(s.key(u"OK"_s));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Password")));
+        shot("password");
+        QVERIFY(typeExact(&s, u"Blau-Wal 7"_s));
+        s.tap(284, 116);
+        shot("password-visible");
+        QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+        shot("setup-filled");
+        s.server.needsPassword = "other";
+        s.net();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+        shot("plain-http");
+        s.server.silent = true;
+        QVERIFY(s.tap(yes));
+        shot("checking");
+        s.server.silent = false;
+        s.net();
+        shot("check-failed");
+        s.server.needsPassword.clear();
+        QVERIFY(s.tap(again));
+        s.net();
+        shot("key-question");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+        shot("connected-not-saved");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+        QVERIFY(s.tap(yes));
+        shot("connected");
+        s.server.silent = true;
+        QVERIFY(s.tap(osc::Text("", "OK")));
+        shot("loading");
+        s.server.silent = false;
+        s.net();
+        shot("list-no-tag", true);
+        s.device->place(&tag);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+        shot("list-checking-tag", true);
+        s.net();
+        shot("list-tag", true);
+        s.tap(160, 116);
+        QVERIFY(s.type(u"pl"_s));
+        shot("search");
+        QVERIFY(s.key(u"OK"_s));
+        QVERIFY(s.contains("Bambu Lab PLA Basic"));
+        QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+        shot("spool");
+        s.server.silent = true;
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+        s.net();
+        shot("linking");
+        s.server.silent = false;
+        s.net();
+        shot("linked");
+        QVERIFY(s.tap(osc::Text("", "OK")));
+        shot("list-linked", true);
+        QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+        shot("spool-linked");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Unlink tag")));
+        shot("unlink");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+        s.tap(28, 56);
+        QVERIFY(tapStart(&s, "Manufacturer with a"));
+        shot("spool-long");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+        s.net();
+        shot("move");
+        QVERIFY(s.tap(yes));
+        s.net();
+        shot("moved");
+        QVERIFY(s.tap(osc::Text("", "OK")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Archived spools, too")));
+        s.net();
+        shot("list-archived", true);
+        QVERIFY(tapText(&s, "Acme PLA"));
+        shot("spool-archived");
+        s.server.failAt = 2;
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+        s.net();
+        shot("link-failed");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Back")));
+        s.tap(28, 56);
+        s.ui->open(Page::Settings);
+        s.show();
+        shot("settings");
+        QVERIFY(s.tap(title));
+        shot("setup-stored");
+        // The list cannot be loaded
+        s.ui->open(Page::Start);
+        s.show();
+        s.server.kind = osc::spoolman::Response::Kind::Timeout;
+        QVERIFY(s.tap(title));
+        s.tap(292, 56); // refresh
+        s.net();
+        shot("timeout");
+        s.spoolman->tick(false);
+        QVERIFY(s.tap(again));
+        shot("offline");
+    }
+    {
+        Screens s(language, Rc522, false, true);
+        s.card.state = osd::Storage::State::NoCard;
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(s.tap(title));
+        shot("setup-no-card");
+        s.card.state = osd::Storage::State::Ready;
+        storeServer(&s);
+        s.card.state = osd::Storage::State::NoCard;
+        s.spoolman->begin(); // as after a restart
+        s.ui->open(Page::Start);
+        s.show();
+        QVERIFY(s.tap(title));
+        shot("stored-no-card");
+        s.tap(28, 56);
+        s.ui->open(Page::Settings);
+        s.show();
+        shot("settings-no-card");
+        QVERIFY(s.tap(title));
+        shot("setup-stored-no-card");
+    }
+}
+
+// From the empty start screen to the list
+void TestDeviceUi::spoolmanSetUp()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    s.net();
+    QVERIFY(s.shows("not set up"));
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(!s.shows("Connect") && !s.shows("Password") && !s.shows("Forget server"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
+    // Only http:// with a host
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("Address") && !s.shows("User name"));
+    QVERIFY(typeExact(&s, u"10.0.0.7:7912/"_s));
+    QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+    QVERIFY(s.shows("10.0.0.7:7912"));
+    QCOMPARE(s.server.calls(), "");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/info");
+    QCOMPARE(s.server.server, "http://10.0.0.7:7912");
+    QVERIFY(s.shows("Save this server?"));
+    QVERIFY(s.card.files.empty());
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QCOMPARE(s.card.files.size(), size_t(1));
+    QVERIFY(s.vault.records.count("spoolman"));
+    QVERIFY(!s.shows("Save"));
+    QVERIFY(tapText(&s, "OK"));
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool");
+    QVERIFY(s.shows("Spools: 3") && s.shows("no tag"));
+    s.tap(28, 56);
+    QVERIFY(!s.shows("not set up"));
+    // Not loaded again
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QCOMPARE(s.server.calls(), "");
+    s.tap(292, 56);
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool");
+    // From the settings back to the settings
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.shows("10.0.0.7:7912"));
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    s.net();
+    QVERIFY(s.shows("Done"));
+    QVERIFY(tapText(&s, "OK"));
+    QVERIFY(s.shows("Settings"));
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Forget server")));
+    QVERIFY(!s.shows("10.0.0.7:7912") && !s.shows("Connect"));
+    QVERIFY(!s.vault.records.count("spoolman"));
+}
+
+// Kept only for the same server and user
+void TestDeviceUi::spoolmanPassword()
+{
+    const auto done = [](Screens *s) { return s->key(u"OK"_s) || (s->key(u"ABC"_s) && s->key(u"OK"_s)); };
+    const osc::Text user = OSC_TR("OsdUi", "User name"), password = OSC_TR("OsdUi", "Password");
+    Screens s(Language::English, Rc522, false, true);
+    storeServer(&s, "hans", "Blau-Wal 7");
+    s.net();
+    const auto open = [&s] {
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(tapText(&s, "Spoolman"));
+    };
+    open();
+    QVERIFY(s.shows("hans") && s.shows("••••••"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    QVERIFY(s.contains("http://")); // asks first
+    QCOMPARE(s.server.calls(), "");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QCOMPARE(s.server.password, "Blau-Wal 7");
+    QVERIFY(tapText(&s, "OK"));
+    // The field never shows it
+    open();
+    QVERIFY(s.tap(password));
+    s.tap(284, 116); // eye
+    QVERIFY(!s.contains("Blau") && !s.contains("•"));
+    s.tap(28, 56);
+    QVERIFY(s.shows("••••••"));
+    // Another user: gone
+    QVERIFY(s.tap(user));
+    QVERIFY(typeExact(&s, u"x"_s) && done(&s));
+    QVERIFY(s.shows("hansx") && !s.shows("••••••"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    s.net();
+    QCOMPARE(s.server.user, "hansx");
+    QCOMPARE(s.server.password, "");
+    s.spoolman->begin();
+    // Another server
+    storeServer(&s, "hans", "Blau-Wal 7");
+    open();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
+    QVERIFY(typeExact(&s, u"/a"_s) && done(&s));
+    QVERIFY(s.shows("spoolman.local:7912/a") && !s.shows("••••••"));
+    QVERIFY(s.tap(password));
+    QVERIFY(typeExact(&s, u"New 1"_s) && done(&s));
+    QVERIFY(s.shows("••••••"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QCOMPARE(s.server.server, "http://spoolman.local:7912/a");
+    QCOMPARE(s.server.password, "New 1");
+}
+
+void TestDeviceUi::spoolmanLink()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s);
+    s.net();
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(s.shows("Place a tag to link it.") && !s.shows("Link tag"));
+    s.server.calls();
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.net();
+    QVERIFY(s.shows("Link tag") && s.shows("not linked"));
+    s.server.calls();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+    s.net();
+    QVERIFY(s.shows("Done"));
+    QCOMPARE(s.server.spools[0].tags, std::vector<std::string>{Uid});
+    QVERIFY(tapText(&s, "OK"));
+    QVERIFY(s.shows("Tag: spool #7"));
+    // Moving asks; "No" returns to the spool
+    QVERIFY(tapText(&s, "PLA"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+    s.net();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    s.net();
+    QVERIFY(s.shows("Link tag") && s.shows("#31"));
+    QCOMPARE(s.server.spools[0].tags.size(), size_t(1));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+    s.net();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QVERIFY(s.server.spools[0].tags.empty());
+    QCOMPARE(s.server.spools[2].tags.size(), size_t(1));
+    QVERIFY(tapText(&s, "OK"));
+    // Unlink, one question
+    QVERIFY(tapText(&s, "PLA"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Unlink tag")));
+    QCOMPARE(s.server.spools[2].tags.size(), size_t(1));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QVERIFY(s.server.spools[2].tags.empty());
+    QVERIFY(tapText(&s, "OK"));
+    QVERIFY(s.shows("Tag: not linked"));
+    // The search stays while the tag goes
+    s.tap(160, 116);
+    QVERIFY(s.type(u"jade"_s));
+    s.device->noTag();
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QVERIFY(s.shows("jade"));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("no tag"));
+}
+
+// A second tap must not link the tag
+void TestDeviceUi::spoolmanDoubleTap()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    for (int i = 0; i < 4; ++i)
+        s.server.spools.push_back({50 + i, R"("name":"Red","material":"PLA")", false, {}, {}});
+    storeServer(&s);
+    s.net();
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    s.server.calls();
+    s.tapTwice(160, 440);
+    s.net();
+    QVERIFY(s.shows("Link tag") && s.shows("not linked"));
+    QCOMPARE(s.server.calls(), "");
+    s.tap(160, 440);
+    s.net();
+    QVERIFY(s.server.calls().find("POST") != std::string::npos);
+}
+
+void TestDeviceUi::spoolmanAgain()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    s.server.spools[2].tags = {Uid};
+    storeServer(&s);
+    s.net();
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    // Again with archived spools
+    const osc::Text again = OSC_TR("OsdUi", "Try again");
+    s.server.failAt = 1;
+    s.spoolman->load(true);
+    s.net();
+    s.server.calls();
+    QVERIFY(s.tap(again));
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool?allow_archived=true");
+    // Failed, again, not moved: the list is loaded
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    s.server.failAt = 1;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+    s.net();
+    QVERIFY(s.tap(again));
+    s.net();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    s.net();
+    QVERIFY(s.shows("#7"));
+    s.server.calls();
+    s.tap(28, 56);
+    s.net();
+    QVERIFY(s.server.calls().find("GET /api/v1/spool") == 0);
+    QVERIFY(s.shows("Tag: spool #31"));
+    // A cancelled search starts again
+    s.server.spools[2].tags.clear();
+    s.server.silent = true;
+    s.spoolman->load(false);
+    s.net();
+    s.tap(28, 56);
+    s.server.silent = false;
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(s.shows("Tag: not linked"));
+}
+
+// The card comes while the settings are open
+void TestDeviceUi::spoolmanCardInserted()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s, "hans", "Blau-Wal 7");
+    s.card.state = osd::Storage::State::NoCard;
+    s.spoolman->begin(); // as after a restart
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.contains("Insert the card") && !s.contains("until the next start"));
+    s.tap(28, 56);
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.shows("spoolman.local:7912") && s.shows("hans"));
+    QVERIFY(s.shows("Forget server"));
+}
+
+// Shown before anything is written
+void TestDeviceUi::spoolmanForm()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s);
+    s.net();
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapStart(&s, "Manufacturer with a"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
+    check(u"spoolman-form-en"_s, true);
+    QVERIFY(s.contains("Manufacturer with a") && s.contains("240 °C"));
+    s.tap(28, 56);
+    // A spool without a manufacturer
+    s.ui->open(Page::Spools);
+    s.show();
+    QVERIFY(tapText(&s, "PLA"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
+    check(u"spoolman-form-no-maker-en"_s);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Manufacturer")));
+    QVERIFY(s.type(u"Kel"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.shows("Kel"));
+    // Back keeps the name
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Manufacturer")));
+    s.tap(28, 56);
+    QVERIFY(s.shows("Kel"));
+}
+
+void TestDeviceUi::spoolmanWithoutCard()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s, "hans", "Blau-Wal 7");
+    s.card.state = osd::Storage::State::NoCard;
+    s.spoolman->begin(); // as after a restart
+    s.net();
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.contains("microSD"));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QVERIFY(s.shows("Spools: 3"));
+    QCOMPARE(s.server.password, "Blau-Wal 7");
+}
+
+void TestDeviceUi::spoolmanOffline()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s);
+    s.net(false);
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net(false);
+    QVERIFY(s.shows("No connection"));
+    QCOMPARE(s.server.calls(), "");
+    s.net();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    s.net();
+    QVERIFY(s.shows("Spools: 3"));
+    // Back while it loads: no reply any more
+    s.server.silent = true;
+    s.tap(292, 56);
+    s.net();
+    s.tap(28, 56);
+    QCOMPARE(s.server.abandoned, 1);
+    s.server.silent = false;
+    s.net();
+    QVERIFY(s.shows("Settings") || s.shows("Spoolman"));
+}
+
+// ---- Modes on the start screen
+
+void TestDeviceUi::modesAnyChoice_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::modesAnyChoice()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const osc::Text names[] = {OSC_TR("OsdUi", "Write OpenSpool"), OSC_TR("OsdUi", "Reset tag"),
+                               OSC_TR("OsdUi", "Write OpenPrintTag"), OSC_TR("BambuRead", "Read Bambu tag"),
+                               osc::Text("", "Spoolman")};
+    FakeNtag tag(u"NTAG215"_s);
+    Screens s(language, Pn5180, false, true);
+    s.hidden = 0;
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    for (const bool present : {false, true}) {
+        if (present) {
+            s.device->place(&tag);
+            QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+        }
+        for (std::uint32_t modes = 0; modes < 32; ++modes) {
+            s.ui->open(Page::Modes);
+            s.show();
+            for (int i = 0; i < 5; ++i) {
+                if ((modes >> i & 1) == (s.hidden >> i & 1))
+                    QVERIFY(s.tap(names[i]));
+            }
+            QCOMPARE(s.hidden, ~modes & 31);
+            s.ui->open(Page::Start);
+            s.show();
+            check(u"modes-%1%2"_s.arg(modes, 2, 10, u'0').arg(present ? u"-tag"_s : QString()) + suffix);
+            QCOMPARE(s.shows("Spoolman"), (modes & 16) != 0);
+        }
+    }
+    s.ui->open(Page::Modes);
+    s.show();
+    check(u"modes-page"_s + suffix);
+    s.tap(28, 56);
+    check(u"modes-settings"_s + suffix);
+}
+
+// Turned off: offered nowhere
+void TestDeviceUi::modesOff()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s);
+    s.net();
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.shows("4 of 4")); // without OpenPrintTag
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
+    QVERIFY(!s.shows("Write OpenPrintTag"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QCOMPARE(s.hidden, 3u);
+    s.tap(28, 56);
+    QVERIFY(s.shows("2 of 4"));
+    s.tap(28, 56);
+    QVERIFY(!s.shows("Write OpenSpool") && !s.shows("Reset tag") && s.shows("Read Bambu tag"));
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(!s.shows("Write OpenSpool"));
+    // And on again
+    s.ui->open(Page::Modes);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
+    QCOMPARE(s.hidden, 2u);
+    s.ui->open(Page::Spool);
+    s.show();
+    QVERIFY(s.shows("Write OpenSpool"));
 }
 
 QTEST_GUILESS_MAIN(TestDeviceUi)

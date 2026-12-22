@@ -31,6 +31,20 @@ bool optionalText(const Value &value, std::string *out)
     return value.isString() || value.isAbsent();
 }
 
+// Anything but a positive number is 0
+template <typename Value>
+double positive(const Value &value)
+{
+    return value.isNumber() && value.number() > 0 ? value.number() : 0;
+}
+
+template <typename Value>
+Values readValues(const Value &filament)
+{
+    return {positiveId(filament.at("settings_extruder_temp")), positive(filament.at("weight")),
+            positive(filament.at("diameter"))};
+}
+
 template <typename Value>
 bool readVendor(const Value &vendor, std::string *out)
 {
@@ -70,6 +84,7 @@ bool readFilament(const Value &value, Filament *filament)
     if (!value.isObject())
         return false;
     filament->id = positiveId(value.at("id"));
+    filament->values = readValues(value);
     return filament->id != 0 && optionalText(value.at("name"), &filament->name)
         && optionalText(value.at("material"), &filament->material) && readColor(value, &filament->colorHex)
         && readVendor(value.at("vendor"), &filament->vendor) && readTags(value.at("tags"), &filament->tags);
@@ -88,6 +103,7 @@ bool readSpool(const Value &value, Spool *spool)
         if (!filament.isObject())
             return false;
         spool->filamentId = positiveId(filament.at("id"));
+        spool->values = readValues(filament);
         if (!optionalText(filament.at("name"), &spool->filament)
             || !optionalText(filament.at("material"), &spool->material) || !readColor(filament, &spool->colorHex)
             || !readVendor(filament.at("vendor"), &spool->vendor))

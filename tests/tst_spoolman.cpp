@@ -472,7 +472,7 @@ void TestSpoolman::flowAgain()
         flow.answered(answered(409, R"({"filament_id":7})"));
         flow.answer(true);
         QCOMPARE(flow.answered(info).request.path, "/api/v1/filament/7/tag/04A1B2C3");
-        QVERIFY(flow.answered({Response::Kind::Timeout, 0, {}, {}, "10"}).kind == Kind::Finished);
+        QVERIFY(flow.answered({Response::Kind::Timeout, 0, {}, {}, osc::Text("", "10")}).kind == Kind::Finished);
         QCOMPARE(flow.outcome().code, "timeout");
         QVERIFY(flow.outcome().moveTried && !flow.outcome().sent);
     }

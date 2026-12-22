@@ -54,6 +54,12 @@ bool readList(const osc::Bytes &json, bool (*read)(const Value &, Entry *), std:
     return spoolman::json::readList(Value(doc.array()), read, out) && doc.isArray();
 }
 
+// Already translated
+osc::Text plainText(const QString &text)
+{
+    return text.isEmpty() ? osc::Text() : osc::Text("", "%1").arg(corebridge::toStd(text));
+}
+
 } // namespace
 
 SpoolmanClient::SpoolmanClient(QObject *parent)
@@ -207,17 +213,16 @@ void SpoolmanClient::exchange(const spoolman::Request &r, Answered answered)
         spoolman::Response response;
         if (error == QNetworkReply::OperationCanceledError || error == QNetworkReply::TimeoutError) {
             response.kind = spoolman::Response::Kind::Timeout;
-            response.detail = corebridge::toStd(u"%1"_s.arg(m_timeoutMs / 1000.0));
+            response.detail = plainText(u"%1"_s.arg(m_timeoutMs / 1000.0));
         } else if (!status.isValid()) {
-            response.detail = corebridge::toStd(reply->errorString());
+            response.detail = plainText(reply->errorString());
         } else {
             response.kind = spoolman::Response::Kind::Answer;
             response.status = status.toInt();
             // An aborted reply is closed
             response.body = corebridge::toBytes(reply->isOpen() ? reply->readAll() : QByteArray());
             response.location = corebridge::toStd(QString::fromUtf8(reply->rawHeader("Location"_ba)));
-            response.detail =
-                corebridge::toStd(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString());
+            response.detail = plainText(reply->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString());
         }
         answered(response);
     });

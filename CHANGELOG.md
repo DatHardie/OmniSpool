@@ -6,10 +6,13 @@ Reader firmware 38, protocol 19, command line level 16. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-22**
+- LCDWIKI ES3C40P firmware v1009: the display lists the spools of a Spoolman server, links and unlinks
+  tags and writes the data of a spool (http only, not tested with a real server)
+- LCDWIKI ES3C40P: modes you do not use can be turned off in the settings
 - LCDWIKI ES3C40P firmware v1008: Wi-Fi, set up on the display; the password is saved encrypted, its
-  key on the microSD card (saving not tested)
+  key on the microSD card
 - LCDWIKI ES3C40P firmware v1007: the display reads original Bambu Lab tags and saves the dumps on a
-  microSD card (card not tested)
+  microSD card (not tested with an original tag)
 - Bambu Lab: dumps copied into the user data folder are found without an index
 - LCDWIKI ES3C40P firmware v1006: the display reads and writes OpenPrintTag tags (not tested with a
   real tag)
