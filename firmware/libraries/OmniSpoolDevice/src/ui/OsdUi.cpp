@@ -295,6 +295,12 @@ void Ui::pageScreen()
         return passwordCreateScreen();
     case Page::Firmware:
         return firmwareScreen();
+    case Page::Sounds:
+        return soundsScreen();
+    case Page::Sound:
+        return soundScreen();
+    case Page::Volume:
+        return volumeScreen();
     }
 }
 
@@ -727,12 +733,17 @@ void Ui::settingsScreen()
     row(list, y, 56, render(OSC_TR("OsdUi", "Display off after")),
         m_settings.canTurnOff ? timeoutText(m_settings.offSeconds) : render(OSC_TR("OsdUi", "Never")),
         m_settings.canTurnOff, m_settings.canTurnOff ? Action([this] { open(Page::Timeout); }) : Action());
-    row(list, y + 56, 56, render(OSC_TR("OsdUi", "Language")),
+    y += 56;
+    if (m_hooks.play) {
+        row(list, y, 56, render(OSC_TR("OsdUi", "Tones")), soundSetting(), true, [this] { open(Page::Sounds); });
+        y += 56;
+    }
+    row(list, y, 56, render(OSC_TR("OsdUi", "Language")),
         texts::language() == texts::Language::German ? "Deutsch" : "English", true,
         [this] { open(Page::Language); });
-    row(list, y + 112, 56, "Firmware", "v" + std::to_string(m_settings.firmware), m_hooks.update != nullptr,
+    row(list, y + 56, 56, "Firmware", "v" + std::to_string(m_settings.firmware), m_hooks.update != nullptr,
         m_hooks.update ? Action([this] { open(Page::Firmware); }) : Action());
-    row(list, y + 168, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
+    row(list, y + 112, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
 }
 
 std::uint32_t Ui::knownModes() const

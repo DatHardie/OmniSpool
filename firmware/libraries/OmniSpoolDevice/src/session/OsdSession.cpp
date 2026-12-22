@@ -48,6 +48,7 @@ void Session::idle(View::Tag tag, long long nextMs)
 {
     m_doing = Doing::Nothing;
     m_nextMs = nextMs;
+    m_afterPc = m_afterPc || tag == View::Tag::PcBusy;
     if (tag != View::Tag::Present && !m_mode) // a refusal still names its tag
         m_view.card = {};
     if (tag != View::Tag::Present && tag != View::Tag::Failed) {
@@ -180,8 +181,11 @@ void Session::tagFound(const std::string &uid, long long nowMs)
     }
     m_lyingUid = m_view.uid = uid;
     m_lyingKnown = true;
-    if (placed)
+    if (placed) {
         ++m_view.placed;
+        m_view.laid += !m_afterPc;
+    }
+    m_afterPc = false;
     if (m_mode && !hasEnded()) {
         if (uid == m_refusedUid)
             waitForOther(uid, nowMs);
@@ -203,6 +207,7 @@ void Session::tagGone(long long nowMs)
 {
     m_lyingUid.clear();
     m_lyingKnown = true;
+    m_afterPc = false;
     m_misses = 0;
     m_lost = 0;
     if (m_mode && !hasEnded())
@@ -232,8 +237,10 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
         switch (next.kind) {
         case Kind::Send: {
             // The first command waits for the tag
-            if (m_view.state == View::State::Wait && osc::stringAt(next.command, SP_KEY_CMD) != SP_CMD_SELECT)
+            if (m_view.state == View::State::Wait && osc::stringAt(next.command, SP_KEY_CMD) != SP_CMD_SELECT) {
+                m_view.laid += m_searched;
                 show(View::State::Check);
+            }
             ownStep(next.step, next.done, next.total);
             // Else the reader waits 10 s
             if (osc::stringAt(next.command, SP_KEY_CMD) != SP_CMD_SELECT)
@@ -332,6 +339,8 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
         if (isLost(next.code) && nowMs < m_endMs) {
             if (m_view.state != View::State::Wait)
                 show(View::State::Wait);
+            else
+                m_searched = true;
             analyse(nowMs);
             return;
         }
@@ -365,6 +374,8 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
 void Session::show(View::State state)
 {
     m_view.state = state;
+    ++m_view.shown;
+    m_searched = false;
     step({}, 0, 0);
     changed();
 }

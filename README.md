@@ -127,7 +127,7 @@ OmniSpool stands on the work of these projects. Thank you!
   [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/),
   [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto), [wpa_supplicant](https://w1.fi/wpa_supplicant/),
   [lwIP](https://savannah.nongnu.org/projects/lwip/), Espressif's
-  [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
+  [es8311](https://github.com/espressif/esp-bsp), [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
   [esp-phy-lib](https://github.com/espressif/esp-phy-lib),
   [esp-coex-lib](https://github.com/espressif/esp-coex-lib),
   [http_parser](https://github.com/nodejs/http-parser), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)

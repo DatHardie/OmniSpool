@@ -14,6 +14,8 @@ newer and offers the update after connecting.
 - PN532: genuine NXP NTAGs were reported as clones, their signature did not fit the buffer (not tested
   with a genuine one)
 - A board that cannot read its firmware from the flash memory gets one clear message in the log
+- LCDWIKI ES3C40P firmware v1017: tones for a placed tag, success, errors and questions, each one of
+  your choice or off
 - LCDWIKI ES3C40P firmware v1016: signed updates over Wi-Fi from the GitHub releases, prepared; the page
   stays hidden until there is a key
   ([building.md](docs/building.md#updates-over-wi-fi))

@@ -4,6 +4,7 @@
 #include <OsdArbiter.h>
 #include <OsdFilament.h>
 #include <OsdMode.h>
+#include <OsdSounds.h>
 #include "../data/OsdOpenPrintTag.h"
 
 #include <QTemporaryDir>
@@ -153,6 +154,7 @@ private slots:
     void openPrintTagPasswordRefused();
     void openPrintTagPasswordStopped();
     void nfcVReader();
+    void tones();
     void arbiter();
 
 private:
@@ -4185,6 +4187,65 @@ void TestDevice::nfcVReader()
         d.session.openPrintTagReasons(pinkRequest(), &present);
         QVERIFY(!present);
     }
+}
+
+// Only for what happens on the screens
+void TestDevice::tones()
+{
+    Device d;
+    std::vector<int> played;
+    osd::Sounds sounds([&](int tone, int) { played.push_back(tone); });
+    const auto run = [&](int ms) {
+        for (const long long end = d.now + ms; d.now < end;) {
+            d.turn();
+            sounds.tick(d.session.view());
+        }
+        return std::exchange(played, {});
+    };
+    using Tones = std::vector<int>;
+    FakeNtag a(u"NTAG215"_s), b(u"NTAG215"_s);
+    b.uid = u"04AABBCCDDEE80"_s;
+    writeOpenSpool(&a);
+    writeOpenSpool(&b);
+    QCOMPARE(run(3000), Tones());
+    d.place(&a);
+    QCOMPARE(run(5000), Tones{1});
+    QCOMPARE(run(5000), Tones());
+    // The PC works with another tag, then the screens go on
+    d.pc = true;
+    run(1000);
+    const unsigned placed = d.session.view().placed;
+    d.place(&b);
+    run(1000);
+    d.pc = false;
+    QCOMPARE(run(5000), Tones());
+    QCOMPARE(d.session.view().placed, placed + 1); // wakes the display
+    d.place(&a);
+    QCOMPARE(run(5000), Tones{1});
+    // A process waits for a tag
+    d.noTag();
+    QCOMPARE(run(5000), Tones());
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QCOMPARE(run(5000), Tones());
+    d.place(&a);
+    QCOMPARE(run(5000), (Tones{1, 4}));
+    d.session.answer(true, d.now);
+    QCOMPARE(run(5000), Tones{2});
+    d.session.leave(d.now);
+    run(5000);
+    // It lies there already: only the question
+    writeOpenSpool(&a);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QCOMPARE(run(5000), Tones{4});
+    d.session.leave(d.now);
+    run(5000);
+    // The same error at once again
+    d.pc = true;
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QCOMPARE(run(100), Tones{3});
+    d.session.retry(d.now);
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(run(100), Tones{3});
 }
 
 void TestDevice::arbiter()

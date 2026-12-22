@@ -57,6 +57,10 @@ wakes the display; that touch does nothing else.
 - Tags with a password can be written, and NTAG and MIFARE Classic tags reset, if the board has saved
   the password for the tag. With write protection **None**, writing removes the password.
 - Turn off what you do not use under gear → **Start screen**.
+- With a speaker on the 2-pin connector the board plays a tone when a tag is placed and, when it
+  reads, writes, clones or resets a tag, for success, for a refusal or an error, and for a question.
+  Choose each tone, or none, and the volume under gear → **Tones**. Commands from the PC make no
+  sound. The speaker: 8 Ω with 1.5 W or 4 Ω with 2 W. Not tested: whether it can be heard.
 
 The microSD card needs FAT32; cards over 32 GB are usually sold with exFAT. The board never
 formats a card and never replaces a complete dump.

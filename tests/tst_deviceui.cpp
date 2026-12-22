@@ -97,7 +97,11 @@ public:
                                                                   [this] { return device->session.readerInfo(); });
                                                           },
                                                           corebridge::parseJsonObject, passwords.get(),
-                                                          passwordFiles.get(), transfer.get(), update.get()});
+                                                          passwordFiles.get(), transfer.get(), update.get(),
+                                                          [this](const osd::SoundSettings &s) { sounds = s; },
+                                                          [this](int tone, int volume) {
+                                                              played.push_back({tone, volume});
+                                                          }});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
         ui->create(lv_screen_active());
@@ -247,6 +251,8 @@ public:
     std::unique_ptr<osd::Transfer> transfer;
     fakeupdate::FakeUpdate releases;
     std::unique_ptr<osd::Update> update;
+    osd::SoundSettings sounds; // stored
+    std::vector<std::pair<int, int>> played; // tone, volume
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345, hidden = 12345;
@@ -374,6 +380,8 @@ private slots:
     void updateScreens_data();
     void updateScreens();
     void updateTried();
+    void soundScreens_data();
+    void soundScreens();
     void protectionScreens_data();
     void protectionScreens();
     void protectionByTouch();
@@ -3666,6 +3674,72 @@ void TestDeviceUi::updateTried()
     s.show();
     QVERIFY(!s.contains("The update worked."));
     QVERIFY(!s.contains("first start"));
+}
+
+void TestDeviceUi::soundScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::soundScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const std::vector<std::uint8_t> before = osd::SoundSettings().save();
+    Screens s(language);
+    s.tap(292, 56);
+    QVERIFY(s.shows("60 %"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tones")));
+    check(u"tones"_s + suffix);
+    // Each event has its own tone; tapping plays it
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Refused or error")));
+    check(u"tones-choice"_s + suffix);
+    QVERIFY(s.find(QString::fromStdString(osd::texts::render(OSC_TR("OsdUi", "Refused or error"))))); // not shortened
+    // The list keeps its place
+    lv_obj_t *last = s.find(QString::fromStdString(osd::texts::render(OSC_TR("OsdUi", "Double beep"))));
+    QVERIFY(last);
+    lv_obj_scroll_to_view_recursive(last, LV_ANIM_OFF);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Double beep")));
+    QCOMPARE(s.played.back(), (std::pair<int, int>{7, 3}));
+    last = s.find(QString::fromStdString(osd::texts::render(OSC_TR("OsdUi", "Double beep"))));
+    lv_area_t place;
+    lv_obj_get_coords(last, &place);
+    QVERIFY2(place.y2 < 480, qPrintable(QString::number(place.y2)));
+    s.played.clear();
+    lv_obj_scroll_to_view_recursive(s.find(QString::fromStdString(osd::texts::render(OSC_TR("OsdUi", "Off")))), LV_ANIM_OFF);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Falling")));
+    QCOMPARE(s.played, (std::vector<std::pair<int, int>>{{5, 3}}));
+    QCOMPARE(s.sounds.tones, (std::array<std::uint8_t, 4>{1, 2, 5, 4}));
+    QCOMPARE(s.ui->page(), Page::Sound); // to compare them
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
+    QCOMPARE(s.played.size(), size_t(1));
+    QCOMPARE(s.sounds.tones[2], 0);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Sounds);
+    // The volume plays the tone for success
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Volume")));
+    check(u"tones-volume"_s + suffix);
+    QVERIFY(s.tap(osc::Text("", "100 %")));
+    QCOMPARE(s.played.back(), (std::pair<int, int>{2, 5}));
+    QCOMPARE(s.sounds.volume, 5);
+    s.tap(28, 56);
+    for (const osc::Text &event : {OSC_TR("OsdUi", "Tag placed"), OSC_TR("OsdUi", "Success"), OSC_TR("OsdUi", "Question")}) {
+        QVERIFY(s.tap(event));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
+        s.tap(28, 56);
+    }
+    QVERIFY(s.sounds.isSilent());
+    // Without a tone for success the volume still sounds
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Volume")));
+    QVERIFY(s.tap(osc::Text("", "20 %")));
+    QCOMPARE(s.played.back(), (std::pair<int, int>{2, 1}));
+    s.tap(28, 56);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Settings);
+    QVERIFY(!s.contains("20 %")); // the row says "Off"
+    QCOMPARE(osd::SoundSettings().save(), before);
 }
 
 void TestDeviceUi::protectionScreens_data()

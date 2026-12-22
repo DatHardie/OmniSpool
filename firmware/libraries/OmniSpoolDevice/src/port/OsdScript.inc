@@ -9,6 +9,7 @@
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
 // !answer Y [Y2]: tap X 160 when the next passwords from the PC are on the screen (0: no tap)
+// !tone state | !tone T V (tone, volume)
 // !ota state | !ota clear | !ota add HEX (description) | !ota size N
 // !ota fault none|404|503|hop|loop|away|flip|cut|long|stall|slow
 // Answers: !ok, !state ..., !more (next part), !error, !request LINE
@@ -214,7 +215,13 @@ void scriptCard()
     unsigned from = 0;
     const long long start = now();
     const Storage card = sdStorage();
-    if (strncmp(g_cardLine, "ota ", 4) == 0) {
+    int tone = 0, volume = 0;
+    if (strncmp(g_cardLine, "tone ", 5) == 0) {
+        if (sscanf(g_cardLine + 5, "%d %d", &tone, &volume) == 2)
+            audio::play(tone, volume);
+        const audio::State s = audio::state();
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "played=%u failed=%u stack=%u last=%d", s.played, s.failed, s.stack, s.last);
+    } else if (strncmp(g_cardLine, "ota ", 4) == 0) {
         scriptOta(g_cardLine + 4, g_cardAnswer, sizeof g_cardAnswer);
     } else if (strcmp(g_cardLine, "state") == 0) {
         const int state = static_cast<int>(card.state());
@@ -391,7 +398,8 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.print("!state ");
         pc.println(text);
     } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0
-                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0)
+                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0
+                || strncmp(line, "!tone ", 6) == 0)
                && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
         const bool sd = line[1] == 's';
         strcpy(g_cardLine, line + (sd ? 4 : 1));

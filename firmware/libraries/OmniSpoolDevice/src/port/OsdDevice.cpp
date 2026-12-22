@@ -3,9 +3,11 @@
 #include "../OmniSpoolDevice.h"
 #include "../session/OsdArbiter.h"
 #include "../session/OsdSession.h"
+#include "../session/OsdSounds.h"
 #include "../session/OsdTransfer.h"
 #include "../ui/OsdFonts.h"
 #include "../ui/OsdUi.h"
+#include "OsdAudio.h"
 #include "OsdHttp.h"
 #include "OsdJson.h"
 #include "OsdKdf.h"
@@ -45,7 +47,8 @@ namespace {
 
 constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
 constexpr const char *Prefs = "omnispool";
-constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off";
+constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off",
+                      *PrefSounds = "tones";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 
 Session *g_session = nullptr;
@@ -57,6 +60,7 @@ Passwords *g_passwords = nullptr;
 PasswordFiles *g_passwordFiles = nullptr;
 Transfer *g_transfer = nullptr;
 Update *g_update = nullptr; // null: no key in this firmware
+Sounds g_sounds(audio::play);
 bool g_confirmed = false;   // this firmware works
 // pwdsave: from loop() to the UI task and back
 std::mutex g_transferLock;
@@ -135,6 +139,30 @@ void storeLanguage(texts::Language language)
         prefs.putString(PrefLanguage, texts::code(language));
         prefs.end();
     }
+}
+
+void storeSounds(const SoundSettings &settings)
+{
+    g_sounds.set(settings);
+    const std::vector<std::uint8_t> bytes = settings.save();
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putBytes(PrefSounds, bytes.data(), bytes.size());
+        prefs.end();
+    }
+}
+
+SoundSettings loadSounds()
+{
+    SoundSettings settings;
+    Preferences prefs;
+    if (!prefs.begin(Prefs, true))
+        return settings;
+    std::vector<std::uint8_t> bytes(prefs.isKey(PrefSounds) ? prefs.getBytesLength(PrefSounds) : 0);
+    if (!bytes.empty() && prefs.getBytes(PrefSounds, bytes.data(), bytes.size()) == bytes.size())
+        settings.load(bytes);
+    prefs.end();
+    return settings;
 }
 
 // One per line
@@ -276,6 +304,7 @@ void uiTask(void *)
         confirm();
         g_ui->update();
         keepAwake();
+        g_sounds.tick(g_session->view());
 #if defined(OSD_SCRIPT)
         publishState();
         scriptCard();
@@ -348,6 +377,9 @@ bool begin(int firmware, const char *board)
     settings.makers = loadMakers();
     settings.hiddenModes = g_hiddenModes;
     settings.triedFirmware = g_update ? updateNote() : 0;
+    settings.sounds = loadSounds();
+    g_sounds.set(settings.sounds);
+    const bool speaker = audio::begin();
     settings.checksFirmware = settings.triedFirmware == firmware;
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
@@ -355,7 +387,8 @@ bool begin(int firmware, const char *board)
                                               return bambuCloneMode(dump, hmacSha256,
                                                                     [] { return g_session->readerInfo(); });
                                           }, json::parseObject, g_passwords, g_passwordFiles,
-                                          g_transfer, g_update});
+                                          g_transfer, g_update, speaker ? storeSounds : nullptr,
+                                          speaker ? audio::play : nullptr});
     if (settings.triedFirmware >= firmware)
         g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());

@@ -46,12 +46,14 @@ struct View
     std::string uid; // also of Checking and Failed
     osc::Text error;
     unsigned placed = 0; // tags laid down so far
+    unsigned laid = 0;   // the same for the tones: also while a process waits, not after the PC
     // Step under way; total 0: no progress
     osc::Text step;
     int done = 0;
     int total = 0;
 
     State state = State::None;
+    unsigned shown = 0; // states so far, also the same one again
     bool otherTag = false; // Wait: the refused tag still lies there
     osc::Text title, subtitle;
     osc::Text message;
@@ -175,6 +177,8 @@ private:
     bool m_outdated = false;  // while it is analysed
     std::string m_lyingUid;   // last tag found, until it is gone
     bool m_lyingKnown = true; // false: a process may have changed it
+    bool m_afterPc = false;   // the PC may have changed it
+    bool m_searched = false;  // Wait: no tag was there
     std::string m_refusedUid; // the mode wants another tag
     std::string m_writtenUid; // never twice in a row
     bool m_light = false;     // this watch only reads

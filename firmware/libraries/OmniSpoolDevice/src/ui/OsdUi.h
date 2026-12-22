@@ -8,6 +8,7 @@
 #include "../session/OsdSession.h"
 #include "../session/OsdSpoolman.h"
 #include "../session/OsdTransfer.h"
+#include "../session/OsdSounds.h"
 #include "../session/OsdUpdate.h"
 #include "../session/OsdWifi.h"
 #include "OsdKeys.h"
@@ -40,6 +41,7 @@ struct Settings
     std::vector<std::string> makers; // last used first
     std::uint32_t hiddenModes = 0;   // bits of mode::
     int triedFirmware = 0; // update before this start, 0: none
+    SoundSettings sounds;
     bool checksFirmware = false; // the update may still go back
 };
 
@@ -65,6 +67,9 @@ struct Hooks
     PasswordFiles *passwordFiles = nullptr;
     Transfer *transfer = nullptr; // null: none from the PC
     Update *update = nullptr; // null: only from the PC
+    // Both null: no speaker
+    std::function<void(const SoundSettings &)> setSounds; // stores them
+    std::function<void(int tone, int volume)> play;
 };
 
 class Ui
@@ -80,7 +85,7 @@ public:
         SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
-        PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware
+        PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume
     };
     enum class Format { OpenSpool, OpenPrintTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -269,6 +274,12 @@ private:
     // Updates (OsdUiUpdate.cpp)
     void firmwareScreen();
     void showLoaded();
+    // Tones (OsdUiSounds.cpp)
+    std::string soundSetting() const;
+    void soundsScreen();
+    void soundScreen();
+    void volumeScreen();
+    void soundsChanged(int tone);
     void leaveFirmware();
     // Text or number with keys
     void openInput(Page page, std::string text, Keys::Layout layout);
@@ -304,6 +315,7 @@ private:
 
     unsigned m_transferRevision = 0;
     unsigned m_updateRevision = 0;
+    int m_soundEvent = 0; // of page Sound
     lv_obj_t *m_loadBar = nullptr;
     lv_obj_t *m_loadText = nullptr;
 

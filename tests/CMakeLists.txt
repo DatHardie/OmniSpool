@@ -35,7 +35,7 @@ set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
 target_sources(tst_device PRIVATE fakedevice.h fakewifi.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
     ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdReader.cpp
-    ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/../data/OsdFilaments.cpp
+    ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/OsdSounds.cpp ${_osds}/../data/OsdFilaments.cpp
     ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_device PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
@@ -49,6 +49,9 @@ target_include_directories(tst_devicepasswords PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_deviceupdate)
 target_sources(tst_deviceupdate PRIVATE fakeupdate.h ${_osds}/OsdUpdate.cpp)
 target_include_directories(tst_deviceupdate PRIVATE ${_osds})
+omnispool_add_test(tst_devicesounds)
+target_sources(tst_devicesounds PRIVATE ${_osds}/OsdSounds.cpp)
+target_include_directories(tst_devicesounds PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_devicespoolman)
 target_sources(tst_devicespoolman PRIVATE fakedevice.h fakewifi.h fakehttp.h ${_osds}/OsdSecrets.cpp
     ${_osds}/OsdJsonList.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/../data/OsdFilaments.cpp
@@ -216,12 +219,12 @@ if(_fw_lvgl AND _fw_font)
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
         ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
         ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp ${_osds}/OsdUpdate.cpp ${_osds}/OsdSession.cpp
-        ${_osds}/OsdSpoolman.cpp ${_osds}/OsdJsonList.cpp
+        ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdJsonList.cpp
         ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp
         ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiBambu.cpp ${_osdu}/OsdUiForm.cpp
-        ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
+        ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSounds.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
         ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
