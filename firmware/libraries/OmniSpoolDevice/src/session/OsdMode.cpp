@@ -440,7 +440,7 @@ public:
         using osc::taganalysis::Sector;
         m_subject = {};
         m_unread.clear();
-        m_found = Dumps::Found::None;
+        m_keep = Keep::Save;
         if (report.identity.classicBlocks() != 64)
             return {OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")};
         bool some = false;
@@ -457,10 +457,10 @@ public:
         m_dump.addDerivedKeys(m_hmac);
         m_subject = subjectOf(m_dump);
         osc::bambu::Dump stored;
-        m_found = m_dumps->find(m_dump.uid, &stored);
-        if (m_found == Dumps::Found::Dump && !osc::bambu::Dump::sameClone(stored, m_dump))
-            return {OSC_TR("BambuRead", "Warning: the tag differs from the stored dump %1; the "
-                                        "stored file is kept.").arg(m_dump.uid)};
+        const osc::bambu::Found found = m_dumps->find(m_dump.uid, &stored);
+        m_keep = osc::bambu::keep(found, stored, m_dump);
+        if (m_keep == Keep::Differs)
+            return {osc::bambu::keepText(m_keep, m_dump.uid)};
         return {};
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
@@ -473,16 +473,14 @@ public:
             return ended(OSC_TR("OsdMode", "Sectors %1 could not be read; the dump was not saved.")
                              .arg(osc::taganalysis::sectorList(m_unread)),
                          SP_ERR_READ_FAILED);
-        if (m_found == Dumps::Found::Dump)
-            return ended(OSC_TR("OsdMode", "This tag is already stored; its file stays as it is."), {});
+        if (m_keep == Keep::Stored)
+            return ended(osc::bambu::keepText(m_keep, m_dump.uid), {});
         osc::Text noCard;
-        if (m_found == Dumps::Found::Kept && !start(&noCard)) // pulled out meanwhile
+        if (m_keep == Keep::Unusable && !start(&noCard)) // pulled out meanwhile
             return ended(noCard, "save_failed");
-        if (m_found == Dumps::Found::Kept)
-            return ended(OSC_TR("OsdMode", "The microSD card has a file for this tag that cannot be read or belongs "
-                                           "to another tag. It stays; the dump was not saved."),
-                         "save_failed");
-        switch (m_dumps->save(m_dump, m_found == Dumps::Found::Broken)) {
+        if (m_keep == Keep::Unusable)
+            return ended(osc::bambu::keepText(m_keep, m_dump.uid), "save_failed");
+        switch (m_dumps->save(m_dump, m_keep == Keep::Replace)) {
         case Storage::Written::Ok:
             return ended(OSC_TR("BambuRead", "Dump saved: %1").arg(Dumps::scanPath(m_dump.uid)), {});
         case Storage::Written::Full:
@@ -496,6 +494,8 @@ public:
     std::string dumpUid() const override { return m_dump.uid; }
 
 private:
+    using Keep = osc::bambu::Keep;
+
     // code empty: done
     static osc::FlowNext ended(const osc::Text &message, const std::string &code)
     {
@@ -511,7 +511,7 @@ private:
     osc::bambu::Dump m_dump;
     Subject m_subject;
     std::vector<int> m_unread;
-    Dumps::Found m_found = Dumps::Found::None;
+    Keep m_keep = Keep::Save;
 };
 
 } // namespace

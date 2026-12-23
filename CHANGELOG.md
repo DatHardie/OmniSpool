@@ -20,6 +20,8 @@ newer and offers the update after connecting.
   the list; enter them then
 - OpenSpool: the saved password of a tag is also selected when reading it failed
 - LCDWIKI ES3C40P: the saved Spoolman password stays when only the path of the server address changes
+- Bambu Lab: another dump for each clone of the same color, dumps that cannot be cloned are skipped; a stored
+  dump that cannot be read or belongs to another tag is kept, not overwritten or used
 - Filament list: after loading it from the web, the materials of a brand keep the order of the shipped list, the
   most common ones first
 - Filament forms: a brand typed in another case and a color name with a blank at the end are found in the list

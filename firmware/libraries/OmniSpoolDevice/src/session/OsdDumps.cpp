@@ -9,14 +9,6 @@ namespace osd {
 
 namespace {
 
-// UID as file name: no path
-bool isFileName(const std::string &uid)
-{
-    return !uid.empty() && uid.size() <= 20 && std::all_of(uid.begin(), uid.end(), [](char c) {
-        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-    });
-}
-
 std::string pathOf(const char *dir, const std::string &uid)
 {
     return std::string(dir) + '/' + uid + ".json";
@@ -55,7 +47,7 @@ Dumps::Found Dumps::findScan(const std::string &uid, osc::bambu::Dump *dump) con
 Dumps::Found Dumps::findIn(std::initializer_list<const char *> dirs, const std::string &uid,
                            osc::bambu::Dump *dump) const
 {
-    if (!isFileName(uid))
+    if (!osc::bambu::isFileName(uid))
         return Found::None;
     if (m_storage.state() != Storage::State::Ready)
         return Found::Kept;
@@ -66,14 +58,12 @@ Dumps::Found Dumps::findIn(std::initializer_list<const char *> dirs, const std::
         if (read == Storage::Read::Missing)
             continue;
         const osc::bambu::Dump here = read == Storage::Read::Ok ? m_parse(content) : osc::bambu::Dump();
-        if (here.isValid() && osc::equalNoCase(here.uid, uid)) {
+        const Found one = osc::bambu::judge(uid, read == Storage::Read::Ok, here, dir == ScanDir);
+        if (one == Found::Dump) {
             *dump = here;
-            return Found::Dump;
+            return one;
         }
-        if (read == Storage::Read::Failed || here.isValid())
-            found = Found::Kept;
-        else if (dir == ScanDir && found == Found::None)
-            found = Found::Broken;
+        found = std::max(found, one);
     }
     return found;
 }
@@ -85,9 +75,9 @@ std::string Dumps::scanPath(const std::string &uid)
 
 Storage::Written Dumps::save(const osc::bambu::Dump &dump, bool replace) const
 {
-    if (!dump.isValid() || !isFileName(dump.uid) || m_storage.state() != Storage::State::Ready)
+    if (!dump.isValid() || !osc::bambu::isFileName(dump.uid) || m_storage.state() != Storage::State::Ready)
         return Storage::Written::Failed;
-    return m_storage.write(scanPath(dump.uid), text(dump), replace);
+    return m_storage.write(scanPath(dump.uid), dump.toJson(), replace);
 }
 
 Storage::Read Dumps::readIndex(DumpIndex *index) const
@@ -121,14 +111,6 @@ Storage::Read Dumps::scans(std::vector<std::string> *uids) const
             uids->push_back(uid);
     }
     return read;
-}
-
-std::string Dumps::text(const osc::bambu::Dump &dump)
-{
-    std::string out = "{\"blocks\":[";
-    for (int block = 0; block < osc::bambu::Dump::BlockCount; ++block)
-        out += (block ? ",\"" : "\"") + dump.blockHex(block) + '"';
-    return out + "],\"uid\":\"" + dump.uid + "\"}";
 }
 
 } // namespace osd

@@ -273,139 +273,143 @@ Schreiben und versiegeln?</translation>
         <translation>Schlüssel für %1 von 16 Sektoren aus der UID abgeleitet (vom Tag nicht lesbar).</translation>
     </message>
     <message>
-        <location filename="../src/core/bamburead.cpp" line="63"/>
-        <source>Dump %1 is already stored; the stored file with all keys is used.</source>
-        <translation>Dump %1 ist schon gespeichert; die gespeicherte Datei mit allen Schlüsseln wird verwendet.</translation>
-    </message>
-    <message>
-        <location filename="../src/core/bamburead.cpp" line="66"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="462"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="200"/>
         <source>Warning: the tag differs from the stored dump %1; the stored file is kept.</source>
         <translation>Warnung: Das Tag weicht vom gespeicherten Dump %1 ab; die gespeicherte Datei bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/bamburead.cpp" line="72"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="487"/>
+        <location filename="../src/core/bamburead.cpp" line="73"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="485"/>
         <source>Dump saved: %1</source>
         <translation>Dump gespeichert: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/bamburead.cpp" line="75"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="493"/>
+        <location filename="../src/core/bamburead.cpp" line="76"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="491"/>
         <source>Dump could not be saved in %1.</source>
         <translation>Dump konnte nicht in %1 gespeichert werden.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="198"/>
+        <source>Dump %1 is already stored; its file stays as it is.</source>
+        <translation>Dump %1 ist schon gespeichert; die Datei bleibt unverändert.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="203"/>
+        <source>The stored file for dump %1 cannot be read or belongs to another tag. It stays; the dump was not saved.</source>
+        <translation>Die gespeicherte Datei zu Dump %1 ist nicht lesbar oder gehört zu einem anderen Tag. Sie bleibt; der Dump wurde nicht gespeichert.</translation>
     </message>
 </context>
 <context>
     <name>BambuTab</name>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="70"/>
-        <location filename="../src/ui/bambutab.cpp" line="180"/>
+        <location filename="../src/ui/bambutab.cpp" line="69"/>
+        <location filename="../src/ui/bambutab.cpp" line="179"/>
         <source>No dump loaded</source>
         <translation>Kein Dump geladen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="74"/>
+        <location filename="../src/ui/bambutab.cpp" line="73"/>
         <source>Material:</source>
         <translation>Material:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="75"/>
+        <location filename="../src/ui/bambutab.cpp" line="74"/>
         <source>Filament / color:</source>
         <translation>Sorte / Farbe:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="76"/>
+        <location filename="../src/ui/bambutab.cpp" line="75"/>
         <source>Available dumps:</source>
         <translation>Vorhandene Dumps:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="77"/>
+        <location filename="../src/ui/bambutab.cpp" line="76"/>
         <source>Loaded dump:</source>
         <translation>Geladener Dump:</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="81"/>
+        <location filename="../src/ui/bambutab.cpp" line="80"/>
         <source>Read Bambu tag</source>
         <translation>Bambu-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="62"/>
+        <location filename="../src/ui/bambutab.cpp" line="61"/>
         <source>Read original tags, clone onto a magic card</source>
         <translation>Original-Tags lesen, auf eine Magic-Karte klonen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="83"/>
+        <location filename="../src/ui/bambutab.cpp" line="82"/>
         <source>Write clone to magic card</source>
         <translation>Klon auf Magic-Karte schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="86"/>
+        <location filename="../src/ui/bambutab.cpp" line="85"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="88"/>
+        <location filename="../src/ui/bambutab.cpp" line="87"/>
         <source>Checks whether block 0 of the clone accepts writes; the AMS makes such cards unusable.</source>
         <translation>Prüft, ob Block 0 des Klons beschreibbar ist; solche Karten macht das AMS unbrauchbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="164"/>
+        <location filename="../src/ui/bambutab.cpp" line="163"/>
         <source>%1 dumps</source>
         <translation>%1 Dumps</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="164"/>
+        <location filename="../src/ui/bambutab.cpp" line="163"/>
         <source>No dumps</source>
         <translation>Keine Dumps</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="171"/>
+        <location filename="../src/ui/bambutab.cpp" line="170"/>
         <source>Dump database: %1 dumps.</source>
         <translation>Dump-Datenbank: %1 Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="172"/>
+        <location filename="../src/ui/bambutab.cpp" line="171"/>
         <source>Dump database: %1 dumps, collection as of %2.</source>
         <translation>Dump-Datenbank: %1 Dumps, Sammlung mit Stand %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="187"/>
+        <location filename="../src/ui/bambutab.cpp" line="186"/>
         <source>UID %1 | %2 | %3 | color %4 | variant %5 | %6</source>
         <translation>UID %1 | %2 | %3 | Farbe %4 | Variante %5 | %6</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="198"/>
+        <location filename="../src/core/bambudumpstore.cpp" line="367"/>
         <source>No dump available for this material and filament/color.</source>
         <translation>Für dieses Material und diese Sorte/Farbe gibt es keinen Dump.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="204"/>
+        <location filename="../src/core/bambudumpstore.cpp" line="386"/>
         <source>Bambu dump could not be loaded: %1</source>
         <translation>Bambu-Dump konnte nicht geladen werden: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="209"/>
+        <location filename="../src/core/bambudumpstore.cpp" line="388"/>
         <source>Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)</source>
         <translation>Zufällig gewählter Dump: UID %1 (%2 / %3, %4 von %5)</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="240"/>
+        <location filename="../src/ui/bambutab.cpp" line="229"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="244"/>
+        <location filename="../src/ui/bambutab.cpp" line="233"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="249"/>
+        <location filename="../src/ui/bambutab.cpp" line="238"/>
         <source>Select material and filament/color first.</source>
         <translation>Erst Material und Sorte/Farbe auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/bambutab.cpp" line="113"/>
+        <location filename="../src/ui/bambutab.cpp" line="112"/>
         <source>AMS check</source>
         <translation>AMS-Prüfung</translation>
     </message>
@@ -413,307 +417,307 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>Cli</name>
     <message>
-        <location filename="../src/cli/cli.cpp" line="187"/>
+        <location filename="../src/cli/cli.cpp" line="186"/>
         <source>Answer y for yes: </source>
         <translation>Mit j bestätigen: </translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="191"/>
+        <location filename="../src/cli/cli.cpp" line="190"/>
         <source>y</source>
         <translation>j</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="494"/>
+        <location filename="../src/cli/cli.cpp" line="493"/>
         <source>Command-line interface of OmniSpool. Commands:</source>
         <translation>Kommandozeile von OmniSpool. Befehle:</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="496"/>
+        <location filename="../src/cli/cli.cpp" line="495"/>
         <source>Show this help.</source>
         <translation>Diese Hilfe zeigen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="498"/>
+        <location filename="../src/cli/cli.cpp" line="497"/>
         <source>Serial port of the reader, e.g. /dev/ttyUSB0 or COM3.</source>
         <translation>Serieller Port des Readers, z. B. /dev/ttyUSB0 oder COM3.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="499"/>
+        <location filename="../src/cli/cli.cpp" line="498"/>
         <source>name</source>
         <translation>Name</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="500"/>
+        <location filename="../src/cli/cli.cpp" line="499"/>
         <source>Print the result as one JSON object.</source>
         <translation>Ergebnis als ein JSON-Objekt ausgeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="503"/>
-        <location filename="../src/cli/cli.cpp" line="505"/>
+        <location filename="../src/cli/cli.cpp" line="502"/>
+        <location filename="../src/cli/cli.cpp" line="504"/>
         <source>ms</source>
         <translation>ms</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="507"/>
+        <location filename="../src/cli/cli.cpp" line="506"/>
         <source>hex</source>
         <translation>hex</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="508"/>
+        <location filename="../src/cli/cli.cpp" line="507"/>
         <source>Do not save the dump (bambu read).</source>
         <translation>Dump nicht speichern (bambu read).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="509"/>
+        <location filename="../src/cli/cli.cpp" line="508"/>
         <source>Answer yes to this question (ID, repeatable).</source>
         <translation>Diese Frage mit Ja beantworten (ID, mehrfach möglich).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="510"/>
+        <location filename="../src/cli/cli.cpp" line="509"/>
         <source>id</source>
         <translation>id</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="515"/>
+        <location filename="../src/cli/cli.cpp" line="514"/>
         <source>Read the Spoolman password from stdin.</source>
         <translation>Spoolman-Passwort von stdin lesen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="516"/>
+        <location filename="../src/cli/cli.cpp" line="515"/>
         <source>Include archived spools.</source>
         <translation>Archivierte Spulen einschließen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="517"/>
+        <location filename="../src/cli/cli.cpp" line="516"/>
         <source>Create a random password (passwords add).</source>
         <translation>Zufälliges Passwort erzeugen (passwords add).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="519"/>
+        <location filename="../src/cli/cli.cpp" line="518"/>
         <source>Read the export password from stdin (passwords export/import).</source>
         <translation>Export-Passwort von stdin lesen (passwords export/import).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="521"/>
+        <location filename="../src/cli/cli.cpp" line="520"/>
         <source>A file the display device can import (passwords export).</source>
         <translation>Eine Datei, die das Display-Gerät importieren kann (passwords export).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="522"/>
+        <location filename="../src/cli/cli.cpp" line="521"/>
         <source>Every saved password (passwords send).</source>
         <translation>Jedes gespeicherte Passwort (passwords send).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="530"/>
+        <location filename="../src/cli/cli.cpp" line="529"/>
         <source>Filament type (OpenSpool &quot;type&quot;).</source>
         <translation>Filamenttyp (OpenSpool „type“).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="531"/>
+        <location filename="../src/cli/cli.cpp" line="530"/>
         <source>Brand.</source>
         <translation>Hersteller.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="533"/>
+        <location filename="../src/cli/cli.cpp" line="532"/>
         <source>Lowest nozzle temperature in °C.</source>
         <translation>Niedrigste Düsentemperatur in °C.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="534"/>
+        <location filename="../src/cli/cli.cpp" line="533"/>
         <source>Highest nozzle temperature in °C.</source>
         <translation>Höchste Düsentemperatur in °C.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="535"/>
+        <location filename="../src/cli/cli.cpp" line="534"/>
         <source>Color name.</source>
         <translation>Farbname.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="536"/>
+        <location filename="../src/cli/cli.cpp" line="535"/>
         <source>SpoolmanDB material (openspool write) or Bambu material (bambu clone).</source>
         <translation>SpoolmanDB-Material (openspool write) oder Bambu-Material (bambu clone).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="537"/>
+        <location filename="../src/cli/cli.cpp" line="536"/>
         <source>Weight in g.</source>
         <translation>Gewicht in g.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="538"/>
+        <location filename="../src/cli/cli.cpp" line="537"/>
         <source>Diameter in mm.</source>
         <translation>Durchmesser in mm.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="539"/>
+        <location filename="../src/cli/cli.cpp" line="538"/>
         <source>Note.</source>
         <translation>Notiz.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="540"/>
+        <location filename="../src/cli/cli.cpp" line="539"/>
         <source>keep (default), none, password or lock.</source>
         <translation>keep (Voreinstellung), none, password oder lock.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="541"/>
+        <location filename="../src/cli/cli.cpp" line="540"/>
         <source>Name of a saved password.</source>
         <translation>Name eines gespeicherten Passworts.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="542"/>
+        <location filename="../src/cli/cli.cpp" line="541"/>
         <source>Bambu filament/color as listed in the app.</source>
         <translation>Bambu-Filament/Farbe wie in der App aufgeführt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="543"/>
+        <location filename="../src/cli/cli.cpp" line="542"/>
         <source>UID of the Bambu dump to clone.</source>
         <translation>UID des zu klonenden Bambu-Dumps.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="544"/>
+        <location filename="../src/cli/cli.cpp" line="543"/>
         <source>Spoolman server; default: as saved by the app.</source>
         <translation>Spoolman-Server; Standard: wie in der App gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="545"/>
+        <location filename="../src/cli/cli.cpp" line="544"/>
         <source>Spoolman user name; default: as saved by the app.</source>
         <translation>Spoolman-Benutzername; Standard: wie in der App gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="546"/>
+        <location filename="../src/cli/cli.cpp" line="545"/>
         <source>Spoolman spool ID.</source>
         <translation>Spoolman-Spulen-ID.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="548"/>
+        <location filename="../src/cli/cli.cpp" line="547"/>
         <source>Firmware file instead of the shipped one.</source>
         <translation>Firmware-Datei statt der mitgelieferten.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="549"/>
+        <location filename="../src/cli/cli.cpp" line="548"/>
         <source>UID in hex: read only this tag as the source (tag clone).</source>
         <translation>UID in Hex: nur dieses Tag als Quelle lesen (tag clone).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="550"/>
+        <location filename="../src/cli/cli.cpp" line="549"/>
         <source>Block number (type5 write).</source>
         <translation>Blocknummer (type5 write).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="551"/>
+        <location filename="../src/cli/cli.cpp" line="550"/>
         <source>New bytes of the block in hex (type5 write).</source>
         <translation>Neue Bytes des Blocks in Hex (type5 write).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="557"/>
+        <location filename="../src/cli/cli.cpp" line="556"/>
         <source>value</source>
         <translation>Wert</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="559"/>
+        <location filename="../src/cli/cli.cpp" line="558"/>
         <source>One of the commands above.</source>
         <translation>Einer der Befehle oben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="560"/>
+        <location filename="../src/cli/cli.cpp" line="559"/>
         <source>Name, file or JSON command, if the command takes one.</source>
         <translation>Name, Datei oder JSON-Befehl, falls der Befehl eines braucht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="608"/>
+        <location filename="../src/cli/cli.cpp" line="607"/>
         <source>Give either --%1 or --%2.</source>
         <translation>Entweder --%1 oder --%2 angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="624"/>
+        <location filename="../src/cli/cli.cpp" line="623"/>
         <source>Unknown question ID: %1</source>
         <translation>Unbekannte Frage-ID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="647"/>
+        <location filename="../src/cli/cli.cpp" line="646"/>
         <source>Invalid timeout: %1</source>
         <translation>Ungültige Wartezeit: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="589"/>
+        <location filename="../src/cli/cli.cpp" line="588"/>
         <source>No command given; see --help.</source>
         <translation>Kein Befehl angegeben; siehe --help.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="523"/>
+        <location filename="../src/cli/cli.cpp" line="522"/>
         <source>New spool: empty main and aux first (openprinttag write).</source>
         <translation>Neue Spule: main und aux vorher leeren (openprinttag write).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="529"/>
+        <location filename="../src/cli/cli.cpp" line="528"/>
         <source>OpenSpool or OpenPrintTag data as JSON file, - for stdin.</source>
         <translation>OpenSpool- oder OpenPrintTag-Daten als JSON-Datei, - für stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="592"/>
+        <location filename="../src/cli/cli.cpp" line="591"/>
         <source>Unknown command: %1</source>
         <translation>Unbekannter Befehl: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="612"/>
+        <location filename="../src/cli/cli.cpp" line="611"/>
         <source>Unexpected argument: %1</source>
         <translation>Unerwartetes Argument: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="686"/>
+        <location filename="../src/cli/cli.cpp" line="685"/>
         <source>Error: %1</source>
         <translation>Fehler: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="700"/>
-        <location filename="../src/cli/cli.cpp" line="2016"/>
+        <location filename="../src/cli/cli.cpp" line="699"/>
+        <location filename="../src/cli/cli.cpp" line="2005"/>
         <source>This command needs --port; &quot;ports&quot; lists the serial ports.</source>
         <translation>Dieser Befehl braucht --port; „ports“ listet die seriellen Ports.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="704"/>
+        <location filename="../src/cli/cli.cpp" line="703"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="720"/>
+        <location filename="../src/cli/cli.cpp" line="719"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="752"/>
-        <location filename="../src/cli/cli.cpp" line="2279"/>
+        <location filename="../src/cli/cli.cpp" line="751"/>
+        <location filename="../src/cli/cli.cpp" line="2268"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="779"/>
+        <location filename="../src/cli/cli.cpp" line="778"/>
         <source>OmniSpool %1, command-line interface level %2, reader protocol %3</source>
         <translation>OmniSpool %1, Kommandozeilen-Stufe %2, Reader-Protokoll %3</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="830"/>
+        <location filename="../src/cli/cli.cpp" line="829"/>
         <source>No serial ports found.</source>
         <translation>Keine seriellen Ports gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="839"/>
+        <location filename="../src/cli/cli.cpp" line="838"/>
         <source>Reader %1, firmware v%2, protocol %3, %4</source>
         <translation>Reader %1, Firmware v%2, Protokoll %3, %4</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="855"/>
-        <location filename="../src/cli/cli.cpp" line="1929"/>
+        <location filename="../src/cli/cli.cpp" line="854"/>
+        <location filename="../src/cli/cli.cpp" line="1918"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="863"/>
-        <location filename="../src/cli/cli.cpp" line="952"/>
+        <location filename="../src/cli/cli.cpp" line="862"/>
+        <location filename="../src/cli/cli.cpp" line="951"/>
         <source>Tag info</source>
         <translation>Tag-Info</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="889"/>
+        <location filename="../src/cli/cli.cpp" line="888"/>
         <source>Analysing tag (reads with the known keys, writes nothing) ...</source>
         <translation>Analysiere das Tag (liest mit den bekannten Schlüsseln, schreibt nichts) …</translation>
     </message>
@@ -723,415 +727,400 @@ Schreiben und versiegeln?</translation>
         <translation>Der Reader-Chip %1 kann mit dieser Firmware kein NFC-V (ISO 15693).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="958"/>
+        <location filename="../src/cli/cli.cpp" line="957"/>
         <source>This is no NFC-V tag (ISO 15693): %1</source>
         <translation>Das ist kein NFC-V-Tag (ISO 15693): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="980"/>
+        <location filename="../src/cli/cli.cpp" line="979"/>
         <source>The memory of the tag could not be read.</source>
         <translation>Der Speicher des Tags konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="991"/>
+        <location filename="../src/cli/cli.cpp" line="990"/>
         <source>type5 write needs --block and --hex.</source>
         <translation>type5 write braucht --block und --hex.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="996"/>
+        <location filename="../src/cli/cli.cpp" line="995"/>
         <source>Invalid block: %1</source>
         <translation>Ungültiger Block: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1000"/>
+        <location filename="../src/cli/cli.cpp" line="999"/>
         <source>--hex expects hex digits, two per byte: %1</source>
         <translation>--hex erwartet Hex-Ziffern, zwei je Byte: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1109"/>
+        <location filename="../src/cli/cli.cpp" line="1108"/>
         <source>Not confirmed: %1. Confirm with --confirm %1.</source>
         <translation>Nicht bestätigt: %1. Mit --confirm %1 bestätigen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1117"/>
+        <location filename="../src/cli/cli.cpp" line="1116"/>
         <source>Hint: &quot;tag reset&quot; shows what is on the tag and resets it where possible.</source>
         <translation>Hinweis: „tag reset“ zeigt, was auf dem Tag ist, und setzt ihn zurück, wo es geht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1121"/>
+        <location filename="../src/cli/cli.cpp" line="1120"/>
         <source>Hint: &quot;tag reset&quot; shows what is on tag %1 and resets it where possible.</source>
         <translation>Hinweis: „tag reset“ zeigt, was auf Tag %1 steht, und setzt ihn zurück, wo möglich.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1123"/>
+        <location filename="../src/cli/cli.cpp" line="1122"/>
         <source>Hint: &quot;tag analyse&quot; shows what is on the tag.</source>
         <translation>Hinweis: „tag analyse“ zeigt, was auf dem Tag steht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1137"/>
-        <location filename="../src/cli/cli.cpp" line="1349"/>
+        <location filename="../src/cli/cli.cpp" line="1136"/>
+        <location filename="../src/cli/cli.cpp" line="1348"/>
         <source>Cannot read %1: %2</source>
         <translation>%1 lässt sich nicht lesen: %2</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1145"/>
-        <location filename="../src/cli/cli.cpp" line="1357"/>
+        <location filename="../src/cli/cli.cpp" line="1144"/>
+        <location filename="../src/cli/cli.cpp" line="1356"/>
         <source>--data is not a JSON object.</source>
         <translation>--data ist kein JSON-Objekt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1171"/>
+        <location filename="../src/cli/cli.cpp" line="1170"/>
         <source>Invalid temperature: %1</source>
         <translation>Ungültige Temperatur: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1186"/>
+        <location filename="../src/cli/cli.cpp" line="1185"/>
         <source>--password-stdin expects 12 hex digits (PWD and PACK), or 8 with PACK 0000.</source>
         <translation>--password-stdin erwartet 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1201"/>
+        <location filename="../src/cli/cli.cpp" line="1200"/>
         <source>--protect must be keep, none, password or lock.</source>
         <translation>--protect muss keep, none, password oder lock sein.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1378"/>
-        <location filename="../src/cli/cli.cpp" line="1398"/>
+        <location filename="../src/cli/cli.cpp" line="1377"/>
+        <location filename="../src/cli/cli.cpp" line="1397"/>
         <source>--data: %1 must be an object.</source>
         <extracomment>%1 = key</extracomment>
         <translation>--data: %1 muss ein Objekt sein.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1387"/>
+        <location filename="../src/cli/cli.cpp" line="1386"/>
         <source>--data: unknown region %1 (expected main or aux).</source>
         <extracomment>%1 = key.region</extracomment>
         <translation>--data: unbekannter Bereich %1 (erwartet: main oder aux).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1397"/>
+        <location filename="../src/cli/cli.cpp" line="1396"/>
         <source>--data: %1 must be a list of field names.</source>
         <extracomment>%1 = key.region</extracomment>
         <translation>--data: %1 muss eine Liste von Feldnamen sein.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1425"/>
+        <location filename="../src/cli/cli.cpp" line="1424"/>
         <source>openprinttag write needs --data.</source>
         <translation>openprinttag write braucht --data.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1366"/>
+        <location filename="../src/cli/cli.cpp" line="1365"/>
         <source>--data: unknown key %1 (expected data, unknown_fields, remove).</source>
         <extracomment>%1 = key</extracomment>
         <translation>--data: unbekannter Schlüssel %1 (erwartet: data, unknown_fields, remove).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1543"/>
+        <location filename="../src/cli/cli.cpp" line="1542"/>
         <source>Now swap the tags: take the source away and place the target (waiting up to %1 s) ...</source>
         <translation>Jetzt die Tags wechseln: Quelle wegnehmen und Ziel auflegen (wartet bis zu %1 s) ...</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1557"/>
+        <location filename="../src/cli/cli.cpp" line="1556"/>
         <source>Wait for the target</source>
         <translation>Auf das Ziel warten</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1571"/>
+        <location filename="../src/cli/cli.cpp" line="1570"/>
         <source>No target tag was placed; nothing written.</source>
         <translation>Es wurde kein Ziel-Tag aufgelegt; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1572"/>
+        <location filename="../src/cli/cli.cpp" line="1571"/>
         <source>The source tag is still on the reader; nothing written.</source>
         <translation>Das Quell-Tag liegt noch auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1599"/>
+        <location filename="../src/cli/cli.cpp" line="1598"/>
         <source>Reading the source tag ...</source>
         <translation>Lese das Quell-Tag ...</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1729"/>
+        <location filename="../src/cli/cli.cpp" line="1718"/>
         <source>Use --spoolman-password-stdin.</source>
         <translation>Mit --spoolman-password-stdin angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1743"/>
+        <location filename="../src/cli/cli.cpp" line="1732"/>
         <source>No answer within the time limit.</source>
         <translation>Keine Antwort innerhalb der Zeitgrenze.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1906"/>
-        <location filename="../src/cli/cli.cpp" line="1970"/>
+        <location filename="../src/cli/cli.cpp" line="1895"/>
+        <location filename="../src/cli/cli.cpp" line="1959"/>
         <source>Unknown board: %1</source>
         <translation>Unbekanntes Board: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1945"/>
+        <location filename="../src/cli/cli.cpp" line="1934"/>
         <source>Several boards fit (%1); give --board.</source>
         <translation>Mehrere Boards passen (%1); bitte --board angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1946"/>
+        <location filename="../src/cli/cli.cpp" line="1935"/>
         <source>The reader does not report its microcontroller; give --board.</source>
         <translation>Der Reader meldet seinen Mikrocontroller nicht; bitte --board angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1955"/>
+        <location filename="../src/cli/cli.cpp" line="1944"/>
         <source>firmware flash needs --board, or --port of a reader that reports its microcontroller.</source>
         <translation>firmware flash braucht --board oder --port eines Readers, der seinen Mikrocontroller meldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2081"/>
+        <location filename="../src/cli/cli.cpp" line="2070"/>
         <source>Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK 0000; or use --generate.</source>
         <translation>Auf stdin erwartet: 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000; oder --generate verwenden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1192"/>
-        <location filename="../src/cli/cli.cpp" line="2109"/>
-        <location filename="../src/cli/cli.cpp" line="2206"/>
+        <location filename="../src/cli/cli.cpp" line="1191"/>
+        <location filename="../src/cli/cli.cpp" line="2098"/>
+        <location filename="../src/cli/cli.cpp" line="2195"/>
         <source>Unknown password: %1</source>
         <translation>Unbekanntes Passwort: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="502"/>
+        <location filename="../src/cli/cli.cpp" line="501"/>
         <source>Milliseconds to wait for each reader reply, besides the wait for a tag (default 120000).</source>
         <translation>Wartezeit in Millisekunden auf jede Antwort des Readers, zusätzlich zum Warten auf einen Tag (Standard 120000).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="504"/>
+        <location filename="../src/cli/cli.cpp" line="503"/>
         <source>Milliseconds to wait for a tag, 100 to 60000 (default 10000).</source>
         <translation>Wartezeit in Millisekunden auf einen Tag, 100 bis 60000 (Standard 10000).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="506"/>
+        <location filename="../src/cli/cli.cpp" line="505"/>
         <source>UID in hex: only this tag, any other one is refused.</source>
         <translation>UID in Hex: nur dieser Tag, jeder andere wird abgelehnt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="512"/>
+        <location filename="../src/cli/cli.cpp" line="511"/>
         <source>Read a password from stdin (12 hex: PWD and PACK, or 8 with PACK 0000).</source>
         <translation>Ein Passwort von stdin lesen (12 Hex-Ziffern: PWD und PACK, oder 8 mit PACK 0000).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="532"/>
+        <location filename="../src/cli/cli.cpp" line="531"/>
         <source>Color code, 6 hex digits.</source>
         <translation>Farbcode, 6 Hex-Ziffern.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="547"/>
+        <location filename="../src/cli/cli.cpp" line="546"/>
         <source>Board ID, e.g. esp8266_d1mini; default: as the reader reports.</source>
         <translation>Board-ID, z. B. esp8266_d1mini; Standard: wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="552"/>
+        <location filename="../src/cli/cli.cpp" line="551"/>
         <source>Reader chip, bus and pins before the command, e.g. mfrc522,i2c,addr=40.</source>
         <translation>Reader-Chip, Bus und Pins vor dem Befehl, z. B. mfrc522,i2c,addr=40.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="600"/>
+        <location filename="../src/cli/cli.cpp" line="599"/>
         <source>%1 does not use --%2.</source>
         <extracomment>%1 = command, %2 = option</extracomment>
         <translation>%1 verwendet --%2 nicht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="616"/>
+        <location filename="../src/cli/cli.cpp" line="615"/>
         <source>%1 needs %2.</source>
         <extracomment>%1 = command, %2 = argument, e.g. &lt;file&gt;</extracomment>
         <translation>%1 braucht %2.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="652"/>
+        <location filename="../src/cli/cli.cpp" line="651"/>
         <source>Invalid wait time (100 to 60000 ms): %1</source>
         <translation>Ungültige Wartezeit (100 bis 60000 ms): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="719"/>
+        <location filename="../src/cli/cli.cpp" line="718"/>
         <source>This board takes no reader setting (8-bit AVR).</source>
         <translation>Dieses Board nimmt keine Reader-Einstellung an (8-Bit-AVR).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1097"/>
+        <location filename="../src/cli/cli.cpp" line="1096"/>
         <source>bambu keys needs --uid.</source>
         <translation>bambu keys braucht --uid.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1218"/>
-        <location filename="../src/cli/cli.cpp" line="1428"/>
+        <location filename="../src/cli/cli.cpp" line="1217"/>
+        <location filename="../src/cli/cli.cpp" line="1427"/>
         <source>--data - and --password-stdin cannot both read stdin.</source>
         <translation>--data - und --password-stdin können nicht beide von stdin lesen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1231"/>
-        <location filename="../src/cli/cli.cpp" line="1457"/>
+        <location filename="../src/cli/cli.cpp" line="1230"/>
+        <location filename="../src/cli/cli.cpp" line="1456"/>
         <source>--protect password needs --password or --password-stdin.</source>
         <translation>--protect password braucht --password oder --password-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1236"/>
+        <location filename="../src/cli/cli.cpp" line="1235"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1521"/>
+        <location filename="../src/cli/cli.cpp" line="1520"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen …</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1641"/>
+        <location filename="../src/cli/cli.cpp" line="1640"/>
         <source>Unknown dump: %1</source>
         <translation>Unbekannter Dump: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1648"/>
-        <source>No dump available for this material and filament/color.</source>
-        <translation>Für dieses Material und diese Sorte/Farbe gibt es keinen Dump.</translation>
-    </message>
-    <message>
-        <location filename="../src/cli/cli.cpp" line="1653"/>
-        <source>Bambu dump could not be loaded: %1</source>
-        <translation>Bambu-Dump konnte nicht geladen werden: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/cli/cli.cpp" line="1654"/>
-        <source>Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)</source>
-        <translation>Zufällig gewählter Dump: UID %1 (%2 / %3, %4 von %5)</translation>
-    </message>
-    <message>
-        <location filename="../src/cli/cli.cpp" line="1660"/>
+        <location filename="../src/cli/cli.cpp" line="1649"/>
         <source>bambu clone needs --dump, or --material and --variant.</source>
         <translation>bambu clone braucht --dump oder --material und --variant.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="629"/>
-        <location filename="../src/cli/cli.cpp" line="1582"/>
-        <location filename="../src/cli/cli.cpp" line="1638"/>
+        <location filename="../src/cli/cli.cpp" line="628"/>
+        <location filename="../src/cli/cli.cpp" line="1581"/>
+        <location filename="../src/cli/cli.cpp" line="1637"/>
         <source>Invalid UID: %1</source>
         <translation>Ungültige UID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1705"/>
+        <location filename="../src/cli/cli.cpp" line="1694"/>
         <source>Read tag UID</source>
         <translation>Tag-UID lesen</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1713"/>
+        <location filename="../src/cli/cli.cpp" line="1702"/>
         <source>Unexpected answer from the reader (UID).</source>
         <translation>Unerwartete Antwort vom Reader (UID).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1715"/>
+        <location filename="../src/cli/cli.cpp" line="1704"/>
         <source>Tag UID read: %1</source>
         <translation>Tag-UID gelesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1761"/>
+        <location filename="../src/cli/cli.cpp" line="1750"/>
         <source>%1 needs --spool.</source>
         <translation>%1 braucht --spool.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1768"/>
+        <location filename="../src/cli/cli.cpp" line="1757"/>
         <source>Invalid spool ID: %1</source>
         <translation>Ungültige Spulen-ID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1811"/>
+        <location filename="../src/cli/cli.cpp" line="1800"/>
         <source>No spools.</source>
         <translation>Keine Spulen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1857"/>
+        <location filename="../src/cli/cli.cpp" line="1846"/>
         <source>No spool with ID %1.</source>
         <translation>Keine Spule mit der ID %1.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1927"/>
+        <location filename="../src/cli/cli.cpp" line="1916"/>
         <source>This program ships no firmware for the %1.</source>
         <translation>Dieses Programm liefert keine Firmware für den %1 mit.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1933"/>
+        <location filename="../src/cli/cli.cpp" line="1922"/>
         <source>The reader runs v%1, this program ships v%2: no update needed.</source>
         <translation>Der Reader hat v%1, dieses Programm liefert v%2 mit: kein Update nötig.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1973"/>
+        <location filename="../src/cli/cli.cpp" line="1962"/>
         <source>OmniSpool cannot flash the %1.</source>
         <translation>OmniSpool kann den %1 nicht flashen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="1978"/>
-        <location filename="../src/cli/cli.cpp" line="2165"/>
+        <location filename="../src/cli/cli.cpp" line="1967"/>
+        <location filename="../src/cli/cli.cpp" line="2154"/>
         <source>Cannot read %1</source>
         <translation>%1 kann nicht gelesen werden</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2066"/>
+        <location filename="../src/cli/cli.cpp" line="2055"/>
         <source>No saved passwords.</source>
         <translation>Keine gespeicherten Passwörter.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2086"/>
+        <location filename="../src/cli/cli.cpp" line="2075"/>
         <source>No system password store available; the password cannot be saved.</source>
         <translation>Kein System-Passwortspeicher verfügbar; das Passwort kann nicht gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2100"/>
+        <location filename="../src/cli/cli.cpp" line="2089"/>
         <source>Password &quot;%1&quot; saved in the system password store.</source>
         <translation>Passwort „%1“ im Passwortspeicher des Systems gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2128"/>
+        <location filename="../src/cli/cli.cpp" line="2117"/>
         <source>Password &quot;%1&quot; deleted.</source>
         <translation>Passwort „%1“ gelöscht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2137"/>
+        <location filename="../src/cli/cli.cpp" line="2126"/>
         <source>No saved passwords to export.</source>
         <translation>Keine gespeicherten Passwörter zum Exportieren.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2139"/>
+        <location filename="../src/cli/cli.cpp" line="2128"/>
         <source>%1 already exists.</source>
         <translation>%1 gibt es schon.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2142"/>
+        <location filename="../src/cli/cli.cpp" line="2131"/>
         <source>passwords export needs --passphrase-stdin.</source>
         <translation>passwords export braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2157"/>
+        <location filename="../src/cli/cli.cpp" line="2146"/>
         <source>NTAG passwords exported (encrypted): %1</source>
         <translation>NTAG-Passwörter exportiert (verschlüsselt): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2168"/>
+        <location filename="../src/cli/cli.cpp" line="2157"/>
         <source>passwords import needs --passphrase-stdin.</source>
         <translation>passwords import braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2190"/>
+        <location filename="../src/cli/cli.cpp" line="2179"/>
         <source>NTAG passwords imported: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>NTAG-Passwörter importiert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2199"/>
+        <location filename="../src/cli/cli.cpp" line="2188"/>
         <source>passwords send needs --password or --all.</source>
         <translation>passwords send braucht --password oder --all.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2203"/>
+        <location filename="../src/cli/cli.cpp" line="2192"/>
         <source>No saved passwords to send.</source>
         <translation>Keine gespeicherten Passwörter zum Senden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2217"/>
+        <location filename="../src/cli/cli.cpp" line="2206"/>
         <source>Send passwords</source>
         <translation>Passwörter senden</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="2218"/>
+        <location filename="../src/cli/cli.cpp" line="2207"/>
         <source>Send %n saved password(s) to the display device? They go over USB in clear text. The device saves them encrypted, the key is on its microSD card: anyone who has the device and the card can read them.</source>
         <translation>
             <numerusform>%n gespeichertes Passwort an das Display-Gerät senden? Es geht im Klartext über USB. Das Gerät speichert es verschlüsselt, der Schlüssel liegt auf seiner microSD-Karte: Wer Gerät und Karte hat, kann es lesen.</numerusform>
@@ -1139,17 +1128,17 @@ Schreiben und versiegeln?</translation>
         </translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2234"/>
+        <location filename="../src/cli/cli.cpp" line="2223"/>
         <source>Confirm it on the screen of the device (60 seconds).</source>
         <translation>Am Bildschirm des Geräts bestätigen (60 Sekunden).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2238"/>
+        <location filename="../src/cli/cli.cpp" line="2227"/>
         <source>The password store did not answer.</source>
         <translation>Der Passwortspeicher hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2244"/>
+        <location filename="../src/cli/cli.cpp" line="2233"/>
         <source>Passwords saved on the device: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>Passwörter auf dem Gerät gespeichert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
@@ -4039,13 +4028,13 @@ Den Tag jetzt nicht tauschen.</translation>
         <translation>Die Daten von Tag %1 sind jetzt dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdDumps.cpp" line="33"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdDumps.cpp" line="25"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="248"/>
         <source>No microSD card found. Insert a card formatted with FAT32.</source>
         <translation>Keine microSD-Karte gefunden. Eine mit FAT32 formatierte Karte einlegen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdDumps.cpp" line="35"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdDumps.cpp" line="27"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSecrets.cpp" line="250"/>
         <source>The microSD card cannot be read. This device needs FAT32; cards over 32 GB come with exFAT.</source>
         <translation>Die microSD-Karte ist nicht lesbar. Dieses Gerät braucht FAT32; Karten über 32 GB haben ab Werk exFAT.</translation>
@@ -4056,17 +4045,7 @@ Den Tag jetzt nicht tauschen.</translation>
         <translation>Sektoren %1 nicht lesbar; der Dump wurde nicht gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="477"/>
-        <source>This tag is already stored; its file stays as it is.</source>
-        <translation>Dieser Tag ist schon gespeichert; die Datei bleibt unverändert.</translation>
-    </message>
-    <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="482"/>
-        <source>The microSD card has a file for this tag that cannot be read or belongs to another tag. It stays; the dump was not saved.</source>
-        <translation>Auf der microSD-Karte liegt für diesen Tag eine Datei, die nicht lesbar ist oder zu einem anderen Tag gehört. Sie bleibt; der Dump wurde nicht gespeichert.</translation>
-    </message>
-    <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="489"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="487"/>
         <source>The microSD card is full; the dump was not saved.</source>
         <translation>Die microSD-Karte ist voll; der Dump wurde nicht gespeichert.</translation>
     </message>
@@ -4376,8 +4355,8 @@ Den Tag jetzt nicht tauschen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="488"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="80"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="292"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="77"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="285"/>
         <source>Clone Bambu</source>
         <translation>Bambu klonen</translation>
     </message>
@@ -4458,14 +4437,14 @@ Den Tag jetzt nicht tauschen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="676"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="105"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="102"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="279"/>
         <source>Material</source>
         <translation>Material</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="679"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="151"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="148"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="318"/>
         <source>Color</source>
         <translation>Farbe</translation>
@@ -4650,8 +4629,8 @@ Den Tag jetzt nicht tauschen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="950"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="91"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="298"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="88"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="291"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="109"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="209"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="288"/>
@@ -5070,89 +5049,89 @@ Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät u
         <translation>Passwort eingeben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="21"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="18"/>
         <source>Dumps: %1</source>
         <translation>Dumps: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="60"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="57"/>
         <source>The dump collection is missing on the microSD card. Copy the folder data/bambu_dumps of OmniSpool into the folder OmniSpool of the card.</source>
         <translation>Die Dump-Sammlung fehlt auf der microSD-Karte. Den Ordner data/bambu_dumps von OmniSpool in den Ordner OmniSpool der Karte kopieren.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="63"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="60"/>
         <source>The file index.json of the dump collection cannot be read. Copy the folder data/bambu_dumps of OmniSpool again.</source>
         <translation>Die Datei index.json der Dump-Sammlung ist nicht lesbar. Den Ordner data/bambu_dumps von OmniSpool neu kopieren.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="86"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="83"/>
         <source>Reading the card ...</source>
         <translation>Karte wird gelesen ...</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="87"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="84"/>
         <source>No collection</source>
         <translation>Keine Sammlung</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="90"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="98"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="200"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="87"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="95"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="197"/>
         <source>Own scans</source>
         <translation>Eigene Scans</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="125"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="122"/>
         <source>Type</source>
         <translation>Sorte</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="167"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="164"/>
         <source>No own scans yet. &quot;Read Bambu&quot; saves them on the microSD card.</source>
         <translation>Noch keine eigenen Scans. „Bambu lesen“ speichert sie auf der microSD-Karte.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="169"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="166"/>
         <source>The own scans on the microSD card cannot be read.</source>
         <translation>Die eigenen Scans auf der microSD-Karte sind nicht lesbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="217"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="214"/>
         <source>not readable</source>
         <translation>nicht lesbar</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="241"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="238"/>
         <source>Dump %1 is missing on the microSD card.</source>
         <translation>Dump %1 fehlt auf der microSD-Karte.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="243"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="240"/>
         <source>Dump %1 on the microSD card cannot be read.</source>
         <translation>Dump %1 auf der microSD-Karte ist nicht lesbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="295"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="288"/>
         <source>Not possible</source>
         <translation>Nicht möglich</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="325"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="318"/>
         <source>%1, random of %2</source>
         <translation>%1, zufällig aus %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="326"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="319"/>
         <source>Produced</source>
         <translation>Hergestellt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="328"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="321"/>
         <source>Needs an empty magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID). It gets the UID of the dump.</source>
         <translation>Braucht einen leeren Magic-Tag: Gen 4, FUID, UFUID oder Gen 2 (CUID). Er bekommt die UID des Dumps.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="331"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="324"/>
         <source>Write clone</source>
         <translation>Klon schreiben</translation>
     </message>

@@ -30,7 +30,6 @@
 #include <QCommandLineParser>
 #include <QFile>
 #include <QFileInfo>
-#include <QRandomGenerator>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
@@ -1640,21 +1639,11 @@ Outcome Runner::bambuClone()
         if (!dump.isValid())
             return failure(Failed, u"not_found"_s, tr("Unknown dump: %1").arg(uid));
     } else if (m_values.contains(u"material"_s) && m_values.contains(u"variant"_s)) {
-        const QString material = m_values.value(u"material"_s);
-        const QString variant = m_values.value(u"variant"_s);
-        const QStringList uids = store.uids(material, variant);
-        if (uids.isEmpty())
-            return failure(Failed, u"not_found"_s,
-                           tr("No dump available for this material and filament/color."));
-        const int idx = int(QRandomGenerator::global()->bounded(uids.size()));
-        dump = store.readDump(uids.at(idx));
-        if (!dump.isValid())
-            return failure(Failed, u"failed"_s,
-                           tr("Bambu dump could not be loaded: %1").arg(uids.at(idx)));
-        log(tr("Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)")
-                .arg(dump.uid, material, variant)
-                .arg(idx + 1)
-                .arg(uids.size()));
+        const BambuDumpStore::Pick pick = store.pickRandom(m_values.value(u"material"_s), m_values.value(u"variant"_s));
+        if (!pick.code.isEmpty())
+            return failure(Failed, pick.code, pick.message);
+        dump = pick.dump;
+        log(pick.message);
     } else {
         return failure(Usage, u"missing_argument"_s,
                        tr("bambu clone needs --dump, or --material and --variant."));

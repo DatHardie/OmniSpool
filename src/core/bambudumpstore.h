@@ -58,7 +58,18 @@ public:
     int totalDumps() const;
     QString collectionDate() const;
 
+    // Collection first, then own scans
+    osc::bambu::Found find(const QString &uid, BambuDump *dump) const;
     BambuDump readDump(const QString &uid) const;
+    // Random dump of a variant for a clone
+    struct Pick
+    {
+        QString code;    // empty on success
+        QString message; // for the log
+        BambuDump dump;
+    };
+    // before: another one if possible
+    Pick pickRandom(const QString &material, const QString &variant, const QString &before = {}) const;
     bool saveScan(const BambuDump &dump, QString *path = nullptr);
 
 private:

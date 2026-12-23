@@ -2043,6 +2043,23 @@ void TestCli::bambuRead()
     r = run({u"--json"_s, u"bambu"_s, u"read"_s});
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"stored"_s).toString(),
              u"already_stored"_s);
+    // The file belongs to another tag: it stays
+    QFile foreign(res.value(u"file"_s).toString());
+    QVERIFY(foreign.open(QIODevice::ReadWrite));
+    const QByteArray other = foreign.readAll().replace("\"C0FFEE01\"", "\"C0FFEE02\"");
+    QVERIFY(foreign.resize(0) && foreign.seek(0) && foreign.write(other) == other.size());
+    foreign.close();
+    for (const bool save : {true, false}) {
+        r = run(QStringList{u"--json"_s, u"bambu"_s, u"read"_s} + (save ? QStringList() : QStringList{u"--no-save"_s}));
+        QCOMPARE(r.exit, int(cli::Ok));
+        res = r.json.value(u"result"_s).toObject();
+        QCOMPARE(res.value(u"stored"_s).toString(), save ? u"save_failed"_s : u"not_saved"_s);
+        QVERIFY(res.value(u"file"_s).isNull());
+        QCOMPARE(r.err.contains(u"belongs to another tag"_s), save);
+    }
+    QVERIFY(foreign.open(QIODevice::ReadOnly));
+    QCOMPARE(foreign.readAll(), other);
+    foreign.close();
     // --no-save leaves the scans alone
     QDir(m_dir.filePath(u"scans"_s)).removeRecursively();
     r = run({u"--json"_s, u"--no-save"_s, u"bambu"_s, u"read"_s});

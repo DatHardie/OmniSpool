@@ -3311,9 +3311,9 @@ void TestDevice::dumpScans()
     QCOMPARE(dumps->scans(&uids), Read::Ok);
     QCOMPARE(uids, (std::vector<std::string>{"5a2b3c4d", "3A1C6DAE"})); // last one first
     // Only the own scan, whatever the collection holds
-    const std::string scan = osd::Dumps::text(dumpOf("3A1C6DAE"));
+    const std::string scan = dumpOf("3A1C6DAE").toJson();
     osc::bambu::Dump dump;
-    card.files["/OmniSpool/bambu_dumps/3B1C6DAE.json"] = osd::Dumps::text(dumpOf("3B1C6DAE"));
+    card.files["/OmniSpool/bambu_dumps/3B1C6DAE.json"] = dumpOf("3B1C6DAE").toJson();
     QCOMPARE(dumps->findScan("3B1C6DAE", &dump), osd::Dumps::Found::None);
     QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Broken);
     card.files["/OmniSpool/bambu_scans/3A1C6DAE.json"] = scan;

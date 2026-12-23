@@ -149,4 +149,76 @@ bool Dump::sameClone(const Dump &a, const Dump &b)
     return true;
 }
 
+std::string Dump::toJson() const
+{
+    std::string out = "{\"blocks\":[";
+    for (int block = 0; block < BlockCount; ++block)
+        out += (block ? ",\"" : "\"") + blockHex(block) + '"';
+    return out + "],\"uid\":\"" + uid + "\"}";
+}
+
+bool isFileName(const std::string &uid)
+{
+    return !uid.empty() && uid.size() <= 20 && std::all_of(uid.begin(), uid.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    });
+}
+
+Found judge(const std::string &uid, bool readable, const Dump &content, bool ownScan)
+{
+    if (!readable)
+        return Found::Kept;
+    if (content.isValid())
+        return equalNoCase(content.uid, uid) ? Found::Dump : Found::Kept;
+    return ownScan ? Found::Broken : Found::None;
+}
+
+Keep keep(Found found, const Dump &stored, const Dump &read)
+{
+    switch (found) {
+    case Found::None:
+        return Keep::Save;
+    case Found::Broken:
+        return Keep::Replace;
+    case Found::Kept:
+        return Keep::Unusable;
+    case Found::Dump:
+        break;
+    }
+    return Dump::sameClone(stored, read) ? Keep::Stored : Keep::Differs;
+}
+
+Text keepText(Keep keep, const std::string &uid)
+{
+    switch (keep) {
+    case Keep::Save:
+    case Keep::Replace:
+        break;
+    case Keep::Stored:
+        return OSC_TR("BambuRead", "Dump %1 is already stored; its file stays as it is.").arg(uid);
+    case Keep::Differs:
+        return OSC_TR("BambuRead", "Warning: the tag differs from the stored dump %1; the "
+                                   "stored file is kept.").arg(uid);
+    case Keep::Unusable:
+        return OSC_TR("BambuRead", "The stored file for dump %1 cannot be read or belongs to another tag. It stays; "
+                                   "the dump was not saved.").arg(uid);
+    }
+    return {};
+}
+
+int draw(std::uint32_t count, std::uint32_t random, const std::string &before,
+         const std::function<std::string(std::uint32_t)> &uid, const std::function<bool(const std::string &)> &usable)
+{
+    if (count == 0)
+        return -1;
+    std::uint32_t at = random % count;
+    if (count > 1 && uid(at) == before)
+        at = (at + 1) % count;
+    for (std::uint32_t i = 0; i < std::min(count, MaxDraws); ++i, at = (at + 1) % count) {
+        if (usable(uid(at)))
+            return static_cast<int>(at);
+    }
+    return -1;
+}
+
 } // namespace osc::bambu

@@ -2,13 +2,17 @@
 
 #include "corebridge.h"
 
+#include <OscBambuFlow.h>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
-#include <QRegularExpression>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QStandardPaths>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -24,13 +28,18 @@ QJsonObject readJsonObject(const QString &path)
 }
 
 // Atomic: own scans exist only here
-bool writeJson(const QString &path, const QJsonObject &object)
+bool writeFile(const QString &path, const QByteArray &data)
 {
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly))
         return false;
-    f.write(QJsonDocument(object).toJson(QJsonDocument::Compact));
+    f.write(data);
     return f.commit();
+}
+
+bool writeJson(const QString &path, const QJsonObject &object)
+{
+    return writeFile(path, QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
 // Key as in tools/parsers/bambu.py
@@ -50,13 +59,6 @@ void addEntry(QJsonObject &index, const QString &uid, const QJsonObject &entry)
     meta[uid] = entry;
     index[u"materials"] = materials;
     index[u"meta"] = meta;
-}
-
-// UID as file name: no path
-bool isFileName(const QString &uid)
-{
-    static const QRegularExpression safe(u"^[0-9A-Za-z]{1,20}\\z"_s);
-    return safe.match(uid).hasMatch();
 }
 
 } // namespace
@@ -325,30 +327,77 @@ QString BambuDumpStore::collectionDate() const
     return readJsonObject(sources).value(u"bambu").toObject().value(u"date").toString();
 }
 
-// Collection first, then own scans
+osc::bambu::Found BambuDumpStore::find(const QString &uid, BambuDump *dump) const
+{
+    using osc::bambu::Found;
+    if (!osc::bambu::isFileName(corebridge::toStd(uid)))
+        return Found::None;
+    Found found = Found::None;
+    for (const QString &dir : {m_dir, m_scanDir}) {
+        QFile f(QDir(dir).filePath(uid + u".json"_s));
+        if (dir.isEmpty() || !f.exists())
+            continue;
+        const bool readable = f.open(QIODevice::ReadOnly);
+        const QJsonObject o = QJsonDocument::fromJson(readable ? f.readAll() : QByteArray()).object();
+        BambuDump here = BambuDump::fromJsonBlocks(o.value(u"uid").toString(), o.value(u"blocks").toArray());
+        const Found one = osc::bambu::judge(corebridge::toStd(uid), readable, toCore(here), dir == m_scanDir);
+        if (one == Found::Dump) {
+            here.addDerivedKeys();
+            *dump = here;
+            return one;
+        }
+        found = std::max(found, one);
+    }
+    return found;
+}
+
 BambuDump BambuDumpStore::readDump(const QString &uid) const
 {
-    if (!isFileName(uid))
-        return {};
-    const auto read = [&uid](const QString &dir) {
-        const QJsonObject o = readJsonObject(QDir(dir).filePath(uid + u".json"_s));
-        return BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
-                                         o.value(u"blocks").toArray());
-    };
-    BambuDump dump = read(m_dir);
-    if (!dump.isValid() && !m_scanDir.isEmpty())
-        dump = read(m_scanDir);
-    dump.addDerivedKeys();
-    return dump;
+    BambuDump dump;
+    return find(uid, &dump) == osc::bambu::Found::Dump ? dump : BambuDump();
+}
+
+BambuDumpStore::Pick BambuDumpStore::pickRandom(const QString &material, const QString &variant,
+                                                const QString &before) const
+{
+    const auto text = [](const char *source) { return QCoreApplication::translate("BambuTab", source); };
+    const QStringList list = uids(material, variant);
+    if (list.isEmpty())
+        return {u"not_found"_s,
+                text(QT_TRANSLATE_NOOP("BambuTab", "No dump available for this material and filament/color.")), {}};
+    // Not usable: the clone tells the reason of the last one
+    BambuDump dump;
+    QString last, chosen;
+    osc::bambu::draw(
+        std::uint32_t(list.size()), QRandomGenerator::global()->generate(), corebridge::toStd(before),
+        [&list](std::uint32_t i) { return corebridge::toStd(list.at(i)); },
+        [&](const std::string &uid) {
+            last = corebridge::fromStd(uid);
+            const BambuDump one = readDump(last);
+            if (!one.isValid())
+                return false;
+            dump = one;
+            chosen = last;
+            osc::Text error;
+            return osc::bambu::CloneFlow({{}, {}, corebridge::hmacSha256}).start(toCore(one), &error);
+        });
+    if (!dump.isValid())
+        return {u"failed"_s,
+                text(QT_TRANSLATE_NOOP("BambuTab", "Bambu dump could not be loaded: %1")).arg(last), {}};
+    return {{},
+            text(QT_TRANSLATE_NOOP("BambuTab", "Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)"))
+                .arg(dump.uid, material, variant)
+                .arg(list.indexOf(chosen) + 1)
+                .arg(list.size()),
+            dump};
 }
 
 bool BambuDumpStore::saveScan(const BambuDump &dump, QString *path)
 {
-    if (!dump.isValid() || !isFileName(dump.uid) || m_scanDir.isEmpty() || !QDir().mkpath(m_scanDir))
+    if (!dump.isValid() || !osc::bambu::isFileName(corebridge::toStd(dump.uid)) || m_scanDir.isEmpty() || !QDir().mkpath(m_scanDir))
         return false;
     const QString file = QDir(m_scanDir).filePath(dump.uid + u".json"_s);
-    const QJsonObject o{{u"uid"_s, dump.uid}, {u"blocks"_s, dump.toJsonBlocks()}};
-    if (!writeJson(file, o))
+    if (!writeFile(file, corebridge::toQByteArray(toCore(dump).toJson())))
         return false;
     if (path)
         *path = file;

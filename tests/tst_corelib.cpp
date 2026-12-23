@@ -263,6 +263,8 @@ private slots:
     void stringsPositiveNumber();
     void jsonWriteAndLookup();
     void openSpoolTypes();
+    void bambuKeep();
+    void bambuDraw();
     void openSpoolSizeText();
     void openPrintTagSizeText();
     void openPrintTagMaterialType();
@@ -1643,6 +1645,77 @@ void TestCoreLib::openSpoolTypes()
     QCOMPARE(s::normalizeHex("FF880"), std::string());
     QCOMPARE(s::normalizeHex("GG8800"), std::string());
     QCOMPARE(s::filamentTypes().size(), size_t(33));
+}
+
+void TestCoreLib::bambuKeep()
+{
+    namespace b = osc::bambu;
+    using Found = b::Found;
+    using Keep = b::Keep;
+    const auto dump = [](const std::string &uid, char fill = 'a') {
+        return b::Dump{uid, osc::Bytes(1024, fill)};
+    };
+    const std::string uid = "3A1C6DAE";
+    QCOMPARE(b::judge(uid, false, {}, true), Found::Kept);
+    QCOMPARE(b::judge(uid, true, dump(uid), false), Found::Dump);
+    QCOMPARE(b::judge(uid, true, dump("3a1c6dae"), true), Found::Dump);
+    QCOMPARE(b::judge(uid, true, dump("3A1C6DAF"), true), Found::Kept);
+    QCOMPARE(b::judge(uid, true, {}, true), Found::Broken);
+    QCOMPARE(b::judge(uid, true, {}, false), Found::None); // of the collection
+    QCOMPARE(b::keep(Found::None, {}, dump(uid)), Keep::Save);
+    QCOMPARE(b::keep(Found::Broken, {}, dump(uid)), Keep::Replace);
+    QCOMPARE(b::keep(Found::Kept, {}, dump(uid)), Keep::Unusable);
+    QCOMPARE(b::keep(Found::Dump, dump(uid), dump(uid)), Keep::Stored);
+    QCOMPARE(b::keep(Found::Dump, dump(uid, 'b'), dump(uid)), Keep::Differs);
+    for (const Keep keep : {Keep::Save, Keep::Replace, Keep::Stored, Keep::Differs, Keep::Unusable}) {
+        const std::string text = b::keepText(keep, uid).render();
+        QCOMPARE(text.empty(), keep == Keep::Save || keep == Keep::Replace);
+        QVERIFY(text.empty() || text.find(uid) != std::string::npos);
+    }
+    for (const std::string &name : {uid, std::string(20, 'x'), std::string("0")})
+        QVERIFY2(b::isFileName(name), name.c_str());
+    for (const std::string &name : {std::string(), std::string(21, 'x'), std::string("../x"), std::string("a/b"),
+                                    std::string("a.b"), std::string("a\n"), std::string("a\0", 2)})
+        QVERIFY2(!b::isFileName(name), name.c_str());
+    // The file as QJsonDocument writes it
+    const std::string json = dump(uid).toJson();
+    const QByteArray bytes(json.data(), qsizetype(json.size()));
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes);
+    QCOMPARE(doc.toJson(QJsonDocument::Compact), bytes);
+    QCOMPARE(doc.object().value(u"uid"_s).toString(), u"3A1C6DAE"_s);
+    QCOMPARE(doc.object().value(u"blocks"_s).toArray().size(), 64);
+}
+
+void TestCoreLib::bambuDraw()
+{
+    const std::vector<std::string> names{"A", "B", "C", "D", "E"};
+    int asked = 0;
+    std::string good;
+    const auto draw = [&](std::uint32_t count, std::uint32_t random, const std::string &before) {
+        asked = 0;
+        return osc::bambu::draw(count, random, before, [&](std::uint32_t i) { return names.at(i); },
+                                [&](const std::string &uid) {
+                                    ++asked;
+                                    return good.find(uid) != std::string::npos;
+                                });
+    };
+    good = "ABCDE";
+    QCOMPARE(draw(0, 7, "A"), -1);
+    QCOMPARE(asked, 0);
+    QCOMPARE(draw(1, 7, "A"), 0); // no other one
+    QCOMPARE(draw(2, 0, "A"), 1);
+    QCOMPARE(draw(2, 1, "B"), 0);
+    QCOMPARE(draw(2, 1, "A"), 1);
+    QCOMPARE(draw(3, UINT32_MAX, ""), int(UINT32_MAX % 3));
+    QCOMPARE(asked, 1);
+    good = "BD";
+    QCOMPARE(draw(5, 2, ""), 3);
+    QCOMPARE(draw(5, 4, ""), 1); // over the end
+    good.clear();
+    QCOMPARE(draw(5, 0, ""), -1);
+    QCOMPARE(asked, 3);
+    QCOMPARE(draw(2, 0, ""), -1);
+    QCOMPARE(asked, 2);
 }
 
 void TestCoreLib::openSpoolSizeText()

@@ -4,7 +4,6 @@
 #include "OsdFormat.h"
 #include "OsdWidgets.h"
 
-#include <algorithm>
 #include <utility>
 
 namespace osd::ui {
@@ -13,8 +12,6 @@ namespace {
 
 using texts::render;
 using Node = DumpIndex::Node;
-
-constexpr std::uint32_t MaxDraws = 3; // files that cannot be cloned
 
 std::string dumpCount(std::size_t count)
 {
@@ -255,13 +252,9 @@ void Ui::drawSource()
     std::uint32_t at = 0;
     for (const char c : m_hooks.random(4))
         at = at << 8 | static_cast<unsigned char>(c);
-    for (std::uint32_t i = 0; i < std::min(color.count, MaxDraws); ++i) {
-        std::string uid = m_dumps.uid(color.first + (at + i) % color.count);
-        if (i == 0 && uid == before)
-            uid = m_dumps.uid(color.first + ++at % color.count);
-        if (loadSource(uid) || !cardError(m_hooks.dumps->state()).isEmpty())
-            return;
-    }
+    osc::bambu::draw(
+        color.count, at, before, [&](std::uint32_t i) { return m_dumps.uid(color.first + i); },
+        [this](const std::string &uid) { return loadSource(uid) || !cardError(m_hooks.dumps->state()).isEmpty(); });
 }
 
 void Ui::cloneRead(const std::string &uid)

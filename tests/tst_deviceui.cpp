@@ -969,7 +969,7 @@ osc::Bytes dumpFile(const QByteArray &uid, const char *name = "PLA Basic", const
     for (int s = 0; s < 16; ++s)
         dump.data.replace(size_t(s * 64 + 58), 6, 6, '\0');
     dump.addDerivedKeys(corebridge::hmacSha256);
-    return osd::Dumps::text(dump);
+    return dump.toJson();
 }
 
 const std::string Collection = "/OmniSpool/bambu_dumps/", Scans = "/OmniSpool/bambu_scans/";

@@ -53,26 +53,26 @@ void BambuRead::proceed(const osc::FlowNext &next)
 
 void BambuRead::keepDump()
 {
-    const BambuDump dump = m_result.dump;
-    // Never overwrite a valid stored dump
-    const BambuDump stored = m_store->readDump(dump.uid);
-    if (stored.isValid()) {
-        const bool same = BambuDump::sameClone(stored, dump);
-        m_result.dump = same ? stored : dump; // stored file keeps key B
-        m_result.stored = same ? Stored::AlreadyStored : Stored::Differs;
-        emit logMessage(same ? tr("Dump %1 is already stored; the stored file with all keys "
-                                  "is used.")
-                                   .arg(dump.uid)
-                             : tr("Warning: the tag differs from the stored dump %1; the "
-                                  "stored file is kept.")
-                                   .arg(dump.uid));
-    } else if (m_save) {
-        if (m_store->saveScan(dump, &m_result.path)) {
-            m_result.stored = Stored::Saved;
-            emit logMessage(tr("Dump saved: %1").arg(m_result.path));
-        } else {
-            m_result.stored = Stored::SaveFailed;
-            emit logMessage(tr("Dump could not be saved in %1.").arg(m_store->scanDir()));
-        }
+    using osc::bambu::Keep;
+    const osc::bambu::Dump &dump = m_flow.dump();
+    BambuDump stored;
+    const osc::bambu::Found found = m_store->find(m_result.dump.uid, &stored);
+    const Keep keep = osc::bambu::keep(found, {dump.uid, corebridge::toBytes(stored.data)}, dump);
+    if (keep == Keep::Stored || keep == Keep::Differs) {
+        if (keep == Keep::Stored)
+            m_result.dump = stored; // the stored file keeps key B
+        m_result.stored = keep == Keep::Stored ? Stored::AlreadyStored : Stored::Differs;
+        emit logMessage(corebridge::toQString(osc::bambu::keepText(keep, dump.uid)));
+    } else if (!m_save) {
+        return;
+    } else if (keep == Keep::Unusable) {
+        m_result.stored = Stored::SaveFailed;
+        emit logMessage(corebridge::toQString(osc::bambu::keepText(keep, dump.uid)));
+    } else if (m_store->saveScan(m_result.dump, &m_result.path)) {
+        m_result.stored = Stored::Saved;
+        emit logMessage(tr("Dump saved: %1").arg(m_result.path));
+    } else {
+        m_result.stored = Stored::SaveFailed;
+        emit logMessage(tr("Dump could not be saved in %1.").arg(m_store->scanDir()));
     }
 }

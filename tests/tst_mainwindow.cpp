@@ -2580,8 +2580,13 @@ void TestMainWindow::bambuCloneGen4()
 
     // Not empty: only after a yes
     card.memory.replace(16, 4, "data");
+    QString before = uid;
     for (const bool yes : {false, true}) {
         QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+        // Another dump each time
+        const QString picked = logText().section(u"Randomly chosen dump: UID "_s, -1).left(8);
+        QVERIFY2(!picked.isEmpty() && picked != before, qPrintable(picked));
+        before = picked;
         answerCheck(card);
         answerDialogs({yes ? u"Write tag"_s : u"Cancel"_s});
         answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
@@ -4718,9 +4723,25 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"0E8976BB"_s, scan);
     QVERIFY(logText().contains(u"Dump saved:"_s));
+
     QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"0E8976BB.json"_s)));
     QCOMPARE(fileBytes(), QByteArray("{\"uid\":"));
     QVERIFY(BambuDumpStore(m_dumpDir).readDump(u"0E8976BB"_s).isValid());
+
+    // Own scan of another tag: neither used nor replaced
+    QFile foreign(QDir(m_scanDir).filePath(u"0E8976BB.json"_s));
+    QVERIFY(foreign.open(QIODevice::ReadWrite));
+    const QByteArray other = foreign.readAll().replace("\"0E8976BB\"", "\"0E8976BC\"");
+    QVERIFY(foreign.resize(0) && foreign.seek(0) && foreign.write(other) == other.size());
+    foreign.close();
+    child<QPlainTextEdit>(u"log"_s)->clear();
+    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
+    answerBambuRead(u"0E8976BB"_s, scan);
+    QVERIFY2(logText().contains(u"cannot be read or belongs to another tag"_s), qPrintable(logText()));
+    QVERIFY(!logText().contains(u"Dump saved:"_s));
+    QVERIFY(foreign.open(QIODevice::ReadOnly));
+    QCOMPARE(foreign.readAll(), other);
+    QVERIFY(!BambuDumpStore(m_dumpDir).readDump(u"0E8976BB"_s).isValid());
 }
 
 // Bambu clone of UID C0FFEE01, dump optional

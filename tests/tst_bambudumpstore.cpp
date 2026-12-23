@@ -42,6 +42,8 @@ private slots:
     void scanInCollectionListedOnce();
     void looseScansAdopted();
     void badLooseScansSkipped();
+    void foundFiles();
+    void pickRandom();
     void noScanFolderNoSave();
     void uidIsNoPath_data();
     void uidIsNoPath();
@@ -344,6 +346,7 @@ void TestBambuDumpStore::derivedKeysMatchCollection()
         const BambuDump original = BambuDump::fromJsonBlocks(o.value(u"uid").toString(),
                                                              o.value(u"blocks").toArray());
         QVERIFY2(original.isValid(), qPrintable(path));
+        QCOMPARE(original.uid, QFileInfo(path).completeBaseName()); // else it is not used
         BambuDump filled = original;
         filled.addDerivedKeys();
         const QByteArray uid = QByteArray::fromHex(original.uid.toLatin1());
@@ -652,6 +655,84 @@ void TestBambuDumpStore::uidIsNoPath()
     QVERIFY(path.isEmpty());
     QVERIFY(!QDir(dir.path()).exists(u"a"_s) || QDir(dir.filePath(u"a"_s)).entryList({u"*.json"_s}, QDir::Files).isEmpty());
     QVERIFY(!store.readDump(uid).isValid());
+}
+
+void TestBambuDumpStore::foundFiles()
+{
+    using osc::bambu::Found;
+    BambuDumpStore store(m_dir, m_scanDir);
+    store.load();
+    QVERIFY(QDir().mkpath(m_scanDir));
+    const auto find = [&store](const QString &uid) {
+        BambuDump dump;
+        const Found found = store.find(uid, &dump);
+        if ((found == Found::Dump) != dump.isValid() || store.readDump(uid).isValid() != dump.isValid())
+            qFatal("find and readDump differ");
+        return found;
+    };
+    const QJsonArray good = blocks("PLA", "PLA Basic", "000000FF");
+    const QDir collection(m_dir), scans(m_scanDir);
+    QCOMPARE(find(u"C0FFEE01"_s), Found::None);
+    QCOMPARE(find(u"../U1"_s), Found::None);
+    QCOMPARE(find(u"U1"_s), Found::Dump);
+    QCOMPARE(find(u"U4"_s), Found::None); // broken file of the collection
+    writeJson(scans.filePath(u"U4.json"_s), {{u"uid"_s, u"U4"_s}, {u"blocks"_s, good}});
+    QCOMPARE(find(u"U4"_s), Found::Dump);
+    // A folder of that name: cannot be opened
+    QVERIFY(scans.mkpath(u"C0FFEE01.json"_s));
+    QCOMPARE(find(u"C0FFEE01"_s), Found::Kept);
+    writeJson(scans.filePath(u"C0FFEE02.json"_s), {{u"uid"_s, u"C0FFEE03"_s}, {u"blocks"_s, good}});
+    QCOMPARE(find(u"C0FFEE02"_s), Found::Kept); // of another tag
+    writeJson(scans.filePath(u"C0FFEE04.json"_s), {{u"uid"_s, u"C0FFEE04"_s}});
+    QCOMPARE(find(u"C0FFEE04"_s), Found::Broken);
+}
+
+void TestBambuDumpStore::pickRandom()
+{
+    QTemporaryDir tmp;
+    const QDir dir(tmp.path());
+    // As real dumps: BCC, SAK, ATQA, access bits
+    const auto write = [&](const QString &uid, char bcc = 0) {
+        const QByteArray id = QByteArray::fromHex(uid.toLatin1());
+        QByteArray block0 = id + char(id[0] ^ id[1] ^ id[2] ^ id[3] ^ bcc) + QByteArray::fromHex("080400");
+        block0.resize(16, '\0');
+        QJsonArray all = blocks("PLA", "PLA Basic", "000000FF");
+        all[0] = QString::fromLatin1(block0.toHex().toUpper());
+        for (int sector = 0; sector < 16; ++sector)
+            all[sector * 4 + 3] = u"00000000000087878769000000000000"_s;
+        writeJson(dir.filePath(uid + u".json"_s), {{u"uid"_s, uid}, {u"blocks"_s, all}});
+    };
+    const auto index = [&](const QJsonArray &uids) {
+        writeJson(dir.filePath(u"index.json"_s),
+                  {{u"materials"_s, QJsonObject{{u"PLA"_s, QJsonObject{{u"Red"_s, uids}}}}}});
+        BambuDumpStore store(tmp.path(), QString());
+        store.load();
+        return store;
+    };
+    const QString one = u"C0FFEE01"_s, two = u"C0FFEE02"_s, bad = u"C0FFEE03"_s;
+    write(one);
+    write(two);
+    write(bad, 1);
+    BambuDumpStore store = index({one, two});
+    QCOMPARE(store.pickRandom(u"PLA"_s, u"Blue"_s).code, u"not_found"_s);
+    for (int i = 0; i < 20; ++i) {
+        const BambuDumpStore::Pick pick = store.pickRandom(u"PLA"_s, u"Red"_s, i % 2 ? one : two);
+        QVERIFY(pick.code.isEmpty());
+        QCOMPARE(pick.dump.uid, i % 2 ? two : one);
+        QCOMPARE(pick.message, u"Randomly chosen dump: UID %1 (PLA / Red, %2 of 2)"_s.arg(pick.dump.uid).arg(i % 2 ? 2 : 1));
+    }
+    // Skips what cannot be cloned or read
+    store = index({bad, one, u"C0FFEE09"_s});
+    for (int i = 0; i < 20; ++i)
+        QCOMPARE(store.pickRandom(u"PLA"_s, u"Red"_s).dump.uid, one);
+    // Only such: the clone tells why
+    store = index({bad});
+    QVERIFY(store.pickRandom(u"PLA"_s, u"Red"_s).code.isEmpty());
+    QCOMPARE(store.pickRandom(u"PLA"_s, u"Red"_s).dump.uid, bad);
+    store = index({u"C0FFEE09"_s});
+    const BambuDumpStore::Pick none = store.pickRandom(u"PLA"_s, u"Red"_s);
+    QCOMPARE(none.code, u"failed"_s);
+    QCOMPARE(none.message, u"Bambu dump could not be loaded: C0FFEE09"_s);
 }
 
 void TestBambuDumpStore::noScanFolderNoSave()

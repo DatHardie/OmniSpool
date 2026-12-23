@@ -39,9 +39,7 @@ class Dumps
 public:
     using Parser = std::function<osc::bambu::Dump(const osc::Bytes &json)>;
 
-    // Broken: half a scan, may be replaced
-    // Kept: not readable now, or of another tag
-    enum class Found { None, Dump, Broken, Kept };
+    using Found = osc::bambu::Found;
 
     static constexpr const char *CollectionDir = "/OmniSpool/bambu_dumps"; // data/bambu_dumps
     static constexpr const char *ScanDir = "/OmniSpool/bambu_scans";
@@ -61,8 +59,6 @@ public:
     Storage::Read readIndex(DumpIndex *index) const;
     // UIDs by file name, last saved first
     Storage::Read scans(std::vector<std::string> *uids) const;
-    // As BambuDumpStore::saveScan
-    static std::string text(const osc::bambu::Dump &dump);
 
 private:
     Found findIn(std::initializer_list<const char *> dirs, const std::string &uid, osc::bambu::Dump *dump) const;

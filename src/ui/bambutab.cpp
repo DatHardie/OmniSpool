@@ -17,7 +17,6 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
-#include <QRandomGenerator>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
@@ -193,24 +192,14 @@ void BambuTab::showDump()
 
 bool BambuTab::pickRandomDump()
 {
-    const QStringList uids = m_store.uids(m_material->currentText(), m_variant->currentText());
-    if (uids.isEmpty()) {
-        emit logMessage(tr("No dump available for this material and filament/color."));
-        return false;
+    const BambuDumpStore::Pick pick =
+        m_store.pickRandom(m_material->currentText(), m_variant->currentText(), m_dump.uid);
+    if (pick.code.isEmpty()) {
+        m_dump = pick.dump;
+        showDump();
     }
-    const int idx = int(QRandomGenerator::global()->bounded(uids.size()));
-    const BambuDump dump = m_store.readDump(uids.at(idx));
-    if (!dump.isValid()) {
-        emit logMessage(tr("Bambu dump could not be loaded: %1").arg(uids.at(idx)));
-        return false;
-    }
-    m_dump = dump;
-    showDump();
-    emit logMessage(tr("Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)")
-                        .arg(dump.uid, m_material->currentText(), m_variant->currentText())
-                        .arg(idx + 1)
-                        .arg(uids.size()));
-    return true;
+    emit logMessage(pick.message);
+    return pick.code.isEmpty();
 }
 
 void BambuTab::readTag()
