@@ -159,7 +159,7 @@ const QStringList &questionIds()
                                  u"firmware-flash"_s, u"password-remove"_s,
                                  u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
                                  u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s,
-                                 u"protection-remove"_s};
+                                 u"protection-remove"_s, u"openprinttag-replace"_s};
     return ids;
 }
 

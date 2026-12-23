@@ -547,7 +547,8 @@ void TestCli::capabilities()
                           u"reset"_s, u"reset-unrecoverable"_s, u"plain-http"_s,
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
-                          u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s}));
+                          u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s,
+                          u"openprinttag-replace"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s}));
@@ -1735,8 +1736,15 @@ void TestCli::openPrintTag()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
     tag->powerOff();
     tag->powerOn();
-    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s, u"none"_s,
-             u"--password-stdin"_s}, true, u"11223344\n"_s);
+    const QStringList none{u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s, u"none"_s,
+                           u"--password-stdin"_s};
+    r = run(none, true, u"11223344\n"_s);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm protection-remove"_s));
+    QVERIFY(tag->conditions != 0);
+    tag->powerOff();
+    tag->powerOn();
+    r = run(none + QStringList{u"--confirm"_s, u"protection-remove"_s}, true, u"11223344\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"none"_s);
     QCOMPARE(tag->conditions, 0);
@@ -1777,7 +1785,17 @@ void TestCli::openPrintTag()
         return run({u"--json"_s, u"openprinttag"_s, u"read"_s}).json.value(u"result"_s).toObject()
             .value(u"data"_s).toObject().value(u"main"_s).toObject();
     };
-    QVERIFY(!QUuid::fromString(main().value(u"instance_uuid"_s).toString()).isNull());
+    const QString id = main().value(u"instance_uuid"_s).toString();
+    QVERIFY(!QUuid::fromString(id).isNull());
+    // Its own data: asked, too
+    const int before = other->writes;
+    const QStringList clear{u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--clear"_s};
+    r = run(clear);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm openprinttag-replace"_s));
+    QCOMPARE(other->writes, before);
+    QCOMPARE(run(clear + QStringList{u"--confirm"_s, u"openprinttag-replace"_s}).exit, int(cli::Ok));
+    QVERIFY(main().value(u"instance_uuid"_s).toString() != id);
     // remove first, then data: as rec_update.py
     r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, u"-"_s}, true,
             uR"({"data":{"main":{"brand_name":"Other"}},

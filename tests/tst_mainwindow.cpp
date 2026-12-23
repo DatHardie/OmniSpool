@@ -5134,6 +5134,11 @@ void TestMainWindow::openPrintTagTabModes()
     QVERIFY(fresh.clear);
     QVERIFY(!fresh.main.contains(u"instance_uuid"_s));
     QVERIFY(!fresh.aux.contains(u"consumed_weight"_s));
+    answerDialogs({u"Cancel"_s});
+    write->click();
+    answer();
+    QCOMPARE(mainOnTag().value(u"instance_uuid"_s).toString(), id);
+    answerDialogs({u"Replace"_s});
     write->click();
     answer();
     const QString newId = mainOnTag().value(u"instance_uuid"_s).toString();

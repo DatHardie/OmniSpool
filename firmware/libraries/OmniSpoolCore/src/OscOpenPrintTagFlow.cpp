@@ -14,6 +14,26 @@ using type5::nxpRequest;
 
 namespace {
 
+// At most 100 bytes, whole characters
+std::string shortened(std::string text)
+{
+    std::size_t end = 100;
+    if (text.size() <= end)
+        return text;
+    while (end > 0 && (text[end] & 0xC0) == 0x80)
+        --end;
+    return text.substr(0, end) + "...";
+}
+
+// Names the records in front of the data
+Text withOthers(const Plan &plan, const Text &others, const Text &question)
+{
+    if (!plan.others)
+        return question;
+    const std::string uri = shortened(plan.othersUri);
+    return Text("", "%1\n\n%2").arg(uri.empty() ? others : Text("", "%1\n%2").arg(others).arg(uri)).arg(question);
+}
+
 // Factory passwords: SL2S2602 9.2.3
 const Bytes FactoryReadWrite(4, '\0');
 const Bytes FactoryPrivacy(4, '\x0F');
@@ -133,49 +153,68 @@ FlowNext WriteFlow::cleared()
     m_result.aux = m_plan.aux;
     for (const Text &w : m_plan.warnings)
         warn(w);
-    if (!m_plan.overwrite)
-        return askLock();
-    Text content = taganalysis::contentName(m_report.content);
-    if (!m_report.contentDetail.isEmpty())
-        content = Text("", "%1 (%2)").arg(content).arg(m_report.contentDetail);
-    //: %1 = UID, %2 = content
-    const Text text = OSC_TR("OpenPrintTagWrite", "Tag %1 holds other data (%2). OmniSpool sets it up anew for "
-                                                  "OpenPrintTag; the old content is lost. Continue?");
-    return ask(State::AskOverwrite,
-               {"openprinttag-overwrite", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
-                Text(text).arg(m_uid).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}});
-}
-
-FlowNext WriteFlow::askLock()
-{
-    if (!m_plan.lock)
-        return fetchPasswords();
-    return ask(State::AskLock,
-               {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Lock tag permanently"),
-                OSC_TR("OpenPrintTagWrite", "After writing, the OpenPrintTag data of the tag is locked permanently "
-                                            "and can never be changed again; only the aux region stays writable. "
-                                            "Continue?"),
-                {}, {}});
-}
-
-FlowNext WriteFlow::answered(bool yes)
-{
-    if (m_state != State::AskOverwrite && m_state != State::AskLock)
-        return {};
-    if (!yes)
-        return fail("declined", OSC_TR("OpenPrintTagWrite", "Cancelled; nothing written."));
-    return m_state == State::AskOverwrite ? askLock() : fetchPasswords();
-}
-
-// Linked, pending, chosen, factory: as for MIFARE Classic
-FlowNext WriteFlow::fetchPasswords()
-{
+    // Nobody confirms a write that cannot start
     const Plan &p = m_plan;
     m_oldNames = m_names->namesForTag(m_uid);
     m_toFetch = m_names->namesForTag(m_uid, m_passwordName);
     if (p.wasProtected && (p.needsPassword || p.unprotect || p.protect || p.lock) && m_toFetch.empty())
         return fail("password_needed", OSC_TR("OpenPrintTagWrite", "The tag is password-protected. Choose its "
                                                                    "password and try again."));
+    Question first;
+    if (p.overwrite) {
+        Text content = taganalysis::contentName(m_report.content);
+        if (!m_report.contentDetail.isEmpty())
+            content = Text("", "%1 (%2)").arg(content).arg(m_report.contentDetail);
+        //: %1 = UID, %2 = content
+        const Text text = OSC_TR("OpenPrintTagWrite", "Tag %1 holds other data (%2). OmniSpool sets it up anew for "
+                                                      "OpenPrintTag; the old content is lost. Continue?");
+        first = {"openprinttag-overwrite", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
+                 Text(text).arg(m_uid).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}};
+    } else if (p.replace) {
+        const Text text = OSC_TR("OpenPrintTagWrite", "Tag %1 already holds OpenPrintTag data. Writing replaces all "
+                                                      "of it; what the new data does not contain is lost. Continue?");
+        first = {"openprinttag-replace", Question::Kind::Warning, OSC_TR("OsdMode", "Replace data"),
+                 withOthers(p, OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds other data; it "
+                                                 "stays."), Text(text).arg(m_uid)),
+                 OSC_TR("OsdMode", "Replace"), {}};
+    }
+    if (p.unprotect && !m_request.unprotectOnly) {
+        const Question removes = writecheck::removesPassword({});
+        if (first.id.empty())
+            first = removes;
+        else
+            first.text = Text("", "%1\n\n%2").arg(removes.text).arg(first.text);
+    }
+    return first.id.empty() ? askLock() : ask(State::AskFirst, std::move(first));
+}
+
+FlowNext WriteFlow::askLock()
+{
+    if (!m_plan.lock)
+        return fetchPasswords();
+    const Text text = OSC_TR("OpenPrintTagWrite", "After writing, the OpenPrintTag data of the tag is locked "
+                                                  "permanently and can never be changed again; only the aux region "
+                                                  "stays writable. Continue?");
+    return ask(State::AskLock,
+               {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Lock tag permanently"),
+                withOthers(m_plan, OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds other data; it "
+                                                     "stays and is locked too."), text),
+                {}, {}});
+}
+
+FlowNext WriteFlow::answered(bool yes)
+{
+    if (m_state != State::AskFirst && m_state != State::AskLock)
+        return {};
+    if (!yes)
+        return fail("declined", OSC_TR("OpenPrintTagWrite", "Cancelled; nothing written."));
+    return m_state == State::AskFirst ? askLock() : fetchPasswords();
+}
+
+// Linked, pending, chosen, factory: as for MIFARE Classic
+FlowNext WriteFlow::fetchPasswords()
+{
+    const Plan &p = m_plan;
     const bool setsNew = (p.protect || p.lock) && !m_passwordName.empty();
     if (!p.unprotect && !p.protect && !setsNew && !(p.wasProtected && p.needsPassword))
         return buildSteps();

@@ -50,6 +50,9 @@ struct Plan
     std::vector<Text> warnings;
     bool initialize = false; // new layout
     bool overwrite = false;  // ask before replacing content
+    bool replace = false;    // ask before replacing OpenPrintTag data
+    bool others = false;     // records in front of the data stay
+    std::string othersUri;   // of the first one, may be empty
     Bytes image;             // tag data after writing
     std::vector<int> blocks; // to write, block 0 last
     Fields main;             // as written

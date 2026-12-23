@@ -7,7 +7,8 @@ newer and offers the update after connecting.
 
 **2026-12-23**
 - App and `omnispool-cli` ask before a write removes the password of a tag (`protection-remove`) or gives an
-  NTAG its one-time programmable NDEF format (`ntag-cc`), like the display; scripts need `--confirm`
+  NTAG its one-time programmable NDEF format (`ntag-cc`), and before **New spool** or `--clear` replaces
+  OpenPrintTag data (`openprinttag-replace`), like the display; scripts need `--confirm`
 - NFC-V: the analysis also reads NDEF messages that fill the whole memory
 - Clone tag: an NTAG whose capability container announces less memory or another NDEF version is
   refused before the first write

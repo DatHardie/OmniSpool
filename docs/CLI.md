@@ -134,7 +134,8 @@ no NXP original.
 
 `openprinttag write` changes only the fields given and keeps all others,
 also those OmniSpool does not know; with `--clear` it starts from empty main
-and aux sections. A blank tag is set up for OpenPrintTag; a tag with other
+and aux sections, after the question `openprinttag-replace` if the tag holds
+data. A blank tag is set up for OpenPrintTag; a tag with other
 content, or whose OpenPrintTag regions are too small, only after the
 question `openprinttag-overwrite`. Only the blocks that change are written.
 Missing recommended fields and values that contradict each other (e.g. a
@@ -301,7 +302,7 @@ the message names the missing `--confirm`).
 |----|---------|-------------|---|
 | `lock-permanent` | `openspool write --protect lock`, `openprinttag write --protect lock` | locking the tag for good | always |
 | `ntag-cc` | `openspool write` | giving an NTAG its NDEF format (capability container, one-time programmable) | always |
-| `protection-remove` | `openspool write --protect none` | removing the password of the tag | |
+| `protection-remove` | `openspool write --protect none`, `openprinttag write --protect none` | removing the password of the tag | |
 | `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it) | |
 | `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good) | always |
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
@@ -316,6 +317,7 @@ the message names the missing `--confirm`).
 | `reader-send` | `reader send` | sending a command that skips every check | always |
 | `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
 | `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data | |
+| `openprinttag-replace` | `openprinttag write --clear` | replacing all OpenPrintTag data of the tag | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
 
 A write asks at most one question before `lock-permanent`. Its text can name a

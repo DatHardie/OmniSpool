@@ -270,6 +270,9 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
             p.blocks.push_back(0);
     }
     p.image = image;
+    p.replace = request.clear && !request.unprotectOnly && !p.initialize && !p.blocks.empty();
+    p.others = !p.initialize && record.preceding > 0;
+    p.othersUri = record.uri;
 
     // Page pointer: first block of aux
     const int auxStart = target.payloadStart + target.aux.offset;

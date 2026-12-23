@@ -3042,8 +3042,18 @@ void TestCoreFlow::openPrintTagWrite()
     next.clear = true;
     next.main["brand_name"] = osc::opt::textValue("Other");
     next.newInstanceUuid = "b1f2c3d4-0001-4000-8000-00000000abcd";
+    d.yes = false;
     QVERIFY(d.write(next));
-    QCOMPARE(count(d.lines, "ask"), 0);
+    QCOMPARE(d.end.code, std::string("declined"));
+    QCOMPARE(tag->writes, writes);
+    QCOMPARE(d.asked.id, std::string("openprinttag-replace"));
+    QCOMPARE(d.asked.text.render(), std::string("Tag E0040108662F6FBC already holds OpenPrintTag data. Writing replaces "
+                                                "all of it; what the new data does not contain is lost. Continue?"));
+    d.yes = true;
+    d.lines.clear();
+    QVERIFY(d.write(next));
+    QCOMPARE(count(d.lines, "ask"), 1);
+    QCOMPARE(d.asked.id, std::string("openprinttag-replace"));
     QVERIFY(d.end.kind == Do::Finished);
     QCOMPARE(d.openPrintTag.result().main.at("instance_uuid").text, next.newInstanceUuid);
     // Another tag after the check
@@ -3104,11 +3114,39 @@ void TestCoreFlow::openPrintTagPassword()
     QCOMPARE(d.end.code, std::string("password_needed"));
     QVERIFY(d.write(change, "gone"));
     QCOMPARE(d.end.code, std::string("password"));
+    QVERIFY(d.asked.id.empty());
+    // None removes it, but asks first
+    change.protection = Protection::None;
+    d.yes = false;
+    QVERIFY(d.write(change, "one"));
+    QCOMPARE(d.end.code, std::string("declined"));
+    QCOMPARE(d.asked.id, std::string("protection-remove"));
+    QVERIFY(memory(*tag) == before && int(tag->conditions) == 2);
+    change.clear = true;
+    d.lines.clear();
+    QVERIFY(d.write(change, "one"));
+    QCOMPARE(count(d.lines, "ask"), 1);
+    QCOMPARE(d.asked.id, std::string("openprinttag-replace"));
+    QCOMPARE(d.asked.text.render().find("A password protects this tag."), size_t(0));
+    QVERIFY(d.asked.text.render().find("Writing replaces all of it") != std::string::npos);
+    // Without a password no question
+    for (const Protection protection : {Protection::None, Protection::Password, Protection::Lock}) {
+        change.protection = protection;
+        d.names.saved.clear();
+        QVERIFY(d.write(change, protection == Protection::Password ? "gone" : ""));
+        if (protection == Protection::Password)
+            continue; // a name to try
+        QCOMPARE(d.end.code, std::string("password_needed"));
+        QVERIFY(d.asked.id.empty());
+    }
+    QVERIFY(memory(*tag) == before && int(tag->conditions) == 2);
+    d.yes = true;
     // Off again, with the right one
     osc::opt::Request off;
     off.unprotectOnly = true;
     QVERIFY(d.write(off, "one"));
     QVERIFY(d.end.kind == Do::Finished);
+    QVERIFY(d.asked.id.empty()); // the command is the yes
     QCOMPARE(d.end.message.render(), "Protection of tag " + uid + " removed.");
     QVERIFY(d.openPrintTag.result().protection == Protection::None);
     QCOMPARE(int(tag->conditions), 0);
@@ -3457,6 +3495,26 @@ void TestCoreFlow::openPrintTagPlans()
     const Lines warnings = texts(osc::opt::plan(spec, d.analyze(), request).warnings);
     QVERIFY(contains(warnings, "min_print_temperature (220) is greater than max_print_temperature (200)."));
     QVERIFY(contains(warnings, "Tag emi_shielding is set, but the tag conductive it implies is not."));
+    // Asks only before data goes
+    const osc::taganalysis::Report used = d.analyze();
+    osc::opt::Request again = pla();
+    again.main["brand_name"] = osc::opt::textValue("Other");
+    again.newInstanceUuid = "11111111-2222-4333-8444-555555555555";
+    QVERIFY(!osc::opt::plan(spec, used, again).replace);
+    again.clear = true;
+    QVERIFY(osc::opt::plan(spec, used, again).replace && !osc::opt::plan(spec, used, again).overwrite);
+    again.unprotectOnly = true;
+    QVERIFY(!osc::opt::plan(spec, used, again).replace);
+    again.unprotectOnly = false;
+    const TagV blank = fake::slix2(), foreign = fake::slix2();
+    foreign->blocks[9] = {1, 2, 3, 4};
+    for (const TagV &one : {blank, foreign}) {
+        FakeReaderV air({one});
+        Device e = nfcVDevice(&air);
+        const osc::opt::Plan plan = osc::opt::plan(spec, e.analyze(), again);
+        QVERIFY(!plan.replace && !plan.others);
+        QCOMPARE(plan.overwrite, one == foreign);
+    }
     // Not read: no plan
     report.type5.blocks.clear();
     QVERIFY(!osc::opt::plan(spec, report, request).blockers.empty());

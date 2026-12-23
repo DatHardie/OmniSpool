@@ -83,7 +83,7 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
   Fields that OmniSpool does not know stay on the tag, and so do fields whose value it does not
   accept, as long as you write the tag you read and leave them empty.
 - **New spool** removes all other data first, the used amount included, and gives the spool a new
-  ID. Use it when a tag moves to another spool.
+  ID. Use it when a tag moves to another spool. OmniSpool asks first if the tag holds data.
 - A blank tag is set up for OpenPrintTag. A tag with other data is set up anew only after a
   question; its old content is lost.
 - **Used in g** goes into the aux region, which printers update. It stays writable on protected

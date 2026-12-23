@@ -60,7 +60,7 @@ public:
     void wipePasswords();
 
 private:
-    enum class State { Idle, Checking, Checked, AskOverwrite, AskLock, Fetch, Steps };
+    enum class State { Idle, Checking, Checked, AskFirst, AskLock, Fetch, Steps };
     // What a failure at this step means
     enum class Stage { Prepare, Data, Protect, Optional, Last };
     struct Step

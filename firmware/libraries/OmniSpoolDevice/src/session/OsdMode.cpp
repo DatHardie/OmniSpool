@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <optional>
 #include <utility>
 
 namespace osd {
@@ -345,8 +344,6 @@ public:
 
     bool start(osc::Text *error) override
     {
-        m_held.reset();
-        m_replaces = m_removes = false;
         m_request.newInstanceUuid = randomUuid(m_random(16));
         const std::string name = m_passwords.start(m_passwordName, error);
         if (error->isEmpty() && m_flow.start(m_request, name, error))
@@ -356,18 +353,10 @@ public:
     }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
-        m_uid = report.identity.uid;
-        // The flow goes by the record
-        const osc::opt::Record record = osc::opt::read(openprinttag::shipped(), report).record;
-        m_replaces = !osc::opt::plan(openprinttag::shipped(), report, m_request).resumesLock
-                     && (report.content == osc::taganalysis::Content::OpenPrintTag || record.hasMain());
-        m_others = record.preceding > 0;
-        m_uri = shortened(record.uri);
         // Always first: the flow remembers the tag
         const std::vector<osc::Text> reasons = m_flow.check(report);
-        const bool isProtected = osc::writecheck::passwordUnknown(report);
-        const bool known = isProtected && m_passwords.has(m_uid, m_passwordName);
-        m_removes = isProtected && m_request.protection == osc::TagProtection::None;
+        const bool known = osc::writecheck::passwordUnknown(report)
+                           && m_passwords.has(report.identity.uid, m_passwordName);
         return m_passwords.explained(
             reasons.empty() ? openPrintTagReasons(report, m_request, known) : reasons, report);
     }
@@ -377,87 +366,23 @@ public:
     }
     osc::FlowNext cleared() override
     {
-        osc::FlowNext next = asksToReplace(m_flow.cleared());
-        if (!m_removes)
-            return next;
-        // The flow tries the saved ones later
-        const osc::Text text = OSC_TR("OsdMode", "A password protects this tag. Write protection is set to none: "
-                                                 "writing removes the password, then anyone can change the tag.");
-        if (next.kind == osc::FlowNext::Kind::Ask) {
-            next.question.text = osc::Text("", "%1\n\n%2").arg(text).arg(next.question.text);
-            return next;
-        }
-        m_held = std::move(next);
-        next = {};
-        next.kind = osc::FlowNext::Kind::Ask;
-        next.question = {"protection-remove", osc::Question::Kind::Warning, OSC_TR("OsdMode", "Remove password?"),
-                         text, OSC_TR("OpenSpoolTab", "Write tag"), {}};
-        return next;
-    }
-    osc::FlowNext answered(bool yes) override
-    {
-        if (!m_held)
-            return worded(m_flow.answered(yes));
-        osc::FlowNext next = std::move(*m_held);
-        m_held.reset();
-        if (yes)
-            return worded(std::move(next));
-        next = {};
-        next.code = "declined";
-        next.message = OSC_TR("OpenPrintTagWrite", "Cancelled; nothing written.");
+        osc::FlowNext next = m_flow.cleared();
+        m_known = m_flow.result().warnings.size();
         return worded(std::move(next));
     }
+    osc::FlowNext answered(bool yes) override { return worded(m_flow.answered(yes)); }
     osc::FlowNext reply(const osc::Reply &reply) override { return worded(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return worded(m_flow.notSent()); }
     osc::FlowNext noAnswer() override { return worded(m_flow.noAnswer()); }
     osc::FlowNext fetch(const std::string &name) override { return worded(m_passwords.fetch(name, &m_flow)); }
 
 private:
-    osc::FlowNext asksToReplace(osc::FlowNext next)
-    {
-        m_known = m_flow.result().warnings.size();
-        const bool sameLayout = next.question.id != "openprinttag-overwrite";
-        m_others = m_others && sameLayout; // else they go
-        if (!m_replaces || !sameLayout)
-            return worded(std::move(next));
-        // The flow replaces its own data unasked
-        m_held = std::move(next);
-        next = {};
-        next.kind = osc::FlowNext::Kind::Ask;
-        next.question = {"openprinttag-replace", osc::Question::Kind::Warning, OSC_TR("OsdMode", "Replace data"),
-                         OSC_TR("OsdMode", "Tag %1 already holds OpenPrintTag data. Writing replaces all of it, "
-                                           "also fields that this device does not show. Continue?").arg(m_uid),
-                         OSC_TR("OsdMode", "Replace"), {}};
-        if (m_others)
-            next.question.text = withOthers(OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds other "
-                                                              "data; it stays."), next.question.text);
-        return next;
-    }
-    // At most 100 bytes, whole characters
-    static std::string shortened(std::string text)
-    {
-        size_t end = 100;
-        if (text.size() <= end)
-            return text;
-        while (end > 0 && (text[end] & 0xC0) == 0x80)
-            --end;
-        return text.substr(0, end) + "...";
-    }
-    osc::Text withOthers(const osc::Text &others, const osc::Text &question) const
-    {
-        const osc::Text named = m_uri.empty() ? others : osc::Text("", "%1\n%2").arg(others).arg(m_uri);
-        return osc::Text("", "%1\n\n%2").arg(named).arg(question);
-    }
     // Lock question: tick box; result: new warnings
     osc::FlowNext worded(osc::FlowNext next)
     {
         if (next.kind == osc::FlowNext::Kind::Ask && next.question.id == "lock-permanent") {
             next.question.acceptText = OSC_TR("OsdMode", "Write and lock");
             next.question.checkText = OSC_TR("OsdMode", "I know that this data can never be changed again.");
-            if (m_others)
-                next.question.text = withOthers(OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds "
-                                                                  "other data; it stays and is locked too."),
-                                                next.question.text);
         }
         if (next.kind == osc::FlowNext::Kind::Finished) {
             const auto add = [&next](const osc::Text &line) {
@@ -483,14 +408,8 @@ private:
 
     osc::opt::Request m_request;
     Random m_random;
-    std::string m_uid;
-    bool m_replaces = false;
-    bool m_others = false;   // records in front of the data
-    std::string m_uri;
     size_t m_known = 0; // warnings from before writing
-    std::optional<osc::FlowNext> m_held; // until the question is answered
     std::string m_passwordName; // empty: none chosen
-    bool m_removes = false;     // a password protects the tag
     OpenPasswords m_passwords;
     osc::opt::WriteFlow m_flow{&openprinttag::shipped(), m_passwords.names()};
 };

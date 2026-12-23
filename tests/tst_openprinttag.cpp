@@ -861,7 +861,7 @@ void TestOpenPrintTag::newSpool()
     opt::Request next = pla(u"Other"_s);
     next.clear = true;
     QVERIFY(write(next, &r));
-    QVERIFY(m_asker.asked.isEmpty());
+    QCOMPARE(m_asker.asked, QStringList{u"openprinttag-replace"_s});
     QVERIFY(!r.initialized);
     const OpenPrintTagRead::Result back = read();
     const QJsonObject main = back.data.value(u"main"_s).toObject();
@@ -1173,6 +1173,7 @@ void TestOpenPrintTag::removeWhileWriting()
     request = pla(u"Other"_s);
     request.protection = TagProtection::None;
     QVERIFY2(write(request, &r), qPrintable(r.message)); // the linked password
+    QCOMPARE(m_asker.asked, QStringList{u"protection-remove"_s});
     QCOMPARE(r.protection, TagProtection::None);
     QCOMPARE(tag->conditions, 0);
     QCOMPARE(tag->passwords[0x01], (fake::Bytes{0, 0, 0, 0}));
