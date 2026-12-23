@@ -1,6 +1,8 @@
 #include "readerwifi.h"
 
 #include "corebridge.h"
+#include "hardware.h"
+#include "networklink.h"
 #include "protocol.h"
 #include "readerconnection.h"
 #include "readerinfo.h"
@@ -44,7 +46,34 @@ ReaderWifi::ReaderWifi(ReaderConnection *connection, QObject *parent)
 
 bool ReaderWifi::isSupported(const ReaderInfo &info)
 {
-    return info.supports(proto::str(SP_CMD_WIFI_SET)) && info.supports(proto::str(SP_CMD_FW_LOAD));
+    return info.supports(proto::str(SP_CMD_WIFI_GET));
+}
+
+bool ReaderWifi::canJoin(const ReaderInfo &info)
+{
+    return info.supports(proto::str(SP_CMD_WIFI_SET));
+}
+
+bool ReaderWifi::canProtect(const ReaderInfo &info)
+{
+    return info.supports(proto::str(SP_CMD_WIFI_PWD));
+}
+
+bool ReaderWifi::canLoadFirmware(const ReaderInfo &info)
+{
+    return info.supports(proto::str(SP_CMD_FW_LOAD));
+}
+
+QString ReaderWifi::joinRefusal(const ReaderInfo &info, const QString &port)
+{
+    // Over USB only a board with a screen lacks the entry
+    const bool screen = (hw::boardInfo(hw::boardImage(info.mcu(), info.board())).flags & hw::DisplayBoard)
+        || (isSupported(info) && !NetworkReader::isPort(port));
+    if (!NetworkReader::isPort(port))
+        return screen ? tr("Choose the network in the settings of the reader.")
+                      : tr("The firmware of this reader offers no Wi-Fi.");
+    return screen ? tr("Choose the network in the settings of the reader. Its access password can be changed only over USB.")
+                  : tr("Network and access password can be changed only over USB.");
 }
 
 QString ReaderWifi::entryError(const QString &ssid, const QString &password)
@@ -77,6 +106,34 @@ bool ReaderWifi::forget()
                 {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_WIFI_SET)}, {proto::str(SP_KEY_SSID), QString()}}, 0);
 }
 
+bool ReaderWifi::protect(const QString &password)
+{
+    if (isRunning() || !m_connection->isOpen() || m_connection->isTaskRunning())
+        return false;
+    m_command = proto::str(SP_CMD_WIFI_PWD);
+    m_connection->network()->makeAccess(password, [this, self = QPointer(this), run = ++m_run](const osc::access::Access &access) {
+        if (!self || m_run != run)
+            return; // cancelled or disconnected meanwhile
+        m_command.clear();
+        m_access = access;
+        const auto hex = [](const osc::Bytes &bytes) {
+            return QString::fromLatin1(corebridge::toQByteArray(bytes).toHex());
+        };
+        if (!send(tr("Access password"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_WIFI_PWD)},
+                                          {proto::str(SP_KEY_KEY), hex(access.key)},
+                                          {proto::str(SP_KEY_SALT), hex(access.salt)},
+                                          {proto::str(SP_KEY_ROUNDS), qint64(access.rounds)}}, 0))
+            fail(u"busy"_s, tr("The reader does something else; try again."));
+    });
+    return true;
+}
+
+bool ReaderWifi::unprotect()
+{
+    m_access = {};
+    return send(tr("Access password"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_WIFI_PWD)}}, 0);
+}
+
 bool ReaderWifi::lookForFirmware(const QString &address)
 {
     QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_FW_CHECK)}};
@@ -87,7 +144,9 @@ bool ReaderWifi::lookForFirmware(const QString &address)
 
 void ReaderWifi::cancel()
 {
-    if (isRunning())
+    if (m_command == proto::str(SP_CMD_WIFI_PWD) && !m_connection->isBusy())
+        fail(proto::str(SP_ERR_CANCELLED), tr("Cancelled.")); // no key yet
+    else if (isRunning())
         m_connection->interrupt();
 }
 
@@ -107,6 +166,7 @@ bool ReaderWifi::send(const QString &description, QJsonObject command, int timeo
 void ReaderWifi::fail(const QString &code, const QString &text)
 {
     m_command.clear();
+    ++m_run;
     emit failed(code, text);
 }
 
@@ -117,10 +177,19 @@ void ReaderWifi::onReply(const QJsonObject &reply)
         return;
     }
     const QString command = std::exchange(m_command, QString());
-    if (command == proto::str(SP_CMD_FW_CHECK))
+    m_connection->rememberNetwork(reply);
+    if (command == proto::str(SP_CMD_FW_CHECK)) {
         emit firmwareFound(reply.value(proto::str(SP_KEY_FW)).toInt(),
                            reply.value(proto::str(SP_KEY_SIZE)).toInteger());
-    else
-        emit network(reply.value(proto::str(SP_KEY_SSID)).toString(),
-                     reply.value(proto::str(SP_KEY_ADDRESS)).toString());
+        return;
+    }
+    const Network now{reply.value(proto::str(SP_KEY_SSID)).toString(), reply.value(proto::str(SP_KEY_ADDRESS)).toString(),
+                      reply.value(proto::str(SP_KEY_NAME)).toString(), reply.value(proto::str(SP_KEY_PROTECTED)).toBool()};
+    // This program need not ask for it
+    if (command == proto::str(SP_CMD_WIFI_PWD) && now.isProtected)
+        m_connection->network()->keepAccess(now.name, m_access);
+    else if (!now.isProtected && !now.name.isEmpty() && command != proto::str(SP_CMD_WIFI_GET))
+        m_connection->network()->forgetAccess(now.name);
+    m_access = {};
+    emit network(now);
 }

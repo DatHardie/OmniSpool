@@ -20,6 +20,7 @@ enum class Online : std::uint8_t {
     NoAddress,
     Refused, // reason of the driver
     NotStarted,
+    NotSaved,
     BadName,
     BadPassword,
     // Reasons for no answer, parts of a sentence

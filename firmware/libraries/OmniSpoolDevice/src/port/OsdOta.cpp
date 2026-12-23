@@ -196,6 +196,11 @@ FirmwareNote updateNote()
     return esp_ota_get_last_invalid_partition() ? FirmwareNote::WentBack : FirmwareNote::None;
 }
 
+void rememberUpdate()
+{
+    remember(true);
+}
+
 void confirmFirmware()
 {
     osu::confirm();

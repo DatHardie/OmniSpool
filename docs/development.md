@@ -24,10 +24,10 @@ Every rule exists once. App, command line and display use the same one:
 | Layer | Holds | Does not hold |
 |---|---|---|
 | `OmniSpoolCore` (`osc::`) | Tag formats and their limits, tag analysis, checks before writing, flows with their questions and texts, password rules, Spoolman | Input and output, timers, Qt, Arduino |
-| `src/core/` | Qt wrappers, serial port, HTTP, files, keychain, processes; what only the PC does | A second version of a rule from `OmniSpoolCore`; widgets |
+| `src/core/` | Qt wrappers, serial port, network connection and search, HTTP, files, keychain, processes; what only the PC does | A second version of a rule from `OmniSpoolCore`; widgets |
 | `src/ui/`, `src/cli/` | Forms, dialogs, output | Tag rules, commands that write |
 | `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
-| `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download of firmware files, Wi-Fi of boards without a screen; the same code for them and the display | Rules and texts, they are in `osc::release` and `OscOnline.h` |
+| `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download of firmware files, the TCP server with DNS-SD and login; the same code for all ESP boards. Wi-Fi of boards without a screen | Rules and texts, they are in `osc::release`, `OscOnline.h` and `OscAccess.h` |
 | `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for reader commands (8-bit boards cannot build it) |
 
 Only the PC does, so only `src/core` has: text reports, sector scan, NTAG details, tag clone, the
@@ -69,7 +69,7 @@ On a display `osd::Session` analyses the tag, lets `osc::gate` decide and drives
 chosen mode; `osd::Reader` sends through `osc::Splitter`, `osd::Spoolman` drives
 `osc::spoolman::Flow`. `tst_corelib` and `tst_coreflow` test the library, `tst_device*` the display.
 
-Serial protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
+Protocol between app and reader: [PROTOCOL.md](../firmware/PROTOCOL.md). Adding a board
 or a reader chip: [firmware/README.md](../firmware/README.md). Research behind the decisions,
 with sources: [tag formats](research/tag-formats.md),
 [readers and controllers](research/readers-and-controllers.md).

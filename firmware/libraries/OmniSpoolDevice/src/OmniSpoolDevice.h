@@ -19,6 +19,20 @@ bool admit(const Stream *port);
 // After every request from port
 void done(const Stream *port);
 
+// The network the screens have joined; from loop()
+struct Joined
+{
+    std::string ssid, address; // empty address: not joined now
+};
+Joined joined();
+bool isJoined();
+// An app in the network: answers at once, costs power
+void holdRadio(bool hold);
+// New firmware from the PC; all 0: it has ended
+void showUpdate(std::uint32_t done, std::uint32_t all);
+// All of it is there: stops the UI task
+void prepareRestart();
+
 // The reader looks for a tag, or has found it
 void waitsForTag(bool waits);
 

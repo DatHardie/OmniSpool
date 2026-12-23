@@ -100,6 +100,8 @@ target_sources(tst_firmwareupdate PRIVATE fakefwreader.h)
 target_compile_definitions(tst_firmwareupdate PRIVATE OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")
 omnispool_add_test(tst_readerwifi)
 target_sources(tst_readerwifi PRIVATE fakefwreader.h)
+omnispool_add_test(tst_network)
+target_sources(tst_network PRIVATE fakefwreader.h fakenetreader.h)
 omnispool_add_test(tst_firmwareflasher)
 # Firmware pin tables against the app
 target_compile_definitions(tst_firmwareflasher PRIVATE
@@ -107,7 +109,7 @@ target_compile_definitions(tst_firmwareflasher PRIVATE
     OMNISPOOL_FIRMWARE_CMAKE="${PROJECT_SOURCE_DIR}/cmake/firmware.cmake"
     OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")
 # Firmware reader drivers against chip models
-target_sources(tst_mainwindow PRIVATE fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
+target_sources(tst_mainwindow PRIVATE fakefwreader.h fakenetreader.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_mainwindow PRIVATE ${_osr})
 omnispool_add_test(tst_readers)
 target_sources(tst_readers PRIVATE fakerc522.h readerchecks.h ${_osr}/OsrReader.cpp
@@ -161,7 +163,7 @@ endforeach()
 omnispool_add_test(tst_translations)
 omnispool_add_test(tst_dialogasker)
 omnispool_add_test(tst_cli)
-target_sources(tst_cli PRIVATE fakespoolman.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp
+target_sources(tst_cli PRIVATE fakefwreader.h fakenetreader.h fakespoolman.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp
     ${_osr}/OsrI15.cpp)
 target_include_directories(tst_cli PRIVATE ${_osr})
 target_link_libraries(tst_cli PRIVATE omnispool_cli)

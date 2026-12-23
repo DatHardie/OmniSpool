@@ -99,8 +99,8 @@ Wi-Fi: 2.4 GHz, open or with WPA2 or WPA3. Spoolman: version 0.27.0 or newer; en
 ### Firmware
 
 Gear → **Firmware** loads the latest OmniSpool release over Wi-Fi. If the new firmware does not start, the board
-returns to the one before. Your own firmware file goes to the board from the app: **Flash firmware → Other
-file...**.
+returns to the one before. Your own firmware file goes to the board from the app, over USB or Wi-Fi: **Flash
+firmware → Other file...**.
 
 ### Tag passwords
 
@@ -125,6 +125,10 @@ read-only for good.
 There is room for 47 passwords with one tag each, more with short names.
 
 ## Together with a PC
+
+Over USB, or without a cable once the display is in your Wi-Fi network: choose the connection **Wi-Fi** in
+OmniSpool; the name of the board is on the display under gear → **Wi-Fi**. An access password for the network is
+set in OmniSpool over USB under **Wi-Fi...** ([more](../getting-started.md#5-use-the-reader-over-wi-fi)).
 
 The PC and the display share the reader, first come, first served: during a process on the display the PC
 gets the error `busy`. The display waits while the PC uses the reader and goes on 3 seconds after the last

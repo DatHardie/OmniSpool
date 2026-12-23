@@ -2,18 +2,19 @@
 #define WIFIDIALOG_H
 
 #include "core/firmwareupdate.h"
+#include "core/readerwifi.h"
 
 #include <QDialog>
 
 #include <optional>
 
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class ReaderConnection;
-class ReaderWifi;
 
-// Network of a reader without a screen, updates over it
+// Network of a reader, access password, firmware from the web
 class WifiDialog : public QDialog
 {
     Q_OBJECT
@@ -26,7 +27,7 @@ public:
     void reject() override; // stops what runs
 
 private:
-    void showNetwork(const QString &ssid);
+    void showNetwork(const ReaderWifi::Network &network);
     void say(const QString &text);
     void install();
     void updateControls();
@@ -39,14 +40,22 @@ private:
     QLabel *m_network;
     QLineEdit *m_ssid;
     QLineEdit *m_password;
+    QWidget *m_entry; // only over USB, not with a screen
+    QLabel *m_noEntry;
     QPushButton *m_join;
     QPushButton *m_forget;
+    QGroupBox *m_accessBox;
+    QLabel *m_access;
+    QLineEdit *m_newAccess;
+    QPushButton *m_protect;
+    QPushButton *m_unprotect;
+    QGroupBox *m_firmwareBox;
     QLabel *m_firmware;
     QPushButton *m_look;
     QPushButton *m_install;
     QLabel *m_status;
     QPushButton *m_cancel;
-    QString m_stored;    // network of the reader
+    ReaderWifi::Network m_now; // of the reader
     bool m_asked = false; // for the network, once idle
     std::optional<int> m_offered; // version of the release, 0: not told
 };

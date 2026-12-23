@@ -37,7 +37,7 @@ struct UpdatePort
 
 struct UpdateView
 {
-    enum class State { Idle, Looking, Found, Loading, Done, Failed };
+    enum class State { Idle, Looking, Found, Loading, FromPc, Done, Failed };
     State state = State::Idle;
     int version = 0; // on offer, 0: not told
     std::uint32_t size = 0, loaded = 0;
@@ -66,11 +66,17 @@ public:
     void install(); // the one found
     void cancel(); // also forgets a result
     void tick(long long nowMs);
+    // The PC sends one; all 0: it does not (any more)
+    void fromPc(std::uint32_t done, std::uint32_t all);
 
 private:
     void to(UpdateView::State state);
     void fail(const osc::Text &message);
-    bool runs() const { return m_view.state == UpdateView::State::Loading || m_view.state == UpdateView::State::Done; }
+    bool runs() const
+    {
+        return m_view.state == UpdateView::State::Loading || m_view.state == UpdateView::State::FromPc
+            || m_view.state == UpdateView::State::Done;
+    }
 
     std::string source() const { return m_address.empty() ? osc::release::latest(m_board) : m_address; }
 

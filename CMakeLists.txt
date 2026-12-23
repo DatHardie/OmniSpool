@@ -85,6 +85,8 @@ qt_add_library(omnispool_core STATIC
     src/core/writegate.cpp src/core/writegate.h
     src/core/frontend.h
     src/core/ndef.cpp src/core/ndef.h
+    src/core/networklink.cpp src/core/networklink.h
+    src/core/networkreader.cpp src/core/networkreader.h
     src/core/ntag.cpp src/core/ntag.h
     src/core/ntagread.cpp src/core/ntagread.h
     src/core/openprinttag.cpp src/core/openprinttag.h
@@ -102,6 +104,7 @@ qt_add_library(omnispool_core STATIC
     src/core/readerconnection.cpp src/core/readerconnection.h
     src/core/readeraction.cpp src/core/readeraction.h
     src/core/readerinfo.cpp src/core/readerinfo.h
+    src/core/readersearch.cpp src/core/readersearch.h
     src/core/readerwifi.cpp src/core/readerwifi.h
     src/core/sectorscan.cpp src/core/sectorscan.h
     src/core/secretbackend.cpp src/core/secretbackend.h
@@ -144,6 +147,9 @@ target_link_libraries(omnispool_core PUBLIC
     Qt6::Network
     Qt6::SerialPort
 )
+if(WIN32)
+    target_link_libraries(omnispool_core PRIVATE ws2_32) # setsockopt
+endif()
 target_link_libraries(omnispool_lib PUBLIC omnispool_core Qt6::Widgets)
 if(Qt6Keychain_FOUND)
     target_link_libraries(omnispool_core PUBLIC ${QTKEYCHAIN_LIBRARIES})

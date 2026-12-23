@@ -12,6 +12,7 @@
 #include "core/passwordstore.h"
 #include "core/readerconnection.h"
 #include "fakeclassic.h"
+#include "fakenetreader.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
@@ -122,6 +123,12 @@ private slots:
     void openSpoolFormFits_data();
     void openSpoolFormFits();
     void esp32PinsAndConnections();
+    void readerInNetwork();
+    void networkOtherChip();
+    void networkNothingFound();
+    void networkPassword();
+    void networkFlash();
+    void usbStaysUsb();
     void picoPinsAndConnections();
     void duplicatePinWarningAndPersistence();
     void readerSettingWhenNoneFound();
@@ -393,6 +400,7 @@ void TestMainWindow::initTestCase()
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
     qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
     qputenv("OMNISPOOL_NO_KEYCHAIN", "1"); // never the real keychain
+    ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // nor the real network
 }
 
 void TestMainWindow::init()
@@ -1313,7 +1321,7 @@ void TestMainWindow::plannedEntriesDisabled()
 
     auto *transport = child<QComboBox>(u"transportCombo"_s);
     QVERIFY(enabled(transport, u"usb"_s));
-    QVERIFY(!enabled(transport, u"wifi"_s));
+    QVERIFY(enabled(transport, u"wifi"_s));
     QCOMPARE(transport->findData(u"bluetooth"_s), -1); // ESP8266 ohne Bluetooth
 }
 
@@ -1426,6 +1434,10 @@ void TestMainWindow::esp32PinsAndConnections()
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
     auto *transport = child<QComboBox>(u"transportCombo"_s);
+    const auto enabled = [](const QComboBox *combo, const QString &id) {
+        const int row = combo->findData(id);
+        return row >= 0 && combo->model()->flags(combo->model()->index(row, 0)).testFlag(Qt::ItemIsEnabled);
+    };
     mcu->setCurrentIndex(mcu->findData(u"esp32s3"_s));
     QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 10);
     QCOMPARE(panel->pinGpio(u"RST"_s), 4);
@@ -1452,8 +1464,175 @@ void TestMainWindow::esp32PinsAndConnections()
     QCOMPARE(transport->findData(u"wifi"_s), -1);
     QVERIFY(transport->findData(u"bluetooth"_s) >= 0);
     mcu->setCurrentIndex(mcu->findData(u"esp32p4"_s));
-    QCOMPARE(transport->findData(u"wifi"_s), -1);
+    QVERIFY(enabled(transport, u"wifi"_s)); // by the chip beside it
     QCOMPARE(transport->findData(u"bluetooth"_s), -1);
+    // Has Wi-Fi, but not in this firmware
+    mcu->setCurrentIndex(mcu->findData(u"ra4m1_wifi"_s));
+    QVERIFY(!enabled(transport, u"wifi"_s));
+}
+
+// Chip, connection Wi-Fi: the app finds the reader itself
+void TestMainWindow::readerInNetwork()
+{
+    FakeNetReader net;
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
+         *port = child<QComboBox>(u"portCombo"_s);
+    auto *connect = child<QPushButton>(u"connectButton"_s);
+    auto *note = child<QLabel>(u"networkNote"_s), *status = child<QLabel>(u"statusLabel"_s);
+    auto *connection = m_window->findChild<ReaderConnection *>();
+    m_window->show();
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    QVERIFY(!note->isVisible());
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(port->count(), 1);
+    QCOMPARE(port->currentText(), u"omnispool-1a2b3c - ESP32"_s);
+    QCOMPARE(port->currentData().toString(), u"wifi:omnispool-1a2b3c"_s);
+    QVERIFY(!note->isVisible());
+    connect->click();
+    QCOMPARE(connect->text(), u"Cancel"_s);
+    QVERIFY(!port->isEnabled());
+    QTRY_COMPARE(connect->text(), u"Disconnect"_s);
+    QCOMPARE(status->text(), u"Connected to omnispool-1a2b3c"_s);
+    QTRY_VERIFY(connection->readerInfo().isValid() && !connection->isTaskRunning());
+    QCOMPARE(mcu->currentData().toString(), u"esp32"_s);
+    connect->click();
+    QCOMPARE(connect->text(), u"Connect"_s);
+    QTRY_VERIFY(!net.hasClient());
+    // Chosen again at the next start
+    delete m_window;
+    m_window = new MainWindow;
+    m_window->show();
+    port = child<QComboBox>(u"portCombo"_s);
+    QCOMPARE(child<QComboBox>(u"transportCombo"_s)->currentData().toString(), u"wifi"_s);
+    QTRY_COMPARE(port->currentData().toString(), u"wifi:omnispool-1a2b3c"_s);
+    // A chip without it: serial ports again
+    mcu = child<QComboBox>(u"mcuCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
+    QCOMPARE(port->findData(u"wifi:omnispool-1a2b3c"_s), -1);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    QTRY_COMPARE(port->currentData().toString(), u"wifi:omnispool-1a2b3c"_s);
+}
+
+void TestMainWindow::networkOtherChip()
+{
+    FakeNetReader net;
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
+         *port = child<QComboBox>(u"portCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp8266_d1mini"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(port->count(), 1);
+    child<QPushButton>(u"connectButton"_s)->click();
+    QTRY_COMPARE(mcu->currentData().toString(), u"esp32"_s); // as reported
+    auto *connection = m_window->findChild<ReaderConnection *>();
+    QVERIFY(connection->isOpen());
+    QTRY_VERIFY(!connection->isTaskRunning());
+}
+
+void TestMainWindow::networkNothingFound()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
+         *port = child<QComboBox>(u"portCombo"_s);
+    auto *note = child<QLabel>(u"networkNote"_s), *status = child<QLabel>(u"statusLabel"_s);
+    m_window->show();
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QVERIFY(note->isVisible());
+    QCOMPARE(note->text(), u"Looking for readers in the network ..."_s);
+    child<QPushButton>(u"connectButton"_s)->click();
+    QCOMPARE(status->text(), u"No reader found in the network yet."_s);
+    QTRY_VERIFY_WITH_TIMEOUT(note->text().startsWith(u"No reader found."_s), ReaderSearch::SearchMs + 1000);
+    QCOMPARE(port->count(), 0);
+    transport->setCurrentIndex(transport->findData(u"usb"_s));
+    QVERIFY(!note->isVisible());
+}
+
+void TestMainWindow::networkPassword()
+{
+    FakeNetReader net;
+    net.setPassword("wegwerf password");
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s);
+    auto *connect = child<QPushButton>(u"connectButton"_s);
+    auto *connection = m_window->findChild<ReaderConnection *>();
+    m_window->show();
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(child<QComboBox>(u"portCombo"_s)->count(), 1);
+    const auto box = [this] { return m_window->findChild<QInputDialog *>(u"accessPasswordBox"_s); };
+    connect->click();
+    QTRY_VERIFY(box());
+    QCOMPARE(box()->textEchoMode(), QLineEdit::Password);
+    QCOMPARE(connect->text(), u"Connect"_s);
+    box()->setTextValue(u"another one"_s);
+    box()->accept();
+    QTRY_VERIFY(box() && box()->labelText().startsWith(u"The password is wrong."_s));
+    box()->reject();
+    QTRY_VERIFY(!box());
+    QVERIFY(!connection->isOpen() && !connection->isOpening());
+    connect->click();
+    QTRY_VERIFY(box());
+    box()->setTextValue(u"wegwerf password"_s);
+    box()->accept();
+    QTRY_VERIFY(connection->readerInfo().isValid());
+    QVERIFY(!child<QPlainTextEdit>(u"log"_s)->toPlainText().contains(u"wegwerf"_s));
+    QTRY_VERIFY(!connection->isTaskRunning());
+}
+
+// Flash firmware without a cable: connects first, then asks
+void TestMainWindow::networkFlash()
+{
+    FakeNetReader net;
+    net.restartMs = 2500; // found, but not there yet
+    const QString dir = m_dataDir.filePath(u"firmware"_s);
+    QVERIFY(QDir().mkpath(dir));
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir).toUtf8());
+    const auto removed = qScopeGuard([&dir] { QDir(dir).removeRecursively(); });
+    const QByteArray app = fakeApp(20000);
+    for (const auto &[name, data] : {std::pair{u"OmniSpool-esp32.bin"_s, fakeImage(app)},
+                                     std::pair{u"OmniSpool-esp32.json"_s, QByteArray(R"({"mcu":"esp32","fw":43,"proto":22})")}}) {
+        QFile f(QDir(dir).filePath(name));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(child<QComboBox>(u"portCombo"_s)->count(), 1);
+    QString question;
+    QTimer answers;
+    connect(&answers, &QTimer::timeout, this, [&question] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        question = box->text();
+        box->defaultButton()->click();
+    });
+    answers.start(50);
+    child<QPushButton>(u"flashButton"_s)->click();
+    auto *update = m_window->findChild<FirmwareUpdate *>();
+    QTRY_VERIFY_WITH_TIMEOUT(update->result().readerFw == 43 && !update->isRunning(), 20000);
+    QVERIFY2(question.contains(u"v43"_s), qPrintable(question));
+    QCOMPARE(net.reader.written, app);
+    QVERIFY(m_window->findChild<ReaderConnection *>()->isOpen());
+    const QString log = child<QPlainTextEdit>(u"log"_s)->toPlainText();
+    QVERIFY2(!log.contains(u"Could not connect"_s), qPrintable(log));
+}
+
+// The reader reports a chip with Wi-Fi, used last time
+void TestMainWindow::usbStaysUsb()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
+    QSettings().setValue(u"reader/connection"_s, u"wifi"_s);
+    FakeFwReader reader;
+    auto *device = new ReaderDevice(&reader);
+    device->setParent(m_window);
+    auto *connection = m_window->findChild<ReaderConnection *>();
+    connection->attachDevice(device);
+    connection->scheduleGreeting(0);
+    QTRY_COMPARE(mcu->currentData().toString(), u"esp32"_s);
+    QCOMPARE(transport->currentData().toString(), u"usb"_s);
+    QTRY_VERIFY(!connection->isTaskRunning());
+    connection->close();
 }
 
 void TestMainWindow::picoPinsAndConnections()

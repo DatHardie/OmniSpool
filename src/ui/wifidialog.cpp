@@ -1,8 +1,9 @@
 #include "wifidialog.h"
 
+#include "core/networklink.h"
+#include "core/networkreader.h"
 #include "core/processtracker.h"
 #include "core/readerconnection.h"
-#include "core/readerwifi.h"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -40,6 +41,12 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     auto *network = new QVBoxLayout(networkBox);
     m_network = label(networkBox, u"wifiNetwork"_s);
     network->addWidget(m_network);
+    m_noEntry = label(networkBox, u"wifiNoEntry"_s);
+    network->addWidget(m_noEntry);
+    m_entry = new QWidget(networkBox);
+    network->addWidget(m_entry);
+    auto *entry = new QVBoxLayout(m_entry);
+    entry->setContentsMargins(0, 0, 0, 0);
     auto *form = new QFormLayout;
     m_ssid = new QLineEdit(networkBox);
     m_ssid->setObjectName(u"wifiSsid"_s);
@@ -49,8 +56,8 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     m_password->setPlaceholderText(tr("empty for an open network"));
     form->addRow(tr("Name:"), m_ssid);
     form->addRow(tr("Password:"), m_password);
-    network->addLayout(form);
-    network->addWidget(label(networkBox, u"wifiNote"_s,
+    entry->addLayout(form);
+    entry->addWidget(label(networkBox, u"wifiNote"_s,
                              tr("The password goes to the reader over USB in clear text. The reader keeps it in its "
                                 "flash memory: anyone who has the board can read it.")));
     auto *networkButtons = new QHBoxLayout;
@@ -61,10 +68,29 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     networkButtons->addWidget(m_join);
     networkButtons->addWidget(m_forget);
     networkButtons->addStretch(1);
-    network->addLayout(networkButtons);
+    entry->addLayout(networkButtons);
     root->addWidget(networkBox);
 
-    auto *firmwareBox = new QGroupBox(tr("Firmware"), this);
+    m_accessBox = new QGroupBox(tr("Access password (optional)"), this);
+    auto *access = new QVBoxLayout(m_accessBox);
+    m_access = label(m_accessBox, u"wifiAccess"_s);
+    access->addWidget(m_access);
+    auto *accessRow = new QHBoxLayout;
+    m_newAccess = new QLineEdit(m_accessBox);
+    m_newAccess->setObjectName(u"wifiAccessPassword"_s);
+    m_newAccess->setEchoMode(QLineEdit::Password);
+    m_newAccess->setPlaceholderText(tr("new password"));
+    m_protect = new QPushButton(tr("Set password"), m_accessBox);
+    m_protect->setObjectName(u"wifiProtect"_s);
+    m_unprotect = new QPushButton(tr("Remove password"), m_accessBox);
+    m_unprotect->setObjectName(u"wifiUnprotect"_s);
+    accessRow->addWidget(m_newAccess, 1);
+    accessRow->addWidget(m_protect);
+    accessRow->addWidget(m_unprotect);
+    access->addLayout(accessRow);
+    root->addWidget(m_accessBox);
+
+    auto *firmwareBox = m_firmwareBox = new QGroupBox(tr("Firmware"), this);
     auto *firmware = new QVBoxLayout(firmwareBox);
     m_firmware = label(firmwareBox, u"wifiFirmware"_s);
     firmware->addWidget(m_firmware);
@@ -86,10 +112,9 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     m_cancel->setObjectName(u"wifiCancel"_s);
     buttons->addButton(QDialogButtonBox::Close);
     root->addWidget(buttons);
-    // Enter in a field joins, it does not close
+    // Enter belongs to the field it is pressed in
     for (QPushButton *b : findChildren<QPushButton *>())
         b->setAutoDefault(false);
-    m_join->setDefault(true);
 
     connect(buttons, &QDialogButtonBox::rejected, this, &WifiDialog::reject);
     connect(m_cancel, &QPushButton::clicked, this, [this] {
@@ -99,6 +124,8 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     });
     connect(m_ssid, &QLineEdit::textChanged, this, &WifiDialog::updateControls);
     connect(m_password, &QLineEdit::textChanged, this, &WifiDialog::updateControls);
+    connect(m_ssid, &QLineEdit::returnPressed, m_join, &QPushButton::click);
+    connect(m_password, &QLineEdit::returnPressed, m_join, &QPushButton::click);
     connect(m_join, &QPushButton::clicked, this, [this] {
         if (m_wifi->join(m_ssid->text(), m_password->text()))
             say(tr("The reader joins %1 ...").arg(m_ssid->text()));
@@ -108,6 +135,17 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
         m_wifi->forget();
         updateControls();
     });
+    connect(m_newAccess, &QLineEdit::textChanged, this, &WifiDialog::updateControls);
+    connect(m_newAccess, &QLineEdit::returnPressed, m_protect, &QPushButton::click);
+    connect(m_protect, &QPushButton::clicked, this, [this] {
+        if (m_wifi->protect(m_newAccess->text()))
+            say(tr("Setting the access password ..."));
+        updateControls();
+    });
+    connect(m_unprotect, &QPushButton::clicked, this, [this] {
+        m_wifi->unprotect();
+        updateControls();
+    });
     connect(m_look, &QPushButton::clicked, this, [this] {
         m_offered.reset();
         if (m_wifi->lookForFirmware())
@@ -115,12 +153,12 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
         updateControls();
     });
     connect(m_install, &QPushButton::clicked, this, &WifiDialog::install);
-    connect(m_wifi, &ReaderWifi::network, this, [this](const QString &ssid, const QString &address) {
-        showNetwork(ssid);
-        //: %1 = network, %2 = address of the reader
-        say(address.isEmpty() ? QString() : tr("Joined %1 as %2.").arg(ssid, address));
-        if (!address.isEmpty())
+    connect(m_wifi, &ReaderWifi::network, this, [this](const ReaderWifi::Network &network) {
+        showNetwork(network);
+        say({});
+        if (!network.address.isEmpty())
             m_password->clear();
+        m_newAccess->clear();
         updateControls();
     });
     connect(m_wifi, &ReaderWifi::firmwareFound, this, [this](int version) {
@@ -178,12 +216,24 @@ void WifiDialog::say(const QString &text)
     m_status->setText(text);
 }
 
-void WifiDialog::showNetwork(const QString &ssid)
+void WifiDialog::showNetwork(const ReaderWifi::Network &network)
 {
-    m_stored = ssid;
-    m_network->setText(ssid.isEmpty() ? tr("The reader has no network yet.") : tr("Saved network: %1").arg(ssid));
+    m_now = network;
+    const QString &ssid = network.ssid;
+    m_network->setText(ssid.isEmpty() ? tr("The reader has no network yet.")
+                       : network.address.isEmpty()
+                           ? tr("Saved network: %1. The reader is not connected to it now.").arg(ssid)
+                           //: %1 = network, %2 = name of the reader, %3 = its address
+                           : tr("Connected to %1 as %2 (%3).").arg(ssid, network.name, network.address)
+                                 + (NetworkReader::isPort(m_request.port)
+                                        ? QString()
+                                        : u' ' + tr("Choose the connection \"Wi-Fi\" to use the reader without a cable.")));
     if (m_ssid->text().isEmpty())
         m_ssid->setText(ssid);
+    m_access->setText(network.isProtected
+                          ? tr("Programs in the network need the password of this reader.")
+                          : tr("Everyone in your network can use this reader and change its firmware. With a password, "
+                               "programs have to log in; the data itself is not encrypted."));
 }
 
 void WifiDialog::updateControls()
@@ -200,8 +250,21 @@ void WifiDialog::updateControls()
     const QString error = ReaderWifi::entryError(m_ssid->text(), m_password->text());
     m_join->setEnabled(free && error.isEmpty());
     m_join->setToolTip(m_ssid->text().isEmpty() ? QString() : error);
-    m_forget->setEnabled(free && !m_stored.isEmpty());
-    m_look->setEnabled(free && !m_stored.isEmpty());
+    m_forget->setEnabled(free && !m_now.ssid.isEmpty());
+    const ReaderInfo info = m_connection->readerInfo();
+    if (info.isValid()) { // else it restarts
+        m_entry->setVisible(ReaderWifi::canJoin(info));
+        m_noEntry->setVisible(!ReaderWifi::canJoin(info));
+        m_noEntry->setText(ReaderWifi::joinRefusal(info, m_request.port));
+        m_accessBox->setVisible(ReaderWifi::canProtect(info));
+        m_firmwareBox->setVisible(ReaderWifi::canLoadFirmware(info));
+    }
+    const QString accessError = NetworkLink::passwordError(m_newAccess->text());
+    m_newAccess->setEnabled(!isRunning());
+    m_protect->setEnabled(free && accessError.isEmpty());
+    m_protect->setToolTip(m_newAccess->text().isEmpty() ? QString() : accessError);
+    m_unprotect->setEnabled(free && m_now.isProtected);
+    m_look->setEnabled(free && !m_now.ssid.isEmpty());
     m_install->setEnabled(free && m_offered);
     m_install->setText(m_offered.value_or(0) > 0 ? tr("Install v%1").arg(*m_offered) : tr("Install"));
     m_cancel->setVisible(isRunning());

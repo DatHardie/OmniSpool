@@ -41,6 +41,7 @@ struct Settings
     std::vector<std::string> makers; // last used first
     std::uint32_t hiddenModes = 0;   // bits of mode::
     SoundSettings sounds;
+    std::string networkName; // for the app
     FirmwareNote firmwareNote = FirmwareNote::None;
 };
 

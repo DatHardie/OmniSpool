@@ -75,8 +75,14 @@ instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE,
 
 ### Updates over Wi-Fi
 
-Your own build goes to any board from the app: **Flash firmware → Other file...**. Boards with an ESP32 (except
-ESP32-H2) or ESP8266 can also load it over Wi-Fi, for scripts:
+Your own build goes to any board from the app: **Flash firmware → Other file...**, to ESP boards also
+[over Wi-Fi](getting-started.md#5-use-the-reader-over-wi-fi). The same from the command line:
+
+```bash
+build/omnispool-cli --port wifi:omnispool-1a2b3c firmware flash --file build-esp32/OmniSpool.ino.merged.bin
+```
+
+They can also load it from a web server:
 
 ```bash
 arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --libraries firmware/libraries --output-dir build-esp32 firmware/OmniSpool

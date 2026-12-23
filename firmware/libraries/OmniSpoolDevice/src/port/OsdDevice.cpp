@@ -20,6 +20,7 @@
 
 #include <Arduino.h>
 #include <OscProtocol.h>
+#include <OsuNet.h>
 #include <Preferences.h>
 #include <lvgl.h>
 
@@ -60,7 +61,7 @@ Spoolman *g_spoolman = nullptr;
 Passwords *g_passwords = nullptr;
 PasswordFiles *g_passwordFiles = nullptr;
 Transfer *g_transfer = nullptr;
-Update *g_update = nullptr; // null: no key in this firmware
+Update *g_update = nullptr;
 std::atomic<std::uint32_t> g_waitsSince{0}; // for a tag, 0: does not
 Sounds g_sounds(audio::play, [](int sound, int volume) { audio::run(sound, volume); });
 bool g_confirmed = false;   // this firmware works
@@ -70,6 +71,11 @@ std::unique_ptr<Transfer::Line> g_transferLine;
 std::unique_ptr<Transfer::Answer> g_transferAnswer;
 bool g_transferCancelled = false;
 bool g_transferDropped = false; // before the next line
+// Network and update: between loop() and the UI task
+std::mutex g_joinedLock;
+Joined g_joined;
+std::atomic<bool> g_isJoined{false}, g_stopping{false}, g_stopped{false};
+std::atomic<std::uint32_t> g_pcDone{0}, g_pcAll{0};
 std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
@@ -248,6 +254,19 @@ void takeTransfer()
     g_transferAnswer = std::make_unique<Transfer::Answer>(std::move(answer));
 }
 
+void tellJoined()
+{
+    static unsigned revision = ~0U;
+    if (revision == g_wifi->revision())
+        return;
+    revision = g_wifi->revision();
+    const WifiView &view = g_wifi->view();
+    const std::lock_guard<std::mutex> lock(g_joinedLock);
+    g_joined.ssid = view.ssid;
+    g_joined.address = view.state == WifiView::State::Connected ? view.address : std::string();
+    g_isJoined = !g_joined.address.empty();
+}
+
 // Else the next start goes back to the version before
 void confirm()
 {
@@ -296,13 +315,18 @@ void uiTask(void *)
     g_wifi->begin(now());
     g_spoolman->begin();
     for (;;) {
+        if (g_stopping) {
+            g_stopped = true;
+            vTaskDelay(portMAX_DELAY);
+        }
         exchange();
         g_wifi->tick(now());
+        tellJoined();
+        g_update->fromPc(g_pcDone, g_pcAll);
         g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected);
         g_passwordFiles->tick();
         takeTransfer();
-        if (g_update)
-            g_update->tick(now());
+        g_update->tick(now());
         confirm();
         g_ui->update();
         keepAwake();
@@ -383,6 +407,7 @@ bool begin(int firmware, const char *board)
     settings.hiddenModes = g_hiddenModes;
     settings.firmwareNote = updateNote();
     settings.sounds = loadSounds();
+    settings.networkName = osu::net::name();
     g_sounds.set(settings.sounds);
     const bool speaker = audio::begin();
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
@@ -408,6 +433,40 @@ bool begin(int firmware, const char *board)
 Stream &link()
 {
     return screenLink();
+}
+
+Joined joined()
+{
+    const std::lock_guard<std::mutex> lock(g_joinedLock);
+    return g_joined;
+}
+
+bool isJoined()
+{
+    return g_isJoined;
+}
+
+void holdRadio(bool hold)
+{
+    static std::unique_ptr<NoPowerSave> held;
+    held.reset();
+    if (hold)
+        held = std::make_unique<NoPowerSave>();
+}
+
+void showUpdate(std::uint32_t done, std::uint32_t all)
+{
+    g_pcDone = done;
+    g_pcAll = all;
+}
+
+void prepareRestart()
+{
+    constexpr std::uint32_t StopMs = 3000; // card and flash writes end before
+    rememberUpdate();
+    g_stopping = true;
+    for (const std::uint32_t start = millis(); !g_stopped && millis() - start < StopMs;)
+        delay(5);
 }
 
 bool admit(const Stream *port)

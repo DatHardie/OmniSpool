@@ -19,6 +19,8 @@ Text onlineText(Online what)
         return OSC_TR("OsdWifi", "The connection failed (code %1).");
     case Online::NotStarted:
         return OSC_TR("OsdWifi", "Wi-Fi did not start.");
+    case Online::NotSaved:
+        return OSC_TR("Online", "The network could not be saved in the flash memory of the reader.");
     case Online::BadName:
         return OSC_TR("OsdWifi", "The name of the network must have 1 to 32 bytes.");
     case Online::BadPassword:

@@ -17,6 +17,7 @@ unsigned updateStackLeft(); // of the last download
 FirmwareNote updateNote();
 // This start works: keep the version, forget the note
 void confirmFirmware();
+void rememberUpdate(); // the next start tells how it went
 
 } // namespace osd
 

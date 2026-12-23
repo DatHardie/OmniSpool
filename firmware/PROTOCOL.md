@@ -1,8 +1,8 @@
 # Serial JSON protocol (OmniSpool)
 
 Connection: USB serial, **115200 baud**, 8N1. Line-based: one line = one
-JSON object, terminated by `\n` (CR optional). The same framing is used on
-every future transport (Bluetooth LE UART, TCP).
+JSON object, terminated by `\n` (CR optional). ESP boards take the same lines
+[over TCP](#in-the-network).
 
 The single source of truth for all names is
 [`libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`](libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h)
@@ -26,6 +26,7 @@ yet.
 - [Device settings](#device-settings)
 - [Saved passwords](#saved-passwords)
 - [Firmware update](#firmware-update)
+- [In the network](#in-the-network)
 - [Planned commands](#planned-commands)
 - [Versioning](#versioning)
 - [Adding new commands](#adding-new-commands)
@@ -48,10 +49,11 @@ accept may be refused later.
 
 Every request gets exactly one reply with `cmd` and, if the request had
 one, `id`. Its status is `ok`, or `error` for every failure (see
-[Errors](#errors)).
+[Errors](#errors)); only [`login`](#login) succeeds with `ready`.
 
-Unsolicited messages are `ready` (after boot) and `event` (only after
-`subscribe`). No other unsolicited status will be added.
+Unsolicited messages are `ready` (after boot), `event` (only after
+`subscribe`) and the first line of a [TCP connection](#connection). No other
+unsolicited status will be added.
 
 ### Data types
 
@@ -96,7 +98,8 @@ Readers send upper case.
 
 ## Identification and capabilities
 
-`ready` (after boot) and the reply to `ping` carry the same fields:
+`ready` (after boot, and for each connection in the network) and the reply to
+`ping` carry the same fields:
 
 ```json
 {"status":"ready","device":"OmniSpool-ESP8266","fw":39,"proto":20,
@@ -118,12 +121,13 @@ Readers send upper case.
 | `proto` | Feature level of the protocol |
 | `mcu` | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
 | `board` | Only builds that define a board ID send it (of the shipped images only `esp32s3_lcdwiki_es3c40p`): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
-| `cmds` | All commands the firmware implements, including `ping`. A single front end may still refuse one with `not_supported` |
+| `cmds` | All commands this connection may use, including `ping`. A single front end may still refuse one with `not_supported` |
 | `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
 | `chips` | Chips the setting [`reader`](#device-settings) accepts on this board; missing without `cfgset` |
 | `maxline` | Longest accepted request line |
 | `maxdata` | Most data bytes in one reply |
 | `events` | Events the reader can send (may be empty) |
+| `name`, `address` | Boards with Wi-Fi only: name and IPv4 address [in the network](#in-the-network) |
 | `opts` | Reserved for optional request keys added later, as `<command>.<key>`; missing while there are none |
 | `queue` | Planned: commands the reader accepts before replying (missing = 1) |
 
@@ -173,14 +177,15 @@ released; the app only recognizes it and offers the update.
 | `write_failed` | Writing failed |
 | `verify_failed` | Read-back after writing differs |
 | `locked` | Tag or configuration is locked |
-| `busy` | The screen of the device uses the reader; nothing was done, try again later. Tag commands, `cfgset` and `pwdsave` only. The screen takes the reader no earlier than 3 seconds after the last of them |
+| `busy` | The screen of the device, or an app on the other connection (USB or network), uses the reader; nothing was done, try again later. Tag commands, `cfgset`, `pwdsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and `wifipwd` only. The other one gets the reader no earlier than 3 seconds after the last of them. As first line of a TCP connection: another app is connected |
 | `cancelled` | `pwdsave`, `wifiset`, `fwcheck` or `fwload` withdrawn by the app; reserved for `cancel` |
 | `internal` | Firmware error |
 | `no_reader` | No reader chip answers at the configured pins |
 | `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
 | `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
-| `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware |
+| `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware. `wifipwd`: the flash memory did not take it. As first line of a TCP connection: the access password cannot be read, set it again over USB |
 | `wifi_failed` | The network cannot be joined; `message` says why |
+| `login_needed` | The reader has an access password: only `login` is possible ([login](#login)) |
 | `download_failed` | The address cannot be reached, its server answers with an error, or the download broke off; `message` says why; the firmware did not change |
 | `update_refused` | No firmware at the address, another version than `fw`, or the file is for another board, damaged, too large, not usable or could not be written; `message` says why; the firmware did not change |
 
@@ -677,7 +682,7 @@ Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
 ## Firmware update
 
 Boards that can take a new firmware while the old one runs list `fwupdate` in
-`cmds`: ESP32 family and ESP8266, except boards with a screen. No boot button is needed.
+`cmds`: ESP32 family and ESP8266, boards with a screen only in the network. No boot button is needed.
 
 ```json
 {"cmd":"fwupdate","id":7,"size":448736,"md5":"0c1f…","baud":921600}
@@ -689,13 +694,14 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
 - The first request has `size` (bytes), `md5` (32 hex) and optional `baud`
   (115200 to 921600). `maxline` of the reply holds for the update only. With
   `baud` in the reply both sides change to that speed after it; ports without a
-  speed of their own (native USB) leave it out.
+  speed of their own (native USB, network) leave it out.
 - Then the firmware in order, one block per request with the `md5` of its bytes; a block
   that arrived damaged is `invalid_argument` and not written. `offset` of the reply is the
   block that comes next: a block with another `offset` is not written.
 - After the last block the reader checks everything, answers and restarts with the
   new firmware (`ready`).
-- `size` 0 gives up. So does the reader 10 seconds after the last request. Then,
+- `size` 0 gives up. So does the reader 10 seconds after the last request and when the
+  TCP connection ends. Then,
   and after an error that ends the update, the usual speed and `maxline` are back.
 - What is sent: ESP32 family the app image (in the shipped files at 0x10000 up to and
   including its hash), ESP8266 the whole file.
@@ -719,21 +725,16 @@ loader, whose drive takes the firmware; without a new firmware a reset starts th
 
 ### Over Wi-Fi
 
-ESP8266 and ESP32 boards with Wi-Fi, except boards with a screen, list these
-commands. The radio is on only while one of them runs.
+ESP8266 and ESP32 boards with Wi-Fi load a firmware from the web themselves, except boards with a
+screen, where the user does it there. They need a [network](#in-the-network).
 
 | Command | Request | Reply keys |
 |---------|---------|------------|
-| `wifiget` | – | `ssid` of the stored network, `""`: none |
-| `wifiset` | `ssid` (1 to 32 bytes, `""`: forget the network), optional `password` (8 to 63 characters, missing: open network) | `ssid`, `address` (IPv4 address the board got) |
 | `fwcheck` | optional `url` of a firmware file (http or https, ends with `.bin`, at most 200 bytes, missing: the latest release) | `size` (bytes of the file), `fw` (missing if not told) |
 | `fwload` | optional `url`; optional `fw`: only this version, else `update_refused` | the same. The board has loaded the firmware and restarts with it after the reply (`ready`) |
 
-- `wifiset` stores a network only after it could join it. The password goes
-  over the cable in clear text and stays readable in the flash memory for
-  anyone who has the board; no command returns it.
-- They take up to 30 s to join, `fwcheck` then about 30 s more. `fwload` takes minutes and
-  sends `progress`, `done` and `total` in bytes.
+- They take up to 30 s to join the network if it was lost, `fwcheck` then about 30 s more. `fwload` takes
+  minutes and sends `progress`, `done` and `total` in bytes.
 - Any line from the app, also an empty one, withdraws the running command
   (`cancelled`).
 - The file is a complete image as in `firmware/images` or only the app, as for `fwupdate`. Any version is
@@ -745,6 +746,60 @@ commands. The radio is on only while one of them runs.
 - Nothing is signed. An ESP32 checks the server's certificate of an https address, an ESP8266 does not.
 - Up to 5 redirects are followed, to a complete address or to a path that starts with `/`, but not from
   https to http.
+
+## In the network
+
+ESP8266 and ESP32 boards with Wi-Fi stay in the stored network and take the same lines over TCP, port
+7920. They try again by themselves when they lose it, at most 60 s apart.
+
+| Command | Request | Reply keys |
+|---------|---------|------------|
+| `wifiget` | – | `ssid` of the stored network, `""`: none; `name`; `address` (IPv4, missing: not connected now); `protected`: has an access password |
+| `wifiset` | `ssid` (1 to 32 bytes, `""`: forget the network and the access password), optional `password` (8 to 63 characters, missing: open network) | as `wifiget` |
+| `wifipwd` | `key` (64 hex), `salt` (32 hex), `rounds` (100000 to 5000000); without `key`: no access password | as `wifiget` |
+| `login` | `proof` (64 hex) | status `ready` with the keys of [`ready`](#identification-and-capabilities) |
+
+- `wifiset` stores a network only after it could join it, else the one before stays. Up to 30 s; any line
+  from the app, also an empty one, withdraws it (`cancelled`). The password goes over the cable in clear text
+  and stays readable in the flash memory for anyone who has the board; no command returns it.
+- **Nothing is encrypted.** `wifiset`, `wifipwd` and `pwdsave` therefore work only over USB; in the network
+  they are not in `cmds` and end with `not_supported`.
+- Boards with a screen choose the network there: no `wifiset`, `fwcheck` and `fwload`.
+- `name` (`omnispool-` and the last 6 digits of the MAC address) and, once in a network, `address` are also
+  in `ready` and in the reply to `ping`, on every connection. Older firmware leaves them out.
+
+### Finding a reader
+
+The board answers DNS-SD ([RFC 6763](https://www.rfc-editor.org/rfc/rfc6763)) for `_omnispool._tcp.local`,
+instance `name`. TXT: `mcu`, `board` (as in `ready`, may be missing), `fw`, `proto`, `pw` (`1`: has an access
+password). Multicast ends at a router: an app should also keep the `address` it once got for a `name`, and
+check the `name` in the first line.
+
+### Connection
+
+- The board sends the first line: `ready` or `login_needed`; or `busy` (another app is connected) or
+  `no_storage` (its access password cannot be read), then it closes. All have `name`. There is one app at a
+  time.
+- USB works as well meanwhile. Who sends the first tag command has the reader (`busy`).
+- When the connection ends, an update by `fwupdate` is given up, and nothing waits for a tag any more; a
+  command that already works on a tag ends first.
+
+### Login
+
+With an access password the first line is an error with what the app needs:
+
+```json
+{"status":"error","code":"login_needed","message":"This reader needs a password","salt":"9F0C…","rounds":600000,"nonce":"51AE…","name":"omnispool-1a2b3c"}
+{"cmd":"login","id":1,"proof":"77D0…"}
+```
+
+- `key` = PBKDF2-HMAC-SHA256(password as UTF-8, `salt`, `rounds`, 32 bytes). The reader stores key, salt and
+  rounds and never gets the password.
+- `proof` = HMAC-SHA256(`key`, `"OmniSpool login"` followed by the 16 bytes of `nonce`).
+- Until then every other command ends with `login_needed`. A wrong proof does too, with a new `nonce`, and
+  the board reads the next line only 1 s later. After 15 s without a login the board closes the connection.
+- The app must refuse `rounds` below 100000: a false reader could ask for a proof that is easy to crack.
+- Whoever can read or change the traffic in the network can also take over a connection after the login.
 
 ## Planned commands
 
@@ -787,7 +842,7 @@ release.
 | 19 | `ready`, `ping`: `board` (firmware 38) |
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 | 21 | error `several_tags` (firmware 41) |
-| 22 | `fwupdate`, `wifiget`, `wifiset`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused` (firmware 42) |
+| 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP (firmware 42) |
 
 ### Compatibility rule
 

@@ -56,7 +56,7 @@ void Ui::firmwareScreen()
 {
     const UpdateView &view = m_hooks.update->view();
     const State state = view.state;
-    const bool installs = state == State::Loading || state == State::Done;
+    const bool installs = state == State::Loading || state == State::FromPc || state == State::Done;
     statusBar();
     header("Firmware", installs ? Action() : Action([this] { leaveFirmware(); }));
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 312);
@@ -69,6 +69,13 @@ void Ui::firmwareScreen()
     };
     const auto bottom = [&](int index, int count, const osc::Text &title, std::uint32_t background, Action action) {
         actionButton(index, count, render(title), background, std::move(action));
+    };
+    const auto progress = [this] {
+        m_loadBar = lv_bar_create(m_screen);
+        styleBar(m_loadBar, 232);
+        m_loadText = centered(m_screen, 252, "", Size::Medium, color::Text);
+        showLoaded();
+        centered(m_screen, 292, render(OSC_TR("OsdUi", "Leave the device switched on.")), Size::Small, color::Muted);
     };
     const auto offered = [&](std::uint32_t text_color) {
         fact(area, &y, render(OSC_TR("OsdUi", "Latest release")),
@@ -107,12 +114,11 @@ void Ui::firmwareScreen()
         return bottom(1, 2, OSC_TR("OsdUi", "Install"), color::Primary, [this] { m_hooks.update->install(); });
     case State::Loading:
         offered(color::Text);
-        m_loadBar = lv_bar_create(m_screen);
-        styleBar(m_loadBar, 232);
-        m_loadText = centered(m_screen, 252, "", Size::Medium, color::Text);
-        showLoaded();
-        centered(m_screen, 292, render(OSC_TR("OsdUi", "Leave the device switched on.")), Size::Small, color::Muted);
+        progress();
         return bottom(0, 1, OSC_TR("OsdUi", "Cancel"), color::Raised, [this] { m_hooks.update->cancel(); });
+    case State::FromPc:
+        text(OSC_TR("OsdUi", "New firmware from the PC"), color::Text);
+        return progress();
     case State::Done:
         offered(color::GoodLight);
         return text(OSC_TR("OsdUi", "Installed. The device restarts ..."), color::Text);

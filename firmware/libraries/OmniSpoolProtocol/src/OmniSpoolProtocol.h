@@ -98,7 +98,7 @@ static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // i15xfer: option bi
 static const char SP_KEY_TAGCODE[] SP_PROGMEM = "tagcode"; // tag_error: the tag's error code as hex
 
 // cfgget/cfgset, reader bus
-static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name
+static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name; ping, wifiget: name in the network
 static const char SP_KEY_VALUE[] SP_PROGMEM = "value"; // cfgget/cfgset: setting value
 static const char SP_KEY_INDEX[] SP_PROGMEM = "index"; // pwdsave: line of "count", from 0
 static const char SP_KEY_ADDED[] SP_PROGMEM = "added"; // pwdsave: new passwords
@@ -111,7 +111,12 @@ static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // fwupdate: position o
 static const char SP_KEY_URL[] SP_PROGMEM   = "url";   // fwcheck, fwload: address of a firmware file
 static const char SP_KEY_SSID[] SP_PROGMEM  = "ssid";  // wifiset, wifiget: name of the network
 static const char SP_KEY_PASSWORD[] SP_PROGMEM = "password"; // wifiset: of the network
-static const char SP_KEY_ADDRESS[] SP_PROGMEM = "address"; // wifiset: the board's address there
+static const char SP_KEY_ADDRESS[] SP_PROGMEM = "address"; // ping, wifiset, wifiget: the board's address there
+static const char SP_KEY_PROTECTED[] SP_PROGMEM = "protected"; // wifiget, wifipwd: apps in the network need a password
+static const char SP_KEY_SALT[] SP_PROGMEM  = "salt";  // wifipwd, login_needed: of the access key, hex
+static const char SP_KEY_ROUNDS[] SP_PROGMEM = "rounds"; // wifipwd, login_needed: PBKDF2 rounds of the key
+static const char SP_KEY_NONCE[] SP_PROGMEM = "nonce"; // login_needed: to be answered, once
+static const char SP_KEY_PROOF[] SP_PROGMEM = "proof"; // login: answer to the nonce
 static const char SP_BUS_SPI[] SP_PROGMEM   = "spi";
 static const char SP_BUS_I2C[] SP_PROGMEM   = "i2c";
 static const char SP_CFG_READER[] SP_PROGMEM = "reader"; // setting: chip, bus, pins
@@ -153,6 +158,8 @@ static const char SP_CMD_PWD_SAVE[] SP_PROGMEM = "pwdsave";  // display boards: 
 static const char SP_CMD_FW_UPDATE[] SP_PROGMEM = "fwupdate"; // new firmware over the serial line
 static const char SP_CMD_WIFI_GET[] SP_PROGMEM = "wifiget"; // stored network
 static const char SP_CMD_WIFI_SET[] SP_PROGMEM = "wifiset"; // join and store a network, or forget it
+static const char SP_CMD_WIFI_PWD[] SP_PROGMEM = "wifipwd"; // key for apps in the network, or none
+static const char SP_CMD_LOGIN[] SP_PROGMEM    = "login";   // only over Wi-Fi: proves the key
 static const char SP_CMD_FW_CHECK[] SP_PROGMEM = "fwcheck"; // firmware at an address, over Wi-Fi
 static const char SP_CMD_FW_LOAD[] SP_PROGMEM  = "fwload";  // install it, over Wi-Fi
 static const char SP_CMD_BOOTLOADER[] SP_PROGMEM = "bootloader"; // restart into the boot loader drive
@@ -162,6 +169,12 @@ static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running
 static const char SP_CMD_T2_READ[] SP_PROGMEM  = "t2read";   // Type 2: read pages
 static const char SP_CMD_T2_WRITE[] SP_PROGMEM = "t2write";  // Type 2: write pages
 static const char SP_CMD_SELFTEST[] SP_PROGMEM = "selftest"; // reader chip self-test
+
+// --- Wi-Fi: DNS-SD service "_omnispool._tcp" ------------------------------
+#define SP_NET_SERVICE "omnispool"
+#define SP_NET_PORT 7920
+// TXT entries besides SP_KEY_MCU, SP_KEY_BOARD, SP_KEY_FW, SP_KEY_PROTO
+#define SP_NET_PROTECTED "pw" // "1": needs a password
 
 // --- Statuswerte (Reader -> App) ------------------------------------------
 static const char SP_ST_READY[] SP_PROGMEM    = "ready";     // nach Boot
@@ -196,6 +209,7 @@ static const char SP_ERR_NO_STORAGE[] SP_PROGMEM       = "no_storage"; // no roo
 static const char SP_ERR_WIFI_FAILED[] SP_PROGMEM      = "wifi_failed"; // no network joined
 static const char SP_ERR_DOWNLOAD_FAILED[] SP_PROGMEM  = "download_failed"; // the release cannot be loaded
 static const char SP_ERR_UPDATE_REFUSED[] SP_PROGMEM   = "update_refused"; // none for this board, or not usable
+static const char SP_ERR_LOGIN_NEEDED[] SP_PROGMEM    = "login_needed"; // over Wi-Fi: no or a wrong proof
 
 // --- Event names (SP_KEY_EVENT) -------------------------------
 static const char SP_EV_PROGRESS[] SP_PROGMEM = "progress"; // step of the running command

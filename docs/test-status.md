@@ -14,6 +14,7 @@ with the app.
 |---|---|---|---|
 | Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P and ESP32 (**BOOT** held) from the command line, all on Linux | firmware 42, 2026-12-23 | flashing on Windows and macOS, flashing other boards |
 | Update by the running firmware, over USB | ESP32: installed at 921600 and 115200 baud; damaged, unfinished and wrong ones dropped; back to the old firmware after a crash | firmware 42, 2026-12-23 | ESP8266, the other ESP32 chips |
+| Use over Wi-Fi | ESP32 and LCDWIKI ES3C40P: found in the network and by name behind a router, NTAG215 and NTAG216 clones written, read, protected and reset, own firmware file flashed; connection lost while flashing or writing, USB in use meanwhile. ES3C40P: access password set, missing, wrong, removed | firmware 42 and v1023, 2026-12-23 | ESP8266, the other ESP32 chips, the search on Windows and macOS |
 | Update over Wi-Fi | ESP32: networks with WPA2 and open, wrong password, missing network; installed from a server by address: newer, older and same version, complete image and only the app, with and without description, over redirects; file for another board or chip, damaged, cut off and stalled download, unknown size, cancel; back after a crash; **Forget network** clears the password. HTTPS: a file of another project found on GitHub, not installed | firmware 42, 2026-12-23 | ESP8266, the other ESP32 chips, a release of OmniSpool |
 | Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 38, 2026-12-22 | during a write |
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 38, 2026-12-22 | NTAG from NXP, 4K, Mini, other magic cards |
@@ -51,7 +52,7 @@ Bambu Lab in every version, the screens used the RC522 of another board through 
 | Function | What worked | Not tested |
 |---|---|---|
 | Display and touch | all characters in three sizes, both languages, off after 30 seconds, woken by a touch or a new tag, settings kept after a restart and an update | – |
-| Connected to a PC | flashed from the command line, the general ESP32-S3 firmware refused, wrong reader settings refused, `busy` while a process runs | flashing from the app |
+| Connected to a PC | flashed from the command line, over USB and over Wi-Fi, the general ESP32-S3 firmware refused, wrong reader settings refused, `busy` while a process runs | flashing from the app |
 | CLRC663 over SPI | Gen 2/CUID tag and NTAG216 from the command line and on the display: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset | NFC-V, I²C, distance, 3.3 V and GND from the IIC connector (ours came from another board) |
 | OpenSpool | Gen 2/CUID tag, NTAG213, NTAG215, NTAG216; data too large for the tag refused | permanent lock |
 | OpenPrintTag | – | everything |

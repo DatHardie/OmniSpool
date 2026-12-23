@@ -13,7 +13,9 @@
 #include <QSerialPort>
 #include <QTimer>
 
+class NetworkLink;
 class QIODevice;
+class QTcpSocket;
 
 // Zeilen-JSON-Protokoll zum Reader, unabhaengig vom Transport
 class ReaderConnection : public QObject
@@ -43,7 +45,13 @@ public:
     // Why tag commands cannot run; empty: ready
     QString notReadyMessage() const;
 
-    bool openSerial(const QString &portName, QString *errorText = nullptr);
+    // Serial port, or a reader in the network (NetworkReader::portOf)
+    // Network: true at once, connectionChanged or openFailed follows
+    bool open(const QString &port, QString *errorText = nullptr);
+    bool isOpening() const; // in the network
+    NetworkLink *network() { return m_network; }
+    // Its name and address, for the next time without a cable
+    void rememberNetwork(const QJsonObject &message) const;
     void attachDevice(QIODevice *device);
     void close();
 
@@ -81,6 +89,8 @@ public:
 
 signals:
     void connectionChanged(bool open);
+    // Only in the network
+    void openFailed(const QString &text);
     void readerReady(const QJsonObject &info);
     void busyChanged(bool busy);
     void messageReceived(const QJsonObject &message);
@@ -103,6 +113,8 @@ private:
     void proceedSplit(const osc::Splitter::Next &next);
     void finishSplit(const QJsonObject &response);
     void onReadyRead();
+    bool openSerial(const QString &portName, QString *errorText);
+    void attachSocket(QTcpSocket *socket, const QByteArray &ready);
     void onSerialError(QSerialPort::SerialPortError error);
     void onTimeout();
     void onRestart();
@@ -121,11 +133,14 @@ private:
 
     QPointer<QIODevice> m_device;
     QSerialPort *m_serial = nullptr;
+    NetworkLink *m_network;
+    QTcpSocket *m_socket = nullptr;
     QByteArray m_buffer;
     bool m_discardLine = false;
     bool m_bootFailed = false; // told once, until the reader answers
     QTimer m_timer;
     QTimer m_greetingTimer;
+    QTimer m_addressTimer;
     int m_timeoutMs = 120000; // Bambu scan may exceed 60 s
     int m_greetingTimeoutMs = GreetingTimeoutMs;
     bool m_greetingRetried = false;

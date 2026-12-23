@@ -310,7 +310,7 @@ const QList<Mcu> &mcus()
         {u"esp32c5"_s, u"ESP32-C5"_s, u"espressif"_s, true, true, true, true},
         {u"esp32c6"_s, u"ESP32-C6"_s, u"espressif"_s, true, true, true, true},
         {u"esp32h2"_s, u"ESP32-H2"_s, u"espressif"_s, true, false, true, true},
-        {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, false, false, true},
+        {u"esp32p4"_s, u"ESP32-P4"_s, u"espressif"_s, true, true, false, true},
         {u"esp32s31"_s, u"ESP32-S31"_s, u"espressif"_s, true, true, true, true},
         {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3 (LCDWIKI ES3C40P)"_s, u"espressif"_s, true, true, true},
         {u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, u"raspberrypi"_s, true, true, true},
@@ -561,6 +561,15 @@ bool hasFixedPins(const QString &mcuId)
 {
     const ArduinoPins *a = findArduino(mcuId);
     return a && a->sda < 0;
+}
+
+bool hasNetwork(const QString &mcuId)
+{
+    for (const Mcu &m : mcus()) {
+        if (m.id == mcuId)
+            return m.supported && m.wifi && m.vendor == u"espressif"_s; // OsuRelease.h, OSU_WIFI
+    }
+    return false;
 }
 
 QString pinLabel(const QString &mcuId, int gpio)

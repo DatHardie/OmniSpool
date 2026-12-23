@@ -41,6 +41,7 @@ private slots:
     void ownError();
     void forgets();
     void readerFirst();
+    void fromPc();
     void offline();
 };
 
@@ -245,6 +246,41 @@ void TestDeviceUpdate::readerFirst()
     s.update.tick(5 + Update::RestartMs);
     QCOMPARE(s.restarts, 1);
     QCOMPARE(s.claims, 1);
+}
+
+// Over Wi-Fi the PC sends it; the screen only shows it
+void TestDeviceUpdate::fromPc()
+{
+    Setup s;
+    s.update.fromPc(0, 0); // nothing runs
+    QCOMPARE(s.state(), State::Idle);
+    s.update.fromPc(2048, 3000000);
+    QCOMPARE(s.state(), State::FromPc);
+    QCOMPARE(s.update.view().loaded, 2048u);
+    QCOMPARE(s.update.view().size, 3000000u);
+    s.update.cancel(); // the PC decides
+    s.update.look(true);
+    s.update.install();
+    s.update.tick(0);
+    QCOMPARE(s.state(), State::FromPc);
+    QVERIFY(s.asked.empty());
+    QCOMPARE(s.claims, 0);
+    const unsigned revision = s.update.revision();
+    s.update.fromPc(4096, 3000000);
+    QCOMPARE(s.update.view().loaded, 4096u);
+    QCOMPARE(s.update.revision(), revision); // only the bar moves
+    s.update.fromPc(0, 0);
+    QCOMPARE(s.state(), State::Failed);
+    QCOMPARE(s.message(), std::string("The update from the PC was broken off. The firmware did not change."));
+    // Takes the place of a search
+    s.update.look(true);
+    QCOMPARE(s.state(), State::Looking);
+    s.update.fromPc(0, 3000000);
+    QCOMPARE(s.state(), State::FromPc);
+    QCOMPARE(s.abandoned, 1);
+    s.offers(1016); // its late reply
+    s.update.tick(1);
+    QCOMPARE(s.state(), State::FromPc);
 }
 
 void TestDeviceUpdate::offline()

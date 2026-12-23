@@ -31,8 +31,9 @@ for, given for that specific action:
   `passwords remove`, `passwords import` (system keychain), `passwords
   export` (writes every saved tag password, encrypted, to a file),
   `passwords send` and the firmware command `pwdsave` (save tag passwords
-  on a display board), `wifi join`, `wifi forget` and the firmware command
-  `wifiset` (Wi-Fi network stored on a board),
+  on a display board), `wifi join`, `wifi forget`, `wifi protect`, `wifi
+  unprotect` and the firmware commands `wifiset`, `wifipwd` (Wi-Fi network and
+  access password stored on a board),
   `bambu read` without `--no-save` (their scan collection), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1`;
 - install software, change system settings or use root rights;

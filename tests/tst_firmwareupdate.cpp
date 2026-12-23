@@ -427,7 +427,7 @@ struct Run
     bool connectReader()
     {
         QSignalSpy ready(&connection, &ReaderConnection::readerReady);
-        return connection.openSerial(port.name) && ready.wait(5000)
+        return connection.open(port.name) && ready.wait(5000)
                && QTest::qWaitFor([this] { return !connection.isBusy() && !connection.isTaskRunning(); }, 5000);
     }
     FirmwareUpdate::Request request(const QString &file, int fw = 43) const

@@ -37,7 +37,7 @@ bool PasswordTransfer::isSupported(const ReaderInfo &info)
 QString PasswordTransfer::notSupportedMessage()
 {
     return tr("The connected reader cannot save passwords. This needs a display device (LCDWIKI ES3C40P) with "
-              "current firmware.");
+              "current firmware, connected over USB.");
 }
 
 bool PasswordTransfer::start(const QStringList &names, QString *error)

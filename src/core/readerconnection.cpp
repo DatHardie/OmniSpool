@@ -2,6 +2,7 @@
 
 #include "corebridge.h"
 #include "hardware.h"
+#include "networklink.h"
 #include "protocol.h"
 
 #include <QIODevice>
@@ -9,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QSerialPortInfo>
+#include <QTcpSocket>
 
 #include <limits>
 
@@ -17,6 +19,8 @@ using namespace Qt::StringLiterals;
 namespace {
 const auto GreetingAction = "reader_greeting"_L1;
 const auto SubscribeAction = "reader_subscribe"_L1;
+const auto AddressAction = "reader_address"_L1;
+constexpr int AddressMs = 10000; // a reader joins its network after "ready"
 
 QString cmdOf(const QJsonObject &command)
 {
@@ -27,17 +31,57 @@ QString cmdOf(const QJsonObject &command)
 
 ReaderConnection::ReaderConnection(QObject *parent)
     : QObject(parent)
+    , m_network(new NetworkLink(this))
     , m_splitter(corebridge::hmacSha256)
 {
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, &ReaderConnection::onTimeout);
     m_greetingTimer.setSingleShot(true);
     connect(&m_greetingTimer, &QTimer::timeout, this, &ReaderConnection::sendGreeting);
+    m_addressTimer.setSingleShot(true);
+    m_addressTimer.setInterval(AddressMs);
+    connect(&m_addressTimer, &QTimer::timeout, this, [this] {
+        if (isTaskRunning())
+            m_addressTimer.start();
+        else if (isOpen())
+            startAction(AddressAction, tr("Reader check"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_WIFI_GET)}},
+                        m_greetingTimeoutMs);
+    });
+    connect(m_network, &NetworkLink::connected, this, &ReaderConnection::attachSocket);
+    connect(m_network, &NetworkLink::failed, this, &ReaderConnection::openFailed);
+}
+
+bool ReaderConnection::open(const QString &port, QString *errorText)
+{
+    close();
+    if (!NetworkReader::isPort(port))
+        return openSerial(port, errorText);
+    m_network->open(NetworkReader::fromPort(port));
+    return true;
+}
+
+bool ReaderConnection::isOpening() const
+{
+    return m_network->isOpening();
+}
+
+void ReaderConnection::attachSocket(QTcpSocket *socket, const QByteArray &ready)
+{
+    m_socket = socket;
+    m_socket->setParent(this);
+    connect(m_socket, &QTcpSocket::disconnected, this, [this] {
+        emit logMessage(tr("Reader disconnected: %1").arg(m_socket->errorString()));
+        close();
+    });
+    attachDevice(m_socket);
+    if (m_socket)
+        processLine(ready);
+    if (m_socket)
+        onReadyRead(); // came with the first line
 }
 
 bool ReaderConnection::openSerial(const QString &portName, QString *errorText)
 {
-    close();
     auto *serial = new QSerialPort(portName, this);
     serial->setBaudRate(QSerialPort::Baud115200);
     serial->setDataBits(QSerialPort::Data8);
@@ -104,7 +148,7 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
     const auto isSecret = [](const QString &key) {
         return key.compare(u"FFFFFFFFFFFF"_s, Qt::CaseInsensitive) != 0 && key != u"000000000000"_s;
     };
-    for (const char *key : {SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_PASSWORD}) {
+    for (const char *key : {SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_PASSWORD, SP_KEY_PROOF}) {
         if (message.contains(proto::str(key)))
             hide(key, u"***"_s);
     }
@@ -113,6 +157,8 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
         && isSecret(message.value(proto::str(SP_KEY_KEY)).toString()))
         hide(SP_KEY_KEY, u"***"_s);
     const QString command = cmdOf(message);
+    if (command == proto::str(SP_CMD_WIFI_PWD) && message.contains(proto::str(SP_KEY_KEY)))
+        hide(SP_KEY_KEY, u"***"_s);
     QString data = message.value(proto::str(SP_KEY_DATA)).toString();
     if (command == proto::str(SP_CMD_MFC_READ) || command == proto::str(SP_CMD_MFC_WRITE)) {
         // Key B ends a sector trailer
@@ -161,9 +207,11 @@ void ReaderConnection::setBaudRate(int baud)
 
 void ReaderConnection::close()
 {
+    m_network->cancel();
     if (!m_device)
         return;
     m_greetingTimer.stop();
+    m_addressTimer.stop();
     m_lineLimit = 0;
     m_info = ReaderInfo();
     m_subscribePending = false;
@@ -173,6 +221,11 @@ void ReaderConnection::close()
         m_serial->close();
         m_serial->deleteLater();
         m_serial = nullptr;
+    }
+    if (m_socket) {
+        m_socket->close();
+        m_socket->deleteLater();
+        m_socket = nullptr;
     }
     m_device = nullptr;
     if (isBusy())
@@ -323,6 +376,7 @@ bool ReaderConnection::sendRaw(const QByteArray &line)
         emit logMessage(tr("Another action is still running (%1).").arg(runningTask()));
         return false;
     }
+    m_addressTimer.stop(); // another line may withdraw this one
     writeLine(line.trimmed());
     return true;
 }
@@ -428,6 +482,8 @@ void ReaderConnection::processLine(const QByteArray &line)
             return;
         }
         emit actionFinished(id, message);
+        if (id == AddressAction)
+            rememberNetwork(message);
         if (id == GreetingAction && status == proto::str(SP_ST_OK))
             onReaderIdentified(message);
     }
@@ -452,11 +508,20 @@ void ReaderConnection::logUnknownLine(const QString &text)
 void ReaderConnection::onReaderIdentified(const QJsonObject &message)
 {
     m_info = ReaderInfo::fromMessage(message);
+    rememberNetwork(message);
+    if (!m_socket && m_info.supports(proto::str(SP_CMD_WIFI_GET)) && !message.contains(proto::str(SP_KEY_ADDRESS)))
+        m_addressTimer.start();
     m_splitter.setMaxData(m_info.maxData());
     // A reset ends subscriptions, so subscribe again
     m_subscribePending = m_info.isSupported() && m_info.supports(proto::str(SP_CMD_SUBSCRIBE))
                          && m_info.hasEvent(proto::str(SP_EV_PROGRESS));
     emit readerReady(message);
+}
+
+void ReaderConnection::rememberNetwork(const QJsonObject &message) const
+{
+    if (!m_socket) // else the one in use is known
+        NetworkReader::fromMessage(message).remember();
 }
 
 void ReaderConnection::refreshIdentity()

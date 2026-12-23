@@ -128,7 +128,9 @@ private:
     QTimer m_takingTimer;
     int m_reopenTries = 0;
     bool m_cancelled = false;
-    int m_before = 0; // firmware at the start, over Wi-Fi
+    int m_before = 0; // firmware at the start, if it runs on
+    bool m_unsure = false; // the last reply got lost
+    bool m_replyLost = false; // the one of a loading reader, not decided yet
     bool m_written = false;  // the tool has changed the flash
     QString m_flashError;    // of the tool
 };

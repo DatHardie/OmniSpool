@@ -63,8 +63,11 @@ FirmwareSender::FirmwareSender(ReaderConnection *connection, QObject *parent)
             onNoReply();
     });
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
-        if (!open && isRunning())
-            finish(false, tr("The connection to the reader was lost."));
+        if (open || !isRunning())
+            return;
+        // Over Wi-Fi the restart can overtake the reply
+        m_unsure = m_step == Step::Data && m_offset + m_block >= m_firmware.size();
+        finish(m_unsure, m_unsure ? QString() : tr("The connection to the reader was lost."));
     });
     // Restarted in between: the old firmware runs
     connect(m_connection, &ReaderConnection::readerReady, this, [this] {
@@ -105,7 +108,7 @@ bool FirmwareSender::start(const QByteArray &firmware)
         return false;
     m_firmware = firmware;
     m_fast = true;
-    m_cancelled = false;
+    m_cancelled = m_unsure = false;
     m_tries = 0;
     m_error.clear();
     send(Step::Start);

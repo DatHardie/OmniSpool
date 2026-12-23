@@ -17,7 +17,9 @@ class QLineEdit;
 class QModelIndex;
 class QMessageBox;
 class QPushButton;
+class QTimer;
 class ReaderConnection;
+class ReaderSearch;
 
 // Seitenleiste: Controller, Verbindung, Reader, Pins, Flashen, Verbinden
 class ReaderPanel : public QWidget
@@ -49,6 +51,9 @@ private:
     void selectReportedReader();
     void applyReaderSetting(bool changed);
     void fillConnections();
+    bool isWifi() const; // the chosen connection
+    void fillNetwork();
+    void askPassword(const QString &name, bool wrong);
     void fillReaders();
     void syncBus();
     void rebuildPins();
@@ -78,6 +83,7 @@ private:
     QComboBox *m_mcu;
     QComboBox *m_transport;
     QComboBox *m_port;
+    QLabel *m_portLabel = nullptr;
     QPushButton *m_refreshPorts;
     QComboBox *m_reader;
     QComboBox *m_bus;
@@ -90,6 +96,10 @@ private:
     QPushButton *m_flash;
     QPushButton *m_cancelFlash; // only while flashing
     QPushButton *m_connect;
+    ReaderSearch *m_network;
+    QLabel *m_networkNote; // while no reader is found
+    QTimer *m_searchAgain;
+    bool m_flashNext = false; // once connected
     QLabel *m_status;
     QLabel *m_device;
     QLabel *m_updateNote;

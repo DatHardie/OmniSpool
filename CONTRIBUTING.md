@@ -90,7 +90,7 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   them, except what `OmniSpoolUpdate` uses), and `update_firmware_image_<id>`
   renews just that image. A change of the sketch, the reader drivers,
   `OmniSpoolUpdate` or what it uses of `OmniSpoolCore` (`OscRelease`,
-  `OscOnline`) raises both; a protocol change renews all images.
+  `OscOnline`, `OscAccess`) raises both; a protocol change renews all images.
   Without all cores, say so in the pull request. A new core needs its license
   texts in `firmware/images/licenses` and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#reader-firmware-images);

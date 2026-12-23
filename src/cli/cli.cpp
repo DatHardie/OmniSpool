@@ -7,6 +7,8 @@
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/hardware.h"
+#include "core/networklink.h"
+#include "core/networkreader.h"
 #include "core/ntagread.h"
 #include "core/openprinttagread.h"
 #include "core/openprinttagwrite.h"
@@ -14,10 +16,12 @@
 #include "core/openspoolwrite.h"
 #include "core/passwordstore.h"
 #include "core/passwordtransfer.h"
+#include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/rawcommand.h"
 #include "core/readeraction.h"
 #include "core/readerconnection.h"
+#include "core/readersearch.h"
 #include "core/readerwifi.h"
 #include "core/sectorscan.h"
 #include "core/spoolmanlink.h"
@@ -37,13 +41,16 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSerialPortInfo>
 #include <QTextStream>
 #include <QTimer>
 
 #include <functional>
+#include <memory>
 #include <optional>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -65,6 +72,7 @@ constexpr int FlowLimitMs = 30 * 60 * 1000;
 // Greeting, its timeout and the subscription
 constexpr int ConnectLimitMs = ReaderConnection::GreetingDelayMs
                                + 2 * ReaderConnection::GreetingTimeoutMs + 2000;
+constexpr int NetworkLimitMs = 60000; // the keychain may ask
 
 // Wait for a tag unless told otherwise, PROTOCOL.md
 constexpr int DefaultTagWaitMs = 10000;
@@ -339,6 +347,7 @@ private:
     }
     int finish(const QString &command, const Outcome &outcome);
     Outcome connectReader(bool anyFirmware = false);
+    Outcome connectNetwork();
     QJsonObject send(const QString &description, const QJsonObject &command);
     Outcome readerError(const QJsonObject &response);
     Outcome notSupported(const QString &message);
@@ -399,14 +408,19 @@ private:
     Outcome wifiStatus();
     Outcome wifiJoin();
     Outcome wifiForget();
+    Outcome wifiSearch();
+    Outcome wifiProtect();
+    Outcome wifiUnprotect();
     struct WifiAnswer
     {
-        QString ssid, address;
+        ReaderWifi::Network network;
         int firmware = 0; // 0: not told
         qint64 bytes = 0;
     };
-    // One step of the reader over Wi-Fi
-    Outcome waitForWifi(const std::function<bool(ReaderWifi &)> &step, WifiAnswer *answer);
+    // One step of the reader; can: its firmware offers this here
+    Outcome waitForWifi(bool (*can)(const ReaderInfo &), const std::function<bool(ReaderWifi &)> &step,
+                        WifiAnswer *answer);
+    static QJsonObject networkJson(const ReaderWifi::Network &network);
     Outcome askWeb(WifiAnswer *answer);
     Outcome webFlash();
     bool usesWeb() const { return m_values.contains(u"release"_s) || m_values.contains(u"url"_s); }
@@ -429,6 +443,7 @@ private:
     ReaderConnection m_conn;
     bool m_json = false;
     QString m_port;
+    std::optional<QString> m_readerPassword; // of a reader in the network
     QString m_uid; // normalized, empty: any tag
     int m_waitMs = 0; // --wait, 0: not given
     bool m_save = true;
@@ -487,6 +502,9 @@ const QList<Runner::Command> &Runner::commands()
         {u"wifi status"_s, Reader::Yes, &Runner::wifiStatus, {}, {}},
         {u"wifi join"_s, Reader::Later, &Runner::wifiJoin, {u"ssid"_s, u"wifi-password-stdin"_s}, {}},
         {u"wifi forget"_s, Reader::Yes, &Runner::wifiForget, {}, {}},
+        {u"wifi search"_s, Reader::No, &Runner::wifiSearch, {}, {}},
+        {u"wifi protect"_s, Reader::Later, &Runner::wifiProtect, {}, {}},
+        {u"wifi unprotect"_s, Reader::Yes, &Runner::wifiUnprotect, {}, {}},
         {u"passwords list"_s, Reader::No, &Runner::passwordsList, {}, {}},
         {u"passwords add"_s, Reader::No, &Runner::passwordsAdd, {u"generate"_s}, u"<name>"_s},
         {u"passwords remove"_s, Reader::No, &Runner::passwordsRemove, {}, u"<name>"_s},
@@ -500,7 +518,8 @@ const QList<Runner::Command> &Runner::commands()
 
 const QStringList &Runner::generalOptions()
 {
-    static const QStringList names{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
+    static const QStringList names{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s,
+                                   u"reader-password-stdin"_s};
     return names;
 }
 
@@ -521,7 +540,8 @@ int Runner::run(const QStringList &arguments)
                                      + u"\n  "_s);
     const QCommandLineOption help({u"h"_s, u"help"_s}, tr("Show this help."));
     const QCommandLineOption port({u"p"_s, u"port"_s},
-                                  tr("Serial port of the reader, e.g. /dev/ttyUSB0 or COM3."),
+                                  tr("Serial port of the reader, e.g. /dev/ttyUSB0 or COM3; wifi, wifi:NAME or "
+                                     "wifi:ADDRESS for a reader in the network."),
                                   tr("name"));
     const QCommandLineOption json(u"json"_s, tr("Print the result as one JSON object."));
     const QCommandLineOption timeout(u"reply-timeout"_s,
@@ -552,7 +572,10 @@ int Runner::run(const QStringList &arguments)
                                                       "loads it over Wi-Fi (firmware check/flash)."));
     const QCommandLineOption wifiPasswordStdin(
         u"wifi-password-stdin"_s, tr("Read the Wi-Fi password from stdin; without: an open network (wifi join)."));
-    parser.addOptions({help, port, json, timeout, wait, uid, noSave, confirm, passwordStdin, spoolmanPasswordStdin,
+    const QCommandLineOption readerPasswordStdin(
+        u"reader-password-stdin"_s, tr("Read the access password of a reader in the network from the first line of "
+                                       "stdin; for wifi protect the new one."));
+    parser.addOptions({help, readerPasswordStdin, port, json, timeout, wait, uid, noSave, confirm, passwordStdin, spoolmanPasswordStdin,
                        archived, generate, passphraseStdin, forDevice, all, clear, release, wifiPasswordStdin});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
@@ -690,6 +713,8 @@ int Runner::run(const QStringList &arguments)
         m_conn.setTagWait(waitMs);
         m_waitMs = waitMs;
     }
+    if (parser.isSet(readerPasswordStdin))
+        m_readerPassword = m_in->readLine();
     // The reader answers only after its wait
     m_conn.setTimeout(replyMs + waitMs);
 
@@ -699,6 +724,8 @@ int Runner::run(const QStringList &arguments)
             return finish(command->name, connected);
     }
     const Outcome outcome = (this->*command->handler)();
+    // A new access key is on its way to the keychain
+    waitUntil([this] { return !m_conn.network()->isSaving(); }, NetworkLimitMs);
     m_conn.close();
     return finish(command->name, outcome);
 }
@@ -731,12 +758,15 @@ Outcome Runner::connectReader(bool anyFirmware)
     if (m_device) {
         m_conn.attachDevice(m_device);
         m_conn.scheduleGreeting();
+    } else if (m_port == u"wifi"_s || NetworkReader::isPort(m_port)) {
+        if (const Outcome connected = connectNetwork(); !connected.code.isEmpty())
+            return connected;
     } else {
         if (m_port.isEmpty())
             return failure(Usage, u"missing_argument"_s,
                            tr("This command needs --port; \"ports\" lists the serial ports."));
         QString error;
-        if (!m_conn.openSerial(m_port, &error))
+        if (!m_conn.open(m_port, &error))
             return failure(ReaderProblem, u"connect_failed"_s,
                            tr("Could not open %1: %2").arg(m_port, error));
     }
@@ -766,6 +796,49 @@ Outcome Runner::connectReader(bool anyFirmware)
                    ConnectLimitMs))
         return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage());
     return {};
+}
+
+Outcome Runner::connectNetwork()
+{
+    if (m_port == u"wifi"_s) {
+        ReaderSearch search;
+        search.start();
+        waitUntil([&] { return !search.isRunning(); }, ConnectLimitMs);
+        QStringList ports;
+        for (const NetworkReader &reader : search.found())
+            ports << NetworkReader::portOf(reader.name);
+        if (ports.isEmpty())
+            return failure(ReaderProblem, u"connect_failed"_s, tr("No reader found in the network."));
+        if (ports.size() > 1)
+            return failure(Usage, u"missing_argument"_s,
+                           //: %1 = ports, e.g. wifi:omnispool-1a2b3c
+                           tr("Several readers are in the network; give one as --port: %1").arg(ports.join(u", "_s)));
+        search.found().first().remember(); // the way to it
+        m_port = ports.first();
+    }
+    NetworkLink *link = m_conn.network();
+    link->setSecrets(systemSecrets());
+    Outcome failed;
+    const auto typed = std::make_shared<std::optional<QString>>(m_readerPassword);
+    const auto onFailed = QObject::connect(&m_conn, &ReaderConnection::openFailed, [&](const QString &text) {
+        failed = failure(ReaderProblem, u"connect_failed"_s, text);
+    });
+    const auto onPassword = QObject::connect(link, &NetworkLink::passwordNeeded, [&](const QString &name, bool wrong) {
+        if (const std::optional<QString> password = std::exchange(*typed, std::nullopt)) {
+            link->usePassword(*password);
+            return;
+        }
+        failed = failure(ReaderProblem, proto::str(SP_ERR_LOGIN_NEEDED),
+                         wrong ? tr("The access password of %1 is wrong.").arg(name)
+                               : tr("%1 needs its access password; give it with --reader-password-stdin.").arg(name));
+    });
+    m_conn.open(m_port);
+    const bool ended = waitUntil([&] { return m_conn.isOpen() || !failed.code.isEmpty(); }, NetworkLimitMs);
+    QObject::disconnect(onFailed);
+    QObject::disconnect(onPassword);
+    if (!ended)
+        return failure(ReaderProblem, u"connect_failed"_s, tr("The reader does not answer."));
+    return failed;
 }
 
 QJsonObject Runner::send(const QString &description, const QJsonObject &command)
@@ -1636,6 +1709,9 @@ Outcome Runner::tagClone()
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
+    // Nothing else asks the reader between two looks
+    const int hold = m_conn.processes()->begin(tr("Clone tag"), false);
+    const auto released = qScopeGuard([&] { m_conn.processes()->end(hold); });
     PasswordStore store(systemSecrets());
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     TagCloneFlow flow(&m_conn, &store, &asker);
@@ -1979,16 +2055,20 @@ Outcome Runner::firmwareCheck()
     return o;
 }
 
-Outcome Runner::waitForWifi(const std::function<bool(ReaderWifi &)> &step, WifiAnswer *answer)
+Outcome Runner::waitForWifi(bool (*can)(const ReaderInfo &), const std::function<bool(ReaderWifi &)> &step,
+                            WifiAnswer *answer)
 {
-    if (!ReaderWifi::isSupported(m_conn.readerInfo()))
-        return notSupported(tr("The reader cannot update itself over Wi-Fi."));
+    const ReaderInfo info = m_conn.readerInfo();
+    if (!can(info))
+        return notSupported(can == &ReaderWifi::canLoadFirmware ? tr("The reader cannot update itself over Wi-Fi.")
+                            : can == &ReaderWifi::canProtect && ReaderWifi::isSupported(info)
+                                ? tr("This works only over USB.")
+                                : ReaderWifi::joinRefusal(info, m_port));
     ReaderWifi wifi(&m_conn);
     Outcome o;
     bool done = false;
-    QObject::connect(&wifi, &ReaderWifi::network, [&](const QString &ssid, const QString &address) {
-        answer->ssid = ssid;
-        answer->address = address;
+    QObject::connect(&wifi, &ReaderWifi::network, [&](const ReaderWifi::Network &network) {
+        answer->network = network;
         done = true;
     });
     QObject::connect(&wifi, &ReaderWifi::firmwareFound, [&](int version, qint64 bytes) {
@@ -2006,15 +2086,88 @@ Outcome Runner::waitForWifi(const std::function<bool(ReaderWifi &)> &step, WifiA
     return o;
 }
 
+QJsonObject Runner::networkJson(const ReaderWifi::Network &network)
+{
+    return {{u"ssid"_s, tagreport::textJson(network.ssid)},
+            {u"address"_s, tagreport::textJson(network.address)},
+            {u"name"_s, tagreport::textJson(network.name)},
+            {u"protected"_s, network.isProtected}};
+}
+
 Outcome Runner::wifiStatus()
 {
     WifiAnswer answer;
-    Outcome o = waitForWifi([](ReaderWifi &wifi) { return wifi.askNetwork(); }, &answer);
+    Outcome o = waitForWifi(&ReaderWifi::isSupported, [](ReaderWifi &wifi) { return wifi.askNetwork(); }, &answer);
     if (!o.code.isEmpty())
         return o;
-    o.result = {{u"ssid"_s, tagreport::textJson(answer.ssid)}};
-    o.lines << (answer.ssid.isEmpty() ? tr("The reader has no Wi-Fi network.")
-                                      : tr("Wi-Fi network of the reader: %1").arg(answer.ssid));
+    const ReaderWifi::Network &now = answer.network;
+    o.result = networkJson(now);
+    o.lines << (now.ssid.isEmpty() ? tr("The reader has no Wi-Fi network.")
+                                   : tr("Wi-Fi network of the reader: %1").arg(now.ssid));
+    if (!now.address.isEmpty())
+        //: %1 = name, %2 = address
+        o.lines << tr("In the network it is %1 (%2).").arg(now.name, now.address);
+    if (now.isProtected)
+        o.lines << tr("Programs in the network need its access password.");
+    return o;
+}
+
+Outcome Runner::wifiSearch()
+{
+    ReaderSearch search;
+    search.start();
+    waitUntil([&] { return !search.isRunning(); }, ConnectLimitMs);
+    QJsonArray list;
+    Outcome o;
+    for (const NetworkReader &reader : search.found()) {
+        const QString port = NetworkReader::portOf(reader.name);
+        list.append(QJsonObject{{u"port"_s, port},
+                                {u"name"_s, reader.name},
+                                {u"address"_s, reader.address.toString()},
+                                {u"mcu"_s, tagreport::textJson(reader.mcu)},
+                                {u"board"_s, tagreport::textJson(reader.board)},
+                                {u"firmware"_s, countJson(reader.firmware)},
+                                {u"protocol"_s, countJson(reader.protocol)},
+                                {u"protected"_s, reader.isProtected}});
+        o.lines << u"%1\t%2\t%3"_s.arg(port, reader.address.toString(), reader.mcu);
+    }
+    if (list.isEmpty())
+        o.lines << tr("No reader found in the network.");
+    o.result = {{u"readers"_s, list}};
+    return o;
+}
+
+Outcome Runner::wifiProtect()
+{
+    if (!m_readerPassword)
+        return failure(Usage, u"missing_argument"_s, tr("wifi protect needs --reader-password-stdin."));
+    if (const QString error = NetworkLink::passwordError(*m_readerPassword); !error.isEmpty())
+        return failure(Usage, u"invalid_argument"_s, error);
+    if (m_port == u"wifi"_s || NetworkReader::isPort(m_port)) // no login with the new one
+        return notSupported(tr("This works only over USB."));
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    m_conn.network()->setSecrets(systemSecrets());
+    WifiAnswer answer;
+    Outcome o = waitForWifi(&ReaderWifi::canProtect, [this](ReaderWifi &wifi) { return wifi.protect(*m_readerPassword); },
+                            &answer);
+    if (!o.code.isEmpty())
+        return o;
+    o.result = networkJson(answer.network);
+    o.lines << tr("Programs in the network need the access password now.");
+    return o;
+}
+
+Outcome Runner::wifiUnprotect()
+{
+    m_conn.network()->setSecrets(systemSecrets());
+    WifiAnswer answer;
+    Outcome o = waitForWifi(&ReaderWifi::canProtect, [](ReaderWifi &wifi) { return wifi.unprotect(); }, &answer);
+    if (!o.code.isEmpty())
+        return o;
+    o.result = networkJson(answer.network);
+    o.lines << tr("Every program in the network can use the reader now.");
     return o;
 }
 
@@ -2030,19 +2183,21 @@ Outcome Runner::wifiJoin()
     if (!connected.code.isEmpty())
         return connected;
     WifiAnswer answer;
-    Outcome o = waitForWifi([&](ReaderWifi &wifi) { return wifi.join(ssid, password); }, &answer);
+    Outcome o = waitForWifi(&ReaderWifi::canJoin, [&](ReaderWifi &wifi) { return wifi.join(ssid, password); }, &answer);
     if (!o.code.isEmpty())
         return o;
-    o.result = {{u"ssid"_s, answer.ssid}, {u"address"_s, tagreport::textJson(answer.address)}};
+    o.result = networkJson(answer.network);
     //: %1 = network, %2 = address
-    o.lines << tr("Joined %1 as %2. The reader keeps the network and its password.").arg(answer.ssid, answer.address);
+    o.lines << tr("Joined %1 as %2. The reader keeps the network and its password.")
+                   .arg(answer.network.ssid, answer.network.address);
     return o;
 }
 
 Outcome Runner::wifiForget()
 {
+    m_conn.network()->setSecrets(systemSecrets());
     WifiAnswer answer;
-    Outcome o = waitForWifi([](ReaderWifi &wifi) { return wifi.forget(); }, &answer);
+    Outcome o = waitForWifi(&ReaderWifi::canJoin, [](ReaderWifi &wifi) { return wifi.forget(); }, &answer);
     if (o.code.isEmpty())
         o.lines << tr("The reader has no Wi-Fi network any more.");
     return o;
@@ -2054,7 +2209,8 @@ Outcome Runner::askWeb(WifiAnswer *answer)
     const QString address = m_values.value(u"url"_s);
     if (const QString error = ReaderWifi::addressError(address); !error.isEmpty() || (m_values.contains(u"url"_s) && address.isEmpty()))
         return failure(Usage, u"invalid_argument"_s, error.isEmpty() ? tr("--url needs an address.") : error);
-    return waitForWifi([&address](ReaderWifi &wifi) { return wifi.lookForFirmware(address); }, answer);
+    return waitForWifi(&ReaderWifi::canLoadFirmware,
+                       [&address](ReaderWifi &wifi) { return wifi.lookForFirmware(address); }, answer);
 }
 
 // The reader loads it itself
@@ -2153,6 +2309,11 @@ Outcome Runner::firmwareFlash()
             || !FirmwareFlasher::findTool(tool).isEmpty())
         && !FirmwareFlasher::usablePort(mcu, m_port).isEmpty())
         connectReader(true); // no answer: flash anyway
+    // Without a cable only its running firmware can
+    if ((m_port == u"wifi"_s || NetworkReader::isPort(m_port)) && !m_conn.isOpen()) {
+        if (const Outcome connected = connectReader(true); !connected.code.isEmpty())
+            return connected;
+    }
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     FirmwareUpdate flow(&m_conn, &asker);
     QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });

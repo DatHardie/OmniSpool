@@ -17,9 +17,10 @@ components and data.
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1; its boot loader eboot BSD-3-Clause, © 2015-2016 Ivan Grokhotkov |
 | [uzlib](https://github.com/pfalcon/uzlib) (in the boot loader of the ESP8266 core) | reader firmware binary (ESP8266) | Zlib; parts MIT |
+| [LEAmDNS](https://github.com/LaborEtArs/ESP8266mDNS) (library ESP8266mDNS of the ESP8266 core) | reader firmware binary (ESP8266): found in the network | MIT, © 2018 LaborEtArs; `ESP8266mDNS.h` LGPL-2.1 |
 | [BearSSL](https://bearssl.org/) (in the ESP8266 core) | reader firmware binary (ESP8266): SHA-256 and HTTPS | MIT, © 2016 Thomas Pornin |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
-| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 and Espressif's components esp_diagnostics 1.3.4, network_provisioning 1.4.0 and json_generator 2.1.0 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
+| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 and Espressif's components esp_diagnostics 1.3.4, [mdns](https://github.com/espressif/esp-protocols) 1.15.1, network_provisioning 1.4.0 and json_generator 2.1.0 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
 | [TLSF](https://github.com/mattconte/tlsf) (in ESP-IDF) | reader firmware binary (ESP32 family), memory allocator | BSD-3-Clause, © 2006-2016 Matthew Conte |
 | Xtensa HAL and interrupt code of Cadence Design Systems (in ESP-IDF) | reader firmware binary (ESP32, ESP32-S2, ESP32-S3, LCDWIKI ES3C40P) | MIT, © 1999-2019 Cadence Design Systems, Inc. |
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
@@ -215,9 +216,9 @@ license texts of the parts:
 | all | Arduino cores and their libraries | `LGPL-2.1.txt` |
 | all except AVR and megaAVR | C library newlib or picolibc | `newlib.txt`, `picolibc.txt` |
 | all except AVR and megaAVR | MIFARE Classic cipher adapted from M5Unit-NFC and M5Utility | in the section below |
-| `esp8266_*` | Espressif SDK, lwIP, umm_malloc, BearSSL, boot loader eboot with uzlib | `ESP8266-SDK.txt`, `lwIP.txt`, `umm_malloc.txt`, `BearSSL.txt`, `eboot.txt`, `uzlib.txt` |
+| `esp8266_*` | Espressif SDK, lwIP, umm_malloc, BearSSL, LEAmDNS, boot loader eboot with uzlib | `ESP8266-SDK.txt`, `lwIP.txt`, `umm_malloc.txt`, `BearSSL.txt`, `LEAmDNS.txt`, `eboot.txt`, `uzlib.txt` |
 | `esp32*` | ESP-IDF, FreeRTOS, TF-PSA-Crypto, memory allocator TLSF; `esp32`, `esp32s2` and `esp32s3*` also Xtensa code of Cadence | `Apache-2.0.txt`, `FreeRTOS.txt`, `TLSF.txt`, `Xtensa.txt`; more in the section below |
-| `esp32*` except `esp32h2` | Wi-Fi libraries, wpa_supplicant, lwIP, Mbed TLS, root certificates of Mozilla | `Apache-2.0.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `MPL-2.0.txt` |
+| `esp32*` except `esp32h2` | Wi-Fi libraries, mdns, wpa_supplicant, lwIP, Mbed TLS, root certificates of Mozilla | `Apache-2.0.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `MPL-2.0.txt` |
 | `esp32p4` | ESP-Hosted, protobuf-c, NimBLE, TinyCrypt, SD/MMC driver, argtable3 | `Apache-2.0.txt`, `protobuf-c.txt`, `NimBLE.txt`, `TinyCrypt.txt`, `sdmmc.txt`, `argtable3.txt` |
 | `rp2040*`, `rp2350` | Raspberry Pi Pico SDK, TinyUSB | in the section below |
 | `avr`, `atmega*` | avr-libc, USB code of the core (`atmega32u4`) | `avr-libc.txt`, `USBCore.txt` |

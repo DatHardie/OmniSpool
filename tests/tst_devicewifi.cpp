@@ -688,7 +688,7 @@ void TestDeviceWifi::pauses()
     s.tick();
     QCOMPARE(s.view().error, Error::NotFound);
     const unsigned before = s.wifi.revision();
-    for (const int seconds : {5, 10, 30, 60, 300, 300}) {
+    for (const int seconds : {5, 10, 30, 60, 60}) {
         s.tick(seconds * 1000 - 10);
         QCOMPARE(s.radio.calls(), "");
         s.tick(10);
@@ -697,7 +697,7 @@ void TestDeviceWifi::pauses()
         s.tick(0);
     }
     QCOMPARE(s.wifi.revision(), before); // the screen does not flicker
-    s.tick(300000);
+    s.tick(60000);
     s.connect();
     // Short pauses again
     s.radio.lost(200);

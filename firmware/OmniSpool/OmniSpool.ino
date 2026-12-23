@@ -303,12 +303,17 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #endif
 #if defined(OMNI_DISPLAY)
 #include <OmniSpoolDevice.h>
-#elif defined(ARDUINO_ARCH_ESP32) || defined(ESP8266)
+#endif
+#if defined(ARDUINO_ARCH_ESP32) || defined(ESP8266)
 #define WITH_UPDATE 1 // boards that may need a boot button else
 #include <OmniSpoolUpdate.h>
 #include <OsuStation.h>
 #if defined(OSU_STATION)
-#define WITH_WIFI 1
+#define WITH_WIFI 1 // joins the network, not the screens
+#endif
+#if defined(OSU_WIFI)
+#define WITH_NET 1 // apps in the network
+#include <OsuNet.h>
 #endif
 #endif
 #if defined(OMNI_HOLD)
@@ -367,9 +372,12 @@ static const size_t UPDATE_BLOCK = 1024;
 #else
 static const size_t UPDATE_BLOCK = 2048;
 #endif
-static const size_t LINE_BUF = 2 * UPDATE_BLOCK + 140;
+static const size_t UPDATE_LINE = 2 * UPDATE_BLOCK + 140;
+#endif
+#if WITH_UPDATE && !defined(OMNI_DISPLAY)
+static const size_t LINE_BUF = UPDATE_LINE;
 #else
-static const size_t LINE_BUF = MAX_LINE;
+static const size_t LINE_BUF = MAX_LINE; // display: fwupdate only from the network
 #endif
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
@@ -424,6 +432,9 @@ enum ReqKey : uint8_t {
 #if WITH_WIFI
   RK_SSID, RK_PASSWORD, RK_URL, RK_FW,
 #endif
+#if WITH_NET
+  RK_SALT, RK_ROUNDS, RK_PROOF,
+#endif
 #if defined(OMNI_DISPLAY)
   RK_INDEX,
 #endif
@@ -453,6 +464,9 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
 #if WITH_WIFI
   SP_KEY_SSID, SP_KEY_PASSWORD, SP_KEY_URL, SP_KEY_FW,
 #endif
+#if WITH_NET
+  SP_KEY_SALT, SP_KEY_ROUNDS, SP_KEY_PROOF,
+#endif
 #if defined(OMNI_DISPLAY)
   SP_KEY_INDEX,
 #endif
@@ -474,7 +488,10 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_FW_UPDATE,
 #endif
 #if WITH_WIFI
-  SP_CMD_WIFI_GET, SP_CMD_WIFI_SET, SP_CMD_FW_CHECK, SP_CMD_FW_LOAD,
+  SP_CMD_WIFI_SET, SP_CMD_FW_CHECK, SP_CMD_FW_LOAD,
+#endif
+#if WITH_NET
+  SP_CMD_WIFI_GET, SP_CMD_WIFI_PWD,
 #endif
 #if defined(ARDUINO_ARCH_NRF52)
   SP_CMD_BOOTLOADER, // 1200 baud starts serial DFU only
@@ -586,28 +603,31 @@ static OsrSeveral g_several = OSR_ONE; // of the last selection
 // Serielle Zeile lesen
 // ---------------------------------------------------------------------------
 #if defined(OMNI_DISPLAY)
-static const byte PORT_COUNT = 3; // screens as well
+static const byte BUF_COUNT = 3; // screens as well
 #elif defined(USB_PORT)
-static const byte PORT_COUNT = 2;
+static const byte BUF_COUNT = 2;
 #else
-static const byte PORT_COUNT = 1;
+static const byte BUF_COUNT = 1;
 #endif
-static char g_lineBufs[PORT_COUNT][LINE_BUF + 1];
-static size_t g_maxLine = MAX_LINE; // longer during fwupdate
-// Input state per serial port
+static char g_lineBufs[BUF_COUNT][LINE_BUF + 1];
+// Input state per port
 struct SerialIn {
   Stream *port;
   char *buf;
   size_t len;
   bool overflow; // drop input until next newline
+  size_t limit;  // longest line, more during fwupdate
 };
-static SerialIn g_inputs[PORT_COUNT] = {
-  {&UART_PORT, g_lineBufs[0], 0, false},
+static SerialIn g_inputs[] = {
+  {&UART_PORT, g_lineBufs[0], 0, false, MAX_LINE},
 #ifdef USB_PORT
-  {&USB_PORT, g_lineBufs[1], 0, false},
+  {&USB_PORT, g_lineBufs[1], 0, false, MAX_LINE},
 #endif
 #if defined(OMNI_DISPLAY)
-  {&osd::link(), g_lineBufs[2], 0, false},
+  {&osd::link(), g_lineBufs[2], 0, false, MAX_LINE},
+#endif
+#if WITH_NET
+  {&osu::net::port(), nullptr, 0, false, MAX_LINE}, // buffer comes with an app
 #endif
 };
 static Stream *g_out = &UART_PORT; // reply to the requesting port
@@ -621,7 +641,13 @@ static bool isSpace(char c) {
 
 static LineResult readLine() {
   for (SerialIn &in : g_inputs) {
+#if WITH_NET
+    // Endless data from the network must not stop the rest
+    size_t left = in.port == &osu::net::port() ? UPDATE_LINE + 2 : SIZE_MAX;
+    while (left-- > 0 && in.port->available() > 0) {
+#else
     while (in.port->available() > 0) {
+#endif
       char c = (char)in.port->read();
       if (c == '\n') {
         g_out = in.port;
@@ -639,7 +665,7 @@ static LineResult readLine() {
         return LINE_OK;
       }
       if (in.overflow || c == '\r') continue;
-      if (in.len >= g_maxLine) { in.len = 0; in.overflow = true; continue; }
+      if (in.len >= in.limit) { in.len = 0; in.overflow = true; continue; }
       in.buf[in.len++] = c;
     }
   }
@@ -1059,12 +1085,21 @@ static bool selectProbe(const OsrTag &tag) {
   return !g_several;
 }
 
+// No more waiting for a tag then
+static bool isAppGone() {
+#if WITH_NET
+  return g_out == &osu::net::port() && !osu::net::isConnected();
+#else
+  return false;
+#endif
+}
+
 static bool waitForCard(unsigned long timeoutMs) {
   g_lost = false;
   g_several = OSR_ONE;
   fieldOn();
   unsigned long start = millis();
-  while (!g_several && millis() - start < timeoutMs) {
+  while (!g_several && millis() - start < timeoutMs && !isAppGone()) {
     if (selectSure()) { tagWait(false); return true; }
     tagWait(true);
     delay(30);
@@ -1199,6 +1234,55 @@ static void mcuName(char out[16]) {
 #endif
 }
 
+#if WITH_NET
+static bool isFromNet() {
+  return g_out == &osu::net::port();
+}
+
+static std::string netAddress() {
+#if defined(OMNI_DISPLAY)
+  return osd::joined().address;
+#else
+  return osu::station::address();
+#endif
+}
+
+// The app keeps it: finds the reader behind a router, too
+static void addNetwork() {
+  jStr(SP_KEY_NAME, osu::net::name().c_str());
+  const std::string address = netAddress();
+  if (!address.empty()) jStr(SP_KEY_ADDRESS, address.c_str());
+}
+
+// Reply of all commands about the network
+static void handleWifiGet() {
+#if defined(OMNI_DISPLAY)
+  const std::string ssid = osd::joined().ssid;
+#else
+  const std::string ssid = osu::station::network();
+#endif
+  jBegin(SP_ST_OK);
+  jStr(SP_KEY_SSID, ssid.c_str());
+  addNetwork();
+  jBool(SP_KEY_PROTECTED, osu::net::isProtected());
+  jEnd();
+}
+
+// Not everything over every connection; cmd in flash
+static bool isAllowedHere(PGM_P cmd) {
+  const bool secret = cmd == SP_CMD_WIFI_SET || cmd == SP_CMD_WIFI_PWD
+#if defined(OMNI_DISPLAY)
+      || cmd == SP_CMD_PWD_SAVE
+#endif
+      ;
+  if (secret) return !isFromNet(); // lines are not encrypted there
+#if defined(OMNI_DISPLAY)
+  if (cmd == SP_CMD_FW_UPDATE) return isFromNet(); // USB: esptool
+#endif
+  return true;
+}
+#endif
+
 // Fields of "ready" and the ping reply
 static void addIdentity() {
   char mcu[16];
@@ -1215,6 +1299,9 @@ static void addIdentity() {
 #endif
   jArr(SP_KEY_CMDS);
   for (const char *const &c : SUPPORTED_CMDS) {
+#if WITH_NET
+    if (!isAllowedHere((PGM_P)pgm_read_ptr(&c))) continue;
+#endif
     jItem((PGM_P)pgm_read_ptr(&c));
   }
   jClose(']');
@@ -1257,6 +1344,9 @@ static void addIdentity() {
   jInt(SP_KEY_MAXLINE, MAX_LINE);
   jInt(SP_KEY_MAXDATA, MAX_LINE);
   jArr(SP_KEY_EVENTS); jItem(SP_EV_PROGRESS); jClose(']');
+#if WITH_NET
+  addNetwork();
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -2233,7 +2323,10 @@ static void handleI15Inv() {
   OsrI15Tag tags[8];
   byte n;
   const uint32_t start = millis();
-  while ((n = osrI15Inventory(*rdr, tags, 8)) == 0 && millis() - start < g_cardTimeoutMs) { tagWait(true); delay(30); }
+  while ((n = osrI15Inventory(*rdr, tags, 8)) == 0 && millis() - start < g_cardTimeoutMs && !isAppGone()) {
+    tagWait(true);
+    delay(30);
+  }
   tagWait(false);
   if (!n) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
   jBegin(SP_ST_OK);
@@ -2275,7 +2368,7 @@ static bool i15Wait(uint8_t uid[8], bool given) {
       memcpy(uid, t.uid, 8);
       return true;
     }
-    if (millis() - start >= g_cardTimeoutMs) break;
+    if (millis() - start >= g_cardTimeoutMs || isAppGone()) break;
     tagWait(true);
     delay(30);
   }
@@ -2839,12 +2932,27 @@ static bool g_updateFast = false; // UART_PORT has another speed
 static void updateEnd() {
   osu::cancel();
   g_updateSize = 0;
-  g_maxLine = MAX_LINE;
+  for (SerialIn &in : g_inputs) in.limit = MAX_LINE;
+#if defined(OMNI_DISPLAY)
+  osd::showUpdate(0, 0);
+#endif
   if (g_updateFast) {
     UART_PORT.flush(); // the reply, still fast
     UART_PORT.updateBaudRate(115200);
   }
   g_updateFast = false;
+}
+
+static void restartIntoUpdate() {
+  g_out->flush();
+  delay(100);
+#if WITH_NET
+  osu::net::end(); // the app notices it at once
+#endif
+#if defined(OMNI_DISPLAY)
+  osd::prepareRestart();
+#endif
+  ESP.restart();
 }
 
 // Without "data" it starts, then one block per line
@@ -2874,11 +2982,15 @@ static void handleFwUpdate() {
     }
     g_updateSize = size;
     g_updateGot = 0;
-    g_maxLine = LINE_BUF;
+    for (SerialIn &in : g_inputs)
+      if (in.port == g_out) in.limit = UPDATE_LINE;
+#if defined(OMNI_DISPLAY)
+    osd::showUpdate(0, size);
+#endif
     g_updateFast = g_out == &UART_PORT && baud != 115200;
     jBegin(SP_ST_OK);
     jInt(SP_KEY_OFFSET, 0);
-    jInt(SP_KEY_MAXLINE, LINE_BUF);
+    jInt(SP_KEY_MAXLINE, UPDATE_LINE);
     if (g_updateFast) jInt(SP_KEY_BAUD, baud);
     jEnd();
     if (g_updateFast) {
@@ -2909,6 +3021,9 @@ static void handleFwUpdate() {
       return;
     }
     g_updateGot += len;
+#if defined(OMNI_DISPLAY)
+    osd::showUpdate(g_updateGot, g_updateSize);
+#endif
   }
   const bool done = g_updateGot == g_updateSize;
   if (done && !osu::finish()) {
@@ -2919,10 +3034,7 @@ static void handleFwUpdate() {
   jBegin(SP_ST_OK);
   jInt(SP_KEY_OFFSET, g_updateGot);
   jEnd();
-  if (!done) return;
-  g_out->flush();
-  delay(100);
-  ESP.restart();
+  if (done) restartIntoUpdate();
 }
 #endif
 
@@ -2945,12 +3057,6 @@ static bool wifiDone(const osu::station::Result &result) {
   return false;
 }
 
-static void handleWifiGet() {
-  jBegin(SP_ST_OK);
-  jStr(SP_KEY_SSID, osu::station::network().c_str());
-  jEnd();
-}
-
 // Empty name: forget the network
 static void handleWifiSet() {
   if (!need(RK_SSID)) return;
@@ -2960,19 +3066,16 @@ static void handleWifiSet() {
           || (g_req[RK_PASSWORD].t == JT_STR && strlen(reqStr(RK_PASSWORD)) == g_req[RK_PASSWORD].n));
   if (!good) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid ssid or password")); return; }
   const std::string ssid = reqStr(RK_SSID);
-  std::string password = reqStr(RK_PASSWORD), address;
+  std::string password = reqStr(RK_PASSWORD);
   if (!reqIsNull(RK_PASSWORD)) memset(g_req[RK_PASSWORD].p, 0, g_req[RK_PASSWORD].n); // line buffer
   if (ssid.empty()) {
     osu::station::forget();
   } else {
-    const osu::station::Result result = osu::station::store(ssid, password, wifiStopped, &address);
+    const osu::station::Result result = osu::station::store(ssid, password, wifiStopped);
     osc::wipe(&password);
     if (!wifiDone(result)) return;
   }
-  jBegin(SP_ST_OK);
-  jStr(SP_KEY_SSID, osu::station::network().c_str());
-  if (!address.empty()) jStr(SP_KEY_ADDRESS, address.c_str());
-  jEnd();
+  handleWifiGet();
 }
 
 // With install the next start runs it
@@ -2989,7 +3092,7 @@ static void handleFwFromWeb(bool install) {
   osc::release::Offer offer;
   int percent = -1;
   const osu::station::Result result = install
-      ? osu::station::load(address, version, wifiStopped, [&percent](uint32_t bytes, uint32_t all) {
+      ? osu::station::install(address, version, wifiStopped, [&percent](uint32_t bytes, uint32_t all) {
           const int now = (uint64_t)bytes * 100 / all;
           if (now != percent) sendProgress(bytes, all);
           percent = now;
@@ -3000,18 +3103,103 @@ static void handleFwFromWeb(bool install) {
   if (offer.version) jInt(SP_KEY_FW, offer.version);
   if (offer.size) jInt(SP_KEY_SIZE, offer.size);
   jEnd();
-  if (!install) return;
-  g_out->flush();
-  delay(100);
-  ESP.restart();
+  if (install) restartIntoUpdate();
 }
 #endif
 
-static bool knownCmd(const char *cmd) {
-  for (const char *const &c : SUPPORTED_CMDS)
-    if (strcmp_P(cmd, (PGM_P)pgm_read_ptr(&c)) == 0) return true;
-  return false;
+#if WITH_NET
+// Key of the password that apps in the network need
+static void handleWifiPwd() {
+  osc::access::Access access;
+  byte salt[osc::access::SaltSize], key[osc::access::KeySize];
+  if (!reqIsNull(RK_KEY)) {
+    const int32_t rounds = reqInt(RK_ROUNDS, 0);
+    const bool good = parseHex(reqStr(RK_SALT), salt, sizeof(salt)) && parseHex(reqStr(RK_KEY), key, sizeof(key));
+    if (good) {
+      access.salt.assign((const char *)salt, sizeof(salt));
+      access.key.assign((const char *)key, sizeof(key));
+      access.rounds = rounds > 0 ? rounds : 0;
+    }
+    if (!access.isGood()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid key, salt or rounds")); return; }
+  }
+  if (!osu::net::protect(access)) { sendError(SP_ERR_NO_STORAGE, F("The password could not be saved")); return; }
+  handleWifiGet();
 }
+
+static void sendLoginNeeded(const __FlashStringHelper *text) {
+  const osu::net::Challenge c = osu::net::challenge();
+  jBegin(SP_ST_ERROR);
+  jStrP(SP_KEY_CODE, SP_ERR_LOGIN_NEEDED);
+  jKey(SP_KEY_ERROR); g_out->write('"'); g_out->print(text); g_out->write('"');
+  jHex(SP_KEY_SALT, (const byte *)c.salt.data(), c.salt.size());
+  jInt(SP_KEY_ROUNDS, c.rounds);
+  jHex(SP_KEY_NONCE, (const byte *)c.nonce.data(), c.nonce.size());
+  addNetwork();
+  jEnd();
+}
+
+static void handleLogin() {
+  byte proof[osc::access::KeySize];
+  const bool good = parseHex(reqStr(RK_PROOF), proof, sizeof(proof));
+  if (!osu::net::login(good ? osc::Bytes((const char *)proof, sizeof(proof)) : osc::Bytes())) {
+    sendLoginNeeded(F("The password is wrong"));
+    return;
+  }
+  jBegin(SP_ST_READY);
+  addIdentity();
+  jEnd();
+}
+
+// The app gets the first line without asking
+static void greetApp() {
+  g_out = &osu::net::port();
+  for (SerialIn &in : g_inputs) {
+    if (in.port != g_out) continue;
+    in.buf = osu::net::lineBuffer();
+    in.len = 0;
+    in.overflow = false;
+    in.limit = MAX_LINE;
+  }
+  if (osu::net::needsLogin()) { sendLoginNeeded(F("This reader needs a password")); return; }
+  jBegin(SP_ST_READY);
+  addIdentity();
+  jEnd();
+}
+
+static void serveNet() {
+#if WITH_WIFI
+  osu::station::tick();
+  const bool joined = osu::station::isJoined();
+#else
+  const bool joined = osd::isJoined();
+#endif
+  if (osu::net::tick(joined)) greetApp();
+}
+#endif
+
+// Its name in flash; nullptr: unknown
+static PGM_P knownCmd(const char *cmd) {
+  for (const char *const &c : SUPPORTED_CMDS)
+    if (strcmp_P(cmd, (PGM_P)pgm_read_ptr(&c)) == 0) return (PGM_P)pgm_read_ptr(&c);
+  return nullptr;
+}
+
+#if WITH_NET
+// A tag process takes several commands: one PC at a time
+static const uint32_t OWNER_MS = 3000;
+static Stream *g_owner = nullptr;
+static uint32_t g_ownerMs = 0;
+
+static bool ownReader() {
+#if defined(OMNI_DISPLAY)
+  if (g_out == &osd::link()) return true; // osd::admit() decides
+#endif
+  if (g_owner && g_owner != g_out && (g_updateSize || millis() - g_ownerMs < OWNER_MS)) return false;
+  g_owner = g_out;
+  g_ownerMs = millis();
+  return true;
+}
+#endif
 
 // ---------------------------------------------------------------------------
 void setup() {
@@ -3071,6 +3259,25 @@ void setup() {
     jEnd();
   }
   g_out = &UART_PORT;
+#if WITH_NET
+  char mcu[16];
+  mcuName(mcu);
+  osu::net::Board board;
+  board.mcu = mcu;
+#if defined(OMNI_BOARD)
+  board.board = BOARD_ID;
+#endif
+  board.firmware = FW_VERSION;
+  board.protocol = SP_PROTOCOL_VERSION;
+  board.lineBytes = UPDATE_LINE;
+#if defined(OMNI_DISPLAY)
+  board.used = osd::holdRadio;
+#endif
+  osu::net::begin(board);
+#if WITH_WIFI
+  osu::station::begin();
+#endif
+#endif
 }
 
 // Events: only "progress" so far
@@ -3121,6 +3328,16 @@ static void handleRequest() {
     g_reqId = v;
   }
   if (!applyOptions()) return;
+#if WITH_NET
+  if (isFromNet() && strcmp_P(cmd, SP_CMD_LOGIN) == 0) { handleLogin(); return; }
+  if (isFromNet() && osu::net::needsLogin()) { sendLoginNeeded(F("This reader needs a password")); return; }
+  if (PGM_P known = knownCmd(cmd)) {
+    if (!isAllowedHere(known)) {
+      sendError(SP_ERR_NOT_SUPPORTED, isFromNet() ? F("Only over USB") : F("Only over Wi-Fi"));
+      return;
+    }
+  }
+#endif
   // Every tag command needs a reader chip
   const bool general = strcmp_P(cmd, SP_CMD_PING) == 0 || strcmp_P(cmd, SP_CMD_SUBSCRIBE) == 0
 #if WITH_CFG
@@ -3133,17 +3350,35 @@ static void handleRequest() {
       || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
 #endif
 #if WITH_WIFI
-      || strcmp_P(cmd, SP_CMD_WIFI_GET) == 0 || strcmp_P(cmd, SP_CMD_WIFI_SET) == 0
+      || strcmp_P(cmd, SP_CMD_WIFI_SET) == 0
       || strcmp_P(cmd, SP_CMD_FW_CHECK) == 0 || strcmp_P(cmd, SP_CMD_FW_LOAD) == 0
+#endif
+#if WITH_NET
+      || strcmp_P(cmd, SP_CMD_WIFI_GET) == 0 || strcmp_P(cmd, SP_CMD_WIFI_PWD) == 0
 #endif
 #if defined(ARDUINO_ARCH_NRF52)
       || strcmp_P(cmd, SP_CMD_BOOTLOADER) == 0
 #endif
       ;
+#if WITH_NET
+  const bool changes = !general || strcmp_P(cmd, SP_CMD_CFG_SET) == 0 || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
+      || strcmp_P(cmd, SP_CMD_WIFI_PWD) == 0
+#if WITH_WIFI // the last two end a network connection
+      || strcmp_P(cmd, SP_CMD_FW_LOAD) == 0 || strcmp_P(cmd, SP_CMD_FW_CHECK) == 0
+      || strcmp_P(cmd, SP_CMD_WIFI_SET) == 0
+#endif
+#if defined(OMNI_DISPLAY)
+      || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0
+#endif
+      ;
+  if (changes && knownCmd(cmd) && !ownReader()) {
+    sendError(SP_ERR_BUSY, F("The reader is in use over its other connection"));
+    return;
+  }
+#endif
 #if defined(OMNI_DISPLAY)
   // Reader shared with the screens, first come, first served
-  if ((!general || strcmp_P(cmd, SP_CMD_CFG_SET) == 0 || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) && knownCmd(cmd)
-      && !osd::admit(g_out)) {
+  if (changes && knownCmd(cmd) && !osd::admit(g_out)) {
     sendError(SP_ERR_BUSY, F("The reader is in use on the screen of this device"));
     return;
   }
@@ -3213,8 +3448,6 @@ static void handleRequest() {
     handleFwUpdate();
 #endif
 #if WITH_WIFI
-  } else if (strcmp_P(cmd, SP_CMD_WIFI_GET) == 0) {
-    handleWifiGet();
   } else if (strcmp_P(cmd, SP_CMD_WIFI_SET) == 0) {
     handleWifiSet();
   } else if (strcmp_P(cmd, SP_CMD_FW_CHECK) == 0) {
@@ -3222,21 +3455,39 @@ static void handleRequest() {
   } else if (strcmp_P(cmd, SP_CMD_FW_LOAD) == 0) {
     handleFwFromWeb(true);
 #endif
+#if WITH_NET
+  } else if (strcmp_P(cmd, SP_CMD_WIFI_GET) == 0) {
+    handleWifiGet();
+  } else if (strcmp_P(cmd, SP_CMD_WIFI_PWD) == 0) {
+    handleWifiPwd();
+#endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));
   }
 }
 
 void loop() {
+#if WITH_NET
+  serveNet();
+#endif
   LineResult r = readLine();
-#if WITH_UPDATE
+#if WITH_UPDATE && !defined(OMNI_DISPLAY) // its screens decide
   // It starts and hears the app, or runs for a while
   if (r != LINE_NONE || millis() > UPDATE_GAP_MS) osu::confirm();
 #endif
   if (r == LINE_NONE) {
 #if WITH_UPDATE
     if (g_updateSize) {
-      if (millis() - g_updateMs > UPDATE_GAP_MS) updateEnd();
+      bool gone = millis() - g_updateMs > UPDATE_GAP_MS;
+#if WITH_NET
+      gone = gone || (g_owner == &osu::net::port() && !osu::net::lineBuffer());
+#endif
+      if (gone) {
+        updateEnd();
+#if defined(OMNI_DISPLAY)
+        osd::done(&osu::net::port());
+#endif
+      }
       delay(1);
       return;
     }
@@ -3244,6 +3495,8 @@ void loop() {
     // AVR, Due: 115 bytes in 10 ms
 #if defined(OMNI_DISPLAY)
     delay(2); // the screens wait for every answer
+#elif WITH_NET
+    delay(osu::net::lineBuffer() ? 1 : 10);
 #elif !defined(__AVR__) && !defined(ARDUINO_ARCH_SAM)
     delay(10);
 #endif
@@ -3260,7 +3513,10 @@ void loop() {
   if (r == LINE_TOO_LONG) sendError(SP_ERR_LINE_TOO_LONG, F("Line too long"));
   else handleRequest();
   g_inRequest = false;
+#if WITH_NET
+  if (g_owner == g_out) g_ownerMs = millis();
+#endif
 #if defined(OMNI_DISPLAY)
-  osd::done(g_out);
+  if (!g_updateSize) osd::done(g_out); // else at its end
 #endif
 }

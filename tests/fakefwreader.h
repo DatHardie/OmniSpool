@@ -41,6 +41,13 @@ public:
     std::function<void()> onRestart;
     bool wifi = false;     // can join a network and load firmware
     QString ssid, password; // stored
+    bool wireless = false;  // this connection
+    bool screen = false;    // the network is chosen there
+    QString name;           // in the network; empty: older firmware
+    QString address = QStringLiteral("192.0.2.7");
+    bool joined = true;     // false: joins after "ready"
+    QString accessKey, accessSalt; // hex
+    qint64 accessRounds = 0;
     int webFw = 43;         // 0: tells no version
     QStringList addresses; // asked for
     QByteArray wifiCode;   // error of the next Wi-Fi command
@@ -62,15 +69,20 @@ public:
         if (updates)
             commands.append(QStringLiteral("fwupdate"));
         if (wifi) {
-            for (const char *name : {"wifiget", "wifiset", "fwcheck", "fwload"})
-                commands.append(QString::fromLatin1(name));
+            for (const char *cmd : {"wifiget", "wifiset", "fwcheck", "fwload"}) {
+                const bool web = qstrncmp(cmd, "fw", 2) == 0;
+                if (qstrcmp(cmd, "wifiget") == 0 || (!screen && (web || !wireless)))
+                    commands.append(QString::fromLatin1(cmd));
+            }
+            if (!name.isEmpty() && !wireless)
+                commands.append(QStringLiteral("wifipwd"));
         }
         if (!chip)
             commands.append(QStringLiteral("cfgset"));
         QJsonArray readers;
         if (chip)
             readers.append(QJsonObject{{QStringLiteral("chip"), QStringLiteral("PN532")}});
-        return {{QStringLiteral("status"), QString::fromLatin1(status)},
+        QJsonObject message{{QStringLiteral("status"), QString::fromLatin1(status)},
                 {QStringLiteral("device"), QStringLiteral("OmniSpool-") + mcu},
                 {QStringLiteral("fw"), fw},
                 {QStringLiteral("proto"), SP_PROTOCOL_VERSION},
@@ -81,6 +93,12 @@ public:
                 {QStringLiteral("maxline"), 300},
                 {QStringLiteral("maxdata"), 300},
                 {QStringLiteral("events"), QJsonArray{QStringLiteral("progress")}}};
+        if (!name.isEmpty()) {
+            message.insert(QStringLiteral("name"), name);
+            if (joined)
+                message.insert(QStringLiteral("address"), address);
+        }
+        return message;
     }
 
     void take(const QByteArray &line)
@@ -174,7 +192,12 @@ private:
             return;
         }
         QJsonObject answer{{QStringLiteral("status"), QStringLiteral("ok")}};
-        if (cmd == QLatin1String("wifiget") || cmd == QLatin1String("wifiset")) {
+        if (cmd == QLatin1String("wifipwd")) {
+            accessKey = request.value(QStringLiteral("key")).toString();
+            accessSalt = request.value(QStringLiteral("salt")).toString();
+            accessRounds = request.value(QStringLiteral("rounds")).toInteger();
+        }
+        if (cmd.startsWith(QLatin1String("wifi"))) {
             if (cmd == QLatin1String("wifiset")) {
                 ssid = request.value(QStringLiteral("ssid")).toString();
                 password = request.value(QStringLiteral("password")).toString();
@@ -182,6 +205,12 @@ private:
                     answer.insert(QStringLiteral("address"), QStringLiteral("192.0.2.7"));
             }
             answer.insert(QStringLiteral("ssid"), ssid);
+            if (!name.isEmpty()) {
+                if (cmd == QLatin1String("wifiget") && !joined)
+                    answer.insert(QStringLiteral("address"), address);
+                answer.insert(QStringLiteral("name"), name);
+                answer.insert(QStringLiteral("protected"), !accessKey.isEmpty());
+            }
             reply(request, answer);
             return;
         }

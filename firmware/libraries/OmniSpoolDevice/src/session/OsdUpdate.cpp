@@ -42,10 +42,27 @@ void Update::install()
 void Update::cancel()
 {
     const bool asked = m_view.state == UpdateView::State::Looking || m_view.state == UpdateView::State::Loading;
-    if (m_view.state == UpdateView::State::Idle || m_view.state == UpdateView::State::Done || (asked && !m_port.abandon()))
+    if (m_view.state == UpdateView::State::Idle || m_view.state == UpdateView::State::Done
+        || m_view.state == UpdateView::State::FromPc || (asked && !m_port.abandon()))
         return;
     m_view = {};
     to(UpdateView::State::Idle);
+}
+
+void Update::fromPc(std::uint32_t done, std::uint32_t all)
+{
+    if (all == 0) {
+        if (m_view.state == UpdateView::State::FromPc)
+            fail(OSC_TR("OsdUpdate", "The update from the PC was broken off. The firmware did not change."));
+        return;
+    }
+    if (m_view.state != UpdateView::State::FromPc) {
+        cancel();
+        m_view = {};
+        to(UpdateView::State::FromPc);
+    }
+    m_view.loaded = done;
+    m_view.size = all;
 }
 
 void Update::tick(long long nowMs)

@@ -1,4 +1,5 @@
 #include "core/firmwareupdate.h"
+#include "core/networklink.h"
 #include "core/processtracker.h"
 #include "core/readerconnection.h"
 #include "core/readerwifi.h"
@@ -14,7 +15,10 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QPasswordDigestor>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -24,6 +28,7 @@ class TestReaderWifi : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void init();
     void cleanup();
     void support_data();
@@ -31,6 +36,9 @@ private slots:
     void entry_data();
     void entry();
     void network();
+    void accessPassword();
+    void accessDisconnected();
+    void accessCancelled();
     void failures_data();
     void failures();
     void busy();
@@ -52,6 +60,8 @@ private slots:
     void notSupported();
     void question();
     void dialogJoins();
+    void dialogProtects();
+    void dialogOfScreen();
     void dialogInstalls();
     void dialogAfterFailure();
     void dialogClosesWhileAsking();
@@ -61,11 +71,22 @@ private:
     void connectReader();
     FirmwareUpdate::Request request(int fw = 43) const;
 
+    QTemporaryDir m_settings;
     std::unique_ptr<FakeFwReader> m_reader;
     std::unique_ptr<ReaderDevice> m_device;
     std::unique_ptr<ReaderConnection> m_connection;
     QStringList m_log;
 };
+
+// Readers are remembered in the settings
+void TestReaderWifi::initTestCase()
+{
+    QVERIFY(m_settings.isValid());
+    QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
+    QCoreApplication::setApplicationName(u"tst_readerwifi"_s);
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+}
 
 void TestReaderWifi::init()
 {
@@ -117,19 +138,27 @@ FirmwareUpdate::Request TestReaderWifi::request(int fw) const
 void TestReaderWifi::support_data()
 {
     QTest::addColumn<QStringList>("commands");
-    QTest::addColumn<bool>("supported");
-    QTest::newRow("all") << QStringList{u"wifiget"_s, u"wifiset"_s, u"fwcheck"_s, u"fwload"_s} << true;
-    QTest::newRow("none") << QStringList{u"fwupdate"_s} << false;
-    QTest::newRow("no update") << QStringList{u"wifiget"_s, u"wifiset"_s} << false;
+    QTest::addColumn<bool>("shown");
+    QTest::addColumn<bool>("joins");
+    QTest::addColumn<bool>("protects");
+    QTest::addColumn<bool>("loads");
+    const QStringList load{u"fwcheck"_s, u"fwload"_s};
+    QTest::newRow("over USB") << QStringList{u"wifiget"_s, u"wifiset"_s, u"wifipwd"_s} + load << true << true << true << true;
+    QTest::newRow("in the network") << QStringList{u"wifiget"_s} + load << true << false << false << true;
+    QTest::newRow("screen") << QStringList{u"wifiget"_s, u"wifipwd"_s} << true << false << true << false;
+    QTest::newRow("none") << QStringList{u"fwupdate"_s} << false << false << false << false;
 }
 
 void TestReaderWifi::support()
 {
     QFETCH(QStringList, commands);
-    QFETCH(bool, supported);
     QJsonObject identity = m_reader->identity("ok");
     identity.insert(u"cmds"_s, QJsonArray::fromStringList(commands));
-    QCOMPARE(ReaderWifi::isSupported(ReaderInfo::fromMessage(identity)), supported);
+    const ReaderInfo info = ReaderInfo::fromMessage(identity);
+    QTEST(ReaderWifi::isSupported(info), "shown");
+    QTEST(ReaderWifi::canJoin(info), "joins");
+    QTEST(ReaderWifi::canProtect(info), "protects");
+    QTEST(ReaderWifi::canLoadFirmware(info), "loads");
 }
 
 void TestReaderWifi::entry_data()
@@ -156,18 +185,25 @@ void TestReaderWifi::entry()
     QCOMPARE(ReaderWifi::entryError(ssid, password).isEmpty(), good);
 }
 
+static QStringList taken(QSignalSpy *network)
+{
+    const auto now = network->takeFirst().first().value<ReaderWifi::Network>();
+    return {now.ssid, now.address, now.name, now.isProtected ? u"protected"_s : u"open"_s};
+}
+
 void TestReaderWifi::network()
 {
+    m_reader->name = u"omnispool-1a2b3c"_s;
     connectReader();
     ReaderWifi wifi(m_connection.get());
     QSignalSpy network(&wifi, &ReaderWifi::network), found(&wifi, &ReaderWifi::firmwareFound), failed(&wifi, &ReaderWifi::failed);
     QVERIFY(wifi.askNetwork());
     QVERIFY(!wifi.askNetwork()); // one at a time
     QTRY_COMPARE(network.size(), 1);
-    QCOMPARE(network.takeFirst(), (QVariantList{QString(), QString()}));
+    QCOMPARE(taken(&network), (QStringList{QString(), QString(), m_reader->name, u"open"_s}));
     QVERIFY(wifi.join(u"K\u00fcche \"2\""_s, u"geheim\\12"_s));
     QTRY_COMPARE(network.size(), 1);
-    QCOMPARE(network.takeFirst(), (QVariantList{u"K\u00fcche \"2\""_s, u"192.0.2.7"_s}));
+    QCOMPARE(taken(&network), (QStringList{u"K\u00fcche \"2\""_s, u"192.0.2.7"_s, m_reader->name, u"open"_s}));
     QCOMPARE(m_reader->password, u"geheim\\12"_s);
     QTRY_VERIFY(!m_connection->isTaskRunning());
     QVERIFY(wifi.lookForFirmware());
@@ -182,10 +218,82 @@ void TestReaderWifi::network()
     QTRY_VERIFY(!m_connection->isTaskRunning());
     QVERIFY(wifi.forget());
     QTRY_COMPARE(network.size(), 1);
-    QCOMPARE(network.takeFirst(), (QVariantList{QString(), QString()}));
+    QCOMPARE(taken(&network).first(), QString());
     QVERIFY(m_reader->ssid.isEmpty());
     QCOMPARE(failed.size(), 0);
     QVERIFY(m_log.isEmpty());
+}
+
+// The reader gets a key, never the password
+void TestReaderWifi::accessPassword()
+{
+    m_reader->name = u"omnispool-1a2b3c"_s;
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy network(&wifi, &ReaderWifi::network), failed(&wifi, &ReaderWifi::failed);
+    QVERIFY(wifi.protect(u"wegwerf password"_s));
+    QVERIFY(wifi.isRunning());
+    QVERIFY(!wifi.askNetwork());
+    QTRY_COMPARE_WITH_TIMEOUT(network.size(), 1, 20000); // 600000 rounds
+    QCOMPARE(taken(&network).last(), u"protected"_s);
+    QCOMPARE(m_reader->accessKey.size(), 64);
+    QCOMPARE(m_reader->accessSalt.size(), 32);
+    QCOMPARE(m_reader->accessRounds, qint64(osc::access::Rounds));
+    const QString salt = m_reader->accessSalt;
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    QVERIFY(wifi.protect(u"wegwerf password"_s));
+    QTRY_COMPARE_WITH_TIMEOUT(network.size(), 1, 20000);
+    QVERIFY(m_reader->accessSalt != salt);
+    network.clear();
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    QVERIFY(wifi.unprotect());
+    QTRY_COMPARE(network.size(), 1);
+    QCOMPARE(taken(&network).last(), u"open"_s);
+    QVERIFY(m_reader->accessKey.isEmpty());
+    QCOMPARE(failed.size(), 0);
+}
+
+void TestReaderWifi::accessDisconnected()
+{
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy failed(&wifi, &ReaderWifi::failed);
+    QVERIFY(wifi.protect(u"wegwerf password"_s));
+    m_connection->close();
+    QCOMPARE(failed.size(), 1);
+    QTest::qWait(1500);
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(m_reader->accessKey.isEmpty());
+}
+
+// While the key is computed
+void TestReaderWifi::accessCancelled()
+{
+    m_reader->name = u"omnispool-1a2b3c"_s;
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy network(&wifi, &ReaderWifi::network), failed(&wifi, &ReaderWifi::failed);
+    QVERIFY(wifi.protect(u"wegwerf password"_s));
+    wifi.cancel();
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(failed.at(0).at(0).toString(), u"cancelled"_s);
+    QVERIFY(!wifi.isRunning());
+    // The first key must not answer for the second
+    QVERIFY(wifi.protect(u"another password"_s));
+    QTRY_COMPARE_WITH_TIMEOUT(network.size(), 1, 20000);
+    QTest::qWait(1500);
+    QCOMPARE(network.size(), 1);
+    QCOMPARE(failed.size(), 1);
+    QCOMPARE(QByteArray::fromHex(m_reader->accessKey.toLatin1()),
+             QPasswordDigestor::deriveKeyPbkdf2(QCryptographicHash::Sha256, "another password",
+                                                QByteArray::fromHex(m_reader->accessSalt.toLatin1()),
+                                                int(m_reader->accessRounds), osc::access::KeySize));
+    {
+        ReaderWifi gone(m_connection.get());
+        QTRY_VERIFY(!m_connection->isTaskRunning());
+        QVERIFY(gone.protect(u"wegwerf password"_s));
+    }
+    QTest::qWait(1500);
 }
 
 void TestReaderWifi::failures_data()
@@ -488,8 +596,51 @@ void TestReaderWifi::question()
     QVERIFY(other.contains(own.address) && other.contains(u"tells no version"_s));
 }
 
+void TestReaderWifi::dialogProtects()
+{
+    m_reader->name = u"omnispool-1a2b3c"_s;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    WifiDialog dialog(m_connection.get(), &update, request(0));
+    dialog.show();
+    auto *set = dialog.findChild<QPushButton *>(u"wifiProtect"_s), *remove = dialog.findChild<QPushButton *>(u"wifiUnprotect"_s);
+    auto *password = dialog.findChild<QLineEdit *>(u"wifiAccessPassword"_s);
+    QVERIFY(set->isVisible());
+    QVERIFY(!set->isEnabled() && !remove->isEnabled());
+    password->setText(u"short"_s);
+    QVERIFY(!set->isEnabled());
+    password->setText(u"long enough"_s);
+    QTRY_VERIFY(set->isEnabled());
+    set->click();
+    QVERIFY(!set->isEnabled());
+    QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), 20000);
+    QVERIFY(password->text().isEmpty());
+    QVERIFY(!m_reader->accessKey.isEmpty());
+    remove->click();
+    QTRY_VERIFY(m_reader->accessKey.isEmpty());
+    QTRY_VERIFY(!remove->isEnabled());
+}
+
+// Network on its screen, no firmware from the web
+void TestReaderWifi::dialogOfScreen()
+{
+    m_reader->name = u"omnispool-1a2b3c"_s;
+    m_reader->screen = true;
+    m_reader->ssid = u"Home"_s;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    WifiDialog dialog(m_connection.get(), &update, request(0));
+    dialog.show();
+    QTRY_VERIFY(dialog.findChild<QLabel *>(u"wifiNetwork"_s)->text().contains(u"Home"_s));
+    QVERIFY(!dialog.findChild<QLineEdit *>(u"wifiSsid"_s)->isVisible());
+    QVERIFY(!dialog.findChild<QPushButton *>(u"wifiLook"_s)->isVisible());
+    QVERIFY(dialog.findChild<QPushButton *>(u"wifiProtect"_s)->isVisible());
+    QCOMPARE(dialog.findChild<QLabel *>(u"wifiNoEntry"_s)->text(), u"Choose the network in the settings of the reader."_s);
+}
+
 void TestReaderWifi::dialogJoins()
 {
+    m_reader->name = u"omnispool-1a2b3c"_s;
     connectReader();
     FirmwareUpdate update(m_connection.get(), nullptr);
     WifiDialog dialog(m_connection.get(), &update, request(0));
@@ -505,8 +656,8 @@ void TestReaderWifi::dialogJoins()
     QVERIFY(!button(u"wifiJoin")->isEnabled());
     password->setText(u"long enough"_s);
     QTRY_VERIFY(button(u"wifiJoin")->isEnabled());
-    button(u"wifiJoin")->click();
-    QTRY_COMPARE(text(u"wifiNetwork"), u"Saved network: <b>Home</b>"_s);
+    QTest::keyClick(password, Qt::Key_Return);
+    QTRY_VERIFY(text(u"wifiNetwork").startsWith(u"Connected to <b>Home</b> as omnispool-1a2b3c (192.0.2.7)."_s));
     QCOMPARE(m_reader->password, u"long enough"_s);
     QVERIFY(password->text().isEmpty());
     QTRY_VERIFY(button(u"wifiForget")->isEnabled());

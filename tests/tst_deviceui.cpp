@@ -78,6 +78,7 @@ public:
         settings.firmware = 1005;
         settings.offSeconds = 30;
         settings.firmwareNote = note;
+        settings.networkName = "omnispool-1a2b3c";
         ui = std::make_unique<osd::ui::Ui>(device->session, settings,
                                            osd::ui::Hooks{[this] { return device->now; },
                                                           [this](std::uint32_t s) { offSeconds = s; },
@@ -383,6 +384,8 @@ private slots:
     void updateScreens_data();
     void updateScreens();
     void updateTried();
+    void updateFromPc_data();
+    void updateFromPc();
     void soundScreens_data();
     void soundScreens();
     void protectionScreens_data();
@@ -2105,7 +2108,7 @@ void TestDeviceUi::wifiByTouch()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
     QCOMPARE(s.card.files.size(), size_t(1));
     QCOMPARE(s.vault.records.size(), size_t(1));
-    QVERIFY(s.shows("Connected") && s.shows("192.0.2.7"));
+    QVERIFY(s.shows("Connected") && s.contains("192.0.2.7\nName in the app: omnispool-1a2b3c"));
     QVERIFY(!s.shows("Save"));
     QVERIFY(s.tap(osc::Text("", "OK")));
     QVERIFY(s.shows("Heimnetz")); // in the settings
@@ -3699,6 +3702,37 @@ void TestDeviceUi::updateTried()
         QVERIFY(!s.contains("The update worked."));
         QVERIFY(!s.contains("first start"));
     }
+}
+
+void TestDeviceUi::updateFromPc_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::updateFromPc()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    Screens s(language, Rc522, true);
+    // Shown wherever the user is
+    s.ui->open(Page::Settings);
+    s.show();
+    s.update->fromPc(1048576, 3040352);
+    s.show();
+    QCOMPARE(s.ui->page(), Page::Firmware);
+    check(u"update-from-pc"_s + suffix);
+    QVERIFY(s.contains(language == Language::German ? "1,1 von 3,1 MB" : "1.1 of 3.1 MB"));
+    QVERIFY(!s.tap(OSC_TR("OsdUi", "Cancel")));
+    s.tap(28, 56); // no way back now
+    QCOMPARE(s.ui->page(), Page::Firmware);
+    s.update->fromPc(2080000, 3040352);
+    s.show();
+    QVERIFY(s.contains(language == Language::German ? "2,1 von 3,1 MB" : "2.1 of 3.1 MB"));
+    s.update->fromPc(0, 0);
+    s.show();
+    check(u"update-from-pc-broken"_s + suffix);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Settings);
 }
 
 void TestDeviceUi::soundScreens_data()

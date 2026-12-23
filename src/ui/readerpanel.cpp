@@ -3,9 +3,12 @@
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/hardware.h"
+#include "core/networklink.h"
+#include "core/networkreader.h"
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/readersearch.h"
 #include "core/readerwifi.h"
 #include "uihelpers.h"
 #include "wifidialog.h"
@@ -17,6 +20,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
@@ -55,6 +59,14 @@ const hw::Reader *findReader(const QString &id)
     }
     return nullptr;
 }
+
+// Settings keys: the last serial port, the last reader in the network
+QString portKey(bool wifi)
+{
+    return wifi ? u"reader/network"_s : u"reader/port"_s;
+}
+
+constexpr int SearchAgainMs = 10000;
 
 // Gespeicherten Eintrag waehlen, sonst ersten waehlbaren
 void selectItem(QComboBox *combo, const QVariant &wanted)
@@ -148,7 +160,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_port = new QComboBox(readerBox);
     m_port->setObjectName(u"portCombo"_s);
     m_refreshPorts = new QPushButton(tr("Refresh"), readerBox);
-    m_refreshPorts->setToolTip(tr("Search for serial ports again"));
+    m_refreshPorts->setToolTip(tr("Search for serial ports or readers in the network again"));
     auto *portRow = new QHBoxLayout;
     portRow->addWidget(m_port, 1);
     portRow->addWidget(m_refreshPorts);
@@ -163,7 +175,16 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     form->addRow(tr("Manufacturer:"), m_vendor);
     form->addRow(tr("Microcontroller:"), m_mcu);
     form->addRow(tr("Connection:"), m_transport);
-    form->addRow(tr("Port:"), portRow);
+    m_portLabel = new QLabel(tr("Port:"), readerBox);
+    form->addRow(m_portLabel, portRow);
+    m_networkNote = new QLabel(readerBox);
+    m_networkNote->setObjectName(u"networkNote"_s);
+    m_networkNote->setWordWrap(true);
+    m_networkNote->hide();
+    form->addRow(m_networkNote);
+    m_network = new ReaderSearch(this);
+    m_searchAgain = new QTimer(this);
+    m_searchAgain->setSingleShot(true);
     form->addRow(tr("RFID reader:"), m_reader);
     boxes->addWidget(readerBox);
 
@@ -224,7 +245,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     root->addWidget(m_update);
     m_wifi = new QPushButton(tr("Wi-Fi..."), this);
     m_wifi->setObjectName(u"wifiButton"_s);
-    m_wifi->setToolTip(tr("Network of the reader; it can load new firmware itself."));
+    m_wifi->setToolTip(tr("Network of the reader, its access password and new firmware from the web."));
     root->addWidget(m_wifi);
     hideUpdate();
     root->addStretch(1);
@@ -241,7 +262,12 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_mcu, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/mcu"_s, selectedMcu());
         syncVendor();
+        const bool wifi = isWifi();
         fillConnections();
+        if (isWifi() != wifi)
+            refreshPorts();
+        else if (wifi)
+            fillNetwork(); // this chip first
         syncBus(); // toolhead boards may lack SPI
         rebuildPins();
     });
@@ -284,6 +310,31 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_transport, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/connection"_s, m_transport->currentData());
+        refreshPorts();
+    });
+    connect(m_network, &ReaderSearch::changed, this, &ReaderPanel::fillNetwork);
+    connect(m_network, &ReaderSearch::finished, this, [this] {
+        fillNetwork();
+        if (m_network->found().isEmpty())
+            m_searchAgain->start(SearchAgainMs); // it may just start
+    });
+    connect(m_searchAgain, &QTimer::timeout, this, [this] {
+        if (isWifi() && m_port->isEnabled())
+            refreshPorts();
+    });
+    connect(m_connection, &ReaderConnection::openFailed, this, [this](const QString &text) {
+        m_flashNext = false;
+        updateControls();
+        if (m_firmware->isRunning())
+            return; // it tries again until the reader is back
+        m_status->setText(text);
+        emit logMessage(text);
+    });
+    connect(m_connection->network(), &NetworkLink::passwordNeeded, this, &ReaderPanel::askPassword);
+    // Kept while more readers answer
+    connect(m_port, &QComboBox::activated, this, [this] {
+        if (isWifi())
+            QSettings().setValue(portKey(true), m_port->currentData());
     });
     connect(m_refreshPorts, &QPushButton::clicked, this, &ReaderPanel::refreshPorts);
     connect(m_connect, &QPushButton::clicked, this, &ReaderPanel::toggleConnect);
@@ -343,6 +394,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         if (const int idx = m_port->findData(port); idx >= 0)
             m_port->setCurrentIndex(idx);
     });
+    fillNetwork();
     updateControls();
 }
 
@@ -524,13 +576,15 @@ void ReaderPanel::fillConnections()
 {
     const hw::Mcu *mcu = findMcu(selectedMcu());
     const QSignalBlocker blocker(m_transport);
+    // An open connection keeps its kind
+    const QVariant wanted = m_connection->isOpen() ? m_transport->currentData() : QSettings().value(u"reader/connection"_s);
     m_transport->clear();
     ui::addComboItem(m_transport, tr("USB serial"), u"usb"_s, true);
     if (mcu && mcu->wifi)
-        ui::addComboItem(m_transport, tr("Wi-Fi"), u"wifi"_s, false);
+        ui::addComboItem(m_transport, tr("Wi-Fi"), u"wifi"_s, hw::hasNetwork(mcu->id));
     if (mcu && mcu->bluetooth)
         ui::addComboItem(m_transport, tr("Bluetooth"), u"bluetooth"_s, false);
-    selectItem(m_transport, QSettings().value(u"reader/connection"_s));
+    selectItem(m_transport, wanted);
 }
 
 QString ReaderPanel::pinSettingsKey(const QString &role) const
@@ -771,10 +825,75 @@ void ReaderPanel::updatePinNote()
     m_pinNote->setText(lines.join(u'\n'));
 }
 
+bool ReaderPanel::isWifi() const
+{
+    return m_transport->currentData() == u"wifi"_s;
+}
+
+// The chosen chip first; others tell theirs when connected
+void ReaderPanel::fillNetwork()
+{
+    if (!isWifi() || m_connection->isOpen())
+        return;
+    QString wanted = m_port->currentData().toString();
+    if (wanted.isEmpty() || m_network->isRunning())
+        wanted = QSettings().value(portKey(true)).toString();
+    m_port->clear();
+    int matching = 0;
+    for (const NetworkReader &reader : m_network->found()) {
+        const QStringList boards = hw::mcuCandidates(reader.mcu, 0, 0, reader.board);
+        const hw::Mcu *mcu = boards.size() == 1 ? findMcu(boards.first()) : nullptr;
+        const QString chip = mcu ? mcu->name : reader.mcu;
+        const bool fits = boards.contains(selectedMcu());
+        m_port->insertItem(fits ? matching++ : m_port->count(),
+                           chip.isEmpty() ? reader.name : u"%1 - %2"_s.arg(reader.name, chip),
+                           NetworkReader::portOf(reader.name));
+    }
+    m_port->setCurrentIndex(m_port->count() > 0 ? qMax(0, m_port->findData(wanted)) : -1);
+    m_networkNote->setVisible(m_port->count() == 0);
+    m_networkNote->setText(m_network->isRunning()
+                               ? tr("Looking for readers in the network ...")
+                               : tr("No reader found. A new reader needs your network first: connect it once over USB "
+                                    "and enter the network under \"Wi-Fi...\"; a reader with a screen joins it in its "
+                                    "settings. A reader behind a router is found once it was connected over USB."));
+}
+
+// The connection goes on with the answer
+void ReaderPanel::askPassword(const QString &name, bool wrong)
+{
+    updateControls();
+    m_status->setText(tr("Not connected"));
+    auto *box = new QInputDialog(this);
+    box->setObjectName(u"accessPasswordBox"_s);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowTitle(tr("Access password"));
+    //: %1 = name of the reader in the network
+    const QString question = tr("Password of the reader %1:").arg(name);
+    box->setLabelText(wrong ? tr("The password is wrong.") + u'\n' + question : question);
+    box->setTextEchoMode(QLineEdit::Password);
+    connect(box, &QInputDialog::textValueSelected, this, [this](const QString &password) {
+        m_connection->network()->usePassword(password);
+        m_status->setText(tr("Connecting ..."));
+        updateControls();
+    });
+    connect(box, &QInputDialog::rejected, this, [this] { m_flashNext = false; });
+    box->open();
+}
+
 void ReaderPanel::refreshPorts()
 {
-    const QVariant wanted = m_port->count() > 0 ? m_port->currentData()
-                                                : QSettings().value(u"reader/port"_s);
+    m_searchAgain->stop();
+    m_portLabel->setText(isWifi() ? tr("Device:") : tr("Port:"));
+    if (isWifi()) {
+        if (!m_connection->isOpen() && !m_connection->isOpening())
+            m_network->start();
+        return;
+    }
+    m_network->stop();
+    m_networkNote->hide();
+    QVariant wanted = m_port->currentData();
+    if (m_port->count() == 0 || NetworkReader::isPort(wanted.toString()))
+        wanted = QSettings().value(portKey(false));
     m_port->clear();
     for (const QSerialPortInfo &info : QSerialPortInfo::availablePorts()) {
         QString label = info.portName();
@@ -793,25 +912,41 @@ void ReaderPanel::toggleConnect()
         m_connection->close();
         return;
     }
-    const QString port = m_port->currentData().toString();
-    if (port.isEmpty()) {
-        m_status->setText(tr("No serial port selected."));
+    if (m_connection->isOpening()) {
+        m_connection->close();
+        onConnectionChanged(false);
         return;
     }
+    const QString port = m_port->currentData().toString();
+    if (port.isEmpty()) {
+        m_status->setText(isWifi() ? tr("No reader found in the network yet.") : tr("No serial port selected."));
+        return;
+    }
+    for (const NetworkReader &reader : m_network->found()) {
+        if (NetworkReader::portOf(reader.name) == port)
+            reader.remember(); // the way to it
+    }
+    m_network->stop();
+    m_searchAgain->stop();
     QString error;
-    if (!m_connection->openSerial(port, &error)) {
+    if (!m_connection->open(port, &error)) {
         m_status->setText(tr("Could not open %1: %2").arg(port, error));
         return;
     }
-    QSettings().setValue(u"reader/port"_s, port);
+    QSettings().setValue(portKey(isWifi()), port);
+    if (m_connection->isOpening()) {
+        m_status->setText(tr("Connecting ..."));
+        updateControls();
+    }
 }
 
 void ReaderPanel::onConnectionChanged(bool open)
 {
-    m_connect->setText(open ? tr("Disconnect") : tr("Connect"));
-    m_status->setText(open ? tr("Connected to %1").arg(m_port->currentData().toString())
+    const QString port = m_port->currentData().toString();
+    m_status->setText(open ? tr("Connected to %1").arg(NetworkReader::shownPort(port))
                            : tr("Not connected"));
     if (!open) {
+        m_flashNext = false;
         m_device->setText(tr("Device: -"));
         hideUpdate();
         m_sentSetting.clear();
@@ -826,7 +961,9 @@ void ReaderPanel::updateControls()
     const hw::Reader *reader = findReader(selectedReader());
     const bool pc = reader && reader->pcDevice;
     const bool flashing = m_flasher->isRunning() || m_firmware->isRunning();
-    const bool idle = !m_connection->isOpen() && !flashing;
+    const bool open = m_connection->isOpen(), opening = m_connection->isOpening();
+    const bool idle = !open && !opening && !flashing;
+    m_connect->setText(open ? tr("Disconnect") : opening ? tr("Cancel") : tr("Connect"));
     m_search->setEnabled(idle && !pc);
     m_vendor->setEnabled(idle && !pc);
     m_mcu->setEnabled(idle && !pc);
@@ -835,7 +972,7 @@ void ReaderPanel::updateControls()
         w->setEnabled(idle);
     m_connect->setEnabled(!flashing);
     m_cancelFlash->setVisible(flashing);
-    const bool free = !flashing && !m_connection->isTaskRunning();
+    const bool free = !flashing && !opening && !m_connection->isTaskRunning();
     m_flash->setEnabled(free && !pc && FirmwareFlasher::canFlash(selectedMcu()));
     m_update->setEnabled(free);
     m_wifi->setVisible(ReaderWifi::isSupported(m_connection->readerInfo()));
@@ -850,6 +987,12 @@ void ReaderPanel::updateControls()
 
 void ReaderPanel::flashFirmware()
 {
+    // Without a cable the running firmware takes it
+    if (isWifi() && !m_connection->isOpen()) {
+        toggleConnect();
+        m_flashNext = m_connection->isOpening();
+        return;
+    }
     FirmwareUpdate::Request request;
     bool other = false;
     for (;;) {
@@ -934,6 +1077,8 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
         m_sentSetting.clear();
     applyReaderSetting(again);
     checkForUpdate();
+    if (std::exchange(m_flashNext, false) && !m_updateBox)
+        QTimer::singleShot(0, this, &ReaderPanel::flashFirmware); // not from inside a reader signal
 }
 
 // The sidebar follows the reported bus

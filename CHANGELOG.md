@@ -9,9 +9,12 @@ newer and offers the update after connecting.
 - ESP32 boards and ESP8266: updates need no boot button any more. If the boot loader cannot be reached, the
   running firmware takes the new one over USB; an ESP32 returns to the old one if the new one does not start.
   Needs firmware 42, which has to be flashed the usual way once
-- ESP32 boards (except ESP32-H2) and ESP8266 can join a Wi-Fi network (**Wi-Fi...**, `wifi join`) and load firmware
-  themselves from the latest GitHub release (`firmware flash --release`), scripts from any address
-  (`--url`, [building.md](docs/building.md#updates-over-wi-fi)). The LCDWIKI ES3C40P can too
+- **Readers over Wi-Fi**: ESP32 boards (except ESP32-H2), ESP8266 and the LCDWIKI ES3C40P work without a cable
+  once they are in your network. OmniSpool finds them (connection **Wi-Fi**, `--port wifi`, `wifi search`);
+  everything goes as over USB, also flashing your own firmware file. An access password is optional
+  ([how to](docs/getting-started.md#5-use-the-reader-over-wi-fi))
+- They also load firmware themselves from the latest GitHub release (**Wi-Fi...**, `firmware flash --release`),
+  scripts from any address (`--url`, [building.md](docs/building.md#updates-over-wi-fi))
 - nRF52840 boards with firmware 42 open their boot loader drive for an update by themselves
 - A full flash of an ESP32 board keeps what is saved on it
 - Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.

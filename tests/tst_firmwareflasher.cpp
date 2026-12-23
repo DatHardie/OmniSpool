@@ -2714,7 +2714,7 @@ void TestFirmwareFlasher::checkEndsWithConnection()
     QVERIFY(update.result().reopened);
     connection.close(); // the flashed board never reported
     QString error;
-    QVERIFY2(connection.openSerial(pty, &error), qPrintable(error));
+    QVERIFY2(connection.open(pty, &error), qPrintable(error));
     QSignalSpy ready(&connection, &ReaderConnection::readerReady);
     const QByteArray line = R"({"status":"ready","device":"Other","fw":30,"proto":16,"mcu":"ESP32"})" "\n";
     QCOMPARE(::write(master, line.constData(), size_t(line.size())), ssize_t(line.size()));

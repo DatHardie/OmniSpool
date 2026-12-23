@@ -10,7 +10,7 @@ namespace {
 constexpr const char *Record = "wifi";
 constexpr std::uint8_t SsidField = 1, PasswordField = 2;
 constexpr long long LeaveMs = 2000, JoinMs = 30000, AddressMs = 20000, SearchMs = 20000;
-constexpr long long Pauses[] = {5000, 10000, 30000, 60000, 300000};
+constexpr long long Pauses[] = {5000, 10000, 30000, 60000};
 
 WifiView::Error errorOf(int reason)
 {

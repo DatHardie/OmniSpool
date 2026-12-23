@@ -1,7 +1,8 @@
 # Hardware
 
 A reader is a small microcontroller board with an RFID reader module, connected
-to the computer over USB.
+to the computer over USB, ESP boards also
+[over Wi-Fi](../getting-started.md#5-use-the-reader-over-wi-fi).
 
 **Tested with tags so far:** ESP8266 NodeMCU and Raspberry Pi Pico with an RC522,
 ESP32 with a PN532, LCDWIKI ES3C40P with a CLRC663. The

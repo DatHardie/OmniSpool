@@ -2,22 +2,18 @@
 #include "OsuStation.h"
 
 #if defined(OSU_STATION)
+#include "OsuNet.h"
+
 #include <OscOnline.h>
 
 #if defined(ESP8266)
 #include <ESP8266WiFi.h>
-extern "C" {
-#include <user_interface.h>
-}
 #else
-#include <Preferences.h>
 #include <WiFi.h>
-
-#include "nvs.h"
 #endif
 
+#include <algorithm>
 #include <atomic>
-#include <cstring>
 
 namespace osu::station {
 
@@ -27,77 +23,44 @@ using Kind = Result::Kind;
 using osc::Online;
 
 constexpr unsigned long JoinMs = 30000;
+// Between two tries; the first one needs an address, too
+constexpr unsigned long FirstPauseMs = 15000, LastPauseMs = 60000;
 
+bool g_wanted = false; // a network is stored
+unsigned long g_triedMs = 0, g_pauseMs = FirstPauseMs;
+
+bool start()
+{
+    WiFi.persistent(false); // the core stores nothing by itself
 #if defined(ESP8266)
-// In the settings area of the SDK
-void read(std::string *ssid, std::string *password)
-{
-    station_config config = {};
-    wifi_station_get_config_default(&config);
-    const auto text = [](const std::uint8_t *data, std::size_t size) {
-        const char *chars = reinterpret_cast<const char *>(data);
-        return std::string(chars, strnlen(chars, size));
-    };
-    *ssid = text(config.ssid, sizeof config.ssid);
-    *password = text(config.password, sizeof config.password);
-}
-
-void write(const std::string &ssid, const std::string &password)
-{
-    WiFi.persistent(true);
-    if (ssid.empty()) {
-        // Two copies in turns: overwrite both
-        station_config other = {};
-        other.ssid[0] = '-';
-        wifi_station_set_config(&other);
-        WiFi.disconnect(false, true);
-    } else
-        WiFi.begin(ssid.c_str(), password.c_str(), 0, nullptr, false);
-    WiFi.persistent(false);
-}
+    WiFi.hostname(net::name().c_str());
 #else
-constexpr const char *Space = "osu-wifi", *SsidKey = "ssid", *PasswordKey = "password";
-
-void read(std::string *ssid, std::string *password)
-{
-    Preferences store;
-    if (!store.begin(Space, true)) // fails before the first one
-        return;
-    *ssid = store.getString(SsidKey, "").c_str();
-    *password = store.getString(PasswordKey, "").c_str();
-    store.end();
-}
-
-void write(const std::string &ssid, const std::string &password)
-{
-    // Purge: old values do not stay readable
-    nvs_handle_t nvs = 0;
-    if (nvs_open(Space, NVS_READWRITE_PURGE, &nvs) != ESP_OK)
-        return;
-    nvs_erase_all(nvs);
-    if (!ssid.empty()) {
-        nvs_set_str(nvs, SsidKey, ssid.c_str());
-        nvs_set_str(nvs, PasswordKey, password.c_str());
-    }
-    nvs_commit(nvs);
-    nvs_close(nvs);
-}
+    WiFi.setHostname(net::name().c_str());
 #endif
+    const bool started = WiFi.mode(WIFI_STA);
+    // Tries of the core end with some reasons
+    WiFi.setAutoReconnect(false);
+#if defined(ESP8266)
+    WiFi.setSleepMode(WIFI_NONE_SLEEP);
+#else
+    WiFi.setSleep(false); // else every answer takes 0.1 s
+#endif
+    return started;
+}
 
-struct Radio
+void connect(const std::string &ssid, const std::string &password)
 {
-    Radio()
-    {
-        WiFi.persistent(false); // the core stores nothing by itself
-        started = WiFi.mode(WIFI_STA);
-    }
-    ~Radio()
-    {
-        WiFi.disconnect(true);
-        WiFi.mode(WIFI_OFF);
-    }
-    bool started;
-};
+    WiFi.disconnect();
+    WiFi.begin(ssid.c_str(), password.empty() ? nullptr : password.c_str());
+    g_triedMs = millis();
+}
+
+void connectStored()
+{
+    const Stored stored = load();
+    if (!stored.ssid.empty() && start())
+        connect(stored.ssid, stored.password);
+}
 
 Result wifi(Online what)
 {
@@ -109,7 +72,7 @@ bool stopped(const Stop &stop)
     return stop && stop();
 }
 
-// Both cores try again by themselves; two losses are enough
+// The second loss tells the reason
 std::atomic<int> g_losses{0}, g_reason{0};
 
 void lost(int reason)
@@ -138,20 +101,26 @@ struct Losses
 };
 #endif
 
-Result join(const Radio &radio, const std::string &ssid, const std::string &password, const Stop &stop)
+Result join(const std::string &ssid, const std::string &password, const Stop &stop)
 {
-    if (!radio.started)
+    if (!start())
         return wifi(Online::NotStarted);
+    WiFi.disconnect();
     const Losses losses;
-    WiFi.begin(ssid.c_str(), password.empty() ? nullptr : password.c_str());
-    for (const unsigned long start = millis(); WiFi.status() != WL_CONNECTED; delay(50)) {
+    connect(ssid, password);
+    bool again = false;
+    for (const unsigned long begun = millis(); !WiFi.isConnected(); delay(50)) {
         if (stopped(stop))
             return {Kind::Stopped, {}};
-        const bool late = millis() - start >= JoinMs;
+        const bool late = millis() - begun >= JoinMs;
         const Online what = osc::wifiIssue(g_reason);
         // Another protection is no matter of luck
-        if (g_losses < (what == Online::OtherProtection ? 1 : 2) && !late)
+        if (g_losses < (what == Online::OtherProtection ? 1 : 2) && !late) {
+            if (g_losses == 1 && !again)
+                connect(ssid, password);
+            again = again || g_losses == 1;
             continue;
+        }
         if (g_losses == 0)
             return wifi(Online::NoAddress);
         return {Kind::Wifi, what == Online::Refused ? osc::onlineText(what).arg(g_reason.load()) : osc::onlineText(what)};
@@ -159,13 +128,17 @@ Result join(const Radio &radio, const std::string &ssid, const std::string &pass
     return {};
 }
 
-Result joinStored(const Radio &radio, const Stop &stop)
+Result joinStored(const Stop &stop)
 {
-    std::string ssid, password;
-    read(&ssid, &password);
-    const Result result = ssid.empty() ? wifi(Online::NotConnected) : join(radio, ssid, password, stop);
-    osc::wipe(&password);
-    return result;
+#if defined(ESP8266)
+    // TLS needs the memory; tick() starts it again
+    if (!net::lineBuffer())
+        net::end();
+#endif
+    if (isJoined())
+        return {};
+    const Stored stored = load();
+    return stored.ssid.empty() ? wifi(Online::NotConnected) : join(stored.ssid, stored.password, stop);
 }
 
 // TLS needs more stack than loop() has
@@ -220,50 +193,91 @@ std::string addressOr(const std::string &address)
 
 } // namespace
 
-std::string network()
+void begin()
 {
-    std::string ssid, password;
-    read(&ssid, &password);
-    osc::wipe(&password);
-    return ssid;
+    g_wanted = !network().empty();
+    if (g_wanted)
+        connectStored();
 }
 
-Result store(const std::string &ssid, const std::string &password, const Stop &stop, std::string *address)
+void tick()
+{
+    if (!g_wanted)
+        return;
+    if (isJoined()) {
+        // After a loss the next try comes soon
+        g_triedMs = millis() - FirstPauseMs + 2000;
+        g_pauseMs = FirstPauseMs;
+        return;
+    }
+    if (millis() - g_triedMs < g_pauseMs)
+        return;
+    connectStored();
+    g_pauseMs = std::min(g_pauseMs * 2, LastPauseMs);
+}
+
+bool isJoined()
+{
+    return g_wanted && WiFi.isConnected(); // status() misses some losses
+}
+
+std::string address()
+{
+    return isJoined() ? std::string(WiFi.localIP().toString().c_str()) : std::string();
+}
+
+std::string network()
+{
+    return load().ssid;
+}
+
+Result store(const std::string &ssid, const std::string &password, const Stop &stop)
 {
     const osc::Text error = osc::wifiEntryError(ssid, password);
     if (!error.isEmpty())
         return {Kind::Wifi, error};
-    const Radio radio;
-    const Result result = join(radio, ssid, password, stop);
-    if (result.kind != Kind::Good)
+    net::end(); // it announces the new address later
+    Result result = join(ssid, password, stop);
+    if (result.kind == Kind::Good) {
+        Stored stored = load();
+        stored.ssid = ssid;
+        stored.password = password;
+        if (!save(stored))
+            result = wifi(Online::NotSaved);
+    }
+    if (result.kind == Kind::Good) {
+        g_wanted = true;
         return result;
-    *address = WiFi.localIP().toString().c_str();
-    write(ssid, password);
+    }
+    WiFi.disconnect();
+    begin();
+    if (!g_wanted)
+        WiFi.mode(WIFI_OFF);
     return result;
 }
 
 void forget()
 {
-#if defined(ESP8266)
-    const Radio radio; // the SDK stores only in station mode
-#endif
-    write({}, {});
+    net::end();
+    save({}); // the access password, too
+    net::protect({});
+    g_wanted = false;
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
 }
 
 Result look(const std::string &address, const Stop &stop, osc::release::Offer *offer)
 {
-    const Radio radio;
-    Result result = joinStored(radio, stop);
+    Result result = joinStored(stop);
     if (result.kind == Kind::Good)
         withStack(&result, [&] { result = told(osu::look(addressOr(address), board(), stop, offer), false, stop); });
     return result;
 }
 
-Result load(const std::string &address, int version, const Stop &stop,
+Result install(const std::string &address, int version, const Stop &stop,
             const std::function<void(std::uint32_t bytes, std::uint32_t all)> &loaded, osc::release::Offer *offer)
 {
-    const Radio radio;
-    Result result = joinStored(radio, stop);
+    Result result = joinStored(stop);
     if (result.kind != Kind::Good)
         return result;
     withStack(&result, [&] {
@@ -281,7 +295,7 @@ Result load(const std::string &address, int version, const Stop &stop,
         firmware.loaded = loaded;
         bool kept = false; // too late to give up
         firmware.keep = [&] { return kept = !stopped(stop); };
-        const Answer answer = install(firmware);
+        const Answer answer = osu::install(firmware);
         if (!kept || !answer.error.isEmpty())
             result = told(answer, true, stop);
     });

@@ -1,7 +1,7 @@
 # Getting started
 
 You need a microcontroller board, an RFID reader module, a few wires and a USB
-cable. The [hardware page](hardware/README.md) lists the boards and modules. The
+cable; boards with an ESP8266 or ESP32 later work [without it](#5-use-the-reader-over-wi-fi). The [hardware page](hardware/README.md) lists the boards and modules. The
 steps are the same for all of them: OmniSpool shows the wiring for your choice.
 
 ## 1. Build the program
@@ -61,13 +61,8 @@ again and checks that the reader reports the new version.
 - **Cancel flashing** appears while flashing and ends a flash tool that hangs
   or the wait for the board. The board may then have no working firmware;
   flash it again.
-- **Wi-Fi...** appears for ESP32 and ESP8266 boards whose firmware can load updates
-  itself. Enter your network, click **Connect and save**, then **Check for new firmware** and
-  **Install**: the reader loads the latest release from GitHub. An ESP8266 cannot check that the file really comes
-  from there, so use it in a network you trust. The reader keeps the network name and password in
-  its flash memory, readable for anyone who has the board: **Forget network** before you give it away. An ESP32
-  returns to its old firmware if the new one does not start; do not unplug an ESP8266 while it
-  restarts after an update.
+- An ESP32 returns to its old firmware if a new one does not start. Do not unplug an ESP8266 while it restarts
+  after an update.
 
 What differs per board (boot loader drives, buttons, 24 V) is on its
 [hardware page](hardware/README.md). To build and upload the firmware
@@ -96,6 +91,29 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", TAG+="uacce
 ```
 
 A CP2102, common on ESP32 boards, has `10c4` and `ea60`.
+
+## 5. Use the reader over Wi-Fi
+
+For boards with an ESP8266 or ESP32 (except ESP32-H2), firmware 42 or newer and a 2.4 GHz network:
+
+1. Connect the reader over USB once and click **Wi-Fi...**. Enter your network and click **Connect and save**.
+   On the LCDWIKI ES3C40P choose it on the display instead: gear → **Wi-Fi**.
+2. Click **Disconnect** and choose the connection **Wi-Fi** in the sidebar. OmniSpool finds the reader by itself; click **Connect**.
+
+Everything works as over USB, also **Flash firmware** with your own file. The USB cable then only supplies the
+board.
+
+- **Not found?** If PC and reader are in different networks behind a router, connect the reader over USB once
+  while it is in its network: OmniSpool remembers its address.
+- **Access password**: everyone in your network can use the reader and change its firmware. With a password set
+  under **Wi-Fi...**, programs have to log in. The data itself is not encrypted, so use the reader only in a
+  network you trust. Forgotten: remove it over USB.
+- **Wi-Fi... → Check for new firmware** lets the reader load the latest release from GitHub. An ESP8266 cannot
+  check that the file really comes from there.
+- The reader keeps the network and its password in its flash memory, readable for anyone who has the board:
+  **Forget network** before you give it away.
+- One program at a time can use the reader. Network, access password and saved tag passwords for the
+  LCDWIKI ES3C40P can only be sent over USB.
 
 ## If it does not work
 

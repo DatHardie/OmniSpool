@@ -227,6 +227,8 @@ void Ui::wifiNetworkScreen()
     lv_obj_t *name = line(m_screen, 16, 228, 288, nameOf(view), Size::Medium, color::Muted);
     lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
     std::string text = view.address;
+    if (!text.empty() && !m_settings.networkName.empty())
+        text += "\n" + render(OSC_TR("OsdUi", "Name in the app: %1").arg(m_settings.networkName));
     const std::string message = render(wifiMessage(view));
     if (!message.empty())
         text += (text.empty() ? "" : "\n") + message;

@@ -9,6 +9,7 @@
 #include "core/protocol.h"
 #include "core/secretbackend.h"
 #include "fakeclassic.h"
+#include "fakenetreader.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
 #include "fakespoolman.h"
@@ -278,6 +279,7 @@ private slots:
     void passwords();
     void passwordsExportImport();
     void wifi();
+    void network();
     void wifiRefuses();
     void webFlash();
     void passwordsSend();
@@ -323,6 +325,7 @@ void TestCli::initTestCase()
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", m_dir.filePath(u"dumps"_s).toUtf8());
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+    ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // never the real network
 }
 
 void TestCli::init()
@@ -533,6 +536,9 @@ void TestCli::capabilities()
         {u"wifi status"_s, {}},
         {u"wifi join"_s, {u"ssid"_s, u"wifi-password-stdin"_s}},
         {u"wifi forget"_s, {}},
+        {u"wifi search"_s, {}},
+        {u"wifi protect"_s, {}},
+        {u"wifi unprotect"_s, {}},
         {u"passwords list"_s, {}},
         {u"passwords add"_s, {u"generate"_s}},
         {u"passwords remove"_s, {}},
@@ -540,7 +546,8 @@ void TestCli::capabilities()
         {u"passwords import"_s, {u"passphrase-stdin"_s}},
         {u"passwords send"_s, {u"password"_s, u"all"_s}}};
     QStringList commands;
-    QStringList options{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
+    QStringList options{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s,
+                              u"reader-password-stdin"_s};
     for (const auto &[name, names] : interface) {
         commands << name;
         options << names;
@@ -571,7 +578,8 @@ void TestCli::unusedOptions()
     const QJsonObject res =
         run({u"--json"_s, u"capabilities"_s}).json.value(u"result"_s).toObject();
     const QJsonObject used = res.value(u"command_options"_s).toObject();
-    const QStringList general{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s};
+    const QStringList general{u"help"_s, u"port"_s, u"json"_s, u"reply-timeout"_s, u"confirm"_s,
+                              u"reader-password-stdin"_s};
     const QStringList flags{u"no-save"_s, u"password-stdin"_s, u"spoolman-password-stdin"_s,
                             u"archived"_s, u"generate"_s, u"passphrase-stdin"_s, u"for-device"_s, u"all"_s, u"clear"_s};
     int refused = 0;
@@ -3562,7 +3570,7 @@ static QJsonObject wifiIdentity()
     QJsonObject identity = object(Fw32);
     identity.insert(u"mcu"_s, u"ESP32"_s);
     QJsonArray cmds = identity.value(u"cmds"_s).toArray();
-    for (const char *name : {"wifiget", "wifiset", "fwcheck", "fwload"})
+    for (const char *name : {"wifiget", "wifiset", "wifipwd", "fwcheck", "fwload"})
         cmds.append(QString::fromLatin1(name));
     identity.insert(u"cmds"_s, cmds);
     return identity;
@@ -3570,7 +3578,7 @@ static QJsonObject wifiIdentity()
 
 void TestCli::wifi()
 {
-    QString ssid, password;
+    QString ssid, password, key;
     const auto answer = [&](const QJsonObject &cmd) -> QJsonObject {
         QJsonObject reply{{u"status"_s, u"ok"_s}};
         if (cmd.value(u"cmd"_s) == u"wifiset"_s) {
@@ -3579,8 +3587,16 @@ void TestCli::wifi()
             if (!ssid.isEmpty())
                 reply.insert(u"address"_s, u"192.0.2.7"_s);
         }
+        if (cmd.value(u"cmd"_s) == u"wifipwd"_s)
+            key = cmd.value(u"key"_s).toString();
         reply.insert(u"ssid"_s, ssid);
+        reply.insert(u"name"_s, u"omnispool-1a2b3c"_s);
+        reply.insert(u"protected"_s, !key.isEmpty());
         return reply;
+    };
+    const auto network = [](const QJsonValue &name, const QJsonValue &address, bool isProtected = false) {
+        return QJsonObject{{u"ssid"_s, name}, {u"address"_s, address}, {u"name"_s, u"omnispool-1a2b3c"_s},
+                           {u"protected"_s, isProtected}};
     };
     const auto start = [&](const QStringList &args, const QString &input = {}) {
         m_reader->identity = wifiIdentity();
@@ -3589,12 +3605,12 @@ void TestCli::wifi()
     };
     Run r = start({u"--json"_s, u"wifi"_s, u"status"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(r.json.value(u"result"_s).toObject(), (QJsonObject{{u"ssid"_s, QJsonValue::Null}}));
+    QCOMPARE(r.json.value(u"result"_s).toObject(), network(QJsonValue::Null, QJsonValue::Null));
     r = start({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, u"K\u00fcche"_s, u"--wifi-password-stdin"_s},
               u"geheim 12\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject(),
-             (QJsonObject{{u"ssid"_s, u"K\u00fcche"_s}, {u"address"_s, u"192.0.2.7"_s}}));
+             network(u"K\u00fcche"_s, u"192.0.2.7"_s));
     QCOMPARE(password, u"geheim 12"_s);
     QVERIFY(!r.err.contains(u"geheim"_s) && !r.out.contains(u"geheim"_s));
     r = start({u"wifi"_s, u"status"_s});
@@ -3606,12 +3622,99 @@ void TestCli::wifi()
     r = start({u"--json"_s, u"wifi"_s, u"forget"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     QVERIFY(ssid.isEmpty());
+    // Access password: the reader gets a key
+    r = start({u"--json"_s, u"wifi"_s, u"protect"_s, u"--reader-password-stdin"_s}, u"geheim 12\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(), network(QJsonValue::Null, QJsonValue::Null, true));
+    QCOMPARE(key.size(), 64);
+    QVERIFY(!r.err.contains(key) && !r.out.contains(key));
+    r = start({u"--json"_s, u"wifi"_s, u"unprotect"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(key.isEmpty());
+}
+
+// Without a cable, as with one
+void TestCli::network()
+{
+    FakeNetReader net;
+    const auto start = [this](QStringList args, const QString &input = {}) {
+        args.prepend(u"--json"_s);
+        return run(args, false, input);
+    };
+    const auto result = [](const Run &r) { return r.json.value(u"result"_s).toObject(); };
+    Run r = start({u"wifi"_s, u"search"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(result(r).value(u"readers"_s).toArray(),
+             (QJsonArray{QJsonObject{{u"port"_s, u"wifi:omnispool-1a2b3c"_s}, {u"name"_s, u"omnispool-1a2b3c"_s},
+                                     {u"address"_s, u"127.0.0.1"_s}, {u"mcu"_s, u"ESP32"_s}, {u"board"_s, QJsonValue::Null},
+                                     {u"firmware"_s, 42}, {u"protocol"_s, 22}, {u"protected"_s, false}}}));
+    for (const QString &port : {u"wifi"_s, u"wifi:omnispool-1a2b3c"_s, u"wifi:127.0.0.1:%1"_s.arg(net.port())}) {
+        r = start({u"--port"_s, port, u"reader"_s, u"info"_s});
+        QCOMPARE(r.exit, int(cli::Ok));
+        QCOMPARE(result(r).value(u"reader"_s).toObject().value(u"firmware"_s).toInt(), 42);
+        QTRY_VERIFY(!net.hasClient());
+    }
+    // Access password
+    net.setPassword("geheim 12");
+    const QStringList status{u"--port"_s, u"wifi:omnispool-1a2b3c"_s, u"reader"_s, u"info"_s};
+    r = start(status);
+    verifyError(r, cli::ReaderProblem, u"login_needed"_s);
+    QTRY_VERIFY(!net.hasClient());
+    r = start(status + QStringList{u"--reader-password-stdin"_s}, u"wrong one\n"_s);
+    verifyError(r, cli::ReaderProblem, u"login_needed"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"is wrong"_s));
+    QTRY_VERIFY(!net.hasClient());
+    r = start(status + QStringList{u"--reader-password-stdin"_s}, u"geheim 12\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(!r.err.contains(u"geheim"_s) && !r.out.contains(u"geheim"_s));
+    QTRY_VERIFY(!net.hasClient());
+    // The new password is not used to log in
+    const int logins = net.logins, clients = net.clients;
+    for (const QString &port : {u"wifi"_s, u"wifi:omnispool-1a2b3c"_s})
+        verifyError(start({u"--port"_s, port, u"wifi"_s, u"protect"_s, u"--reader-password-stdin"_s}, u"long enough\n"_s),
+                    cli::ReaderProblem, u"not_supported"_s);
+    QCOMPARE(net.logins, logins);
+    QCOMPARE(net.clients, clients);
+    net.access = {};
+    // The running firmware takes the new one, never esptool
+    QTemporaryDir dir;
+    QFile file(dir.filePath(u"fw.bin"_s));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray app = fakeApp(20000);
+    file.write(fakeImage(app));
+    file.close();
+    for (const QStringList &board : {QStringList(), QStringList{u"--board"_s, u"esp32"_s}}) {
+        net.reader.written.clear();
+        r = start(QStringList{u"--port"_s, u"wifi"_s, u"firmware"_s, u"flash"_s, u"--file"_s, file.fileName(), u"--confirm"_s,
+                              u"firmware-flash"_s} + board);
+        QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+        QCOMPARE(net.reader.written, app);
+        QTRY_VERIFY(!net.hasClient());
+    }
+    // Only over USB, and nobody there
+    net.reader.wifi = true;
+    for (const QStringList &args : {QStringList{u"wifi"_s, u"forget"_s}, {u"wifi"_s, u"unprotect"_s}}) {
+        r = start(QStringList{u"--port"_s, u"wifi:omnispool-1a2b3c"_s} + args);
+        verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+        QTRY_VERIFY(!net.hasClient());
+    }
+    verifyError(start({u"--port"_s, u"wifi:127.0.0.1:9"_s, u"firmware"_s, u"flash"_s, u"--board"_s, u"esp32"_s, u"--file"_s,
+                       file.fileName(), u"--confirm"_s, u"firmware-flash"_s}), cli::ReaderProblem, u"connect_failed"_s);
+    ReaderSearch::setResponder(QHostAddress::LocalHost, 9);
+    QSettings().remove(u"network"_s);
+    verifyError(start({u"--port"_s, u"wifi"_s, u"reader"_s, u"info"_s}), cli::ReaderProblem, u"connect_failed"_s);
+    r = start({u"wifi"_s, u"search"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(result(r).value(u"readers"_s).toArray().isEmpty());
 }
 
 void TestCli::wifiRefuses()
 {
     // Before the reader is asked
     verifyError(run({u"--json"_s, u"wifi"_s, u"join"_s}), cli::Usage, u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"wifi"_s, u"protect"_s}), cli::Usage, u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"wifi"_s, u"protect"_s, u"--reader-password-stdin"_s}, true, u"short\n"_s), cli::Usage,
+                u"invalid_argument"_s);
     verifyError(run({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, u"Home"_s, u"--wifi-password-stdin"_s}, true,
                     u"short\n"_s), cli::Usage, u"invalid_argument"_s);
     verifyError(run({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, QString(33, u'a')}), cli::Usage,

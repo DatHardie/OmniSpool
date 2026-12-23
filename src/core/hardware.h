@@ -23,7 +23,7 @@ struct Mcu
     QString name;
     QString vendor;  // Vendor::id
     bool supported;  // Firmware vorhanden
-    bool wifi;
+    bool wifi;       // of the chip, or of one beside it
     bool bluetooth;
     bool experimental = false; // auf Hardware nicht getestet
 };
@@ -67,6 +67,8 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
 QString pinLabel(const QString &mcuId, int gpio);
 // 8-bit AVR: no cfgset, always default pins
 bool hasFixedPins(const QString &mcuId);
+// The firmware joins a network and is found there
+bool hasNetwork(const QString &mcuId);
 // cfgset value; pins by role; empty if none
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);

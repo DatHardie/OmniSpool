@@ -105,7 +105,7 @@ bool TestHardware::open(ReaderConnection &conn)
     QSignalSpy received(&conn, &ReaderConnection::lineReceived);
     QSignalSpy log(&conn, &ReaderConnection::logMessage);
     QString err;
-    if (!conn.openSerial(m_port, &err)) {
+    if (!conn.open(m_port, &err)) {
         qWarning("Port %s: %s", qPrintable(m_port), qPrintable(err));
         return false;
     }

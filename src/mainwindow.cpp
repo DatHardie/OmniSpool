@@ -3,6 +3,7 @@
 #include "core/exportcrypto.h"
 #include "core/filamentdb.h"
 #include "core/language.h"
+#include "core/networklink.h"
 #include "core/passwordstore.h"
 #include "core/passwordtransfer.h"
 #include "core/protocol.h"
@@ -57,6 +58,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *central = new QWidget(this);
     auto *root = new QHBoxLayout(central);
+    m_connection->network()->setSecrets(SecretBackend::createSystemBackend());
     m_readerPanel = new ReaderPanel(m_connection, central);
     m_readerPanel->setObjectName(u"readerPanel"_s);
     root->addWidget(m_readerPanel);

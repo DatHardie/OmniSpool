@@ -1,11 +1,11 @@
 #if defined(ARDUINO_ARCH_ESP32)
 #include "OsdRadio.h"
 
-#include <cstdio>
+#include <OsuNet.h>
+
 #include <cstring>
 
 #include "esp_event.h"
-#include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -61,11 +61,7 @@ bool prepare()
         return false;
     if (!g_netif)
         g_netif = esp_netif_create_default_wifi_sta();
-    std::uint8_t mac[6] = {};
-    char name[24];
-    esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(name, sizeof name, "omnispool-%02x%02x%02x", mac[3], mac[4], mac[5]);
-    esp_netif_set_hostname(g_netif, name);
+    esp_netif_set_hostname(g_netif, osu::net::name().c_str());
     wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
     config.nvs_enable = 0; // no password in the flash
     if (esp_wifi_init(&config) != ESP_OK)

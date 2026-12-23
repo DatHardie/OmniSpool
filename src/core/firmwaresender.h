@@ -25,6 +25,8 @@ public:
     bool start(const QByteArray &firmware);
     void cancel(); // finished(false) follows
     bool isRunning() const { return m_step != Step::Idle; }
+    // All of it was sent, the last reply got lost
+    bool isUnsure() const { return m_unsure; }
     // Until the reader gives up by itself, tests shorten it
     void setGiveUpTime(int ms) { m_giveUpMs = ms; }
 
@@ -52,6 +54,7 @@ private:
     int m_giveUpMs = 11000;
     bool m_fast = false;
     bool m_cancelled = false;
+    bool m_unsure = false;
     QString m_error; // the first one of a line
 };
 

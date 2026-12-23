@@ -100,6 +100,9 @@ void Ui::update()
         m_stale = true;
     if (m_page == Page::Firmware && m_updateRevision != m_hooks.update->revision())
         m_stale = true;
+    // The PC took the reader: no process runs here
+    if (m_page != Page::Firmware && m_hooks.update && m_hooks.update->view().state == UpdateView::State::FromPc)
+        open(Page::Firmware);
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
         rebuild();
         return;

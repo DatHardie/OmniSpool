@@ -1,8 +1,8 @@
 # Reader firmware: platform support
 
-OmniSpool talks to every RFID reader over the same serial JSON
+OmniSpool talks to every RFID reader over the same JSON
 protocol ([PROTOCOL.md](PROTOCOL.md)). The Qt app is **platform-independent**
-— it only knows COM ports and JSON. One sketch serves every board:
+— it only knows COM ports, TCP and JSON. One sketch serves every board:
 
 ```
 firmware/
@@ -23,8 +23,9 @@ firmware/
 ```
 
 One line buffer of 301 bytes per serial port holds the request and then the tag data of the reply
-(ESP32 4197, ESP8266 2149 bytes: blocks of `fwupdate`). `libraries/OmniSpoolUpdate` writes a new
-firmware with the `Update` class of the core and keeps it only once it works.
+(ESP32 4237, ESP8266 2189 bytes: blocks of `fwupdate`). `libraries/OmniSpoolUpdate` writes a new
+firmware with the `Update` class of the core and keeps it only once it works. It also holds the TCP server
+([protocol](PROTOCOL.md#in-the-network)): one more input of the sketch, with the same buffer size.
 Protocol names and tables are in flash (`PROGMEM`, `SP_PROGMEM`).
 
 ## Reader drivers
@@ -189,7 +190,7 @@ To check on real modules:
 - Commands/status values/keys **only** from `OmniSpoolProtocol.h`. They
   are in flash (`SP_PROGMEM`): write them with `jStrP()`/`jItem()` and
   compare with `strcmp_P()`, never with the RAM functions. Only
-  `OmniSpoolCore` and `OmniSpoolDevice` include the header without flash
+  `OmniSpoolCore`, `OmniSpoolDevice` and `OmniSpoolUpdate` include the header without flash
   (`OscProtocol.h`, `SP_NO_PROGMEM`) and compare with `std::string`.
 - Error behavior: always `status=error` with an English message, which the app
   shows (`no_tag`, `several_tags` and `tag_lost` translated), and a `code` from `SP_ERR_*`.

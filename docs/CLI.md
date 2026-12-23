@@ -40,7 +40,8 @@ Valid for every command:
 
 | Option | Meaning |
 |--------|---------|
-| `-p`, `--port <name>` | Serial port of the reader, e.g. `/dev/ttyUSB0` or `COM3`; needed by every command that talks to the reader |
+| `-p`, `--port <name>` | Serial port of the reader, e.g. `/dev/ttyUSB0` or `COM3`, or a reader in the network: `wifi:NAME` with its name, `wifi:ADDRESS` or `wifi:ADDRESS:PORT`, `wifi` for the only one there. Needed by every command that talks to the reader |
+| `--reader-password-stdin` | Read the access password of a reader in the network from the first line of stdin; for `wifi protect` the new one. After a login and after `wifi protect` its key is saved in the system keychain and the option no longer needed; without a matching key such a reader ends with `login_needed` |
 | `--json` | Print the result as one JSON object on stdout |
 | `--reply-timeout <ms>` | How long to wait for each reader reply, besides the wait for a tag (default 120000, at most 600000) |
 | `--confirm <id>` | Answer yes to this question; repeatable (see [Questions](#questions)) |
@@ -77,7 +78,7 @@ work:
 | `--file <path>` | `firmware flash` | This file instead of the shipped firmware |
 | `--release` | `firmware check`, `firmware flash` | The firmware of the latest release on GitHub, which the reader loads itself over Wi-Fi. Not with `--url`, `--board` or `--file` |
 | `--url <address>` | `firmware check`, `firmware flash` | Any other firmware file, which the reader loads itself over Wi-Fi: http or https, ends with `.bin`, at most 200 characters, no spaces or user name. Not with `--release`, `--board` or `--file` |
-| `--ssid <name>` | `wifi join` | The network |
+| `--ssid <name>` | `wifi join` | The network, 2.4 GHz |
 | `--wifi-password-stdin` | `wifi join` | Read its password from stdin; without: an open network |
 | `--generate` | `passwords add` | Random password |
 | `--passphrase-stdin` | `passwords export`, `passwords import` | Read the export password from stdin |
@@ -119,9 +120,12 @@ shell history would see them.
 | `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman list`) or `null`, `filament` (as there, with `tags`) or `null`; exit code 0 also without a link |
 | `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version); with `--release` or `--url` also `web_firmware` (`null`: the file has no description), `web_bytes` |
 | `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified`; with `--release` or `--url` only `web_firmware` (as above), `reader_firmware`, `verified` |
-| `wifi status` | yes | `ssid` (`null`: no network) |
-| `wifi join` | yes | `ssid`, `address`. The reader keeps the network and its password, readable for anyone who has the board; stored only if it could be joined |
-| `wifi forget` | yes | – |
+| `wifi search` | no | `readers`: `port` (for `--port`), `name`, `address`, `mcu`, `board`, `firmware`, `protocol` (`null`: not told), `protected`. Takes about 4 s |
+| `wifi status` | yes | `ssid` (`null`: no network), `name`, `address` (`null`: not connected now), `protected` (has an access password) |
+| `wifi join` | over USB | as `wifi status`. The reader keeps the network and its password, readable for anyone who has the board; stored only if it could be joined |
+| `wifi forget` | over USB | –. Removes the access password, too |
+| `wifi protect` | over USB | as `wifi status`. Sets the access password for programs in the network, 8 to 63 bytes; needs `--reader-password-stdin` |
+| `wifi unprotect` | over USB | as `wifi status`. Removes it |
 | `passwords list` | no | `passwords` (names only), `persistent` |
 | `passwords add <name>` | no | `name`. Reads the password from stdin like `--password-stdin`; `FFFFFFFF` is refused |
 | `passwords remove <name>` | no | `name` |
@@ -159,7 +163,7 @@ tags it writes only what is missing.
 their boot loader drive or DFU (UF2 boards, `ra4m1`, all boards with an STM32 chip).
 Without `--board` it asks the reader for its chip; with `--board` and a port
 the firmware goes through it asks for its `board` (no answer within about
-10 s: it flashes all the same). A reader that reports a `board` gets only that
+10 s: it flashes all the same; a reader in the network: `connect_failed`). A reader that reports a `board` gets only that
 board's firmware, in `firmware check` too: another `--board` is
 `invalid_argument`, a board this program does not know or that does not fit
 the reported `mcu` `not_supported`. It writes the firmware,
@@ -182,6 +186,29 @@ one the `type5` and `openprinttag` commands end with `not_supported`.
 Readers with firmware before 32 only work with `reader info`,
 `firmware check` and `firmware flash`; every other command ends with
 `firmware_too_old`.
+
+### Readers in the network
+
+ESP boards stay in the network that `wifi join` stored; every command then works without a cable:
+
+```bash
+omnispool-cli --port /dev/ttyUSB0 wifi join --ssid Home --wifi-password-stdin
+omnispool-cli wifi search
+omnispool-cli --port wifi:omnispool-1a2b3c tag info
+omnispool-cli --port wifi:omnispool-1a2b3c firmware flash --file OmniSpool.ino.merged.bin
+```
+
+- `firmware flash` sends the firmware to the running one; nothing else can be flashed that way
+  (`not_supported`). `--board` only checks that it is this board. An ESP8266 takes `OmniSpool.ino.bin`, the
+  others the complete image `OmniSpool.ino.merged.bin`.
+- The search does not get behind a router. The address of a reader is remembered when a command reaches it
+  while it is in its network, also over USB (`wifi status` then shows its `address`); `wifi:NAME` then finds it
+  there, too.
+- The traffic is not encrypted, the access password only keeps others from using the reader
+  ([details](../firmware/PROTOCOL.md#login)). `wifi join`, `wifi forget`, `wifi protect`, `wifi unprotect` and
+  `passwords send` therefore end with `not_supported` in the network.
+- One program at a time in the network: the others get `connect_failed`. While a program uses the reader over
+  USB, tag commands end with `busy`.
 
 ## Results
 
@@ -283,7 +310,7 @@ value as CBOR in lower-case hex. They go back unchanged with `--data`.
 | 1 | Failed | all others |
 | 2 | Wrong call | `missing_argument`, `unknown_command`, `unknown_option`, `invalid_argument` |
 | 3 | Refused, nothing written | `refused` (write check), `declined` (question not confirmed), `tag_mismatch` (another tag than `--uid`, or than checked), `password_needed` (password missing or wrong), `not_possible`, `not_protected`, `not_linked` (spool without tag), `not_accepted` (not confirmed on the screen of the board) |
-| 4 | Reader | `connect_failed`, `not_identified`, `firmware_too_old`, `not_supported`, `no_reader` (no reader chip answers), `no_answer`, `unexpected_reply`, `busy` |
+| 4 | Reader | `connect_failed`, `login_needed` (access password missing or wrong), `not_identified`, `firmware_too_old`, `not_supported`, `no_reader` (no reader chip answers), `no_answer`, `unexpected_reply`, `busy` |
 
 The same situation has the same code in every command. Failed (1):
 
