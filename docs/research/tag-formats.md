@@ -205,6 +205,10 @@ no releases):
   the capability container. The bits are defined by the NFC Forum Type 5
   Tag specification, which is not freely available; ST DS13519 Rev 9 does
   not list them. OmniSpool leaves byte 1 at 40h.
+- Length in byte 2 of the container (2026-12-23): OmniSpool reads that many
+  8-byte units behind the container, cut at the end of the memory. The
+  OpenPrintTag tools count the container in; both kinds of tag are readable
+  this way. Not checked against the Type 5 Tag specification.
 - Cross-check 2026-12-18: images of OmniSpool for ICODE SLIX2 (312 bytes),
   ST25DV04KC (512), ST25DV16KC (592, long NDEF record) and ICODE SLIX (112)
   decode alike with `rec_info.py --validate --opt-check` and are

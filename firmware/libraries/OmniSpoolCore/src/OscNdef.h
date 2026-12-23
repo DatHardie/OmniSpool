@@ -27,8 +27,8 @@ std::vector<Record> decodeMessage(const Bytes &message, bool *ok);
 Bytes tlv(const Bytes &message);
 // NDEF TLV (03) with terminator (FE)
 Bytes wrapTlv(const Bytes &message);
-// First NDEF TLV in the data area
-Bytes findTlvMessage(const Bytes &dataArea, bool *found);
+// First NDEF TLV; start: offset of its message
+Bytes findTlvMessage(const Bytes &dataArea, bool *found, size_t *start = nullptr);
 
 } // namespace osc::ndef
 

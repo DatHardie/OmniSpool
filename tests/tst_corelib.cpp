@@ -519,6 +519,16 @@ void TestCoreLib::ndefInvalid()
 
 void TestCoreLib::ndefTlv()
 {
+    for (const auto &[area, at] : {std::pair(osc::ndef::wrapTlv("AB"), size_t(2)),
+                                   std::pair(osc::ndef::wrapTlv(osc::Bytes(300, 'x')), size_t(4)),
+                                   std::pair(hex("0001030A0E4503024142FE"), size_t(8)),
+                                   std::pair(hex("0305414243"), size_t(99))}) {
+        bool there = false;
+        size_t start = 99;
+        osc::ndef::findTlvMessage(area, &there, &start);
+        QCOMPARE(there, at != 99);
+        QCOMPARE(start, at);
+    }
     QCOMPARE(osc::toHex(osc::ndef::tlv("AB")), std::string("03024142"));
     QCOMPARE(osc::toHex(osc::ndef::tlv("")), std::string("0300"));
     QCOMPARE(osc::toHex(osc::ndef::tlv(osc::Bytes(254, 'x')).substr(0, 2)), std::string("03FE"));
@@ -790,7 +800,21 @@ void TestCoreLib::ntagPlan()
     plan = n::planWrite(tag, "x");
     QCOMPARE(plan.startPage, 3);
     QCOMPARE(osc::toHex(plan.bytes.substr(0, 4)), std::string("E1103E00"));
+    plan = n::planArea(tag, 496);
+    QVERIFY(plan.error.isEmpty());
+    QCOMPARE(plan.startPage, 3);
+    QCOMPARE(osc::toHex(plan.bytes), std::string("E1103E00"));
+    tag.cc = hex("E1103E00");
+    plan = n::planArea(tag, 496);
+    QVERIFY(plan.error.isEmpty());
+    QCOMPARE(plan.startPage, 4);
+    QVERIFY(plan.bytes.empty());
+    QCOMPARE(n::planArea(tag, 497).error.render(), std::string("The data does not fit on the NTAG215: 497 bytes needed, 496 available."));
+    tag.cc = hex("E1101200"); // announces less than there is
+    QVERIFY(n::planArea(tag, 144).error.isEmpty());
+    QVERIFY(!n::planArea(tag, 145).error.isEmpty());
     tag.cc = hex("E1203E00");
+    QVERIFY(!n::planArea(tag, 0).error.isEmpty());
     QCOMPARE(n::planWrite(tag, "x").error.render(), std::string("Unsupported NDEF version in the capability container (E1203E00)."));
     tag.type = "NTAG2xx";
     QCOMPARE(n::planWrite(tag, "x").error.render(), std::string("Unexpected answer from the reader (NTAG data)."));
@@ -1363,6 +1387,17 @@ void TestCoreLib::openPrintTagLayout()
     QCOMPARE(osc::opt::parseTag(hex("E14001010306D10102552361")).uri, std::string("urn:nfc:a"));
     QCOMPARE(osc::opt::parseTag(hex("E14001010306D10102552461")).uri, std::string("a")); // no such prefix
     QVERIFY(osc::opt::parseTag(hex("E14001010307D10102550461")).uri.empty());
+    // Analysis and OpenPrintTag read the same area
+    bool found = false;
+    size_t start = 99;
+    QCOMPARE(osc::toHex(osc::type5::ndefMessage(hex("E14001010306D10102550461"), &found, &start)), std::string("D10102550461"));
+    QVERIFY(found);
+    QCOMPARE(start, size_t(6));
+    for (const char *bad : {"E14001010307D10102550461", "E14000010306D10102550461", "E24001010306D10102550461", "E14001"}) {
+        start = 99;
+        QVERIFY2(osc::type5::ndefMessage(hex(bad), &found, &start).empty(), bad);
+        QVERIFY2(!found && start == 99, bad);
+    }
     QVERIFY(!osc::opt::parseTag(hex("E1")).found);
     QVERIFY(!osc::opt::parseTag(before.substr(0, 30)).found);
 }

@@ -77,7 +77,7 @@ Bytes defaultCc(const std::string &type)
     return ccFor(type);
 }
 
-WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage)
+WritePlan planArea(const TagInfo &tag, int size)
 {
     WritePlan plan;
     if (!tag.isValid()) {
@@ -88,31 +88,38 @@ WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage)
         plan.error = OSC_TR("ntag", "The tag is locked (read-only) and cannot be written.");
         return plan;
     }
-    const Bytes tlv = ndef::wrapTlv(ndefMessage);
     if (tag.isFormatted()) {
         if ((std::uint8_t(tag.cc[1]) >> 4) != 1) {
             plan.error = OSC_TR("ntag", "Unsupported NDEF version in the capability container (%1).")
                              .arg(toHex(tag.cc));
             return plan;
         }
-        plan.bytes = tlv;
     } else if (tag.cc == Bytes(4, '\0')) {
         plan.startPage = 3;
-        plan.bytes = ccFor(tag.type) + tlv;
+        plan.bytes = ccFor(tag.type);
     } else {
         plan.error = OSC_TR("ntag", "The tag is not NDEF formatted (capability container %1).")
                          .arg(toHex(tag.cc));
         return plan;
     }
-    if (long(tlv.size()) > tag.ndefCapacity()) {
+    if (size > tag.ndefCapacity()) {
         //: %1 = tag type, %2 = needed bytes, %3 = available bytes
         plan.error = OSC_TR("ntag", "The data does not fit on the %1: %2 bytes needed, %3 available.")
                          .arg(tag.type)
-                         .arg(tlv.size())
+                         .arg(size)
                          .arg(tag.ndefCapacity());
         plan.bytes.clear();
-        return plan;
     }
+    return plan;
+}
+
+WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage)
+{
+    const Bytes tlv = ndef::wrapTlv(ndefMessage);
+    WritePlan plan = planArea(tag, int(tlv.size()));
+    if (!plan.error.isEmpty())
+        return plan;
+    plan.bytes += tlv;
     while (plan.bytes.size() % 4)
         plan.bytes += '\0';
     return plan;

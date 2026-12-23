@@ -102,7 +102,7 @@ Bytes wrapTlv(const Bytes &message)
     return tlv(message) + char(TlvTerminator);
 }
 
-Bytes findTlvMessage(const Bytes &dataArea, bool *found)
+Bytes findTlvMessage(const Bytes &dataArea, bool *found, size_t *start)
 {
     *found = false;
     size_t pos = 0;
@@ -123,6 +123,8 @@ Bytes findTlvMessage(const Bytes &dataArea, bool *found)
             return {};
         if (tag == TlvNdef) {
             *found = true;
+            if (start)
+                *start = pos;
             return dataArea.substr(pos, len);
         }
         pos += len; // lock/memory control, proprietary

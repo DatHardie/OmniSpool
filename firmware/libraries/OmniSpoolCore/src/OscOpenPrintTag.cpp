@@ -2,6 +2,7 @@
 
 #include "OscCbor.h"
 #include "OscStrings.h"
+#include "OscType5.h"
 
 #include <algorithm>
 #include <climits>
@@ -713,38 +714,16 @@ Record parseTag(const Bytes &data)
         return r;
     }
     r.capacity = std::max(0, at(2)) * 8;
-    const int end = static_cast<int>(std::min(static_cast<std::size_t>(4 + r.capacity), data.size()));
-    // TLVs, NFC Forum Type 5 Tag
-    int pos = 4;
-    int message = -1;
-    int length = 0;
-    while (pos < end) {
-        const int t = at(pos);
-        if (t == 0x00) {
-            ++pos;
-            continue;
-        }
-        if (t == 0xFE || pos + 1 >= end)
-            break;
-        int header = 2;
-        length = at(pos + 1);
-        if (length == 0xFF) {
-            length = std::max(0, at(pos + 2)) << 8 | std::max(0, at(pos + 3));
-            header = 4;
-        }
-        if (t == 0x03) {
-            message = pos + header;
-            break;
-        }
-        pos += header + length;
-    }
-    // Within the CC data area, as type5::ndefMessage
-    if (message < 0 || message + length > end) {
+    bool found = false;
+    std::size_t start = 0;
+    const int length = static_cast<int>(type5::ndefMessage(data, &found, &start).size());
+    if (!found) {
         r.error = OSC_TR("opt", "The tag holds no NDEF message.");
         return r;
     }
+    const int message = static_cast<int>(start);
     // Records with their offsets
-    pos = message;
+    int pos = message;
     const int stop = message + length;
     while (pos < stop) {
         const int head = at(pos);

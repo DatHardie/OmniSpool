@@ -850,6 +850,40 @@ private slots:
         QVERIFY(m_writes.isEmpty());
     }
 
+    // The target container announces less, or another version
+    void ntagContainer()
+    {
+        FakeNtag source(u"NTAG215"_s), target(u"NTAG215"_s);
+        target.uid = u"04AABBCCDDEEFF"_s;
+        const auto fill = [](FakeNtag *tag, const QByteArray &tlv) {
+            tag->data.fill('\0');
+            tag->data.replace(0, tlv.size(), tlv);
+        };
+        fill(&source, h("03FF0128") + QByteArray(296, 'x')); // 300 bytes
+        target.cc = h("E1101200");
+        QVERIFY(read(source));
+        QVERIFY(!write(target));
+        QCOMPARE(code(), u"refused"_s);
+        QVERIFY2(message().contains(u"300 bytes needed, 144 available"_s), qPrintable(message()));
+        QVERIFY(m_writes.isEmpty());
+        target.cc = h("E1203E00");
+        QVERIFY(!write(target));
+        QVERIFY2(message().contains(u"Unsupported NDEF version"_s), qPrintable(message()));
+        QVERIFY(m_writes.isEmpty());
+        fill(&source, h("0362") + QByteArray(98, 'x'));
+        target.cc = h("E1101200");
+        QVERIFY(read(source));
+        QVERIFY2(write(target), qPrintable(message()));
+        QCOMPARE(target.data, source.data);
+        // Full to the last byte, no terminator
+        FakeNtag full(u"NTAG213"_s), blank(u"NTAG213"_s);
+        blank.uid = u"04010203040506"_s;
+        fill(&full, h("038E") + QByteArray(142, 'x'));
+        QVERIFY(read(full));
+        QVERIFY2(write(blank), qPrintable(message()));
+        QCOMPARE(blank.data, full.data);
+    }
+
     void ntagProtection()
     {
         FakeNtag a(u"NTAG215"_s), b(u"NTAG215"_s);

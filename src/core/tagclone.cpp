@@ -6,6 +6,8 @@
 #include "protocol.h"
 #include "writecheck.h"
 
+#include <OscNdef.h>
+
 #include <QCoreApplication>
 
 using namespace taganalysis;
@@ -263,6 +265,16 @@ void planNtag(const Source &source, const Report &target, Plan *p)
     if (tag.isReadOnly()) {
         p->blockers << tr("The tag is locked for good.");
         return;
+    }
+    if (ndef) {
+        bool found = false;
+        size_t start = 0;
+        const osc::Bytes message = osc::ndef::findTlvMessage(corebridge::toBytes(data), &found, &start);
+        const osc::Text error = osc::ntag::planArea(ntag::toCore(tag), found ? int(start + message.size()) : 0).error;
+        if (!error.isEmpty()) {
+            p->blockers << corebridge::toQString(error);
+            return;
+        }
     }
     if (tag.isPasswordProtected() && target.ntagPassword.isEmpty()) {
         p->blockers << tr("A password protects the tag, and OmniSpool does not know it.");

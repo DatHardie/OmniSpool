@@ -230,12 +230,16 @@ Bytes nxpRequest(std::uint8_t code, const Bytes &parameters)
 }
 
 // 4-byte container: OpenPrintTag utils/nfc_initialize.py @9794821
-Bytes ndefMessage(const Bytes &data, bool *found)
+Bytes ndefMessage(const Bytes &data, bool *found, size_t *start)
 {
     *found = false;
     if (data.size() < 4 || std::uint8_t(data[0]) != 0xE1 || data[2] == 0)
         return {};
-    return ndef::findTlvMessage(data.substr(4, size_t(std::uint8_t(data[2])) * 8 - 4), found);
+    // The length counts the bytes behind the container
+    const Bytes message = ndef::findTlvMessage(data.substr(4, size_t(std::uint8_t(data[2])) * 8), found, start);
+    if (*found && start)
+        *start += 4;
+    return message;
 }
 
 } // namespace osc::type5
