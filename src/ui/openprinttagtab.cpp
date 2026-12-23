@@ -551,12 +551,7 @@ void OpenPrintTagTab::onBrandChanged()
     const QSignalBlocker b2(m_name);
     m_dbMaterial->clear();
     m_name->clear();
-    for (const Manufacturer &m : m_db->manufacturers()) {
-        if (m.name == m_brand->currentText()) {
-            m_dbMaterial->addItems(m.materials);
-            break;
-        }
-    }
+    m_dbMaterial->addItems(m_db->materialsOf(m_brand->currentText().trimmed()));
     m_dbMaterial->setCurrentIndex(-1);
     onNameChanged();
 }
@@ -573,16 +568,10 @@ void OpenPrintTagTab::onMaterialChanged()
 
 const ColorEntry *OpenPrintTagTab::selectedEntry() const
 {
-    for (const Manufacturer &m : m_db->manufacturers()) {
-        if (m.name != m_brand->currentText())
-            continue;
-        for (const ColorEntry &c : m.colors) {
-            if (c.name == m_name->currentText()
-                && c.material.compare(m_dbMaterial->currentText(), Qt::CaseInsensitive) == 0)
-                return &c;
-        }
-    }
-    return nullptr;
+    const QString material = m_dbMaterial->currentText().trimmed();
+    if (material.isEmpty())
+        return nullptr;
+    return m_db->find(m_brand->currentText().trimmed(), material, m_name->currentText().trimmed());
 }
 
 // SpoolmanDB values; only unique ones

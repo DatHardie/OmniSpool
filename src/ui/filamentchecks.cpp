@@ -1,5 +1,6 @@
 #include "filamentchecks.h"
 
+#include "core/filamentcheck.h"
 #include "core/filamentcolors.h"
 #include "core/openspool.h"
 #include "uihelpers.h"
@@ -380,14 +381,7 @@ void FilamentChecks::updateDeleteButton()
 
 std::optional<ColorEntry> FilamentChecks::ownColor(const QString &name) const
 {
-    if (name.isEmpty())
-        return std::nullopt;
-    for (const ColorEntry &c :
-         filamentcolors::ownColors(text(m_fields.brand), text(m_fields.material))) {
-        if (c.name == name)
-            return c;
-    }
-    return std::nullopt;
+    return filamentcolors::ownColor(text(m_fields.brand), text(m_fields.material), name);
 }
 
 bool FilamentChecks::keepBoth(const QString &title, const QString &message, const QString &adjust)
@@ -460,18 +454,9 @@ QString FilamentChecks::noMaterialListText(const QString &type) const
     return tr("SpoolmanDB lists no material of %1 that fits the filament type %2.").arg(brand, type);
 }
 
-// SpoolmanDB first, then own colors
 std::optional<ColorEntry> FilamentChecks::knownColor(const QString &name) const
 {
-    if (name.isEmpty())
-        return std::nullopt;
-    const QString brand = text(m_fields.brand);
-    const QString material = text(m_fields.material);
-    for (const ColorEntry &c : m_db->colorsFor(brand, material)) {
-        if (c.name == name)
-            return c;
-    }
-    return ownColor(name);
+    return filamentcheck::knownColor(*m_db, text(m_fields.brand), text(m_fields.material), name);
 }
 
 bool FilamentChecks::isSpoolmanColor(const QString &name) const

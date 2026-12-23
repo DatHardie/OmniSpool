@@ -1,3 +1,4 @@
+#include "core/filamentcheck.h"
 #include "core/filamentcolors.h"
 
 #include <QCoreApplication>
@@ -19,8 +20,12 @@ private slots:
     void ownColorsPerBrandAndMaterial();
     void ownColorReplacedByName();
     void ownColorRemoved();
+    void lookup();
+    void knownColor();
+    void warnings();
 
 private:
+    static void fill(FilamentDb *db);
     QTemporaryDir m_dir;
 };
 
@@ -97,6 +102,75 @@ void TestFilamentColors::ownColorRemoved()
     filamentcolors::removeOwnColor(u"Acme"_s, u"pla"_s, u"Night"_s);
     QVERIFY(filamentcolors::ownColors(u"Acme"_s, u"PLA"_s).isEmpty());
     QCOMPARE(filamentcolors::ownColors(u"Acme"_s, u"PETG"_s).size(), 1);
+}
+
+void TestFilamentColors::fill(FilamentDb *db)
+{
+    QVERIFY(db->compileAndApply(R"([
+        {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000"},
+        {"manufacturer":"Acme","material":"PLA","name":"Clear","color_hex":"00FFFFFF"},
+        {"manufacturer":"Acme","material":"PETG","name":"Red","color_hex":"00FF00"}])"));
+}
+
+void TestFilamentColors::lookup()
+{
+    FilamentDb db;
+    fill(&db);
+    const auto hex = [&db](const QString &brand, const QString &material, const QString &name) {
+        const ColorEntry *entry = db.find(brand, material, name);
+        return entry ? entry->hex : u"-"_s;
+    };
+    QCOMPARE(hex(u"acme"_s, u"pla"_s, u"Red"_s), u"FF0000"_s);
+    QCOMPARE(hex(u"Acme"_s, u"PETG"_s, u"Red"_s), u"00FF00"_s);
+    QVERIFY(hex(u"Acme"_s, QString(), u"Red"_s) != u"-"_s); // any material
+    QCOMPARE(hex(u"Acme"_s, u"PLA"_s, u"red"_s), u"-"_s);
+    QCOMPARE(hex(u"Acme"_s, u"PLA"_s, QString()), u"-"_s);
+    QCOMPARE(hex(u"Other"_s, u"PLA"_s, u"Red"_s), u"-"_s);
+    QCOMPARE(hex(u"Acme"_s, u"ABS"_s, u"Red"_s), u"-"_s);
+    QCOMPARE(db.materialsOf(u"ACME"_s).size(), 2);
+    QVERIFY(db.materialsOf(u"x"_s).isEmpty() && db.materialsOf(QString()).isEmpty());
+}
+
+void TestFilamentColors::knownColor()
+{
+    FilamentDb db;
+    fill(&db);
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PLA"_s, u"Night"_s, u"112233"_s);
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PLA"_s, u"Red"_s, u"0000FF"_s);
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PLA"_s, u"Clear"_s, u"FEFEFE"_s);
+    const auto known = [&db](const QString &name) {
+        const std::optional<ColorEntry> color = filamentcheck::knownColor(db, u"Acme"_s, u"PLA"_s, name);
+        return color ? color->rgb() : u"-"_s;
+    };
+    QCOMPARE(known(u"Red"_s), u"FF0000"_s); // the list first
+    QCOMPARE(known(u"Night"_s), u"112233"_s);
+    QCOMPARE(known(u"Clear"_s), QString()); // listed, place of alpha unknown
+    QCOMPARE(known(QString()), u"-"_s);
+    QCOMPARE(known(u"Nope"_s), u"-"_s);
+    QVERIFY(!filamentcolors::ownColor(u"acme"_s, u"PLA"_s, u"Night"_s)); // brand exact
+}
+
+void TestFilamentColors::warnings()
+{
+    FilamentDb db;
+    fill(&db);
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PLA"_s, u"Night"_s, u"112233"_s);
+    filamentcolors::saveOwnColor(u"Acme"_s, u"PLA"_s, u"Clear"_s, u"FEFEFE"_s);
+    const auto hints = [&db](const QString &color, const QString &hex) {
+        OpenSpoolData data;
+        data.type = data.material = u"PLA"_s;
+        data.brand = u"Acme"_s;
+        data.colorName = color;
+        data.colorHex = hex;
+        return filamentcheck::warnings(data, db);
+    };
+    QCOMPARE(hints(u"Red"_s, u"112233"_s),
+             QStringList{u"The color code 112233 does not fit the color Red (FF0000)."_s});
+    QVERIFY(hints(u"Clear"_s, u"112233"_s).isEmpty());
+    QVERIFY(hints(u"Night"_s, u"112233"_s).isEmpty());
+    QVERIFY(hints(u"Night"_s, u"xyz"_s).isEmpty());
+    QCOMPARE(hints(u"Night"_s, u"445566"_s).size(), 1);
+    QVERIFY(hints(QString(), u"112233"_s).isEmpty());
 }
 
 QTEST_GUILESS_MAIN(TestFilamentColors)

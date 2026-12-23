@@ -176,6 +176,7 @@ private slots:
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
     void dataPathOverrides();
+    void filamentDbMaterialOrder();
     void filamentDbRefresh();
     void bambuCloneGen4();
     void bambuCloneVerifyFails();
@@ -5334,6 +5335,12 @@ void TestMainWindow::openPrintTagFromDatabase()
     QCOMPARE(spoolFor(u"250"_s), QString());
     tab->setFields({{u"nominal_netto_full_weight"_s, 1000}, {u"empty_container_weight"_s, 230}}, {});
     QCOMPARE(spoolFor(u"250"_s), u"230"_s);
+    // Brand in another case, blank after the name
+    brand->setCurrentText(u"ACME"_s);
+    QCOMPARE(material->count(), 3);
+    material->setCurrentText(u"PLA+"_s);
+    name->setEditText(u"Basic Black "_s);
+    QCOMPARE(text("min_print_temperature"), u"200"_s);
 }
 
 // SpoolmanDB does not say where the alpha digits stand
@@ -5718,6 +5725,32 @@ void TestMainWindow::dataPathOverrides()
 }
 
 // Merge, user folder, newer wins, safe save
+// Same data as test_material_order in tst_sources
+void TestMainWindow::filamentDbMaterialOrder()
+{
+    QJsonArray raw;
+    const auto add = [&raw](const QString &material, const QString &name, const QList<int> &weights) {
+        for (const int weight : weights)
+            raw.append(QJsonObject{{u"manufacturer"_s, u"Acme"_s}, {u"material"_s, material}, {u"name"_s, name},
+                                   {u"color_hex"_s, u"FF0000"_s}, {u"weight"_s, weight}, {u"diameter"_s, 1.75}});
+    };
+    add(u"ABS"_s, u"Red"_s, {1000});
+    add(u"ABS"_s, QString(), {250, 500, 750, 1000}); // no name: not counted
+    add(u"PETG"_s, u"Red"_s, {500, 1000});
+    add(u"asa"_s, u"Red"_s, {500, 1000});
+    add(u"PLA"_s, u"Red"_s, {250, 500, 1000});
+    FilamentDb db;
+    QVERIFY(db.compileAndApply(QJsonDocument(raw).toJson()));
+    const QStringList order{u"PLA"_s, u"asa"_s, u"PETG"_s, u"ABS"_s};
+    QCOMPARE(db.materialsOf(u"Acme"_s), order);
+    // The usual material is preselected for a type
+    raw = {};
+    add(u"PLA+GLOSS"_s, u"Red"_s, {1000});
+    add(u"PLA+MATTE"_s, u"Red"_s, {500, 1000});
+    QVERIFY(db.compileAndApply(QJsonDocument(raw).toJson()));
+    QCOMPARE(openspool::materialForType(u"PLA"_s, db.materialsOf(u"Acme"_s)), u"PLA+MATTE"_s);
+}
+
 void TestMainWindow::filamentDbRefresh()
 {
     const auto restore = qScopeGuard([this] {
@@ -5967,6 +6000,17 @@ void TestMainWindow::openSpoolFormFromDatabase()
     QVERIFY(type->currentText().isEmpty());
     QVERIFY(logText().contains(u"No filament type known for \"PEEK\""_s));
     QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"Filament type is missing"_s));
+    // Brand in another case, blank after the name
+    brand->setEditText(u"acme"_s);
+    QCOMPARE(material->count(), 3);
+    pick(material, u"PLA+"_s);
+    type->setEditText(u"PLA"_s);
+    color->setEditText(u"Basic Blac"_s);
+    QCOMPARE(minTemp->value(), 190);
+    color->setEditText(u"Basic Black "_s);
+    QCOMPARE(minTemp->value(), 200);
+    QCOMPARE(maxTemp->value(), 220);
+    QCOMPARE(weight->currentText(), u"1000"_s);
 }
 
 void TestMainWindow::openSpoolWriteBlankTag()

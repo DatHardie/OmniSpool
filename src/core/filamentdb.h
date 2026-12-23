@@ -56,11 +56,15 @@ public:
     QString updated() const { return m_updated; }
     QString source() const { return m_source; }
     QList<ColorEntry> colorsFor(const QString &manufacturer, const QString &material) const;
+    QStringList materialsOf(const QString &manufacturer) const;
+    // As colorsFor(), exact name; nullptr: not listed
+    const ColorEntry *find(const QString &manufacturer, const QString &material, const QString &name) const;
 
 signals:
     void refreshed(bool ok, const QString &message);
 
 private:
+    const Manufacturer *maker(const QString &name) const; // ignores case
     QString dbPath() const;
     QString userPath() const;
     bool readFile(const QString &path);

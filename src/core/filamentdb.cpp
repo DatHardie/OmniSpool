@@ -243,7 +243,7 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
     if (perr.error != QJsonParseError::NoError || !doc.isArray())
         return false;
 
-    QHash<QString, QSet<QString>> materialsByMaker;
+    QHash<QString, QHash<QString, int>> materialsByMaker; // entries per material
     QHash<QString, QHash<QString, ColorEntry>> colorsByMaker; // Schluessel name|material|hex
     QSet<QString> tempConflicts;
     QSet<QString> bedConflicts;
@@ -266,7 +266,7 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         }
         if (name.isEmpty())
             continue;
-        materialsByMaker[maker].insert(material);
+        ++materialsByMaker[maker][material];
         // Ein Eintrag je Gewicht x Durchmesser x Farbe
         const QString key = maker + u'|' + name + u'|' + material + u'|' + hex;
         ColorEntry &entry = colorsByMaker[maker][name + u'|' + material + u'|' + hex];
@@ -339,8 +339,13 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
     for (const QString &maker : std::as_const(makerNames)) {
         Manufacturer m;
         m.name = maker;
-        m.materials = materialsByMaker.value(maker).values();
-        m.materials.sort(Qt::CaseInsensitive);
+        // Most variants first, as in spoolmandb.py
+        const QHash<QString, int> counts = materialsByMaker.value(maker);
+        m.materials = counts.keys();
+        std::sort(m.materials.begin(), m.materials.end(), [&counts](const QString &a, const QString &b) {
+            const int na = counts.value(a), nb = counts.value(b);
+            return na != nb ? na > nb : a.compare(b, Qt::CaseInsensitive) < 0;
+        });
         m.colors = colorsByMaker.value(maker).values();
         std::sort(m.colors.begin(), m.colors.end(), [](const ColorEntry &a, const ColorEntry &b) {
             if (a.material != b.material)
@@ -358,18 +363,43 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
     return true;
 }
 
+const Manufacturer *FilamentDb::maker(const QString &name) const
+{
+    for (const Manufacturer &m : m_manufacturers) {
+        if (m.name.compare(name, Qt::CaseInsensitive) == 0)
+            return &m;
+    }
+    return nullptr;
+}
+
+QStringList FilamentDb::materialsOf(const QString &manufacturer) const
+{
+    const Manufacturer *m = maker(manufacturer);
+    return m ? m->materials : QStringList();
+}
+
 QList<ColorEntry> FilamentDb::colorsFor(const QString &manufacturer,
                                         const QString &material) const
 {
     QList<ColorEntry> out;
-    for (const Manufacturer &m : m_manufacturers) {
-        if (m.name.compare(manufacturer, Qt::CaseInsensitive) != 0)
-            continue;
-        for (const ColorEntry &c : m.colors) {
+    if (const Manufacturer *m = maker(manufacturer)) {
+        for (const ColorEntry &c : m->colors) {
             if (material.isEmpty() || c.material.compare(material, Qt::CaseInsensitive) == 0)
                 out.append(c);
         }
-        break;
     }
     return out;
+}
+
+const ColorEntry *FilamentDb::find(const QString &manufacturer, const QString &material,
+                                   const QString &name) const
+{
+    const Manufacturer *m = name.isEmpty() ? nullptr : maker(manufacturer);
+    if (!m)
+        return nullptr;
+    for (const ColorEntry &c : m->colors) {
+        if (c.name == name && (material.isEmpty() || c.material.compare(material, Qt::CaseInsensitive) == 0))
+            return &c;
+    }
+    return nullptr;
 }

@@ -1557,37 +1557,37 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>FilamentChecks</name>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="115"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="116"/>
         <source>Own color, saved on this computer</source>
         <translation>Eigene Farbe, auf diesem Computer gespeichert</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="148"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="149"/>
         <source>The material %1 on the tag does not fit the filament type %2; the form keeps the type, which printers use.</source>
         <extracomment>%1 = material, %2 = filament type</extracomment>
         <translation>Das Material %1 auf dem Tag passt nicht zum Filamenttyp %2; das Formular behält den Typ, den die Drucker nutzen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="159"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="160"/>
         <source>The tag has the color code %1 for %2; the color list has %3.</source>
         <extracomment>%1 = color code, %2 = color, %3 = color code in the list</extracomment>
         <translation>Der Tag hat den Farbcode %1 für %2; die Farbliste hat %3.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="185"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="186"/>
         <source>The filament type %1 does not fit the material %2.</source>
         <extracomment>%1 = filament type, %2 = material</extracomment>
         <translation>Der Filamenttyp %1 passt nicht zum Material %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="188"/>
-        <location filename="../src/ui/filamentchecks.cpp" line="225"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="189"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="226"/>
         <source>Tag readers choose the printer profile by the filament type.</source>
         <translation>Tag-Leser wählen das Druckerprofil nach dem Filamenttyp.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="190"/>
-        <location filename="../src/ui/filamentchecks.cpp" line="228"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="191"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="229"/>
         <source>Filament type and material</source>
         <extracomment>%1 = material
 ----------
@@ -1595,129 +1595,129 @@ Schreiben und versiegeln?</translation>
         <translation>Filamenttyp und Material</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="191"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="192"/>
         <source>Use material %1</source>
         <translation>Material %1 verwenden</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="217"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="218"/>
         <source>No filament type known for &quot;%1&quot;: choose one.</source>
         <translation>Kein Filamenttyp für „%1“ bekannt: bitte einen wählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="222"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="223"/>
         <source>The material %1 does not fit the filament type %2.</source>
         <extracomment>%1 = material, %2 = filament type</extracomment>
         <translation>Das Material %1 passt nicht zum Filamenttyp %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="229"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="230"/>
         <source>Use filament type %1</source>
         <translation>Filamenttyp %1 verwenden</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="263"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="264"/>
         <source>The color list has the code %2 for %1. It does not tell which digits are the transparency: enter the color code yourself.</source>
         <extracomment>%1 = color, %2 = color code with 8 digits</extracomment>
         <translation>Die Farbliste hat für %1 den Code %2. Welche Ziffern davon die Transparenz sind, sagt sie nicht: Farbcode bitte selbst eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="272"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="273"/>
         <source>Color and color code</source>
         <extracomment>%1 = color code, %2 = color, %3 = its color code</extracomment>
         <translation>Farbe und Farbcode</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="273"/>
-        <location filename="../src/ui/filamentchecks.cpp" line="409"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="274"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="403"/>
         <source>The color code %1 does not fit the color %2 (%3).</source>
         <extracomment>%1 = color code, %2 = color, %3 = its color code</extracomment>
         <translation>Der Farbcode %1 passt nicht zur Farbe %2 (%3).</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="275"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="276"/>
         <source>Use color code %1</source>
         <translation>Farbcode %1 verwenden</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="317"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="318"/>
         <source>Color %1 (%2) saved as own color of %3 %4.</source>
         <extracomment>%1 = color name, %2 = color code, %3 = brand, %4 = material</extracomment>
         <translation>Farbe %1 (%2) als eigene Farbe von %3 %4 gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="340"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="341"/>
         <source>&quot;%1&quot; is a color code; it was moved to the color code field.</source>
         <extracomment>%1 = typed text</extracomment>
         <translation>„%1“ ist ein Farbcode; er wurde ins Feld Farbcode übernommen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="352"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="353"/>
         <source>Delete own color</source>
         <extracomment>%1 = color name, %2 = color code, %3 = brand, %4 = material</extracomment>
         <translation>Eigene Farbe löschen</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="353"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="354"/>
         <source>Delete the own color %1 (%2) of %3 %4 from the color list? The form keeps its values.</source>
         <translation>Die eigene Farbe %1 (%2) von %3 %4 aus der Farbliste löschen? Das Formular behält seine Werte.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="357"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="358"/>
         <source>Delete</source>
         <translation>Löschen</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="372"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="373"/>
         <source>Own color %1 deleted.</source>
         <extracomment>%1 = color name</extracomment>
         <translation>Eigene Farbe %1 gelöscht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="396"/>
-        <location filename="../src/ui/filamentchecks.cpp" line="418"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="390"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="412"/>
         <source>Keep both</source>
         <translation>Beide behalten</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="413"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="407"/>
         <source>Name of the new color (saved as own color of %1 %2):</source>
         <extracomment>%1 = brand, %2 = material</extracomment>
         <translation>Name der neuen Farbe (wird als eigene Farbe von %1 %2 gespeichert):</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="416"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="410"/>
         <source>New color</source>
         <translation>Neue Farbe</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="417"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="411"/>
         <source>Save as own color</source>
         <translation>Als eigene Farbe speichern</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="427"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="421"/>
         <source>Enter a name.</source>
         <translation>Bitte einen Namen eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="429"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="423"/>
         <source>%1 is a SpoolmanDB color; choose another name.</source>
         <translation>%1 ist eine SpoolmanDB-Farbe; bitte einen anderen Namen wählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="449"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="443"/>
         <source>%1 Material set to %2.</source>
         <extracomment>%1 = reason, %2 = material</extracomment>
         <translation>%1 Material auf %2 gesetzt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="458"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="452"/>
         <source>No brand is chosen, so there is no SpoolmanDB material list.</source>
         <translation>Kein Hersteller gewählt, daher gibt es keine SpoolmanDB-Materialliste.</translation>
     </message>
     <message>
-        <location filename="../src/ui/filamentchecks.cpp" line="460"/>
+        <location filename="../src/ui/filamentchecks.cpp" line="454"/>
         <source>SpoolmanDB lists no material of %1 that fits the filament type %2.</source>
         <extracomment>%1 = brand, %2 = filament type</extracomment>
         <translation>SpoolmanDB führt kein Material von %1, das zum Filamenttyp %2 passt.</translation>
@@ -3152,65 +3152,65 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
         <translation>primary_color: RRGGBB oder RRGGBBAA in Hex angeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="654"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="643"/>
         <source>remaining %1 g</source>
         <extracomment>%1 = grams</extracomment>
         <translation>%1 g übrig</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="667"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="656"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="242"/>
         <source>%1 (%2)</source>
         <extracomment>%1 = chip, %2 = bytes</extracomment>
         <translation>%1 (%2)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="669"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="658"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="243"/>
         <source>%1 (%2, too small)</source>
         <extracomment>%1 = chip, %2 = bytes; the main data does not fit</extracomment>
         <translation>%1 (%2, zu klein)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="673"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="662"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="248"/>
         <source>Main section: %1 bytes. Room on a new tag: %2. On a tag that holds OpenPrintTag already, the room it has counts.</source>
         <extracomment>%1 = bytes, %2 = chips with the bytes of their main region</extracomment>
         <translation>main-Abschnitt: %1 Bytes. Platz auf einem neuen Tag: %2. Auf einem Tag, der schon OpenPrintTag enthält, zählt der Platz, den er hat.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="682"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="671"/>
         <source>Filament database: not loaded (the OpenSpool tab loads it from the web).</source>
         <translation>Filament-Datenbank: nicht geladen (der OpenSpool-Tab lädt sie aus dem Netz).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="686"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="675"/>
         <source>Filament database: %1 manufacturers, as of %2 (%3). OpenPrintTag lists: %4, as of %5.</source>
         <extracomment>%1 = number, %2 = date, %3 = source; %4, %5: same for the lists</extracomment>
         <translation>Filament-Datenbank: %1 Hersteller, Stand %2 (%3). OpenPrintTag-Listen: %4, Stand %5.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="704"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="693"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
         <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="712"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="701"/>
         <source>The tag holds fields unknown to OmniSpool; writing keeps them.</source>
         <translation>Der Tag enthält Felder, die OmniSpool nicht kennt; beim Schreiben bleiben sie erhalten.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="715"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="704"/>
         <source>Protection: password (ICODE SLIX2 page protection).</source>
         <translation>Schutz: Passwort (Seitenschutz des ICODE SLIX2).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="717"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="706"/>
         <source>Protection: locked for good; only the aux region can be written.</source>
         <translation>Schutz: dauerhaft gesperrt; nur der aux-Bereich ist beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="724"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="713"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
@@ -3646,37 +3646,37 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
         <translation>Lade Filament-Datenbank von SpoolmanDB …</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="365"/>
+        <location filename="../src/ui/openspooltab.cpp" line="354"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="173"/>
         <source>%1 bytes on the tag: too large for every NTAG.</source>
         <extracomment>%1 = bytes, %2 = list of tag types</extracomment>
         <translation>%1 Bytes auf dem Tag: für jeden NTAG zu groß.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="366"/>
+        <location filename="../src/ui/openspooltab.cpp" line="355"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="174"/>
         <source>%1 bytes on the tag, fits %2.</source>
         <translation>%1 Bytes auf dem Tag, passt auf %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="372"/>
+        <location filename="../src/ui/openspooltab.cpp" line="361"/>
         <source>Not loaded. Use the button to load it from the web.</source>
         <translation>Nicht geladen. Mit dem Knopf aus dem Netz laden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="375"/>
+        <location filename="../src/ui/openspooltab.cpp" line="364"/>
         <source>%1 manufacturers, as of %2
 Source: %3</source>
         <translation>%1 Hersteller, Stand %2
 Quelle: %3</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="412"/>
+        <location filename="../src/ui/openspooltab.cpp" line="401"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="397"/>
+        <location filename="../src/ui/openspooltab.cpp" line="386"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
         <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
     </message>
@@ -7677,13 +7677,13 @@ Neu: %4</translation>
 <context>
     <name>filamentcheck</name>
     <message>
-        <location filename="../src/core/filamentcheck.cpp" line="23"/>
+        <location filename="../src/core/filamentcheck.cpp" line="30"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="155"/>
         <source>The filament type %1 does not fit the material %2.</source>
         <translation>Der Filamenttyp %1 passt nicht zum Material %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/filamentcheck.cpp" line="44"/>
+        <location filename="../src/core/filamentcheck.cpp" line="35"/>
         <source>The color code %1 does not fit the color %2 (%3).</source>
         <translation>Der Farbcode %1 passt nicht zur Farbe %2 (%3).</translation>
     </message>

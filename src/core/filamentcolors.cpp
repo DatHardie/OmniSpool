@@ -36,6 +36,17 @@ QList<ColorEntry> ownColors(const QString &brand, const QString &material)
     return out;
 }
 
+std::optional<ColorEntry> ownColor(const QString &brand, const QString &material, const QString &name)
+{
+    if (name.isEmpty())
+        return std::nullopt;
+    for (const ColorEntry &c : ownColors(brand, material)) {
+        if (c.name == name)
+            return c;
+    }
+    return std::nullopt;
+}
+
 void saveOwnColor(const QString &brand, const QString &material, const QString &name,
                   const QString &hex)
 {

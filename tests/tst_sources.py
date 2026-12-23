@@ -87,6 +87,19 @@ class SpoolmanDb(Base):
         self.parse()
         return json.loads((self.dir / "db.json").read_text())["manufacturers"][0]["colors"]
 
+    # Same data as filamentDbMaterialOrder in tst_mainwindow
+    def test_material_order(self):
+        def block(material, name, *weights):
+            return {"name": name, "material": material, "weights": [{"weight": w} for w in weights],
+                    "diameters": [1.75], "colors": [{"name": "Red" if name else "", "hex": "FF0000"}]}
+        self.write({"manufacturer": "Acme", "filaments": [
+            block("ABS", "{color_name}", 1000), block("ABS", "", 250, 500, 750, 1000),
+            block("PETG", "{color_name}", 500, 1000), block("asa", "{color_name}", 500, 1000),
+            block("PLA", "{color_name}", 250, 500, 1000)]})
+        self.parse()
+        made = json.loads((self.dir / "db.json").read_text())["manufacturers"][0]
+        self.assertEqual(made["materials"], ["PLA", "asa", "PETG", "ABS"])
+
     def test_same_color_in_several_blocks(self):
         small = {"weights": [{"weight": 250}], "diameters": [2.85], "extruder_temp": 230}
         big = {"weights": [{"weight": 1000}], "diameters": [1.75], "extruder_temp": 210}

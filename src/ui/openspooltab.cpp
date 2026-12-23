@@ -269,12 +269,7 @@ void OpenSpoolTab::onBrandChanged()
     const QSignalBlocker b2(m_color);
     m_material->clear();
     m_color->clear();
-    for (const Manufacturer &m : m_db->manufacturers()) {
-        if (m.name == m_brand->currentText()) {
-            m_material->addItems(m.materials);
-            break;
-        }
-    }
+    m_material->addItems(m_db->materialsOf(m_brand->currentText().trimmed()));
     m_material->setCurrentIndex(-1);
     onColorChanged();
 }
@@ -287,16 +282,10 @@ void OpenSpoolTab::onMaterialChanged()
 
 const ColorEntry *OpenSpoolTab::selectedEntry() const
 {
-    for (const Manufacturer &m : m_db->manufacturers()) {
-        if (m.name != m_brand->currentText())
-            continue;
-        for (const ColorEntry &c : m.colors) {
-            if (c.name == m_color->currentText()
-                && c.material.compare(m_material->currentText(), Qt::CaseInsensitive) == 0)
-                return &c;
-        }
-    }
-    return nullptr;
+    const QString material = m_material->currentText().trimmed();
+    if (material.isEmpty())
+        return nullptr;
+    return m_db->find(m_brand->currentText().trimmed(), material, m_color->currentText().trimmed());
 }
 
 void OpenSpoolTab::onColorChanged()
