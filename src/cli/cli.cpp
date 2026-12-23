@@ -126,6 +126,13 @@ Outcome failure(int exit, const QString &code, const QString &message, bool logg
     return o;
 }
 
+// Board refusals: documented codes
+Outcome boardFailure(const QString &code, const QString &message, bool logged = false)
+{
+    return code == u"wrong_board"_s ? failure(Usage, u"invalid_argument"_s, message, logged)
+                                    : failure(ReaderProblem, u"not_supported"_s, message, logged);
+}
+
 int exitFor(const QString &code)
 {
     // The reader is the problem, not the tag
@@ -387,7 +394,7 @@ private:
     Outcome firmwareCheck();
     Outcome firmwareFlash();
     // Several or no board fits
-    Outcome boardNeeded(const QStringList &ids, const QString &readerBoard = {});
+    Outcome boardNeeded(const QStringList &ids);
     Outcome passwordsList();
     Outcome passwordsAdd();
     Outcome passwordsRemove();
@@ -840,20 +847,13 @@ Outcome Runner::readerInfo()
                    .arg(info.firmware())
                    .arg(info.protocol())
                    .arg(info.mcu());
-    const QSerialPortInfo usb(m_port);
-    const QString board = hw::mcuForDevice(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier(),
-                                           info.board());
-    const FirmwareFlasher::Firmware shipped =
-        board.isEmpty() ? FirmwareFlasher::Firmware() : FirmwareFlasher::bundledFirmware(board);
-    const bool newer = shipped.fw > info.firmware();
+    const FirmwareUpdate::Offer offer = FirmwareUpdate::check(info, FirmwareUpdate::boards(info, m_port));
     o.result = {{u"reader"_s, tagreport::readerJson(info)},
-                {u"board"_s, tagreport::textJson(board)},
-                {u"shipped_firmware"_s, countJson(shipped.fw)},
-                {u"update_available"_s, newer}};
-    if (newer)
-        o.lines << tr("Firmware update available: the reader runs v%1, this program ships v%2.")
-                       .arg(info.firmware())
-                       .arg(shipped.fw);
+                {u"board"_s, tagreport::textJson(offer.board)},
+                {u"shipped_firmware"_s, countJson(offer.shipped.fw)},
+                {u"update_available"_s, offer.newer}};
+    if (offer.newer)
+        o.lines << FirmwareUpdate::offerText(info, offer);
     return o;
 }
 
@@ -1886,38 +1886,30 @@ Outcome Runner::spoolmanFind()
 Outcome Runner::firmwareCheck()
 {
     const ReaderInfo info = m_conn.readerInfo();
-    const QSerialPortInfo usb(m_port);
-    // Toolhead boards share chip and USB ID
-    const QStringList ids = hw::mcuCandidates(info.mcu(), usb.productIdentifier(),
-                                              usb.vendorIdentifier(), info.board());
-    QString board = m_values.value(u"board"_s);
-    if (!board.isEmpty() && !findMcu(board))
-        return failure(Usage, u"invalid_argument"_s, tr("Unknown board: %1").arg(board));
+    const QString given = m_values.value(u"board"_s);
+    if (!given.isEmpty() && !findMcu(given))
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown board: %1").arg(given));
     // Board image reader: only its own image
-    const QString image = hw::boardImage(info.mcu(), info.board());
-    if (!info.board().isEmpty() && image.isEmpty())
-        return failure(ReaderProblem, u"not_supported"_s, FirmwareUpdate::unknownBoard(info.board()));
-    if (!board.isEmpty() && !image.isEmpty() && board != image)
-        return failure(Usage, u"invalid_argument"_s, FirmwareUpdate::wrongBoard(image, board));
-    if (board.isEmpty() && ids.size() == 1)
-        board = ids.first();
-    if (board.isEmpty())
-        return boardNeeded(ids, info.board());
-    const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(board);
-    const bool newer = shipped.fw > info.firmware();
+    if (const auto [code, text] = FirmwareUpdate::boardRefusal(info, given); !code.isEmpty())
+        return boardFailure(code, text);
+    const QStringList boards = given.isEmpty() ? FirmwareUpdate::boards(info, m_port) : QStringList{given};
+    const FirmwareUpdate::Offer offer = FirmwareUpdate::check(info, boards);
+    if (offer.board.isEmpty())
+        return boardNeeded(boards);
+    const FirmwareFlasher::Firmware &shipped = offer.shipped;
     Outcome o;
-    o.result = {{u"board"_s, board},
+    o.result = {{u"board"_s, offer.board},
                 {u"reader_firmware"_s, countJson(info.firmware())},
                 {u"reader_protocol"_s, info.protocol()},
                 {u"shipped_firmware"_s, countJson(shipped.fw)},
                 {u"shipped_protocol"_s, countJson(shipped.proto)},
-                {u"update_available"_s, newer}};
+                {u"update_available"_s, offer.newer}};
     if (shipped.fw <= 0)
-        o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(board)->name);
-    else if (newer)
-        o.lines << tr("Firmware update available: the reader runs v%1, this program ships v%2.")
-                       .arg(info.firmware())
-                       .arg(shipped.fw);
+        o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(offer.board)->name);
+    else if (offer.newer)
+        o.lines << FirmwareUpdate::offerText(info, offer);
+    else if (info.firmware() <= 0)
+        o.lines << tr("The reader does not report its firmware version; this program ships v%1.").arg(shipped.fw);
     else
         o.lines << tr("The reader runs v%1, this program ships v%2: no update needed.")
                        .arg(info.firmware())
@@ -1925,10 +1917,8 @@ Outcome Runner::firmwareCheck()
     return o;
 }
 
-Outcome Runner::boardNeeded(const QStringList &ids, const QString &readerBoard)
+Outcome Runner::boardNeeded(const QStringList &ids)
 {
-    if (ids.isEmpty() && !readerBoard.isEmpty())
-        return failure(ReaderProblem, u"not_supported"_s, FirmwareUpdate::unknownBoard(readerBoard));
     return failure(Usage, u"missing_argument"_s,
                    ids.size() > 1
                        ? tr("Several boards fit (%1); give --board.").arg(ids.join(u", "_s))
@@ -1946,12 +1936,12 @@ Outcome Runner::firmwareFlash()
         const Outcome connected = connectReader(true);
         if (!connected.code.isEmpty())
             return connected;
-        const QSerialPortInfo usb(m_port);
-        const QStringList ids =
-            hw::mcuCandidates(m_conn.readerInfo().mcu(), usb.productIdentifier(),
-                              usb.vendorIdentifier(), m_conn.readerInfo().board());
+        const ReaderInfo info = m_conn.readerInfo();
+        if (const auto [code, text] = FirmwareUpdate::boardRefusal(info, {}); !code.isEmpty())
+            return boardFailure(code, text);
+        const QStringList ids = FirmwareUpdate::boards(info, m_port);
         if (ids.size() != 1)
-            return boardNeeded(ids, m_conn.readerInfo().board());
+            return boardNeeded(ids);
         mcu = ids.first();
     }
     const hw::Mcu *chip = findMcu(mcu);
@@ -1976,25 +1966,13 @@ Outcome Runner::firmwareFlash()
         connectReader(true); // no answer: flash anyway
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     FirmwareUpdate flow(&m_conn, &asker);
-    // Prefix of tool lines: "UF2", "esptool", "avrdude" ...
-    const QString prefix = tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s
-                                                                : FirmwareFlasher::toolName(tool);
     QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });
-    QObject::connect(flow.flasher(), &FirmwareFlasher::outputLine, [this, prefix](const QString &line) {
-        log(prefix + u": "_s + line);
-    });
     bool done = false;
     bool ok = false;
     QObject::connect(&flow, &FirmwareUpdate::finished, [&](bool success) {
         ok = success;
         done = true;
     });
-    // Board refusals: documented codes
-    const auto boardFailure = [this](const FirmwareUpdate::Result &r) {
-        return r.code == u"wrong_board"_s
-                   ? failure(Usage, u"invalid_argument"_s, r.message, true)
-                   : failure(ReaderProblem, u"not_supported"_s, r.message, true);
-    };
     const auto isBoardCode = [](const QString &code) {
         return code == u"wrong_board"_s || code == u"unknown_board"_s;
     };
@@ -2004,21 +1982,21 @@ Outcome Runner::firmwareFlash()
             return failure(Usage, u"missing_argument"_s,
                            tr("This command needs --port; \"ports\" lists the serial ports."));
         if (isBoardCode(r.code))
-            return boardFailure(r);
+            return boardFailure(r.code, r.message, true);
         return failure(exitFor(r.code), r.code, r.message, !r.message.isEmpty());
     }
     waitUntil([&] { return done; }, FlowLimitMs);
     const FirmwareUpdate::Result &r = flow.result();
     if (!ok && isBoardCode(r.code))
-        return boardFailure(r);
+        return boardFailure(r.code, r.message, true);
     if (!ok)
         return declined(asker, r.code, r.message);
     // Written; an unreachable reader is only not verified
     if (r.reopened)
         waitUntil([&] { return r.readerFw >= 0; }, ConnectLimitMs);
     const bool ownFile = firmware.fw <= 0;
-    if (!ownFile && r.readerFw >= 0 && r.readerFw != firmware.fw)
-        return failure(Failed, u"version_mismatch"_s, r.message, true);
+    if (r.code == u"version_mismatch"_s)
+        return failure(Failed, r.code, r.message, true);
     QJsonValue verified(r.readerFw >= 0);
     if (ownFile)
         verified = QJsonValue::Null; // its version is not known

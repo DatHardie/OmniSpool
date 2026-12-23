@@ -260,12 +260,6 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_cancelFlash, &QPushButton::clicked, m_flasher, &FirmwareFlasher::cancel);
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
-    connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
-        const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(selectedMcu());
-        const QString prefix = tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s
-                                                                    : FirmwareFlasher::toolName(tool);
-        emit logMessage(prefix + u": "_s + line);
-    });
     connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
         m_status->setText(tr("Flashing: %1 %").arg(percent));
     });
@@ -854,7 +848,7 @@ FirmwareUpdate::Request ReaderPanel::flashRequest() const
 // After the flash check: chip and update
 void ReaderPanel::onReaderReady(const QJsonObject &message)
 {
-    selectReportedMcu(message);
+    selectReportedMcu();
     selectReportedReader();
     // Restarted: setting forgotten; unanswered: perhaps its cause
     const bool again = m_settingAnswered
@@ -862,7 +856,7 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
     if (again)
         m_sentSetting.clear();
     applyReaderSetting(again);
-    checkForUpdate(message);
+    checkForUpdate();
 }
 
 // The sidebar follows the reported bus
@@ -946,15 +940,9 @@ void ReaderPanel::applyReaderSetting(bool changed)
 }
 
 // The sidebar follows the reported chip
-void ReaderPanel::selectReportedMcu(const QJsonObject &message)
+void ReaderPanel::selectReportedMcu()
 {
-    const QJsonValue reported = message.value(proto::str(SP_KEY_MCU));
-    const QString board = message.value(proto::str(SP_KEY_BOARD)).toString();
-    const QSerialPortInfo usb(m_port->currentData().toString());
-    const QStringList ids = reported.isString() || !board.isEmpty()
-                                ? hw::mcuCandidates(reported.toString(), usb.productIdentifier(),
-                                                    usb.vendorIdentifier(), board)
-                                : QStringList();
+    const QStringList ids = FirmwareUpdate::boards(m_connection->readerInfo(), m_port->currentData().toString());
     // Boards sharing chip and USB ID: keep the user's choice
     const QString id = ids.size() == 1 ? ids.first() : QString();
     const int idx = m_mcu->findData(id);
@@ -967,47 +955,30 @@ void ReaderPanel::selectReportedMcu(const QJsonObject &message)
 }
 
 // Offers shipped firmware newer than the reader's
-void ReaderPanel::checkForUpdate(const QJsonObject &message)
+void ReaderPanel::checkForUpdate()
 {
     hideUpdate();
-    const int fw = message.value(proto::str(SP_KEY_FW)).toInt(0);
-    const int protocol = message.value(proto::str(SP_KEY_PROTO)).toInt(1);
-    // No "mcu" reported: sidebar choice
-    const QJsonValue mcu = message.value(proto::str(SP_KEY_MCU));
-    // Board image: itself only; unknown: none
-    const QString board = message.value(proto::str(SP_KEY_BOARD)).toString();
-    const QSerialPortInfo usb(m_port->currentData().toString());
-    m_updateMcu = mcu.isString() || !board.isEmpty()
-                      ? hw::mcuForDevice(mcu.toString(), usb.productIdentifier(),
-                                         usb.vendorIdentifier(), board)
-                      : selectedMcu();
-    // Several boards fit: the sidebar choice, if among them
-    const bool unsure = m_updateMcu.isEmpty();
-    if (m_updateMcu.isEmpty() && mcu.isString()
-        && hw::mcuCandidates(mcu.toString(), usb.productIdentifier(), usb.vendorIdentifier(), board)
-               .contains(selectedMcu()))
-        m_updateMcu = selectedMcu();
-    if (m_updateMcu.isEmpty() || fw <= 0)
-        return;
-    const FirmwareFlasher::Firmware shipped = FirmwareFlasher::bundledFirmware(m_updateMcu);
-    if (shipped.path.isEmpty() && protocol < SP_PROTOCOL_VERSION && FirmwareFlasher::canFlash(m_updateMcu))
+    const ReaderInfo info = m_connection->readerInfo();
+    if (const auto [code, text] = FirmwareUpdate::boardRefusal(info, {}); !code.isEmpty())
+        emit logMessage(text);
+    const FirmwareUpdate::Offer offer = FirmwareUpdate::check(
+        info, FirmwareUpdate::boards(info, m_port->currentData().toString()), selectedMcu());
+    m_updateMcu = offer.board;
+    if (offer.missing)
         emit logMessage(FirmwareUpdate::noFirmware(m_updateMcu,
                                                    m_mcu->itemText(m_mcu->findData(m_updateMcu))));
-    if (shipped.fw <= fw)
+    if (!offer.newer)
         return;
-    m_updateNote->setText(tr("Firmware update available: v%1 → v%2").arg(fw).arg(shipped.fw));
+    m_updateNote->setText(tr("Firmware update available: v%1 → v%2").arg(info.firmware()).arg(offer.shipped.fw));
     m_updateNote->show();
     m_update->show();
-    emit logMessage(tr("Firmware update available: the reader runs v%1, this program ships v%2.")
-                        .arg(fw)
-                        .arg(shipped.fw));
-    if (protocol < SP_PROTOCOL_VERSION && shipped.proto >= SP_PROTOCOL_VERSION)
-        askForUpdate(fw, protocol, shipped, unsure);
+    emit logMessage(FirmwareUpdate::offerText(info, offer));
+    if (offer.required)
+        askForUpdate(offer);
 }
 
 // Window-modal, so reader messages keep flowing
-void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped,
-                               bool unsure)
+void ReaderPanel::askForUpdate(const FirmwareUpdate::Offer &offer)
 {
     if (m_updateBox)
         return;
@@ -1015,14 +986,14 @@ void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firm
     QString text = tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3 "
                       "to work with the reader.\n\nWrite firmware v%4 for the %5 now? The "
                       "firmware on the controller is replaced. Tags are not touched.")
-                       .arg(fw)
-                       .arg(protocol)
+                       .arg(m_connection->readerInfo().firmware())
+                       .arg(m_connection->readerInfo().protocol())
                        .arg(SP_PROTOCOL_VERSION)
-                       .arg(shipped.fw)
+                       .arg(offer.shipped.fw)
                        .arg(m_mcu->itemText(m_mcu->findData(m_updateMcu)));
     if (const QString note = FirmwareUpdate::driveNote(m_updateMcu); !note.isEmpty())
         text += u"\n\n"_s + note;
-    if (unsure)
+    if (offer.unsure)
         text += u"\n\n"_s
                 + tr("Check the board first: other boards report the same chip. The firmware of "
                      "another board can leave outputs such as a heater switched on. If yours is "
@@ -1033,7 +1004,7 @@ void ReaderPanel::askForUpdate(int fw, int protocol, const FirmwareFlasher::Firm
     box->setAttribute(Qt::WA_DeleteOnClose);
     QPushButton *now = box->addButton(tr("Update now"), QMessageBox::AcceptRole);
     QPushButton *later = box->addButton(tr("Later"), QMessageBox::RejectRole);
-    box->setDefaultButton(unsure ? later : now);
+    box->setDefaultButton(offer.unsure ? later : now);
     connect(box, &QMessageBox::buttonClicked, this, [this, now](QAbstractButton *clicked) {
         m_updateBox.clear(); // closes by itself
         if (clicked == now)
@@ -1052,17 +1023,9 @@ void ReaderPanel::updateFirmware(bool confirmed)
             return;
         m_mcu->setCurrentIndex(idx);
     }
-    if (!confirmed) {
-        flashFirmware();
-        return;
-    }
     const FirmwareUpdate::Request request = flashRequest();
-    const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(request.mcu);
-    const bool toolFound = tool == FirmwareFlasher::Tool::Uf2
-                           || !FirmwareFlasher::findTool(tool).isEmpty();
-    if ((request.port.isEmpty() && FirmwareFlasher::needsPort(request.mcu)) || !toolFound
-        || request.firmware.path.isEmpty()) {
-        flashFirmware(); // reports what is missing
+    if (!confirmed || request.firmware.path.isEmpty()) {
+        flashFirmware(); // asks, or for an own file
         return;
     }
     m_firmware->start(request);

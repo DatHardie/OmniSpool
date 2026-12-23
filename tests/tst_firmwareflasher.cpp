@@ -123,6 +123,10 @@ private slots:
     void flasherBusyMessage();
     void mcuForReportedBoard();
     void boardGuard();
+    void updateOffer_data();
+    void updateOffer();
+    void updateBoards();
+    void versionAfterFlash();
 
 private:
     static QByteArray uf2Block(quint32 family, quint32 flags = 0x2000u,
@@ -455,7 +459,8 @@ void TestFirmwareFlasher::mcuForDevice()
     QFETCH(int, pid);
     QFETCH(QString, id);
     QFETCH(int, vid);
-    QCOMPARE(hw::mcuForDevice(reported, quint16(pid), quint16(vid)), id);
+    const QStringList ids = hw::mcuCandidates(reported, quint16(pid), quint16(vid));
+    QCOMPARE(ids.size() == 1 ? ids.first() : QString(), id);
 }
 
 void TestFirmwareFlasher::i2cReaderPins_data()
@@ -2497,6 +2502,7 @@ void TestFirmwareFlasher::updateIgnoresForeignPort()
     QCOMPARE(log.first(), u"p1 is not used to flash the Pico."_s);
     QCOMPARE(log.last(), u"Firmware written. Connect the reader to check its version."_s);
     QVERIFY(update.result().port.isEmpty());
+    QCOMPARE(log.filter(QRegularExpression(u"^UF2: Boot loader drive: "_s)).size(), 1);
     QVERIFY(!update.result().reopened);
     QVERIFY(!connection.isOpen());
 }
@@ -2667,7 +2673,7 @@ void TestFirmwareFlasher::mcuForReportedBoard()
 {
     for (const QString &board : {u"esp32s3_unknown_board"_s, u"ESP32S3"_s, u"../x"_s, u" "_s}) {
         QVERIFY2(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, board).isEmpty(), qPrintable(board));
-        QCOMPARE(hw::mcuForDevice(u"ESP32-S3"_s, 0x1001, 0x303a, board), QString());
+        QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a, board).isEmpty());
         QCOMPARE(hw::boardImage(u"ESP32-S3"_s, board), QString());
     }
     // An image without maker board: chip not checked
@@ -2684,15 +2690,163 @@ void TestFirmwareFlasher::mcuForReportedBoard()
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0, 0, sb), QStringList{sb});
     QCOMPARE(hw::mcuCandidates(u"rp2040"_s, 0xf00a, 0x2e8a, sb), QStringList{sb});
     QCOMPARE(hw::mcuCandidates(QString(), 0, 0, sb), QStringList{sb});
-    QCOMPARE(hw::mcuForDevice(u"STM32G0B1"_s, 0, 0, u"stm32g0b1_btt_sb2209"_s), u"stm32g0b1_btt_sb2209"_s);
+    QCOMPARE(hw::mcuCandidates(u"STM32G0B1"_s, 0, 0, u"stm32g0b1_btt_sb2209"_s),
+             QStringList{u"stm32g0b1_btt_sb2209"_s});
     // Board and chip disagree: none
     QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, sb).isEmpty());
     QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, u"samd21_xiao"_s).isEmpty());
     QCOMPARE(hw::boardImage(u"STM32G431"_s, u"stm32g0b1_btt_sb2209"_s), QString());
     // Without a board: as before
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, {}), QStringList{u"esp32s3"_s});
-    QCOMPARE(hw::mcuForDevice(u"ESP32-S3"_s, 0x1001, 0x303a), u"esp32s3"_s);
+    QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a), QStringList{u"esp32s3"_s});
     QVERIFY(FirmwareFlasher::bundledFirmware(u"../x"_s).path.isEmpty());
+}
+
+// Shipped firmware against the reader's
+void TestFirmwareFlasher::updateOffer_data()
+{
+    QTest::addColumn<QString>("fw"); // JSON value, empty: not sent
+    QTest::addColumn<int>("proto");
+    QTest::addColumn<int>("shippedProto"); // 0: nothing shipped
+    QTest::addColumn<bool>("newer");
+    QTest::addColumn<bool>("required");
+    QTest::addColumn<bool>("missing");
+    const int now = SP_PROTOCOL_VERSION;
+    QTest::newRow("older") << u"33"_s << now << now << true << false << false;
+    QTest::newRow("same") << u"34"_s << now << now << false << false << false;
+    QTest::newRow("newer reader") << u"35"_s << now << now << false << false << false;
+    QTest::newRow("old protocol") << u"33"_s << 15 << now << true << true << false;
+    QTest::newRow("shipped old too") << u"33"_s << 15 << 15 << true << false << false;
+    QTest::newRow("old, same version") << u"34"_s << 15 << now << false << false << false;
+    QTest::newRow("old, none shipped") << u"33"_s << 15 << 0 << false << false << true;
+    QTest::newRow("current, none shipped") << u"33"_s << now << 0 << false << false << false;
+    // No version: maybe foreign firmware
+    for (const QString &fw : {u""_s, u"0"_s, u"-1"_s, u"\"33\""_s, u"null"_s})
+        QTest::newRow(qPrintable(u"no version: "_s + fw)) << fw << 15 << now << false << false << false;
+}
+
+void TestFirmwareFlasher::updateOffer()
+{
+    QFETCH(const QString, fw);
+    QFETCH(const int, proto);
+    QFETCH(const int, shippedProto);
+    const QString d1 = u"esp8266_d1mini"_s;
+    if (shippedProto > 0)
+        writeFirmware(u"{\"mcu\":\"%1\",\"fw\":34,\"proto\":%2}"_s.arg(d1).arg(shippedProto).toUtf8(), true, d1);
+    else
+        QFile::remove(m_dir.filePath(u"OmniSpool-%1.json"_s.arg(d1)));
+    QJsonObject message = QJsonDocument::fromJson(u"{\"mcu\":\"ESP8266\",\"proto\":%1%2}"_s.arg(proto)
+                                                      .arg(fw.isEmpty() ? QString() : u",\"fw\":"_s + fw).toUtf8())
+                              .object();
+    QVERIFY(!message.isEmpty());
+    const ReaderInfo info = ReaderInfo::fromMessage(message);
+    const QStringList boards = FirmwareUpdate::boards(info, {});
+    QCOMPARE(boards, QStringList{d1});
+    const FirmwareUpdate::Offer offer = FirmwareUpdate::check(info, boards);
+    QCOMPARE(offer.board, d1);
+    QVERIFY(!offer.unsure);
+    QCOMPARE(offer.shipped.fw, shippedProto > 0 ? 34 : 0);
+    QTEST(offer.newer, "newer");
+    QTEST(offer.required, "required");
+    QTEST(offer.missing, "missing");
+    if (offer.newer)
+        QCOMPARE(FirmwareUpdate::offerText(info, offer),
+                 u"Firmware update available: the reader runs v33, this program ships v34."_s);
+}
+
+void TestFirmwareFlasher::updateBoards()
+{
+    const auto info = [](const QByteArray &fields) {
+        return ReaderInfo::fromMessage(QJsonDocument::fromJson("{\"fw\":1,\"proto\":15" + fields + "}").object());
+    };
+    const auto offer = [&](const QByteArray &fields, const QString &preferred = {}) {
+        const ReaderInfo i = info(fields);
+        return FirmwareUpdate::check(i, FirmwareUpdate::boards(i, {}), preferred);
+    };
+    // Several boards: the preferred one, if it fits
+    const QByteArray g0 = R"(,"mcu":"STM32G0B1")";
+    QVERIFY(FirmwareUpdate::boards(info(g0), {}).size() > 1);
+    QCOMPARE(offer(g0, u"stm32g0b1_btt_sb2209"_s).board, u"stm32g0b1_btt_sb2209"_s);
+    QVERIFY(offer(g0, u"stm32g0b1_btt_sb2209"_s).unsure);
+    QVERIFY(offer(g0, u"esp8266_d1mini"_s).board.isEmpty());
+    QVERIFY(offer(g0).board.isEmpty());
+    // Not told: the preferred one; told wrong: none
+    for (const QByteArray &fields : {QByteArray(), QByteArray(R"(,"mcu":5)")}) {
+        QCOMPARE(offer(fields, u"esp8266_d1mini"_s).board, u"esp8266_d1mini"_s);
+        QVERIFY(!offer(fields, u"esp8266_d1mini"_s).unsure);
+        QVERIFY(offer(fields).board.isEmpty());
+    }
+    for (const QByteArray &fields : {QByteArray(R"(,"mcu":"")"), QByteArray(R"(,"mcu":"Z80")"),
+                                     QByteArray(R"(,"mcu":"ESP8266","board":"nope")")})
+        QVERIFY2(offer(fields, u"esp8266_d1mini"_s).board.isEmpty(), fields.constData());
+    // Not flashable here: nothing is missing
+    const ReaderInfo old = info({});
+    for (const hw::Mcu &m : hw::mcus()) {
+        const FirmwareUpdate::Offer o = FirmwareUpdate::check(old, {m.id});
+        QVERIFY2(!o.missing || FirmwareFlasher::canFlash(m.id), qPrintable(m.id));
+    }
+    // Refusals name no write
+    QVERIFY(FirmwareUpdate::boardRefusal(info(g0), {}).first.isEmpty());
+    const ReaderInfo unknown = info(R"(,"mcu":"ESP8266","board":"nope")");
+    for (const QString &mcu : {QString(), u"esp8266_d1mini"_s})
+        QCOMPARE(FirmwareUpdate::boardRefusal(unknown, mcu),
+                 qMakePair(u"unknown_board"_s, FirmwareUpdate::unknownBoard(u"nope"_s)));
+    const ReaderInfo known = info(R"(,"mcu":"ESP8266","board":"esp8266_d1mini")");
+    QVERIFY(FirmwareUpdate::boardRefusal(known, {}).first.isEmpty());
+    QVERIFY(FirmwareUpdate::boardRefusal(known, u"esp8266_d1mini"_s).first.isEmpty());
+    QCOMPARE(FirmwareUpdate::boardRefusal(known, u"esp32s3"_s),
+             qMakePair(u"wrong_board"_s, FirmwareUpdate::wrongBoard(u"esp8266_d1mini"_s, u"esp32s3"_s)));
+}
+
+// The first identification after the flash
+void TestFirmwareFlasher::versionAfterFlash()
+{
+#ifdef Q_OS_LINUX
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    QVERIFY(master >= 0);
+    QVERIFY(::grantpt(master) == 0 && ::unlockpt(master) == 0);
+    const QString pty = QString::fromLocal8Bit(::ptsname(master));
+    const auto closeMaster = qScopeGuard([master] { ::close(master); });
+    ReaderConnection connection;
+    FirmwareUpdate update(&connection, nullptr);
+    QStringList log;
+    connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QSignalSpy ready(&connection, &ReaderConnection::readerReady);
+    const auto flash = [&](int shipped, const QByteArray &fw) {
+        connection.close();
+        log.clear();
+        finished.clear();
+        ready.clear();
+        if (!update.start({u"esp32"_s, u"ESP32"_s, pty, {u"fw.bin"_s, shipped, 10}, true})
+            || !QTest::qWaitFor([&] { return finished.count() == 1; }))
+            return false;
+        const QByteArray line = "{\"status\":\"ready\",\"device\":\"OmniSpool-ESP32\",\"proto\":10" + fw + "}\n";
+        return ::write(master, line.constData(), size_t(line.size())) == ssize_t(line.size())
+               && QTest::qWaitFor([&] { return ready.count() == 1; });
+    };
+    const QString warning = u"Warning: the reader reports firmware v22, expected v23."_s;
+    QVERIFY(flash(23, ",\"fw\":23"));
+    QVERIFY(update.result().code.isEmpty());
+    QCOMPARE(update.result().readerFw, 23);
+    QVERIFY(flash(23, ",\"fw\":22"));
+    QCOMPARE(update.result().code, u"version_mismatch"_s);
+    QCOMPARE(update.result().message, warning);
+    QCOMPARE(log.last(), warning);
+    QCOMPARE(update.result().readerFw, 22);
+    // Without a number nothing is compared
+    for (const QByteArray &fw : {QByteArray(), QByteArray(",\"fw\":\"23\"")}) {
+        QVERIFY(flash(23, fw));
+        QVERIFY(update.result().code.isEmpty());
+        QCOMPARE(update.result().readerFw, -1);
+    }
+    QVERIFY(flash(0, ",\"fw\":22")); // own file
+    QVERIFY(update.result().code.isEmpty());
+    QVERIFY(!log.join(u'\n').contains(u"Warning"_s));
+    connection.close();
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
 }
 
 // Board image reader: only its own

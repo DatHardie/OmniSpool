@@ -66,6 +66,10 @@ void TestReaderInfo::allFields()
     QCOMPARE(info.firmware(), 32);
     QCOMPARE(info.device(), u"OmniSpool-ESP8266"_s);
     QCOMPARE(info.mcu(), u"ESP8266"_s);
+    QVERIFY(info.hasMcu());
+    QVERIFY(ReaderInfo::fromMessage(json(R"({"proto":16,"mcu":""})")).hasMcu());
+    QVERIFY(!ReaderInfo::fromMessage(json(R"({"proto":16,"mcu":5})")).hasMcu());
+    QVERIFY(!ReaderInfo::fromMessage(json(R"({"proto":16})")).hasMcu());
     // General firmware: no board
     QVERIFY(info.board().isEmpty());
     QCOMPARE(info.commands(), QStringList({u"ping"_s, u"subscribe"_s, u"scan"_s}));

@@ -3109,6 +3109,25 @@ void TestCli::firmwareCheck()
     shipFirmware(dir.path(), 32, 16);
     QCOMPARE(run({u"firmware"_s, u"check"_s}).out,
              u"The reader runs v32, this program ships v32: no update needed.\n"_s);
+    // No version: maybe foreign firmware, no update
+    const QJsonObject identity = m_reader->identity;
+    for (const QJsonValue &fw : {QJsonValue(QJsonValue::Undefined), QJsonValue(0), QJsonValue(u"31"_s)}) {
+        QJsonObject none = identity;
+        none.insert(u"fw"_s, fw); // undefined removes it
+        m_reader->identity = none;
+        for (const QStringList &command : {QStringList{u"firmware"_s, u"check"_s}, QStringList{u"reader"_s, u"info"_s}}) {
+            r = run(QStringList{u"--json"_s} + command);
+            QCOMPARE(r.exit, int(cli::Ok));
+            res = r.json.value(u"result"_s).toObject();
+            QCOMPARE(res.value(u"shipped_firmware"_s), QJsonValue(32));
+            QCOMPARE(res.value(u"update_available"_s), QJsonValue(false));
+        }
+        r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+        QVERIFY(r.json.value(u"result"_s).toObject().value(u"reader_firmware"_s).isNull());
+        QCOMPARE(run({u"firmware"_s, u"check"_s}).out,
+                 u"The reader does not report its firmware version; this program ships v32.\n"_s);
+    }
+    m_reader->identity = identity;
     // Nothing shipped
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
     r = run({u"--json"_s, u"firmware"_s, u"check"_s});

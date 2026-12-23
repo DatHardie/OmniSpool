@@ -39,6 +39,7 @@ public:
     int firmware() const { return m_core.firmware; }
     QString device() const { return m_device; }
     QString mcu() const { return m_mcu; }
+    bool hasMcu() const { return m_hasMcu; } // sent, maybe empty
     QString board() const { return m_board; } // image id; empty: choose by mcu
     QStringList commands() const { return m_commands; }
     QList<Frontend> readers() const { return m_readers; }
@@ -61,6 +62,7 @@ private:
     // Qt copies of its strings, as sent
     QString m_device;
     QString m_mcu;
+    bool m_hasMcu = false;
     QString m_board;
     QStringList m_commands;
     QList<Frontend> m_readers;

@@ -15,6 +15,7 @@ ReaderInfo ReaderInfo::fromMessage(const QJsonObject &message)
     const osc::ReaderInfo &c = info.m_core = osc::json::readInfo(corebridge::Value(message));
     info.m_device = fromStd(c.device);
     info.m_mcu = fromStd(c.mcu);
+    info.m_hasMcu = message.value(proto::str(SP_KEY_MCU)).isString();
     info.m_board = fromStd(c.board);
     info.m_commands = toQStringList(c.commands);
     for (const osc::ReaderInfo::Frontend &f : c.readers)

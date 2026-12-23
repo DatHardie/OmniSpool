@@ -3167,7 +3167,7 @@ void TestMainWindow::flashFirmwareFlow()
                                       u"Restart the controller"_s}));
     QTRY_COMPARE(status->percent(), -1);
     QCOMPARE(status->step(), QString());
-    QVERIFY(logText().contains(u"esptool: Hash of data verified."_s));
+    QCOMPARE(logText().count(u"esptool: Hash of data verified."_s), 1);
     QVERIFY(!logText().contains(u"esptool: Writing at"_s));
     QVERIFY(logText().contains(u"Could not open OMNISPOOL_TEST_NO_PORT"_s));
     QVERIFY(flash->isEnabled());
@@ -3396,6 +3396,8 @@ void TestMainWindow::firmwareUpdateNotice()
     QVERIFY(note->isHidden());
     QVERIFY(update->isHidden());
     QVERIFY(!updateBoxShown());
+    const QString unknownText = FirmwareUpdate::unknownBoard(u"esp32s3_unknown_board"_s);
+    QCOMPARE(logText().count(unknownText), 1); // says why
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     // Known board image: chosen, its own firmware offered
     shipFirmware(dir, u"samd21_xiao"_s, 34, SP_PROTOCOL_VERSION);
@@ -3418,8 +3420,9 @@ void TestMainWindow::firmwareUpdateNotice()
     QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
     // Flash button: refused, nothing written
     QFile::remove(dir.filePath(u"args.txt"_s));
+    QCOMPARE(logText().count(unknownText + u" Nothing written."_s), 0);
     QTest::mouseClick(child<QPushButton>(u"flashButton"_s), Qt::LeftButton);
-    QVERIFY(logText().contains(FirmwareUpdate::unknownBoard(u"esp32s3_unknown_board"_s)));
+    QCOMPARE(logText().count(unknownText + u" Nothing written."_s), 1);
     QVERIFY(flashArgs(dir).isEmpty());
     // ES3C40P image: only its own firmware offered
     shipFirmware(dir, u"esp32s3"_s, 1003, SP_PROTOCOL_VERSION); // newer general image
@@ -3491,6 +3494,15 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
     QVERIFY(!updateBoxShown());
     QVERIFY(note->isHidden());
+
+    // Tool missing: said, nothing written
+    QVERIFY(QFile::remove(dir.filePath(u"args.txt"_s)));
+    qputenv("OMNISPOOL_ESPTOOL", dir.filePath(u"none"_s).toUtf8());
+    feedOldFirmware();
+    QVERIFY(answerUpdateBox(u"Update now"_s));
+    QTRY_VERIFY(logText().contains(u"esptool not found."_s));
+    QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
+    QVERIFY(m_window->connection()->isOpen());
 }
 
 // Boards with one chip look alike

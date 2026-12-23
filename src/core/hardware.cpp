@@ -628,14 +628,6 @@ QString readerSetting(const QString &mcuId, const QString &readerId, int bus, in
     return value;
 }
 
-// "ESP32-S3" -> "esp32s3"; empty if unknown or ambiguous
-QString mcuForDevice(const QString &reported, quint16 usbProductId, quint16 usbVendorId,
-                     const QString &board)
-{
-    const QStringList ids = mcuCandidates(reported, usbProductId, usbVendorId, board);
-    return ids.size() == 1 ? ids.first() : QString();
-}
-
 QStringList mcuCandidates(const QString &reported, quint16 usbProductId, quint16 usbVendorId,
                           const QString &board)
 {

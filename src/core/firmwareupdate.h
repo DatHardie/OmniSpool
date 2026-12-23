@@ -7,8 +7,10 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPair>
+#include <QStringList>
 
 class ReaderConnection;
+class ReaderInfo;
 
 // Flashing: checks, question, write, reconnect, version check
 class FirmwareUpdate : public QObject
@@ -26,17 +28,34 @@ public:
     };
     struct Result
     {
-        QString code;    // empty on success
+        QString code;    // empty on success; version_mismatch may follow finished()
         QString message; // last logged text
         QString port;    // after the flash
         bool reopened = false;
         int readerFw = -1; // first identification after the flash
+    };
+    // Shipped firmware for a connected reader
+    struct Offer
+    {
+        QString board;       // hw::Mcu id, empty: not known
+        bool unsure = false; // other boards report the same chip
+        FirmwareFlasher::Firmware shipped;
+        bool newer = false;
+        bool required = false; // reader's protocol is too old
+        bool missing = false;  // too old, nothing shipped
     };
 
     // asker may be null for confirmed requests
     FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
 
     FirmwareFlasher *flasher() const { return m_flasher; }
+    // Boards that fit the reader on this port
+    static QStringList boards(const ReaderInfo &info, const QString &port);
+    // preferred: used if several or none are reported
+    static Offer check(const ReaderInfo &info, const QStringList &boards, const QString &preferred = {});
+    static QString offerText(const ReaderInfo &info, const Offer &offer);
+    // Code, text: reader's board forbids mcu; empty mcu: any
+    static QPair<QString, QString> boardRefusal(const ReaderInfo &info, const QString &mcu);
     static QString question(const Request &request);
     // Boot drive boards: the desktop may open it
     static QString driveNote(const QString &mcu);
@@ -58,8 +77,6 @@ signals:
     void status(const QString &text);
     void portChanged(const QString &port);
     void finished(bool ok);
-    // First identification after the flash
-    void verified(int fw);
 
 private:
     void run();
@@ -67,8 +84,8 @@ private:
     void onReaderReady(const QJsonObject &message);
     void say(const QString &text);
     void fail(const QString &code, const QString &message);
-    // Code, text: reader's board forbids this image
-    QPair<QString, QString> boardRefusal(const QString &mcu) const;
+    // boardRefusal of the connected reader, nothing written
+    QPair<QString, QString> flashRefusal(const QString &mcu) const;
 
     ReaderConnection *m_connection;
     Asker *m_asker;

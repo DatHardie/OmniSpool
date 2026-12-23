@@ -5,9 +5,11 @@
 #include "processtracker.h"
 #include "protocol.h"
 #include "readerconnection.h"
+#include "readerinfo.h"
 
 #include <QDir>
 #include <QPointer>
+#include <QSerialPortInfo>
 #include <QTimer>
 
 using namespace Qt::StringLiterals;
@@ -23,6 +25,12 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     });
     connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
         m_connection->processes()->progress(m_process, percent, 100);
+    });
+    // Tool lines name their tool: "esptool: ..."
+    connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
+        const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(m_request.mcu);
+        emit logMessage((tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s : FirmwareFlasher::toolName(tool)) + u": "_s
+                        + line);
     });
     connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
     connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
@@ -110,7 +118,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         say(text);
         return false;
     }
-    if (const auto [code, text] = boardRefusal(mcu); !code.isEmpty()) {
+    if (const auto [code, text] = flashRefusal(mcu); !code.isEmpty()) {
         m_result.code = code;
         emit status(text);
         say(text);
@@ -154,18 +162,59 @@ QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName)
         .arg(mcuName, FirmwareFlasher::missingFirmware(mcu).join(u", "_s));
 }
 
-QPair<QString, QString> FirmwareUpdate::boardRefusal(const QString &mcu) const
+QStringList FirmwareUpdate::boards(const ReaderInfo &info, const QString &port)
 {
-    const ReaderInfo info = m_connection->readerInfo();
+    const QSerialPortInfo usb(port);
+    return hw::mcuCandidates(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier(), info.board());
+}
+
+FirmwareUpdate::Offer FirmwareUpdate::check(const ReaderInfo &info, const QStringList &boards,
+                                            const QString &preferred)
+{
+    Offer o;
+    const bool told = info.hasMcu() || !info.board().isEmpty();
+    if (boards.size() == 1)
+        o.board = boards.first();
+    else if (!told || boards.contains(preferred))
+        o.board = preferred;
+    o.unsure = boards.size() > 1;
+    if (o.board.isEmpty())
+        return o;
+    o.shipped = FirmwareFlasher::bundledFirmware(o.board);
+    if (info.firmware() <= 0)
+        return o; // no version: maybe foreign firmware
+    const bool old = info.protocol() < SP_PROTOCOL_VERSION;
+    o.newer = o.shipped.fw > info.firmware();
+    o.required = o.newer && old && o.shipped.proto >= SP_PROTOCOL_VERSION;
+    o.missing = old && o.shipped.path.isEmpty() && FirmwareFlasher::canFlash(o.board);
+    return o;
+}
+
+QString FirmwareUpdate::offerText(const ReaderInfo &info, const Offer &offer)
+{
+    return tr("Firmware update available: the reader runs v%1, this program ships v%2.")
+        .arg(info.firmware())
+        .arg(offer.shipped.fw);
+}
+
+QPair<QString, QString> FirmwareUpdate::boardRefusal(const ReaderInfo &info, const QString &mcu)
+{
     if (info.board().isEmpty())
         return {};
     const QString image = hw::boardImage(info.mcu(), info.board());
-    if (image == mcu)
-        return {};
-    const QString nothing = tr("Nothing written.");
     if (image.isEmpty())
-        return {u"unknown_board"_s, unknownBoard(info.board()) + u' ' + nothing};
-    return {u"wrong_board"_s, wrongBoard(image, mcu) + u' ' + nothing};
+        return {u"unknown_board"_s, unknownBoard(info.board())};
+    if (mcu.isEmpty() || image == mcu)
+        return {};
+    return {u"wrong_board"_s, wrongBoard(image, mcu)};
+}
+
+QPair<QString, QString> FirmwareUpdate::flashRefusal(const QString &mcu) const
+{
+    QPair<QString, QString> refusal = boardRefusal(m_connection->readerInfo(), mcu);
+    if (!refusal.first.isEmpty())
+        refusal.second += u' ' + tr("Nothing written.");
+    return refusal;
 }
 
 QString FirmwareUpdate::wrongBoard(const QString &readerImage, const QString &mcu)
@@ -241,7 +290,7 @@ void FirmwareUpdate::run()
         return;
     }
     // Identified meanwhile: its board decides again
-    if (const auto [code, text] = boardRefusal(m_request.mcu); !code.isEmpty()) {
+    if (const auto [code, text] = flashRefusal(m_request.mcu); !code.isEmpty()) {
         emit status(text);
         fail(code, text);
         return;
@@ -338,11 +387,13 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
     m_result.readerFw = fw;
     if (m_request.firmware.fw <= 0)
         return; // own file: nothing to compare
-    if (fw == m_request.firmware.fw)
+    if (fw == m_request.firmware.fw) {
         say(tr("OK: the reader runs the new firmware v%1.").arg(fw));
-    else
-        say(tr("Warning: the reader reports firmware v%1, expected v%2.")
-                .arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString())
-                .arg(m_request.firmware.fw));
-    emit verified(fw);
+        return;
+    }
+    if (fw >= 0)
+        m_result.code = u"version_mismatch"_s;
+    say(tr("Warning: the reader reports firmware v%1, expected v%2.")
+            .arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString())
+            .arg(m_request.firmware.fw));
 }

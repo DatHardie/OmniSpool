@@ -45,7 +45,7 @@ private:
     void chooseFound(const QModelIndex &index);
     void fillMcus();
     void syncVendor();
-    void selectReportedMcu(const QJsonObject &message);
+    void selectReportedMcu();
     void selectReportedReader();
     void applyReaderSetting(bool changed);
     void fillConnections();
@@ -64,9 +64,9 @@ private:
     bool askForOwnFile(const FirmwareUpdate::Request &request);
     FirmwareUpdate::Request flashRequest() const;
     void onReaderReady(const QJsonObject &message);
-    void checkForUpdate(const QJsonObject &message);
+    void checkForUpdate();
     // unsure: other boards report the same chip
-    void askForUpdate(int fw, int protocol, const FirmwareFlasher::Firmware &shipped, bool unsure);
+    void askForUpdate(const FirmwareUpdate::Offer &offer);
     void updateFirmware(bool confirmed);
     void hideUpdate();
     QString pinSettingsKey(const QString &role) const;

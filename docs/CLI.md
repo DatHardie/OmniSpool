@@ -89,7 +89,7 @@ shell history would see them.
 | `version` | no | `app`, `cli`, `protocol` |
 | `capabilities` | no | `cli`, `commands`, `options`, `command_options` (command → its options besides the general ones), `questions`, `confirm_required`, `exit_codes` |
 | `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
-| `reader info` | yes | `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `board` (only firmware built with a board ID, else `null`), `max_line`, `max_data`, `commands`, `readers` (one per slot: `chip`, `version`, `rf`, `raw`, `bus`), `chips`, `events`; `board`, `shipped_firmware`, `update_available` |
+| `reader info` | yes | `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `board` (only firmware built with a board ID, else `null`), `max_line`, `max_data`, `commands`, `readers` (one per slot: `chip`, `version`, `rf`, `raw`, `bus`), `chips`, `events`; `board`, `shipped_firmware`, `update_available` (as in `firmware check`) |
 | `reader send <json\|->` | yes | `reply`: the reader's first reply, also an error reply. Sends the line as given, without any check of OmniSpool; `-` reads it from stdin |
 | `tag info` | yes | `tag`, `modes`: `mode`, `possible`, `note` |
 | `tag analyse` | yes | `tag`, `content`, `content_detail`, `type_mismatch`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`, and the details under the name of the family (see below) |
@@ -113,7 +113,7 @@ shell history would see them.
 | `spoolman link` | without `--uid` | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
 | `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman list`) or `null`, `filament` (as there, with `tags`) or `null`; exit code 0 also without a link |
-| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` |
+| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version) |
 | `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified` |
 | `passwords list` | no | `passwords` (names only), `persistent` |
 | `passwords add <name>` | no | `name` |

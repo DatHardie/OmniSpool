@@ -92,14 +92,13 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
         appendLog(open ? tr("Reader connected.") : tr("Reader disconnected."));
     });
-    connect(m_connection, &ReaderConnection::readerReady, this, [this](const QJsonObject &m) {
-        appendLog(tr("Reader ready (%1, firmware v%2).")
-                      .arg(m.value(proto::str(SP_KEY_DEVICE)).toString(),
-                           m.value(proto::str(SP_KEY_FW)).toVariant().toString()));
-        if (m.value(proto::str(SP_KEY_PROTO)).toInt(1) < SP_PROTOCOL_VERSION) {
+    connect(m_connection, &ReaderConnection::readerReady, this, [this] {
+        const ReaderInfo info = m_connection->readerInfo();
+        appendLog(tr("Reader ready (%1, firmware v%2).").arg(info.device()).arg(info.firmware()));
+        if (info.protocol() < SP_PROTOCOL_VERSION) {
             appendLog(tr("The reader firmware is older than this program (protocol %1, "
                          "needed %2). Please flash the current firmware.")
-                          .arg(m.value(proto::str(SP_KEY_PROTO)).toInt(1))
+                          .arg(info.protocol())
                           .arg(SP_PROTOCOL_VERSION));
         }
     });
