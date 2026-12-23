@@ -34,8 +34,6 @@ Plan fromCore(const osc::tagreset::Plan &plan);
 taganalysis::Field summary(const Plan &plan);
 // One log line: tag, content, reset verdict
 QString brief(const taganalysis::Report &report, const Plan &plan);
-// Blocks 1 to the end in transport state
-QByteArray transportImage(int tagBlocks);
 
 } // namespace tagreset
 

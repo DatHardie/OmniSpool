@@ -10,6 +10,7 @@
 #include "core/writecheck.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
+#include "qtcore.h"
 
 #include <QElapsedTimer>
 #include <QJsonDocument>

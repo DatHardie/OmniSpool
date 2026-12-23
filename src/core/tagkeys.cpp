@@ -1,6 +1,5 @@
 #include "tagkeys.h"
 
-#include "bambudumpstore.h"
 #include "corebridge.h"
 
 // Qt types around osc::tagkeys
@@ -62,26 +61,6 @@ Keys fromCore(const osc::tagkeys::Keys &keys)
     for (const osc::Bytes &p : keys.ntagPasswords)
         out.ntagPasswords.append(corebridge::orNullBytes(p));
     return out;
-}
-
-Keys forUid(const QString &uid, int sectors, const BambuDump &dump)
-{
-    const osc::bambu::Dump core{corebridge::toStd(dump.uid), corebridge::toBytes(dump.data)};
-    return fromCore(osc::tagkeys::forUid(corebridge::toStd(uid), sectors, core, corebridge::hmacSha256));
-}
-
-void addPassword(Keys *keys, const QByteArray &pwdPack)
-{
-    osc::tagkeys::Keys core = toCore(*keys);
-    osc::tagkeys::addPassword(&core, corebridge::toBytes(pwdPack));
-    *keys = fromCore(core);
-}
-
-void addKeys(Keys *keys, const Keys &more)
-{
-    osc::tagkeys::Keys core = toCore(*keys);
-    osc::tagkeys::addKeys(&core, toCore(more));
-    *keys = fromCore(core);
 }
 
 QString sourceName(Source source)

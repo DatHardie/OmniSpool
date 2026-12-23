@@ -5159,12 +5159,12 @@ void TestMainWindow::openPrintTagTab()
     QCOMPARE(tab->request().main.value(u"country_of_origin"_s), QJsonValue(QJsonValue::Null));
     write->click();
     answer();
-    QVERIFY(!opt::parseTag([&] {
+    QVERIFY(!opt::find(opt::parseTag([&] {
                 QByteArray m;
                 for (int i = 0; i < 79; i++)
                     m += QByteArray(reinterpret_cast<const char *>(tag->blocks[size_t(i)].data()), 4);
                 return m;
-            }()).main.section.find(55));
+            }()).main.section, 55));
 
     // Invalid values: a reason, no write
     const int writes = tag->writes;
@@ -5273,7 +5273,7 @@ void TestMainWindow::openPrintTagTabModes()
     tab->findChild<QLineEdit *>(u"opt_min_print_temperature"_s)->setText(u"200"_s);
     write->click();
     answer();
-    QCOMPARE(record().main.section.find(11)->value, QByteArray::fromHex("05"));
+    QCOMPARE(opt::find(record().main.section, 11)->value, QByteArray::fromHex("05"));
     QCOMPARE(mainOnTag().value(u"min_print_temperature"_s), QJsonValue(200));
     // Second copy of a valid field: removed
     image = opt::initialize(opt::Layout{312, 4, 32, true, {}}, &error);
@@ -5288,7 +5288,7 @@ void TestMainWindow::openPrintTagTabModes()
     tab->findChild<QComboBox *>(u"optBrand"_s)->setEditText(QString());
     write->click();
     answer();
-    QVERIFY(!record().main.section.find(11));
+    QVERIFY(!opt::find(record().main.section, 11));
     m_window->connection()->close();
 }
 

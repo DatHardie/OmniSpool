@@ -7,6 +7,7 @@
 #include "core/readerconnection.h"
 #include "core/tagidentity.h"
 #include "mainwindow.h"
+#include "qtcore.h"
 #include "ui/ntagprotectionbox.h"
 
 #include <QAbstractButton>

@@ -1,7 +1,6 @@
 #ifndef TAGIDENTITY_H
 #define TAGIDENTITY_H
 
-#include "ntagsignature.h"
 #include "type5.h"
 
 #include <OscTagIdentity.h>
@@ -42,7 +41,7 @@ struct Identity
     // NTAG213/215/216 from GET_VERSION, empty otherwise
     QString ntagModel() const;
     // NTAG and ICODE SLIX2; Unknown otherwise
-    ntagsig::Origin origin() const;
+    osc::ntagsig::Origin origin() const;
     QString chipName() const;
 };
 
@@ -69,7 +68,6 @@ QStringList magicDescriptions(const Identity &identity);
 QString originWarning(const Identity &identity);
 QString modeName(Mode mode);
 QList<ModeFit> modes(const Identity &identity);
-ClonePath clonePath(const Identity &identity, QString *reason);
 
 } // namespace tagid
 

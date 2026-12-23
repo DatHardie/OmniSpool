@@ -472,11 +472,6 @@ QString FirmwareFlasher::findTool(Tool tool)
     return QStandardPaths::findExecutable(name);
 }
 
-QString FirmwareFlasher::findEsptool()
-{
-    return findTool(Tool::Esptool);
-}
-
 static QString imageSuffix(const QString &mcuId)
 {
     if (const Uf2Board *uf2 = findUf2Board(mcuId))
@@ -836,11 +831,6 @@ QStringList FirmwareFlasher::uf2Drives()
             roots << v.rootPath();
     }
     return roots;
-}
-
-QString FirmwareFlasher::findUf2Drive(const QString &mcuId)
-{
-    return findUf2Drives(mcuId).value(0);
 }
 
 QStringList FirmwareFlasher::findUf2Drives(const QString &mcuId)

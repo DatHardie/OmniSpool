@@ -58,13 +58,6 @@ QByteArray defaultCc(const QString &type)
     return cc.empty() ? QByteArray() : toQByteArray(cc);
 }
 
-WritePlan planWrite(const TagInfo &tag, const QByteArray &ndefMessage)
-{
-    const osc::ntag::WritePlan p = osc::ntag::planWrite(toCore(tag), toBytes(ndefMessage));
-    return {p.startPage, p.bytes.empty() ? QByteArray() : toQByteArray(p.bytes),
-            p.error.isEmpty() ? QString() : corebridge::toQString(p.error)};
-}
-
 QString describe(const TagInfo &tag)
 {
     return corebridge::toQString(osc::ntag::describe(toCore(tag)));

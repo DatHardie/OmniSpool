@@ -3,9 +3,9 @@
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
-#include "core/ntagsignature.h"
 #include "core/tagidentity.h"
 #include "loopbackdevice.h"
+#include "qtcore.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>

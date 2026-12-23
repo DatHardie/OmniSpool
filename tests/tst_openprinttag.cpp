@@ -10,6 +10,7 @@
 #include "core/tagreport.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
+#include "qtcore.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -252,14 +253,27 @@ void TestOpenPrintTag::specLoads()
     QVERIFY(spec.field(opt::Region::Main, u"material_class"_s)->required);
     QCOMPARE(opt::missingRecommended(spec, {}).size(), 18);
     QCOMPARE(spec.items(u"material_type"_s).size(), 43);
-    QCOMPARE(spec.item(u"material_type"_s, 0)->name, u"PLA"_s);
-    QCOMPARE(spec.field(opt::Region::Main, 30)->name, u"filament_diameter"_s);
-    QCOMPARE(*spec.field(opt::Region::Main, 30)->min, 0.1);
-    QVERIFY(!spec.field(opt::Region::Main, 12)); // deprecated
+    QCOMPARE(spec.core().item("material_type", 0)->name, std::string("PLA"));
+    QCOMPARE(spec.core().field(opt::Region::Main, 30)->name, std::string("filament_diameter"));
+    QCOMPARE(*spec.core().field(opt::Region::Main, 30)->min, 0.1);
+    QVERIFY(!spec.core().field(opt::Region::Main, 12)); // deprecated
     opt::Spec bad;
     QString error;
     QVERIFY(!bad.load("{}", &error));
     QVERIFY(!bad.load(R"({"regions":{"main":[{"key":1,"name":"x","type":"blob"}]}})", &error));
+    QVERIFY(!bad.isValid());
+    const QByteArray field = R"({"enums":{"e":[%1]},"regions":{"main":[{"key":1,"name":"x",%2}]}})";
+    const auto table = [&field](const char *item, const char *type) {
+        return QByteArray(field).replace("%1", item).replace("%2", type);
+    };
+    const char *item = R"({"key":0,"name":"A"})";
+    QVERIFY(bad.load(table(item, R"("type":"enum","enum":"e")"), &error));
+    QVERIFY(!bad.load(table(R"({"name":"A"})", R"("type":"enum","enum":"e")"), &error));
+    QCOMPARE(error, u"enum e"_s);
+    QVERIFY(!bad.load(table(R"({"key":0})", R"("type":"int")"), &error));
+    QVERIFY(!bad.load(table(item, R"("type":"enum","enum":"f")"), &error)); // unknown list
+    QCOMPARE(error, u"main field x"_s);
+    QVERIFY(!bad.load(table(item, R"("type":"int","enum":"e")"), &error));
     QVERIFY(!bad.isValid());
 }
 
@@ -746,7 +760,7 @@ void TestOpenPrintTag::writeEmptyThenRead()
     QVERIFY(record.found);
     QCOMPARE(record.capacity, 312);
     QCOMPARE(record.aux.size, 35);
-    QVERIFY(!record.main.section.find(0));
+    QVERIFY(!opt::find(record.main.section, 0));
     const OpenPrintTagRead::Result back = read();
     QVERIFY2(back.code.isEmpty(), qPrintable(back.message));
     QCOMPARE(back.data.value(u"main"_s).toObject(), request.main);
@@ -1618,14 +1632,14 @@ void TestOpenPrintTag::invalidKeptOnReadTagOnly()
     request.readUid = u"E004010800000000"_s; // another tag
     OpenPrintTagWrite::Result r;
     QVERIFY(write(request, &r));
-    QVERIFY(!opt::parseTag(memory(*tag, 79)).main.section.find(11));
+    QVERIFY(!opt::find(opt::parseTag(memory(*tag, 79)).main.section, 11));
     QVERIFY(opt::writeArea(&image, opt::parseTag(image), opt::Region::Main, hex("bf08000b05ff"), &error));
     for (int i = 0; i < image.size(); i++)
         tag->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
     request.readUid = Uid;
     QCOMPARE(read().invalid, QStringList{u"main.brand_name"_s});
     QVERIFY(write(request, &r));
-    QCOMPARE(opt::parseTag(memory(*tag, 79)).main.section.find(11)->value, hex("05"));
+    QCOMPARE(opt::find(opt::parseTag(memory(*tag, 79)).main.section, 11)->value, hex("05"));
 }
 
 void TestOpenPrintTag::readerWithoutNfcV()
@@ -1683,7 +1697,7 @@ void TestOpenPrintTag::unchangedOutOfRange()
     same.unknownMain = back.unknown.value(u"main"_s).toObject();
     OpenPrintTagWrite::Result r;
     QVERIFY2(write(same, &r), qPrintable(r.message));
-    QCOMPARE(opt::parseTag(memory(*tag, 79)).main.section.find(30)->value, hex("1906d6"));
+    QCOMPARE(opt::find(opt::parseTag(memory(*tag, 79)).main.section, 30)->value, hex("1906d6"));
     opt::Request other;
     other.main = {{u"filament_diameter"_s, 2000}};
     QVERIFY(!write(other, &r));

@@ -7,11 +7,8 @@
 #include <QJsonObject>
 #include <QString>
 
-// NTAG213/215/216: Antwort von "ntagread" und Schreibplan
+// NTAG213/215/216: Antwort von "ntagread"
 namespace ntag {
-
-// Erste schreibgeschuetzte Seite bei Passwortschutz
-inline constexpr int ProtectFromPage = osc::ntag::ProtectFromPage;
 
 struct TagInfo
 {
@@ -31,18 +28,10 @@ struct TagInfo
     int ndefCapacity() const;
 };
 
-struct WritePlan
-{
-    int startPage = 4;
-    QByteArray bytes;
-    QString error;
-};
-
 TagInfo fromResponse(const QJsonObject &response);
 osc::ntag::TagInfo toCore(const TagInfo &tag);
 TagInfo fromCore(const osc::ntag::TagInfo &tag);
 QByteArray defaultCc(const QString &type);
-WritePlan planWrite(const TagInfo &tag, const QByteArray &ndefMessage);
 QString describe(const TagInfo &tag);
 
 } // namespace ntag

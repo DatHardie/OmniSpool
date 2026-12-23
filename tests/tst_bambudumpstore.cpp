@@ -1,4 +1,5 @@
 #include "core/bambudumpstore.h"
+#include "core/corebridge.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -8,6 +9,23 @@
 #include <QTest>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+
+osc::bambu::Dump toCore(const BambuDump &d)
+{
+    return {corebridge::toStd(d.uid), corebridge::toBytes(d.data)};
+}
+
+QList<QByteArray> deriveKeysB(const QByteArray &uid)
+{
+    QList<QByteArray> keys;
+    for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysB(corebridge::toBytes(uid), corebridge::hmacSha256))
+        keys.append(corebridge::toQByteArray(k));
+    return keys;
+}
+
+} // namespace
 
 class TestBambuDumpStore : public QObject
 {
@@ -160,7 +178,7 @@ void TestBambuDumpStore::readsValidDump()
     const BambuDump dump = store.readDump(u"U1"_s);
     QVERIFY(dump.isValid());
     QCOMPARE(dump.uid, u"U1"_s);
-    QCOMPARE(dump.toHex().size(), 2048);
+    QCOMPARE(toCore(dump).toHex().size(), size_t(2048));
 }
 
 void TestBambuDumpStore::rejectsInvalidDumps()
@@ -178,7 +196,8 @@ void TestBambuDumpStore::dumpFieldsFromBlocks()
     QCOMPARE(dump.material(), u"PETG"_s);
     QCOMPARE(dump.filamentName(), u"PETG HF"_s);
     QCOMPARE(dump.colorRgba(), u"#11223344"_s);
-    QCOMPARE(dump.toJsonBlocks(), blocks("PETG", "PETG HF", "11223344"));
+    QCOMPARE(QJsonDocument::fromJson(corebridge::toQByteArray(toCore(dump).toJson())).object().value(u"blocks"_s),
+             QJsonValue(blocks("PETG", "PETG HF", "11223344")));
     QVERIFY(dump.variantId().isEmpty());
     // Variant ID: bytes 0-7, material ID: bytes 8-15
     QByteArray block1("G02-K0\0\0GFG02", 13);
@@ -324,11 +343,11 @@ void TestBambuDumpStore::derivesKeys()
     QCOMPARE(keys.at(1), QByteArray::fromHex("97DFA622295E"));
     QCOMPARE(keys.at(15), QByteArray::fromHex("9F97F53CE15D"));
     QVERIFY(BambuDump::deriveKeysA(QByteArray()).isEmpty());
-    const QList<QByteArray> keysB = BambuDump::deriveKeysB(QByteArray::fromHex("8C077C63"));
+    const QList<QByteArray> keysB = deriveKeysB(QByteArray::fromHex("8C077C63"));
     QCOMPARE(keysB.size(), 16);
     QCOMPARE(keysB.at(0), QByteArray::fromHex("DA4CC84DBAC1"));
     QCOMPARE(keysB.at(15), QByteArray::fromHex("8E2458C8437B"));
-    QVERIFY(BambuDump::deriveKeysB(QByteArray()).isEmpty());
+    QVERIFY(deriveKeysB(QByteArray()).isEmpty());
 }
 
 // Every non-zero key of the collection
@@ -350,7 +369,7 @@ void TestBambuDumpStore::derivedKeysMatchCollection()
         BambuDump filled = original;
         filled.addDerivedKeys();
         const QByteArray uid = QByteArray::fromHex(original.uid.toLatin1());
-        const QList<QByteArray> keys = BambuDump::deriveKeysA(uid), keysB = BambuDump::deriveKeysB(uid);
+        const QList<QByteArray> keys = BambuDump::deriveKeysA(uid), keysB = deriveKeysB(uid);
         for (int sector = 0; sector < 16; ++sector) {
             const qsizetype at = qsizetype(sector * 4 + 3) * BambuDump::BlockSize;
             QVERIFY2(filled.data.mid(at, 6) == keys.at(sector) && filled.data.mid(at + 10, 6) == keysB.at(sector),
@@ -381,7 +400,7 @@ void TestBambuDumpStore::addDerivedKeysFillsOnlyZeros()
     QCOMPARE(dump.data.mid(3 * 16, 6), QByteArray::fromHex("5CD3F9B4DAC7"));
     QCOMPARE(dump.data.mid(7 * 16, 6), own);
     QCOMPARE(dump.data.mid(3 * 16 + 6, 4), QByteArray(4, '\0'));
-    const QList<QByteArray> keysB = BambuDump::deriveKeysB(QByteArray::fromHex("000AF845"));
+    const QList<QByteArray> keysB = deriveKeysB(QByteArray::fromHex("000AF845"));
     QCOMPARE(dump.data.mid(3 * 16 + 10, 6), keysB.at(0));
     QCOMPARE(dump.data.mid(7 * 16 + 10, 6), own);
     QCOMPARE(dump.data.mid(11 * 16, 6), own);
@@ -779,8 +798,8 @@ void TestBambuDumpStore::sameClone()
     if (offset >= 0)
         b.data[offset] = char(0x22);
     b.data.truncate(size);
-    QCOMPARE(BambuDump::sameClone(a, b), same);
-    QCOMPARE(BambuDump::sameClone(b, a), same);
+    QCOMPARE(osc::bambu::Dump::sameClone(toCore(a), toCore(b)), same);
+    QCOMPARE(osc::bambu::Dump::sameClone(toCore(b), toCore(a)), same);
 }
 
 QTEST_GUILESS_MAIN(TestBambuDumpStore)

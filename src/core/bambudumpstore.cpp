@@ -92,23 +92,10 @@ bool BambuDump::isValid() const
     return toCore(*this).isValid();
 }
 
-bool BambuDump::sameClone(const BambuDump &a, const BambuDump &b)
-{
-    return osc::bambu::Dump::sameClone(toCore(a), toCore(b));
-}
-
 QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)
 {
     QList<QByteArray> keys;
     for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysA(corebridge::toBytes(uid), corebridge::hmacSha256))
-        keys.append(corebridge::toQByteArray(k));
-    return keys;
-}
-
-QList<QByteArray> BambuDump::deriveKeysB(const QByteArray &uid)
-{
-    QList<QByteArray> keys;
-    for (const osc::Bytes &k : osc::bambu::Dump::deriveKeysB(corebridge::toBytes(uid), corebridge::hmacSha256))
         keys.append(corebridge::toQByteArray(k));
     return keys;
 }
@@ -135,20 +122,6 @@ QString BambuDump::variantId() const
 QString BambuDump::colorRgba() const
 {
     return QString::fromLatin1(toCore(*this).colorRgba());
-}
-
-QJsonArray BambuDump::toJsonBlocks() const
-{
-    const osc::bambu::Dump d = toCore(*this);
-    QJsonArray blocks;
-    for (int i = 0; i < BlockCount; ++i)
-        blocks.append(QString::fromLatin1(d.blockHex(i)));
-    return blocks;
-}
-
-QString BambuDump::toHex() const
-{
-    return orNull(toCore(*this).toHex());
 }
 
 BambuDump BambuDump::fromJsonBlocks(const QString &uid, const QJsonArray &blocks)

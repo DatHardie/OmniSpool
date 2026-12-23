@@ -347,11 +347,8 @@ inline void initializeBehind(fake::TagV *tag, const std::string &type, const std
 // Dump file with all keys, as collected
 inline QByteArray appDump(const FakeClassic &tag)
 {
-    BambuDump dump;
-    dump.uid = tag.uid;
-    dump.data = tag.memory;
-    return QJsonDocument(QJsonObject{{u"uid"_s, dump.uid}, {u"blocks"_s, dump.toJsonBlocks()}})
-        .toJson(QJsonDocument::Compact);
+    return corebridge::toQByteArray(
+        osc::bambu::Dump{corebridge::toStd(tag.uid), corebridge::toBytes(tag.memory)}.toJson());
 }
 
 } // namespace fakedevice

@@ -26,15 +26,10 @@ struct BambuDump
     QString variantId() const; // block 1 bytes 0-7, RFID Tag Guide
     QString productionDate() const { return text(12); }
     QString colorRgba() const;
-    QJsonArray toJsonBlocks() const;
-    QString toHex() const;
     int addDerivedKeys();
 
     static BambuDump fromJsonBlocks(const QString &uid, const QJsonArray &blocks);
     static QList<QByteArray> deriveKeysA(const QByteArray &uid);
-    static QList<QByteArray> deriveKeysB(const QByteArray &uid);
-    // Trailers: compare access bits, keys read 00
-    static bool sameClone(const BambuDump &a, const BambuDump &b);
 };
 
 // Dump-Ordner mit index.json (Format siehe tools/parsers/bambu.py)

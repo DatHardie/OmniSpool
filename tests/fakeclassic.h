@@ -1,7 +1,7 @@
 #ifndef FAKECLASSIC_H
 #define FAKECLASSIC_H
 
-#include "core/mfc.h"
+#include "qtcore.h"
 
 #include <QJsonArray>
 #include <QJsonObject>

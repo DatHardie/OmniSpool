@@ -6,6 +6,7 @@
 #include "core/readerconnection.h"
 #include "loopbackdevice.h"
 #include "mainwindow.h"
+#include "qtcore.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openprinttagtab.h"
 #include "ui/processstatus.h"

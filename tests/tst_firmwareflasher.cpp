@@ -30,6 +30,16 @@
 
 using namespace Qt::StringLiterals;
 
+static QString findEsptool()
+{
+    return FirmwareFlasher::findTool(FirmwareFlasher::Tool::Esptool);
+}
+
+static QString firstDrive(const QString &mcuId)
+{
+    return FirmwareFlasher::findUf2Drives(mcuId).value(0);
+}
+
 class TestFirmwareFlasher : public QObject
 {
     Q_OBJECT
@@ -1170,9 +1180,9 @@ void TestFirmwareFlasher::repositoryImages()
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()
 {
-    QCOMPARE(FirmwareFlasher::findEsptool(), QString::fromLocal8Bit(FAKE_ESPTOOL));
+    QCOMPARE(findEsptool(), QString::fromLocal8Bit(FAKE_ESPTOOL));
     qputenv("OMNISPOOL_ESPTOOL", QDir::toNativeSeparators(m_dir.filePath(u"missing"_s)).toUtf8());
-    QVERIFY(FirmwareFlasher::findEsptool().isEmpty());
+    QVERIFY(findEsptool().isEmpty());
 }
 
 void TestFirmwareFlasher::flashSucceeds()
@@ -1184,9 +1194,9 @@ void TestFirmwareFlasher::flashSucceeds()
     QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
     const QStringList args = FirmwareFlasher::arguments(u"esp8266_d1mini"_s, u"/dev/OMNISPOOL_NO_PORT"_s,
                                                         u"fw.bin"_s);
-    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), args));
+    QVERIFY(flasher.start(findEsptool(), args));
     QVERIFY(flasher.isRunning());
-    QVERIFY(!flasher.start(FirmwareFlasher::findEsptool(), args));
+    QVERIFY(!flasher.start(findEsptool(), args));
     QTRY_COMPARE(finished.count(), 1);
     QVERIFY(!flasher.isRunning());
     QCOMPARE(finished.at(0).at(0).toBool(), true);
@@ -1253,8 +1263,8 @@ void TestFirmwareFlasher::flashKeepsSettings()
     // And the tool gets it
     FirmwareFlasher flasher;
     QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
-    QVERIFY(flasher.startTool(board, u"OMNISPOOL_NO_PORT"_s, image, FirmwareFlasher::findEsptool()));
-    QVERIFY(!flasher.startTool(board, u"OMNISPOOL_NO_PORT"_s, image, FirmwareFlasher::findEsptool()));
+    QVERIFY(flasher.startTool(board, u"OMNISPOOL_NO_PORT"_s, image, findEsptool()));
+    QVERIFY(!flasher.startTool(board, u"OMNISPOOL_NO_PORT"_s, image, findEsptool()));
     QTRY_COMPARE(finished.count(), 1);
     const QStringList written = writtenArguments();
     QCOMPARE(written.at(written.size() - 2), u"0xe000"_s);
@@ -1266,7 +1276,7 @@ void TestFirmwareFlasher::flashFails()
     qputenv("FAKE_ESPTOOL_MODE", "fail");
     FirmwareFlasher flasher;
     QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
-    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
+    QVERIFY(flasher.start(findEsptool(), {u"--chip"_s, u"esp8266"_s}));
     QTRY_COMPARE(finished.count(), 1);
     QCOMPARE(finished.at(0).at(0).toBool(), false);
     QCOMPARE(finished.at(0).at(1).toString(),
@@ -1275,11 +1285,11 @@ void TestFirmwareFlasher::flashFails()
 
     // Without an error line: last line, else exit code
     qputenv("FAKE_ESPTOOL_MODE", "plain");
-    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
+    QVERIFY(flasher.start(findEsptool(), {u"--chip"_s, u"esp8266"_s}));
     QTRY_COMPARE(finished.count(), 2);
     QCOMPARE(finished.at(1).at(1).toString(), u"Something else went wrong"_s);
     qputenv("FAKE_ESPTOOL_MODE", "quiet");
-    QVERIFY(flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s, u"esp8266"_s}));
+    QVERIFY(flasher.start(findEsptool(), {u"--chip"_s, u"esp8266"_s}));
     QTRY_COMPARE(finished.count(), 3);
     QCOMPARE(finished.at(2).at(0).toBool(), false);
     QCOMPARE(finished.at(2).at(1).toString(), u"fake_esptool ended with code 3."_s);
@@ -1289,7 +1299,7 @@ void TestFirmwareFlasher::startRejectsInvalid()
 {
     FirmwareFlasher flasher;
     QVERIFY(!flasher.start(QString(), {u"--chip"_s}));
-    QVERIFY(!flasher.start(FirmwareFlasher::findEsptool(), {}));
+    QVERIFY(!flasher.start(findEsptool(), {}));
     QVERIFY(!flasher.isRunning());
 }
 
@@ -1388,15 +1398,15 @@ void TestFirmwareFlasher::findUf2Drive()
     qputenv("OMNISPOOL_UF2_DRIVES",
             QStringList{d2350, none, other, d2040}.join(QDir::listSeparator()).toUtf8());
     QCOMPARE(FirmwareFlasher::uf2Drives(), (QStringList{d2350, none, other, d2040}));
-    QCOMPARE(FirmwareFlasher::findUf2Drive(u"rp2040"_s), d2040);
-    QCOMPARE(FirmwareFlasher::findUf2Drive(u"rp2350"_s), d2350);
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"esp32"_s).isEmpty());
+    QCOMPARE(firstDrive(u"rp2040"_s), d2040);
+    QCOMPARE(firstDrive(u"rp2350"_s), d2350);
+    QVERIFY(firstDrive(u"esp32"_s).isEmpty());
     // Only drives that take the file
     qputenv("OMNISPOOL_UF2_DRIVES", d2350.toUtf8());
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"rp2040"_s).isEmpty());
+    QVERIFY(firstDrive(u"rp2040"_s).isEmpty());
 #ifdef Q_OS_UNIX
     QVERIFY(QFile::setPermissions(d2350, QFile::ReadOwner | QFile::ExeOwner));
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"rp2350"_s).isEmpty());
+    QVERIFY(firstDrive(u"rp2350"_s).isEmpty());
     QVERIFY(QFile::setPermissions(d2350, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
 #endif
 }
@@ -1416,7 +1426,7 @@ void TestFirmwareFlasher::flashUf2Succeeds()
     QVERIFY(flasher.startUf2(u"rp2040"_s, QString(), writeImage(image)));
     QVERIFY(flasher.isRunning());
     QVERIFY(!flasher.startUf2(u"rp2040"_s, QString(), writeImage(image)));
-    QVERIFY(!flasher.start(FirmwareFlasher::findEsptool(), {u"--chip"_s}));
+    QVERIFY(!flasher.start(findEsptool(), {u"--chip"_s}));
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
     QVERIFY(!flasher.isRunning());
     QCOMPARE(finished.at(0).at(0).toBool(), true);
@@ -1797,17 +1807,17 @@ void TestFirmwareFlasher::findUf2DriveForMakerBoards()
     const QString qtpy = makeDrive(u"qtpy"_s, "SAMD21E18A-QTPy-v0");
     qputenv("OMNISPOOL_UF2_DRIVES",
             QStringList{old, metro, qtpy}.join(QDir::listSeparator()).toUtf8());
-    QCOMPARE(FirmwareFlasher::findUf2Drive(u"samd21_feather_m0"_s), old);
-    QCOMPARE(FirmwareFlasher::findUf2Drive(u"samd51_metro_m4"_s), metro);
-    QCOMPARE(FirmwareFlasher::findUf2Drive(u"samd21_qtpy_m0"_s), qtpy);
+    QCOMPARE(firstDrive(u"samd21_feather_m0"_s), old);
+    QCOMPARE(firstDrive(u"samd51_metro_m4"_s), metro);
+    QCOMPARE(firstDrive(u"samd21_qtpy_m0"_s), qtpy);
     // Other boards with the same chip: no drive
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"samd21_xiao"_s).isEmpty());
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"samd51_feather_m4"_s).isEmpty());
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"rp2040"_s).isEmpty());
-    QVERIFY(FirmwareFlasher::findUf2Drive(u"samd21_mkrwifi1010"_s).isEmpty());
+    QVERIFY(firstDrive(u"samd21_xiao"_s).isEmpty());
+    QVERIFY(firstDrive(u"samd51_feather_m4"_s).isEmpty());
+    QVERIFY(firstDrive(u"rp2040"_s).isEmpty());
+    QVERIFY(firstDrive(u"samd21_mkrwifi1010"_s).isEmpty());
     const QString current = makeDrive(u"new"_s, "SAMD21G18A-Feather-M0-Express-v0");
     qputenv("OMNISPOOL_UF2_DRIVES", current.toUtf8());
-    QCOMPARE(FirmwareFlasher::findUf2Drive(u"samd21_feather_m0"_s), current);
+    QCOMPARE(firstDrive(u"samd21_feather_m0"_s), current);
 }
 
 void TestFirmwareFlasher::flashUf2FromBin()

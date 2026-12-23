@@ -45,7 +45,6 @@ public:
     static Tool tool(const QString &mcuId);
     static QString toolName(Tool tool); // program name, e.g. "avrdude"
     static QString findTool(Tool tool);
-    static QString findEsptool();
     static Firmware bundledFirmware(const QString &mcuId);
     // Folder next to the program, may not exist
     static QString firmwareDir();
@@ -77,7 +76,6 @@ public:
     // UF2, .bin or Intel HEX to UF2; empty and error if impossible
     static QByteArray toUf2(const QString &mcuId, const QByteArray &file, QString *error = nullptr);
     static QStringList uf2Drives();
-    static QString findUf2Drive(const QString &mcuId); // the first one
     static QStringList findUf2Drives(const QString &mcuId);
 
     bool isRunning() const;

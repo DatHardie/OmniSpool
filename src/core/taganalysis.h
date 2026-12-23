@@ -63,11 +63,6 @@ struct Report
 osc::taganalysis::Sector toCore(const Sector &sector);
 osc::taganalysis::Report toCore(const Report &report);
 Report fromCore(const osc::taganalysis::Report &report);
-SectorKind classify(const Sector &sector);
-// Sets kinds and content from the raw data
-void evaluate(Report *report);
-// NXP data sheet Rev. 3.2, 8.5.6 Tables 5-7
-QByteArray ntagDeliveryData(const QString &type, int bytes);
 QString contentName(Content content);
 
 // One labelled entry of the summary

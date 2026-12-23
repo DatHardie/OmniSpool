@@ -2,7 +2,6 @@
 
 #include "corebridge.h"
 #include "mfc.h"
-#include "openprinttag.h"
 
 #include <QCoreApplication>
 
@@ -183,26 +182,6 @@ Report fromCore(const osc::taganalysis::Report &c)
 int Sector::trailerCondition() const
 {
     return toCore(*this).trailerCondition();
-}
-
-SectorKind classify(const Sector &s)
-{
-    return osc::taganalysis::classify(toCore(s));
-}
-
-void evaluate(Report *report)
-{
-    osc::taganalysis::Report c = toCore(*report);
-    osc::taganalysis::evaluate(&c, corebridge::parseJsonObject, &opt::Spec::shipped().core());
-    for (qsizetype i = 0; i < report->sectors.size(); ++i)
-        report->sectors[i].kind = c.sectors[size_t(i)].kind;
-    report->content = c.content;
-    report->contentDetail = corebridge::orNull(c.contentDetail);
-}
-
-QByteArray ntagDeliveryData(const QString &type, int bytes)
-{
-    return corebridge::orNullBytes(osc::taganalysis::ntagDeliveryData(corebridge::toStd(type), bytes));
 }
 
 QString contentName(Content content)

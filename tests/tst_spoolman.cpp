@@ -1,3 +1,4 @@
+#include "core/corebridge.h"
 #include "core/readerconnection.h"
 #include "core/secretbackend.h"
 #include "core/spoolmanclient.h"
@@ -62,6 +63,119 @@ Response answered(int status, const char *body = "")
 }
 
 } // namespace
+
+// One core job at a time through SpoolmanClient
+class SpoolmanJobs : public SpoolmanClient
+{
+    Q_OBJECT
+
+public:
+    using Error = osc::spoolman::Error;
+    struct Result
+    {
+        Error error = Error::None;
+        int httpStatus = 0;
+        QString message;
+        Holder holder;
+        bool ok() const { return error == Error::None; }
+    };
+    using Done = std::function<void(const Result &result)>;
+    using InfoDone = std::function<void(const Result &result, const QString &version)>;
+    using SpoolsDone = std::function<void(const Result &result, const QList<SpoolmanSpool> &spools)>;
+    using FilamentsDone = std::function<void(const Result &result, const QList<SpoolmanFilament> &filaments)>;
+
+    static bool versionAtLeast(const QString &version, int major, int minor, int patch)
+    {
+        return osc::spoolman::versionAtLeast(corebridge::toStd(version), major, minor, patch);
+    }
+    static QList<SpoolmanSpool> parseSpools(const QByteArray &json, bool *ok)
+    {
+        std::vector<osc::spoolman::Spool> spools;
+        *ok = parser().spools(corebridge::toBytes(json), &spools);
+        return fromCore(spools);
+    }
+    static QList<SpoolmanFilament> parseFilaments(const QByteArray &json, bool *ok)
+    {
+        std::vector<osc::spoolman::Filament> filaments;
+        *ok = parser().filaments(corebridge::toBytes(json), &filaments);
+        return fromCore(filaments);
+    }
+
+    void checkServer(InfoDone done);
+    void fetchSpools(bool withArchived, SpoolsDone done);
+    void findSpoolsByTag(const QString &uid, SpoolsDone done);
+    void findFilamentsByTag(const QString &uid, FilamentsDone done);
+    void linkTag(int spoolId, const QString &uid, const QString &format, Done done);
+    void moveTag(const Holder &from, int spoolId, const QString &uid, const QString &format, Done done);
+    void unlinkTags(int spoolId, const QStringList &uids, Done done);
+
+signals:
+    void logMessage(const QString &text);
+
+private:
+    using Job = osc::spoolman::Job;
+
+    void run(const std::shared_ptr<Job> &job, const Job::Next &next, const Done &done);
+};
+
+void SpoolmanJobs::run(const std::shared_ptr<Job> &job, const Job::Next &next, const Done &done)
+{
+    for (const osc::Text &text : next.log)
+        emit logMessage(corebridge::toQString(text));
+    if (next.finished) {
+        const osc::spoolman::Result &r = job->result();
+        done({r.error, r.httpStatus, corebridge::toQString(r.message), r.holder});
+        return;
+    }
+    exchange(next.request, [this, job, done](const osc::spoolman::Response &response) {
+        run(job, job->answered(response), done);
+    });
+}
+
+void SpoolmanJobs::checkServer(InfoDone done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->check(), [job, done](const Result &r) { done(r, corebridge::fromStd(job->version())); });
+}
+
+void SpoolmanJobs::fetchSpools(bool withArchived, SpoolsDone done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->fetchSpools(withArchived), [job, done](const Result &r) { done(r, fromCore(job->spools())); });
+}
+
+void SpoolmanJobs::findSpoolsByTag(const QString &uid, SpoolsDone done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->findSpools(corebridge::toStd(uid)),
+        [job, done](const Result &r) { done(r, fromCore(job->spools())); });
+}
+
+void SpoolmanJobs::findFilamentsByTag(const QString &uid, FilamentsDone done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->findFilaments(corebridge::toStd(uid)),
+        [job, done](const Result &r) { done(r, fromCore(job->filaments())); });
+}
+
+void SpoolmanJobs::linkTag(int spoolId, const QString &uid, const QString &format, Done done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->link(spoolId, corebridge::toStd(uid), corebridge::toStd(format)), done);
+}
+
+void SpoolmanJobs::moveTag(const Holder &from, int spoolId, const QString &uid,
+                             const QString &format, Done done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->move(from, spoolId, corebridge::toStd(uid), corebridge::toStd(format)), done);
+}
+
+void SpoolmanJobs::unlinkTags(int spoolId, const QStringList &uids, Done done)
+{
+    const auto job = std::make_shared<Job>(parser());
+    run(job, job->unlink(spoolId, corebridge::toStrings(uids)), done);
+}
 
 class TestSpoolman : public QObject
 {
@@ -158,7 +272,7 @@ private slots:
 private:
     static bool logContains(const QSignalSpy &spy, const QString &text);
     static void answerNextDialog(QMessageBox::StandardButton button);
-    SpoolmanClient::Result linkAndWait(int spoolId, const QString &uid, const QString &format = {});
+    SpoolmanJobs::Result linkAndWait(int spoolId, const QString &uid, const QString &format = {});
     void attachReader(const QByteArray &readyLine);
     void readUidInTab(SpoolmanTab *tab);
     void loadListInTab(SpoolmanTab *tab);
@@ -166,7 +280,7 @@ private:
 
     QTemporaryDir m_settingsDir;
     FakeSpoolman *m_fake = nullptr;
-    SpoolmanClient *m_client = nullptr;
+    SpoolmanJobs *m_client = nullptr;
     ReaderConnection *m_reader = nullptr;
     LoopbackDevice *m_device = nullptr;
 };
@@ -218,18 +332,18 @@ private:
     QTimer m_timer;
 };
 
-SpoolmanClient::Result TestSpoolman::linkAndWait(int spoolId, const QString &uid,
+SpoolmanJobs::Result TestSpoolman::linkAndWait(int spoolId, const QString &uid,
                                                   const QString &format)
 {
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     result.message = u"no answer"_s;
     bool done = false;
-    m_client->linkTag(spoolId, uid, format, [&](const SpoolmanClient::Result &r) {
+    m_client->linkTag(spoolId, uid, format, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     if (!QTest::qWaitFor([&] { return done; }, 5000))
-        result.error = SpoolmanClient::Error::Timeout;
+        result.error = SpoolmanJobs::Error::Timeout;
     return result;
 }
 
@@ -249,7 +363,7 @@ void TestSpoolman::init()
     QSettings().clear();
     m_fake = new FakeSpoolman;
     QVERIFY(m_fake->isListening());
-    m_client = new SpoolmanClient;
+    m_client = new SpoolmanJobs;
     QVERIFY(m_client->setServer(m_fake->url()));
     m_reader = new ReaderConnection;
 }
@@ -297,7 +411,7 @@ void TestSpoolman::versionAtLeast()
 {
     QFETCH(QString, version);
     QFETCH(bool, expected);
-    QCOMPARE(SpoolmanClient::versionAtLeast(version, 0, 27, 0), expected);
+    QCOMPARE(SpoolmanJobs::versionAtLeast(version, 0, 27, 0), expected);
 }
 
 void TestSpoolman::supportsTags()
@@ -659,7 +773,7 @@ void TestSpoolman::normalizeUid()
 void TestSpoolman::parseSpools()
 {
     bool ok = false;
-    const QList<SpoolmanSpool> spools = SpoolmanClient::parseSpools(SpoolList, &ok);
+    const QList<SpoolmanSpool> spools = SpoolmanJobs::parseSpools(SpoolList, &ok);
     QVERIFY(ok);
     QCOMPARE(spools.size(), 2);
     const SpoolmanSpool &a = spools.at(0);
@@ -684,7 +798,7 @@ void TestSpoolman::parseSpools()
     QVERIFY(b.tags.isEmpty());
 
     // Nulls count as missing
-    const QList<SpoolmanSpool> nulls = SpoolmanClient::parseSpools(
+    const QList<SpoolmanSpool> nulls = SpoolmanJobs::parseSpools(
         R"([{"id":1,"filament":{"id":1,"name":null,"vendor":null},
              "remaining_weight":null,"archived":null,"tags":null}])"_ba, &ok);
     QVERIFY(ok);
@@ -692,7 +806,7 @@ void TestSpoolman::parseSpools()
     QVERIFY(!nulls.first().remainingWeight.has_value());
     QVERIFY(!nulls.first().archived);
 
-    QVERIFY(SpoolmanClient::parseSpools("[]"_ba, &ok).isEmpty());
+    QVERIFY(SpoolmanJobs::parseSpools("[]"_ba, &ok).isEmpty());
     QVERIFY(ok);
 }
 
@@ -723,14 +837,14 @@ void TestSpoolman::parseSpoolsInvalid()
 {
     QFETCH(QByteArray, json);
     bool ok = true;
-    QVERIFY(SpoolmanClient::parseSpools(json, &ok).isEmpty());
+    QVERIFY(SpoolmanJobs::parseSpools(json, &ok).isEmpty());
     QVERIFY(!ok);
 }
 
 void TestSpoolman::parseFilaments()
 {
     bool ok = false;
-    const QList<SpoolmanFilament> filaments = SpoolmanClient::parseFilaments(FilamentList, &ok);
+    const QList<SpoolmanFilament> filaments = SpoolmanJobs::parseFilaments(FilamentList, &ok);
     QVERIFY(ok);
     QCOMPARE(filaments.size(), 2);
     const SpoolmanFilament &a = filaments.at(0);
@@ -746,13 +860,13 @@ void TestSpoolman::parseFilaments()
     QCOMPARE(b.tags, QStringList{u"AABB"_s});
 
     // Nulls count as missing
-    const QList<SpoolmanFilament> nulls = SpoolmanClient::parseFilaments(
+    const QList<SpoolmanFilament> nulls = SpoolmanJobs::parseFilaments(
         R"([{"id":1,"name":null,"material":null,"vendor":null,"tags":null}])"_ba, &ok);
     QVERIFY(ok);
     QCOMPARE(nulls.size(), 1);
     QVERIFY(nulls.first().tags.isEmpty());
 
-    QVERIFY(SpoolmanClient::parseFilaments("[]"_ba, &ok).isEmpty());
+    QVERIFY(SpoolmanJobs::parseFilaments("[]"_ba, &ok).isEmpty());
     QVERIFY(ok);
 }
 
@@ -777,7 +891,7 @@ void TestSpoolman::parseFilamentsInvalid()
 {
     QFETCH(QByteArray, json);
     bool ok = true;
-    QVERIFY(SpoolmanClient::parseFilaments(json, &ok).isEmpty());
+    QVERIFY(SpoolmanJobs::parseFilaments(json, &ok).isEmpty());
     QVERIFY(!ok);
 }
 
@@ -787,10 +901,10 @@ void TestSpoolman::parseFilamentsInvalid()
 void TestSpoolman::checkServer()
 {
     m_fake->reply(200, Info027);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     QString version;
     bool done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &r, const QString &v) {
+    m_client->checkServer([&](const SpoolmanJobs::Result &r, const QString &v) {
         result = r;
         version = v;
         done = true;
@@ -811,7 +925,7 @@ void TestSpoolman::basePath()
     QVERIFY(m_client->setServer(m_fake->url(u"/tools/spoolman/"_s)));
     m_fake->reply(200, Info027);
     bool done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &, const QString &) { done = true; });
+    m_client->checkServer([&](const SpoolmanJobs::Result &, const QString &) { done = true; });
     QTRY_VERIFY(done);
     QCOMPARE(m_fake->lines(), QByteArrayList{"GET /tools/spoolman/api/v1/info"_ba});
 }
@@ -819,10 +933,10 @@ void TestSpoolman::basePath()
 void TestSpoolman::fetchSpools()
 {
     m_fake->reply(200, SpoolList, "x-total-count: 2\r\n"_ba);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     QList<SpoolmanSpool> spools;
     bool done = false;
-    m_client->fetchSpools(false, [&](const SpoolmanClient::Result &r,
+    m_client->fetchSpools(false, [&](const SpoolmanJobs::Result &r,
                                      const QList<SpoolmanSpool> &s) {
         result = r;
         spools = s;
@@ -839,7 +953,7 @@ void TestSpoolman::fetchArchived()
 {
     m_fake->reply(200, "[]"_ba);
     bool done = false;
-    m_client->fetchSpools(true, [&](const SpoolmanClient::Result &r,
+    m_client->fetchSpools(true, [&](const SpoolmanJobs::Result &r,
                                     const QList<SpoolmanSpool> &s) {
         QVERIFY(r.ok());
         QVERIFY(s.isEmpty());
@@ -864,8 +978,8 @@ void TestSpoolman::linkTooOld()
     QFETCH(QByteArray, info);
     QFETCH(QString, shown);
     m_fake->reply(200, info);
-    const SpoolmanClient::Result r = linkAndWait(5, Uid);
-    QCOMPARE(r.error, SpoolmanClient::Error::TooOld);
+    const SpoolmanJobs::Result r = linkAndWait(5, Uid);
+    QCOMPARE(r.error, SpoolmanJobs::Error::TooOld);
     QCOMPARE(r.httpStatus, 0);
     QCOMPARE(r.message, u"Spoolman 0.27.0 or newer is needed (this server: %1)."_s.arg(shown));
     // No POST to an old server
@@ -881,18 +995,18 @@ void TestSpoolman::moveTooOld()
 {
     QFETCH(QByteArray, info);
     QFETCH(QString, shown);
-    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    QSignalSpy log(m_client, &SpoolmanJobs::logMessage);
     m_fake->reply(200, info);
     SpoolmanClient::Holder from;
     from.spoolId = 3;
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::TooOld);
+    QCOMPARE(result.error, SpoolmanJobs::Error::TooOld);
     QCOMPARE(result.message,
              u"Spoolman 0.27.0 or newer is needed (this server: %1)."_s.arg(shown));
     QCOMPARE(result.httpStatus, 0);
@@ -905,7 +1019,7 @@ void TestSpoolman::linkCreated()
 {
     m_fake->reply(200, Info027);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6","added":"2026-01-01T00:00:00Z"})"_ba);
-    const SpoolmanClient::Result r = linkAndWait(5, u"04:a1:b2:c3:d4:e5:f6"_s);
+    const SpoolmanJobs::Result r = linkAndWait(5, u"04:a1:b2:c3:d4:e5:f6"_s);
     QVERIFY2(r.ok(), qPrintable(r.message));
     QCOMPARE(r.httpStatus, 201);
     QCOMPARE(m_fake->lines(),
@@ -930,8 +1044,8 @@ void TestSpoolman::linkConflictSpool()
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"Tag 04A1B2C3D4E5F6 is already linked to spool 3.",)"
                        R"("spool_id":3,"filament_id":null})"_ba);
-    const SpoolmanClient::Result r = linkAndWait(5, Uid);
-    QCOMPARE(r.error, SpoolmanClient::Error::Conflict);
+    const SpoolmanJobs::Result r = linkAndWait(5, Uid);
+    QCOMPARE(r.error, SpoolmanJobs::Error::Conflict);
     QCOMPARE(r.httpStatus, 409);
     QCOMPARE(r.holder.spoolId, 3);
     QCOMPARE(r.holder.filamentId, 0);
@@ -944,8 +1058,8 @@ void TestSpoolman::linkConflictFilament()
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"Tag 04A1B2C3D4E5F6 is already linked to filament 7.",)"
                        R"("spool_id":null,"filament_id":7})"_ba);
-    const SpoolmanClient::Result r = linkAndWait(5, Uid);
-    QCOMPARE(r.error, SpoolmanClient::Error::Conflict);
+    const SpoolmanJobs::Result r = linkAndWait(5, Uid);
+    QCOMPARE(r.error, SpoolmanJobs::Error::Conflict);
     QCOMPARE(r.holder.spoolId, 0);
     QCOMPARE(r.holder.filamentId, 7);
     QCOMPARE(r.message, u"Tag 04A1B2C3D4E5F6 is already linked to filament 7."_s);
@@ -956,38 +1070,38 @@ void TestSpoolman::linkConflictWithoutHolder()
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"Tag 04A1B2C3D4E5F6 is already linked to location A.",)"
                        R"("spool_id":null,"filament_id":null})"_ba);
-    const SpoolmanClient::Result r = linkAndWait(5, Uid);
-    QCOMPARE(r.error, SpoolmanClient::Error::Conflict);
+    const SpoolmanJobs::Result r = linkAndWait(5, Uid);
+    QCOMPARE(r.error, SpoolmanJobs::Error::Conflict);
     QVERIFY(!r.holder.isValid());
     QVERIFY(r.message.contains(u"location A"_s));
 
     // Holder id of the wrong type is ignored
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"x","spool_id":"3","filament_id":-7})"_ba);
-    const SpoolmanClient::Result bad = linkAndWait(5, Uid);
-    QCOMPARE(bad.error, SpoolmanClient::Error::Conflict);
+    const SpoolmanJobs::Result bad = linkAndWait(5, Uid);
+    QCOMPARE(bad.error, SpoolmanJobs::Error::Conflict);
     QVERIFY(!bad.holder.isValid());
 }
 
 void TestSpoolman::linkInvalidInput()
 {
-    QCOMPARE(linkAndWait(5, u"04A"_s).error, SpoolmanClient::Error::Input);
-    QCOMPARE(linkAndWait(0, Uid).error, SpoolmanClient::Error::Input);
-    QCOMPARE(linkAndWait(-1, Uid).error, SpoolmanClient::Error::Input);
+    QCOMPARE(linkAndWait(5, u"04A"_s).error, SpoolmanJobs::Error::Input);
+    QCOMPARE(linkAndWait(0, Uid).error, SpoolmanJobs::Error::Input);
+    QCOMPARE(linkAndWait(-1, Uid).error, SpoolmanJobs::Error::Input);
     QVERIFY(m_fake->requests.isEmpty());
 }
 
 void TestSpoolman::moveFromSpool()
 {
-    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    QSignalSpy log(m_client, &SpoolmanJobs::logMessage);
     m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     SpoolmanClient::Holder from;
     from.spoolId = 3;
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
@@ -1005,14 +1119,14 @@ void TestSpoolman::moveFromSpool()
 
 void TestSpoolman::moveFromFilament()
 {
-    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    QSignalSpy log(m_client, &SpoolmanJobs::logMessage);
     m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     SpoolmanClient::Holder from;
     from.filamentId = 7;
     bool done = false;
-    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanJobs::Result &r) {
         QVERIFY(r.ok());
         done = true;
     });
@@ -1029,14 +1143,14 @@ void TestSpoolman::moveUnlinkFails()
     m_fake->reply(404, R"({"message":"Spool 3 has no tag with UID 04A1B2C3D4E5F6."})"_ba);
     SpoolmanClient::Holder from;
     from.spoolId = 3;
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 404);
     QVERIFY(result.message.contains(u"Spool 3 has no tag"_s));
     // No link after a failed unlink
@@ -1045,12 +1159,12 @@ void TestSpoolman::moveUnlinkFails()
 
     // Without holder nothing is sent
     done = false;
-    m_client->moveTag(SpoolmanClient::Holder(), 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->moveTag(SpoolmanClient::Holder(), 5, Uid, {}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     QVERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Input);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Input);
     QCOMPARE(m_fake->requests.size(), 2);
 }
 
@@ -1061,14 +1175,14 @@ void TestSpoolman::moveLinkFails()
     m_fake->reply(500, R"({"message":"database locked"})"_ba);
     SpoolmanClient::Holder from;
     from.spoolId = 3;
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->moveTag(from, 5, Uid, {}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 500);
     QVERIFY(result.message.contains(u"not linked to anything"_s));
     QVERIFY(result.message.contains(u"database locked"_s));
@@ -1077,13 +1191,13 @@ void TestSpoolman::moveLinkFails()
 
 void TestSpoolman::unlink()
 {
-    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    QSignalSpy log(m_client, &SpoolmanJobs::logMessage);
     m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(204);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->unlinkTags(5, {Uid, u"aa:bb"_s}, [&](const SpoolmanClient::Result &r) {
+    m_client->unlinkTags(5, {Uid, u"aa:bb"_s}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
@@ -1099,13 +1213,13 @@ void TestSpoolman::unlink()
 void TestSpoolman::unlinkNotFound()
 {
     // Removed meanwhile: the others still go
-    QSignalSpy log(m_client, &SpoolmanClient::logMessage);
+    QSignalSpy log(m_client, &SpoolmanJobs::logMessage);
     m_fake->reply(200, Info027);
     m_fake->reply(404, R"({"message":"Spool 5 has no tag with UID 04A1B2C3D4E5F6."})"_ba);
     m_fake->reply(204);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->unlinkTags(5, {Uid, u"AABB"_s}, [&](const SpoolmanClient::Result &r) {
+    m_client->unlinkTags(5, {Uid, u"AABB"_s}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
@@ -1122,23 +1236,23 @@ void TestSpoolman::unlinkNotFound()
     m_fake->reply(200, Info027);
     m_fake->reply(500, R"({"message":"boom"})"_ba);
     done = false;
-    m_client->unlinkTags(5, {Uid, u"AABB"_s}, [&](const SpoolmanClient::Result &r) {
+    m_client->unlinkTags(5, {Uid, u"AABB"_s}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 500);
     QVERIFY(result.message.contains(u"boom"_s));
     QCOMPARE(m_fake->requests.size(), 2);
 
     done = false;
-    m_client->unlinkTags(5, {}, [&](const SpoolmanClient::Result &r) {
+    m_client->unlinkTags(5, {}, [&](const SpoolmanJobs::Result &r) {
         result = r;
         done = true;
     });
     QVERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::NotLinked);
+    QCOMPARE(result.error, SpoolmanJobs::Error::NotLinked);
     QCOMPARE(m_fake->requests.size(), 2);
 }
 
@@ -1149,11 +1263,11 @@ void TestSpoolman::findByTag()
     m_fake->reply(200, R"([{"id":7,"tags":[{"uid":"AABB"}]},
                            {"id":5,"tags":[{"uid":"04:a1:b2:c3:d4:e5:f6"}]},
                            {"id":8}])"_ba);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     QList<SpoolmanSpool> spools;
     bool done = false;
     m_client->findSpoolsByTag(u"04-a1-b2-c3-d4-e5-f6"_s,
-                              [&](const SpoolmanClient::Result &r,
+                              [&](const SpoolmanJobs::Result &r,
                                   const QList<SpoolmanSpool> &s) {
         result = r;
         spools = s;
@@ -1170,7 +1284,7 @@ void TestSpoolman::findByTag()
     m_fake->reply(200, Info027);
     m_fake->reply(200, "[]"_ba);
     done = false;
-    m_client->findSpoolsByTag(u"AABB"_s, [&](const SpoolmanClient::Result &r,
+    m_client->findSpoolsByTag(u"AABB"_s, [&](const SpoolmanJobs::Result &r,
                                             const QList<SpoolmanSpool> &s) {
         result = r;
         spools = s;
@@ -1183,15 +1297,15 @@ void TestSpoolman::findByTag()
 
 void TestSpoolman::findInvalidUid()
 {
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->findSpoolsByTag(u"XYZ"_s, [&](const SpoolmanClient::Result &r,
+    m_client->findSpoolsByTag(u"XYZ"_s, [&](const SpoolmanJobs::Result &r,
                                            const QList<SpoolmanSpool> &) {
         result = r;
         done = true;
     });
     QVERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Input);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Input);
     QVERIFY(m_fake->requests.isEmpty());
 }
 
@@ -1200,10 +1314,10 @@ void TestSpoolman::findFilamentByTag()
     // Old servers ignore "tag": filter on tags[].uid
     m_fake->reply(200, Info027);
     m_fake->reply(200, FilamentList);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     QList<SpoolmanFilament> filaments;
     bool done = false;
-    const auto store = [&](const SpoolmanClient::Result &r, const QList<SpoolmanFilament> &f) {
+    const auto store = [&](const SpoolmanJobs::Result &r, const QList<SpoolmanFilament> &f) {
         result = r;
         filaments = f;
         done = true;
@@ -1227,17 +1341,17 @@ void TestSpoolman::findFilamentByTag()
 
 void TestSpoolman::findFilamentInvalid()
 {
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     QList<SpoolmanFilament> filaments;
     bool done = false;
-    const auto store = [&](const SpoolmanClient::Result &r, const QList<SpoolmanFilament> &f) {
+    const auto store = [&](const SpoolmanJobs::Result &r, const QList<SpoolmanFilament> &f) {
         result = r;
         filaments = f;
         done = true;
     };
     m_client->findFilamentsByTag(u"XYZ"_s, store);
     QVERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Input);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Input);
     QVERIFY(m_fake->requests.isEmpty());
 
     // Old server: no request with the tag
@@ -1245,7 +1359,7 @@ void TestSpoolman::findFilamentInvalid()
     done = false;
     m_client->findFilamentsByTag(Uid, store);
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::TooOld);
+    QCOMPARE(result.error, SpoolmanJobs::Error::TooOld);
     QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/info"_ba});
 
     // Spoolman rejects the UID
@@ -1254,7 +1368,7 @@ void TestSpoolman::findFilamentInvalid()
     done = false;
     m_client->findFilamentsByTag(Uid, store);
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 400);
     QCOMPARE(result.message,
              u"The Spoolman server answered with HTTP 400: Tag UID must be hexadecimal."_s);
@@ -1265,7 +1379,7 @@ void TestSpoolman::findFilamentInvalid()
     done = false;
     m_client->findFilamentsByTag(Uid, store);
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::BadReply);
+    QCOMPARE(result.error, SpoolmanJobs::Error::BadReply);
     QVERIFY(filaments.isEmpty());
 }
 
@@ -1299,7 +1413,7 @@ void TestSpoolman::noAuthWithoutUser()
     m_client->setPassword(u"s3cret"_s);
     m_fake->reply(200, Info027);
     bool done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &, const QString &) { done = true; });
+    m_client->checkServer([&](const SpoolmanJobs::Result &, const QString &) { done = true; });
     QTRY_VERIFY(done);
     QVERIFY(!m_fake->requests.first().headers.contains("authorization"_ba));
 
@@ -1308,7 +1422,7 @@ void TestSpoolman::noAuthWithoutUser()
     m_client->setUser(QString());
     m_fake->reply(200, Info027);
     done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &, const QString &) { done = true; });
+    m_client->checkServer([&](const SpoolmanJobs::Result &, const QString &) { done = true; });
     QTRY_VERIFY(done);
     QVERIFY(!m_fake->requests.at(1).headers.contains("authorization"_ba));
 }
@@ -1319,14 +1433,14 @@ void TestSpoolman::wrongPassword()
     m_client->setUser(u"alice"_s);
     m_client->setPassword(u"wrong"_s);
     m_fake->reply(401, "denied"_ba, "WWW-Authenticate: Basic realm=\"spoolman\"\r\n"_ba);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &r, const QString &) {
+    m_client->checkServer([&](const SpoolmanJobs::Result &r, const QString &) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 401);
     QCOMPARE(result.message, u"The Spoolman server answered with HTTP 401: Unauthorized"_s);
     QVERIFY(!result.message.contains(u"wrong"_s));
@@ -1348,23 +1462,23 @@ void TestSpoolman::malformedJson()
 {
     QFETCH(QByteArray, info);
     m_fake->reply(200, info);
-    const SpoolmanClient::Result r = linkAndWait(5, Uid);
-    QCOMPARE(r.error, SpoolmanClient::Error::BadReply);
+    const SpoolmanJobs::Result r = linkAndWait(5, Uid);
+    QCOMPARE(r.error, SpoolmanJobs::Error::BadReply);
     QCOMPARE(r.message, u"Unexpected reply from the Spoolman server."_s);
     QCOMPARE(m_fake->requests.size(), 1);
 
     // Spool list with a broken body
     m_fake->reply(200, R"([{"id":"x"}])"_ba);
-    SpoolmanClient::Result list;
+    SpoolmanJobs::Result list;
     bool done = false;
-    m_client->fetchSpools(false, [&](const SpoolmanClient::Result &res,
+    m_client->fetchSpools(false, [&](const SpoolmanJobs::Result &res,
                                      const QList<SpoolmanSpool> &spools) {
         list = res;
         QVERIFY(spools.isEmpty());
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(list.error, SpoolmanClient::Error::BadReply);
+    QCOMPARE(list.error, SpoolmanJobs::Error::BadReply);
 }
 
 void TestSpoolman::httpError_data()
@@ -1383,15 +1497,15 @@ void TestSpoolman::httpError()
     QFETCH(QByteArray, body);
     QFETCH(QString, expected);
     m_fake->reply(500, body);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->fetchSpools(false, [&](const SpoolmanClient::Result &r,
+    m_client->fetchSpools(false, [&](const SpoolmanJobs::Result &r,
                                      const QList<SpoolmanSpool> &) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 500);
     QCOMPARE(result.message, expected);
 }
@@ -1400,14 +1514,14 @@ void TestSpoolman::redirectNotFollowed()
 {
     m_client->setUser(u"alice"_s);
     m_fake->reply(302, {}, "Location: http://127.0.0.1:1/api/v1/info\r\n"_ba);
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &r, const QString &) {
+    m_client->checkServer([&](const SpoolmanJobs::Result &r, const QString &) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Http);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Http);
     QCOMPARE(result.httpStatus, 302);
     QVERIFY(result.message.contains(u"http://127.0.0.1:1/api/v1/info"_s));
     QCOMPARE(m_fake->requests.size(), 1);
@@ -1421,14 +1535,14 @@ void TestSpoolman::connectionRefused()
     const quint16 port = probe.serverPort();
     probe.close();
     QVERIFY(m_client->setServer(u"http://127.0.0.1:%1"_s.arg(port)));
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->checkServer([&](const SpoolmanClient::Result &r, const QString &) {
+    m_client->checkServer([&](const SpoolmanJobs::Result &r, const QString &) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Network);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Network);
     QCOMPARE(result.httpStatus, 0);
     QVERIFY(result.message.startsWith(u"The Spoolman server cannot be reached: "_s));
 }
@@ -1437,29 +1551,39 @@ void TestSpoolman::timeout()
 {
     m_client->setTimeout(300);
     m_fake->hang();
-    SpoolmanClient::Result result;
+    SpoolmanJobs::Result result;
     bool done = false;
-    m_client->fetchSpools(false, [&](const SpoolmanClient::Result &r,
+    m_client->fetchSpools(false, [&](const SpoolmanJobs::Result &r,
                                      const QList<SpoolmanSpool> &) {
         result = r;
         done = true;
     });
     QTRY_VERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Timeout);
+    QCOMPARE(result.error, SpoolmanJobs::Error::Timeout);
     QCOMPARE(result.message, u"The Spoolman server did not answer within 0.3 s."_s);
 }
 
 void TestSpoolman::noServer()
 {
+    // Refused before any question or request
+    for (const auto &[text, message] : {std::pair{QString(), u"Enter the address of the Spoolman server."_s},
+                                        std::pair{u"spoolman.local"_s, QString()}}) {
+        SpoolmanLink link(nullptr);
+        link.setServer(text);
+        SpoolmanLink::Result result;
+        bool done = false;
+        link.check([&](const SpoolmanLink::Result &r) {
+            result = r;
+            done = true;
+        });
+        QVERIFY(done);
+        QCOMPARE(result.code, u"invalid_argument"_s);
+        QVERIFY(!result.message.isEmpty());
+        if (!message.isEmpty())
+            QCOMPARE(result.message, message);
+        QVERIFY(!link.isBusy());
+    }
     SpoolmanClient client;
-    SpoolmanClient::Result result;
-    bool done = false;
-    client.checkServer([&](const SpoolmanClient::Result &r, const QString &) {
-        result = r;
-        done = true;
-    });
-    QVERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Input);
     QVERIFY(!client.setServer(u"spoolman.local"_s));
     QVERIFY(!client.server().isValid());
 }

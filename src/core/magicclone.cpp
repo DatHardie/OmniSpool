@@ -12,16 +12,6 @@ QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks, int firstBlock
     return fromCore(osc::magicclone::ufuidWrite(corebridge::toBytes(blocks), firstBlock));
 }
 
-QList<CommandSequence::Step> ufuidSeal()
-{
-    return fromCore(osc::magicclone::ufuidSeal());
-}
-
-QList<CommandSequence::Step> cuidWrite(const QByteArray &blocks, const QString &targetUid, int maxLine)
-{
-    return fromCore(osc::magicclone::cuidWrite(corebridge::toBytes(blocks), corebridge::toStd(targetUid), maxLine));
-}
-
 QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks, const QByteArray &password, int firstBlock)
 {
     return fromCore(osc::magicclone::gtuWrite(corebridge::toBytes(blocks), corebridge::toBytes(password), firstBlock));

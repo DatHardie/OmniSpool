@@ -333,7 +333,7 @@ void planType5(const Source &source, const Report &target, Plan *p)
         //: %1 = block
         p->steps << CommandSequence::Step{
             type5::request(target.identity.uid,
-                           QByteArray(1, char(type5::WriteSingle)) + char(i) + data),
+                           QByteArray(1, char(osc::type5::WriteSingle)) + char(i) + data),
             {}, 0, tr("Write block %1").arg(i)};
     }
     if (!refused.isEmpty())

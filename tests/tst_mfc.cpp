@@ -715,7 +715,7 @@ void TestMfc::jobKeepsForeignMadKey()
     w.message = h("D00001");
     result = start(w, big);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
-    QCOMPARE(m_job->keptMadSectors(), QList<int>{16});
+    QCOMPARE(m_job->outcome().keptMad, std::vector<int>{16});
     QCOMPARE(big.keyB(16), h("89ECA97F8C2A"));
     QCOMPARE(big.block(4).left(6), h("0303D00001FE"));
 }
@@ -770,7 +770,7 @@ void TestMfc::jobLockWithForeignMadKey()
     MfcNdefJob::Request w = request(MfcNdefJob::Kind::Write, tag);
     w.message = h("D00000");
     QVERIFY(start(w, tag).at(0).toBool());
-    QVERIFY(m_job->keptMadSectors().isEmpty());
+    QVERIFY(m_job->outcome().keptMad.empty());
     tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("89ECA97F8C2A"));
     w.protection = mfc::Protection::Lock;
     const QList<QVariant> result = start(w, tag);
@@ -778,7 +778,7 @@ void TestMfc::jobLockWithForeignMadKey()
     for (int s = 1; s < 16; ++s)
         QCOMPARE(tag.access(s), h("078F0F"));
     QCOMPARE(tag.access(0), h("787788")); // and the caller knows
-    QCOMPARE(m_job->keptMadSectors(), QList<int>{0});
+    QCOMPARE(m_job->outcome().keptMad, std::vector<int>{0});
 }
 
 // auth_failed may also mean: tag gone
@@ -805,7 +805,7 @@ void TestMfc::jobMadSectorGone()
     QCOMPARE(m_finished->size(), 1);
     QVERIFY(!m_finished->at(0).at(0).toBool());
     QVERIFY(m_finished->at(0).at(1).toString().contains(u"Sector 0 does not accept the key"_s));
-    QVERIFY(m_job->keptMadSectors().isEmpty());
+    QVERIFY(m_job->outcome().keptMad.empty());
 }
 
 void TestMfc::jobFirstFormatResumes_data()
@@ -1059,7 +1059,7 @@ void TestMfc::jobSectorNotWritable()
     w.message = h("D00001");
     result = start(w, tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
-    QCOMPARE(m_job->keptMadSectors(), QList<int>{0});
+    QCOMPARE(m_job->outcome().keptMad, std::vector<int>{0});
     QCOMPARE(tag.block(4).left(6), h("0303D00001FE"));
 
     // Unknown access bits in one sector: protection unknown

@@ -37,11 +37,6 @@ Plan fromCore(const osc::tagreset::Plan &c)
     return p;
 }
 
-QByteArray transportImage(int tagBlocks)
-{
-    return corebridge::orNullBytes(osc::tagreset::transportImage(tagBlocks));
-}
-
 QString brief(const Report &report, const Plan &p)
 {
     if (!report.identity.isValid())

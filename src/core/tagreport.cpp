@@ -181,11 +181,11 @@ QJsonValue textJson(const QString &text)
 }
 
 // null: no NTAG or SLIX2, or not checked
-static QJsonValue originJson(ntagsig::Origin origin)
+static QJsonValue originJson(osc::ntagsig::Origin origin)
 {
-    if (origin == ntagsig::Origin::Unknown)
+    if (origin == osc::ntagsig::Origin::Unknown)
         return QJsonValue::Null;
-    return origin == ntagsig::Origin::Nxp;
+    return origin == osc::ntagsig::Origin::Nxp;
 }
 
 QJsonObject identityJson(const tagid::Identity &identity)

@@ -2,6 +2,7 @@
 #include "core/ntag.h"
 #include "core/openspool.h"
 #include "core/tagprotection.h"
+#include "qtcore.h"
 
 #include <QFile>
 #include <QJsonArray>

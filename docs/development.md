@@ -39,9 +39,10 @@ OpenPrintTag, tag keys, tag identity, reader info, the tag analysis, magic card 
 the write checks, the splitting of long reader commands, the reset itself, the export file
 of tag passwords and what an import adds (the encryption is in `src/core/exportcrypto`, on the display
 in `OsdKdf`), and the Spoolman requests; `src/core/ndef`, `mfc`,
-`ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
+`ntag`, `type5`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
 `readerinfo`, `magicclone`, and `taganalysis`, `tagreset` and `writecheck` are thin Qt wrappers, except
-for the PC-only parts named above. The app loads the OpenPrintTag field
+for the PC-only parts named above. A wrapper has a caller in `src`; what only tests need is in
+`tests/qtcore.h`. The app loads the OpenPrintTag field
 tables from `data/openprinttag.json` and hands them to the library as `osc::opt::Spec`.
 
 Flows in the library do no input or output: `osc::Splitter` and `osc::Analyzer` return the next

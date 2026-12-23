@@ -68,11 +68,6 @@ QUrl SpoolmanClient::serverUrl(const QString &text, QString *error)
     return result;
 }
 
-bool SpoolmanClient::versionAtLeast(const QString &version, int major, int minor, int patch)
-{
-    return spoolman::versionAtLeast(corebridge::toStd(version), major, minor, patch);
-}
-
 bool SpoolmanClient::supportsTags(const QString &version)
 {
     return spoolman::supportsTags(corebridge::toStd(version));
@@ -86,20 +81,6 @@ QString SpoolmanClient::minimumVersion()
 QString SpoolmanClient::normalizeUid(const QString &uid)
 {
     return corebridge::orNull(spoolman::normalizeUid(corebridge::toStd(uid.toUpper())));
-}
-
-QList<SpoolmanSpool> SpoolmanClient::parseSpools(const QByteArray &json, bool *ok)
-{
-    std::vector<spoolman::Spool> spools;
-    *ok = parser().spools(corebridge::toBytes(json), &spools);
-    return fromCore(spools);
-}
-
-QList<SpoolmanFilament> SpoolmanClient::parseFilaments(const QByteArray &json, bool *ok)
-{
-    std::vector<spoolman::Filament> filaments;
-    *ok = parser().filaments(corebridge::toBytes(json), &filaments);
-    return fromCore(filaments);
 }
 
 spoolman::Parser SpoolmanClient::parser()
@@ -195,67 +176,4 @@ void SpoolmanClient::exchange(const spoolman::Request &r, Answered answered)
         }
         answered(response);
     });
-}
-
-void SpoolmanClient::run(const std::shared_ptr<Job> &job, const Job::Next &next, const Done &done)
-{
-    for (const osc::Text &text : next.log)
-        emit logMessage(corebridge::toQString(text));
-    if (next.finished) {
-        const spoolman::Result &r = job->result();
-        done({r.error, r.httpStatus, corebridge::toQString(r.message), r.holder});
-        return;
-    }
-    if (!m_server.isValid()) {
-        done({Error::Input, 0, tr("Enter the address of the Spoolman server."), {}});
-        return;
-    }
-    exchange(next.request, [this, job, done](const spoolman::Response &response) {
-        run(job, job->answered(response), done);
-    });
-}
-
-void SpoolmanClient::checkServer(InfoDone done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->check(), [job, done](const Result &r) { done(r, corebridge::fromStd(job->version())); });
-}
-
-void SpoolmanClient::fetchSpools(bool withArchived, SpoolsDone done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->fetchSpools(withArchived), [job, done](const Result &r) { done(r, fromCore(job->spools())); });
-}
-
-void SpoolmanClient::findSpoolsByTag(const QString &uid, SpoolsDone done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->findSpools(corebridge::toStd(uid)),
-        [job, done](const Result &r) { done(r, fromCore(job->spools())); });
-}
-
-void SpoolmanClient::findFilamentsByTag(const QString &uid, FilamentsDone done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->findFilaments(corebridge::toStd(uid)),
-        [job, done](const Result &r) { done(r, fromCore(job->filaments())); });
-}
-
-void SpoolmanClient::linkTag(int spoolId, const QString &uid, const QString &format, Done done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->link(spoolId, corebridge::toStd(uid), corebridge::toStd(format)), done);
-}
-
-void SpoolmanClient::moveTag(const Holder &from, int spoolId, const QString &uid,
-                             const QString &format, Done done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->move(from, spoolId, corebridge::toStd(uid), corebridge::toStd(format)), done);
-}
-
-void SpoolmanClient::unlinkTags(int spoolId, const QStringList &uids, Done done)
-{
-    const auto job = std::make_shared<Job>(parser());
-    run(job, job->unlink(spoolId, corebridge::toStrings(uids)), done);
 }

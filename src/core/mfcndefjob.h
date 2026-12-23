@@ -43,7 +43,6 @@ public:
     bool protectionKnown() const { return outcome().protectionKnown; }
     mfc::Protection protection() const { return outcome().protection; }
     // MAD sectors that kept their own key B
-    QList<int> keptMadSectors() const { return {outcome().keptMad.begin(), outcome().keptMad.end()}; }
     // A permanent lock began, then stopped
     bool lockIncomplete() const { return outcome().lockIncomplete; }
     // After a failure; write_failed: something was sent

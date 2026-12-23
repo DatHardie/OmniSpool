@@ -83,7 +83,7 @@ QString Identity::ntagModel() const
     return corebridge::orNull(toCore(*this).ntagModel());
 }
 
-ntagsig::Origin Identity::origin() const
+osc::ntagsig::Origin Identity::origin() const
 {
     return toCore(*this).origin();
 }
@@ -129,15 +129,6 @@ QStringList magicDescriptions(const Identity &identity)
 QString modeName(Mode mode)
 {
     return corebridge::orNull(osc::tagid::modeName(mode));
-}
-
-ClonePath clonePath(const Identity &identity, QString *reason)
-{
-    osc::Text why;
-    const ClonePath path = osc::tagid::clonePath(toCore(identity), &why);
-    if (reason && path == ClonePath::None)
-        *reason = toQString(why);
-    return path;
 }
 
 QList<ModeFit> modes(const Identity &identity)

@@ -1,8 +1,7 @@
 #ifndef FAKENTAG_H
 #define FAKENTAG_H
 
-#include "core/ntag.h"
-#include "core/taganalysis.h"
+#include "qtcore.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
