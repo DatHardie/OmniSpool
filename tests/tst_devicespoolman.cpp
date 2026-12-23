@@ -1054,7 +1054,22 @@ void TestDeviceSpoolman::unlink()
     s.run();
     s.spoolman.setTag("04AAAAAAAAAAAA");
     s.run();
+    s.online = false;
+    s.run();
     s.spoolman.unlink();
+    QCOMPARE(s.view().code, "offline"); // before the question
+    s.online = true;
+    s.run();
+    s.server.calls();
+    s.spoolman.unlink();
+    QCOMPARE(s.view().question.id, "spoolman-unlink");
+    QVERIFY(!s.spoolman.isWriting());
+    s.spoolman.answer(false);
+    QCOMPARE(s.view().state, State::Idle);
+    QVERIFY(s.view().spool && s.view().spool->id == 17 && s.view().listed);
+    QVERIFY(s.server.calls().empty());
+    s.spoolman.unlink();
+    s.spoolman.answer(true);
     QVERIFY(s.spoolman.isWriting());
     s.run();
     QCOMPARE(s.view().state, State::Done);
@@ -1078,11 +1093,14 @@ void TestDeviceSpoolman::unlinkFails()
     s.run();
     s.server.failAt = 2;
     s.spoolman.unlink();
+    s.spoolman.answer(true);
     s.run();
     QCOMPARE(s.view().state, State::Failed);
     QCOMPARE(s.view().httpStatus, 500);
     QVERIFY(!s.view().ownerKnown && !s.view().listed);
     QCOMPARE(s.server.spools[1].tags.size(), std::size_t(1));
+    s.spoolman.retry(); // asks again
+    QCOMPARE(s.view().question.id, "spoolman-unlink");
 }
 
 // Its new owner is not known yet
@@ -1095,6 +1113,7 @@ void TestDeviceSpoolman::unlinkMovedTag()
     s.server.spools[1].tags.clear();
     s.server.spools[0].tags = {"04AAAAAAAAAAAA"};
     s.spoolman.unlink();
+    s.spoolman.answer(true);
     s.run();
     QCOMPARE(s.view().state, State::Done);
     QVERIFY(!s.view().ownerKnown && !s.view().listed);

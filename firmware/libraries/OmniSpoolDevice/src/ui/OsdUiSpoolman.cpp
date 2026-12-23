@@ -231,26 +231,15 @@ void Ui::spoolScreen()
     if (view.uid.empty())
         return centered(m_screen, 430, render(OSC_TR("OsdUi", "Place a tag to link it.")), Size::Small, color::Muted), void();
     if (here)
-        actionButton(0, 1, render(OSC_TR("OsdUi", "Unlink tag")), color::Raised, [this] { open(Page::SpoolUnlink); });
+        actionButton(0, 1, render(OSC_TR("OsdUi", "Unlink tag")), color::Raised, [this] {
+            m_hooks.spoolman->unlink();
+            open(Page::SpoolmanResult);
+        });
     else
         actionButton(0, 1, render(OSC_TR("OsdUi", "Link tag")), color::Primary, [this] {
             m_hooks.spoolman->link(m_spool.id);
             open(Page::SpoolmanResult);
         });
-}
-
-void Ui::unlinkScreen()
-{
-    const SpoolmanView &view = m_hooks.spoolman->view();
-    osc::Question q;
-    q.title = OSC_TR("OsdUi", "Unlink tag");
-    q.text = OSC_TR("OsdUi", "Unlink tag %1 from %2 in Spoolman? The data on the tag stays.")
-                 .arg(view.uid).arg(spoolText(m_spool.id));
-    questionScreen(q, [this](bool yes) {
-        if (yes)
-            m_hooks.spoolman->unlink();
-        open(yes ? Page::SpoolmanResult : Page::Spool);
-    });
 }
 
 // Always shown before it is written

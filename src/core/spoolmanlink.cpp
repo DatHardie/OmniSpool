@@ -1,6 +1,7 @@
 #include "spoolmanlink.h"
 
 #include "corebridge.h"
+#include "secretbackend.h"
 
 #include <QPointer>
 #include <QSettings>
@@ -51,6 +52,37 @@ QString SpoolmanLink::otherServerHint()
                //: %1 = server address
                : tr("The saved Spoolman password belongs to %1; no login is sent to this server.")
                      .arg(saved);
+}
+
+void SpoolmanLink::setPassword(const QString &password)
+{
+    m_client->setPassword(password);
+    m_passwordKnown = true;
+}
+
+void SpoolmanLink::login(SecretBackend *secrets, const std::optional<QString> &typed, const QString &hintEnd,
+                         std::function<void()> next)
+{
+    // Another server gets neither user name nor password
+    const bool fits = typed || passwordFits(m_server);
+    m_client->setUser(fits ? m_user : QString());
+    const QString hintFor = fits || m_user.isEmpty() ? QString() : origin(m_server);
+    if (!hintFor.isEmpty() && hintFor != m_hintedServer)
+        emit logMessage(otherServerHint() + u' ' + hintEnd);
+    m_hintedServer = hintFor;
+    if (typed)
+        setPassword(*typed);
+    if (m_user.isEmpty() || !fits || m_passwordKnown) {
+        next();
+        return;
+    }
+    QPointer<SpoolmanLink> self(this);
+    secrets->read(passwordKey(), [self, next](bool ok, const QByteArray &data, const QString &) {
+        if (!self)
+            return;
+        self->setPassword(ok ? QString::fromUtf8(data) : QString());
+        next();
+    });
 }
 
 void SpoolmanLink::run(const std::shared_ptr<Flow> &flow, const Done &done)
@@ -152,33 +184,9 @@ void SpoolmanLink::link(int spoolId, const QString &uid, Done done)
 
 void SpoolmanLink::unlink(const SpoolmanSpool &spool, Done done)
 {
-    if (m_busy) {
-        done({u"busy"_s, tr("Another Spoolman request is still running.")});
-        return;
-    }
-    if (spool.tags.isEmpty()) {
-        const QString text = tr("Spool %1 has no linked tag.").arg(spool.id);
-        emit logMessage(text);
-        done({u"not_linked"_s, text});
-        return;
-    }
-    QPointer<SpoolmanLink> self(this);
-    m_asker->ask({u"spoolman-unlink"_s, Question::Kind::Question, tr("Unlink tag"),
-                  tr("Unlink %n tag(s) from spool %1?", nullptr, int(spool.tags.size()))
-                          .arg(spool.id)
-                      + u"\n\n"_s + spool.tags.join(u'\n'),
-                  {}, {}},
-                 [self, spool, done](bool yes) {
-                     if (!self)
-                         return;
-                     if (!yes) {
-                         done({u"declined"_s});
-                         return;
-                     }
-                     const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
-                     flow->unlink(spool.id, corebridge::toStrings(spool.tags));
-                     self->run(flow, done);
-                 });
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->unlink(spool.id, corebridge::toStrings(spool.tags));
+    run(flow, done);
 }
 
 void SpoolmanLink::find(const QString &uid, Done done)

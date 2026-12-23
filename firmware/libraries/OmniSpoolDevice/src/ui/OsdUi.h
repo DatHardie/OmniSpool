@@ -82,7 +82,7 @@ public:
         Form, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
         Diameter, Protection,
         Wifi, WifiName, WifiPassword, WifiNetwork,
-        Spools, Spool, SpoolUnlink, SpoolmanResult,
+        Spools, Spool, SpoolmanResult,
         SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
@@ -217,7 +217,6 @@ private:
     std::string tagOwner() const;
     std::string tagLine() const;
     void spoolScreen();
-    void unlinkScreen();
     void fillForm(const osc::spoolman::Spool &spool, Format format);
     void spoolmanResultScreen();
     // from: the page to go back to

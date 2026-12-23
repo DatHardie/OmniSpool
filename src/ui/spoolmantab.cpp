@@ -179,8 +179,7 @@ void SpoolmanTab::onUserEdited()
     settings.setValue(UserKey, user);
     if (!cleared)
         return;
-    m_spoolman->client()->setPassword({});
-    m_passwordKnown = true;
+    m_spoolman->setPassword({});
     settings.setValue(PasswordServerKey, QString());
     QPointer<SpoolmanTab> self(this);
     m_secrets->remove(PasswordKey, [self](bool ok, const QByteArray &, const QString &error) {
@@ -196,8 +195,7 @@ void SpoolmanTab::savePassword()
 {
     const QString password = m_password->text();
     m_password->clear();
-    m_spoolman->client()->setPassword(password);
-    m_passwordKnown = true;
+    m_spoolman->setPassword(password);
     QSettings().setValue(PasswordServerKey, SpoolmanLink::origin(m_serverUrl->text()));
     QPointer<SpoolmanTab> self(this);
     m_secrets->write(PasswordKey, password.toUtf8(),
@@ -227,31 +225,10 @@ bool SpoolmanTab::beginNet()
 
 void SpoolmanTab::withCredentials(std::function<void()> next)
 {
-    const QString user = m_user->text().trimmed();
     // Use a typed password without focus change
     if (!m_password->text().isEmpty())
         savePassword();
-    // Another server gets neither user name nor password
-    const QString server = m_serverUrl->text();
-    const bool fits = SpoolmanLink::passwordFits(server);
-    m_spoolman->client()->setUser(fits ? user : QString());
-    const QString hintFor = fits || user.isEmpty() ? QString() : SpoolmanLink::origin(server);
-    if (!hintFor.isEmpty() && hintFor != m_hintedServer)
-        emit logMessage(SpoolmanLink::otherServerHint() + u' '
-                        + tr("Enter the password here if it needs one."));
-    m_hintedServer = hintFor;
-    if (user.isEmpty() || !fits || m_passwordKnown) {
-        next();
-        return;
-    }
-    QPointer<SpoolmanTab> self(this);
-    m_secrets->read(PasswordKey, [self, next](bool ok, const QByteArray &data, const QString &) {
-        if (!self)
-            return;
-        self->m_spoolman->client()->setPassword(ok ? QString::fromUtf8(data) : QString());
-        self->m_passwordKnown = true;
-        next();
-    });
+    m_spoolman->login(m_secrets.get(), {}, tr("Enter the password here if it needs one."), std::move(next));
 }
 
 void SpoolmanTab::setNetBusy(bool busy)

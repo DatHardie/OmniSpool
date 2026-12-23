@@ -121,7 +121,7 @@ struct Parser
     std::function<bool(const Bytes &json, std::vector<Filament> *filaments)> filaments;
 };
 
-enum class Error { None, Input, Network, Timeout, Http, BadReply, TooOld, Conflict };
+enum class Error { None, Input, Network, Timeout, Http, BadReply, TooOld, Conflict, NotLinked };
 // Stable name, as in the CLI
 std::string errorCode(Error error);
 
@@ -234,6 +234,7 @@ public:
     void spools(bool withArchived);
     // Conflict: asks spoolman-move, then moves
     void link(int spoolId, const std::string &uid);
+    // Asks spoolman-unlink; no tags: not_linked
     void unlink(int spoolId, const std::vector<std::string> &uids);
     // Spool first, then filament
     void find(const std::string &uid);
@@ -250,9 +251,12 @@ public:
 private:
     enum class Action { Check, Spools, Link, Move, Unlink, FindSpools, FindFilaments };
 
+    Next login(); // maybe asks plain-http first
+    Next ask(Question question);
     Next run(Action action);
     Next advance(Job::Next next);
     Next ended();
+    void tell(const Text &message);
     Next finish(const Text &message);
     Next declined(const Text &message);
     const std::string &uid() const { return m_uids.front(); }
@@ -260,6 +264,8 @@ private:
     Job m_job;
     Action m_action = Action::Check;
     Next::Kind m_due = Next::Kind::None; // the last step
+    std::string m_asked;       // id of the last question
+    std::string m_plainServer; // to ask about, empty: none
     bool m_archived = false;
     int m_spoolId = 0;
     std::vector<std::string> m_uids;

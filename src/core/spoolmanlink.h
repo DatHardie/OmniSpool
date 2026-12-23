@@ -8,8 +8,11 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
+
+class SecretBackend;
 
 // Spoolman steps shared by GUI and CLI
 class SpoolmanLink : public QObject
@@ -41,6 +44,12 @@ public:
     QString server() const { return m_server; }
     void setUser(const QString &user) { m_user = user.trimmed(); }
     void setCredentials(Credentials credentials) { m_credentials = std::move(credentials); }
+    // Login for server(), then next(); for setCredentials()
+    // typed: password for this call; hintEnd: how to give one
+    void login(SecretBackend *secrets, const std::optional<QString> &typed, const QString &hintEnd,
+               std::function<void()> next);
+    // No keychain needed from now on
+    void setPassword(const QString &password);
     bool isBusy() const { return m_busy; }
 
     // Settings and keychain names of the app
@@ -81,6 +90,8 @@ private:
     QString m_server;
     QString m_user;
     std::vector<std::string> m_plainHttpAllowed;
+    bool m_passwordKnown = false;
+    QString m_hintedServer; // password hint shown for it
     bool m_busy = false;
 };
 

@@ -2856,6 +2856,10 @@ void TestDeviceUi::spoolmanLink()
     // Unlink, one question
     QVERIFY(tapText(&s, "PLA"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Unlink tag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    s.net();
+    QVERIFY(s.shows("Unlink tag") && s.shows("#31")); // back to the spool
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Unlink tag")));
     QCOMPARE(s.server.spools[2].tags.size(), size_t(1));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
     s.net();

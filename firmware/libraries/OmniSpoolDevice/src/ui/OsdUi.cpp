@@ -247,8 +247,6 @@ void Ui::pageScreen()
         return spoolsScreen();
     case Page::Spool:
         return spoolScreen();
-    case Page::SpoolUnlink:
-        return unlinkScreen();
     case Page::SpoolmanResult:
         return spoolmanResultScreen();
     case Page::SpoolmanSettings:

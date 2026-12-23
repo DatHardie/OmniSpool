@@ -4,22 +4,11 @@
 <context>
     <name>Cli</name>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="2235"/>
+        <location filename="../src/cli/cli.cpp" line="2218"/>
         <source>Send %n saved password(s) to the display device? They go over USB in clear text. The device saves them encrypted, the key is on its microSD card: anyone who has the device and the card can read them.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
             <numerusform></numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>SpoolmanLink</name>
-    <message numerus="yes">
-        <location filename="../src/core/spoolmanlink.cpp" line="167"/>
-        <source>Unlink %n tag(s) from spool %1?</source>
-        <translation type="unfinished">
-            <numerusform>Unlink %n tag from spool %1?</numerusform>
-            <numerusform>Unlink %n tags from spool %1?</numerusform>
         </translation>
     </message>
 </context>

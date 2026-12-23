@@ -43,6 +43,7 @@
 #include <QTimer>
 
 #include <functional>
+#include <optional>
 
 #ifdef Q_OS_WIN
 #include <io.h>
@@ -1718,32 +1719,14 @@ QString Runner::tagUid(Outcome *failed)
 void Runner::setUpSpoolman(SpoolmanLink &link, SecretBackend &secrets)
 {
     const QSettings settings;
-    const QString user =
-        m_values.value(u"user"_s, settings.value(SpoolmanLink::userKey()).toString()).trimmed();
     link.setServer(m_values.value(u"server"_s, settings.value(SpoolmanLink::urlKey()).toString()));
-    link.setUser(user);
-    const bool fromStdin = m_values.contains(u"spoolman-password-stdin"_s);
-    const bool fits = SpoolmanLink::passwordFits(link.server());
-    const QString typed = fromStdin ? m_in->readLine() : QString();
+    link.setUser(m_values.value(u"user"_s, settings.value(SpoolmanLink::userKey()).toString()));
+    std::optional<QString> typed;
+    if (m_values.contains(u"spoolman-password-stdin"_s))
+        typed = m_in->readLine();
     QObject::connect(&link, &SpoolmanLink::logMessage, [this](const QString &t) { log(t); });
-    link.setCredentials([this, &link, &secrets, user, fromStdin, typed, fits](std::function<void()> next) {
-        link.client()->setUser(user);
-        if (!user.isEmpty() && !fromStdin && !fits) {
-            log(SpoolmanLink::otherServerHint() + u' ' + tr("Use --spoolman-password-stdin."));
-            link.client()->setUser({});
-            next();
-            return;
-        }
-        if (user.isEmpty() || fromStdin) {
-            link.client()->setPassword(typed);
-            next();
-            return;
-        }
-        secrets.read(SpoolmanLink::passwordKey(),
-                     [&link, next](bool ok, const QByteArray &data, const QString &) {
-            link.client()->setPassword(ok ? QString::fromUtf8(data) : QString());
-            next();
-        });
+    link.setCredentials([&link, &secrets, typed](std::function<void()> next) {
+        link.login(&secrets, typed, tr("Use --spoolman-password-stdin."), std::move(next));
     });
 }
 

@@ -240,6 +240,7 @@ std::string errorCode(Error error)
     case Error::BadReply: return "bad_reply";
     case Error::TooOld: return "too_old";
     case Error::Conflict: return "conflict";
+    case Error::NotLinked: return "not_linked";
     }
     return "failed";
 }
@@ -308,7 +309,7 @@ Job::Next Job::begin(Kind kind, const std::vector<std::string> &uids, int spoolI
         m_uids.push_back(normalized);
     }
     if (change && m_uids.empty())
-        return fail(Error::Input, OSC_TR("SpoolmanClient", "Spool %1 has no linked tag.").arg(spoolId));
+        return fail(Error::NotLinked, OSC_TR("SpoolmanClient", "Spool %1 has no linked tag.").arg(spoolId));
     return send(State::Info, "GET", "/info");
 }
 
@@ -542,17 +543,53 @@ Flow::Next Flow::begin(const std::string &plainServer)
         m_action = Action::FindSpools;
     m_outcome = {};
     m_log.clear();
+    m_plainServer = plainServer;
+    if (m_action != Action::Unlink)
+        return login();
+    if (m_uids.empty())
+        return run(m_action); // ends with not_linked
+    Question question;
+    question.id = "spoolman-unlink";
+    question.title = OSC_TR("SpoolmanLink", "Unlink tag");
+    if (m_uids.size() == 1) {
+        question.text = OSC_TR("SpoolmanLink", "Unlink tag %1 from spool %2 in Spoolman? The data on the tag stays.")
+                            .arg(uid()).arg(m_spoolId);
+    } else {
+        std::string uids;
+        for (const std::string &one : m_uids)
+            uids += (uids.empty() ? "" : "\n") + one;
+        //: %1 = spool number, %2 = tag UIDs, one per line
+        question.text = OSC_TR("SpoolmanLink", "Unlink these tags from spool %1 in Spoolman? The data on the tags "
+                                               "stays.\n\n%2").arg(m_spoolId).arg(uids);
+    }
+    return ask(std::move(question));
+}
+
+Flow::Next Flow::login()
+{
+    if (!m_plainServer.empty()) {
+        Question question;
+        question.id = "plain-http";
+        question.kind = Question::Kind::Warning;
+        question.title = OSC_TR("SpoolmanLink", "Unencrypted connection");
+        question.text = OSC_TR("SpoolmanLink", "%1 uses http:// without encryption. The user name and "
+                                               "password can be read on the way to the server.\n\n"
+                                               "Send them anyway? An https:// address (e.g. through a "
+                                               "reverse proxy) avoids this.").arg(m_plainServer);
+        return ask(std::move(question));
+    }
     Next next;
-    next.kind = m_due = plainServer.empty() ? Next::Kind::Login : Next::Kind::Ask;
-    if (plainServer.empty())
-        return next;
-    next.question.id = "plain-http";
-    next.question.kind = Question::Kind::Warning;
-    next.question.title = OSC_TR("SpoolmanLink", "Unencrypted connection");
-    next.question.text = OSC_TR("SpoolmanLink", "%1 uses http:// without encryption. The user name and "
-                                                "password can be read on the way to the server.\n\n"
-                                                "Send them anyway? An https:// address (e.g. through a "
-                                                "reverse proxy) avoids this.").arg(plainServer);
+    next.kind = m_due = Next::Kind::Login;
+    return next;
+}
+
+Flow::Next Flow::ask(Question question)
+{
+    m_asked = question.id;
+    Next next;
+    next.kind = m_due = Next::Kind::Ask;
+    next.question = std::move(question);
+    next.log.swap(m_log);
     return next;
 }
 
@@ -560,14 +597,15 @@ Flow::Next Flow::answer(bool yes)
 {
     if (m_due != Next::Kind::Ask)
         return {};
-    if (!m_outcome.holder.isValid()) { // plain-http
+    if (m_asked == "plain-http") {
         if (!yes)
             return declined(OSC_TR("SpoolmanLink", "Nothing sent: the password goes over http:// "
                                                    "only after you confirm the warning."));
-        Next next;
-        next.kind = m_due = Next::Kind::Login;
-        return next;
+        m_plainServer.clear();
+        return login();
     }
+    if (m_asked == "spoolman-unlink")
+        return yes ? login() : declined({});
     if (!yes) {
         const Holder holder = m_outcome.holder;
         m_outcome = {};
@@ -629,13 +667,18 @@ Flow::Next Flow::advance(Job::Next job)
     return next;
 }
 
+void Flow::tell(const Text &message)
+{
+    if (message.isEmpty())
+        return;
+    m_outcome.message = message;
+    m_log.push_back(message);
+}
+
 // The text is shown, too
 Flow::Next Flow::finish(const Text &message)
 {
-    if (!message.isEmpty()) {
-        m_outcome.message = message;
-        m_log.push_back(message);
-    }
+    tell(message);
     Next next;
     next.kind = m_due = Next::Kind::Finished;
     next.log.swap(m_log);
@@ -662,13 +705,13 @@ Flow::Next Flow::ended()
             return finish(r.message);
         const Text source = r.holder.spoolId > 0 ? OSC_TR("SpoolmanLink", "spool %1").arg(r.holder.spoolId)
                                                  : OSC_TR("SpoolmanLink", "filament %1").arg(r.holder.filamentId);
-        Next next = finish(r.message);
-        next.kind = m_due = Next::Kind::Ask;
-        next.question.id = "spoolman-move";
-        next.question.title = OSC_TR("SpoolmanLink", "Move tag");
-        next.question.text = OSC_TR("SpoolmanLink", "Tag %1 is linked to %2. Unlink it there and link it to "
-                                                    "spool %3?").arg(uid()).arg(source).arg(m_spoolId);
-        return next;
+        tell(r.message);
+        Question question;
+        question.id = "spoolman-move";
+        question.title = OSC_TR("SpoolmanLink", "Move tag");
+        question.text = OSC_TR("SpoolmanLink", "Tag %1 is linked to %2. Unlink it there and link it to "
+                                               "spool %3?").arg(uid()).arg(source).arg(m_spoolId);
+        return ask(std::move(question));
     }
     switch (m_action) {
     case Action::Check:

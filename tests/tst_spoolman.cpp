@@ -1,5 +1,7 @@
 #include "core/readerconnection.h"
+#include "core/secretbackend.h"
 #include "core/spoolmanclient.h"
+#include "core/spoolmanlink.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "ui/spoolmantab.h"
@@ -80,6 +82,8 @@ private slots:
     void deviceServer();
     void serverOrigin();
     void flowOrder();
+    void flowUnlink();
+    void loginStep();
     void flowAgain();
     void normalizeUid_data();
     void normalizeUid();
@@ -478,6 +482,126 @@ void TestSpoolman::flowOrder()
 }
 
 // The same flow a second time
+void TestSpoolman::flowUnlink()
+{
+    using Kind = Flow::Next::Kind;
+    const Response info = answered(200, R"({"version":"0.27.1"})");
+    Flow flow(SpoolmanClient::parser());
+    flow.unlink(5, {"04A1B2C3"});
+    for (int i = 0; i < 2; ++i) { // asks each time
+        Flow::Next next = flow.begin({});
+        QVERIFY(next.kind == Kind::Ask && next.question.kind == osc::Question::Kind::Question);
+        QCOMPARE(next.question.id, "spoolman-unlink");
+        QCOMPARE(next.question.text.render(),
+                 "Unlink tag 04A1B2C3 from spool 5 in Spoolman? The data on the tag stays.");
+        QVERIFY(flow.loggedIn().kind == Kind::None && flow.answered(info).kind == Kind::None);
+        QVERIFY(flow.answer(false).kind == Kind::Finished);
+        QCOMPARE(flow.outcome().code, "declined");
+        QVERIFY(flow.outcome().message.isEmpty() && !flow.outcome().sent);
+    }
+    flow.begin({});
+    QVERIFY(flow.answer(true).kind == Kind::Login);
+    QCOMPARE(flow.loggedIn().request.path, "/api/v1/info");
+    QCOMPARE(flow.answered(info).request.verb, "DELETE");
+    QVERIFY(flow.answered(answered(204, "")).kind == Kind::Finished);
+    QVERIFY(flow.outcome().ok());
+    // Then the question about http://
+    for (const bool yes : {true, false}) {
+        flow.begin("http://h");
+        const Flow::Next next = flow.answer(true);
+        QVERIFY(next.kind == Kind::Ask);
+        QCOMPARE(next.question.id, "plain-http");
+        QVERIFY(flow.answer(yes).kind == (yes ? Kind::Login : Kind::Finished));
+        QCOMPARE(flow.outcome().code, yes ? "" : "declined");
+        QCOMPARE(flow.outcome().message.isEmpty(), yes);
+    }
+    flow.unlink(5, {"04A1B2C3", "AABB"});
+    QCOMPARE(flow.begin({}).question.text.render(),
+             "Unlink these tags from spool 5 in Spoolman? The data on the tags stays.\n\n04A1B2C3\nAABB");
+    flow.unlink(5, {});
+    QVERIFY(flow.begin("http://h").kind == Kind::Finished);
+    QCOMPARE(flow.outcome().code, "not_linked");
+    QCOMPARE(flow.outcome().message.render(), "Spool 5 has no linked tag.");
+}
+
+// One keychain read, one hint per server
+void TestSpoolman::loginStep()
+{
+    struct Counting : MemorySecretBackend
+    {
+        int reads = 0;
+        bool hold = false, fails = false;
+        Done waiting;
+        void read(const QString &key, Done done) override
+        {
+            ++reads;
+            if (hold)
+                waiting = std::move(done);
+            else if (fails)
+                done(false, {}, u"locked"_s);
+            else
+                MemorySecretBackend::read(key, std::move(done));
+        }
+    } secrets;
+    secrets.write(SpoolmanLink::passwordKey(), "saved", [](bool, const QByteArray &, const QString &) {});
+    QSettings().setValue(SpoolmanLink::passwordServerKey(), u"https://a.example"_s);
+    int next = 0;
+    const auto go = [&](SpoolmanLink *link, const std::optional<QString> &typed = {}) {
+        link->login(&secrets, typed, u"END"_s, [&next] { ++next; });
+    };
+    {
+        SpoolmanLink link(nullptr);
+        QSignalSpy log(&link, &SpoolmanLink::logMessage);
+        link.setServer(u"https://a.example/x"_s);
+        link.setUser(u" alice "_s);
+        go(&link);
+        go(&link);
+        QCOMPARE(secrets.reads, 1);
+        QCOMPARE(next, 2);
+        QCOMPARE(log.count(), 0);
+        // Another server: nothing of it
+        link.setServer(u"https://b.example"_s);
+        go(&link);
+        go(&link);
+        QCOMPARE(log.count(), 1);
+        QVERIFY(log.at(0).at(0).toString().endsWith(u"no login is sent to this server. END"_s));
+        link.setServer(u"https://c.example"_s);
+        go(&link);
+        QCOMPARE(log.count(), 2);
+        QCOMPARE(secrets.reads, 1);
+        QCOMPARE(next, 5);
+    }
+    {
+        SpoolmanLink link(nullptr);
+        QSignalSpy log(&link, &SpoolmanLink::logMessage);
+        link.setServer(u"https://b.example"_s);
+        go(&link); // no user
+        link.setUser(u"alice"_s);
+        go(&link, u"typed"_s);
+        QCOMPARE(secrets.reads, 1);
+        QCOMPARE(log.count(), 0);
+        QCOMPARE(next, 7);
+    }
+    {
+        SpoolmanLink link(nullptr);
+        link.setServer(u"https://a.example"_s);
+        link.setUser(u"alice"_s);
+        secrets.fails = true;
+        go(&link);
+        QCOMPARE(next, 8); // goes on without
+    }
+    {
+        auto link = std::make_unique<SpoolmanLink>(nullptr);
+        link->setServer(u"https://a.example"_s);
+        link->setUser(u"alice"_s);
+        secrets.hold = true;
+        go(link.get());
+        link.reset();
+        secrets.waiting(true, "late", {});
+        QCOMPARE(next, 8);
+    }
+}
+
 void TestSpoolman::flowAgain()
 {
     using Kind = Flow::Next::Kind;
@@ -1014,7 +1138,7 @@ void TestSpoolman::unlinkNotFound()
         done = true;
     });
     QVERIFY(done);
-    QCOMPARE(result.error, SpoolmanClient::Error::Input);
+    QCOMPARE(result.error, SpoolmanClient::Error::NotLinked);
     QCOMPARE(m_fake->requests.size(), 2);
 }
 

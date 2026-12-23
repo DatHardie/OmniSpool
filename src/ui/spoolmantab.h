@@ -57,8 +57,6 @@ private:
     DialogAsker m_asker{this};
     SpoolmanLink *m_spoolman;
     std::unique_ptr<SecretBackend> m_secrets;
-    bool m_passwordKnown = false;
-    QString m_hintedServer; // password hint shown for it
     bool m_netBusy = false;
     QString m_uid;
     QList<SpoolmanSpool> m_spoolList;
