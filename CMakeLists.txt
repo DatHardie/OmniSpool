@@ -65,6 +65,7 @@ qt_add_library(omnispool_core STATIC
     src/core/filamentcolors.cpp src/core/filamentcolors.h
     src/core/filamentdb.cpp src/core/filamentdb.h
     src/core/firmwareflasher.cpp src/core/firmwareflasher.h
+    src/core/firmwaresender.cpp src/core/firmwaresender.h
     src/core/firmwareupdate.cpp src/core/firmwareupdate.h
     src/core/hardware.cpp src/core/hardware.h
     src/core/language.cpp src/core/language.h

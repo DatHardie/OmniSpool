@@ -1984,7 +1984,8 @@ Outcome Runner::firmwareFlash()
     const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
     // --board, flashed through this port: ask its board
     if (!m_values.value(u"board"_s).isEmpty() && !firmware.path.isEmpty()
-        && (tool == FirmwareFlasher::Tool::Uf2 || !FirmwareFlasher::findTool(tool).isEmpty())
+        && (tool == FirmwareFlasher::Tool::Uf2 || tool == FirmwareFlasher::Tool::Esptool // may do without
+            || !FirmwareFlasher::findTool(tool).isEmpty())
         && !FirmwareFlasher::usablePort(mcu, m_port).isEmpty())
         connectReader(true); // no answer: flash anyway
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);

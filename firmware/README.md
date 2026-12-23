@@ -22,7 +22,9 @@ firmware/
                                          LCDWIKI ES3C40P (ESP32-S3 with display)
 ```
 
-One line buffer of 301 bytes per serial port holds the request and then the tag data of the reply.
+One line buffer of 301 bytes per serial port holds the request and then the tag data of the reply
+(ESP32 4197, ESP8266 2149 bytes: blocks of `fwupdate`). `libraries/OmniSpoolUpdate` writes a new
+firmware with the `Update` class of the core and keeps it only once it works.
 Protocol names and tables are in flash (`PROGMEM`, `SP_PROGMEM`).
 
 ## Reader drivers
@@ -147,7 +149,7 @@ To check on real modules:
        --libraries firmware/libraries --upload -p COM28 firmware/OmniSpool
 
    # ESP32-S3 (FQBN of every chip: cmake/firmware.cmake)
-   arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default \
+   arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs \
        --libraries firmware/libraries firmware/OmniSpool
 
    # Raspberry Pi Pico; Pico 2: rp2040:rp2040:rpipico2

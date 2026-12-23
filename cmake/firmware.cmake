@@ -86,15 +86,15 @@ endfunction()
 # Maker boards: one image per board; Due: Programming Port
 set(_fw_targets
     esp8266_d1mini esp8266:esp8266:d1_mini
-    esp32 esp32:esp32:esp32
-    esp32s2 esp32:esp32:esp32s2:CDCOnBoot=default
-    esp32s3 esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default
-    esp32c3 esp32:esp32:esp32c3:CDCOnBoot=default
-    esp32c5 esp32:esp32:esp32c5:CDCOnBoot=default
-    esp32c6 esp32:esp32:esp32c6:CDCOnBoot=default
-    esp32h2 esp32:esp32:esp32h2:CDCOnBoot=default
-    esp32p4 esp32:esp32:esp32p4:USBMode=hwcdc,CDCOnBoot=default
-    esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default
+    esp32 esp32:esp32:esp32:PartitionScheme=min_spiffs
+    esp32s2 esp32:esp32:esp32s2:CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32s3 esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32c3 esp32:esp32:esp32c3:CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32c5 esp32:esp32:esp32c5:CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32c6 esp32:esp32:esp32c6:CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32h2 esp32:esp32:esp32h2:CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32p4 esp32:esp32:esp32p4:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs
+    esp32s31 esp32:esp32:esp32s31:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs
     # Display boards: own image, own FW_VERSION_<ID>
     esp32s3_lcdwiki_es3c40p esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PSRAM=opi,FlashSize=16M,FlashMode=qio+OMNISPOOL_BOARD_ES3C40P
     rp2040 rp2040:rp2040:rpipico

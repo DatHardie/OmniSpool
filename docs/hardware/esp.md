@@ -32,6 +32,10 @@ ESP32-C61 are not supported.
 If the board does not start flashing by itself, hold BOOT, press and release EN/RST,
 then release BOOT. After flashing, press EN/RST if the reader does not report.
 
+This is needed once: from reader firmware 42 on, the running firmware takes updates itself
+when the boot loader cannot be reached. An ESP32 goes back to the firmware before if the new
+one does not start. An ESP8266 cannot: do not unplug it until it reports again.
+
 ## LCDWIKI ES3C40P
 
 This ESP32-S3 board with a touch display has its own firmware, wiring and page:

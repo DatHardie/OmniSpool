@@ -3344,13 +3344,16 @@ void TestCli::firmwareFlash()
     m_reader->identity = foreign;
     m_reader->commands.clear();
     verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_esptool"_s);
-    shipFirmware(dir.path(), 33, 16);
-    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
-    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_esptool"_s);
-    qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
     qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
     verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_firmware"_s);
     QVERIFY(m_reader->commands.isEmpty());
+    // Without esptool the reader may take it, so asked
+    shipFirmware(dir.path(), 33, 16);
+    qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
+    qputenv("OMNISPOOL_ESPTOOL", dir.filePath(u"missing-esptool"_s).toUtf8());
+    m_reader->identity = object(Fw32);
+    verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_esptool"_s);
+    QVERIFY(!m_reader->commands.isEmpty());
     // Level 16: board image gets only itself
     shipFirmware(dir.path(), 33, 16);
     qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());

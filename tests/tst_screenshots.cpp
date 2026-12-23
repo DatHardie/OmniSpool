@@ -93,8 +93,8 @@ void TestScreenshots::init()
     port->clear();
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
-    // Same identification as firmware 41
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":41,"proto":21,)"
+    // Same identification as firmware 42
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":42,"proto":22,)"
                    R"("mcu":"ESP8266","cmds":["ping","subscribe","scan",)"
                    R"("ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],)"

@@ -29,6 +29,17 @@ int main(int argc, char **argv)
                              "correct and ESP connected\n\n");
         return 2;
     }
+    if (mode && std::strcmp(mode, "no-boot") == 0) {
+        std::printf("......................................\n");
+        std::fprintf(stderr, "\nA fatal error occurred: Failed to connect to ESP32: Wrong boot mode detected (0x13)! "
+                             "The chip needs to be in download mode.\n");
+        return 2;
+    }
+    if (mode && std::strcmp(mode, "broken-off") == 0) {
+        std::printf("Writing at 0x00001000 [===>                          ]  10.0%% 100/1024 bytes...\n");
+        std::fprintf(stderr, "\nERROR: A fatal error occurred: Serial data stream stopped\n");
+        return 2;
+    }
     // Fails at 115200 baud only (Nano, old boot loader)
     if (mode && std::strcmp(mode, "fail-115200") == 0) {
         for (int i = 1; i < argc; ++i) {

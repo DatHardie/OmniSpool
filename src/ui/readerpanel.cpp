@@ -314,10 +314,11 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::busyChanged, this, applyPending);
     connect(m_connection->processes(), &ProcessTracker::changed, this, applyPending);
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
-    connect(m_cancelFlash, &QPushButton::clicked, m_flasher, &FirmwareFlasher::cancel);
+    connect(m_cancelFlash, &QPushButton::clicked, m_firmware, &FirmwareUpdate::cancel);
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
-    connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
+    connect(m_firmware, &FirmwareUpdate::runningChanged, this, &ReaderPanel::updateControls);
+    connect(m_firmware, &FirmwareUpdate::progress, this, [this](int percent) {
         m_status->setText(tr("Flashing: %1 %").arg(percent));
     });
     connect(m_firmware, &FirmwareUpdate::logMessage, this, &ReaderPanel::logMessage);
@@ -810,7 +811,7 @@ void ReaderPanel::updateControls()
 {
     const hw::Reader *reader = findReader(selectedReader());
     const bool pc = reader && reader->pcDevice;
-    const bool flashing = m_flasher->isRunning();
+    const bool flashing = m_flasher->isRunning() || m_firmware->isRunning();
     const bool idle = !m_connection->isOpen() && !flashing;
     m_search->setEnabled(idle && !pc);
     m_vendor->setEnabled(idle && !pc);
@@ -899,12 +900,15 @@ FirmwareUpdate::Request ReaderPanel::flashRequest() const
     const QString mcu = selectedMcu();
     return {mcu, m_mcu->currentText(),
             FirmwareFlasher::usablePort(mcu, m_port->currentData().toString()),
-            FirmwareFlasher::bundledFirmware(mcu), true};
+            FirmwareFlasher::bundledFirmware(mcu), true,
+            m_connection->readerInfo().supports(proto::str(SP_CMD_FW_UPDATE))};
 }
 
 // After the flash check: chip and update
 void ReaderPanel::onReaderReady(const QJsonObject &message)
 {
+    if (m_firmware->isRunning())
+        return; // the update has the reader
     selectReportedMcu();
     selectReportedReader();
     // Restarted: setting forgotten; unanswered: perhaps its cause

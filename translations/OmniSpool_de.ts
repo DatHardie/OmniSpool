@@ -669,7 +669,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="708"/>
-        <location filename="../src/cli/cli.cpp" line="2006"/>
+        <location filename="../src/cli/cli.cpp" line="2007"/>
         <source>This command needs --port; &quot;ports&quot; lists the serial ports.</source>
         <translation>Dieser Befehl braucht --port; „ports“ listet die seriellen Ports.</translation>
     </message>
@@ -685,7 +685,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="760"/>
-        <location filename="../src/cli/cli.cpp" line="2271"/>
+        <location filename="../src/cli/cli.cpp" line="2272"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
@@ -879,14 +879,14 @@ Schreiben und versiegeln?</translation>
         <translation>firmware flash braucht --board oder --port eines Readers, der seinen Mikrocontroller meldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2071"/>
+        <location filename="../src/cli/cli.cpp" line="2072"/>
         <source>Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK 0000; or use --generate.</source>
         <translation>Auf stdin erwartet: 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000; oder --generate verwenden.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1193"/>
-        <location filename="../src/cli/cli.cpp" line="2101"/>
-        <location filename="../src/cli/cli.cpp" line="2198"/>
+        <location filename="../src/cli/cli.cpp" line="2102"/>
+        <location filename="../src/cli/cli.cpp" line="2199"/>
         <source>Unknown password: %1</source>
         <translation>Unbekanntes Passwort: %1</translation>
     </message>
@@ -1042,78 +1042,78 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1980"/>
-        <location filename="../src/cli/cli.cpp" line="2157"/>
+        <location filename="../src/cli/cli.cpp" line="2158"/>
         <source>Cannot read %1</source>
         <translation>%1 kann nicht gelesen werden</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2056"/>
+        <location filename="../src/cli/cli.cpp" line="2057"/>
         <source>No saved passwords.</source>
         <translation>Keine gespeicherten Passwörter.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2078"/>
+        <location filename="../src/cli/cli.cpp" line="2079"/>
         <source>No system password store available; the password cannot be saved.</source>
         <translation>Kein System-Passwortspeicher verfügbar; das Passwort kann nicht gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2092"/>
+        <location filename="../src/cli/cli.cpp" line="2093"/>
         <source>Password &quot;%1&quot; saved in the system password store.</source>
         <translation>Passwort „%1“ im Passwortspeicher des Systems gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2120"/>
+        <location filename="../src/cli/cli.cpp" line="2121"/>
         <source>Password &quot;%1&quot; deleted.</source>
         <translation>Passwort „%1“ gelöscht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2129"/>
+        <location filename="../src/cli/cli.cpp" line="2130"/>
         <source>No saved passwords to export.</source>
         <translation>Keine gespeicherten Passwörter zum Exportieren.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2131"/>
+        <location filename="../src/cli/cli.cpp" line="2132"/>
         <source>%1 already exists.</source>
         <translation>%1 gibt es schon.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2134"/>
+        <location filename="../src/cli/cli.cpp" line="2135"/>
         <source>passwords export needs --passphrase-stdin.</source>
         <translation>passwords export braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2149"/>
+        <location filename="../src/cli/cli.cpp" line="2150"/>
         <source>NTAG passwords exported (encrypted): %1</source>
         <translation>NTAG-Passwörter exportiert (verschlüsselt): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2160"/>
+        <location filename="../src/cli/cli.cpp" line="2161"/>
         <source>passwords import needs --passphrase-stdin.</source>
         <translation>passwords import braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2182"/>
+        <location filename="../src/cli/cli.cpp" line="2183"/>
         <source>NTAG passwords imported: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>NTAG-Passwörter importiert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2191"/>
+        <location filename="../src/cli/cli.cpp" line="2192"/>
         <source>passwords send needs --password or --all.</source>
         <translation>passwords send braucht --password oder --all.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2195"/>
+        <location filename="../src/cli/cli.cpp" line="2196"/>
         <source>No saved passwords to send.</source>
         <translation>Keine gespeicherten Passwörter zum Senden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2209"/>
+        <location filename="../src/cli/cli.cpp" line="2210"/>
         <source>Send passwords</source>
         <translation>Passwörter senden</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="2210"/>
+        <location filename="../src/cli/cli.cpp" line="2211"/>
         <source>Send %n saved password(s) to the display device? They go over USB in clear text. The device saves them encrypted, the key is on its microSD card: anyone who has the device and the card can read them.</source>
         <translation>
             <numerusform>%n gespeichertes Passwort an das Display-Gerät senden? Es geht im Klartext über USB. Das Gerät speichert es verschlüsselt, der Schlüssel liegt auf seiner microSD-Karte: Wer Gerät und Karte hat, kann es lesen.</numerusform>
@@ -1121,17 +1121,17 @@ Schreiben und versiegeln?</translation>
         </translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2226"/>
+        <location filename="../src/cli/cli.cpp" line="2227"/>
         <source>Confirm it on the screen of the device (60 seconds).</source>
         <translation>Am Bildschirm des Geräts bestätigen (60 Sekunden).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2230"/>
+        <location filename="../src/cli/cli.cpp" line="2231"/>
         <source>The password store did not answer.</source>
         <translation>Der Passwortspeicher hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2236"/>
+        <location filename="../src/cli/cli.cpp" line="2237"/>
         <source>Passwords saved on the device: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>Passwörter auf dem Gerät gespeichert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
@@ -1986,14 +1986,56 @@ Schreiben und versiegeln?</translation>
     </message>
 </context>
 <context>
+    <name>FirmwareSender</name>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="62"/>
+        <source>The connection to the reader was lost.</source>
+        <translation>Die Verbindung zum Reader ist abgebrochen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="67"/>
+        <source>The reader restarted.</source>
+        <translation>Der Reader hat neu gestartet.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="93"/>
+        <source>The file is not a complete firmware image.</source>
+        <translation>Die Datei ist kein vollständiges Firmware-Image.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="116"/>
+        <location filename="../src/core/firmwaresender.cpp" line="168"/>
+        <location filename="../src/core/firmwaresender.cpp" line="217"/>
+        <source>Cancelled.</source>
+        <translation>Abgebrochen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="147"/>
+        <location filename="../src/core/firmwaresender.cpp" line="186"/>
+        <location filename="../src/core/firmwaresender.cpp" line="196"/>
+        <source>The reader does not take the firmware.</source>
+        <translation>Der Reader nimmt die Firmware nicht an.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="211"/>
+        <source>The reader does not answer.</source>
+        <translation>Der Reader antwortet nicht.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwaresender.cpp" line="146"/>
+        <source>Flash firmware</source>
+        <translation>Firmware flashen</translation>
+    </message>
+</context>
+<context>
     <name>FirmwareUpdate</name>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="47"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="100"/>
         <source>the OmniSpool firmware v%1 (protocol %2)</source>
         <translation>die OmniSpool-Firmware v%1 (Protokoll %2)</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="56"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="109"/>
         <source>Write %1 to the %2 on %3?
 
 The board restarts into its boot loader and the firmware is copied to its drive. If no drive appears, hold BOOTSEL while plugging the board in. Tags are not touched.</source>
@@ -2002,7 +2044,7 @@ The board restarts into its boot loader and the firmware is copied to its drive.
 Das Board startet in seinen Bootloader neu und die Firmware wird auf sein Laufwerk kopiert. Erscheint kein Laufwerk, BOOTSEL beim Einstecken des Boards gedrückt halten. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="61"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="114"/>
         <source>Write %1 to the %2?
 
 The firmware is copied to the drive of its boot loader: hold BOOTSEL while plugging the board in. Tags are not touched.</source>
@@ -2011,7 +2053,7 @@ The firmware is copied to the drive of its boot loader: hold BOOTSEL while plugg
 Die Firmware wird auf das Laufwerk seines Bootloaders kopiert: BOOTSEL beim Einstecken des Boards gedrückt halten. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="65"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="118"/>
         <source>Write %1 to the %2 on %3?
 
 The firmware is copied to the drive of the board&apos;s boot loader. Tags are not touched.</source>
@@ -2020,7 +2062,7 @@ The firmware is copied to the drive of the board&apos;s boot loader. Tags are no
 Die Firmware wird auf das Laufwerk des Board-Bootloaders kopiert. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="68"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="121"/>
         <source>Write %1 to the %2?
 
 The firmware is copied to the drive of the board&apos;s boot loader. Tags are not touched.</source>
@@ -2029,7 +2071,7 @@ The firmware is copied to the drive of the board&apos;s boot loader. Tags are no
 Die Firmware wird auf das Laufwerk des Bootloaders des Boards kopiert. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="72"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="125"/>
         <source>Write %1 to the %2?
 
 The firmware on the controller is replaced. Tags are not touched.</source>
@@ -2038,7 +2080,7 @@ The firmware on the controller is replaced. Tags are not touched.</source>
 Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="75"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="128"/>
         <source>Write %1 to the %2 on %3?
 
 The firmware on the controller is replaced. Tags are not touched.</source>
@@ -2047,181 +2089,230 @@ The firmware on the controller is replaced. Tags are not touched.</source>
 Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="93"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="146"/>
         <source>Your file manager may open a window for the boot loader drive; you can close it.</source>
         <translation>Der Dateimanager öffnet dabei vielleicht ein Fenster für das Bootloader-Laufwerk; es kann geschlossen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="116"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="169"/>
         <source>The reader has not identified itself yet; try again in a moment.</source>
         <translation>Der Reader hat sich noch nicht gemeldet; gleich noch einmal versuchen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="216"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="269"/>
         <source>Nothing written.</source>
         <translation>Nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="131"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="132"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="184"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="185"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="83"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="136"/>
         <source>This firmware is only for the %1; on another board it may drive pins that are wired differently.</source>
         <extracomment>%1 = board, e.g. ESP32-S3 (LCDWIKI ES3C40P)</extracomment>
         <translation>Diese Firmware ist nur für %1; auf einem anderen Board kann sie Pins ansteuern, die dort anders verdrahtet sind.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="144"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="197"/>
         <source>esptool not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer.</source>
         <translation>esptool nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ESPTOOL gebaut wird; sonst esptool 5 oder neuer installieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="149"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="202"/>
         <source>%1 not found. OmniSpool ships it when built with OMNISPOOL_FETCH_ARDUINO_TOOLS; otherwise install %1.</source>
         <extracomment>%1 = avrdude, dfu-util or bossac</extracomment>
         <translation>%1 nicht gefunden. OmniSpool liefert es mit, wenn es mit OMNISPOOL_FETCH_ARDUINO_TOOLS gebaut wird; sonst %1 installieren.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="159"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="212"/>
         <source>This program has no firmware for the %1. Missing: %2. A build with -DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the Arduino core of the board are installed (README, Building).</source>
         <extracomment>%1 = board, %2 = files</extracomment>
         <translation>Dieses Programm bringt keine Firmware für %1 mit. Es fehlen: %2. Ein Build mit -DOMNISPOOL_BUILD_FIRMWARE=ON legt sie dazu, wenn arduino-cli und das Arduino-Paket des Boards installiert sind (README, Building).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="230"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="283"/>
         <source>The reader runs firmware for the %1, not for the %2; choose the %1 to update it.</source>
         <extracomment>%1 = reader firmware board, %2 = chosen board</extracomment>
         <translation>Der Reader hat Firmware für %1, nicht für %2; zum Aktualisieren %1 wählen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="237"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="290"/>
         <source>The reader reports the board %1, which this program does not know or which does not fit its chip.</source>
         <extracomment>%1 = board id the reader firmware reports</extracomment>
         <translation>Der Reader meldet das Board %1, das dieses Programm nicht kennt oder das nicht zu seinem Chip passt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="246"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="319"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="299"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="381"/>
         <source>The firmware is already being written.</source>
         <translation>Die Firmware wird schon geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="261"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="315"/>
         <source>%1 is not used to flash the %2.</source>
         <extracomment>%1 = serial port, %2 = board</extracomment>
         <translation>%1 wird zum Flashen des %2 nicht benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="268"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="280"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="322"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="334"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="272"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="307"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="314"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="326"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="369"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="376"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="459"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="482"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="273"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="327"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="289"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="343"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="305"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="367"/>
         <source>Flashing %1 via the boot loader drive ...</source>
         <translation>Flashe %1 über das Bootloader-Laufwerk ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="306"/>
-        <location filename="../src/core/firmwareupdate.cpp" line="313"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="368"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="375"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="486"/>
         <source>Flashing ...</source>
         <translation>Flashe ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="311"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="373"/>
         <source>Flashing %1 ...</source>
         <translation>Flashe %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="312"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="374"/>
         <source>Flashing %1 onto %2 ...</source>
         <translation>Flashe %1 auf %2 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="320"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="382"/>
         <source>Flashing could not be started.</source>
         <translation>Das Flashen ließ sich nicht starten.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="328"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="390"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="551"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="552"/>
         <source>Flashing cancelled.</source>
         <translation>Flashen abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="329"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="391"/>
         <source>Flashing cancelled. The board may have no working firmware now; flash it again.</source>
         <translation>Flashen abgebrochen. Das Board hat jetzt womöglich keine lauffähige Firmware; bitte erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="334"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="444"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="555"/>
         <source>Flashing failed.</source>
         <translation>Flashen fehlgeschlagen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="337"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="447"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="557"/>
         <source>Flashing failed: %1</source>
         <translation>Flashen fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="350"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="412"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="531"/>
         <source>Firmware written.</source>
         <translation>Firmware geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="351"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="413"/>
         <source>Firmware written. Connect the reader to check its version.</source>
         <translation>Firmware geschrieben. Reader verbinden, um die Version zu prüfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="356"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="418"/>
         <source>Firmware written. Connecting to %1 ...</source>
         <translation>Firmware geschrieben. Verbinde mit %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="361"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="423"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="371"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="433"/>
         <source>The reader has not reported yet. If the controller did not restart after flashing, press EN or RST once.</source>
         <translation>Der Reader hat sich noch nicht gemeldet. Ist der Controller nach dem Flashen nicht neu gestartet, einmal EN oder RST drücken.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="391"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="587"/>
         <source>OK: the reader runs the new firmware v%1.</source>
         <translation>OK: Der Reader läuft mit der neuen Firmware v%1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="396"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="592"/>
         <source>Warning: the reader reports firmware v%1, expected v%2.</source>
         <translation>Warnung: Der Reader meldet Firmware v%1, erwartet v%2.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareupdate.cpp" line="195"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="248"/>
         <source>Firmware update available: the reader runs v%1, this program ships v%2.</source>
         <translation>Firmware-Update verfügbar: Der Reader hat v%1, dieses Programm liefert v%2 mit.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="552"/>
+        <location filename="../src/core/firmwareupdate.cpp" line="557"/>
+        <source>The reader keeps its firmware.</source>
+        <translation>Der Reader behält seine Firmware.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="489"/>
+        <source>The reader does not take the firmware.</source>
+        <translation>Der Reader nimmt die Firmware nicht an.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="485"/>
+        <source>The running firmware takes the update; no boot button needed.</source>
+        <translation>Die laufende Firmware übernimmt das Update; keine Boot-Taste nötig.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="460"/>
+        <source>Ask the running firmware</source>
+        <translation>Laufende Firmware fragen</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="487"/>
+        <source>Write the firmware</source>
+        <translation>Firmware schreiben</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="503"/>
+        <source>Restart the controller</source>
+        <translation>Controller neu starten</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="471"/>
+        <source>%1 could not be read: %2</source>
+        <translation>%1 konnte nicht gelesen werden: %2</translation>
+    </message>
+    <message>
+        <location filename="../src/core/firmwareupdate.cpp" line="523"/>
+        <source>Firmware written, but the reader has not reported yet. Unplug it, plug it in again and connect.</source>
+        <translation>Firmware geschrieben, aber der Reader hat sich noch nicht gemeldet. Einmal abziehen, wieder anstecken und verbinden.</translation>
     </message>
 </context>
 <context>
@@ -5948,31 +6039,31 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Das Gerät konnte es nicht speichern: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="138"/>
+        <location filename="../src/core/readerconnection.cpp" line="140"/>
         <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
         <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="148"/>
+        <location filename="../src/core/readerconnection.cpp" line="150"/>
         <source>The reader runs firmware %1; OmniSpool needs version %2 or newer. Please flash the current firmware first.</source>
         <translation>Auf dem Reader läuft Firmware %1; OmniSpool braucht Version %2 oder neuer. Bitte zuerst die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="229"/>
-        <location filename="../src/core/readerconnection.cpp" line="456"/>
+        <location filename="../src/core/readerconnection.cpp" line="238"/>
         <location filename="../src/core/readerconnection.cpp" line="466"/>
+        <location filename="../src/core/readerconnection.cpp" line="476"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="238"/>
-        <location filename="../src/core/readerconnection.cpp" line="309"/>
+        <location filename="../src/core/readerconnection.cpp" line="247"/>
+        <location filename="../src/core/readerconnection.cpp" line="318"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="242"/>
-        <location filename="../src/core/readerconnection.cpp" line="314"/>
+        <location filename="../src/core/readerconnection.cpp" line="251"/>
+        <location filename="../src/core/readerconnection.cpp" line="323"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
@@ -5982,17 +6073,17 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="344"/>
+        <location filename="../src/core/readerconnection.cpp" line="353"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="423"/>
+        <location filename="../src/core/readerconnection.cpp" line="433"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="427"/>
+        <location filename="../src/core/readerconnection.cpp" line="437"/>
         <source>The board does not start: it cannot read firmware from its flash memory. Is a wire on a pin of the flash chip (ESP32: CMD, CLK, SD0 to SD3 or D0 to D3)? Unplug USB and move it. Otherwise flash the firmware again. Further lines of this kind are hidden.</source>
         <translation>Das Board startet nicht: Es kann keine Firmware aus seinem Flash-Speicher lesen. Steckt eine Leitung auf einem Pin des Flash-Chips (ESP32: CMD, CLK, SD0 bis SD3 oder D0 bis D3)? USB abziehen und die Leitung umstecken. Sonst die Firmware neu flashen. Weitere Zeilen dieser Art werden ausgeblendet.</translation>
     </message>
@@ -6003,8 +6094,8 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="393"/>
-        <location filename="../src/core/readerconnection.cpp" line="536"/>
+        <location filename="../src/core/readerconnection.cpp" line="406"/>
+        <location filename="../src/core/readerconnection.cpp" line="546"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
@@ -6015,18 +6106,18 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>%1 NFC-V-Tags liegen auf dem Reader; %2 wird benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="558"/>
+        <location filename="../src/core/readerconnection.cpp" line="568"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="571"/>
+        <location filename="../src/core/readerconnection.cpp" line="581"/>
         <source>The reader restarted; stopped: %1</source>
         <extracomment>%1 = action, e.g. Write OpenSpool tag</extracomment>
         <translation>Der Reader ist neu gestartet; abgebrochen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="579"/>
+        <location filename="../src/core/readerconnection.cpp" line="589"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>
@@ -6110,7 +6201,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="193"/>
-        <location filename="../src/ui/readerpanel.cpp" line="862"/>
+        <location filename="../src/ui/readerpanel.cpp" line="863"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
@@ -6126,19 +6217,19 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="202"/>
-        <location filename="../src/ui/readerpanel.cpp" line="796"/>
+        <location filename="../src/ui/readerpanel.cpp" line="797"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="204"/>
-        <location filename="../src/ui/readerpanel.cpp" line="798"/>
+        <location filename="../src/ui/readerpanel.cpp" line="799"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="207"/>
-        <location filename="../src/ui/readerpanel.cpp" line="800"/>
+        <location filename="../src/ui/readerpanel.cpp" line="801"/>
         <source>Device: -</source>
         <translation>Gerät: -</translation>
     </message>
@@ -6159,393 +6250,393 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Reader-Einstellung gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="321"/>
+        <location filename="../src/ui/readerpanel.cpp" line="322"/>
         <source>Flashing: %1 %</source>
         <translation>Flashen: %1 %</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="390"/>
+        <location filename="../src/ui/readerpanel.cpp" line="391"/>
         <source>Planned: %1</source>
         <extracomment>%1 = list of microcontrollers</extracomment>
         <translation>Geplant: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="447"/>
-        <location filename="../src/ui/readerpanel.cpp" line="462"/>
+        <location filename="../src/ui/readerpanel.cpp" line="448"/>
+        <location filename="../src/ui/readerpanel.cpp" line="463"/>
         <source>%1 (experimental)</source>
         <translation>%1 (experimentell)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="451"/>
+        <location filename="../src/ui/readerpanel.cpp" line="452"/>
         <source>Experimental: the firmware is not tested on hardware yet.</source>
         <translation>Experimentell: Die Firmware ist auf Hardware noch nicht getestet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="494"/>
+        <location filename="../src/ui/readerpanel.cpp" line="495"/>
         <source>%1 (fixed)</source>
         <extracomment>%1 = I2C address, e.g. 0x28</extracomment>
         <translation>%1 (fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="513"/>
+        <location filename="../src/ui/readerpanel.cpp" line="514"/>
         <source>USB serial</source>
         <translation>USB-seriell</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="515"/>
+        <location filename="../src/ui/readerpanel.cpp" line="516"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="517"/>
+        <location filename="../src/ui/readerpanel.cpp" line="518"/>
         <source>Bluetooth</source>
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="535"/>
+        <location filename="../src/ui/readerpanel.cpp" line="536"/>
         <source>The pin layout follows with firmware support for this combination.</source>
         <translation>Die Pinbelegung folgt mit der Firmware-Unterstützung für diese Kombination.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="553"/>
+        <location filename="../src/ui/readerpanel.cpp" line="554"/>
         <source>%1 (hardware I²C, fixed)</source>
         <extracomment>%1 = board pin, e.g. &quot;D5 (GPIO14)&quot;</extracomment>
         <translation>%1 (Hardware-I²C, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="554"/>
+        <location filename="../src/ui/readerpanel.cpp" line="555"/>
         <source>%1 (hardware SPI, fixed)</source>
         <translation>%1 (Hardware-SPI, fest)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="564"/>
+        <location filename="../src/ui/readerpanel.cpp" line="565"/>
         <source>not used</source>
         <translation>nicht belegt</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="607"/>
+        <location filename="../src/ui/readerpanel.cpp" line="608"/>
         <source>%1 and %2 use the same pin.</source>
         <translation>%1 und %2 nutzen denselben Pin.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="615"/>
+        <location filename="../src/ui/readerpanel.cpp" line="616"/>
         <source>%1 is a boot pin and must be LOW at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten LOW sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="618"/>
+        <location filename="../src/ui/readerpanel.cpp" line="619"/>
         <source>%1 is a boot pin and must be HIGH at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten HIGH sein.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="624"/>
+        <location filename="../src/ui/readerpanel.cpp" line="625"/>
         <source>Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free: they belong to the flash chip, and the ESP32 does not start with a wire on them.</source>
         <translation>Die Pins CMD, CLK und SD0 bis SD3 (D0 bis D3) frei lassen: Sie gehören zum Flash-Chip, und mit einer Leitung daran startet der ESP32 nicht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="630"/>
+        <location filename="../src/ui/readerpanel.cpp" line="631"/>
         <source>SDA and SCL must belong to the same I²C block: SDA on GPIO 0, 4, 8 … with SCL on GPIO 1, 5, 9 …, or SDA on GPIO 2, 6, 10 … with SCL on GPIO 3, 7, 11 …</source>
         <translation>SDA und SCL müssen zum selben I²C-Block gehören: SDA an GPIO 0, 4, 8 … mit SCL an GPIO 1, 5, 9 … oder SDA an GPIO 2, 6, 10 … mit SCL an GPIO 3, 7, 11 …</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="634"/>
+        <location filename="../src/ui/readerpanel.cpp" line="635"/>
         <source>The usual RC522 module is wired for SPI; I²C needs changes on the module.</source>
         <translation>Das übliche RC522-Modul ist für SPI verdrahtet; für I²C muss das Modul umgebaut werden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="638"/>
+        <location filename="../src/ui/readerpanel.cpp" line="639"/>
         <source>PN532 module switches: 1 ON, 2 OFF for I²C.</source>
         <translation>Schalter am PN532-Modul: 1 ON, 2 OFF für I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="639"/>
+        <location filename="../src/ui/readerpanel.cpp" line="640"/>
         <source>PN532 module switches: 1 OFF, 2 ON for SPI.</source>
         <translation>Schalter am PN532-Modul: 1 OFF, 2 ON für SPI.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="641"/>
+        <location filename="../src/ui/readerpanel.cpp" line="642"/>
         <source>Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I²C.</source>
         <translation>Module mit den Schaltern SET0 und SET1: SET0 auf H, SET1 auf L für I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="642"/>
+        <location filename="../src/ui/readerpanel.cpp" line="643"/>
         <source>Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI.</source>
         <translation>Module mit den Schaltern SET0 und SET1: SET0 auf L, SET1 auf H für SPI.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="643"/>
+        <location filename="../src/ui/readerpanel.cpp" line="644"/>
         <source>On boards with 3.3 V signals, supply the PN532 with 3.3 V.</source>
         <translation>An Boards mit 3,3-V-Signalen den PN532 mit 3,3 V versorgen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="644"/>
+        <location filename="../src/ui/readerpanel.cpp" line="645"/>
         <source>The PN532 is tested over I²C only; magic card functions stay off.</source>
         <translation>Der PN532 ist nur über I²C getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="655"/>
+        <location filename="../src/ui/readerpanel.cpp" line="656"/>
         <source>The CLRC663 is tested over SPI only; magic card functions stay off.</source>
         <translation>Der CLRC663 ist nur über SPI getestet; Magic-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="658"/>
+        <location filename="../src/ui/readerpanel.cpp" line="659"/>
         <source>The reader gets these settings when the app connects.</source>
         <translation>Der Reader bekommt diese Einstellungen beim Verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="710"/>
+        <location filename="../src/ui/readerpanel.cpp" line="711"/>
         <source>The ST25R3916 is not tested on hardware yet; magic card functions stay off.</source>
         <translation>Der ST25R3916 ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="730"/>
+        <location filename="../src/ui/readerpanel.cpp" line="731"/>
         <source>The PN5180 is not tested on hardware yet; magic card functions stay off.</source>
         <translation>Der PN5180 ist auf Hardware noch nicht getestet; Magic-Karten-Funktionen bleiben aus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="752"/>
+        <location filename="../src/ui/readerpanel.cpp" line="753"/>
         <source>The %1 is not tested on hardware yet; this chip cannot send the frames for magic card functions.</source>
         <extracomment>%1 = reader chip, PN7150 or PN7160</extracomment>
         <translation>Der %1 ist auf Hardware noch nicht getestet; dieser Chip kann die Rahmen für Magic-Karten-Funktionen nicht senden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="888"/>
+        <location filename="../src/ui/readerpanel.cpp" line="889"/>
         <source>No firmware</source>
         <translation>Keine Firmware</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="889"/>
+        <location filename="../src/ui/readerpanel.cpp" line="890"/>
         <source>You can also choose a firmware file yourself.</source>
         <translation>Alternativ lässt sich selbst eine Firmware-Datei auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="891"/>
+        <location filename="../src/ui/readerpanel.cpp" line="892"/>
         <source>Choose file...</source>
         <translation>Datei auswählen ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="648"/>
+        <location filename="../src/ui/readerpanel.cpp" line="649"/>
         <source>CLRC663 module switches: 1 ON, 2 ON for I²C; address 0x2B unless J1 or J2 is bridged.</source>
         <translation>Schalter am CLRC663-Modul: 1 ON, 2 ON für I²C; Adresse 0x2B, solange J1 und J2 offen sind.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="466"/>
+        <location filename="../src/ui/readerpanel.cpp" line="467"/>
         <source>Experimental: the driver is not or only partly tested on hardware.</source>
         <translation>Experimentell: Der Treiber ist an Hardware nicht oder nur teilweise getestet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="650"/>
+        <location filename="../src/ui/readerpanel.cpp" line="651"/>
         <source>CLRC663 module switches: 1 OFF, 2 OFF for SPI.</source>
         <translation>Schalter am CLRC663-Modul: 1 OFF, 2 OFF für SPI.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="651"/>
+        <location filename="../src/ui/readerpanel.cpp" line="652"/>
         <source>The CLRC663 module documents disagree on pin 3V3 (logic supply input or regulator output): measure it with only 5 V connected before wiring it.</source>
         <translation>Die Unterlagen zum CLRC663-Modul widersprechen sich bei Pin 3V3 (Eingang der Logikversorgung oder Reglerausgang): vor dem Anschließen mit nur 5 V messen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="654"/>
+        <location filename="../src/ui/readerpanel.cpp" line="655"/>
         <source>CLRC663 modules with a pin SD: connect SD to GND.</source>
         <translation>CLRC663-Module mit einem Pin SD: SD mit GND verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="661"/>
+        <location filename="../src/ui/readerpanel.cpp" line="662"/>
         <source>This board always uses %1; other pins chosen here have no effect.</source>
         <extracomment>%1 = pins, e.g. &quot;RST = D9 (9)&quot;</extracomment>
         <translation>Dieses Board nutzt immer %1; andere hier gewählte Pins haben keine Wirkung.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="664"/>
+        <location filename="../src/ui/readerpanel.cpp" line="665"/>
         <source>The reader gets these pins when the app connects.</source>
         <translation>Der Reader bekommt diese Pins beim Verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="669"/>
+        <location filename="../src/ui/readerpanel.cpp" line="670"/>
         <source>The connector with IO2 to IO21 carries only signals: GND and 3.3 V are on the IIC connector.</source>
         <translation>Der Stecker mit IO2 bis IO21 führt nur Signale: GND und 3,3 V liegen am IIC-Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="672"/>
+        <location filename="../src/ui/readerpanel.cpp" line="673"/>
         <source>Connect RST of the RC522 to 3.3 V.</source>
         <translation>RST des RC522 mit 3,3 V verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="675"/>
+        <location filename="../src/ui/readerpanel.cpp" line="676"/>
         <source>This board has no SPI at its connectors; the reader runs on I²C.</source>
         <translation>Dieses Board hat kein SPI an seinen Steckern; der Reader läuft über I²C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="677"/>
+        <location filename="../src/ui/readerpanel.cpp" line="678"/>
         <source>The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.</source>
         <translation>Der Stecker liefert 5 V; ein 3,3-V-Reader braucht einen 3,3-V-Regler.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="679"/>
+        <location filename="../src/ui/readerpanel.cpp" line="680"/>
         <source>The connector supplies 3.3 V for the reader.</source>
         <translation>Der Stecker liefert 3,3 V für den Reader.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="681"/>
+        <location filename="../src/ui/readerpanel.cpp" line="682"/>
         <source>The pads carry no supply voltage; take 5 V from another connector through a 3.3 V regulator.</source>
         <translation>Die Lötpads führen keine Versorgungsspannung; 5 V von einem anderen Stecker über einen 3,3-V-Regler nehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="684"/>
+        <location filename="../src/ui/readerpanel.cpp" line="685"/>
         <source>The reader pins are solder pads without a connector.</source>
         <translation>Die Reader-Pins sind Lötpads ohne Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="686"/>
+        <location filename="../src/ui/readerpanel.cpp" line="687"/>
         <source>The I²C pins are on the fan board header; remove the fan board first.</source>
         <translation>Die I²C-Pins liegen am Stecker der Lüfterplatine; die Lüfterplatine vorher abnehmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="689"/>
+        <location filename="../src/ui/readerpanel.cpp" line="690"/>
         <source>A level shifter on the board puts 5 V signals on the I²C connector.</source>
         <translation>Ein Pegelwandler auf dem Board legt 5-V-Signale an den I²C-Stecker.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="692"/>
+        <location filename="../src/ui/readerpanel.cpp" line="693"/>
         <source>The pins are on an FPC connector: use an FPC adapter and check pin 1 with a continuity test.</source>
         <translation>Die Pins liegen an einem FPC-Stecker: einen FPC-Adapter verwenden und Pin 1 mit einer Durchgangsprüfung bestimmen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="695"/>
+        <location filename="../src/ui/readerpanel.cpp" line="696"/>
         <source>The board runs only with 24 V at its power input; USB alone does not power it.</source>
         <translation>Das Board läuft nur mit 24 V am Versorgungseingang; USB allein versorgt es nicht.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="699"/>
+        <location filename="../src/ui/readerpanel.cpp" line="700"/>
         <source>Powered over USB only with the jumper %1 set.</source>
         <extracomment>%1 = jumper name on the board, e.g. &quot;JP3 VUSB&quot;</extracomment>
         <translation>Versorgung über USB nur mit gestecktem Jumper %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="702"/>
+        <location filename="../src/ui/readerpanel.cpp" line="703"/>
         <source>ST25R3916 on I²C: M5Stack NFC Unit (5 V, no IRQ pin), or the Elechouse module with its solder pad I2C closed.</source>
         <translation>ST25R3916 an I²C: M5Stack NFC Unit (5 V, kein IRQ-Pin) oder das Elechouse-Modul mit geschlossenem Lötpad I2C.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="704"/>
+        <location filename="../src/ui/readerpanel.cpp" line="705"/>
         <source>ST25R3916 on SPI: the Elechouse module as delivered.</source>
         <translation>ST25R3916 an SPI: das Elechouse-Modul im Lieferzustand.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="705"/>
+        <location filename="../src/ui/readerpanel.cpp" line="706"/>
         <source>The Elechouse module needs 5 V; its signals are 3.3 V.</source>
         <translation>Das Elechouse-Modul braucht 5 V; seine Signale haben 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="708"/>
+        <location filename="../src/ui/readerpanel.cpp" line="709"/>
         <source>5 V for the module: %1.</source>
         <extracomment>%1 = connector pins, e.g. P3-1</extracomment>
         <translation>5 V für das Modul: %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="709"/>
+        <location filename="../src/ui/readerpanel.cpp" line="710"/>
         <source>IRQ is optional: without it the firmware asks the chip over the bus.</source>
         <translation>IRQ ist wahlfrei: Ohne ihn fragt die Firmware den Chip über den Bus ab.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="715"/>
+        <location filename="../src/ui/readerpanel.cpp" line="716"/>
         <source>The PN5180 module needs 5 V (RF driver, up to 250 mA) and 3.3 V (logic, about 40 mA); its signals are 3.3 V.</source>
         <translation>Das PN5180-Modul braucht 5 V (HF-Treiber, bis 250 mA) und 3,3 V (Logik, etwa 40 mA); seine Signale haben 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="719"/>
+        <location filename="../src/ui/readerpanel.cpp" line="720"/>
         <source>5 V for the PN5180: %1.</source>
         <extracomment>%1 = connector pins, e.g. P3-1</extracomment>
         <translation>5 V für den PN5180: %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="721"/>
+        <location filename="../src/ui/readerpanel.cpp" line="722"/>
         <source>Pin VUSB carries the USB 5 V only with solder bridge SJ1 closed.</source>
         <translation>Pin VUSB führt die 5 V vom USB nur mit geschlossener Lötbrücke SJ1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="723"/>
+        <location filename="../src/ui/readerpanel.cpp" line="724"/>
         <source>The board&apos;s documents disagree whether pin 5V carries the USB 5 V: measure it before wiring.</source>
         <translation>Die Unterlagen des Boards widersprechen sich, ob Pin 5V die 5 V vom USB führt: vor dem Anschließen messen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="726"/>
+        <location filename="../src/ui/readerpanel.cpp" line="727"/>
         <source>USB supplies 500 mA for all outputs together; the PN5180 takes up to about 290 mA of it.</source>
         <translation>USB liefert 500 mA für alle Ausgänge zusammen; der PN5180 braucht davon bis etwa 290 mA.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="729"/>
+        <location filename="../src/ui/readerpanel.cpp" line="730"/>
         <source>Choose a free pin for BUSY.</source>
         <translation>Einen freien Pin für BUSY wählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="736"/>
+        <location filename="../src/ui/readerpanel.cpp" line="737"/>
         <source>IRQ and VEN must both be connected: the modules have no pull resistor on VEN, and the chip is read only when IRQ is high.</source>
         <translation>IRQ und VEN müssen beide angeschlossen sein: Die Module haben keinen Pull-Widerstand an VEN, und der Chip wird nur gelesen, wenn IRQ high ist.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="739"/>
+        <location filename="../src/ui/readerpanel.cpp" line="740"/>
         <source>PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V; the I²C pull-ups are on the module.</source>
         <translation>PN7150-Modul: VBAT 3 bis 5 V, PVDD 3,3 V; die I²C-Pull-ups sitzen auf dem Modul.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="742"/>
+        <location filename="../src/ui/readerpanel.cpp" line="743"/>
         <source>PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before 5 V on VANT check that VDD and VANT are not connected (the schematic shows a 0 Ω bridge R25).</source>
         <translation>PN7160-Modul: VDD 3,3 V, VANT 3,3 V oder 5 V, DWL offen lassen. Vor 5 V an VANT prüfen, dass VDD und VANT nicht verbunden sind (der Schaltplan zeigt eine 0-Ω-Brücke R25).</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="746"/>
+        <location filename="../src/ui/readerpanel.cpp" line="747"/>
         <source>The PN7160 module has no I²C pull-ups: 2.2 kΩ from SDA and SCL to 3.3 V.</source>
         <translation>Das PN7160-Modul hat keine I²C-Pull-ups: 2,2 kΩ von SDA und SCL nach 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="749"/>
+        <location filename="../src/ui/readerpanel.cpp" line="750"/>
         <source>OmniSpool never changes the chip&apos;s stored settings; its RF supply setting must fit the VANT voltage.</source>
         <translation>OmniSpool ändert die im Chip gespeicherten Einstellungen nie; seine Einstellung der HF-Versorgung muss zur VANT-Spannung passen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="783"/>
+        <location filename="../src/ui/readerpanel.cpp" line="784"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="788"/>
+        <location filename="../src/ui/readerpanel.cpp" line="789"/>
         <source>Could not open %1: %2</source>
         <translation>%1 konnte nicht geöffnet werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="796"/>
+        <location filename="../src/ui/readerpanel.cpp" line="797"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="797"/>
+        <location filename="../src/ui/readerpanel.cpp" line="798"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="843"/>
+        <location filename="../src/ui/readerpanel.cpp" line="844"/>
         <source>The board is now %1; please confirm again.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Das Board ist jetzt %1; bitte erneut bestätigen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="856"/>
+        <location filename="../src/ui/readerpanel.cpp" line="857"/>
         <source>Choose firmware file</source>
         <extracomment>%1 = file patterns, e.g. *.uf2 *.bin *.hex</extracomment>
         <translation>Firmware-Datei wählen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="864"/>
+        <location filename="../src/ui/readerpanel.cpp" line="865"/>
         <source>Flash</source>
         <translation>Flashen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="865"/>
+        <location filename="../src/ui/readerpanel.cpp" line="866"/>
         <source>Other file...</source>
         <translation>Andere Datei ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="874"/>
+        <location filename="../src/ui/readerpanel.cpp" line="875"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
@@ -6555,46 +6646,46 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Schreibt die OmniSpool-Firmware auf den Mikrocontroller: ESP-Chips mit esptool, den Raspberry Pi Pico über sein Bootloader-Laufwerk.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="857"/>
+        <location filename="../src/ui/readerpanel.cpp" line="858"/>
         <source>Firmware (%1)</source>
         <translation>Firmware (%1)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="938"/>
+        <location filename="../src/ui/readerpanel.cpp" line="942"/>
         <source>Reader set to %1, as reported by the reader.</source>
         <extracomment>%1 = reader, e.g. RC522 (MFRC522)</extracomment>
         <translation>Reader auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="945"/>
+        <location filename="../src/ui/readerpanel.cpp" line="949"/>
         <source>Bus set to %1, as reported by the reader.</source>
         <extracomment>%1 = SPI or I2C</extracomment>
         <translation>Bus auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="967"/>
+        <location filename="../src/ui/readerpanel.cpp" line="971"/>
         <source>This board cannot use the %1.</source>
         <extracomment>%1 = reader, e.g. PN5180</extracomment>
         <translation>Dieses Board kann den %1 nicht nutzen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="979"/>
+        <location filename="../src/ui/readerpanel.cpp" line="983"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="994"/>
+        <location filename="../src/ui/readerpanel.cpp" line="998"/>
         <source>Microcontroller set to %1, as reported by the reader.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Mikrocontroller auf %1 eingestellt, wie vom Reader gemeldet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1013"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1017"/>
         <source>Firmware update available: v%1 → v%2</source>
         <translation>Firmware-Update verfügbar: v%1 → v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1027"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1031"/>
         <source>The reader runs firmware v%1 (protocol %2). This program needs protocol %3 to work with the reader.
 
 Write firmware v%4 for the %5 now? The firmware on the controller is replaced. Tags are not touched.</source>
@@ -6604,27 +6695,27 @@ Write firmware v%4 for the %5 now? The firmware on the controller is replaced. T
 Firmware v%4 für %5 jetzt schreiben? Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1039"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1043"/>
         <source>Check the board first: other boards report the same chip. The firmware of another board can leave outputs such as a heater switched on. If yours is a different one, choose &quot;Later&quot;, disconnect and pick it in the sidebar.</source>
         <translation>Zuerst das Board prüfen: Andere Boards melden denselben Chip. Die Firmware eines anderen Boards kann Ausgänge wie eine Heizung eingeschaltet lassen. Bei einem anderen Board „Später“ wählen, trennen und es in der Seitenleiste einstellen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1042"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1046"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1046"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1050"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1047"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1051"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1088"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1092"/>
         <source>Device: %1
 Firmware: v%2</source>
         <translation>Gerät: %1

@@ -64,14 +64,14 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/librarie
 
 | Board | Package index for `--additional-urls` | `--fqbn` |
 |---|---|---|
-| ESP32-S3, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`) | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default` |
+| ESP32-S3, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`) | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs` |
 | Raspberry Pi Pico | `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` | `rp2040:rp2040:rpipico`, Pico 2: `rp2040:rp2040:rpipico2` |
 | all others | | [cmake/firmware.cmake](../cmake/firmware.cmake) |
 
 On Windows the port is a COM port, e.g. `-p COM3`. For a Pico, use `--output-dir build-pico`
 instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE, copy
-`firmware/libraries/OmniSpoolProtocol` and `firmware/libraries/OmniSpoolReaders` into your
-sketchbook's `libraries` folder first. The ESP32 core takes about 7 GB on disk.
+`OmniSpoolProtocol`, `OmniSpoolReaders` and, for ESP boards, `OmniSpoolUpdate` from
+`firmware/libraries` into your sketchbook's `libraries` folder first. The ESP32 core takes about 7 GB on disk.
 
 ### Updates over Wi-Fi
 

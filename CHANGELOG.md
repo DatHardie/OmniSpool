@@ -2,10 +2,13 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 41, protocol 21, command line level 20. The program needs reader firmware 32 or
+Reader firmware 42, protocol 22, command line level 20. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-23**
+- ESP32 boards and ESP8266: updates need no boot button any more. If the boot loader cannot be reached, the
+  running firmware takes the new one over USB; an ESP32 returns to the old one if the new one does not start.
+  Needs firmware 42, which has to be flashed the usual way once
 - Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.
   Leave only one." (code `several_tags`) before a command goes to a tag; before, some readers took one of them
   unasked, others reported no tag. Readers need firmware 41

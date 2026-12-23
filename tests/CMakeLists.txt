@@ -95,6 +95,9 @@ omnispool_add_test(tst_tagreset)
 omnispool_add_test(tst_tagidentity)
 omnispool_add_test(tst_hardware)
 omnispool_add_test(tst_mainwindow)
+omnispool_add_test(tst_firmwareupdate)
+target_sources(tst_firmwareupdate PRIVATE fakefwreader.h)
+target_compile_definitions(tst_firmwareupdate PRIVATE OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")
 omnispool_add_test(tst_firmwareflasher)
 # Firmware pin tables against the app
 target_compile_definitions(tst_firmwareflasher PRIVATE
@@ -149,7 +152,7 @@ endif()
 
 # Stand-in for esptool, never touches a port
 add_executable(fake_esptool fake_esptool.cpp)
-foreach(test tst_mainwindow tst_firmwareflasher)
+foreach(test tst_mainwindow tst_firmwareflasher tst_firmwareupdate)
     target_compile_definitions(${test} PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>")
     add_dependencies(${test} fake_esptool)
 endforeach()

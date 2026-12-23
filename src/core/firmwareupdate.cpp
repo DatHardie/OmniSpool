@@ -1,5 +1,6 @@
 #include "firmwareupdate.h"
 
+#include "firmwaresender.h"
 #include "hardware.h"
 
 #include "processtracker.h"
@@ -8,24 +9,44 @@
 #include "readerinfo.h"
 
 #include <QDir>
+#include <QFile>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSerialPortInfo>
 #include <QTimer>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+constexpr int IdentifyMs = ReaderConnection::GreetingDelayMs + ReaderConnection::GreetingTimeoutMs + 500;
+constexpr int RestartMs = 15000;
+constexpr int ConfirmMs = 3000;
+constexpr int SilentMs = 8000; // the ESP8266 copies the firmware first
+constexpr int ReopenMs = 500; // native USB: the port comes back
+}
 
 FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent)
     : QObject(parent)
     , m_connection(connection)
     , m_asker(asker)
     , m_flasher(new FirmwareFlasher(this))
+    , m_sender(new FirmwareSender(connection, this))
 {
     connect(m_flasher, &FirmwareFlasher::step, this, [this](const QString &text) {
         m_connection->processes()->setStep(m_process, text);
     });
     connect(m_flasher, &FirmwareFlasher::progress, this, [this](int percent) {
+        m_written = true;
         m_connection->processes()->progress(m_process, percent, 100);
+        emit progress(percent);
     });
+    connect(m_sender, &FirmwareSender::progress, this, [this](int percent) {
+        m_connection->processes()->progress(m_process, percent, 100);
+        emit progress(percent);
+    });
+    connect(m_sender, &FirmwareSender::finished, this, &FirmwareUpdate::onSent);
+    m_takingTimer.setSingleShot(true);
+    connect(&m_takingTimer, &QTimer::timeout, this, &FirmwareUpdate::onTakingTimer);
     // Tool lines name their tool: "esptool: ..."
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
         const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(m_request.mcu);
@@ -35,10 +56,42 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
     connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
     // Another reader later is not the flashed one
-    connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
-        if (!open)
-            m_checkPending = false;
+    // It heard a command: it keeps the new firmware
+    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
+        if (!busy && m_taking == Taking::Confirming)
+            endRestart({});
     });
+    connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
+        if (open)
+            return;
+        if (m_taking == Taking::Restarting) {
+            m_reopenTries = RestartMs / ReopenMs;
+            m_takingTimer.start(ReopenMs);
+        } else if (m_taking == Taking::Asking || m_taking == Taking::Confirming) {
+            m_takingTimer.start(0);
+        } else {
+            m_checkPending = false;
+        }
+    });
+}
+
+void FirmwareUpdate::setRunning(bool running)
+{
+    if (m_running == running)
+        return;
+    m_running = running;
+    emit runningChanged(running);
+}
+
+void FirmwareUpdate::cancel()
+{
+    m_cancelled = true;
+    if (m_taking == Taking::Sending)
+        m_sender->cancel();
+    else if (m_taking == Taking::Asking)
+        endTaking(m_flashError);
+    else
+        m_flasher->cancel();
 }
 
 QString FirmwareUpdate::question(const Request &request)
@@ -48,7 +101,7 @@ QString FirmwareUpdate::question(const Request &request)
                                                .arg(firmware.fw)
                                                .arg(firmware.proto)
                                          : QDir::toNativeSeparators(firmware.path);
-    const QString prepare = FirmwareFlasher::preparation(request.mcu);
+    const QString prepare = request.takesIt ? QString() : FirmwareFlasher::preparation(request.mcu);
     const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
     const bool port = !request.port.isEmpty();
     QString text =
@@ -101,7 +154,7 @@ void FirmwareUpdate::say(const QString &text)
 
 void FirmwareUpdate::fail(const QString &code, const QString &message)
 {
-    m_running = false;
+    setRunning(false);
     m_result.code = code;
     if (!message.isEmpty())
         say(message);
@@ -137,7 +190,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         return true;
     }
     m_program = FirmwareFlasher::findTool(tool);
-    if (!m_program.isEmpty())
+    if (!m_program.isEmpty() || FirmwareSender::canSend(m_connection->readerInfo()))
         return true;
     if (tool == FirmwareFlasher::Tool::Esptool) {
         m_result.code = u"no_esptool"_s;
@@ -255,11 +308,12 @@ bool FirmwareUpdate::start(const Request &request)
         return false;
     }
     m_request = request;
+    m_request.takesIt = FirmwareSender::canSend(m_connection->readerInfo());
     m_request.port = FirmwareFlasher::usablePort(request.mcu, request.port);
     if (m_request.port != request.port)
         //: %1 = serial port, %2 = board
         say(tr("%1 is not used to flash the %2.").arg(request.port, request.mcuName));
-    m_running = true;
+    setRunning(true);
     if (request.confirmed) {
         run();
         return true;
@@ -295,11 +349,19 @@ void FirmwareUpdate::run()
         fail(code, text);
         return;
     }
-    m_connection->close();
+    // Known and too old: only the boot loader helps
+    const ReaderInfo info = m_connection->readerInfo();
+    m_request.takesIt = !info.isValid() || FirmwareSender::canSend(info);
     m_result.port = m_request.port;
     m_checkPending = false;
+    m_written = m_cancelled = false;
     ++m_run;
     const QString &path = m_request.firmware.path;
+    if (m_program.isEmpty() && !FirmwareFlasher::isUf2(m_request.mcu)) {
+        sendFirmware(); // no tool, the reader is open
+        return;
+    }
+    m_connection->close();
     bool started = false;
     if (FirmwareFlasher::isUf2(m_request.mcu)) {
         say(tr("Flashing %1 via the boot loader drive ...").arg(QDir::toNativeSeparators(path)));
@@ -331,11 +393,11 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
         return;
     }
     if (!ok) {
-        emit status(tr("Flashing failed."));
-        // Boot buttons, Programming Port
-        const QString prepare = FirmwareFlasher::preparation(m_request.mcu);
-        const QString text = tr("Flashing failed: %1").arg(error);
-        fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);
+        if (m_request.takesIt && !m_written
+            && FirmwareFlasher::tool(m_request.mcu) == FirmwareFlasher::Tool::Esptool)
+            askReader(error);
+        else
+            flashFailed(error);
         return;
     }
     // Pico, native USB: the port may come back under another name
@@ -349,7 +411,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
     if (m_result.port.isEmpty()) {
         emit status(tr("Firmware written."));
         say(tr("Firmware written. Connect the reader to check its version."));
-        m_running = false;
+        setRunning(false);
         emit finished(true);
         return;
     }
@@ -373,15 +435,149 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
                                           "once."));
                            });
     }
-    m_running = false;
+    setRunning(false);
     emit finished(true);
+}
+
+void FirmwareUpdate::flashFailed(const QString &error)
+{
+    emit status(tr("Flashing failed."));
+    // Boot buttons, Programming Port
+    const QString prepare = FirmwareFlasher::preparation(m_request.mcu);
+    const QString text = tr("Flashing failed: %1").arg(error);
+    fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);
+}
+
+// No boot loader, flash unchanged: does the firmware still run?
+void FirmwareUpdate::askReader(const QString &error)
+{
+    m_flashError = error;
+    if (!m_connection->openSerial(m_request.port)) {
+        flashFailed(error);
+        return;
+    }
+    m_process = m_connection->processes()->begin(tr("Flash firmware"));
+    m_connection->processes()->setStep(m_process, tr("Ask the running firmware"));
+    m_taking = Taking::Asking;
+    m_takingTimer.start(IdentifyMs);
+}
+
+void FirmwareUpdate::sendFirmware()
+{
+    QString error;
+    QFile file(m_request.firmware.path);
+    QByteArray part;
+    if (!file.open(QIODevice::ReadOnly))
+        error = tr("%1 could not be read: %2")
+                    .arg(QDir::toNativeSeparators(m_request.firmware.path), file.errorString());
+    else
+        part = FirmwareSender::updatePart(m_request.mcu, file.readAll(), &error);
+    if (part.isEmpty()) {
+        if (m_taking == Taking::Asking)
+            m_taking = Taking::Sending; // not a matter of buttons
+        endTaking(error);
+        return;
+    }
+    if (m_taking == Taking::No)
+        m_process = m_connection->processes()->begin(tr("Flash firmware"));
+    m_taking = Taking::Sending;
+    m_takingTimer.stop();
+    say(tr("The running firmware takes the update; no boot button needed."));
+    emit status(tr("Flashing ..."));
+    m_connection->processes()->setStep(m_process, tr("Write the firmware"));
+    if (!m_sender->start(part))
+        endTaking(tr("The reader does not take the firmware."));
+}
+
+void FirmwareUpdate::onSent(bool ok, const QString &error)
+{
+    if (m_taking != Taking::Sending)
+        return;
+    if (!ok) {
+        endTaking(error);
+        return;
+    }
+    m_taking = Taking::Restarting;
+    m_checkPending = true;
+    m_result.reopened = true;
+    m_connection->processes()->setStep(m_process, tr("Restart the controller"));
+    m_takingTimer.start(RestartMs);
+    m_connection->scheduleGreeting(SilentMs); // unless it reports by itself
+}
+
+void FirmwareUpdate::onTakingTimer()
+{
+    if (m_taking == Taking::Asking) {
+        endTaking(m_flashError);
+        return;
+    }
+    if (m_taking == Taking::Confirming)
+        endRestart({});
+    if (m_taking != Taking::Restarting)
+        return;
+    if (!m_connection->isOpen() && m_reopenTries-- > 0) {
+        m_takingTimer.start(m_connection->openSerial(m_request.port) ? RestartMs : ReopenMs);
+        return;
+    }
+    m_result.reopened = m_connection->isOpen();
+    endRestart(tr("Firmware written, but the reader has not reported yet. Unplug it, plug it in again and connect."));
+}
+
+void FirmwareUpdate::endRestart(const QString &message)
+{
+    m_taking = Taking::No;
+    m_takingTimer.stop();
+    m_connection->processes()->end(m_process);
+    emit status(tr("Firmware written."));
+    if (!message.isEmpty())
+        say(message);
+    setRunning(false);
+    emit finished(true);
+}
+
+// Not written: the firmware before still runs
+void FirmwareUpdate::endTaking(const QString &error)
+{
+    const bool asked = m_taking == Taking::Asking;
+    if (m_taking != Taking::No)
+        m_connection->processes()->end(m_process);
+    m_taking = Taking::No;
+    m_takingTimer.stop();
+    if (asked) {
+        flashFailed(error);
+        return;
+    }
+    if (m_cancelled) {
+        emit status(tr("Flashing cancelled."));
+        fail(u"cancelled"_s, tr("Flashing cancelled.") + u' ' + tr("The reader keeps its firmware."));
+        return;
+    }
+    emit status(tr("Flashing failed."));
+    fail(u"flash_failed"_s,
+         tr("Flashing failed: %1").arg(error) + u'\n' + tr("The reader keeps its firmware."));
 }
 
 // First identification after flashing
 void FirmwareUpdate::onReaderReady(const QJsonObject &message)
 {
+    if (m_taking == Taking::Asking) {
+        const ReaderInfo info = m_connection->readerInfo();
+        if (!FirmwareSender::canSend(info))
+            endTaking(m_flashError);
+        else if (const auto [code, text] = flashRefusal(m_request.mcu); !code.isEmpty())
+            endTaking(text);
+        else
+            sendFirmware();
+        return;
+    }
     if (!m_checkPending)
         return;
+    const auto done = qScopeGuard([this] {
+        if (m_taking != Taking::Restarting)
+            return;
+        m_taking = Taking::Confirming;
+        m_takingTimer.start(ConfirmMs);
+    });
     m_checkPending = false;
     const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
     m_result.readerFw = fw;

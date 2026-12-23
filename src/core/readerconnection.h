@@ -73,6 +73,9 @@ public:
     void setExpectedUid(const QString &uid) { m_expectedUid = uid; }
     // How long select waits; 0: reader default
     void setTagWait(int milliseconds) { m_tagWaitMs = milliseconds; }
+    // During fwupdate; 0: as identified
+    void setLineLimit(int characters) { m_lineLimit = characters; }
+    void setBaudRate(int baud); // 0: the usual one
 
 signals:
     void connectionChanged(bool open);
@@ -131,6 +134,7 @@ private:
     QString m_sentCommand; // last request, also of a split
     QString m_expectedUid;
     int m_tagWaitMs = 0;
+    int m_lineLimit = 0;
     int m_nextRequestId = 1;
     ReaderInfo m_info;
     bool m_subscribePending = false;

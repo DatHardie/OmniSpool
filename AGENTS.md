@@ -159,7 +159,7 @@ cmake --build build --target update_firmware_images    # after FW_VERSION change
 cmake --build build --target update_firmware_image_<id> # after FW_VERSION_<ID> changes of a board image; needs -DOMNISPOOL_BUILD_FIRMWARE=ON
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool
-arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default --libraries firmware/libraries firmware/OmniSpool
+arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs --libraries firmware/libraries firmware/OmniSpool
 arduino-cli compile --fqbn rp2040:rp2040:rpipico --libraries firmware/libraries firmware/OmniSpool
 ```
 

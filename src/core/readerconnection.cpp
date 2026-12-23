@@ -124,6 +124,8 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
                 hide(SP_KEY_DATA, data);
             }
         }
+    } else if (command == proto::str(SP_CMD_FW_UPDATE) && !data.isEmpty()) {
+        hide(SP_KEY_DATA, u"(%1)"_s.arg(data.size() / 2)); // too long to show
     } else if (command == proto::str(SP_CMD_I15_XFER)) {
         // Code, manufacturer and password ID stay
         const int code = data.left(2).toInt(nullptr, 16);
@@ -151,11 +153,18 @@ QString ReaderConnection::notReadyMessage() const
         .arg(ReaderInfo::MinFirmware);
 }
 
+void ReaderConnection::setBaudRate(int baud)
+{
+    if (m_serial)
+        m_serial->setBaudRate(baud > 0 ? baud : int(QSerialPort::Baud115200));
+}
+
 void ReaderConnection::close()
 {
     if (!m_device)
         return;
     m_greetingTimer.stop();
+    m_lineLimit = 0;
     m_info = ReaderInfo();
     m_subscribePending = false;
     m_identifyPending = false;
@@ -271,7 +280,7 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
     QJsonObject line = request;
     line.insert(proto::str(SP_KEY_ID), m_nextRequestId);
     error = osc::Splitter::tooLong(size_t(QJsonDocument(line).toJson(QJsonDocument::Compact).size()),
-                                   m_info.maxLine());
+                                   m_lineLimit > 0 ? m_lineLimit : m_info.maxLine());
     if (!error.isEmpty()) {
         emit logMessage(corebridge::toQString(error));
         return false;
@@ -388,7 +397,11 @@ void ReaderConnection::processLine(const QByteArray &line)
         status = proto::str(SP_ST_ERROR);
     }
     const bool split = reply && m_splitter.isActive();
-    if (status == proto::str(SP_ST_ERROR) && !split
+    // Rest of a cut-off line glued to the ping
+    const bool again = reply && m_actionId == GreetingAction && !m_greetingRetried && status == proto::str(SP_ST_ERROR)
+                       && (errorCode(message) == proto::str(SP_ERR_INVALID_JSON)
+                           || errorCode(message) == proto::str(SP_ERR_LINE_TOO_LONG));
+    if (status == proto::str(SP_ST_ERROR) && !split && !again
         && !(reply && m_actionQuietErrors.contains(errorCode(message))))
         emit logMessage(tr("Reader error: %1").arg(shownError(message)));
     const int finished = m_finished;
@@ -400,10 +413,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     } else if (reply) {
         const QString id = m_actionId;
         finishAction();
-        // Rest of a cut-off line glued to the ping
-        const QString code = errorCode(message);
-        if (id == GreetingAction && !m_greetingRetried && status == proto::str(SP_ST_ERROR)
-            && (code == proto::str(SP_ERR_INVALID_JSON) || code == proto::str(SP_ERR_LINE_TOO_LONG))) {
+        if (again) {
             m_greetingRetried = true;
             sendGreeting();
             return;

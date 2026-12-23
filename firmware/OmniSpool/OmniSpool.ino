@@ -29,6 +29,7 @@
  *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
  *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663, PN71xx)
+ *   {"cmd":"fwupdate",...}               -> new firmware over the serial line (ESP32, ESP8266)
  *
  * Commands that write to a tag need its "uid".
  * Bambu Lab tags: the app derives the keys from the UID and
@@ -300,6 +301,9 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #endif
 #if defined(OMNI_DISPLAY)
 #include <OmniSpoolDevice.h>
+#elif defined(ARDUINO_ARCH_ESP32) || defined(ESP8266)
+#define WITH_UPDATE 1 // boards that may need a boot button else
+#include <OmniSpoolUpdate.h>
 #endif
 #if defined(OMNI_HOLD)
 static const int8_t g_hold[] = OMNI_HOLD;
@@ -346,10 +350,21 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 41;
+static const int FW_VERSION = 42;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
+#if WITH_UPDATE
+// Lines of a running fwupdate: a block as hex
+#if defined(ESP8266)
+static const size_t UPDATE_BLOCK = 1024;
+#else
+static const size_t UPDATE_BLOCK = 2048;
+#endif
+static const size_t LINE_BUF = 2 * UPDATE_BLOCK + 100;
+#else
+static const size_t LINE_BUF = MAX_LINE;
+#endif
 // Before all functions: Arduino inserts prototypes there
 enum LineResult { LINE_NONE, LINE_OK, LINE_TOO_LONG };
 enum PiccType : byte { PT_UNKNOWN, PT_MINI, PT_1K, PT_4K, PT_UL };
@@ -397,6 +412,9 @@ enum ReqKey : uint8_t {
 #if WITH_CFG
   RK_END, RK_NAME, RK_VALUE, RK_FLAGS,
 #endif
+#if WITH_UPDATE
+  RK_SIZE, RK_MD5, RK_BAUD, RK_OFFSET,
+#endif
 #if defined(OMNI_DISPLAY)
   RK_INDEX,
 #endif
@@ -420,6 +438,9 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
 #if WITH_CFG
   SP_KEY_END, SP_KEY_NAME, SP_KEY_VALUE, SP_KEY_FLAGS,
 #endif
+#if WITH_UPDATE
+  SP_KEY_SIZE, SP_KEY_MD5, SP_KEY_BAUD, SP_KEY_OFFSET,
+#endif
 #if defined(OMNI_DISPLAY)
   SP_KEY_INDEX,
 #endif
@@ -436,6 +457,9 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
 #endif
 #if defined(OMNI_DISPLAY)
   SP_CMD_PWD_SAVE,
+#endif
+#if WITH_UPDATE
+  SP_CMD_FW_UPDATE,
 #endif
 };
 
@@ -550,7 +574,8 @@ static const byte PORT_COUNT = 2;
 #else
 static const byte PORT_COUNT = 1;
 #endif
-static char g_lineBufs[PORT_COUNT][MAX_LINE + 1];
+static char g_lineBufs[PORT_COUNT][LINE_BUF + 1];
+static size_t g_maxLine = MAX_LINE; // longer during fwupdate
 // Input state per serial port
 struct SerialIn {
   Stream *port;
@@ -596,7 +621,7 @@ static LineResult readLine() {
         return LINE_OK;
       }
       if (in.overflow || c == '\r') continue;
-      if (in.len >= MAX_LINE) { in.len = 0; in.overflow = true; continue; }
+      if (in.len >= g_maxLine) { in.len = 0; in.overflow = true; continue; }
       in.buf[in.len++] = c;
     }
   }
@@ -2786,6 +2811,99 @@ static void handlePwdSave() {
 }
 #endif
 
+#if WITH_UPDATE
+static const uint32_t UPDATE_GAP_MS = 10000; // then given up
+static uint32_t g_updateSize = 0; // 0: none is running
+static uint32_t g_updateGot = 0;
+static uint32_t g_updateMs = 0;
+static bool g_updateFast = false; // UART_PORT has another speed
+
+static void updateEnd() {
+  osu::cancel();
+  g_updateSize = 0;
+  g_maxLine = MAX_LINE;
+  if (g_updateFast) {
+    UART_PORT.flush(); // the reply, still fast
+    UART_PORT.updateBaudRate(115200);
+  }
+  g_updateFast = false;
+}
+
+// Without "data" it starts, then one block per line
+static void handleFwUpdate() {
+  g_updateMs = millis();
+  if (reqIsNull(RK_DATA)) {
+    const int32_t size = reqInt(RK_SIZE, -1);
+    const int32_t baud = reqIsNull(RK_BAUD) ? 115200 : reqInt(RK_BAUD, -1);
+    if (size == 0) { // the app gave up
+      jBegin(SP_ST_OK);
+      jEnd();
+      updateEnd();
+      return;
+    }
+    byte md5[16];
+    if (!need(RK_SIZE) || !need(RK_MD5)) return;
+    if (size < 0 || !parseHex(reqStr(RK_MD5), md5, sizeof(md5)) || baud < 115200 || baud > 921600) {
+      sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid size, md5 or baud (115200-921600)"));
+      return;
+    }
+    if (g_updateSize) updateEnd();
+    const osu::Begun begun = osu::begin(size, reqStr(RK_MD5));
+    if (begun != osu::Begun::Yes) {
+      if (begun == osu::Begun::NoRoom) sendError(SP_ERR_NO_STORAGE, F("No room for a second firmware"));
+      else sendError(SP_ERR_WRITE_FAILED, F("Press RST or unplug the board once, then try again"));
+      return;
+    }
+    g_updateSize = size;
+    g_updateGot = 0;
+    g_maxLine = LINE_BUF;
+    g_updateFast = g_out == &UART_PORT && baud != 115200;
+    jBegin(SP_ST_OK);
+    jInt(SP_KEY_OFFSET, 0);
+    jInt(SP_KEY_MAXLINE, LINE_BUF);
+    if (g_updateFast) jInt(SP_KEY_BAUD, baud);
+    jEnd();
+    if (g_updateFast) {
+      UART_PORT.flush();
+      UART_PORT.updateBaudRate(baud);
+    }
+    return;
+  }
+  if (!g_updateSize) { sendError(SP_ERR_INVALID_ARGUMENT, F("No update is running")); return; }
+  if (!need(RK_OFFSET)) return;
+  const size_t len = g_req[RK_DATA].t == JT_STR ? g_req[RK_DATA].n / 2 : 0;
+  byte *data = (byte *)g_req[RK_DATA].p;
+  if (len == 0 || len > g_updateSize - g_updateGot || !parseHex(reqStr(RK_DATA), data, len)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data"));
+    return;
+  }
+  // Sent twice, or one is missing: the reply says where
+  if (reqInt(RK_OFFSET, -1) == (int32_t)g_updateGot) {
+    const osu::Written written = osu::write(data, len);
+    if (written != osu::Written::Yes) {
+      if (written == osu::Written::WrongChip) sendError(SP_ERR_NOT_SUPPORTED, F("This firmware is not for this chip"));
+      else sendError(SP_ERR_WRITE_FAILED, F("Writing the new firmware failed"));
+      updateEnd();
+      return;
+    }
+    g_updateGot += len;
+  }
+  const bool done = g_updateGot == g_updateSize;
+  if (done && !osu::finish()) {
+    sendError(SP_ERR_VERIFY_FAILED, F("The new firmware arrived damaged"));
+    updateEnd();
+    return;
+  }
+  jBegin(SP_ST_OK);
+  jInt(SP_KEY_OFFSET, g_updateGot);
+  jEnd();
+  if (!done) return;
+  g_out->flush();
+  delay(100);
+  ESP.restart();
+}
+#endif
+
 static bool knownCmd(const char *cmd) {
   for (const char *const &c : SUPPORTED_CMDS)
     if (strcmp_P(cmd, (PGM_P)pgm_read_ptr(&c)) == 0) return true;
@@ -2806,12 +2924,15 @@ void setup() {
     digitalWrite(h, HIGH); // before USB: H36 V2.0 switch
   }
 #endif
+#if WITH_UPDATE
+  UART_PORT.setRxBufferSize(LINE_BUF + 2); // fast blocks must fit
+#endif
   UART_PORT.begin(115200);
 #if defined(ARDUINO_ARCH_RP2040)
   Serial.ignoreFlowControl(true); // send without DTR, e.g. Windows
 #endif
 #if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
-  USB_PORT.setRxBufferSize(MAX_LINE + 2); // core drops bytes when full
+  USB_PORT.setRxBufferSize(LINE_BUF + 2); // core drops bytes when full
   USB_PORT.begin();
 #elif defined(USB_PORT)
   USB_PORT.begin(115200);
@@ -2905,6 +3026,9 @@ static void handleRequest() {
 #if defined(OMNI_DISPLAY)
       || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0
 #endif
+#if WITH_UPDATE
+      || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
+#endif
       ;
 #if defined(OMNI_DISPLAY)
   // Reader shared with the screens, first come, first served
@@ -2966,6 +3090,10 @@ static void handleRequest() {
   } else if (strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) {
     handlePwdSave();
 #endif
+#if WITH_UPDATE
+  } else if (strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0) {
+    handleFwUpdate();
+#endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));
   }
@@ -2973,7 +3101,18 @@ static void handleRequest() {
 
 void loop() {
   LineResult r = readLine();
+#if WITH_UPDATE
+  // It starts and hears the app, or runs for a while
+  if (r != LINE_NONE || millis() > UPDATE_GAP_MS) osu::confirm();
+#endif
   if (r == LINE_NONE) {
+#if WITH_UPDATE
+    if (g_updateSize) {
+      if (millis() - g_updateMs > UPDATE_GAP_MS) updateEnd();
+      delay(1);
+      return;
+    }
+#endif
     // AVR, Due: 115 bytes in 10 ms
 #if defined(OMNI_DISPLAY)
     delay(2); // the screens wait for every answer

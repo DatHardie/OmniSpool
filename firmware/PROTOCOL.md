@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 21** (firmware 41). Parts marked
+This document describes **protocol 22** (firmware 42). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -25,6 +25,7 @@ yet.
 - [ISO 15693 tags (NFC-V)](#iso-15693-tags-nfc-v)
 - [Device settings](#device-settings)
 - [Saved passwords](#saved-passwords)
+- [Firmware update](#firmware-update)
 - [Planned commands](#planned-commands)
 - [Versioning](#versioning)
 - [Adding new commands](#adding-new-commands)
@@ -178,7 +179,7 @@ released; the app only recognizes it and offers the update.
 | `no_reader` | No reader chip answers at the configured pins |
 | `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
 | `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
-| `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why |
+| `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware |
 
 ## Events
 
@@ -670,6 +671,38 @@ Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
 - No command returns names or passwords. The lines are not encrypted: send
   them only over the cable.
 
+## Firmware update
+
+Boards that can take a new firmware while the old one runs list `fwupdate` in
+`cmds`: ESP32 family and ESP8266, except boards with a screen. No boot button is needed.
+
+```json
+{"cmd":"fwupdate","id":7,"size":448736,"md5":"0c1f…","baud":921600}
+{"status":"ok","cmd":"fwupdate","id":7,"offset":0,"maxline":4196,"baud":921600}
+{"cmd":"fwupdate","id":8,"offset":0,"data":"E907…"}
+{"status":"ok","cmd":"fwupdate","id":8,"offset":2048}
+```
+
+- The first request has `size` (bytes), `md5` (32 hex) and optional `baud`
+  (115200 to 921600). `maxline` of the reply holds for the update only. With
+  `baud` in the reply both sides change to that speed after it; ports without a
+  speed of their own (native USB) leave it out.
+- Then the firmware in order, one block per request. `offset` of the reply is the
+  block that comes next: a block with another `offset` is not written.
+- After the last block the reader checks everything, answers and restarts with the
+  new firmware (`ready`).
+- `size` 0 gives up. So does the reader 10 seconds after the last request. Then,
+  and after an error that ends the update, the usual speed and `maxline` are back.
+- What is sent: ESP32 family the app image (in the shipped files at 0x10000 up to and
+  including its hash), ESP8266 the whole file.
+- `no_storage`, `write_failed`, `verify_failed` (arrived damaged) and
+  `not_supported` (firmware for another chip) end the update; the firmware before
+  keeps running. After any other error the app sends the line again.
+- ESP32 family: a new firmware that crashes or is reset before it has received a
+  command or run for 10 seconds is dropped; the one before starts again. The
+  ESP8266 has no way back, and no power failure may happen while its boot loader
+  copies the new firmware after the restart.
+
 ## Planned commands
 
 Reserved names with draft request and reply shapes. They follow the
@@ -711,6 +744,7 @@ release.
 | 19 | `ready`, `ping`: `board` (firmware 38) |
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 | 21 | error `several_tags` (firmware 41) |
+| 22 | `fwupdate` (firmware 42) |
 
 ### Compatibility rule
 

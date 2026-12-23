@@ -8,11 +8,14 @@
 #include <QObject>
 #include <QPair>
 #include <QStringList>
+#include <QTimer>
 
+class FirmwareSender;
 class ReaderConnection;
 class ReaderInfo;
 
 // Flashing: checks, question, write, reconnect, version check
+// No boot loader: the running firmware takes the update
 class FirmwareUpdate : public QObject
 {
     Q_OBJECT
@@ -25,6 +28,7 @@ public:
         QString port;    // may be empty for UF2
         FirmwareFlasher::Firmware firmware;
         bool confirmed = false; // the caller asked already
+        bool takesIt = false;   // the running firmware can update itself
     };
     struct Result
     {
@@ -49,6 +53,7 @@ public:
     FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
 
     FirmwareFlasher *flasher() const { return m_flasher; }
+    FirmwareSender *sender() const { return m_sender; }
     // Boards that fit the reader on this port
     static QStringList boards(const ReaderInfo &info, const QString &port);
     // preferred: used if several or none are reported
@@ -70,17 +75,32 @@ public:
     // false: nothing started, see result()
     bool start(const Request &request);
     bool isRunning() const { return m_running; }
+    // Ends the tool, the wait or the transfer
+    void cancel();
     const Result &result() const { return m_result; }
 
 signals:
     void logMessage(const QString &text);
     void status(const QString &text);
     void portChanged(const QString &port);
+    void progress(int percent);
+    void runningChanged(bool running);
     void finished(bool ok);
 
 private:
+    // Update by the running firmware
+    enum class Taking { No, Asking, Sending, Restarting, Confirming };
+
     void run();
+    void setRunning(bool running);
+    void askReader(const QString &error);
+    void sendFirmware();
+    void onSent(bool ok, const QString &error);
+    void onTakingTimer();
+    void endRestart(const QString &message);
+    void endTaking(const QString &error);
     void onFlashed(bool ok, const QString &error);
+    void flashFailed(const QString &error);
     void onReaderReady(const QJsonObject &message);
     void say(const QString &text);
     void fail(const QString &code, const QString &message);
@@ -90,6 +110,7 @@ private:
     ReaderConnection *m_connection;
     Asker *m_asker;
     FirmwareFlasher *m_flasher;
+    FirmwareSender *m_sender;
     Request m_request;
     Result m_result;
     QString m_program; // flashing tool, empty for UF2
@@ -97,6 +118,12 @@ private:
     bool m_running = false;
     bool m_checkPending = false;
     int m_run = 0; // drops reminders of earlier runs
+    Taking m_taking = Taking::No;
+    QTimer m_takingTimer;
+    int m_reopenTries = 0;
+    bool m_cancelled = false;
+    bool m_written = false;  // the tool has changed the flash
+    QString m_flashError;    // of the tool
 };
 
 #endif // FIRMWAREUPDATE_H
