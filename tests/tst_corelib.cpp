@@ -299,6 +299,8 @@ private slots:
     void exportFile();
     void exportContent();
     void exportNames();
+    void factoryPwd();
+    void mergeLists();
     void analyzerType5();
     void analyzerType5Limits();
     void analyzerSlix2();
@@ -3168,6 +3170,83 @@ void TestCoreLib::exportNames()
     QCOMPARE(uniqueName("a", {}), std::string("a"));
     QCOMPARE(uniqueName("a", {"b"}), std::string("a"));
     QCOMPARE(uniqueName("a", {"a", "a (2)"}), std::string("a (3)"));
+    QCOMPARE(uniqueName("a", {"a"}), std::string("a (2)"));
+    const std::string full = std::string(62, 'x') + "ü";
+    QCOMPARE(uniqueName(full, {full}), full + " (2)");
+    QCOMPARE(uniqueName(full, {full}, true), std::string(60, 'x') + " (2)");
+}
+
+void TestCoreLib::factoryPwd()
+{
+    for (const char *yes : {"FFFFFFFF", "FFFFFFFF0000", "FFFFFFFF1234", "FFFFFFFFFFFF"})
+        QVERIFY2(osc::tagkeys::isFactoryPwd(hex(yes)), yes);
+    for (const char *no : {"FFFFFFFE", "00000000", "FFFFFF", ""})
+        QVERIFY2(!osc::tagkeys::isFactoryPwd(hex(no)), no);
+}
+
+void TestCoreLib::mergeLists()
+{
+    using namespace osc::pwexport;
+    const auto entry = [](const std::string &name, const char *digits) {
+        const osc::Bytes b = hex(digits);
+        return Password{name, b.substr(0, 4), b.substr(4)};
+    };
+    const char *same = "11223344AABB", *other = "00000001AABB";
+    const auto line = [](const Merge &m) {
+        std::string out;
+        for (const Merge::Added &a : m.added)
+            out += "+" + a.name + (a.renamed ? "* " : " ");
+        for (const std::string &name : m.known)
+            out += "=" + name + " ";
+        for (const auto &[uid, name] : m.linked)
+            out += uid + ":" + name + " ";
+        for (const auto &[uid, name] : m.pending)
+            out += uid + "?" + name + " ";
+        return out;
+    };
+    const auto both = [&](const std::vector<Password> &saved, const std::vector<Password> &list, const char *expected) {
+        for (const bool device : {false, true})
+            QCOMPARE(line(merge({saved, {}, {}}, {list, {}, {}}, device)), std::string(expected));
+    };
+    both({entry("Shelf", same)}, {entry("Shelf", same)}, "=Shelf ");
+    // Renamed by an earlier import, also if the first one is gone
+    both({entry("Shelf", other), entry("Shelf (2)", same)}, {entry("Shelf", same)}, "=Shelf (2) ");
+    both({entry("Shelf (2)", same)}, {entry("Shelf", same)}, "=Shelf (2) ");
+    both({entry("Shelf (12)", same)}, {entry("Shelf", same)}, "=Shelf (12) ");
+    // Name taken: any name with these digits
+    both({entry("Shelf", other), entry("Box", same)}, {entry("Shelf", same)}, "=Box ");
+    both({entry("Shelf", other), entry("Box", same), entry("Shelf (3)", same)}, {entry("Shelf", same)}, "=Shelf (3) ");
+    // Name free: unrelated names do not count
+    for (const char *name : {"Box", "Shelf x", "Shelf (2) old", "Shelfboard (2)", "Shelf (x)", "Shelf ()", "Shelf(2)"})
+        both({entry(name, same)}, {entry("Shelf", same)}, "+Shelf ");
+    both({entry("Shelf", other)}, {entry("Shelf", same)}, "+Shelf (2)* ");
+    // Lost digits: the name stays taken
+    both({{"Shelf", {}, {}}}, {entry("Shelf", same)}, "+Shelf (2)* ");
+    both({}, {entry("Shelf", same), entry("Shelf", other), entry("Shelf", same)}, "+Shelf +Shelf (2)* =Shelf ");
+    both({}, {}, "");
+    // Names a display cannot store
+    const std::string full(64, 'x'), tooLong(65, 'x');
+    const Content bad{{entry(tooLong, same), entry("a\tb", other)}, {{"04AABBCCDDEEFF", tooLong}}, {}};
+    QCOMPARE(line(merge({}, bad, true)), std::string("+?* +? (2)* 04AABBCCDDEEFF:? "));
+    QCOMPARE(line(merge({}, bad)), "+" + tooLong + " +a\tb 04AABBCCDDEEFF:" + tooLong + " ");
+    QCOMPARE(line(merge({{entry("Box", same)}, {}, {}}, {{entry(tooLong, same)}, {}, {}}, true)), std::string("=Box "));
+    QCOMPARE(line(merge({{entry(full, other)}, {}, {}}, {{entry(full, same)}, {}, {}}, true)),
+             "+" + std::string(60, 'x') + " (2)* ");
+    QCOMPARE(line(merge({{entry(std::string(60, 'x') + " (2)", same)}, {}, {}}, {{entry(full, same)}, {}, {}}, true)),
+             "=" + std::string(60, 'x') + " (2) ");
+    // Tags: new, the same, another one, stopped writes
+    const std::string a = "04AABBCCDDEE01", b = "04AABBCCDDEE02", c = "04AABBCCDDEE03", d = "04AABBCCDDEE04";
+    const Content saved{{entry("Shelf", same), entry("Box", other)}, {{a, "Shelf"}, {b, "Box"}}, {{c, "Box"}}};
+    const Content list{{entry("Shelf", same), entry("New", "0102030405FF")},
+                       {{"04aabbccddee01", "Shelf"}, {b, "Shelf"}, {c, "Shelf"}, {d, "New"}, {"04AABBCCDDEE05", "none"}},
+                       {{a, "Shelf"}, {d, "Shelf"}, {d, "Shelf"}, {c, "none"}}};
+    for (const bool device : {false, true})
+        QCOMPARE(line(merge(saved, list, device)),
+                 "+New =Shelf " + d + ":New " + b + "?Shelf " + c + "?Shelf " + d + "?Shelf ");
+    // The PC keeps what it cannot judge
+    const Content odd{{entry("Shelf", same)}, {{"04aa", "Shelf"}}, {{"04BB", "Shelf"}}};
+    QCOMPARE(line(merge({}, odd)), std::string("+Shelf 04AA:Shelf 04BB?Shelf "));
+    QCOMPARE(line(merge({}, odd, true)), std::string("+Shelf "));
 }
 
 void TestCoreLib::analyzerNtag()
@@ -3189,6 +3268,7 @@ void TestCoreLib::analyzerNtag()
     QVERIFY(a.reply(read(0xFF, 0)).kind == Kind::Finished);
     QVERIFY(a.report().content == osc::taganalysis::Content::Empty);
     QVERIFY(a.report().ntagPassword.empty());
+    QVERIFY(a.report().ntagRefused.empty());
     // Protected: the second password fits
     a.start({});
     a.reply(reply(select));
@@ -3200,6 +3280,7 @@ void TestCoreLib::analyzerNtag()
     QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("AABBCCDD"));
     QVERIFY(a.reply(read(4, 0)).kind == Kind::Finished);
     QCOMPARE(osc::toHex(a.report().ntagPassword), std::string("AABBCCDDEEFF"));
+    QCOMPARE(a.report().ntagRefused, std::vector<osc::Bytes>{hex("010203040506")});
     // Password fits; the first answer counts
     for (const bool readable : {true, false}) {
         a.start({});
@@ -3224,6 +3305,8 @@ void TestCoreLib::analyzerNtag()
         QVERIFY(n.kind == (readable ? Kind::Finished : Kind::Failed));
         QCOMPARE(n.code, std::string(readable ? "" : "auth_failed"));
         QVERIFY(a.report().ntagPassword.empty());
+        // Without the factory password
+        QCOMPARE(a.report().ntagRefused, std::vector<osc::Bytes>{hex("010203040506")});
     }
     // A limit of attempts: only one
     a.start({});

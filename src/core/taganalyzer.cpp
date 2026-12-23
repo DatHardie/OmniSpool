@@ -3,7 +3,7 @@
 #include "bambudumpstore.h"
 #include "corebridge.h"
 #include "openprinttag.h"
-#include "passwordstore.h"
+#include "passwordnames.h"
 #include "readerconnection.h"
 
 #include <QPointer>
@@ -85,12 +85,10 @@ void TagAnalyzer::proceed(const osc::Analyzer::Next &next)
     }
     if (next.kind == Kind::Passwords) {
         // Stored passwords, also of a stopped write
-        const QString uid = corebridge::fromStd(m_analyzer.report().identity.uid);
         QStringList names;
         if (m_passwords)
-            names = QStringList{m_passwords->passwordForUid(uid)} + m_passwords->pendingPasswordsForUid(uid);
-        names.removeAll(QString());
-        names.removeDuplicates();
+            names = corebridge::toQStringList(PasswordNames(m_passwords).namesForTag(
+                m_analyzer.report().identity.uid, corebridge::toStd(m_chosen)));
         m_saved.clear();
         fetchPasswords(names);
         return;
@@ -134,11 +132,21 @@ void TagAnalyzer::fetchPasswords(QStringList names)
     m_connection->processes()->setStep(m_process, tr("Fetch the stored tag password"));
     QPointer<TagAnalyzer> self(this);
     const int run = m_run;
-    m_passwords->fetch(name, [self, run, names](bool ok, const NtagPassword &pw, const QString &) {
+    const auto done = [self, run, names](bool ok, const NtagPassword &pw, const QString &) {
         if (!self || self->m_run != run || self->m_state != State::Passwords)
             return;
         if (ok)
             self->m_saved.push_back(corebridge::toBytes(pw.pwd + pw.pack));
         self->fetchPasswords(names);
-    });
+    };
+    if (m_fetch)
+        m_fetch(name, done);
+    else
+        m_passwords->fetch(name, done);
+}
+
+void TagAnalyzer::setPassword(const QString &name, PasswordStore::Fetch fetch)
+{
+    m_chosen = name;
+    m_fetch = std::move(fetch);
 }

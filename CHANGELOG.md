@@ -15,6 +15,11 @@ newer and offers the update after connecting.
 - Raw console and `reader send`: tag passwords are shown as `***`
 - Bambu Lab clone, `bambu clone`: a dump whose keys do not belong to its UID, or with an SAK the reader
   refuses, ends with `invalid_argument` before anything is written; before, the tag was written first
+- Tag passwords: an NTAG that needs its password for reading can be written with a chosen or typed password,
+  unless another saved one is linked to it (not tested with a real tag); a saved password the tag refused is
+  not tried twice
+- Tag passwords: an imported password that is saved under another name while its own name is taken is not
+  added again; the same on the display
 
 **2026-12-22**
 - LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1020,

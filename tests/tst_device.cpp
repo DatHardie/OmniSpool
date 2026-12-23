@@ -94,6 +94,7 @@ private slots:
     void passwordRemovedWithCc();
     void passwordFactory();
     void passwordOnlyForPassword();
+    void passwordReadProtected();
     void passwordLimitedTries();
     void passwordLimitedPending_data();
     void passwordLimitedPending();
@@ -1744,6 +1745,27 @@ void TestDevice::passwordOnlyForPassword()
 }
 
 // AUTHLIM: wrong passwords lock the tag for good
+// Reading needs the password, too
+void TestDevice::passwordReadProtected()
+{
+    Device d;
+    Saved saved(&d);
+    FakeNtag tag(u"NTAG215"_s);
+    d.place(&tag);
+    const auto write = [&] {
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    write();
+    QCOMPARE(d.session.view().state, State::Done);
+    tag.access = 0x80;
+    tag.data.fill('\0');
+    write();
+    QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    QVERIFY(tag.data.count('\0') < tag.data.size());
+}
+
 void TestDevice::passwordLimitedTries()
 {
     Device d;

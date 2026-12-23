@@ -123,7 +123,6 @@ private:
     FlowNext onInspected(const ntag::TagInfo &tag);
     FlowNext fetchKeys();
     FlowNext runMfc();
-    std::vector<std::string> knownNames(const std::string &uid) const;
     FlowNext withTagPassword();
     FlowNext afterTagPassword();
     FlowNext sendProtectionStep();
@@ -132,6 +131,7 @@ private:
     // Before the first write; false: not stored
     bool notePassword(const std::string &uid);
     FlowNext failNote();
+    FlowNext failWrongPassword();
     // Data is written, the protection is not changed
     FlowNext failProtection(const Text &reason);
 
@@ -140,6 +140,7 @@ private:
     State m_state = State::Idle;
     tagid::Identity m_checked; // the tag the gate saw
     Bytes m_verified;          // its PWD and PACK, if known
+    std::vector<Bytes> m_refused; // tried by the gate
     bool m_block0Writable = false;
     bool m_hasNoPassword = false; // the only reason against removeOnly
     tagid::Identity m_identity;

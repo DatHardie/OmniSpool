@@ -122,13 +122,13 @@ private slots:
     void addNeedsReadableStore();
     void pendingPassword();
     void uidMapping();
-    void uniqueName_data();
-    void uniqueName();
     void sessionOnlyBackendKeepsNamesOutOfSettings();
     void persistentAsyncBackend();
     void failingBackend();
     void exportImportRoundTrip();
     void importKeepsExistingEntries();
+    void importLostEntry();
+    void importNeedsReadableStore();
     void importRejects();
     void exportRejectsShortPassphrase();
     void exportWithoutCryptoFails();
@@ -416,25 +416,6 @@ void TestPasswordStore::uidMapping()
     QVERIFY(store.passwordForUid(u"04A1B2"_s).isEmpty());
 }
 
-void TestPasswordStore::uniqueName_data()
-{
-    QTest::addColumn<QString>("name");
-    QTest::addColumn<QStringList>("taken");
-    QTest::addColumn<QString>("expected");
-    QTest::newRow("free") << u"a"_s << QStringList{u"b"_s} << u"a"_s;
-    QTest::newRow("taken") << u"a"_s << QStringList{u"a"_s} << u"a (2)"_s;
-    QTest::newRow("two taken") << u"a"_s << QStringList{u"a"_s, u"a (2)"_s} << u"a (3)"_s;
-    QTest::newRow("empty list") << u"a"_s << QStringList() << u"a"_s;
-}
-
-void TestPasswordStore::uniqueName()
-{
-    QFETCH(QString, name);
-    QFETCH(QStringList, taken);
-    QFETCH(QString, expected);
-    QCOMPARE(PasswordStore::uniqueName(name, taken), expected);
-}
-
 void TestPasswordStore::sessionOnlyBackendKeepsNamesOutOfSettings()
 {
     {
@@ -550,15 +531,69 @@ void TestPasswordStore::importKeepsExistingEntries()
     QCOMPARE(importFrom(target, file, u"geheim-123"_s).added, 0);
     QCOMPARE(target.names(), QStringList{u"Regal (2)"_s});
     QVERIFY(target.pendingPasswordsForUid(u"04BB"_s).isEmpty());
-    // Same digits under an unrelated name: added
+    // Same digits under unrelated names: added while the name is free
+    QSettings().clear();
     PasswordStore other(std::make_unique<MemorySecretBackend>());
     for (const char *name : {"Alt", "Regal x", "Regal (2) alt", "Regalbrett (2)"})
         QVERIFY(add(other, pw(name, "11223344", "AABB")).ok);
-    QVERIFY(add(other, pw("Regal", "99999999", "0000")).ok);
     const Result third = importFrom(other, file, u"geheim-123"_s);
     QCOMPARE(third.added, 1);
-    QCOMPARE(third.renamed, 1);
-    QVERIFY(other.contains(u"Regal (2)"_s));
+    QCOMPARE(third.renamed, 0);
+    QCOMPARE(other.passwordForUid(u"04BB"_s), u"Regal"_s);
+    // Name taken: no second copy, the tags get that name
+    QSettings().clear();
+    PasswordStore taken(std::make_unique<MemorySecretBackend>());
+    QVERIFY(add(taken, pw("Alt", "11223344", "AABB")).ok);
+    QVERIFY(add(taken, pw("Regal", "99999999", "0000")).ok);
+    const Result fourth = importFrom(taken, file, u"geheim-123"_s);
+    QVERIFY(fourth.ok);
+    QCOMPARE(fourth.added, 0);
+    QCOMPARE(fourth.renamed, 0);
+    QCOMPARE(taken.names(), (QStringList{u"Alt"_s, u"Regal"_s}));
+    QCOMPARE(taken.passwordForUid(u"04BB"_s), u"Alt"_s);
+}
+
+// The keychain lost the digits of a saved name
+void TestPasswordStore::importLostEntry()
+{
+    requireCrypto();
+    const QString file = m_dir.filePath(u"lost.json"_s);
+    {
+        PasswordStore source(std::make_unique<MemorySecretBackend>());
+        QVERIFY(add(source, pw("Regal", "11223344", "AABB")).ok);
+        QVERIFY(exportTo(source, file, u"geheim-123"_s).ok);
+    }
+    auto backend = std::make_unique<MemorySecretBackend>();
+    MemorySecretBackend *raw = backend.get();
+    PasswordStore target(std::move(backend));
+    QVERIFY(add(target, pw("Regal", "11223344", "AABB")).ok);
+    raw->remove(u"ntag-password/Regal"_s, [](bool ok, const QByteArray &, const QString &) { QVERIFY(ok); });
+    const Result r = importFrom(target, file, u"geheim-123"_s);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.added, 1);
+    QCOMPARE(r.renamed, 1);
+    QCOMPARE(target.names(), (QStringList{u"Regal"_s, u"Regal (2)"_s}));
+}
+
+void TestPasswordStore::importNeedsReadableStore()
+{
+    requireCrypto();
+    const QString file = m_dir.filePath(u"unreadable.json"_s);
+    {
+        PasswordStore source(std::make_unique<MemorySecretBackend>());
+        QVERIFY(add(source, pw("Regal", "11223344", "AABB")).ok);
+        QVERIFY(exportTo(source, file, u"geheim-123"_s).ok);
+    }
+    QSettings().setValue(u"ntag/passwordNames"_s, QStringList{u"Shelf"_s});
+    auto backend = std::make_unique<UnreadableBackend>();
+    const UnreadableBackend *raw = backend.get();
+    PasswordStore target(std::move(backend));
+    const Result r = importFrom(target, file, u"geheim-123"_s);
+    QVERIFY(!r.ok);
+    QCOMPARE(r.added, 0);
+    QVERIFY2(r.error.contains(u"access denied"_s), qPrintable(r.error));
+    QCOMPARE(target.names(), QStringList{u"Shelf"_s});
+    QCOMPARE(raw->writes, 0);
 }
 
 void TestPasswordStore::importRejects()

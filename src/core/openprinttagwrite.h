@@ -52,7 +52,7 @@ class OpenPrintTagWrite : public QObject
     Q_OBJECT
 
 public:
-    using Fetch = std::function<void(const QString &name, PasswordStore::Fetched done)>;
+    using Fetch = PasswordStore::Fetch;
     struct Result
     {
         tagid::Identity identity;

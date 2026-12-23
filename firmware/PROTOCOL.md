@@ -665,7 +665,7 @@ Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
 - Bytes from the app while the device asks withdraw the question
   (`cancelled`).
 - A name that is taken by another password gets a number (`renamed`). A
-  password the device has already is not saved twice.
+  password the device has already, also under a number, is not saved twice.
 - No command returns names or passwords. The lines are not encrypted: send
   them only over the cable.
 

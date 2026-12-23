@@ -63,7 +63,24 @@ inline constexpr std::size_t MaxDeviceName = 64; // bytes
 inline constexpr int MaxTransferLines = 511;
 bool isDeviceName(const std::string &name);
 // "name (2)" if name is taken
-std::string uniqueName(const std::string &name, const std::vector<std::string> &taken);
+// forDevice: cut to its space; needs isDeviceName(name)
+std::string uniqueName(const std::string &name, const std::vector<std::string> &taken, bool forDevice = false);
+
+// What an imported list adds; never replaces a password
+struct Merge
+{
+    struct Added
+    {
+        std::size_t index; // in the imported list
+        std::string name;
+        bool renamed;
+    };
+    std::vector<Added> added;
+    std::vector<std::string> known; // the list has them, too
+    Links linked, pending;          // new ones, UID in upper case
+};
+// saved: entries without digits only take their name
+Merge merge(const Content &saved, const Content &imported, bool forDevice = false);
 
 std::string toBase64(const Bytes &bytes);
 // Strict, with padding; false: *out unchanged

@@ -37,8 +37,8 @@ the system keychain and sending passwords to a display. If the display needs one
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
 OpenPrintTag, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
 the write checks, the splitting of long reader commands, the reset itself, the export file
-of tag passwords (the encryption is in `src/core/exportcrypto`, on the display in `OsdKdf`), and the
-Spoolman requests; `src/core/ndef`, `mfc`,
+of tag passwords and what an import adds (the encryption is in `src/core/exportcrypto`, on the display
+in `OsdKdf`), and the Spoolman requests; `src/core/ndef`, `mfc`,
 `ntag`, `type5`, `ntagsignature`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
 `readerinfo`, `magicclone`, and `taganalysis`, `tagreset` and `writecheck` are thin Qt wrappers, except
 for the PC-only parts named above. The app loads the OpenPrintTag field

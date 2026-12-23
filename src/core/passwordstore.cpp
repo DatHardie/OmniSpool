@@ -4,9 +4,9 @@
 #include "exportcrypto.h"
 
 #include <OscPasswordExportJson.h>
+#include <OscTagKeys.h>
 
 #include <QFile>
-#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
@@ -50,7 +50,11 @@ QByteArray randomBytes(int count)
 
 NtagPassword NtagPassword::generate(const QString &name)
 {
-    return {name, randomBytes(4), randomBytes(2)};
+    QByteArray pwd;
+    do {
+        pwd = randomBytes(4);
+    } while (osc::tagkeys::isFactoryPwd(corebridge::toBytes(pwd)));
+    return {name, pwd, randomBytes(2)};
 }
 
 // Fixed PACK: 8 digits give one key B
@@ -235,11 +239,6 @@ bool PasswordStore::addPendingPasswordForUid(const QString &uid, const QString &
     return settings.status() == QSettings::NoError;
 }
 
-QString PasswordStore::uniqueName(const QString &name, const QStringList &taken)
-{
-    return corebridge::fromStd(osc::pwexport::uniqueName(corebridge::toStd(name), corebridge::toStrings(taken)));
-}
-
 struct PasswordStore::CollectState
 {
     ~CollectState() { osc::pwexport::wipe(&content); }
@@ -250,13 +249,17 @@ struct PasswordStore::CollectState
 
 struct PasswordStore::ImportState
 {
-    QList<NtagPassword> entries;
-    qsizetype index = 0;
-    osc::pwexport::Links linked;
-    osc::pwexport::Links pending;
-    QHash<QString, QString> renamed;
-    int added = 0;
-    int renamedCount = 0;
+    ~ImportState()
+    {
+        osc::pwexport::wipe(&saved);
+        osc::pwexport::wipe(&file);
+    }
+    QStringList names; // saved ones, to read
+    osc::pwexport::Content saved;
+    osc::pwexport::Content file;
+    osc::pwexport::Merge merge;
+    size_t next = 0; // of merge.added
+    int renamed = 0;
     Imported done;
 };
 
@@ -330,22 +333,28 @@ void PasswordStore::collectNext(std::shared_ptr<CollectState> state)
         });
         return;
     }
+    addLinks(state->names, &content);
+    state->done(true, content, {});
+}
+
+// Tags of these passwords
+void PasswordStore::addLinks(const QStringList &names, osc::pwexport::Content *content) const
+{
     QSettings settings;
     settings.beginGroup(UidGroup);
     for (const QString &uid : settings.childKeys()) {
-        if (const QString name = settings.value(uid).toString(); state->names.contains(name))
-            content.linked.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
+        if (const QString name = settings.value(uid).toString(); names.contains(name))
+            content->linked.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
     }
     settings.endGroup();
     settings.beginGroup(PendingGroup);
     for (const QString &uid : settings.childKeys()) {
         for (const QString &name : pendingPasswordsForUid(uid)) {
-            if (state->names.contains(name))
-                content.pending.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
+            if (names.contains(name))
+                content->pending.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
         }
     }
     settings.endGroup();
-    state->done(true, content, {});
 }
 
 void PasswordStore::importFrom(const QString &path, const QString &passphrase, Imported done)
@@ -361,8 +370,8 @@ void PasswordStore::importFrom(const QString &path, const QString &passphrase, I
         done(false, 0, 0, error);
         return;
     }
-    osc::pwexport::Content content;
-    switch (osc::pwexport::readContent(corebridge::Value(QJsonDocument::fromJson(plain).object()), &content)) {
+    auto state = std::make_shared<ImportState>();
+    switch (osc::pwexport::readContent(corebridge::Value(QJsonDocument::fromJson(plain).object()), &state->file)) {
     case osc::pwexport::State::Ok:
         break;
     case osc::pwexport::State::Foreign:
@@ -372,94 +381,73 @@ void PasswordStore::importFrom(const QString &path, const QString &passphrase, I
         done(false, 0, 0, tr("The password export contains an invalid entry."));
         return;
     }
-    auto state = std::make_shared<ImportState>();
-    for (const osc::pwexport::Password &p : content.passwords)
-        state->entries.append({corebridge::fromStd(p.name), corebridge::toQByteArray(p.pwd), corebridge::toQByteArray(p.pack)});
-    state->linked = std::move(content.linked);
-    state->pending = std::move(content.pending);
+    state->names = names();
+    state->saved.passwords.reserve(size_t(state->names.size())); // no copies while it grows
     state->done = std::move(done);
-    importNext(state);
+    readSaved(state);
+}
+
+// The digits of every saved password, one by one
+void PasswordStore::readSaved(std::shared_ptr<ImportState> state)
+{
+    osc::pwexport::Content &saved = state->saved;
+    if (saved.passwords.size() == size_t(state->names.size())) {
+        addLinks(state->names, &saved);
+        state->merge = osc::pwexport::merge(saved, state->file);
+        osc::pwexport::wipe(&saved);
+        importNext(state);
+        return;
+    }
+    const QString name = state->names.at(qsizetype(saved.passwords.size()));
+    QPointer<PasswordStore> self(this);
+    m_backend->read(secretKey(name), [self, state, name](bool found, const QByteArray &data, const QString &error) {
+        if (!self)
+            return;
+        if (!found && error != SecretBackend::notFoundText()) {
+            state->done(false, 0, 0, tr("Reading \"%1\" from the password store failed: %2").arg(name, error));
+            return;
+        }
+        // Lost digits: only the name is taken
+        osc::pwexport::Password password{corebridge::toStd(name), {}, {}};
+        if (data.size() == 6) {
+            password.pwd = corebridge::toBytes(data.left(4));
+            password.pack = corebridge::toBytes(data.mid(4));
+        }
+        state->saved.passwords.push_back(std::move(password));
+        self->readSaved(state);
+    });
 }
 
 void PasswordStore::importNext(std::shared_ptr<ImportState> state)
 {
-    if (state->index == state->entries.size()) {
+    if (state->next == state->merge.added.size()) {
         finishImport(state);
         return;
     }
-    const NtagPassword pw = state->entries.at(state->index++);
-    // Same name, or renamed by an earlier import: uniqueName()
-    static const QRegularExpression number(u"^ \\([0-9]+\\)\\z"_s);
-    QStringList known;
-    for (const QString &name : names()) {
-        if (name == pw.name)
-            known.prepend(name);
-        else if (name.startsWith(pw.name) && number.match(name.mid(pw.name.size())).hasMatch())
-            known << name;
-    }
-    importUnlessKnown(state, pw, known);
-}
-
-void PasswordStore::importUnlessKnown(std::shared_ptr<ImportState> state, const NtagPassword &password, QStringList names)
-{
-    if (names.isEmpty()) {
-        importAs(state, password, uniqueName(password.name, this->names()));
-        return;
-    }
-    const QString name = names.takeFirst();
+    const osc::pwexport::Merge::Added &added = state->merge.added[state->next];
+    const osc::pwexport::Password &password = state->file.passwords[added.index];
     QPointer<PasswordStore> self(this);
-    fetch(name, [self, state, password, names, name](bool ok, const NtagPassword &existing, const QString &) {
-        if (!self)
-            return;
-        if (!ok || existing.pwd != password.pwd || existing.pack != password.pack) {
-            self->importUnlessKnown(state, password, names);
-            return;
-        }
-        if (name != password.name)
-            state->renamed.insert(password.name, name);
-        self->importNext(state);
-    });
-}
-
-void PasswordStore::importAs(std::shared_ptr<ImportState> state, const NtagPassword &password, const QString &name)
-{
-    NtagPassword entry = password;
-    entry.name = name;
-    QPointer<PasswordStore> self(this);
-    add(entry, [self, state, name, original = password.name](bool ok, const QString &error) {
-        if (!ok || !self) {
-            state->done(false, state->added, state->renamedCount, error);
-            return;
-        }
-        ++state->added;
-        if (name != original) {
-            ++state->renamedCount;
-            state->renamed.insert(original, name);
-        }
-        self->importNext(state);
-    });
+    add({corebridge::fromStd(added.name), corebridge::toQByteArray(password.pwd), corebridge::toQByteArray(password.pack)},
+        [self, state, renamed = added.renamed](bool ok, const QString &error) {
+            if (!ok || !self) {
+                state->done(false, int(state->next), state->renamed, error);
+                return;
+            }
+            ++state->next;
+            state->renamed += renamed;
+            self->importNext(state);
+        });
 }
 
 void PasswordStore::finishImport(const std::shared_ptr<ImportState> &state)
 {
-    const auto nameOf = [&state](const std::string &text) {
-        const QString original = corebridge::fromStd(text);
-        return state->renamed.value(original, original);
-    };
-    for (const auto &[id, text] : state->linked) {
-        const QString uid = corebridge::fromStd(id), name = nameOf(text), linked = passwordForUid(uid);
-        if (!contains(name) || linked == name)
-            continue;
-        // Which one is right shows the tag
-        if (linked.isEmpty() && pendingPasswordsForUid(uid).isEmpty())
-            setPasswordForUid(uid, name);
-        else
-            addPendingPasswordForUid(uid, name);
+    for (const auto &[uid, name] : state->merge.linked) {
+        if (contains(corebridge::fromStd(name)))
+            setPasswordForUid(corebridge::fromStd(uid), corebridge::fromStd(name));
     }
-    for (const auto &[id, text] : state->pending) {
-        const QString uid = corebridge::fromStd(id), name = nameOf(text);
-        if (contains(name) && passwordForUid(uid) != name)
-            addPendingPasswordForUid(uid, name);
+    for (const auto &[uid, name] : state->merge.pending) {
+        if (contains(corebridge::fromStd(name)))
+            addPendingPasswordForUid(corebridge::fromStd(uid), corebridge::fromStd(name));
     }
-    state->done(true, state->added, state->renamedCount, {});
+    state->done(true, int(state->next), state->renamed, {});
 }

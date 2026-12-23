@@ -148,6 +148,8 @@ osc::taganalysis::Report toCore(const Report &r)
     c.wrongTypeKeyB = r.wrongTypeKeyB;
     c.ntag = ntag::toCore(r.ntag);
     c.ntagPassword = corebridge::toBytes(r.ntagPassword);
+    for (const QByteArray &password : r.ntagRefused)
+        c.ntagRefused.push_back(corebridge::toBytes(password));
     c.type5 = type5::toCore(r.type5);
     c.content = r.content;
     if (!r.contentDetail.isEmpty())
@@ -170,6 +172,8 @@ Report fromCore(const osc::taganalysis::Report &c)
     r.wrongTypeKeyB = c.wrongTypeKeyB;
     r.ntag = ntag::fromCore(c.ntag);
     r.ntagPassword = orNullBytes(c.ntagPassword);
+    for (const osc::Bytes &password : c.ntagRefused)
+        r.ntagRefused.append(corebridge::toQByteArray(password));
     r.type5 = type5::fromCore(c.type5);
     r.content = c.content;
     r.contentDetail = corebridge::orNull(c.contentDetail);

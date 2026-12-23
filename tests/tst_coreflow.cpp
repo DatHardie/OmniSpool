@@ -181,14 +181,17 @@ public:
                 continue;
             }
             std::vector<osc::Bytes> saved;
-            const std::string &uid = a.report().identity.uid;
-            const std::vector<std::string> pending = names.pendingForUid(uid);
-            for (const auto &s : names.secrets) {
-                if (!linkedOnly || names.forUid(uid) == s.first
-                    || std::find(pending.begin(), pending.end(), s.first) != pending.end())
-                    saved.push_back(s.second.first + s.second.second);
+            const auto add = [&saved](const std::pair<osc::Bytes, osc::Bytes> &secret) {
+                saved.push_back(secret.first + secret.second);
+            };
+            if (!linkedOnly) {
+                for (const auto &s : names.secrets)
+                    add(s.second);
+            } else {
+                for (const std::string &name : names.namesForTag(a.report().identity.uid, chosen))
+                    add(names.secrets.at(name));
             }
-            n = a.passwords(saved);
+            n = a.passwords(saved, linkedOnly);
         }
         return a.report();
     }
@@ -286,6 +289,7 @@ public:
     bool yes = true;            // answer to questions
     int failAt = -1;            // job command without good answer
     bool linkedOnly = false;    // analysis as in the app
+    std::string chosen;         // likewise: one more to try
     std::function<osc::JobNext(osc::mfcndef::Job *)> broken;
     std::function<void()> afterCheck;
     osc::FlowNext end;
@@ -573,6 +577,9 @@ private slots:
     void writeNtag();
     void writeNtagPassword();
     void wipesPasswords();
+    void namesForTags();
+    void limitedTries();
+    void readProtectedNtag();
     void stoppedPasswordChanges();
     void factoryPasswordLeft();
     void passwordNotNoted();
@@ -1522,6 +1529,105 @@ void TestCoreFlow::writeNtagPassword()
 }
 
 // Whatever password the tag has, one is known
+void TestCoreFlow::namesForTags()
+{
+    using List = std::vector<std::string>;
+    const std::string uid = "04A1B2C3D4E5F6";
+    Names names;
+    QVERIFY(names.namesForTag(uid).empty());
+    QCOMPARE(names.namesForTag(uid, "typed"), List{"typed"});
+    names.saved[uid] = "one";
+    names.pending[uid] = {"two", "one"};
+    QCOMPARE(names.namesForTag(uid), (List{"one", "two"}));
+    QCOMPARE(names.namesForTag(uid, "two"), (List{"one", "two"}));
+    QCOMPARE(names.namesForTag(uid, "typed"), (List{"one", "two", "typed"}));
+    QCOMPARE(names.namesForTag({}, "two"), List{"two"});
+}
+
+// A tag that counts wrong passwords
+void TestCoreFlow::limitedTries()
+{
+    const std::string uid = "04A1B2C3D4E5F6";
+    FakeNtag tag(u"NTAG215"_s);
+    int wrong = 0;
+    Device d([&](const QJsonObject &o) {
+        const QJsonObject reply = tag.handle(o);
+        wrong += o.contains(u"pwd"_s) && reply.value(u"code"_s) == u"auth_failed"_s;
+        return reply;
+    });
+    d.linkedOnly = true;
+    const auto write = [&](const char *linked, const char *chosen) {
+        tag.pwd = QByteArray::fromHex("01020304"); // "one"
+        tag.auth0 = 2;
+        tag.access = 3;
+        tag.writes = wrong = 0;
+        d.lines.clear();
+        d.names.saved.clear();
+        if (*linked)
+            d.names.saved[uid] = linked;
+        d.chosen = chosen;
+        return d.write({message(), Protection::Keep, chosen, false});
+    };
+    const std::string needed = "password_needed", choose = "Choose its password", fits = "does not fit";
+    const auto refused = [&](const std::string &text) {
+        return d.end.code == needed && d.end.message.render().find(text) != std::string::npos && tag.writes == 0;
+    };
+    QVERIFY(write("one", ""));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(wrong, 0);
+    QVERIFY(write("two", ""));
+    QVERIFY(refused(fits));
+    QCOMPARE(wrong, 1);
+    QVERIFY(write("two", "one"));
+    QVERIFY(d.end.kind == Do::Finished);
+    QCOMPARE(wrong, 1);
+    QVERIFY(write("", "two"));
+    QVERIFY(refused(fits));
+    QCOMPARE(wrong, 1);
+    QVERIFY(write("", ""));
+    QVERIFY(refused(choose));
+    QCOMPARE(wrong, 0);
+    // Both wrong: each once
+    d.names.secrets["three"] = {hex("0A0B0C0D"), hex("0E0F")};
+    QVERIFY(write("two", "three"));
+    QVERIFY(refused(fits));
+    QCOMPARE(wrong, 2);
+    // The same digits under two names
+    d.names.secrets["three"] = d.names.secrets["two"];
+    QVERIFY(write("two", "three"));
+    QVERIFY(refused(fits));
+    QCOMPARE(wrong, 1);
+}
+
+// Reading needs the password, too
+void TestCoreFlow::readProtectedNtag()
+{
+    const std::string uid = "04A1B2C3D4E5F6";
+    for (const bool remove : {false, true}) {
+        for (const char *linked : {"one", ""}) {
+            FakeNtag tag(u"NTAG215"_s);
+            tag.pwd = QByteArray::fromHex("01020304");
+            tag.auth0 = 2;
+            tag.access = 0x80;
+            Device d(&tag);
+            d.linkedOnly = true;
+            if (*linked)
+                d.names.saved[uid] = linked;
+            d.chosen = "one";
+            QVERIFY(d.write({message(), Protection::Keep, "one", remove}));
+            QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
+            QCOMPARE(tag.auth0, remove ? 0xFF : 2);
+            // Wrong: not even read
+            tag.auth0 = 2;
+            tag.pwd = QByteArray::fromHex("77777777");
+            const int writes = tag.writes;
+            QVERIFY(d.write({message(), Protection::Keep, "one", remove}));
+            QCOMPARE(d.end.code, std::string(osc::gate::Refused));
+            QCOMPARE(tag.writes, writes);
+        }
+    }
+}
+
 void TestCoreFlow::stoppedPasswordChanges()
 {
     const std::string uid = "04A1B2C3D4E5F6";

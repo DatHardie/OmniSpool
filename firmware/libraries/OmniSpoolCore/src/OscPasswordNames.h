@@ -1,6 +1,7 @@
 #ifndef OSC_PASSWORDNAMES_H
 #define OSC_PASSWORDNAMES_H
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,19 @@ public:
     virtual bool addPendingForUid(const std::string &uid, const std::string &name) = 0;
     // Forgets all
     virtual void clearUid(const std::string &uid) = 0;
+
+    // Linked, pending, chosen; each once
+    std::vector<std::string> namesForTag(const std::string &uid, const std::string &chosen = {}) const
+    {
+        std::vector<std::string> all = pendingForUid(uid), names;
+        all.insert(all.begin(), forUid(uid));
+        all.push_back(chosen);
+        for (const std::string &name : all) {
+            if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end())
+                names.push_back(name);
+        }
+        return names;
+    }
 };
 
 } // namespace osc

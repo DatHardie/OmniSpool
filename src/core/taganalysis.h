@@ -52,6 +52,7 @@ struct Report
     // NTAG213/215/216
     ntag::TagInfo ntag;
     QByteArray ntagPassword; // verified PWD+PACK, if needed
+    QList<QByteArray> ntagRefused; // saved ones the tag refused
     // NFC-V
     type5::Memory type5;
     // Content found

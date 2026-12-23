@@ -52,6 +52,11 @@ void WriteGate::setTryLimited(bool on)
     m_analyzer->setTryLimited(on);
 }
 
+void WriteGate::setPassword(const QString &name, PasswordStore::Fetch fetch)
+{
+    m_analyzer->setPassword(name, std::move(fetch));
+}
+
 bool WriteGate::isRunning() const
 {
     return m_analyzer->isRunning();

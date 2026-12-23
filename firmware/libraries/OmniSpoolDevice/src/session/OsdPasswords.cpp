@@ -18,14 +18,6 @@ enum Field : std::uint8_t {
 constexpr std::uint8_t BackedUp = 1;
 constexpr std::size_t MaxEntries = 256;
 
-std::vector<std::string> namesOf(const std::vector<Passwords::Entry> &entries)
-{
-    std::vector<std::string> names;
-    for (const Passwords::Entry &entry : entries)
-        names.push_back(entry.password.name);
-    return names;
-}
-
 // Fewer than MaxEntries are taken
 std::uint8_t freeSlot(const std::vector<Passwords::Entry> &entries)
 {
@@ -34,21 +26,6 @@ std::uint8_t freeSlot(const std::vector<Passwords::Entry> &entries)
                        [slot](const Passwords::Entry &entry) { return entry.slot == slot; }))
         ++slot;
     return slot;
-}
-
-// "name (2)", cut to the space of the device
-std::string freeName(const std::string &name, const std::vector<std::string> &taken)
-{
-    std::string candidate = name;
-    for (int i = 2; std::find(taken.begin(), taken.end(), candidate) != taken.end(); ++i) {
-        const std::string number = " (" + std::to_string(i) + ")";
-        candidate = name;
-        while (candidate.size() + number.size() > osc::pwexport::MaxDeviceName
-               || !osc::pwexport::isDeviceName(candidate))
-            candidate.pop_back();
-        candidate += number;
-    }
-    return candidate;
 }
 
 template <typename Drop>
@@ -227,13 +204,9 @@ osc::pwexport::Content Passwords::content() const
 
 std::vector<const Passwords::Entry *> Passwords::candidates(const std::string &uid, const std::string &chosen) const
 {
-    std::vector<std::string> names = pendingForUid(uid);
-    names.insert(names.begin(), forUid(uid));
-    names.push_back(chosen);
     std::vector<const Entry *> found;
-    for (const std::string &name : names) {
-        const Entry *entry = find(m_data, name);
-        if (entry && std::find(found.begin(), found.end(), entry) == found.end())
+    for (const std::string &name : namesForTag(uid, chosen)) {
+        if (const Entry *entry = find(m_data, name))
             found.push_back(entry);
     }
     std::stable_partition(found.begin(), found.end(), [&](const Entry *entry) {
@@ -305,8 +278,7 @@ Passwords::State Passwords::create(const std::string &name, bool createKey)
     if (m_data.entries.size() == MaxEntries)
         return m_last = State::Full;
     Secret drawn(m_secrets.random(6));
-    // As delivered: no protection
-    while (drawn.bytes.compare(0, 4, osc::tagkeys::factoryPassword(), 0, 4) == 0)
+    while (osc::tagkeys::isFactoryPwd(drawn.bytes))
         drawn.bytes = m_secrets.random(6);
     if (drawn.bytes.size() != 6)
         return m_last = State::NoRandom;
@@ -345,73 +317,35 @@ Passwords::State Passwords::remove(const std::string &name)
     return change(std::move(next));
 }
 
-Passwords::State Passwords::merge(const osc::pwexport::Content &content, bool createKey, Merged *merged)
+Passwords::State Passwords::merge(const osc::pwexport::Content &list, bool createKey, Merged *merged)
 {
+    osc::pwexport::Content saved = content();
+    const osc::pwexport::Merge found = osc::pwexport::merge(saved, list, true);
+    osc::pwexport::wipe(&saved);
+    if (m_data.entries.size() + found.added.size() > MaxEntries)
+        return m_last = State::Full;
     Data next;
-    next.entries.reserve(m_data.entries.size() + content.passwords.size()); // no copies while it grows
+    next.entries.reserve(m_data.entries.size() + found.added.size()); // no copies while it grows
     next = m_data;
     Merged count;
-    std::vector<std::pair<std::string, std::string>> names; // in the file, here
-    for (const osc::pwexport::Password &password : content.passwords) {
+    for (const osc::pwexport::Merge::Added &added : found.added) {
         Entry entry;
-        entry.password = password;
-        entry.backedUp = true;
-        std::string &name = entry.password.name;
-        const bool good = osc::pwexport::isDeviceName(name); // always, from the app
-        const auto isSame = [&password](const Entry &e) {
-            return e.password.pwd == password.pwd && e.password.pack == password.pack;
-        };
-        const Entry *taken = find(next, name);
-        auto same = next.entries.end();
-        if (taken && isSame(*taken))
-            same = next.entries.begin() + (taken - next.entries.data());
-        else if (taken || !good) // renamed by an earlier import?
-            same = std::find_if(next.entries.begin(), next.entries.end(), isSame);
-        if (same != next.entries.end()) {
-            same->backedUp = true;
-            names.emplace_back(password.name, same->password.name);
-            continue;
-        }
-        if (next.entries.size() == MaxEntries) {
-            wipe(&next);
-            return m_last = State::Full;
-        }
-        if (taken || !good)
-            name = freeName(good ? name : "?", namesOf(next.entries));
         entry.slot = freeSlot(next.entries);
+        entry.password = list.passwords[added.index];
+        entry.password.name = added.name;
         ++count.added;
-        count.renamed += name != password.name;
-        names.emplace_back(password.name, name);
+        count.renamed += added.renamed;
         next.entries.push_back(std::move(entry));
     }
-    const auto nameOf = [&](const std::string &name) {
-        const auto it = std::find_if(names.rbegin(), names.rend(), [&name](const auto &n) { return n.first == name; });
-        return it == names.rend() ? std::string() : it->second;
-    };
-    const auto has = [](const osc::pwexport::Links &links, const std::string &uid) {
-        return std::any_of(links.begin(), links.end(), [&uid](const auto &link) { return link.first == uid; });
-    };
-    const auto addPending = [&](const std::string &uid, const std::string &name) {
-        const std::pair<std::string, std::string> link{uid, name};
-        if (std::find(next.linked.begin(), next.linked.end(), link) == next.linked.end()
-            && std::find(next.pending.begin(), next.pending.end(), link) == next.pending.end())
-            next.pending.push_back(link);
-    };
-    for (const auto &[id, original] : content.linked) {
-        const std::string uid = osc::upperAscii(id), name = nameOf(original);
-        if (!osc::tagid::isUid(uid) || name.empty())
-            continue;
-        // Which one is right shows the tag
-        if (has(next.linked, uid) || has(next.pending, uid))
-            addPending(uid, name);
-        else
-            next.linked.emplace_back(uid, name);
+    // The list has them, too
+    const std::size_t old = m_data.entries.size();
+    for (std::size_t i = 0; i < next.entries.size(); ++i) {
+        Entry &entry = next.entries[i];
+        if (i >= old || std::find(found.known.begin(), found.known.end(), entry.password.name) != found.known.end())
+            entry.backedUp = true;
     }
-    for (const auto &[id, original] : content.pending) {
-        const std::string uid = osc::upperAscii(id), name = nameOf(original);
-        if (osc::tagid::isUid(uid) && !name.empty())
-            addPending(uid, name);
-    }
+    next.linked.insert(next.linked.end(), found.linked.begin(), found.linked.end());
+    next.pending.insert(next.pending.end(), found.pending.begin(), found.pending.end());
     const State state = change(std::move(next), createKey);
     if (state == State::Ok)
         *merged = count;

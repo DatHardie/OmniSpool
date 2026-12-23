@@ -36,6 +36,8 @@ class PasswordStore : public QObject
 public:
     using Done = std::function<void(bool ok, const QString &error)>;
     using Fetched = std::function<void(bool ok, const NtagPassword &password, const QString &error)>;
+    // Password by name, also one of this session
+    using Fetch = std::function<void(const QString &name, Fetched done)>;
     using Imported = std::function<void(bool ok, int added, int renamed, const QString &error)>;
     using Collected = std::function<void(bool ok, const osc::pwexport::Content &content, const QString &error)>;
 
@@ -66,8 +68,6 @@ public:
     void exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice = false);
     void importFrom(const QString &path, const QString &passphrase, Imported done);
 
-    static QString uniqueName(const QString &name, const QStringList &taken);
-
 signals:
     void changed();
 
@@ -78,9 +78,9 @@ private:
     void setNames(const QStringList &names);
     void write(const NtagPassword &password, Done done);
     void collectNext(std::shared_ptr<CollectState> state);
+    void addLinks(const QStringList &names, osc::pwexport::Content *content) const;
+    void readSaved(std::shared_ptr<ImportState> state);
     void importNext(std::shared_ptr<ImportState> state);
-    void importUnlessKnown(std::shared_ptr<ImportState> state, const NtagPassword &password, QStringList names);
-    void importAs(std::shared_ptr<ImportState> state, const NtagPassword &password, const QString &name);
     void finishImport(const std::shared_ptr<ImportState> &state);
 
     std::unique_ptr<SecretBackend> m_backend;

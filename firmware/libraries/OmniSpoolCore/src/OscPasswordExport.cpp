@@ -1,8 +1,11 @@
 #include "OscPasswordExport.h"
 
 #include "OscStrings.h"
+#include "OscTagIdentity.h"
 
 #include <algorithm>
+#include <functional>
+#include <map>
 
 namespace osc::pwexport {
 
@@ -11,6 +14,27 @@ namespace {
 constexpr const char *Format = "omnispool-ntag-passwords-encrypted";
 constexpr const char *Kdf = "argon2id13";
 constexpr const char *Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// "name (2)"
+std::string numbered(const std::string &name, const std::string &number, bool forDevice)
+{
+    const std::string end = " (" + number + ')';
+    std::string start = name;
+    while (forDevice && (start.size() + end.size() > MaxDeviceName || !isDeviceName(start)))
+        start.pop_back();
+    return start + end;
+}
+
+// Renamed by an earlier import?
+bool isNumbered(const std::string &saved, const std::string &name, bool forDevice)
+{
+    const size_t at = saved.rfind(" (");
+    if (at == std::string::npos || saved.back() != ')')
+        return false;
+    const std::string number = saved.substr(at + 2, saved.size() - at - 3);
+    return !number.empty() && number.size() < 10 && number.find_first_not_of("0123456789") == std::string::npos
+        && numbered(name, number, forDevice) == saved;
+}
 
 } // namespace
 
@@ -121,12 +145,82 @@ bool isDeviceName(const std::string &name)
                         [](char c) { return static_cast<unsigned char>(c) < ' ' || c == '\x7F'; });
 }
 
-std::string uniqueName(const std::string &name, const std::vector<std::string> &taken)
+std::string uniqueName(const std::string &name, const std::vector<std::string> &taken, bool forDevice)
 {
     std::string candidate = name;
     for (int i = 2; std::find(taken.begin(), taken.end(), candidate) != taken.end(); ++i)
-        candidate = name + " (" + std::to_string(i) + ')';
+        candidate = numbered(name, std::to_string(i), forDevice);
     return candidate;
+}
+
+Merge merge(const Content &saved, const Content &imported, bool forDevice)
+{
+    Merge out;
+    struct Known
+    {
+        std::string name; // here
+        const Password *password;
+    };
+    std::vector<Known> all;
+    std::vector<std::string> taken;
+    for (const Password &p : saved.passwords) {
+        all.push_back({p.name, &p});
+        taken.push_back(p.name);
+    }
+    std::map<std::string, std::string> names; // in the list, here
+    for (std::size_t i = 0; i < imported.passwords.size(); ++i) {
+        const Password &password = imported.passwords[i];
+        const bool good = !forDevice || isDeviceName(password.name);
+        const bool isTaken = std::find(taken.begin(), taken.end(), password.name) != taken.end();
+        // Same name, numbered before, or any other
+        int best = 3;
+        std::string name;
+        for (const Known &k : all) {
+            if (k.password->pwd != password.pwd || k.password->pack != password.pack)
+                continue;
+            const int rank = k.name == password.name                             ? 0
+                             : good && isNumbered(k.name, password.name, forDevice) ? 1
+                             : isTaken || !good                                  ? 2
+                                                                                 : 3;
+            if (rank < best) {
+                best = rank;
+                name = k.name;
+            }
+        }
+        if (best < 3) {
+            out.known.push_back(name);
+        } else {
+            name = uniqueName(good ? password.name : "?", taken, forDevice);
+            out.added.push_back({i, name, name != password.name});
+            all.push_back({name, &password});
+            taken.push_back(name);
+        }
+        names[password.name] = name;
+    }
+    // Any link like this one, saved or new
+    const auto has = [&](const auto &isIt) {
+        for (const Links &links : {std::cref(saved.linked), std::cref(out.linked), std::cref(saved.pending),
+                                   std::cref(out.pending)}) {
+            if (std::any_of(links.begin(), links.end(), isIt))
+                return true;
+        }
+        return false;
+    };
+    for (const bool pending : {false, true}) {
+        for (const auto &[id, original] : pending ? imported.pending : imported.linked) {
+            const std::string uid = upperAscii(id);
+            const auto name = names.find(original);
+            if (name == names.end() || (forDevice && !tagid::isUid(uid)))
+                continue;
+            // Which one is right shows the tag
+            const std::pair<std::string, std::string> link{uid, name->second};
+            if (!pending && !has([&uid](const auto &l) { return l.first == uid; }))
+                out.linked.push_back(link);
+            else if (!has([&link](const auto &l) { return l == link; }))
+                out.pending.push_back(link);
+        }
+    }
+    return out;
 }
 
 std::string toBase64(const Bytes &bytes)

@@ -56,6 +56,8 @@ void Analyzer::wipePasswords()
             s.keyB.key.assign(6, '\0');
         }
     }
+    for (Bytes &password : m_report.ntagRefused)
+        wipe(&password);
     if (!m_report.ntagPassword.empty()) {
         wipe(&m_report.ntagPassword);
         m_report.ntagPassword.assign(6, '\0');
@@ -406,6 +408,9 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
             m_report.ntag = ntag::fromReply(reply);
         return finish();
     }
+    // The factory password comes after the saved ones
+    if (m_password >= 0 && size_t(m_password) < m_saved && reply.code() == SP_ERR_AUTH_FAILED)
+        m_report.ntagRefused.push_back(m_keys.ntagPasswords[size_t(m_password)]);
     if (ok)
         m_report.ntag = ntag::fromReply(reply);
     // AUTHLIM: too many wrong passwords lock the tag for good

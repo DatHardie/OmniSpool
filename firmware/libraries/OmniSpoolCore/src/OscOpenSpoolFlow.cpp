@@ -180,6 +180,7 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
         return {}; // not started
     m_checked = report.identity;
     m_verified = report.ntagPassword;
+    m_refused = report.ntagRefused;
     m_block0Writable = report.block0Writable == 1;
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
@@ -295,6 +296,9 @@ FlowNext WriteFlow::noAnswer()
 void WriteFlow::wipePasswords()
 {
     wipe(&m_verified);
+    for (Bytes &password : m_refused)
+        wipe(&password);
+    m_refused.clear();
     wipe(&m_tagPwd);
     for (auto &key : m_keys)
         wipe(&key.second);
@@ -333,8 +337,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
             return sendProtectionStep();
         }
         if (code == SP_ERR_AUTH_FAILED)
-            return fail("password_needed",
-                        OSC_TR("OpenSpoolWrite", "The password does not fit this tag; nothing written."));
+            return failWrongPassword();
         if (code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH)
             return fail(code, error); // nothing written
         return fail(code == SP_ERR_VERIFY_FAILED ? code : "write_failed",
@@ -350,8 +353,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         if (!ok && !m_request.removeOnly)
             return failProtection(error);
         if (!ok && code == SP_ERR_AUTH_FAILED)
-            return fail("password_needed",
-                        OSC_TR("OpenSpoolWrite", "The password does not fit this tag; nothing written."));
+            return failWrongPassword();
         if (!ok) {
             // Sent: the tag may be half changed
             const bool open = !answer || code == SP_ERR_TAG_LOST;
@@ -378,19 +380,23 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
     log(tagid::describe(id));
     if (!gate::isCheckedTag(m_checked, id.uid))
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
-    if (id.sak == "00")
+    if (id.sak == "00") {
         // Type 2: NTAG flow
+        JsonObject read{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}};
+        if (!m_verified.empty()) // may be needed for reading
+            jsonInsert(&read, SP_KEY_PWD, jsonString(toHex(m_verified.substr(0, 4))));
         return send(State::Inspect,
                     m_request.removeOnly ? OSC_TR("OpenSpoolWrite", "Remove tag password")
                                          : OSC_TR("OpenSpoolWrite", "Write OpenSpool tag"),
-                    {{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}});
+                    std::move(read));
+    }
     const int blocks = id.classicBlocks();
     if (blocks == 64 || blocks == 256) {
         if (id.uidBytes() == 7 && !m_request.removeOnly)
             log(OSC_TR("OpenSpoolWrite", "Note: this tag has a 7-byte UID. OpenSpool's firmware reads such MIFARE "
                                          "Classic tags only if it is built with ESPHome 2026.10.0 or newer."));
         // Key B is PWD plus PACK
-        m_toFetch = knownNames(id.uid);
+        m_toFetch = m_names->namesForTag(id.uid, m_request.passwordName);
         return fetchKeys();
     }
     return fail(SP_ERR_WRONG_TAG,
@@ -451,7 +457,13 @@ FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &pack)
     case State::FetchCurrent: {
         const std::string name = m_toFetch.front();
         m_toFetch.erase(m_toFetch.begin());
-        if (!m_toFetch.empty() && pwd + pack != m_verified)
+        // Refused before, or another one fitted
+        const bool skip = m_verified.empty()
+                              ? std::find(m_refused.begin(), m_refused.end(), pwd + pack) != m_refused.end()
+                              : !m_toFetch.empty() && pwd + pack != m_verified;
+        if (skip && m_toFetch.empty())
+            return failWrongPassword();
+        if (skip)
             return fetch(State::FetchCurrent, m_toFetch.front());
         log(OSC_TR("OpenSpoolWrite", "The tag is password-protected, using password \"%1\".").arg(name));
         m_tagPwd = pwd;
@@ -545,19 +557,6 @@ FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
     return withTagPassword();
 }
 
-// Linked, pending, chosen
-std::vector<std::string> WriteFlow::knownNames(const std::string &uid) const
-{
-    std::vector<std::string> all = m_names->pendingForUid(uid), names;
-    all.insert(all.begin(), m_names->forUid(uid));
-    all.push_back(m_request.passwordName);
-    for (const std::string &name : all) {
-        if (!name.empty() && std::find(names.begin(), names.end(), name) == names.end())
-            names.push_back(name);
-    }
-    return names;
-}
-
 FlowNext WriteFlow::withTagPassword()
 {
     if (!m_tag.isPasswordProtected())
@@ -567,13 +566,16 @@ FlowNext WriteFlow::withTagPassword()
         m_tagPwd = m_verified.substr(0, 4);
         return afterTagPassword();
     }
-    m_toFetch = knownNames(m_tag.uid);
-    // None of the saved ones fits: the chosen one
-    if (m_verified.empty() && m_toFetch.size() > 1)
-        m_toFetch = {m_request.passwordName.empty() ? m_toFetch.front() : m_request.passwordName};
+    m_toFetch = m_names->namesForTag(m_tag.uid, m_request.passwordName);
     if (m_toFetch.empty())
         return fail("password_needed",
                     OSC_TR("OpenSpoolWrite", "The tag is password-protected. Choose its password and try again."));
+    // One more try, the chosen one first
+    if (m_verified.empty()) {
+        const auto chosen = std::find(m_toFetch.begin(), m_toFetch.end(), m_request.passwordName);
+        if (chosen != m_toFetch.end())
+            std::rotate(m_toFetch.begin(), chosen, chosen + 1);
+    }
     return fetch(State::FetchCurrent, m_toFetch.front());
 }
 
@@ -582,6 +584,11 @@ bool WriteFlow::notePassword(const std::string &uid)
 {
     return m_request.protection != TagProtection::Password || !m_names->contains(m_request.passwordName)
         || m_names->addPendingForUid(uid, m_request.passwordName);
+}
+
+FlowNext WriteFlow::failWrongPassword()
+{
+    return fail("password_needed", OSC_TR("OpenSpoolWrite", "The password does not fit this tag; nothing written."));
 }
 
 FlowNext WriteFlow::failNote()

@@ -1,6 +1,7 @@
 #ifndef TAGANALYZER_H
 #define TAGANALYZER_H
 
+#include "passwordstore.h"
 #include "taganalysis.h"
 
 #include <OscAnalyzer.h>
@@ -11,7 +12,6 @@
 
 #include <vector>
 
-class PasswordStore;
 class ReaderConnection;
 
 // Reads a tag with known keys, never writes
@@ -30,6 +30,8 @@ public:
     void setProcessName(const QString &name);
     // Also tried, e.g. keys of a clone
     void setMoreKeys(const tagkeys::Keys &keys) { m_moreKeys = keys; }
+    // One more to try, after the saved ones
+    void setPassword(const QString &name, PasswordStore::Fetch fetch);
     // One saved password also on tags that count wrong ones
     void setTryLimited(bool on) { m_tryLimited = on; }
     bool isRunning() const { return m_state != State::Idle; }
@@ -56,6 +58,8 @@ private:
     QString m_processName;
     QString m_errorCode;
     PasswordStore *m_passwords;
+    QString m_chosen;
+    PasswordStore::Fetch m_fetch; // empty: from the store
     osc::Analyzer m_analyzer;
     State m_state = State::Idle;
     taganalysis::Report m_report;

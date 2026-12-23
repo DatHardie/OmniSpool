@@ -27,7 +27,7 @@ class OpenSpoolWrite : public QObject
 public:
     using Protection = TagProtection;
     // Password by name; default: the store
-    using Fetch = std::function<void(const QString &name, PasswordStore::Fetched done)>;
+    using Fetch = PasswordStore::Fetch;
     struct Request
     {
         QByteArray message; // NDEF message, not for removeOnly

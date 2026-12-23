@@ -60,6 +60,7 @@ struct Report
     // NTAG213/215/216
     ntag::TagInfo ntag;
     Bytes ntagPassword; // verified PWD+PACK, if needed
+    std::vector<Bytes> ntagRefused; // saved ones the tag refused
     // NFC-V
     type5::Memory type5;
     // Content found

@@ -228,6 +228,7 @@ private slots:
     void openSpoolWriteWithSavedPassword();
     void openSpoolProtectedTagUsesSavedPassword();
     void openSpoolProtectedTagWithoutPassword();
+    void openSpoolChosenPasswordReads();
     void openSpoolLockNeedsConfirmation();
     void openSpoolLockMagicNote();
     void openSpoolTooLargeForTag();
@@ -6126,6 +6127,28 @@ void TestMainWindow::openSpoolProtectedTagWithoutPassword()
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
     QVERIFY(logText().contains(u"Choose its password"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+// Typed in for this session, not linked to the tag
+void TestMainWindow::openSpoolChosenPasswordReads()
+{
+    connectLoopback();
+    feedReader();
+    fillOpenSpoolForm();
+    auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
+    box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
+    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
+    tag.pwd = QByteArray::fromHex("11223344");
+    tag.access = 0x80; // reading needs it, too
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    passNtagCheck(tag);
+    const QList<QByteArray> lines = answerAllLines([&tag](const QJsonObject &c) { return tag.handle(c); });
+    QVERIFY2(logText().contains(u"OpenSpool data written ("_s), qPrintable(logText()));
+    int wrong = 0;
+    for (const QByteArray &line : lines)
+        wrong += line.contains("ntagread") && !line.contains("11223344");
+    QCOMPARE(wrong, 0);
 }
 
 void TestMainWindow::openSpoolLockNeedsConfirmation()

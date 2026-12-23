@@ -1007,6 +1007,15 @@ void TestCli::ntagPassword()
     verifyError(run(unprotect + typed, true, u"99999999\n"_s), cli::Refused, u"password_needed"_s);
     QCOMPARE(tag.data, before);
     QCOMPARE(tag.auth0, 2);
+    // Not readable without the password either
+    tag.access = 0x80;
+    verifyError(run(unprotect), cli::Failed, u"read_failed"_s);
+    verifyError(run(unprotect + typed, true, u"99999999\n"_s), cli::Failed, u"auth_failed"_s);
+    QCOMPARE(tag.auth0, 2);
+    QCOMPARE(run(unprotect + typed, true, u"5A6B7C8DE1F2\n"_s).exit, int(cli::Ok));
+    QCOMPARE(tag.auth0, 0xFF);
+    tag.auth0 = 2;
+    tag.access = 0;
     // Sent, but the end is unknown
     for (const char *code : {"tag_lost", ""}) {
         m_reader->tag = [&](const QJsonObject &cmd) -> QJsonObject {

@@ -34,6 +34,8 @@ Keys forUid(const std::string &uid, int sectors, const bambu::Dump &dump, const 
 void addPassword(Keys *keys, const Bytes &pwdPack);
 // NTAG21x as delivered: PWD FFFFFFFF, PACK 0000
 Bytes factoryPassword();
+// PWD as delivered: protects nothing
+bool isFactoryPwd(const Bytes &password); // PWD, or PWD + PACK
 // Keys known from elsewhere, per sector
 void addKeys(Keys *keys, const Keys &more);
 Text sourceName(Source source);

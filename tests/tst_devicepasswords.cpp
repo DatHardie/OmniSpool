@@ -336,6 +336,17 @@ void TestDevicePasswords::mergeRenames()
     other.passwords = {{"Own", hex("55667788"), hex("0001")}};
     QCOMPARE(s.passwords.merge(other, false, &s.merged), State::Ok);
     QCOMPARE(s.merged.added, 1);
+    // Renamed before, the first one is gone
+    Setup later;
+    later.filled();
+    Content numbered;
+    numbered.passwords = {{"Crate (2)", hex("0A0B0C0D"), hex("0102")}};
+    QCOMPARE(later.passwords.merge(numbered, false, &later.merged), State::Ok);
+    numbered.passwords[0].name = "Crate";
+    numbered.linked = {{UidC, "Crate"}};
+    QCOMPARE(later.passwords.merge(numbered, false, &later.merged), State::Ok);
+    QCOMPARE(later.merged.added, 0);
+    QCOMPARE(later.passwords.forUid(UidC), std::string("Crate (2)"));
 }
 
 void TestDevicePasswords::mergeLongNames()

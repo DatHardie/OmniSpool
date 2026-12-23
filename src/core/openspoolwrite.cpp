@@ -65,6 +65,7 @@ bool OpenSpoolWrite::start(const Request &request)
     const auto check = [this](const taganalysis::Report &report) {
         return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));
     };
+    m_gate->setPassword(request.passwordName, m_fetch);
     if (!m_gate->start(u"OpenSpool"_s, check, [this] { proceed(m_flow.cleared()); })) {
         m_result.code = u"busy"_s; // the gate logged why
         end(false);

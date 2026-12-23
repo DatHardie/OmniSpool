@@ -77,6 +77,11 @@ Bytes factoryPassword()
     return Bytes(4, '\xFF') + Bytes(2, '\0');
 }
 
+bool isFactoryPwd(const Bytes &password)
+{
+    return password.compare(0, 4, factoryPassword(), 0, 4) == 0;
+}
+
 void addKeys(Keys *keys, const Keys &more)
 {
     for (size_t s = 0; s < std::min(keys->classicA.size(), more.classicA.size()); ++s) {

@@ -64,7 +64,7 @@ public:
     State remove(const std::string &name);
     // As the import of the app; never replaces a password
     // NoKey: as above
-    State merge(const osc::pwexport::Content &content, bool createKey, Merged *merged);
+    State merge(const osc::pwexport::Content &list, bool createKey, Merged *merged);
     State setBackedUp(); // all
     State last() const { return m_last; } // of the last change
     static osc::Text text(State state); // empty for Ok

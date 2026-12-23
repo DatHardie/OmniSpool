@@ -2,6 +2,7 @@
 #define WRITEGATE_H
 
 #include "frontend.h"
+#include "passwordstore.h"
 #include "taganalysis.h"
 
 #include <QObject>
@@ -9,7 +10,6 @@
 
 #include <functional>
 
-class PasswordStore;
 class ReaderConnection;
 class TagAnalyzer;
 
@@ -31,6 +31,8 @@ public:
     void setMoreKeys(const tagkeys::Keys &keys);
     // See TagAnalyzer
     void setTryLimited(bool on);
+    // See TagAnalyzer
+    void setPassword(const QString &name, PasswordStore::Fetch fetch);
     bool isRunning() const;
     const taganalysis::Report &report() const;
     // After refused(): "refused", or why the analysis failed
