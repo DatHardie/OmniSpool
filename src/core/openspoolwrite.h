@@ -2,6 +2,7 @@
 #define OPENSPOOLWRITE_H
 
 #include "frontend.h"
+#include "openspool.h"
 #include "passwordnames.h"
 #include "passwordstore.h"
 #include "tagprotection.h"
@@ -30,7 +31,7 @@ public:
     using Fetch = PasswordStore::Fetch;
     struct Request
     {
-        QByteArray message; // NDEF message, not for removeOnly
+        OpenSpoolData data; // not for removeOnly
         Protection protection = Protection::Keep;
         QString passwordName; // new password; also tried as the current one
         bool removeOnly = false;

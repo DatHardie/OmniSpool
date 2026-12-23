@@ -39,6 +39,7 @@ QString materialForType(const QString &type, const QStringList &materials);
 bool defaultTemperatures(const QString &type, int *minTemp, int *maxTemp);
 QString normalizeHex(const QString &text);
 
+osc::openspool::Data toCore(const OpenSpoolData &data);
 QStringList validate(const OpenSpoolData &data);
 QJsonObject toJson(const OpenSpoolData &data);
 QByteArray toNdefMessage(const OpenSpoolData &data);

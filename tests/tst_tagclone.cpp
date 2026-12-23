@@ -67,7 +67,7 @@ FakeClassic card(const char *uid, int blocks = 64)
     return t;
 }
 
-QByteArray openSpoolMessage(const QString &type = u"PLA"_s)
+OpenSpoolData openSpoolData(const QString &type = u"PLA"_s)
 {
     OpenSpoolData d;
     d.type = type;
@@ -75,7 +75,12 @@ QByteArray openSpoolMessage(const QString &type = u"PLA"_s)
     d.colorHex = u"112233"_s;
     d.minTemp = 190;
     d.maxTemp = 220;
-    return openspool::toNdefMessage(d);
+    return d;
+}
+
+QByteArray openSpoolMessage(const QString &type = u"PLA"_s)
+{
+    return openspool::toNdefMessage(openSpoolData(type));
 }
 
 // As OmniSpool formats a blank card
@@ -652,7 +657,7 @@ private slots:
         to.sectorsLeft = -1;
         OpenSpoolWrite flow(m_conn.get(), m_store.get(), &m_asker);
         OpenSpoolWrite::Request request;
-        request.message = openSpoolMessage(u"PETG"_s);
+        request.data = openSpoolData(u"PETG"_s);
         request.protection = TagProtection::None;
         bool ok = false;
         connect(&flow, &OpenSpoolWrite::finished, this, [&](bool o) { ok = o; });

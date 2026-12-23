@@ -84,9 +84,7 @@ bool WriteFlow::start(Request request, std::string passwordName, Text *error)
     m_passwordName = std::move(passwordName);
     const std::vector<Text> errors = inputErrors(*m_spec, m_request);
     if (!errors.empty()) {
-        *error = errors.front();
-        for (std::size_t i = 1; i < errors.size(); ++i)
-            *error = Text("", "%1 %2").arg(*error).arg(errors[i]);
+        *error = joined(errors);
         return false;
     }
     if (!m_request.unprotectOnly && m_request.protection == TagProtection::Password && m_passwordName.empty()) {
@@ -108,7 +106,7 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
         m_state = State::Checked;
     }
     m_hasNoPassword = m_request.unprotectOnly && m_plan.blockers.size() == 1
-                      && m_plan.blockers.front().render() == writecheck::noPassword().render();
+                      && m_plan.blockers.front().meaning() == Text::Meaning::NotProtected;
     return m_plan.blockers;
 }
 

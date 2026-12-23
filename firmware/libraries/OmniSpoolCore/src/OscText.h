@@ -55,6 +55,15 @@ public:
     const std::vector<std::string> &args() const { return m_args; }
     bool isEmpty() const { return !m_source || !*m_source; }
 
+    // What code has to recognize in a text
+    enum class Meaning { None, PasswordUnknown, NotProtected };
+    Text as(Meaning meaning) &&
+    {
+        m_meaning = meaning;
+        return std::move(*this);
+    }
+    Meaning meaning() const { return m_meaning; }
+
     // context, source -> translated UTF-8 template
     using Translator = std::function<std::string(const char *, const char *)>;
     std::string render(const Translator &translate) const;
@@ -66,6 +75,7 @@ private:
 
     const char *m_context = "";
     const char *m_source = "";
+    Meaning m_meaning = Meaning::None;
     std::vector<std::string> m_args; // nested ones untranslated
     std::vector<size_t> m_nestedAt;  // their index in m_args
     std::vector<Text> m_nested;
@@ -73,6 +83,8 @@ private:
 
 // One pass, %1..%99 by number; unmatched markers stay
 std::string substitute(const std::string &pattern, const std::vector<std::string> &args);
+// All in one; pattern: string literal with %1 and %2
+Text joined(const std::vector<Text> &texts, const char *pattern = "%1 %2");
 
 } // namespace osc
 

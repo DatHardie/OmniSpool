@@ -3,6 +3,7 @@
 #include "OscMagicClone.h"
 #include "OscMfc.h"
 #include "OscProtocol.h"
+#include "OscWriteCheck.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -160,7 +161,7 @@ void planNtag(const Report &report, Plan *p)
         p->blockers.push_back(OSC_TR("tagreset", "The capability container marks the tag read-only for good."));
     const bool protectedTag = tag.isPasswordProtected();
     if (protectedTag && report.ntagPassword.empty())
-        p->blockers.push_back(OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it."));
+        p->blockers.push_back(writecheck::unknownPassword());
     if (protectedTag && tag.configLocked())
         p->blockers.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK), so the password "
                                                  "cannot be removed."));

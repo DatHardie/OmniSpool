@@ -66,4 +66,12 @@ std::string substitute(const std::string &pattern, const std::vector<std::string
     return out;
 }
 
+Text joined(const std::vector<Text> &texts, const char *pattern)
+{
+    Text out;
+    for (const Text &t : texts)
+        out = out.isEmpty() ? t : Text("", pattern).arg(out).arg(t);
+    return out;
+}
+
 } // namespace osc

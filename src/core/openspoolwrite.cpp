@@ -51,7 +51,7 @@ bool OpenSpoolWrite::start(const Request &request)
         return false;
     m_result = Result();
     osc::Text error;
-    if (!m_flow.start({corebridge::toBytes(request.message), request.protection,
+    if (!m_flow.start({openspool::toCore(request.data), request.protection,
                        corebridge::toStd(request.passwordName), request.removeOnly},
                       &error)) {
         emit logMessage(corebridge::toQString(error));

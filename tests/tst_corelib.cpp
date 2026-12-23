@@ -278,6 +278,7 @@ private slots:
     void magicCloneSteps();
     void resetPlans();
     void writeChecks();
+    void unknownPasswords();
     void writeChecksType5();
     void jsonAccess();
     void replyErrorTexts();
@@ -413,6 +414,16 @@ void TestCoreLib::textArgs()
     const osc::Text &kept = OSC_TR("tst_corelib", "%1/%2").arg("x").arg(2);
     QCOMPARE(kept.render(), std::string("x/2"));
     QCOMPARE(kept.args(), list({"x", "2"}));
+    // The meaning is not shown
+    QVERIFY(t.meaning() == osc::Text::Meaning::None);
+    osc::Text meant = OSC_TR("tst_corelib", "%1/%2").arg("x").as(osc::Text::Meaning::NotProtected);
+    meant.arg(2);
+    QCOMPARE(meant.render(), std::string("x/2"));
+    QVERIFY(meant.meaning() == osc::Text::Meaning::NotProtected);
+    QVERIFY(OSC_TR("a", "%1").arg(meant).meaning() == osc::Text::Meaning::None);
+    QVERIFY(osc::joined({}).isEmpty());
+    QCOMPARE(osc::joined({t, kept}).render(), std::string("text std -5 7 42 9 x/2"));
+    QCOMPARE(osc::joined({kept, kept, kept}, "%1|%2").render(), std::string("x/2|x/2|x/2"));
 }
 
 void TestCoreLib::textEmpty()
@@ -2330,6 +2341,59 @@ void TestCoreLib::writeChecks()
     QCOMPARE(texts(w::openSpool(c, message)), std::string("OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.|"));
     QCOMPARE(w::bambuClone(c)[0].render(), std::string("A Bambu Lab clone needs a MIFARE Classic 1K card."));
     QCOMPARE(texts(w::reset(none)), std::string("No tag identified.|"));
+}
+
+void TestCoreLib::unknownPasswords()
+{
+    namespace w = osc::writecheck;
+    namespace a = osc::taganalysis;
+    using Meaning = osc::Text::Meaning;
+    a::Report r;
+    QVERIFY(!w::passwordUnknown(r) && !w::countsPasswords(r));
+    r.family = a::Family::Ntag;
+    r.ntag = {"04A1B2C3D4E5F6", "NTAG213", 45, osc::Bytes("\xE1\x10\x12\x00", 4), osc::Bytes(5, '\0'), 0xFF, 0,
+              osc::Bytes(144, '\0')};
+    QVERIFY(!w::passwordUnknown(r));
+    QCOMPARE(w::openSpoolUnprotect(r).size(), size_t(1));
+    QVERIFY(w::openSpoolUnprotect(r)[0].meaning() == Meaning::NotProtected);
+    r.ntag.auth0 = 2;
+    QVERIFY(w::passwordUnknown(r));
+    const auto meanings = [&r] {
+        std::vector<Meaning> list;
+        for (const osc::Text &t : w::reset(r))
+            list.push_back(t.meaning());
+        return list;
+    };
+    QVERIFY(meanings() == std::vector<Meaning>{Meaning::PasswordUnknown});
+    r.ntag.access = 0x40; // CFGLCK
+    QVERIFY(!w::countsPasswords(r));
+    QVERIFY((meanings() == std::vector<Meaning>{Meaning::PasswordUnknown, Meaning::None}));
+    r.ntag.access = 3;
+    QVERIFY(w::countsPasswords(r));
+    r.ntagPassword = osc::Bytes(6, 'x');
+    QVERIFY(!w::passwordUnknown(r));
+    // SLIX2: no password is tried
+    a::Report v;
+    v.family = a::Family::Type5;
+    QVERIFY(!w::passwordUnknown(v));
+    v.type5.nxp.valid = true;
+    v.type5.nxp.pointer = 16;
+    v.type5.nxp.conditions = 0x20;
+    v.ntag = r.ntag;
+    QVERIFY(w::passwordUnknown(v) && !w::countsPasswords(v));
+    a::Report c;
+    c.family = a::Family::Classic;
+    a::Sector s;
+    s.kind = a::SectorKind::Ndef;
+    s.keyB = {osc::mfc::transportKey(), osc::tagkeys::Source::Transport};
+    c.sectors = {s, s};
+    QVERIFY(!w::passwordUnknown(c));
+    c.sectors[1].keyB = {osc::Bytes(6, 'x'), osc::tagkeys::Source::Password};
+    QVERIFY(!w::passwordUnknown(c));
+    c.sectors[1].keyB = {};
+    QVERIFY(w::passwordUnknown(c));
+    c.sectors[1].kind = a::SectorKind::Other;
+    QVERIFY(!w::passwordUnknown(c));
 }
 
 void TestCoreLib::writeChecksType5()

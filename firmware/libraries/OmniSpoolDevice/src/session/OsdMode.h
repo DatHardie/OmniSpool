@@ -80,11 +80,6 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
 // passwordTried: false: the chosen one may still fit
 std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
                                         osc::TagProtection protection, bool passwordTried = true);
-// A password protects the tag, and none tried fits
-// NFC-V: true for every password, none is tried
-bool passwordUnknown(const osc::taganalysis::Report &report);
-// AUTHLIM: locks itself after too many wrong ones
-bool countsPasswords(const osc::taganalysis::Report &report);
 // Says more than that OmniSpool does not know it
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text);
 

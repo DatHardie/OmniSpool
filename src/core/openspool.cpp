@@ -12,22 +12,6 @@ namespace {
 using corebridge::fromStd;
 using corebridge::toStd;
 
-osc::openspool::Data toCore(const OpenSpoolData &d)
-{
-    osc::openspool::Data c;
-    c.type = toStd(d.type);
-    c.brand = toStd(d.brand);
-    c.colorHex = toStd(d.colorHex);
-    c.minTemp = d.minTemp;
-    c.maxTemp = d.maxTemp;
-    c.colorName = toStd(d.colorName);
-    c.material = toStd(d.material);
-    c.weight = toStd(d.weight);
-    c.diameter = toStd(d.diameter);
-    c.note = toStd(d.note);
-    return c;
-}
-
 // Null where no string or number was read
 OpenSpoolData fromCore(const osc::openspool::Data &c, const QJsonObject &json)
 {
@@ -50,6 +34,22 @@ OpenSpoolData fromCore(const osc::openspool::Data &c, const QJsonObject &json)
 }
 
 } // namespace
+
+osc::openspool::Data toCore(const OpenSpoolData &d)
+{
+    osc::openspool::Data c;
+    c.type = toStd(d.type);
+    c.brand = toStd(d.brand);
+    c.colorHex = toStd(d.colorHex);
+    c.minTemp = d.minTemp;
+    c.maxTemp = d.maxTemp;
+    c.colorName = toStd(d.colorName);
+    c.material = toStd(d.material);
+    c.weight = toStd(d.weight);
+    c.diameter = toStd(d.diameter);
+    c.note = toStd(d.note);
+    return c;
+}
 
 QStringList filamentTypes()
 {

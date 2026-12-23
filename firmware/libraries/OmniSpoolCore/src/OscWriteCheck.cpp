@@ -81,7 +81,32 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
 
 Text noPassword()
 {
-    return OSC_TR("writecheck", "The tag has no password protection.");
+    return OSC_TR("writecheck", "The tag has no password protection.").as(Text::Meaning::NotProtected);
+}
+
+Text unknownPassword()
+{
+    return OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it.")
+        .as(Text::Meaning::PasswordUnknown);
+}
+
+bool passwordUnknown(const Report &report)
+{
+    if (report.family == Family::Ntag)
+        return report.ntag.isPasswordProtected() && report.ntagPassword.empty();
+    if (report.family == Family::Type5)
+        return report.type5.nxp.isProtected();
+    // The job tries the transport key and the passwords
+    return report.family == Family::Classic
+           && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
+                  return s.kind == SectorKind::Ndef && s.keyB.key != mfc::transportKey()
+                         && s.keyB.source != tagkeys::Source::Password;
+              });
+}
+
+bool countsPasswords(const Report &report)
+{
+    return report.family == Family::Ntag && report.ntag.limitsPasswords();
 }
 
 std::vector<Text> openSpoolUnprotect(const Report &report)

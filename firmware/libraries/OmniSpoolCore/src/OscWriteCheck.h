@@ -21,7 +21,13 @@ std::vector<Text> openSpool(const taganalysis::Report &report, const Bytes &ndef
                             TagProtection protection = TagProtection::Keep);
 std::vector<Text> openSpoolUnprotect(const taganalysis::Report &report);
 // The reason of openSpoolUnprotect for unprotected tags
-Text noPassword();
+Text noPassword(); // Meaning::NotProtected
+// A password protects the tag, and none tried fits
+// NFC-V: true for every password, none is tried
+bool passwordUnknown(const taganalysis::Report &report);
+Text unknownPassword(); // Meaning::PasswordUnknown
+// AUTHLIM: locks itself after too many wrong ones
+bool countsPasswords(const taganalysis::Report &report);
 std::vector<Text> bambuClone(const taganalysis::Report &report);
 std::vector<Text> reset(const taganalysis::Report &report);
 // One block of an NFC-V tag

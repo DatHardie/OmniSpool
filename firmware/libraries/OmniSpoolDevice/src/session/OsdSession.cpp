@@ -3,6 +3,7 @@
 #include "../data/OsdOpenPrintTag.h"
 
 #include <OscProtocol.h>
+#include <OscWriteCheck.h>
 
 #include <utility>
 
@@ -288,11 +289,11 @@ std::vector<osc::Bytes> Session::passwords()
 void Session::explain(std::vector<osc::Text> *reasons) const
 {
     const osc::taganalysis::Report &report = m_analyzer.report();
-    if (reasons->empty() || !passwordUnknown(report))
+    if (reasons->empty() || !osc::writecheck::passwordUnknown(report))
         return;
     if (!m_passwordProblem.isEmpty())
         reasons->push_back(m_passwordProblem);
-    else if (m_hasPasswords && countsPasswords(report))
+    else if (m_hasPasswords && osc::writecheck::countsPasswords(report))
         replaceUnknown(reasons, OSC_TR("OsdSession", "A password protects the tag, and it counts wrong ones. The saved "
                                                      "password is only tried when writing or resetting."));
 }
@@ -305,11 +306,11 @@ void Session::analysed(long long nowMs)
         m_seenUid = m_outdated ? std::string() : osc::tagid::cleanUid(report.identity.uid);
         m_view.card = cardOf(report, m_hooks.parseJson);
         // The analysis asks for none on NFC-V tags
-        if (report.family == osc::taganalysis::Family::Type5 && passwordUnknown(report)) {
+        if (report.family == osc::taganalysis::Family::Type5 && osc::writecheck::passwordUnknown(report)) {
             for (osc::Bytes &password : passwords())
                 osc::wipe(&password);
         }
-        m_view.card.needsPassword = passwordUnknown(report) && report.family != osc::taganalysis::Family::Type5;
+        m_view.card.needsPassword = osc::writecheck::passwordUnknown(report) && report.family != osc::taganalysis::Family::Type5;
         if (report.family != osc::taganalysis::Family::Type5) // no reset at all
             explain(&m_view.card.resetBlockers);
         m_analyzer.wipePasswords();

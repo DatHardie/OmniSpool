@@ -412,15 +412,8 @@ void OpenSpoolTab::writeTag()
         emit logMessage(tr("A check changed the form; check it and write again."));
         return;
     }
-    const OpenSpoolData d = data();
-    const QStringList errors = openspool::validate(d);
-    if (!errors.isEmpty()) {
-        for (const QString &e : errors)
-            emit logMessage(e);
-        return;
-    }
     OpenSpoolWrite::Request request;
-    request.message = openspool::toNdefMessage(d);
+    request.data = data();
     request.passwordName = m_protection->selectedName();
     switch (m_protection->mode()) {
     case NtagProtectionBox::Mode::None:

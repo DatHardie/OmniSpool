@@ -8,19 +8,6 @@
 
 namespace osc::tagreset {
 
-namespace {
-
-// pattern: string literal with %1 and %2
-Text joined(const std::vector<Text> &texts, const char *pattern)
-{
-    Text out;
-    for (const Text &t : texts)
-        out = out.isEmpty() ? t : Text("", pattern).arg(out).arg(t);
-    return out;
-}
-
-} // namespace
-
 JobNext Job::start(const Plan &plan)
 {
     m_isClassic = plan.strategy == Strategy::Classic;
@@ -94,7 +81,7 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
     const std::vector<Text> blockers = writecheck::reset(report);
     if (!blockers.empty()) {
         m_code = "not_possible";
-        m_message = OSC_TR("TagResetFlow", "Reset not possible: %1").arg(joined(blockers, "%1 %2"));
+        m_message = OSC_TR("TagResetFlow", "Reset not possible: %1").arg(joined(blockers));
         return blockers;
     }
     m_state = State::Checked;

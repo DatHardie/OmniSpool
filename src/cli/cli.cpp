@@ -1218,6 +1218,7 @@ Outcome Runner::openSpoolWrite()
     QString error;
     if (!readData(&data, &error))
         return failure(Usage, u"invalid_argument"_s, error);
+    // Before connecting
     const QStringList errors = openspool::validate(data);
     if (!errors.isEmpty())
         return failure(Usage, u"invalid_argument"_s, errors.join(u' '));
@@ -1235,7 +1236,7 @@ Outcome Runner::openSpoolWrite()
     const Outcome password = readPassword(store, &session, &request.passwordName);
     if (!password.code.isEmpty())
         return password;
-    request.message = openspool::toNdefMessage(data);
+    request.data = data;
     request.protection = OpenSpoolWrite::Protection(modes.indexOf(protect)); // same order
     if (request.protection == OpenSpoolWrite::Protection::Password && request.passwordName.isEmpty())
         return failure(Usage, u"invalid_argument"_s,

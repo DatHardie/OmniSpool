@@ -91,13 +91,13 @@ public:
     // Why none of the saved ones fits
     std::vector<osc::Text> explained(std::vector<osc::Text> reasons, const osc::taganalysis::Report &report)
     {
-        if (!m_saved || reasons.empty() || report.identity.uid != m_uid || !passwordUnknown(report))
+        if (!m_saved || reasons.empty() || report.identity.uid != m_uid || !osc::writecheck::passwordUnknown(report))
             return reasons;
         if (m_state != Passwords::State::Ok) {
             reasons.push_back(Passwords::text(m_state));
             return reasons;
         }
-        if (!countsPasswords(report))
+        if (!osc::writecheck::countsPasswords(report))
             return reasons;
         std::string next; // only one was tried
         const std::string name = m_saved->refusedFirst(m_uid, m_chosen, &next);
@@ -118,11 +118,6 @@ private:
     std::string m_chosen;
     Passwords::State m_state = Passwords::State::Ok;
 };
-
-osc::Text notKnown()
-{
-    return OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it.");
-}
 
 bool hasEnded(const osc::FlowNext &next)
 {
@@ -214,16 +209,10 @@ public:
 
     bool start(osc::Text *error) override
     {
-        const std::vector<osc::Text> errors = osc::openspool::validate(m_data);
-        if (!errors.empty()) {
-            *error = errors.front();
-            return false;
-        }
-        m_message = osc::openspool::toNdefMessage(m_data);
         m_held.reset();
         m_notes = {};
         const std::string name = m_passwords.start(m_passwordName, error);
-        if (error->isEmpty() && m_flow.start({m_message, m_protection, name, false}, error))
+        if (error->isEmpty() && m_flow.start({m_data, m_protection, name, false}, error))
             return true;
         m_passwords.close();
         return false;
@@ -234,15 +223,16 @@ public:
     }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
+        const osc::Bytes message = osc::openspool::toNdefMessage(m_data);
         m_newCc = report.family == osc::taganalysis::Family::Ntag
-                  && osc::ntag::planWrite(report.ntag, m_message).startPage == 3;
+                  && osc::ntag::planWrite(report.ntag, message).startPage == 3;
         m_removed = m_protection == osc::TagProtection::None && m_passwords.saved()
             ? m_passwords.saved()->nameFor(report.identity.uid, passwordOf(report))
             : std::string();
         // Always first: the flow remembers the tag
         const std::vector<osc::Text> reasons = m_flow.check(report);
         return m_passwords.explained(
-            reasons.empty() ? openSpoolReasons(report, m_message, m_protection) : reasons, report);
+            reasons.empty() ? openSpoolReasons(report, message, m_protection) : reasons, report);
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
     {
@@ -367,7 +357,6 @@ private:
 
     osc::openspool::Data m_data;
     osc::TagProtection m_protection;
-    osc::Bytes m_message;
     bool m_newCc = false;
     std::optional<osc::FlowNext> m_held; // until the question is answered
     osc::Text m_notes;
@@ -470,7 +459,7 @@ public:
         m_uri = shortened(record.uri);
         // Always first: the flow remembers the tag
         const std::vector<osc::Text> reasons = m_flow.check(report);
-        const bool isProtected = passwordUnknown(report);
+        const bool isProtected = osc::writecheck::passwordUnknown(report);
         const bool known = isProtected && m_passwords.has(m_uid, m_passwordName);
         m_removes = isProtected && m_request.protection == osc::TagProtection::None;
         return m_passwords.explained(
@@ -716,32 +705,12 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
     return std::make_shared<OpenSpoolMode>(std::move(data), protection, passwords, std::move(passwordName));
 }
 
-bool passwordUnknown(const osc::taganalysis::Report &report)
-{
-    using osc::taganalysis::Sector;
-    if (report.family == osc::taganalysis::Family::Ntag)
-        return report.ntag.isPasswordProtected() && report.ntagPassword.empty();
-    if (report.family == osc::taganalysis::Family::Type5)
-        return report.type5.nxp.isProtected();
-    // The job tries the transport key and the passwords
-    return report.family == osc::taganalysis::Family::Classic
-           && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
-                  return s.kind == osc::taganalysis::SectorKind::Ndef && s.keyB.key != osc::mfc::transportKey()
-                         && s.keyB.source != osc::tagkeys::Source::Password;
-              });
-}
-
-bool countsPasswords(const osc::taganalysis::Report &report)
-{
-    return report.family == osc::taganalysis::Family::Ntag && report.ntag.limitsPasswords();
-}
-
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text)
 {
-    const std::string unknown = notKnown().render();
-    reasons->erase(std::remove_if(reasons->begin(), reasons->end(),
-                                  [&unknown](const osc::Text &reason) { return reason.render() == unknown; }),
-                   reasons->end());
+    const auto isUnknown = [](const osc::Text &reason) {
+        return reason.meaning() == osc::Text::Meaning::PasswordUnknown;
+    };
+    reasons->erase(std::remove_if(reasons->begin(), reasons->end(), isUnknown), reasons->end());
     reasons->push_back(text);
 }
 
@@ -749,8 +718,8 @@ std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, 
                                         osc::TagProtection protection, bool passwordTried)
 {
     std::vector<osc::Text> reasons = osc::writecheck::openSpool(report, ndefMessage, protection);
-    if (reasons.empty() && passwordTried && passwordUnknown(report))
-        reasons.push_back(notKnown());
+    if (reasons.empty() && passwordTried && osc::writecheck::passwordUnknown(report))
+        reasons.push_back(osc::writecheck::unknownPassword());
     return reasons;
 }
 
@@ -780,8 +749,8 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
     osc::opt::Request same = request;
     finishesLock(report, &same);
     std::vector<osc::Text> reasons = osc::writecheck::openPrintTag(openprinttag::shipped(), report, same);
-    if (reasons.empty() && !passwordSaved && passwordUnknown(report))
-        reasons.push_back(notKnown());
+    if (reasons.empty() && !passwordSaved && osc::writecheck::passwordUnknown(report))
+        reasons.push_back(osc::writecheck::unknownPassword());
     return reasons;
 }
 

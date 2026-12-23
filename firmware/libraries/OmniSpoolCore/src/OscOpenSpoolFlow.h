@@ -68,7 +68,7 @@ private:
 
 struct WriteRequest
 {
-    Bytes message; // NDEF message, not for removeOnly
+    Data data; // not for removeOnly
     TagProtection protection = TagProtection::Keep;
     std::string passwordName; // new password; also tried as the current one
     bool removeOnly = false;
@@ -137,6 +137,7 @@ private:
 
     PasswordNames *m_names;
     WriteRequest m_request;
+    Bytes m_message; // NDEF
     State m_state = State::Idle;
     tagid::Identity m_checked; // the tag the gate saw
     Bytes m_verified;          // its PWD and PACK, if known

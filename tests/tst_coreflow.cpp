@@ -46,7 +46,7 @@ osc::Bytes hmac(const osc::Bytes &key, const osc::Bytes &message)
         corebridge::toQByteArray(message), corebridge::toQByteArray(key), QCryptographicHash::Sha256));
 }
 
-osc::Bytes message(const char *type = "PLA")
+osc::openspool::Data data(const char *type = "PLA")
 {
     osc::openspool::Data d;
     d.type = type;
@@ -54,7 +54,12 @@ osc::Bytes message(const char *type = "PLA")
     d.colorHex = "FF00AA";
     d.minTemp = 190;
     d.maxTemp = 230;
-    return osc::openspool::toNdefMessage(d);
+    return d;
+}
+
+osc::Bytes message(const char *type = "PLA")
+{
+    return osc::openspool::toNdefMessage(data(type));
 }
 
 osc::Text raw(const char *text)
@@ -577,6 +582,7 @@ private slots:
     void writeNtag();
     void writeNtagPassword();
     void wipesPasswords();
+    void writeInvalidData();
     void namesForTags();
     void limitedTries();
     void readProtectedNtag();
@@ -1202,16 +1208,16 @@ void TestCoreFlow::notSentAfterWriting()
     Device n(&ntag);
     n.names.secrets["one"] = {hex("01020304"), hex("0506")};
     n.cut = "> ntagwrite";
-    QVERIFY(n.write({message(), Protection::Password, "one", false}));
+    QVERIFY(n.write({data(), Protection::Password, "one", false}));
     QCOMPARE(n.lines.back(), std::string("failed busy: "));
     for (const auto &[cut, protection] : {std::pair{"> ntagprotect", Protection::Password},
                                           std::pair{"> ntaglock", Protection::Lock},
                                           std::pair{"> ntagunprotect", Protection::None}}) {
         n.cut.clear();
         if (protection == Protection::None)
-            QVERIFY(n.write({message(), Protection::Password, "one", false}));
+            QVERIFY(n.write({data(), Protection::Password, "one", false}));
         n.cut = cut;
-        QVERIFY(n.write({message(), protection, "one", false}));
+        QVERIFY(n.write({data(), protection, "one", false}));
         QCOMPARE(n.lines.back(), "failed protect_failed: The data is written, but the protection could not be changed: " + why);
         QVERIFY(resetHint(n.end));
     }
@@ -1258,7 +1264,7 @@ void TestCoreFlow::readTags()
 {
     FakeNtag ntag(u"NTAG215"_s);
     Device d(&ntag);
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     osc::openspool::ReadFlow flow(corebridge::parseJsonObject);
     d.lines.clear();
     osc::FlowNext n = d.read(&flow);
@@ -1281,7 +1287,7 @@ void TestCoreFlow::readTags()
     for (const auto &c : cases) {
         FakeClassic classic(64);
         Device e(&classic);
-        QVERIFY(e.write({message("PETG"), c.first, "one", false}));
+        QVERIFY(e.write({data("PETG"), c.first, "one", false}));
         e.lines.clear();
         n = e.read(&flow);
         QVERIFY(n.kind == Do::Finished);
@@ -1395,7 +1401,7 @@ void TestCoreFlow::writeNtag()
 {
     FakeNtag tag(u"NTAG215"_s);
     Device d(&tag);
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     COMPARE_LINES(d.lines, {
         "> select",
         "log: Checking the tag ... (place the tag on the reader)",
@@ -1410,13 +1416,13 @@ void TestCoreFlow::writeNtag()
     QVERIFY(d.protection == Protection::None && d.end.code.empty());
     // Nothing to remove
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::None, {}, false}));
+    QVERIFY(d.write({data(), Protection::None, {}, false}));
     QVERIFY(d.end.kind == Do::Finished && d.protection == Protection::None);
     QCOMPARE(count(d.lines, "> ntagunprotect"), 0);
     // Locked after the check
     d.afterCheck = [&tag] { tag.lock = QByteArray::fromHex("0F00000000"); };
     const int writes = tag.writes;
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(d.end.code, std::string("not_possible"));
     QVERIFY(resetHint(d.end));
     QCOMPARE(tag.writes, writes);
@@ -1424,7 +1430,7 @@ void TestCoreFlow::writeNtag()
     FakeNtag raw(u"NTAG215"_s);
     raw.cc = QByteArray(4, 0);
     Device e(&raw);
-    QVERIFY(e.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(e.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(raw.cc, QByteArray::fromHex("E1103E00"));
     QVERIFY(contains(e.lines, "log: The tag is not NDEF formatted yet: writing the capability container (one-time "
                               "programmable) for the NTAG215."));
@@ -1435,8 +1441,8 @@ void TestCoreFlow::wipesPasswords()
 {
     FakeClassic classic(64);
     Device c(&classic);
-    QVERIFY(c.write({message(), Protection::Password, "one", false}));
-    QVERIFY(c.write({message(), Protection::Password, "two", false}));
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
+    QVERIFY(c.write({data(), Protection::Password, "two", false}));
     QCOMPARE(c.flow.request().newKeyB, c.names.secrets["two"].first + c.names.secrets["two"].second);
     QVERIFY(!c.flow.request().keyBCandidates.empty());
     c.flow.wipePasswords();
@@ -1445,12 +1451,12 @@ void TestCoreFlow::wipesPasswords()
     QVERIFY(c.flow.request().keyBCandidates.empty());
     QVERIFY(c.job.outcome().ok);
     // Used again
-    QVERIFY(c.write({message(), Protection::Password, "one", false}));
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
     QVERIFY(c.end.kind == Do::Finished);
     // Reset plans of both kinds
     FakeNtag ntag(u"NTAG215"_s);
     Device n(&ntag);
-    QVERIFY(n.write({message(), Protection::Password, "one", false}));
+    QVERIFY(n.write({data(), Protection::Password, "one", false}));
     for (Device *d : {&c, &n}) {
         osc::tagreset::Flow flow;
         flow.start({});
@@ -1472,10 +1478,10 @@ void TestCoreFlow::writeNtagPassword()
 {
     FakeNtag tag(u"NTAG215"_s);
     Device d(&tag);
-    QVERIFY(!d.write({message(), Protection::Password, {}, false}));
+    QVERIFY(!d.write({data(), Protection::Password, {}, false}));
     COMPARE_LINES(d.lines, {"invalid: Choose or create a password first."});
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     QVERIFY(d.protection == Protection::Password);
     QCOMPARE(tag.pwd, QByteArray::fromHex("01020304"));
     QCOMPARE(tag.auth0, 2);
@@ -1484,30 +1490,30 @@ void TestCoreFlow::writeNtagPassword()
     QCOMPARE(d.names.saved["04A1B2C3D4E5F6"], std::string("one"));
     // Kept, with the saved one
     d.lines.clear();
-    QVERIFY(d.write({message("ABS"), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data("ABS"), Protection::Keep, {}, false}));
     QVERIFY(d.protection == Protection::Password);
     QVERIFY(contains(d.lines, "log: The tag is password-protected, using password \"one\"."));
     QVERIFY(count(d.lines, "> ntagwrite page 4 uid 04A1B2C3D4E5F6 pwd 01020304 data ") == 1);
     // Changed: old one writes, new one protects
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::Password, "two", false}));
+    QVERIFY(d.write({data(), Protection::Password, "two", false}));
     QVERIFY(contains(d.lines, "> ntagprotect uid 04A1B2C3D4E5F6 pwd 01020304 newpwd 11223344 pack 5566"));
     QCOMPARE(d.names.saved["04A1B2C3D4E5F6"], std::string("two"));
     // Unknown tag: the chosen one is tried
     d.names.saved.clear();
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::Keep, "two", false}));
+    QVERIFY(d.write({data(), Protection::Keep, "two", false}));
     QVERIFY(d.end.kind == Do::Finished);
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(d.lines.back(), std::string("failed password_needed: The tag is password-protected. Choose its password and try again."));
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::Keep, "one", false}));
+    QVERIFY(d.write({data(), Protection::Keep, "one", false}));
     QCOMPARE(d.lines.back(), std::string("failed password_needed: The password does not fit this tag; nothing written."));
     QVERIFY(!resetHint(d.end));
     // Removed
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::None, "two", false}));
+    QVERIFY(d.write({data(), Protection::None, "two", false}));
     QVERIFY(d.protection == Protection::None);
     QVERIFY(contains(d.lines, "> ntagunprotect uid 04A1B2C3D4E5F6 pwd 11223344"));
     QCOMPARE(tag.auth0, 0xFF);
@@ -1515,20 +1521,40 @@ void TestCoreFlow::writeNtagPassword()
     // Not saved: digits must be written down
     d.names.unsaved = {"one"};
     d.names.saved["04A1B2C3D4E5F6"] = "two";
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     QCOMPARE(d.lines.back(),
              std::string("finished: Tag protected with password \"one\". It is not saved: write down all 12 digits."));
     QVERIFY(d.names.saved.empty());
     // New password not available: data is written
     FakeNtag other(u"NTAG215"_s);
     Device e(&other);
-    QVERIFY(e.write({message(), Protection::Password, "gone", false}));
+    QVERIFY(e.write({data(), Protection::Password, "gone", false}));
     QCOMPARE(e.lines.back(), std::string("failed protect_failed: The data is written, but the protection could not be "
                                          "changed: Password unknown."));
     QCOMPARE(other.writes, 1);
 }
 
 // Whatever password the tag has, one is known
+void TestCoreFlow::writeInvalidData()
+{
+    Names names;
+    osc::openspool::WriteFlow flow(&names);
+    osc::openspool::WriteRequest r;
+    r.data = data();
+    r.data.colorHex = "FF00";
+    r.data.minTemp = 240; // above the maximum
+    osc::Text error;
+    QVERIFY(!flow.start(r, &error));
+    const std::vector<osc::Text> errors = osc::openspool::validate(r.data);
+    QCOMPARE(errors.size(), size_t(2));
+    QCOMPARE(error.render(), errors[0].render() + ' ' + errors[1].render());
+    QVERIFY(flow.check({}).empty()); // not started
+    QVERIFY(flow.cleared().kind == Do::Failed);
+    // Nothing is written then
+    r.removeOnly = true;
+    QVERIFY(flow.start(r, &error));
+}
+
 void TestCoreFlow::namesForTags()
 {
     using List = std::vector<std::string>;
@@ -1566,7 +1592,7 @@ void TestCoreFlow::limitedTries()
         if (*linked)
             d.names.saved[uid] = linked;
         d.chosen = chosen;
-        return d.write({message(), Protection::Keep, chosen, false});
+        return d.write({data(), Protection::Keep, chosen, false});
     };
     const std::string needed = "password_needed", choose = "Choose its password", fits = "does not fit";
     const auto refused = [&](const std::string &text) {
@@ -1614,14 +1640,14 @@ void TestCoreFlow::readProtectedNtag()
             if (*linked)
                 d.names.saved[uid] = linked;
             d.chosen = "one";
-            QVERIFY(d.write({message(), Protection::Keep, "one", remove}));
+            QVERIFY(d.write({data(), Protection::Keep, "one", remove}));
             QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
             QCOMPARE(tag.auth0, remove ? 0xFF : 2);
             // Wrong: not even read
             tag.auth0 = 2;
             tag.pwd = QByteArray::fromHex("77777777");
             const int writes = tag.writes;
-            QVERIFY(d.write({message(), Protection::Keep, "one", remove}));
+            QVERIFY(d.write({data(), Protection::Keep, "one", remove}));
             QCOMPARE(d.end.code, std::string(osc::gate::Refused));
             QCOMPARE(tag.writes, writes);
         }
@@ -1647,21 +1673,21 @@ void TestCoreFlow::stoppedPasswordChanges()
     const auto fits = [&](const char *name) {
         lost.clear();
         d.lines.clear();
-        return d.write({message("ABS"), Protection::Keep, {}, false}) && d.end.kind == Do::Finished
+        return d.write({data("ABS"), Protection::Keep, {}, false}) && d.end.kind == Do::Finished
             && contains(d.lines, std::string("log: The tag is password-protected, using password \"") + name + "\".");
     };
     // First protection, the answer is lost
     lost = u"ntagprotect"_s;
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     QCOMPARE(d.end.code, std::string("protect_failed"));
     QCOMPARE(d.names.pending[uid], Names{"one"});
     QVERIFY(d.names.saved.empty());
     QVERIFY(fits("one"));
     // Two changes stop one after the other
     lost = u"ntagprotect"_s;
-    QVERIFY(d.write({message(), Protection::Password, "two", false}));
+    QVERIFY(d.write({data(), Protection::Password, "two", false}));
     lost = u"ntagprotect"_s;
-    QVERIFY(d.write({message(), Protection::Password, "three", false}));
+    QVERIFY(d.write({data(), Protection::Password, "three", false}));
     QCOMPARE(tag.pwd, QByteArray::fromHex("0A0B0C0D"));
     QCOMPARE(d.names.pending[uid], (Names{"one", "two", "three"}));
     QVERIFY(fits("three"));
@@ -1669,19 +1695,19 @@ void TestCoreFlow::stoppedPasswordChanges()
     done = false;
     for (const char *command : {"ntagwrite", "ntagprotect"}) {
         lost = QString::fromLatin1(command);
-        QVERIFY(d.write({message(), Protection::Password, "one", false}));
+        QVERIFY(d.write({data(), Protection::Password, "one", false}));
         QCOMPARE(tag.pwd, QByteArray::fromHex("0A0B0C0D"));
         QVERIFY(fits("three"));
     }
-    QVERIFY(d.write({message(), Protection::Password, "two", false}));
+    QVERIFY(d.write({data(), Protection::Password, "two", false}));
     QVERIFY(d.end.kind == Do::Finished);
     QCOMPARE(d.names.saved[uid], std::string("two"));
     QVERIFY(d.names.pending.empty());
     // Outdated link: the chosen one is taken
     d.names.saved[uid] = "one";
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(d.end.code, std::string("password_needed"));
-    QVERIFY(d.write({message(), Protection::Keep, "two", false}));
+    QVERIFY(d.write({data(), Protection::Keep, "two", false}));
     QVERIFY(d.end.kind == Do::Finished);
 
     // MIFARE Classic: three passwords on one tag
@@ -1689,17 +1715,17 @@ void TestCoreFlow::stoppedPasswordChanges()
     Device c(&classic);
     c.linkedOnly = true;
     c.names.secrets["three"] = {hex("0A0B0C0D"), hex("0E0F")};
-    QVERIFY(c.write({message(), Protection::Password, "one", false}));
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
     for (const auto &[name, sectors] : {std::pair("two", 9), std::pair("three", 5)}) {
         c.afterCheck = [&classic, n = sectors] { classic.sectorsLeft = n; };
-        QVERIFY(c.write({message(), Protection::Password, name, false}));
+        QVERIFY(c.write({data(), Protection::Password, name, false}));
         QCOMPARE(c.end.code, std::string("write_failed"));
         classic.sectorsLeft = -1;
     }
     QCOMPARE(c.names.pending["3A1C6DAE"], (Names{"two", "three"}));
     QVERIFY(classic.keyB(1) != QByteArray::fromHex(KeyOne));
     c.afterCheck = nullptr;
-    QVERIFY(c.write({message(), Protection::Password, "one", false}));
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
     QVERIFY(c.end.kind == Do::Finished);
     QCOMPARE(classic.keyB(1), QByteArray::fromHex(KeyOne));
     QVERIFY(c.names.pending.empty());
@@ -1720,9 +1746,9 @@ void TestCoreFlow::factoryPasswordLeft()
     tag.auth0 = 2;
     QCOMPARE(d.analyze().ntagPassword, hex("FFFFFFFF0000"));
     QCOMPARE(tries, 2);
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QVERIFY(d.end.kind == Do::Finished);
-    QVERIFY(d.write({message(), Protection::Password, "two", false}));
+    QVERIFY(d.write({data(), Protection::Password, "two", false}));
     QCOMPARE(tag.pwd, QByteArray::fromHex("11223344"));
     // Limited attempts (AUTHLIM): one try at most
     tag.access = 3;
@@ -1771,21 +1797,21 @@ void TestCoreFlow::passwordNotNoted()
     FakeNtag ntag(u"NTAG215"_s);
     Device d(&ntag);
     d.names.full = true;
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     QCOMPARE(d.lines.back(), std::string("failed save_failed: It could not be saved which password the tag gets; "
                                          "nothing written."));
     QCOMPARE(ntag.writes, 0);
     d.names.unsaved = {"one"}; // needs no note
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     QVERIFY(d.end.kind == Do::Finished);
     FakeClassic classic(64);
     const QByteArray before = classic.memory;
     Device c(&classic);
     c.names.full = true;
-    QVERIFY(c.write({message(), Protection::Password, "one", false}));
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
     QCOMPARE(c.end.code, std::string("save_failed"));
     QCOMPARE(classic.memory, before);
-    QVERIFY(c.write({message(), Protection::None, {}, false}));
+    QVERIFY(c.write({data(), Protection::None, {}, false}));
     QVERIFY(c.end.kind == Do::Finished);
     TagV slix = fake::slix2();
     FakeReaderV reader({slix});
@@ -1804,7 +1830,7 @@ void TestCoreFlow::writeNtagLock()
     FakeNtag tag(u"NTAG215"_s);
     Device d(&tag);
     d.yes = false;
-    QVERIFY(d.write({message(), Protection::Lock, {}, false}));
+    QVERIFY(d.write({data(), Protection::Lock, {}, false}));
     COMPARE_LINES(d.lines, {"ask lock-permanent", "failed declined: Cancelled."});
     QCOMPARE(tag.writes, 0);
     // Accepted: written, then locked
@@ -1812,7 +1838,7 @@ void TestCoreFlow::writeNtagLock()
         return o.value(u"cmd"_s) == u"ntaglock"_s ? QJsonObject{{u"status"_s, u"ok"_s}} : tag.handle(o);
     });
     e.names.saved["04A1B2C3D4E5F6"] = "one";
-    QVERIFY(e.write({message(), Protection::Lock, {}, false}));
+    QVERIFY(e.write({data(), Protection::Lock, {}, false}));
     QVERIFY(contains(e.lines, "> ntaglock uid 04A1B2C3D4E5F6"));
     QCOMPARE(e.lines.back(), std::string("finished: Tag locked permanently."));
     QVERIFY(e.protection == Protection::Lock);
@@ -1821,7 +1847,7 @@ void TestCoreFlow::writeNtagLock()
     osc::openspool::WriteFlow flow(&e.names);
     osc::Text error;
     osc::taganalysis::Report report = e.analyze();
-    QVERIFY(flow.start({message(), Protection::Lock, {}, false}, &error));
+    QVERIFY(flow.start({data(), Protection::Lock, {}, false}, &error));
     flow.check(report);
     osc::FlowNext n = flow.cleared();
     QVERIFY(n.kind == Do::Ask && n.question.kind == osc::Question::Kind::Warning);
@@ -1829,7 +1855,7 @@ void TestCoreFlow::writeNtagLock()
     const std::string text = "After writing, the tag is locked permanently and can never be changed again. Continue?";
     QCOMPARE(n.question.text.render(), text);
     report.block0Writable = 1;
-    QVERIFY(flow.start({message(), Protection::Lock, {}, false}, &error));
+    QVERIFY(flow.start({data(), Protection::Lock, {}, false}, &error));
     flow.check(report);
     QCOMPARE(flow.cleared().question.text.render(),
              text + "\n\nThis is a magic tag: block 0 with the UID stays writable even after locking, so the UID can "
@@ -1879,7 +1905,7 @@ void TestCoreFlow::writeNtagFails()
         return checked && o.value(u"cmd"_s).toString() == cmd ? QJsonDocument::fromJson(answer).object() : tag.handle(o);
     });
     d.afterCheck = [&checked] { checked = true; };
-    QVERIFY(d.write({message(), Protection(protection), "one", false}));
+    QVERIFY(d.write({data(), Protection(protection), "one", false}));
     QVERIFY(d.end.kind == Do::Failed);
     QCOMPARE(QString::fromStdString(d.end.code), code);
     QCOMPARE(QString::fromStdString(d.end.message.render()), text);
@@ -1894,7 +1920,7 @@ void TestCoreFlow::removeNtagPassword()
     const osc::openspool::WriteRequest remove{{}, Protection::Keep, {}, true};
     QVERIFY(d.write(remove));
     COMPARE_LINES(d.lines, {"failed not_protected: The tag has no password protection."});
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     const QByteArray data = tag.data;
     d.lines.clear();
     QVERIFY(d.write(remove));
@@ -1903,7 +1929,7 @@ void TestCoreFlow::removeNtagPassword()
     QCOMPARE(tag.data, data);
     QCOMPARE(count(d.lines, "> ntagwrite"), 0);
     // Protection gone after the check
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({::data(), Protection::Password, "one", false}));
     d.afterCheck = [&tag] { tag.auth0 = 0xFF; };
     d.lines.clear();
     QVERIFY(d.write(remove));
@@ -1917,7 +1943,7 @@ void TestCoreFlow::removeNtagPassword()
     QCOMPARE(d.lines.back(), std::string("failed write_failed: The reader did not answer."));
     QVERIFY(resetHint(d.end));
     d.silent = "ntagwrite";
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({::data(), Protection::Keep, {}, false}));
     QCOMPARE(d.lines.back(), std::string("failed write_failed: Writing failed. The tag may be partly written; write it again."));
     // Wrong password, locked, lost
     const std::vector<std::tuple<const char *, const char *, bool>> cases{
@@ -1946,7 +1972,7 @@ void TestCoreFlow::writeClassic()
     Device d(&tag);
     d.names.saved["3A1C6DAE"] = "gone";
     d.names.secrets["gone"] = {hex("0A0B0C0D"), hex("0E0F")};
-    QVERIFY(d.write({message(), Protection::None, {}, false}));
+    QVERIFY(d.write({data(), Protection::None, {}, false}));
     QCOMPARE(d.lines[3], std::string("fetch gone"));
     QCOMPARE(d.lines[4], std::string(KeepTag));
     QCOMPARE(d.lines.back(), std::string("finished: OpenSpool data written to the MIFARE Classic tag (UID 3A1C6DAE)."));
@@ -1958,7 +1984,7 @@ void TestCoreFlow::writeClassic()
     FakeClassic seven(64);
     seven.uid = u"04112233445566"_s;
     Device e(&seven);
-    QVERIFY(e.write({message(), Protection::Password, "one", false}));
+    QVERIFY(e.write({data(), Protection::Password, "one", false}));
     QVERIFY(contains(e.lines, note));
     e.lines.clear();
     QVERIFY(e.write({{}, Protection::Keep, {}, true}));
@@ -1970,19 +1996,19 @@ void TestCoreFlow::writeClassicPassword()
 {
     FakeClassic tag(64);
     Device d(&tag);
-    QVERIFY(d.write({message(), Protection::Password, "one", false}));
+    QVERIFY(d.write({data(), Protection::Password, "one", false}));
     QCOMPARE(d.lines.back(), std::string("finished: Tag protected with password \"one\" (saved)."));
     QVERIFY(d.protection == Protection::Password);
     QCOMPARE(tag.keyB(1), QByteArray::fromHex(KeyOne));
     QCOMPARE(d.names.saved["3A1C6DAE"], std::string("one"));
     QVERIFY(d.names.pending.empty());
     // Keeps the saved name
-    QVERIFY(d.write({message("ABS"), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data("ABS"), Protection::Keep, {}, false}));
     QVERIFY(d.protection == Protection::Password);
     QCOMPARE(d.names.saved["3A1C6DAE"], std::string("one"));
     // A change that stops leaves both known
     d.afterCheck = [&tag] { tag.sectorsLeft = 5; };
-    QVERIFY(d.write({message(), Protection::Password, "two", false}));
+    QVERIFY(d.write({data(), Protection::Password, "two", false}));
     QCOMPARE(d.end.code, std::string("write_failed"));
     QVERIFY(resetHint(d.end));
     QCOMPARE(d.names.saved["3A1C6DAE"], std::string("one"));
@@ -1990,7 +2016,7 @@ void TestCoreFlow::writeClassicPassword()
     tag.sectorsLeft = -1;
     d.afterCheck = nullptr;
     d.lines.clear();
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(d.lines[3], std::string("fetch one"));
     QCOMPARE(d.lines[4], std::string("fetch two"));
     QVERIFY(d.end.kind == Do::Finished);
@@ -2006,14 +2032,14 @@ void TestCoreFlow::writeClassicPassword()
     COMPARE_LINES(d.lines, {"failed not_protected: The tag has no password protection."});
     // Unknown name: nothing written
     const QByteArray before = tag.memory;
-    QVERIFY(d.write({message(), Protection::Password, "gone", false}));
+    QVERIFY(d.write({data(), Protection::Password, "gone", false}));
     QCOMPARE(d.lines.back(), std::string("failed password: Password unknown."));
     QCOMPARE(tag.memory, before);
     QVERIFY(d.names.pending.empty());
     // Not in the list: no name to remember
     d.names.unsaved = {"two"};
     d.afterCheck = [&tag] { tag.sectorsLeft = 5; };
-    QVERIFY(d.write({message(), Protection::Password, "two", false}));
+    QVERIFY(d.write({data(), Protection::Password, "two", false}));
     QCOMPARE(d.end.code, std::string("write_failed"));
     QVERIFY(d.names.pending.empty());
 }
@@ -2022,7 +2048,7 @@ void TestCoreFlow::writeClassicLock()
 {
     FakeClassic tag(64);
     Device d(&tag);
-    QVERIFY(d.write({message(), Protection::Lock, {}, false}));
+    QVERIFY(d.write({data(), Protection::Lock, {}, false}));
     QVERIFY(d.protection == Protection::Lock);
     QCOMPARE(d.lines.back(), std::string("finished: Tag locked permanently."));
     // Own key B: the directory stays
@@ -2031,14 +2057,14 @@ void TestCoreFlow::writeClassicLock()
     e.run(request(osc::mfcndef::Kind::Write));
     other.setTrailer(0, other.keyA(0), other.access(0), 0xC1, QByteArray::fromHex("A5A4A3A2A1A0"));
     e.names.saved["3A1C6DAE"] = "one";
-    QVERIFY(e.write({message(), Protection::Lock, {}, false}));
+    QVERIFY(e.write({data(), Protection::Lock, {}, false}));
     QCOMPARE(e.lines.back(), std::string("finished: Data sectors locked permanently. The directory (MAD) is not locked: its key B is not known."));
     QVERIFY(e.names.saved.empty());
     // Stopped while locking: a reset cannot help
     FakeClassic third(64);
     Device f(&third);
     f.afterCheck = [&third] { third.sectorsLeft = 16 + 3; };
-    QVERIFY(f.write({message(), Protection::Lock, {}, false}));
+    QVERIFY(f.write({data(), Protection::Lock, {}, false}));
     QCOMPARE(f.end.code, std::string("lock_incomplete"));
     QVERIFY(!resetHint(f.end));
 }
@@ -2050,7 +2076,7 @@ void TestCoreFlow::writeClassicFails()
     Device d(&tag);
     osc::openspool::WriteFlow flow(&d.names);
     const auto run = [&] {
-        QVERIFY(flow.start({message(), Protection::Keep, {}, false}, &error));
+        QVERIFY(flow.start({data(), Protection::Keep, {}, false}, &error));
         flow.check(d.analyze());
         flow.cleared();
         QVERIFY(flow.reply(corebridge::toReply(tag.handle({{u"cmd"_s, u"select"_s}}))).kind == Do::Run);
@@ -2079,7 +2105,7 @@ void TestCoreFlow::writeWrongTag()
     // Refused by the check
     FakeClassic mini(20);
     Device d(&mini);
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     COMPARE_LINES(d.lines, {"failed refused: OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."});
     QCOMPARE(mini.writes, 0);
     // And by the flow, should the check fail
@@ -2091,7 +2117,7 @@ void TestCoreFlow::writeWrongTag()
         {"09", "MIFARE_MINI", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."},
         {"20", "MIFARE_DESFIRE", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."}};
     for (const auto &c : cases) {
-        QVERIFY(flow.start({message(), Protection::Keep, {}, false}, &error));
+        QVERIFY(flow.start({data(), Protection::Keep, {}, false}, &error));
         QVERIFY(flow.check(e.analyze()).empty());
         flow.cleared();
         const osc::FlowNext n = flow.reply(corebridge::toReply({{u"status"_s, u"ok"_s},
@@ -2110,7 +2136,7 @@ void TestCoreFlow::writeTagChanged()
     FakeClassic tag(64);
     Device d(&tag);
     d.afterCheck = [&tag] { tag.uid = u"11223344"_s; };
-    QVERIFY(d.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(d.lines.back(), changed);
     QCOMPARE(tag.writes, 0);
     // Between select and reading the NTAG
@@ -2122,7 +2148,7 @@ void TestCoreFlow::writeTagChanged()
         return ntag.handle(o);
     });
     e.afterCheck = [&checked] { checked = true; };
-    QVERIFY(e.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(e.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(e.lines.back(), changed);
     QCOMPARE(ntag.writes, 0);
     // Lower case is the same tag
@@ -2133,7 +2159,7 @@ void TestCoreFlow::writeTagChanged()
             r[u"uid"_s] = same.uid = same.uid.toLower();
         return r;
     });
-    QVERIFY(f.write({message(), Protection::Keep, {}, false}));
+    QVERIFY(f.write({data(), Protection::Keep, {}, false}));
     QVERIFY(f.end.kind == Do::Finished);
 }
 
@@ -2160,7 +2186,7 @@ void TestCoreFlow::writeOutOfOrder()
     QVERIFY(flow.check(report).empty()); // not started
     QVERIFY(flow.cleared().kind == Do::Failed);
     // Without a check, or with reasons against it
-    QVERIFY(flow.start({message(), Protection::Keep, {}, false}, &error));
+    QVERIFY(flow.start({data(), Protection::Keep, {}, false}, &error));
     QVERIFY(idle(true));
     QVERIFY(!flow.check({}).empty());
     QVERIFY(idle(true));
@@ -2179,7 +2205,7 @@ void TestCoreFlow::writeOutOfOrder()
     QCOMPARE(flow.check(Device(&ntag).analyze()).size(), size_t(1));
     QCOMPARE(flow.refused("no_tag", raw("None")).code, std::string("no_tag"));
     // The question comes first
-    QVERIFY(flow.start({message(), Protection::Lock, {}, false}, &error));
+    QVERIFY(flow.start({data(), Protection::Lock, {}, false}, &error));
     QVERIFY(flow.check(report).empty());
     QVERIFY(idle(false));
     QVERIFY(flow.cleared().kind == Do::Ask);
@@ -2191,7 +2217,7 @@ void TestCoreFlow::writeOutOfOrder()
     QCOMPARE(flow.notSent().code, std::string("busy"));
     QVERIFY(idle(true));
     // Silence while selecting
-    QVERIFY(flow.start({message(), Protection::Keep, {}, false}, &error));
+    QVERIFY(flow.start({data(), Protection::Keep, {}, false}, &error));
     flow.check(report);
     flow.cleared();
     n = flow.noAnswer();

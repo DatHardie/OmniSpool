@@ -165,11 +165,18 @@ bool WriteFlow::start(WriteRequest request, Text *error)
 {
     PasswordNames *names = m_names;
     *this = WriteFlow(names);
+    const std::vector<Text> errors = request.removeOnly ? std::vector<Text>() : validate(request.data);
+    if (!errors.empty()) {
+        *error = joined(errors);
+        return false;
+    }
     if (!request.removeOnly && request.protection == TagProtection::Password && request.passwordName.empty()) {
         *error = OSC_TR("OpenSpoolWrite", "Choose or create a password first.");
         return false;
     }
     m_request = std::move(request);
+    if (!m_request.removeOnly)
+        m_message = toNdefMessage(m_request.data);
     m_state = State::Checking;
     return true;
 }
@@ -184,8 +191,8 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     m_block0Writable = report.block0Writable == 1;
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
-                             : writecheck::openSpool(report, m_request.message, m_request.protection);
-    m_hasNoPassword = reasons.size() == 1 && reasons.front().render() == writecheck::noPassword().render();
+                             : writecheck::openSpool(report, m_message, m_request.protection);
+    m_hasNoPassword = reasons.size() == 1 && reasons.front().meaning() == Text::Meaning::NotProtected;
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
@@ -422,7 +429,7 @@ FlowNext WriteFlow::runMfc()
         m_job.kind = mfcndef::Kind::Protect;
     } else {
         m_job.kind = mfcndef::Kind::Write;
-        m_job.message = m_request.message;
+        m_job.message = m_message;
         switch (m_request.protection) {
         case TagProtection::Keep:
             m_job.keepProtection = true;
@@ -547,7 +554,7 @@ FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     if (m_request.removeOnly)
         return tag.isPasswordProtected() ? withTagPassword() : fail("not_protected", writecheck::noPassword());
-    const ntag::WritePlan plan = ntag::planWrite(tag, m_request.message);
+    const ntag::WritePlan plan = ntag::planWrite(tag, m_message);
     if (!plan.error.isEmpty())
         return fail("not_possible", plan.error, true);
     if (plan.startPage == 3)
@@ -607,7 +614,7 @@ FlowNext WriteFlow::afterTagPassword()
                      {SP_KEY_PWD, jsonString(toHex(m_tagPwd))}});
     if (!notePassword(m_tag.uid))
         return failNote();
-    const ntag::WritePlan plan = ntag::planWrite(m_tag, m_request.message);
+    const ntag::WritePlan plan = ntag::planWrite(m_tag, m_message);
     JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_WRITE)},
                    {SP_KEY_UID, jsonString(m_tag.uid)},
                    {SP_KEY_PAGE, jsonNumber(plan.startPage)},
