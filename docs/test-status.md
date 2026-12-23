@@ -12,16 +12,17 @@ with the app.
 
 | Function | Works with | Last test | Not tested |
 |---|---|---|---|
-| Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P from the command line, all on Linux | firmware 40, 2026-12-23 | flashing on Windows and macOS, flashing other boards |
+| Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P and ESP32 (**BOOT** held) from the command line, all on Linux | firmware 40, 2026-12-23 | flashing on Windows and macOS, flashing other boards |
 | Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 38, 2026-12-22 | during a write |
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 38, 2026-12-22 | NTAG from NXP, 4K, Mini, other magic cards |
-| OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 40 (NTAG), 38 (Gen 2/CUID), 2026-12-23; fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
+| OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 40, 2026-12-23 (NTAG213: 38); fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | NTAG; the current version, which locks in another order |
 | Spoolman: link, move, unlink, find | Spoolman 0.27.1; NTAG216 clone and Gen 2/CUID tag linked and found (2026-12-22) | 2026-12-12 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
-| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 38, 2026-12-22 | Gen 4, UFUID, FUID |
-| Reset tag | Gen 2/CUID, also after an interrupted write; NTAG213/215/216 clones | firmware 40 (NTAG215, NTAG216), 38 (the others), 2026-12-23 | NTAG from NXP, Gen 1a, Gen 4, UFUID |
+| Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 40, 2026-12-23 | Gen 4, UFUID, FUID |
+| Reset tag | Gen 2/CUID, also after an interrupted write; NTAG213/215/216 clones | firmware 40, 2026-12-23 (NTAG213: 38) | NTAG from NXP, Gen 1a, Gen 4, UFUID |
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
+| Several tags on the reader | does not work with the RC522 compatible of our Pico (chip version 82): two stacked tags end with "No tag on the reader" | firmware 40, 2026-12-23 | other readers, tags side by side |
 | NFC-V tags | – | – | all |
 | OpenPrintTag: write, read, protect | – | – | all, also reading tags written by others |
 | Command line | the functions above | firmware 40, 2026-12-23 | |
@@ -30,9 +31,9 @@ with the app.
 
 | Board | Reader | Last tested firmware | What worked |
 |---|---|---|---|
-| Raspberry Pi Pico | RC522 over SPI | 40, 2026-12-23 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with an NTAG213 clone (firmware 38, 2026-12-22); read, write and reset of Gen 2/CUID tags (firmware 35, 2026-12-17) |
+| Raspberry Pi Pico | RC522 over SPI | 40, 2026-12-23 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with a Gen 2/CUID tag, also cloned from a Bambu Lab dump, read and reset; NTAG213 clone (firmware 38, 2026-12-22) |
 | LCDWIKI ES3C40P | CLRC663 over SPI | v1021, 2026-12-23 (reader part as firmware 40) | [below](#lcdwiki-es3c40p) |
-| ESP32 | PN532 over I²C | 38 with the PN532 fix of 2026-12-22 | NTAG216 clone and Gen 2/CUID tag: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset |
+| ESP32 | PN532 over I²C | 40, 2026-12-23 | NTAG215 clone: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; the same with an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
 
