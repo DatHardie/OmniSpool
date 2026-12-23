@@ -2551,6 +2551,18 @@ void TestMainWindow::bambuCloneGen4()
     QVERIFY(logText().contains(u"OK: Bambu clone written and verified (UID %1)."_s.arg(uid)));
     answerAmsCheck(false);
     QVERIFY(m_device->takeWritten().isEmpty());
+
+    // Not empty: only after a yes
+    card.memory.replace(16, 4, "data");
+    for (const bool yes : {false, true}) {
+        QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+        answerCheck(card);
+        answerDialogs({yes ? u"Write tag"_s : u"Cancel"_s});
+        answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(sent().value(u"cmd"_s).toString(), yes ? u"select"_s : QString());
+    }
+    QCOMPARE(card.writes, 0);
 }
 
 void TestMainWindow::bambuCloneVerifyFails()

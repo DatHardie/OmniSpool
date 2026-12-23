@@ -105,6 +105,8 @@ private:
     FlowNext handle(const Reply &reply, bool answer);
     FlowNext onSelected(const Reply &reply, bool answer);
     FlowNext writeCuid();
+    FlowNext writeUfuid();
+    FlowNext writeGtu();
     FlowNext onVerified(const Reply &reply);
     FlowNext onSealChecked(const Reply &reply);
     // Checks block 0, or ends successfully
@@ -121,6 +123,7 @@ private:
     Result m_result;
     State m_state = State::Idle;
     tagid::Identity m_checked; // the tag the gate saw
+    bool m_isFilled = false;   // or its content is unknown
     std::vector<Step> m_steps;
     std::string m_readerError; // text of the last error reply
     std::vector<Text> m_log;

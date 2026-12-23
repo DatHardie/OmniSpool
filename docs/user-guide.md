@@ -125,7 +125,7 @@ normal export: choose a long export password and delete the file after the impor
 
   | Card | Result |
   |------|--------|
-  | Gen 4 GTU | Clone, can be rewritten. |
+  | Gen 4 GTU | Clone, can be rewritten (asks first if the card is not empty). |
   | UFUID / USCUID | Clone, then sealed for good (asks first); the AMS ignores unsealed cards. |
   | FUID | Clone, the UID can be written only once (asks first). |
   | Gen 2 / CUID | Clone with a warning: the AMS can overwrite these cards and make them unusable ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)). |

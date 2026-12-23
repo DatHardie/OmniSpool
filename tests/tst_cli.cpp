@@ -259,6 +259,7 @@ private slots:
     void bambuCloneArguments();
     void bambuCloneDumpBlock0();
     void bambuCloneForeignKeys();
+    void bambuCloneGen4Filled();
     void spoolmanCheck();
     void spoolmanSpools();
     void spoolmanLinkMove();
@@ -548,7 +549,7 @@ void TestCli::capabilities()
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
                           u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s,
-                          u"openprinttag-replace"_s}));
+                          u"openprinttag-replace"_s, u"magic-overwrite"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s}));
@@ -2705,6 +2706,31 @@ void TestCli::bambuCloneForeignKeys()
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"do not belong to its UID"_s));
     QCOMPARE(card.writes, 0);
     QVERIFY(!m_reader->commands.contains(u"mfcwrite"_s));
+}
+
+// Rewritable, but its data goes
+void TestCli::bambuCloneGen4Filled()
+{
+    const FakeClassic dumpTag = bambuCard();
+    storeBambuDump(dumpTag);
+    FakeClassic card(64);
+    card.gen4 = true;
+    m_reader->identity = object(Fw32);
+    m_reader->tag = [&](const QJsonObject &cmd) { return card.handle(cmd); };
+    const QStringList clone{u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s};
+    card.memory.replace(16, 4, "data");
+    const QByteArray before = card.memory;
+    Run r = run(clone);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm magic-overwrite"_s));
+    QCOMPARE(card.memory, before);
+    r = run(clone + QStringList{u"--confirm"_s, u"magic-overwrite"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out + r.err));
+    QCOMPARE(card.memory.left(16), dumpTag.memory.left(16));
+    // Blank: no question
+    card = FakeClassic(64);
+    card.gen4 = true;
+    QCOMPARE(run(clone).exit, int(cli::Ok));
 }
 
 void TestCli::spoolmanCheck()

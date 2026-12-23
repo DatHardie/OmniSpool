@@ -306,6 +306,7 @@ the message names the missing `--confirm`).
 | `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it) | |
 | `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good) | always |
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
+| `magic-overwrite` | `bambu clone` | overwriting a Gen 4 tag that is not empty | |
 | `reset` | `tag reset` | resetting the tag | |
 | `reset-unrecoverable` | `tag reset` | resetting a tag whose content cannot be recreated | always |
 | `plain-http` | `spoolman` commands | sending user name and password to an `http://` address | |

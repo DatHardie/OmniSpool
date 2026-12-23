@@ -11,7 +11,6 @@ namespace {
 using osc::bambu::Ams;
 using osc::tagid::ClonePath;
 
-// Asks more than the app: no keyboard, small screen
 class BambuCloneMode : public Mode
 {
 public:
@@ -35,41 +34,18 @@ public:
 
     bool start(osc::Text *error) override
     {
-        m_asking = false;
         return m_flow.start(m_dump, error);
     }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
-        osc::Text reason;
-        const bool empty = report.content == osc::taganalysis::Content::Empty;
-        m_overwrites = !empty && osc::tagid::clonePath(report.identity, &reason) == ClonePath::Gen4Gtu;
-        m_filled = !empty;
-        m_uid = report.identity.uid;
         return m_flow.check(report);
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
     {
         return m_flow.refused(code, message);
     }
-    // Gen 4 needs no empty tag
-    osc::FlowNext cleared() override
-    {
-        if (!m_overwrites)
-            return m_flow.cleared();
-        m_asking = true;
-        osc::FlowNext next;
-        next.kind = osc::FlowNext::Kind::Ask;
-        next.question = {"magic-overwrite", osc::Question::Kind::Warning, OSC_TR("OsdMode", "Tag is not empty"),
-                         replaces(),
-                         OSC_TR("OpenSpoolTab", "Write tag"), {}};
-        return next;
-    }
-    osc::FlowNext answered(bool yes) override
-    {
-        if (!std::exchange(m_asking, false))
-            return worded(m_flow.answered(yes));
-        return yes ? m_flow.cleared() : m_flow.refused("declined", OSC_TR("BambuClone", "Cancelled."));
-    }
+    osc::FlowNext cleared() override { return m_flow.cleared(); }
+    osc::FlowNext answered(bool yes) override { return worded(m_flow.answered(yes)); }
     osc::FlowNext reply(const osc::Reply &reply) override { return worded(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return worded(m_flow.notSent()); }
     osc::FlowNext noAnswer() override { return worded(m_flow.noAnswer()); }
@@ -98,11 +74,6 @@ public:
     }
 
 private:
-    osc::Text replaces() const
-    {
-        return OSC_TR("OsdMode", "The clone replaces all data and the UID of tag %1.").arg(m_uid);
-    }
-
     osc::FlowNext worded(osc::FlowNext next) const
     {
         osc::Question &q = next.question;
@@ -116,8 +87,6 @@ private:
             q.checkText = OSC_TR("OsdMode", "I know that the tag keeps this UID for good.");
         } else if (next.kind == osc::FlowNext::Kind::Ask && m_flow.result().path == ClonePath::Ufuid) {
             q.kind = osc::Question::Kind::Warning;
-            if (m_filled)
-                q.text = osc::Text("", "%1\n\n%2").arg(replaces()).arg(q.text);
             q.acceptText = OSC_TR("OsdMode", "Write and lock");
             q.checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
         } else if (next.kind == osc::FlowNext::Kind::Finished) {
@@ -136,8 +105,7 @@ private:
     osc::bambu::Dump m_dump;
     osc::bambu::CloneFlow m_flow;
     osc::Sequence m_job;
-    std::string m_uid; // of the tag before the clone
-    bool m_filled = false, m_overwrites = false, m_asking = false, m_started = false;
+    bool m_started = false;
 };
 
 } // namespace

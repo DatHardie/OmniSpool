@@ -151,6 +151,7 @@ std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
     if (m_state != State::Checking && m_state != State::Checked)
         return {}; // not started
     m_checked = report.identity;
+    m_isFilled = report.content != taganalysis::Content::Empty;
     const std::vector<Text> reasons = writecheck::bambuClone(report);
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
@@ -255,9 +256,11 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
     log(tagid::describe(card));
     if (!gate::isCheckedTag(m_checked, card.uid))
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
-    Text reason;
+    Text reason, text;
     m_result.path = tagid::clonePath(card, &reason);
     const ReaderInfo reader = m_hooks.reader();
+    //: %1 = UID
+    const Text replaces = OSC_TR("OsdMode", "The clone replaces all data and the UID of tag %1.").arg(card.uid);
     switch (m_result.path) {
     case tagid::ClonePath::None:
         return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason), true);
@@ -265,7 +268,7 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         // PN532: frames for the probes not tested yet
         if (!reader.hasFullRaw()) {
             //: %1 = reader chip, e.g. PN532
-            const Text text = OSC_TR("BambuClone", "The %1 cannot check for magic cards yet; no clone is written.");
+            text = OSC_TR("BambuClone", "The %1 cannot check for magic cards yet; no clone is written.");
             return fail("not_supported", Text(text).arg(reader.hasChip() ? reader.readers.front().chip : "reader"));
         }
         log(OSC_TR("BambuClone", "The reader did not check for magic features; writing as on a Magic CUID Gen 2 card."));
@@ -286,19 +289,19 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         if (!reader.hasFullRaw())
             return fail("not_supported",
                         OSC_TR("BambuClone", "The reader cannot send the short frames a UFUID card needs."));
+        text = OSC_TR("BambuClone", "The clone is written through the Gen 1 backdoor, read back and then the card "
+                                    "is sealed: afterwards it no longer accepts magic commands, and its content "
+                                    "and UID stay as written for good. The AMS ignores unsealed cards.\n\nWrite "
+                                    "and seal?");
         return ask({"magic-ufuid", Question::Kind::Question, OSC_TR("BambuClone", "UFUID card"),
-                    OSC_TR("BambuClone", "The clone is written through the Gen 1 backdoor, read back and then the card "
-                                         "is sealed: afterwards it no longer accepts magic commands, and its content "
-                                         "and UID stay as written for good. The AMS ignores unsealed cards.\n\nWrite "
-                                         "and seal?"),
-                    {}, {}});
+                    m_isFilled ? Text("", "%1\n\n%2").arg(replaces).arg(text) : text, {}, {}});
     case tagid::ClonePath::Gen4Gtu:
         break;
     }
-    return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone (Gen 4)"),
-               magicclone::boundTo(card.uid, magicclone::gtuWrite(m_dump.data), m_dump.uid),
-               {OSC_TR("BambuClone", "Writing a full clone of UID %1 onto the Gen 4 card ...").arg(m_dump.uid),
-                gate::keepTagHint()});
+    if (!m_isFilled)
+        return writeGtu();
+    return ask({"magic-overwrite", Question::Kind::Warning, OSC_TR("OsdMode", "Tag is not empty"), replaces,
+                OSC_TR("OpenSpoolTab", "Write tag"), {}});
 }
 
 FlowNext CloneFlow::answered(bool yes)
@@ -307,11 +310,29 @@ FlowNext CloneFlow::answered(bool yes)
         return {};
     if (!yes)
         return fail("declined", OSC_TR("BambuClone", "Cancelled."));
-    if (m_result.path != tagid::ClonePath::Ufuid)
+    switch (m_result.path) {
+    case tagid::ClonePath::Ufuid:
+        return writeUfuid();
+    case tagid::ClonePath::Gen4Gtu:
+        return writeGtu();
+    default:
         return writeCuid();
+    }
+}
+
+FlowNext CloneFlow::writeUfuid()
+{
     return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone (UFUID)"),
                magicclone::boundTo(m_result.card.uid, magicclone::ufuidWrite(m_dump.data)),
                {OSC_TR("BambuClone", "Writing a full clone of UID %1 onto the UFUID card ...").arg(m_dump.uid),
+                gate::keepTagHint()});
+}
+
+FlowNext CloneFlow::writeGtu()
+{
+    return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone (Gen 4)"),
+               magicclone::boundTo(m_result.card.uid, magicclone::gtuWrite(m_dump.data), m_dump.uid),
+               {OSC_TR("BambuClone", "Writing a full clone of UID %1 onto the Gen 4 card ...").arg(m_dump.uid),
                 gate::keepTagHint()});
 }
 

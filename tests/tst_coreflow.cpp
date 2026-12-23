@@ -456,6 +456,7 @@ osc::taganalysis::Report blankReport(const char *uid)
     r.identity.sak = "08";
     r.identity.magicChecked = true;
     r.identity.magic = {SP_MAGIC_GEN4GTU};
+    r.content = osc::taganalysis::Content::Empty;
     return r;
 }
 
@@ -2529,6 +2530,20 @@ void TestCoreFlow::cloneUfuid()
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
     QVERIFY(!tag.gen1a);
+    QCOMPARE(d.asked.text.render().find("The clone is written through"), size_t(0));
+    // Not empty: says what goes
+    FakeClassic used(64);
+    used.gen1a = true;
+    used.extraMagic = QStringList{u"uscuid"_s};
+    used.memory.replace(16, 4, "data");
+    const QByteArray before = used.memory;
+    Device e = magicDevice(&used);
+    e.yes = false;
+    e.clone(dump);
+    QCOMPARE(e.end.code, std::string("declined"));
+    QCOMPARE(e.asked.text.render().find("The clone replaces all data and the UID of tag 3A1C6DAE.\n\nThe clone is"),
+             size_t(0));
+    QCOMPARE(used.memory, before);
 }
 
 void TestCoreFlow::cloneUfuidSealing_data()
@@ -2625,6 +2640,21 @@ void TestCoreFlow::cloneGen4()
     QVERIFY(contains(d.lines, "log: OK: Bambu clone written and verified (UID 11223344)."));
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
     QVERIFY(d.cloner.result().path == osc::tagid::ClonePath::Gen4Gtu);
+    // Now it holds data: only after a yes
+    const osc::bambu::Dump other = original("55667788");
+    d.yes = false;
+    d.lines.clear();
+    d.clone(other);
+    QCOMPARE(d.end.code, std::string("declined"));
+    QCOMPARE(count(d.lines, "ask magic-overwrite"), 1);
+    QCOMPARE(d.asked.text.render(), std::string("The clone replaces all data and the UID of tag 11223344."));
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    d.yes = true;
+    d.clone(other);
+    QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
+    QCOMPARE(corebridge::toBytes(tag.memory), other.data);
+    d.clone(dump);
+    QVERIFY(d.end.kind == Do::Finished);
     // Blocks of an error reply do not count
     osc::Text error;
     QVERIFY(d.cloner.start(dump, &error));
