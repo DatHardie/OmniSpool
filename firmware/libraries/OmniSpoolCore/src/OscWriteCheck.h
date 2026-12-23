@@ -2,10 +2,12 @@
 #define OSC_WRITECHECK_H
 
 #include "OscBytes.h"
+#include "OscQuestion.h"
 #include "OscTagAnalysis.h"
 #include "OscTagProtection.h"
 #include "OscText.h"
 
+#include <string>
 #include <vector>
 
 namespace osc::opt {
@@ -28,6 +30,8 @@ bool passwordUnknown(const taganalysis::Report &report);
 Text unknownPassword(); // Meaning::PasswordUnknown
 // AUTHLIM: locks itself after too many wrong ones
 bool countsPasswords(const taganalysis::Report &report);
+// Protection None removes a password; name may be empty
+Question removesPassword(const std::string &name);
 std::vector<Text> bambuClone(const taganalysis::Report &report);
 std::vector<Text> reset(const taganalysis::Report &report);
 // One block of an NFC-V tag

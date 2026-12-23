@@ -298,6 +298,7 @@ public:
     std::function<osc::JobNext(osc::mfcndef::Job *)> broken;
     std::function<void()> afterCheck;
     osc::FlowNext end;
+    osc::Question asked; // the last one
     Protection protection = Protection::Keep;
     int commands = 0;
 
@@ -385,6 +386,7 @@ private:
     osc::FlowNext drive(Flow *flow, osc::FlowNext n)
     {
         bool gone = false;
+        asked = {};
         for (;;) {
             show(n.log);
             switch (n.kind) {
@@ -400,6 +402,7 @@ private:
                                                                                  : flow->reply(answer(n.command));
                 break;
             case Do::Ask:
+                asked = n.question;
                 lines.push_back("ask " + n.question.id);
                 n = answered(flow, yes);
                 break;
@@ -582,6 +585,7 @@ private slots:
     void writeNtag();
     void writeNtagPassword();
     void wipesPasswords();
+    void writeQuestions();
     void writeInvalidData();
     void namesForTags();
     void limitedTries();
@@ -1433,6 +1437,8 @@ void TestCoreFlow::writeNtag()
     Device e(&raw);
     QVERIFY(e.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(raw.cc, QByteArray::fromHex("E1103E00"));
+    QCOMPARE(count(e.lines, "ask"), 1);
+    QCOMPARE(count(e.lines, "ask ntag-cc"), 1);
     QVERIFY(contains(e.lines, "log: The tag is not NDEF formatted yet: writing the capability container (one-time "
                               "programmable) for the NTAG215."));
 }
@@ -1535,7 +1541,121 @@ void TestCoreFlow::writeNtagPassword()
     QCOMPARE(other.writes, 1);
 }
 
-// Whatever password the tag has, one is known
+void TestCoreFlow::writeQuestions()
+{
+    const std::string uid = "04A1B2C3D4E5F6";
+    const auto has = [](const Device &d, const char *text) { return d.asked.text.render().find(text) != std::string::npos; };
+    const char *cc = "one-time programmable", *named = "The password “one” protects", *generic = "A password protects";
+    enum Tag { Plain, Raw, Protected, RawProtected };
+    const auto ntag = [](Tag kind) {
+        FakeNtag tag(u"NTAG215"_s);
+        if (kind == Raw || kind == RawProtected)
+            tag.cc = QByteArray(4, '\0');
+        if (kind == Protected || kind == RawProtected) {
+            tag.pwd = QByteArray::fromHex("01020304"); // "one"
+            tag.auth0 = 2;
+        }
+        return tag;
+    };
+    struct Case
+    {
+        Tag tag;
+        Protection protection;
+        std::vector<std::string> names; // linked, then pending
+        const char *id;                 // empty: none
+        std::vector<const char *> texts;
+    };
+    const std::vector<Case> cases{
+        {Plain, Protection::None, {}, "", {}},
+        {Plain, Protection::None, {"one"}, "", {}},
+        {Raw, Protection::Keep, {}, "ntag-cc", {cc}},
+        {Raw, Protection::Lock, {}, "lock-permanent", {cc, "never be changed"}},
+        {Protected, Protection::Keep, {"one"}, "", {}},
+        {Protected, Protection::Password, {"one"}, "", {}},
+        {Protected, Protection::None, {"one"}, "protection-remove", {named}},
+        {Protected, Protection::None, {"two", "one"}, "protection-remove", {generic}},
+        {Protected, Protection::Lock, {"one"}, "lock-permanent", {"never be changed"}},
+        {RawProtected, Protection::None, {"one"}, "ntag-cc", {named, cc}},
+    };
+    for (const Case &c : cases) {
+        for (const bool yes : {false, true}) {
+            FakeNtag tag = ntag(c.tag);
+            const QByteArray before = tag.data, oldCc = tag.cc;
+            Device d(&tag);
+            d.linkedOnly = true;
+            d.yes = yes;
+            if (!c.names.empty())
+                d.names.saved[uid] = c.names.front();
+            if (c.names.size() > 1)
+                d.names.pending[uid] = {c.names[1]};
+            d.chosen = c.protection == Protection::Password ? "two" : "";
+            QVERIFY(d.write({data(), c.protection, d.chosen, false}));
+            QCOMPARE(count(d.lines, "ask"), *c.id ? 1 : 0);
+            QCOMPARE(d.asked.id, std::string(c.id));
+            for (const char *text : c.texts)
+                QVERIFY2(has(d, text), d.asked.text.render().c_str());
+            const bool written = yes || !*c.id;
+            QVERIFY2((d.end.kind == Do::Finished) == written, d.end.message.render().c_str());
+            QCOMPARE(d.end.code, std::string(written ? "" : "declined"));
+            QCOMPARE(tag.writes > 0, written);
+            if (!written)
+                QVERIFY(tag.data == before && tag.cc == oldCc && count(d.lines, "> ntag") == 0);
+        }
+    }
+    // Typed for this session: not called saved
+    FakeNtag typed = ntag(Protected);
+    Device d(&typed);
+    d.linkedOnly = true;
+    d.names.unsaved = {"one"};
+    d.chosen = "one";
+    QVERIFY(d.write({data(), Protection::None, "one", false}));
+    QVERIFY(has(d, generic) && d.end.kind == Do::Finished);
+    // No password, or a refused one: no question
+    for (const char *name : {"", "two"}) {
+        FakeNtag tag = ntag(RawProtected);
+        Device e(&tag);
+        e.linkedOnly = true;
+        e.chosen = name;
+        QVERIFY(e.write({data(), Protection::None, name, false}));
+        QCOMPARE(e.end.code, std::string("password_needed"));
+        QVERIFY(e.asked.id.empty());
+        QCOMPARE(tag.writes, 0);
+    }
+    // The command to remove it is the yes
+    FakeNtag removed = ntag(RawProtected);
+    Device r(&removed);
+    r.linkedOnly = true;
+    r.names.saved[uid] = "one";
+    osc::openspool::WriteRequest remove;
+    remove.removeOnly = true;
+    QVERIFY(r.write(remove));
+    QVERIFY(r.asked.id.empty() && r.end.kind == Do::Finished);
+    QCOMPARE(removed.auth0, 0xFF);
+    // Left by a stopped reset
+    FakeNtag factory = ntag(Protected);
+    factory.pwd = QByteArray(4, '\xFF');
+    Device f(&factory);
+    f.linkedOnly = true;
+    QVERIFY(f.write({data(), Protection::None, {}, false}));
+    QVERIFY(f.asked.id.empty() && f.end.kind == Do::Finished);
+    // MIFARE Classic
+    FakeClassic classic(64);
+    Device c(&classic);
+    QVERIFY(c.write({data(), Protection::None, {}, false}));
+    QVERIFY(c.asked.id.empty());
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
+    QVERIFY(c.asked.id.empty());
+    c.yes = false;
+    const QByteArray memory = classic.memory;
+    QVERIFY(c.write({data("ABS"), Protection::None, {}, false}));
+    QCOMPARE(c.end.code, std::string("declined"));
+    QVERIFY(has(c, named) && classic.memory == memory);
+    c.yes = true;
+    QVERIFY(c.write({data("ABS"), Protection::None, {}, false}));
+    QCOMPARE(c.asked.id, std::string("protection-remove"));
+    QVERIFY(c.end.kind == Do::Finished && classic.memory != memory);
+}
+
 void TestCoreFlow::writeInvalidData()
 {
     Names names;
@@ -1655,6 +1775,7 @@ void TestCoreFlow::readProtectedNtag()
     }
 }
 
+// Whatever password the tag has, one is known
 void TestCoreFlow::stoppedPasswordChanges()
 {
     const std::string uid = "04A1B2C3D4E5F6";

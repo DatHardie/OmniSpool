@@ -240,6 +240,7 @@ private slots:
     void openSpoolWriteInvalid_data();
     void openSpoolWriteInvalid();
     void openSpoolWritePassword();
+    void openSpoolWriteNewCc();
     void openSpoolWriteStopped();
     void openSpoolWriteLock();
     void openSpoolWriteRefused();
@@ -546,10 +547,10 @@ void TestCli::capabilities()
                           u"reset"_s, u"reset-unrecoverable"_s, u"plain-http"_s,
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
-                          u"openprinttag-overwrite"_s, u"password-send"_s}));
+                          u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                          u"reset-unrecoverable"_s, u"reader-send"_s}));
+                          u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s}));
     QCOMPARE(res.value(u"exit_codes"_s).toObject(),
              (QJsonObject{{u"ok"_s, 0}, {u"failed"_s, 1}, {u"usage"_s, 2}, {u"refused"_s, 3},
                           {u"reader"_s, 4}}));
@@ -2189,9 +2190,14 @@ void TestCli::openSpoolWritePassword()
     for (int s = 0; s < 16; ++s)
         QCOMPARE(tag.keyB(s), QByteArray::fromHex("5A6B7C8DE1F2"));
     // Only "none" removes it
-    r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--protect"_s, u"none"_s,
-                        u"--password-stdin"_s} + data,
-            true, u"5A6B7C8DE1F2\n"_s);
+    const QStringList none = QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--protect"_s, u"none"_s,
+                                         u"--password-stdin"_s} + data;
+    const QByteArray isProtected = tag.memory;
+    r = run(none, true, u"5A6B7C8DE1F2\n"_s);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm protection-remove"_s));
+    QCOMPARE(tag.memory, isProtected);
+    r = run(none + QStringList{u"--confirm"_s, u"protection-remove"_s}, true, u"5A6B7C8DE1F2\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"none"_s);
     QCOMPARE(tag.keyB(1), mfc::transportKey());
@@ -2203,6 +2209,27 @@ void TestCli::openSpoolWritePassword()
         QCOMPARE(r.exit, int(cli::Ok));
         QCOMPARE(tag.keyB(9), QByteArray::fromHex("5A6B7C8D0000"));
     }
+}
+
+// The capability container is one-time programmable
+void TestCli::openSpoolWriteNewCc()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    tag.cc = QByteArray(4, '\0');
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QStringList write{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s,
+                            u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    // A wrong ID is no yes either
+    for (const QStringList &confirm : {QStringList{}, QStringList{u"--confirm"_s, u"protection-remove"_s}}) {
+        const Run r = run(write + confirm);
+        verifyError(r, cli::Refused, u"declined"_s);
+        QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm ntag-cc"_s));
+        QCOMPARE(tag.writes, 0);
+    }
+    QCOMPARE(run(write + QStringList{u"--confirm"_s, u"ntag-cc"_s}).exit, int(cli::Ok));
+    QCOMPARE(tag.cc, QByteArray::fromHex("E1103E00"));
+    // Only once
+    QCOMPARE(run(write).exit, int(cli::Ok));
 }
 
 // A stopped first format stays repairable

@@ -2866,6 +2866,7 @@ void TestMainWindow::openSpoolNtagShortLines()
     FakeNtag tag = ntagFake("NTAG216", "00000000", 255, QByteArray(888, '\0'));
     tag.replyLimit = 301;
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerDialogs({u"check:I know that this cannot be undone."_s, u"Write tag"_s});
     passNtagCheck(tag);
     const QList<QByteArray> lines = answerAllLines([&tag](const QJsonObject &c) { return tag.handle(c); });
     QVERIFY(!lines.isEmpty());
@@ -5808,7 +5809,16 @@ void TestMainWindow::openSpoolWriteBlankTag()
     feedReader();
     fillOpenSpoolForm();
     FakeNtag tag = ntagFake("NTAG215", "00000000", 255, QByteArray(504, '\0'));
+    // One-time programmable: not without a yes
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerDialogs({u"Cancel"_s});
+    answerCheck(tag);
+    QTRY_VERIFY(!QApplication::activeModalWidget());
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(tag.writes, 0);
+    QVERIFY(!m_window->connection()->isBusy());
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerDialogs({u"check:I know that this cannot be undone."_s, u"Write tag"_s});
     passNtagCheck(tag);
     QVERIFY(logText().contains(u"Tag 04AABBCCDDEEFF checked"_s));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
@@ -6095,6 +6105,7 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
     tag.pwd = QByteArray::fromHex("11223344");
     tag.pack = QByteArray::fromHex("AABB");
     child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerDialogs({u"Write tag"_s}); // the password goes
     passNtagCheck(tag);
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
@@ -6121,10 +6132,8 @@ void TestMainWindow::openSpoolProtectedTagWithoutPassword()
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
     tag.pwd = QByteArray::fromHex("11223344");
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    // Unknown password: a question, no refusal
-    passNtagCheck(tag);
-    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
-    m_device->feedReply(ntagLine("NTAG215", "E1103E00", 2, QByteArray(504, '\0')));
+    // Ends after the check, without a question
+    answerCheck(tag);
     QVERIFY(logText().contains(u"Choose its password"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }

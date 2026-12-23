@@ -95,7 +95,7 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 
 | Choice | Effect | Reversible |
 |--------|--------|------------|
-| None | Everyone can write the tag. Removes an existing password if you have it. | – |
+| None | Everyone can write the tag. Removes an existing password if you have it; OmniSpool asks first. | – |
 | Password | Everyone can read, writing needs the password. | yes |
 | Lock permanently | Nobody can ever write the tag again. OmniSpool asks first. | **no** |
 

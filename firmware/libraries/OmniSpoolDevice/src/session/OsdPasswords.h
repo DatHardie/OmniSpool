@@ -51,9 +51,7 @@ public:
     // The tag refused the first of these: name of it
     // From now on it comes last; next: then first, if untried
     std::string refusedFirst(const std::string &uid, const std::string &chosen, std::string *next);
-    // The name of one of these
-    std::string nameFor(const std::string &uid, const osc::Bytes &password) const;
-    // The same, open for this only; problem: why none
+    // As forTag(), open for this only; problem: why none
     std::vector<osc::Bytes> lookUp(const std::string &uid, osc::Text *problem);
     int tags(const std::string &name) const; // that may have it
     osc::pwexport::Content content() const;

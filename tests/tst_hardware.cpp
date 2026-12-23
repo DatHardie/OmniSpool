@@ -9,11 +9,14 @@
 #include "mainwindow.h"
 #include "ui/ntagprotectionbox.h"
 
+#include <QAbstractButton>
+#include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -23,6 +26,7 @@
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 
 using namespace Qt::StringLiterals;
 
@@ -72,6 +76,25 @@ private:
 namespace {
 const auto TestPwd = "11223344"_L1;
 const auto TestPack = "AABB"_L1;
+}
+
+// Clicks "Write tag" as soon as OmniSpool asks
+void acceptQuestion()
+{
+    auto *timer = new QTimer(qApp);
+    timer->setInterval(50);
+    QObject::connect(timer, &QTimer::timeout, timer, [timer] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        for (QAbstractButton *b : box->buttons()) {
+            if (b->text() == u"Write tag"_s) {
+                timer->deleteLater();
+                return b->click();
+            }
+        }
+    });
+    timer->start();
 }
 
 bool TestHardware::open(ReaderConnection &conn)
@@ -223,6 +246,7 @@ void TestHardware::appWriteProtectReadUnprotect()
 
     // Schutz "keiner": Tag mit gewaehltem Passwort schreiben, Schutz entfernen
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    acceptQuestion();
     window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
     QVERIFY2(waitLog(u"Password protection removed from the tag."_s), qPrintable(log->toPlainText()));
     qInfo("%s", qPrintable(log->toPlainText()));
@@ -278,6 +302,7 @@ void TestHardware::appMfcWriteProtectRead()
 
     // None again: key B back to FFFFFFFFFFFF
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    acceptQuestion();
     write->click();
     QVERIFY2(waitLog(written, 3), qPrintable(log->toPlainText()));
     read->click();

@@ -1185,8 +1185,6 @@ void TestDevicePasswords::forTags()
     QVERIFY(s.passwords.forTag(UidC).empty());
     QVERIFY(s.passwords.forTag(UidC, "Box") == All({box}));
     QVERIFY(s.passwords.forTag(UidC, "Nobody").empty());
-    QCOMPARE(s.passwords.nameFor(UidB, box), std::string("Box"));
-    QCOMPARE(s.passwords.nameFor(UidA, box), std::string());
     // Left as it was
     QVERIFY(s.passwords.lookUp(UidA, &problem) == All({shelf}));
     QVERIFY(s.passwords.isOpen());

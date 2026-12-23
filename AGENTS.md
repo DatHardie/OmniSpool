@@ -45,7 +45,7 @@ are one-time programmable), the MIFARE Classic read-only protection,
 `--protect lock` of `openspool write` and `openprinttag write`; through
 `i15xfer` the lock commands 22h, 28h, 2Ah, 32h and the NXP commands A4h,
 A6h, B5h, B7h, B9h (DESTROY) and BBh; the steps behind the questions
-`lock-permanent`, `magic-fuid`, `magic-ufuid` and `reset-unrecoverable`
+`lock-permanent`, `ntag-cc`, `magic-fuid`, `magic-ufuid` and `reset-unrecoverable`
 ([CLI.md](docs/CLI.md#questions)), such as writing a FUID card, sealing a
 UFUID card or resetting a Bambu Lab tag whose block 0 cannot be written.
 A failed Bambu clone can ruin a magic card; a wrong ICODE SLIX2 password

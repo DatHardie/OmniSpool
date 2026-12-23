@@ -249,15 +249,6 @@ std::vector<osc::Bytes> Passwords::forTag(const std::string &uid, const std::str
     return found;
 }
 
-std::string Passwords::nameFor(const std::string &uid, const osc::Bytes &password) const
-{
-    for (const Entry *entry : candidates(uid, {})) {
-        if (entry->password.pwd + entry->password.pack == password)
-            return entry->password.name;
-    }
-    return {};
-}
-
 std::vector<osc::Bytes> Passwords::lookUp(const std::string &uid, osc::Text *problem)
 {
     *problem = {};

@@ -12,6 +12,18 @@ namespace osc::openspool {
 
 using Kind = FlowNext::Kind;
 
+namespace {
+
+// One of the passwords opened a sector
+bool knowsKeyB(const taganalysis::Report &report)
+{
+    return std::any_of(report.sectors.begin(), report.sectors.end(), [](const taganalysis::Sector &s) {
+        return s.kind == taganalysis::SectorKind::Ndef && s.keyB.source == tagkeys::Source::Password;
+    });
+}
+
+} // namespace
+
 FlowNext ReadFlow::start()
 {
     m_result = Result();
@@ -188,6 +200,12 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     m_checked = report.identity;
     m_verified = report.ntagPassword;
     m_refused = report.ntagRefused;
+    const bool isNtag = report.family == taganalysis::Family::Ntag;
+    m_isProtected = isNtag && report.ntag.isPasswordProtected() && m_verified != tagkeys::factoryPassword();
+    m_isKnown = isNtag ? !m_verified.empty() : knowsKeyB(report);
+    m_newCc = isNtag && !m_request.removeOnly && ntag::planWrite(report.ntag, m_message).startPage == 3;
+    m_removes = m_request.protection == TagProtection::None
+                && (isNtag ? m_isProtected : writecheck::openSpoolUnprotect(report).empty());
     m_block0Writable = report.block0Writable == 1;
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
@@ -211,22 +229,53 @@ FlowNext WriteFlow::cleared()
 {
     if (m_state != State::Checked)
         return {};
-    if (m_request.removeOnly || m_request.protection != TagProtection::Lock)
+    const std::vector<std::string> names = m_names->namesForTag(m_checked.uid, m_request.passwordName);
+    // Nobody confirms a write that cannot start
+    if (m_isProtected && names.empty())
+        return failNoPassword();
+    if (m_isProtected && !m_isKnown && m_refused.size() >= names.size())
+        return failWrongPassword();
+    Question first = question(names);
+    if (first.id.empty())
         return select();
     m_state = State::Asking;
     FlowNext ask = next(Kind::Ask);
-    Question &q = ask.question;
-    q.id = "lock-permanent";
-    q.kind = Question::Kind::Warning;
-    q.title = OSC_TR("OpenSpoolWrite", "Lock tag permanently");
-    q.text = OSC_TR("OpenSpoolWrite", "After writing, the tag is locked permanently and can never be changed again. "
-                                      "Continue?");
-    // Names a writable block 0
-    if (m_block0Writable)
-        q.text = Text("", "%1\n\n%2").arg(q.text).arg(
-            OSC_TR("OpenSpoolWrite", "This is a magic tag: block 0 with the UID stays writable even after locking, so "
-                                     "the UID can still be changed."));
+    ask.question = std::move(first);
     return ask;
+}
+
+// At most one, it names everything; none: no ID
+Question WriteFlow::question(const std::vector<std::string> &names) const
+{
+    if (m_request.removeOnly)
+        return {};
+    const auto both = [](const Text &first, const Text &second) {
+        return Text("", "%1\n\n%2").arg(first).arg(second);
+    };
+    const Text cc = OSC_TR("OsdMode", "This tag has no NDEF format yet. Writing gives it one (capability "
+                                      "container, one-time programmable); this cannot be undone.");
+    if (m_request.protection == TagProtection::Lock) {
+        Text text = OSC_TR("OpenSpoolWrite", "After writing, the tag is locked permanently and can never be changed "
+                                             "again. Continue?");
+        // Names a writable block 0
+        if (m_block0Writable)
+            text = both(text, OSC_TR("OpenSpoolWrite", "This is a magic tag: block 0 with the UID stays writable even "
+                                                       "after locking, so the UID can still be changed."));
+        if (m_newCc)
+            text = both(text, cc);
+        return {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenSpoolWrite", "Lock tag permanently"), text,
+                {}, {}};
+    }
+    Question q;
+    if (m_removes && !names.empty()) {
+        const bool isSure = m_isKnown && names.size() == 1 && m_names->contains(names.front());
+        q = writecheck::removesPassword(isSure ? names.front() : std::string());
+    }
+    if (m_newCc)
+        q = {"ntag-cc", Question::Kind::Warning, OSC_TR("OsdMode", "Format tag"),
+             q.id.empty() ? cc : both(q.text, cc), OSC_TR("OpenSpoolTab", "Write tag"),
+             OSC_TR("OsdMode", "I know that this cannot be undone.")};
+    return q;
 }
 
 FlowNext WriteFlow::answered(bool yes)
@@ -575,8 +624,7 @@ FlowNext WriteFlow::withTagPassword()
     }
     m_toFetch = m_names->namesForTag(m_tag.uid, m_request.passwordName);
     if (m_toFetch.empty())
-        return fail("password_needed",
-                    OSC_TR("OpenSpoolWrite", "The tag is password-protected. Choose its password and try again."));
+        return failNoPassword();
     // One more try, the chosen one first
     if (m_verified.empty()) {
         const auto chosen = std::find(m_toFetch.begin(), m_toFetch.end(), m_request.passwordName);
@@ -591,6 +639,12 @@ bool WriteFlow::notePassword(const std::string &uid)
 {
     return m_request.protection != TagProtection::Password || !m_names->contains(m_request.passwordName)
         || m_names->addPendingForUid(uid, m_request.passwordName);
+}
+
+FlowNext WriteFlow::failNoPassword()
+{
+    return fail("password_needed",
+                OSC_TR("OpenSpoolWrite", "The tag is password-protected. Choose its password and try again."));
 }
 
 FlowNext WriteFlow::failWrongPassword()

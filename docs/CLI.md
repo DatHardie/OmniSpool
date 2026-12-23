@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 18. What is tested on hardware:
+This document describes interface level 19. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -172,8 +172,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":18,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":18,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":19,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":19,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -300,6 +300,8 @@ the message names the missing `--confirm`).
 | ID | Command | Asks before | |
 |----|---------|-------------|---|
 | `lock-permanent` | `openspool write --protect lock`, `openprinttag write --protect lock` | locking the tag for good | always |
+| `ntag-cc` | `openspool write` | giving an NTAG its NDEF format (capability container, one-time programmable) | always |
+| `protection-remove` | `openspool write --protect none` | removing the password of the tag | |
 | `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it) | |
 | `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good) | always |
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
@@ -315,6 +317,11 @@ the message names the missing `--confirm`).
 | `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
 | `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
+
+A write asks at most one question before `lock-permanent`. Its text can name a
+second effect, such as the password that goes; the `--confirm` of its own ID
+covers both. A tag whose password is missing ends with `password_needed`
+before any question.
 
 `capabilities` lists them in `questions` and `confirm_required`.
 

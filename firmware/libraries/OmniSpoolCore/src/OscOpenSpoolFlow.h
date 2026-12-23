@@ -132,6 +132,8 @@ private:
     bool notePassword(const std::string &uid);
     FlowNext failNote();
     FlowNext failWrongPassword();
+    FlowNext failNoPassword();
+    Question question(const std::vector<std::string> &names) const;
     // Data is written, the protection is not changed
     FlowNext failProtection(const Text &reason);
 
@@ -143,6 +145,10 @@ private:
     Bytes m_verified;          // its PWD and PACK, if known
     std::vector<Bytes> m_refused; // tried by the gate
     bool m_block0Writable = false;
+    bool m_isProtected = false; // NTAG, by an own password
+    bool m_isKnown = false;     // the password in use
+    bool m_newCc = false;       // the tag gets its NDEF format
+    bool m_removes = false;     // the tag loses its password
     bool m_hasNoPassword = false; // the only reason against removeOnly
     tagid::Identity m_identity;
     TagProtection m_protection = TagProtection::None;

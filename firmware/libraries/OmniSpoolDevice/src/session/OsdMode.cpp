@@ -209,7 +209,6 @@ public:
 
     bool start(osc::Text *error) override
     {
-        m_held.reset();
         m_notes = {};
         const std::string name = m_passwords.start(m_passwordName, error);
         if (error->isEmpty() && m_flow.start({m_data, m_protection, name, false}, error))
@@ -224,11 +223,6 @@ public:
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
         const osc::Bytes message = osc::openspool::toNdefMessage(m_data);
-        m_newCc = report.family == osc::taganalysis::Family::Ntag
-                  && osc::ntag::planWrite(report.ntag, message).startPage == 3;
-        m_removed = m_protection == osc::TagProtection::None && m_passwords.saved()
-            ? m_passwords.saved()->nameFor(report.identity.uid, passwordOf(report))
-            : std::string();
         // Always first: the flow remembers the tag
         const std::vector<osc::Text> reasons = m_flow.check(report);
         return m_passwords.explained(
@@ -240,55 +234,14 @@ public:
     }
     osc::FlowNext cleared() override
     {
-        const osc::Text cc = OSC_TR("OsdMode", "This tag has no NDEF format yet. Writing gives it one (capability "
-                                               "container, one-time programmable); this cannot be undone.");
         osc::FlowNext next = noted(m_flow.cleared());
-        osc::Question &q = next.question;
-        if (next.kind == osc::FlowNext::Kind::Ask) {
-            if (m_newCc)
-                q.text = osc::Text("", "%1\n\n%2").arg(q.text).arg(cc);
-            q.acceptText = OSC_TR("OsdMode", "Write and lock");
-            q.checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
-        } else if (m_newCc) {
-            m_held = std::move(next);
-            next = {};
-            next.kind = osc::FlowNext::Kind::Ask;
-            q.id = "ntag-cc";
-            q.kind = osc::Question::Kind::Warning;
-            q.title = OSC_TR("OsdMode", "Format tag");
-            q.text = cc;
-            q.acceptText = OSC_TR("OpenSpoolTab", "Write tag");
-            q.checkText = OSC_TR("OsdMode", "I know that this cannot be undone.");
-        }
-        if (!m_removed.empty()) {
-            const osc::Text text = OSC_TR("OsdMode", "The password “%1” protects this tag. Write protection is set to "
-                                                     "none: writing removes the password, then anyone can change the "
-                                                     "tag.").arg(m_removed);
-            if (m_held) {
-                q.text = osc::Text("", "%1\n\n%2").arg(text).arg(q.text);
-                return next;
-            }
-            m_held = std::move(next);
-            next = {};
-            next.kind = osc::FlowNext::Kind::Ask;
-            next.question = {"protection-remove", osc::Question::Kind::Warning, OSC_TR("OsdMode", "Remove password?"),
-                             text, OSC_TR("OpenSpoolTab", "Write tag"), {}};
+        if (next.question.id == "lock-permanent") {
+            next.question.acceptText = OSC_TR("OsdMode", "Write and lock");
+            next.question.checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
         }
         return next;
     }
-    osc::FlowNext answered(bool yes) override
-    {
-        if (!m_held)
-            return noted(m_flow.answered(yes));
-        osc::FlowNext next = std::move(*m_held);
-        m_held.reset();
-        if (!yes) {
-            next = {};
-            next.code = "declined";
-            next.message = OSC_TR("OpenSpoolWrite", "Cancelled.");
-        }
-        return noted(std::move(next));
-    }
+    osc::FlowNext answered(bool yes) override { return noted(m_flow.answered(yes)); }
     osc::FlowNext reply(const osc::Reply &reply) override { return noted(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return noted(m_flow.notSent()); }
     osc::FlowNext noAnswer() override { return noted(m_flow.noAnswer()); }
@@ -312,17 +265,6 @@ public:
     }
 
 private:
-    // Verified by the analysis, else empty
-    static osc::Bytes passwordOf(const osc::taganalysis::Report &report)
-    {
-        if (report.family == osc::taganalysis::Family::Ntag)
-            return report.ntag.isPasswordProtected() ? report.ntagPassword : osc::Bytes();
-        for (const osc::taganalysis::Sector &s : report.sectors) {
-            if (s.kind == osc::taganalysis::SectorKind::Ndef && s.keyB.source == osc::tagkeys::Source::Password)
-                return s.keyB.key;
-        }
-        return {};
-    }
     void note(const osc::Text &line)
     {
         m_notes = m_notes.isEmpty() ? line : osc::Text("", "%1\n%2").arg(m_notes).arg(line);
@@ -357,11 +299,8 @@ private:
 
     osc::openspool::Data m_data;
     osc::TagProtection m_protection;
-    bool m_newCc = false;
-    std::optional<osc::FlowNext> m_held; // until the question is answered
     osc::Text m_notes;
     std::string m_passwordName; // empty: none chosen
-    std::string m_removed;      // password that writing removes
     OpenPasswords m_passwords;
     osc::openspool::WriteFlow m_flow{m_passwords.names()};
     osc::mfcndef::Job m_job;

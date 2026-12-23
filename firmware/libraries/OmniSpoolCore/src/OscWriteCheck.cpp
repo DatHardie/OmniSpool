@@ -140,6 +140,17 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
     return {};
 }
 
+Question removesPassword(const std::string &name)
+{
+    const Text text =
+        name.empty() ? OSC_TR("OsdMode", "A password protects this tag. Write protection is set to none: writing "
+                                         "removes the password, then anyone can change the tag.")
+                     : OSC_TR("OsdMode", "The password “%1” protects this tag. Write protection is set to none: "
+                                         "writing removes the password, then anyone can change the tag.").arg(name);
+    return {"protection-remove", Question::Kind::Warning, OSC_TR("OsdMode", "Remove password?"), text,
+            OSC_TR("OpenSpoolTab", "Write tag"), {}};
+}
+
 std::vector<Text> bambuClone(const Report &report)
 {
     Text reason;

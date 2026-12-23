@@ -146,7 +146,7 @@ int exitFor(const QString &code)
 const QStringList &alwaysConfirm()
 {
     static const QStringList ids{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                                 u"reset-unrecoverable"_s, u"reader-send"_s};
+                                 u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s};
     return ids;
 }
 
@@ -158,7 +158,8 @@ const QStringList &questionIds()
                                  u"plain-http"_s, u"spoolman-move"_s, u"spoolman-unlink"_s,
                                  u"firmware-flash"_s, u"password-remove"_s,
                                  u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
-                                 u"openprinttag-overwrite"_s, u"password-send"_s};
+                                 u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s,
+                                 u"protection-remove"_s};
     return ids;
 }
 
