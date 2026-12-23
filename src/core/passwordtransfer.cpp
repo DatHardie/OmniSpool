@@ -13,7 +13,6 @@ using namespace Qt::StringLiterals;
 namespace {
 constexpr int AskMs = 60000;    // for the tap on the screen
 constexpr int SaveMs = 15000;   // after it
-constexpr int MaxLines = 511;   // PROTOCOL.md, "count"
 } // namespace
 
 PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *store, QObject *parent)
@@ -96,11 +95,11 @@ bool PasswordTransfer::start(const QStringList &names, QString *error)
             if (self->m_lines.size() == before)
                 self->m_lines.append(line);
         }
-        if (self->m_lines.size() > MaxLines) {
+        if (self->m_lines.size() > osc::pwexport::MaxTransferLines) {
             self->finish(u"invalid_argument"_s,
                          tr("Too many passwords and tags for one transfer (%1 of %2). Select fewer passwords.")
                              .arg(self->m_lines.size())
-                             .arg(MaxLines));
+                             .arg(osc::pwexport::MaxTransferLines));
             return;
         }
         self->sendNext();

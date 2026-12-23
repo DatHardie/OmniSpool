@@ -138,12 +138,18 @@ bool isTrailer(int block)
     return block == trailerBlock(sectorOf(block));
 }
 
+bool block0TypeValid(const Bytes &b)
+{
+    if (b.size() < 8)
+        return false;
+    // Types as in the firmware, NXP AN10833
+    const int type = std::uint8_t(b[5]) & 0x7F;
+    return (type == 0x08 || type == 0x09 || type == 0x18) && (std::uint8_t(b[6]) & 0xC0) == 0;
+}
+
 bool block0Valid(const Bytes &b)
 {
-    if (b.size() != 16)
-        return false;
-    const char bcc = char(b[0] ^ b[1] ^ b[2] ^ b[3]);
-    return b[4] == bcc && (std::uint8_t(b[5]) & 0x08) != 0 && (std::uint8_t(b[6]) & 0xC0) == 0;
+    return b.size() == 16 && b[4] == char(b[0] ^ b[1] ^ b[2] ^ b[3]) && block0TypeValid(b);
 }
 
 std::uint8_t madCrc(const Bytes &bytes)

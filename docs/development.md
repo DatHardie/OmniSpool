@@ -47,9 +47,9 @@ tables from `data/openprinttag.json` and hands them to the library as `osc::opt:
 Flows in the library do no input or output: `osc::Splitter` and `osc::Analyzer` return the next
 command and take the reply. `ReaderConnection` sends and receives; `TagAnalyzer` also fetches
 the saved passwords and shows the progress. `osc::gate` decides after the analysis whether a
-mode may write, for `WriteGate`. `osc::Sequence` and `osc::mfcreset::Job` run commands for
-`CommandSequence` and `MfcResetJob`; `osc::tagreset::Flow` holds the order check, question,
-reset and its texts for `TagResetFlow`. `osc::mfcndef::Job` reads and writes NDEF on MIFARE
+mode may write, for `WriteGate`. `osc::Sequence` runs commands for `CommandSequence`,
+`osc::tagreset::Job` for `TagResetJob`; `osc::tagreset::Flow` holds the order check, question, reset
+and its texts for `TagResetFlow` and forgets the password of the tag. `osc::mfcndef::Job` reads and writes NDEF on MIFARE
 Classic for `MfcNdefJob`; `osc::openspool::ReadFlow` and `WriteFlow` are the OpenSpool modes
 behind `OpenSpoolRead` and `OpenSpoolWrite`. `osc::bambu::ReadFlow` and `CloneFlow` are the
 Bambu Lab modes behind `BambuRead`, which also keeps the dump, and `BambuClone`. `osc::opt::read` and

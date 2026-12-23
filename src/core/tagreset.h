@@ -1,14 +1,15 @@
 #ifndef TAGRESET_H
 #define TAGRESET_H
 
-#include "commandsequence.h"
-#include "mfcresetjob.h"
 #include "taganalysis.h"
 
-#include <OscTagReset.h>
+#include <OscTagResetFlow.h>
 
 #include <QObject>
 #include <QStringList>
+
+class ReaderAction;
+class ReaderConnection;
 
 // Back to the delivery state, per tag family
 namespace tagreset {
@@ -22,8 +23,7 @@ struct Plan
     QStringList keeps;    // what stays as it is
     QStringList blockers; // why it is not possible
     bool strongConfirm = false; // cannot be recreated
-    MfcResetJob::Request classic;           // Classic
-    QList<CommandSequence::Step> sequence; // all others
+    osc::tagreset::Plan core;   // for TagResetJob
 
     bool possible() const { return strategy != Strategy::None && blockers.isEmpty(); }
 };
@@ -39,7 +39,7 @@ QByteArray transportImage(int tagBlocks);
 
 } // namespace tagreset
 
-// Runs a plan with the module of its family
+// Runs a plan, steps from osc::tagreset::Job
 class TagResetJob : public QObject
 {
     Q_OBJECT
@@ -49,15 +49,22 @@ public:
 
     // false: not started, see error
     bool start(const tagreset::Plan &plan, QString *error);
-    bool isRunning() const;
+    bool isRunning() const { return m_running; }
 
 signals:
     void progress(int done, int total);
     void finished(bool ok, const QString &error);
 
 private:
-    MfcResetJob *m_classic;
-    CommandSequence *m_sequence;
+    bool send(const osc::JobNext &next);
+    void proceed(const osc::JobNext &next);
+    void stop();
+
+    ReaderConnection *m_connection;
+    ReaderAction *m_action;
+    osc::tagreset::Job m_job;
+    int m_process = 0; // status bar token
+    bool m_running = false;
 };
 
 #endif // TAGRESET_H

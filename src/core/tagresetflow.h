@@ -2,6 +2,7 @@
 #define TAGRESETFLOW_H
 
 #include "frontend.h"
+#include "passwordnames.h"
 #include "taganalysis.h"
 #include "tagreset.h"
 
@@ -48,7 +49,7 @@ private:
     void proceed(const osc::FlowNext &next);
     void run(const osc::FlowNext &next);
 
-    PasswordStore *m_passwords;
+    PasswordNames m_names;
     WriteGate *m_gate;
     TagResetJob *m_job;
     Asker *m_asker;

@@ -275,7 +275,7 @@ public:
     Names names;
     osc::ReaderInfo reader = fullReader();
     osc::Text blocked;
-    osc::bambu::CloneFlow cloner{{[this] { return reader; }, [this] { return blocked; }}};
+    osc::bambu::CloneFlow cloner{{[this] { return reader; }, [this] { return blocked; }, hmac}};
     osc::openspool::WriteFlow flow{&names}; // used again and again
     osc::opt::WriteFlow openPrintTag{&opt::Spec::shipped().core(), &names};
     osc::type5::WriteFlow block;
@@ -604,6 +604,7 @@ private slots:
     void cloneAms();
     void cloneAmsAlone();
     void cloneInvalid();
+    void resetForgetsPassword();
     void cloneOutOfOrder();
     void openPrintTagWrite();
     void openPrintTagPassword();
@@ -2576,7 +2577,7 @@ void TestCoreFlow::cloneAmsAlone()
     QCOMPARE(d.lines.back(), std::string("failed : Busy"));
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::NotChecked); // nothing left of the last one
     // Not sent
-    osc::bambu::CloneFlow flow({[] { return fullReader(); }, nullptr});
+    osc::bambu::CloneFlow flow({[] { return fullReader(); }, nullptr, hmac});
     QVERIFY(flow.checkAms(dump).kind == Do::Send);
     QCOMPARE(flow.notSent().code, std::string("busy"));
     QVERIFY(flow.notSent().code.empty());
@@ -2600,7 +2601,10 @@ void TestCoreFlow::cloneInvalid()
     d.clone(dump);
     dump.data.clear();
     d.clone(dump);
-    COMPARE_LINES(d.lines, {error("20", "0004"), error("08", "0044"), error("08", ""), error("", "")});
+    dump = original();
+    dump.data[5] = 0x28;
+    d.clone(dump);
+    COMPARE_LINES(d.lines, {error("20", "0004"), error("08", "0044"), error("08", ""), error("", ""), error("28", "0004")});
     // Cut off, or of another tag
     d.lines.clear();
     dump = original();
@@ -2636,6 +2640,61 @@ void TestCoreFlow::cloneInvalid()
     dump = original();
     dump.data.replace(5 * 64 + 48 + 6, 4, "\xFF\x07\x80\x00", 4);
     QVERIFY(d.cloner.start(dump, &none));
+    // Key A of another UID: reading back would fail
+    const std::string foreign = "The keys in dump 3A1C6DAE do not belong to its UID; a clone of it could not be checked.";
+    d.lines.clear();
+    dump = original();
+    dump.data[15 * 64 + 48 + 5] = char(dump.data[15 * 64 + 48 + 5] ^ 1);
+    d.clone(dump);
+    COMPARE_LINES(d.lines, {"invalid: " + foreign});
+    // Missing ones are filled in
+    dump = original();
+    dump.data.replace(3 * 64 + 48, 6, 6, '\0');
+    QVERIFY(d.cloner.start(dump, &none));
+    // Without the hook nothing can be checked
+    osc::bambu::CloneFlow bare({});
+    QVERIFY(!bare.start(original(), &none));
+    QCOMPARE(none.render(), foreign);
+}
+
+// The reset itself forgets the password of the tag
+void TestCoreFlow::resetForgetsPassword()
+{
+    using Flow = osc::tagreset::Flow;
+    FakeNtag tag(u"NTAG215"_s);
+    Device d(&tag);
+    const osc::taganalysis::Report report = d.analyze();
+    const std::string uid = report.identity.uid;
+    Names names;
+    const auto known = [&] { return !names.forUid(uid).empty() && !names.pendingForUid(uid).empty(); };
+    const auto asked = [&](Flow *flow) {
+        names.saved[uid] = "one";
+        names.pending[uid] = {"two"};
+        flow->start({});
+        QVERIFY(flow->check(report).empty());
+        QVERIFY(flow->cleared().kind == Do::Ask);
+    };
+    Flow flow(&names);
+    asked(&flow);
+    QVERIFY(flow.answered(false).kind == Do::Failed);
+    QVERIFY(known());
+    asked(&flow);
+    QVERIFY(flow.answered(true).kind == Do::Run);
+    QVERIFY(flow.ended(false, raw("stopped")).kind == Do::Failed);
+    QVERIFY(known());
+    flow.start({});
+    QVERIFY(flow.refused("no_tag", raw("no tag")).kind == Do::Failed);
+    QVERIFY(known());
+    asked(&flow);
+    QVERIFY(flow.answered(true).kind == Do::Run);
+    QVERIFY(flow.ended(true, {}).kind == Do::Finished);
+    QVERIFY(names.forUid(uid).empty() && names.pendingForUid(uid).empty());
+    // No password list
+    Flow none;
+    asked(&none);
+    none.answered(true);
+    QVERIFY(none.ended(true, {}).kind == Do::Finished);
+    QVERIFY(known());
 }
 
 void TestCoreFlow::cloneOutOfOrder()

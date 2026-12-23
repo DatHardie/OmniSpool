@@ -87,9 +87,10 @@ bool CloneFlow::start(Dump dump, Text *error)
 {
     *this = CloneFlow(std::move(m_hooks));
     m_dump = std::move(dump);
+    m_dump.addDerivedKeys(m_hooks.hmac);
     // Many Gen 2 cards answer from block 0
     const Bytes &b = m_dump.data;
-    if (b.size() < 8 || (std::uint8_t(b[5]) & 0x08) == 0 || (std::uint8_t(b[6]) & 0xC0) != 0) {
+    if (!mfc::block0TypeValid(b)) {
         *error = OSC_TR("BambuClone", "Block 0 of dump %1 does not describe a MIFARE Classic tag with a 4-byte UID "
                                       "(SAK %2, ATQA %3); writing it would make the card unusable.")
                      .arg(m_dump.uid)
@@ -118,6 +119,16 @@ bool CloneFlow::start(Dump dump, Text *error)
                          .arg(sector);
             return false;
         }
+    }
+    // Reading back needs exactly these keys
+    const std::vector<Bytes> keys = Dump::deriveKeysA(b.substr(0, 4), m_hooks.hmac);
+    for (size_t sector = 0; sector < 16; ++sector) {
+        if (keys.size() == 16 && b.compare((sector * 4 + 3) * Dump::BlockSize, 6, keys[sector]) == 0)
+            continue;
+        //: %1 = UID
+        *error = OSC_TR("OsdMode", "The keys in dump %1 do not belong to its UID; a clone of it could not be checked.")
+                     .arg(m_dump.uid);
+        return false;
     }
     m_state = State::Checking;
     return true;

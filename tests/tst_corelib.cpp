@@ -778,6 +778,12 @@ void TestCoreLib::mfcAccess()
     QVERIFY(m::block0Valid(hex("1B4EF15DF90804006263646566676869")));
     QVERIFY(!m::block0Valid(hex("1B4EF15DF80804006263646566676869"))); // BCC
     QVERIFY(!m::block0Valid(hex("1B4EF15DF9")));
+    QVERIFY(!m::block0Valid(hex("1B4EF15DF92804006263646566676869"))); // SAK 28
+    for (const char *sak : {"08", "88", "09", "18"}) // eight bytes are enough
+        QVERIFY2(m::block0TypeValid(hex((std::string("0000000000") + sak + "0400").c_str())), sak);
+    for (const char *bad : {"0000000000000400", "0000000000200400", "0000000000280400", "0000000000380400",
+                            "0000000000084400", "00000000000804", ""})
+        QVERIFY2(!m::block0TypeValid(hex(bad)), bad);
 }
 
 void TestCoreLib::mfcLayoutAndMad()

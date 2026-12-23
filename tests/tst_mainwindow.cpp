@@ -569,10 +569,10 @@ QByteArray TestMainWindow::hexDump(const QString &uid)
     block0 += char(block0[0] ^ block0[1] ^ block0[2] ^ block0[3]); // BCC
     block0 += QByteArray::fromHex("0804006263646566676869");
     data.replace(0, 16, block0);
-    // Valid access bits; keys as in bambuAmsCheckAfterClone
+    // Valid access bits; key B as in bambuAmsCheckAfterClone
+    const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex(uid.toLatin1()));
     for (int s = 0; s < 16; ++s)
-        data.replace((s * 4 + 3) * 16, 16,
-                     QByteArray::fromHex("A1A2A3A4A5A687878769B1B2B3B4B5B6"));
+        data.replace((s * 4 + 3) * 16, 16, keysA.at(s) + QByteArray::fromHex("87878769B1B2B3B4B5B6"));
     return data;
 }
 
@@ -2938,7 +2938,8 @@ void TestMainWindow::bambuAmsCheckAfterClone()
     const QJsonObject probeA = clone(card);
     QCOMPARE(probeA.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
     QCOMPARE(probeA.value(u"block"_s).toInt(-1), 0);
-    QCOMPARE(probeA.value(u"key"_s).toString(), u"A1A2A3A4A5A6"_s);
+    QCOMPARE(probeA.value(u"key"_s).toString(),
+             QString::fromLatin1(BambuDump::deriveKeysA(QByteArray::fromHex(card.uid.toLatin1())).at(0).toHex().toUpper()));
     QCOMPARE(probeA.value(u"uid"_s).toString(), card.uid);
     QVERIFY(!probeA.contains(u"keyb"_s));
     reply(probeA, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});

@@ -4,6 +4,7 @@
 #include "OscFlow.h"
 #include "OscJob.h"
 #include "OscMfcReset.h"
+#include "OscPasswordNames.h"
 #include "OscQuestion.h"
 #include "OscReply.h"
 #include "OscSequence.h"
@@ -40,6 +41,8 @@ private:
 class Flow
 {
 public:
+    // names may be null; forgets the tag after a reset
+    explicit Flow(PasswordNames *names = nullptr) : m_names(names) {}
     // Name of the mode for the write gate
     static Text mode();
 
@@ -67,6 +70,7 @@ private:
     Question question() const;
     FlowNext fail(const std::string &code, const Text &message);
 
+    PasswordNames *m_names;
     State m_state = State::Idle;
     std::string m_expected;
     std::string m_uid;

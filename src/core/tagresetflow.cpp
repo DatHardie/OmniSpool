@@ -1,7 +1,6 @@
 #include "tagresetflow.h"
 
 #include "corebridge.h"
-#include "passwordstore.h"
 #include "writegate.h"
 
 #include <QPointer>
@@ -9,10 +8,11 @@
 TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *passwords, Asker *asker,
                            QObject *parent)
     : QObject(parent)
-    , m_passwords(passwords)
+    , m_names(passwords)
     , m_gate(new WriteGate(connection, passwords, this))
     , m_job(new TagResetJob(connection, this))
     , m_asker(asker)
+    , m_flow(passwords ? &m_names : nullptr)
 {
     connect(m_gate, &WriteGate::logMessage, this, [this](const QString &text) { m_gateText = text; });
     connect(m_gate, &WriteGate::refused, this, [this] {
@@ -71,9 +71,6 @@ void TagResetFlow::proceed(const osc::FlowNext &next)
         return;
     }
     const bool ok = next.kind == Kind::Finished;
-    // Repairing block 0 leaves the sectors protected
-    if (ok && m_passwords && m_result.plan.strategy != tagreset::Strategy::WrongType)
-        m_passwords->clearUid(m_result.report.identity.uid);
     m_result.code = corebridge::orNull(next.code);
     m_result.message = corebridge::toQString(next.message);
     m_running = false;

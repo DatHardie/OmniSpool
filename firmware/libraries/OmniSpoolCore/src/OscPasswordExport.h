@@ -59,6 +59,8 @@ std::string contentText(const Content &content);
 inline constexpr std::size_t MinPassphrase = 8, MinDevicePassphrase = 12, MaxDevicePassphrase = 128;
 bool isDevicePassphrase(const std::string &text);
 inline constexpr std::size_t MaxDeviceName = 64; // bytes
+// pwdsave: most lines, see PROTOCOL.md
+inline constexpr int MaxTransferLines = 511;
 bool isDeviceName(const std::string &name);
 // "name (2)" if name is taken
 std::string uniqueName(const std::string &name, const std::vector<std::string> &taken);

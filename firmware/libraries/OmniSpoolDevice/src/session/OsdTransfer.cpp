@@ -45,7 +45,7 @@ void Transfer::add(Line *line, long long nowMs)
         drop();
         m_count = line->count;
     }
-    if (line->count < 1 || line->count > MaxLines || line->count != m_count || line->index != m_next)
+    if (line->count < 1 || line->count > osc::pwexport::MaxTransferLines || line->count != m_count || line->index != m_next)
         return end(SP_ERR_INVALID_ARGUMENT, osc::Text("", "The lines do not follow each other."));
     if (!line->uid.empty() && !osc::tagid::isUid(line->uid))
         return end(SP_ERR_INVALID_ARGUMENT, osc::Text("", "Invalid UID."));

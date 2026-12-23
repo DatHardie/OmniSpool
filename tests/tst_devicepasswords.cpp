@@ -1361,7 +1361,7 @@ void TestDevicePasswords::transferRefused_data()
     row("negative index", TransferSetup::line(-1, 3));
     row("no line", TransferSetup::line(0, 0));
     row("negative count", TransferSetup::line(0, -1));
-    row("too many lines", TransferSetup::line(0, Transfer::MaxLines + 1));
+    row("too many lines", TransferSetup::line(0, osc::pwexport::MaxTransferLines + 1));
     row("no name", TransferSetup::line(1, 3, ""));
     row("name too long", TransferSetup::line(1, 3, std::string(65, 'x')));
     row("name with a line break", TransferSetup::line(1, 3, "a\nb"));

@@ -13,6 +13,8 @@ newer and offers the update after connecting.
   are derived without a reader, from UIDs of 4, 7, 8 or 10 bytes
 - "No tag on the reader" and "The tag was lost" appear in your language everywhere
 - Raw console and `reader send`: tag passwords are shown as `***`
+- Bambu Lab clone, `bambu clone`: a dump whose keys do not belong to its UID, or with an SAK the reader
+  refuses, ends with `invalid_argument` before anything is written; before, the tag was written first
 
 **2026-12-22**
 - LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1020,

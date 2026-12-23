@@ -31,7 +31,6 @@ public:
         int added = 0, renamed = 0;
     };
     enum class Asks { Nothing, Save, Key };
-    static constexpr int MaxLines = 511; // more never fit into a record
     static constexpr long long GapMs = 10000; // between two lines
 
     explicit Transfer(Passwords *passwords) : m_passwords(passwords) {}

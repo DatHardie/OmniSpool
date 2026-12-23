@@ -56,6 +56,7 @@ public:
         std::function<ReaderInfo()> reader;
         // Why nothing can be sent; may be null
         std::function<Text()> blocked;
+        HmacSha256 hmac; // derives the keys of a UID
     };
     struct Result
     {

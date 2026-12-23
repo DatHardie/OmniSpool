@@ -150,7 +150,6 @@ public:
     void takeAnyTag() override { m_expected.clear(); }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
-        m_uid = report.identity.uid;
         return m_passwords.explained(m_flow.check(report), report);
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
@@ -165,12 +164,7 @@ public:
     osc::JobNext jobNoAnswer() override { return m_job.noAnswer(); }
     osc::FlowNext jobEnded(const osc::JobNext &end) override
     {
-        const osc::FlowNext next = m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error);
-        // Repairing block 0 leaves the sectors protected
-        if (next.kind == osc::FlowNext::Kind::Finished
-            && m_flow.plan().strategy != osc::tagreset::Strategy::WrongType)
-            m_passwords.names()->clearUid(m_uid);
-        return closed(next);
+        return closed(m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error));
     }
 
 private:
@@ -189,9 +183,8 @@ private:
     }
 
     std::string m_expected;
-    std::string m_uid;
     OpenPasswords m_passwords;
-    osc::tagreset::Flow m_flow;
+    osc::tagreset::Flow m_flow{m_passwords.names()};
     osc::tagreset::Job m_job;
 };
 

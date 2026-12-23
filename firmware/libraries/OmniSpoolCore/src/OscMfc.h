@@ -52,7 +52,9 @@ int trailerBlock(int sector);
 int sectorOf(int block);
 bool isTrailer(int block);
 
-// BCC, SAK, ATQA: Classic with 4-byte UID
+// SAK and ATQA: Classic with 4-byte UID
+bool block0TypeValid(const Bytes &block0);
+// The same and the BCC
 bool block0Valid(const Bytes &block);
 
 // MAD CRC-8 over info byte, AIDs (AN10787 2.2)

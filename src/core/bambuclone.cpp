@@ -26,7 +26,8 @@ BambuClone::BambuClone(ReaderConnection *connection, PasswordStore *passwords, A
     , m_gate(new WriteGate(connection, passwords, this))
     , m_sequence(new CommandSequence(connection, this))
     , m_action(new ReaderAction(connection, u"bambu-clone"_s, this))
-    , m_flow({[this] { return m_connection->readerInfo().core(); }, [this] { return blocked(); }})
+    , m_flow({[this] { return m_connection->readerInfo().core(); }, [this] { return blocked(); },
+              corebridge::hmacSha256})
 {
     m_gate->setTryLimited(false); // never writes NTAGs
     connect(m_gate, &WriteGate::logMessage, this, &BambuClone::logMessage);

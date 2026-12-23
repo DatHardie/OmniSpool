@@ -236,6 +236,10 @@ private slots:
         QVERIFY(!mfc::block0Valid(h("3A1C6DAEE60804006263646566676869"))); // BCC
         QVERIFY(!mfc::block0Valid(h("3A1C6DAEE50004006263646566676869"))); // SAK 00
         QVERIFY(!mfc::block0Valid(h("3A1C6DAEE50844006263646566676869"))); // 7-byte UID
+        for (const char *sak : {"09", "18"})
+            QVERIFY2(mfc::block0Valid(h(QByteArray("3A1C6DAEE5") + sak + "04006263646566676869")), sak);
+        for (const char *sak : {"28", "38"}) // the reader refuses them too
+            QVERIFY2(!mfc::block0Valid(h(QByteArray("3A1C6DAEE5") + sak + "04006263646566676869")), sak);
         QVERIFY(!mfc::block0Valid(h("3A1C6DAEE5")));
         QVERIFY(!mfc::block0Valid({}));
     }

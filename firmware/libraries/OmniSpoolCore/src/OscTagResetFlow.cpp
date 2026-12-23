@@ -70,7 +70,7 @@ Text Flow::mode()
 
 void Flow::start(std::string expectedUid)
 {
-    *this = Flow();
+    *this = Flow(m_names);
     m_expected = std::move(expectedUid);
     m_state = State::Checking;
 }
@@ -145,6 +145,9 @@ FlowNext Flow::ended(bool ok, const Text &error)
                                                            "repeat the reset to continue.")
                                         .arg(m_uid)
                                         .arg(error));
+    // Repairing block 0 leaves the sectors protected
+    if (m_names && m_plan.strategy != Strategy::WrongType)
+        m_names->clearUid(m_uid);
     m_state = State::Idle;
     FlowNext next;
     next.kind = FlowNext::Kind::Finished;

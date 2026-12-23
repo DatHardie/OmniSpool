@@ -102,6 +102,7 @@ private slots:
     void ntagDeliveryValues();
     void sectorLists();
 
+    void impossiblePlans();
     void blankClassic();
     void openSpoolClassic();
     void resetTrailerWrites();
@@ -309,6 +310,20 @@ void TestTagReset::ntagDeliveryValues()
     QVERIFY(ntagDeliveryData(u"NTAG213"_s, 4).isEmpty());
 }
 
+void TestTagReset::impossiblePlans()
+{
+    QString error;
+    QVERIFY(!m_reset->start({}, &error));
+    QCOMPARE(error, u"Nothing to reset."_s);
+    osc::tagreset::Plan blocked;
+    blocked.strategy = tagreset::Strategy::Ntag;
+    blocked.blockers = {osc::Text("", "first"), osc::Text("", "second")};
+    QVERIFY(!m_reset->start(tagreset::fromCore(blocked), &error));
+    QCOMPARE(error, u"first"_s);
+    QVERIFY(!m_reset->isRunning());
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
 void TestTagReset::blankClassic()
 {
     FakeClassic tag(64);
@@ -472,7 +487,7 @@ void TestTagReset::wrongTypeRescue()
         const int writes = tag.writes;
         const bool ok = analyze(serveTag) && m_analyzer->report().wrongType();
         const tagreset::Plan p = tagreset::plan(m_analyzer->report());
-        return ok && !p.possible() && p.sequence.isEmpty() && tag.writes == writes
+        return ok && !p.possible() && p.core.sequence.empty() && tag.writes == writes
                && p.blockers.join(u'\n').contains(u"Block 0 accepts no writes with the known keys"_s);
     };
     tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("112233445566"));
@@ -509,7 +524,7 @@ void TestTagReset::wrongTypeNeedsMagicCheck()
     const tagreset::Plan p = tagreset::plan(r);
     QVERIFY(!p.possible());
     QVERIFY(p.blockers.join(u'\n').contains(u"repairs block 0 only after that check"_s));
-    QVERIFY(p.sequence.isEmpty());
+    QVERIFY(p.core.sequence.empty());
     QCOMPARE(tag.writes, 0);
 }
 
@@ -684,7 +699,7 @@ void TestTagReset::ntagDelivered()
     QCOMPARE(r.content, Content::Empty);
     const tagreset::Plan p = tagreset::plan(r);
     QVERIFY(p.possible());
-    QCOMPARE(p.sequence.size(), 2);
+    QCOMPARE(p.core.sequence.size(), size_t(2));
     QVERIFY(reset(p, [&](const QJsonObject &c) { return tag.handle(c); }));
     QCOMPARE(tag.data, ntagDeliveryData(u"NTAG215"_s, 504));
 }
@@ -748,7 +763,7 @@ void TestTagReset::ntagLockedOrReadOnly()
     QVERIFY(analyze([&](const QJsonObject &c) { return cfg.handle(c); }));
     const tagreset::Plan p = tagreset::plan(m_analyzer->report());
     QVERIFY(p.possible());
-    QCOMPARE(p.sequence.size(), 1);
+    QCOMPARE(p.core.sequence.size(), size_t(1));
     QVERIFY(p.keeps.join(u' ').contains(u"CFGLCK"_s));
     QVERIFY(reset(p, [&](const QJsonObject &c) { return cfg.handle(c); }));
     QCOMPARE(cfg.data, ntagDeliveryData(u"NTAG215"_s, 504));

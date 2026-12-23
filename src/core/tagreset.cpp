@@ -1,6 +1,8 @@
 #include "tagreset.h"
 
 #include "corebridge.h"
+#include "readeraction.h"
+#include "readerconnection.h"
 
 #include <QCoreApplication>
 
@@ -31,23 +33,7 @@ Plan fromCore(const osc::tagreset::Plan &c)
     p.keeps = corebridge::toQStringList(c.keeps);
     p.blockers = corebridge::toQStringList(c.blockers);
     p.strongConfirm = c.strongConfirm;
-    MfcResetJob::Request &r = p.classic;
-    r.uid = corebridge::orNull(c.classic.uid);
-    r.tagBlocks = c.classic.tagBlocks;
-    for (const std::vector<osc::Bytes> &keys : c.classic.keysA) {
-        QList<QByteArray> list;
-        for (const osc::Bytes &k : keys)
-            list.append(corebridge::toQByteArray(k));
-        r.keysA.append(list);
-    }
-    for (const std::vector<osc::Bytes> &keys : c.classic.keysB) {
-        QList<QByteArray> list;
-        for (const osc::Bytes &k : keys)
-            list.append(corebridge::toQByteArray(k));
-        r.keysB.append(list);
-    }
-    r.trailers = QList<MfcResetJob::TrailerWrite>(c.classic.trailers.begin(), c.classic.trailers.end());
-    p.sequence = ::fromCore(c.sequence);
+    p.core = c;
     return p;
 }
 
@@ -82,18 +68,13 @@ taganalysis::Field summary(const Plan &p)
 
 TagResetJob::TagResetJob(ReaderConnection *connection, QObject *parent)
     : QObject(parent)
-    , m_classic(new MfcResetJob(connection, this))
-    , m_sequence(new CommandSequence(connection, this))
+    , m_connection(connection)
+    , m_action(new ReaderAction(connection, u"tag-reset"_s, this))
 {
-    connect(m_classic, &MfcResetJob::progress, this, &TagResetJob::progress);
-    connect(m_classic, &MfcResetJob::finished, this, &TagResetJob::finished);
-    connect(m_sequence, &CommandSequence::progress, this, &TagResetJob::progress);
-    connect(m_sequence, &CommandSequence::finished, this, &TagResetJob::finished);
-}
-
-bool TagResetJob::isRunning() const
-{
-    return m_classic->isRunning() || m_sequence->isRunning();
+    connect(m_action, &ReaderAction::finished, this, [this](const QJsonObject &response) {
+        if (m_running)
+            proceed(response.isEmpty() ? m_job.noAnswer() : m_job.reply(corebridge::toReply(response)));
+    });
 }
 
 bool TagResetJob::start(const tagreset::Plan &plan, QString *error)
@@ -102,15 +83,47 @@ bool TagResetJob::start(const tagreset::Plan &plan, QString *error)
         *error = tr("Another reset is still running.");
         return false;
     }
-    if (!plan.possible()) {
-        *error = plan.blockers.isEmpty() ? tr("Nothing to reset.") : plan.blockers.first();
+    const osc::JobNext first = m_job.start(plan.core);
+    if (first.kind == osc::JobNext::Kind::Failed) {
+        *error = corebridge::toQString(first.error);
         return false;
     }
-    if (plan.strategy == tagreset::Strategy::Classic)
-        return m_classic->start(plan.classic, error);
-    if (!m_sequence->start(tr("Reset tag"), plan.sequence)) {
-        *error = tr("The reader did not accept the command.");
+    m_running = true;
+    m_process = m_connection->processes()->begin(tr("Reset tag"));
+    m_connection->processes()->progress(m_process, first.done, first.total);
+    if (!send(first)) {
+        *error = corebridge::toQString(m_job.notSent().error);
+        stop();
         return false;
     }
     return true;
+}
+
+bool TagResetJob::send(const osc::JobNext &next)
+{
+    m_connection->processes()->setStep(m_process, corebridge::toQString(next.step));
+    return m_action->start(tr("Reset tag"), corebridge::toQJsonObject(next.command), next.timeoutMs,
+                           corebridge::toQStringList(next.quiet));
+}
+
+void TagResetJob::proceed(const osc::JobNext &next)
+{
+    if (next.total > 0) {
+        emit progress(next.done, next.total);
+        m_connection->processes()->progress(m_process, next.done, next.total);
+    }
+    if (next.kind == osc::JobNext::Kind::Send) {
+        if (!send(next))
+            proceed(m_job.notSent());
+        return;
+    }
+    stop();
+    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::orNull(next.error));
+}
+
+void TagResetJob::stop()
+{
+    m_running = false;
+    m_job.wipePasswords();
+    m_connection->processes()->end(m_process);
 }

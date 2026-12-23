@@ -3467,7 +3467,7 @@ void TestDeviceUi::transferScreens()
     QCOMPARE(answer.code, std::string("not_accepted"));
     // Many: the list scrolls
     osc::pwexport::Content many;
-    for (int i = 0; i < osd::Transfer::MaxLines; ++i)
+    for (int i = 0; i < osc::pwexport::MaxTransferLines; ++i)
         many.passwords.push_back({"Regal " + std::to_string(i), somePasswords().passwords[0].pwd, "ab"});
     addTransfer(&s, many);
     shot("many");

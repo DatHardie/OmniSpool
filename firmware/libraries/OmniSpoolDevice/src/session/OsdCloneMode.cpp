@@ -16,7 +16,7 @@ class BambuCloneMode : public Mode
 {
 public:
     BambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac, std::function<osc::ReaderInfo()> reader)
-        : m_dump(std::move(dump)), m_hmac(std::move(hmac)), m_flow({std::move(reader), {}})
+        : m_dump(std::move(dump)), m_flow({std::move(reader), {}, std::move(hmac)})
     {
     }
 
@@ -36,22 +36,7 @@ public:
     bool start(osc::Text *error) override
     {
         m_asking = false;
-        m_dump.addDerivedKeys(m_hmac);
-        if (!m_flow.start(m_dump, error))
-            return false;
-        // Reading back needs exactly these keys
-        osc::Bytes uid;
-        osc::fromHex(m_dump.uid, &uid);
-        const std::vector<osc::Bytes> keys = osc::bambu::Dump::deriveKeysA(uid, m_hmac);
-        for (size_t s = 0; s < 16; ++s) {
-            if (keys.size() == 16 && m_dump.data.compare((s * 4 + 3) * osc::bambu::Dump::BlockSize, 6, keys[s]) == 0)
-                continue;
-            //: %1 = UID
-            *error = OSC_TR("OsdMode", "The keys in dump %1 do not belong to its UID; a clone of it could not be checked.")
-                         .arg(m_dump.uid);
-            return false;
-        }
-        return true;
+        return m_flow.start(m_dump, error);
     }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
@@ -149,7 +134,6 @@ private:
     }
 
     osc::bambu::Dump m_dump;
-    osc::HmacSha256 m_hmac;
     osc::bambu::CloneFlow m_flow;
     osc::Sequence m_job;
     std::string m_uid; // of the tag before the clone

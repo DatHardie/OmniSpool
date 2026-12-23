@@ -1,6 +1,7 @@
 #include "core/mfc.h"
 #include "core/mfcndefjob.h"
-#include "core/mfcresetjob.h"
+#include "core/corebridge.h"
+#include "core/tagreset.h"
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
@@ -117,8 +118,8 @@ private:
     QList<QVariant> start(const MfcNdefJob::Request &request, FakeClassic &tag);
     MfcNdefJob::Request request(MfcNdefJob::Kind kind, const FakeClassic &tag) const;
     int readerErrors() const;
-    MfcResetJob::Request resetRequest(const FakeClassic &tag) const;
-    QList<QVariant> startReset(const MfcResetJob::Request &request, FakeClassic &tag);
+    tagreset::Plan resetRequest(const FakeClassic &tag) const;
+    QList<QVariant> startReset(const tagreset::Plan &request, FakeClassic &tag);
 
     ReaderConnection *m_conn = nullptr;
     LoopbackDevice *m_device = nullptr;
@@ -126,7 +127,7 @@ private:
     QSignalSpy *m_finished = nullptr;
     QSignalSpy *m_log = nullptr;
     QSignalSpy *m_connLog = nullptr;
-    MfcResetJob *m_reset = nullptr;
+    TagResetJob *m_reset = nullptr;
     QSignalSpy *m_resetFinished = nullptr;
     QSignalSpy *m_resetProgress = nullptr;
     QStringList m_steps; // status bar steps, no repeats
@@ -143,9 +144,9 @@ void TestMfc::init()
     m_finished = new QSignalSpy(m_job, &MfcNdefJob::finished);
     m_log = new QSignalSpy(m_job, &MfcNdefJob::logMessage);
     m_connLog = new QSignalSpy(m_conn, &ReaderConnection::logMessage);
-    m_reset = new MfcResetJob(m_conn, m_conn);
-    m_resetFinished = new QSignalSpy(m_reset, &MfcResetJob::finished);
-    m_resetProgress = new QSignalSpy(m_reset, &MfcResetJob::progress);
+    m_reset = new TagResetJob(m_conn, m_conn);
+    m_resetFinished = new QSignalSpy(m_reset, &TagResetJob::finished);
+    m_resetProgress = new QSignalSpy(m_reset, &TagResetJob::progress);
     m_steps.clear();
     connect(m_conn->processes(), &ProcessTracker::changed, m_conn, [this] {
         const QString step = m_conn->processes()->step();
@@ -165,19 +166,27 @@ void TestMfc::cleanup()
 }
 
 // Bambu keys first, then 00 and FF
-MfcResetJob::Request TestMfc::resetRequest(const FakeClassic &tag) const
+tagreset::Plan TestMfc::resetRequest(const FakeClassic &tag) const
 {
-    MfcResetJob::Request r;
-    r.uid = tag.uid;
+    osc::tagreset::Plan plan;
+    plan.strategy = tagreset::Strategy::Classic;
+    osc::mfcreset::Request &r = plan.classic;
+    r.uid = corebridge::toStd(tag.uid);
     r.tagBlocks = tag.blocks();
+    const auto keys = [](std::initializer_list<QByteArray> list) {
+        std::vector<osc::Bytes> out;
+        for (const QByteArray &key : list)
+            out.push_back(corebridge::toBytes(key));
+        return out;
+    };
     for (int s = 0; s < 16; ++s) {
-        r.keysA.append({bambuKeyA(s), QByteArray(6, '\0'), mfc::transportKey()});
-        r.keysB.append({bambuKeyB(s), QByteArray(6, '\0')});
+        r.keysA.push_back(keys({bambuKeyA(s), QByteArray(6, '\0'), mfc::transportKey()}));
+        r.keysB.push_back(keys({bambuKeyB(s), QByteArray(6, '\0')}));
     }
-    return r;
+    return tagreset::fromCore(plan);
 }
 
-QList<QVariant> TestMfc::startReset(const MfcResetJob::Request &request, FakeClassic &tag)
+QList<QVariant> TestMfc::startReset(const tagreset::Plan &request, FakeClassic &tag)
 {
     m_resetFinished->clear();
     m_resetProgress->clear();
@@ -1191,8 +1200,8 @@ void TestMfc::resetNeedsKeyB()
 {
     FakeClassic tag(64);
     makeBambuClone(tag);
-    MfcResetJob::Request r = resetRequest(tag);
-    r.keysB[3] = {QByteArray(6, '\0'), mfc::transportKey()};
+    tagreset::Plan r = resetRequest(tag);
+    r.core.classic.keysB[3] = {osc::Bytes(6, '\0'), osc::mfc::transportKey()};
     const QByteArray sector3 = tag.memory.mid(12 * 16, 64);
     QList<QVariant> result = startReset(r, tag);
     QCOMPARE(result.at(0).toBool(), false);
@@ -1207,7 +1216,7 @@ void TestMfc::resetNeedsKeyB()
     FakeClassic other(64);
     makeBambuClone(other);
     r = resetRequest(other);
-    r.keysB[0].clear();
+    r.core.classic.keysB[0].clear();
     result = startReset(r, other);
     QCOMPARE(result.at(0).toBool(), false);
     QVERIFY(result.at(1).toString().contains(u"Sector 0: no known key B"_s));
@@ -1219,8 +1228,8 @@ void TestMfc::resetNeedsKeyA()
     FakeClassic tag(64);
     makeBambuClone(tag);
     const QByteArray before = tag.memory;
-    MfcResetJob::Request r = resetRequest(tag);
-    r.keysA[0] = {bambuKeyA(1), mfc::transportKey()};
+    tagreset::Plan r = resetRequest(tag);
+    r.core.classic.keysA[0] = {corebridge::toBytes(bambuKeyA(1)), osc::mfc::transportKey()};
     const QList<QVariant> result = startReset(r, tag);
     QCOMPARE(result.at(0).toBool(), false);
     QCOMPARE(result.at(1).toString(), u"Sector 0 opens with none of the known keys A."_s);
@@ -1242,16 +1251,16 @@ void TestMfc::resetChecksReadBack()
 void TestMfc::resetInvalidRequests()
 {
     FakeClassic tag(64);
-    const MfcResetJob::Request good = resetRequest(tag);
-    QList<MfcResetJob::Request> bad(7, good);
-    bad[0].uid.clear();
-    bad[1].tagBlocks = 0;
-    bad[2].keysA.removeLast();
-    bad[3].keysA[5].clear();
-    bad[4].keysA[0][1] = h("0011223344");
-    bad[5].keysB[15] = {h("00112233445566")};
-    bad[6].keysB.removeLast();
-    for (const MfcResetJob::Request &r : bad) {
+    const tagreset::Plan good = resetRequest(tag);
+    QList<tagreset::Plan> bad(7, good);
+    bad[0].core.classic.uid.clear();
+    bad[1].core.classic.tagBlocks = 0;
+    bad[2].core.classic.keysA.pop_back();
+    bad[3].core.classic.keysA[5].clear();
+    bad[4].core.classic.keysA[0][1] = corebridge::toBytes(h("0011223344"));
+    bad[5].core.classic.keysB[15] = {corebridge::toBytes(h("00112233445566"))};
+    bad[6].core.classic.keysB.pop_back();
+    for (const tagreset::Plan &r : bad) {
         QString error;
         QVERIFY(!m_reset->start(r, &error));
         QCOMPARE(error, u"Invalid reset request (UID or keys)."_s);
@@ -1261,7 +1270,7 @@ void TestMfc::resetInvalidRequests()
     QString error;
     QVERIFY(m_reset->start(good, &error));
     QVERIFY(!m_reset->start(good, &error));
-    QCOMPARE(error, u"Another MIFARE Classic action is still running."_s);
+    QCOMPARE(error, u"Another reset is still running."_s);
 }
 
 void TestMfc::resetReportsLostReader()

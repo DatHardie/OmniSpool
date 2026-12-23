@@ -257,6 +257,7 @@ private slots:
     void bambuCloneStops();
     void bambuCloneArguments();
     void bambuCloneDumpBlock0();
+    void bambuCloneForeignKeys();
     void spoolmanCheck();
     void spoolmanSpools();
     void spoolmanLinkMove();
@@ -2633,6 +2634,23 @@ void TestCli::bambuCloneDumpBlock0()
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"SAK 00, ATQA 0044"_s));
     QCOMPARE(card.writes, 0);
     QVERIFY(m_reader->commands.isEmpty() || !m_reader->commands.contains(u"mfcwrite"_s));
+}
+
+// Reading the clone back would fail: nothing is written
+void TestCli::bambuCloneForeignKeys()
+{
+    FakeClassic dumpTag = bambuCard();
+    dumpTag.setTrailer(5, QByteArray::fromHex("112233445566"), QByteArray::fromHex("878787"), 0x69, QByteArray(6, char(0xB5)));
+    storeBambuDump(dumpTag);
+    FakeClassic card(64);
+    card.block0Writable = true;
+    m_reader->identity = object(Fw32);
+    m_reader->tag = [&](const QJsonObject &cmd) { return card.handle(cmd); };
+    const Run r = run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s, u"--confirm"_s, u"magic-cuid"_s});
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"do not belong to its UID"_s));
+    QCOMPARE(card.writes, 0);
+    QVERIFY(!m_reader->commands.contains(u"mfcwrite"_s));
 }
 
 void TestCli::spoolmanCheck()
