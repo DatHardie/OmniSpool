@@ -45,7 +45,7 @@ More is planned, see the [roadmap](ROADMAP.md).
 | MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ |
 | Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ✅ the AMS can damage it |
 | Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ☑️ |
-| NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ☑️ | ❌ |
+| NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ✅ tested with an ICODE SLIX2 | ❌ |
 
 ✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
 [all tags](docs/supported-tags.md)

@@ -6,8 +6,8 @@ tested on hardware: [test status](docs/test-status.md).
 ## Next: towards the first release
 
 - **Hardware tests** of everything marked "not tested", above all NTAGs from NXP, MIFARE Classic 4K, the
-  permanent lock, more magic cards, the other reader modules and boards, NFC-V and OpenPrintTag
-  tags, and reading our tags with OpenSpool's ESPHome firmware.
+  permanent lock, more magic cards, the other reader modules and boards, NFC-V tags other than the
+  ICODE SLIX2, OpenPrintTag tags written by others, and reading our tags with OpenSpool's ESPHome firmware.
 - **Builds and packages** of app and firmware for Windows, Linux and macOS, x86_64 and ARM64, built and tested
   automatically.
 - **Test suite in two levels**: required tests during development; before every release also the

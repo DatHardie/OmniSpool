@@ -89,6 +89,8 @@ public:
   virtual bool i15() const { return false; }
   // Field on for ISO 15693; field(true) goes back
   virtual bool i15Field() { return false; }
+  // false: a stronger tag hides the others
+  virtual bool i15Collisions() const { return true; }
   // Adds the CRC, strips it from the reply
   virtual OsrStatus i15Frame(const uint8_t *, uint8_t, uint8_t *, uint8_t *rxLen, uint16_t) {
     *rxLen = 0;

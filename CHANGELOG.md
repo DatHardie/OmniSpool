@@ -2,10 +2,15 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 42, protocol 22, command line level 21. The program needs reader firmware 32 or
+Reader firmware 43, protocol 22, command line level 21. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-23**
+- NFC-V tags with a CLRC663: reading broke off in up to half of the attempts, and an ICODE SLIX2 alone on the
+  reader ended with "Several tags on the reader". Tried with a real tag for the first time. Needs firmware 43
+- OpenPrintTag: a disturbed answer no longer stops writing, protecting or locking a tag; a wrong password of an
+  ICODE SLIX2 is named as such, and the other saved ones are tried. The permanent lock (not tested with a real
+  tag) leaves out AFI, DSFID or EAS when their value could not be set before
 - ESP32 boards and ESP8266: updates need no boot button any more. If the boot loader cannot be reached, the
   running firmware takes the new one over USB; an ESP32 returns to the old one if the new one does not start.
   Needs firmware 42, which has to be flashed the usual way once

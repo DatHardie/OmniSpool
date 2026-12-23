@@ -61,7 +61,7 @@ public:
     static Text tooLong(std::size_t size, int maxLine);
 
 private:
-    enum class Kind { None, Write, MfcRead, NtagRead, BambuRead, Find };
+    enum class Kind { None, Write, MfcRead, NtagRead, BambuRead, Find, Repeat };
     struct State
     {
         Kind kind = Kind::None;

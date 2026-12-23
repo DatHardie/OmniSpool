@@ -9,8 +9,8 @@ Start with [Getting started](getting-started.md).
   reader, it writes nothing and the log says why. A link in the log leads to
   [Reset tag](#reset-tag) if that helps.
 - **One tag at a time**: with several NTAG or MIFARE Classic tags on the reader, OmniSpool says so and uses
-  none of them. Of several NFC-V tags it takes one and names it in the log; an NFC-V tag beside an NTAG goes
-  unnoticed.
+  none of them. Of several NFC-V tags it takes one and names it in the log. An NFC-V tag beside NTAG or
+  MIFARE Classic tags: only one kind is noticed, sometimes the one, sometimes the other.
 - **Keep the tag on the reader** until the status bar shows that the action is
   finished. A MIFARE Classic tag taken away while it is written can lose a
   sector for good.

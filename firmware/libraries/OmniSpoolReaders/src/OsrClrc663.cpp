@@ -20,18 +20,19 @@ enum : uint8_t {
 };
 // Protocols, Tables 47 and 48
 const uint8_t Proto14A = 0, Proto15693 = 10; // 106 kBd; 1 of 4, 26 kbit/s
-// Tables 278 and 288 with less noise (measured):
+// 28h..39h for 14443-A, Table 278 with less noise (measured):
 // carrier 1000 mV below TVDD, CwMax off (9.8.2);
 // MinLevel above the noise (Table 164)
-// 28h..39h for 14443-A
 const uint8_t Antenna14A[18] = {
   0x8E, 0xD2, 0x31, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
   0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x8C, 0x12, 0x0A,
 };
-// Chip CRC off, RxForceCrcWrite (Table 143)
+// Table 288; chip CRC off, RxForceCrcWrite (Table 143).
+// Measured: 51 dB, MinLevel above the noise, CollLevel
+// off, else one ICODE SLIX2 looks like several
 const uint8_t Antenna15693[18] = {
-  0x89, 0xD0, 0x01, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
-  0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0x94, 0x12, 0x07,
+  0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
+  0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0xC4, 0x13, 0x02,
 };
 const uint8_t ThresholdWrite = 0xCC; // no noise from Ch, ACK up to Fh (measured)
 const uint8_t T0Ticks = 211; // 212 ticks of 211.875 kHz: 1 ms
@@ -105,6 +106,8 @@ bool OsrClrc663::configure(uint8_t protocol, const uint8_t antenna[18]) {
   const uint8_t p[2] = { protocol, protocol };
   if (!command(CmdLoadProtocol, p, sizeof(p), 10)) return false;
   for (uint8_t i = 18; i--;) reg((uint8_t)(DrvMode + i), antenna[i]);
+  // Without CollLevel the ISO 15693 EOF is a ProtErr
+  fatal_ = protocol == Proto15693 ? 0x68 : 0x6A;
   return true;
 }
 
@@ -154,7 +157,7 @@ OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   reg(Command, CmdIdle);
   reg(TControl, 0x03);
   const uint8_t err = reg(Error);
-  if (err & 0x6A) return OSR_ERROR; // FIFOWrErr, FIFOOvl, NoDataErr, ProtErr
+  if (err & fatal_) return OSR_ERROR; // FIFOWrErr, FIFOOvl, NoDataErr, ProtErr
   const bool coll = err & 0x04;     // CollDet
   if ((err & 0x01) && !coll) return OSR_ERROR; // IntegErr: parity or CRC
   if (!(irq0 & 0x04)) return OSR_TIMEOUT;

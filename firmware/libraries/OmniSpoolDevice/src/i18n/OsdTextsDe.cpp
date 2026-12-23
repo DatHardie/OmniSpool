@@ -128,6 +128,7 @@ const Entry German[] = {
     {"OpenPrintTagTab", "%1 (%2, too small)", "%1 (%2, zu klein)"},
     {"OpenPrintTagTab", "Main section: %1 bytes. Room on a new tag: %2. On a tag that holds OpenPrintTag already, the room it has counts.", "main-Abschnitt: %1 Bytes. Platz auf einem neuen Tag: %2. Auf einem Tag, der schon OpenPrintTag enth\303\244lt, z\303\244hlt der Platz, den er hat."},
     {"OpenPrintTagWrite", "%1 failed: %2", "%1 fehlgeschlagen: %2"},
+    {"OpenPrintTagWrite", "%1: left out, or the present value would stay for good.", "%1: ausgelassen, sonst bliebe der jetzige Wert f\303\274r immer."},
     {"OpenPrintTagWrite", "%1: the tag refused (error %2).", "%1: der Tag hat abgelehnt (Fehler %2)."},
     {"OpenPrintTagWrite", "After writing, the OpenPrintTag data of the tag is locked permanently and can never be changed again; only the aux region stays writable. Continue?", "Nach dem Schreiben werden die OpenPrintTag-Daten des Tags dauerhaft gesperrt und k\303\266nnen nie wieder ge\303\244ndert werden; nur der aux-Bereich bleibt beschreibbar. Fortfahren?"},
     {"OpenPrintTagWrite", "Block %1 and the following read back other data than written; write the tag again.", "Block %1 und die folgenden lesen sich anders zur\303\274ck als geschrieben; den Tag erneut beschreiben."},

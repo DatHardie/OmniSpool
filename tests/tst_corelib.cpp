@@ -304,6 +304,7 @@ private slots:
     void splitterBambu();
     void splitterFindsNfcV();
     void splitterFindEnds();
+    void splitterRepeats();
     void replyTagData();
     void analyzerClassic();
     void analyzerClassicKeys();
@@ -931,6 +932,16 @@ void TestCoreLib::type5Parse()
     QVERIFY(t::isCounterBlock(slix2, 79));
     QVERIFY(!t::isCounterBlock(slix2, 78));
     QVERIFY(!t::isCounterBlock(st, 79));
+    // Sent again after a garbled answer
+    const std::string dna = "E004011800000000"; // NXP, counter elsewhere
+    const auto repeatable = [](const std::string &uid, const char *data) { return t::isRepeatable(uid, hex(data)); };
+    for (const char *data : {"2100CAFE0001", "214ECAFE0001", "2700", "2900", "A304", "AB04", "B204", "B6043B02"})
+        QVERIFY2(repeatable(slix2, data), data);
+    for (const char *data : {"214F01000000", "2200", "2800", "2A00", "A404", "B30401AABBCCDD", "B40401AABBCCDD", "B504", "B904", "BB04",
+                             "BD04", "2000", "A302", "21", ""})
+        QVERIFY2(!repeatable(slix2, data), data);
+    QVERIFY(repeatable(st, "214FCAFE0001") && repeatable(other, "2100CAFE0001"));
+    QVERIFY(!repeatable(dna, "213F01000000") && repeatable(dna, "2700"));
     // System info with AFI, size and IC reference
     const t::SystemInfo info = t::parseSystemInfo(hex("0E" "0000000000000000" "AA" "3F03" "50"), false);
     QVERIFY(info.valid);
@@ -2635,6 +2646,54 @@ void TestCoreLib::replyErrorTexts()
     QVERIFY(reply(R"({"status":"error"})").isError());
     const osc::Reply none = reply(R"({"status":1,"tags":5})");
     QVERIFY(!none.isOk() && !none.isError() && none.tags.empty());
+}
+
+// NFC-V writes with a garbled answer
+void TestCoreLib::splitterRepeats()
+{
+    osc::Splitter s(hmac);
+    osc::Text error;
+    const osc::JsonObject cmd = osc::type5::request("E004010800000000", hex("2105CAFE0001"), false);
+    const osc::Reply good = reply(R"({"status":"ok","cmd":"i15xfer","data":""})");
+    const auto begin = [&] {
+        QVERIFY(s.plan(cmd, reader(300, 300, true), 0, &error) == osc::Splitter::Plan::Split);
+        const osc::Splitter::Next n = s.first(0);
+        QVERIFY(n.send && osc::compactJson(n.command) == osc::compactJson(cmd));
+    };
+    begin();
+    osc::Splitter::Next n = s.reply(good, {}, 0);
+    QVERIFY(!n.send && n.reply.isOk());
+    // Twice garbled, then fine
+    begin();
+    for (int i = 0; i < 2; ++i) {
+        n = s.reply(::error("write_failed"), {}, 0);
+        QVERIFY(n.send && osc::compactJson(n.command) == osc::compactJson(cmd));
+    }
+    QVERIFY(s.reply(good, {}, 0).reply.isOk());
+    // Three times at most
+    begin();
+    s.reply(::error("write_failed"), {}, 0);
+    s.reply(::error("write_failed"), {}, 0);
+    n = s.reply(::error("write_failed"), {}, 0);
+    QVERIFY(!n.send);
+    QCOMPARE(n.reply.code(), std::string("write_failed"));
+    // Other errors end at once, also the first time
+    for (const char *code : {"no_tag", "tag_mismatch", "tag_error", "tag_lost", "busy"}) {
+        begin();
+        n = s.reply(::error(code), {}, 0);
+        QVERIFY2(!n.send && n.reply.code() == code, code);
+        // "no_tag" after a write is no "nothing sent"
+        begin();
+        s.reply(::error("write_failed"), {}, 0);
+        n = s.reply(::error(code), {}, 0);
+        const bool notSent = osc::notSentToTag(code);
+        QVERIFY2(!n.send && n.reply.code() == (notSent ? "write_failed" : code), code);
+    }
+    // Once only: LOCK BLOCK, passwords, or no room
+    for (const char *data : {"2205", "B30401AABBCCDD", "B40401AABBCCDD"})
+        QVERIFY(s.plan(osc::type5::request("E004010800000000", hex(data), false), reader(300, 300, true), 0, &error)
+                == osc::Splitter::Plan::Whole);
+    QVERIFY(s.plan(cmd, reader(60, 300, true), 0, &error) == osc::Splitter::Plan::Whole);
 }
 
 void TestCoreLib::splitterWhole()

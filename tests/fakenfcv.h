@@ -60,6 +60,7 @@ public:
         state = Off;
         authed.clear();
         mute = false;
+        random = uint16_t(~random); // forgotten (measured)
     }
 
     // Request and answer with CRC
@@ -70,12 +71,21 @@ public:
         const auto body = stripCrc15(frame);
         if (!body || body->size() < 2)
             return std::nullopt;
+        if ((*body)[1] == deafTo)
+            return std::nullopt;
         const int now = requests++;
         if (now == removeAt && !removeAfterAction) {
             gone = true;
             return std::nullopt;
         }
+        if (now == dropAt)
+            return std::nullopt;
         auto reply = answer(*body);
+        if (now == garbleAt && reply) {
+            Bytes noisy = withCrc15(*reply);
+            noisy.back() ^= 0x10;
+            return noisy;
+        }
         if (now == removeAt) {
             gone = true;
             return std::nullopt;
@@ -112,6 +122,9 @@ public:
     // Tag taken away at this request (0-based)
     int removeAt = -1;
     bool removeAfterAction = false;
+    int dropAt = -1;   // does not hear this request
+    int deafTo = -1;   // nor any with this code
+    int garbleAt = -1; // noise in the answer to this one
     bool gone = false;
     int requests = 0;
     int writes = 0; // write commands received
@@ -125,6 +138,7 @@ public:
                                        {0x10, {0, 0, 0, 0}}};
     std::set<uint8_t> authed; // SET PASSWORD done
     bool mute = false;        // wrong password: silent until power off
+    bool wrongSilent = false; // the error for it is lost
     uint16_t random = 0x5A3C;
     int pointer = 0;          // PROTECT PAGE
     uint8_t conditions = 0;
@@ -286,8 +300,8 @@ private:
             for (size_t i = 0; i < 4; i++)
                 plain[i] ^= uint8_t(random >> (8 * (i % 2)));
             if (plain != passwords[p[0]]) {
-                mute = true;
-                return std::nullopt;
+                mute = true; // measured: after the error
+                return wrongSilent ? std::nullopt : error(0x0F);
             }
             authed.insert(p[0]);
             return Bytes{0x00};
@@ -444,6 +458,7 @@ inline std::shared_ptr<TagV> st25dv(int blockCount = 128,
 struct AirV
 {
     std::vector<std::shared_ptr<TagV>> tags;
+    bool firstDrowns = false; // the others are too weak
 
     // replies: 0 none, 1 clean, 2 garbled
     std::optional<Bytes> send(const Bytes &frame, int *replies, int *waitMs = nullptr)
@@ -459,7 +474,7 @@ struct AirV
             if (!first) {
                 first = r;
                 *replies = 1;
-            } else if (*first != *r) {
+            } else if (*first != *r && !firstDrowns) {
                 *replies = 2;
                 for (size_t i = 0; i < std::min(first->size(), r->size()); i++)
                     (*first)[i] |= (*r)[i];

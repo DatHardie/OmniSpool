@@ -21,6 +21,7 @@ constexpr int MinTagWaitMs = 100;
 // Search in turns: ISO 14443-A, then ISO 15693
 constexpr int SelectTurnMs = 500;
 constexpr int InventoryTurnMs = 300;
+constexpr int XferTries = 3; // the reader repeats only reading
 
 // Line with the longest id the sender adds
 int lineSize(JsonObject command)
@@ -145,6 +146,10 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
         if (!mfcWrite)
             std::rotate(s.pending.begin(), s.pending.end() - 1, s.pending.end());
         s.total = int(s.pending.size());
+    } else if (cmd == SP_CMD_I15_XFER && lineSize(command) <= reader.maxLine
+               && type5::isRepeatable(stringAt(command, SP_KEY_UID), looseHex(stringAt(command, SP_KEY_DATA)))) {
+        s.kind = Kind::Repeat;
+        s.pending = {command};
     } else {
         m_s.command = std::move(s.command);
         return Plan::Whole;
@@ -319,6 +324,15 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
             return finish(std::move(next), std::move(current));
     }
     const std::string code = stringAt(message, SP_KEY_CODE);
+    if (m_s.kind == Kind::Repeat) {
+        // "no_tag" would mean nothing was sent
+        if (m_s.done > 0 && notSentToTag(code))
+            return finish(std::move(next), {m_s.kept, {}});
+        if (code != SP_ERR_WRITE_FAILED || ++m_s.done == XferTries)
+            return finish(std::move(next), std::move(current));
+        m_s.kept = current.reply;
+        return send(std::move(next), m_s.command);
+    }
     if (stringAt(message, SP_KEY_STATUS) == SP_ST_ERROR) {
         if (m_s.kind == Kind::BambuRead && m_s.done > 0) {
             // Names the sector and the likely reason

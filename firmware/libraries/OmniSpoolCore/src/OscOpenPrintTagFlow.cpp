@@ -46,6 +46,17 @@ std::uint8_t codeOf(const Bytes &request)
     return request.empty() ? 0 : static_cast<std::uint8_t>(request[0]);
 }
 
+Text stoppedHalfWay(const Text &reason)
+{
+    return OSC_TR("OpenPrintTagWrite", "Preparing the tag stopped half way; run it again. %1").arg(reason);
+}
+
+Text notProtected(const Text &reason)
+{
+    return OSC_TR("OpenPrintTagWrite", "The data is written, the protection is not: %1 Write the tag again.")
+        .arg(reason);
+}
+
 bool changesTag(std::uint8_t code)
 {
     using namespace type5;
@@ -458,7 +469,7 @@ FlowNext WriteFlow::nextStep()
                 x[i] = static_cast<char>(x[i] ^ m_random[i % 2]);
             s.data = nxpRequest(type5::SetPassword, byte(s.passwordId) + x);
         }
-        out.command = type5::request(m_uid, s.data, false);
+        out.command = type5::request(m_uid, s.data, s.checkLock >= 0);
         return out;
     }
     return succeed();
@@ -496,6 +507,8 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
     }
     const std::uint8_t code = codeOf(s.data);
     const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
+    if (failure.empty() && askWhatHappened(s, reply.code()))
+        return nextStep();
     if (!failure.empty() || !reply.isOk() || (code == type5::GetRandomNumber && data.size() != 2))
         return failStep(s, reply, failure.empty() ? reply.code() : failure);
     if (code == type5::GetRandomNumber)
@@ -510,6 +523,16 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
         ++m_result.blocksWritten;
     if (code == type5::LockBlock)
         ++m_locked;
+    if (s.checkLock >= 0) {
+        const std::vector<type5::Block> blocks = type5::parseBlocks(data, 1, m_report.type5.blockSize, true);
+        if (blocks.size() == 1 && blocks[0].locked == 1) {
+            ++m_locked;
+        } else if (!lockAgain(s)) {
+            Reply failed;
+            failed.message = {{SP_KEY_CODE, jsonString(SP_ERR_WRITE_FAILED)}};
+            return failStep(s, failed, SP_ERR_WRITE_FAILED);
+        }
+    }
     if (s.verifyFirst >= 0) {
         const std::size_t size = static_cast<std::size_t>(m_report.type5.blockSize);
         if (data != m_plan.image.substr(static_cast<std::size_t>(s.verifyFirst) * size,
@@ -529,15 +552,75 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
     return nextStep();
 }
 
+// Answer garbled, tag still there: the tag tells itself
+bool WriteFlow::askWhatHappened(const Step &step, const std::string &error)
+{
+    const std::uint8_t code = codeOf(step.data);
+    // Once written, the tag refuses it again (measured)
+    if (error != SP_ERR_WRITE_FAILED && !(step.again && error == SP_ERR_TAG_ERROR))
+        return false;
+    if (step.knownPassword) // without power all are forgotten
+        return !m_twice.count({step.passwordId, m_try[step.passwordId]}) && tryNextPassword(step);
+    const bool setAgain = code == type5::SetPassword && !step.again;
+    const std::vector<Step> rest = takeRest();
+    if (setAgain) {
+        addStep(OSC_TR("OpenPrintTagWrite", "Get a random number"), nxpRequest(type5::GetRandomNumber, {}),
+                step.stage);
+        m_steps.push_back(step);
+        m_steps.back().again = true;
+    } else if (code == type5::WritePassword && !step.again) {
+        m_steps.push_back(step);
+        m_steps.back().again = true;
+    } else if (code == type5::WritePassword) {
+        // The new password fits only if written
+        const std::uint8_t id = static_cast<std::uint8_t>(step.data[2]);
+        m_authed.erase(std::remove(m_authed.begin(), m_authed.end(), id), m_authed.end());
+        addAuth(id, step.data.substr(3), step.stage);
+        m_steps.back().afterWrite = true;
+    } else if (code == type5::LockBlock) {
+        addStep(step.text, type5::readRequest(static_cast<std::uint8_t>(step.data[1]), 1, false, false),
+                step.stage);
+        m_steps.back().checkLock = static_cast<std::uint8_t>(step.data[1]);
+    }
+    m_steps.insert(m_steps.end(), rest.begin(), rest.end());
+    m_written = m_written || code == type5::WritePassword || code == type5::LockBlock;
+    return setAgain || code == type5::WritePassword || code == type5::LockBlock;
+}
+
+// LOCK BLOCK did not reach the tag
+bool WriteFlow::lockAgain(const Step &check)
+{
+    if (++m_lockAgain > 3)
+        return false;
+    const std::vector<Step> rest = takeRest();
+    addStep(check.text, request(type5::LockBlock, byte(check.checkLock)), check.stage);
+    m_steps.insert(m_steps.end(), rest.begin(), rest.end());
+    return true;
+}
+
+// Steps still to come, to be added again
+std::vector<WriteFlow::Step> WriteFlow::takeRest()
+{
+    const auto from = m_steps.begin() + static_cast<std::ptrdiff_t>(m_step);
+    std::vector<Step> rest(from, m_steps.end());
+    m_steps.erase(from, m_steps.end());
+    return rest;
+}
+
 // After a wrong password: field off, next candidate
 bool WriteFlow::tryNextPassword(const Step &step)
 {
     const std::uint8_t id = step.passwordId;
-    if (!step.knownPassword || m_try[id] + 1 >= candidates(id).size())
+    if (!step.knownPassword)
         return false;
-    ++m_try[id];
-    const std::vector<Step> rest(m_steps.begin() + static_cast<std::ptrdiff_t>(m_step), m_steps.end());
-    m_steps.resize(m_step);
+    // Without power the tag forgets the random number and
+    // refuses the right one, too (measured): each twice
+    const bool same = m_twice.emplace(id, m_try[id]).second;
+    if (!same && m_try[id] + 1 >= candidates(id).size())
+        return false;
+    if (!same)
+        ++m_try[id];
+    const std::vector<Step> rest = takeRest();
     addFieldOff(m_step);
     // The field reset forgets all passwords given
     std::vector<std::uint8_t> again = m_authed;
@@ -545,8 +628,26 @@ bool WriteFlow::tryNextPassword(const Step &step)
     for (const std::uint8_t one : again)
         addKnownAuth(one, step.stage);
     m_steps.insert(m_steps.end(), rest.begin(), rest.end());
-    log(OSC_TR("OpenPrintTagWrite", "The password does not fit; trying the next known one."));
+    if (!same)
+        log(OSC_TR("OpenPrintTagWrite", "The password does not fit; trying the next known one."));
     return true;
+}
+
+// A value not set must not be locked for good
+void WriteFlow::skipLock(std::uint8_t code)
+{
+    const std::uint8_t lock = code == type5::WriteAfi     ? type5::LockAfi
+                              : code == type5::WriteDsfid ? type5::LockDsfid
+                              : code == type5::ResetEas   ? type5::LockEas
+                                                          : 0;
+    const auto found = std::find_if(m_steps.begin() + static_cast<std::ptrdiff_t>(m_step), m_steps.end(),
+                                    [lock](const Step &s) { return lock && codeOf(s.data) == lock; });
+    if (found == m_steps.end())
+        return;
+    //: %1 = step, e.g. "Lock EAS"
+    const Text text = OSC_TR("OpenPrintTagWrite", "%1: left out, or the present value would stay for good.");
+    warn(Text(text).arg(found->text));
+    m_steps.erase(found);
 }
 
 FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::string &code)
@@ -560,8 +661,8 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
     if (code == SP_ERR_BUSY)
         reason = OSC_TR("CommandSequence", "The reader did not accept the command.");
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
-    // A wrong password mutes the tag: tag_lost
-    if (step.passwordId && code == SP_ERR_TAG_LOST) {
+    // Wrong password: error 0Fh, then the tag is mute (measured)
+    if (step.passwordId && (code == SP_ERR_TAG_ERROR || code == SP_ERR_TAG_LOST)) {
         if (tryNextPassword(step))
             return nextStep();
         addFieldOff(m_step);
@@ -573,6 +674,12 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         m_steps.resize(m_step + 1);
         m_endCode = m_written || step.stage == Stage::Protect ? "protect_failed" : "password_needed";
         m_endText = OSC_TR("OpenPrintTagWrite", "The password does not fit this tag.");
+        if (step.afterWrite) {
+            const bool prepare = step.stage == Stage::Prepare;
+            m_endCode = prepare ? "write_failed" : "protect_failed";
+            m_endText = prepare ? stoppedHalfWay(reason) : notProtected(reason);
+            m_endAnalyse = prepare;
+        }
         return nextStep(); // switches the field off, then ends
     }
     switch (step.stage) {
@@ -582,12 +689,12 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         const Text text = OSC_TR("OpenPrintTagWrite", "%1 failed: %2");
         warn(Text(text).arg(step.text).arg(reason));
         m_skipLast = m_skipLast || step.stage == Stage::Last;
+        skipLock(codeOf(step.data));
         return nextStep();
     }
     case Stage::Prepare:
         if (m_written)
-            return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag stopped half way; run it "
-                                                                    "again. %1").arg(reason), true);
+            return fail("write_failed", stoppedHalfWay(reason), true);
         if (notSent)
             return fail(code, reason);
         return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag failed; no data written. %1")
@@ -601,18 +708,18 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         break;
     }
     // Sent LOCK BLOCK may have locked
-    if (m_plan.lock && (m_locked > 0 || (codeOf(step.data) == type5::LockBlock && !notSent)))
+    if (m_plan.lock
+        && (m_locked > 0 || step.checkLock >= 0 || (codeOf(step.data) == type5::LockBlock && !notSent)))
         return fail("lock_incomplete", OSC_TR("OpenPrintTagWrite", "The data is written; the permanent lock "
                                                                    "stopped half way: %1").arg(reason), true);
-    return fail("protect_failed", OSC_TR("OpenPrintTagWrite", "The data is written, the protection is not: %1 "
-                                                              "Write the tag again.").arg(reason));
+    return fail("protect_failed", notProtected(reason));
 }
 
 FlowNext WriteFlow::succeed()
 {
     // A failed password ends here
     if (!m_endCode.empty())
-        return fail(m_endCode, m_endText);
+        return fail(m_endCode, m_endText, m_endAnalyse);
     const Plan &p = m_plan;
     m_result.initialized = p.initialize;
     if ((p.protect || p.lock) && !m_new.empty()) {

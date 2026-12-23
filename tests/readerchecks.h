@@ -297,6 +297,13 @@ void i15Several(Reader &rc, Chip &chip)
     QVERIFY(rc.i15Field());
     OsrI15Tag t[8];
     QCOMPARE(int(osrI15Inventory(rc, t, 8)), 4);
+    if (rc.i15Collisions())
+        return;
+    // Quiet until the field goes off
+    QCOMPARE(int(osrI15Inventory(rc, t, 8)), 0);
+    rc.field(false);
+    QVERIFY(rc.i15Field());
+    QCOMPARE(int(osrI15Inventory(rc, t, 8)), 4);
 }
 
 } // namespace checks

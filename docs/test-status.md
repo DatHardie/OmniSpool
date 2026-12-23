@@ -18,25 +18,25 @@ with the app.
 | Update over Wi-Fi | ESP32: networks with WPA2 and open, wrong password, missing network; installed from a server by address: newer, older and same version, complete image and only the app, with and without description, over redirects; file for another board or chip, damaged, cut off and stalled download, unknown size, cancel; back after a crash; **Forget network** clears the password. HTTPS: a file of another project found on GitHub, not installed | firmware 42, 2026-12-23 | ESP8266, the other ESP32 chips, a release of OmniSpool |
 | Reader restarts during an action | reading a MIFARE Classic 1K: blank, OpenSpool, Bambu Lab clone | firmware 38, 2026-12-22 | during a write |
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 38, 2026-12-22 | NTAG from NXP, 4K, Mini, other magic cards |
-| OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 42, 2026-12-23 (NTAG213: 38, Gen 2/CUID: 40); fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
+| OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 43, 2026-12-23 (NTAG216: 42, NTAG213: 38, Gen 2/CUID: 40); fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | NTAG; the current version, which locks in another order |
 | Spoolman: link, move, unlink, find | Spoolman 0.27.1; NTAG216 clone and Gen 2/CUID tag linked and found (2026-12-22) | 2026-12-12 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
 | Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 40, 2026-12-23 | Gen 4, UFUID, FUID |
-| Reset tag | Gen 2/CUID, also after an interrupted write; NTAG213/215/216 clones | firmware 42, 2026-12-23 (NTAG213: 38, Gen 2/CUID: 40) | NTAG from NXP, Gen 1a, Gen 4, UFUID |
+| Reset tag | Gen 2/CUID, also after an interrupted write; NTAG213/215/216 clones | firmware 43, 2026-12-23 (NTAG216: 42, NTAG213: 38, Gen 2/CUID: 40) | NTAG from NXP, Gen 1a, Gen 4, UFUID |
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
-| Several tags on the reader | a Gen 2/CUID tag and an NTAG stacked on an RC522 compatible (chip version 82): every command that reads or writes a tag ends with "Several tags on the reader" | firmware 41, 2026-12-23; three of them again with 42 | other readers, tags side by side, swapping tags without a gap |
-| NFC-V tags | – | – | all |
-| OpenPrintTag: write, read, protect | – | – | all, also reading tags written by others |
-| Command line | the functions above | firmware 42, 2026-12-23 | |
+| Several tags on the reader | a Gen 2/CUID tag and an NTAG stacked on an RC522 compatible (chip version 82): every command that reads or writes a tag ends with "Several tags on the reader" | firmware 41, 2026-12-23; three of them again with 42, reading once more with 43 | other readers, tags side by side, swapping tags without a gap |
+| NFC-V tags | one ICODE SLIX2 from NXP on a CLRC663: found, identified, NXP signature checked, read | v1024 (reader part as firmware 43), 2026-12-23 | other NFC-V tags, two at once or beside an NTAG, the PN5180, PN7150 and PN7160, cloning |
+| OpenPrintTag: write, read, protect | ICODE SLIX2: written, changed and read; password set, kept and removed, a missing or wrong one refused | v1024, 2026-12-23 | permanent lock, tags written by others, reading ours with other programs |
+| Command line | the functions above | firmware 43, 2026-12-23 | |
 
 ## Boards and readers
 
 | Board | Reader | Last tested firmware | What worked |
 |---|---|---|---|
-| Raspberry Pi Pico | RC522 over SPI | 42, 2026-12-23: two stacked tags refused; one tag: 40, 2026-12-23 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with a Gen 2/CUID tag, also cloned from a Bambu Lab dump, read and reset; NTAG213 clone (firmware 38, 2026-12-22) |
-| LCDWIKI ES3C40P | CLRC663 over SPI | v1023, 2026-12-23 (reader part as firmware 42) | [below](#lcdwiki-es3c40p) |
-| ESP32 | PN532 over I²C | 42, 2026-12-23 | NTAG215 clone: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; the same with an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
+| Raspberry Pi Pico | RC522 over SPI | 43, 2026-12-23: two stacked tags refused; one tag: 40, 2026-12-23 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with a Gen 2/CUID tag, also cloned from a Bambu Lab dump, read and reset; NTAG213 clone (firmware 38, 2026-12-22) |
+| LCDWIKI ES3C40P | CLRC663 over SPI | v1024, 2026-12-23 (reader part as firmware 43); NTAG and Gen 2/CUID: v1023 | [below](#lcdwiki-es3c40p) |
+| ESP32 | PN532 over I²C | 43, 2026-12-23 | NTAG215 clone: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; the same with an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
 
@@ -45,7 +45,7 @@ and the PN532 over I²C has been tried.
 
 ### LCDWIKI ES3C40P
 
-Firmware v1001 to v1023, 2026-12-19 to 2026-12-23, each part with the version that brought it; the later ones as
+Firmware v1001 to v1024, 2026-12-19 to 2026-12-23, each part with the version that brought it; the later ones as
 test builds that a script can tap. NTAG means clones. Until v1013, and for NTAG213, NTAG215 and
 Bambu Lab in every version, the screens used the RC522 of another board through the PC.
 
@@ -53,9 +53,9 @@ Bambu Lab in every version, the screens used the RC522 of another board through 
 |---|---|---|
 | Display and touch | all characters in three sizes, both languages, off after 30 seconds, woken by a touch or a new tag, settings kept after a restart and an update | – |
 | Connected to a PC | flashed from the command line, over USB and over Wi-Fi, the general ESP32-S3 firmware refused, wrong reader settings refused, `busy` while a process runs | flashing from the app |
-| CLRC663 over SPI | Gen 2/CUID tag and NTAG216 from the command line and on the display: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset | NFC-V, I²C, distance, 3.3 V and GND from the IIC connector (ours came from another board) |
+| CLRC663 over SPI | Gen 2/CUID tag and NTAG216 from the command line and on the display: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; ICODE SLIX2 from the command line | I²C, distance, 3.3 V and GND from the IIC connector (ours came from another board) |
 | OpenSpool | Gen 2/CUID tag, NTAG213, NTAG215, NTAG216; data too large for the tag refused | permanent lock |
-| OpenPrintTag | – | everything |
+| OpenPrintTag | an ICODE SLIX2 written from the form, data replaced after the question; from the command line [as above](#functions) | protection on the screen, with a spool from Spoolman |
 | Reset | Gen 2/CUID tag, also after a break in the middle of writing; NTAG213, NTAG215, NTAG216 | an NTAG right after a break, a magic tag that claims another type |
 | Bambu Lab | a clone read and its dump saved; clones from the collection and from an own scan on a Gen 2/CUID tag equal to the dump, also after a break; reset of a clone with and without its dump | an RC522 on the board itself, reading with the CLRC663, an original tag, Gen 4, FUID, UFUID |
 | Wi-Fi | WPA2 and open, wrong password, lost network, no address | WPA3 |

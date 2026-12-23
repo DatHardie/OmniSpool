@@ -27,6 +27,7 @@ public:
   // Not on MFRC630 and MFRC631
   bool i15() const override { return product_ == 0x01; }
   bool i15Field() override;
+  bool i15Collisions() const override { return false; } // CollLevel off
   OsrStatus i15Frame(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uint8_t *rxLen,
                      uint16_t timeoutMs) override {
     return i15Transceive(tx, txLen, rx, rxLen, timeoutMs);
@@ -47,6 +48,7 @@ private:
 
   OsrRegBus *bus_;
   uint8_t product_ = 0;
+  uint8_t fatal_ = 0x6A; // Error bits that spoil an answer
 };
 
 #endif // __AVR__

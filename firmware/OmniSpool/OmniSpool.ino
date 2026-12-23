@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1023 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1024 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 42;
+static const int FW_VERSION = 43;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -1068,13 +1068,39 @@ static bool isTag(const OsrTag &tag) {
   return g_tag.uidLen == tag.uidLen && memcmp(g_tag.uid, tag.uid, tag.uidLen) == 0;
 }
 
+#if WITH_CFG
+static bool i15Start() {
+  rdr->field(false);
+  delay(10);
+  const bool on = rdr->i15Field();
+  delay(10); // tags ignore the first ms (DS13519 Table 103)
+  return on;
+}
+
+// An NFC-V tag garbles this search too
+static bool isNfcV() {
+  if (!rdr->i15()) return false;
+  OsrI15Tag tag;
+  bool found = false;
+  if (i15Start())
+    for (byte i = 0; i < 3 && !found; i++) found = osrI15Inventory(*rdr, &tag, 1);
+  rdr->field(false);
+  delay(10);
+  fieldOn();
+  return found;
+}
+#endif
+
 // Five in a row: a tag moving closer answers cut too
 static bool selectSure() {
   for (byte i = 0; i < 5; i++) {
     if (selectCard()) return true;
-    if (g_several != OSR_MAYBE_SEVERAL) break;
+    if (g_several != OSR_MAYBE_SEVERAL) return false;
     delay(20);
   }
+#if WITH_CFG
+  if (isNfcV()) g_several = OSR_ONE;
+#endif
   return false;
 }
 
@@ -2295,10 +2321,7 @@ static bool g_i15 = false; // the field runs with ISO 15693
 static bool i15On() {
   if (!rdr->i15()) { sendError(SP_ERR_NOT_SUPPORTED, F("This reader chip has no ISO 15693")); return false; }
   if (g_i15 && fieldIsOn()) return true;
-  rdr->field(false);
-  delay(10);
-  g_i15 = rdr->i15Field();
-  delay(10); // tags ignore the first ms (DS13519 Table 103)
+  g_i15 = i15Start();
   if (!g_i15) sendError(SP_ERR_INTERNAL, F("Switching to ISO 15693 failed"));
   return g_i15;
 }
@@ -2329,6 +2352,7 @@ static void handleI15Inv() {
   }
   tagWait(false);
   if (!n) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!rdr->i15Collisions()) g_i15 = i15Start(); // they are quiet
   jBegin(SP_ST_OK);
   jArr(SP_KEY_TAGS);
   for (byte i = 0; i < n; i++) {

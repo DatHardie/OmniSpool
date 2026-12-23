@@ -36,13 +36,13 @@ with an STM32 chip. [Build it yourself](../building.md#boards-without-a-shipped-
 | RC522 | SPI, I²C | RST | 3.3 V | ✅ | ✅ | ✅ | ❌ |
 | M5Stack RFID2 | I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
 | PN532 | SPI, I²C | – | 3.3–5 V | ✅ | ✅ | not yet | ❌ |
-| CLRC663 | SPI, I²C | – | 3.3 V or 5 V, see the module | ✅ | ✅ | not yet | ☑️ |
+| CLRC663 | SPI, I²C | – | 3.3 V or 5 V, see the module | ✅ | ✅ | not yet | ✅ |
 | MFRC630, MFRC631 | SPI, I²C | – | 5 V | ☑️ | ☑️ | not yet | ❌ |
 | PN5180 | SPI | BUSY, RST | 5 V and 3.3 V | ☑️ | ☑️ | not yet | ☑️ |
 | PN7150, PN7160 | I²C, PN7160 also SPI | IRQ, VEN | 3.3 V, RF part up to 5 V | ☑️ | ☑️ | ❌ | ☑️ |
 | ST25R3916 | SPI, I²C | IRQ (optional) | 5 V | ☑️ | ☑️ | not yet | ⏳ |
 
-✅ tested on hardware (RC522 and CLRC663 over SPI, PN532 over I²C; NTAG: clones) · ☑️ implemented, not tested · ❌ not possible · ⏳ planned
+✅ tested on hardware (RC522 and CLRC663 over SPI, PN532 over I²C; NTAG: clones; NFC-V: ICODE SLIX2) · ☑️ implemented, not tested · ❌ not possible · ⏳ planned
 
 Wiring and switch positions: [Reader modules](readers.md). The Uno, Nano, Mega,
 Leonardo and Nano Every work only with the RC522 over SPI.

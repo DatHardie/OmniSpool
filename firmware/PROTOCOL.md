@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 42). Parts marked
+This document describes **protocol 22** (firmware 43). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -168,7 +168,7 @@ released; the app only recognizes it and offers the update.
 | `missing_argument` | A required key is missing or `null` |
 | `not_supported` | Known command or option, but not on this reader, front end or tag |
 | `no_tag` | No tag found within the timeout |
-| `several_tags` | Several ISO 14443-A tags answer; none was used. Only one may lie on the reader |
+| `several_tags` | Several ISO 14443-A tags answer; none was used. Only one may lie on the reader. An NFC-V tag beside them can hide it: its noise looks the same, so the answer may be `no_tag` |
 | `wrong_tag` | Tag found, but the command needs another kind (`type` names it) |
 | `tag_mismatch` | Another tag than the requested `uid` is on the reader |
 | `tag_lost` | The tag left the field during the command, or another one took its place |
@@ -539,7 +539,8 @@ in ST DS13519 Rev. 9, §7.4 and §7.6.
 
 Waits for tags and lists up to 8 of them (`dsfid`: 2 hex digits). It asks
 with one slot and a longer mask for every garbled answer, so it needs no
-collision position from the reader chip. `no_tag` if none answers.
+collision position from the reader chip. `no_tag` if none answers. With a
+CLRC663 the field goes off and on afterwards; tags forget a password given.
 
 ### i15xfer
 
@@ -563,8 +564,8 @@ Sends one request to one tag and returns its answer.
   `read_failed`, or `write_failed` for all codes that do not only read. The
   tag may have changed then. Only reading is repeated (up to 3 times).
 
-The field stays on between these commands, so a tag keeps its state
-(selected, password given). The next tag command for ISO 14443-A switches
+Except after `i15inv` with a CLRC663, the field stays on between these
+commands, so a tag keeps its state (selected, password given). The next tag command for ISO 14443-A switches
 the field off and back to that standard.
 
 ## Device settings

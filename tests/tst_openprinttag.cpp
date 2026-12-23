@@ -93,6 +93,13 @@ private:
     std::unique_ptr<FakeReaderV> m_reader;
     std::unique_ptr<PasswordStore> m_store;
     TestAsker m_asker;
+    // A wrong password: error 0Fh, or that answer is lost
+    static void errorOrSilent()
+    {
+        QTest::addColumn<bool>("silent");
+        QTest::newRow("error") << false;
+        QTest::newRow("silent") << true;
+    }
     // Replaces the reader's reply to matching commands
     std::function<std::optional<QJsonObject>(const QJsonObject &)> m_inject;
 
@@ -202,10 +209,12 @@ private slots:
     void newSpool();
     void refusedWithoutWriting();
     void passwordProtection();
+    void wrongPassword_data() { errorOrSilent(); }
     void wrongPassword();
     void unprotect();
     void lockForGood();
     void abortAndResume();
+    void knownPasswords_data() { errorOrSilent(); }
     void knownPasswords();
     void pageProtectionLocked();
     void removeWhileWriting();
@@ -218,6 +227,13 @@ private slots:
     void foreignAbortEverywhere();
     void passwordChangeAbortEverywhere();
     void lockAbortEverywhere();
+    void oneDisturbedFrame_data();
+    void oneDisturbedFrame();
+    void unsetNotLocked_data();
+    void unsetNotLocked();
+    void writePasswordNotHeard();
+    void liftedAtSetPassword_data();
+    void liftedAtSetPassword();
     void answerLostAtSetPassword();
     void invalidKeptOnReadTagOnly();
     void readerWithoutNfcV();
@@ -988,7 +1004,9 @@ void TestOpenPrintTag::passwordProtection()
 
 void TestOpenPrintTag::wrongPassword()
 {
+    QFETCH(bool, silent);
     auto tag = fake::slix2();
+    tag->wrongSilent = silent;
     connectReader({tag});
     opt::Request request = pla();
     request.protection = TagProtection::Password;
@@ -1090,7 +1108,9 @@ void TestOpenPrintTag::abortAndResume()
 // After a stopped run: try every known password
 void TestOpenPrintTag::knownPasswords()
 {
+    QFETCH(bool, silent);
     auto tag = fake::slix2();
+    tag->wrongSilent = silent;
     connectReader({tag});
     m_store->clearUid(Uid);
     addP2();
@@ -1108,6 +1128,7 @@ void TestOpenPrintTag::knownPasswords()
     QVERIFY(!tag->mute);
     // Read password changed, write password not
     auto mixed = fake::slix2();
+    mixed->wrongSilent = silent;
     connectReader({mixed});
     m_store->clearUid(Uid);
     addP2();
@@ -1583,6 +1604,154 @@ void TestOpenPrintTag::lockAbortEverywhere()
     }
 }
 
+// Noise in any one frame must not stop a write
+void TestOpenPrintTag::oneDisturbedFrame_data()
+{
+    QTest::addColumn<bool>("dropped");
+    QTest::newRow("answer garbled") << false;
+    QTest::newRow("request not heard") << true;
+}
+
+void TestOpenPrintTag::oneDisturbedFrame()
+{
+    QFETCH(bool, dropped);
+    enum Run { Protect, Unprotect, Lock };
+    for (const Run run : {Protect, Unprotect, Lock}) {
+        opt::Request request = pla();
+        request.protection = run == Lock ? TagProtection::Lock : TagProtection::Password;
+        const auto prepare = [&](OpenPrintTagWrite::Result *r) {
+            auto tag = fake::slix2();
+            connectReader({tag});
+            m_store->clearUid(Uid);
+            if (run == Unprotect && !write(request, r, u"P1"_s))
+                tag.reset();
+            return tag;
+        };
+        const auto go = [&](OpenPrintTagWrite::Result *r) {
+            opt::Request only;
+            only.unprotectOnly = true;
+            return run == Unprotect ? write(only, r) : write(request, r, u"P1"_s);
+        };
+        OpenPrintTagWrite::Result r;
+        auto probe = prepare(&r);
+        QVERIFY(probe);
+        const int first = probe->requests;
+        QVERIFY2(go(&r), qPrintable(r.message));
+        for (int k = first; k < probe->requests; ++k) {
+            auto tag = prepare(&r);
+            QVERIFY(tag);
+            (dropped ? tag->dropAt : tag->garbleAt) = k;
+            const QString where = u"run %1, request %2 of %3: "_s.arg(run).arg(k - first).arg(probe->requests - first);
+            QVERIFY2(go(&r), qPrintable(where + r.code + u' ' + r.message));
+            QCOMPARE(tag->conditions, probe->conditions);
+            QCOMPARE(tag->locked, probe->locked);
+            QVERIFY2(tag->passwords == probe->passwords, qPrintable(where));
+            QVERIFY2(!tag->easLocked || !tag->eas, qPrintable(where)); // never on for good
+        }
+    }
+}
+
+// A value that cannot be set is not locked
+void TestOpenPrintTag::unsetNotLocked_data()
+{
+    QTest::addColumn<int>("deafTo");
+    QTest::newRow("AFI") << 0x27;
+    QTest::newRow("DSFID") << 0x29;
+    QTest::newRow("EAS") << 0xA3;
+    QTest::newRow("none") << -1;
+}
+
+void TestOpenPrintTag::unsetNotLocked()
+{
+    QFETCH(int, deafTo);
+    auto tag = fake::slix2();
+    tag->afi = tag->dsfid = 0x07;
+    connectReader({tag});
+    m_store->clearUid(Uid);
+    tag->deafTo = deafTo;
+    opt::Request request = pla();
+    request.protection = TagProtection::Lock;
+    OpenPrintTagWrite::Result r;
+    QVERIFY2(write(request, &r, u"P1"_s), qPrintable(r.message));
+    QCOMPARE(tag->afiLocked, deafTo != 0x27);
+    QCOMPARE(tag->dsfidLocked, deafTo != 0x29);
+    QCOMPARE(tag->easLocked, deafTo != 0xA3);
+    QCOMPARE(int(tag->locked.size()), 69);
+    QCOMPARE(r.warnings.filter(u"left out"_s).size(), deafTo < 0 ? 0 : 1);
+}
+
+// Old password stays: not "does not fit"
+void TestOpenPrintTag::writePasswordNotHeard()
+{
+    auto tag = fake::slix2();
+    connectReader({tag});
+    m_store->clearUid(Uid);
+    opt::Request protect = pla();
+    protect.protection = TagProtection::Password;
+    OpenPrintTagWrite::Result r;
+    tag->deafTo = 0xB4;
+    QVERIFY(!write(protect, &r, u"P1"_s));
+    QCOMPARE(r.code, u"protect_failed"_s);
+    QVERIFY2(r.message.contains(u"the protection is not"_s), qPrintable(r.message));
+    QVERIFY(!tag->mute); // field off at the end
+    tag->deafTo = -1;
+    QVERIFY2(write(protect, &r, u"P1"_s), qPrintable(r.message));
+    checkProtected(*tag, Pw);
+    opt::Request only;
+    only.unprotectOnly = true;
+    tag->deafTo = 0xB4;
+    QVERIFY(!write(only, &r));
+    QCOMPARE(r.code, u"write_failed"_s);
+    QVERIFY2(r.message.contains(u"half way"_s), qPrintable(r.message));
+    QVERIFY(!tag->mute);
+    tag->deafTo = -1;
+    QVERIFY2(write(protect, &r, u"P1"_s), qPrintable(r.message));
+    checkProtected(*tag, Pw);
+}
+
+// Lifted or without power at SET PASSWORD, put back
+void TestOpenPrintTag::liftedAtSetPassword_data()
+{
+    QTest::addColumn<QString>("request");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("gone at SET PASSWORD") << u"B304"_s << u"tag_lost"_s;
+    QTest::newRow("back at once") << u"B304"_s << u"write_failed"_s;
+    QTest::newRow("after the random number") << u"B204"_s << QString();
+}
+
+void TestOpenPrintTag::liftedAtSetPassword()
+{
+    QFETCH(QString, request);
+    QFETCH(QString, code);
+    const QString start = request;
+    auto tag = fake::slix2();
+    connectReader({tag});
+    m_store->clearUid(Uid);
+    opt::Request protect = pla();
+    protect.protection = TagProtection::Password;
+    OpenPrintTagWrite::Result r;
+    QVERIFY(write(protect, &r, u"P1"_s));
+    for (const int at : {1, 2}) {
+        newSession(*tag);
+        int sets = 0;
+        m_inject = [&](const QJsonObject &cmd) -> std::optional<QJsonObject> {
+            if (!cmd.value(u"data"_s).toString().startsWith(start) || ++sets != at)
+                return std::nullopt;
+            newSession(*tag);
+            if (code.isEmpty())
+                return std::nullopt; // the number is no longer valid
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, code}};
+        };
+        opt::Request only;
+        only.unprotectOnly = true;
+        QVERIFY2(write(only, &r), qPrintable(r.code + r.message));
+        m_inject = nullptr;
+        QCOMPARE(tag->conditions, 0);
+        newSession(*tag);
+        QVERIFY(write(protect, &r, u"P1"_s));
+    }
+}
+
 // Answer lost, tag there: no wrong password
 void TestOpenPrintTag::answerLostAtSetPassword()
 {
@@ -1593,26 +1762,23 @@ void TestOpenPrintTag::answerLostAtSetPassword()
     request.protection = TagProtection::Password;
     OpenPrintTagWrite::Result r;
     QVERIFY(write(request, &r, u"P1"_s));
-    for (const char *code : {"write_failed", "tag_error"}) {
-        newSession(*tag);
-        const QString brand = QString::fromLatin1(code);
-        bool once = false;
-        m_inject = [&once, code](const QJsonObject &cmd) -> std::optional<QJsonObject> {
-            if (once || !cmd.value(u"data"_s).toString().startsWith(u"B304"_s))
-                return std::nullopt;
-            once = true;
-            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, QString::fromLatin1(code)},
-                               {u"message"_s, QString::fromLatin1(code)}};
-        };
-        opt::Request change;
-        change.main = {{u"brand_name"_s, brand}};
-        QVERIFY(!write(change, &r));
-        m_inject = nullptr;
-        QVERIFY2(r.code == u"write_failed"_s, qPrintable(r.code));
-        QVERIFY(!tag->mute);
-        newSession(*tag);
-        QVERIFY2(write(change, &r), qPrintable(r.message));
-    }
+    newSession(*tag);
+    int lost = 0;
+    m_inject = [&lost](const QJsonObject &cmd) -> std::optional<QJsonObject> {
+        if (lost == 2 || !cmd.value(u"data"_s).toString().startsWith(u"B304"_s))
+            return std::nullopt;
+        ++lost;
+        return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
+                           {u"message"_s, u"write_failed"_s}};
+    };
+    opt::Request change;
+    change.main = {{u"brand_name"_s, u"Acmf"_s}};
+    QVERIFY(!write(change, &r));
+    m_inject = nullptr;
+    QVERIFY2(r.code == u"write_failed"_s, qPrintable(r.code));
+    QVERIFY(!tag->mute);
+    newSession(*tag);
+    QVERIFY2(write(change, &r), qPrintable(r.message));
 }
 
 // Invalid raw values stay on the read tag

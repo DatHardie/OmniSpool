@@ -4,9 +4,10 @@ An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows wh
 on a tag, writes OpenSpool and OpenPrintTag tags, clones Bambu Lab tags, links tags in Spoolman and
 resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
 
-**Not tested:** OpenPrintTag, moving and unlinking tags on a real Spoolman server, WPA3, original Bambu Lab
-tags, magic tags other than Gen 2/CUID, an RC522 or an I²C reader on the board itself, and whether a speaker
-can be heard ([test status](../test-status.md#lcdwiki-es3c40p)).
+**Not tested:** OpenPrintTag with password, permanent lock or a spool from Spoolman on the screen, moving and
+unlinking tags on a real Spoolman server, WPA3, original Bambu Lab tags, magic tags other than Gen 2/CUID, an
+RC522 or an I²C reader on the board itself, and whether a speaker can be heard
+([test status](../test-status.md#lcdwiki-es3c40p)).
 
 | Start screen | OpenSpool | Spool in Spoolman |
 |---|---|---|

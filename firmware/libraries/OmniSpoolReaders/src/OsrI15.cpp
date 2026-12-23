@@ -30,6 +30,20 @@ OsrStatus ask(OsrReader &r, const uint8_t mask[8], uint8_t bits, OsrI15Tag &tag)
   memcpy(tag.uid, rx + 2, 8);
   return OSR_OK;
 }
+
+// No answer to the inventory from now on
+void stayQuiet(OsrReader &r, const uint8_t uid[8]) {
+  uint8_t f[2 + 8] = { HighRate | Address, OSR_I15_STAY_QUIET };
+  memcpy(f + 2, uid, 8);
+  uint8_t rx[4], n = sizeof(rx);
+  r.i15Frame(f, sizeof(f), rx, &n, InventoryMs);
+}
+
+bool isListed(const OsrI15Tag *tags, uint8_t n, const OsrI15Tag &tag) {
+  for (uint8_t i = 0; i < n; i++)
+    if (memcmp(tags[i].uid, tag.uid, 8) == 0) return true;
+  return false;
+}
 } // namespace
 
 bool osrI15ReadOnly(uint8_t code) {
@@ -49,7 +63,12 @@ uint8_t osrI15Inventory(OsrReader &r, OsrI15Tag *tags, uint8_t max) {
     OsrI15Tag t;
     const OsrStatus st = ask(r, mask, bits, t);
     if (st == OSR_OK) {
-      tags[n++] = t;
+      const bool isNew = !isListed(tags, n, t);
+      if (isNew) tags[n++] = t;
+      if (isNew && max > 1 && !r.i15Collisions()) {
+        stayQuiet(r, t.uid); // a weaker one can answer now
+        continue;
+      }
     } else if (st != OSR_TIMEOUT && bits < 64) {
       bits++; // new bit is 0
       continue;

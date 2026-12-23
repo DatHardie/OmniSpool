@@ -356,8 +356,13 @@ private:
     {
         uint8_t error = nextError;
         nextError = 0;
-        if (m_collV && collisionBit)
+        // Measured with an ICODE SLIX2: weak half bits of one tag
+        // are a CollDet too; without CollLevel the EOF is a ProtErr
+        const bool noLevel = (m_regs[0x38] & 0x03) == 0x03;
+        if (!noLevel && (collisionBit || !m_collV))
             error |= 0x04; // CollDet
+        if (noLevel)
+            error |= 0x02; // ProtErr
         if (corruptNext) {
             m_rxV.back() ^= 0xFF;
             corruptNext = false;

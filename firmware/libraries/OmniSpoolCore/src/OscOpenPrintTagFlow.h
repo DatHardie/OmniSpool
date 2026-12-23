@@ -14,7 +14,9 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace osc::opt {
@@ -75,6 +77,9 @@ private:
         int verifyCount = 0;
         bool fieldOff = false;
         bool checkPages = false; // compare GET NXP SYSTEM INFORMATION
+        int checkLock = -1;      // did LOCK BLOCK reach this block?
+        bool again = false;      // WRITE or SET PASSWORD sent once more
+        bool afterWrite = false; // did WRITE PASSWORD reach the tag?
     };
 
     void log(const Text &text);
@@ -93,6 +98,10 @@ private:
     void addVerify();
     const std::vector<Bytes> &candidates(std::uint8_t id) const;
     bool tryNextPassword(const Step &step);
+    void skipLock(std::uint8_t code);
+    bool askWhatHappened(const Step &step, const std::string &error);
+    bool lockAgain(const Step &check);
+    std::vector<Step> takeRest();
     FlowNext nextStep();
     FlowNext handle(const Reply &reply, const std::string &failure);
     FlowNext failStep(const Step &step, const Reply &reply, const std::string &code);
@@ -117,15 +126,18 @@ private:
     std::vector<Bytes> m_readWriteKnown;
     std::vector<Bytes> m_privacyKnown;
     std::map<std::uint8_t, std::size_t> m_try; // index into the lists
+    std::set<std::pair<std::uint8_t, std::size_t>> m_twice; // tried again already
     std::vector<std::uint8_t> m_authed;        // known passwords given since field on
     std::vector<Step> m_steps;
     std::size_t m_step = 0; // running one plus 1
     Bytes m_random;
     bool m_written = false; // tag changed
     int m_locked = 0;       // blocks locked for good
+    int m_lockAgain = 0;    // LOCK BLOCK sent once more
     bool m_skipLast = false;
     std::string m_endCode; // failed, but the field goes off first
     Text m_endText;
+    bool m_endAnalyse = false;
     std::vector<Text> m_log;
 };
 

@@ -118,6 +118,8 @@ Text chipName(const std::string &uid, const Bytes &icRef);
 bool isSlix2(const std::string &uid);
 // Holds a counter, not data (SL2S2602 9.5.3.21)
 bool isCounterBlock(const std::string &uid, int block);
+// Request with the same result when done twice
+bool isRepeatable(const std::string &uid, const Bytes &data);
 // NDEF message; start: its offset from block 0
 Bytes ndefMessage(const Bytes &data, bool *found, size_t *start = nullptr);
 
