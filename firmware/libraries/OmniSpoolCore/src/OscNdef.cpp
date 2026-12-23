@@ -10,7 +10,6 @@ constexpr std::uint8_t FlagSr = 0x10;
 constexpr std::uint8_t FlagIl = 0x08;
 constexpr std::uint8_t TlvNull = 0x00;
 constexpr std::uint8_t TlvNdef = 0x03;
-constexpr std::uint8_t TlvTerminator = 0xFE;
 } // namespace
 
 Bytes encodeMessage(const std::vector<Record> &records)
@@ -84,7 +83,7 @@ std::vector<Record> decodeMessage(const Bytes &message, bool *ok)
     return {};
 }
 
-Bytes wrapTlv(const Bytes &message)
+Bytes tlv(const Bytes &message)
 {
     Bytes out(1, char(TlvNdef));
     if (message.size() < 0xFF) {
@@ -95,8 +94,12 @@ Bytes wrapTlv(const Bytes &message)
         out += char(message.size() & 0xFF);
     }
     out += message;
-    out += char(TlvTerminator);
     return out;
+}
+
+Bytes wrapTlv(const Bytes &message)
+{
+    return tlv(message) + char(TlvTerminator);
 }
 
 Bytes findTlvMessage(const Bytes &dataArea, bool *found)

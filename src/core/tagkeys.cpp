@@ -66,11 +66,8 @@ Keys fromCore(const osc::tagkeys::Keys &keys)
 
 Keys forUid(const QString &uid, int sectors, const BambuDump &dump)
 {
-    const std::string id = corebridge::toStd(uid);
-    // Same UID with Qt's case folding, as before
-    const bool same = dump.uid.compare(uid, Qt::CaseInsensitive) == 0;
-    const osc::bambu::Dump core{same ? id : corebridge::toStd(dump.uid), corebridge::toBytes(dump.data)};
-    return fromCore(osc::tagkeys::forUid(id, sectors, core, corebridge::hmacSha256));
+    const osc::bambu::Dump core{corebridge::toStd(dump.uid), corebridge::toBytes(dump.data)};
+    return fromCore(osc::tagkeys::forUid(corebridge::toStd(uid), sectors, core, corebridge::hmacSha256));
 }
 
 void addPassword(Keys *keys, const QByteArray &pwdPack)

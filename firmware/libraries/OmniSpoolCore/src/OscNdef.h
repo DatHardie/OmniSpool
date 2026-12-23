@@ -10,6 +10,7 @@
 namespace osc::ndef {
 
 inline constexpr std::uint8_t TnfMimeMedia = 0x02;
+inline constexpr std::uint8_t TlvTerminator = 0xFE;
 
 struct Record
 {
@@ -22,6 +23,8 @@ Bytes encodeMessage(const std::vector<Record> &records);
 // Chunked or truncated: empty, *ok false
 std::vector<Record> decodeMessage(const Bytes &message, bool *ok);
 
+// NDEF TLV (03) without terminator
+Bytes tlv(const Bytes &message);
 // NDEF TLV (03) with terminator (FE)
 Bytes wrapTlv(const Bytes &message);
 // First NDEF TLV in the data area

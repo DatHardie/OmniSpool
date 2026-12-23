@@ -409,7 +409,7 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     if (ok)
         m_report.ntag = ntag::fromReply(reply);
     // AUTHLIM: too many wrong passwords lock the tag for good
-    if (m_password < 0 && (!ok || m_report.ntag.access & 0x07)) // or not readable
+    if (m_password < 0 && (!ok || m_report.ntag.limitsPasswords())) // or not readable
         m_keys.ntagPasswords.resize(std::min<size_t>(m_saved, m_tryLimited ? 1 : 0));
     const bool tryPassword = !ok || m_report.ntag.isPasswordProtected();
     if (tryPassword && m_password + 1 < int(m_keys.ntagPasswords.size())) {

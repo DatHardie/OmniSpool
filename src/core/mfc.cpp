@@ -65,6 +65,11 @@ TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB)
     return osc::mfc::trailerRights(trailerCondition, withKeyB);
 }
 
+bool dataWritable(quint8 condition, bool withKeyB)
+{
+    return osc::mfc::dataWritable(condition, withKeyB);
+}
+
 bool keyBReadable(quint8 trailerCondition)
 {
     return osc::mfc::keyBReadable(trailerCondition);

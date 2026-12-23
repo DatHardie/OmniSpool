@@ -71,6 +71,8 @@ struct NxpInfo
     std::uint8_t locks = 0;      // Table 73
     std::uint32_t features = 0;  // Table 74, LSB first (not tested)
 
+    bool readProtectedL() const { return conditions & 0x01; }
+    bool readProtectedH() const { return conditions & 0x10; }
     bool writeProtectedL() const { return conditions & 0x02; }
     bool writeProtectedH() const { return conditions & 0x20; }
     bool isProtected() const { return conditions & 0x33; }

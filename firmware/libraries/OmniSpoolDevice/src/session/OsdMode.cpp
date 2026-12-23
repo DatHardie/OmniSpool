@@ -740,7 +740,7 @@ bool passwordUnknown(const osc::taganalysis::Report &report)
 
 bool countsPasswords(const osc::taganalysis::Report &report)
 {
-    return report.family == osc::taganalysis::Family::Ntag && (report.ntag.access & 0x07);
+    return report.family == osc::taganalysis::Family::Ntag && report.ntag.limitsPasswords();
 }
 
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text)

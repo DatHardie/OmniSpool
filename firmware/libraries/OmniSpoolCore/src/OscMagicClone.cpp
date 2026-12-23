@@ -11,12 +11,6 @@ namespace {
 
 const char Ack[] = "0A"; // 4-bit ACK, ISO 14443-3 / MF1S50
 
-// QByteArray::mid; empty past the end
-Bytes slice(const Bytes &b, size_t pos, size_t len)
-{
-    return pos > b.size() ? Bytes() : b.substr(pos, len);
-}
-
 Step field(bool on)
 {
     return {{{SP_KEY_CMD, jsonString(SP_CMD_FIELD)}, {SP_KEY_ON, jsonBool(on)}},

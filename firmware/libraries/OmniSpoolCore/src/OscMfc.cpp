@@ -1,13 +1,11 @@
 #include "OscMfc.h"
 
+#include "OscNdef.h"
+
 namespace osc::mfc {
 
 namespace {
 
-constexpr std::uint8_t TlvNdef = 0x03;
-constexpr std::uint8_t TlvTerminator = 0xFE;
-constexpr std::uint8_t GpbNdefReadWrite = 0x40; // version 1.0, AN1304 6.1
-constexpr std::uint8_t GpbNdefReadOnly = 0x43;
 constexpr std::uint8_t GpbMad1 = 0xC1; // AN10787 2.4: DA, MA, version 1
 constexpr std::uint8_t GpbMad2 = 0xC2;
 constexpr std::uint8_t GpbSector16 = 0x00; // RFU, AN10787 2.4
@@ -54,6 +52,16 @@ Bytes transportKey()
 Bytes madKeyA()
 {
     return Bytes("\xA0\xA1\xA2\xA3\xA4\xA5", 6);
+}
+
+Bytes transportAccess()
+{
+    return accessBytes({0, 0, 0, 1});
+}
+
+Bytes transportTrailer(const Bytes &keyA, const Bytes &keyB)
+{
+    return trailer(keyA, transportAccess(), GpbTransport, keyB);
 }
 
 Bytes ndefKeyA()
@@ -216,15 +224,7 @@ Mad parseMad(const Bytes &sector0, const Bytes &sector16)
 
 Bytes tlv(const Bytes &message, int capacity, Text *error)
 {
-    Bytes out(1, char(TlvNdef));
-    if (message.size() < 0xFF) {
-        out += char(message.size());
-    } else {
-        out += char(0xFF);
-        out += char((message.size() >> 8) & 0xFF);
-        out += char(message.size() & 0xFF);
-    }
-    out += message;
+    Bytes out = ndef::tlv(message);
     if (long(out.size()) > capacity) {
         if (error) {
             //: %1 = needed bytes, %2 = available bytes
@@ -236,7 +236,7 @@ Bytes tlv(const Bytes &message, int capacity, Text *error)
         return {};
     }
     if (long(out.size()) < capacity)
-        out += char(TlvTerminator);
+        out += char(ndef::TlvTerminator);
     return out;
 }
 
@@ -331,14 +331,19 @@ Text trailerAccessText(std::uint8_t condition)
     return {};
 }
 
+bool dataWritable(std::uint8_t condition, bool withKeyB)
+{
+    return condition == 0 || (withKeyB && (condition == 3 || condition == 4 || condition == 6));
+}
+
 bool writableWithKeyB(const Bytes &access)
 {
     Conditions c;
     if (!decodeAccess(access, &c) || c[3] != 3)
         return false;
     for (int i = 0; i < 3; ++i) {
-        if (c[i] != 0 && c[i] != 3 && c[i] != 4 && c[i] != 6)
-            return false; // data table, MF1S50YYX_V1 Table 8
+        if (!dataWritable(c[i], true))
+            return false;
     }
     return true;
 }

@@ -24,6 +24,8 @@ bool decodeAccess(const QByteArray &bytes, Conditions *conditions);
 // Trailer parts a key may write, MF1S50YYX_V1 Table 7
 using TrailerRights = osc::mfc::TrailerRights;
 TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB);
+// Data blocks, MF1S50YYX_V1 Table 8
+bool dataWritable(quint8 condition, bool withKeyB);
 // Readable key B cannot authenticate
 bool keyBReadable(quint8 trailerCondition);
 // Plain text, Tables 7 and 8

@@ -329,7 +329,7 @@ FlowNext WriteFlow::buildSteps()
         addWritePassword(WritePasswordId, FactoryReadWrite, Stage::Prepare);
     } else if (p.wasProtected && (p.needsPassword || p.protect)) {
         // Writing needs only the write password: Table 30
-        if (p.protect || (nxp.conditions & 0x11))
+        if (p.protect || nxp.readProtectedL() || nxp.readProtectedH())
             addKnownAuth(ReadPassword, Stage::Prepare);
         addKnownAuth(WritePasswordId, Stage::Prepare);
     }

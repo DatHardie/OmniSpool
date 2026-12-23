@@ -81,6 +81,8 @@ QStringList details(const Report &report);
 QStringList describe(const Report &report, const QList<Field> &extra = {});
 // e.g. "0–3, 5"
 QString sectorList(const QList<int> &sectors);
+// "Sector 3: ..." or "Sectors 3–5: ..."
+QString sectorText(const QList<int> &sectors, const QString &reason);
 
 } // namespace taganalysis
 

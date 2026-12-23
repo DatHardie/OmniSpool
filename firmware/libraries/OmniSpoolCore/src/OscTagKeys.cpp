@@ -1,6 +1,7 @@
 #include "OscTagKeys.h"
 
 #include "OscMfc.h"
+#include "OscStrings.h"
 
 #include <algorithm>
 
@@ -17,20 +18,6 @@ void append(std::vector<Key> *list, const Bytes &key, Source source)
             return;
     }
     list->push_back({key, source});
-}
-
-bool equalNoCase(const std::string &a, const std::string &b)
-{
-    const auto fold = [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; };
-    return a.size() == b.size()
-        && std::equal(a.begin(), a.end(), b.begin(),
-                      [&fold](unsigned char x, unsigned char y) { return fold(x) == fold(y); });
-}
-
-// QByteArray::mid; empty past the end
-Bytes slice(const Bytes &b, size_t pos, size_t len)
-{
-    return pos > b.size() ? Bytes() : b.substr(pos, len);
 }
 
 } // namespace

@@ -1,16 +1,12 @@
 #include "OscBambu.h"
 
+#include "OscStrings.h"
+
 #include <algorithm>
 
 namespace osc::bambu {
 
 namespace {
-
-// As QByteArray::mid: empty past the end
-Bytes slice(const Bytes &b, std::size_t pos, std::size_t len)
-{
-    return pos > b.size() ? Bytes() : b.substr(pos, len);
-}
 
 // Printable ASCII up to the first zero byte
 std::string printable(const Bytes &bytes)
@@ -26,15 +22,6 @@ std::string printable(const Bytes &bytes)
     if (first == std::string::npos)
         return {};
     return out.substr(first, out.find_last_not_of(' ') - first + 1);
-}
-
-// ASCII only, no locale: UIDs are hex
-bool equalNoCase(const std::string &a, const std::string &b)
-{
-    const auto fold = [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; };
-    return a.size() == b.size()
-        && std::equal(a.begin(), a.end(), b.begin(),
-                      [&fold](unsigned char x, unsigned char y) { return fold(x) == fold(y); });
 }
 
 // Block start, or npos when past the data

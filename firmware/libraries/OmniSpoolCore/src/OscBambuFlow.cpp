@@ -367,7 +367,7 @@ FlowNext CloneFlow::onVerified(const Reply &reply)
 FlowNext CloneFlow::onSealChecked(const Reply &reply)
 {
     const tagid::Identity card = tagid::fromReply(tagid::selectReply(reply));
-    if (!card.isValid() || upperAscii(card.uid) != upperAscii(m_dump.uid))
+    if (!card.isValid() || !equalNoCase(card.uid, m_dump.uid))
         return fail("seal_unconfirmed",
                     OSC_TR("BambuClone", "No or another tag is on the reader: sealing is not confirmed."));
     if (card.hasMagic(SP_MAGIC_GEN1A) || card.hasMagic(SP_MAGIC_GEN1B)

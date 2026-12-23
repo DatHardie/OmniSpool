@@ -12,6 +12,8 @@ std::string trimmed(const std::string &utf8);
 bool isUtf8(const std::string &bytes);
 // ASCII letters to upper case, other bytes unchanged
 std::string upperAscii(std::string text);
+// ASCII letters only: UIDs, file names
+bool equalNoCase(const std::string &a, const std::string &b);
 // QString::toInt: up to NUL; blanks, sign, digits
 int toInt(const std::string &text, bool *ok = nullptr);
 // QString::toLongLong, read like toInt

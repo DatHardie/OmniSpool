@@ -1,5 +1,6 @@
 #include "OscStrings.h"
 
+#include <algorithm>
 #include <climits>
 #include <clocale>
 #include <cmath>
@@ -118,6 +119,12 @@ std::string trimmed(const std::string &s)
         end = start;
     }
     return s.substr(begin, end - begin);
+}
+
+bool equalNoCase(const std::string &a, const std::string &b)
+{
+    const auto fold = [](char c) { return c >= 'A' && c <= 'Z' ? c + 32 : +c; };
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [fold](char x, char y) { return fold(x) == fold(y); });
 }
 
 std::string upperAscii(std::string text)

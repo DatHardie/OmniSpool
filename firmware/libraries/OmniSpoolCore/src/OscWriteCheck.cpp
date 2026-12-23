@@ -17,46 +17,6 @@ using taganalysis::Report;
 using taganalysis::Sector;
 using taganalysis::SectorKind;
 
-// Collects sectors per reason
-class Reasons
-{
-public:
-    void add(int sector, const Text &reason)
-    {
-        const std::string key = reason.render();
-        const auto it = std::find(m_keys.begin(), m_keys.end(), key);
-        if (it != m_keys.end()) {
-            m_sectors[size_t(it - m_keys.begin())].push_back(sector);
-            return;
-        }
-        m_reasons.push_back(reason);
-        m_keys.push_back(key);
-        m_sectors.push_back({sector});
-    }
-    std::vector<Text> list() const
-    {
-        std::vector<Text> out;
-        for (size_t i = 0; i < m_reasons.size(); ++i) {
-            const bool one = m_sectors[i].size() == 1;
-            out.push_back((one ? OSC_TR("writecheck", "Sector %1: %2") : OSC_TR("writecheck", "Sectors %1: %2"))
-                              .arg(taganalysis::sectorList(m_sectors[i]))
-                              .arg(m_reasons[i]));
-        }
-        return out;
-    }
-
-private:
-    std::vector<Text> m_reasons;
-    std::vector<std::string> m_keys;
-    std::vector<std::vector<int>> m_sectors;
-};
-
-// MF1S50YYX_V1 Table 8: 000, 011, 100, 110
-bool dataWritable(std::uint8_t condition)
-{
-    return condition == 0 || condition == 3 || condition == 4 || condition == 6;
-}
-
 std::vector<Text> wrongFamily(const Report &report)
 {
     if (report.family == Family::None)
@@ -71,14 +31,14 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message)
         return {OSC_TR("writecheck", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.")};
     if (report.content == Content::Bambu)
         return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
-    Reasons reasons;
+    taganalysis::SectorReasons reasons;
     for (const Sector &s : report.sectors) {
         mfc::Conditions c;
         if (!s.opened()) {
             reasons.add(s.index, OSC_TR("writecheck", "no known key fits."));
         } else if (s.kind != SectorKind::Transport && s.kind != SectorKind::Mad && s.kind != SectorKind::Ndef) {
             reasons.add(s.index, OSC_TR("writecheck", "neither blank nor NDEF formatted."));
-        } else if (s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c) && !dataWritable(c[0])) {
+        } else if (s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c) && !mfc::dataWritable(c[0], true)) {
             reasons.add(s.index, OSC_TR("writecheck", "locked for good (access bits %1).").arg(toHex(s.access)));
         }
     }
@@ -104,7 +64,7 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
         // Protection lives in the configuration pages
         const bool changes = protection == TagProtection::Password || protection == TagProtection::Lock
                              || (protection == TagProtection::None && report.ntag.isPasswordProtected());
-        if (changes && (report.ntag.access & 0x40))
+        if (changes && report.ntag.configLocked())
             return {OSC_TR("writecheck", "The configuration is locked for good (CFGLCK); the protection of this tag "
                                          "cannot be changed.")};
         return {};
@@ -131,7 +91,7 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
             return {OSC_TR("writecheck", "The NTAG memory could not be read, not even with the stored passwords.")};
         if (!report.ntag.isPasswordProtected())
             return {noPassword()};
-        if (report.ntag.access & 0x40)
+        if (report.ntag.configLocked())
             return {OSC_TR("writecheck", "The configuration is locked for good (CFGLCK).")};
         return {};
     }
@@ -139,16 +99,14 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
         return wrongFamily(report);
     if (report.content == Content::Bambu)
         return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
-    // NXP AN1304 trailers, see OscMfc.cpp
-    const Bytes passwordAccess = mfc::accessBytes({4, 4, 4, 3});
-    const Bytes lockAccess = mfc::accessBytes({2, 2, 2, 6});
     bool password = false;
     bool locked = false;
     for (const Sector &s : report.sectors) {
-        if (s.kind != SectorKind::Ndef)
+        mfc::Protection protection;
+        if (s.kind != SectorKind::Ndef || !mfc::protectionOf(s.access, &protection))
             continue;
-        password = password || s.access == passwordAccess;
-        locked = locked || s.access == lockAccess;
+        password = password || protection == mfc::Protection::Password;
+        locked = locked || protection == mfc::Protection::Lock;
     }
     if (locked)
         return {OSC_TR("writecheck", "The tag is locked for good.")};

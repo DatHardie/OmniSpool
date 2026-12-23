@@ -80,6 +80,26 @@ Bytes ntagDeliveryData(const std::string &type, int bytes);
 Text contentName(Content content);
 // e.g. "0–3, 5"
 std::string sectorList(const std::vector<int> &sectors);
+// "Sector 3: ..." or "Sectors 3–5: ..."
+Text sectorText(const std::vector<int> &sectors, const Text &reason);
+
+// Sectors grouped by reason, numbers sorted
+class SectorReasons
+{
+public:
+    void add(int sector, const Text &reason);
+    bool empty() const { return m_groups.empty(); }
+    std::vector<Text> list() const;
+
+private:
+    struct Group
+    {
+        std::string key; // rendered reason
+        Text reason;
+        std::vector<int> sectors;
+    };
+    std::vector<Group> m_groups;
+};
 
 } // namespace osc::taganalysis
 

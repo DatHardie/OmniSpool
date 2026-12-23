@@ -1,5 +1,6 @@
 #include "tagclone.h"
 
+#include "corebridge.h"
 #include "magicclone.h"
 #include "mfc.h"
 #include "protocol.h"
@@ -23,14 +24,6 @@ QString tr(const char *text)
 QString hex(const QByteArray &bytes)
 {
     return QString::fromLatin1(bytes.toHex().toUpper());
-}
-
-// "Sector 3: ..." or "Sectors 3-5: ..."
-QString sectorText(const QList<int> &sectors, const QString &text)
-{
-    //: %1 = sector list, %2 = reason
-    return (sectors.size() == 1 ? tr("Sector %1: %2") : tr("Sectors %1: %2"))
-        .arg(sectorList(sectors), text);
 }
 
 // Access bits no key can change any more
@@ -75,8 +68,8 @@ void readClassic(const Report &report, Source *s)
         if (frozen(c[3])) {
             locked << sector.index;
             access = unlocked(c, sector.kind == SectorKind::Ndef);
-            if (gpb == 0x43) // NDEF read-only, AN1304 6.1
-                gpb = 0x40;
+            if (gpb == osc::mfc::GpbNdefReadOnly)
+                gpb = osc::mfc::GpbNdefReadWrite;
         }
         if (sector.keyB.isEmpty())
             noKeyB << sector.index;
@@ -153,7 +146,7 @@ QString planSector(const Source &source, const Report &target, const Sector &s, 
         if (b && !keyBUsable)
             return false;
         for (int i = skip; !sameData && i < 3; ++i) {
-            if (c[i] != 0 && !(b && (c[i] == 3 || c[i] == 4 || c[i] == 6)))
+            if (!mfc::dataWritable(c[i], b))
                 return false;
         }
         const mfc::TrailerRights rights = mfc::trailerRights(c[3], b);
@@ -178,7 +171,7 @@ QString planSector(const Source &source, const Report &target, const Sector &s, 
         return cmd;
     };
     if (block0) {
-        QJsonObject cmd = write(0, want.left(BlockSize), c[0] != 0 && keyBUsable,
+        QJsonObject cmd = write(0, want.left(BlockSize), !mfc::dataWritable(c[0], false) && keyBUsable,
                                 target.identity.uid);
         cmd.insert(proto::str(SP_KEY_BLOCK0), true);
         //: %1 = UID
@@ -214,26 +207,18 @@ void planClassic(const Source &source, const Report &target, bool uidWanted, Pla
         p->method = Method::Cuid;
 
     const bool withUid = p->writesUid();
-    QStringList reasons;
-    QList<QList<int>> sectors;
+    osc::taganalysis::SectorReasons refused;
     // Sector 0 last: directory and UID
     for (int i = 1; i <= target.sectors.size(); ++i) {
         const Sector &s = target.sectors.at(i % target.sectors.size());
         const QString reason = planSector(source, target, s, withUid, &p->steps);
-        if (reason.isEmpty())
-            continue;
-        qsizetype at = reasons.indexOf(reason);
-        if (at < 0) {
-            at = reasons.size();
-            reasons << reason;
-            sectors << QList<int>();
-        }
-        sectors[at].insert(s.index ? sectors.at(at).size() : 0, s.index);
+        if (!reason.isEmpty())
+            refused.add(s.index, corebridge::shown(reason));
     }
     const bool backdoor = p->method == Method::Gen1 || p->method == Method::Gen4Gtu;
     if (backdoor) {
         // No key needed; always the whole tag
-        if (!p->steps.isEmpty() || !reasons.isEmpty())
+        if (!p->steps.isEmpty() || !refused.empty())
             p->steps = magicclone::boundTo(id.uid,
                                            p->method == Method::Gen1
                                                ? magicclone::ufuidWrite(source.image)
@@ -241,8 +226,7 @@ void planClassic(const Source &source, const Report &target, bool uidWanted, Pla
                                            source.identity.uid);
         return;
     }
-    for (int i = 0; i < reasons.size(); ++i)
-        p->blockers << sectorText(sectors.at(i), reasons.at(i));
+    p->blockers << corebridge::toQStringList(refused.list());
 }
 
 void planNtag(const Source &source, const Report &target, Plan *p)

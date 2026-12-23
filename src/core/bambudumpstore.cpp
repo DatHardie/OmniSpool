@@ -92,10 +92,7 @@ bool BambuDump::isValid() const
 
 bool BambuDump::sameClone(const BambuDump &a, const BambuDump &b)
 {
-    // UIDs with Qt's case folding, as before
-    return a.uid.compare(b.uid, Qt::CaseInsensitive) == 0
-        && osc::bambu::Dump::sameClone({{}, corebridge::toBytes(a.data)},
-                                       {{}, corebridge::toBytes(b.data)});
+    return osc::bambu::Dump::sameClone(toCore(a), toCore(b));
 }
 
 QList<QByteArray> BambuDump::deriveKeysA(const QByteArray &uid)

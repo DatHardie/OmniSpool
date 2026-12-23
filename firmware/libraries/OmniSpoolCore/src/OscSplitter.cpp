@@ -36,11 +36,6 @@ bool isNumber(const JsonObject &object, const char *key)
     return jsonValue(object, key).kind == JsonValue::Kind::Number;
 }
 
-bool sameUid(const std::string &a, const std::string &b)
-{
-    return upperAscii(a) == upperAscii(b);
-}
-
 // Pieces of write data; empty if impossible
 // Only what one command could carry
 std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int unit, const char *posKey,
@@ -237,11 +232,11 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         }
         JsonObject tag = reply.tags.front();
         for (const JsonObject &t : reply.tags) {
-            if (sameUid(stringAt(t, SP_KEY_UID), expectedUid))
+            if (equalNoCase(stringAt(t, SP_KEY_UID), expectedUid))
                 tag = t;
         }
         const std::string uid = stringAt(tag, SP_KEY_UID);
-        if (!expectedUid.empty() && !sameUid(uid, expectedUid)) {
+        if (!expectedUid.empty() && !equalNoCase(uid, expectedUid)) {
             *current = made(otherTag(tag, expectedUid));
             return true;
         }

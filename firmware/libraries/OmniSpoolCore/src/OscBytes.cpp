@@ -59,6 +59,11 @@ Bytes looseHex(std::string_view hex)
     return bytes;
 }
 
+Bytes slice(const Bytes &bytes, size_t pos, size_t len)
+{
+    return pos > bytes.size() ? Bytes() : bytes.substr(pos, len);
+}
+
 void wipe(std::string *secret)
 {
     secret->resize(secret->capacity());

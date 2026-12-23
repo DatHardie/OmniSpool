@@ -13,12 +13,6 @@ namespace osc::taganalysis {
 
 namespace {
 
-// QByteArray::mid; empty past the end
-Bytes slice(const Bytes &b, size_t pos, size_t len = Bytes::npos)
-{
-    return pos > b.size() ? Bytes() : b.substr(pos, len);
-}
-
 bool allZero(const Bytes &b)
 {
     return std::count(b.begin(), b.end(), '\0') == static_cast<std::ptrdiff_t>(b.size());
@@ -153,7 +147,7 @@ SectorKind classify(const Sector &s)
 {
     if (!s.opened())
         return SectorKind::Unread;
-    if (s.keyA.key == mfc::transportKey() && s.access == Bytes("\xFF\x07\x80", 3))
+    if (s.keyA.key == mfc::transportKey() && s.access == mfc::transportAccess())
         return SectorKind::Transport;
     if (s.keyA.source == tagkeys::Source::Bambu && s.access == Bytes("\x87\x87\x87", 3))
         return SectorKind::Bambu;
@@ -240,6 +234,31 @@ std::string sectorList(const std::vector<int> &sectors)
             out += "\xE2\x80\x93" + std::to_string(sectors[last]); // en dash
         i = last + 1;
     }
+    return out;
+}
+
+Text sectorText(const std::vector<int> &sectors, const Text &reason)
+{
+    //: %1 = sector list, %2 = reason
+    return (sectors.size() == 1 ? OSC_TR("writecheck", "Sector %1: %2") : OSC_TR("writecheck", "Sectors %1: %2"))
+        .arg(sectorList(sectors))
+        .arg(reason);
+}
+
+void SectorReasons::add(int sector, const Text &reason)
+{
+    const std::string key = reason.render();
+    auto it = std::find_if(m_groups.begin(), m_groups.end(), [&key](const Group &g) { return g.key == key; });
+    if (it == m_groups.end())
+        it = m_groups.insert(m_groups.end(), {key, reason, {}});
+    it->sectors.insert(std::lower_bound(it->sectors.begin(), it->sectors.end(), sector), sector);
+}
+
+std::vector<Text> SectorReasons::list() const
+{
+    std::vector<Text> out;
+    for (const Group &g : m_groups)
+        out.push_back(sectorText(g.sectors, g.reason));
     return out;
 }
 

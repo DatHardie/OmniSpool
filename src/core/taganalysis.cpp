@@ -272,8 +272,8 @@ QList<Field> summary(const Report &report)
                              .arg(first == last ? QString::number(first)
                                                 : u"%1–%2"_s.arg(first).arg(last));
             };
-            page(0, nxp.pointer - 1, nxp.conditions & 0x01, nxp.writeProtectedL());
-            page(nxp.pointer, int(m.blocks.size()) - 2, nxp.conditions & 0x10, nxp.writeProtectedH());
+            page(0, nxp.pointer - 1, nxp.readProtectedL(), nxp.writeProtectedL());
+            page(nxp.pointer, int(m.blocks.size()) - 2, nxp.readProtectedH(), nxp.writeProtectedH());
             if (pages.isEmpty())
                 pages << tr("none");
             if (nxp.protectionLocked())
@@ -322,6 +322,12 @@ QStringList describe(const Report &report, const QList<Field> &extra)
 QString sectorList(const QList<int> &sectors)
 {
     return corebridge::orNull(osc::taganalysis::sectorList(std::vector<int>(sectors.begin(), sectors.end())));
+}
+
+QString sectorText(const QList<int> &sectors, const QString &reason)
+{
+    return corebridge::toQString(osc::taganalysis::sectorText(std::vector<int>(sectors.begin(), sectors.end()),
+                                                              corebridge::shown(reason)));
 }
 
 } // namespace taganalysis

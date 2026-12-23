@@ -90,28 +90,15 @@ void planClassic(const Report &report, Plan *p)
     mfcreset::Request &r = p->classic;
     r.uid = report.identity.uid;
     r.tagBlocks = report.identity.classicBlocks();
-    std::vector<Text> reasons; // grouped over sectors
-    std::vector<std::string> reasonKeys;
-    std::vector<std::vector<int>> sectors;
-    const auto block = [&](const Sector &s, const Text &reason) {
-        const std::string key = reason.render();
-        const auto it = std::find(reasonKeys.begin(), reasonKeys.end(), key);
-        if (it != reasonKeys.end()) {
-            sectors[size_t(it - reasonKeys.begin())].push_back(s.index);
-            return;
-        }
-        reasons.push_back(reason);
-        reasonKeys.push_back(key);
-        sectors.push_back({s.index});
-    };
+    taganalysis::SectorReasons refused;
     for (const Sector &s : report.sectors) {
         if (!s.opened()) {
-            block(s, OSC_TR("tagreset", "no known key fits."));
+            refused.add(s.index, OSC_TR("tagreset", "no known key fits."));
             continue;
         }
         const int t = s.trailerCondition();
         if (t < 0) {
-            block(s, OSC_TR("tagreset", "the access bits could not be read."));
+            refused.add(s.index, OSC_TR("tagreset", "the access bits could not be read."));
             continue;
         }
         std::vector<Bytes> keysA{s.keyA.key};
@@ -121,19 +108,19 @@ void planClassic(const Report &report, Plan *p)
         using Write = mfcreset::TrailerWrite;
         Write how = Write::KeyA;
         // Each trailer write risks the sector
-        if (s.kind == taganalysis::SectorKind::Transport && s.keyB.key == mfc::transportKey() && s.gpb == 0x69)
+        if (s.kind == taganalysis::SectorKind::Transport && s.keyB.key == mfc::transportKey() && s.gpb == mfc::GpbTransport)
             how = Write::Keep;
         if (!mfc::trailerRights(std::uint8_t(t), false).access) {
             // Only key B may change them
             const mfc::TrailerRights withB = mfc::trailerRights(std::uint8_t(t), true);
             if (!withB.access) {
                 //: %1 = plain text of the access bits
-                block(s, OSC_TR("tagreset", "the access bits can never be changed again (%1).")
-                             .arg(mfc::trailerAccessText(std::uint8_t(t))));
+                refused.add(s.index, OSC_TR("tagreset", "the access bits can never be changed again (%1).")
+                                         .arg(mfc::trailerAccessText(std::uint8_t(t))));
                 continue;
             }
             if (s.keyB.isEmpty() || s.keyBReadable) {
-                block(s, OSC_TR("tagreset", "key B is needed and not known (a tag never returns it)."));
+                refused.add(s.index, OSC_TR("tagreset", "key B is needed and not known (a tag never returns it)."));
                 continue;
             }
             keysB.push_back(s.keyB.key);
@@ -143,13 +130,8 @@ void planClassic(const Report &report, Plan *p)
         r.keysB.push_back(keysB);
         r.trailers.push_back(how);
     }
-    for (size_t i = 0; i < reasons.size(); ++i) {
-        //: %1 = sector list, %2 = reason
-        p->blockers.push_back((sectors[i].size() == 1 ? OSC_TR("tagreset", "Sector %1: %2")
-                                                      : OSC_TR("tagreset", "Sectors %1: %2"))
-                                  .arg(taganalysis::sectorList(sectors[i]))
-                                  .arg(reasons[i]));
-    }
+    for (const Text &reason : refused.list())
+        p->blockers.push_back(reason);
     p->strategy = Strategy::Classic;
     p->steps.push_back(OSC_TR("tagreset", "All %1 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00.")
                            .arg(report.sectors.size()));
@@ -176,11 +158,10 @@ void planNtag(const Report &report, Plan *p)
                                   .arg(toHex(tag.lock)));
     if (tag.cc.size() == 4 && tag.cc[3] != 0)
         p->blockers.push_back(OSC_TR("tagreset", "The capability container marks the tag read-only for good."));
-    const bool cfgLocked = tag.access & 0x40;
     const bool protectedTag = tag.isPasswordProtected();
     if (protectedTag && report.ntagPassword.empty())
         p->blockers.push_back(OSC_TR("tagreset", "A password protects the tag, and OmniSpool does not know it."));
-    if (protectedTag && cfgLocked)
+    if (protectedTag && tag.configLocked())
         p->blockers.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK), so the password "
                                                  "cannot be removed."));
     const Bytes data = taganalysis::ntagDeliveryData(tag.type, int(tag.data.size()));
@@ -202,7 +183,7 @@ void planNtag(const Report &report, Plan *p)
                            {}, 0, Text(), {}});
     p->steps.push_back(OSC_TR("tagreset", "User memory from page 4: delivery content (empty NDEF message), the rest "
                                           "00."));
-    if (cfgLocked) {
+    if (tag.configLocked()) {
         p->keeps.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK) and stays."));
     } else {
         // Else a stop leaves a protected tag with FFFFFFFF
@@ -266,7 +247,7 @@ Bytes transportImage(int tagBlocks)
     Bytes image;
     const Bytes ff = mfc::transportKey();
     for (int b = 1; b < tagBlocks; ++b)
-        image += mfc::isTrailer(b) ? mfc::trailer(ff, Bytes("\xFF\x07\x80", 3), 0x69, ff) : Bytes(16, '\0');
+        image += mfc::isTrailer(b) ? mfc::transportTrailer(ff, ff) : Bytes(16, '\0');
     return image;
 }
 

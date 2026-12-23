@@ -28,6 +28,8 @@ struct TagInfo
     bool isFormatted() const;
     bool isPasswordProtected() const;
     bool isReadOnly() const;
+    bool configLocked() const { return access & 0x40; }    // CFGLCK, for good
+    bool limitsPasswords() const { return access & 0x07; } // AUTHLIM
     int ndefCapacity() const;
 };
 

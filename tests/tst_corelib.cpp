@@ -227,6 +227,8 @@ private slots:
     void textNested();
     void mfcAccess();
     void sketchTables();
+    void byteHelpers();
+    void sectorReasons();
     void mfcLayoutAndMad();
     void mfcPlanErrors();
     void ntagPlan();
@@ -517,6 +519,10 @@ void TestCoreLib::ndefInvalid()
 
 void TestCoreLib::ndefTlv()
 {
+    QCOMPARE(osc::toHex(osc::ndef::tlv("AB")), std::string("03024142"));
+    QCOMPARE(osc::toHex(osc::ndef::tlv("")), std::string("0300"));
+    QCOMPARE(osc::toHex(osc::ndef::tlv(osc::Bytes(254, 'x')).substr(0, 2)), std::string("03FE"));
+    QCOMPARE(osc::toHex(osc::ndef::tlv(osc::Bytes(255, 'x')).substr(0, 4)), std::string("03FF00FF"));
     namespace n = osc::ndef;
     QCOMPARE(osc::toHex(n::wrapTlv("AB")), std::string("03024142FE"));
     // One length byte up to 254, then FF and two
@@ -586,6 +592,36 @@ void TestCoreLib::textNested()
     QCOMPARE(OSC_TR("tst_corelib", "%1 before %2").arg("%2").arg("b").render(), std::string("%2 before b"));
 }
 
+void TestCoreLib::sectorReasons()
+{
+    osc::taganalysis::SectorReasons reasons;
+    QVERIFY(reasons.empty());
+    QVERIFY(reasons.list().empty());
+    for (int sector : {5, 6, 0}) // the clone adds sector 0 last
+        reasons.add(sector, osc::Text("", "a"));
+    reasons.add(3, osc::Text("", "b"));
+    QVERIFY(!reasons.empty());
+    const std::vector<osc::Text> list = reasons.list();
+    QCOMPARE(list.size(), size_t(2));
+    QCOMPARE(list[0].render(), std::string("Sectors 0, 5\xE2\x80\x93" "6: a"));
+    QCOMPARE(list[1].render(), std::string("Sector 3: b"));
+}
+
+void TestCoreLib::byteHelpers()
+{
+    QCOMPARE(osc::slice("abc", 1), osc::Bytes("bc"));
+    QCOMPARE(osc::slice("abc", 1, 1), osc::Bytes("b"));
+    QCOMPARE(osc::slice("abc", 3), osc::Bytes());
+    QCOMPARE(osc::slice("abc", 9), osc::Bytes());
+    QCOMPARE(osc::slice("", 0), osc::Bytes());
+    QVERIFY(osc::equalNoCase("04a1", "04A1"));
+    QVERIFY(osc::equalNoCase("", ""));
+    QVERIFY(!osc::equalNoCase("04A1", "04A2"));
+    QVERIFY(!osc::equalNoCase("04A1", "04A1B2"));
+    QVERIFY(!osc::equalNoCase("04A1B2", "04A1"));
+    QVERIFY(!osc::equalNoCase("\xC3\x84", "\xC3\xA4")); // ASCII only
+}
+
 // The reader refuses by itself: same rules in both
 void TestCoreLib::sketchTables()
 {
@@ -651,6 +687,14 @@ void TestCoreLib::mfcAccess()
     QVERIFY(!m::writableWithKeyA(hex("787788")));
     QVERIFY(m::writableWithKeyB(hex("787788")));
     QVERIFY(!m::writableWithKeyB(hex("078F0F")));
+    for (int condition = 0; condition < 9; ++condition) {
+        const bool keyB = condition == 0 || condition == 3 || condition == 4 || condition == 6;
+        QCOMPARE(m::dataWritable(std::uint8_t(condition), false), condition == 0);
+        QCOMPARE(m::dataWritable(std::uint8_t(condition), true), keyB);
+    }
+    QCOMPARE(osc::toHex(m::transportAccess()), std::string("FF0780"));
+    QCOMPARE(osc::toHex(m::transportTrailer(m::transportKey(), m::transportKey())),
+             std::string("FFFFFFFFFFFFFF078069FFFFFFFFFFFF"));
     QVERIFY(m::trailerRights(3, true).any());
     QVERIFY(!m::trailerRights(6, true).any());
     QVERIFY(m::keyBReadable(1));
@@ -716,6 +760,13 @@ void TestCoreLib::mfcPlanErrors()
 
 void TestCoreLib::ntagPlan()
 {
+    osc::ntag::TagInfo bits;
+    for (const auto &[access, locked, limited] : {std::tuple(0x40, true, false), std::tuple(0x07, false, true),
+                                                  std::tuple(0x80, false, false), std::tuple(0, false, false)}) {
+        bits.access = access;
+        QCOMPARE(bits.configLocked(), locked);
+        QCOMPARE(bits.limitsPasswords(), limited);
+    }
     namespace n = osc::ntag;
     n::TagInfo tag{"04A1B2C3D4E5F6", "NTAG215", 135, hex("E1103E00"), osc::Bytes(5, '\0'), 255, 0, osc::Bytes(496, '\0')};
     QVERIFY(tag.isValid());
@@ -748,6 +799,13 @@ void TestCoreLib::ntagPlan()
 
 void TestCoreLib::type5Parse()
 {
+    osc::type5::NxpInfo nxpBits;
+    for (const auto &[conditions, low, high] : {std::tuple(0x01, true, false), std::tuple(0x10, false, true),
+                                                std::tuple(0x22, false, false)}) {
+        nxpBits.conditions = std::uint8_t(conditions);
+        QCOMPARE(nxpBits.readProtectedL(), low);
+        QCOMPARE(nxpBits.readProtectedH(), high);
+    }
     namespace t = osc::type5;
     const std::string slix2 = "E004010800000000", st = "E002000000000000", other = "E007000000000000";
     QCOMPARE(t::chipName(slix2, {}).render(), std::string("ICODE SLIX2"));

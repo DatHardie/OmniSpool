@@ -84,7 +84,7 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
     m_message = {};
     m_uid = report.identity.uid;
     m_plan = tagreset::plan(report);
-    if (!m_expected.empty() && upperAscii(m_uid) != upperAscii(m_expected)) {
+    if (!m_expected.empty() && !equalNoCase(m_uid, m_expected)) {
         m_code = "tag_mismatch";
         //: %1 = UID on the reader, %2 = UID of the tag to reset
         const Text text = OSC_TR("TagResetFlow", "Tag %1 is on the reader instead of tag %2; nothing was reset.");

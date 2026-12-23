@@ -1,5 +1,7 @@
 #include "OsdDumps.h"
 
+#include <OscStrings.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -13,14 +15,6 @@ bool isFileName(const std::string &uid)
     return !uid.empty() && uid.size() <= 20 && std::all_of(uid.begin(), uid.end(), [](char c) {
         return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
     });
-}
-
-// FAT names have no case
-bool sameUid(const std::string &a, const std::string &b)
-{
-    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? c + 32 : +c; };
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
-                      [lower](char x, char y) { return lower(x) == lower(y); });
 }
 
 std::string pathOf(const char *dir, const std::string &uid)
@@ -72,7 +66,7 @@ Dumps::Found Dumps::findIn(std::initializer_list<const char *> dirs, const std::
         if (read == Storage::Read::Missing)
             continue;
         const osc::bambu::Dump here = read == Storage::Read::Ok ? m_parse(content) : osc::bambu::Dump();
-        if (here.isValid() && sameUid(here.uid, uid)) {
+        if (here.isValid() && osc::equalNoCase(here.uid, uid)) {
             *dump = here;
             return Found::Dump;
         }
@@ -122,7 +116,7 @@ Storage::Read Dumps::scans(std::vector<std::string> *uids) const
     for (auto name = names.rbegin(); name != names.rend(); ++name) {
         // Only 4-byte UIDs can be cloned
         const std::string uid = name->substr(0, 8);
-        if (name->size() == 13 && sameUid(name->substr(8), ".json")
+        if (name->size() == 13 && osc::equalNoCase(name->substr(8), ".json")
             && uid.find_first_not_of("0123456789ABCDEFabcdef") == std::string::npos)
             uids->push_back(uid);
     }

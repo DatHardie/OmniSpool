@@ -17,6 +17,12 @@ using Conditions = std::array<std::uint8_t, 4>;
 Bytes transportKey(); // FFFFFFFFFFFF
 Bytes madKeyA();      // A0A1A2A3A4A5, AN1304 2.5.1
 Bytes ndefKeyA();     // D3F7D3F7D3F7, AN1304 2.5.2
+// General purpose byte of a sector
+inline constexpr std::uint8_t GpbNdefReadWrite = 0x40; // version 1.0, AN1304 6.1
+inline constexpr std::uint8_t GpbNdefReadOnly = 0x43;
+inline constexpr std::uint8_t GpbTransport = 0x69;
+Bytes transportAccess(); // FF0780
+Bytes transportTrailer(const Bytes &keyA, const Bytes &keyB);
 
 Bytes accessBytes(const Conditions &conditions);
 bool accessBytesValid(const Bytes &bytes);
@@ -31,6 +37,8 @@ struct TrailerRights
     bool any() const { return keyA || access || keyB; }
 };
 TrailerRights trailerRights(std::uint8_t trailerCondition, bool withKeyB);
+// Data blocks, MF1S50YYX_V1 Table 8
+bool dataWritable(std::uint8_t condition, bool withKeyB);
 // Readable key B cannot authenticate
 bool keyBReadable(std::uint8_t trailerCondition);
 // Plain text, Tables 7 and 8

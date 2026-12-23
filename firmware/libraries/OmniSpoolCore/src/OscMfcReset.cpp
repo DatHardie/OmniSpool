@@ -10,12 +10,6 @@ namespace osc::mfcreset {
 
 namespace {
 
-// Transport access bits FF0780, GPB 69
-Bytes transportTrailer(const Bytes &keyA, const Bytes &keyB)
-{
-    return mfc::trailer(keyA, Bytes("\xFF\x07\x80", 3), 0x69, keyB);
-}
-
 bool validKeys(const std::vector<std::vector<Bytes>> &keys, int sectors, bool allowEmpty)
 {
     if (keys.size() != size_t(sectors))
@@ -127,7 +121,7 @@ JobNext Job::startSector()
 JobNext Job::writeTrailer()
 {
     const Bytes ff = mfc::transportKey();
-    return write(State::Trailer, mfc::trailerBlock(m_sector), transportTrailer(ff, ff),
+    return write(State::Trailer, mfc::trailerBlock(m_sector), mfc::transportTrailer(ff, ff),
                  m_request.keysA[size_t(m_sector)][m_keyA]);
 }
 
@@ -148,8 +142,8 @@ JobNext Job::writeKeyB()
     const Bytes &keyB = keysB[m_keyB];
     const Bytes ff = mfc::transportKey();
     const Bytes data = trailerWrite() == TrailerWrite::KeyB
-                           ? transportTrailer(ff, ff)
-                           : transportTrailer(m_request.keysA[size_t(m_sector)][m_keyA], keyB);
+                           ? mfc::transportTrailer(ff, ff)
+                           : mfc::transportTrailer(m_request.keysA[size_t(m_sector)][m_keyA], keyB);
     return write(State::Bits, mfc::trailerBlock(m_sector), data, keyB, true);
 }
 
@@ -195,7 +189,7 @@ JobNext Job::reply(const Reply &reply)
         if (ok && trailerWrite() == TrailerWrite::KeyB)
             return writeDataBlocks();
         if (ok)
-            return write(State::Unlock, mfc::trailerBlock(m_sector), transportTrailer(ff, ff),
+            return write(State::Unlock, mfc::trailerBlock(m_sector), mfc::transportTrailer(ff, ff),
                          m_request.keysA[size_t(m_sector)][m_keyA]);
         if (authFailed || writeFailed) {
             ++m_keyB;
@@ -215,7 +209,7 @@ JobNext Job::reply(const Reply &reply)
         if (!ok)
             return fail(errorText(reply.message));
         const Bytes trailer = looseHex(stringAt(reply.message, SP_KEY_DATA));
-        if (trailer.size() < 16 || trailer.compare(6, 10, transportTrailer(ff, ff), 6, 10) != 0) {
+        if (trailer.size() < 16 || trailer.compare(6, 10, mfc::transportTrailer(ff, ff), 6, 10) != 0) {
             //: %1 = sector number
             const Text error = OSC_TR("MfcResetJob", "Sector %1 does not read back in the transport state.");
             return fail(Text(error).arg(m_sector));
@@ -234,7 +228,7 @@ JobNext Job::reply(const Reply &reply)
         return next;
     }
     case State::Present: {
-        if (ok && upperAscii(stringAt(reply.message, SP_KEY_UID)) == upperAscii(m_request.uid))
+        if (ok && equalNoCase(stringAt(reply.message, SP_KEY_UID), m_request.uid))
             return fail(m_pendingError);
         //: %1 = tag UID
         const Text error = OSC_TR("MfcResetJob", "Tag %1 was removed during the reset. Put it back on the reader and "

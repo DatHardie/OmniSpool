@@ -42,7 +42,7 @@ JobNext Sequence::reply(const Reply &reply)
         return fail(Text(error).arg(m_index + 1).arg(stringAt(reply.message, SP_KEY_ERROR)), reply.code());
     }
     const std::string uid = stringAt(reply.message, SP_KEY_UID);
-    const auto isUid = [&uid](const std::string &allowed) { return upperAscii(allowed) == upperAscii(uid); };
+    const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
     if (!step.uids.empty() && std::none_of(step.uids.begin(), step.uids.end(), isUid)) {
         //: %1 = UID on the reader, %2 = expected UID
         const Text error = m_index == 0
