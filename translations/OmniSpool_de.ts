@@ -2935,282 +2935,282 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
 <context>
     <name>OpenPrintTagTab</name>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="100"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="102"/>
         <source>%1: not a date (YYYY-MM-DD).</source>
         <extracomment>%1 = field</extracomment>
         <translation>%1: kein Datum (JJJJ-MM-TT).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="172"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="174"/>
         <source>&lt;a href=&quot;https://openprinttag.org&quot;&gt;OpenPrintTag&lt;/a&gt; stores the material data as CBOR on an NFC-V tag (ISO 15693), made for the ICODE SLIX2. It needs a reader chip with NFC-V: PN5180, CLRC663, PN7150 or PN7160.</source>
         <translation>&lt;a href=&quot;https://openprinttag.org&quot;&gt;OpenPrintTag&lt;/a&gt; speichert die Materialdaten als CBOR auf einem NFC-V-Tag (ISO 15693), entworfen für den ICODE SLIX2. Es braucht einen Reader-Chip mit NFC-V: PN5180, CLRC663, PN7150 oder PN7160.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="181"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="183"/>
         <source>Material data (pick from the database or type freely)</source>
         <translation>Materialdaten (aus der Datenbank wählen oder frei eingeben)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="199"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="222"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="259"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="201"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="224"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="261"/>
         <source>not set</source>
         <translation>nicht gesetzt</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="212"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="214"/>
         <source>Only to pick from the database; OpenPrintTag stores the material type below.</source>
         <translation>Nur zur Auswahl aus der Datenbank; OpenPrintTag speichert den Materialtyp darunter.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="217"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="219"/>
         <source>e.g. FF8800 (RRGGBB or RRGGBBAA)</source>
         <translation>z. B. FF8800 (RRGGBB oder RRGGBBAA)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="235"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="237"/>
         <source>Brand:</source>
         <translation>Hersteller:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="236"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="238"/>
         <source>Material in the database:</source>
         <translation>Material in der Datenbank:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="237"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="239"/>
         <source>Material name:</source>
         <translation>Materialname:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="238"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="240"/>
         <source>Color code (hex):</source>
         <translation>Farbcode (Hex):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="239"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="241"/>
         <source>Material class:</source>
         <translation>Materialklasse:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="240"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="242"/>
         <source>Material type:</source>
         <translation>Materialtyp:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="241"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="243"/>
         <source>Material tags:</source>
         <translation>Material-Tags:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="242"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="244"/>
         <source>Nozzle temperature in °C:</source>
         <translation>Düsentemperatur in °C:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="243"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="246"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="245"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="248"/>
         <source>min</source>
         <translation>min</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="243"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="246"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="245"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="248"/>
         <source>max</source>
         <translation>max</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="244"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="246"/>
         <source>Preheat temperature in °C:</source>
         <translation>Vorheiztemperatur in °C:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="245"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="247"/>
         <source>Bed temperature in °C:</source>
         <translation>Betttemperatur in °C:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="247"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="249"/>
         <source>Density in g/cm³:</source>
         <translation>Dichte in g/cm³:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="248"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="250"/>
         <source>Diameter in mm:</source>
         <translation>Durchmesser in mm:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="248"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="250"/>
         <source>not set (1.75)</source>
         <translation>nicht gesetzt (1,75)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="249"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="251"/>
         <source>Net weight in g:</source>
         <translation>Nettogewicht in g:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="250"/>
         <location filename="../src/ui/openprinttagtab.cpp" line="252"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="254"/>
         <source>nominal</source>
         <translation>Nennwert</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="251"/>
         <location filename="../src/ui/openprinttagtab.cpp" line="253"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="255"/>
         <source>actual</source>
         <translation>tatsächlich</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="252"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="254"/>
         <source>Length in mm:</source>
         <translation>Länge in mm:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="254"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="256"/>
         <source>Empty spool in g:</source>
         <translation>Leerspule in g:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="255"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="257"/>
         <source>GTIN:</source>
         <translation>GTIN:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="256"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="258"/>
         <source>Manufactured (UTC):</source>
         <translation>Hergestellt (UTC):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="256"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="258"/>
         <source>YYYY-MM-DD, not set</source>
         <translation>JJJJ-MM-TT, nicht gesetzt</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="264"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="266"/>
         <source>Used in g (aux):</source>
         <translation>Verbraucht in g (aux):</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="268"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="270"/>
         <source>Field</source>
         <translation>Feld</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="268"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="270"/>
         <source>Value</source>
         <translation>Wert</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="282"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="284"/>
         <source>Add field</source>
         <translation>Feld hinzufügen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="284"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="286"/>
         <source>Remove field</source>
         <translation>Feld entfernen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="290"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="292"/>
         <source>Other fields:</source>
         <translation>Weitere Felder:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="295"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="297"/>
         <source>Writing</source>
         <translation>Schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="297"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="299"/>
         <source>Change these fields, keep the others</source>
         <translation>Diese Felder ändern, die übrigen behalten</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="300"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="302"/>
         <source>New spool: remove all other data first</source>
         <translation>Neue Spule: alle übrigen Daten vorher entfernen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="307"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="309"/>
         <source>Password and lock work on ICODE SLIX2 tags; the aux region always stays writable.</source>
         <translation>Passwort und Sperre wirken bei ICODE-SLIX2-Tags; der aux-Bereich bleibt immer beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="311"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="313"/>
         <source>Write tag</source>
         <translation>Tag beschreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="313"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="315"/>
         <source>Read tag</source>
         <translation>Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="391"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="395"/>
         <source>primary_color: use RRGGBB or RRGGBBAA in hex.</source>
         <translation>primary_color: RRGGBB oder RRGGBBAA in Hex angeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="641"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="654"/>
         <source>remaining %1 g</source>
         <extracomment>%1 = grams</extracomment>
         <translation>%1 g übrig</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="654"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="667"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="242"/>
         <source>%1 (%2)</source>
         <extracomment>%1 = chip, %2 = bytes</extracomment>
         <translation>%1 (%2)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="656"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="669"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="243"/>
         <source>%1 (%2, too small)</source>
         <extracomment>%1 = chip, %2 = bytes; the main data does not fit</extracomment>
         <translation>%1 (%2, zu klein)</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="660"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="673"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="248"/>
         <source>Main section: %1 bytes. Room on a new tag: %2. On a tag that holds OpenPrintTag already, the room it has counts.</source>
         <extracomment>%1 = bytes, %2 = chips with the bytes of their main region</extracomment>
         <translation>main-Abschnitt: %1 Bytes. Platz auf einem neuen Tag: %2. Auf einem Tag, der schon OpenPrintTag enthält, zählt der Platz, den er hat.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="669"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="682"/>
         <source>Filament database: not loaded (the OpenSpool tab loads it from the web).</source>
         <translation>Filament-Datenbank: nicht geladen (der OpenSpool-Tab lädt sie aus dem Netz).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="673"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="686"/>
         <source>Filament database: %1 manufacturers, as of %2 (%3). OpenPrintTag lists: %4, as of %5.</source>
         <extracomment>%1 = number, %2 = date, %3 = source; %4, %5: same for the lists</extracomment>
         <translation>Filament-Datenbank: %1 Hersteller, Stand %2 (%3). OpenPrintTag-Listen: %4, Stand %5.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="691"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="704"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
         <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="699"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="712"/>
         <source>The tag holds fields unknown to OmniSpool; writing keeps them.</source>
         <translation>Der Tag enthält Felder, die OmniSpool nicht kennt; beim Schreiben bleiben sie erhalten.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="702"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="715"/>
         <source>Protection: password (ICODE SLIX2 page protection).</source>
         <translation>Schutz: Passwort (Seitenschutz des ICODE SLIX2).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="704"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="717"/>
         <source>Protection: locked for good; only the aux region can be written.</source>
         <translation>Schutz: dauerhaft gesperrt; nur der aux-Bereich ist beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="711"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="724"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>

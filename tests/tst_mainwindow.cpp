@@ -425,7 +425,7 @@ void TestMainWindow::init()
              R"("weights":[1000],"diameters":[1.75],"density":1.24,"bed_temp":[55,65],)"
              R"("spool_weights":{"1000":230}},)"
              R"({"name":"Basic White","material":"PLA+","hex":"FFFFFF","temp":[210,210],)"
-             R"("weights":[250,1000],"diameters":[1.75,2.85]},)"
+             R"("weights":[250,1000],"diameters":[1.75,2.85],"spool_weights":{"250":90,"1000":219.2}},)"
              R"({"name":"Plain Red","material":"PETG","hex":"FF0000"},)"
              R"({"name":"Hot","material":"PEEK","hex":"AA5500","temp":[370,410]},)"
              R"({"name":"Clear","material":"PEEK","hex":"00FFFFFF"}]}]})");
@@ -5292,11 +5292,48 @@ void TestMainWindow::openPrintTagFromDatabase()
     for (const char *field : {"min_bed_temperature", "max_bed_temperature", "filament_diameter",
                               "nominal_netto_full_weight", "empty_container_weight"})
         QVERIFY2(text(field).isEmpty(), field);
+    // The empty spool follows the net weight
+    auto *weight = tab->findChild<QLineEdit *>(u"opt_nominal_netto_full_weight"_s);
+    auto *spool = tab->findChild<QLineEdit *>(u"opt_empty_container_weight"_s);
+    const auto spoolFor = [&](const QString &grams) {
+        weight->setText(grams);
+        return spool->text();
+    };
+    QCOMPARE(spoolFor(u"1000"_s), u"219.2"_s);
+    QCOMPARE(spoolFor(u"250"_s), u"90"_s);
+    for (const QString &other : {u"750"_s, QString(), u"0"_s, u"abc"_s, u"1000.5"_s})
+        QCOMPARE(spoolFor(other), QString());
+    QCOMPARE(spoolFor(u"1000"_s), u"219.2"_s);
+    spool->setText(u"200"_s);
+    QCOMPARE(spoolFor(u"250"_s), u"200"_s); // own value stays
+    spool->clear();
+    weight->clear();
+    name->setEditText(u"Other"_s);
+    name->setEditText(u"Basic White"_s);
+    QCOMPARE(spoolFor(u"1000"_s), u"219.2"_s);
+    spool->clear(); // on purpose
+    QCOMPARE(spoolFor(u"250"_s), QString());
+    // Another material: values of the product go
+    weight->clear();
+    name->setEditText(u"Basic Black"_s);
+    QCOMPARE(spool->text(), u"230"_s);
+    tab->findChild<QLineEdit *>(u"opt_density"_s)->setText(u"1.25"_s);
     material->setCurrentText(u"PETG"_s);
+    for (const char *field : {"max_print_temperature", "filament_diameter", "nominal_netto_full_weight",
+                              "empty_container_weight"})
+        QVERIFY2(text(field).isEmpty(), field);
+    QCOMPARE(text("density"), u"1.25"_s);
     QCOMPARE(type->currentData().toString(), u"PETG"_s);
     // No match: not the type of the material before
     material->setCurrentText(u"PLA+"_s);
     QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null));
+    // Data of a tag: nothing is added
+    tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Basic White"_s},
+                    {u"nominal_netto_full_weight"_s, 1000}}, {});
+    QCOMPARE(spool->text(), QString());
+    QCOMPARE(spoolFor(u"250"_s), QString());
+    tab->setFields({{u"nominal_netto_full_weight"_s, 1000}, {u"empty_container_weight"_s, 230}}, {});
+    QCOMPARE(spoolFor(u"250"_s), u"230"_s);
 }
 
 // SpoolmanDB does not say where the alpha digits stand

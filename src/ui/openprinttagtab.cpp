@@ -29,6 +29,8 @@
 #include <QTimeZone>
 #include <QVBoxLayout>
 
+#include <utility>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -341,6 +343,8 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_checks, &FilamentChecks::formChanged, this, &OpenPrintTagTab::updatePreview);
     for (QLineEdit *e : m_edits.values() + QList<QLineEdit *>{m_hex, m_used})
         connect(e, &QLineEdit::textChanged, this, &OpenPrintTagTab::updatePreview);
+    connect(m_edits.value(u"nominal_netto_full_weight"_s), &QLineEdit::textChanged, this,
+            &OpenPrintTagTab::fillEmptySpool);
     for (QComboBox *c : {m_class, m_type})
         connect(c, &QComboBox::currentIndexChanged, this, &OpenPrintTagTab::updatePreview);
     connect(m_tags, &QListWidget::itemChanged, this, &OpenPrintTagTab::updatePreview);
@@ -554,7 +558,7 @@ void OpenPrintTagTab::onBrandChanged()
         }
     }
     m_dbMaterial->setCurrentIndex(-1);
-    updatePreview();
+    onNameChanged();
 }
 
 void OpenPrintTagTab::onMaterialChanged()
@@ -564,7 +568,7 @@ void OpenPrintTagTab::onMaterialChanged()
     const int i = m_type->findData(m_dbMaterial->currentText().trimmed(), Qt::UserRole,
                                    Qt::MatchFixedString);
     m_type->setCurrentIndex(std::max(0, i));
-    updatePreview();
+    onNameChanged();
 }
 
 const ColorEntry *OpenPrintTagTab::selectedEntry() const
@@ -585,36 +589,45 @@ const ColorEntry *OpenPrintTagTab::selectedEntry() const
 void OpenPrintTagTab::onNameChanged()
 {
     // Values of the last pick go, unless edited
-    for (auto it = m_fromDb.begin(); it != m_fromDb.end(); ++it) {
+    const QMap<QString, QString> last = std::exchange(m_fromDb, {});
+    for (auto it = last.begin(); it != last.end(); ++it) {
         if (m_edits.value(it.key())->text() == it.value())
             m_edits.value(it.key())->clear();
     }
-    m_fromDb.clear();
-    const ColorEntry *e = selectedEntry();
-    if (!e) {
-        updatePreview();
-        return;
+    if (const ColorEntry *e = selectedEntry()) {
+        const auto set = [this](const QString &field, double value) {
+            if (value > 0)
+                setFromDb(field, value);
+        };
+        set(u"min_print_temperature"_s, e->minTemp);
+        set(u"max_print_temperature"_s, e->maxTemp);
+        set(u"min_bed_temperature"_s, e->minBed);
+        set(u"max_bed_temperature"_s, e->maxBed);
+        set(u"density"_s, e->density);
+        if (e->diameters.size() == 1)
+            set(u"filament_diameter"_s, e->diameters.first());
+        if (e->weights.size() == 1)
+            set(u"nominal_netto_full_weight"_s, e->weights.first());
     }
-    const auto set = [this](const QString &field, double value) {
-        if (value <= 0)
-            return;
-        const QString text = QString::number(value, 'g', 15);
-        m_edits.value(field)->setText(text);
-        m_fromDb.insert(field, text);
-    };
-    set(u"min_print_temperature"_s, e->minTemp);
-    set(u"max_print_temperature"_s, e->maxTemp);
-    set(u"min_bed_temperature"_s, e->minBed);
-    set(u"max_bed_temperature"_s, e->maxBed);
-    set(u"density"_s, e->density);
-    if (e->diameters.size() == 1)
-        set(u"filament_diameter"_s, e->diameters.first());
-    if (e->weights.size() == 1) {
-        set(u"nominal_netto_full_weight"_s, e->weights.first());
-        if (e->spoolWeights.contains(e->weights.first()))
-            set(u"empty_container_weight"_s, e->spoolWeights.value(e->weights.first()));
-    }
+    fillEmptySpool();
     updatePreview();
+}
+
+void OpenPrintTagTab::fillEmptySpool()
+{
+    const QString field = u"empty_container_weight"_s;
+    if (m_edits.value(field)->text() != m_fromDb.value(field))
+        return;
+    const ColorEntry *e = selectedEntry();
+    const int weight = m_edits.value(u"nominal_netto_full_weight"_s)->text().toInt();
+    setFromDb(field, e ? e->spoolWeights.value(weight) : 0);
+}
+
+void OpenPrintTagTab::setFromDb(const QString &field, double value)
+{
+    const QString text = value > 0 ? QString::number(value, 'g', 15) : QString();
+    m_fromDb.insert(field, text);
+    m_edits.value(field)->setText(text);
 }
 
 void OpenPrintTagTab::updatePreview()

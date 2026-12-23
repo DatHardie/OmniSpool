@@ -70,8 +70,8 @@ Writes and reads material data in the [OpenPrintTag](https://openprinttag.org) f
 tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md) for ISO 15693.
 
 1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
-   what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. The
-   **material type** follows only if the database material is exactly one of the OpenPrintTag list;
+   what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. If the
+   list has several weights, enter the net weight; the empty spool follows. The **material type** follows only if the database material is exactly one of the OpenPrintTag list;
    otherwise it stays "not set".
 2. Fields that the form does not show: choose one under **Other fields**, click **Add field** and
    type the value; lists separated by commas.
