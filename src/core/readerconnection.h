@@ -36,6 +36,8 @@ public:
     static QString errorText(const QJsonObject &message);
     // errorText where the reader's text adds nothing
     static QString shownError(const QJsonObject &message);
+    // The line without passwords, to show it
+    static QByteArray shownLine(const QByteArray &line);
     // Before "ready" or the ping reply
     static QString notIdentifiedMessage();
     // Why tag commands cannot run; empty: ready
@@ -80,6 +82,7 @@ signals:
     void actionFinished(const QString &actionId, const QJsonObject &response);
     // No reply in time; actionFinished does not follow
     void timedOut(const QString &actionId);
+    // Both as shownLine()
     void lineReceived(const QByteArray &line);
     void lineSent(const QByteArray &line);
     void logMessage(const QString &text);
@@ -92,8 +95,7 @@ private:
     void beginAction(const QString &actionId, const QString &description,
                      const QStringList &quietErrors);
     // Sends the next command or answers the caller
-    void proceedSplit(const osc::Splitter::Next &next, const QJsonObject &message);
-    QJsonObject splitAnswer(const osc::Splitter::Answer &answer, const QJsonObject &message) const;
+    void proceedSplit(const osc::Splitter::Next &next);
     void finishSplit(const QJsonObject &response);
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
@@ -134,7 +136,6 @@ private:
     bool m_subscribePending = false;
     bool m_identifyPending = false;
     osc::Splitter m_splitter; // one caller action as several commands
-    QJsonObject m_splitBase;  // reply the answer builds on
     QElapsedTimer m_splitClock;
     int m_splitTimeoutMs = 0;
     int m_finished = 0; // actions so far, tells old from new

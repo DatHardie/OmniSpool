@@ -3,68 +3,23 @@
 #include "corebridge.h"
 #include "protocol.h"
 
-#include <QJsonArray>
-
 using namespace Qt::StringLiterals;
-
-namespace {
-
-// Strings of a JSON array
-void stringList(const QJsonValue &value, QStringList *out)
-{
-    out->clear();
-    for (const QJsonValue &entry : value.toArray()) {
-        if (entry.isString())
-            out->append(entry.toString());
-    }
-}
-
-// One entry per slot, also without chip
-QList<ReaderInfo::Frontend> parseReaders(const QJsonValue &value)
-{
-    QList<ReaderInfo::Frontend> readers;
-    for (const QJsonValue &entry : value.toArray()) {
-        const QJsonObject o = entry.toObject();
-        ReaderInfo::Frontend f;
-        f.chip = o.value(proto::str(SP_KEY_CHIP)).toString();
-        f.version = o.value(proto::str(SP_KEY_VER)).toString();
-        stringList(o.value(proto::str(SP_KEY_RF)), &f.rf);
-        stringList(o.value(proto::str(SP_KEY_RAW)), &f.raw);
-        f.bus = o.value(proto::str(SP_KEY_BUS)).toString();
-        readers.append(f);
-    }
-    return readers;
-}
-
-} // namespace
 
 ReaderInfo ReaderInfo::fromMessage(const QJsonObject &message)
 {
-    using corebridge::toStrings;
+    using corebridge::fromStd;
+    using corebridge::toQStringList;
     ReaderInfo info;
-    info.m_device = message.value(proto::str(SP_KEY_DEVICE)).toString();
-    info.m_mcu = message.value(proto::str(SP_KEY_MCU)).toString();
-    info.m_board = message.value(proto::str(SP_KEY_BOARD)).toString();
-    stringList(message.value(proto::str(SP_KEY_CMDS)), &info.m_commands);
-    info.m_readers = parseReaders(message.value(proto::str(SP_KEY_READERS)));
-    stringList(message.value(proto::str(SP_KEY_CHIPS)), &info.m_chips);
-    stringList(message.value(proto::str(SP_KEY_EVENTS)), &info.m_events);
-
-    osc::ReaderInfo &c = info.m_core;
-    c.valid = true;
-    c.protocol = osc::ReaderInfo::protocolOf(message.value(proto::str(SP_KEY_PROTO)).toInt(1));
-    c.firmware = message.value(proto::str(SP_KEY_FW)).toInt(0);
-    c.device = corebridge::toStd(info.m_device);
-    c.mcu = corebridge::toStd(info.m_mcu);
-    c.board = corebridge::toStd(info.m_board);
-    c.commands = toStrings(info.m_commands);
-    for (const Frontend &f : std::as_const(info.m_readers))
-        c.readers.push_back({corebridge::toStd(f.chip), corebridge::toStd(f.version), toStrings(f.rf),
-                             toStrings(f.raw), corebridge::toStd(f.bus)});
-    c.chips = toStrings(info.m_chips);
-    c.maxLine = osc::ReaderInfo::limitOf(message.value(proto::str(SP_KEY_MAXLINE)).toInteger(-1));
-    c.maxData = osc::ReaderInfo::limitOf(message.value(proto::str(SP_KEY_MAXDATA)).toInteger(-1));
-    c.events = toStrings(info.m_events);
+    const osc::ReaderInfo &c = info.m_core = osc::json::readInfo(corebridge::Value(message));
+    info.m_device = fromStd(c.device);
+    info.m_mcu = fromStd(c.mcu);
+    info.m_board = fromStd(c.board);
+    info.m_commands = toQStringList(c.commands);
+    for (const osc::ReaderInfo::Frontend &f : c.readers)
+        info.m_readers.append({fromStd(f.chip), fromStd(f.version), toQStringList(f.rf), toQStringList(f.raw),
+                               fromStd(f.bus)});
+    info.m_chips = toQStringList(c.chips);
+    info.m_events = toQStringList(c.events);
     return info;
 }
 

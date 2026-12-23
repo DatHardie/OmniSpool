@@ -95,6 +95,47 @@ QString ReaderConnection::shownError(const QJsonObject &message)
     return message.value(proto::str(SP_KEY_ERROR)).toString();
 }
 
+QByteArray ReaderConnection::shownLine(const QByteArray &line)
+{
+    QJsonObject message = QJsonDocument::fromJson(line).object();
+    bool changed = false;
+    const auto hide = [&](const char *key, const QString &text) {
+        message.insert(proto::str(key), text);
+        changed = true;
+    };
+    // Factory keys are no passwords
+    const auto isSecret = [](const QString &key) {
+        return key.compare(u"FFFFFFFFFFFF"_s, Qt::CaseInsensitive) != 0 && key != u"000000000000"_s;
+    };
+    for (const char *key : {SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK}) {
+        if (message.contains(proto::str(key)))
+            hide(key, u"***"_s);
+    }
+    // Key A is never a password
+    if (message.value(proto::str(SP_KEY_KEYB)).toBool() && message.contains(proto::str(SP_KEY_KEY))
+        && isSecret(message.value(proto::str(SP_KEY_KEY)).toString()))
+        hide(SP_KEY_KEY, u"***"_s);
+    const QString command = cmdOf(message);
+    QString data = message.value(proto::str(SP_KEY_DATA)).toString();
+    if (command == proto::str(SP_CMD_MFC_READ) || command == proto::str(SP_CMD_MFC_WRITE)) {
+        // Key B ends a sector trailer
+        const int first = message.value(proto::str(SP_KEY_BLOCK)).toInt();
+        for (int i = 0; (i + 1) * 32 <= data.size(); ++i) {
+            const qsizetype keyB = i * 32 + 20;
+            if (osc::mfc::isTrailer(first + i) && isSecret(data.mid(keyB, 12))) {
+                data.replace(keyB, 12, QString(12, u'*'));
+                hide(SP_KEY_DATA, data);
+            }
+        }
+    } else if (command == proto::str(SP_CMD_I15_XFER)) {
+        // Code, manufacturer and password ID stay
+        const int code = data.left(2).toInt(nullptr, 16);
+        if (data.size() > 6 && (code == osc::type5::SetPassword || code == osc::type5::WritePassword))
+            hide(SP_KEY_DATA, data.left(6) + QString(data.size() - 6, u'*'));
+    }
+    return changed ? QJsonDocument(message).toJson(QJsonDocument::Compact) : line;
+}
+
 QString ReaderConnection::notIdentifiedMessage()
 {
     return tr("The reader has not identified itself yet; try again in a moment (is the "
@@ -220,22 +261,26 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
         m_splitter = splitter;
         m_splitTimeoutMs = timeoutMs;
         m_splitClock.start();
-        proceedSplit(m_splitter.first(m_splitClock.elapsed()), {});
+        proceedSplit(m_splitter.first(m_splitClock.elapsed()));
         return true;
     case osc::Splitter::Plan::Whole:
         break;
     }
+    // Lists of the command are only here
     QJsonObject request = command;
-    request.insert(proto::str(SP_KEY_ID), m_nextRequestId);
-    const QByteArray line = QJsonDocument(request).toJson(QJsonDocument::Compact);
-    if (line.size() > m_info.maxLine()) {
-        emit logMessage(tr("The command is too long for this reader (%1 of %2 characters).")
-                            .arg(line.size())
-                            .arg(m_info.maxLine()));
+    const QString timeout = proto::str(SP_KEY_TIMEOUT);
+    if (const QJsonValue wait = corebridge::toQJsonObject(splitter.command()).value(timeout); !wait.isUndefined())
+        request.insert(timeout, wait);
+    QJsonObject line = request;
+    line.insert(proto::str(SP_KEY_ID), m_nextRequestId);
+    error = osc::Splitter::tooLong(size_t(QJsonDocument(line).toJson(QJsonDocument::Compact).size()),
+                                   m_info.maxLine());
+    if (!error.isEmpty()) {
+        emit logMessage(corebridge::toQString(error));
         return false;
     }
     beginAction(actionId, description, quietErrors);
-    sendRequest(command, timeoutMs);
+    sendRequest(request, timeoutMs);
     return true;
 }
 
@@ -252,9 +297,6 @@ bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
 {
     QJsonObject request = command;
     m_sentCommand = cmdOf(command);
-    if (m_tagWaitMs > 0 && m_sentCommand == proto::str(SP_CMD_SELECT)
-        && !request.contains(proto::str(SP_KEY_TIMEOUT)))
-        request.insert(proto::str(SP_KEY_TIMEOUT), m_tagWaitMs);
     const int requestId = m_nextRequestId;
     request.insert(proto::str(SP_KEY_ID), requestId);
     m_nextRequestId = requestId == std::numeric_limits<int>::max() ? 1 : requestId + 1;
@@ -282,7 +324,7 @@ bool ReaderConnection::sendRaw(const QByteArray &line)
 void ReaderConnection::writeLine(const QByteArray &line)
 {
     m_device->write(line + '\n');
-    emit lineSent(line);
+    emit lineSent(shownLine(line));
 }
 
 void ReaderConnection::onReadyRead()
@@ -309,7 +351,7 @@ void ReaderConnection::onReadyRead()
 
 void ReaderConnection::processLine(const QByteArray &line)
 {
-    emit lineReceived(line);
+    emit lineReceived(shownLine(line));
     QJsonParseError err{};
     QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
@@ -357,8 +399,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     if (split) {
         if (finished == m_finished) // not closed meanwhile
             proceedSplit(m_splitter.reply(corebridge::toReply(message), corebridge::toStd(m_expectedUid),
-                                          m_splitClock.elapsed()),
-                         message);
+                                          m_splitClock.elapsed()));
     } else if (reply) {
         const QString id = m_actionId;
         finishAction();
@@ -444,9 +485,10 @@ bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
 
 QJsonObject ReaderConnection::otherTag(const QJsonObject &found) const
 {
-    return splitAnswer(osc::Splitter::otherTag(corebridge::toJsonObject(found),
-                                               corebridge::toStd(m_expectedUid)),
-                       found);
+    osc::Text error;
+    const osc::Reply other = osc::Splitter::otherTag(corebridge::toJsonObject(found),
+                                                     corebridge::toStd(m_expectedUid), &error);
+    return corebridge::toQJsonObject(other, error);
 }
 
 // Later selects are checked by the flows
@@ -468,13 +510,11 @@ bool ReaderConnection::isResponse(const QJsonObject &message)
     return status == proto::str(SP_ST_OK) || status == proto::str(SP_ST_ERROR);
 }
 
-void ReaderConnection::proceedSplit(const osc::Splitter::Next &next, const QJsonObject &message)
+void ReaderConnection::proceedSplit(const osc::Splitter::Next &next)
 {
     const int finished = m_finished;
     if (next.uidFound)
         m_expectedUid.clear();
-    if (next.keep)
-        m_splitBase = message;
     if (!next.log.isEmpty())
         emit logMessage(corebridge::toQString(next.log));
     if (next.total > 0) {
@@ -488,25 +528,7 @@ void ReaderConnection::proceedSplit(const osc::Splitter::Next &next, const QJson
     if (next.send)
         sendRequest(corebridge::toQJsonObject(next.command), m_splitTimeoutMs);
     else
-        finishSplit(splitAnswer(next.answer, message));
-}
-
-QJsonObject ReaderConnection::splitAnswer(const osc::Splitter::Answer &answer, const QJsonObject &message) const
-{
-    using From = osc::Splitter::Answer::From;
-    QJsonObject response = answer.from == From::Kept      ? m_splitBase
-                           : answer.from == From::Current ? message
-                                                          : QJsonObject();
-    const QJsonObject set = corebridge::toQJsonObject(answer.set);
-    for (auto it = set.begin(); it != set.end(); ++it)
-        response.insert(it.key(), it.value());
-    if (!answer.error.isEmpty())
-        response.insert(proto::str(SP_KEY_ERROR), corebridge::toQString(answer.error));
-    if (answer.blocks)
-        response.insert(proto::KeyBlocks, QJsonArray::fromStringList(corebridge::toQStringList(*answer.blocks)));
-    for (const std::string &key : answer.removed)
-        response.remove(corebridge::fromStd(key));
-    return response;
+        finishSplit(corebridge::toQJsonObject(next.reply, next.error));
 }
 
 void ReaderConnection::finishSplit(const QJsonObject &response)
@@ -524,7 +546,6 @@ void ReaderConnection::finishAction()
 {
     ++m_finished;
     m_splitter.reset();
-    m_splitBase = {};
     m_timer.stop();
     m_actionId.clear();
     m_actionDescription.clear();

@@ -1238,345 +1238,345 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>DiagnosticsTab</name>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="61"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="48"/>
         <source>Tag analysis</source>
         <translation>Tag-Analyse</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="62"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="49"/>
         <source>Tools</source>
         <translation>Werkzeuge</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="63"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="50"/>
         <source>Device</source>
         <translation>Gerät</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="64"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="51"/>
         <source>Raw console</source>
         <translation>Rohkonsole</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="134"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="121"/>
         <source>Sector scan (MIFARE Classic)</source>
         <translation>Sektor-Scan (MIFARE Classic)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="136"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="123"/>
         <source>Tests keys, read and write access for every sector.</source>
         <translation>Prüft je Sektor Schlüssel, Lese- und Schreibzugriff.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="137"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="124"/>
         <source>Tag info and magic card detection</source>
         <translation>Tag-Info und Magic-Karten-Erkennung</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="139"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="126"/>
         <source>Chip, UID, magic card features and the modes that fit the tag.</source>
         <translation>Chip, UID, Magic-Eigenschaften und die Betriebsarten, die zum Tag passen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="140"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="127"/>
         <source>Analyse tag</source>
         <translation>Tag analysieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="142"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="129"/>
         <source>Reads the tag with the known keys: content, keys, access bits in plain text and whether it can be reset. Never writes.</source>
         <translation>Liest das Tag mit den bekannten Schlüsseln: Inhalt, Schlüssel, Zugriffsbits im Klartext und ob es sich zurücksetzen lässt. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="391"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="378"/>
         <source>Tag info</source>
         <translation>Tag-Info</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="147"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="134"/>
         <source>NTAG details</source>
         <translation>NTAG-Details</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="91"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="78"/>
         <source>Read NFC-V memory</source>
         <translation>NFC-V-Speicher lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="118"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="435"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="105"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="422"/>
         <source>No answer from the reader; see the log.</source>
         <translation>Keine Antwort vom Reader; Näheres im Protokoll.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="149"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="136"/>
         <source>Type, protection, lock bits and memory of an NTAG213/215/216.</source>
         <translation>Typ, Schutz, Sperrbits und Speicher eines NTAG213/215/216.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="153"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="140"/>
         <source>Tag info identifies the chip and probes for magic card features (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). The probes never write.</source>
         <translation>Tag-Info erkennt den Chip und prüft auf Magic-Eigenschaften (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, Gen 4 GTU, GDM). Die Prüfungen schreiben nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="174"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="161"/>
         <source>Key test</source>
         <translation>Schlüsseltest</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="177"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="164"/>
         <source>Own key, 12 hex digits (optional)</source>
         <translation>Eigener Schlüssel, 12 Hex-Ziffern (optional)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="180"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="167"/>
         <source>Test keys</source>
         <translation>Schlüssel testen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="183"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="170"/>
         <source>Dumps (Proxmark format hf-mf-UID-dump.json)</source>
         <translation>Dumps (Proxmark-Format hf-mf-UID-dump.json)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="185"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="172"/>
         <source>Save dump</source>
         <translation>Dump speichern</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="186"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="173"/>
         <source>Load dump</source>
         <translation>Dump laden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="187"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="174"/>
         <source>Compare two dumps</source>
         <translation>Zwei Dumps vergleichen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="191"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="178"/>
         <source>Antenna and range</source>
         <translation>Antenne und Reichweite</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="193"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="180"/>
         <source>Reads continuously and shows the hit rate.</source>
         <translation>Liest fortlaufend und zeigt die Trefferquote.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="195"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="182"/>
         <source>Start range test</source>
         <translation>Reichweitentest starten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="198"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="206"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="185"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="193"/>
         <source>Reset tag</source>
         <translation>Tag zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="200"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="187"/>
         <source>Analyses the tag first and shows what will be written and what stays. MIFARE Classic: keys FFFFFFFFFFFF, access bits FF0780, data 00; NTAG213/215/216: delivery content, no password. The UID and one-time programmable parts stay.</source>
         <translation>Analysiert das Tag zuerst und zeigt, was geschrieben wird und was bleibt. MIFARE Classic: Schlüssel FFFFFFFFFFFF, Zugriffsbits FF0780, Daten 00; NTAG213/215/216: Auslieferungsinhalt, kein Passwort. Die UID und einmal programmierbare Teile bleiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="224"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="211"/>
         <source>Clone tag</source>
         <translation>Tag klonen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="230"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="217"/>
         <source>Read source</source>
         <translation>Quelle lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="232"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="219"/>
         <source>Reads the whole tag with the known keys. Never writes.</source>
         <translation>Liest das ganze Tag mit den bekannten Schlüsseln. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="233"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="220"/>
         <source>Write to target</source>
         <translation>Auf Ziel schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="235"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="222"/>
         <source>Checks whether the tag on the reader fits and can be written, asks, writes and compares. The UID is copied only onto magic tags.</source>
         <translation>Prüft, ob das Tag auf dem Reader passt und beschreibbar ist, fragt nach, schreibt und vergleicht. Die UID kommt nur auf Magic-Tags mit.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="248"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="235"/>
         <source>Source: %1. Place a target tag; several in a row are possible.</source>
         <translation>Quelle: %1. Ziel-Tag auflegen; mehrere nacheinander sind möglich.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="250"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="237"/>
         <source>Read the source tag, then place the target tag and write. Works between tags of the same kind: MIFARE Classic, NTAG213/215/216, NFC-V.</source>
         <translation>Quell-Tag lesen, dann das Ziel-Tag auflegen und schreiben. Geht zwischen Tags derselben Art: MIFARE Classic, NTAG213/215/216, NFC-V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="256"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="243"/>
         <source>NFC-V tags (ISO 15693)</source>
         <translation>NFC-V-Tags (ISO 15693)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="259"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="246"/>
         <source>Read memory</source>
         <translation>Speicher lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="261"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="248"/>
         <source>All blocks with their lock status. Never writes.</source>
         <translation>Alle Blöcke mit ihrem Sperrstatus. Schreibt nie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="267"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="254"/>
         <source>New bytes in hex, e.g. 01 02 03 04</source>
         <translation>Neue Bytes in Hex, z. B. 01 02 03 04</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="270"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="257"/>
         <source>Write block</source>
         <translation>Block schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="272"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="259"/>
         <source>Checks the tag, asks, writes one block and reads it back. Locked blocks are refused.</source>
         <translation>Prüft den Tag, fragt nach, schreibt einen Block und liest ihn zurück. Gesperrte Blöcke werden abgelehnt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="276"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="263"/>
         <source>Block</source>
         <translation>Block</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="295"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="282"/>
         <source>Reading the NFC-V memory ...</source>
         <translation>NFC-V-Speicher wird gelesen ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="309"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="296"/>
         <source>This is no NFC-V tag (ISO 15693): %1</source>
         <translation>Das ist kein NFC-V-Tag (ISO 15693): %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="320"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="307"/>
         <source>Enter the new bytes as hex digits, two per byte.</source>
         <translation>Die neuen Bytes als Hex-Ziffern eingeben, zwei je Byte.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="332"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="319"/>
         <source>Ping and firmware version</source>
         <translation>Ping und Firmware-Version</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="335"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="322"/>
         <source>Reader chip version and self-test</source>
         <translation>Chip-Version und Selbsttest des Lesers</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="339"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="326"/>
         <source>Derive Bambu keys from a UID (no tag needed)</source>
         <translation>Bambu-Schlüssel aus einer UID ableiten (ohne Tag)</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="343"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="330"/>
         <source>UID in hex, e.g. 4DD364F4</source>
         <translation>UID in Hex, z. B. 4DD364F4</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="344"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="331"/>
         <source>Derive keys</source>
         <translation>Schlüssel ableiten</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="362"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="349"/>
         <source>Sends JSON commands to the reader as they are and shows every line in both directions (&gt; sent, &lt; received).</source>
         <translation>Schickt JSON-Befehle unverändert an den Reader und zeigt jede Zeile in beide Richtungen (&gt; gesendet, &lt; empfangen).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="373"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="360"/>
         <source>Send</source>
         <translation>Senden</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="393"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="380"/>
         <source>Identifying tag ...</source>
         <translation>Erkenne Tag …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="402"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="389"/>
         <source>Tag info: %1</source>
         <translation>Tag-Info: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="408"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="395"/>
         <source>Scanning tag (checks read and write per sector, takes a few seconds) ...</source>
         <translation>Scanne Tag (prüft je Sektor Lesen und Schreiben, dauert einige Sekunden) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="425"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="412"/>
         <source>Reading NTAG ...</source>
         <translation>Lese NTAG …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="444"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="431"/>
         <source>Ping</source>
         <translation>Ping</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="467"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="454"/>
         <source>Not a JSON object: %1</source>
         <translation>Kein JSON-Objekt: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="477"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="464"/>
         <source>Analysing tag (reads with the known keys, writes nothing) ...</source>
         <translation>Analysiere das Tag (liest mit den bekannten Schlüsseln, schreibt nichts) …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="496"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="483"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen …</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="516"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="503"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="520"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="507"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="558"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="545"/>
         <source>Tag analysis: %1, content %2.</source>
         <translation>Tag-Analyse: %1, Inhalt %2.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="303"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="419"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="437"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="542"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="573"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="589"/>
-        <location filename="../src/ui/diagnosticstab.cpp" line="594"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="290"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="406"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="424"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="529"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="560"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="576"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="581"/>
         <source>Error: %1</source>
         <translation>Fehler: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="595"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="582"/>
         <source>Ping OK: %1, firmware v%2</source>
         <translation>Ping OK: %1, Firmware v%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="605"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="592"/>
         <source>Sector scan finished: %1 of %2 sectors writable.</source>
         <translation>Sektor-Scan fertig: %1 von %2 Sektoren beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/diagnosticstab.cpp" line="452"/>
+        <location filename="../src/ui/diagnosticstab.cpp" line="439"/>
         <source>Invalid UID: enter 8, 14, 16 or 20 hex digits.</source>
         <translation>Ungültige UID: 8, 14, 16 oder 20 Hex-Ziffern eingeben.</translation>
     </message>
@@ -5984,7 +5984,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     <name>ReaderConnection</name>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="26"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="230"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="234"/>
         <source>No tag on the reader.</source>
         <translation>Kein Tag auf dem Reader.</translation>
     </message>
@@ -6034,87 +6034,85 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Das Gerät konnte es nicht speichern: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="100"/>
+        <location filename="../src/core/readerconnection.cpp" line="141"/>
         <source>The reader has not identified itself yet; try again in a moment (is the firmware flashed?).</source>
         <translation>Der Reader hat sich noch nicht gemeldet; bitte gleich noch einmal versuchen (ist die Firmware geflasht?).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="110"/>
+        <location filename="../src/core/readerconnection.cpp" line="151"/>
         <source>The reader runs firmware %1; OmniSpool needs version %2 or newer. Please flash the current firmware first.</source>
         <translation>Auf dem Reader läuft Firmware %1; OmniSpool braucht Version %2 oder neuer. Bitte zuerst die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="191"/>
-        <location filename="../src/core/readerconnection.cpp" line="418"/>
-        <location filename="../src/core/readerconnection.cpp" line="428"/>
+        <location filename="../src/core/readerconnection.cpp" line="232"/>
+        <location filename="../src/core/readerconnection.cpp" line="459"/>
+        <location filename="../src/core/readerconnection.cpp" line="469"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="200"/>
-        <location filename="../src/core/readerconnection.cpp" line="270"/>
+        <location filename="../src/core/readerconnection.cpp" line="241"/>
+        <location filename="../src/core/readerconnection.cpp" line="312"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="204"/>
-        <location filename="../src/core/readerconnection.cpp" line="275"/>
+        <location filename="../src/core/readerconnection.cpp" line="245"/>
+        <location filename="../src/core/readerconnection.cpp" line="317"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="232"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="132"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdReader.cpp" line="38"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="85"/>
         <source>The command is too long for this reader (%1 of %2 characters).</source>
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="305"/>
+        <location filename="../src/core/readerconnection.cpp" line="347"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="385"/>
+        <location filename="../src/core/readerconnection.cpp" line="426"/>
         <source>Reader sent an unknown line: %1</source>
         <translation>Reader hat eine unbekannte Zeile gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="389"/>
+        <location filename="../src/core/readerconnection.cpp" line="430"/>
         <source>The board does not start: it cannot read firmware from its flash memory. Is a wire on a pin of the flash chip (ESP32: CMD, CLK, SD0 to SD3 or D0 to D3)? Unplug USB and move it. Otherwise flash the firmware again. Further lines of this kind are hidden.</source>
         <translation>Das Board startet nicht: Es kann keine Firmware aus seinem Flash-Speicher lesen. Steckt eine Leitung auf einem Pin des Flash-Chips (ESP32: CMD, CLK, SD0 bis SD3 oder D0 bis D3)? USB abziehen und die Leitung umstecken. Sonst die Firmware neu flashen. Weitere Zeilen dieser Art werden ausgeblendet.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="190"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="194"/>
         <source>Tag %1 is on the reader instead of tag %2.</source>
         <extracomment>%1 = UID on the reader, %2 = expected UID</extracomment>
         <translation>Auf dem Reader liegt Tag %1 statt Tag %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="354"/>
-        <location filename="../src/core/readerconnection.cpp" line="517"/>
+        <location filename="../src/core/readerconnection.cpp" line="396"/>
+        <location filename="../src/core/readerconnection.cpp" line="539"/>
         <source>Reader error: %1</source>
         <translation>Fehler vom Reader: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="246"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSplitter.cpp" line="250"/>
         <source>%1 NFC-V tags are on the reader; using %2.</source>
         <extracomment>%1 = number of tags, %2 = UID</extracomment>
         <translation>%1 NFC-V-Tags liegen auf dem Reader; %2 wird benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="540"/>
+        <location filename="../src/core/readerconnection.cpp" line="561"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="553"/>
+        <location filename="../src/core/readerconnection.cpp" line="574"/>
         <source>The reader restarted; stopped: %1</source>
         <extracomment>%1 = action, e.g. Write OpenSpool tag</extracomment>
         <translation>Der Reader ist neu gestartet; abgebrochen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="561"/>
+        <location filename="../src/core/readerconnection.cpp" line="582"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>

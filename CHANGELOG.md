@@ -12,6 +12,7 @@ newer and offers the update after connecting.
 - Diagnostics: NTAG details read only the tag that was identified and say when it is no NTAG; Bambu keys
   are derived without a reader, from UIDs of 4, 7, 8 or 10 bytes
 - "No tag on the reader" and "The tag was lost" appear in your language everywhere
+- Raw console and `reader send`: tag passwords are shown as `***`
 
 **2026-12-22**
 - LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1020,

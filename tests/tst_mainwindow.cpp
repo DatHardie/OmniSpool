@@ -6048,6 +6048,8 @@ void TestMainWindow::openSpoolWriteWithSessionPassword()
     m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215"})" "\n");
     QVERIFY(logText().contains(u"It is not saved: write down all 12 digits."_s));
     QVERIFY(m_window->passwordStore()->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
+    const QString console = child<QPlainTextEdit>(u"consoleOutput"_s)->toPlainText();
+    QVERIFY(console.contains(u"***"_s) && !console.contains(u"11223344"_s) && !console.contains(u"AABB\""_s));
 }
 
 void TestMainWindow::openSpoolWriteWithSavedPassword()
@@ -6105,6 +6107,8 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
     m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215"})" "\n");
     QVERIFY(logText().contains(u"Password protection removed"_s));
     QVERIFY(store->passwordForUid(u"04AABBCCDDEEFF"_s).isEmpty());
+    const QString console = child<QPlainTextEdit>(u"consoleOutput"_s)->toPlainText();
+    QVERIFY(console.contains(u"***"_s) && !console.contains(u"11223344"_s) && !console.contains(u"AABB\""_s));
 }
 
 void TestMainWindow::openSpoolProtectedTagWithoutPassword()

@@ -3548,6 +3548,10 @@ void TestCli::raw()
             uR"({"cmd":"field","on":true})"_s + u'\n');
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(m_reader->sent.last().value(u"cmd"_s).toString(), u"field"_s);
+    // A refusal never shows a password
+    r = run({u"--json"_s, u"reader"_s, u"send"_s, u"-"_s}, true, uR"({"cmd":"ntagread","pwd":"5A6B7C8D"})"_s + u'\n');
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY2(!r.err.contains(u"5A6B7C8D"_s) && !r.out.contains(u"5A6B7C8D"_s), qPrintable(r.err + r.out));
     // Error replies are results too
     m_reader->tag = nullptr;
     r = run({u"--json"_s, u"reader"_s, u"send"_s, uR"({"cmd":"select"})"_s, u"--confirm"_s, u"reader-send"_s});

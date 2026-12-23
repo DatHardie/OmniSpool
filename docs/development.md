@@ -59,7 +59,8 @@ moves and unlinks tags for `SpoolmanLink`; `SpoolmanClient` sends its HTTP reque
 host for the next step (`OscFlow.h`): send a command, ask a question, fetch a saved password,
 run a job. Reader commands in the library are flat `osc::JsonObject`s. JSON is parsed outside
 the library, which takes flat fields (`OscJson.h`); templates over the host's JSON type read the
-nested lists of Spoolman and the password export (`OscSpoolmanJson.h`, `OscPasswordExportJson.h`).
+reader's replies and the nested lists of Spoolman and the password export (`OscReaderJson.h`,
+`OscSpoolmanJson.h`, `OscPasswordExportJson.h`).
 The app converts its Qt types with `src/core/corebridge.h`.
 
 On a display `osd::Session` analyses the tag, lets `osc::gate` decide and drives the flow of the

@@ -22,8 +22,6 @@ constexpr int MinTagWaitMs = 100;
 constexpr int SelectTurnMs = 500;
 constexpr int InventoryTurnMs = 300;
 
-using From = Splitter::Answer::From;
-
 // Line with the longest id the sender adds
 int lineSize(JsonObject command)
 {
@@ -65,21 +63,29 @@ std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int u
     return pieces;
 }
 
-Splitter::Answer errorAnswer(const char *code, const Text &text)
-{
-    Splitter::Answer a;
-    a.set = {{SP_KEY_STATUS, jsonString(SP_ST_ERROR)}, {SP_KEY_CODE, jsonString(code)}};
-    a.error = text;
-    return a;
-}
-
-// Not translated, as the reader's own texts
-Splitter::Answer errorAnswer(const char *code, const std::string &text)
-{
-    return errorAnswer(code, Text("", "%1").arg(text));
-}
-
 } // namespace
+
+Splitter::Made Splitter::refusal(const char *code, const Text &text)
+{
+    Made made;
+    made.reply.message = {{SP_KEY_STATUS, jsonString(SP_ST_ERROR)}, {SP_KEY_CODE, jsonString(code)}};
+    made.error = text;
+    return made;
+}
+
+Splitter::Made Splitter::refusal(const char *code, const std::string &text)
+{
+    return refusal(code, Text("", "%1").arg(text));
+}
+
+Text Splitter::tooLong(std::size_t size, int maxLine)
+{
+    if (size <= std::size_t(maxLine))
+        return {};
+    return OSC_TR("ReaderConnection", "The command is too long for this reader (%1 of %2 characters).")
+        .arg(size)
+        .arg(maxLine);
+}
 
 Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reader, int tagWaitMs, Text *error)
 {
@@ -87,10 +93,13 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
     const std::string cmd = stringAt(command, SP_KEY_CMD);
     State s;
     s.command = command;
+    if (tagWaitMs > 0 && (cmd == SP_CMD_SELECT || cmd == CmdBambuRead)
+        && jsonValue(command, SP_KEY_TIMEOUT).kind == JsonValue::Kind::Missing)
+        jsonInsert(&s.command, SP_KEY_TIMEOUT, jsonNumber(tagWaitMs));
     s.maxData = reader.maxData;
     if ((cmd == CmdBambuRead || cmd == SP_CMD_SELECT) && reader.supports(SP_CMD_I15_INV)
         && reader.hasRf(SP_RF_15693))
-        s.findMs = intAt(command, SP_KEY_TIMEOUT, tagWaitMs > 0 ? tagWaitMs : TagWaitMs);
+        s.findMs = intAt(s.command, SP_KEY_TIMEOUT, TagWaitMs);
     const int maxBlocks = std::min(MfcMaxBlocks, reader.maxData / 16);
     const int count = intAt(command, SP_KEY_COUNT);
     const bool mfcWrite = cmd == SP_CMD_MFC_WRITE;
@@ -99,7 +108,7 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
     } else if (cmd == CmdBambuRead) {
         s.kind = Kind::BambuRead;
         JsonObject select{{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}};
-        const JsonValue timeout = jsonValue(command, SP_KEY_TIMEOUT);
+        const JsonValue timeout = jsonValue(s.command, SP_KEY_TIMEOUT);
         if (timeout.kind != JsonValue::Kind::Missing)
             jsonInsert(&select, SP_KEY_TIMEOUT, timeout);
         s.pending = {select};
@@ -129,9 +138,7 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
                         ? splitWrite(command, reader.maxLine, 16, SP_KEY_BLOCK, MfcMaxBlocks * 16)
                         : splitWrite(command, reader.maxLine, 4, SP_KEY_PAGE, NtagMaxBytes);
         if (s.pending.empty()) {
-            *error = OSC_TR("ReaderConnection", "The command is too long for this reader (%1 of %2 characters).")
-                         .arg(lineSize(command))
-                         .arg(reader.maxLine);
+            *error = tooLong(std::size_t(lineSize(command)), reader.maxLine);
             return Plan::Refused;
         }
         // Last page first: older firmware refuses before writing
@@ -139,6 +146,7 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
             std::rotate(s.pending.begin(), s.pending.end() - 1, s.pending.end());
         s.total = int(s.pending.size());
     } else {
+        m_s.command = std::move(s.command);
         return Plan::Whole;
     }
     m_s = std::move(s);
@@ -170,31 +178,27 @@ Splitter::Next Splitter::sendPending(Next next)
     return send(std::move(next), std::move(command));
 }
 
-Splitter::Next Splitter::finish(Next next, Answer answer) const
+Splitter::Next Splitter::finish(Next next, Made made) const
 {
     // The caller knows only its own command
-    jsonInsert(&answer.set, SP_KEY_CMD, jsonString(stringAt(m_s.command, SP_KEY_CMD)));
-    answer.removed.push_back(SP_KEY_ID);
-    next.answer = std::move(answer);
+    jsonInsert(&made.reply.message, SP_KEY_CMD, jsonString(stringAt(m_s.command, SP_KEY_CMD)));
+    jsonRemove(&made.reply.message, SP_KEY_ID);
+    next.reply = std::move(made.reply);
+    next.error = std::move(made.error);
     return next;
 }
 
-Splitter::Current Splitter::made(const Answer &answer)
-{
-    return {answer, answer.set};
-}
-
-Splitter::Answer Splitter::otherTag(const JsonObject &found, const std::string &expectedUid)
+Reply Splitter::otherTag(const JsonObject &found, const std::string &expectedUid, Text *error)
 {
     //: %1 = UID on the reader, %2 = expected UID
-    const Text text = OSC_TR("ReaderConnection", "Tag %1 is on the reader instead of tag %2.")
-                          .arg(stringAt(found, SP_KEY_UID))
-                          .arg(expectedUid);
-    Answer other = errorAnswer(SP_ERR_TAG_MISMATCH, text);
+    *error = OSC_TR("ReaderConnection", "Tag %1 is on the reader instead of tag %2.")
+                 .arg(stringAt(found, SP_KEY_UID))
+                 .arg(expectedUid);
+    Reply other = refusal(SP_ERR_TAG_MISMATCH, *error).reply;
     for (const char *key : {SP_KEY_CMD, SP_KEY_ID, SP_KEY_UID, SP_KEY_TYPE}) {
         const JsonValue v = jsonValue(found, key);
         if (v.kind != JsonValue::Kind::Missing)
-            jsonInsert(&other.set, key, v);
+            jsonInsert(&other.message, key, v);
     }
     return other;
 }
@@ -208,7 +212,7 @@ JsonObject Splitter::findRequest(const char *cmd, long long nowMs) const
 }
 
 bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long long nowMs, Next *next,
-                       Current *current)
+                       Made *current)
 {
     const bool ok = reply.isOk();
     const std::string code = reply.code();
@@ -227,7 +231,7 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         if (!ok)
             return true;
         if (reply.tags.empty()) {
-            *current = made(errorAnswer(SP_ERR_NO_TAG, OSC_TR("ReaderConnection", "No tag on the reader.")));
+            *current = refusal(SP_ERR_NO_TAG, OSC_TR("ReaderConnection", "No tag on the reader."));
             return true;
         }
         JsonObject tag = reply.tags.front();
@@ -237,7 +241,7 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         }
         const std::string uid = stringAt(tag, SP_KEY_UID);
         if (!expectedUid.empty() && !equalNoCase(uid, expectedUid)) {
-            *current = made(otherTag(tag, expectedUid));
+            current->reply = otherTag(tag, expectedUid, &current->error);
             return true;
         }
         next->uidFound = true;
@@ -263,34 +267,34 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         if (data.kind != JsonValue::Kind::Missing)
             jsonInsert(&m_s.nfcV, type5::KeySystemInfo, data);
     }
-    Answer found;
-    found.set = m_s.nfcV;
-    *current = made(found);
+    *current = Made();
+    current->reply.message = m_s.nfcV;
     return true;
 }
 
-bool Splitter::takeBambu(const Current &current, Next *next)
+bool Splitter::takeBambu(const Made &current, Next *next)
 {
+    const JsonObject &message = current.reply.message;
     if (m_s.done > 0) {
-        const Bytes data = looseHex(stringAt(current.message, SP_KEY_DATA));
+        const Bytes data = looseHex(stringAt(message, SP_KEY_DATA));
         for (size_t i = 0; i + 16 <= data.size(); i += 16)
             m_s.blocks.push_back(toHex(data.substr(i, 16)));
         return true;
     }
     // UID first, then 16 sectors with its keys
-    next->keep = true;
-    m_s.uid = stringAt(current.message, SP_KEY_UID);
-    const std::string type = stringAt(current.message, SP_KEY_TYPE);
+    m_s.kept = current.reply;
+    m_s.uid = stringAt(message, SP_KEY_UID);
+    const std::string type = stringAt(message, SP_KEY_TYPE);
     if (type != "MIFARE_1K" && type != "MIFARE_4K") {
-        Answer wrong = errorAnswer(SP_ERR_WRONG_TAG, "Not a MIFARE Classic tag");
-        jsonInsert(&wrong.set, SP_KEY_UID, jsonString(m_s.uid));
-        jsonInsert(&wrong.set, SP_KEY_TYPE, jsonString(type));
+        Made wrong = refusal(SP_ERR_WRONG_TAG, "Not a MIFARE Classic tag");
+        jsonInsert(&wrong.reply.message, SP_KEY_UID, jsonString(m_s.uid));
+        jsonInsert(&wrong.reply.message, SP_KEY_TYPE, jsonString(type));
         *next = finish(std::move(*next), wrong);
         return false;
     }
     const std::vector<Bytes> keys = bambu::Dump::deriveKeysA(looseHex(m_s.uid), m_hmac);
     if (keys.size() != 16) {
-        *next = finish(std::move(*next), errorAnswer(SP_ERR_INTERNAL, "No UID for the Bambu keys"));
+        *next = finish(std::move(*next), refusal(SP_ERR_INTERNAL, "No UID for the Bambu keys"));
         return false;
     }
     for (int sector = 0; sector < 16; ++sector) {
@@ -306,44 +310,45 @@ bool Splitter::takeBambu(const Current &current, Next *next)
 Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUid, long long nowMs)
 {
     Next next;
-    Current current{{}, reply.message};
-    current.answer.from = From::Current;
+    Made current{reply, {}};
+    JsonObject &message = current.reply.message;
     if (m_s.findMs > 0 && m_s.done == 0) {
         if (!findTag(reply, expectedUid, nowMs, &next, &current))
             return next;
         if (m_s.kind == Kind::Find)
-            return finish(std::move(next), current.answer);
+            return finish(std::move(next), std::move(current));
     }
-    const std::string code = stringAt(current.message, SP_KEY_CODE);
-    if (stringAt(current.message, SP_KEY_STATUS) == SP_ST_ERROR) {
+    const std::string code = stringAt(message, SP_KEY_CODE);
+    if (stringAt(message, SP_KEY_STATUS) == SP_ST_ERROR) {
         if (m_s.kind == Kind::BambuRead && m_s.done > 0) {
             // Names the sector and the likely reason
-            const int b = intAt(current.message, SP_KEY_BLOCK, -1);
+            const int b = intAt(message, SP_KEY_BLOCK, -1);
             if (code == SP_ERR_AUTH_FAILED)
                 return finish(std::move(next),
-                              errorAnswer(b == 0 ? "no_data" : SP_ERR_READ_FAILED,
+                              refusal(b == 0 ? "no_data" : SP_ERR_READ_FAILED,
                                           "Bambu key not accepted at sector " + std::to_string(b / 4)
                                               + " (not an original Bambu tag?)"));
             if (code == SP_ERR_READ_FAILED && b >= 0)
                 return finish(std::move(next),
-                              errorAnswer(SP_ERR_READ_FAILED, "Read error at block " + std::to_string(b) + " (sector "
+                              refusal(SP_ERR_READ_FAILED, "Read error at block " + std::to_string(b) + " (sector "
                                                                   + std::to_string(b / 4) + ")"));
         }
         // MIFARE Classic goes on with another key
         const bool nextKey = stringAt(m_s.command, SP_KEY_CMD) == SP_CMD_MFC_WRITE && code == SP_ERR_AUTH_FAILED;
         // "no_tag" would mean nothing was written
         if (m_s.kind == Kind::Write && m_s.done > 0 && !nextKey && code != SP_ERR_VERIFY_FAILED)
-            jsonInsert(&current.answer.set, SP_KEY_CODE, jsonString(SP_ERR_WRITE_FAILED));
-        return finish(std::move(next), current.answer);
+            jsonInsert(&message, SP_KEY_CODE, jsonString(SP_ERR_WRITE_FAILED));
+        return finish(std::move(next), std::move(current));
     }
     switch (m_s.kind) {
     case Kind::Write:
-        m_s.bytes += intAt(current.message, SP_KEY_BYTES);
+        m_s.bytes += intAt(message, SP_KEY_BYTES);
         break;
     case Kind::MfcRead:
     case Kind::NtagRead:
-        next.keep = m_s.done == 0;
-        m_s.data += looseHex(stringAt(current.message, SP_KEY_DATA));
+        if (m_s.done == 0)
+            m_s.kept = current.reply;
+        m_s.data += looseHex(stringAt(message, SP_KEY_DATA));
         break;
     case Kind::BambuRead:
         if (!takeBambu(current, &next))
@@ -356,7 +361,7 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
     ++m_s.done;
     if (m_s.kind == Kind::NtagRead && m_s.done == 1) {
         // Remaining user memory from the page count
-        const int userPages = std::clamp(intAt(current.message, SP_KEY_PAGES), 0, NtagMaxPages) - 9;
+        const int userPages = std::clamp(intAt(message, SP_KEY_PAGES), 0, NtagMaxPages) - 9;
         const int maxPages = std::max(1, m_s.maxData / 4);
         for (int page = 4 + int(m_s.data.size() / 4); page < 4 + userPages; page += maxPages) {
             JsonObject piece = m_s.command;
@@ -372,20 +377,20 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
     }
     if (!m_s.pending.empty())
         return sendPending(std::move(next));
-    Answer answer;
-    answer.from = m_s.kind == Kind::Write ? From::Current : From::Kept;
+    Made answer{m_s.kind == Kind::Write ? std::move(current.reply) : m_s.kept, {}};
+    JsonObject &whole = answer.reply.message;
     if (m_s.kind == Kind::Write) {
-        jsonInsert(&answer.set, SP_KEY_BYTES, jsonNumber(m_s.bytes));
+        jsonInsert(&whole, SP_KEY_BYTES, jsonNumber(m_s.bytes));
     } else if (m_s.kind == Kind::BambuRead) {
-        answer.blocks = m_s.blocks; // select reply and blocks
+        answer.reply.blocks = m_s.blocks; // select reply and blocks
     } else {
-        jsonInsert(&answer.set, SP_KEY_DATA, jsonString(toHex(m_s.data)));
+        jsonInsert(&whole, SP_KEY_DATA, jsonString(toHex(m_s.data)));
         if (m_s.kind == Kind::MfcRead)
-            jsonInsert(&answer.set, SP_KEY_BLOCK, jsonValue(m_s.command, SP_KEY_BLOCK));
+            jsonInsert(&whole, SP_KEY_BLOCK, jsonValue(m_s.command, SP_KEY_BLOCK));
         else
-            answer.removed.push_back(SP_KEY_PAGE);
+            jsonRemove(&whole, SP_KEY_PAGE);
     }
-    return finish(std::move(next), answer);
+    return finish(std::move(next), std::move(answer));
 }
 
 } // namespace osc

@@ -43,6 +43,8 @@ std::string stringAt(const JsonObject &object, const std::string &key);
 int intAt(const JsonObject &object, const std::string &key, int fallback = 0);
 // Replaces key or appends it, as QJsonObject::insert
 void jsonInsert(JsonObject *object, const std::string &key, JsonValue value);
+// Removes key, if there
+void jsonRemove(JsonObject *object, const std::string &key);
 // Compact, keys sorted; skips Missing and Other
 std::string compactJson(const JsonObject &object);
 // String literal as QJsonDocument writes it

@@ -837,8 +837,6 @@ const Entry German[] = {
     {"tagreset", "No tag identified.", "Kein Tag erkannt."},
     {"tagreset", "Password FFFFFFFF, PACK 0000, AUTH0 FF (no password), as delivered.", "Passwort FFFFFFFF, PACK 0000, AUTH0 FF (kein Passwort), wie ausgeliefert."},
     {"tagreset", "Resetting is implemented for MIFARE Classic and NTAG213/215/216.", "Zur\303\274cksetzen ist f\303\274r MIFARE Classic und NTAG213/215/216 umgesetzt."},
-    {"tagreset", "Sector %1: %2", "Sektor %1: %2"},
-    {"tagreset", "Sectors %1: %2", "Sektoren %1: %2"},
     {"tagreset", "The NTAG memory could not be read.", "Der NTAG-Speicher konnte nicht gelesen werden."},
     {"tagreset", "The capability container marks the tag read-only for good.", "Der Capability Container kennzeichnet das Tag als dauerhaft nur lesbar."},
     {"tagreset", "The configuration is locked for good (CFGLCK) and stays.", "Die Konfiguration ist dauerhaft gesperrt (CFGLCK) und bleibt."},

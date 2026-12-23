@@ -5,6 +5,7 @@
 #include "protocol.h"
 
 #include <OmniSpoolCore.h>
+#include <OscReaderJson.h>
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -159,24 +160,6 @@ inline QJsonObject toQJsonObject(const osc::JsonObject &object)
     return out;
 }
 
-// Reader reply with its lists
-inline osc::Reply toReply(const QJsonObject &message)
-{
-    osc::Reply reply;
-    reply.message = toJsonObject(message);
-    for (const QJsonValue &tag : message.value(proto::str(SP_KEY_TAGS)).toArray())
-        reply.tags.push_back(toJsonObject(tag.toObject()));
-    const QJsonValue magic = message.value(proto::str(SP_KEY_MAGIC));
-    reply.hasMagic = magic.isArray();
-    for (const QJsonValue &v : magic.toArray()) {
-        if (v.isString())
-            reply.magic.push_back(toStd(v.toString()));
-    }
-    for (const QJsonValue &block : message.value(QLatin1StringView(osc::KeyBlocks)).toArray())
-        reply.blocks.push_back(toStd(block.toString()));
-    return reply;
-}
-
 // Question of a flow, translated
 inline Question toQuestion(const osc::Question &q)
 {
@@ -195,7 +178,7 @@ inline bool parseJsonObject(const osc::Bytes &json, osc::JsonObject *object)
     return true;
 }
 
-// For OscSpoolmanJson.h and OscPasswordExportJson.h
+// For the Osc...Json.h templates
 class Value
 {
 public:
@@ -211,6 +194,7 @@ public:
     std::string text() const { return toStd(m_value.toString()); }
     double number() const { return m_value.toDouble(); }
     bool boolean() const { return m_value.toBool(); }
+    osc::JsonObject flat() const { return toJsonObject(m_value.toObject()); }
     template <typename Each>
     bool each(Each each) const
     {
@@ -228,6 +212,31 @@ public:
 private:
     QJsonValue m_value;
 };
+
+// Reader reply with its lists
+inline osc::Reply toReply(const QJsonObject &message)
+{
+    return osc::json::readReply(Value(message));
+}
+
+// Finished reply of osc::Splitter, translated
+inline QJsonObject toQJsonObject(const osc::Reply &reply, const osc::Text &error)
+{
+    QJsonObject out = toQJsonObject(reply.message);
+    if (!error.isEmpty())
+        out.insert(proto::str(SP_KEY_ERROR), toQString(error));
+    if (!reply.tags.empty()) {
+        QJsonArray tags;
+        for (const osc::JsonObject &tag : reply.tags)
+            tags.append(toQJsonObject(tag));
+        out.insert(proto::str(SP_KEY_TAGS), tags);
+    }
+    if (reply.hasMagic)
+        out.insert(proto::str(SP_KEY_MAGIC), QJsonArray::fromStringList(toQStringList(reply.magic)));
+    if (!reply.blocks.empty())
+        out.insert(QLatin1StringView(osc::KeyBlocks), QJsonArray::fromStringList(toQStringList(reply.blocks)));
+    return out;
+}
 
 // HMAC-SHA256 hook for OmniSpoolCore
 inline osc::Bytes hmacSha256(const osc::Bytes &key, const osc::Bytes &message)

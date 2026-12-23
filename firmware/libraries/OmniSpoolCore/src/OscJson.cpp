@@ -89,9 +89,14 @@ void jsonInsert(JsonObject *object, const std::string &key, JsonValue value)
     }
     last->second = std::move(value);
     const std::pair<std::string, JsonValue> kept = *last;
+    jsonRemove(object, key);
+    object->push_back(kept);
+}
+
+void jsonRemove(JsonObject *object, const std::string &key)
+{
     object->erase(std::remove_if(object->begin(), object->end(), [&key](const auto &m) { return m.first == key; }),
                   object->end());
-    object->push_back(kept);
 }
 
 std::string compactJson(const JsonObject &object)

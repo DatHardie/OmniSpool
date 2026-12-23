@@ -152,6 +152,8 @@ void TestReaderInfo::limitValue_data()
     QTest::newRow("valid") << "512"_ba << 512;
     QTest::newRow("one") << "1"_ba << 1;
     QTest::newRow("huge") << "1e12"_ba << std::numeric_limits<int>::max();
+    QTest::newRow("over int") << "4294967296"_ba << std::numeric_limits<int>::max();
+    QTest::newRow("no integer") << "1e300"_ba << ReaderInfo::DefaultLimit;
     QTest::newRow("zero") << "0"_ba << ReaderInfo::DefaultLimit;
     QTest::newRow("negative") << "-5"_ba << ReaderInfo::DefaultLimit;
     QTest::newRow("fraction") << "100.5"_ba << ReaderInfo::DefaultLimit;

@@ -2306,7 +2306,7 @@ Outcome Runner::readerSend()
     asker.ask({u"reader-send"_s, Question::Kind::Warning, tr("Raw command"),
                tr("Send %1 to the reader as it is? Raw commands skip every check of OmniSpool "
                   "and can change or lock tags.")
-                   .arg(QString::fromUtf8(line)),
+                   .arg(QString::fromUtf8(ReaderConnection::shownLine(line))),
                {}, {}},
               [&yes](bool answer) { yes = answer; });
     if (!yes)

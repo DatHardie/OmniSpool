@@ -63,6 +63,9 @@ private slots:
     void subscriptionWaitsForRunningAction();
     void subscriptionAfterGreeting();
     void commandTooLongRefused();
+    void shownLine_data();
+    void shownLine();
+    void signalsHidePasswords();
     void overlongReplyDiscarded();
     void overlongLineEndsWithConnection();
     void errorCodeOfReply();
@@ -842,6 +845,88 @@ void TestReaderConnection::commandTooLongRefused()
     // {"cmd":"select","id":2,"uid":"0011223344"} has 42 characters
     QVERIFY(logContains(u"The command is too long for this reader (42 of 30 characters)."_s));
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
+    // The waiting time counts: {"cmd":"select","id":2,"timeout":2500}
+    m_conn->setTagWait(2500);
+    QVERIFY(!m_conn->startAction(u"c"_s, u"Long"_s, json(R"({"cmd":"select"})")));
+    QVERIFY(!m_conn->isBusy());
+    QVERIFY(logContains(u"The command is too long for this reader (38 of 30 characters)."_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+}
+
+void TestReaderConnection::shownLine_data()
+{
+    QTest::addColumn<QByteArray>("line");
+    QTest::addColumn<QByteArray>("shown"); // empty: unchanged
+    const QByteArray data = "00112233445566778899AABBCCDDEEFF"_ba;
+    const QByteArray trailer = "FFFFFFFFFFFFFF078069A1B2C3D4E5F6"_ba;
+    const QByteArray masked = "FFFFFFFFFFFFFF078069************"_ba;
+    const QByteArray blank = "000000000000FF078069FFFFFFFFFFFF"_ba;
+    const auto mfc = [](const char *cmd, int block, const QByteArray &bytes) {
+        return QByteArray(R"({"block":)" + QByteArray::number(block) + R"(,"cmd":")" + cmd + R"(","data":")" + bytes + "\"}");
+    };
+    QTest::newRow("ntagread") << R"({"cmd":"ntagread","pwd":"11223344"})"_ba << R"({"cmd":"ntagread","pwd":"***"})"_ba;
+    QTest::newRow("ntagprotect") << R"({"cmd":"ntagprotect","newpwd":"11223344","pack":"AABB","pwd":"55667788"})"_ba
+                                 << R"({"cmd":"ntagprotect","newpwd":"***","pack":"***","pwd":"***"})"_ba;
+    QTest::newRow("pwdsave") << R"({"cmd":"pwdsave","name":"Shelf","pack":"AABB","pwd":"11223344"})"_ba
+                             << R"({"cmd":"pwdsave","name":"Shelf","pack":"***","pwd":"***"})"_ba;
+    QTest::newRow("number") << R"({"cmd":"ntagread","pwd":11223344})"_ba << R"({"cmd":"ntagread","pwd":"***"})"_ba;
+    QTest::newRow("key B") << R"({"cmd":"mfcread","key":"A1B2C3D4E5F6","keyb":true})"_ba
+                           << R"({"cmd":"mfcread","key":"***","keyb":true})"_ba;
+    QTest::newRow("key B lower") << R"({"cmd":"mfcread","key":"a1b2c3d4e5f6","keyb":true})"_ba
+                                 << R"({"cmd":"mfcread","key":"***","keyb":true})"_ba;
+    QTest::newRow("trailer") << mfc("mfcwrite", 7, trailer) << mfc("mfcwrite", 7, masked);
+    QTest::newRow("sector") << mfc("mfcwrite", 4, data + data + data + trailer)
+                            << mfc("mfcwrite", 4, data + data + data + masked);
+    QTest::newRow("4K trailer") << mfc("mfcwrite", 143, trailer) << mfc("mfcwrite", 143, masked);
+    QTest::newRow("reply") << mfc("mfcread", 4, data + data + data + trailer)
+                           << mfc("mfcread", 4, data + data + data + masked);
+    QTest::newRow("SLIX2 set") << R"({"cmd":"i15xfer","data":"B3040211223344"})"_ba
+                               << R"({"cmd":"i15xfer","data":"B30402********"})"_ba;
+    QTest::newRow("SLIX2 write") << R"({"cmd":"i15xfer","data":"b4040211223344"})"_ba
+                                 << R"({"cmd":"i15xfer","data":"b40402********"})"_ba;
+    const QByteArrayList same{
+        R"({ "cmd" : "ping" })"_ba,
+        R"({"cmd":"mfcread","key":"A1B2C3D4E5F6"})"_ba,
+        R"({"cmd":"mfcread","key":"A1B2C3D4E5F6","keyb":false})"_ba,
+        R"({"cmd":"mfcread","key":"FFFFFFFFFFFF","keyb":true})"_ba,
+        R"({"cmd":"mfcread","key":"000000000000","keyb":true})"_ba,
+        mfc("mfcwrite", 4, data),
+        mfc("mfcwrite", 7, blank),
+        mfc("mfcwrite", 7, trailer.left(30)),
+        mfc("mfcwrite", 143 - 16 * 2 + 1, trailer), // 112: no trailer
+        R"({"cmd":"i15xfer","data":"210411223344"})"_ba,
+        R"({"cmd":"i15xfer","data":"B20402"})"_ba,
+        "not json"_ba, "[1,2]"_ba, ""_ba};
+    for (qsizetype i = 0; i < same.size(); ++i)
+        QTest::addRow("same %d", int(i)) << same.at(i) << QByteArray();
+}
+
+void TestReaderConnection::shownLine()
+{
+    QFETCH(QByteArray, line);
+    QFETCH(QByteArray, shown);
+    QCOMPARE(ReaderConnection::shownLine(line), shown.isEmpty() ? line : shown);
+}
+
+void TestReaderConnection::signalsHidePasswords()
+{
+    m_conn->attachDevice(m_device);
+    feedReader();
+    m_device->takeWritten();
+    QSignalSpy sent(m_conn, &ReaderConnection::lineSent);
+    QSignalSpy received(m_conn, &ReaderConnection::lineReceived);
+    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
+    QVERIFY(m_conn->startAction(u"r"_s, u"Read"_s, json(R"({"cmd":"mfcread","block":7,"key":"A1B2C3D4E5F6","keyb":true})")));
+    const QByteArray written = m_device->takeWritten();
+    QVERIFY(written.contains("A1B2C3D4E5F6"));
+    QCOMPARE(sent.count(), 1);
+    QVERIFY(!sent.at(0).at(0).toByteArray().contains("A1B2C3D4E5F6"));
+    m_device->feedReply(R"({"status":"ok","cmd":"mfcread","block":7,"data":"FFFFFFFFFFFFFF078069C1C2C3C4C5C6"})");
+    QCOMPARE(received.count(), 1);
+    QVERIFY(!received.at(0).at(0).toByteArray().contains("C1C2C3C4C5C6"));
+    // The caller gets the real data
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(finished.at(0).at(1).toJsonObject().value(u"data"_s).toString().endsWith(u"C1C2C3C4C5C6"_s));
 }
 
 void TestReaderConnection::overlongReplyDiscarded()

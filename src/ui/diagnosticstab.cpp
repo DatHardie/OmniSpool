@@ -35,19 +35,6 @@ using namespace Qt::StringLiterals;
 namespace {
 const auto ActionTagInfo = "diag_taginfo"_L1;
 const auto ActionPing = "diag_ping"_L1;
-
-// Saved passwords never appear in the console
-QByteArray shownLine(const QByteArray &line)
-{
-    QJsonObject command = QJsonDocument::fromJson(line).object();
-    if (command.value(proto::str(SP_KEY_CMD)).toString() != proto::str(SP_CMD_PWD_SAVE))
-        return line;
-    for (const char *key : {SP_KEY_PWD, SP_KEY_PACK}) {
-        if (command.contains(proto::str(key)))
-            command.insert(proto::str(key), u"***"_s);
-    }
-    return QJsonDocument(command).toJson(QJsonDocument::Compact);
-}
 } // namespace
 
 DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *passwords,
@@ -119,7 +106,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
         });
     });
     connect(m_connection, &ReaderConnection::lineSent, this, [this](const QByteArray &line) {
-        m_consoleOut->appendPlainText(u"> "_s + QString::fromUtf8(shownLine(line)));
+        m_consoleOut->appendPlainText(u"> "_s + QString::fromUtf8(line));
     });
     connect(m_connection, &ReaderConnection::lineReceived, this, [this](const QByteArray &line) {
         m_consoleOut->appendPlainText(u"< "_s + QString::fromUtf8(line));

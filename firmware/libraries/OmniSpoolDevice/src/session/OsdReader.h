@@ -54,12 +54,10 @@ public:
 
 private:
     void send(osc::JsonObject command, long long nowMs);
-    osc::Reply merged(const osc::Splitter::Answer &answer, const osc::Reply &current) const;
 
     osc::Splitter m_splitter;
     Render m_render;
     osc::ReaderInfo m_info;
-    osc::Reply m_kept;
     std::string m_line;
     int m_id = 0; // of the request under way
     int m_lastId = 0;

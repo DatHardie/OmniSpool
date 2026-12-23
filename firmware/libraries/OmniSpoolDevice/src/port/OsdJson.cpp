@@ -4,6 +4,7 @@
 
 #include <OscPasswordExportJson.h>
 #include <OscProtocol.h>
+#include <OscReaderJson.h>
 #include <OscSpoolmanJson.h>
 #include <OscStrings.h>
 
@@ -135,7 +136,7 @@ int number(const cJSON *object, const char *key, int fallback)
     return static_cast<int>(item->valuedouble);
 }
 
-// For OscSpoolmanJson.h and OscPasswordExportJson.h
+// For the Osc...Json.h templates
 class Value
 {
 public:
@@ -150,6 +151,7 @@ public:
     std::string text() const { return m_item->valuestring; }
     double number() const { return m_item->valuedouble; }
     bool boolean() const { return cJSON_IsTrue(m_item); }
+    osc::JsonObject flat() const { return json::members(m_item); }
     template <typename Use>
     bool each(Use use) const
     {
@@ -171,32 +173,6 @@ public:
 private:
     const cJSON *m_item;
 };
-
-osc::ReaderInfo info(const cJSON *root)
-{
-    osc::ReaderInfo r;
-    r.valid = true;
-    r.protocol = osc::ReaderInfo::protocolOf(number(root, SP_KEY_PROTO, 1));
-    r.firmware = number(root, SP_KEY_FW, 0);
-    r.device = text(root, SP_KEY_DEVICE);
-    r.mcu = text(root, SP_KEY_MCU);
-    r.board = text(root, SP_KEY_BOARD);
-    r.commands = strings(member(root, SP_KEY_CMDS));
-    const cJSON *readers = member(root, SP_KEY_READERS);
-    const cJSON *slot = nullptr;
-    if (cJSON_IsArray(readers)) {
-        cJSON_ArrayForEach(slot, readers)
-        {
-            r.readers.push_back({text(slot, SP_KEY_CHIP), text(slot, SP_KEY_VER), strings(member(slot, SP_KEY_RF)),
-                                 strings(member(slot, SP_KEY_RAW)), text(slot, SP_KEY_BUS)});
-        }
-    }
-    r.chips = strings(member(root, SP_KEY_CHIPS));
-    r.maxLine = osc::ReaderInfo::limitOf(number(root, SP_KEY_MAXLINE, -1));
-    r.maxData = osc::ReaderInfo::limitOf(number(root, SP_KEY_MAXDATA, -1));
-    r.events = strings(member(root, SP_KEY_EVENTS));
-    return r;
-}
 
 } // namespace
 
@@ -270,22 +246,10 @@ Incoming parseLine(const std::string &line)
     if (status != SP_ST_OK && status != SP_ST_ERROR)
         return in;
     in.kind = Incoming::Kind::Reply;
-    in.reply.message = members(root);
-    const cJSON *tags = member(root, SP_KEY_TAGS);
-    const cJSON *tag = nullptr;
-    if (cJSON_IsArray(tags)) {
-        cJSON_ArrayForEach(tag, tags)
-        {
-            if (cJSON_IsObject(tag))
-                in.reply.tags.push_back(members(tag));
-        }
-    }
-    const cJSON *magic = member(root, SP_KEY_MAGIC);
-    in.reply.hasMagic = cJSON_IsArray(magic);
-    in.reply.magic = strings(magic);
+    in.reply = osc::json::readReply(Value(root));
     if (status == SP_ST_OK && cJSON_IsArray(member(root, SP_KEY_CMDS))) {
         in.kind = Incoming::Kind::Identity;
-        in.info = info(root);
+        in.info = osc::json::readInfo(Value(root));
     }
     return in;
 }
