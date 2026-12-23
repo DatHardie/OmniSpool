@@ -72,7 +72,7 @@ checks the reader with a ping and logs *Reader ready (device, firmware
 version)*; if the reader announces itself first, the ping is skipped. The
 sidebar switches to the chip the reader reports and logs the change.
 
-Then lay a tag on the reader and open **Diagnostics → Tag info**: it shows
+Then lay one tag on the reader and open **Diagnostics → Tag info**: it shows
 the chip and what you can do with it. All functions are explained in the
 [user guide](user-guide.md).
 

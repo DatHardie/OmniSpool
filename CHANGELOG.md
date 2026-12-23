@@ -2,10 +2,13 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 40, protocol 20, command line level 19. The program needs reader firmware 32 or
+Reader firmware 41, protocol 21, command line level 20. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-23**
+- Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.
+  Leave only one." (code `several_tags`) before a command goes to a tag; before, some readers took one of them
+  unasked, others reported no tag. Readers need firmware 41
 - App and `omnispool-cli` ask before a write removes the password of a tag (`protection-remove`) or gives an
   NTAG its one-time programmable NDEF format (`ntag-cc`), and before **New spool** or `--clear` replaces
   OpenPrintTag data (`openprinttag-replace`) or a clone the data of a Gen 4 tag (`magic-overwrite`), like the

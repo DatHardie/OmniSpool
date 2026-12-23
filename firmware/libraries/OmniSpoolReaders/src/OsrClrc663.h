@@ -42,9 +42,8 @@ private:
   bool command(uint8_t cmd, const uint8_t *fifo, uint8_t len, uint16_t ms);
   bool configure(uint8_t protocol, const uint8_t antenna[18]);
   void timeout(uint16_t ms);
-  OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
+  OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
-  int8_t collision();
 
   OsrRegBus *bus_;
   uint8_t product_ = 0;

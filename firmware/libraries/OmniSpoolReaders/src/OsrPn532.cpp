@@ -16,6 +16,7 @@ const uint8_t CmdInDataExchange = 0x40;
 const uint8_t CmdInCommunicateThru = 0x42;
 const uint8_t CmdInDeselect = 0x44;
 const uint8_t CmdInListPassiveTarget = 0x4A;
+const uint8_t CmdInSelect = 0x54;
 
 // CIU registers, PN532/C1 table 7.6
 const uint16_t RegTxMode = 0x6302;
@@ -27,7 +28,7 @@ const uint16_t RegBitFraming = 0x633D;
 
 const uint8_t Ack[6] = { 0x00, 0x00, 0xFF, 0x00, 0xFF, 0x00 };
 const uint16_t AckMs = 50;
-const uint16_t ListMs = 200;  // one REQA try per InListPassiveTarget
+const uint16_t ListMs = 200;  // one REQA try per target
 const uint16_t FieldOffMs = 5; // tags lose power, also halted ones
 } // namespace
 
@@ -156,15 +157,46 @@ bool OsrPn532::fieldIsOn() {
   return readReg(RegTxControl, &v) && (v & 0x03);
 }
 
-// Field off and on wakes halted tags too, then REQA
+// NbTg, then each: Tg SENS_RES(2, MSB first) SEL_RES NFCIDLength NFCID1
+int OsrPn532::list(uint8_t maxTags, bool restart, uint8_t *resp, uint8_t respMax) {
+  if (restart) { // wakes halted tags too
+    field(false);
+    bus_->sleep(FieldOffMs);
+  }
+  const uint8_t c[3] = { CmdInListPassiveTarget, maxTags, 0x00 }; // 106 kbps type A
+  return cmd(c, sizeof(c), resp, respMax, ListMs);
+}
+
 bool OsrPn532::wakeup(OsrTag &tag) {
-  field(false);
-  bus_->sleep(FieldOffMs);
-  const uint8_t c[3] = { CmdInListPassiveTarget, 0x01, 0x00 }; // one target, 106 kbps A
-  uint8_t r[24];
-  const int n = cmd(c, sizeof(c), r, sizeof(r), ListMs);
-  // NbTg Tg SENS_RES(2, MSB first) SEL_RES NFCIDLength NFCID1
-  if (n < 6 || r[0] != 1) return false;
+  uint8_t r[1 + 2 * 15];
+  several_ = OSR_ONE;
+  int n = list(2, true, r, sizeof(r));
+  if (n < 0) { // two UIDs do not fit into a 32-byte Wire buffer
+    if (list(1, true, r, sizeof(r)) >= 6 && r[0] == 1) several_ = OSR_MAYBE_SEVERAL;
+    return false;
+  }
+  if (n < 6 || r[5] > 10) return false;
+  const uint8_t one = (uint8_t)(5 + r[5]); // bytes of the first
+  const bool twice = r[0] == 2;
+  if (twice && (n < 1 + 2 * one || memcmp(r + 5, r + 5 + one, r[5] + 1) != 0)) {
+    several_ = OSR_SEVERAL;
+    return false;
+  }
+  // The search for a second put it to sleep (UM0701-02 7.3.5)
+  const uint8_t sel[2] = { CmdInSelect, 0x01 };
+  uint8_t st = 0xFF;
+  if (twice || cmd(sel, sizeof(sel), &st, 1, ListMs) != 1 || (st & 0x3F)) {
+    uint8_t first[11]; // length and UID
+    memcpy(first, r + 5, r[5] + 1);
+    // Listed twice it is awake: another one answers first
+    n = twice ? list(1, false, r, sizeof(r)) : 0;
+    if (n < 6 || r[0] != 1) n = list(1, true, r, sizeof(r));
+    if (n < 6 || r[0] != 1) return false;
+    if (first[1] != 0x08 && memcmp(first, r + 5, first[0] + 1) != 0) { // 08: random UID
+      several_ = OSR_SEVERAL;
+      return false;
+    }
+  }
   const uint8_t len = r[5];
   if ((len != 4 && len != 7 && len != 10) || n < 6 + len) return false;
   tag.atqa[0] = r[3]; // as received: LSB first

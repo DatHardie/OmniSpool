@@ -28,7 +28,8 @@ public:
         if (!cmd.contains(QStringLiteral("uid")) && name.startsWith(QStringLiteral("ntag"))
             && name != QStringLiteral("ntagread"))
             return error(reply, "missing_argument");
-        if (cmd.contains(QStringLiteral("uid")) && cmd.value(QStringLiteral("uid")).toString() != uid)
+        if (cmd.contains(QStringLiteral("uid"))
+            && cmd.value(QStringLiteral("uid")).toString().compare(uid, Qt::CaseInsensitive) != 0) // hex digits
             return error(reply, "tag_mismatch");
         if (name == QStringLiteral("select")) {
             const char storage = type == QStringLiteral("NTAG213") ? 0x0F : type == QStringLiteral("NTAG215") ? 0x11 : 0x13;

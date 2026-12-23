@@ -369,8 +369,7 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
     if (m_state != State::Write)
         return {};
     if (!ok) {
-        // No or another tag: nothing written yet
-        const bool nothing = failedStep == 0 && (code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH);
+        const bool nothing = failedStep == 0 && notSentToTag(code);
         return fail(nothing ? code : "write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error),
                     !nothing);
     }

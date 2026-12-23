@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 20** (firmware 40). Parts marked
+This document describes **protocol 21** (firmware 41). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -146,7 +146,7 @@ released; the app only recognizes it and offers the update.
 ```
 
 - `message`: human-readable English text, shown in the protocol log; for
-  `no_tag` and `tag_lost` the app shows its own translated text.
+  `no_tag`, `several_tags` and `tag_lost` the app shows its own translated text.
 - `code`: stable, machine-readable. Codes are never renamed or redefined;
   new codes may be added. The app treats an unknown code like a generic
   error and shows `message`.
@@ -163,6 +163,7 @@ released; the app only recognizes it and offers the update.
 | `missing_argument` | A required key is missing or `null` |
 | `not_supported` | Known command or option, but not on this reader, front end or tag |
 | `no_tag` | No tag found within the timeout |
+| `several_tags` | Several ISO 14443-A tags answer; none was used. Only one may lie on the reader |
 | `wrong_tag` | Tag found, but the command needs another kind (`type` names it) |
 | `tag_mismatch` | Another tag than the requested `uid` is on the reader |
 | `tag_lost` | The tag left the field during the command, or another one took its place |
@@ -484,7 +485,7 @@ sequences (e.g. magic card backdoor writes).
   8 (default). `crc`: `true` appends CRC_A (default `false`); it needs
   `bits` 0, otherwise `invalid_argument`.
 - `wupa`: `true` first sends HLTA, WUPA, anticollision and select; the
-  reply then contains `uid`. Without a tag: `no_tag`.
+  reply then contains `uid`. Without a tag: `no_tag`, with several: `several_tags`; `data` is not sent then.
 - The reply `data` contains every received byte including a CRC_A, `bits`
   the valid bits of the last byte (0 = 8). No answer is not an error:
   `data` is empty. A 4-bit ACK is `"data":"0A","bits":4`.
@@ -709,6 +710,7 @@ release.
 | 18 | `select`: `sig`; `ntagwrite`, `mfcwrite`: `end`; NTAG configuration applies at once, `ntagprotect` checks the protection (firmware 36) |
 | 19 | `ready`, `ping`: `board` (firmware 38) |
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
+| 21 | error `several_tags` (firmware 41) |
 
 ### Compatibility rule
 

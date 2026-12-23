@@ -1648,7 +1648,7 @@ void TestOpenPrintTag::readerWithoutNfcV()
         ReaderConnection conn;
         auto *device = new LoopbackDevice(&conn);
         conn.attachDevice(device);
-        device->feed(R"({"status":"ready","fw":39,"proto":20,"readers":[)"
+        device->feed(R"({"status":"ready","fw":39,"proto":21,"readers":[)"
                      + QByteArray(hasChip ? R"({"chip":"MFRC522","ver":"92","rf":["14a"]})" : "") + "]}\n");
         device->takeWritten();
         TestAsker asker;

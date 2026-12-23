@@ -143,6 +143,111 @@ private slots:
         QCOMPARE(tag->state, fake::Tag14A::Active);
     }
 
+    void severalTags_data()
+    {
+        QTest::addColumn<QByteArray>("other");
+        QTest::newRow("4 bytes") << QByteArray::fromHex("DEADBEF0");
+        QTest::newRow("7 bytes") << QByteArray::fromHex("04112233445566");
+        QTest::newRow("10 bytes") << QByteArray::fromHex("08112233445566778899");
+    }
+    void severalTags()
+    {
+        QFETCH(QByteArray, other);
+        auto tag = mfc();
+        auto second = std::make_shared<fake::Tag14A>(Bytes(other.begin(), other.end()), 0x0044, 0x00);
+        m_bus.chip.setOther(second);
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        for (int i = 0; i < 3; i++) {
+            QVERIFY(!m_pn->wakeup(t));
+            QVERIFY(m_pn->several());
+        }
+        m_bus.chip.setTag(tag); // alone again
+        QVERIFY(m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
+        QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{0xDE, 0xAD, 0xBE, 0xEF}));
+        m_bus.chip.setTag(nullptr);
+        QVERIFY(!m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
+    }
+
+    // The first one is listed twice, hiding the second
+    void severalTagsListedTwice()
+    {
+        auto tag = ntag215();
+        m_bus.chip.setOther(std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, false));
+        m_bus.chip.missesHalt = true;
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(!m_pn->wakeup(t));
+        QCOMPARE(m_pn->several(), OSR_SEVERAL);
+        QCOMPARE(m_bus.chip.listed, 2);
+    }
+
+    // Another tag when the first is selected again
+    void otherTagAfterTheSearch()
+    {
+        auto tag = ntag215();
+        m_bus.chip.failSelect = true;
+        m_bus.chip.afterFailedSelect = std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, false);
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(!m_pn->wakeup(t));
+        QCOMPARE(m_pn->several(), OSR_SEVERAL);
+        m_bus.chip.failSelect = false;
+        QVERIFY(m_pn->wakeup(t)); // now alone
+        QVERIFY(!m_pn->several());
+    }
+
+    // Two 7-byte UIDs do not fit into a 32-byte Wire buffer
+    void severalTagsSmallBuffer()
+    {
+        auto tag = ntag215();
+        m_bus.chip.wireMax = 32;
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_bus.chip.setOther(std::make_shared<fake::Tag14A>(Bytes{0x04, 1, 2, 3, 4, 5, 6}, 0x0044, 0x00));
+        QVERIFY(!m_pn->wakeup(t));
+        QCOMPARE(m_pn->several(), OSR_MAYBE_SEVERAL);
+        m_bus.chip.setTag(nullptr);
+        QVERIFY(!m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
+    }
+
+    // The search for a second tag leaves the first asleep
+    void oneTagIsSelectedAgain_data()
+    {
+        QTest::addColumn<bool>("failSelect");
+        QTest::addColumn<bool>("missesHalt");
+        QTest::addColumn<int>("listed");
+        QTest::newRow("InSelect") << false << false << 1;
+        QTest::newRow("InSelect fails") << true << false << 2;
+        QTest::newRow("listed twice") << false << true << 2;
+    }
+    void oneTagIsSelectedAgain()
+    {
+        QFETCH(bool, failSelect);
+        QFETCH(bool, missesHalt);
+        QFETCH(int, listed);
+        auto tag = ntag215();
+        m_bus.chip.failSelect = failSelect;
+        m_bus.chip.missesHalt = missesHalt;
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
+        QCOMPARE(m_bus.chip.listed, listed);
+        QCOMPARE(tag->state, fake::Tag14A::Active);
+        QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}));
+        // Both ways to the tag
+        uint8_t out[16];
+        QVERIFY(m_pn->read16(0, out));
+        const uint8_t cmd[2] = {0x30, 0x00};
+        uint8_t rx[18], len = sizeof(rx), bits = 0;
+        QCOMPARE(m_pn->transceive(cmd, 2, 0, true, rx, &len, &bits, OSR_FRAME_MS), OSR_OK);
+    }
+
     void fieldOnOff()
     {
         QVERIFY(m_pn->begin());

@@ -52,6 +52,7 @@ private:
   bool readReg(uint16_t addr, uint8_t *v);
   bool writeRegs(const uint8_t *pairs, uint8_t count);
   void setTimeout(uint16_t ms);
+  int list(uint8_t maxTags, bool restart, uint8_t *resp, uint8_t respMax);
   int exchange(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respMax);
 
   OsrFrameBus *bus_;

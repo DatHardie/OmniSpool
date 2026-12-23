@@ -38,13 +38,11 @@ private:
   bool reg(uint8_t op, uint8_t addr, uint32_t value);
   bool readReg(uint8_t addr, uint32_t *value);
   bool configure(uint8_t txConf, uint8_t rxConf);
-  OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
+  OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
-  int8_t collision() { return collPos_; }
 
   OsrFrameBus *bus_;
   uint8_t ver_ = 0;
-  int8_t collPos_ = -1; // incl. RX_BIT_ALIGN (Table 93); -1 none
 };
 
 #endif // __AVR__

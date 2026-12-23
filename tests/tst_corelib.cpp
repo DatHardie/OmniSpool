@@ -2614,6 +2614,12 @@ void TestCoreLib::jsonAccess()
 void TestCoreLib::replyErrorTexts()
 {
     QCOMPARE(osc::errorText(object(R"({"code":"no_tag","message":"x"})")).render(), std::string("No tag on the reader."));
+    QCOMPARE(osc::errorText(object(R"({"code":"several_tags","message":"x"})")).render(),
+             std::string("Several tags on the reader. Leave only one."));
+    for (const char *code : {"no_tag", "several_tags", "tag_mismatch"})
+        QVERIFY(osc::notSentToTag(code));
+    for (const char *code : {"tag_lost", "write_failed", "busy", ""})
+        QVERIFY(!osc::notSentToTag(code));
     QCOMPARE(osc::errorText(object(R"({"code":"odd","message":"Said %1"})")).render(), std::string("Said %1"));
     QCOMPARE(osc::errorText(object(R"({"code":"odd"})")).render(), std::string("odd"));
     QVERIFY(osc::errorText({}).isEmpty());
@@ -2744,6 +2750,8 @@ void TestCoreLib::splitterWriteStops_data()
     QTest::addColumn<QByteArray>("code");
     QTest::addColumn<QByteArray>("expected");
     QTest::newRow("at once") << "ntagwrite"_ba << 0 << "no_tag"_ba << "no_tag"_ba;
+    QTest::newRow("several at once") << "ntagwrite"_ba << 0 << "several_tags"_ba << "several_tags"_ba;
+    QTest::newRow("several later") << "ntagwrite"_ba << 1 << "several_tags"_ba << "write_failed"_ba;
     QTest::newRow("later") << "ntagwrite"_ba << 1 << "no_tag"_ba << "write_failed"_ba;
     QTest::newRow("NTAG key") << "ntagwrite"_ba << 1 << "auth_failed"_ba << "write_failed"_ba;
     QTest::newRow("Classic key") << "mfcwrite"_ba << 1 << "auth_failed"_ba << "auth_failed"_ba;
@@ -3951,11 +3959,14 @@ void TestCoreLib::sequenceStops()
     // Neither ok nor error
     QVERIFY(second());
     QCOMPARE(line(s.reply(reply(R"({"uid":"04AB","data":"0A"})"))), std::string("failed: Step 2 failed: "));
-    // The reader's own text, not a translated code
-    QVERIFY(second());
-    n = s.reply(error("no_tag"));
-    QCOMPARE(line(n), std::string("failed: Step 2 failed: text"));
-    QCOMPARE(n.code, std::string("no_tag"));
+    // The reader's own text where it says more
+    for (const auto &[code, text] : {std::pair("read_failed", "text"), std::pair("no_tag", "No tag on the reader."),
+                                     std::pair("several_tags", "Several tags on the reader. Leave only one.")}) {
+        QVERIFY(second());
+        n = s.reply(error(code));
+        QCOMPARE(line(n), std::string("failed: Step 2 failed: ") + text);
+        QCOMPARE(n.code, std::string(code));
+    }
     QVERIFY(second());
     QCOMPARE(line(s.notSent()), std::string("failed: The reader did not accept the command."));
     QCOMPARE(s.failedStep(), 1);
@@ -4062,6 +4073,9 @@ void TestCoreLib::mfcResetStops_data()
     const QString removed = u"Tag 3A1C6DAE was removed during the reset. Put it back on the reader and reset again."_s;
     QTest::newRow("removed") << keep << QStringList{u"write_failed"_s, u"no_tag"_s} << removed;
     QTest::newRow("other tag") << keep << QStringList{u"write_failed"_s, u"other"_s} << removed;
+    const QString several = u"Several tags on the reader. Leave only one."_s;
+    QTest::newRow("several tags") << keep << QStringList{u"several_tags"_s, u"several_tags"_s} << several;
+    QTest::newRow("second tag while writing") << keep << QStringList{u"write_failed"_s, u"several_tags"_s} << several;
     QTest::newRow("error with UID") << keep << QStringList{u"write_failed"_s, u"halfhere"_s} << removed;
     QTest::newRow("no answer") << keep << QStringList{u"silent"_s} << u"The reader did not answer."_s;
     QTest::newRow("not sent") << keep << QStringList{u"ok"_s, u"notsent"_s}

@@ -81,33 +81,21 @@ bool OsrMfrc522::run(uint8_t cmd, const uint8_t *tx, uint8_t txLen, uint8_t fram
   return done;
 }
 
-OsrStatus OsrMfrc522::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign,
-                           uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) {
+OsrStatus OsrMfrc522::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
+                           uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs) {
   const uint8_t max = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
-  if (!run(CmdTransceive, tx, txLen, (uint8_t)((rxAlign << 4) | (txBits & 0x07)), 0x30, timeoutMs))
+  if (!run(CmdTransceive, tx, txLen, txBits & 0x07, 0x30, timeoutMs))
     return OSR_TIMEOUT;
   const uint8_t err = reg(ErrorReg);
   if (err & 0x13) return OSR_ERROR; // BufferOvfl, Parity, Protocol
   const uint8_t n = reg(FIFOLevelReg);
   if (n > max) return OSR_ERROR;
-  if (n) {
-    const uint8_t known = rxAlign ? rx[0] : 0;
-    bus_->read(FIFODataReg, rx, n);
-    // First byte: keep the bits sent before rxAlign
-    const uint8_t mask = (uint8_t)(0xFF << rxAlign);
-    rx[0] = (uint8_t)((known & ~mask) | (rx[0] & mask));
-  }
+  if (n) bus_->read(FIFODataReg, rx, n);
   *rxLen = n;
   *rxBits = reg(ControlReg) & 0x07;
   return (err & 0x08) ? OSR_COLLISION : OSR_OK;
-}
-
-// CollPos counts 1-31, 0 is bit 32
-int8_t OsrMfrc522::collision() {
-  const uint8_t coll = reg(CollReg);
-  return (coll & 0x20) ? -1 : (int8_t)((coll - 1) & 0x1F); // CollPosNotValid
 }
 
 bool OsrMfrc522::wakeup(OsrTag &tag) {

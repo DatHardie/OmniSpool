@@ -117,13 +117,11 @@ bool OsrPn5180::fieldIsOn() {
   return readReg(RfStatus, &v) && (v & (1UL << 17));
 }
 
-OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign,
-                          uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs,
-                          uint16_t airMs) {
+OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
+                          uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs) {
   const uint8_t max = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
-  collPos_ = -1;
   uint8_t f[2 + 64];
   if (txLen > sizeof(f) - 2) return OSR_ERROR;
   uint32_t ticks = (uint32_t)timeoutMs * TicksPerMs;
@@ -132,7 +130,6 @@ OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint
   if (!reg(AndReg, SystemConfig, 0xFFFFFFF8)        // Idle, keeps Crypto1
       || !reg(WriteReg, IrqClear, 0x000FFFFF)
       || !reg(AndReg, CrcRxConfig, 0xFFFFFE3F)      // RX_BIT_ALIGN
-      || (rxAlign && !reg(OrReg, CrcRxConfig, (uint32_t)rxAlign << 6))
       || !reg(WriteReg, Timer1Reload, ticks)
       || !reg(OrReg, SystemConfig, 0x03))           // Transceive
     return OSR_ERROR;
@@ -161,17 +158,12 @@ OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint
       } else {
         res = coll ? OSR_COLLISION : OSR_OK;
         if (n) {
-          const uint8_t known = rxAlign ? rx[0] : 0;
           const uint8_t rd[2] = { ReadData, 0x00 };
           if (!get(rd, sizeof(rd), rx, (uint8_t)n, CmdMs)) res = OSR_ERROR;
-          // First byte: keep the bits sent before rxAlign
-          const uint8_t mask = (uint8_t)(0xFF << rxAlign);
-          rx[0] = (uint8_t)((known & ~mask) | (rx[0] & mask));
         }
         if (res != OSR_ERROR) {
           *rxLen = (uint8_t)n;
           *rxBits = (uint8_t)((v >> 13) & 0x07);
-          if (coll) collPos_ = (int8_t)((v >> 19) & 0x7F); // 0-based: hardware test open
         }
       }
     }

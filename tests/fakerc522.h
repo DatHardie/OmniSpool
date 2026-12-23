@@ -446,6 +446,7 @@ public:
     bool corruptNext = false; // flips the next reply's last byte
     int corruptIn = 0;        // the same for the n-th reply
     uint8_t nextError = 0;    // ErrorReg bits with the next reply
+    bool cutsAtCollision = false; // chip version 82h (measured): cut there, no CollErr
 
 private:
     void softReset()
@@ -517,22 +518,31 @@ private:
         Reply resp = replies.front();
         // CollReg (Table 50): 32nd bit reads 0
         const int align = (m_regs[0x0D] >> 4) & 7;
-        for (size_t k = 1; k < replies.size() && !(m_regs[6] & 0x08); k++) {
+        int coll = -1; // the first one of all
+        for (size_t k = 1; k < replies.size(); k++) {
             const Bytes &o = replies[k].bytes;
             for (int i = align; i < int(std::min(resp->bytes.size(), o.size()) * 8); i++) {
-                if (!(((resp->bytes[i / 8] ^ o[i / 8]) >> (i % 8)) & 1))
-                    continue;
-                for (int j = i; j < int(resp->bytes.size() * 8); j++) { // ValuesAfterColl
-                    if (m_regs[0x0E] & 0x80)
-                        resp->bytes[j / 8] |= uint8_t(1 << (j % 8));
-                    else
-                        resp->bytes[j / 8] &= uint8_t(~(1 << (j % 8)));
+                if (((resp->bytes[i / 8] ^ o[i / 8]) >> (i % 8)) & 1) {
+                    coll = coll < 0 ? i : std::min(coll, i);
+                    break;
                 }
-                m_regs[6] |= 0x08; // CollErr
-                if (i < 32)
-                    m_regs[0x0E] = uint8_t((m_regs[0x0E] & 0x80) | (i + 1) % 32);
-                break;
             }
+        }
+        if (coll >= 0 && cutsAtCollision) {
+            resp->bytes.resize(size_t(coll / 8 + 1));
+            resp->bytes.back() = uint8_t((resp->bytes.back() | 1 << (coll % 8)) & ((2 << (coll % 8)) - 1));
+            resp->lastBits = uint8_t((coll + 1) % 8);
+            m_regs[0x0E] = uint8_t((m_regs[0x0E] & 0x80) | 0x20 | ((coll + 1) % 32)); // CollPosNotValid
+        } else if (coll >= 0) {
+            for (int j = coll; j < int(resp->bytes.size() * 8); j++) { // ValuesAfterColl
+                if (m_regs[0x0E] & 0x80)
+                    resp->bytes[j / 8] |= uint8_t(1 << (j % 8));
+                else
+                    resp->bytes[j / 8] &= uint8_t(~(1 << (j % 8)));
+            }
+            m_regs[6] |= 0x08; // CollErr
+            if (coll < 32)
+                m_regs[0x0E] = uint8_t((m_regs[0x0E] & 0x80) | (coll + 1) % 32);
         }
         m_regs[6] |= nextError;
         nextError = 0;

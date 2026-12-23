@@ -1062,6 +1062,7 @@ void TestCli::ntagWriteStops_data()
     }
     QTest::newRow("verify_failed later") << 1 << u"verify_failed"_s << u"verify_failed"_s;
     QTest::newRow("no_tag at once") << 0 << u"no_tag"_s << u"no_tag"_s;
+    QTest::newRow("several_tags at once") << 0 << u"several_tags"_s << u"several_tags"_s;
     QTest::newRow("tag_mismatch at once") << 0 << u"tag_mismatch"_s << u"tag_mismatch"_s;
     QTest::newRow("tag_lost at once") << 0 << u"tag_lost"_s << u"write_failed"_s;
 }
@@ -2529,12 +2530,27 @@ void TestCli::tagClone()
         if (looks == 0 || (look && looks == 1))
             return from.handle(cmd);
         if (look && looks < 4)
-            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"no tag"_s}};
+            return QJsonObject{{u"status"_s, u"error"_s},
+                               {u"code"_s, looks == 2 ? u"several_tags"_s : u"no_tag"_s}, // both at first
+                               {u"message"_s, u"no tag"_s}};
         return to.handle(cmd);
     };
     m_reader->tag = swap;
     const QStringList args{u"--json"_s, u"tag"_s, u"clone"_s};
     const QByteArray original = from.memory, blank = to.memory;
+    // The target is there before the source leaves
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const bool look = cmd.value(u"cmd"_s).toString() == u"select"_s
+                          && cmd.value(u"timeout"_s).toInt() == 300;
+        looks += look;
+        if (look && looks == 2)
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"several_tags"_s}};
+        return looks < 2 ? from.handle(cmd) : to.handle(cmd);
+    };
+    verifyError(run(args), cli::Refused, u"declined"_s);
+    QCOMPARE(looks, 3);
+    looks = 0;
+    m_reader->tag = swap;
     Run r = run(args);
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm tag-clone"_s));
@@ -2583,6 +2599,7 @@ void TestCli::tagCloneStops_data()
     QTest::newRow("no source") << 1 << QStringList{} << int(cli::Failed) << u"no_tag"_s;
     QTest::newRow("source stays") << 2 << QStringList{u"--wait"_s, u"400"_s} << int(cli::Failed) << u"no_tag"_s;
     QTest::newRow("no target") << 3 << QStringList{u"--wait"_s, u"400"_s} << int(cli::Failed) << u"no_tag"_s;
+    QTest::newRow("both tags") << 7 << QStringList{u"--wait"_s, u"400"_s} << int(cli::Failed) << u"several_tags"_s;
     QTest::newRow("source not readable") << 4 << QStringList{} << int(cli::Refused) << u"not_possible"_s;
     QTest::newRow("target not writable") << 5 << QStringList{} << int(cli::Refused) << u"refused"_s;
     QTest::newRow("no answer") << 6 << QStringList{} << int(cli::ReaderProblem) << u"no_answer"_s;
@@ -2614,6 +2631,8 @@ void TestCli::tagCloneStops()
             return from.handle(cmd);
         if (kind == 6)
             m_reader->silent = true;
+        if (kind == 7)
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"several_tags"_s}, {u"message"_s, u"two"_s}};
         return (look && looks < 2) || kind == 3 ? none : to.handle(cmd);
     };
     QStringList all{u"--json"_s, u"--confirm"_s, u"tag-clone"_s, u"--reply-timeout"_s, u"200"_s};
@@ -2626,6 +2645,13 @@ void TestCli::tagCloneStops()
     const QString message = r.json.value(u"message"_s).toString();
     if (kind == 2)
         QVERIFY2(message.contains(u"still on the reader"_s), qPrintable(message));
+    if (kind == 7) { // also without --json, once
+        all.removeAll(u"--json"_s);
+        looks = 0;
+        const Run plain = run(all + QStringList{u"tag"_s, u"clone"_s} + args);
+        QCOMPARE(plain.exit, exit);
+        QCOMPARE(plain.err.count(u"Several tags on the reader. Leave only one."_s), 1);
+    }
     if (kind == 3)
         QVERIFY2(message.contains(u"No target tag"_s), qPrintable(message));
     if (kind == 5)

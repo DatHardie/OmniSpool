@@ -19,11 +19,18 @@ std::string Reply::code() const
     return stringAt(message, SP_KEY_CODE);
 }
 
+bool notSentToTag(const std::string &code)
+{
+    return code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_MISMATCH;
+}
+
 Text errorText(const JsonObject &message)
 {
     const std::string code = stringAt(message, SP_KEY_CODE);
     if (code == SP_ERR_NO_TAG)
         return OSC_TR("ReaderConnection", "No tag on the reader.");
+    if (code == SP_ERR_SEVERAL_TAGS)
+        return OSC_TR("ReaderConnection", "Several tags on the reader. Leave only one.");
     if (code == SP_ERR_TAG_LOST)
         return OSC_TR("ReaderConnection", "The tag was lost during the command.");
     if (code == SP_ERR_AUTH_FAILED)
@@ -46,6 +53,15 @@ Text errorText(const JsonObject &message)
     if (text.empty() && code.empty())
         return Text();
     return Text("", "%1").arg(text.empty() ? code : text);
+}
+
+Text shownError(const JsonObject &message)
+{
+    const std::string code = stringAt(message, SP_KEY_CODE);
+    if (code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_LOST)
+        return errorText(message);
+    const std::string text = stringAt(message, SP_KEY_ERROR);
+    return text.empty() ? Text() : Text("", "%1").arg(text);
 }
 
 } // namespace osc

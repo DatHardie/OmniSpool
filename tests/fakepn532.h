@@ -15,7 +15,12 @@ namespace fake {
 class Pn532
 {
 public:
-    void setTag(std::shared_ptr<Tag14A> tag) { m_tag = std::move(tag); }
+    void setTag(std::shared_ptr<Tag14A> tag)
+    {
+        m_tag = std::move(tag);
+        m_other = nullptr;
+    }
+    void setOther(std::shared_ptr<Tag14A> tag) { m_other = std::move(tag); }
 
     // Host writes one frame
     void receive(const Bytes &f)
@@ -107,6 +112,10 @@ public:
     // Off time that resets a tag
     uint32_t tagOffMs = 5;
     int listed = 0;      // InListPassiveTarget calls
+    int selects = 0;     // InSelect calls
+    bool failSelect = false;
+    std::shared_ptr<Tag14A> afterFailedSelect; // exchanged for target 1
+    bool missesHalt = false; // the first target answers REQA again
     int busyPolls = 0;   // RDY = 0 this often before a response
     uint8_t ic = 0x32;   // GetFirmwareVersion IC
     size_t wireMax = 0;  // Wire buffer, 0: large enough
@@ -125,8 +134,12 @@ private:
         crypto(false);
         if (!on)
             m_offAt = now;
-        else if (m_tag && (m_tag->state == Tag14A::Off || now - m_offAt >= tagOffMs))
-            m_tag->powerOn();
+        else {
+            for (Tag14A *t : {m_tag.get(), m_other.get()}) {
+                if (t && (t->state == Tag14A::Off || now - m_offAt >= tagOffMs))
+                    t->powerOn();
+            }
+        }
     }
 
     // The status comes after fRetryTimeout
@@ -144,49 +157,74 @@ private:
     }
     bool crypto() const { return m_regs.at(0x6338) & 0x08; }
 
-    Reply tagFrame(const Bytes &frame, uint8_t bits)
+    Reply tagFrame(const Bytes &frame, uint8_t bits) { return tagFrame(m_tag.get(), frame, bits); }
+    Reply tagFrame(Tag14A *tag, const Bytes &frame, uint8_t bits)
     {
-        if (!m_tag || !fieldOn())
+        if (!tag || !fieldOn())
             return std::nullopt;
-        const Reply r = m_tag->handle(frame, bits, crypto());
-        if (r && m_tag->replyMs && retryCode && m_tag->replyMs * 10 >= (1 << (retryCode - 1)))
+        const Reply r = tag->handle(frame, bits, crypto());
+        if (r && tag->replyMs && retryCode && tag->replyMs * 10 >= (1 << (retryCode - 1)))
             return std::nullopt;
         return r;
     }
 
-    // REQA, anticollision and select (UM0701-02 7.3.5)
-    Bytes list()
+    // Anticollision, select: SENS_RES, SEL_RES, NFCID1
+    std::optional<Bytes> activate(Tag14A *tag, uint8_t wake)
     {
-        listed++;
-        setField(true);
-        const Reply atqa = tagFrame({0x26}, 7);
-        if (!atqa || atqa->bytes.size() != 2) {
-            m_never = endlessList;
-            setField(false); // no target: field off (UM0701-02 7.3.5)
-            return {0x00};
-        }
+        const Reply atqa = tagFrame(tag, {wake}, 7);
+        if (!atqa || atqa->bytes.size() != 2)
+            return std::nullopt;
         Bytes uid;
         static const uint8_t sel[3] = {0x93, 0x95, 0x97};
         uint8_t sak = 0;
         for (int lvl = 0; lvl < 3; lvl++) {
-            const Reply part = tagFrame({sel[lvl], 0x20}, 0);
+            const Reply part = tagFrame(tag, {sel[lvl], 0x20}, 0);
             if (!part || part->bytes.size() != 5)
-                return {0x00};
+                return std::nullopt;
             Bytes s{sel[lvl], 0x70};
             s.insert(s.end(), part->bytes.begin(), part->bytes.end());
-            const Reply r = tagFrame(withCrc(s), 0);
+            const Reply r = tagFrame(tag, withCrc(s), 0);
             const auto body = r ? stripCrc(r->bytes) : std::nullopt;
             if (!body || body->size() != 1)
-                return {0x00};
+                return std::nullopt;
             sak = (*body)[0];
             const bool ct = part->bytes[0] == 0x88;
             uid.insert(uid.end(), part->bytes.begin() + (ct ? 1 : 0), part->bytes.begin() + 4);
             if (!(sak & 0x04))
                 break;
         }
-        m_target = true;
-        Bytes out{0x01, 0x01, atqa->bytes[1], atqa->bytes[0], sak, uint8_t(uid.size())};
+        Bytes out{atqa->bytes[1], atqa->bytes[0], sak, uint8_t(uid.size())};
         out.insert(out.end(), uid.begin(), uid.end());
+        return out;
+    }
+
+    // REQA; each target but the last sleeps (UM0701-02 7.3.5)
+    Bytes list(int maxTags)
+    {
+        listed++;
+        setField(true);
+        m_target = m_known = false;
+        Bytes out{0x00};
+        for (int search = 0; search < 4 && out[0] < maxTags; ++search) {
+            for (Tag14A *t : {m_tag.get(), m_other.get()}) {
+                const auto found = activate(t, 0x26);
+                if (!found)
+                    continue;
+                out.push_back(++out[0]);
+                out.insert(out.end(), found->begin(), found->end());
+                m_known = true;
+                m_target = out[0] == maxTags && t == m_tag.get();
+                if (out[0] < maxTags && missesHalt)
+                    t->toIdle();
+                else if (out[0] < maxTags)
+                    tagFrame(t, withCrc({0x50, 0x00}), 0);
+                break;
+            }
+        }
+        if (!out[0]) {
+            m_never = endlessList;
+            setField(false); // no target: field off (UM0701-02 7.3.5)
+        }
         return out;
     }
 
@@ -280,7 +318,7 @@ private:
                 endlessList = a[3] == 0xFF;
             return {};
         case 0x4A:
-            return a.size() == 2 && a[0] == 0x01 && a[1] == 0x00 ? list() : Bytes{0x10};
+            return a.size() == 2 && (a[0] == 1 || a[0] == 2) && a[1] == 0x00 ? list(a[0]) : Bytes{0x10};
         case 0x40:
             return exchange(a);
         case 0x42:
@@ -291,6 +329,18 @@ private:
             m_target = false;
             crypto(false);
             return {0x00};
+        case 0x54:
+            selects++;
+            if (!m_known || a != Bytes{0x01})
+                return {0x27};
+            if (failSelect) {
+                if (afterFailedSelect)
+                    m_tag = afterFailedSelect;
+                return {0x01};
+            }
+            if (!m_target)
+                m_target = bool(activate(m_tag.get(), 0x52));
+            return {uint8_t(m_target ? 0x00 : 0x01)};
         case 0x06: {
             Bytes out;
             for (size_t i = 0; i + 1 < a.size(); i += 2)
@@ -307,8 +357,8 @@ private:
     }
 
     std::deque<Bytes> m_out;
-    std::shared_ptr<Tag14A> m_tag;
-    bool m_target = false, m_never = false;
+    std::shared_ptr<Tag14A> m_tag, m_other; // target 1, a second tag
+    bool m_known = false, m_target = false, m_never = false; // target 1: listed, selected
     int m_busy = 0;
     uint32_t m_offAt = 0, m_respAt = 0;
 };

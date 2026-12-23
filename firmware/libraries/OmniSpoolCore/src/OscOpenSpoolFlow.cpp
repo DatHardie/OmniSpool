@@ -382,6 +382,8 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         const ntag::TagInfo tag = ntag::fromReply(reply);
         if (tag.isValid())
             return onInspected(tag);
+        if (code == SP_ERR_TAG_MISMATCH)
+            return fail(code, gate::tagChanged());
         return ok ? fail("unexpected_reply",
                          OSC_TR("OpenSpoolWrite", "Unexpected answer from the reader (NTAG data)."))
                   : fail(code, {});
@@ -395,7 +397,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         }
         if (code == SP_ERR_AUTH_FAILED)
             return failWrongPassword();
-        if (code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH)
+        if (notSentToTag(code))
             return fail(code, error); // nothing written
         return fail(code == SP_ERR_VERIFY_FAILED ? code : "write_failed",
                     OSC_TR("OpenSpoolWrite", "Writing failed. The tag may be partly written; write it again."), true);
@@ -439,7 +441,7 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     if (id.sak == "00") {
         // Type 2: NTAG flow
-        JsonObject read{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}};
+        JsonObject read{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}, {SP_KEY_UID, jsonString(id.uid)}};
         if (!m_verified.empty()) // may be needed for reading
             jsonInsert(&read, SP_KEY_PWD, jsonString(toHex(m_verified.substr(0, 4))));
         return send(State::Inspect,

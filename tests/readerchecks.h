@@ -144,38 +144,54 @@ void oddAnswers(Reader &rc, Chip &chip)
     QCOMPARE(int(picky->commands.size()), 1);
 }
 
-// Several tags: a 1 at the collision wins
+// Several tags: none is selected, the reason is told
 inline void severalTags_data()
 {
     QTest::addColumn<QList<QByteArray>>("uids");
-    QTest::addColumn<QByteArray>("selected");
-    const auto row = [](const char *name, const QList<QByteArray> &uids, const char *selected) {
+    const auto row = [](const char *name, const QList<QByteArray> &uids) {
         QList<QByteArray> bytes;
         for (const QByteArray &uid : uids)
             bytes << QByteArray::fromHex(uid);
-        QTest::newRow(name) << bytes << QByteArray::fromHex(selected);
+        QTest::newRow(name) << bytes;
     };
-    row("bit 1", {"DEADBEE1", "DFADBEE0"}, "DFADBEE0");
-    row("bit 12", {"11002233", "11082233"}, "11082233");
-    row("bit 12, other order", {"11082233", "11002233"}, "11082233");
-    row("bit 32", {"11223344", "112233C4"}, "112233C4");
-    row("second cascade level", {"04112233445566", "04112233C45566"}, "04112233C45566");
-    row("4 and 7 bytes, other ATQA", {"04112233445566", "DEADBEEF"}, "DEADBEEF");
-    row("three tags, bits 12 and 20", {"11002233", "11082233", "11082A33"}, "11082A33");
+    row("bit 1", {"DEADBEE1", "DFADBEE0"});
+    row("bit 8", {"DEADBEE1", "DEACBEE1"});
+    row("bit 12", {"11002233", "11082233"});
+    row("bit 12, other order", {"11082233", "11002233"});
+    row("bit 32", {"11223344", "112233C4"});
+    row("second cascade level", {"04112233445566", "04112233C45566"});
+    row("4 and 7 bytes, other ATQA", {"04112233445566", "DEADBEEF"});
+    row("three tags, bits 12 and 20", {"11002233", "11082233", "11082A33"});
 }
 template<class Reader, class Chip>
 void severalTags(Reader &rc, Chip &chip)
 {
     QFETCH(QList<QByteArray>, uids);
-    QFETCH(QByteArray, selected);
+    std::vector<std::shared_ptr<fake::Tag14A>> tags;
     chip.setTag(nullptr);
-    for (const QByteArray &uid : uids)
-        chip.addTag(std::make_shared<fake::Tag14A>(Bytes(uid.begin(), uid.end()),
-                                                   uid.size() == 7 ? 0x0044 : 0x0004, 0x08));
+    for (const QByteArray &uid : uids) {
+        tags.push_back(std::make_shared<fake::Tag14A>(Bytes(uid.begin(), uid.end()),
+                                                      uid.size() == 7 ? 0x0044 : 0x0004, 0x08));
+        chip.addTag(tags.back());
+    }
     QVERIFY(rc.begin());
     OsrTag t{};
-    QVERIFY(rc.wakeup(t));
-    QCOMPARE(QByteArray(reinterpret_cast<const char *>(t.uid), t.uidLen), selected);
+    for (int i = 0; i < 3; i++) {
+        QVERIFY(!rc.wakeup(t));
+        QVERIFY(rc.several());
+        for (const auto &tag : tags)
+            QVERIFY(tag->state != fake::Tag14A::Active);
+        rc.halt(); // ends their READY state
+    }
+    // Nothing there is something else
+    chip.setTag(nullptr);
+    QVERIFY(!rc.wakeup(t));
+    QVERIFY(!rc.several());
+    // The one left is found again
+    chip.setTag(tags.front());
+    QVERIFY(rc.wakeup(t) || rc.wakeup(t));
+    QVERIFY(!rc.several());
+    QCOMPARE(QByteArray(reinterpret_cast<const char *>(t.uid), t.uidLen), uids.front());
 }
 
 // The third reply is the SAK

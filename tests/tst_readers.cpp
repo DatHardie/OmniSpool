@@ -371,6 +371,13 @@ private slots:
 
     void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_rc, m_bus.chip); }
+    // Without CollErr, as an RC522 compatible does
+    void severalTagsCut_data() { checks::severalTags_data(); }
+    void severalTagsCut()
+    {
+        m_bus.chip.cutsAtCollision = true;
+        checks::severalTags(*m_rc, m_bus.chip);
+    }
 
     void errorRegister_data()
     {

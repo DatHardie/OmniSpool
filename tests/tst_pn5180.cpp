@@ -153,29 +153,6 @@ private slots:
         QCOMPARE(t.sak, uint8_t(0x20));
     }
 
-    // RX_COLL_POS includes RX_BIT_ALIGN (Table 93)
-    void collisionTakesTheOne_data()
-    {
-        QTest::addColumn<QList<int>>("first");
-        QTest::addColumn<int>("expected");
-        QTest::newRow("bit 3, then bit 6 with alignment 4") << QList<int>{0x5A, 0x52, 0x1A} << 0x5A;
-        QTest::newRow("bit 3 only") << QList<int>{0x52, 0x1A} << 0x1A;
-        QTest::newRow("bit 6 only") << QList<int>{0x5A, 0x1A} << 0x5A;
-        QTest::newRow("bit 0") << QList<int>{0x5A, 0x5B} << 0x5B;
-    }
-    void collisionTakesTheOne()
-    {
-        QFETCH(QList<int>, first);
-        QFETCH(int, expected);
-        m_bus.chip.setTag(nullptr);
-        for (int b : first)
-            m_bus.chip.addTag(std::make_shared<fake::Mfc1k>(Bytes{uint8_t(b), 0x3C, 0x11, 0x22}, false));
-        QVERIFY(m_pn->begin());
-        OsrTag t{};
-        QVERIFY(m_pn->wakeup(t));
-        QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{uint8_t(expected), 0x3C, 0x11, 0x22}));
-    }
-
     void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_pn, m_bus.chip); }
     void corruptSak() { checks::corruptSak(*m_pn, m_bus.chip); }

@@ -1,5 +1,6 @@
 #include "tagcloneflow.h"
 
+#include "corebridge.h"
 #include "protocol.h"
 #include "readerconnection.h"
 #include "taganalyzer.h"
@@ -211,10 +212,11 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
     if (!ok) {
         // No or another tag: nothing written yet
         const QString code = m_sequence->errorCode();
-        if (m_sequence->failedStep() == 0
-            && (code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_MISMATCH))) {
+        if (m_sequence->failedStep() == 0 && osc::notSentToTag(code.toStdString())) {
             m_result.written = false;
-            fail(code, tr("The tag changed after the check; nothing written."));
+            fail(code, code == proto::str(SP_ERR_SEVERAL_TAGS)
+                           ? ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}})
+                           : tr("The tag changed after the check; nothing written."));
             return;
         }
         fail(u"write_failed"_s, tr("Writing the clone stopped: %1 Place the tag again and repeat writing "

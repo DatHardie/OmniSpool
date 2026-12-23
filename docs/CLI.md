@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 19. What is tested on hardware:
+This document describes interface level 20. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -173,8 +173,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":19,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":19,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":20,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":20,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -274,7 +274,7 @@ value as CBOR in lower-case hex. They go back unchanged with `--data`.
 
 The same situation has the same code in every command. Failed (1):
 
-- tag: `no_tag` (none within `--wait`), `wrong_tag`, `tag_lost`, `no_data`
+- tag: `no_tag` (none within `--wait`), `several_tags` (only one may lie on the reader), `wrong_tag`, `tag_lost`, `no_data`
   (empty, not formatted, no Bambu Lab tag, no OpenPrintTag data), `invalid_data`, and the other
   error codes of [PROTOCOL.md](../firmware/PROTOCOL.md#errors);
 - after the first write command, so the tag may be partly written:

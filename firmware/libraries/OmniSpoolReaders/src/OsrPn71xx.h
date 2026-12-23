@@ -54,7 +54,7 @@ private:
                      uint16_t timeoutMs);
 
   OsrFrameBus *bus_;
-  OsrTag tag_;            // valid while Active
+  OsrTag tag_;            // valid while Active; before: last UID listed
   uint32_t tStart_ = 0;   // last discover or select command, ISO 15693 answer
   uint16_t tFirst_ = 0;   // wait for the first poll, ms
   State st_ = Idle;
@@ -66,6 +66,7 @@ private:
   bool used_ = false;     // activation spent: re-activate first
   bool authed_ = false;   // Crypto1 on in the chip
   bool failed_ = false;   // activation failed (status A1)
+  bool others_ = false;   // RF_DISCOVER_NTF named several UIDs
   bool restarted_ = false; // the chip restarted by itself
   bool i15_ = false;      // polls for ISO 15693
   uint8_t nListed_ = 0;   // ISO 15693 tags of RF_DISCOVER_NTF

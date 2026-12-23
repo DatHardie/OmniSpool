@@ -21,6 +21,8 @@ struct OsrI15Tag {
 };
 
 enum OsrStatus : uint8_t { OSR_OK, OSR_TIMEOUT, OSR_ERROR, OSR_COLLISION };
+// Garbled answer: maybe; two UIDs: sure
+enum OsrSeveral : uint8_t { OSR_ONE, OSR_MAYBE_SEVERAL, OSR_SEVERAL };
 
 // Frames the raw command can send
 enum : uint8_t {
@@ -62,8 +64,10 @@ public:
   virtual uint8_t raw() const = 0; // OSR_RAW_* flags
   virtual void field(bool on) = 0;
   virtual bool fieldIsOn() = 0;
-  // WUPA, anticollision, select
+  // WUPA, anticollision, select; one tag only
   virtual bool wakeup(OsrTag &tag) = 0;
+  // Why the last wakeup() failed: several tags
+  OsrSeveral several() const { return several_; }
   virtual void halt() = 0;
   // crc: add CRC_A, strip it from the reply
   virtual OsrStatus transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits, bool crc,
@@ -91,6 +95,12 @@ public:
     return OSR_ERROR;
   }
 #endif
+
+protected:
+  // Answer of one tag, all bits; sets several_
+  bool complete(OsrStatus st, uint8_t len, uint8_t bits, uint8_t want);
+
+  OsrSeveral several_ = OSR_ONE;
 };
 
 #endif

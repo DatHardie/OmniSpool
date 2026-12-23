@@ -511,6 +511,7 @@ void TestReaderConnection::errorTexts()
                                                        {u"message"_s, QLatin1StringView(message)}});
     };
     QCOMPARE(text("no_tag", "No tag detected (timeout)"), u"No tag on the reader."_s);
+    QCOMPARE(text("several_tags", "Several"), u"Several tags on the reader. Leave only one."_s);
     QCOMPARE(text("tag_lost", "Tag lost"), u"The tag was lost during the command."_s);
     QCOMPARE(text("auth_failed", "Authentication failed"), u"Authentication failed."_s);
     QCOMPARE(text("read_failed", "Read failed"), u"Reading failed."_s);
@@ -527,6 +528,7 @@ void TestReaderConnection::errorTexts()
                                                         {u"message"_s, QLatin1StringView(message)}});
     };
     QCOMPARE(shown("no_tag", "No tag detected (timeout)"), u"No tag on the reader."_s);
+    QCOMPARE(shown("several_tags", "Several"), u"Several tags on the reader. Leave only one."_s);
     QCOMPARE(shown("tag_lost", "Tag lost"), u"The tag was lost during the command."_s);
     for (const char *message : {"Read failed (tag password-protected for reading?)", "Other tag: 04A1 instead of 04B2"})
         QCOMPARE(shown("read_failed", message), QString::fromLatin1(message));

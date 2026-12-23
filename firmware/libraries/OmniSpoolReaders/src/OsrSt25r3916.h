@@ -46,8 +46,8 @@ private:
   uint32_t status();
   uint16_t fifoCount(uint8_t *flags);
   // bits: FIFO bits; rxPar: chip checks parity
-  OsrStatus xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, uint8_t direct, uint8_t rxAlign,
-                 bool rxPar, uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);
+  OsrStatus xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, uint8_t direct, bool rxPar,
+                 uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);
   // Frame with parity bits from the host
   OsrStatus stream(const uint8_t *data, const uint8_t *par, uint8_t len, uint8_t lastBits,
                    bool rxPar, uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);

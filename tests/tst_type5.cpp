@@ -620,7 +620,7 @@ private slots:
         ReaderConnection conn;
         auto *device = new LoopbackDevice(&conn);
         conn.attachDevice(device);
-        device->feed(R"({"status":"ready","fw":39,"proto":20,"readers":[{"chip":"MFRC522","rf":["14a"]}]})" "\n");
+        device->feed(R"({"status":"ready","fw":39,"proto":21,"readers":[{"chip":"MFRC522","rf":["14a"]}]})" "\n");
         device->takeWritten();
         TestAsker asker;
         Type5Write flow(&conn, &asker);

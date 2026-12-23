@@ -216,7 +216,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1021 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1022 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -346,7 +346,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 40;
+static const int FW_VERSION = 41;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -538,6 +538,7 @@ static bool g_foundKeyIsB = false;
 static byte g_authedSector = 0xFF;
 static bool g_session = false; // authenticated since the last select
 static bool g_lost = false;    // no or another tag after a reselect
+static OsrSeveral g_several = OSR_ONE; // of the last selection
 
 // ---------------------------------------------------------------------------
 // Serielle Zeile lesen
@@ -979,7 +980,10 @@ static bool selectCard() {
 #if defined(OMNI_DISPLAY) && defined(OSD_SCRIPT)
   if (osd::isTagAway()) return false;
 #endif
-  return rdr->wakeup(g_tag);
+  const bool ok = rdr->wakeup(g_tag);
+  g_several = rdr->several();
+  if (g_several) rdr->halt(); // else no answer to the next WUPA
+  return ok;
 }
 
 // Display boards: no sound without the tag
@@ -991,12 +995,34 @@ static inline void tagWait(bool waits) {
 #endif
 }
 
+static bool isTag(const OsrTag &tag) {
+  return g_tag.uidLen == tag.uidLen && memcmp(g_tag.uid, tag.uid, tag.uidLen) == 0;
+}
+
+// Five in a row: a tag moving closer answers cut too
+static bool selectSure() {
+  for (byte i = 0; i < 5; i++) {
+    if (selectCard()) return true;
+    if (g_several != OSR_MAYBE_SEVERAL) break;
+    delay(20);
+  }
+  return false;
+}
+
+// After a field reset; 08: random UID, a new one now
+static bool selectProbe(const OsrTag &tag) {
+  if (g_several || !selectSure()) return false;
+  if (tag.uid[0] != 0x08 && !isTag(tag)) g_several = OSR_SEVERAL;
+  return !g_several;
+}
+
 static bool waitForCard(unsigned long timeoutMs) {
   g_lost = false;
+  g_several = OSR_ONE;
   fieldOn();
   unsigned long start = millis();
-  while (millis() - start < timeoutMs) {
-    if (selectCard()) { tagWait(false); return true; }
+  while (!g_several && millis() - start < timeoutMs) {
+    if (selectSure()) { tagWait(false); return true; }
     tagWait(true);
     delay(30);
   }
@@ -1034,6 +1060,12 @@ static void sendError(const char *code, const __FlashStringHelper *msg, bool wit
   errorBegin(code);
   g_out->print(msg);
   errorEnd(withTag);
+}
+
+// After waitForCard() or selectCard()
+static void sendNoTag() {
+  if (g_several) sendError(SP_ERR_SEVERAL_TAGS, F("Several tags on the reader, leave only one"));
+  else sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)"));
 }
 
 // Check before reusing the line buffer
@@ -1233,9 +1265,7 @@ static bool reselectCard() {
   rdr->halt();
   rdr->mfcStop();
   g_authedSector = 0xFF;
-  if (selectCard() && g_tag.uidLen == before.uidLen
-      && memcmp(g_tag.uid, before.uid, before.uidLen) == 0)
-    return true;
+  if (selectCard() && isTag(before)) return true;
   g_tag = before;
   g_lost = true;
   return false;
@@ -1318,7 +1348,7 @@ static void handleScan() {
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid keys (12 hex characters per sector, 1-16 sectors)"));
     return;
   }
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return; }
   if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return; }
   if (wrongUid()) return;
   // Moved behind the results, request no longer needed
@@ -1466,7 +1496,7 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   const bool hasPwd = !reqIsNull(RK_PWD);
   if (hasPwd && !parseHex(reqStr(RK_PWD), pwd, 4)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid password (expected 8 hex characters)")); return nullptr; }
   if (needPwd && !hasPwd) { sendError(SP_ERR_MISSING_ARGUMENT, F("Password required")); return nullptr; }
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return nullptr; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return nullptr; }
 
   const NtagModel *m = nullptr;
   if (piccType(g_tag.sak) == PT_UL) m = ntagDetect();
@@ -1749,7 +1779,7 @@ static const KnownAts GEN2_ATS[] = {
 
 // Probes after Proxmark3 MifareCIdent(), see PROTOCOL.md
 static void handleSelect() {
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return; }
 
   const OsrTag tag = g_tag;
   bool type2 = (tag.sak & 0x7F) == 0x00;
@@ -1788,14 +1818,14 @@ static void handleSelect() {
   }
   // Gen4 GTU: CC instead of C6
   fieldReset();
-  if (selectCard()) {
+  if (selectProbe(tag)) {
     static const byte gtuVersion[] = { 0xCF, 0x00, 0x00, 0x00, 0x00, 0xCC };
     if (probeFrame(gtuVersion, sizeof(gtuVersion), rx, sizeof(rx)) >= 1) magic[magicCount++] = SP_MAGIC_GEN4GTU;
   }
   // RATS: write-once UID and known Gen 2 ATS
   bool gen2 = false;
   fieldReset();
-  if (selectCard()) {
+  if (selectProbe(tag)) {
     static const byte unfused[] = { 0xAA, 0x55, 0xC3, 0x96 };
     if (g_tag.uidLen == 4 && memcmp(g_tag.uid, unfused, 4) == 0) magic[magicCount++] = SP_MAGIC_FUID;
     static const byte rats[] = { 0xE0, 0x50 };
@@ -1810,15 +1840,15 @@ static void handleSelect() {
   if (type2) {
     fieldReset();
     static const byte readF0[] = { 0x30, 0xF0 };
-    if (selectCard() && probeFrame(readF0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_NTAG21X;
+    if (selectProbe(tag) && probeFrame(readF0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_NTAG21X;
   }
   if (classic) {
     static const byte read0[] = { 0x30, 0x00 };
     fieldReset();
-    if (selectCard() && probeFrame(read0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_GEN3;
+    if (selectProbe(tag) && probeFrame(read0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_GEN3;
     static const byte gdmAuth[] = { 0x80, 0x00 };
     fieldReset();
-    if (selectCard()) {
+    if (selectProbe(tag)) {
       byte nonce[8], len = sizeof(nonce), bits = 0;
       byte tx[4] = { gdmAuth[0], gdmAuth[1], 0, 0 };
       osrCrcA(tx, 2, tx + 2);
@@ -1830,7 +1860,7 @@ static void handleSelect() {
       static const byte k[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
       for (int useB = 0; useB < 2 && !gen2; useB++) {
         fieldReset();
-        if (!selectCard() || !authWithKey(0, k, useB == 1)) continue;
+        if (!selectProbe(tag) || !authWithKey(0, k, useB == 1)) continue;
         static const byte cmd[2] = { 0xA0, 0x00 };
         int8_t answer = rdr->ack(cmd, 2);
         rdr->field(false); // no data part is ever sent
@@ -1843,6 +1873,8 @@ static void handleSelect() {
   }
   resetAuth();
   fieldReset();
+  // The probes may have met another tag
+  if (g_several) { sendNoTag(); return; }
 
   jBegin(SP_ST_OK);
   jUid(tag);
@@ -1902,7 +1934,7 @@ static bool mfcBegin(MfcRequest &r, int count, bool needUid = false, bool withEn
 #else
   (void)withEnd;
 #endif
-  if (!waitForCard(g_cardTimeoutMs)) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return false; }
+  if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return false; }
   if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return false; }
   if (wrongUid()) return false;
   if (last >= mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
@@ -2095,7 +2127,7 @@ static void handleRaw() {
   bool wupa = reqBool(RK_WUPA, false);
   if (wupa) {
     rdr->halt();
-    if (!selectCard()) { sendError(SP_ERR_NO_TAG, F("No tag to select")); return; }
+    if (!selectSure()) { sendNoTag(); return; }
   }
   if (crc) {
     osrCrcA(tx, len, tx + len);

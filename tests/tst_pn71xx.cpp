@@ -335,23 +335,43 @@ private slots:
         QCOMPARE(t.uidLen, uint8_t(7));
     }
 
-    // Several tags: T2T and Classic first
     void severalTags()
     {
         ntag215(); // an earlier activation decides nothing
         QVERIFY(m_pn->begin());
         OsrTag t{};
         QVERIFY(m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
         m_pn->field(false);
         m_bus.chip.setTag(nullptr);
         m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{9, 8, 7, 6}, 0x0004, 0x20)); // ISO-DEP
         auto classic = std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, false);
         m_bus.chip.addTag(classic);
         m_pn->field(true);
+        for (int i = 0; i < 3; i++) {
+            QVERIFY(!m_pn->wakeup(t));
+            QVERIFY(m_pn->several());
+        }
+        QVERIFY(m_bus.chip.state != fake::Pn71xx::Active);
+        m_pn->field(false);
+        m_bus.chip.setTag(classic);
+        m_pn->field(true);
         QVERIFY(m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
         QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{0xDE, 0xAD, 0xBE, 0xEF}));
-        QCOMPARE(sent({0x21, 0x04, 0x03, 0x02, 0x80, 0x80}), 1); // ID 2, MIFARE Classic, TAG-CMD
         QVERIFY(m_pn->mfcAuth(4, ffKey(), false, t));
+    }
+
+    // T2T and ISO-DEP of one tag: one UID
+    void oneTagTwoProtocols()
+    {
+        m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{9, 8, 7, 6}, 0x0004, 0x20));
+        m_bus.chip.addTag(std::make_shared<fake::Mfc1k>(Bytes{9, 8, 7, 6}, false));
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        QVERIFY(!m_pn->several());
+        QCOMPARE(sent({0x21, 0x04, 0x03, 0x02, 0x80, 0x80}), 1); // ID 2, MIFARE Classic, TAG-CMD
     }
 
     void haltThenWakeup()

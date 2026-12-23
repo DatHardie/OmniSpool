@@ -750,6 +750,19 @@ private slots:
         }
     }
 
+    void severalAfterTheCheck()
+    {
+        FakeClassic from = card("11223344"), to = card("A1B2C3D4");
+        writeOpenSpool(from, mfc::Protection::None);
+        QVERIFY(read(from));
+        m_asker.before = [&] { to.several = true; };
+        QVERIFY(!write(to));
+        QCOMPARE(code(), u"several_tags"_s);
+        QCOMPARE(message(), u"Several tags on the reader. Leave only one."_s);
+        QVERIFY(!m_flow->result().written);
+        QCOMPARE(to.memory, card("A1B2C3D4").memory);
+    }
+
     void damagedCopy()
     {
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");

@@ -532,7 +532,7 @@ void TestTagIdentity::sequenceStopsOnReaderError()
     QVERIFY(seq.start(u"Write"_s, magicclone::gtuWrite(QByteArray(32, '\0'))));
     answer(takeCommand(), R"("status":"error","code":"no_tag","message":"No tag detected")");
     QCOMPARE(finished.size(), 1);
-    QVERIFY(finished.first().at(1).toString().contains(u"Step 1 failed: No tag detected"_s));
+    QVERIFY(finished.first().at(1).toString().contains(u"Step 1 failed: No tag on the reader."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 

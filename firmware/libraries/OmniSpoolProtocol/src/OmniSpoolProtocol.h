@@ -10,7 +10,7 @@
 // Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 20
+#define SP_PROTOCOL_VERSION 21
 
 // Arduino: names stay in flash; SP_NO_PROGMEM: plain C++
 #if defined(ARDUINO) && !defined(SP_NO_PROGMEM)
@@ -163,6 +163,7 @@ static const char SP_ERR_INVALID_ARGUMENT[] SP_PROGMEM = "invalid_argument";
 static const char SP_ERR_MISSING_ARGUMENT[] SP_PROGMEM = "missing_argument";
 static const char SP_ERR_NOT_SUPPORTED[] SP_PROGMEM    = "not_supported";
 static const char SP_ERR_NO_TAG[] SP_PROGMEM           = "no_tag";
+static const char SP_ERR_SEVERAL_TAGS[] SP_PROGMEM     = "several_tags"; // only one may lie there
 static const char SP_ERR_WRONG_TAG[] SP_PROGMEM        = "wrong_tag";
 static const char SP_ERR_TAG_MISMATCH[] SP_PROGMEM     = "tag_mismatch";
 static const char SP_ERR_TAG_LOST[] SP_PROGMEM         = "tag_lost";

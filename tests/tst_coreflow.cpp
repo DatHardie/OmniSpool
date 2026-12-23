@@ -1412,7 +1412,7 @@ void TestCoreFlow::writeNtag()
         "> select",
         "log: Checking the tag ... (place the tag on the reader)",
         d.lines[2],
-        "> ntagread",
+        "> ntagread uid 04A1B2C3D4E5F6",
         d.lines[4],
         "> ntagwrite page 4 uid 04A1B2C3D4E5F6 data " + std::to_string((message().size() + 3 + 3) / 4 * 4),
         KeepTag,
@@ -2012,11 +2012,15 @@ void TestCoreFlow::writeNtagFails_data()
     QTest::newRow("select") << u"select"_s << error("no_tag", "gone") << keep << u"no_tag"_s << u"gone"_s << false;
     QTest::newRow("no code") << u"select"_s << R"({"status":"error"})"_ba << keep << u"failed"_s << QString() << false;
     QTest::newRow("read") << u"ntagread"_s << error("read_failed", "bad") << keep << u"read_failed"_s << u"bad"_s << false;
+    QTest::newRow("changed") << u"ntagread"_s << error("tag_mismatch", "bad") << keep << u"tag_mismatch"_s
+                             << u"The tag changed after the check; nothing written."_s << false;
     QTest::newRow("odd read") << u"ntagread"_s << R"({"status":"ok"})"_ba << keep << u"unexpected_reply"_s
                               << u"Unexpected answer from the reader (NTAG data)."_s << false;
     QTest::newRow("write") << u"ntagwrite"_s << error("tag_lost") << keep << u"write_failed"_s << partly << true;
     QTest::newRow("verify") << u"ntagwrite"_s << error("verify_failed") << keep << u"verify_failed"_s << partly << true;
     QTest::newRow("no tag") << u"ntagwrite"_s << error("no_tag") << keep << u"no_tag"_s << u"No tag on the reader."_s << false;
+    QTest::newRow("several tags") << u"ntagwrite"_s << error("several_tags") << keep << u"several_tags"_s
+                                  << u"Several tags on the reader. Leave only one."_s << false;
     QTest::newRow("other tag") << u"ntagwrite"_s << error("tag_mismatch") << keep << u"tag_mismatch"_s
                                << u"Another tag is on the reader."_s << false;
     QTest::newRow("protect") << u"ntagprotect"_s << error("no_tag") << password << u"protect_failed"_s
@@ -2745,7 +2749,10 @@ void TestCoreFlow::cloneFails_data()
     QTest::newRow("select, no code") << u"select"_s << 0 << R"({"status":"error"})"_ba << u"failed"_s << QString() << false;
     // Bound to the tag: the sequence selects first
     QTest::newRow("no tag") << u"select"_s << 1 << error("no_tag") << u"no_tag"_s
-                            << u"Writing the clone failed: Step 1 failed: "_s << false;
+                            << u"Writing the clone failed: Step 1 failed: No tag on the reader."_s << false;
+    QTest::newRow("several tags") << u"select"_s << 1 << error("several_tags") << u"several_tags"_s
+                                  << u"Writing the clone failed: Step 1 failed: Several tags on the reader. Leave only one."_s
+                                  << false;
     QTest::newRow("other tag") << u"select"_s << 1 << error("tag_mismatch") << u"tag_mismatch"_s
                                << u"Writing the clone failed: Step 1 failed: "_s << false;
     QTest::newRow("odd error") << u"select"_s << 1 << error("tag_error", "Odd") << u"write_failed"_s

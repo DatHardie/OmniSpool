@@ -562,6 +562,7 @@ const Entry German[] = {
     {"ReaderConnection", "Not confirmed on the screen of the device; nothing was saved.", "Am Bildschirm des Ger\303\244ts nicht best\303\244tigt; nichts wurde gespeichert."},
     {"ReaderConnection", "Reading back after writing failed.", "Zur\303\274cklesen nach dem Schreiben fehlgeschlagen."},
     {"ReaderConnection", "Reading failed.", "Lesen fehlgeschlagen."},
+    {"ReaderConnection", "Several tags on the reader. Leave only one.", "Mehrere Tags auf dem Reader. Bitte nur eines auflegen."},
     {"ReaderConnection", "Tag %1 is on the reader instead of tag %2.", "Auf dem Reader liegt Tag %1 statt Tag %2."},
     {"ReaderConnection", "The command is too long for this reader (%1 of %2 characters).", "Der Befehl ist f\303\274r diesen Reader zu lang (%1 von %2 Zeichen)."},
     {"ReaderConnection", "The device could not save it: %1", "Das Ger\303\244t konnte es nicht speichern: %1"},

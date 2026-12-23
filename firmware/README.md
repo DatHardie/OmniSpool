@@ -42,7 +42,7 @@ MIFARE Classic tag and NTAG clones: the MFRC522 over SPI, the PN532 over I²C an
 | `OsrClrc663` (also MFRC630, MFRC631) | NXP CLRC663 Rev. 5.4 | NXP NFC Reader Library v05.19.00, `phhalHw_Rc663_Int.c`: no ISO 15693 on MFRC630/631, TxClkMode 001 is ASK 100 %. Measured on a CLRC66301/02 at 3.3 V: with TxAmp, DrvCon and RxThreshold of Tables 278 and 288 noise broke every MIFARE Classic login; carrier 1000 mV below TVDD, CwMax off and MinLevel 8 read without errors. ISO 15693 changed the same way (less noise measured, no tag tried) |
 | `OsrPn5180` | NXP PN5180 Rev. 4.3 | |
 | `OsrPn71xx` (PN7150, PN7160, PN7161) | NXP UM10936 Rev. 1.8, UM11495 Rev. 1.8, NCI 1.0 | Electronic Cats PN7150 library 3.1.1 and Happy-Hare: CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`, `pn7160_driver.py:33`), offsets in RF_INTF_ACTIVATED_NTF (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`), status 0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Linux `include/net/nfc/nci.h`: NCI 2.0 values for ISO 15693 |
-| `OsrSt25r3916` (also ST25R3916B) | ST DS12484 Rev. 8, DS13541 Rev. 11 | M5Unit-NFC 0.2.0, `unit_ST25R3916_nfca.cpp`: collision position and first byte after a split byte (`:342-372`), received parity (`:616`, `:761-762`) |
+| `OsrSt25r3916` (also ST25R3916B) | ST DS12484 Rev. 8, DS13541 Rev. 11 | M5Unit-NFC 0.2.0, `unit_ST25R3916_nfca.cpp`: received parity (`:616`, `:761-762`) |
 | `OsrCrypto1` (cipher for the ST25R3916) | | code adapted from M5Unit-NFC 0.2.0 and M5Utility 0.3.1 (MIT) |
 | `OsrI15` (ISO 15693 for all chips) | ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.1 | |
 
@@ -50,7 +50,9 @@ MIFARE Classic tag and NTAG clones: the MFRC522 over SPI, the PN532 over I²C an
 MFRC522, CLRC663 and PN5180.
 
 Rules for the drivers: identify the chip by reading before anything is written, and never write a
-chip's EEPROM or stored configuration.
+chip's EEPROM or stored configuration. When several tags answer, `wakeup()` selects none and `several()`
+tells how sure that is: a write must never go to a tag nobody chose. RC522 compatibles (chip version 82) report no
+collision; their answer ends within the UID.
 
 To check on real modules:
 
@@ -74,7 +76,7 @@ To check on real modules:
      `src/core/hardware.cpp` (`tst_firmwareflasher` compares them).
    - RP2040/RP2350 (Pico): arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
-   - Arduino with 8-bit AVR: the flash of the Leonardo is full (22 bytes left with firmware 40);
+   - Arduino with 8-bit AVR: the flash of the Leonardo is full (24 bytes left with firmware 41);
      build it after every change of the sketch, `OsrMfrc522` or `OsrFrameReader`.
    - Maker boards: one image per board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
      `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
@@ -188,7 +190,7 @@ To check on real modules:
   `OmniSpoolCore` and `OmniSpoolDevice` include the header without flash
   (`OscProtocol.h`, `SP_NO_PROGMEM`) and compare with `std::string`.
 - Error behavior: always `status=error` with an English message, which the app
-  shows (`no_tag` and `tag_lost` translated), and a `code` from `SP_ERR_*`.
+  shows (`no_tag`, `several_tags` and `tag_lost` translated), and a `code` from `SP_ERR_*`.
 - Replies echo `cmd` and `id` of the request; events only after
   `subscribe`.
 - One action at a time: if an action is already running, ignore further

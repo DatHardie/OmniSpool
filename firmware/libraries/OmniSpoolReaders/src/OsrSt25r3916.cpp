@@ -9,7 +9,7 @@ namespace {
 enum : uint8_t {
   IoConf1 = 0x00, IoConf2 = 0x01, OpControl = 0x02, Mode = 0x03, BitRate = 0x04, IsoA = 0x05,
   Aux = 0x0A, NoResp = 0x10, TimerCtl = 0x12, IrqMain = 0x1A, IrqError = 0x1C,
-  FifoStatus = 0x1E, CollDisplay = 0x20, NumTx = 0x22, AdcOut = 0x25, RegCtl = 0x2C,
+  FifoStatus = 0x1E, NumTx = 0x22, AdcOut = 0x25, RegCtl = 0x2C,
   AuxDisplay = 0x31, Identity = 0x3F,
 };
 // Bus modes and direct commands, Tables 11, 13
@@ -121,8 +121,8 @@ bool OsrSt25r3916::fieldIsOn() { return (reg(OpControl) & 0x88) == 0x88; }
 
 // Order of DS12484 4.2.13
 OsrStatus OsrSt25r3916::xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, uint8_t direct,
-                             uint8_t rxAlign, bool rxPar, uint8_t *rx, uint8_t *rxLen,
-                             uint8_t *rxBits, uint16_t timeoutMs) {
+                             bool rxPar, uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits,
+                             uint16_t timeoutMs) {
   const uint8_t max = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
@@ -187,13 +187,7 @@ OsrStatus OsrSt25r3916::xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, u
   const uint8_t lastBits = (flags >> 1) & 0x07;
   // A 4-bit ACK has no parity bit
   if (rxPar && (irq & Par) && !coll && !(got == 1 && lastBits == 4)) return OSR_ERROR;
-  if (got) {
-    const uint8_t known = rxAlign ? rx[0] : 0;
-    bus_->read(FifoRead, rx, (uint8_t)got);
-    // First byte: keep the bits sent before rxAlign
-    const uint8_t mask = (uint8_t)(0xFF << rxAlign);
-    rx[0] = (uint8_t)((known & ~mask) | (rx[0] & mask));
-  }
+  if (got) bus_->read(FifoRead, rx, (uint8_t)got);
   *rxLen = (uint8_t)got;
   *rxBits = lastBits;
   return coll ? OSR_COLLISION : OSR_OK;
@@ -216,7 +210,7 @@ OsrStatus OsrSt25r3916::stream(const uint8_t *data, const uint8_t *par, uint8_t 
     if (par[i]) fifo[pos >> 3] |= (uint8_t)(1 << (pos & 7));
     pos++;
   }
-  return xfer(fifo, pos, 0x80, 0, 0, rxPar, rx, rxLen, rxBits, timeoutMs);
+  return xfer(fifo, pos, 0x80, 0, rxPar, rx, rxLen, rxBits, timeoutMs);
 }
 
 // CRC_A by the host; Crypto1 inside a session
@@ -257,7 +251,7 @@ OsrStatus OsrSt25r3916::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txB
     for (uint8_t i = 0; i < txLen; i++) par[i] = osrOddParity(buf[i]);
     st = stream(buf, par, txLen, txBits, true, rx, rxLen, rxBits, timeoutMs);
   } else {
-    st = xfer(buf, (uint16_t)(txLen * 8), 0x00, 0, 0, true, rx, rxLen, rxBits, timeoutMs);
+    st = xfer(buf, (uint16_t)(txLen * 8), 0x00, 0, true, rx, rxLen, rxBits, timeoutMs);
   }
   if (st != OSR_OK || !crc) return st;
   if (*rxLen == 1 && *rxBits == 4) return OSR_OK; // ACK or NAK
@@ -271,42 +265,21 @@ OsrStatus OsrSt25r3916::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txB
 
 // One cascade level; buf[2..5] UID part, buf[6] SAK
 bool OsrSt25r3916::selectLevel(uint8_t level, uint8_t buf[9]) {
-  memset(buf, 0, 9);
   buf[0] = (uint8_t)(0x93 + 2 * level);
-  uint8_t known = 0; // UID bits known at this level
-  for (uint8_t guard = 0; guard < 40; guard++) {
-    uint8_t respLen = 3, rxBits = 0;
-    if (known >= 32) {
-      buf[1] = 0x70; // SELECT
-      buf[6] = buf[2] ^ buf[3] ^ buf[4] ^ buf[5];
-      osrCrcA(buf, 7, buf + 7);
-      if (xfer(buf, 72, 0x00, 0, 0, true, buf + 6, &respLen, &rxBits, OSR_FRAME_MS) != OSR_OK
-          || respLen != 3 || rxBits)
-        return false;
-      uint8_t c[2];
-      osrCrcA(buf + 6, 1, c);
-      return c[0] == buf[7] && c[1] == buf[8];
-    }
-    const uint8_t txBits = known % 8, idx = (uint8_t)(2 + known / 8);
-    buf[1] = (uint8_t)((idx << 4) | txBits); // NVB
-    respLen = (uint8_t)(9 - idx);
-    // antcl: split byte without parity (Table 71)
-    const OsrStatus st = xfer(buf, (uint16_t)(16 + known), 0x01, 0, txBits, true, buf + idx,
-                              &respLen, &rxBits, OSR_FRAME_MS);
-    if (st == OSR_COLLISION) {
-      // Counted from SEL bit 0, as M5Unit-NFC 0.2.0
-      const uint8_t c = reg(CollDisplay);
-      const uint8_t pos = (uint8_t)(8 * (c >> 4) + ((c >> 1) & 0x07));
-      if ((c & 0x01) || pos < 16 + known || pos >= 48) return false; // c_pb
-      known = (uint8_t)(pos - 15); // take the tag with a 1 there
-      buf[2 + (known - 1) / 8] |= (uint8_t)(1 << ((known - 1) % 8));
-      continue;
-    }
-    if (st != OSR_OK || respLen != 7 - idx || rxBits) return false; // up to BCC
-    if ((uint8_t)(buf[2] ^ buf[3] ^ buf[4] ^ buf[5]) != buf[6]) return false; // BCC
-    known = 32;
-  }
-  return false;
+  buf[1] = 0x20; // no UID bits known
+  uint8_t n = 5, bits = 0;
+  // antcl: collisions are no framing error (Table 71)
+  OsrStatus st = xfer(buf, 16, 0x01, 0, true, buf + 2, &n, &bits, OSR_FRAME_MS);
+  if (!complete(st, n, bits, 5)) return false;
+  if ((uint8_t)(buf[2] ^ buf[3] ^ buf[4] ^ buf[5]) != buf[6]) return false; // BCC
+  buf[1] = 0x70; // SELECT
+  osrCrcA(buf, 7, buf + 7);
+  n = 3;
+  st = xfer(buf, 72, 0x00, 0, true, buf + 6, &n, &bits, OSR_FRAME_MS);
+  if (!complete(st, n, bits, 3)) return false;
+  uint8_t c[2];
+  osrCrcA(buf + 6, 1, c);
+  return c[0] == buf[7] && c[1] == buf[8];
 }
 
 // WUPA wakes halted tags too
@@ -314,8 +287,8 @@ bool OsrSt25r3916::wakeup(OsrTag &tag) {
   mfcStop();
   // Direct command; antcl for a collided ATQA
   uint8_t n = 2, bits = 0;
-  const OsrStatus st = xfer(nullptr, 0, 0x01, Wupa, 0, true, tag.atqa, &n, &bits, OSR_FRAME_MS);
-  if (st != OSR_COLLISION && (st != OSR_OK || n != 2 || bits)) return false;
+  const OsrStatus st = xfer(nullptr, 0, 0x01, Wupa, true, tag.atqa, &n, &bits, OSR_FRAME_MS);
+  if (!complete(st, n, bits, 2)) return false;
   uint8_t buf[9];
   for (uint8_t level = 0; level < 3; level++) {
     if (!selectLevel(level, buf)) return false;
@@ -353,7 +326,7 @@ bool OsrSt25r3916::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const
     }
     st = stream(e, par, 4, 0, false, rx, &n, &bits, OSR_FRAME_MS);
   } else {
-    st = xfer(auth, 32, 0x00, 0, 0, true, rx, &n, &bits, OSR_FRAME_MS);
+    st = xfer(auth, 32, 0x00, 0, true, rx, &n, &bits, OSR_FRAME_MS);
   }
   crypto_ = false;
   if (st != OSR_OK || n != 4 || bits) return false;

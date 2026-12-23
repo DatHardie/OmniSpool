@@ -39,7 +39,7 @@ JobNext Sequence::reply(const Reply &reply)
     if (!reply.isOk()) {
         //: %1 = step number, %2 = reader error
         const Text error = OSC_TR("CommandSequence", "Step %1 failed: %2");
-        return fail(Text(error).arg(m_index + 1).arg(stringAt(reply.message, SP_KEY_ERROR)), reply.code());
+        return fail(Text(error).arg(m_index + 1).arg(shownError(reply.message)), reply.code());
     }
     const std::string uid = stringAt(reply.message, SP_KEY_UID);
     const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };

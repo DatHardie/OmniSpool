@@ -164,13 +164,15 @@ void Session::watched(const osc::Reply &reply, long long nowMs)
         if (m_light)
             m_lightFails = 0;
         tagFound(uid, nowMs);
+    } else if (code == SP_ERR_SEVERAL_TAGS && !m_refusedUid.empty() && nowMs < m_endMs) {
+        watchAgain(nowMs + PauseMs); // both while swapping
     } else {
         if (m_light)
             ++m_lightFails;
         if (!m_lyingUid.empty() && ++m_misses < Misses)
             watchAgain(nowMs);
         else
-            tagGone(nowMs);
+            tagGone(nowMs, code == SP_ERR_SEVERAL_TAGS ? osc::errorText(reply.message) : osc::Text());
     }
 }
 
@@ -205,7 +207,8 @@ void Session::tagFound(const std::string &uid, long long nowMs)
     }
 }
 
-void Session::tagGone(long long nowMs)
+// Not empty: several lie there, none is used
+void Session::tagGone(long long nowMs, const osc::Text &several)
 {
     m_lyingUid.clear();
     m_lyingKnown = true;
@@ -216,8 +219,16 @@ void Session::tagGone(long long nowMs)
         searchAny(nowMs);
     else if (m_mode)
         watchAgain(nowMs + PauseMs); // the result stays
-    else
+    else if (several.isEmpty())
         idle(View::Tag::None, nowMs + PauseMs);
+    else {
+        m_seenUid.clear(); // the one left is read anew
+        m_view.uid.clear();
+        if (m_view.error.render() != several.render())
+            changed();
+        m_view.error = several;
+        idle(View::Tag::Failed, nowMs + PauseMs);
+    }
 }
 
 // ---- Analysis, for start screen or mode
@@ -365,6 +376,12 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
         idle(Tag::PcBusy, nowMs + BusyPauseMs);
     } else if (next.code == SP_ERR_NO_READER) {
         idle(Tag::NoReader, nowMs + NoReaderPauseMs);
+    } else if (next.code == SP_ERR_SEVERAL_TAGS) {
+        // The same tag again without a sound
+        m_seenUid.clear();
+        m_lost = 0;
+        m_view.error = next.error;
+        idle(Tag::Failed, nowMs + PresentPauseMs);
     } else {
         // Not again before the tag was lifted
         m_seenUid = m_lyingUid;

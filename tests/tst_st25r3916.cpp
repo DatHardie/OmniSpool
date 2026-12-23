@@ -1,5 +1,6 @@
 // ST25R3916 driver and Crypto1 against model and traces
 #include "fakest25r3916.h"
+#include "readerchecks.h"
 
 #include <QTest>
 
@@ -123,8 +124,8 @@ private slots:
         chip().addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x22, 0x08, 0x33}, 0x0004, 0x08));
         QVERIFY(m_rc->begin());
         OsrTag t{};
-        QVERIFY(m_rc->wakeup(t));
-        QCOMPARE(Bytes(t.uid, t.uid + 4), (Bytes{0x11, 0x22, 0x08, 0x33}));
+        QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_rc->several());
     }
 
     void fifoOverflowIsAnError_data() { shortSleeps_data(); }
@@ -599,40 +600,22 @@ private slots:
         QVERIFY(m_rc->begin());
         OsrTag t;
         const uint32_t before = m_bus.now;
-        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_rc->several());
         if (line) // I_col ends the wait at once
             QVERIFY2(m_bus.now - before < 40, qPrintable(QString::number(m_bus.now - before)));
-        QCOMPARE(t.uidLen, uint8_t(4));
-        const Bytes got(t.uid, t.uid + 4);
-        QVERIFY(got == a->uid() || got == b->uid());
-        auto chosen = got == a->uid() ? a : b, other = got == a->uid() ? b : a;
-        QCOMPARE(chosen->state, fake::Tag14A::Active);
-        QVERIFY(other->state != fake::Tag14A::Active);
-        // The tag with the 1 there wins
-        int bit = 0;
-        while (!(((a->uid()[bit / 8] ^ b->uid()[bit / 8]) >> (bit % 8)) & 1))
-            bit++;
-        QVERIFY((got[bit / 8] >> (bit % 8)) & 1);
-        // Alone in the field, the other one answers
-        chip().setTag(other);
+        QVERIFY(a->state != fake::Tag14A::Active);
+        QVERIFY(b->state != fake::Tag14A::Active);
+        // Alone in the field, one answers
+        m_rc->halt();
+        chip().setTag(b);
         QVERIFY(m_rc->wakeup(t));
-        QCOMPARE(Bytes(t.uid, t.uid + 4), other->uid());
+        QVERIFY(!m_rc->several());
+        QCOMPARE(Bytes(t.uid, t.uid + 4), b->uid());
     }
 
-    void wakeupTwoSevenByteTags()
-    {
-        auto a = std::make_shared<fake::Ntag>(Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11);
-        auto b = std::make_shared<fake::Ntag>(Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x57, 0x66}, 0x83, 0x11);
-        chip().setTag(a);
-        chip().addTag(b);
-        QVERIFY(m_rc->begin());
-        OsrTag t;
-        QVERIFY(m_rc->wakeup(t)); // collision at level 2
-        QCOMPARE(Bytes(t.uid, t.uid + 7), b->uid());
-        uint8_t page[16];
-        QVERIFY(m_rc->read16(0, page));
-        QCOMPARE(page[0], uint8_t(0x04));
-    }
+    void severalTags_data() { checks::severalTags_data(); }
+    void severalTags() { checks::severalTags(*m_rc, chip()); }
 
     void wakeupTruncatedUidAnswer()
     {
@@ -658,9 +641,7 @@ private slots:
         QVERIFY(m_rc->begin());
         OsrTag t;
         QVERIFY(!m_rc->wakeup(t));
-        chip().collisionInParity = false;
-        m_rc->halt();
-        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_rc->several());
     }
 
     void wakeupCollidedAtqa_data() { wakeup_data(); }
@@ -675,9 +656,8 @@ private slots:
         chip().addTag(b);
         QVERIFY(m_rc->begin());
         OsrTag t;
-        QVERIFY(m_rc->wakeup(t));
-        QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), b->uid()); // 89h against the cascade tag 88h
-        QCOMPARE(t.sak, uint8_t(0x08));
+        QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_rc->several());
     }
 
     void wakeupFailures_data()

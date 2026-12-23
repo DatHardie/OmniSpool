@@ -121,10 +121,19 @@ void OsrPn71xx::async(const uint8_t *p) {
         intf_ = 0x01;
         memcpy(listed_[nListed_++], p + 9, 8);
       }
-    } else if (p[5] == PollA && (wanted || p[4] == 0x04) && (!proto_ || (wanted && proto_ == 0x04))) {
-      id_ = p[3];
-      proto_ = p[4];
-      intf_ = proto_ == 0x80 ? 0x80 : 0x01;
+    } else if (p[5] == PollA) {
+      // One tag may list two protocols: compare the UID
+      const uint8_t k = p[9];
+      if (k <= sizeof(tag_.uid) && n >= (uint8_t)(7 + k)) {
+        others_ = others_ || (tag_.uidLen && (k != tag_.uidLen || memcmp(tag_.uid, p + 10, k) != 0));
+        memcpy(tag_.uid, p + 10, k);
+        tag_.uidLen = k;
+      }
+      if ((wanted || p[4] == 0x04) && (!proto_ || (wanted && proto_ == 0x04))) {
+        id_ = p[3];
+        proto_ = p[4];
+        intf_ = proto_ == 0x80 ? 0x80 : 0x01;
+      }
     }
     if (p[2 + n] != 0x02) st_ = Select; // last notification
   } else if (p[1] == 0x06 && n >= 1 && st_ == Active) { // RF_DEACTIVATE_NTF
@@ -171,8 +180,8 @@ bool OsrPn71xx::discover() {
   const uint8_t cmd[] = { 0x21, 0x03, 0x03, 0x01, i15_ ? PollV : PollA, 0x01 };
   if (!ok(cmd, sizeof(cmd))) return false;
   st_ = Disc;
-  proto_ = nListed_ = 0;
-  failed_ = false;
+  proto_ = nListed_ = tag_.uidLen = 0;
+  failed_ = others_ = false;
   tStart_ = bus_->ms();
   return true;
 }
@@ -288,11 +297,17 @@ bool OsrPn71xx::select() {
 }
 
 bool OsrPn71xx::wakeup(OsrTag &tag) {
+  several_ = OSR_ONE;
   pump();
   if ((restarted_ && !begin()) || i15_) return false;
   for (uint8_t round = 0; round < 3; round++) {
     if (st_ == Idle) return false;
     if (st_ == Disc) waitFirstPoll();
+    if (st_ == Select && others_) {
+      restart();
+      several_ = OSR_SEVERAL;
+      return false;
+    }
     if (st_ == Select && !select()) return false;
     if (st_ != Active) return false;
     if (!tag_.uidLen) { // notification not understood

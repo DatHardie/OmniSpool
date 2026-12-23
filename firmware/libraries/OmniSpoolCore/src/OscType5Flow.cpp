@@ -117,7 +117,7 @@ FlowNext WriteFlow::onWritten(const Reply &reply, bool answer)
         return send(State::Verify, OSC_TR("Type5Write", "Read NFC-V block"), readRequest(m_block, 1, false, false));
     const std::string code = reply.code();
     // Nothing was sent to the tag
-    if (code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH)
+    if (notSentToTag(code))
         return end(Kind::Failed, code, errorText(reply.message));
     //: %1 = block, %2 = error code of the tag, hex
     const Text refused = OSC_TR("Type5Write", "The tag refused to write block %1 (error %2).");

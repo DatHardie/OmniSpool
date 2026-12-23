@@ -230,6 +230,8 @@ JobNext Job::reply(const Reply &reply)
     case State::Present: {
         if (ok && equalNoCase(stringAt(reply.message, SP_KEY_UID), m_request.uid))
             return fail(m_pendingError);
+        if (reply.code() == SP_ERR_SEVERAL_TAGS)
+            return fail(errorText(reply.message));
         //: %1 = tag UID
         const Text error = OSC_TR("MfcResetJob", "Tag %1 was removed during the reset. Put it back on the reader and "
                                                  "reset again.");

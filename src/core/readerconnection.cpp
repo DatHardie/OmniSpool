@@ -89,10 +89,7 @@ QString ReaderConnection::errorText(const QJsonObject &message)
 
 QString ReaderConnection::shownError(const QJsonObject &message)
 {
-    const QString code = errorCode(message);
-    if (code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_LOST))
-        return errorText({{proto::str(SP_KEY_CODE), code}});
-    return message.value(proto::str(SP_KEY_ERROR)).toString();
+    return corebridge::orNull(osc::shownError(corebridge::toJsonObject(message)));
 }
 
 QByteArray ReaderConnection::shownLine(const QByteArray &line)

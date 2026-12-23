@@ -138,7 +138,7 @@ private:
     void watch(long long nowMs);
     void watched(const osc::Reply &reply, long long nowMs);
     void tagFound(const std::string &uid, long long nowMs);
-    void tagGone(long long nowMs);
+    void tagGone(long long nowMs, const osc::Text &several = {});
     void watchAgain(long long nextMs);
     // First the reader, then the tag
     void search(long long nowMs);

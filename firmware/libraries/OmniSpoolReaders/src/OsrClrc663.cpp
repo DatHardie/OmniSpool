@@ -8,7 +8,7 @@ namespace {
 // Registers, data sheet Table 50
 enum : uint8_t {
   Command = 0x00, FIFOControl = 0x02, FIFOLength = 0x04, FIFOData = 0x05, IRQ0 = 0x06,
-  IRQ1 = 0x07, IRQ1En = 0x09, Error = 0x0A, Status = 0x0B, RxBitCtrl = 0x0C, RxColl = 0x0D,
+  IRQ1 = 0x07, IRQ1En = 0x09, Error = 0x0A, Status = 0x0B, RxBitCtrl = 0x0C,
   TControl = 0x0E, T0Control = 0x0F, T0ReloadHi = 0x10, T0ReloadLo = 0x11, T1Control = 0x14,
   T1ReloadHi = 0x15, T1ReloadLo = 0x16, DrvMode = 0x28, TxDataNum = 0x2E, RxThreshold = 0x37,
   Version = 0x7F,
@@ -129,9 +129,8 @@ void OsrClrc663::timeout(uint16_t ms) {
   reg(T1ReloadLo, (uint8_t)(ms - 1));
 }
 
-OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign,
-                           uint8_t *rx, uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs,
-                           uint16_t airMs) {
+OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
+                           uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs) {
   const uint8_t max = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
@@ -140,7 +139,7 @@ OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   reg(IRQ0, 0x7F);
   reg(IRQ1, 0x7F);
   reg(TxDataNum, (uint8_t)(0x08 | (txBits & 0x07))); // DataEn, TxLastBits
-  reg(RxBitCtrl, (uint8_t)(rxAlign << 4));           // ValuesAfterColl 0
+  reg(RxBitCtrl, 0x00);                              // ValuesAfterColl 0, RxAlign 0
   timeout(timeoutMs);
   bus_->write(FIFOData, tx, txLen);
   reg(Command, CmdTransceive);
@@ -161,22 +160,10 @@ OsrStatus OsrClrc663::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uin
   if (!(irq0 & 0x04)) return OSR_TIMEOUT;
   const uint8_t n = reg(FIFOLength);
   if (n > max) return OSR_ERROR;
-  if (n) {
-    const uint8_t known = rxAlign ? rx[0] : 0;
-    bus_->read(FIFOData, rx, n);
-    // First byte: keep the bits sent before rxAlign
-    const uint8_t mask = (uint8_t)(0xFF << rxAlign);
-    rx[0] = (uint8_t)((known & ~mask) | (rx[0] & mask));
-  }
+  if (n) bus_->read(FIFOData, rx, n);
   *rxLen = n;
   *rxBits = reg(RxBitCtrl) & 0x07; // RxLastBits
   return coll ? OSR_COLLISION : OSR_OK;
-}
-
-// Counts from rx[0] with RxAlign (Table 78)
-int8_t OsrClrc663::collision() {
-  const uint8_t coll = reg(RxColl);
-  return (coll & 0x80) ? (int8_t)(coll & 0x7F) : -1; // CollPosValid
 }
 
 // LoadKey, then MFAuthent (section 8.10.3.3, 8.10.3.4)

@@ -47,6 +47,8 @@ public:
             return error(reply, "tag_mismatch", -1);
         if (sectorsLeft == 0)
             return error(reply, "no_tag", -1);
+        if (several)
+            return error(reply, "several_tags", -1);
         if (name == QStringLiteral("select")) {
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             reply.insert(QStringLiteral("uid"), uid);
@@ -217,6 +219,7 @@ public:
     int reads = 0;
     int writes = 0;
     int sectorsLeft = -1; // mfcwrite: tag gone after so many sectors
+    bool several = false; // another tag beside it
     QString scanKeys;  // "keys" of the last scan
     int scanAuths = 0; // authentications of all scans
 

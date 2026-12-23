@@ -559,7 +559,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
     }
     if (code == SP_ERR_BUSY)
         reason = OSC_TR("CommandSequence", "The reader did not accept the command.");
-    const bool notSentToTag = code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH || code == SP_ERR_BUSY;
+    const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     // A wrong password mutes the tag: tag_lost
     if (step.passwordId && code == SP_ERR_TAG_LOST) {
         if (tryNextPassword(step))
@@ -588,12 +588,12 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         if (m_written)
             return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag stopped half way; run it "
                                                                     "again. %1").arg(reason), true);
-        if (notSentToTag)
+        if (notSent)
             return fail(code, reason);
         return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag failed; no data written. %1")
                                         .arg(reason));
     case Stage::Data:
-        if (!m_written && notSentToTag)
+        if (!m_written && notSent)
             return fail(code, reason);
         return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Writing failed; the tag may be partly written, "
                                                                 "write it again. %1").arg(reason), true);
@@ -601,7 +601,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         break;
     }
     // Sent LOCK BLOCK may have locked
-    if (m_plan.lock && (m_locked > 0 || (codeOf(step.data) == type5::LockBlock && !notSentToTag)))
+    if (m_plan.lock && (m_locked > 0 || (codeOf(step.data) == type5::LockBlock && !notSent)))
         return fail("lock_incomplete", OSC_TR("OpenPrintTagWrite", "The data is written; the permanent lock "
                                                                    "stopped half way: %1").arg(reason), true);
     return fail("protect_failed", OSC_TR("OpenPrintTagWrite", "The data is written, the protection is not: %1 "

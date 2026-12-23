@@ -8,6 +8,9 @@ Start with [Getting started](getting-started.md).
 - **Every write starts with a check.** If a tab cannot write the tag on the
   reader, it writes nothing and the log says why. A link in the log leads to
   [Reset tag](#reset-tag) if that helps.
+- **One tag at a time**: with several NTAG or MIFARE Classic tags on the reader, OmniSpool says so and uses
+  none of them. Of several NFC-V tags it takes one and names it in the log; an NFC-V tag beside an NTAG goes
+  unnoticed.
 - **Keep the tag on the reader** until the status bar shows that the action is
   finished. A MIFARE Classic tag taken away while it is written can lose a
   sector for good.

@@ -23,8 +23,13 @@ struct Reply
     std::string code() const;
 };
 
+// None, several or another: no command sent
+bool notSentToTag(const std::string &code);
+
 // Common codes translated, else the reader's text
 Text errorText(const JsonObject &message);
+// The same where its text adds nothing
+Text shownError(const JsonObject &message);
 
 } // namespace osc
 

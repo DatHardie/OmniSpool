@@ -506,7 +506,7 @@ void TestMainWindow::feedReader(int limit)
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
     const QByteArray n = QByteArray::number(limit);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":20,"mcu":"ESP8266",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":21,"mcu":"ESP8266",)"
                    R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
@@ -6264,7 +6264,7 @@ void TestMainWindow::sendPasswords()
     QVERIFY(!action->isEnabled());
     QVERIFY(action->toolTip().contains(u"display device"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":1016,"proto":20,"mcu":"ESP32-S3",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":1016,"proto":21,"mcu":"ESP32-S3",)"
                    R"("cmds":["ping","select","pwdsave"]})" "\n");
     QVERIFY(action->isEnabled());
     action->trigger();

@@ -25,9 +25,8 @@ private:
   void reg(uint8_t r, uint8_t v);
   bool run(uint8_t cmd, const uint8_t *tx, uint8_t txLen, uint8_t framing, uint8_t waitIrq,
            uint16_t timeoutMs);
-  OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t rxAlign, uint8_t *rx,
+  OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs);
-  int8_t collision();
 
   OsrRegBus *bus_;
 };

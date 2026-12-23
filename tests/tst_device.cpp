@@ -44,6 +44,7 @@ private slots:
     void lyingTagOnlyRead();
     void failedAnalysisNotRepeated();
     void movingTag();
+    void severalTags();
     void shortWaitForReads();
     void pcUsesReader();
     void busyReply();
@@ -389,6 +390,62 @@ void TestDevice::failedAnalysisNotRepeated()
     d.noTag();
     QVERIFY(d.until(Tag::None));
     QVERIFY(d.session.view().uid.empty());
+}
+
+// Several tags: a clear message, none is used
+void TestDevice::severalTags()
+{
+    const std::string text = "Several tags on the reader. Leave only one.";
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    const auto several = [](const QJsonObject &) { return error("several_tags"); };
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    // A second one beside the first
+    d.tag = several;
+    QVERIFY(d.until(Tag::Failed));
+    QCOMPARE(d.session.view().error.render(), text);
+    QVERIFY(d.session.view().uid.empty() && d.session.view().card.uid.empty());
+    const unsigned revision = d.session.revision();
+    d.run(5000);
+    QCOMPARE(d.session.view().tag, Tag::Failed);
+    QCOMPARE(d.session.revision(), revision);
+    // The first one alone is read anew
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(QString::fromStdString(d.session.view().card.uid), a.uid);
+    // Found only by the analysis
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    d.tag = [&](const QJsonObject &o) { return o.value(u"cmd"_s) == "ntagread"_L1 ? error("several_tags") : a.handle(o); };
+    QVERIFY(d.until(Tag::Failed));
+    QCOMPARE(d.session.view().error.render(), text);
+    const unsigned placed = d.session.view().placed, laid = d.session.view().laid;
+    d.run(5000);
+    QCOMPARE(d.session.view().placed, placed);
+    QCOMPARE(d.session.view().laid, laid);
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    // A process ends, nothing is written
+    for (const bool first : {true, false}) {
+        d.commands.clear();
+        if (first)
+            d.tag = several;
+        d.session.begin(osd::resetMode({}, d.passwords), d.now);
+        if (!first) {
+            QVERIFY(d.until([&] { return d.commands.contains(u"ntagread"_s); }));
+            d.tag = several;
+        }
+        QVERIFY(d.until([&] { return d.session.view().state >= State::Ask; }));
+        QVERIFY(d.session.view().state >= State::Refused);
+        QCOMPARE(d.session.view().code, std::string("several_tags"));
+        QVERIFY2(d.session.view().message.render().find(text) != std::string::npos,
+                 d.session.view().message.render().c_str());
+        QCOMPARE(writes(d), 0);
+        d.session.leave(d.now);
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present));
+    }
 }
 
 void TestDevice::movingTag()
@@ -1239,6 +1296,12 @@ void TestDevice::writeNextTag()
     QVERIFY(d.session.view().otherTag);
     d.run(3000);
     QCOMPARE(d.session.view().state, State::Wait);
+    QCOMPARE(a.writes, once);
+    // Both while swapping: goes on waiting
+    d.tag = [](const QJsonObject &) { return error("several_tags"); };
+    d.run(3000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QVERIFY(d.session.view().otherTag);
     QCOMPARE(a.writes, once);
     // Straight on to the next one
     d.place(&b);

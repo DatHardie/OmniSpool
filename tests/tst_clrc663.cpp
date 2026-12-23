@@ -171,31 +171,6 @@ private slots:
         QCOMPARE(t.sak, uint8_t(0x20));
     }
 
-    // Collision positions count from RxAlign (Table 78)
-    void collisionTakesTheOne_data()
-    {
-        QTest::addColumn<QList<int>>("first");
-        QTest::addColumn<int>("expected");
-        // A 5A, B 52 (bit 3), C 1A (bit 6)
-        QTest::newRow("bit 3, then bit 6 with RxAlign 4") << QList<int>{0x5A, 0x52, 0x1A} << 0x5A;
-        QTest::newRow("bit 3 only") << QList<int>{0x52, 0x1A} << 0x1A;
-        QTest::newRow("bit 6 only") << QList<int>{0x5A, 0x1A} << 0x5A;
-        QTest::newRow("bit 0") << QList<int>{0x5A, 0x5B} << 0x5B;
-    }
-    void collisionTakesTheOne()
-    {
-        QFETCH(QList<int>, first);
-        QFETCH(int, expected);
-        m_bus.chip.setTag(nullptr);
-        for (int b : first)
-            m_bus.chip.addTag(std::make_shared<fake::Mfc1k>(Bytes{uint8_t(b), 0x3C, 0x11, 0x22}, false));
-        QVERIFY(m_rc->begin());
-        OsrTag t{};
-        QVERIFY(m_rc->wakeup(t));
-        QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), (Bytes{uint8_t(expected), 0x3C, 0x11, 0x22}));
-        QCOMPARE(t.sak, uint8_t(0x08));
-    }
-
     void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_rc, m_bus.chip); }
     void corruptSak() { checks::corruptSak(*m_rc, m_bus.chip); }
@@ -495,8 +470,8 @@ private slots:
         m_bus.chip.addTag(std::make_shared<fake::Tag14A>(Bytes{0x11, 0x08, 0x22, 0x33}, 0x0004, 0x08));
         QVERIFY(m_rc->begin());
         OsrTag t{};
-        QVERIFY(m_rc->wakeup(t));
-        QCOMPARE(Bytes(t.uid, t.uid + 4), (Bytes{0x11, 0x08, 0x22, 0x33}));
+        QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_rc->several());
         // Any other error stays one
         ntag215();
         QVERIFY(m_rc->wakeup(t));
@@ -544,6 +519,7 @@ private slots:
         QVERIFY(m_rc->begin());
         OsrTag t{};
         QVERIFY(!m_rc->wakeup(t));
+        QVERIFY(m_rc->several());
     }
 
     // The FIFO holds an answer too long

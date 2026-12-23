@@ -28,6 +28,13 @@ void osrCrc15(const uint8_t *data, size_t len, uint8_t out[2]) {
 }
 #endif
 
+// RC522 compatibles cut it without an error (measured)
+bool OsrReader::complete(OsrStatus st, uint8_t len, uint8_t bits, uint8_t want) {
+  const bool all = len == want && !bits;
+  several_ = st == OSR_COLLISION || (st == OSR_OK && len && !all) ? OSR_MAYBE_SEVERAL : OSR_ONE;
+  return st == OSR_OK && all;
+}
+
 bool OsrReader::read16(uint8_t addr, uint8_t out[16]) {
   const uint8_t cmd[2] = { 0x30, addr };
   uint8_t rx[18], n = sizeof(rx), bits = 0;
