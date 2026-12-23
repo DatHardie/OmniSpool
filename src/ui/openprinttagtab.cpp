@@ -694,19 +694,7 @@ void OpenPrintTagTab::onReadFinished(bool ok)
         return;
     setFields(r.data.value(u"main"_s).toObject(), r.data.value(u"aux"_s).toObject());
     m_readUid = uid;
-    for (opt::Region region : {opt::Region::Main, opt::Region::Aux}) {
-        const QString prefix = region == opt::Region::Aux ? u"aux."_s : u"main."_s;
-        const QJsonObject raw = r.unknown.value(opt::regionName(region)).toObject();
-        const QJsonObject shown = r.data.value(opt::regionName(region)).toObject();
-        for (const QString &hexKey : raw.keys()) {
-            const int key = opt::intKey(QByteArray::fromHex(hexKey.toLatin1()));
-            for (const opt::Field &f : spec().fields(region)) {
-                // Second copy of a shown field: not kept
-                if (f.key == key && !shown.contains(f.name))
-                    m_keptRaw << prefix + f.name;
-            }
-        }
-    }
+    m_keptRaw = r.invalid;
     if (!r.unknown.isEmpty())
         emit logMessage(tr("The tag holds fields unknown to OmniSpool; writing keeps them."));
     const QString protection = r.protection.toString();

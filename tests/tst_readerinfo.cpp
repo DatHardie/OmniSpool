@@ -27,6 +27,7 @@ private slots:
     void readerEntries_data();
     void readerEntries();
     void hasRfChecksIndex();
+    void noNfcV();
     void rawAbilities();
     void readerBus();
 
@@ -252,6 +253,18 @@ void TestReaderInfo::readerBus()
     QCOMPARE(info.readers()[0].bus, u"i2c"_s);
     QVERIFY(info.readers()[1].bus.isEmpty());
     QVERIFY(info.readers()[2].bus.isEmpty());
+}
+
+void TestReaderInfo::noNfcV()
+{
+    const auto reason = [](const char *readers) {
+        const QByteArray line = QByteArray(R"({"status":"ready","fw":39,"readers":)") + readers + '}';
+        return ReaderInfo::fromMessage(QJsonDocument::fromJson(line).object()).noNfcV();
+    };
+    QVERIFY(ReaderInfo().noNfcV().isEmpty());
+    QVERIFY(reason("[]").isEmpty());
+    QVERIFY(reason(R"([{"chip":"PN5180","rf":["14a","15693"]}])").isEmpty());
+    QVERIFY(reason(R"([{"chip":"MFRC522","rf":["14a"]}])").contains(u"MFRC522"_s));
 }
 
 void TestReaderInfo::rawAbilities()

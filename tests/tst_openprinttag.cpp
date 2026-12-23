@@ -219,6 +219,7 @@ private slots:
     void lockAbortEverywhere();
     void answerLostAtSetPassword();
     void invalidKeptOnReadTagOnly();
+    void readerWithoutNfcV();
     void unchangedOutOfRange();
     void analysis();
     void specLoads();
@@ -1622,8 +1623,43 @@ void TestOpenPrintTag::invalidKeptOnReadTagOnly()
     for (int i = 0; i < image.size(); i++)
         tag->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
     request.readUid = Uid;
+    QCOMPARE(read().invalid, QStringList{u"main.brand_name"_s});
     QVERIFY(write(request, &r));
     QCOMPARE(opt::parseTag(memory(*tag, 79)).main.section.find(11)->value, hex("05"));
+}
+
+void TestOpenPrintTag::readerWithoutNfcV()
+{
+    for (const bool hasChip : {true, false}) {
+        ReaderConnection conn;
+        auto *device = new LoopbackDevice(&conn);
+        conn.attachDevice(device);
+        device->feed(R"({"status":"ready","fw":39,"proto":20,"readers":[)"
+                     + QByteArray(hasChip ? R"({"chip":"MFRC522","ver":"92","rf":["14a"]})" : "") + "]}\n");
+        device->takeWritten();
+        TestAsker asker;
+        PasswordStore store(std::make_unique<MemorySecretBackend>());
+        QStringList log;
+        const auto note = [&log](const QString &text) { log << text; };
+        OpenPrintTagRead reading(&conn);
+        connect(&reading, &OpenPrintTagRead::logMessage, this, note);
+        QCOMPARE(reading.start(), !hasChip);
+        if (hasChip) {
+            QCOMPARE(reading.result().code, u"not_supported"_s);
+            QCOMPARE(log, QStringList{reading.result().message});
+        }
+        if (!hasChip)
+            continue; // the reader itself answers
+        OpenPrintTagWrite writing(&conn, &store, &asker);
+        connect(&writing, &OpenPrintTagWrite::logMessage, this, note);
+        log.clear();
+        QVERIFY(!writing.start(pla()));
+        QCOMPARE(writing.result().code, u"not_supported"_s);
+        QVERIFY(writing.result().message.contains(u"MFRC522"_s));
+        QCOMPARE(log, QStringList{writing.result().message});
+        QVERIFY(device->takeWritten().isEmpty());
+        QVERIFY(!conn.isBusy() && !conn.processes()->isActive());
+    }
 }
 
 // Values outside the limits go back raw

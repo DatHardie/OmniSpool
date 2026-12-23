@@ -42,6 +42,7 @@ signals:
 private:
     void proceed(const osc::FlowNext &next);
 
+    ReaderConnection *m_connection;
     Asker *m_asker;
     WriteGate *m_gate;
     ReaderAction *m_action;

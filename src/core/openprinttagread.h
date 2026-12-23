@@ -22,6 +22,7 @@ public:
         opt::Record record;
         QJsonObject data;    // meta, main, aux by field name
         QJsonObject unknown; // per region: hex key, hex value
+        QStringList invalid; // for opt::Request::keepInvalid
         QJsonValue protection = QJsonValue::Null;
         QString code; // error code, empty on success
         QString message;
@@ -44,6 +45,7 @@ private:
     void onAnalysed(bool ok, const QString &error);
     void end(const QString &code, const QString &text);
 
+    ReaderConnection *m_connection;
     TagAnalyzer *m_analyzer;
     Result m_result;
 };

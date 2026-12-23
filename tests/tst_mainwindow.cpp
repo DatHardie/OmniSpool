@@ -165,6 +165,7 @@ private slots:
     void cloneTag();
     void nfcVBox();
     void nfcVOtherTabs();
+    void openPrintTagNeedsNfcV();
     void openPrintTagTab();
     void openPrintTagTabModes();
     void openPrintTagFromDatabase();
@@ -4995,6 +4996,17 @@ void TestMainWindow::nfcVOtherTabs()
              qPrintable(logText()));
     QVERIFY2(click(u"analyseButton"_s).contains(u"content empty"_s), qPrintable(logText()));
     QCOMPARE(tag->writes + tag->others, 0);
+}
+
+// Told at once, nothing is sent
+void TestMainWindow::openPrintTagNeedsNfcV()
+{
+    connectLoopback();
+    feedReader();
+    child<QPushButton>(u"optRead"_s)->click();
+    QVERIFY(logText().contains(u"The reader chip MFRC522 has no NFC-V support"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(!m_window->connection()->isBusy());
 }
 
 // Write, read back, other fields, invalid values

@@ -614,6 +614,24 @@ private slots:
         QCOMPARE(tag->writes + other->writes, 0);
     }
 
+    void readerWithoutNfcV()
+    {
+        ReaderConnection conn;
+        auto *device = new LoopbackDevice(&conn);
+        conn.attachDevice(device);
+        device->feed(R"({"status":"ready","fw":39,"proto":20,"readers":[{"chip":"MFRC522","rf":["14a"]}]})" "\n");
+        device->takeWritten();
+        TestAsker asker;
+        Type5Write flow(&conn, &asker);
+        QStringList log;
+        connect(&flow, &Type5Write::logMessage, this, [&log](const QString &text) { log << text; });
+        QVERIFY(!flow.start(7, QByteArray::fromHex("CAFE0001")));
+        QCOMPARE(flow.result().code, u"not_supported"_s);
+        QVERIFY(flow.result().message.contains(u"MFRC522"_s));
+        QCOMPARE(log, QStringList{flow.result().message});
+        QVERIFY(device->takeWritten().isEmpty());
+    }
+
     void writeFails_data()
     {
         QTest::addColumn<int>("setup");

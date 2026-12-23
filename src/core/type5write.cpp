@@ -1,6 +1,7 @@
 #include "type5write.h"
 
 #include "corebridge.h"
+#include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "taganalysis.h"
@@ -12,6 +13,7 @@ using namespace Qt::StringLiterals;
 
 Type5Write::Type5Write(ReaderConnection *connection, Asker *asker, QObject *parent)
     : QObject(parent)
+    , m_connection(connection)
     , m_asker(asker)
     , m_gate(new WriteGate(connection, nullptr, this))
     , m_action(new ReaderAction(connection, u"type5-write"_s, this))
@@ -33,6 +35,12 @@ bool Type5Write::start(int block, const QByteArray &data)
     if (m_running)
         return false;
     m_result = Result();
+    if (const QString reason = m_connection->readerInfo().noNfcV(); !reason.isEmpty()) {
+        m_result.code = proto::str(SP_ERR_NOT_SUPPORTED);
+        m_result.message = reason;
+        emit logMessage(reason);
+        return false;
+    }
     m_flow.start(block, corebridge::toBytes(data));
     const auto check = [this](const taganalysis::Report &report) {
         return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));

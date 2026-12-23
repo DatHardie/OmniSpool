@@ -3545,6 +3545,21 @@ void TestCoreFlow::openPrintTagPlans()
         QVERIFY(!plan.replace && !plan.others);
         QCOMPARE(plan.overwrite, one == foreign);
     }
+    // Known fields with values OmniSpool does not accept
+    const auto invalid = [&spec](const char *main) {
+        osc::Text error;
+        osc::Bytes image = osc::opt::initialize(osc::opt::Layout{312, 4, 32, true, {}}, &error);
+        if (!osc::opt::writeArea(&image, osc::opt::parseTag(image), osc::opt::Region::Main, hex(main), &error))
+            return Lines{error.render()};
+        const TagV one = fake::slix2();
+        for (size_t i = 0; i < image.size(); ++i)
+            one->blocks[i / 4][i % 4] = uint8_t(image[i]);
+        FakeReaderV air({one});
+        return osc::opt::read(spec, nfcVDevice(&air).analyze()).invalid;
+    };
+    QCOMPARE(invalid("bf08000b05ff"), Lines{"main.brand_name"}); // a number
+    QVERIFY(invalid("bf08000b61410b05ff").empty());               // shown, and a second copy
+    QVERIFY(invalid("bf080019ffff00ff").empty());                 // unknown key
     // Not read: no plan
     report.type5.blocks.clear();
     QVERIFY(!osc::opt::plan(spec, report, request).blockers.empty());

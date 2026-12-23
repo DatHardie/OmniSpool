@@ -51,6 +51,8 @@ public:
     bool hasEvent(QLatin1StringView event) const;
     bool hasChip(int reader = 0) const;
     bool hasRf(QLatin1StringView rf, int reader = 0) const;
+    // Why it has no NFC-V, else empty
+    QString noNfcV() const;
     bool hasRaw(QLatin1StringView ability, int reader = 0) const;
     bool hasFullRaw(int reader = 0) const; // short frames, frames without CRC
 

@@ -1,6 +1,7 @@
 #include "openprinttagwrite.h"
 
 #include "corebridge.h"
+#include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "taganalysis.h"
@@ -73,6 +74,11 @@ bool OpenPrintTagWrite::start(const opt::Request &request, const QString &passwo
     if (!m_flow.start(opt::toCore(r), corebridge::toStd(passwordName), &error)) {
         m_result.code = u"invalid_argument"_s;
         emit logMessage(corebridge::toQString(error));
+        return false;
+    }
+    if (const QString reason = m_connection->readerInfo().noNfcV(); !reason.isEmpty()) {
+        m_result.code = proto::str(SP_ERR_NOT_SUPPORTED);
+        emit logMessage(reason);
         return false;
     }
     m_running = true;

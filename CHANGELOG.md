@@ -24,6 +24,7 @@ newer and offers the update after connecting.
   not tried twice
 - Tag passwords: an imported password that is saved under another name while its own name is taken is not
   added again; the same on the display
+- OpenPrintTag: with a reader that cannot read NFC-V the tab says so at once
 - OpenPrintTag: a permanent lock that stopped half way can be finished with **New spool** and `--clear`, too
   (not tested with a real tag)
 

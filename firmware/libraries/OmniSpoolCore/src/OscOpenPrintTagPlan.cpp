@@ -120,6 +120,16 @@ Reading read(const Spec &spec, const Report &report)
         if (r.area(region).present)
             out.data[i] = toFields(spec, region, r.area(region).section, &out.unknown[i]);
     }
+    for (const Region region : {Region::Main, Region::Aux}) {
+        const int i = static_cast<int>(region);
+        for (const auto &unknown : out.unknown[i]) {
+            Bytes key;
+            const Field *field = fromHex(unknown.first, &key) ? spec.field(region, intKey(key)) : nullptr;
+            // Second copy of a shown field: not kept
+            if (field && !out.data[i]->count(field->name))
+                out.invalid.push_back(std::string(regionName(region)) + '.' + field->name);
+        }
+    }
     const Fields &main = *out.data[static_cast<int>(Region::Main)];
     //: %1 = brand, %2 = material name
     const Text text = OSC_TR("OpenPrintTagRead", "OpenPrintTag data read: %1 %2.");

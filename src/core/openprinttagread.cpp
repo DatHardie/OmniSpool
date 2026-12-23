@@ -2,6 +2,8 @@
 
 #include "corebridge.h"
 #include "openprinttagwrite.h"
+#include "protocol.h"
+#include "readerconnection.h"
 #include "tagreport.h"
 #include "taganalyzer.h"
 
@@ -12,6 +14,7 @@ using namespace Qt::StringLiterals;
 
 OpenPrintTagRead::OpenPrintTagRead(ReaderConnection *connection, QObject *parent)
     : QObject(parent)
+    , m_connection(connection)
     , m_analyzer(new TagAnalyzer(connection, nullptr, this))
 {
     m_analyzer->setProcessName(tr("OpenPrintTag: read the tag"));
@@ -23,6 +26,12 @@ bool OpenPrintTagRead::start()
     if (isRunning())
         return false;
     m_result = Result();
+    if (const QString reason = m_connection->readerInfo().noNfcV(); !reason.isEmpty()) {
+        m_result.code = proto::str(SP_ERR_NOT_SUPPORTED);
+        m_result.message = reason;
+        emit logMessage(reason);
+        return false;
+    }
     if (!m_analyzer->start(&m_result.message)) {
         m_result.code = u"busy"_s;
         return false;
@@ -56,6 +65,7 @@ void OpenPrintTagRead::onAnalysed(bool ok, const QString &error)
         if (const auto &unknown = reading.unknown[int(region)]; !unknown.empty())
             m_result.unknown.insert(opt::regionName(region), opt::fromCore(unknown));
     }
+    m_result.invalid = corebridge::toQStringList(reading.invalid);
     end(corebridge::orNull(reading.code), corebridge::orNull(reading.message));
 }
 

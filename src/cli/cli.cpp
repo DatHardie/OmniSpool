@@ -362,8 +362,6 @@ private:
     Outcome type2Details();
     Outcome type5Details();
     Outcome type5Write();
-    // Empty code: this reader knows NFC-V
-    Outcome needsNfcV();
     Outcome openSpoolRead();
     Outcome bambuRead();
     Outcome bambuKeys();
@@ -944,21 +942,10 @@ Outcome Runner::type2Details()
     return o;
 }
 
-Outcome Runner::needsNfcV()
-{
-    const ReaderInfo info = m_conn.readerInfo();
-    // Without a chip the reader itself answers
-    if (info.hasChip() && !info.hasRf(proto::str(SP_RF_15693)))
-        return notSupported(tr("The reader chip %1 has no NFC-V support (ISO 15693) in this "
-                               "firmware.").arg(info.readers().first().chip));
-    return {};
-}
-
 Outcome Runner::type5Details()
 {
-    const Outcome able = needsNfcV();
-    if (!able.code.isEmpty())
-        return able;
+    if (const QString reason = m_conn.readerInfo().noNfcV(); !reason.isEmpty())
+        return notSupported(reason);
     const QJsonObject selected =
         send(tr("Tag info"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
     if (isError(selected))
@@ -1012,9 +999,6 @@ Outcome Runner::type5Write()
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
-    const Outcome able = needsNfcV();
-    if (!able.code.isEmpty())
-        return able;
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     Type5Write flow(&m_conn, &asker);
     QObject::connect(&flow, &Type5Write::logMessage, [this](const QString &t) { log(t); });
@@ -1327,9 +1311,6 @@ Outcome Runner::openSpoolUnprotect()
 
 Outcome Runner::openPrintTagRead()
 {
-    const Outcome able = needsNfcV();
-    if (!able.code.isEmpty())
-        return able;
     OpenPrintTagRead flow(&m_conn);
     QObject::connect(&flow, &OpenPrintTagRead::logMessage, [this](const QString &t) { log(t); });
     bool done = false;
@@ -1338,8 +1319,10 @@ Outcome Runner::openPrintTagRead()
         ok = success;
         done = true;
     });
-    if (!flow.start())
-        return failure(ReaderProblem, u"busy"_s, flow.result().message);
+    if (!flow.start()) {
+        const QString code = flow.result().code;
+        return failure(exitFor(code), code, flow.result().message, code != u"busy"_s);
+    }
     waitUntil([&] { return done; }, FlowLimitMs);
     const OpenPrintTagRead::Result &r = flow.result();
     if (!ok)
@@ -1472,9 +1455,6 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
-    const Outcome able = needsNfcV();
-    if (!able.code.isEmpty())
-        return able;
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     OpenPrintTagWrite flow(&m_conn, &store, &asker);
     flow.setFetch([&store, session](const QString &name, PasswordStore::Fetched done) {

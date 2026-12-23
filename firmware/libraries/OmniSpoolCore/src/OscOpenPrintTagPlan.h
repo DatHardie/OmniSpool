@@ -23,6 +23,7 @@ struct Reading
     Record record;
     std::optional<Fields> data[3]; // by region, empty: not present
     Fields unknown[3];
+    std::vector<std::string> invalid; // for Request::keepInvalid
     std::optional<TagProtection> protection;
     std::string code; // empty on success
     Text message;     // the error, else what was read
