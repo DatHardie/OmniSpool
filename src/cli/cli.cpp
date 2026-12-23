@@ -15,6 +15,7 @@
 #include "core/passwordstore.h"
 #include "core/passwordtransfer.h"
 #include "core/protocol.h"
+#include "core/rawcommand.h"
 #include "core/readeraction.h"
 #include "core/readerconnection.h"
 #include "core/sectorscan.h"
@@ -1058,6 +1059,7 @@ Outcome Runner::bambuRead()
     store.load();
     BambuRead flow(&m_conn, &store);
     QObject::connect(&flow, &BambuRead::logMessage, [this](const QString &t) { log(t); });
+    QObject::connect(&flow, &BambuRead::hint, [this](const Hint &h) { logHint(h); });
     bool done = false;
     bool ok = false;
     QString error;
@@ -2267,19 +2269,12 @@ Outcome Runner::readerSend()
     // "-": keeps passwords off the command line
     const QString text = m_args.value(0) == u"-"_s ? m_in->readLine() : m_args.value(0);
     const QByteArray line = text.trimmed().toUtf8();
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(line, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
-        return failure(Usage, u"invalid_argument"_s,
-                       tr("Not a JSON object: %1").arg(parseError.errorString()));
+    QString error;
+    if (!rawcommand::check(line, &error))
+        return failure(Usage, u"invalid_argument"_s, error);
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     bool yes = false;
-    asker.ask({u"reader-send"_s, Question::Kind::Warning, tr("Raw command"),
-               tr("Send %1 to the reader as it is? Raw commands skip every check of OmniSpool "
-                  "and can change or lock tags.")
-                   .arg(QString::fromUtf8(ReaderConnection::shownLine(line))),
-               {}, {}},
-              [&yes](bool answer) { yes = answer; });
+    asker.ask(rawcommand::question(line), [&yes](bool answer) { yes = answer; });
     if (!yes)
         return declined(asker, u"declined"_s, {});
     const Outcome connected = connectReader();

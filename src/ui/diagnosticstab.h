@@ -3,6 +3,7 @@
 
 #include "core/tagreset.h"
 #include "dialogasker.h"
+#include "uihelpers.h"
 
 #include <QJsonObject>
 #include <QWidget>
@@ -40,6 +41,7 @@ public:
 
 signals:
     void logMessage(const QString &text);
+    void logLink(const ui::LogLink &link);
 
 private:
     QWidget *buildAnalysisPage();
@@ -100,6 +102,7 @@ private:
     QPlainTextEdit *m_deviceOut;
     QPlainTextEdit *m_consoleOut;
     QString m_waiting; // action without reply yet
+    bool m_rawAllowed = false; // yes, for this connection
     QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;

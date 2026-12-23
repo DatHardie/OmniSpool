@@ -2,6 +2,7 @@
 
 #include "core/ntagread.h"
 #include "core/protocol.h"
+#include "core/rawcommand.h"
 #include "core/readerconnection.h"
 #include "core/sectorscan.h"
 #include "core/taganalyzer.h"
@@ -16,7 +17,6 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -70,6 +70,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
         m_toolsOut->appendPlainText(text);
         emit logMessage(text);
     });
+    connect(m_cloneFlow, &TagCloneFlow::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_cloneFlow, &TagCloneFlow::finished, this, &DiagnosticsTab::onCloneFinished);
     connect(m_cloneRead, &QPushButton::clicked, m_cloneFlow, &TagCloneFlow::readSource);
     connect(m_cloneWrite, &QPushButton::clicked, m_cloneFlow, &TagCloneFlow::writeClone);
@@ -82,6 +83,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
         m_toolsOut->appendPlainText(text);
         emit logMessage(text);
     });
+    connect(m_nfcVWriter, &Type5Write::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
 
     for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_consoleSend, m_analyse,
                            m_reset, m_cloneRead, m_cloneWrite, m_nfcVRead, m_nfcVWrite})
@@ -89,6 +91,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     onCloneFinished();
     connect(m_connection, &ReaderConnection::readerReady, this, &DiagnosticsTab::updateNfcVBox);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &DiagnosticsTab::updateNfcVBox);
+    connect(m_connection, &ReaderConnection::connectionChanged, this, [this] { m_rawAllowed = false; });
     updateNfcVBox();
     connect(m_connection, &ReaderConnection::actionFinished,
             this, &DiagnosticsTab::onActionFinished);
@@ -448,14 +451,23 @@ void DiagnosticsTab::sendConsoleLine()
     const QByteArray line = m_consoleInput->text().trimmed().toUtf8();
     if (line.isEmpty())
         return;
-    QJsonParseError err{};
-    const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        m_consoleOut->appendPlainText(tr("Not a JSON object: %1").arg(err.errorString()));
+    QString error;
+    if (!rawcommand::check(line, &error)) {
+        m_consoleOut->appendPlainText(error);
         return;
     }
-    if (m_connection->sendRaw(line))
-        m_consoleInput->clear();
+    const auto send = [this, line] {
+        if (m_connection->sendRaw(line)) // logs why not
+            m_consoleInput->clear();
+    };
+    if (m_rawAllowed || !m_connection->isOpen())
+        return send();
+    m_asker.ask(rawcommand::question(line), [this, send](bool yes) {
+        if (!yes)
+            return;
+        m_rawAllowed = m_connection->isOpen();
+        send();
+    });
 }
 
 void DiagnosticsTab::analyseTag()

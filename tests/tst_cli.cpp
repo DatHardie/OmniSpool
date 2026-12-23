@@ -2066,11 +2066,14 @@ void TestCli::bambuReadErrors()
     damaged.setTrailer(7, mfc::transportKey(), QByteArray::fromHex("FF0780"), 0x69,
                        mfc::transportKey());
     m_reader->tag = [&](const QJsonObject &cmd) { return damaged.handle(cmd); };
-    verifyError(run({u"--json"_s, u"bambu"_s, u"read"_s}), cli::Failed, u"read_failed"_s);
+    r = run({u"--json"_s, u"bambu"_s, u"read"_s});
+    verifyError(r, cli::Failed, u"read_failed"_s);
+    QVERIFY2(r.err.contains(u"tag analyse"_s), qPrintable(r.err));
     // No tag
     m_reader->tag = nullptr;
     r = run({u"--json"_s, u"bambu"_s, u"read"_s});
     verifyError(r, cli::Failed, u"no_tag"_s);
+    QVERIFY(!r.err.contains(u"tag analyse"_s));
 }
 
 void TestCli::storeBambuDump(const FakeClassic &tag)

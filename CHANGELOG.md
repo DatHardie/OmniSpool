@@ -16,7 +16,9 @@ newer and offers the update after connecting.
 - Diagnostics: NTAG details read only the tag that was identified and say when it is no NTAG; Bambu keys
   are derived without a reader, from UIDs of 4, 7, 8 or 10 bytes
 - "No tag on the reader" and "The tag was lost" appear in your language everywhere
-- Raw console and `reader send`: tag passwords are shown as `***`
+- Raw console and `reader send`: tag passwords are shown as `***`; the console asks before the first command
+  of a connection
+- After a failed clone or block write in the diagnostics and a failed `bambu read`, a hint names the next step
 - Bambu Lab clone, `bambu clone`: a dump whose keys do not belong to its UID, or with an SAK the reader
   refuses, ends with `invalid_argument` before anything is written; before, the tag was written first
 - Tag passwords: an NTAG that needs its password for reading can be written with a chosen or typed password,

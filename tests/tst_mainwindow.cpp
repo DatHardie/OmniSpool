@@ -2494,13 +2494,34 @@ void TestMainWindow::consoleSendsAndShowsLines()
     QTest::mouseClick(child<QPushButton>(u"consoleSend"_s), Qt::LeftButton);
     QVERIFY(out->toPlainText().contains(u"Not a JSON object"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
-    input->setText(u"{\"cmd\":\"ping\"}"_s);
-    QTest::mouseClick(child<QPushButton>(u"consoleSend"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping"})" "\n"));
+    const auto send = [&](const QString &line) {
+        input->setText(line);
+        QTest::mouseClick(child<QPushButton>(u"consoleSend"_s), Qt::LeftButton);
+        return m_device->takeWritten();
+    };
+    const QString ping = u"{\"cmd\":\"ping\"}"_s;
+    const QByteArray sentPing = R"({"cmd":"ping"})" "\n";
+    // Asks before the first one, without passwords
+    const QString secret = u"{\"cmd\":\"ntagread\",\"pwd\":\"5A6B7C8D\"}"_s;
+    const QString asked = dialogDuring([&] { QVERIFY(send(secret).isEmpty()); }, u"No"_s);
+    QVERIFY2(asked.contains(u"skip every check"_s) && asked.contains(u"***"_s), qPrintable(asked));
+    QVERIFY(!asked.contains(u"5A6B7C8D"_s));
+    QCOMPARE(input->text(), secret);
+    answerNextMessageBox(QMessageBox::Yes);
+    QCOMPARE(send(ping), sentPing);
     QVERIFY(input->text().isEmpty());
+    QCOMPARE(send(ping), sentPing); // asked only once
     m_device->feed("hello\n");
     QVERIFY(out->toPlainText().contains(u"> {\"cmd\":\"ping\"}"_s));
     QVERIFY(out->toPlainText().contains(u"< hello"_s));
+    // A new connection asks again
+    m_window->connection()->close();
+    QVERIFY(!child<QPushButton>(u"consoleSend"_s)->isEnabled());
+    connectLoopback();
+    answerNextMessageBox(QMessageBox::No);
+    QVERIFY(send(ping).isEmpty());
+    answerNextMessageBox(QMessageBox::Yes);
+    QCOMPARE(send(ping), sentPing);
 }
 
 void TestMainWindow::bambuCloneFlow()
@@ -4885,6 +4906,7 @@ void TestMainWindow::cloneTag()
     QCOMPARE(locked.writes, 0);
     QVERIFY2(out->toPlainText().contains(u"Clone cannot write this tag, nothing written: Sector 0"_s),
              qPrintable(out->toPlainText()));
+    QCOMPARE(logLinks().size(), 1);
     QVERIFY(source->text().startsWith(u"Source: "_s));
     // A source that cannot be read replaces it
     readButton->click();
@@ -4965,6 +4987,14 @@ void TestMainWindow::nfcVBox()
     QCOMPARE(tag->writes, 2);
     QVERIFY(out->toPlainText().contains(u"Block 1 is locked."_s));
     QVERIFY(write->isEnabled());
+    // Refused by the tag: a link to the analysis
+    tag->writeProtected = {8};
+    block->setValue(8);
+    answerDialogs({u"Write"_s});
+    write->click();
+    answer();
+    QVERIFY(out->toPlainText().contains(u"The tag refused to write block 8"_s));
+    QCOMPARE(logLinks().last(), u"omnispool:analyse"_s);
 
     m_window->connection()->close();
     QVERIFY(box->isHidden());

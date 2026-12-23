@@ -57,7 +57,7 @@ work:
 | `--reader-setting <value>` | all that read a tag, `reader info`, `reader send` | Send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, `pn532,spi,ss=15`, `clrc663,i2c,addr=43`, `pn5180,spi,ss=15,busy=16,rst=0`, `pn7160,i2c,addr=40,irq=16,rst=0`, `st25r3916,i2c,addr=80`, see [PROTOCOL.md](../firmware/PROTOCOL.md#device-settings)); not on 8-bit AVR boards (`not_supported`) |
 | `--data <file\|->` | `openspool write` | OpenSpool data as JSON, `-` for stdin; the keys of `openspool read`, also its whole `--json` output |
 | `--data <file\|->` | `openprinttag write` | OpenPrintTag data as JSON, `-` for stdin (see [below](#openprinttag-data)) |
-| `--clear` | `openprinttag write` | New spool: empty main and aux before writing; a tag that held data gets a new `instance_uuid` unless `--data` names one |
+| `--clear` | `openprinttag write` | New spool: empty main and aux before writing; a tag that held data gets a new `instance_uuid` unless `--data` names one. Fields in `--data` are written with it, too, also `consumed_weight`: leave it out for a full spool |
 | `--type`, `--brand`, `--color-hex`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`, `--diameter`, `--note` | `openspool write` | The fields; they win over `--data` |
 | `--protect keep\|none\|password\|lock` | `openspool write`, `openprinttag write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password. `openprinttag write`: `password` and `lock` on ICODE SLIX2 only |
 | `--password <name>` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | A password saved in the system keychain |

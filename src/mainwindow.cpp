@@ -115,6 +115,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(bambu, &BambuTab::logLink, this, &MainWindow::appendLogLink);
     connect(m_readerPanel, &ReaderPanel::logMessage, this, &MainWindow::appendLog);
     connect(diagnostics, &DiagnosticsTab::logMessage, this, &MainWindow::appendLog);
+    connect(diagnostics, &DiagnosticsTab::logLink, this, &MainWindow::appendLogLink);
 
     appendLog(dbLoaded ? tr("Filament database loaded: %1 manufacturers, as of %2.")
                              .arg(m_filamentDb->manufacturers().size())
