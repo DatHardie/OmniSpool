@@ -103,6 +103,7 @@ private slots:
     void passwordPerAction();
     void keepPassword();
     void otherServerDropsPassword();
+    void pathKeepsPassword();
     void swappedRecord();
     void cardGone();
     void damagedRecord_data();
@@ -503,6 +504,63 @@ void TestDeviceSpoolman::otherServerDropsPassword()
     s.spoolman.setUp("http://other:7912", "you", std::nullopt);
     s.run();
     QVERIFY(s.server.password.empty());
+}
+
+// Only the path or the usual port differs
+void TestDeviceSpoolman::pathKeepsPassword()
+{
+    Setup s;
+    s.setUp("me", Password);
+    const std::string base = Address + std::string("/base");
+    s.server.calls();
+    s.spoolman.setUp(base, "me", std::nullopt);
+    QCOMPARE(s.view().question.id, "plain-http"); // another address
+    s.spoolman.answer(true);
+    s.run();
+    QCOMPARE(s.server.server, base);
+    QCOMPARE(s.server.password, Password);
+    QVERIFY(s.view().stored && s.view().hasPassword);
+    s.spoolman.begin(); // as after a restart
+    QCOMPARE(s.view().server, base);
+    s.spoolman.setUp("http://spoolman.local", "me", "short");
+    s.spoolman.answer(true);
+    s.run();
+    s.spoolman.setUp("http://spoolman.local:80", "me", std::nullopt);
+    s.spoolman.answer(true);
+    s.run();
+    QCOMPARE(s.server.password, "short");
+    // Not reached: the stored server comes back
+    s.server.kind = osc::spoolman::Response::Kind::Unreachable;
+    s.spoolman.setUp("http://spoolman.local:80/x", "me", std::nullopt);
+    s.spoolman.answer(true);
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    s.spoolman.cancel();
+    QCOMPARE(s.view().server, "http://spoolman.local:80");
+    QVERIFY(s.view().stored && s.view().hasPassword);
+    s.server.kind = osc::spoolman::Response::Kind::Answer;
+    // Needs the card
+    s.card.state = osd::Storage::State::NoCard;
+    s.spoolman.setUp("http://spoolman.local/x", "me", std::nullopt);
+    QCOMPARE(s.view().code, "secret");
+    s.card.state = osd::Storage::State::Ready;
+    // Another port, scheme or user: never
+    const std::pair<const char *, const char *> others[] = {{"http://spoolman.local:81", "me"},
+                                                            {"https://spoolman.local", "me"},
+                                                            {"http://spoolman.local", "you"}};
+    for (const auto &[server, user] : others) {
+        s.spoolman.begin();
+        s.server.password = "?";
+        s.spoolman.setUp(server, user, std::nullopt);
+        if (s.view().state == State::Ask)
+            s.spoolman.answer(true);
+        s.run();
+        QVERIFY2(s.server.password.empty(), server);
+        s.setUp("me", Password);
+        s.spoolman.setUp("http://spoolman.local", "me", "short");
+        s.spoolman.answer(true);
+        s.run();
+    }
 }
 
 // Another record of the same key in flash

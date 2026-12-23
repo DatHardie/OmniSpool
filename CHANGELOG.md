@@ -19,6 +19,7 @@ newer and offers the update after connecting.
 - OpenSpool: the nozzle temperatures of the type or material before no longer stay when the new one has none in
   the list; enter them then
 - OpenSpool: the saved password of a tag is also selected when reading it failed
+- LCDWIKI ES3C40P: the saved Spoolman password stays when only the path of the server address changes
 - Filament list: after loading it from the web, the materials of a brand keep the order of the shipped list, the
   most common ones first
 - Filament forms: a brand typed in another case and a color name with a blank at the end are found in the list

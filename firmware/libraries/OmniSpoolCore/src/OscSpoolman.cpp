@@ -146,6 +146,29 @@ std::string Server::text() const
     return (secure ? "https://" : "http://") + host + (port ? ':' + std::to_string(port) : std::string()) + path;
 }
 
+Text badServer()
+{
+    return OSC_TR("SpoolmanClient", "The server address must start with http:// or https:// and name a host.");
+}
+
+Text serverProblem(const std::string &text)
+{
+    const std::string address = trimmed(text);
+    if (address.empty())
+        return OSC_TR("SpoolmanClient", "Enter the address of the Spoolman server.");
+    const std::size_t colon = address.find("://");
+    const std::string scheme = upperAscii(address.substr(0, std::min<std::size_t>(colon, 6)));
+    if (colon == std::string::npos || (scheme != "HTTP" && scheme != "HTTPS"))
+        return badServer();
+    const std::size_t from = colon + 3, end = std::min(address.find_first_of("/?#", from), address.size());
+    if (address.substr(from, end - from).find('@') != std::string::npos)
+        return OSC_TR("SpoolmanClient", "Enter the user name and password in their own fields, not in the "
+                                        "server address.");
+    if (address.find_first_of("?#", end) != std::string::npos)
+        return OSC_TR("SpoolmanClient", "The server address must not contain \"?\" or \"#\".");
+    return {};
+}
+
 Server parseServer(const std::string &text, Text *error)
 {
     const auto fail = [error](const Text &message) {
@@ -153,24 +176,15 @@ Server parseServer(const std::string &text, Text *error)
             *error = message;
         return Server();
     };
+    if (const Text problem = serverProblem(text); !problem.isEmpty())
+        return fail(problem);
+    const Text bad = badServer();
     const std::string address = trimmed(text);
-    if (address.empty())
-        return fail(OSC_TR("SpoolmanClient", "Enter the address of the Spoolman server."));
-    const Text bad = OSC_TR("SpoolmanClient", "The server address must start with http:// or https:// and name a host.");
-    const std::size_t colon = address.find("://");
-    const std::string scheme = upperAscii(address.substr(0, std::min<std::size_t>(colon, 6)));
-    if (colon == std::string::npos || (scheme != "HTTP" && scheme != "HTTPS"))
-        return fail(bad);
-    const std::size_t from = colon + 3, end = std::min(address.find_first_of("/?#", from), address.size());
+    const std::size_t from = address.find("://") + 3, end = std::min(address.find('/', from), address.size());
     const std::string authority = address.substr(from, end - from);
-    if (authority.find('@') != std::string::npos)
-        return fail(OSC_TR("SpoolmanClient", "Enter the user name and password in their own fields, not in the "
-                                             "server address."));
-    if (address.find_first_of("?#", end) != std::string::npos)
-        return fail(OSC_TR("SpoolmanClient", "The server address must not contain \"?\" or \"#\"."));
 
     Server server;
-    server.secure = scheme == "HTTPS";
+    server.secure = from == 8; // https://
     server.host = authority.substr(0, authority.find(':'));
     for (char &c : server.host)
         c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 0x20) : c;
@@ -189,6 +203,30 @@ Server parseServer(const std::string &text, Text *error)
         return isAlnum(c) || c == '/' || c == '-' || c == '.' || c == '_' || c == '~';
     });
     return good && isHost(server.host) ? server : fail(bad);
+}
+
+std::string origin(const std::string &address)
+{
+    const std::size_t scheme = address.find("://");
+    if (scheme == std::string::npos)
+        return {};
+    std::string out = address.substr(0, address.find('/', scheme + 3));
+    const std::string usual = out.compare(0, 8, "https://") == 0 ? ":443" : ":80";
+    if (out.size() > usual.size() && out.compare(out.size() - usual.size(), usual.size(), usual) == 0)
+        out.resize(out.size() - usual.size());
+    return out;
+}
+
+bool sameOrigin(const std::string &a, const std::string &b)
+{
+    return !origin(a).empty() && origin(a) == origin(b);
+}
+
+std::string plainServer(const std::string &address, const std::string &user, const std::vector<std::string> &agreed)
+{
+    const bool ask = address.compare(0, 7, "http://") == 0 && !user.empty()
+        && std::find(agreed.begin(), agreed.end(), address) == agreed.end();
+    return ask ? address : std::string();
 }
 
 std::string errorCode(Error error)

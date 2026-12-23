@@ -90,7 +90,8 @@ Wi-Fi: 2.4 GHz, open or with WPA2 or WPA3. Spoolman: version 0.27.0 or newer; en
   without a card, it forgets them at the next start.
 - Whoever has the board and the card can read the saved passwords, and so can malware on a PC the board is
   plugged into.
-- With `http://` a login goes over the network unencrypted; the display asks first.
+- With `http://` a login goes over the network unencrypted; the display asks first. The password goes only to
+  the server you entered it for: after you change the address to another server, enter it again.
 - For `https://` with a certificate of your own, save that certificate, or the one of your authority, as
   `OmniSpool/ca.pem` (PEM, at most 8 KB) on the card. The board does not notice expired or revoked
   certificates.

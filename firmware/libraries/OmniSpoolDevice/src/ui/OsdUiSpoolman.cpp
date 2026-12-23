@@ -346,8 +346,7 @@ void Ui::leaveSpoolmanSettings(Page to)
 // Never for another server or user
 bool Ui::keepsPassword() const
 {
-    const SpoolmanView &view = m_hooks.spoolman->view();
-    return m_keepPassword && view.hasPassword && m_server == view.server && m_user == view.user;
+    return m_keepPassword && m_hooks.spoolman->keepsPassword(m_server, m_user);
 }
 
 // http:// is the usual case

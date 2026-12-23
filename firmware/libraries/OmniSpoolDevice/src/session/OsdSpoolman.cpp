@@ -140,12 +140,12 @@ void Spoolman::setUp(const std::string &server, const std::string &user, const s
     } else if (password) {
         dropPassword();
         m_password.append(*password);
-    } else if (!same) {
+    } else if (!keepsPassword(address, user)) {
         dropPassword();
-    } else if (m_view.hasPassword && m_password.empty()) {
+    } else if (m_password.empty()) {
         std::string oldServer, oldUser;
         m_view.secret = read(&oldServer, &oldUser, &m_password);
-        if (m_view.secret == Secrets::State::Ok && (oldServer != address || oldUser != user))
+        if (m_view.secret == Secrets::State::Ok && (oldServer != m_view.server || oldUser != m_view.user))
             m_view.secret = Secrets::State::Damaged;
         if (m_view.secret != Secrets::State::Ok) {
             m_view.action = Action::Check;
@@ -204,11 +204,9 @@ void Spoolman::forget()
     begin();
 }
 
-std::string Spoolman::plainServer() const
+bool Spoolman::keepsPassword(const std::string &server, const std::string &user) const
 {
-    const bool agreed = std::find(m_plain.begin(), m_plain.end(), m_view.server) != m_plain.end();
-    const bool secure = osc::spoolman::parseServer(m_view.server, nullptr).secure;
-    return secure || agreed || m_view.user.empty() ? std::string() : m_view.server;
+    return m_view.hasPassword && user == m_view.user && osc::spoolman::sameOrigin(server, m_view.server);
 }
 
 // ---- Actions
@@ -331,7 +329,7 @@ void Spoolman::start(Action action)
         m_flow.unlink(m_spoolId, {m_tag});
         break;
     }
-    step(m_flow.begin(plainServer()));
+    step(m_flow.begin(osc::spoolman::plainServer(m_view.server, m_view.user, m_plain)));
 }
 
 void Spoolman::answer(bool yes)

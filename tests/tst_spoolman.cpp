@@ -78,6 +78,7 @@ private slots:
     void serverUrlHidesPassword();
     void deviceServer_data();
     void deviceServer();
+    void serverOrigin();
     void flowOrder();
     void flowAgain();
     void normalizeUid_data();
@@ -322,6 +323,10 @@ void TestSpoolman::serverUrl_data()
     QTest::newRow("user info") << u"http://user:pw@spoolman.local"_s << QString();
     QTest::newRow("query") << u"http://spoolman.local/?a=1"_s << QString();
     QTest::newRow("fragment") << u"http://spoolman.local/#x"_s << QString();
+    QTest::newRow("umlaut") << u"http://m\u00fcller.de"_s << u"http://m\u00fcller.de"_s;
+    QTest::newRow("percent path") << u"http://h/%41"_s << u"http://h/A"_s;
+    QTest::newRow("empty user info") << u"http://@h"_s << QString();
+    QTest::newRow("user info, bad host") << u"http://user:pw@a b"_s << QString();
 }
 
 void TestSpoolman::serverUrl()
@@ -409,7 +414,31 @@ void TestSpoolman::deviceServer()
     QCOMPARE(server.secure, expected.startsWith(u"https"_s));
     if (!expected.isEmpty())
         QCOMPARE(SpoolmanClient::serverUrl(text).toString(), expected);
+    // The same reason as in the app
+    QString reason;
+    if (SpoolmanClient::serverUrl(text, &reason).isEmpty())
+        QCOMPARE(QString::fromStdString(error.render()), reason);
     QCOMPARE(osc::spoolman::parseServer(text.toStdString(), nullptr).text(), server.text());
+}
+
+void TestSpoolman::serverOrigin()
+{
+    using namespace osc::spoolman;
+    for (const auto &[address, expected] : {std::pair{"http://h:80/a", "http://h"}, std::pair{"https://h:443", "https://h"},
+                                            std::pair{"http://h:443", "http://h:443"}, std::pair{"https://h:80", "https://h:80"},
+                                            std::pair{"http://h:8080", "http://h:8080"}, std::pair{"http://h:180/", "http://h:180"},
+                                            std::pair{"http://[::1]:80/x", "http://[::1]"}, std::pair{"", ""},
+                                            std::pair{"h:80", ""}})
+        QCOMPARE(origin(address), std::string(expected));
+    QVERIFY(sameOrigin("http://h/a", "http://h:80/b"));
+    for (const auto &[a, b] : {std::pair{"", ""}, std::pair{"http://h", "https://h"}, std::pair{"http://h", "http://h.evil"},
+                               std::pair{"http://h:80", "http://h:81"}, std::pair{"https://h", "http://h:443"}})
+        QVERIFY2(!sameOrigin(a, b), a);
+    QCOMPARE(plainServer("http://h/a", "me", {}), std::string("http://h/a"));
+    QCOMPARE(plainServer("http://h/a", "me", {"http://h"}), std::string("http://h/a")); // another path
+    QVERIFY(plainServer("http://h/a", "me", {"http://x", "http://h/a"}).empty());
+    QVERIFY(plainServer("http://h", "", {}).empty());
+    QVERIFY(plainServer("https://h", "me", {}).empty());
 }
 
 // Calls that are not due change nothing

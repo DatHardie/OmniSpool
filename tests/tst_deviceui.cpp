@@ -2478,10 +2478,11 @@ void fillServer(fakehttp::FakeServer *server)
 }
 
 // A server stored before
-void storeServer(Screens *s, const std::string &user = {}, const std::string &password = {})
+void storeServer(Screens *s, const std::string &user = {}, const std::string &password = {},
+                 const std::string &address = Address)
 {
     const osd::Secrets secrets(s->card.storage(), s->vault.hooks());
-    QCOMPARE(secrets.write("spoolman", {{1, Address}, {2, user}, {3, password}}, true), osd::Secrets::State::Ok);
+    QCOMPARE(secrets.write("spoolman", {{1, address}, {2, user}, {3, password}}, true), osd::Secrets::State::Ok);
     s->spoolman->begin();
     s->show();
 }
@@ -2787,19 +2788,29 @@ void TestDeviceUi::spoolmanPassword()
     QCOMPARE(s.server.user, "hansx");
     QCOMPARE(s.server.password, "");
     s.spoolman->begin();
-    // Another server
+    // Another path, then another server
     storeServer(&s, "hans", "Blau-Wal 7");
     open();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
     QVERIFY(typeExact(&s, u"/a"_s) && done(&s));
-    QVERIFY(s.shows("spoolman.local:7912/a") && !s.shows("••••••"));
+    QVERIFY(s.shows("spoolman.local:7912/a") && s.shows("••••••")); // same server
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QCOMPARE(s.server.server, "http://spoolman.local:7912/a");
+    QCOMPARE(s.server.password, "Blau-Wal 7");
+    storeServer(&s, "hans", "Blau-Wal 7", "http://spoolman.local");
+    open();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
+    QVERIFY(typeExact(&s, u"x"_s) && done(&s));
+    QVERIFY(s.shows("spoolman.localx") && !s.shows("••••••"));
     QVERIFY(s.tap(password));
     QVERIFY(typeExact(&s, u"New 1"_s) && done(&s));
     QVERIFY(s.shows("••••••"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Connect")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
     s.net();
-    QCOMPARE(s.server.server, "http://spoolman.local:7912/a");
+    QCOMPARE(s.server.server, "http://spoolman.localx");
     QCOMPARE(s.server.password, "New 1");
 }
 

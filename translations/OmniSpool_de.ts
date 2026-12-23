@@ -3542,8 +3542,8 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="47"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="23"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="362"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="421"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="361"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="420"/>
         <source>not set</source>
         <translation>nicht gesetzt</translation>
     </message>
@@ -4223,12 +4223,12 @@ Den Tag jetzt nicht tauschen.</translation>
         <translation>Der gespeicherte Server braucht die microSD-Karte mit seinem Schlüssel. Karte einstecken und erneut versuchen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSpoolman.cpp" line="314"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSpoolman.cpp" line="312"/>
         <source>The certificate file %1 cannot be read. It may have up to 8 KB.</source>
         <translation>Die Zertifikatsdatei %1 lässt sich nicht lesen. Sie darf höchstens 8 KB haben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSpoolman.cpp" line="310"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSpoolman.cpp" line="308"/>
         <source>No Wi-Fi connection.</source>
         <translation>Keine WLAN-Verbindung.</translation>
     </message>
@@ -4925,40 +4925,40 @@ Ohne die Karte kennt das Gerät den Server nach einem Neustart nicht. Wer Gerät
         <translation>Der Server ist nicht gespeichert und muss nach dem nächsten Start neu eingegeben werden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="366"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="406"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="365"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="405"/>
         <source>Address</source>
         <translation>Adresse</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="370"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="420"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="369"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="419"/>
         <source>User name</source>
         <translation>Benutzername</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="382"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="381"/>
         <source>No usable microSD card: the server is kept only until the next start.</source>
         <translation>Keine nutzbare microSD-Karte: Der Server bleibt nur bis zum nächsten Start erhalten.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="385"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="384"/>
         <source>Forget server</source>
         <translation>Server vergessen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="392"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="391"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="409"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="408"/>
         <source>With http:// or https:// and port, e.g. http://spoolman.local:7912</source>
         <extracomment>keep the example address</extracomment>
         <translation>Mit http:// oder https:// und Port, z. B. http://spoolman.local:7912</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="422"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="421"/>
         <source>Only if a proxy in front of Spoolman asks for a login.</source>
         <translation>Nur nötig, wenn ein Proxy vor Spoolman eine Anmeldung verlangt.</translation>
     </message>
@@ -5038,8 +5038,8 @@ Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät u
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="676"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="206"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="373"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="435"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="372"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="434"/>
         <source>Password</source>
         <translation>Passwort</translation>
     </message>
@@ -6703,52 +6703,48 @@ Firmware: v%2</translation>
 <context>
     <name>SpoolmanClient</name>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="56"/>
-        <location filename="../src/core/spoolmanclient.cpp" line="217"/>
+        <location filename="../src/core/spoolmanclient.cpp" line="210"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="158"/>
         <source>Enter the address of the Spoolman server.</source>
         <translation>Bitte die Adresse des Spoolman-Servers eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="60"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="159"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="151"/>
         <source>The server address must start with http:// or https:// and name a host.</source>
         <translation>Die Serveradresse muss mit http:// oder https:// beginnen und einen Host nennen.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="62"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="167"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="165"/>
         <source>Enter the user name and password in their own fields, not in the server address.</source>
         <translation>Benutzername und Passwort bitte in ihre eigenen Felder eingeben, nicht in die Serveradresse.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanclient.cpp" line="65"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="170"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="168"/>
         <source>The server address must not contain &quot;?&quot; or &quot;#&quot;.</source>
         <translation>Die Serveradresse darf kein „?“ oder „#“ enthalten.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="310"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="348"/>
         <source>The Spoolman server did not answer within %1 s.</source>
         <translation>Der Spoolman-Server hat nicht innerhalb von %1 s geantwortet.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="314"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="352"/>
         <source>The Spoolman server cannot be reached: %1</source>
         <translation>Der Spoolman-Server ist nicht erreichbar: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="317"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="355"/>
         <source>The Spoolman server redirects to %1. Check the server address (http or https, base path).</source>
         <translation>Der Spoolman-Server leitet auf %1 um. Bitte die Serveradresse prüfen (http oder https, Basispfad).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="327"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="365"/>
         <source>The Spoolman server answered with HTTP %1.</source>
         <translation>Der Spoolman-Server antwortete mit HTTP %1.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="328"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="366"/>
         <source>The Spoolman server answered with HTTP %1: %2</source>
         <translation>Der Spoolman-Server antwortete mit HTTP %1: %2</translation>
     </message>
@@ -6758,17 +6754,17 @@ Firmware: v%2</translation>
         <translation>Unerwartete Antwort vom Spoolman-Server.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="359"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="397"/>
         <source>Spoolman %1 or newer is needed (this server: %2).</source>
         <translation>Spoolman %1 oder neuer wird benötigt (dieser Server: %2).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="361"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="399"/>
         <source>unknown</source>
         <translation>unbekannt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="267"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="305"/>
         <source>Invalid tag UID: %1</source>
         <translation>Ungültige Tag-UID: %1</translation>
     </message>
@@ -6778,62 +6774,62 @@ Firmware: v%2</translation>
         <translation>Ungültige Tag-UID oder Spule: %1, %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="451"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="489"/>
         <source>Tag %1 is already linked to spool %2.</source>
         <translation>Tag %1 ist schon mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="454"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="492"/>
         <source>Tag %1 is already linked to filament %2.</source>
         <translation>Tag %1 ist schon mit Filament %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="408"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="446"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="409"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="447"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="411"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="449"/>
         <source>Unlinking tag %1 from %2 failed: %3</source>
         <translation>Lösen von Tag %1 von %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="415"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="453"/>
         <source>Step 1 of 2: tag %1 unlinked from %2.</source>
         <translation>Schritt 1 von 2: Tag %1 von %2 gelöst.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="459"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="497"/>
         <source>Step 2 of 2: tag %1 linked to spool %2.</source>
         <translation>Schritt 2 von 2: Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="462"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="500"/>
         <source>Step 2 of 2 failed, tag %1 is now not linked to anything: %2</source>
         <translation>Schritt 2 von 2 fehlgeschlagen, Tag %1 ist jetzt mit nichts verknüpft: %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="273"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="311"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="419"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="457"/>
         <source>Tag %1 was no longer linked to spool %2.</source>
         <translation>Tag %1 war schon nicht mehr mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="421"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="459"/>
         <source>Unlinking tag %1 from spool %2 failed: %3</source>
         <translation>Lösen von Tag %1 von Spule %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="425"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="463"/>
         <source>Tag %1 unlinked from spool %2.</source>
         <translation>Tag %1 von Spule %2 gelöst.</translation>
     </message>
@@ -6841,29 +6837,29 @@ Firmware: v%2</translation>
 <context>
     <name>SpoolmanLink</name>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="49"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="50"/>
         <source>No password is saved for this Spoolman server; no login is sent.</source>
         <translation>Für diesen Spoolman-Server ist kein Passwort gespeichert; es wird keine Anmeldung gesendet.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="51"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="52"/>
         <source>The saved Spoolman password belongs to %1; no login is sent to this server.</source>
         <extracomment>%1 = server address</extracomment>
         <translation>Das gespeicherte Spoolman-Passwort gehört zu %1; an diesen Server wird keine Anmeldung gesendet.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="58"/>
-        <location filename="../src/core/spoolmanlink.cpp" line="157"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="59"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="156"/>
         <source>Another Spoolman request is still running.</source>
         <translation>Eine andere Spoolman-Anfrage läuft noch.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="513"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="551"/>
         <source>Unencrypted connection</source>
         <translation>Unverschlüsselte Verbindung</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="514"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="552"/>
         <source>%1 uses http:// without encryption. The user name and password can be read on the way to the server.
 
 Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this.</source>
@@ -6872,57 +6868,57 @@ Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this
 Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeidet das.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="527"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="565"/>
         <source>Nothing sent: the password goes over http:// only after you confirm the warning.</source>
         <translation>Nichts gesendet: Über http:// geht das Passwort erst nach Bestätigung der Warnung raus.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="638"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="676"/>
         <source>Connected to Spoolman %1.</source>
         <translation>Mit Spoolman %1 verbunden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="639"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="677"/>
         <source>Connected to Spoolman %1. Linking tags needs Spoolman %2 or newer.</source>
         <translation>Mit Spoolman %1 verbunden. Zum Verknüpfen von Tags wird Spoolman %2 oder neuer benötigt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="642"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="680"/>
         <source>Tag %1 linked to spool %2.</source>
         <translation>Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="625"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="663"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="626"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="664"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="630"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="668"/>
         <source>Move tag</source>
         <translation>Tag umhängen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="631"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="669"/>
         <source>Tag %1 is linked to %2. Unlink it there and link it to spool %3?</source>
         <translation>Tag %1 ist mit %2 verknüpft. Dort lösen und mit Spule %3 verknüpfen?</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="161"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="160"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat keinen verknüpften Tag.</translation>
     </message>
     <message>
-        <location filename="../src/core/spoolmanlink.cpp" line="167"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="166"/>
         <source>Unlink tag</source>
         <translation>Tag lösen</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/core/spoolmanlink.cpp" line="168"/>
+        <location filename="../src/core/spoolmanlink.cpp" line="167"/>
         <source>Unlink %n tag(s) from spool %1?</source>
         <translation>
             <numerusform>%n Tag von Spule %1 lösen?</numerusform>
@@ -6930,22 +6926,22 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         </translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="644"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="682"/>
         <source>Tag %1 belongs to spool %2.</source>
         <translation>Tag %1 gehört zu Spule %2.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="648"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="686"/>
         <source>No spool or filament is linked to tag %1.</source>
         <translation>Mit Tag %1 ist keine Spule und kein Filament verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="652"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="690"/>
         <source>Tag %1 belongs to filament %2.</source>
         <translation>Tag %1 gehört zu Filament %2.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="653"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="691"/>
         <source>Tag %1 belongs to filament %2 (%3).</source>
         <translation>Tag %1 gehört zu Filament %2 (%3).</translation>
     </message>

@@ -51,24 +51,17 @@ QUrl SpoolmanClient::serverUrl(const QString &text, QString *error)
             *error = message;
         return QUrl();
     };
-    const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty())
-        return fail(tr("Enter the address of the Spoolman server."));
-    const QUrl url(trimmed, QUrl::StrictMode);
-    const QString scheme = url.scheme().toLower();
-    if (!url.isValid() || (scheme != "http"_L1 && scheme != "https"_L1) || url.host().isEmpty())
-        return fail(tr("The server address must start with http:// or https:// and name a host."));
-    if (!url.userInfo().isEmpty())
-        return fail(tr("Enter the user name and password in their own fields, not in the "
-                       "server address."));
-    if (url.hasQuery() || url.hasFragment())
-        return fail(tr("The server address must not contain \"?\" or \"#\"."));
+    if (const osc::Text problem = spoolman::serverProblem(corebridge::toStd(text)); !problem.isEmpty())
+        return fail(corebridge::toQString(problem));
+    const QUrl url(text.trimmed(), QUrl::StrictMode);
+    if (!url.isValid() || url.host().isEmpty())
+        return fail(corebridge::toQString(spoolman::badServer()));
 
     QString path = url.path();
     while (path.endsWith(u'/'))
         path.chop(1);
     QUrl result;
-    result.setScheme(scheme);
+    result.setScheme(url.scheme().toLower());
     result.setHost(url.host());
     result.setPort(url.port());
     result.setPath(path);

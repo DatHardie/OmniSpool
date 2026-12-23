@@ -5,10 +5,11 @@
 #include "spoolmanclient.h"
 
 #include <QObject>
-#include <QStringList>
 
 #include <functional>
 #include <memory>
+#include <string>
+#include <vector>
 
 // Spoolman steps shared by GUI and CLI
 class SpoolmanLink : public QObject
@@ -79,7 +80,7 @@ private:
     Credentials m_credentials;
     QString m_server;
     QString m_user;
-    QStringList m_plainHttpAllowed;
+    std::vector<std::string> m_plainHttpAllowed;
     bool m_busy = false;
 };
 

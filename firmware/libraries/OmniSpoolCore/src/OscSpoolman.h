@@ -81,8 +81,18 @@ struct Server
     bool isValid() const { return !host.empty(); }
     std::string text() const; // empty if invalid
 };
-// The message never holds the text: maybe passwords
+// Messages never hold the text: maybe passwords
+// Scheme, login, "?" and "#"; empty: usable so far
+Text serverProblem(const std::string &text);
+Text badServer(); // host, port or path not usable
 Server parseServer(const std::string &text, Text *error);
+// These take addresses as Server::text() gives them
+// Scheme, host, port; the usual port left out
+std::string origin(const std::string &address);
+// A password for a may go to b
+bool sameOrigin(const std::string &a, const std::string &b);
+// Address to ask about before login; empty: none
+std::string plainServer(const std::string &address, const std::string &user, const std::vector<std::string> &agreed);
 
 struct Request
 {

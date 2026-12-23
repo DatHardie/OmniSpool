@@ -8,6 +8,16 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+
+// Empty if invalid
+std::string address(const QString &server)
+{
+    return corebridge::toStd(SpoolmanClient::serverUrl(server).toString());
+}
+
+} // namespace
+
 SpoolmanLink::SpoolmanLink(Asker *asker, QObject *parent)
     : QObject(parent)
     , m_client(new SpoolmanClient(this))
@@ -17,15 +27,7 @@ SpoolmanLink::SpoolmanLink(Asker *asker, QObject *parent)
 
 QString SpoolmanLink::origin(const QString &server)
 {
-    const QUrl url = SpoolmanClient::serverUrl(server);
-    if (!url.isValid())
-        return {};
-    QUrl result;
-    result.setScheme(url.scheme());
-    result.setHost(url.host());
-    const int usual = url.scheme() == "https"_L1 ? 443 : 80;
-    result.setPort(url.port() == usual ? -1 : url.port());
-    return result.toString();
+    return corebridge::orNull(osc::spoolman::origin(address(server)));
 }
 
 QString SpoolmanLink::passwordServer()
@@ -38,8 +40,7 @@ QString SpoolmanLink::passwordServer()
 
 bool SpoolmanLink::passwordFits(const QString &server)
 {
-    const QString wanted = origin(server);
-    return !wanted.isEmpty() && wanted == passwordServer();
+    return osc::spoolman::sameOrigin(address(server), corebridge::toStd(passwordServer()));
 }
 
 QString SpoolmanLink::otherServerHint()
@@ -65,10 +66,8 @@ void SpoolmanLink::run(const std::shared_ptr<Flow> &flow, const Done &done)
         return;
     }
     m_busy = true;
-    const QUrl server = m_client->server();
-    const bool ask = !m_user.isEmpty() && server.scheme() == "http"_L1
-        && !m_plainHttpAllowed.contains(server.toString());
-    step(flow, flow->begin(ask ? corebridge::toStd(server.toString()) : std::string()), done);
+    step(flow, flow->begin(osc::spoolman::plainServer(corebridge::toStd(m_client->server().toString()),
+                                                      corebridge::toStd(m_user), m_plainHttpAllowed)), done);
 }
 
 void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &next, const Done &done)
@@ -89,7 +88,7 @@ void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &nex
                 if (!self)
                     return;
                 if (yes && question.id == "plain-http"_L1)
-                    self->m_plainHttpAllowed.append(self->m_client->server().toString());
+                    self->m_plainHttpAllowed.push_back(corebridge::toStd(self->m_client->server().toString()));
                 self->step(flow, flow->answer(yes), done);
             });
         }, Qt::QueuedConnection);

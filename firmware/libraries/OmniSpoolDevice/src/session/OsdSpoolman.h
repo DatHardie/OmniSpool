@@ -96,6 +96,8 @@ public:
     void begin(); // reads the record
     void tick(bool online);
 
+    // The known password fits this server and user
+    bool keepsPassword(const std::string &server, const std::string &user) const;
     // Checks the server, then stores it
     // No password: the known one is kept
     void setUp(const std::string &server, const std::string &user, const std::optional<std::string> &password);
@@ -128,7 +130,6 @@ private:
     Secrets::State read(std::string *server, std::string *user, std::string *password) const;
     void save(bool createKey);
     void dropPassword();
-    std::string plainServer() const;
     void changed() { ++m_revision; }
 
     Http m_http;
