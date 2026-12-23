@@ -37,6 +37,9 @@ bool typeFitsMaterial(const std::string &type, const std::string &material);
 // Best material for type, else empty
 std::string materialForType(const std::string &type, const std::vector<std::string> &materials);
 bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp);
+// Without product values: of the type, else 0
+// false: the product has its own
+bool fillTemperatures(const std::string &type, int *minTemp, int *maxTemp);
 std::string normalizeHex(const std::string &text);
 
 std::vector<Text> validate(const Data &data);

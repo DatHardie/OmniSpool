@@ -444,18 +444,18 @@ void TestOpenSpool::typesOfBundledMaterials()
 void TestOpenSpool::defaultTemperatures()
 {
     int lo = 0, hi = 0;
-    QVERIFY(openspool::defaultTemperatures(u"PLA"_s, &lo, &hi));
+    QVERIFY(osc::openspool::defaultTemperatures("PLA", &lo, &hi));
     QCOMPARE(lo, 190);
     QCOMPARE(hi, 240);
-    QVERIFY(openspool::defaultTemperatures(u"PA6-CF"_s, &lo, &hi));
+    QVERIFY(osc::openspool::defaultTemperatures("PA6-CF", &lo, &hi));
     QCOMPARE(lo, 260);
     QCOMPARE(hi, 300);
-    QVERIFY(openspool::defaultTemperatures(u"tpu-ams"_s, &lo, &hi));
+    QVERIFY(osc::openspool::defaultTemperatures("tpu-ams", &lo, &hi));
     QCOMPARE(lo, 200);
     lo = hi = -1;
-    QVERIFY(!openspool::defaultTemperatures(u"PET-CF"_s, &lo, &hi));
-    QVERIFY(!openspool::defaultTemperatures(u"EVA"_s, &lo, &hi));
-    QVERIFY(!openspool::defaultTemperatures(QString(), &lo, &hi));
+    QVERIFY(!osc::openspool::defaultTemperatures("PET-CF", &lo, &hi));
+    QVERIFY(!osc::openspool::defaultTemperatures("EVA", &lo, &hi));
+    QVERIFY(!osc::openspool::defaultTemperatures("", &lo, &hi));
     QCOMPARE(lo, -1);
     QCOMPARE(openspool::filamentTypes().size(), 33);
 }

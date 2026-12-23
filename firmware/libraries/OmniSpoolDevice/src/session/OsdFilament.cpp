@@ -117,14 +117,9 @@ void Filament::pickType(const filaments::Table &table, const std::string &type)
     if (color < 0 && data.material.empty())
         materialType = materialTypeFor(type);
     const filaments::Values *values = filaments::values(table, color);
-    data.minTemp = data.maxTemp = 0;
-    typicalTemps = !(values && values->minTemp > 0);
-    if (!typicalTemps) {
-        data.minTemp = values->minTemp;
-        data.maxTemp = values->maxTemp;
-    } else {
-        osc::openspool::defaultTemperatures(type, &data.minTemp, &data.maxTemp);
-    }
+    data.minTemp = values ? values->minTemp : 0;
+    data.maxTemp = values ? values->maxTemp : 0;
+    typicalTemps = osc::openspool::fillTemperatures(type, &data.minTemp, &data.maxTemp);
 }
 
 void Filament::pickMaterialType(const filaments::Table &table, const std::string &type)

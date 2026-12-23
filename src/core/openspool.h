@@ -36,7 +36,8 @@ QString typeForMaterial(const QString &material);
 bool typeFitsMaterial(const QString &type, const QString &material);
 // Best of materials for type, empty if none fits
 QString materialForType(const QString &type, const QStringList &materials);
-bool defaultTemperatures(const QString &type, int *minTemp, int *maxTemp);
+// Without product values: of the type, else 0
+bool fillTemperatures(const QString &type, int *minTemp, int *maxTemp);
 QString normalizeHex(const QString &text);
 
 osc::openspool::Data toCore(const OpenSpoolData &data);

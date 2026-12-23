@@ -78,9 +78,9 @@ QString materialForType(const QString &type, const QStringList &materials)
     return {};
 }
 
-bool defaultTemperatures(const QString &type, int *minTemp, int *maxTemp)
+bool fillTemperatures(const QString &type, int *minTemp, int *maxTemp)
 {
-    return osc::openspool::defaultTemperatures(toStd(type), minTemp, maxTemp);
+    return osc::openspool::fillTemperatures(toStd(type), minTemp, maxTemp);
 }
 
 QString normalizeHex(const QString &text)

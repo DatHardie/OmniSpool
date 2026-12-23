@@ -3159,21 +3159,21 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
     </message>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="654"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="247"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="242"/>
         <source>%1 (%2)</source>
         <extracomment>%1 = chip, %2 = bytes</extracomment>
         <translation>%1 (%2)</translation>
     </message>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="656"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="248"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="243"/>
         <source>%1 (%2, too small)</source>
         <extracomment>%1 = chip, %2 = bytes; the main data does not fit</extracomment>
         <translation>%1 (%2, zu klein)</translation>
     </message>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="660"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="253"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="248"/>
         <source>Main section: %1 bytes. Room on a new tag: %2. On a tag that holds OpenPrintTag already, the room it has counts.</source>
         <extracomment>%1 = bytes, %2 = chips with the bytes of their main region</extracomment>
         <translation>main-Abschnitt: %1 Bytes. Platz auf einem neuen Tag: %2. Auf einem Tag, der schon OpenPrintTag enthält, zählt der Platz, den er hat.</translation>
@@ -3647,14 +3647,14 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="365"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="178"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="173"/>
         <source>%1 bytes on the tag: too large for every NTAG.</source>
         <extracomment>%1 = bytes, %2 = list of tag types</extracomment>
         <translation>%1 Bytes auf dem Tag: für jeden NTAG zu groß.</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="366"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="179"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="174"/>
         <source>%1 bytes on the tag, fits %2.</source>
         <translation>%1 Bytes auf dem Tag, passt auf %2.</translation>
     </message>
@@ -7678,7 +7678,7 @@ Neu: %4</translation>
     <name>filamentcheck</name>
     <message>
         <location filename="../src/core/filamentcheck.cpp" line="23"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="160"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdFilament.cpp" line="155"/>
         <source>The filament type %1 does not fit the material %2.</source>
         <translation>Der Filamenttyp %1 passt nicht zum Material %2.</translation>
     </message>
@@ -7928,52 +7928,52 @@ Neu: %4</translation>
 <context>
     <name>openspool</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="213"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="222"/>
         <source>Brand is missing.</source>
         <translation>Marke fehlt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="215"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="224"/>
         <source>Filament type is missing.</source>
         <translation>Filamenttyp fehlt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="218"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="227"/>
         <source>Color code must have 6 hex digits (RRGGBB, e.g. FF8800).</source>
         <translation>Der Farbcode braucht 6 Hex-Ziffern (RRGGBB, z. B. FF8800).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="229"/>
         <source>Nozzle temperatures must satisfy 0 &lt; min &lt;= max &lt;= %1 °C.</source>
         <translation>Für die Düsentemperaturen muss gelten: 0 &lt; min &lt;= max &lt;= %1 °C.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="222"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="231"/>
         <source>Weight must be a positive whole number (grams).</source>
         <translation>Das Gewicht muss eine positive ganze Zahl sein (Gramm).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="224"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="233"/>
         <source>Diameter must be a positive number (mm).</source>
         <translation>Der Durchmesser muss eine positive Zahl sein (mm).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="267"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="276"/>
         <source>No OpenSpool data (protocol field missing).</source>
         <translation>Keine OpenSpool-Daten (Feld „protocol“ fehlt).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="290"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="299"/>
         <source>The NDEF message on the tag is damaged.</source>
         <translation>Die NDEF-Nachricht auf dem Tag ist beschädigt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="298"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="307"/>
         <source>The JSON record on the tag is invalid.</source>
         <translation>Der JSON-Record auf dem Tag ist ungültig.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="303"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="312"/>
         <source>The tag has no application/json record (not an OpenSpool tag).</source>
         <translation>Der Tag hat keinen application/json-Record (kein OpenSpool-Tag).</translation>
     </message>

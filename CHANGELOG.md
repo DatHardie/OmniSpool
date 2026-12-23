@@ -16,6 +16,8 @@ newer and offers the update after connecting.
 - Diagnostics: NTAG details read only the tag that was identified and say when it is no NTAG; Bambu keys
   are derived without a reader, from UIDs of 4, 7, 8 or 10 bytes
 - "No tag on the reader" and "The tag was lost" appear in your language everywhere
+- OpenSpool: the nozzle temperatures of the type or material before no longer stay when the new one has none in
+  the list; enter them then
 - Raw console and `reader send`: tag passwords are shown as `***`; the console asks before the first command
   of a connection
 - After a failed clone or block write in the diagnostics and a failed `bambu read`, a hint names the next step

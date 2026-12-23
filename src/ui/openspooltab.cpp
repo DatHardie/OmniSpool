@@ -234,6 +234,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
         w->blockSignals(false);
     m_hex->setText(d.colorHex);
+    m_filledMin = m_filledMax = 0; // values of the tag, not filled in
     m_minTemp->setValue(d.minTemp);
     m_maxTemp->setValue(d.maxTemp);
     m_weight->setEditText(d.weight);
@@ -275,13 +276,13 @@ void OpenSpoolTab::onBrandChanged()
         }
     }
     m_material->setCurrentIndex(-1);
-    updatePreview();
+    onColorChanged();
 }
 
 void OpenSpoolTab::onMaterialChanged()
 {
     m_checks->fillColors();
-    updatePreview(); // type follows in FilamentChecks
+    onColorChanged(); // type follows in FilamentChecks
 }
 
 const ColorEntry *OpenSpoolTab::selectedEntry() const
@@ -318,25 +319,24 @@ void OpenSpoolTab::onColorChanged()
         fill(m_weight, weights);
         fill(m_diameter, diameters);
     }
-    onTypeChanged();
+    // A free color name keeps typed and read values
+    if (entry || (m_minTemp->value() == m_filledMin && m_maxTemp->value() == m_filledMax))
+        onTypeChanged();
+    else
+        updatePreview();
 }
 
 void OpenSpoolTab::onTypeChanged()
 {
-    // SpoolmanDB-Wert vor Standard je Typ
+    // SpoolmanDB value before the type's default
     const ColorEntry *entry = selectedEntry();
-    int lo = 0, hi = 0;
-    if (entry && entry->minTemp > 0) {
-        lo = entry->minTemp;
-        hi = entry->maxTemp;
-    } else if (!openspool::defaultTemperatures(m_type->currentText(), &lo, &hi)) {
-        updatePreview();
-        return;
-    }
+    m_filledMin = entry ? entry->minTemp : 0;
+    m_filledMax = entry ? entry->maxTemp : 0;
+    openspool::fillTemperatures(m_type->currentText(), &m_filledMin, &m_filledMax);
     const QSignalBlocker b1(m_minTemp);
     const QSignalBlocker b2(m_maxTemp);
-    m_minTemp->setValue(lo);
-    m_maxTemp->setValue(hi);
+    m_minTemp->setValue(m_filledMin);
+    m_maxTemp->setValue(m_filledMax);
     updatePreview();
 }
 

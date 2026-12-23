@@ -192,6 +192,15 @@ bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp)
     return false;
 }
 
+bool fillTemperatures(const std::string &type, int *minTemp, int *maxTemp)
+{
+    if (*minTemp > 0)
+        return false;
+    *minTemp = *maxTemp = 0;
+    defaultTemperatures(type, minTemp, maxTemp);
+    return true;
+}
+
 std::string normalizeHex(const std::string &text)
 {
     std::string hex = upperAscii(trimmed(text));

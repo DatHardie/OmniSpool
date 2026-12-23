@@ -1619,6 +1619,15 @@ void TestCoreLib::openSpoolTypes()
     QCOMPARE(lo, 260);
     QCOMPARE(hi, 300);
     QVERIFY(!s::defaultTemperatures("WOOD", &lo, &hi));
+    const auto filled = [](const char *type, int from, int to) {
+        const bool typical = s::fillTemperatures(type, &from, &to);
+        return std::make_tuple(typical, from, to);
+    };
+    QCOMPARE(filled("PLA", 205, 215), std::make_tuple(false, 205, 215)); // of the product
+    QCOMPARE(filled("PLA", 0, 0), std::make_tuple(true, 190, 240));
+    QCOMPARE(filled("pa6-cf", 0, 0), std::make_tuple(true, 260, 300));
+    for (const char *none : {"PET-CF", "EVA", ""})
+        QCOMPARE(filled(none, 0, 99), std::make_tuple(true, 0, 0));
     QCOMPARE(s::normalizeHex(" #ff8800 "), std::string("FF8800"));
     QCOMPARE(s::normalizeHex("FF8800CC"), std::string("FF8800CC"));
     QCOMPARE(s::normalizeHex("FF880"), std::string());

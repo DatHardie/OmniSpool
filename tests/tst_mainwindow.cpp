@@ -218,6 +218,7 @@ private slots:
     void logLinksStartResetAndAnalysis();
     void openSpoolSelectRoutesTags();
     void tagInfoDiagnostics();
+    void openSpoolTemperatures();
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
     void newPasswordDialog();
@@ -5813,6 +5814,74 @@ void TestMainWindow::filamentDbRefresh()
     QCOMPARE(net.colorsFor(u"Acme"_s, u"PLA"_s).size(), 2);
 #endif
     qDeleteAll(stalled);
+}
+
+// Temperatures of the type or product before never stay
+void TestMainWindow::openSpoolTemperatures()
+{
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    auto *brand = child<QComboBox>(u"brandCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *type = child<QComboBox>(u"typeCombo"_s);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *low = child<QSpinBox>(u"minTemp"_s);
+    auto *high = child<QSpinBox>(u"maxTemp"_s);
+    const auto range = [&] { return std::make_pair(low->value(), high->value()); };
+    using Range = std::pair<int, int>;
+    brand->setEditText(u"Own"_s);
+    child<QLineEdit>(u"colorHex"_s)->setText(u"112233"_s);
+    for (const QString &none : {u"PET-CF"_s, u"PPA-CF"_s, u"PPA-GF"_s, u"PE"_s, u"PE-CF"_s, u"EVA"_s, u"PHA"_s,
+                                u"BVOH"_s, u"abc"_s}) {
+        type->setEditText(u"PLA"_s);
+        QCOMPARE(range(), Range(190, 240));
+        type->setEditText(none);
+        QCOMPARE(range(), Range(0, 0));
+        QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"Nozzle temperatures must satisfy"_s));
+    }
+    type->setEditText(u"PA6-CF"_s);
+    QCOMPARE(range(), Range(260, 300));
+    // Typed and read values survive a free color name
+    type->setEditText(u"PET-CF"_s);
+    low->setValue(270);
+    high->setValue(300);
+    color->setEditText(u"Sky"_s);
+    QCOMPARE(range(), Range(270, 300));
+    type->setEditText(u"PHA"_s);
+    QCOMPARE(range(), Range(0, 0));
+    OpenSpoolData read;
+    read.type = u"PET-CF"_s;
+    read.brand = u"Own"_s;
+    read.colorHex = u"112233"_s;
+    read.minTemp = 280;
+    read.maxTemp = 300;
+    tab->setData(read);
+    color->setEditText(u"Night"_s);
+    QCOMPARE(range(), Range(280, 300));
+    type->setEditText(u"EVA"_s);
+    QCOMPARE(range(), Range(0, 0));
+    // Of the listed color, also before the type
+    tab->setData({});
+    brand->setCurrentIndex(brand->findText(u"Acme"_s));
+    pick(material, u"PLA+"_s);
+    pick(color, u"Basic White"_s);
+    QCOMPARE(range(), Range(210, 210));
+    type->setEditText(u"EVA"_s);
+    QCOMPARE(range(), Range(210, 210));
+    type->setEditText(u"PLA"_s);
+    // Another material: the color goes, its temperature too
+    dialogDuring([type] { pick(type, u"PETG"_s); }, u"Use material PETG"_s);
+    QVERIFY(color->currentText().isEmpty());
+    QCOMPARE(range(), Range(220, 260));
+    // Not written without
+    connectReader();
+    brand->setEditText(u"Own"_s);
+    type->setEditText(u"PET-CF"_s);
+    material->setEditText(QString());
+    QCOMPARE(range(), Range(0, 0));
+    child<QLineEdit>(u"colorHex"_s)->setText(u"112233"_s);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QVERIFY2(logText().contains(u"Nozzle temperatures must satisfy"_s), qPrintable(logText()));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::openSpoolFormFromDatabase()

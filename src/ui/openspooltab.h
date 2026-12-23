@@ -72,6 +72,8 @@ private:
     QLineEdit *m_hex;
     QSpinBox *m_minTemp;
     QSpinBox *m_maxTemp;
+    int m_filledMin = 0; // temperatures the form set
+    int m_filledMax = 0;
     QComboBox *m_weight;
     QComboBox *m_diameter;
     QLineEdit *m_note;

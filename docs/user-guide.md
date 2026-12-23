@@ -43,7 +43,8 @@ Writes and reads filament data in the
 
 1. Pick or type **brand**, **type**, **material** and **color**. OmniSpool fills
    in color code and nozzle temperatures from SpoolmanDB; you can change
-   everything. For some transparent colors it leaves the color code empty and
+   everything. If neither SpoolmanDB nor the type has temperatures, enter them
+   yourself. For some transparent colors it leaves the color code empty and
    says so in the log: enter it yourself.
 2. Below the buttons you see which tags the data fits on, or what is missing.
 3. Choose the [write protection](#write-protection-and-passwords) and click
