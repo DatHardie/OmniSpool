@@ -88,7 +88,7 @@ void SectorScan::fail(const QJsonObject &response)
     m_result.code = response.isEmpty() ? u"no_answer"_s : ReaderConnection::errorCode(response);
     if (m_result.code.isEmpty())
         m_result.code = u"failed"_s;
-    m_result.message = response.value(proto::str(SP_KEY_ERROR)).toString();
+    m_result.message = ReaderConnection::shownError(response);
     m_running = false;
     emit finished(false, {});
 }

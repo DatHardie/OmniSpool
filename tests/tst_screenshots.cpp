@@ -229,6 +229,11 @@ void TestScreenshots::diagnostics()
     child<QPushButton>(u"ntagButton"_s)->click();
     // Firmware 19 reads in page ranges
     int reads = 0;
+    const QJsonObject select = QJsonDocument::fromJson(m_device->takeWritten()).object();
+    QCOMPARE(select.value(u"cmd"_s).toString(), u"select"_s);
+    m_device->feed(R"({"status":"ok","cmd":"select","uid":"04A1B2C3D4E5F6","atqa":"0044","sak":"00",)"
+                   R"("type":"ULTRALIGHT_NTAG","id":)"
+                   + QByteArray::number(select.value(u"id"_s).toInt()) + "}\n");
     for (QByteArray line = m_device->takeWritten(); !line.isEmpty(); line = m_device->takeWritten()) {
         QVERIFY(line.contains("ntagread"));
         m_device->feed(ntagLine(QJsonDocument::fromJson(line).object()));

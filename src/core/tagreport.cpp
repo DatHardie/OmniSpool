@@ -471,6 +471,14 @@ QJsonObject bambuJson(const BambuDump &dump)
             {u"blocks"_s, blocks}};
 }
 
+QStringList bambuKeys(const QString &uid)
+{
+    QStringList keys;
+    for (const QByteArray &key : BambuDump::deriveKeysA(QByteArray::fromHex(uid.toLatin1())))
+        keys << QString::fromLatin1(key.toHex().toUpper());
+    return keys;
+}
+
 QStringList bambuKeyLines(const QString &uid, const QStringList &keys)
 {
     QStringList lines{tr("Bambu keys (key A) for UID %1:").arg(uid)};

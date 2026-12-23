@@ -18,6 +18,7 @@ class QTabWidget;
 class ReaderConnection;
 class SectorScan;
 class TagAnalyzer;
+class NtagRead;
 class TagResetFlow;
 class TagCloneFlow;
 class Type5Write;
@@ -49,6 +50,7 @@ private:
     void scanSectors();
     void onScanFinished(bool ok);
     void ntagDetails();
+    void onNtagRead(bool ok);
     void ping();
     void deriveBambuKeys();
     void sendConsoleLine();
@@ -71,7 +73,6 @@ private:
     void writeNfcVBlock();
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void showScan(const QJsonObject &response);
-    void showNtag(const QJsonObject &response);
     void showTagInfo(const QJsonObject &response);
 
     DialogAsker m_asker{this};
@@ -102,6 +103,7 @@ private:
     QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;
+    NtagRead *m_ntagRead;
     TagResetFlow *m_resetFlow;
     TagCloneFlow *m_cloneFlow;
     TagAnalyzer *m_nfcVReader;

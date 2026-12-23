@@ -228,6 +228,7 @@ private slots:
     void mfcAccess();
     void sketchTables();
     void byteHelpers();
+    void typedUid();
     void sectorReasons();
     void mfcLayoutAndMad();
     void mfcPlanErrors();
@@ -600,6 +601,24 @@ void TestCoreLib::textNested()
     QCOMPARE(self.render(), std::string("a before a before %2"));
     // Markers inside arguments stay literal
     QCOMPARE(OSC_TR("tst_corelib", "%1 before %2").arg("%2").arg("b").render(), std::string("%2 before b"));
+}
+
+void TestCoreLib::typedUid()
+{
+    for (const auto &[text, uid] : {std::pair("1db8fa93", "1DB8FA93"), std::pair("04-A1-B2-C3", "04A1B2C3"),
+                                    std::pair("0x04a1b2c3", "04A1B2C3"), std::pair("4d:d3:64:f4", "4DD364F4"),
+                                    std::pair("04A1B2C3D4E5F6", "04A1B2C3D4E5F6"), std::pair("E00401 0011223344", "E004010011223344"),
+                                    std::pair("00112233445566778899", "00112233445566778899")}) {
+        QCOMPARE(osc::tagid::typedUid(text), std::string(uid));
+        QVERIFY(osc::tagid::isUid(uid));
+    }
+    // 1, 3, 5, 6, 9 and 11 bytes, odd, not hex
+    for (const char *bad : {"", "AB", "ABC", "XYZ1", "1DB8FA", "1DB8FA9300", "1DB8FA930011", "001122334455667788",
+                            "0011223344556677889900", "00112233445566778899AABBCCDDEEFF00", "1DB8FA9X"}) {
+        QVERIFY2(osc::tagid::typedUid(bad).empty(), bad);
+        QVERIFY2(!osc::tagid::isUid(bad), bad);
+    }
+    QVERIFY(!osc::tagid::isUid("04-A1-B2-C3"));
 }
 
 void TestCoreLib::sectorReasons()

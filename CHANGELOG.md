@@ -9,6 +9,9 @@ newer and offers the update after connecting.
 - NFC-V: the analysis also reads NDEF messages that fill the whole memory
 - Clone tag: an NTAG whose capability container announces less memory or another NDEF version is
   refused before the first write
+- Diagnostics: NTAG details read only the tag that was identified and say when it is no NTAG; Bambu keys
+  are derived without a reader, from UIDs of 4, 7, 8 or 10 bytes
+- "No tag on the reader" and "The tag was lost" appear in your language everywhere
 
 **2026-12-22**
 - LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1020,

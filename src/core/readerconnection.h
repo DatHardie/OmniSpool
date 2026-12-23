@@ -34,6 +34,8 @@ public:
     static QString errorCode(const QJsonObject &message);
     // Translated text for common codes, else the reader's
     static QString errorText(const QJsonObject &message);
+    // errorText where the reader's text adds nothing
+    static QString shownError(const QJsonObject &message);
     // Before "ready" or the ping reply
     static QString notIdentifiedMessage();
     // Why tag commands cannot run; empty: ready
@@ -93,7 +95,6 @@ private:
     void proceedSplit(const osc::Splitter::Next &next, const QJsonObject &message);
     QJsonObject splitAnswer(const osc::Splitter::Answer &answer, const QJsonObject &message) const;
     void finishSplit(const QJsonObject &response);
-    QJsonObject localKdf(const QJsonObject &command) const;
     void onReadyRead();
     void onSerialError(QSerialPort::SerialPortError error);
     void onTimeout();

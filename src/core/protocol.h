@@ -17,7 +17,6 @@ inline QLatin1StringView str(const char *name)
 
 // Answered by ReaderConnection, never sent to a reader
 inline constexpr QLatin1StringView CmdBambuRead(osc::CmdBambuRead);
-inline constexpr QLatin1StringView CmdBambuKeys("bambukeys");
 inline constexpr QLatin1StringView KeyBlocks(osc::KeyBlocks); // CmdBambuRead: 64 hex blocks
 // "select" reply of ReaderConnection for an NFC-V tag
 inline constexpr QLatin1StringView TypeIso15693(osc::type5::SelectType);

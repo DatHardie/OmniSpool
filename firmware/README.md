@@ -187,8 +187,8 @@ To check on real modules:
   compare with `strcmp_P()`, never with the RAM functions. Only
   `OmniSpoolCore` and `OmniSpoolDevice` include the header without flash
   (`OscProtocol.h`, `SP_NO_PROGMEM`) and compare with `std::string`.
-- Error behavior: always `status=error` with an English message — the app
-  displays it verbatim — and a `code` from `SP_ERR_*`.
+- Error behavior: always `status=error` with an English message, which the app
+  shows (`no_tag` and `tag_lost` translated), and a `code` from `SP_ERR_*`.
 - Replies echo `cmd` and `id` of the request; events only after
   `subscribe`.
 - One action at a time: if an action is already running, ignore further

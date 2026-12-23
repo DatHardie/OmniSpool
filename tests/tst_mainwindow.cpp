@@ -235,6 +235,7 @@ private slots:
     void openSpoolReadRejectsOtherContent();
     void removeProtectionFromUnprotectedTag();
     void ntagDiagnostics();
+    void ntagDiagnosticsRefuses();
     void oldFirmwareWarning();
     void actionsBeforeIdentification();
     void progressInStatusBar();
@@ -853,7 +854,7 @@ QStringList TestMainWindow::readerActions()
             u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanReadUid"_s, u"spoolmanFind"_s,
             u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
             u"resetTagButton"_s, u"cloneReadButton"_s, u"cloneWriteButton"_s, u"nfcVReadButton"_s,
-            u"nfcVWriteButton"_s, u"pingButton"_s, u"kdfButton"_s, u"consoleSend"_s, u"optWrite"_s,
+            u"nfcVWriteButton"_s, u"pingButton"_s, u"consoleSend"_s, u"optWrite"_s,
             u"optRead"_s, u"opt_removeProtection"_s};
 }
 
@@ -2456,19 +2457,28 @@ void TestMainWindow::pingOutput()
 
 void TestMainWindow::kdfValidatesUid()
 {
-    connectLoopback();
     auto *uid = child<QLineEdit>(u"kdfUid"_s);
     auto *out = child<QPlainTextEdit>(u"deviceOutput"_s);
-    uid->setText(u"12345"_s);
-    QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
-    QVERIFY(out->toPlainText().contains(u"Invalid UID"_s));
-    QVERIFY(m_device->takeWritten().isEmpty());
-    // Derived by the app, nothing is sent
-    feedReader();
-    uid->setText(u"4d:d3:64:f4"_s);
-    QTest::mouseClick(child<QPushButton>(u"kdfButton"_s), Qt::LeftButton);
+    auto *button = child<QPushButton>(u"kdfButton"_s);
+    // Works without a reader
+    QVERIFY(button->isEnabled());
+    for (const auto &bad : {u"12345"_s, u"0011223344"_s, QString()}) {
+        out->clear();
+        uid->setText(bad);
+        button->click();
+        QVERIFY2(out->toPlainText().contains(u"Invalid UID"_s), qPrintable(bad));
+    }
     const QByteArray key1 = BambuDump::deriveKeysA(QByteArray::fromHex("4DD364F4")).at(1);
-    QTRY_VERIFY(out->toPlainText().contains(u"Sector  1: "_s + QString::fromLatin1(key1.toHex().toUpper())));
+    const QString line = u"Sector  1: "_s + QString::fromLatin1(key1.toHex().toUpper());
+    uid->setText(u"4d:d3:64:f4"_s);
+    button->click();
+    QVERIFY(out->toPlainText().contains(line));
+    // Nothing is sent to a connected one
+    connectLoopback();
+    feedReader();
+    out->clear();
+    button->click();
+    QVERIFY(out->toPlainText().contains(line));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -4585,7 +4595,7 @@ void TestMainWindow::tagInfoDiagnostics()
 
     QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected (timeout)"_s}});
-    QVERIFY(out->toPlainText().contains(u"Error: No tag detected (timeout)"_s));
+    QVERIFY(out->toPlainText().contains(u"Error: No tag on the reader."_s));
 }
 
 void TestMainWindow::bambuReadSavesDump()
@@ -6281,7 +6291,10 @@ void TestMainWindow::ntagDiagnostics()
     QByteArray data = ndef::wrapTlv(openspool::toNdefMessage(d));
     data.resize(504, '\0');
     child<QPushButton>(u"ntagButton"_s)->click();
-    QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    const QJsonObject read = sent();
+    QCOMPARE(read.value(u"cmd").toString(), u"ntagread"_s);
+    QCOMPARE(read.value(u"uid").toString(), u"04AABBCCDDEEFF"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 2, data));
     const QString out = child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText();
     QVERIFY2(out.contains(u"NTAG215, UID 04AABBCCDDEEFF"_s), qPrintable(out));
@@ -6289,6 +6302,32 @@ void TestMainWindow::ntagDiagnostics()
     QVERIFY(out.contains(u"type \"application/json\""_s));
     QVERIFY(out.contains(u"    4: "_s));
     QVERIFY(out.contains(u"  128: "_s));
+}
+
+void TestMainWindow::ntagDiagnosticsRefuses()
+{
+    connectLoopback();
+    feedReader();
+    m_device->takeWritten();
+    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *button = child<QPushButton>(u"ntagButton"_s);
+    const auto fails = [&](const QJsonObject &cmd, const QString &code, const QString &message) {
+        reply(cmd, {{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, message}});
+    };
+    button->click();
+    fails(sent(), u"no_tag"_s, u"No tag detected (timeout)"_s);
+    QVERIFY(out->toPlainText().endsWith(u"Error: No tag on the reader."_s));
+    // Another tag was put on after the select
+    button->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    fails(sent(), u"tag_mismatch"_s, u"Other tag"_s);
+    QVERIFY2(out->toPlainText().endsWith(u"Error: Other tag"_s), qPrintable(out->toPlainText()));
+    QVERIFY(!out->toPlainText().contains(u"NDEF memory"_s));
+    // An NFC-V tag is not read
+    button->click();
+    answerSelect("E004010011223344", "ISO15693", "", nullptr);
+    QVERIFY2(out->toPlainText().contains(u"Error: This is no NTAG213/215/216 tag"_s), qPrintable(out->toPlainText()));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::oldFirmwareWarning()

@@ -1,5 +1,7 @@
 #include "OsdPasswords.h"
 
+#include <OscTagIdentity.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -65,13 +67,6 @@ bool Passwords::eraseAll()
     return m_secrets.erase(Record);
 }
 
-bool Passwords::isUid(const std::string &uid)
-{
-    osc::Bytes bytes;
-    const std::size_t digits = uid.size();
-    return (digits == 8 || digits == 14 || digits == 16 || digits == 20) && osc::fromHex(uid, &bytes);
-}
-
 Passwords::State Passwords::open()
 {
     close();
@@ -120,7 +115,7 @@ bool Passwords::read(const Secrets::Fields &fields, Data *data)
                 return false;
             const std::string uid = osc::toHex(value.substr(1));
             if (id == LinkedField || id == PendingField) {
-                if (!isUid(uid))
+                if (!osc::tagid::isUid(uid))
                     return false;
                 (id == LinkedField ? data->linked : data->pending).emplace_back(uid, owner->password.name);
             } else {
@@ -404,7 +399,7 @@ Passwords::State Passwords::merge(const osc::pwexport::Content &content, bool cr
     };
     for (const auto &[id, original] : content.linked) {
         const std::string uid = osc::upperAscii(id), name = nameOf(original);
-        if (!isUid(uid) || name.empty())
+        if (!osc::tagid::isUid(uid) || name.empty())
             continue;
         // Which one is right shows the tag
         if (has(next.linked, uid) || has(next.pending, uid))
@@ -414,7 +409,7 @@ Passwords::State Passwords::merge(const osc::pwexport::Content &content, bool cr
     }
     for (const auto &[id, original] : content.pending) {
         const std::string uid = osc::upperAscii(id), name = nameOf(original);
-        if (isUid(uid) && !name.empty())
+        if (osc::tagid::isUid(uid) && !name.empty())
             addPending(uid, name);
     }
     const State state = change(std::move(next), createKey);
@@ -442,7 +437,7 @@ std::string Passwords::forUid(const std::string &uid) const
 void Passwords::setForUid(const std::string &uid, const std::string &name)
 {
     const std::string wanted = osc::upperAscii(uid);
-    if (!isUid(wanted) || !contains(name))
+    if (!osc::tagid::isUid(wanted) || !contains(name))
         return;
     Data next = m_data;
     const auto isTag = [&wanted](const auto &link) { return link.first == wanted; };
@@ -466,7 +461,7 @@ std::vector<std::string> Passwords::pendingForUid(const std::string &uid) const
 bool Passwords::addPendingForUid(const std::string &uid, const std::string &name)
 {
     const std::pair<std::string, std::string> link{osc::upperAscii(uid), name};
-    if (!isUid(link.first) || !contains(name))
+    if (!osc::tagid::isUid(link.first) || !contains(name))
         return false;
     Data next = m_data;
     if (std::find(next.pending.begin(), next.pending.end(), link) == next.pending.end())

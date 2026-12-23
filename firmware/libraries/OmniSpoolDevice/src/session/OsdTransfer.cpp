@@ -1,6 +1,7 @@
 #include "OsdTransfer.h"
 
 #include <OscProtocol.h>
+#include <OscTagIdentity.h>
 
 #include <algorithm>
 #include <utility>
@@ -46,7 +47,7 @@ void Transfer::add(Line *line, long long nowMs)
     }
     if (line->count < 1 || line->count > MaxLines || line->count != m_count || line->index != m_next)
         return end(SP_ERR_INVALID_ARGUMENT, osc::Text("", "The lines do not follow each other."));
-    if (!line->uid.empty() && !Passwords::isUid(line->uid))
+    if (!line->uid.empty() && !osc::tagid::isUid(line->uid))
         return end(SP_ERR_INVALID_ARGUMENT, osc::Text("", "Invalid UID."));
     if (!osc::pwexport::isDeviceName(password.name) || pwd.bytes.size() != 4 || pack.bytes.size() != 2)
         return end(SP_ERR_INVALID_ARGUMENT, osc::Text("", "This device cannot save the name or the password."));

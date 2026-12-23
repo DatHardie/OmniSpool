@@ -678,6 +678,8 @@ void TestCli::bambuKeys_data()
     QTest::newRow("odd length") << u"1DB8FA9"_s << QString();
     QTest::newRow("11 bytes") << u"0011223344556677889900"_s << QString();
     QTest::newRow("not hex") << u"1DB8FA9X"_s << QString();
+    QTest::newRow("5 bytes") << u"1DB8FA9300"_s << QString();
+    QTest::newRow("dashes") << u"1D-B8-FA-93"_s << u"1DB8FA93"_s;
 }
 
 void TestCli::bambuKeys()
@@ -1180,11 +1182,11 @@ void TestCli::tagInfoErrors()
     Run r = run({u"--json"_s, u"tag"_s, u"info"_s});
     verifyError(r, cli::Failed, u"no_tag"_s);
     QCOMPARE(r.json.value(u"message"_s).toString(), u"No tag on the reader."_s);
-    QVERIFY(r.err.contains(u"Reader error: No tag found"_s));
+    QVERIFY(r.err.contains(u"Reader error: No tag on the reader."_s));
     // Text mode: logged once, no second line
     r = run({u"tag"_s, u"info"_s});
     QCOMPARE(r.exit, int(cli::Failed));
-    QCOMPARE(r.err.count(u"No tag found"_s), 1);
+    QCOMPARE(r.err.count(u"No tag on the reader."_s), 1);
 }
 
 void TestCli::tagScan()

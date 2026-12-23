@@ -1,6 +1,5 @@
 #include "readerconnection.h"
 
-#include "bambudumpstore.h"
 #include "corebridge.h"
 #include "hardware.h"
 #include "protocol.h"
@@ -19,22 +18,11 @@ namespace {
 const auto GreetingAction = "reader_greeting"_L1;
 const auto SubscribeAction = "reader_subscribe"_L1;
 
-QString hex(const QByteArray &bytes)
-{
-    return QString::fromLatin1(bytes.toHex().toUpper());
-}
-
 QString cmdOf(const QJsonObject &command)
 {
     return command.value(proto::str(SP_KEY_CMD)).toString();
 }
 
-QJsonObject errorReply(const char *code, const QString &message)
-{
-    return {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_ERROR)},
-            {proto::str(SP_KEY_CODE), QLatin1StringView(code)},
-            {proto::str(SP_KEY_ERROR), message}};
-}
 }
 
 ReaderConnection::ReaderConnection(QObject *parent)
@@ -97,6 +85,14 @@ QString ReaderConnection::errorCode(const QJsonObject &message)
 QString ReaderConnection::errorText(const QJsonObject &message)
 {
     return corebridge::orNull(osc::errorText(corebridge::toJsonObject(message)));
+}
+
+QString ReaderConnection::shownError(const QJsonObject &message)
+{
+    const QString code = errorCode(message);
+    if (code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_LOST))
+        return errorText({{proto::str(SP_KEY_CODE), code}});
+    return message.value(proto::str(SP_KEY_ERROR)).toString();
 }
 
 QString ReaderConnection::notIdentifiedMessage()
@@ -212,16 +208,6 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
     if (m_info.isValid() && !m_info.isSupported() && cmdOf(command) != proto::str(SP_CMD_PING)) {
         emit logMessage(notReadyMessage());
         return false;
-    }
-    if (cmdOf(command) == proto::CmdBambuKeys) { // computed here, answered later
-        beginAction(actionId, description, quietErrors);
-        QJsonObject reply = localKdf(command);
-        reply.insert(proto::str(SP_KEY_CMD), proto::CmdBambuKeys);
-        QTimer::singleShot(0, this, [this, reply, actionId] {
-            if (m_actionId == actionId)
-                finishSplit(reply);
-        });
-        return true;
     }
     osc::Splitter splitter = m_splitter;
     osc::Text error;
@@ -365,8 +351,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     const bool split = reply && m_splitter.isActive();
     if (status == proto::str(SP_ST_ERROR) && !split
         && !(reply && m_actionQuietErrors.contains(errorCode(message))))
-        emit logMessage(tr("Reader error: %1")
-                            .arg(message.value(proto::str(SP_KEY_ERROR)).toString()));
+        emit logMessage(tr("Reader error: %1").arg(shownError(message)));
     const int finished = m_finished;
     emit messageReceived(message);
     if (split) {
@@ -529,27 +514,10 @@ void ReaderConnection::finishSplit(const QJsonObject &response)
     const QString id = m_actionId;
     if (response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_ERROR)
         && !m_actionQuietErrors.contains(errorCode(response)))
-        emit logMessage(tr("Reader error: %1")
-                            .arg(response.value(proto::str(SP_KEY_ERROR)).toString()));
+        emit logMessage(tr("Reader error: %1").arg(shownError(response)));
     finishAction();
     emit actionFinished(id, response);
     startSubscription();
-}
-
-// Bambu keys from the UID
-QJsonObject ReaderConnection::localKdf(const QJsonObject &command) const
-{
-    const QString uidHex = command.value(proto::str(SP_KEY_UID)).toString();
-    const QByteArray uid = QByteArray::fromHex(uidHex.toLatin1());
-    if (uidHex.size() < 4 || uidHex.size() > 32 || uidHex.size() % 2 != 0
-        || hex(uid).compare(uidHex, Qt::CaseInsensitive) != 0)
-        return errorReply(SP_ERR_INVALID_ARGUMENT, u"Invalid UID"_s);
-    QJsonArray keys;
-    for (const QByteArray &k : BambuDump::deriveKeysA(uid))
-        keys.append(hex(k));
-    return {{proto::str(SP_KEY_STATUS), proto::str(SP_ST_OK)},
-            {proto::str(SP_KEY_UID), uidHex},
-            {proto::str(SP_KEY_KEYS), keys}};
 }
 
 void ReaderConnection::finishAction()

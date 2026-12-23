@@ -7,6 +7,7 @@
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/hardware.h"
+#include "core/ntagread.h"
 #include "core/openprinttagread.h"
 #include "core/openprinttagwrite.h"
 #include "core/openspoolread.h"
@@ -216,14 +217,6 @@ QStringList keyLines(const QJsonObject &o)
         lines << u"%1: %2"_s.arg(it.key(), it->toVariant().toString());
     }
     return lines;
-}
-
-// Upper case without separators; empty: no tag UID
-QString tagUidOf(const QString &text)
-{
-    const QString uid = SpoolmanClient::normalizeUid(text);
-    static const QList<qsizetype> digits{8, 14, 16, 20};
-    return digits.contains(uid.size()) ? uid : QString();
 }
 
 // Hex with or without separators; empty: invalid
@@ -628,7 +621,7 @@ int Runner::run(const QStringList &arguments)
             return invalid(tr("Unknown question ID: %1").arg(id));
     }
     if (parser.isSet(uid)) {
-        m_uid = tagUidOf(parser.value(uid));
+        m_uid = tagid::typedUid(parser.value(uid));
         if (m_uid.isEmpty())
             return invalid(tr("Invalid UID: %1").arg(parser.value(uid)));
         m_conn.setExpectedUid(m_uid);
@@ -754,9 +747,7 @@ QString Runner::failureText(const QString &code, const QString &text)
 {
     if (code == u"no_answer"_s)
         return tr("The reader did not answer.");
-    if (code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_LOST))
-        return ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}});
-    return text;
+    return ReaderConnection::shownError({{proto::str(SP_KEY_CODE), code}, {proto::str(SP_KEY_ERROR), text}});
 }
 
 Outcome Runner::readerError(const QJsonObject &response)
@@ -928,27 +919,25 @@ Outcome Runner::classicScan()
 
 Outcome Runner::type2Details()
 {
-    const QJsonObject selected =
-        send(tr("Tag info"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}});
-    if (isError(selected))
-        return readerError(selected);
-    const tagid::Identity identity = tagid::fromResponse(selected);
-    if (identity.isNfcV())
-        return failure(Failed, proto::str(SP_ERR_WRONG_TAG),
-                       tr("This is no NTAG213/215/216 tag: %1").arg(tagid::describe(identity)));
-    const QJsonObject r = send(tr("NTAG details"),
-                               {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)},
-                                {proto::str(SP_KEY_UID), identity.uid}});
-    if (isError(r))
-        return readerError(r);
-    const ntag::TagInfo tag = ntag::fromResponse(r);
-    if (!tag.isValid())
-        return failure(ReaderProblem, u"unexpected_reply"_s,
-                       tr("Unexpected answer from the reader (NTAG data)."));
+    NtagRead flow(&m_conn);
+    bool done = false;
+    bool ok = false;
+    QString error;
+    QObject::connect(&flow, &NtagRead::finished, [&](bool success, const QString &text) {
+        ok = success;
+        error = text;
+        done = true;
+    });
+    if (!flow.start())
+        return failure(ReaderProblem, u"busy"_s, {}, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const NtagRead::Result &r = flow.result();
+    if (!ok)
+        return flowFailure(r.code, r.message, error);
     Outcome o;
-    o.result = tagreport::ntagJson(tag);
-    o.result.insert(u"tag"_s, tagreport::identityJson(identity));
-    o.lines = tagreport::ntagLines(tag);
+    o.result = tagreport::ntagJson(r.ntag);
+    o.result.insert(u"tag"_s, tagreport::identityJson(r.identity));
+    o.lines = tagreport::ntagLines(r.ntag);
     return o;
 }
 
@@ -1124,9 +1113,7 @@ Outcome Runner::bambuKeys()
     const QString uid = m_uid;
     if (uid.isEmpty())
         return failure(Usage, u"missing_argument"_s, tr("bambu keys needs --uid."));
-    QStringList keys;
-    for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(uid.toLatin1())))
-        keys << QString::fromLatin1(k.toHex().toUpper());
+    const QStringList keys = tagreport::bambuKeys(uid);
     Outcome o;
     o.result = {{u"uid"_s, uid}, {u"keys_a"_s, QJsonArray::fromStringList(keys)}};
     o.lines = tagreport::bambuKeyLines(uid, keys);
@@ -1608,7 +1595,7 @@ Outcome Runner::tagClone()
 {
     QString sourceUid;
     if (m_values.contains(u"source-uid"_s)) {
-        sourceUid = tagUidOf(m_values.value(u"source-uid"_s));
+        sourceUid = tagid::typedUid(m_values.value(u"source-uid"_s));
         if (sourceUid.isEmpty())
             return failure(Usage, u"invalid_argument"_s,
                            tr("Invalid UID: %1").arg(m_values.value(u"source-uid"_s)));
@@ -1664,7 +1651,7 @@ Outcome Runner::bambuClone()
     store.load();
     BambuDump dump;
     if (m_values.contains(u"dump"_s)) {
-        const QString uid = tagUidOf(m_values.value(u"dump"_s));
+        const QString uid = tagid::typedUid(m_values.value(u"dump"_s));
         if (uid.isEmpty())
             return failure(Usage, u"invalid_argument"_s,
                            tr("Invalid UID: %1").arg(m_values.value(u"dump"_s)));

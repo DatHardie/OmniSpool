@@ -1,6 +1,7 @@
 #include "OscTagIdentity.h"
 
 #include "OscProtocol.h"
+#include "OscSpoolman.h"
 #include "OscStrings.h"
 
 #include <algorithm>
@@ -400,6 +401,19 @@ std::vector<ModeFit> modes(const Identity &identity)
         break;
     }
     return out;
+}
+
+bool isUid(const std::string &uid)
+{
+    Bytes bytes;
+    const size_t digits = uid.size();
+    return (digits == 8 || digits == 14 || digits == 16 || digits == 20) && fromHex(uid, &bytes);
+}
+
+std::string typedUid(const std::string &text)
+{
+    const std::string uid = spoolman::normalizeUid(text);
+    return isUid(uid) ? uid : std::string();
 }
 
 } // namespace osc::tagid

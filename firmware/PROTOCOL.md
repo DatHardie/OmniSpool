@@ -145,8 +145,8 @@ released; the app only recognizes it and offers the update.
  "message":"Not an NTAG213/215/216 tag"}
 ```
 
-- `message`: human-readable English text, shown verbatim in the protocol
-  log.
+- `message`: human-readable English text, shown in the protocol log; for
+  `no_tag` and `tag_lost` the app shows its own translated text.
 - `code`: stable, machine-readable. Codes are never renamed or redefined;
   new codes may be added. The app treats an unknown code like a generic
   error and shows `message`.

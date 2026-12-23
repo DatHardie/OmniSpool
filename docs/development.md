@@ -29,9 +29,9 @@ Every rule exists once. App, command line and display use the same one:
 | `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
 | `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` (8-bit boards cannot build it) |
 
-Only the PC does, so only `src/core` has: text reports, sector scan, tag clone, the UUIDs of
-OpenPrintTag, own colors, refreshing the filament database, flashing with its board tables, the
-system keychain and sending passwords to a display. If the display needs one of these, move it.
+Only the PC does, so only `src/core` has: text reports, sector scan, NTAG details, tag clone, the
+UUIDs of OpenPrintTag, own colors, refreshing the filament database, flashing with its board tables,
+the system keychain and sending passwords to a display. If the display needs one of these, move it.
 
 `OmniSpoolCore` holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,

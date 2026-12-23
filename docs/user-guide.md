@@ -151,7 +151,7 @@ filament values do not work in this format.
 | **Tools → Reset tag** | See [below](#reset-tag) |
 | **Tools → Clone tag** | See [below](#clone-tag) |
 | **Tools → NFC-V tags** | Reads the memory and writes single blocks; only with a [reader](hardware/readers.md) for ISO 15693 |
-| **Device** | Checks the reader, derives Bambu keys from a UID |
+| **Device** | Checks the reader, derives Bambu keys from a UID (works without a reader) |
 | **Raw console** | Sends [protocol](../firmware/PROTOCOL.md) commands by hand |
 
 ### Reset tag

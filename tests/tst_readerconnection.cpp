@@ -83,7 +83,6 @@ private slots:
     void readsNtagInRanges();
     void bambuReadSectorBySector();
     void bambuReadErrors();
-    void bambuKeysAnsweredLocally();
     void splitStopsAtError();
     void oldFirmwareRefused();
     void expectedUid();
@@ -519,6 +518,16 @@ void TestReaderConnection::errorTexts()
     QCOMPARE(text("invalid_argument", "Invalid block (0-255)"), u"Invalid block (0-255)"_s);
     QCOMPARE(text("some_new_code", ""), u"some_new_code"_s);
     QCOMPARE(ReaderConnection::errorText({}), QString());
+    // Logs and outputs keep hints and details
+    const auto shown = [](const char *code, const char *message) {
+        return ReaderConnection::shownError(QJsonObject{{u"code"_s, QLatin1StringView(code)},
+                                                        {u"message"_s, QLatin1StringView(message)}});
+    };
+    QCOMPARE(shown("no_tag", "No tag detected (timeout)"), u"No tag on the reader."_s);
+    QCOMPARE(shown("tag_lost", "Tag lost"), u"The tag was lost during the command."_s);
+    for (const char *message : {"Read failed (tag password-protected for reading?)", "Other tag: 04A1 instead of 04B2"})
+        QCOMPARE(shown("read_failed", message), QString::fromLatin1(message));
+    QCOMPARE(ReaderConnection::shownError({}), QString());
 }
 
 void TestReaderConnection::unknownLineHasNoControlCharacters()
@@ -1330,33 +1339,6 @@ void TestReaderConnection::bambuReadErrors()
     });
     QCOMPARE(finished.last().at(1).toJsonObject().value(u"code"_s).toString(), u"no_tag"_s);
     QVERIFY(!m_conn->isBusy());
-}
-
-void TestReaderConnection::bambuKeysAnsweredLocally()
-{
-    m_conn->attachDevice(m_device);
-    feedReader();
-    QSignalSpy finished(m_conn, &ReaderConnection::actionFinished);
-    QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s, json(R"({"cmd":"bambukeys","uid":"3a1c6dae"})")));
-    QVERIFY(m_conn->isBusy());
-    QTRY_COMPARE(finished.count(), 1);
-    QVERIFY(m_device->takeWritten().isEmpty());
-    QJsonObject reply = finished.at(0).at(1).toJsonObject();
-    QCOMPARE(reply.value(u"status"_s).toString(), u"ok"_s);
-    QCOMPARE(reply.value(u"uid"_s).toString(), u"3a1c6dae"_s);
-    const QJsonArray keys = reply.value(u"keys"_s).toArray();
-    const QList<QByteArray> want = BambuDump::deriveKeysA(QByteArray::fromHex("3A1C6DAE"));
-    QCOMPARE(keys.size(), 16);
-    for (int i = 0; i < 16; ++i)
-        QCOMPARE(keys.at(i).toString(), QString::fromLatin1(want.at(i).toHex().toUpper()));
-    for (const char *bad : {"XYZ1", "AB", "ABC", "00112233445566778899AABBCCDDEEFF00", ""}) {
-        QVERIFY(m_conn->startAction(u"k"_s, u"KDF"_s,
-                                    {{u"cmd"_s, u"bambukeys"_s}, {u"uid"_s, QString::fromLatin1(bad)}}));
-        QTRY_VERIFY(!m_conn->isBusy());
-        reply = finished.last().at(1).toJsonObject();
-        QVERIFY2(reply.value(u"code"_s).toString() == u"invalid_argument"_s, bad);
-    }
-    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestReaderConnection::splitStopsAtError()

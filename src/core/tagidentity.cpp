@@ -106,6 +106,11 @@ Identity fromResponse(const QJsonObject &response)
     return id;
 }
 
+QString typedUid(const QString &text)
+{
+    return corebridge::orNull(osc::tagid::typedUid(corebridge::toStd(text)));
+}
+
 QString describe(const Identity &identity)
 {
     return toQString(osc::tagid::describe(toCore(identity)));

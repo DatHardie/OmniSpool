@@ -42,6 +42,8 @@ QJsonObject analysisJson(const taganalysis::Report &report);
 QJsonObject openSpoolJson(const OpenSpoolData &data);
 QJsonObject bambuJson(const BambuDump &dump);
 
+// Keys A of a Bambu tag as hex
+QStringList bambuKeys(const QString &uid);
 // Bambu keys A of a UID, one per sector
 QStringList bambuKeyLines(const QString &uid, const QStringList &keys);
 

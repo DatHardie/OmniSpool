@@ -86,6 +86,7 @@ qt_add_library(omnispool_core STATIC
     src/core/frontend.h
     src/core/ndef.cpp src/core/ndef.h
     src/core/ntag.cpp src/core/ntag.h
+    src/core/ntagread.cpp src/core/ntagread.h
     src/core/ntagsignature.cpp src/core/ntagsignature.h
     src/core/openprinttag.cpp src/core/openprinttag.h
     src/core/openprinttagread.cpp src/core/openprinttagread.h

@@ -55,6 +55,11 @@ struct Identity
     Text chipName() const;
 };
 
+// 4, 7, 8 or 10 bytes as hex
+bool isUid(const std::string &uid);
+// Typed with separators or 0x; empty: invalid
+std::string typedUid(const std::string &text);
+
 enum class Mode { Spoolman, OpenSpool, OpenPrintTag, BambuRead, BambuClone };
 
 struct ModeFit

@@ -1,6 +1,6 @@
 #include "diagnosticstab.h"
 
-#include "core/ntag.h"
+#include "core/ntagread.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/sectorscan.h"
@@ -34,9 +34,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 const auto ActionTagInfo = "diag_taginfo"_L1;
-const auto ActionNtag = "diag_ntag"_L1;
 const auto ActionPing = "diag_ping"_L1;
-const auto ActionKdf = "diag_kdf"_L1;
 
 // Saved passwords never appear in the console
 QByteArray shownLine(const QByteArray &line)
@@ -70,6 +68,8 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     m_sectorScan = new SectorScan(m_connection, this);
     connect(m_sectorScan, &SectorScan::logMessage, this, &DiagnosticsTab::logMessage);
     connect(m_sectorScan, &SectorScan::finished, this, [this](bool ok) { onScanFinished(ok); });
+    m_ntagRead = new NtagRead(m_connection, this);
+    connect(m_ntagRead, &NtagRead::finished, this, &DiagnosticsTab::onNtagRead);
     m_resetFlow = new TagResetFlow(m_connection, passwords, &m_asker, this);
     connect(m_resetFlow, &TagResetFlow::analysed, this,
             [this](const taganalysis::Report &report, const tagreset::Plan &plan) {
@@ -96,7 +96,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
         emit logMessage(text);
     });
 
-    for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_kdf, m_consoleSend, m_analyse,
+    for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_consoleSend, m_analyse,
                            m_reset, m_cloneRead, m_cloneWrite, m_nfcVRead, m_nfcVWrite})
         ui::needsReader(b, m_connection);
     onCloneFinished();
@@ -112,7 +112,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
         QTimer::singleShot(0, this, [this] {
             if (m_waiting.isEmpty())
                 return;
-            const bool device = m_waiting == ActionPing || m_waiting == ActionKdf;
+            const bool device = m_waiting == ActionPing;
             m_waiting.clear();
             (device ? m_deviceOut : m_analysisOut)
                 ->appendPlainText(tr("No answer from the reader; see the log."));
@@ -421,10 +421,20 @@ void DiagnosticsTab::onScanFinished(bool ok)
 
 void DiagnosticsTab::ntagDetails()
 {
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_NTAG_READ)}};
-    if (m_connection->startAction(ActionNtag, tr("NTAG details"), cmd)) {
-        m_waiting = ActionNtag;
+    if (m_ntagRead->start())
         m_analysisOut->appendPlainText(tr("Reading NTAG ..."));
+}
+
+void DiagnosticsTab::onNtagRead(bool ok)
+{
+    const NtagRead::Result &r = m_ntagRead->result();
+    if (ok) {
+        for (const QString &line : tagreport::ntagLines(r.ntag))
+            m_analysisOut->appendPlainText(line);
+    } else if (r.code == u"no_answer"_s) {
+        m_analysisOut->appendPlainText(tr("No answer from the reader; see the log."));
+    } else if (!r.message.isEmpty()) {
+        m_analysisOut->appendPlainText(tr("Error: %1").arg(r.message));
     }
 }
 
@@ -437,16 +447,13 @@ void DiagnosticsTab::ping()
 
 void DiagnosticsTab::deriveBambuKeys()
 {
-    static const QRegularExpression hexUid(u"^([0-9A-Fa-f]{2}){4,10}$"_s);
-    const QString uid = m_kdfUid->text().trimmed().remove(u':').remove(u' ');
-    if (!hexUid.match(uid).hasMatch()) {
-        m_deviceOut->appendPlainText(tr("Invalid UID: enter 8 to 20 hex digits."));
+    const QString uid = tagid::typedUid(m_kdfUid->text());
+    if (uid.isEmpty()) {
+        m_deviceOut->appendPlainText(tr("Invalid UID: enter 8, 14, 16 or 20 hex digits."));
         return;
     }
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::CmdBambuKeys},
-                          {proto::str(SP_KEY_UID), uid.toUpper()}};
-    if (m_connection->startAction(ActionKdf, tr("Derive Bambu keys"), cmd))
-        m_waiting = ActionKdf;
+    for (const QString &line : tagreport::bambuKeyLines(uid, tagreport::bambuKeys(uid)))
+        m_deviceOut->appendPlainText(line);
 }
 
 void DiagnosticsTab::sendConsoleLine()
@@ -575,35 +582,19 @@ void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject
         m_waiting.clear();
     const QString status = response.value(proto::str(SP_KEY_STATUS)).toString();
     const bool error = status == proto::str(SP_ST_ERROR);
-    const QString errorText = response.value(proto::str(SP_KEY_ERROR)).toString();
+    const QString errorText = ReaderConnection::shownError(response);
 
     if (actionId == ActionTagInfo) {
         if (error)
             m_analysisOut->appendPlainText(tr("Error: %1").arg(errorText));
         else
             showTagInfo(response);
-    } else if (actionId == ActionNtag) {
-        if (error)
-            m_analysisOut->appendPlainText(tr("Error: %1").arg(errorText));
-        else
-            showNtag(response);
     } else if (actionId == ActionPing) {
         m_deviceOut->appendPlainText(
             error ? tr("Error: %1").arg(errorText)
                   : tr("Ping OK: %1, firmware v%2")
                         .arg(response.value(proto::str(SP_KEY_DEVICE)).toString(),
                              response.value(proto::str(SP_KEY_FW)).toVariant().toString()));
-    } else if (actionId == ActionKdf) {
-        if (error) {
-            m_deviceOut->appendPlainText(tr("Error: %1").arg(errorText));
-            return;
-        }
-        QStringList keys;
-        for (const QJsonValue &k : response.value(proto::str(SP_KEY_KEYS)).toArray())
-            keys << k.toString();
-        for (const QString &line : tagreport::bambuKeyLines(
-                 response.value(proto::str(SP_KEY_UID)).toString(), keys))
-            m_deviceOut->appendPlainText(line);
     }
 }
 
@@ -614,15 +605,4 @@ void DiagnosticsTab::showScan(const QJsonObject &response)
     emit logMessage(tr("Sector scan finished: %1 of %2 sectors writable.")
                         .arg(tagreport::scanWritable(response))
                         .arg(response.value(proto::str(SP_KEY_SECTORS)).toArray().size()));
-}
-
-void DiagnosticsTab::showNtag(const QJsonObject &response)
-{
-    const ntag::TagInfo tag = ntag::fromResponse(response);
-    if (!tag.isValid()) {
-        m_analysisOut->appendPlainText(tr("Unexpected answer from the reader (NTAG data)."));
-        return;
-    }
-    for (const QString &line : tagreport::ntagLines(tag))
-        m_analysisOut->appendPlainText(line);
 }
