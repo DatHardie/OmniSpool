@@ -66,6 +66,11 @@ bool typeFitsMaterial(const QString &type, const QString &material)
     return osc::openspool::typeFitsMaterial(toStd(type), toStd(material));
 }
 
+QString typeHint(const QString &type, const QString &material)
+{
+    return corebridge::toQString(osc::openspool::typeHint(toStd(type), toStd(material)));
+}
+
 QString materialForType(const QString &type, const QStringList &materials)
 {
     // The list entry itself, as before
@@ -104,6 +109,11 @@ QJsonObject toJson(const OpenSpoolData &d)
 QByteArray toNdefMessage(const OpenSpoolData &d)
 {
     return corebridge::toQByteArray(osc::openspool::toNdefMessage(toCore(d)));
+}
+
+QString sizeText(const OpenSpoolData &d)
+{
+    return corebridge::toQString(osc::openspool::sizeText(osc::openspool::toNdefMessage(toCore(d))));
 }
 
 bool fromJson(const QJsonObject &json, OpenSpoolData *d, QString *error)

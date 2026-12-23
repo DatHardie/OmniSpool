@@ -34,6 +34,8 @@ const std::vector<std::string> &filamentTypes();
 std::string typeForMaterial(const std::string &material);
 // Same base material, e.g. TPU-AMS for TPU-95A
 bool typeFitsMaterial(const std::string &type, const std::string &material);
+// Empty: fits, or nothing to compare
+Text typeHint(const std::string &type, const std::string &material);
 // Best material for type, else empty
 std::string materialForType(const std::string &type, const std::vector<std::string> &materials);
 bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp);
@@ -48,6 +50,8 @@ std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &data);
 // Compact JSON, keys sorted as QJsonDocument writes them
 std::string toJson(const Data &data);
 Bytes toNdefMessage(const Data &data);
+// Bytes on the tag and the tags they fit
+Text sizeText(const Bytes &ndefMessage);
 bool fromJson(const JsonObject &json, Data *data, Text *error);
 bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *data, Text *error);
 

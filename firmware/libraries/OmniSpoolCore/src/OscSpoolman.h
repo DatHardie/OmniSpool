@@ -37,6 +37,9 @@ struct Spool
     bool archived = false;
     std::vector<std::string> tags;
     Values values;
+
+    // RRGGBB of the first color, else empty
+    std::string firstColor() const;
 };
 
 // One filament from GET /api/v1/filament

@@ -1,9 +1,12 @@
 #include "OscOpenSpool.h"
 
+#include "OscMfc.h"
 #include "OscNdef.h"
+#include "OscNtag.h"
 #include "OscStrings.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 
 namespace osc::openspool {
@@ -155,6 +158,14 @@ bool typeFitsMaterial(const std::string &type, const std::string &material)
     return family(type) == family(expected);
 }
 
+Text typeHint(const std::string &type, const std::string &material)
+{
+    if (typeFitsMaterial(type, material))
+        return {};
+    //: %1 = filament type, %2 = material
+    return OSC_TR("filamentcheck", "The filament type %1 does not fit the material %2.").arg(type).arg(material);
+}
+
 std::string materialForType(const std::string &type, const std::vector<std::string> &materials)
 {
     const std::string wanted = upperAscii(trimmed(type));
@@ -267,6 +278,26 @@ std::string toJson(const Data &d)
 Bytes toNdefMessage(const Data &d)
 {
     return ndef::encodeMessage({{ndef::TnfMimeMedia, MimeJson, toJson(d)}});
+}
+
+Text sizeText(const Bytes &ndefMessage)
+{
+    const size_t size = ndef::wrapTlv(ndefMessage).size();
+    std::string fits;
+    const auto add = [&fits](const char *name) { fits += (fits.empty() ? "" : ", ") + std::string(name); };
+    for (const char *type : {"NTAG213", "NTAG215", "NTAG216"}) {
+        if (size <= size_t(std::uint8_t(ntag::defaultCc(type)[2])) * 8)
+            add(type);
+    }
+    for (const auto &[name, blocks] : {std::pair{"MIFARE Classic 1K", 64}, std::pair{"MIFARE Classic 4K", 256}}) {
+        if (!mfc::tlv(ndefMessage, mfc::ndefLayout(blocks).capacity, nullptr).empty())
+            add(name);
+    }
+    //: %1 = bytes
+    if (fits.empty())
+        return OSC_TR("OpenSpoolTab", "%1 bytes on the tag: too large for every NTAG.").arg(size);
+    //: %1 = bytes, %2 = list of tag types
+    return OSC_TR("OpenSpoolTab", "%1 bytes on the tag, fits %2.").arg(size).arg(fits);
 }
 
 bool fromJson(const JsonObject &json, Data *d, Text *error)

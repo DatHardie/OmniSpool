@@ -2,9 +2,7 @@
 
 #include "../data/OsdOpenPrintTag.h"
 
-#include <algorithm>
 #include <cmath>
-#include <utility>
 
 namespace osd {
 
@@ -14,14 +12,6 @@ namespace {
 template <size_t N> int single(const uint16_t (&values)[N])
 {
     return values[0] != 0 && (N == 1 || values[1] == 0) ? values[0] : 0;
-}
-
-// First color, without alpha
-std::string colorOf(const osc::spoolman::Spool &spool)
-{
-    std::string hex = osc::openspool::normalizeHex(spool.colorHex.substr(0, spool.colorHex.find(',')));
-    hex.resize(std::min<std::size_t>(hex.size(), 6));
-    return hex;
 }
 
 // Index of the same name, else -1
@@ -36,11 +26,9 @@ int findNamed(const Entry *entries, filaments::Range range, const std::string &n
     return -1;
 }
 
-std::string typeFor(const std::string &material)
+std::string materialTypeFor(const std::string &material)
 {
-    const std::vector<std::string> &types = osc::openspool::filamentTypes();
-    return std::find(types.begin(), types.end(), material) != types.end() ? material
-                                                                         : osc::openspool::typeForMaterial(material);
+    return osc::opt::materialTypeFor(openprinttag::shipped(), material);
 }
 
 } // namespace
@@ -61,7 +49,7 @@ void Filament::pickColor(const filaments::Table &table, int maker, int material,
     data.weight = weight ? std::to_string(weight) : std::string();
     data.diameter = diameter ? diameterText(diameter) : std::string();
     materialType = materialTypeFor(data.material);
-    pickType(table, typeFor(data.material));
+    pickType(table, osc::openspool::typeForMaterial(data.material));
 }
 
 void Filament::pickOwn(const std::string &brand, const std::string &material, const std::string &hex,
@@ -76,7 +64,7 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
     data.material = material;
     data.colorHex = osc::openspool::normalizeHex(hex);
     data.colorName = name;
-    pickType({}, typeFor(material));
+    pickType({}, osc::openspool::typeForMaterial(material));
     if (data.type == material)
         data.material.clear(); // the type says it, saves bytes
     materialType = materialTypeFor(material);
@@ -85,7 +73,7 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
 void Filament::pickSpool(const filaments::Table &table, const osc::spoolman::Spool &spool)
 {
     const std::string brand = osc::trimmed(spool.vendor), product = osc::trimmed(spool.material);
-    const std::string hex = colorOf(spool);
+    const std::string hex = spool.firstColor();
     data.weight.clear();
     data.diameter.clear();
     const int maker = filaments::findMaker(table, brand);
@@ -128,7 +116,7 @@ void Filament::pickMaterialType(const filaments::Table &table, const std::string
     const std::string named = materialTypeFor(product());
     if (color < 0 && !type.empty() && !named.empty() && named != type) {
         data.material.clear();
-        pickType(table, typeFor(type));
+        pickType(table, osc::openspool::typeForMaterial(type));
         if (data.type != type)
             data.material = type;
     }
@@ -146,42 +134,6 @@ std::string diameterText(int hundredths)
             text += static_cast<char>('0' + rest % 10);
     }
     return text;
-}
-
-osc::Text typeHint(const osc::openspool::Data &data)
-{
-    if (data.type.empty() || data.material.empty() || osc::openspool::typeFitsMaterial(data.type, data.material))
-        return {};
-    return OSC_TR("filamentcheck", "The filament type %1 does not fit the material %2.").arg(data.type).arg(data.material);
-}
-
-osc::Text sizeText(const osc::Bytes &ndefMessage)
-{
-    const int size = static_cast<int>(osc::ndef::wrapTlv(ndefMessage).size());
-    std::string fits;
-    const auto add = [&fits](const char *name) { fits += (fits.empty() ? "" : ", ") + std::string(name); };
-    for (const auto &[name, capacity] : {std::pair{"NTAG213", 144}, std::pair{"NTAG215", 496}, std::pair{"NTAG216", 872}}) {
-        if (size <= capacity)
-            add(name);
-    }
-    // Terminator TLV is optional on MIFARE Classic
-    for (const auto &[name, blocks] : {std::pair{"MIFARE Classic 1K", 64}, std::pair{"MIFARE Classic 4K", 256}}) {
-        if (size - 1 <= osc::mfc::ndefLayout(blocks).capacity)
-            add(name);
-    }
-    if (fits.empty())
-        return OSC_TR("OpenSpoolTab", "%1 bytes on the tag: too large for every NTAG.").arg(size);
-    return OSC_TR("OpenSpoolTab", "%1 bytes on the tag, fits %2.").arg(size).arg(fits);
-}
-
-std::string materialTypeFor(const std::string &material)
-{
-    const std::string wanted = filaments::fold(osc::trimmed(material));
-    for (const osc::opt::Item &item : openprinttag::shipped().items("material_type")) {
-        if (filaments::fold(item.name) == wanted)
-            return item.name;
-    }
-    return {};
 }
 
 osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments::Table &table,
@@ -224,31 +176,6 @@ osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments:
             number("empty_container_weight", v->spools[i] / 10.0);
     }
     return r;
-}
-
-osc::Text openPrintTagSize(const osc::opt::Request &request)
-{
-    const osc::opt::Spec &spec = openprinttag::shipped();
-    std::vector<osc::opt::Entry> entries;
-    std::vector<osc::Text> errors;
-    osc::opt::apply(spec, osc::opt::Region::Main, request.main, {}, &entries, &errors);
-    const int size = static_cast<int>(osc::opt::encodeSection(entries, true).size());
-    osc::Text room;
-    for (const auto &[chip, usable] : {std::pair{"ICODE SLIX2", 316}, std::pair{"ST25DV04KC", 512},
-                                       std::pair{"ICODE SLIX", 112}}) {
-        osc::Text error;
-        const int capacity =
-            osc::opt::parseTag(osc::opt::initialize(osc::opt::layoutFor(usable, 4, true), &error)).main.size;
-        const osc::Text one = (size <= capacity ? OSC_TR("OpenPrintTagTab", "%1 (%2)")
-                                                : OSC_TR("OpenPrintTagTab", "%1 (%2, too small)"))
-                                  .arg(chip)
-                                  .arg(capacity);
-        room = room.isEmpty() ? one : osc::Text("", "%1, %2").arg(room).arg(one);
-    }
-    return OSC_TR("OpenPrintTagTab", "Main section: %1 bytes. Room on a new tag: %2. On a tag that holds "
-                                     "OpenPrintTag already, the room it has counts.")
-        .arg(size)
-        .arg(room);
 }
 
 } // namespace osd

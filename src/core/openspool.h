@@ -34,6 +34,8 @@ QStringList filamentTypes();
 QString typeForMaterial(const QString &material);
 // Same base material, e.g. TPU-AMS for TPU-95A
 bool typeFitsMaterial(const QString &type, const QString &material);
+// Empty: fits, or nothing to compare
+QString typeHint(const QString &type, const QString &material);
 // Best of materials for type, empty if none fits
 QString materialForType(const QString &type, const QStringList &materials);
 // Without product values: of the type, else 0
@@ -44,6 +46,8 @@ osc::openspool::Data toCore(const OpenSpoolData &data);
 QStringList validate(const OpenSpoolData &data);
 QJsonObject toJson(const OpenSpoolData &data);
 QByteArray toNdefMessage(const OpenSpoolData &data);
+// Bytes on the tag and the tags they fit
+QString sizeText(const OpenSpoolData &data);
 bool fromJson(const QJsonObject &json, OpenSpoolData *data, QString *error);
 bool fromNdefMessage(const QByteArray &message, OpenSpoolData *data, QString *error);
 

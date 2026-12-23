@@ -2,7 +2,6 @@
 #include "OsdUi.h"
 #include "OsdWidgets.h"
 
-#include <algorithm>
 #include <utility>
 
 // Pages for Spoolman
@@ -37,14 +36,6 @@ osc::Text spoolText(int id)
 std::string grams(double weight)
 {
     return std::to_string(static_cast<long>(weight + 0.5)) + " g";
-}
-
-// First color without alpha
-std::string firstColor(const osc::spoolman::Spool &spool)
-{
-    std::string hex = spool.colorHex.substr(0, spool.colorHex.find(','));
-    hex.resize(std::min<std::size_t>(hex.size(), 6));
-    return hex;
 }
 
 } // namespace
@@ -168,7 +159,7 @@ void Ui::spoolRow(int index, List::Row *r) const
     append(&r->detail, s.remainingWeight ? grams(*s.remainingWeight) : std::string());
     append(&r->detail, s.filament);
     r->dot = true;
-    r->colorHex = firstColor(s);
+    r->colorHex = s.firstColor();
     r->selected = view.spool && view.spool->id == s.id;
 }
 
@@ -208,7 +199,7 @@ void Ui::spoolScreen()
     statusBar();
     header("#" + std::to_string(s.id),
            [this] { m_hooks.spoolman->view().listed ? open(Page::Spools) : openSpools(); }, s.vendor);
-    lv_obj_t *dot = circle(m_screen, 268, 36, 40, parseColor(firstColor(s), color::Surface));
+    lv_obj_t *dot = circle(m_screen, 268, 36, 40, parseColor(s.firstColor(), color::Surface));
     outline(dot, 2, color::Line);
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 240);
     int y = 0;

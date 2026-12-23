@@ -140,23 +140,6 @@ QJsonValue textValue(const opt::Field &f, const QString &text, QStringList *erro
     return t;
 }
 
-// Main region per chip, for the size note
-QList<std::pair<QString, int>> mainCapacities()
-{
-    static const QList<std::pair<QString, int>> out = [] {
-        QList<std::pair<QString, int>> list;
-        for (const auto &[chip, usable] : {std::pair{u"ICODE SLIX2"_s, 316},
-                                           std::pair{u"ST25DV04KC"_s, 512},
-                                           std::pair{u"ICODE SLIX"_s, 112}}) {
-            QString error;
-            const opt::Record r = opt::parseTag(opt::initialize(opt::layoutFor(usable, 4, true), &error));
-            list << std::pair{chip, r.main.size};
-        }
-        return list;
-    }();
-    return out;
-}
-
 } // namespace
 
 OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connection,
@@ -560,8 +543,7 @@ void OpenPrintTagTab::onMaterialChanged()
 {
     m_checks->fillColors();
     // Only an exact match with the list
-    const int i = m_type->findData(m_dbMaterial->currentText().trimmed(), Qt::UserRole,
-                                   Qt::MatchFixedString);
+    const int i = m_type->findData(opt::materialTypeFor(spec(), m_dbMaterial->currentText()));
     m_type->setCurrentIndex(std::max(0, i));
     onNameChanged();
 }
@@ -646,23 +628,7 @@ void OpenPrintTagTab::updatePreview()
         m_status->setText(errors.join(u'\n'));
         return;
     }
-    QList<opt::Entry> entries;
-    opt::apply(spec(), opt::Region::Main, main, {}, &entries, &errors);
-    const qsizetype size = opt::encodeSection(entries, true).size();
-    QStringList room;
-    for (const auto &[chip, capacity] : mainCapacities())
-        room << (size <= capacity
-                     //: %1 = chip, %2 = bytes
-                     ? tr("%1 (%2)")
-                     //: %1 = chip, %2 = bytes; the main data does not fit
-                     : tr("%1 (%2, too small)"))
-                    .arg(chip)
-                    .arg(capacity);
-    //: %1 = bytes, %2 = chips with the bytes of their main region
-    m_status->setText(tr("Main section: %1 bytes. Room on a new tag: %2. On a tag that holds "
-                         "OpenPrintTag already, the room it has counts.")
-                          .arg(size)
-                          .arg(room.join(u", "_s)));
+    m_status->setText(opt::sizeText(spec(), main));
 }
 
 void OpenPrintTagTab::updateDatabaseInfo()

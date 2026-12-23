@@ -1,7 +1,6 @@
 #ifndef OPENSPOOLTAB_H
 #define OPENSPOOLTAB_H
 
-#include "core/mfc.h"
 #include "core/openspool.h"
 #include "core/passwordstore.h"
 #include "dialogasker.h"

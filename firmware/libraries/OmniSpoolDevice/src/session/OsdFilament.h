@@ -36,17 +36,9 @@ struct Filament
 
 // 175 -> "1.75"
 std::string diameterText(int hundredths);
-// Empty: fits, or nothing to compare
-osc::Text typeHint(const osc::openspool::Data &data);
-// Size and the tags it fits
-osc::Text sizeText(const osc::Bytes &ndefMessage);
-
-// Same name in the OpenPrintTag list, else empty
-std::string materialTypeFor(const std::string &material);
 // New spool; only values known of this product
 osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments::Table &table,
                                       osc::TagProtection protection);
-osc::Text openPrintTagSize(const osc::opt::Request &request);
 
 } // namespace osd
 

@@ -328,9 +328,8 @@ void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
             }
             m_spools->setItem(row, col, item);
         }
-        // Spoolman sends RRGGBB or RRGGBBAA, no "#"
-        const QColor color = QColor::fromString(u'#' + s.colorHex.left(6));
-        if (s.colorHex.size() >= 6 && color.isValid())
+        const QColor color = QColor::fromString(u'#' + s.firstColor);
+        if (color.isValid())
             m_spools->item(row, 3)->setData(Qt::DecorationRole, color);
     }
     m_spools->resizeColumnsToContents();

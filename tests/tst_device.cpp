@@ -2287,13 +2287,13 @@ void TestDevice::pickOwn()
     // Correcting the type replaces the old one
     f.pickType({}, "PETG");
     QCOMPARE(f.product(), "PETG");
-    QVERIFY(osd::typeHint(f.data).isEmpty());
+    QVERIFY(osc::openspool::typeHint(f.data.type, f.data.material).isEmpty());
     // A material with its own name stays
     f.pickOwn("Own", "PLA Silk", "000000", {});
     QCOMPARE(f.data.type, "PLA");
     f.pickType({}, "PETG");
     QCOMPARE(f.data.material, "PLA Silk");
-    QVERIFY(!osd::typeHint(f.data).isEmpty());
+    QVERIFY(!osc::openspool::typeHint(f.data.type, f.data.material).isEmpty());
 }
 
 void TestDevice::sizeAndHint()
@@ -2304,18 +2304,12 @@ void TestDevice::sizeAndHint()
     QCOMPARE(osd::diameterText(205), "2.05");
     QCOMPARE(osd::diameterText(250), "2.5");
     osc::openspool::Data d = openSpoolData();
-    QVERIFY(osd::typeHint(d).isEmpty());
+    QVERIFY(osc::openspool::typeHint(d.type, d.material).isEmpty());
     d.type = "PETG";
-    QVERIFY(!osd::typeHint(d).isEmpty());
+    QVERIFY(!osc::openspool::typeHint(d.type, d.material).isEmpty());
     d.type.clear();
-    QVERIFY(osd::typeHint(d).isEmpty());
+    QVERIFY(osc::openspool::typeHint(d.type, d.material).isEmpty());
     d.type = "PLA";
-    const std::string text = osd::sizeText(osc::openspool::toNdefMessage(d)).render();
-    QVERIFY2(text.find("NTAG215, NTAG216, MIFARE Classic 1K, MIFARE Classic 4K") != std::string::npos, text.c_str());
-    QVERIFY(text.find("NTAG213") == std::string::npos);
-    d.note = std::string(4000, 'x');
-    const std::string large = osd::sizeText(osc::openspool::toNdefMessage(d)).render();
-    QVERIFY2(large.find("too large") != std::string::npos, large.c_str());
 }
 
 void TestDevice::bambuRead()
@@ -3448,9 +3442,9 @@ void TestDevice::openPrintTagData()
         umlauts += "\xC3\xBC";
     QVERIFY(!fits(umlauts, "n"));
 
-    QCOMPARE(osd::materialTypeFor(" petg "), "PETG");
-    QVERIFY(osd::materialTypeFor("PLA+").empty());
-    QVERIFY(osd::materialTypeFor("").empty());
+    QCOMPARE(osc::opt::materialTypeFor(osd::openprinttag::shipped(), " petg "), "PETG");
+    QVERIFY(osc::opt::materialTypeFor(osd::openprinttag::shipped(), "PLA+").empty());
+    QVERIFY(osc::opt::materialTypeFor(osd::openprinttag::shipped(), "").empty());
     QCOMPARE(osd::randomUuid(osc::Bytes(16, '\xFF')), "FFFFFFFF-FFFF-4FFF-BFFF-FFFFFFFFFFFF");
     QCOMPARE(osd::randomUuid({}), "00000000-0000-4000-8000-000000000000");
 }

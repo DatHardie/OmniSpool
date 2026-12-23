@@ -515,6 +515,7 @@ void TestSpoolman::parseSpools()
     QCOMPARE(a.vendor, u"Vendor A"_s);
     QCOMPARE(a.material, u"PLA"_s);
     QCOMPARE(a.colorHex, u"FF8800"_s);
+    QCOMPARE(a.firstColor, u"FF8800"_s);
     QVERIFY(a.remainingWeight.has_value());
     QCOMPARE(*a.remainingWeight, 742.5);
     QVERIFY(!a.archived);
@@ -524,6 +525,7 @@ void TestSpoolman::parseSpools()
     QVERIFY(b.vendor.isEmpty());
     QVERIFY(b.material.isEmpty());
     QCOMPARE(b.colorHex, u"FF0000,00FF00"_s);
+    QCOMPARE(b.firstColor, u"FF0000"_s);
     QVERIFY(!b.remainingWeight.has_value());
     QVERIFY(b.archived);
     QVERIFY(b.tags.isEmpty());
@@ -1339,6 +1341,9 @@ void TestSpoolman::loadListInTab(SpoolmanTab *tab)
     tab->findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
     auto *table = tab->findChild<QTableWidget *>(u"spoolTable"_s);
     QTRY_COMPARE(table->rowCount(), 2);
+    for (int row = 0; row < 2; ++row) // several colors: the first
+        QCOMPARE(table->item(row, 3)->data(Qt::DecorationRole).value<QColor>(),
+                 table->item(row, 0)->text() == u"6"_s ? QColor(255, 0, 0) : QColor(255, 136, 0));
     QTRY_VERIFY(tab->findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
 }
 

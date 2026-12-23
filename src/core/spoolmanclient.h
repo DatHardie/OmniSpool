@@ -28,6 +28,7 @@ struct SpoolmanSpool
     std::optional<double> remainingWeight;
     bool archived = false;
     QStringList tags;
+    QString firstColor; // RRGGBB, empty if unknown
 };
 
 // One filament from GET /api/v1/filament

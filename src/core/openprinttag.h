@@ -159,6 +159,11 @@ Layout layoutFor(int usableBytes, int blockSize, bool readMultiple);
 bool writeArea(QByteArray *data, const Record &record, Region region, const QByteArray &section,
                QString *error);
 
+// Listed type of that name, else empty
+QString materialTypeFor(const Spec &spec, const QString &material);
+// Bytes of the main section, room on new tags
+QString sizeText(const Spec &spec, const QJsonObject &main);
+
 // UUIDs: nfc_data_format.md 3.2.1, empty if not derivable
 QJsonObject uuids(const QJsonObject &main, const QString &uid);
 

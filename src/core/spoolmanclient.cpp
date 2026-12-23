@@ -126,7 +126,8 @@ QList<SpoolmanSpool> SpoolmanClient::fromCore(const std::vector<spoolman::Spool>
     QList<SpoolmanSpool> list;
     for (const spoolman::Spool &s : spools)
         list.append({s.id, s.filamentId, fromStd(s.filament), fromStd(s.vendor), fromStd(s.material),
-                     fromStd(s.colorHex), s.remainingWeight, s.archived, corebridge::toQStringList(s.tags)});
+                     fromStd(s.colorHex), s.remainingWeight, s.archived, corebridge::toQStringList(s.tags),
+                     corebridge::orNull(s.firstColor())});
     return list;
 }
 

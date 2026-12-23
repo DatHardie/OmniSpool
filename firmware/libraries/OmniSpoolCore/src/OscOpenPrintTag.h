@@ -150,6 +150,8 @@ struct Record
 Record parseTag(const Bytes &data);
 // Material, brand, name, color of a tag
 std::string summary(const Spec &spec, const Bytes &data);
+// Listed type of that name, else empty
+std::string materialTypeFor(const Spec &spec, const std::string &material);
 
 struct Layout
 {
@@ -163,6 +165,8 @@ struct Layout
 Bytes initialize(const Layout &layout, Text *error);
 // Capacity for a tag; 0: too small
 Layout layoutFor(int usableBytes, int blockSize, bool readMultiple);
+// Bytes of the main section, room on new tags
+Text sizeText(const Spec &spec, const Fields &main);
 // Writes a section into its region, zero padded
 bool writeArea(Bytes *data, const Record &record, Region region, const Bytes &section, Text *error);
 

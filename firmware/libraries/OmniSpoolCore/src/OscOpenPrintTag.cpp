@@ -778,6 +778,16 @@ std::string summary(const Spec &spec, const Bytes &data)
     return out;
 }
 
+std::string materialTypeFor(const Spec &spec, const std::string &material)
+{
+    const std::string wanted = upperAscii(trimmed(material));
+    for (const Item &item : spec.items("material_type")) {
+        if (upperAscii(item.name) == wanted)
+            return item.name;
+    }
+    return {};
+}
+
 Bytes initialize(const Layout &layout, Text *error)
 {
     const int size = layout.capacity;
@@ -867,6 +877,30 @@ Layout layoutFor(int usableBytes, int blockSize, bool readMultiple)
     l.capacity = 0;
     l.auxSize = 0;
     return l;
+}
+
+Text sizeText(const Spec &spec, const Fields &main)
+{
+    std::vector<Entry> entries;
+    std::vector<Text> errors;
+    apply(spec, Region::Main, main, {}, &entries, &errors);
+    const int size = static_cast<int>(encodeSection(entries, true).size());
+    std::vector<Text> room;
+    for (const auto &[chip, usable] : {std::pair{"ICODE SLIX2", 316}, std::pair{"ST25DV04KC", 512},
+                                       std::pair{"ICODE SLIX", 112}}) {
+        Text error;
+        const int capacity = parseTag(initialize(layoutFor(usable, 4, true), &error)).main.size;
+        //: %1 = chip, %2 = bytes
+        const Text fits = OSC_TR("OpenPrintTagTab", "%1 (%2)");
+        //: %1 = chip, %2 = bytes; the main data does not fit
+        const Text small = OSC_TR("OpenPrintTagTab", "%1 (%2, too small)");
+        room.push_back(Text(size <= capacity ? fits : small).arg(chip).arg(capacity));
+    }
+    //: %1 = bytes, %2 = chips with the bytes of their main region
+    return OSC_TR("OpenPrintTagTab", "Main section: %1 bytes. Room on a new tag: %2. On a tag that holds "
+                                     "OpenPrintTag already, the room it has counts.")
+        .arg(size)
+        .arg(joined(room, "%1, %2"));
 }
 
 bool writeArea(Bytes *data, const Record &record, Region region, const Bytes &section, Text *error)

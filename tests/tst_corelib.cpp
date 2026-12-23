@@ -263,6 +263,10 @@ private slots:
     void stringsPositiveNumber();
     void jsonWriteAndLookup();
     void openSpoolTypes();
+    void openSpoolSizeText();
+    void openPrintTagSizeText();
+    void openPrintTagMaterialType();
+    void spoolmanFirstColor();
     void openSpoolJson();
     void openSpoolRead();
     void tagKeys();
@@ -1611,6 +1615,12 @@ void TestCoreLib::openSpoolTypes()
     QVERIFY(s::typeFitsMaterial("TPU-AMS", "TPU-95A"));
     QVERIFY(!s::typeFitsMaterial("PLA", "PETG"));
     QVERIFY(s::typeFitsMaterial("", "PETG"));
+    QCOMPARE(s::typeHint("PETG", "PLA").render(),
+             std::string("The filament type PETG does not fit the material PLA."));
+    for (const auto &[type, material] : {std::pair{"PLA", "PLA+"}, std::pair{"TPU-AMS", "TPU-95A"},
+                                         std::pair{"", "PETG"}, std::pair{" ", "PETG"}, std::pair{"PETG", ""},
+                                         std::pair{"PETG", "PEEK"}, std::pair{"ABS", "PC+ABS"}})
+        QVERIFY2(s::typeHint(type, material).isEmpty(), material);
     QCOMPARE(s::materialForType("tpu", {"PLA", "TPU-95A"}), std::string("TPU-95A"));
     QCOMPARE(s::materialForType("PETG", {"PLA"}), std::string());
     QCOMPARE(s::materialForType(" ", {"PLA"}), std::string());
@@ -1633,6 +1643,72 @@ void TestCoreLib::openSpoolTypes()
     QCOMPARE(s::normalizeHex("FF880"), std::string());
     QCOMPARE(s::normalizeHex("GG8800"), std::string());
     QCOMPARE(s::filamentTypes().size(), size_t(33));
+}
+
+void TestCoreLib::openSpoolSizeText()
+{
+    const auto text = [](int bytes) {
+        return QString::fromStdString(osc::openspool::sizeText(osc::Bytes(size_t(bytes), 'x')).render());
+    };
+    const QString classic = u"MIFARE Classic 1K, MIFARE Classic 4K."_s;
+    QCOMPARE(text(141), u"144 bytes on the tag, fits NTAG213, NTAG215, NTAG216, "_s + classic);
+    QCOMPARE(text(142), u"145 bytes on the tag, fits NTAG215, NTAG216, "_s + classic);
+    QCOMPARE(text(491), u"496 bytes on the tag, fits NTAG215, NTAG216, "_s + classic);
+    QCOMPARE(text(492), u"497 bytes on the tag, fits NTAG216, "_s + classic);
+    // Without the terminator it just fits a 1K tag
+    QCOMPARE(text(716), u"721 bytes on the tag, fits NTAG216, "_s + classic);
+    QCOMPARE(text(717), u"722 bytes on the tag, fits NTAG216, MIFARE Classic 4K."_s);
+    QCOMPARE(text(867), u"872 bytes on the tag, fits NTAG216, MIFARE Classic 4K."_s);
+    QCOMPARE(text(868), u"873 bytes on the tag, fits MIFARE Classic 4K."_s);
+    QCOMPARE(text(3356), u"3361 bytes on the tag, fits MIFARE Classic 4K."_s);
+    QCOMPARE(text(3357), u"3362 bytes on the tag: too large for every NTAG."_s);
+}
+
+void TestCoreLib::openPrintTagSizeText()
+{
+    osc::opt::Spec spec = openPrintTagSpec();
+    for (auto &field : spec.fields[int(osc::opt::Region::Main)]) {
+        if (field.name == "brand_name")
+            field.maxLength = 0;
+    }
+    const auto text = [&spec](int letters) {
+        osc::opt::Fields main;
+        if (letters > 0)
+            main["brand_name"] = osc::opt::textValue(std::string(size_t(letters), 'A'));
+        return QString::fromStdString(osc::opt::sizeText(spec, main).render());
+    };
+    QCOMPARE(text(1), u"Main section: 5 bytes. Room on a new tag: ICODE SLIX2 (230), ST25DV04KC (429), "
+                      u"ICODE SLIX (51). On a tag that holds OpenPrintTag already, the room it has counts."_s);
+    QVERIFY(text(0).startsWith(u"Main section: 2 bytes."_s));
+    QVERIFY(text(46).contains(u"Main section: 51 bytes."_s) && text(46).contains(u"ICODE SLIX (51)."_s));
+    QVERIFY(text(47).contains(u"ICODE SLIX (51, too small)"_s) && text(47).contains(u"ICODE SLIX2 (230)"_s));
+    QVERIFY(text(226).contains(u"ICODE SLIX2 (230, too small)"_s) && text(226).contains(u"ST25DV04KC (429)"_s));
+}
+
+void TestCoreLib::openPrintTagMaterialType()
+{
+    osc::opt::Spec spec;
+    QVERIFY(osc::opt::materialTypeFor(spec, "PLA").empty()); // no list
+    spec.enums["material_type"] = {{0, "PLA", {}}, {30, "PETG", {}}};
+    QCOMPARE(osc::opt::materialTypeFor(spec, " petg "), std::string("PETG"));
+    QCOMPARE(osc::opt::materialTypeFor(spec, "PLA"), std::string("PLA"));
+    for (const char *other : {"", " ", "PLA+", "PL", "PLA-CF"})
+        QVERIFY2(osc::opt::materialTypeFor(spec, other).empty(), other);
+}
+
+void TestCoreLib::spoolmanFirstColor()
+{
+    const auto color = [](const char *hex) {
+        osc::spoolman::Spool spool;
+        spool.colorHex = hex;
+        return spool.firstColor();
+    };
+    QCOMPARE(color("ff8800"), std::string("FF8800"));
+    QCOMPARE(color("FF0000,00FF00"), std::string("FF0000"));
+    QCOMPARE(color("FF000080"), std::string("FF0000")); // without alpha
+    QCOMPARE(color(" #00ff00 "), std::string("00FF00"));
+    for (const char *bad : {"", "12345", "1234567", "GG0000", ",FF0000"})
+        QVERIFY2(color(bad).empty(), bad);
 }
 
 void TestCoreLib::openSpoolJson()

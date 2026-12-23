@@ -1,5 +1,6 @@
 #include "OscSpoolman.h"
 
+#include "OscOpenSpool.h"
 #include "OscStrings.h"
 
 #include <algorithm>
@@ -75,6 +76,11 @@ std::vector<Entry> withTag(const std::vector<Entry> &entries, const std::string 
 }
 
 } // namespace
+
+std::string Spool::firstColor() const
+{
+    return openspool::normalizeHex(colorHex.substr(0, colorHex.find(','))).substr(0, 6);
+}
 
 bool versionAtLeast(const std::string &version, int major, int minor, int patch)
 {

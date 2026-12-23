@@ -5326,6 +5326,8 @@ void TestMainWindow::openPrintTagFromDatabase()
         QVERIFY2(text(field).isEmpty(), field);
     QCOMPARE(text("density"), u"1.25"_s);
     QCOMPARE(type->currentData().toString(), u"PETG"_s);
+    material->setCurrentText(u"petg"_s);
+    QCOMPARE(type->currentData().toString(), u"PETG"_s);
     // No match: not the type of the material before
     material->setCurrentText(u"PLA+"_s);
     QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null));

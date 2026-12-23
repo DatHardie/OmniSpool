@@ -6,15 +6,6 @@
 
 namespace filamentcheck {
 
-namespace {
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("filamentcheck", text);
-}
-
-} // namespace
-
 std::optional<ColorEntry> knownColor(const FilamentDb &db, const QString &brand, const QString &material,
                                      const QString &name)
 {
@@ -23,17 +14,23 @@ std::optional<ColorEntry> knownColor(const FilamentDb &db, const QString &brand,
     return filamentcolors::ownColor(brand, material, name);
 }
 
+QString colorHint(const QString &hex, const QString &color, const QString &knownHex)
+{
+    //: %1 = color code, %2 = color, %3 = its color code
+    return QCoreApplication::translate("filamentcheck", "The color code %1 does not fit the color %2 (%3).")
+        .arg(hex, color, knownHex);
+}
+
 QStringList warnings(const OpenSpoolData &data, const FilamentDb &db)
 {
     QStringList out;
-    if (!data.material.isEmpty() && !openspool::typeFitsMaterial(data.type, data.material))
-        out << tr("The filament type %1 does not fit the material %2.").arg(data.type, data.material);
+    if (const QString hint = openspool::typeHint(data.type, data.material); !hint.isEmpty())
+        out << hint;
     const std::optional<ColorEntry> known = knownColor(db, data.brand, data.material, data.colorName);
     const QString knownHex = known ? known->rgb() : QString();
     const QString hex = openspool::normalizeHex(data.colorHex);
     if (!knownHex.isEmpty() && !hex.isEmpty() && hex != knownHex)
-        out << tr("The color code %1 does not fit the color %2 (%3).")
-                   .arg(hex, data.colorName, knownHex);
+        out << colorHint(hex, data.colorName, knownHex);
     return out;
 }
 

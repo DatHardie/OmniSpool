@@ -185,9 +185,11 @@ void Ui::updateFit()
     bool warning = !text.empty();
     if (!warning) {
         const bool openPrintTag = m_format == Format::OpenPrintTag;
-        add(render(openPrintTag ? openPrintTagSize(request()) : sizeText(m_message)));
+        add(render(openPrintTag ? osc::opt::sizeText(openprinttag::shipped(), request().main)
+                                : osc::openspool::sizeText(m_message)));
         const osc::Text noType = OSC_TR("OsdUi", "Without a filament type, the material is not on the tag.");
-        const osc::Text hint = !openPrintTag                       ? typeHint(m_filament.data)
+        const osc::openspool::Data &data = m_filament.data;
+        const osc::Text hint = !openPrintTag                     ? osc::openspool::typeHint(data.type, data.material)
                                : m_filament.materialType.empty() ? noType
                                                                  : osc::Text();
         if (!hint.isEmpty())

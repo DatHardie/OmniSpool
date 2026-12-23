@@ -1,7 +1,6 @@
 #include "openspooltab.h"
 
 #include "core/filamentdb.h"
-#include "core/ndef.h"
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
 #include "core/readerconnection.h"
@@ -338,21 +337,7 @@ void OpenSpoolTab::updatePreview()
         m_size->setText(errors.join(u'\n'));
         return;
     }
-    const qsizetype size = ndef::wrapTlv(openspool::toNdefMessage(d)).size();
-    QStringList fits;
-    for (const auto &[type, capacity] : {std::pair{"NTAG213"_L1, 144}, std::pair{"NTAG215"_L1, 496},
-                                         std::pair{"NTAG216"_L1, 872}}) {
-        if (size <= capacity)
-            fits << type;
-    }
-    // Terminator TLV is optional on MIFARE Classic
-    for (int blocks : {64, 256}) {
-        if (size - 1 <= mfc::ndefLayout(blocks).capacity)
-            fits << (blocks == 64 ? u"MIFARE Classic 1K"_s : u"MIFARE Classic 4K"_s);
-    }
-    //: %1 = bytes, %2 = list of tag types
-    m_size->setText(fits.isEmpty() ? tr("%1 bytes on the tag: too large for every NTAG.").arg(size)
-                                   : tr("%1 bytes on the tag, fits %2.").arg(size).arg(fits.join(u", "_s)));
+    m_size->setText(openspool::sizeText(d));
 }
 
 void OpenSpoolTab::updateDatabaseInfo()

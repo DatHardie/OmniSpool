@@ -370,6 +370,16 @@ Layout layoutFor(int usableBytes, int blockSize, bool readMultiple)
     return {l.capacity, l.blockSize, l.auxSize, l.readMultiple, {}};
 }
 
+QString materialTypeFor(const Spec &spec, const QString &material)
+{
+    return corebridge::orNull(osc::opt::materialTypeFor(spec.core(), corebridge::toStd(material)));
+}
+
+QString sizeText(const Spec &spec, const QJsonObject &main)
+{
+    return corebridge::toQString(osc::opt::sizeText(spec.core(), toCore(main)));
+}
+
 bool writeArea(QByteArray *data, const Record &record, Region region, const QByteArray &section,
                QString *error)
 {

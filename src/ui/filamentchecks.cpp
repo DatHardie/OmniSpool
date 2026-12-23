@@ -177,13 +177,13 @@ bool FilamentChecks::checkType(bool picked)
     const bool decided = type == m_checkedType && material == m_checkedMaterial;
     m_checking = true;
     bool kept = true;
-    if (type.isEmpty() || openspool::typeFitsMaterial(type, material)) {
+    const QString hint = openspool::typeHint(type, material);
+    if (hint.isEmpty()) {
         if (!type.isEmpty() && material.isEmpty())
             setMaterialForType(type);
     } else if (!decided) {
         const QString match = openspool::materialForType(type, materialItems());
-        //: %1 = filament type, %2 = material
-        QString message = tr("The filament type %1 does not fit the material %2.").arg(type, material);
+        QString message = hint;
         if (match.isEmpty())
             message += u"\n\n"_s + noMaterialListText(type);
         message += u"\n\n"_s + tr("Tag readers choose the printer profile by the filament type.");
@@ -269,10 +269,7 @@ bool FilamentChecks::checkColor(bool picked)
         m_fields.hex->setText(knownHex);
         m_filledHex = knownHex;
     } else if (!knownHex.isEmpty() && !decided && openspool::normalizeHex(hexText) != knownHex) {
-        //: %1 = color code, %2 = color, %3 = its color code
-        kept = keepBoth(tr("Color and color code"),
-                        tr("The color code %1 does not fit the color %2 (%3).")
-                            .arg(hexText, color, knownHex),
+        kept = keepBoth(tr("Color and color code"), filamentcheck::colorHint(hexText, color, knownHex),
                         tr("Use color code %1").arg(knownHex));
         if (!kept) {
             m_fields.hex->setText(knownHex);
@@ -399,9 +396,7 @@ bool FilamentChecks::keepBoth(const QString &title, const QString &message, cons
 QString FilamentChecks::askColorName(const QString &color, const QString &knownHex,
                                      const QString &hex)
 {
-    //: %1 = color code, %2 = color, %3 = its color code
-    const QString question = tr("The color code %1 does not fit the color %2 (%3).")
-                                 .arg(hex, color, knownHex)
+    const QString question = filamentcheck::colorHint(hex, color, knownHex)
                              + u"\n\n"_s
                              //: %1 = brand, %2 = material
                              + tr("Name of the new color (saved as own color of %1 %2):")
