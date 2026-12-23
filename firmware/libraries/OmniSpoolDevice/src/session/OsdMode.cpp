@@ -368,36 +368,6 @@ private:
     bool m_started = false;
 };
 
-// Goes on with a lock that stopped
-bool finishesLock(const osc::taganalysis::Report &report, osc::opt::Request *request)
-{
-    const osc::opt::Spec &spec = openprinttag::shipped();
-    if (request->protection != osc::TagProtection::Lock || report.type5.lockedBlocks().empty())
-        return false;
-    const osc::opt::Reading tag = osc::opt::read(spec, report);
-    if (!tag.record.hasMain())
-        return false;
-    osc::opt::Request same = *request;
-    same.newInstanceUuid.clear();
-    const std::string uuid =
-        osc::opt::textAt(*tag.data[static_cast<int>(osc::opt::Region::Main)], "instance_uuid");
-    if (!uuid.empty())
-        same.main["instance_uuid"] = osc::opt::textValue(uuid);
-    osc::opt::Plan plan = osc::opt::plan(spec, report, same);
-    // A printer may have written the aux region
-    const auto beforeAux = [&plan](int block) { return block < plan.auxBlock; };
-    if (std::any_of(plan.blocks.begin(), plan.blocks.end(), beforeAux))
-        return false;
-    same.clear = false;
-    plan = osc::opt::plan(spec, report, same);
-    const osc::type5::NxpInfo &nxp = report.type5.nxp;
-    const bool locked = plan.lockBlocks.empty() && nxp.afiLocked() && nxp.dsfidLocked() && nxp.easLocked();
-    if (!plan.blockers.empty() || !plan.blocks.empty() || locked)
-        return false;
-    *request = std::move(same);
-    return true;
-}
-
 class OpenPrintTagMode : public Mode
 {
 public:
@@ -437,7 +407,7 @@ public:
     bool start(osc::Text *error) override
     {
         m_held.reset();
-        m_replaces = m_finishes = m_removes = false;
+        m_replaces = m_removes = false;
         m_request.newInstanceUuid = randomUuid(m_random(16));
         const std::string name = m_passwords.start(m_passwordName, error);
         if (error->isEmpty() && m_flow.start(m_request, name, error))
@@ -448,12 +418,9 @@ public:
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
         m_uid = report.identity.uid;
-        osc::opt::Request request = m_request;
-        osc::Text error;
-        m_finishes = finishesLock(report, &request) && m_flow.start(request, {}, &error);
         // The flow goes by the record
         const osc::opt::Record record = osc::opt::read(openprinttag::shipped(), report).record;
-        m_replaces = !m_finishes
+        m_replaces = !osc::opt::plan(openprinttag::shipped(), report, m_request).resumesLock
                      && (report.content == osc::taganalysis::Content::OpenPrintTag || record.hasMain());
         m_others = record.preceding > 0;
         m_uri = shortened(record.uri);
@@ -554,8 +521,6 @@ private:
                                                 next.question.text);
         }
         if (next.kind == osc::FlowNext::Kind::Finished) {
-            if (m_finishes) // nothing written
-                next.message = OSC_TR("OsdMode", "The data of tag %1 is now locked permanently.").arg(m_uid);
             const auto add = [&next](const osc::Text &line) {
                 next.message = osc::Text("", "%1\n%2").arg(next.message).arg(line);
             };
@@ -581,7 +546,6 @@ private:
     Random m_random;
     std::string m_uid;
     bool m_replaces = false;
-    bool m_finishes = false; // only the lock is missing
     bool m_others = false;   // records in front of the data
     std::string m_uri;
     size_t m_known = 0; // warnings from before writing
@@ -746,9 +710,7 @@ std::shared_ptr<Mode> openPrintTagMode(osc::opt::Request request, Random random,
 std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &report, const osc::opt::Request &request,
                                            bool passwordSaved)
 {
-    osc::opt::Request same = request;
-    finishesLock(report, &same);
-    std::vector<osc::Text> reasons = osc::writecheck::openPrintTag(openprinttag::shipped(), report, same);
+    std::vector<osc::Text> reasons = osc::writecheck::openPrintTag(openprinttag::shipped(), report, request);
     if (reasons.empty() && !passwordSaved && osc::writecheck::passwordUnknown(report))
         reasons.push_back(osc::writecheck::unknownPassword());
     return reasons;

@@ -137,7 +137,9 @@ std::vector<Text> inputErrors(const Spec &spec, const Request &request)
     return errors;
 }
 
-Plan plan(const Spec &spec, const Report &report, const Request &request)
+namespace {
+
+Plan planFor(const Spec &spec, const Report &report, const Request &request)
 {
     Plan p;
     if (report.family == Family::None) {
@@ -339,6 +341,46 @@ Plan plan(const Spec &spec, const Report &report, const Request &request)
     // Silent is not unprotected
     if (p.blockers.empty() && !untold.isEmpty())
         p.blockers.push_back(untold);
+    return p;
+}
+
+// The wanted data is there, its lock stopped half way
+bool finishesLock(const Spec &spec, const Report &report, Request *request)
+{
+    if (request->protection != TagProtection::Lock || request->unprotectOnly || report.type5.lockedBlocks().empty())
+        return false;
+    const Reading tag = read(spec, report);
+    if (!tag.record.hasMain())
+        return false;
+    Request same = *request;
+    same.newInstanceUuid.clear();
+    // An ID the caller names is meant
+    const std::string uuid = textAt(*tag.data[static_cast<int>(Region::Main)], "instance_uuid");
+    if (!uuid.empty() && !same.main.count("instance_uuid"))
+        same.main["instance_uuid"] = textValue(uuid);
+    Plan p = planFor(spec, report, same);
+    // A printer may have written the aux region
+    const auto beforeAux = [&p](int block) { return block < p.auxBlock; };
+    if (std::any_of(p.blocks.begin(), p.blocks.end(), beforeAux))
+        return false;
+    same.clear = false;
+    p = planFor(spec, report, same);
+    const type5::NxpInfo &nxp = report.type5.nxp;
+    const bool locked = p.lockBlocks.empty() && nxp.afiLocked() && nxp.dsfidLocked() && nxp.easLocked();
+    if (!p.blockers.empty() || !p.blocks.empty() || locked)
+        return false;
+    *request = std::move(same);
+    return true;
+}
+
+} // namespace
+
+Plan plan(const Spec &spec, const Report &report, const Request &request)
+{
+    Request same = request;
+    const bool resumes = finishesLock(spec, report, &same);
+    Plan p = planFor(spec, report, same);
+    p.resumesLock = resumes;
     return p;
 }
 

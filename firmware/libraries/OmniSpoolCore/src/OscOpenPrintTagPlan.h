@@ -62,10 +62,12 @@ struct Plan
     bool lock = false;
     std::vector<int> lockBlocks;
     bool invalidateCc = false; // new layout over a valid CC
+    bool resumesLock = false;  // only the lock is missing
 };
 
 // Errors of the data alone
 std::vector<Text> inputErrors(const Spec &spec, const Request &request);
+// Goes on with a lock that stopped
 Plan plan(const Spec &spec, const taganalysis::Report &report, const Request &request);
 
 } // namespace osc::opt

@@ -1251,6 +1251,12 @@ void TestOpenPrintTag::lockExisting()
     QVERIFY(!write(lock, &r));
     QCOMPARE(r.code, u"lock_incomplete"_s);
     QVERIFY(half->locked.count(0) && !half->locked.count(30));
+    // New spool with the same data finishes it
+    half->lockRefused = -1;
+    lock.clear = true;
+    QVERIFY2(write(lock, &r), qPrintable(r.message));
+    QVERIFY2(r.message.contains(u"is now locked permanently"_s), qPrintable(r.message));
+    QVERIFY(half->locked.count(30));
 }
 
 void TestOpenPrintTag::writeFailures()

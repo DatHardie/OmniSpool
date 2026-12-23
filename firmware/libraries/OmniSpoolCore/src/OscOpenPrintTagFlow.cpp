@@ -603,7 +603,9 @@ FlowNext WriteFlow::succeed()
     const Text removed = OSC_TR("OpenPrintTagWrite", "Protection of tag %1 removed.");
     //: %1 = blocks, %2 = UID
     const Text written = OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written (%1 blocks) and read back, tag %2.");
+    const Text locked = OSC_TR("OsdMode", "The data of tag %1 is now locked permanently.");
     const Text message = m_request.unprotectOnly ? Text(removed).arg(m_uid)
+                         : m_plan.resumesLock    ? Text(locked).arg(m_uid)
                                                  : Text(written).arg(m_result.blocksWritten).arg(m_uid);
     log(message);
     m_state = State::Idle;

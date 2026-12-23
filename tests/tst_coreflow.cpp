@@ -622,6 +622,7 @@ private slots:
     void openPrintTagWrite();
     void openPrintTagPassword();
     void openPrintTagLock();
+    void openPrintTagLockResumed();
     void openPrintTagFails_data();
     void openPrintTagFails();
     void openPrintTagSetup();
@@ -3030,6 +3031,56 @@ void TestCoreFlow::openPrintTagLock()
     QVERIFY(e.write(request));
     QCOMPARE(e.end.code, std::string("lock_incomplete"));
     QCOMPARE(half->locked.size(), size_t(5));
+}
+
+// The same request again finishes the lock
+void TestCoreFlow::openPrintTagLockResumed()
+{
+    for (const bool clear : {false, true}) {
+        const TagV tag = fake::slix2();
+        tag->lockRefused = 30;
+        FakeReaderV reader({tag});
+        Device d = nfcVDevice(&reader);
+        osc::opt::Request request = pla();
+        request.protection = Protection::Lock;
+        request.clear = clear;
+        request.newInstanceUuid = "11111111-2222-4333-8444-555555555555";
+        QVERIFY(d.write(request));
+        QCOMPARE(d.end.code, std::string("lock_incomplete"));
+        tag->lockRefused = -1;
+        const auto blocks = tag->blocks;
+        const int writes = tag->writes;
+        request.newInstanceUuid = "99999999-2222-4333-8444-555555555555";
+        const auto stays = [&] {
+            return d.end.code == "refused" && count(d.lines, "ask") == 0 && tag->locked.size() == 30
+                   && tag->writes == writes && tag->blocks == blocks;
+        };
+        // Other data, or another ID named by the caller
+        osc::opt::Request other = request;
+        other.main["brand_name"] = osc::opt::textValue("Other");
+        d.lines.clear();
+        QVERIFY(d.write(other));
+        QVERIFY(stays());
+        other = request;
+        other.main["instance_uuid"] = osc::opt::textValue("77777777-2222-4333-8444-555555555555");
+        QVERIFY(d.write(other));
+        QVERIFY(stays());
+        QVERIFY(d.write(request));
+        QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
+        QCOMPARE(count(d.lines, "ask"), 1);
+        QCOMPARE(count(d.lines, "ask lock-permanent"), 1);
+        QCOMPARE(d.end.message.render(), "The data of tag " + d.openPrintTag.result().identity.uid
+                                             + " is now locked permanently.");
+        QVERIFY(d.openPrintTag.result().protection == Protection::Lock);
+        QCOMPARE(tag->writes, writes);
+        QVERIFY(tag->blocks == blocks);
+        QVERIFY(tag->locked.size() > 30);
+        // Nothing left to do: refused as before
+        d.lines.clear();
+        QVERIFY(d.write(request));
+        QCOMPARE(tag->writes, writes);
+        QVERIFY(clear ? d.end.code == "refused" : d.end.kind == Do::Finished);
+    }
 }
 
 void TestCoreFlow::openPrintTagFails_data()
