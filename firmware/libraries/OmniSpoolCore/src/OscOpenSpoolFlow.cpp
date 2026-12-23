@@ -203,6 +203,7 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     const bool isNtag = report.family == taganalysis::Family::Ntag;
     m_isProtected = isNtag && report.ntag.isPasswordProtected() && m_verified != tagkeys::factoryPassword();
     m_isKnown = isNtag ? !m_verified.empty() : knowsKeyB(report);
+    m_lacksKeyB = !isNtag && writecheck::passwordUnknown(report) && writecheck::openSpoolUnprotect(report).empty();
     m_newCc = isNtag && !m_request.removeOnly && ntag::planWrite(report.ntag, m_message).startPage == 3;
     m_removes = m_request.protection == TagProtection::None
                 && (isNtag ? m_isProtected : writecheck::openSpoolUnprotect(report).empty());
@@ -231,9 +232,9 @@ FlowNext WriteFlow::cleared()
         return {};
     const std::vector<std::string> names = m_names->namesForTag(m_checked.uid, m_request.passwordName);
     // Nobody confirms a write that cannot start
-    if (m_isProtected && names.empty())
+    if ((m_isProtected || m_lacksKeyB) && names.empty())
         return failNoPassword();
-    if (m_isProtected && !m_isKnown && m_refused.size() >= names.size())
+    if ((m_lacksKeyB || (m_isProtected && !m_isKnown)) && m_refused.size() >= names.size())
         return failWrongPassword();
     Question first = question(names);
     if (first.id.empty())

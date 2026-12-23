@@ -1651,6 +1651,17 @@ void TestCoreFlow::writeQuestions()
     QVERIFY(c.write({data("ABS"), Protection::None, {}, false}));
     QCOMPARE(c.end.code, std::string("declined"));
     QVERIFY(has(c, named) && classic.memory == memory);
+    // Unknown here, also with a wrong one: no question
+    for (const char *name : {"", "two"}) {
+        for (const Protection protection : {Protection::Keep, Protection::None, Protection::Lock}) {
+            Device e(&classic);
+            e.linkedOnly = true;
+            e.chosen = name;
+            QVERIFY(e.write({data("ABS"), protection, name, false}));
+            QCOMPARE(e.end.code, std::string("password_needed"));
+            QVERIFY(e.asked.id.empty() && classic.memory == memory);
+        }
+    }
     c.yes = true;
     QVERIFY(c.write({data("ABS"), Protection::None, {}, false}));
     QCOMPARE(c.asked.id, std::string("protection-remove"));

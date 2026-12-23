@@ -147,6 +147,7 @@ private:
     bool m_block0Writable = false;
     bool m_isProtected = false; // NTAG, by an own password
     bool m_isKnown = false;     // the password in use
+    bool m_lacksKeyB = false;   // MIFARE Classic: key B fits nowhere
     bool m_newCc = false;       // the tag gets its NDEF format
     bool m_removes = false;     // the tag loses its password
     bool m_hasNoPassword = false; // the only reason against removeOnly

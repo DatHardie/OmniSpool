@@ -25,8 +25,8 @@ newer and offers the update after connecting.
 - Filament list: after loading it from the web, the materials of a brand keep the order of the shipped list, the
   most common ones first
 - Filament forms: a brand typed in another case and a color name with a blank at the end are found in the list
-- Raw console and `reader send`: tag passwords are shown as `***`; the console asks before the first command
-  of a connection
+- Raw console and `reader send`: tag passwords are shown as `***` (except inside `raw` frames); the console
+  asks before the first command of a connection
 - Firmware update: the program says when the reader reports a board it does not know; the command line offers no
   update to a reader that reports no firmware version
 - After a failed clone or block write in the diagnostics and a failed `bambu read`, a hint names the next step

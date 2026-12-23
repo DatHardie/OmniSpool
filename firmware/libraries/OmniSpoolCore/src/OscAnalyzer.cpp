@@ -357,8 +357,10 @@ Analyzer::Next Analyzer::takeTrailer(const Bytes &trailer)
 
 Analyzer::Next Analyzer::checkKeyB()
 {
-    if (m_candidate >= int(m_candidates.size()))
+    if (m_candidate >= int(m_candidates.size())) {
+        m_report.ntagRefused = m_keys.ntagPasswords;
         return nextSector();
+    }
     JsonObject command = readCommand(mfc::trailerBlock(m_sector), 1);
     jsonInsert(&command, SP_KEY_KEYB, jsonBool(true));
     return send(State::CheckKeyB, std::move(command));
