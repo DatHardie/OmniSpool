@@ -367,6 +367,7 @@ private:
     Outcome openSpoolRead();
     Outcome bambuRead();
     Outcome bambuKeys();
+    Outcome readProtection(TagProtection *protection); // --protect
     Outcome openSpoolWrite();
     Outcome openSpoolUnprotect();
     Outcome openPrintTagRead();
@@ -1059,17 +1060,9 @@ Outcome Runner::openSpoolRead()
     if (!ok)
         return flowFailure(r.code, r.message, error);
     Outcome o;
-    QJsonValue protection(QJsonValue::Null);
-    if (r.ntag.isValid())
-        protection = r.ntag.isReadOnly() ? u"lock"_s
-                     : r.ntag.isPasswordProtected() ? u"password"_s : u"none"_s;
-    else if (r.protectionKnown)
-        protection = r.protection == mfc::Protection::Lock       ? u"lock"_s
-                     : r.protection == mfc::Protection::Password ? u"password"_s
-                                                                 : u"none"_s;
     const QJsonObject data = tagreport::openSpoolJson(r.data);
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
-                {u"protection"_s, protection},
+                {u"protection"_s, opt::protectionJson(r.tagProtection())},
                 {u"data"_s, data}};
     o.lines = keyLines(data);
     return o;
@@ -1214,6 +1207,15 @@ Outcome Runner::readPassword(PasswordStore &store, NtagPassword *session, QStrin
     return {};
 }
 
+Outcome Runner::readProtection(TagProtection *protection)
+{
+    const std::optional<TagProtection> named = protectionFromName(m_values.value(u"protect"_s, u"keep"_s));
+    if (!named)
+        return failure(Usage, u"invalid_argument"_s, tr("--protect must be keep, none, password or lock."));
+    *protection = *named;
+    return {};
+}
+
 Outcome Runner::openSpoolWrite()
 {
     OpenSpoolData data;
@@ -1227,19 +1229,16 @@ Outcome Runner::openSpoolWrite()
     if (m_values.value(u"data"_s) == u"-"_s && m_values.contains(u"password-stdin"_s))
         return failure(Usage, u"invalid_argument"_s,
                        tr("--data - and --password-stdin cannot both read stdin."));
-    const QString protect = m_values.value(u"protect"_s, u"keep"_s);
-    static const QStringList modes{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
-    if (!modes.contains(protect))
-        return failure(Usage, u"invalid_argument"_s,
-                       tr("--protect must be keep, none, password or lock."));
+    OpenSpoolWrite::Request request;
+    const Outcome protect = readProtection(&request.protection);
+    if (!protect.code.isEmpty())
+        return protect;
     PasswordStore store(systemSecrets());
     NtagPassword session;
-    OpenSpoolWrite::Request request;
     const Outcome password = readPassword(store, &session, &request.passwordName);
     if (!password.code.isEmpty())
         return password;
     request.data = data;
-    request.protection = OpenSpoolWrite::Protection(modes.indexOf(protect)); // same order
     if (request.protection == OpenSpoolWrite::Protection::Password && request.passwordName.isEmpty())
         return failure(Usage, u"invalid_argument"_s,
                        tr("--protect password needs --password or --password-stdin."));
@@ -1280,7 +1279,7 @@ Outcome Runner::openSpoolWrite()
         all << origin;
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
-                {u"protection"_s, modes.at(int(r.protection))},
+                {u"protection"_s, protectionName(r.protection)},
                 {u"warnings"_s, QJsonArray::fromStringList(all)}};
     o.lines << r.message;
     return o;
@@ -1445,12 +1444,9 @@ Outcome Runner::openPrintTagWrite()
     QString error;
     if (!readOptData(&request, &error))
         return failure(Usage, u"invalid_argument"_s, error);
-    const QString protect = m_values.value(u"protect"_s, u"keep"_s);
-    static const QStringList modes{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
-    if (!modes.contains(protect))
-        return failure(Usage, u"invalid_argument"_s,
-                       tr("--protect must be keep, none, password or lock."));
-    request.protection = TagProtection(modes.indexOf(protect)); // same order
+    const Outcome protect = readProtection(&request.protection);
+    if (!protect.code.isEmpty())
+        return protect;
     request.clear = m_values.contains(u"clear"_s);
     return runOpenPrintTagWrite(request);
 }
@@ -1507,7 +1503,6 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
         o.result = {{u"tag"_s, tagreport::identityJson(r.identity)}};
         return o;
     }
-    static const QStringList names{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s};
     QStringList warnings = r.warnings;
     const QString origin = tagid::originWarning(r.identity);
     if (!origin.isEmpty())
@@ -1515,7 +1510,7 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
                 {u"initialized"_s, r.initialized},
                 {u"blocks_written"_s, r.blocksWritten},
-                {u"protection"_s, names.at(int(r.protection))},
+                {u"protection"_s, protectionName(r.protection)},
                 {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
     return o;
 }
@@ -2110,11 +2105,9 @@ Outcome Runner::passwordsList()
 Outcome Runner::passwordsAdd()
 {
     const QString name = m_args.value(0).trimmed();
-    if (name.isEmpty())
-        return failure(Usage, u"invalid_argument"_s, tr("Enter a name."));
     PasswordStore store(systemSecrets());
-    if (store.contains(name))
-        return failure(Usage, u"invalid_argument"_s, tr("This name is already used."));
+    if (const QString problem = PasswordStore::nameProblem(name, store.names()); !problem.isEmpty())
+        return failure(Usage, u"invalid_argument"_s, problem);
     NtagPassword pw = NtagPassword::generate(name);
     if (!m_values.contains(u"generate"_s)) {
         pw = NtagPassword::fromHex(name, m_in->readLine().trimmed());
@@ -2151,12 +2144,7 @@ Outcome Runner::passwordsRemove()
         return failure(Failed, u"not_found"_s, tr("Unknown password: %1").arg(name));
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     bool yes = false;
-    asker.ask({u"password-remove"_s, Question::Kind::Question, tr("Delete password"),
-               tr("Delete the saved password \"%1\"? Tags protected with it can then only be "
-                  "changed if you know the password.")
-                   .arg(name),
-               {}, {}},
-              [&yes](bool answer) { yes = answer; });
+    asker.ask(PasswordStore::removeQuestion(name), [&yes](bool answer) { yes = answer; });
     if (!yes)
         return declined(asker, u"declined"_s, {});
     bool ok = false;

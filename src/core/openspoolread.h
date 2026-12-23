@@ -5,10 +5,13 @@
 #include "ntag.h"
 #include "openspool.h"
 #include "tagidentity.h"
+#include "tagprotection.h"
 
 #include <OscOpenSpoolFlow.h>
 
 #include <QObject>
+
+#include <optional>
 
 class MfcNdefJob;
 class ReaderAction;
@@ -30,6 +33,8 @@ public:
         OpenSpoolData data;
         QString code; // error code, empty on success
         QString message; // reader's error text
+        // MIFARE Classic: strongest of all sectors; empty: unknown
+        std::optional<TagProtection> tagProtection() const;
     };
 
     explicit OpenSpoolRead(ReaderConnection *connection, QObject *parent = nullptr);

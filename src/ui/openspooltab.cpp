@@ -415,17 +415,7 @@ void OpenSpoolTab::writeTag()
     OpenSpoolWrite::Request request;
     request.data = data();
     request.passwordName = m_protection->selectedName();
-    switch (m_protection->mode()) {
-    case NtagProtectionBox::Mode::None:
-        request.protection = OpenSpoolWrite::Protection::None;
-        break;
-    case NtagProtectionBox::Mode::Password:
-        request.protection = OpenSpoolWrite::Protection::Password;
-        break;
-    case NtagProtectionBox::Mode::Lock:
-        request.protection = OpenSpoolWrite::Protection::Lock;
-        break;
-    }
+    request.protection = m_protection->mode();
     m_writer->start(request);
 }
 

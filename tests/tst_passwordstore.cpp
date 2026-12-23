@@ -127,6 +127,7 @@ private slots:
     void failingBackend();
     void exportImportRoundTrip();
     void importKeepsExistingEntries();
+    void newOnes();
     void importLostEntry();
     void importNeedsReadableStore();
     void importRejects();
@@ -551,6 +552,21 @@ void TestPasswordStore::importKeepsExistingEntries()
     QCOMPARE(fourth.renamed, 0);
     QCOMPARE(taken.names(), (QStringList{u"Alt"_s, u"Regal"_s}));
     QCOMPARE(taken.passwordForUid(u"04BB"_s), u"Alt"_s);
+}
+
+void TestPasswordStore::newOnes()
+{
+    const QStringList taken{u"Shelf"_s};
+    QVERIFY(PasswordStore::nameProblem(u"Box"_s, taken).isEmpty());
+    for (const QString &name : {u""_s, u"  "_s, u"Shelf"_s, u" Shelf "_s})
+        QVERIFY2(!PasswordStore::nameProblem(name, taken).isEmpty(), qPrintable(name));
+    for (const QString &digits : {u"11223344"_s, u"112233445566"_s, u"FFFFFFFE"_s, u"00000000FFFF"_s})
+        QVERIFY2(PasswordStore::digitsProblem(digits).isEmpty(), qPrintable(digits));
+    for (const QString &digits : {u""_s, u"1122334"_s, u"1122334455"_s, u"1122334455667"_s, u"GG223344"_s,
+                                  u"FFFFFFFF"_s, u"ffffffff0000"_s, u"FFFFFFFF1234"_s})
+        QVERIFY2(!PasswordStore::digitsProblem(digits).isEmpty(), qPrintable(digits));
+    QCOMPARE(PasswordStore::removeQuestion(u"Shelf"_s).id, u"password-remove"_s);
+    QVERIFY(PasswordStore::removeQuestion(u"Shelf"_s).text.contains(u"\"Shelf\""_s));
 }
 
 // The keychain lost the digits of a saved name

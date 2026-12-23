@@ -81,14 +81,9 @@ bool NewPasswordDialog::remember() const
 
 void NewPasswordDialog::validate()
 {
-    const QString name = m_name->text().trimmed();
-    QString problem;
-    if (name.isEmpty())
-        problem = tr("Enter a name.");
-    else if (m_taken.contains(name))
-        problem = tr("This name is already used.");
-    else if (m_hex->text().size() != 8 && m_hex->text().size() != 12)
-        problem = tr("The password needs 12 hex digits; with 8 the last four count as 0000.");
+    QString problem = PasswordStore::nameProblem(m_name->text(), m_taken);
+    if (problem.isEmpty())
+        problem = PasswordStore::digitsProblem(m_hex->text());
     m_ok->setEnabled(problem.isEmpty());
     if (!problem.isEmpty())
         m_hint->setText(problem);

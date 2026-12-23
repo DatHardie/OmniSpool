@@ -6,6 +6,19 @@
 
 using namespace Qt::StringLiterals;
 
+std::optional<TagProtection> OpenSpoolRead::Result::tagProtection() const
+{
+    if (ntag.isValid())
+        return ntag.isReadOnly()            ? TagProtection::Lock
+               : ntag.isPasswordProtected() ? TagProtection::Password
+                                            : TagProtection::None;
+    if (!protectionKnown)
+        return std::nullopt;
+    return protection == mfc::Protection::Lock       ? TagProtection::Lock
+           : protection == mfc::Protection::Password ? TagProtection::Password
+                                                     : TagProtection::None;
+}
+
 OpenSpoolRead::OpenSpoolRead(ReaderConnection *connection, QObject *parent)
     : QObject(parent)
     , m_action(new ReaderAction(connection, u"openspool-read"_s, this))

@@ -27,11 +27,7 @@ QStringList inputErrors(const Request &request)
 
 QJsonValue protectionJson(const std::optional<TagProtection> &protection)
 {
-    if (!protection)
-        return QJsonValue::Null;
-    return *protection == TagProtection::Lock       ? u"lock"_s
-           : *protection == TagProtection::Password ? u"password"_s
-                                                    : u"none"_s;
+    return protection ? QJsonValue(protectionName(*protection)) : QJsonValue(QJsonValue::Null);
 }
 
 } // namespace opt

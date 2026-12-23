@@ -1953,6 +1953,14 @@ void TestCli::openSpoolReadNtag()
     const QJsonObject res = r.json.value(u"result"_s).toObject();
     QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
     QCOMPARE(res.value(u"data"_s).toObject().value(u"color_hex"_s).toString(), u"A1B2C3"_s);
+    const auto protection = [this] {
+        return run({u"--json"_s, u"openspool"_s, u"read"_s}).json.value(u"result"_s).toObject()
+            .value(u"protection"_s).toString();
+    };
+    tag.auth0 = 2;
+    QCOMPARE(protection(), u"password"_s);
+    tag.lock = QByteArray::fromHex("0F00000000");
+    QCOMPARE(protection(), u"lock"_s);
 }
 
 void TestCli::openSpoolReadErrors()

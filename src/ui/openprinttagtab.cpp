@@ -435,17 +435,7 @@ opt::Request OpenPrintTagTab::request(QStringList *errors) const
         r.main.remove(u"instance_uuid"_s);
         r.aux.remove(u"consumed_weight"_s);
     }
-    switch (m_protection->mode()) {
-    case NtagProtectionBox::Mode::None:
-        r.protection = TagProtection::None;
-        break;
-    case NtagProtectionBox::Mode::Password:
-        r.protection = TagProtection::Password;
-        break;
-    case NtagProtectionBox::Mode::Lock:
-        r.protection = TagProtection::Lock;
-        break;
-    }
+    r.protection = m_protection->mode();
     out << opt::inputErrors(r);
     return r;
 }

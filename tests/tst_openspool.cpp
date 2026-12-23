@@ -1,6 +1,7 @@
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openspool.h"
+#include "core/tagprotection.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -194,6 +195,15 @@ void TestOpenSpool::tagInfoFromResponse()
 
 void TestOpenSpool::tagProtectionAndCapacity()
 {
+    const QStringList names{u"keep"_s, u"none"_s, u"password"_s, u"lock"_s}; // interface of the CLI
+    const TagProtection all[] = {TagProtection::Keep, TagProtection::None, TagProtection::Password,
+                                 TagProtection::Lock};
+    for (int i = 0; i < 4; ++i) {
+        QCOMPARE(protectionName(all[i]), names.at(i));
+        QVERIFY(protectionFromName(names.at(i)) == all[i]);
+    }
+    for (const QString &name : {u""_s, u"Lock"_s, u"locked"_s})
+        QVERIFY(!protectionFromName(name));
     const QByteArray noLock(5, '\0');
     auto info = [&](const QString &type, const char *cc, const QByteArray &lock, int auth0) {
         const int bytes = type == "NTAG213"_L1 ? 144 : type == "NTAG215"_L1 ? 504 : 888;

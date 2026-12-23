@@ -99,7 +99,8 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 | Password | Everyone can read, writing needs the password. | yes |
 | Lock permanently | Nobody can ever write the tag again. OmniSpool asks first. | **no** |
 
-A password has 12 hex characters and is generated or typed. With **Remember** it
+A password has 12 hex characters and is generated or typed; `FFFFFFFF`, with which tags are
+delivered, is not accepted. With **Remember** it
 goes into the system keychain and is used automatically the next time you write
 that tag. Without it, write all 12 characters down: they are gone when OmniSpool
 closes, and the tag cannot be written without them.

@@ -1,6 +1,7 @@
 #ifndef PASSWORDSTORE_H
 #define PASSWORDSTORE_H
 
+#include "frontend.h"
 #include "secretbackend.h"
 
 #include <OscPasswordExport.h>
@@ -64,6 +65,10 @@ public:
     void collect(const QStringList &names, Collected done);
     // Reason why the display device cannot store it
     static QString deviceNameProblem(const QString &name);
+    // Why a new one cannot have it; empty: it can
+    static QString nameProblem(const QString &name, const QStringList &taken);
+    static QString digitsProblem(const QString &digits);
+    static Question removeQuestion(const QString &name);
     // forDevice: a file the display device can open
     void exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice = false);
     void importFrom(const QString &path, const QString &passphrase, Imported done);

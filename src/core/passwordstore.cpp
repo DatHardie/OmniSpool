@@ -6,6 +6,7 @@
 #include <OscPasswordExportJson.h>
 #include <OscTagKeys.h>
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -305,6 +306,37 @@ QString PasswordStore::deviceNameProblem(const QString &name)
         return {};
     return tr("The display device cannot store the name \"%1\": longer than %2 bytes or with control "
               "characters.").arg(name).arg(osc::pwexport::MaxDeviceName);
+}
+
+QString PasswordStore::nameProblem(const QString &name, const QStringList &taken)
+{
+    if (name.trimmed().isEmpty())
+        return QCoreApplication::translate("NewPasswordDialog", "Enter a name.");
+    if (taken.contains(name.trimmed()))
+        return QCoreApplication::translate("NewPasswordDialog", "This name is already used.");
+    return {};
+}
+
+QString PasswordStore::digitsProblem(const QString &digits)
+{
+    const NtagPassword password = NtagPassword::fromHex(u"x"_s, digits);
+    if (!password.isValid())
+        return QCoreApplication::translate("NewPasswordDialog", "The password needs 12 hex digits; with 8 the last "
+                                                                "four count as 0000.");
+    if (osc::tagkeys::isFactoryPwd(corebridge::toBytes(password.pwd)))
+        return QCoreApplication::translate("NewPasswordDialog", "Tags come with the password FFFFFFFF; it protects "
+                                                                "nothing. Choose other digits.");
+    return {};
+}
+
+Question PasswordStore::removeQuestion(const QString &name)
+{
+    return {u"password-remove"_s, Question::Kind::Question,
+            QCoreApplication::translate("NtagProtectionBox", "Delete password"),
+            QCoreApplication::translate("NtagProtectionBox", "Delete the saved password \"%1\"? Tags protected with it "
+                                                             "can then only be changed if you know the password.")
+                .arg(name),
+            {}, {}};
 }
 
 void PasswordStore::collect(const QStringList &names, Collected done)

@@ -1,11 +1,11 @@
 #include "ntagprotectionbox.h"
 
+#include "dialogasker.h"
 #include "passworddialogs.h"
 
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QVBoxLayout>
@@ -64,11 +64,11 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, cons
     refresh();
 }
 
-NtagProtectionBox::Mode NtagProtectionBox::mode() const
+TagProtection NtagProtectionBox::mode() const
 {
     if (m_password->isChecked())
-        return Mode::Password;
-    return m_lock->isChecked() ? Mode::Lock : Mode::None;
+        return TagProtection::Password;
+    return m_lock->isChecked() ? TagProtection::Lock : TagProtection::None;
 }
 
 QString NtagProtectionBox::selectedName() const
@@ -153,15 +153,11 @@ void NtagProtectionBox::deletePassword()
     const QString name = selectedName();
     if (!isRemembered(name))
         return;
-    if (QMessageBox::question(this, tr("Delete password"),
-                              tr("Delete the saved password \"%1\"? Tags protected with it "
-                                 "can then only be changed if you know the password.")
-                                  .arg(name),
-                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-        != QMessageBox::Yes) {
-        return;
-    }
-    m_store->remove(name, [this, name](bool ok, const QString &error) {
-        emit logMessage(ok ? tr("Password \"%1\" deleted.").arg(name) : error);
+    DialogAsker(this).ask(PasswordStore::removeQuestion(name), [this, name](bool yes) {
+        if (!yes)
+            return;
+        m_store->remove(name, [this, name](bool ok, const QString &error) {
+            emit logMessage(ok ? tr("Password \"%1\" deleted.").arg(name) : error);
+        });
     });
 }

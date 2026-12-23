@@ -2,6 +2,7 @@
 #define NTAGPROTECTIONBOX_H
 
 #include "core/passwordstore.h"
+#include "core/tagprotection.h"
 
 #include <QGroupBox>
 #include <QHash>
@@ -17,13 +18,11 @@ class NtagProtectionBox : public QGroupBox
     Q_OBJECT
 
 public:
-    enum class Mode { None, Password, Lock };
-
     // prefix: object names unique per window
     explicit NtagProtectionBox(PasswordStore *store, QWidget *parent = nullptr,
                                const QString &prefix = {});
 
-    Mode mode() const;
+    TagProtection mode() const;
     QString selectedName() const;
     bool selectName(const QString &name);
     bool isRemembered(const QString &name) const;

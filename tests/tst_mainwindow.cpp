@@ -220,6 +220,7 @@ private slots:
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
     void newPasswordDialog();
+    void deletePassword();
     void exportPasswordDialog();
     void sendPasswordsDialog();
     void sendPasswords();
@@ -5996,7 +5997,8 @@ void TestMainWindow::newPasswordDialog()
     QVERIFY(hex->text() != before);
     QCOMPARE(dialog.password().digits(), hex->text());
     const std::pair<const char *, const char *> typed[] = {
-        {"A1B2C3D4E5F6", "A1B2C3D4E5F6"}, {"A1B2C3D4", "A1B2C3D40000"}, {"A1B2C3D", ""}, {"A1B2C3D4E5", ""}};
+        {"A1B2C3D4E5F6", "A1B2C3D4E5F6"}, {"A1B2C3D4", "A1B2C3D40000"}, {"A1B2C3D", ""}, {"A1B2C3D4E5", ""},
+        {"FFFFFFFF", ""}, {"FFFFFFFF1234", ""}, {"FFFFFFFE", "FFFFFFFE0000"}};
     for (const auto &[text, digits] : typed) {
         hex->setText(QLatin1StringView(text));
         QCOMPARE(ok->isEnabled(), *digits != '\0');
@@ -6006,6 +6008,25 @@ void TestMainWindow::newPasswordDialog()
     hex->setText(u"A1B2C3D4"_s);
     name->setText(u"Taken"_s);
     QVERIFY(!ok->isEnabled());
+}
+
+void TestMainWindow::deletePassword()
+{
+    PasswordStore *store = m_window->passwordStore();
+    bool added = false;
+    store->add({u"Regal"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")},
+               [&added](bool ok, const QString &) { added = ok; });
+    QTRY_VERIFY(added);
+    QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Regal"_s));
+    auto *remove = child<QPushButton>(u"passwordDelete"_s);
+    answerNextMessageBox(QMessageBox::No);
+    remove->click();
+    QVERIFY(store->contains(u"Regal"_s));
+    answerNextMessageBox(QMessageBox::Yes);
+    remove->click();
+    QTRY_VERIFY(!store->contains(u"Regal"_s));
+    QVERIFY(logText().contains(u"Password \"Regal\" deleted."_s));
+    QVERIFY(!remove->isEnabled());
 }
 
 // No reader setting between two steps
