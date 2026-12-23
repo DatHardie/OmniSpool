@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 20. What is tested on hardware:
+This document describes interface level 21. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -75,6 +75,9 @@ work:
 | `--archived` | `spoolman list` | Include archived spools |
 | `--board <id>` | `firmware check`, `firmware flash` | Board ID (e.g. `esp8266_d1mini`), when the reader does not report it or several boards fit; `missing_argument` then names them |
 | `--file <path>` | `firmware flash` | This file instead of the shipped firmware |
+| `--release` | `firmware check`, `firmware flash` | The firmware of the latest release on GitHub, which the reader loads itself over Wi-Fi. Not with `--board` or `--file` |
+| `--ssid <name>` | `wifi join` | The network |
+| `--wifi-password-stdin` | `wifi join` | Read its password from stdin; without: an open network |
 | `--generate` | `passwords add` | Random password |
 | `--passphrase-stdin` | `passwords export`, `passwords import` | Read the export password from stdin |
 | `--for-device` | `passwords export` | A file the LCDWIKI ES3C40P can import: export password of 12 to 128 ASCII characters, names of at most 64 bytes. The device has room for 47 passwords with one tag each, more with short names. It is easier to crack than a normal export |
@@ -113,8 +116,11 @@ shell history would see them.
 | `spoolman link` | without `--uid` | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
 | `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman list`) or `null`, `filament` (as there, with `tags`) or `null`; exit code 0 also without a link |
-| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version) |
-| `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified` |
+| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version); with `--release` also `release_firmware`, `release_bytes` |
+| `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified`; with `--release`: `release_firmware`, `reader_firmware`, `written` (`false`: the release is not newer) |
+| `wifi status` | yes | `ssid` (`null`: no network) |
+| `wifi join` | yes | `ssid`, `address`. The reader keeps the network and its password, readable for anyone who has the board; stored only if it could be joined |
+| `wifi forget` | yes | – |
 | `passwords list` | no | `passwords` (names only), `persistent` |
 | `passwords add <name>` | no | `name`. Reads the password from stdin like `--password-stdin`; `FFFFFFFF` is refused |
 | `passwords remove <name>` | no | `name` |
@@ -161,6 +167,11 @@ if it differs). If the reader cannot be reached again, the firmware is
 written all the same: `verified` is `false` and `reader_firmware` `null`.
 For an own file `verified` is `null`.
 
+With `--release` the reader needs a firmware with `fwload` in `commands`
+([updates over Wi-Fi](building.md#updates-over-wi-fi)), else `not_supported`, and a network (`wifi join`), else `wifi_failed`.
+It loads the firmware, checks its signature and restarts; the command then
+compares the version. Stopping the program (Ctrl+C) does not stop the reader.
+
 NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
 PN5180, the CLRC663, the PN7150 and the PN7160). With one, every command
 that reads a tag looks for ISO 14443-A and ISO 15693 tags in turns; without
@@ -173,8 +184,8 @@ Readers with firmware before 32 only work with `reader info`,
 ## Results
 
 ```json
-{"cli":20,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":20,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":21,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":21,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -284,7 +295,9 @@ The same situation has the same code in every command. Failed (1):
 - `not_found`: no password, dump or spool of this name;
 - Spoolman: `network`, `timeout`, `http`, `bad_reply`, `too_old`, `conflict`;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
-  `version_mismatch`;
+  `version_mismatch`; over Wi-Fi `wifi_failed`, `download_failed`,
+  `update_refused` (no update for this board, or it cannot be used), `no_update` (the latest release is not newer
+  any more); the firmware did not change;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
   return it), `save_failed` (it could not be saved which password the tag
   gets; nothing written), `no_storage` (the board could not save them),

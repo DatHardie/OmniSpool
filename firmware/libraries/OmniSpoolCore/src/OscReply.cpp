@@ -1,5 +1,6 @@
 #include "OscReply.h"
 
+#include "OscOnline.h"
 #include "OscProtocol.h"
 
 namespace osc {
@@ -48,6 +49,8 @@ Text errorText(const JsonObject &message)
     if (code == SP_ERR_NOT_ACCEPTED)
         return OSC_TR("ReaderConnection", "Not confirmed on the screen of the device; nothing was saved.");
     const std::string text = stringAt(message, SP_KEY_ERROR);
+    if (code == SP_ERR_WIFI_FAILED || code == SP_ERR_DOWNLOAD_FAILED || code == SP_ERR_UPDATE_REFUSED)
+        return text.empty() ? Text("", "%1").arg(code) : onlineText(text);
     if (code == SP_ERR_NO_STORAGE)
         return OSC_TR("ReaderConnection", "The device could not save it: %1").arg(text);
     if (text.empty() && code.empty())
@@ -58,7 +61,8 @@ Text errorText(const JsonObject &message)
 Text shownError(const JsonObject &message)
 {
     const std::string code = stringAt(message, SP_KEY_CODE);
-    if (code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_LOST)
+    if (code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_LOST
+        || code == SP_ERR_WIFI_FAILED || code == SP_ERR_DOWNLOAD_FAILED || code == SP_ERR_UPDATE_REFUSED)
         return errorText(message);
     const std::string text = stringAt(message, SP_KEY_ERROR);
     return text.empty() ? Text() : Text("", "%1").arg(text);

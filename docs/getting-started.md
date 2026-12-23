@@ -61,6 +61,13 @@ again and checks that the reader reports the new version.
 - **Cancel flashing** appears while flashing and ends a flash tool that hangs
   or the wait for the board. The board may then have no working firmware;
   flash it again.
+- **Wi-Fi...** appears for ESP32 and ESP8266 boards whose firmware can load updates
+  itself. Enter your network, click **Connect and save**, then **Check for new firmware** and
+  **Install**: the reader loads the latest release from GitHub and
+  installs only files with a valid signature. It keeps the network name and password in its flash memory,
+  readable for anyone who has the board: **Forget network** before you give it away. An ESP32
+  returns to its old firmware if the new one does not start; do not unplug an ESP8266 while it
+  restarts after an update.
 
 What differs per board (boot loader drives, buttons, 24 V) is on its
 [hardware page](hardware/README.md). To build and upload the firmware

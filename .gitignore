@@ -10,3 +10,7 @@ __pycache__/
 
 # Zwischenablage von tools/update_sources.py
 .cache/
+
+# Schluessel und signierte Dateien von tools/make_device_update.py
+*.pem
+/release/

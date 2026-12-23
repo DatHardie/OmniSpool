@@ -70,29 +70,31 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/librarie
 
 On Windows the port is a COM port, e.g. `-p COM3`. For a Pico, use `--output-dir build-pico`
 instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE, copy
-`OmniSpoolProtocol`, `OmniSpoolReaders` and, for ESP boards, `OmniSpoolUpdate` from
+`OmniSpoolProtocol`, `OmniSpoolReaders` and, for ESP boards, `OmniSpoolUpdate` and `OmniSpoolCore` from
 `firmware/libraries` into your sketchbook's `libraries` folder first. The ESP32 core takes about 7 GB on disk.
 
 ### Updates over Wi-Fi
 
-The LCDWIKI ES3C40P can load a new firmware from the latest GitHub release. It only installs
-files signed with the key whose public part is compiled in. The repository holds no key yet, so
-the shipped firmware does not show the page.
+Boards with an ESP32 (except ESP32-H2) or ESP8266 can load a new firmware from the latest GitHub
+release themselves. They only install files signed with the key whose public part is compiled in.
+The repository holds no key yet, so the shipped firmware does not offer it.
 
 1. Create the key once, with OpenSSL 3.0 or newer, and keep it and its passphrase outside the
    repository. Without it no device takes another update over Wi-Fi, only over USB:
 
    ```bash
-   openssl genpkey -algorithm ed25519 -aes256 -out update-key.pem
-   python3 -I tools/make_device_update.py --public update-key.pem
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes256 -out ~/omnispool-update-key.pem
+   python3 -I tools/make_device_update.py --public ~/omnispool-update-key.pem
    ```
 
-2. Put the printed public key into `OSD_UPDATE_KEY` in
-   `firmware/libraries/OmniSpoolDevice/src/port/OsdOta.cpp` and renew the image.
-3. For every release, sign the image from `firmware/images` and attach both files to the release:
+2. Put the printed public key into `OMNISPOOL_UPDATE_KEY` in
+   `firmware/libraries/OmniSpoolUpdate/src/OsuKey.h`, raise `FW_VERSION` and
+   `FW_VERSION_ESP32S3_LCDWIKI_ES3C40P` if their present values are released already, and renew the
+   images ([After a change](development.md#after-a-change)).
+3. For every release, sign the images from `firmware/images` and attach all files to the release:
 
    ```bash
-   python3 -I tools/make_device_update.py --key update-key.pem --out release
+   python3 -I tools/make_device_update.py --key ~/omnispool-update-key.pem --out release
    ```
 
 To change the key, put the new public key into the firmware, but sign this one release with the

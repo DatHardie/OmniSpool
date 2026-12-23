@@ -29,6 +29,8 @@ public:
         FirmwareFlasher::Firmware firmware;
         bool confirmed = false; // the caller asked already
         bool takesIt = false;   // the running firmware can update itself
+        // The reader loads it over Wi-Fi: only firmware.fw counts
+        bool release = false;
     };
     struct Result
     {
@@ -89,13 +91,16 @@ signals:
 
 private:
     // Update by the running firmware
-    enum class Taking { No, Asking, Sending, Restarting, Confirming };
+    enum class Taking { No, Asking, Sending, Loading, Restarting, Confirming };
 
     void run();
     void setRunning(bool running);
     void askReader(const QString &error);
     void sendFirmware();
     void onSent(bool ok, const QString &error);
+    void loadRelease();
+    void onLoaded(const QJsonObject &reply);
+    void loadFailed(const QString &code, const QString &text);
     void onTakingTimer();
     void endRestart(const QString &message);
     void endTaking(const QString &error);

@@ -6,7 +6,9 @@
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/readerwifi.h"
 #include "uihelpers.h"
+#include "wifidialog.h"
 
 #include <QComboBox>
 #include <QCompleter>
@@ -220,6 +222,10 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     root->addWidget(m_device);
     root->addWidget(m_updateNote);
     root->addWidget(m_update);
+    m_wifi = new QPushButton(tr("Wi-Fi..."), this);
+    m_wifi->setObjectName(u"wifiButton"_s);
+    m_wifi->setToolTip(tr("Network of the reader; it can load new firmware from GitHub itself."));
+    root->addWidget(m_wifi);
     hideUpdate();
     root->addStretch(1);
 
@@ -285,6 +291,13 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
             this, &ReaderPanel::onConnectionChanged);
     connect(m_connection, &ReaderConnection::messageReceived, this, &ReaderPanel::onMessage);
     connect(m_connection, &ReaderConnection::readerReady, this, &ReaderPanel::onReaderReady);
+    // It had the reader when that restarted
+    connect(m_firmware, &FirmwareUpdate::finished, this, [this](bool ok) {
+        if (ok && m_firmware->result().readerFw >= 0)
+            QTimer::singleShot(0, this, [this] {
+                onReaderReady({{proto::str(SP_KEY_STATUS), proto::str(SP_ST_READY)}});
+            });
+    });
     connect(m_connection, &ReaderConnection::actionFinished, this,
             [this](const QString &id, const QJsonObject &reply) {
                 if (id != u"readerSetting"_s)
@@ -316,6 +329,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
     connect(m_cancelFlash, &QPushButton::clicked, m_firmware, &FirmwareUpdate::cancel);
     connect(m_update, &QPushButton::clicked, this, [this] { updateFirmware(false); });
+    connect(m_wifi, &QPushButton::clicked, this, &ReaderPanel::showWifi);
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_firmware, &FirmwareUpdate::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_firmware, &FirmwareUpdate::progress, this, [this](int percent) {
@@ -824,6 +838,8 @@ void ReaderPanel::updateControls()
     const bool free = !flashing && !m_connection->isTaskRunning();
     m_flash->setEnabled(free && !pc && FirmwareFlasher::canFlash(selectedMcu()));
     m_update->setEnabled(free);
+    m_wifi->setVisible(ReaderWifi::isSupported(m_connection->readerInfo()));
+    m_wifi->setEnabled(free);
     // A change here reaches the reader at once
     const bool wiring = free;
     m_bus->setEnabled(wiring);
@@ -1074,6 +1090,14 @@ void ReaderPanel::updateFirmware(bool confirmed)
         return;
     }
     m_firmware->start(request);
+}
+
+void ReaderPanel::showWifi()
+{
+    auto *dialog = new WifiDialog(m_connection, m_firmware, flashRequest(), this);
+    dialog->setObjectName(u"wifiDialog"_s);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
 }
 
 void ReaderPanel::hideUpdate()

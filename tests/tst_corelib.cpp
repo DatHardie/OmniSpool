@@ -269,6 +269,8 @@ private slots:
     void openPrintTagSizeText();
     void openPrintTagMaterialType();
     void spoolmanFirstColor();
+    void onlineTexts();
+    void wifiEntry();
     void openSpoolJson();
     void openSpoolRead();
     void tagKeys();
@@ -4314,6 +4316,48 @@ void TestCoreLib::tagResetFlowRefuses()
     f.answered(true);
     QVERIFY(isRefusal(f.notStarted(osc::Text("", "Busy.")), "busy", "Busy."));
     QVERIFY(isRefusal(f.ended(true, {}), "", ""));
+}
+
+// A board sends English, the app finds the text again
+void TestCoreLib::onlineTexts()
+{
+    using osc::Online;
+    for (int i = 0; i < int(Online::Count); ++i) {
+        const osc::Text text = osc::onlineText(Online(i));
+        QVERIFY(!text.isEmpty());
+        const bool open = std::string(text.source()).find("%1") != std::string::npos;
+        for (const osc::Text &arg : {osc::Text("", "%1").arg(503), osc::onlineText(Online::HostNotFound),
+                                     osc::onlineText(Online::TimedOut).arg(10)}) {
+            const std::string english = open ? osc::Text(text).arg(arg).render() : text.render();
+            const osc::Text again = osc::onlineText(english);
+            QCOMPARE(again.source(), text.source());
+            QCOMPARE(again.render(), english);
+        }
+    }
+    // Both parts in the language of the user
+    const osc::Text nested = osc::onlineText("The releases on GitHub cannot be reached: no answer within 10 seconds.");
+    const auto marked = [](const char *context, const char *source) {
+        return *context ? "<" + std::string(source) + ">" : std::string(source);
+    };
+    QCOMPARE(nested.render(marked), std::string("<The releases on GitHub cannot be reached: <no answer within 10 seconds>.>"));
+    for (const char *other : {"", "%1", "Moon phase wrong", "The releases on GitHub cannot be reached: ",
+                              "The releases on GitHub cannot be reached: .", "no answer within  second"})
+        QCOMPARE(osc::onlineText(std::string(other)).render(), std::string(other));
+    QCOMPARE(osc::errorText(object(R"({"code":"wifi_failed","message":"No Wi-Fi connection."})")).context(),
+             osc::onlineText(Online::NotConnected).context());
+    QCOMPARE(osc::errorText(object(R"({"code":"wifi_failed"})")).render(), std::string("wifi_failed"));
+}
+
+void TestCoreLib::wifiEntry()
+{
+    const std::string name(osc::MaxSsid, 'a'), shortest(osc::MinWifiPassword, 'b'), longest(osc::MaxWifiPassword, 'b');
+    QVERIFY(osc::wifiEntryError(name, "").isEmpty());
+    QVERIFY(osc::wifiEntryError(name, shortest).isEmpty());
+    QVERIFY(osc::wifiEntryError(name, longest).isEmpty());
+    QVERIFY(!osc::wifiEntryError("", shortest).isEmpty());
+    QVERIFY(!osc::wifiEntryError(name + "a", shortest).isEmpty());
+    QVERIFY(!osc::wifiEntryError(name, shortest.substr(1)).isEmpty());
+    QVERIFY(!osc::wifiEntryError(name, longest + "b").isEmpty());
 }
 
 QTEST_MAIN(TestCoreLib)

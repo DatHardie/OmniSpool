@@ -370,7 +370,7 @@ bool begin(int firmware, const char *board)
         UpdatePort port = updatePort();
         port.claim = hooks.claim;
         port.release = hooks.release;
-        g_update = new Update(std::move(port), json::parseObject, board, firmware, updateServer());
+        g_update = new Update(std::move(port), board, firmware, updateServer());
     }
     g_session = new Session(hooks);
     ui::Settings settings;

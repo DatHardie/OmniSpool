@@ -655,7 +655,7 @@ QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port
 QStringList FirmwareFlasher::keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir)
 {
     constexpr qsizetype NvsStart = 0x9000, NvsEnd = 0xe000;
-    if (mcuId != "esp32s3_lcdwiki_es3c40p"_L1 || arguments.size() < 2)
+    if (!mcuId.startsWith("esp32"_L1) || arguments.size() < 2)
         return arguments;
     QFile in(arguments.last());
     if (!in.open(QIODevice::ReadOnly))

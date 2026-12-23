@@ -102,6 +102,7 @@ qt_add_library(omnispool_core STATIC
     src/core/readerconnection.cpp src/core/readerconnection.h
     src/core/readeraction.cpp src/core/readeraction.h
     src/core/readerinfo.cpp src/core/readerinfo.h
+    src/core/readerwifi.cpp src/core/readerwifi.h
     src/core/sectorscan.cpp src/core/sectorscan.h
     src/core/secretbackend.cpp src/core/secretbackend.h
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
@@ -124,6 +125,7 @@ qt_add_library(omnispool_lib STATIC
     src/ui/passworddialogs.cpp src/ui/passworddialogs.h
     src/ui/processstatus.cpp src/ui/processstatus.h
     src/ui/readerpanel.cpp src/ui/readerpanel.h
+    src/ui/wifidialog.cpp src/ui/wifidialog.h
     src/ui/spoolmantab.cpp src/ui/spoolmantab.h
     src/ui/uihelpers.cpp src/ui/uihelpers.h
     src/ui/dialogasker.cpp src/ui/dialogasker.h

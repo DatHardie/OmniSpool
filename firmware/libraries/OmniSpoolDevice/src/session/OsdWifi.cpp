@@ -12,23 +12,18 @@ constexpr std::uint8_t SsidField = 1, PasswordField = 2;
 constexpr long long LeaveMs = 2000, JoinMs = 30000, AddressMs = 20000, SearchMs = 20000;
 constexpr long long Pauses[] = {5000, 10000, 30000, 60000, 300000};
 
-// wifi_err_reason_t, esp_wifi_types_generic.h
 WifiView::Error errorOf(int reason)
 {
-    switch (reason) {
-    case 15:  // 4-way handshake timeout
-    case 202: // authentication failed
-    case 204: // handshake timeout
+    switch (osc::wifiIssue(reason)) {
+    case osc::Online::WrongPassword:
         return WifiView::Error::Password;
-    case 200: // no beacon any more
-    case 201: // no access point found
-    case 212: // too weak
+    case osc::Online::NoSuchNetwork:
         return WifiView::Error::NotFound;
-    case 210: // no compatible security
-    case 211: // below the threshold of join()
+    case osc::Online::OtherProtection:
         return WifiView::Error::Protection;
+    default:
+        return WifiView::Error::Refused;
     }
-    return WifiView::Error::Refused;
 }
 
 } // namespace
@@ -67,7 +62,7 @@ void Wifi::joinStored(long long nowMs)
             m_password = field.second;
     }
     wipe(&fields);
-    if (m_view.secret == Secrets::State::Ok && (m_view.ssid.empty() || m_view.ssid.size() > MaxSsid))
+    if (m_view.secret == Secrets::State::Ok && !osc::wifiEntryError(m_view.ssid, {}).isEmpty())
         m_view.secret = Secrets::State::Damaged;
     if (m_view.secret != Secrets::State::Ok)
         return fail(Error::Secret, 0, nowMs);
@@ -77,7 +72,7 @@ void Wifi::joinStored(long long nowMs)
 void Wifi::join(const std::string &ssid, const std::string &password, long long nowMs)
 {
     osc::wipe(&m_password);
-    m_password.reserve(MaxPassword + 1); // no copies while it grows
+    m_password.reserve(osc::MaxWifiPassword + 1); // no copies while it grows
     m_password = password;
     m_view.ssid = ssid;
     m_view.stored = false;
@@ -362,17 +357,17 @@ osc::Text wifiMessage(const WifiView &view)
     case WifiView::Error::None:
         break;
     case WifiView::Error::Password:
-        return OSC_TR("OsdWifi", "The password is probably wrong. A weak signal can cause this too.");
+        return osc::onlineText(osc::Online::WrongPassword);
     case WifiView::Error::NotFound:
-        return OSC_TR("OsdWifi", "Network not found. It may be out of reach or use 5 GHz only.");
+        return osc::onlineText(osc::Online::NoSuchNetwork);
     case WifiView::Error::Protection:
-        return OSC_TR("OsdWifi", "The network was found, but its protection does not match the entry.");
+        return osc::onlineText(osc::Online::OtherProtection);
     case WifiView::Error::NoAddress:
-        return OSC_TR("OsdWifi", "The network gave no address (DHCP).");
+        return osc::onlineText(osc::Online::NoAddress);
     case WifiView::Error::Refused:
-        return OSC_TR("OsdWifi", "The connection failed (code %1).").arg(view.reason);
+        return osc::onlineText(osc::Online::Refused).arg(view.reason);
     case WifiView::Error::NoRadio:
-        return OSC_TR("OsdWifi", "Wi-Fi did not start.");
+        return osc::onlineText(osc::Online::NotStarted);
     case WifiView::Error::Secret:
         if (view.secret == Secrets::State::NoCard)
             return OSC_TR("OsdWifi", "The saved password needs the microSD card with its key. Insert the card and "

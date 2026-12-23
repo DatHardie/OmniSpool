@@ -174,12 +174,15 @@ released; the app only recognizes it and offers the update.
 | `verify_failed` | Read-back after writing differs |
 | `locked` | Tag or configuration is locked |
 | `busy` | The screen of the device uses the reader; nothing was done, try again later. Tag commands, `cfgset` and `pwdsave` only. The screen takes the reader no earlier than 3 seconds after the last of them |
-| `cancelled` | `pwdsave` withdrawn by the app; reserved for `cancel` |
+| `cancelled` | `pwdsave`, `wifiset`, `fwcheck` or `fwload` withdrawn by the app; reserved for `cancel` |
 | `internal` | Firmware error |
 | `no_reader` | No reader chip answers at the configured pins |
 | `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
 | `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
 | `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware |
+| `wifi_failed` | The network cannot be joined; `message` says why |
+| `download_failed` | The releases on GitHub cannot be reached, or the download broke off; `message` says why |
+| `update_refused` | The release has no update for this board, or it is not genuine, damaged, too large, not usable or could not be written; the firmware did not change |
 
 ## Events
 
@@ -196,7 +199,7 @@ An empty list ends all subscriptions.
 
 | Event | Keys | Status |
 |-------|------|--------|
-| `progress` | `cmd`, `id` of the running command, `done`, `total` (steps, e.g. sectors) | `scan`, `mfcread`, `mfcwrite` |
+| `progress` | `cmd`, `id` of the running command, `done`, `total` (steps, e.g. sectors; `fwload`: bytes) | `scan`, `mfcread`, `mfcwrite`, `fwload` |
 | `tag` | `present` (bool), `uid`, `type`, `reader` | planned |
 | `button` | `button` (index), `pressed` (bool) | planned (ROADMAP: hardware buttons) |
 | `log` | `text` | planned |
@@ -678,8 +681,8 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
 
 ```json
 {"cmd":"fwupdate","id":7,"size":448736,"md5":"0c1f…","baud":921600}
-{"status":"ok","cmd":"fwupdate","id":7,"offset":0,"maxline":4196,"baud":921600}
-{"cmd":"fwupdate","id":8,"offset":0,"data":"E907…"}
+{"status":"ok","cmd":"fwupdate","id":7,"offset":0,"maxline":4236,"baud":921600}
+{"cmd":"fwupdate","id":8,"offset":0,"data":"E907…","md5":"9b2a…"}
 {"status":"ok","cmd":"fwupdate","id":8,"offset":2048}
 ```
 
@@ -687,7 +690,8 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
   (115200 to 921600). `maxline` of the reply holds for the update only. With
   `baud` in the reply both sides change to that speed after it; ports without a
   speed of their own (native USB) leave it out.
-- Then the firmware in order, one block per request. `offset` of the reply is the
+- Then the firmware in order, one block per request with the `md5` of its bytes; a block
+  that arrived damaged is `invalid_argument` and not written. `offset` of the reply is the
   block that comes next: a block with another `offset` is not written.
 - After the last block the reader checks everything, answers and restarts with the
   new firmware (`ready`).
@@ -702,6 +706,37 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
   command or run for 10 seconds is dropped; the one before starts again. The
   ESP8266 has no way back, and no power failure may happen while its boot loader
   copies the new firmware after the restart.
+
+### Over Wi-Fi
+
+Boards with Wi-Fi, except boards with a screen, list these commands if their
+firmware was built with the public key of the releases
+([docs/building.md](../docs/building.md#updates-over-wi-fi)). The radio is on
+only while one of them runs.
+
+| Command | Request | Reply keys |
+|---------|---------|------------|
+| `wifiget` | – | `ssid` of the stored network, `""`: none |
+| `wifiset` | `ssid` (1 to 32 bytes, `""`: forget the network), optional `password` (8 to 63 characters, missing: open network) | `ssid`, `address` (IPv4 address the board got) |
+| `fwcheck` | – | `fw`, `size` (bytes) of the firmware in the latest release |
+| `fwload` | – | the same. It is newer than the running one: the board has loaded and checked it, and restarts with it after the reply (`ready`). Else nothing happens |
+
+- `wifiset` stores a network only after it could join it. The password goes
+  over the cable in clear text and stays readable in the flash memory for
+  anyone who has the board; no command returns it.
+- They take up to 30 s to join, `fwcheck` then about 30 s more. `fwload` takes minutes and
+  sends `progress`, `done` and `total` in bytes.
+- Any line from the app, also an empty one, withdraws the running command
+  (`cancelled`).
+- The board accepts only files with a valid signature for its own `board`, and a
+  firmware that does not start is dropped as after `fwupdate` (ESP32 family).
+
+What a release holds per board, `<board>` as in the names of the shipped images:
+
+- `OmniSpool-<board>.ota`: text lines `omnispool-update/1`, `board=<board>`,
+  `fw=<version>`, `size=<bytes>`, `sha256=<64 hex>`, `signature=<128 hex>`. The
+  signature is ECDSA P-256 with SHA-256 over all lines before it, `r` and `s` with 32 bytes each.
+- `OmniSpool-<board>.ota.bin`: the firmware, the same bytes as for `fwupdate`.
 
 ## Planned commands
 
@@ -744,7 +779,7 @@ release.
 | 19 | `ready`, `ping`: `board` (firmware 38) |
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 | 21 | error `several_tags` (firmware 41) |
-| 22 | `fwupdate` (firmware 42) |
+| 22 | `fwupdate`, `wifiget`, `wifiset`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused` (firmware 42) |
 
 ### Compatibility rule
 

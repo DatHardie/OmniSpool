@@ -305,7 +305,7 @@ void Spoolman::start(Action action)
     if (m_view.server.empty())
         return fail("secret", secretText(m_view.secret));
     if (!m_online)
-        return fail("offline", OSC_TR("OsdSpoolman", "No Wi-Fi connection."));
+        return fail("offline", osc::onlineText(osc::Online::NotConnected));
     m_ca.clear();
     if (osc::spoolman::parseServer(m_view.server, nullptr).secure && m_card.state() == Storage::State::Ready
         && m_card.read(CaPath, &m_ca) == Storage::Read::Failed)

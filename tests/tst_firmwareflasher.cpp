@@ -1242,10 +1242,15 @@ void TestFirmwareFlasher::flashKeepsSettings()
     QCOMPARE(read(args.at(args.size() - 3)), front);
     QCOMPARE(args.at(args.size() - 2), u"0xe000"_s);
     QCOMPARE(read(args.last()), back);
-    // The shipped image has this layout
-    const QString shipped = QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/OmniSpool-esp32s3_lcdwiki_es3c40p.bin");
-    QCOMPARE(FirmwareFlasher::keepSettings(board, FirmwareFlasher::arguments(board, port, shipped), dir.path()).size(),
-             whole.size() + 2);
+    // The shipped images have this layout
+    const QDir images(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES));
+    const QStringList files = images.entryList({u"OmniSpool-esp32*.bin"_s});
+    QVERIFY(files.size() >= 10);
+    for (const QString &file : files) {
+        const QString id = QFileInfo(file).completeBaseName().sliced(QStringLiteral("OmniSpool-").size());
+        const QStringList all = FirmwareFlasher::arguments(id, port, images.filePath(file));
+        QCOMPARE(FirmwareFlasher::keepSettings(id, all, dir.path()).size(), all.size() + 2);
+    }
     // Written whole: other boards, other files
     QByteArray used = front + blank + back;
     used[0x9000 + 100] = 0;
@@ -1254,8 +1259,8 @@ void TestFirmwareFlasher::flashKeepsSettings()
         const QStringList all = FirmwareFlasher::arguments(board, port, file);
         QCOMPARE(FirmwareFlasher::keepSettings(board, all, dir.path()), all);
     }
-    const QStringList other = FirmwareFlasher::arguments(u"esp32s3"_s, port, image);
-    QCOMPARE(FirmwareFlasher::keepSettings(u"esp32s3"_s, other, dir.path()), other);
+    const QStringList other = FirmwareFlasher::arguments(u"esp8266_d1mini"_s, port, image);
+    QCOMPARE(FirmwareFlasher::keepSettings(u"esp8266_d1mini"_s, other, dir.path()), other);
     // Never written whole over the settings
     QCOMPARE(FirmwareFlasher::keepSettings(board, whole, dir.filePath(u"no/such"_s)), QStringList());
     QCOMPARE(FirmwareFlasher::keepSettings(board, whole, QString()), QStringList());

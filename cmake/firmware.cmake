@@ -6,12 +6,14 @@ file(GLOB _fw_inputs
     ${_fw_src}/OmniSpool/*
     ${_fw_src}/libraries/OmniSpoolProtocol/src/*
     ${_fw_src}/libraries/OmniSpoolReaders/src/*)
+file(GLOB _fw_esp_inputs
+    ${_fw_src}/libraries/OmniSpoolUpdate/src/*
+    ${_fw_src}/libraries/OmniSpoolCore/src/*)
 # Display boards: LVGL beside its lv_conf.h, Noto Sans
 set(_fw_display_ids esp32s3_lcdwiki_es3c40p)
 file(GLOB_RECURSE _fw_display_inputs
     ${_fw_src}/libraries/OmniSpoolDevice/src/*
-    ${_fw_src}/libraries/OmniSpoolDevice/extras/*
-    ${_fw_src}/libraries/OmniSpoolCore/src/*)
+    ${_fw_src}/libraries/OmniSpoolDevice/extras/*)
 set(_fw_lvgl)
 set(_fw_font)
 # Noto Sans 2.015 of notofonts/latin-greek-cyrillic, unhinted
@@ -170,6 +172,9 @@ foreach(_i RANGE 0 ${_fw_last} 2)
     endif()
     set(_extra)
     set(_inputs ${_fw_inputs})
+    if(_id MATCHES "^esp")
+        list(APPEND _inputs ${_fw_esp_inputs})
+    endif()
     if(_id IN_LIST _fw_display_ids)
         if(NOT _fw_lvgl)
             include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/download.cmake)

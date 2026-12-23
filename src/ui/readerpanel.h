@@ -69,6 +69,7 @@ private:
     void askForUpdate(const FirmwareUpdate::Offer &offer);
     void updateFirmware(bool confirmed);
     void hideUpdate();
+    void showWifi();
     QString pinSettingsKey(const QString &role) const;
 
     ReaderConnection *m_connection;
@@ -93,6 +94,7 @@ private:
     QLabel *m_device;
     QLabel *m_updateNote;
     QPushButton *m_update;
+    QPushButton *m_wifi; // readers that load updates themselves
     QString m_updateMcu;              // MCU id the offer is for
     QPointer<QMessageBox> m_updateBox; // open "update needed" question
     FirmwareUpdate *m_firmware;

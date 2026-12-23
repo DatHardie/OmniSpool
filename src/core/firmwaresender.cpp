@@ -17,7 +17,12 @@ constexpr int FastBaud = 921600; // as esptool here
 constexpr int MaxTries = 4;
 constexpr int BlockTimeoutMs = 5000;
 constexpr int EndTimeoutMs = 20000; // the reader checks all of it
-constexpr qsizetype Envelope = 100; // of a line with data
+constexpr qsizetype Envelope = 140; // of a line with data
+
+QString md5(const QByteArray &data)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Md5).toHex());
+}
 
 // App image with its own hash (esp_app_format.h)
 QByteArray appPart(const QByteArray &app)
@@ -125,14 +130,14 @@ void FirmwareSender::send(Step step)
     if (step == Step::Start) {
         m_offset = 0;
         command.insert(proto::str(SP_KEY_SIZE), m_firmware.size());
-        command.insert(proto::str(SP_KEY_MD5),
-                       QString::fromLatin1(QCryptographicHash::hash(m_firmware, QCryptographicHash::Md5).toHex()));
+        command.insert(proto::str(SP_KEY_MD5), md5(m_firmware));
         if (m_fast)
             command.insert(proto::str(SP_KEY_BAUD), FastBaud);
     } else if (step == Step::Data) {
         const QByteArray block = m_firmware.sliced(m_offset, qMin(m_block, m_firmware.size() - m_offset));
         command.insert(proto::str(SP_KEY_OFFSET), m_offset);
         command.insert(proto::str(SP_KEY_DATA), QString::fromLatin1(block.toHex()));
+        command.insert(proto::str(SP_KEY_MD5), md5(block));
         if (m_offset + block.size() == m_firmware.size())
             timeout = EndTimeoutMs;
     } else {

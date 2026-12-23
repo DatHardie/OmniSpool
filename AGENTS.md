@@ -31,10 +31,11 @@ for, given for that specific action:
   `passwords remove`, `passwords import` (system keychain), `passwords
   export` (writes every saved tag password, encrypted, to a file),
   `passwords send` and the firmware command `pwdsave` (save tag passwords
-  on a display board),
+  on a display board), `wifi join`, `wifi forget` and the firmware command
+  `wifiset` (Wi-Fi network stored on a board),
   `bambu read` without `--no-save` (their scan collection), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1`;
-- create or use the key that signs updates of display boards
+- create or use the key that signs firmware updates
   (`tools/make_device_update.py --key`);
 - install software, change system settings or use root rights;
 - add or update a dependency (library, tool, data source, runtime, GitHub

@@ -36,6 +36,7 @@ Candidates and requirements: [research](docs/research/readers-and-controllers.md
 - Update the filament database and the Bambu dumps from within the app
 - Write back to Spoolman, connect other programs such as Home Assistant
 - Command line: a lasting connection for front ends in other languages
-- Updates of the LCDWIKI ES3C40P over Wi-Fi from the GitHub releases; the firmware can do it, a signing
+- Updates of ESP32 and ESP8266 boards over Wi-Fi from the GitHub releases; the firmware can do it, a signing
   key and releases are missing
+- Updates over Wi-Fi for the Arduino MKR WiFi 1010 and Nano 33 IoT (more libraries) and the Raspberry Pi Pico W
 - Hardware buttons on the reader

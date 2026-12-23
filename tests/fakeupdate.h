@@ -63,21 +63,20 @@ struct FakeUpdate
     static std::string text(int version, const std::string &size = "3040352", const std::string &board = Board,
                             const std::string &hash = std::string(64, 'a'), const std::string &format = "omnispool-update/1")
     {
-        return "{\"format\":\"" + format + "\",\"board\":\"" + board + "\",\"fw\":" + std::to_string(version)
-            + ",\"size\":" + size + ",\"sha256\":\"" + hash + "\"}";
+        return format + "\nboard=" + board + "\nfw=" + std::to_string(version) + "\nsize=" + size + "\nsha256=" + hash + "\n";
     }
-    // Base64 of 64 times 'S'
+    // 64 times 'S'
     static std::string signature()
     {
-        std::string s;
-        for (int i = 0; i < 21; ++i)
-            s += "U1NT";
-        return s + "Uw==";
+        std::string s = "signature=";
+        for (int i = 0; i < 64; ++i)
+            s += "53";
+        return s;
     }
     void offers(const std::string &description)
     {
         genuine = description;
-        reply = osd::UpdatePort::Reply{200, description + "\n" + signature() + "\n", {}, {}};
+        reply = osd::UpdatePort::Reply{200, description + signature() + "\n", {}, {}};
     }
 };
 

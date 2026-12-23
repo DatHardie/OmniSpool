@@ -1,0 +1,580 @@
+#include "core/firmwareupdate.h"
+#include "core/processtracker.h"
+#include "core/readerconnection.h"
+#include "core/readerwifi.h"
+#include "fakefwreader.h"
+#include "ui/readerpanel.h"
+#include "ui/wifidialog.h"
+
+#include <OscOnline.h>
+
+#include <QApplication>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPointer>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace Qt::StringLiterals;
+
+class TestReaderWifi : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+    void cleanup();
+    void support_data();
+    void support();
+    void entry_data();
+    void entry();
+    void network();
+    void failures_data();
+    void failures();
+    void busy();
+    void cancels();
+    void connectionLost();
+    void restartEndsIt_data();
+    void restartEndsIt();
+    void hidesPassword();
+    void progressKeepsWaiting();
+    void installs_data();
+    void installs();
+    void installFails_data();
+    void installFails();
+    void installCancelled();
+    void installConnectionLost();
+    void installReset();
+    void panelAfterInstall();
+    void notSupported();
+    void question();
+    void dialogJoins();
+    void dialogInstalls();
+    void dialogAfterFailure();
+    void dialogClosesWhileAsking();
+    void dialogStops();
+
+private:
+    void connectReader();
+    FirmwareUpdate::Request request(int fw = 43) const;
+
+    std::unique_ptr<FakeFwReader> m_reader;
+    std::unique_ptr<ReaderDevice> m_device;
+    std::unique_ptr<ReaderConnection> m_connection;
+    QStringList m_log;
+};
+
+void TestReaderWifi::init()
+{
+    m_log.clear();
+    m_reader = std::make_unique<FakeFwReader>();
+    m_reader->wifi = true;
+    m_device = std::make_unique<ReaderDevice>(m_reader.get());
+    m_connection = std::make_unique<ReaderConnection>();
+    connect(m_connection.get(), &ReaderConnection::logMessage, this, [this](const QString &text) { m_log << text; });
+}
+
+void TestReaderWifi::cleanup()
+{
+    m_connection.reset();
+    m_device.reset();
+    m_reader.reset();
+}
+
+void TestReaderWifi::connectReader()
+{
+    m_connection->attachDevice(m_device.get());
+    m_connection->scheduleGreeting(0);
+    QTRY_VERIFY(m_connection->readerInfo().isValid() && !m_connection->isTaskRunning());
+    m_log.clear();
+}
+
+// Of the question before an update
+static void answer(QWidget *dialog, bool yes)
+{
+    auto *box = dialog->findChild<QMessageBox *>();
+    QVERIFY(box);
+    for (QAbstractButton *b : box->buttons()) {
+        if ((box->buttonRole(b) == QMessageBox::AcceptRole) == yes)
+            b->click();
+    }
+    QTRY_VERIFY(!dialog->findChild<QMessageBox *>());
+}
+
+FirmwareUpdate::Request TestReaderWifi::request(int fw) const
+{
+    FirmwareUpdate::Request r;
+    r.mcu = u"esp32"_s;
+    r.mcuName = u"ESP32"_s;
+    r.firmware.fw = fw;
+    r.confirmed = r.release = true;
+    return r;
+}
+
+void TestReaderWifi::support_data()
+{
+    QTest::addColumn<QStringList>("commands");
+    QTest::addColumn<bool>("supported");
+    QTest::newRow("all") << QStringList{u"wifiget"_s, u"wifiset"_s, u"fwcheck"_s, u"fwload"_s} << true;
+    QTest::newRow("none") << QStringList{u"fwupdate"_s} << false;
+    QTest::newRow("no update") << QStringList{u"wifiget"_s, u"wifiset"_s} << false;
+}
+
+void TestReaderWifi::support()
+{
+    QFETCH(QStringList, commands);
+    QFETCH(bool, supported);
+    QJsonObject identity = m_reader->identity("ok");
+    identity.insert(u"cmds"_s, QJsonArray::fromStringList(commands));
+    QCOMPARE(ReaderWifi::isSupported(ReaderInfo::fromMessage(identity)), supported);
+}
+
+void TestReaderWifi::entry_data()
+{
+    QTest::addColumn<QString>("ssid");
+    QTest::addColumn<QString>("password");
+    QTest::addColumn<bool>("good");
+    QTest::newRow("usual") << u"Home"_s << u"12345678"_s << true;
+    QTest::newRow("open") << u"Home"_s << QString() << true;
+    QTest::newRow("longest") << QString(32, u'a') << QString(63, u'b') << true;
+    QTest::newRow("umlauts, 32 bytes") << QString(16, u'\u00e4') << QString() << true;
+    QTest::newRow("no name") << QString() << u"12345678"_s << false;
+    QTest::newRow("name too long") << QString(33, u'a') << QString() << false;
+    QTest::newRow("umlauts, 34 bytes") << QString(17, u'\u00e4') << QString() << false;
+    QTest::newRow("password too short") << u"Home"_s << u"1234567"_s << false;
+    QTest::newRow("password too long") << u"Home"_s << QString(64, u'b') << false;
+}
+
+void TestReaderWifi::entry()
+{
+    QFETCH(QString, ssid);
+    QFETCH(QString, password);
+    QFETCH(bool, good);
+    QCOMPARE(ReaderWifi::entryError(ssid, password).isEmpty(), good);
+}
+
+void TestReaderWifi::network()
+{
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy network(&wifi, &ReaderWifi::network), found(&wifi, &ReaderWifi::firmwareFound), failed(&wifi, &ReaderWifi::failed);
+    QVERIFY(wifi.askNetwork());
+    QVERIFY(!wifi.askNetwork()); // one at a time
+    QTRY_COMPARE(network.size(), 1);
+    QCOMPARE(network.takeFirst(), (QVariantList{QString(), QString()}));
+    QVERIFY(wifi.join(u"K\u00fcche \"2\""_s, u"geheim\\12"_s));
+    QTRY_COMPARE(network.size(), 1);
+    QCOMPARE(network.takeFirst(), (QVariantList{u"K\u00fcche \"2\""_s, u"192.0.2.7"_s}));
+    QCOMPARE(m_reader->password, u"geheim\\12"_s);
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    QVERIFY(wifi.lookForFirmware());
+    QTRY_COMPARE(found.size(), 1);
+    QCOMPARE(found.first(), (QVariantList{43, qint64(1000000)}));
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    QVERIFY(wifi.forget());
+    QTRY_COMPARE(network.size(), 1);
+    QCOMPARE(network.takeFirst(), (QVariantList{QString(), QString()}));
+    QVERIFY(m_reader->ssid.isEmpty());
+    QCOMPARE(failed.size(), 0);
+    QVERIFY(m_log.isEmpty());
+}
+
+void TestReaderWifi::failures_data()
+{
+    QTest::addColumn<QByteArray>("code");
+    QTest::addColumn<QString>("message");
+    QTest::newRow("password") << "wifi_failed"_ba << u"The password is probably wrong. A weak signal can cause this too."_s;
+    QTest::newRow("nested") << "download_failed"_ba
+                            << u"The releases on GitHub cannot be reached: no answer within 10 seconds."_s;
+    QTest::newRow("signature") << "update_refused"_ba
+                               << u"The signature of the update is not valid. Nothing was changed."_s;
+    QTest::newRow("later text") << "update_refused"_ba << u"Moon phase wrong"_s;
+}
+
+// Quiet: the caller shows it
+void TestReaderWifi::failures()
+{
+    QFETCH(QByteArray, code);
+    QFETCH(QString, message);
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy failed(&wifi, &ReaderWifi::failed);
+    m_reader->wifiCode = code;
+    m_reader->wifiMessage = message;
+    QVERIFY(wifi.lookForFirmware());
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(failed.first(), (QVariantList{QString::fromLatin1(code), message}));
+    QVERIFY(m_log.isEmpty());
+    QVERIFY(!wifi.isRunning());
+}
+
+void TestReaderWifi::busy()
+{
+    ReaderWifi wifi(m_connection.get());
+    QVERIFY(!wifi.askNetwork()); // not connected
+    connectReader();
+    const int process = m_connection->processes()->begin(u"Test"_s);
+    QVERIFY(!wifi.askNetwork());
+    m_connection->processes()->end(process);
+    QVERIFY(wifi.askNetwork());
+}
+
+void TestReaderWifi::cancels()
+{
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy failed(&wifi, &ReaderWifi::failed);
+    wifi.cancel(); // nothing runs
+    QCOMPARE(m_reader->interrupts, 0);
+    m_reader->holds = true;
+    QVERIFY(wifi.join(u"Home"_s, {}));
+    QTest::qWait(50);
+    QCOMPARE(failed.size(), 0);
+    wifi.cancel();
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().first().toString(), u"cancelled"_s);
+    QCOMPARE(m_reader->interrupts, 1);
+}
+
+void TestReaderWifi::connectionLost()
+{
+    connectReader();
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy failed(&wifi, &ReaderWifi::failed);
+    m_reader->holds = true;
+    QVERIFY(wifi.join(u"Home"_s, {}));
+    m_connection->close();
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(!wifi.isRunning());
+}
+
+void TestReaderWifi::restartEndsIt_data()
+{
+    QTest::addColumn<bool>("panel");
+    QTest::newRow("alone") << false;
+    QTest::newRow("the panel sends its setting first") << true;
+}
+
+void TestReaderWifi::restartEndsIt()
+{
+    QFETCH(bool, panel);
+    m_reader->chip = !panel;
+    const std::unique_ptr<ReaderPanel> sidebar(panel ? new ReaderPanel(m_connection.get()) : nullptr);
+    connectReader();
+    QTRY_COMPARE(m_reader->settings, int(panel));
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy failed(&wifi, &ReaderWifi::failed);
+    m_reader->holds = true;
+    QVERIFY(wifi.join(u"Home"_s, {}));
+    m_reader->restart();
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().last().toString(), u"The reader restarted."_s);
+    QTRY_COMPARE(m_reader->settings, 2 * int(panel));
+}
+
+void TestReaderWifi::hidesPassword()
+{
+    connectReader();
+    QSignalSpy sent(m_connection.get(), &ReaderConnection::lineSent);
+    ReaderWifi wifi(m_connection.get());
+    QVERIFY(wifi.join(u"Home"_s, u"geheim123"_s));
+    QCOMPARE(sent.size(), 1);
+    const QByteArray line = sent.first().first().toByteArray();
+    QVERIFY(line.contains("Home"));
+    QVERIFY2(!line.contains("geheim"), line.constData());
+}
+
+// A long download is no dead reader
+void TestReaderWifi::progressKeepsWaiting()
+{
+    connectReader();
+    m_reader->holds = true;
+    QSignalSpy timedOut(m_connection.get(), &ReaderConnection::timedOut);
+    QVERIFY(m_connection->startAction(u"test"_s, u"Test"_s, {{u"cmd"_s, u"fwload"_s}}, 300));
+    const QByteArray event = R"({"status":"event","event":"progress","done":1,"total":9,"cmd":"fwload","id":%1})";
+    // The last request: greeting, subscribe, this one
+    const QByteArray mine = QByteArray(event).replace("%1", "3"), other = QByteArray(event).replace("%1", "2");
+    for (int i = 0; i < 4; ++i) {
+        QTest::qWait(150);
+        m_device->feed(mine + "\n");
+        QCoreApplication::processEvents();
+    }
+    QCOMPARE(timedOut.size(), 0);
+    QTest::qWait(150);
+    m_device->feed(other + "\n"); // of another command
+    QTRY_COMPARE_WITH_TIMEOUT(timedOut.size(), 1, 250);
+}
+
+void TestReaderWifi::installs_data()
+{
+    QTest::addColumn<bool>("replyLost");
+    QTest::newRow("usual") << false;
+    QTest::newRow("restart before the reply") << true;
+}
+
+void TestReaderWifi::installs()
+{
+    QFETCH(bool, replyLost);
+    connectReader();
+    m_reader->loadReplyLost = replyLost;
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished), progress(&update, &FirmwareUpdate::progress);
+    QVERIFY(update.start(request()));
+    QVERIFY(update.isRunning());
+    QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+    QVERIFY(finished.first().first().toBool());
+    QCOMPARE(update.result().code, QString());
+    QCOMPARE(update.result().readerFw, 43);
+    QCOMPARE(progress.size(), 4);
+    QCOMPARE(progress.last().first().toInt(), 100);
+    QVERIFY(!m_connection->processes()->isActive());
+    QVERIFY(m_reader->confirmed); // it heard the app
+}
+
+void TestReaderWifi::installFails_data()
+{
+    QTest::addColumn<QByteArray>("code");
+    QTest::addColumn<int>("releaseFw");
+    QTest::addColumn<QString>("result");
+    QTest::newRow("no Wi-Fi") << "wifi_failed"_ba << 43 << u"wifi_failed"_s;
+    QTest::newRow("download") << "download_failed"_ba << 43 << u"download_failed"_s;
+    QTest::newRow("refused") << "update_refused"_ba << 43 << u"update_refused"_s;
+    QTest::newRow("release withdrawn") << QByteArray() << 42 << u"no_update"_s;
+}
+
+void TestReaderWifi::installFails()
+{
+    QFETCH(QByteArray, code);
+    QFETCH(int, releaseFw);
+    QFETCH(QString, result);
+    connectReader();
+    m_reader->wifiCode = code;
+    m_reader->releaseFw = releaseFw;
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start(request()));
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(!finished.first().first().toBool());
+    QCOMPARE(update.result().code, result);
+    QVERIFY(!update.result().message.isEmpty());
+    QVERIFY(!m_connection->processes()->isActive());
+    QVERIFY(m_connection->isOpen());
+    QCOMPARE(m_reader->fw, 42);
+    // And once more
+    m_reader->releaseFw = 43;
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    QVERIFY(update.start(request()));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
+    QVERIFY(finished.last().first().toBool());
+}
+
+void TestReaderWifi::installCancelled()
+{
+    connectReader();
+    m_reader->holds = true;
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start(request()));
+    QTest::qWait(50);
+    update.cancel();
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(update.result().code, u"cancelled"_s);
+}
+
+void TestReaderWifi::installConnectionLost()
+{
+    connectReader();
+    m_reader->holds = true;
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start(request()));
+    m_connection->close();
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(update.result().code, u"no_answer"_s);
+    QVERIFY(!m_connection->processes()->isActive());
+}
+
+// Reset while it loads: nothing was installed
+void TestReaderWifi::installReset()
+{
+    connectReader();
+    m_reader->holds = true;
+    m_reader->nextFw = 42;
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished), status(&update, &FirmwareUpdate::status);
+    QVERIFY(update.start(request()));
+    m_reader->restart();
+    QTRY_COMPARE(finished.size(), 1);
+    QVERIFY(!finished.first().first().toBool());
+    QCOMPARE(update.result().code, u"no_answer"_s);
+    QCOMPARE(status.last().first().toString(), u"Flashing failed."_s);
+}
+
+// The restarted reader forgot its setting
+void TestReaderWifi::panelAfterInstall()
+{
+    m_reader->chip = false;
+    ReaderPanel panel(m_connection.get());
+    connectReader();
+    QTRY_COMPARE(m_reader->settings, 1);
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    auto *update = panel.findChild<FirmwareUpdate *>();
+    QVERIFY(update->start(request()));
+    QTRY_VERIFY_WITH_TIMEOUT(!update->isRunning(), 10000);
+    QTRY_COMPARE(m_reader->settings, 2);
+}
+
+void TestReaderWifi::notSupported()
+{
+    m_reader->wifi = false;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QVERIFY(!update.start(request()));
+    QCOMPARE(update.result().code, u"not_supported"_s);
+}
+
+void TestReaderWifi::question()
+{
+    const QString text = FirmwareUpdate::question(request());
+    QVERIFY(text.contains(u"v43"_s) && text.contains(u"ESP32"_s) && text.contains(u"GitHub"_s));
+    QVERIFY(!text.contains(u"BOOT"_s));
+}
+
+void TestReaderWifi::dialogJoins()
+{
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    WifiDialog dialog(m_connection.get(), &update, request(0));
+    dialog.show();
+    const auto button = [&dialog](const char16_t *name) { return dialog.findChild<QPushButton *>(QString(name)); };
+    const auto text = [&dialog](const char16_t *name) { return dialog.findChild<QLabel *>(QString(name))->text(); };
+    auto *ssid = dialog.findChild<QLineEdit *>(u"wifiSsid"_s), *password = dialog.findChild<QLineEdit *>(u"wifiPassword"_s);
+    QTRY_COMPARE(text(u"wifiNetwork"), u"The reader has no network yet."_s);
+    QVERIFY(!button(u"wifiJoin")->isEnabled());
+    QVERIFY(!button(u"wifiLook")->isEnabled());
+    ssid->setText(u"<b>Home</b>"_s);
+    password->setText(u"short"_s);
+    QVERIFY(!button(u"wifiJoin")->isEnabled());
+    password->setText(u"long enough"_s);
+    QTRY_VERIFY(button(u"wifiJoin")->isEnabled());
+    button(u"wifiJoin")->click();
+    QTRY_COMPARE(text(u"wifiNetwork"), u"Saved network: <b>Home</b>"_s);
+    QCOMPARE(m_reader->password, u"long enough"_s);
+    QVERIFY(password->text().isEmpty());
+    QTRY_VERIFY(button(u"wifiForget")->isEnabled());
+    // An error stays readable, the entry too
+    m_reader->wifiCode = "wifi_failed";
+    m_reader->wifiMessage = u"No Wi-Fi connection."_s;
+    button(u"wifiLook")->click();
+    QTRY_COMPARE(text(u"wifiStatus"), u"No Wi-Fi connection."_s);
+    QCOMPARE(ssid->text(), u"<b>Home</b>"_s);
+    QTRY_VERIFY(button(u"wifiForget")->isEnabled());
+    button(u"wifiForget")->click();
+    QTRY_COMPARE(text(u"wifiNetwork"), u"The reader has no network yet."_s);
+    QVERIFY(!button(u"wifiForget")->isEnabled());
+}
+
+void TestReaderWifi::dialogInstalls()
+{
+    m_reader->ssid = u"Home"_s;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    WifiDialog dialog(m_connection.get(), &update, request(0));
+    dialog.show();
+    const auto button = [&dialog](const char16_t *name) { return dialog.findChild<QPushButton *>(QString(name)); };
+    const auto text = [&dialog](const char16_t *name) { return dialog.findChild<QLabel *>(QString(name))->text(); };
+    QTRY_VERIFY(button(u"wifiLook")->isEnabled());
+    QCOMPARE(text(u"wifiFirmware"), u"The reader runs firmware v42."_s);
+    m_reader->releaseFw = 42;
+    button(u"wifiLook")->click();
+    QTRY_VERIFY(text(u"wifiStatus").contains(u"no update needed"_s));
+    QVERIFY(!button(u"wifiInstall")->isEnabled());
+    m_reader->releaseFw = 43;
+    QTRY_VERIFY(button(u"wifiLook")->isEnabled());
+    button(u"wifiLook")->click();
+    QTRY_VERIFY(button(u"wifiInstall")->isEnabled());
+    QCOMPARE(button(u"wifiInstall")->text(), u"Install v43"_s);
+    // First no, then yes
+    for (const bool yes : {false, true}) {
+        button(u"wifiInstall")->click();
+        answer(&dialog, yes);
+        QCOMPARE(update.isRunning(), yes);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(!update.isRunning(), 10000);
+    QCOMPARE(text(u"wifiStatus"), u"OK: the reader runs the new firmware v43."_s);
+    QTRY_COMPARE(text(u"wifiFirmware"), u"The reader runs firmware v43."_s);
+    QVERIFY(!button(u"wifiInstall")->isEnabled());
+}
+
+// It can be tried again
+void TestReaderWifi::dialogAfterFailure()
+{
+    m_reader->ssid = u"Home"_s;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    WifiDialog dialog(m_connection.get(), &update, request(0));
+    dialog.show();
+    auto *look = dialog.findChild<QPushButton *>(u"wifiLook"_s), *install = dialog.findChild<QPushButton *>(u"wifiInstall"_s);
+    QTRY_VERIFY(look->isEnabled());
+    look->click();
+    QTRY_VERIFY(install->isEnabled());
+    m_reader->wifiCode = "download_failed";
+    install->click();
+    answer(&dialog, true);
+    QTRY_VERIFY(!update.isRunning());
+    QTRY_VERIFY(install->isEnabled());
+    install->click();
+    QVERIFY(dialog.findChild<QMessageBox *>()->text().contains(u"v43"_s));
+    answer(&dialog, true);
+    QTRY_VERIFY_WITH_TIMEOUT(!update.isRunning(), 10000);
+    QCOMPARE(m_reader->fw, 43);
+    QVERIFY(!install->isEnabled());
+}
+
+// Unplugged at the question
+void TestReaderWifi::dialogClosesWhileAsking()
+{
+    m_reader->ssid = u"Home"_s;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QPointer<WifiDialog> dialog = new WifiDialog(m_connection.get(), &update, request(0));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+    auto *look = dialog->findChild<QPushButton *>(u"wifiLook"_s), *install = dialog->findChild<QPushButton *>(u"wifiInstall"_s);
+    QTRY_VERIFY(look->isEnabled());
+    look->click();
+    QTRY_VERIFY(install->isEnabled());
+    install->click();
+    QVERIFY(dialog->findChild<QMessageBox *>());
+    m_connection->close();
+    QTRY_VERIFY(!dialog);
+    QVERIFY(!update.isRunning());
+}
+
+// Escape stops the reader first, then closes
+void TestReaderWifi::dialogStops()
+{
+    m_reader->ssid = u"Home"_s;
+    connectReader();
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    WifiDialog dialog(m_connection.get(), &update, request(0));
+    dialog.show();
+    auto *look = dialog.findChild<QPushButton *>(u"wifiLook"_s);
+    QTRY_VERIFY(look->isEnabled());
+    m_reader->holds = true;
+    look->click();
+    QTest::qWait(30);
+    QVERIFY(dialog.findChild<QPushButton *>(u"wifiCancel"_s)->isVisible());
+    dialog.reject();
+    QVERIFY(dialog.isVisible());
+    QTRY_VERIFY(look->isEnabled());
+    QCOMPARE(m_reader->interrupts, 1);
+    dialog.reject();
+    QVERIFY(!dialog.isVisible());
+}
+
+QTEST_MAIN(TestReaderWifi)
+#include "tst_readerwifi.moc"

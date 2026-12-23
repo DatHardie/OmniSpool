@@ -71,7 +71,7 @@ public:
             card.storage(), osd::PasswordFiles::Hooks{kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
                                                       fakepasswords::readContent}, passwords.get());
         transfer = std::make_unique<osd::Transfer>(passwords.get());
-        update = std::make_unique<osd::Update>(releases.port(), corebridge::parseJsonObject, fakeupdate::Board, 1005);
+        update = std::make_unique<osd::Update>(releases.port(), fakeupdate::Board, 1005);
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
@@ -3645,7 +3645,7 @@ void TestDeviceUi::updateScreens()
     s.releases.offers(s.releases.text(1006));
     next();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
-    s.releases.reply = osd::UpdatePort::Reply{200, {}, OSC_TR("OsdUpdate", "The download is damaged. The firmware did not change."), {}};
+    s.releases.reply = osd::UpdatePort::Reply{200, {}, osc::onlineText(osc::Online::Damaged), {}};
     next();
     shot("damaged");
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));

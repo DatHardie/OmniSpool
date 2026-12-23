@@ -30,6 +30,8 @@
  *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
  *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663, PN71xx)
  *   {"cmd":"fwupdate",...}               -> new firmware over the serial line (ESP32, ESP8266)
+ *   {"cmd":"wifiget"|"wifiset",...}      -> network of the board (ESP32, ESP8266)
+ *   {"cmd":"fwcheck"}, {"cmd":"fwload"}  -> firmware of the latest release over Wi-Fi
  *
  * Commands that write to a tag need its "uid".
  * Bambu Lab tags: the app derives the keys from the UID and
@@ -217,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1022 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1023 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -304,6 +306,10 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #elif defined(ARDUINO_ARCH_ESP32) || defined(ESP8266)
 #define WITH_UPDATE 1 // boards that may need a boot button else
 #include <OmniSpoolUpdate.h>
+#include <OsuStation.h>
+#if defined(OSU_STATION)
+#define WITH_WIFI 1 // and a key for updates
+#endif
 #endif
 #if defined(OMNI_HOLD)
 static const int8_t g_hold[] = OMNI_HOLD;
@@ -361,7 +367,7 @@ static const size_t UPDATE_BLOCK = 1024;
 #else
 static const size_t UPDATE_BLOCK = 2048;
 #endif
-static const size_t LINE_BUF = 2 * UPDATE_BLOCK + 100;
+static const size_t LINE_BUF = 2 * UPDATE_BLOCK + 140;
 #else
 static const size_t LINE_BUF = MAX_LINE;
 #endif
@@ -415,6 +421,9 @@ enum ReqKey : uint8_t {
 #if WITH_UPDATE
   RK_SIZE, RK_MD5, RK_BAUD, RK_OFFSET,
 #endif
+#if WITH_WIFI
+  RK_SSID, RK_PASSWORD,
+#endif
 #if defined(OMNI_DISPLAY)
   RK_INDEX,
 #endif
@@ -441,6 +450,9 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
 #if WITH_UPDATE
   SP_KEY_SIZE, SP_KEY_MD5, SP_KEY_BAUD, SP_KEY_OFFSET,
 #endif
+#if WITH_WIFI
+  SP_KEY_SSID, SP_KEY_PASSWORD,
+#endif
 #if defined(OMNI_DISPLAY)
   SP_KEY_INDEX,
 #endif
@@ -460,6 +472,9 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
 #endif
 #if WITH_UPDATE
   SP_CMD_FW_UPDATE,
+#endif
+#if WITH_WIFI
+  SP_CMD_WIFI_GET, SP_CMD_WIFI_SET, SP_CMD_FW_CHECK, SP_CMD_FW_LOAD,
 #endif
 };
 
@@ -2870,11 +2885,15 @@ static void handleFwUpdate() {
     return;
   }
   if (!g_updateSize) { sendError(SP_ERR_INVALID_ARGUMENT, F("No update is running")); return; }
-  if (!need(RK_OFFSET)) return;
+  if (!need(RK_OFFSET) || !need(RK_MD5)) return;
   const size_t len = g_req[RK_DATA].t == JT_STR ? g_req[RK_DATA].n / 2 : 0;
   byte *data = (byte *)g_req[RK_DATA].p;
   if (len == 0 || len > g_updateSize - g_updateGot || !parseHex(reqStr(RK_DATA), data, len)) {
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid data"));
+    return;
+  }
+  if (!osu::isIntact(data, len, reqStr(RK_MD5))) { // the app sends it again
+    sendError(SP_ERR_INVALID_ARGUMENT, F("The data arrived damaged"));
     return;
   }
   // Sent twice, or one is missing: the reply says where
@@ -2898,6 +2917,79 @@ static void handleFwUpdate() {
   jInt(SP_KEY_OFFSET, g_updateGot);
   jEnd();
   if (!done) return;
+  g_out->flush();
+  delay(100);
+  ESP.restart();
+}
+#endif
+
+#if WITH_WIFI
+// Any input ends it; an empty line does nothing else
+static bool wifiStopped() {
+  return g_out->available() > 0;
+}
+
+// false after an error reply
+static bool wifiDone(const osu::station::Result &result) {
+  using Kind = osu::station::Result::Kind;
+  if (result.kind == Kind::Good) return true;
+  if (result.kind == Kind::Stopped) { sendError(SP_ERR_CANCELLED, F("Cancelled")); return false; }
+  jBegin(SP_ST_ERROR);
+  jStrP(SP_KEY_CODE, result.kind == Kind::Wifi ? SP_ERR_WIFI_FAILED
+                     : result.kind == Kind::Download ? SP_ERR_DOWNLOAD_FAILED : SP_ERR_UPDATE_REFUSED);
+  jStr(SP_KEY_ERROR, result.text.render().c_str());
+  jEnd();
+  return false;
+}
+
+static void handleWifiGet() {
+  jBegin(SP_ST_OK);
+  jStr(SP_KEY_SSID, osu::station::network().c_str());
+  jEnd();
+}
+
+// Empty name: forget the network
+static void handleWifiSet() {
+  if (!need(RK_SSID)) return;
+  // strlen: \u0000 would cut both
+  const bool good = g_req[RK_SSID].t == JT_STR && strlen(reqStr(RK_SSID)) == g_req[RK_SSID].n
+      && (reqIsNull(RK_PASSWORD)
+          || (g_req[RK_PASSWORD].t == JT_STR && strlen(reqStr(RK_PASSWORD)) == g_req[RK_PASSWORD].n));
+  if (!good) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid ssid or password")); return; }
+  const std::string ssid = reqStr(RK_SSID);
+  std::string password = reqStr(RK_PASSWORD), address;
+  if (!reqIsNull(RK_PASSWORD)) memset(g_req[RK_PASSWORD].p, 0, g_req[RK_PASSWORD].n); // line buffer
+  if (ssid.empty()) {
+    osu::station::forget();
+  } else {
+    const osu::station::Result result = osu::station::store(ssid, password, wifiStopped, &address);
+    osc::wipe(&password);
+    if (!wifiDone(result)) return;
+  }
+  jBegin(SP_ST_OK);
+  jStr(SP_KEY_SSID, osu::station::network().c_str());
+  if (!address.empty()) jStr(SP_KEY_ADDRESS, address.c_str());
+  jEnd();
+}
+
+// Newer than this one: with install the next start runs it
+static void handleFwRelease(bool install) {
+  if (g_updateSize) updateEnd();
+  osc::release::Offer offer;
+  int percent = -1;
+  const osu::station::Result result = install
+      ? osu::station::load(FW_VERSION, wifiStopped, [&percent](uint32_t bytes, uint32_t all) {
+          const int now = (uint64_t)bytes * 100 / all;
+          if (now != percent) sendProgress(bytes, all);
+          percent = now;
+        }, &offer)
+      : osu::station::look(wifiStopped, &offer);
+  if (!wifiDone(result)) return;
+  jBegin(SP_ST_OK);
+  jInt(SP_KEY_FW, offer.version);
+  jInt(SP_KEY_SIZE, offer.size);
+  jEnd();
+  if (!install || offer.version <= FW_VERSION) return;
   g_out->flush();
   delay(100);
   ESP.restart();
@@ -3029,6 +3121,10 @@ static void handleRequest() {
 #if WITH_UPDATE
       || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
 #endif
+#if WITH_WIFI
+      || strcmp_P(cmd, SP_CMD_WIFI_GET) == 0 || strcmp_P(cmd, SP_CMD_WIFI_SET) == 0
+      || strcmp_P(cmd, SP_CMD_FW_CHECK) == 0 || strcmp_P(cmd, SP_CMD_FW_LOAD) == 0
+#endif
       ;
 #if defined(OMNI_DISPLAY)
   // Reader shared with the screens, first come, first served
@@ -3093,6 +3189,16 @@ static void handleRequest() {
 #if WITH_UPDATE
   } else if (strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0) {
     handleFwUpdate();
+#endif
+#if WITH_WIFI
+  } else if (strcmp_P(cmd, SP_CMD_WIFI_GET) == 0) {
+    handleWifiGet();
+  } else if (strcmp_P(cmd, SP_CMD_WIFI_SET) == 0) {
+    handleWifiSet();
+  } else if (strcmp_P(cmd, SP_CMD_FW_CHECK) == 0) {
+    handleFwRelease(false);
+  } else if (strcmp_P(cmd, SP_CMD_FW_LOAD) == 0) {
+    handleFwRelease(true);
 #endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));

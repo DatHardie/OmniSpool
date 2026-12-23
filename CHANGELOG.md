@@ -2,13 +2,17 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 42, protocol 22, command line level 20. The program needs reader firmware 32 or
+Reader firmware 42, protocol 22, command line level 21. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-23**
 - ESP32 boards and ESP8266: updates need no boot button any more. If the boot loader cannot be reached, the
   running firmware takes the new one over USB; an ESP32 returns to the old one if the new one does not start.
   Needs firmware 42, which has to be flashed the usual way once
+- ESP32 boards (except ESP32-H2) and ESP8266 can join a Wi-Fi network (**Wi-Fi...**, `wifi join`) and load new firmware from
+  the GitHub releases themselves (`firmware flash --release`), signed and checked before it is used. Hidden until
+  there is a key ([building.md](docs/building.md#updates-over-wi-fi))
+- A full flash of an ESP32 board keeps what is saved on it
 - Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.
   Leave only one." (code `several_tags`) before a command goes to a tag; before, some readers took one of them
   unasked, others reported no tag. Readers need firmware 41
@@ -65,8 +69,8 @@ newer and offers the update after connecting.
     --for-device`)
   - sounds while it works on a tag and at the end, each one of your choice or off (not tested: whether
     a speaker can be heard)
-  - firmware updates from the PC keep what is saved on the board; signed updates over Wi-Fi are prepared
-    and hidden until there is a key ([building.md](docs/building.md#updates-over-wi-fi))
+  - firmware updates from the PC keep what is saved on the board; it loads updates from the GitHub releases like the
+    other ESP boards
 - Sidebar: Raspberry Pi Pico, ESP32 and LCDWIKI ES3C40P are no longer marked experimental, they are tested
   with a reader
 - CLRC663: MIFARE Classic works on hardware; before, noise broke every login

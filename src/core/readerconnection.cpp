@@ -104,7 +104,7 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
     const auto isSecret = [](const QString &key) {
         return key.compare(u"FFFFFFFFFFFF"_s, Qt::CaseInsensitive) != 0 && key != u"000000000000"_s;
     };
-    for (const char *key : {SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK}) {
+    for (const char *key : {SP_KEY_PWD, SP_KEY_NEWPWD, SP_KEY_PACK, SP_KEY_PASSWORD}) {
         if (message.contains(proto::str(key)))
             hide(key, u"***"_s);
     }
@@ -327,6 +327,12 @@ bool ReaderConnection::sendRaw(const QByteArray &line)
     return true;
 }
 
+void ReaderConnection::interrupt()
+{
+    if (isOpen() && isBusy())
+        m_device->write("\n"); // no command, readers skip it
+}
+
 void ReaderConnection::writeLine(const QByteArray &line)
 {
     m_device->write(line + '\n');
@@ -379,8 +385,11 @@ void ReaderConnection::processLine(const QByteArray &line)
     QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_EVENT)) {
         // During a split the progress comes from the split
-        if (!m_splitter.isActive())
+        if (!m_splitter.isActive()) {
+            if (isBusy() && isReplyToAction(message))
+                m_timer.start(); // it still works
             emit readerEvent(message);
+        }
         return;
     }
     if (status == proto::str(SP_ST_READY)) {

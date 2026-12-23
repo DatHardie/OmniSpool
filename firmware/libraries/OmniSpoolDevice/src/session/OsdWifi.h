@@ -61,8 +61,6 @@ struct WifiView
 class Wifi
 {
 public:
-    static constexpr std::size_t MaxSsid = 32, MinPassword = 8, MaxPassword = 63;
-
     Wifi(Radio radio, Secrets secrets);
 
     const WifiView &view() const { return m_view; }

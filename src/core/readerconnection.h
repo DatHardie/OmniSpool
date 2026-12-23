@@ -69,6 +69,8 @@ public:
                      const QJsonObject &command, int timeoutMs = 0,
                      const QStringList &quietErrors = {});
     bool sendRaw(const QByteArray &line);
+    // Ends wifiset, fwcheck and fwload; their reply follows
+    void interrupt();
     // The next select must find it; empty: any
     void setExpectedUid(const QString &uid) { m_expectedUid = uid; }
     // How long select waits; 0: reader default

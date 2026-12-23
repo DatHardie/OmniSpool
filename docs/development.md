@@ -11,7 +11,7 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `src/ui/`, `src/mainwindow.*` | The app: sidebar, one class per tab and dialog |
 | `src/cli/` | `omnispool-cli`, [interface](CLI.md) |
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
-| `firmware/libraries/` | Protocol constants, reader chip drivers, `OmniSpoolCore` (shared logic, plain C++17 without Qt), `OmniSpoolDevice` (display boards, LVGL) |
+| `firmware/libraries/` | Protocol constants, reader chip drivers, `OmniSpoolCore` (shared logic, plain C++17 without Qt), `OmniSpoolUpdate` (updates of ESP boards), `OmniSpoolDevice` (display boards, LVGL) |
 | `firmware/images/` | Built firmware per board |
 | `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them; `tools/devicetexts.*`, `tools/devicefilaments.*` and `tools/deviceopenprinttag.*` make the tables of the device screens |
 | `tests/` | Test programs, models of reader chips and tags |
@@ -27,7 +27,8 @@ Every rule exists once. App, command line and display use the same one:
 | `src/core/` | Qt wrappers, serial port, HTTP, files, keychain, processes; what only the PC does | A second version of a rule from `OmniSpoolCore`; widgets |
 | `src/ui/`, `src/cli/` | Forms, dialogs, output | Tag rules, commands that write |
 | `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
-| `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` (8-bit boards cannot build it) |
+| `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download from the releases, Wi-Fi of boards without a screen; the same code for them and the display | Rules and texts, they are in `osc::release` and `OscOnline.h` |
+| `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for reader commands (8-bit boards cannot build it) |
 
 Only the PC does, so only `src/core` has: text reports, sector scan, NTAG details, tag clone, the
 UUIDs of OpenPrintTag, own colors, refreshing the filament database, flashing with its board tables,

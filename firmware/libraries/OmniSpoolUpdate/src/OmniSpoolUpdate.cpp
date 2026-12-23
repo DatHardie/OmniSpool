@@ -1,12 +1,16 @@
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP8266)
 #include "OmniSpoolUpdate.h"
 
+#include <MD5Builder.h>
+#include <string.h>
+#include <strings.h>
+
 #if defined(ESP8266)
 #include <Updater.h>
+#include <bearssl/bearssl_hash.h>
+#include <eboot_command.h>
 #else
 #include <Update.h>
-
-#include <string.h>
 
 #include "esp_app_format.h"
 #include "esp_ota_ops.h"
@@ -17,6 +21,12 @@ namespace osu {
 namespace {
 
 bool g_first = false; // the header is still to come
+#if defined(ESP8266)
+// Update knows MD5 only
+bool g_hashed = false;
+br_sha256_context g_hash;
+uint8_t g_expected[br_sha256_SIZE];
+#endif
 
 #if defined(ESP8266)
 constexpr size_t HeaderSize = 8;
@@ -35,13 +45,10 @@ bool fitsChip(const uint8_t *data)
 }
 #endif
 
-} // namespace
-
-Begun begin(uint32_t size, const char *md5)
+Begun begun(bool good)
 {
-    cancel();
     g_first = true;
-    if (Update.begin(size) && Update.setMD5(md5))
+    if (good)
         return Begun::Yes;
 #if defined(ESP8266)
     // Its boot loader copies only after a real reset
@@ -53,16 +60,66 @@ Begun begin(uint32_t size, const char *md5)
     return reset ? Begun::NeedsReset : Begun::NoRoom;
 }
 
+} // namespace
+
+Begun begin(uint32_t size, const char *md5)
+{
+    cancel();
+#if defined(ESP8266)
+    g_hashed = false;
+#endif
+    return begun(Update.begin(size) && Update.setMD5(md5));
+}
+
+Begun begin(uint32_t size, const uint8_t sha256[32])
+{
+    cancel();
+#if defined(ESP8266)
+    g_hashed = true;
+    br_sha256_init(&g_hash);
+    memcpy(g_expected, sha256, sizeof g_expected);
+    return begun(Update.begin(size));
+#else
+    char hex[65];
+    for (int i = 0; i < 32; ++i)
+        snprintf(hex + 2 * i, 3, "%02x", sha256[i]);
+    return begun(Update.begin(size) && Update.setSHA256(hex));
+#endif
+}
+
+bool isIntact(const uint8_t *data, size_t len, const char *md5)
+{
+    MD5Builder hash;
+    hash.begin();
+    hash.add(const_cast<uint8_t *>(data), len);
+    hash.calculate();
+    char text[33];
+    hash.getChars(text);
+    return strcasecmp(text, md5) == 0;
+}
+
 Written write(uint8_t *data, size_t len)
 {
     if (g_first && (len < HeaderSize || !fitsChip(data)))
         return Written::WrongChip;
     g_first = false;
+#if defined(ESP8266)
+    if (g_hashed)
+        br_sha256_update(&g_hash, data, len);
+#endif
     return Update.write(data, len) == len ? Written::Yes : Written::Failed;
 }
 
 bool finish()
 {
+#if defined(ESP8266)
+    if (g_hashed) {
+        uint8_t hash[br_sha256_SIZE];
+        br_sha256_out(&g_hash, hash);
+        if (memcmp(hash, g_expected, sizeof hash) != 0)
+            return false;
+    }
+#endif
     return Update.end();
 }
 
@@ -71,7 +128,8 @@ void cancel()
     if (!Update.isRunning())
         return;
 #if defined(ESP8266)
-    Update.end(); // unfinished: only cleared
+    Update.end();
+    eboot_command_clear(); // end() takes a complete one
 #else
     Update.abort();
 #endif

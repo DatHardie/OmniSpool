@@ -98,6 +98,8 @@ omnispool_add_test(tst_mainwindow)
 omnispool_add_test(tst_firmwareupdate)
 target_sources(tst_firmwareupdate PRIVATE fakefwreader.h)
 target_compile_definitions(tst_firmwareupdate PRIVATE OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")
+omnispool_add_test(tst_readerwifi)
+target_sources(tst_readerwifi PRIVATE fakefwreader.h)
 omnispool_add_test(tst_firmwareflasher)
 # Firmware pin tables against the app
 target_compile_definitions(tst_firmwareflasher PRIVATE

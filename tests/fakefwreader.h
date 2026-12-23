@@ -2,6 +2,7 @@
 #define FAKEFWREADER_H
 
 #include "core/protocol.h"
+#include "loopbackdevice.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -14,6 +15,7 @@
 #include <QtEndian>
 
 #include <functional>
+#include <utility>
 
 // Reader that updates itself, answers as OmniSpool.ino
 class FakeFwReader : public QObject
@@ -30,13 +32,23 @@ public:
     bool noFast = false;   // native USB: no "baud"
     bool mute = false;
     int room = 0x1E0000;
-    int maxLine = 4196;
-    QSet<int> lost, garbled; // data lines, counted from 1
+    int maxLine = 4236;
+    QSet<int> lost, garbled, altered; // data lines, counted from 1
     QSet<int> replyLost;
     int brokenAt = -1;     // this data line cannot be written
     bool wrongChip = false, damaged = false;
     bool restarts = true;  // says "ready" afterwards
     std::function<void()> onRestart;
+    bool wifi = false;     // can join a network and load a release
+    QString ssid, password; // stored
+    int releaseFw = 43;
+    QByteArray wifiCode;   // error of the next Wi-Fi command
+    QString wifiMessage;
+    bool holds = false;    // answers only after interrupted()
+    bool loadReplyLost = false;
+    int interrupts = 0;
+    bool chip = true;      // false: found only after cfgset
+    int settings = 0;      // cfgset so far
 
     QByteArray written;    // the finished firmware
     int starts = 0, dataLines = 0, stops = 0, baud = 0;
@@ -48,13 +60,23 @@ public:
         QJsonArray commands{QStringLiteral("ping"), QStringLiteral("subscribe"), QStringLiteral("select")};
         if (updates)
             commands.append(QStringLiteral("fwupdate"));
+        if (wifi) {
+            for (const char *name : {"wifiget", "wifiset", "fwcheck", "fwload"})
+                commands.append(QString::fromLatin1(name));
+        }
+        if (!chip)
+            commands.append(QStringLiteral("cfgset"));
+        QJsonArray readers;
+        if (chip)
+            readers.append(QJsonObject{{QStringLiteral("chip"), QStringLiteral("PN532")}});
         return {{QStringLiteral("status"), QString::fromLatin1(status)},
                 {QStringLiteral("device"), QStringLiteral("OmniSpool-") + mcu},
                 {QStringLiteral("fw"), fw},
                 {QStringLiteral("proto"), SP_PROTOCOL_VERSION},
                 {QStringLiteral("mcu"), mcu},
                 {QStringLiteral("cmds"), commands},
-                {QStringLiteral("readers"), QJsonArray{QJsonObject{{QStringLiteral("chip"), QStringLiteral("PN532")}}}},
+                {QStringLiteral("readers"), readers},
+                {QStringLiteral("chips"), QJsonArray{QStringLiteral("mfrc522"), QStringLiteral("pn532")}},
                 {QStringLiteral("maxline"), 300},
                 {QStringLiteral("maxdata"), 300},
                 {QStringLiteral("events"), QJsonArray{QStringLiteral("progress")}}};
@@ -67,9 +89,14 @@ public:
         confirmed = true;
         const QJsonObject request = QJsonDocument::fromJson(line).object();
         const QString cmd = request.value(QStringLiteral("cmd")).toString();
+        if (wifi && (cmd.startsWith(QLatin1String("wifi")) || cmd == QLatin1String("fwcheck") || cmd == QLatin1String("fwload")))
+            return online(request, cmd);
         if (cmd != QLatin1String("fwupdate")) {
+            settings += cmd == QLatin1String("cfgset");
             if (cmd == QLatin1String("ping"))
                 reply(request, identity("ok"));
+            else if (cmd == QLatin1String("cfgset"))
+                fail(request, "no_reader");
             else
                 reply(request, {{QStringLiteral("status"), QStringLiteral("ok")}});
             return;
@@ -88,7 +115,11 @@ public:
             return fail(request, "invalid_json");
         if (m_size == 0)
             return fail(request, "invalid_argument");
-        const QByteArray block = QByteArray::fromHex(request.value(QStringLiteral("data")).toString().toLatin1());
+        QByteArray block = QByteArray::fromHex(request.value(QStringLiteral("data")).toString().toLatin1());
+        if (altered.contains(dataLines))
+            block.remove(block.size() / 2, 7); // still a valid line
+        if (QCryptographicHash::hash(block, QCryptographicHash::Md5).toHex() != request.value(QStringLiteral("md5")).toString().toLatin1())
+            return fail(request, "invalid_argument");
         if (request.value(QStringLiteral("offset")).toInt(-1) == m_got.size()) {
             if (wrongChip || dataLines == brokenAt) {
                 m_size = 0;
@@ -111,6 +142,13 @@ public:
             QTimer::singleShot(20, this, &FakeFwReader::restart);
     }
 
+    void interrupted()
+    {
+        ++interrupts;
+        if (!m_held.isEmpty())
+            fail(std::exchange(m_held, {}), "cancelled");
+    }
+
     void restart()
     {
         fw = nextFw;
@@ -124,6 +162,41 @@ public:
     }
 
 private:
+    void online(const QJsonObject &request, const QString &cmd)
+    {
+        if (holds) {
+            m_held = request;
+            return;
+        }
+        if (!wifiCode.isEmpty()) {
+            fail(request, std::exchange(wifiCode, {}).constData(), wifiMessage);
+            return;
+        }
+        QJsonObject answer{{QStringLiteral("status"), QStringLiteral("ok")}};
+        if (cmd == QLatin1String("wifiget") || cmd == QLatin1String("wifiset")) {
+            if (cmd == QLatin1String("wifiset")) {
+                ssid = request.value(QStringLiteral("ssid")).toString();
+                password = request.value(QStringLiteral("password")).toString();
+                if (!ssid.isEmpty())
+                    answer.insert(QStringLiteral("address"), QStringLiteral("192.0.2.7"));
+            }
+            answer.insert(QStringLiteral("ssid"), ssid);
+            reply(request, answer);
+            return;
+        }
+        answer.insert(QStringLiteral("fw"), releaseFw);
+        answer.insert(QStringLiteral("size"), 1000000);
+        const bool install = cmd == QLatin1String("fwload") && releaseFw > fw;
+        for (int done = 250000; install && done <= 1000000; done += 250000)
+            reply(request, {{QStringLiteral("status"), QStringLiteral("event")},
+                            {QStringLiteral("event"), QStringLiteral("progress")},
+                            {QStringLiteral("done"), done},
+                            {QStringLiteral("total"), 1000000}});
+        if (!install || !loadReplyLost)
+            reply(request, answer);
+        if (install && restarts)
+            QTimer::singleShot(20, this, &FakeFwReader::restart);
+    }
     void start(const QJsonObject &request)
     {
         const int size = request.value(QStringLiteral("size")).toInt(-1);
@@ -146,11 +219,11 @@ private:
             answer.insert(QStringLiteral("baud"), baud);
         reply(request, answer);
     }
-    void fail(const QJsonObject &request, const char *code)
+    void fail(const QJsonObject &request, const char *code, const QString &message = {})
     {
         QJsonObject answer{{QStringLiteral("status"), QStringLiteral("error")},
                            {QStringLiteral("code"), QString::fromLatin1(code)},
-                           {QStringLiteral("message"), QStringLiteral("Test: ") + QLatin1String(code)}};
+                           {QStringLiteral("message"), message.isEmpty() ? QStringLiteral("Test: ") + QLatin1String(code) : message}};
         if (qstrcmp(code, "invalid_json") == 0) { // it could not read the id
             send(QJsonDocument(answer).toJson(QJsonDocument::Compact) + "\r\n");
             return;
@@ -166,6 +239,41 @@ private:
 
     int m_size = 0;
     QByteArray m_md5, m_got;
+    QJsonObject m_held;
+};
+
+// Device whose other end is a FakeFwReader
+class ReaderDevice : public LoopbackDevice
+{
+    Q_OBJECT
+
+public:
+    explicit ReaderDevice(FakeFwReader *reader)
+    {
+        reader->send = [this](const QByteArray &line) {
+            QTimer::singleShot(0, this, [this, line] { feed(line); });
+        };
+        m_reader = reader;
+    }
+
+protected:
+    qint64 writeData(const char *data, qint64 size) override
+    {
+        LoopbackDevice::writeData(data, size);
+        if (size == 1 && *data == '\n') {
+            takeWritten();
+            m_reader->interrupted();
+            return size;
+        }
+        for (const QByteArray &line : takeWritten().split('\n')) {
+            if (!line.isEmpty())
+                m_reader->take(line);
+        }
+        return size;
+    }
+
+private:
+    FakeFwReader *m_reader;
 };
 
 // App image: header, one segment, checksum, hash

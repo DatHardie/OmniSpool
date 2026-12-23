@@ -87,9 +87,10 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   A board image with its own count (`FW_VERSION_<ID>`, above `FW_VERSION`)
   raises only that count when only its board block, `OmniSpoolDevice` or
   `OmniSpoolCore` changes what the board does (only display boards contain
-  these two), and `update_firmware_image_<id>` renews just that image. A
-  change of the sketch or the reader drivers raises both; a protocol change
-  renews all images.
+  them, except what `OmniSpoolUpdate` uses), and `update_firmware_image_<id>`
+  renews just that image. A change of the sketch, the reader drivers,
+  `OmniSpoolUpdate` or what it uses of `OmniSpoolCore` (`OscRelease`,
+  `OscOnline`) raises both; a protocol change renews all images.
   Without all cores, say so in the pull request. A new core needs its license
   texts in `firmware/images/licenses` and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md#reader-firmware-images);

@@ -108,6 +108,9 @@ static const char SP_KEY_SIZE[] SP_PROGMEM  = "size";  // fwupdate: bytes of the
 static const char SP_KEY_MD5[] SP_PROGMEM   = "md5";   // fwupdate: checksum of the new firmware as hex
 static const char SP_KEY_BAUD[] SP_PROGMEM  = "baud";  // fwupdate: speed of the serial port until the end
 static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // fwupdate: position of the data; reply: next one
+static const char SP_KEY_SSID[] SP_PROGMEM  = "ssid";  // wifiset, wifiget: name of the network
+static const char SP_KEY_PASSWORD[] SP_PROGMEM = "password"; // wifiset: of the network
+static const char SP_KEY_ADDRESS[] SP_PROGMEM = "address"; // wifiset: the board's address there
 static const char SP_BUS_SPI[] SP_PROGMEM   = "spi";
 static const char SP_BUS_I2C[] SP_PROGMEM   = "i2c";
 static const char SP_CFG_READER[] SP_PROGMEM = "reader"; // setting: chip, bus, pins
@@ -147,6 +150,10 @@ static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: find 
 static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: one request to a tag
 static const char SP_CMD_PWD_SAVE[] SP_PROGMEM = "pwdsave";  // display boards: save tag passwords
 static const char SP_CMD_FW_UPDATE[] SP_PROGMEM = "fwupdate"; // new firmware over the serial line
+static const char SP_CMD_WIFI_GET[] SP_PROGMEM = "wifiget"; // stored network
+static const char SP_CMD_WIFI_SET[] SP_PROGMEM = "wifiset"; // join and store a network, or forget it
+static const char SP_CMD_FW_CHECK[] SP_PROGMEM = "fwcheck"; // firmware of the latest release, over Wi-Fi
+static const char SP_CMD_FW_LOAD[] SP_PROGMEM  = "fwload";  // install it, over Wi-Fi
 
 // Reserved commands (planned, not implemented)
 static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running command
@@ -184,6 +191,9 @@ static const char SP_ERR_NO_READER[] SP_PROGMEM        = "no_reader"; // no read
 static const char SP_ERR_TAG_ERROR[] SP_PROGMEM        = "tag_error"; // the tag refused the request
 static const char SP_ERR_NOT_ACCEPTED[] SP_PROGMEM     = "not_accepted"; // the user declined on the screen
 static const char SP_ERR_NO_STORAGE[] SP_PROGMEM       = "no_storage"; // no room, or the device cannot save it
+static const char SP_ERR_WIFI_FAILED[] SP_PROGMEM      = "wifi_failed"; // no network joined
+static const char SP_ERR_DOWNLOAD_FAILED[] SP_PROGMEM  = "download_failed"; // the release cannot be loaded
+static const char SP_ERR_UPDATE_REFUSED[] SP_PROGMEM   = "update_refused"; // none for this board, or not usable
 
 // --- Event names (SP_KEY_EVENT) -------------------------------
 static const char SP_EV_PROGRESS[] SP_PROGMEM = "progress"; // step of the running command

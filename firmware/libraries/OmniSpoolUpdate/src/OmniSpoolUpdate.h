@@ -13,6 +13,8 @@ enum class Begun { Yes, NoRoom, NeedsReset };
 enum class Written { Yes, WrongChip, Failed };
 
 Begun begin(uint32_t size, const char *md5);
+Begun begin(uint32_t size, const uint8_t sha256[32]);
+bool isIntact(const uint8_t *data, size_t len, const char *md5); // of a block
 Written write(uint8_t *data, size_t len);
 // All bytes there and intact: next start runs it
 bool finish();

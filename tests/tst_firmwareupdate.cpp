@@ -4,7 +4,6 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "fakefwreader.h"
-#include "loopbackdevice.h"
 
 #include <QFile>
 #include <QScopeGuard>
@@ -23,35 +22,6 @@
 #endif
 
 using namespace Qt::StringLiterals;
-
-// Device whose other end is a FakeFwReader
-class ReaderDevice : public LoopbackDevice
-{
-    Q_OBJECT
-
-public:
-    explicit ReaderDevice(FakeFwReader *reader)
-    {
-        reader->send = [this](const QByteArray &line) {
-            QTimer::singleShot(0, this, [this, line] { feed(line); });
-        };
-        m_reader = reader;
-    }
-
-protected:
-    qint64 writeData(const char *data, qint64 size) override
-    {
-        LoopbackDevice::writeData(data, size);
-        for (const QByteArray &line : takeWritten().split('\n')) {
-            if (!line.isEmpty())
-                m_reader->take(line);
-        }
-        return size;
-    }
-
-private:
-    FakeFwReader *m_reader;
-};
 
 #ifdef Q_OS_LINUX
 // Reader behind a pseudo terminal, as a serial port
@@ -235,26 +205,28 @@ void TestFirmwareUpdate::updatePartOfShippedImages()
 
 void TestFirmwareUpdate::sends_data()
 {
-    QTest::addColumn<QList<int>>("lost");
-    QTest::addColumn<QList<int>>("replyLost");
     QTest::addColumn<QList<int>>("garbled");
+    QTest::addColumn<QList<int>>("altered");
     QTest::addColumn<bool>("noFast");
     QTest::addColumn<int>("payload");
     const QList<int> none;
-    QTest::newRow("smooth") << none << none << none << false << 30000;
-    QTest::newRow("one block") << none << none << none << false << 100;
-    QTest::newRow("native USB") << none << none << none << true << 30000;
-    QTest::newRow("garbled lines") << none << none << QList<int>{1, 3, 4, 5} << false << 30000;
-    QTest::newRow("last line garbled") << none << none << QList<int>{15} << false << 30000;
+    QTest::newRow("smooth") << none << none << false << 30000;
+    QTest::newRow("one block") << none << none << false << 100;
+    QTest::newRow("native USB") << none << none << true << 30000;
+    QTest::newRow("garbled lines") << QList<int>{1, 3, 4, 5} << none << false << 30000;
+    QTest::newRow("last line garbled") << QList<int>{15} << none << false << 30000;
+    QTest::newRow("a piece missing in valid lines") << none << QList<int>{1, 4, 5, 18} << false << 30000;
 }
 
 void TestFirmwareUpdate::sends()
 {
     QFETCH(QList<int>, garbled);
+    QFETCH(QList<int>, altered);
     QFETCH(bool, noFast);
     QFETCH(int, payload);
     FakeFwReader reader;
     reader.garbled = QSet<int>(garbled.begin(), garbled.end());
+    reader.altered = QSet<int>(altered.begin(), altered.end());
     reader.noFast = noFast;
     reader.restarts = false;
     ReaderDevice device(&reader);
@@ -274,7 +246,7 @@ void TestFirmwareUpdate::sends()
     QCOMPARE(reader.stops, 0);
     QCOMPARE(progress.last().at(0).toInt(), 100);
     QVERIFY(reader.longest <= reader.maxLine);
-    QCOMPARE(reader.dataLines, int((app.size() + 2047) / 2048 + garbled.size()));
+    QCOMPARE(reader.dataLines, int((app.size() + 2047) / 2048 + garbled.size() + altered.size()));
     QVERIFY(!sender.isRunning());
 }
 

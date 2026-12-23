@@ -25,8 +25,7 @@ struct UpdatePort
     std::function<bool(Reply *)> next; // of the last call
     std::function<std::uint32_t()> loaded; // bytes of install()
     std::function<bool()> abandon; // no reply to the last call; false: too late, it is installed
-    // Ed25519 with the key of the firmware
-    std::function<bool(const osc::Bytes &signature, const osc::Bytes &text)> isGenuine;
+    osc::release::IsGenuine isGenuine; // with the key of the firmware
     std::function<void()> restart;
     // The reader: flash writes disturb it, a restart cuts it off
     std::function<bool()> claim; // false: the PC uses it
@@ -49,19 +48,10 @@ struct UpdateView
 class Update
 {
 public:
-    static constexpr const char *Releases = "https://github.com/DatHardie/OmniSpool/releases/latest/download/";
     static constexpr long long RestartMs = 2000; // the screen says so
 
-    struct Offer
-    {
-        int version = 0;
-        std::uint32_t size = 0;
-        osc::Bytes sha256;
-    };
-
-    Update(UpdatePort port, osc::JsonParser parse, std::string board, int version, std::string base = Releases)
-        : m_port(std::move(port)), m_parse(std::move(parse)), m_board(std::move(board)), m_version(version),
-          m_base(std::move(base))
+    Update(UpdatePort port, std::string board, int version, std::string base = osc::release::Releases)
+        : m_port(std::move(port)), m_board(std::move(board)), m_version(version), m_base(std::move(base))
     {
     }
     Update(const Update &) = delete;
@@ -75,24 +65,17 @@ public:
     void cancel(); // also forgets a result
     void tick(long long nowMs);
 
-    // Two lines: JSON, its signature in Base64
-    bool read(const osc::Bytes &file, Offer *offer, osc::Text *error) const;
-    // GitHub sends downloads on to another host
-    static bool mayFollow(const std::string &base, const std::string &url);
-
 private:
     void to(UpdateView::State state);
     void fail(const osc::Text &message);
     bool runs() const { return m_view.state == UpdateView::State::Loading || m_view.state == UpdateView::State::Done; }
-    std::string file(const char *suffix) const { return m_base + "OmniSpool-" + m_board + suffix; }
 
     UpdatePort m_port;
-    osc::JsonParser m_parse;
     std::string m_board;
     int m_version;
     std::string m_base;
     UpdateView m_view;
-    Offer m_offer;
+    osc::release::Offer m_offer;
     unsigned m_revision = 0;
     long long m_doneMs = -1;
     bool m_claimed = false;

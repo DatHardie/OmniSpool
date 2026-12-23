@@ -138,7 +138,7 @@ osc::Text reasonOf(int error)
         return OSC_TR("OsdHttp", "connection refused");
     case EHOSTUNREACH:
     case ENETUNREACH:
-        return OSC_TR("OsdHttp", "computer not reachable");
+        return osc::onlineText(osc::Online::NotReachable);
     }
     return OSC_TR("OsdHttp", "no connection (code %1)").arg(error);
 }
@@ -152,7 +152,7 @@ osc::Text tlsReasonOf(int code)
     case MBEDTLS_ERR_X509_CERT_VERIFY_FAILED:
         return OSC_TR("OsdHttp", "its certificate is for another address or not accepted");
     }
-    return OSC_TR("OsdHttp", "no encrypted connection (code %1)").arg(code);
+    return osc::onlineText(osc::Online::NotEncrypted).arg(code);
 }
 
 Response unreachable(const osc::Text &detail)
@@ -252,7 +252,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     const bool secure = call.server.secure;
     const int port = call.server.port > 0 ? call.server.port : secure ? 443 : 80;
     if (!resolves(call.server.host)) {
-        r = unreachable(OSC_TR("OsdHttp", "host not found"));
+        r = unreachable(osc::onlineText(osc::Online::HostNotFound));
         return false;
     }
     if (g_wanted != id)
@@ -288,7 +288,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     const std::string &body = call.request.body;
     if (!client || !addLogin(client, call)
         || (!body.empty() && esp_http_client_set_header(client, "Content-Type", "application/json") != ESP_OK)) {
-        r = unreachable(OSC_TR("OsdHttp", "out of memory"));
+        r = unreachable(osc::onlineText(osc::Online::NoMemory));
         return false;
     }
     const std::int64_t start = esp_timer_get_time();
@@ -305,7 +305,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     }
     if (!body.empty()
         && esp_http_client_write(client, body.data(), static_cast<int>(body.size())) != static_cast<int>(body.size())) {
-        r = unreachable(OSC_TR("OsdHttp", "connection lost"));
+        r = unreachable(osc::onlineText(osc::Online::Lost));
         return false;
     }
     esp_http_client_set_timeout_ms(client, SliceMs);
@@ -313,7 +313,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     const auto wanted = [id] { return g_wanted == id; };
     std::int64_t got = patiently(wanted, asked + LimitS * 1000000LL, [&client] { return esp_http_client_fetch_headers(client); });
     if (got < 0) {
-        r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(OSC_TR("OsdHttp", "no answer"));
+        r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(osc::onlineText(osc::Online::NoAnswer));
         return false;
     }
     r.status = esp_http_client_get_status_code(client);
@@ -336,7 +336,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
             vTaskDelay(1); // the idle task is watched
     }
     if (got < 0 || (got == 0 && !esp_http_client_is_complete_data_received(client))) {
-        r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(OSC_TR("OsdHttp", "connection lost"));
+        r = got == -ESP_ERR_HTTP_EAGAIN ? timedOut() : unreachable(osc::onlineText(osc::Online::Lost));
         return false;
     }
     r.kind = Response::Kind::Answer;
@@ -344,26 +344,6 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     text.moveTo(reply);
     return false;
 }
-
-// Off while a request runs, else each packet waits
-class NoPowerSave
-{
-public:
-    NoPowerSave() { count(1); }
-    ~NoPowerSave() { count(-1); }
-    NoPowerSave(const NoPowerSave &) = delete;
-    NoPowerSave &operator=(const NoPowerSave &) = delete;
-
-private:
-    static void count(int more)
-    {
-        static std::mutex lock;
-        static int users = 0;
-        const std::lock_guard<std::mutex> hold(lock);
-        users += more;
-        esp_wifi_set_ps(users ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM); // the default
-    }
-};
 
 void run(void *)
 {
@@ -412,7 +392,7 @@ void send(std::unique_ptr<Http::Call> call)
     g_reply.reset();
     if (!g_task) {
         g_reply = std::make_unique<Http::Reply>();
-        g_reply->response = unreachable(OSC_TR("OsdHttp", "out of memory"));
+        g_reply->response = unreachable(osc::onlineText(osc::Online::NoMemory));
         return;
     }
     g_call = std::move(call);
@@ -429,84 +409,25 @@ bool next(Http::Reply *reply)
     return true;
 }
 
-osc::Text seconds(int limit)
-{
-    return OSC_TR("OsdHttp", "no answer within %1 seconds").arg(limit);
-}
-
-// location: where to go on, else empty
-osc::Text fetchOnce(const Fetch &fetch, const std::string &url, std::int64_t last, int *status, std::string *location)
-{
-    const std::size_t from = url.find("://") + 3;
-    if (!resolves(url.substr(from, url.find_first_of(":/?", from) - from)))
-        return OSC_TR("OsdHttp", "host not found");
-    esp_http_client_config_t config = {};
-    config.url = url.c_str();
-    config.user_agent = "OmniSpool";
-    config.timeout_ms = LimitS * 1000;
-    config.disable_auto_redirect = true; // checked first
-    config.event_handler = onEvent;
-    config.user_data = location;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-    config.buffer_size = 4096; // long addresses in the header
-    config.buffer_size_tx = 2560;
-    config.addr_type = HTTP_ADDR_TYPE_INET;
-    const Client client(config);
-    if (!client)
-        return OSC_TR("OsdHttp", "out of memory");
-    const esp_err_t opened = esp_http_client_open(client, 0);
-    if (opened != ESP_OK) {
-        int tls = 0;
-        esp_http_client_get_and_clear_last_tls_error(client, &tls, nullptr);
-        return tls ? OSC_TR("OsdHttp", "no encrypted connection (code %1)").arg(tls)
-                   : reasonOf(esp_http_client_get_errno(client));
-    }
-    esp_http_client_set_timeout_ms(client, SliceMs);
-    const auto wanted = [&fetch] { return !fetch.stop(); };
-    std::int64_t got = patiently(wanted, last, [&client] { return esp_http_client_fetch_headers(client); });
-    if (got < 0)
-        return got == -ESP_ERR_HTTP_EAGAIN ? seconds(LimitS) : OSC_TR("OsdHttp", "no answer");
-    *status = esp_http_client_get_status_code(client);
-    if (*status != 200)
-        return {};
-    location->clear();
-    auto piece = std::make_unique<char[]>(4096);
-    for (bool more = true; more && wanted();) {
-        got = patiently(wanted, last, [&] { return esp_http_client_read(client, piece.get(), 4096); });
-        if (got > 0 && esp_timer_get_time() >= last)
-            return seconds(fetch.limitS);
-        if (got > 0 && !fetch.take(piece.get(), static_cast<std::size_t>(got)))
-            return {};
-        more = got > 0;
-        vTaskDelay(1); // the idle task is watched
-    }
-    if (got < 0 || !esp_http_client_is_complete_data_received(client))
-        return got == -ESP_ERR_HTTP_EAGAIN ? seconds(LimitS) : OSC_TR("OsdHttp", "connection lost");
-    return {};
-}
-
 } // namespace
 
-osc::Text fetch(const Fetch &fetch, int *status)
+NoPowerSave::NoPowerSave()
 {
-    constexpr int MaxHops = 5;
-    const std::int64_t last = esp_timer_get_time() + fetch.limitS * 1000000LL;
-    std::string url = fetch.url;
-    osc::Text error;
-    const NoPowerSave fast;
-    for (int hop = 0; hop <= MaxHops; ++hop) {
-        std::string location;
-        *status = 0;
-        error = fetchOnce(fetch, url, last, status, &location);
-        if (!error.isEmpty() || *status < 300 || *status > 399 || fetch.stop())
-            break;
-        if (hop == MaxHops || !fetch.mayFollow(location)) {
-            error = OSC_TR("OsdHttp", "the server sends the download on to another address");
-            break;
-        }
-        url = std::move(location);
-    }
-    return error;
+    count(1);
+}
+
+NoPowerSave::~NoPowerSave()
+{
+    count(-1);
+}
+
+void NoPowerSave::count(int more)
+{
+    static std::mutex lock;
+    static int users = 0;
+    const std::lock_guard<std::mutex> hold(lock);
+    users += more;
+    esp_wifi_set_ps(users ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM); // the default
 }
 
 #if defined(OSD_SCRIPT)

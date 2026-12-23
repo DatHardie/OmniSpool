@@ -156,7 +156,7 @@ void Ui::wifiNameScreen()
     statusBar();
     header(render(OSC_TR("OsdUi", "Wi-Fi")), [this] { open(Page::Wifi); });
     field(92, 296, render(OSC_TR("OsdUi", "Network name")), {});
-    keys(Wifi::MaxSsid, [this] { return !m_text.empty() && m_text.size() <= Wifi::MaxSsid; }, [this] {
+    keys(osc::MaxSsid, [this] { return osc::wifiEntryError(m_text, {}).isEmpty(); }, [this] {
         m_network = {m_text, {}, 0};
         m_hidden = true;
         openPassword(false);
@@ -170,7 +170,7 @@ void Ui::openPassword(bool keep)
     m_visible = false;
     if (!keep)
         osc::wipe(&m_text);
-    m_text.reserve(Wifi::MaxPassword + 1); // no copies while it grows
+    m_text.reserve(osc::MaxWifiPassword + 1); // no copies while it grows
     openInput(Page::WifiPassword, std::move(m_text), Keys::Layout::Letters);
 }
 
@@ -190,9 +190,9 @@ void Ui::wifiPasswordScreen()
                    : OSC_TR("OsdUi", "8 to 63 characters");
     label(m_screen, 16, 150, 288, render(hint), Size::Small, m_cardReady ? color::Muted : color::Warning);
     const auto valid = [this] {
-        return (m_hidden && m_text.empty()) || (m_text.size() >= Wifi::MinPassword && m_text.size() <= Wifi::MaxPassword);
+        return (m_hidden || !m_text.empty()) && osc::wifiEntryError(m_network.ssid, m_text).isEmpty();
     };
-    keys(Wifi::MaxPassword, valid, [this] {
+    keys(osc::MaxWifiPassword, valid, [this] {
         m_hooks.wifi->join(m_network.ssid, m_text, m_hooks.now());
         open(Page::WifiNetwork);
     });

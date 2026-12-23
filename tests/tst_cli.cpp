@@ -277,6 +277,9 @@ private slots:
     void firmwareFlashArguments();
     void passwords();
     void passwordsExportImport();
+    void wifi();
+    void wifiRefuses();
+    void releaseFlash();
     void passwordsSend();
     void passwordsSendFails_data();
     void passwordsSendFails();
@@ -525,8 +528,11 @@ void TestCli::capabilities()
         {u"spoolman link"_s, server + tag + QStringList{u"spool"_s}},
         {u"spoolman unlink"_s, server + QStringList{u"spool"_s}},
         {u"spoolman find"_s, server + tag},
-        {u"firmware check"_s, {u"board"_s}},
-        {u"firmware flash"_s, {u"board"_s, u"file"_s}},
+        {u"firmware check"_s, {u"board"_s, u"release"_s}},
+        {u"firmware flash"_s, {u"board"_s, u"file"_s, u"release"_s}},
+        {u"wifi status"_s, {}},
+        {u"wifi join"_s, {u"ssid"_s, u"wifi-password-stdin"_s}},
+        {u"wifi forget"_s, {}},
         {u"passwords list"_s, {}},
         {u"passwords add"_s, {u"generate"_s}},
         {u"passwords remove"_s, {}},
@@ -3548,6 +3554,131 @@ void TestCli::passwords()
     cli::setSecretsFactory({});
     verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Lost"_s}, false, u"11223344\n"_s),
                 cli::Failed, u"no_keychain"_s);
+}
+
+// Reader that updates itself over Wi-Fi
+static QJsonObject wifiIdentity()
+{
+    QJsonObject identity = object(Fw32);
+    identity.insert(u"mcu"_s, u"ESP32"_s);
+    QJsonArray cmds = identity.value(u"cmds"_s).toArray();
+    for (const char *name : {"wifiget", "wifiset", "fwcheck", "fwload"})
+        cmds.append(QString::fromLatin1(name));
+    identity.insert(u"cmds"_s, cmds);
+    return identity;
+}
+
+void TestCli::wifi()
+{
+    QString ssid, password;
+    const auto answer = [&](const QJsonObject &cmd) -> QJsonObject {
+        QJsonObject reply{{u"status"_s, u"ok"_s}};
+        if (cmd.value(u"cmd"_s) == u"wifiset"_s) {
+            ssid = cmd.value(u"ssid"_s).toString();
+            password = cmd.value(u"password"_s).toString();
+            if (!ssid.isEmpty())
+                reply.insert(u"address"_s, u"192.0.2.7"_s);
+        }
+        reply.insert(u"ssid"_s, ssid);
+        return reply;
+    };
+    const auto start = [&](const QStringList &args, const QString &input = {}) {
+        m_reader->identity = wifiIdentity();
+        m_reader->tag = answer;
+        return run(args, true, input);
+    };
+    Run r = start({u"--json"_s, u"wifi"_s, u"status"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(), (QJsonObject{{u"ssid"_s, QJsonValue::Null}}));
+    r = start({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, u"K\u00fcche"_s, u"--wifi-password-stdin"_s},
+              u"geheim 12\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(),
+             (QJsonObject{{u"ssid"_s, u"K\u00fcche"_s}, {u"address"_s, u"192.0.2.7"_s}}));
+    QCOMPARE(password, u"geheim 12"_s);
+    QVERIFY(!r.err.contains(u"geheim"_s) && !r.out.contains(u"geheim"_s));
+    r = start({u"wifi"_s, u"status"_s});
+    QCOMPARE(r.out, u"Wi-Fi network of the reader: K\u00fcche\n"_s);
+    // Without a password: open network
+    r = start({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, u"Open"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(password.isEmpty());
+    r = start({u"--json"_s, u"wifi"_s, u"forget"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(ssid.isEmpty());
+}
+
+void TestCli::wifiRefuses()
+{
+    // Before the reader is asked
+    verifyError(run({u"--json"_s, u"wifi"_s, u"join"_s}), cli::Usage, u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, u"Home"_s, u"--wifi-password-stdin"_s}, true,
+                    u"short\n"_s), cli::Usage, u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, QString(33, u'a')}), cli::Usage,
+                u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"firmware"_s, u"flash"_s, u"--release"_s, u"--file"_s, u"x"_s}), cli::Usage,
+                u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"wifi"_s, u"status"_s, u"--release"_s}), cli::Usage, u"invalid_argument"_s);
+    // A reader without it
+    for (const QStringList &args : {QStringList{u"wifi"_s, u"status"_s}, {u"wifi"_s, u"forget"_s},
+                                    {u"wifi"_s, u"join"_s, u"--ssid"_s, u"Home"_s}, {u"firmware"_s, u"flash"_s, u"--release"_s},
+                                    {u"firmware"_s, u"check"_s, u"--release"_s}})
+        verifyError(run(QStringList{u"--json"_s} + args), cli::ReaderProblem, u"not_supported"_s);
+    // The reader's reason
+    m_reader->identity = wifiIdentity();
+    m_reader->tag = [](const QJsonObject &) -> QJsonObject {
+        return {{u"status"_s, u"error"_s}, {u"code"_s, u"wifi_failed"_s},
+                {u"message"_s, u"The password is probably wrong. A weak signal can cause this too."_s}};
+    };
+    const Run r = run({u"--json"_s, u"wifi"_s, u"join"_s, u"--ssid"_s, u"Home"_s});
+    verifyError(r, cli::Failed, u"wifi_failed"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().startsWith(u"The password is probably wrong."_s));
+}
+
+void TestCli::releaseFlash()
+{
+    int release = 32;
+    bool starts = true;
+    const auto start = [&](const QStringList &args) {
+        m_reader->identity = wifiIdentity();
+        LoopbackDevice *device = m_device;
+        Responder *reader = m_reader;
+        m_reader->tag = [&release, &starts, device, reader](const QJsonObject &cmd) -> QJsonObject {
+            if (cmd.value(u"cmd"_s) == u"fwload"_s) {
+                if (starts)
+                    reader->identity.insert(u"fw"_s, release);
+                QTimer::singleShot(20, reader, [device, reader] {
+                    QJsonObject ready = reader->identity;
+                    ready.insert(u"status"_s, u"ready"_s);
+                    device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+                });
+            }
+            return {{u"status"_s, u"ok"_s}, {u"fw"_s, release}, {u"size"_s, 1234567}};
+        };
+        return run(QStringList{u"--json"_s, u"firmware"_s} + args);
+    };
+    Run r = start({u"check"_s, u"--release"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject result = r.json.value(u"result"_s).toObject();
+    QCOMPARE(result.value(u"release_firmware"_s).toInt(), 32);
+    QCOMPARE(result.value(u"release_bytes"_s).toInt(), 1234567);
+    // Nothing newer: no question
+    r = start({u"flash"_s, u"--release"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(),
+             (QJsonObject{{u"release_firmware"_s, 32}, {u"reader_firmware"_s, 32}, {u"written"_s, false}}));
+    release = 33;
+    r = start({u"flash"_s, u"--release"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm firmware-flash"_s));
+    r = start({u"flash"_s, u"--release"_s, u"--confirm"_s, u"firmware-flash"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(),
+             (QJsonObject{{u"release_firmware"_s, 33}, {u"reader_firmware"_s, 33}, {u"written"_s, true}}));
+    // It fell back to the old one
+    starts = false;
+    r = start({u"flash"_s, u"--release"_s, u"--confirm"_s, u"firmware-flash"_s});
+    verifyError(r, cli::Failed, u"version_mismatch"_s);
 }
 
 void TestCli::passwordsSend()

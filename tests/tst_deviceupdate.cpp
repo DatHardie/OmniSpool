@@ -1,7 +1,5 @@
 #include "fakeupdate.h"
 
-#include "core/corebridge.h"
-
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -16,7 +14,7 @@ namespace {
 
 struct Setup : FakeUpdate
 {
-    Update update{port(), corebridge::parseJsonObject, fakeupdate::Board, 1015};
+    Update update{port(), fakeupdate::Board, 1015};
 
     State state() const { return update.view().state; }
     std::string message() const { return update.view().message.render(); }
@@ -126,8 +124,17 @@ void TestDeviceUpdate::description_data()
     row("hash not hex", FakeUpdate::text(1016, "3040352", fakeupdate::Board, std::string(64, 'x')), State::Failed, other);
     const QString format = u"This firmware cannot read the update. Flash the new one from the PC."_s;
     row("later format", FakeUpdate::text(1016, "3040352", fakeupdate::Board, hash, "omnispool-update/2"), State::Failed, format);
-    row("no JSON", "omnispool", State::Failed, format);
-    row("nothing", "", State::Failed, format);
+    row("longer format", FakeUpdate::text(1016, "3040352", fakeupdate::Board, hash, "omnispool-update/10"), State::Failed, format);
+    row("other text", "omnispool\n", State::Failed, format);
+    const std::string good = FakeUpdate::text(1016);
+    row("later key", good + "note=\xC3\xA4 = 5\n", State::Found);
+    row("key twice", good + "size=5\n", State::Failed, other);
+    row("key without value", good + "fw\n", State::Found);
+    row("no keys", "omnispool-update/1\n", State::Failed, other);
+    row("size with sign", FakeUpdate::text(1016, "+3040352"), State::Failed, other);
+    row("size with blank", FakeUpdate::text(1016, " 3040352"), State::Failed, other);
+    row("size in hex", FakeUpdate::text(1016, "0x2E6460"), State::Failed, other);
+    row("text with CR", FakeUpdate::text(1016, "3040352\r"), State::Failed, other);
 }
 
 void TestDeviceUpdate::description()
@@ -150,17 +157,21 @@ void TestDeviceUpdate::signature_data()
     QTest::addColumn<QString>("file");
     QTest::addColumn<bool>("good");
     const QString text = QString::fromStdString(FakeUpdate::text(1016)), signature = QString::fromStdString(FakeUpdate::signature());
-    QTest::newRow("good") << text + u'\n' + signature + u'\n' << true;
-    QTest::newRow("no line end") << text + u'\n' + signature << true;
-    QTest::newRow("CR LF at the end") << text + u'\n' + signature + u"\r\n"_s << true;
-    QTest::newRow("changed text") << QString::fromStdString(FakeUpdate::text(1017)) + u'\n' + signature << false;
-    QTest::newRow("text with CR") << text + u"\r\n"_s + signature << false;
+    QTest::newRow("good") << text + signature + u'\n' << true;
+    QTest::newRow("no line end") << text + signature << true;
+    QTest::newRow("CR LF at the end") << text + signature + u"\r\n"_s << false;
+    QTest::newRow("changed text") << QString::fromStdString(FakeUpdate::text(1017)) + signature << false;
+    QTest::newRow("text with CR") << text.chopped(1) + u"\r\n"_s + signature << false;
     QTest::newRow("no signature") << text << false;
-    QTest::newRow("empty signature") << text + u'\n' << false;
-    QTest::newRow("short signature") << text + u'\n' + signature.sliced(4) << false;
-    QTest::newRow("long signature") << text + u"\nU1NT"_s + signature << false;
-    QTest::newRow("not Base64") << text + u'\n' + QString(signature).replace(3, 1, u'*') << false;
-    QTest::newRow("line before") << u'\n' + text + u'\n' + signature << false;
+    QTest::newRow("empty signature") << text + u"signature=\n"_s << false;
+    QTest::newRow("short signature") << text + signature.chopped(2) << false;
+    QTest::newRow("long signature") << text + signature + u"53"_s << false;
+    QTest::newRow("not hex") << text + signature.chopped(1) + u'x' << false;
+    QTest::newRow("other signature") << text + signature.chopped(1) + u'4' << false;
+    QTest::newRow("only a signature") << signature << false;
+    QTest::newRow("text after it") << text + signature + u"\nfw=2000\n"_s << false;
+    QTest::newRow("signed twice") << text + signature + u'\n' + signature << false;
+    QTest::newRow("line before") << u'\n' + text + signature << false;
     QTest::newRow("nothing") << QString() << false;
     QTest::newRow("web page") << u"<!DOCTYPE html>\n<html></html>\n"_s << false;
 }
@@ -246,7 +257,7 @@ void TestDeviceUpdate::ownError()
     Setup s;
     s.found();
     s.update.install();
-    s.reply = UpdatePort::Reply{200, {}, OSC_TR("OsdUpdate", "The download is damaged. The firmware did not change."), {}};
+    s.reply = UpdatePort::Reply{200, {}, osc::onlineText(osc::Online::Damaged), {}};
     s.update.tick(0);
     QCOMPARE(s.message(), std::string("The download is damaged. The firmware did not change."));
 }
@@ -354,7 +365,7 @@ void TestDeviceUpdate::redirects()
 {
     QFETCH(QString, url);
     QFETCH(bool, follow);
-    QCOMPARE(Update::mayFollow(Update::Releases, url.toStdString()), follow);
+    QCOMPARE(osc::release::mayFollow(osc::release::Releases, url.toStdString()), follow);
 }
 
 QTEST_GUILESS_MAIN(TestDeviceUpdate)

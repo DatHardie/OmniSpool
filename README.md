@@ -28,7 +28,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
-- **Reader included**: firmware for 48 boards, flashed from the app
+- **Reader included**: firmware for 48 boards, flashed from the app; ESP32 and ESP8266 update without a boot button
 - **Without a PC**: the [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with its touch display
   writes, clones and resets tags and lists your spools from Spoolman
 - **Command line**: `omnispool-cli` with JSON output for scripts and other programs
@@ -139,7 +139,10 @@ OmniSpool stands on the work of these projects. Thank you!
   [esp-coex-lib](https://github.com/espressif/esp-coex-lib),
   [http_parser](https://github.com/nodejs/http-parser), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
   and the root certificates of Mozilla [converted by curl](https://curl.se/docs/caextract.html)
-  (LCDWIKI ES3C40P)
+  (LCDWIKI ES3C40P); [BearSSL](https://bearssl.org), [uzlib](https://github.com/pfalcon/uzlib),
+  [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu), [protobuf-c](https://github.com/protobuf-c/protobuf-c),
+  [NimBLE](https://github.com/espressif/esp-nimble), [TinyCrypt](https://github.com/intel/tinycrypt),
+  [esp_cam_sensor_imx](https://github.com/mushBrainDave/esp32-p4-imx-camera) (other ESP boards)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
   [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),
   [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)
