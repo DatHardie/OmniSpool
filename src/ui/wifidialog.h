@@ -5,13 +5,15 @@
 
 #include <QDialog>
 
+#include <optional>
+
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class ReaderConnection;
 class ReaderWifi;
 
-// Network of a reader without a screen, update from the latest release
+// Network of a reader without a screen, updates over it
 class WifiDialog : public QDialog
 {
     Q_OBJECT
@@ -46,7 +48,7 @@ private:
     QPushButton *m_cancel;
     QString m_stored;    // network of the reader
     bool m_asked = false; // for the network, once idle
-    int m_offered = 0;   // newer version of the release
+    std::optional<int> m_offered; // version of the release, 0: not told
 };
 
 #endif // WIFIDIALOG_H

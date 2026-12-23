@@ -29,8 +29,9 @@ public:
         FirmwareFlasher::Firmware firmware;
         bool confirmed = false; // the caller asked already
         bool takesIt = false;   // the running firmware can update itself
-        // The reader loads it over Wi-Fi: only firmware.fw counts
-        bool release = false;
+        // The reader loads it: only firmware.fw counts, 0: not told
+        bool overWifi = false;
+        QString address; // of the file, empty: the latest release
     };
     struct Result
     {
@@ -98,7 +99,7 @@ private:
     void askReader(const QString &error);
     void sendFirmware();
     void onSent(bool ok, const QString &error);
-    void loadRelease();
+    void loadOverWifi();
     void onLoaded(const QJsonObject &reply);
     void loadFailed(const QString &code, const QString &text);
     void onTakingTimer();
@@ -127,6 +128,7 @@ private:
     QTimer m_takingTimer;
     int m_reopenTries = 0;
     bool m_cancelled = false;
+    int m_before = 0; // firmware at the start, over Wi-Fi
     bool m_written = false;  // the tool has changed the flash
     QString m_flashError;    // of the tool
 };

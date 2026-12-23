@@ -96,6 +96,12 @@ Wi-Fi: 2.4 GHz, open or with WPA2 or WPA3. Spoolman: version 0.27.0 or newer; en
   `OmniSpool/ca.pem` (PEM, at most 8 KB) on the card. The board does not notice expired or revoked
   certificates.
 
+### Firmware
+
+Gear → **Firmware** loads the latest OmniSpool release over Wi-Fi. If the new firmware does not start, the board
+returns to the one before. Your own firmware file goes to the board from the app: **Flash firmware → Other
+file...**.
+
 ### Tag passwords
 
 They are saved encrypted in the same way. To protect a tag, choose **Write protection → Password** and a

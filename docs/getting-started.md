@@ -63,9 +63,9 @@ again and checks that the reader reports the new version.
   flash it again.
 - **Wi-Fi...** appears for ESP32 and ESP8266 boards whose firmware can load updates
   itself. Enter your network, click **Connect and save**, then **Check for new firmware** and
-  **Install**: the reader loads the latest release from GitHub and
-  installs only files with a valid signature. It keeps the network name and password in its flash memory,
-  readable for anyone who has the board: **Forget network** before you give it away. An ESP32
+  **Install**: the reader loads the latest release from GitHub. An ESP8266 cannot check that the file really comes
+  from there, so use it in a network you trust. The reader keeps the network name and password in
+  its flash memory, readable for anyone who has the board: **Forget network** before you give it away. An ESP32
   returns to its old firmware if the new one does not start; do not unplug an ESP8266 while it
   restarts after an update.
 

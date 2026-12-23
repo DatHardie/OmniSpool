@@ -12,6 +12,7 @@
 #include <mutex>
 #include <utility>
 
+#include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -23,10 +24,8 @@ constexpr const char *Space = "osd-update", *TriedKey = "tried"; // NVS
 
 struct Job
 {
-    std::string url;
-    std::uint32_t size = 0; // 0: a small file
-    osc::Bytes sha256;
-    int version = 0;
+    std::string address, board; // board: only look
+    osc::release::Offer offer;
     unsigned id = 0;
 };
 
@@ -35,18 +34,18 @@ std::unique_ptr<UpdatePort::Reply> g_reply;
 bool g_running = false; // one task at a time
 bool g_final = false;   // it becomes the next start now
 std::atomic<unsigned> g_wanted{0}; // id of the last job
-std::atomic<std::uint32_t> g_loaded{0};
+std::atomic<std::uint32_t> g_loaded{0}, g_all{0};
 #if defined(OSD_SCRIPT)
 std::atomic<unsigned> g_stackLeft{0};
 #endif
 
-void remember(int version) // 0: forget
+void remember(bool tried)
 {
     Preferences store;
     if (!store.begin(Space, false))
         return;
-    if (version > 0)
-        store.putInt(TriedKey, version);
+    if (tried)
+        store.putBool(TriedKey, true);
     else if (store.isKey(TriedKey))
         store.remove(TriedKey);
     store.end();
@@ -65,24 +64,26 @@ UpdatePort::Reply load(const Job &job)
     const auto stop = [&job] { return g_wanted != job.id; };
     const NoPowerSave fast;
     osu::Answer answer;
-    if (job.size == 0) {
-        answer = osu::loadDescription(job.url, stop, &reply.body);
+    if (!job.board.empty()) {
+        answer = osu::look(job.address, job.board, stop, &reply.offer);
     } else {
         osu::Firmware firmware;
-        firmware.url = job.url;
-        firmware.size = job.size;
-        firmware.sha256 = job.sha256;
+        firmware.address = job.address;
+        firmware.offer = job.offer;
         firmware.stop = stop;
-        firmware.loaded = [](std::uint32_t bytes) { g_loaded = bytes; };
+        firmware.loaded = [](std::uint32_t bytes, std::uint32_t all) {
+            g_all = all;
+            g_loaded = bytes;
+        };
         firmware.keep = [&job] {
             const bool good = keep(job.id);
             if (good)
-                remember(job.version);
+                remember(true);
             return good;
         };
         answer = osu::install(firmware);
         if (!answer.error.isEmpty())
-            remember(0);
+            remember(false);
     }
     reply.status = answer.status;
     reply.network = answer.network;
@@ -110,7 +111,7 @@ void start(std::unique_ptr<Job> job)
 {
     const std::lock_guard<std::mutex> lock(g_lock);
     g_reply.reset();
-    g_loaded = 0;
+    g_loaded = g_all = 0;
     job->id = ++g_wanted;
     // One given up needs a moment to end
     if (!g_running && xTaskCreatePinnedToCore(run, "ota", osu::StackBytes, job.get(), 1, nullptr, 0) == pdPASS) {
@@ -127,20 +128,19 @@ void start(std::unique_ptr<Job> job)
 
 } // namespace
 
-UpdatePort updatePort()
+UpdatePort updatePort(const std::string &board)
 {
     UpdatePort port;
-    port.get = [](const std::string &url) {
+    port.look = [board](const std::string &address) {
         auto job = std::make_unique<Job>();
-        job->url = url;
+        job->address = address;
+        job->board = board;
         start(std::move(job));
     };
-    port.install = [](const std::string &url, std::uint32_t size, const osc::Bytes &sha256, int version) {
+    port.install = [](const std::string &address, const osc::release::Offer &offer) {
         auto job = std::make_unique<Job>();
-        job->url = url;
-        job->size = size;
-        job->sha256 = sha256;
-        job->version = version;
+        job->address = address;
+        job->offer = offer;
         start(std::move(job));
     };
     port.next = [](UpdatePort::Reply *reply) {
@@ -151,7 +151,10 @@ UpdatePort updatePort()
         g_reply.reset();
         return true;
     };
-    port.loaded = [] { return g_loaded.load(); };
+    port.loaded = [](std::uint32_t *all) {
+        *all = g_all;
+        return g_loaded.load();
+    };
     port.abandon = [] {
         const std::lock_guard<std::mutex> lock(g_lock);
         if (g_final || (g_reply && g_loaded))
@@ -160,19 +163,12 @@ UpdatePort updatePort()
         g_reply.reset();
         return true;
     };
-    port.isGenuine = osu::isGenuine;
     port.restart = [] { esp_restart(); };
     port.busy = [] {
         const std::lock_guard<std::mutex> lock(g_lock);
         return g_running;
     };
-    port.room = osu::room();
     return port;
-}
-
-bool canUpdate()
-{
-    return osu::hasKey();
 }
 
 #if defined(OSD_SCRIPT)
@@ -182,27 +178,28 @@ unsigned updateStackLeft()
 }
 #endif
 
-const char *updateServer()
+FirmwareNote updateNote()
 {
-    return osu::server();
-}
-
-int updateNote()
-{
-    int tried = 0;
+    bool tried = false;
     Preferences store;
     if (store.begin(Space, true)) { // fails before the first update
-        tried = store.getInt(TriedKey, 0);
+        tried = store.isKey(TriedKey);
         store.end();
     }
-    return tried;
+    if (!tried)
+        return FirmwareNote::None;
+    esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+    esp_ota_get_state_partition(esp_ota_get_running_partition(), &state);
+    if (state == ESP_OTA_IMG_PENDING_VERIFY)
+        return FirmwareNote::Checking;
+    // None: flashed from the PC since then
+    return esp_ota_get_last_invalid_partition() ? FirmwareNote::WentBack : FirmwareNote::None;
 }
 
 void confirmFirmware()
 {
     osu::confirm();
-    if (updateNote())
-        remember(0);
+    remember(false);
 }
 
 } // namespace osd

@@ -28,7 +28,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
-- **Reader included**: firmware for 48 boards, flashed from the app; ESP32 and ESP8266 update without a boot button
+- **Reader included**: firmware for 48 boards, flashed from the app; ESP32 and ESP8266 update without a boot button, also over Wi-Fi
 - **Without a PC**: the [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with its touch display
   writes, clones and resets tags and lists your spools from Spoolman
 - **Command line**: `omnispool-cli` with JSON output for scripts and other programs

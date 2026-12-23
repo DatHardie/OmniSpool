@@ -75,7 +75,8 @@ work:
 | `--archived` | `spoolman list` | Include archived spools |
 | `--board <id>` | `firmware check`, `firmware flash` | Board ID (e.g. `esp8266_d1mini`), when the reader does not report it or several boards fit; `missing_argument` then names them |
 | `--file <path>` | `firmware flash` | This file instead of the shipped firmware |
-| `--release` | `firmware check`, `firmware flash` | The firmware of the latest release on GitHub, which the reader loads itself over Wi-Fi. Not with `--board` or `--file` |
+| `--release` | `firmware check`, `firmware flash` | The firmware of the latest release on GitHub, which the reader loads itself over Wi-Fi. Not with `--url`, `--board` or `--file` |
+| `--url <address>` | `firmware check`, `firmware flash` | Any other firmware file, which the reader loads itself over Wi-Fi: http or https, ends with `.bin`, at most 200 characters, no spaces or user name. Not with `--release`, `--board` or `--file` |
 | `--ssid <name>` | `wifi join` | The network |
 | `--wifi-password-stdin` | `wifi join` | Read its password from stdin; without: an open network |
 | `--generate` | `passwords add` | Random password |
@@ -116,8 +117,8 @@ shell history would see them.
 | `spoolman link` | without `--uid` | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
 | `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman list`) or `null`, `filament` (as there, with `tags`) or `null`; exit code 0 also without a link |
-| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version); with `--release` also `release_firmware`, `release_bytes` |
-| `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified`; with `--release`: `release_firmware`, `reader_firmware`, `written` (`false`: the release is not newer) |
+| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version); with `--release` or `--url` also `web_firmware` (`null`: the file has no description), `web_bytes` |
+| `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified`; with `--release` or `--url` only `web_firmware` (as above), `reader_firmware`, `verified` |
 | `wifi status` | yes | `ssid` (`null`: no network) |
 | `wifi join` | yes | `ssid`, `address`. The reader keeps the network and its password, readable for anyone who has the board; stored only if it could be joined |
 | `wifi forget` | yes | – |
@@ -165,11 +166,12 @@ the reported `mcu` `not_supported`. It writes the firmware,
 opens the port again and compares the reported version (`version_mismatch`
 if it differs). If the reader cannot be reached again, the firmware is
 written all the same: `verified` is `false` and `reader_firmware` `null`.
-For an own file `verified` is `null`.
+For an own file `verified` is `null`; with `--release` or `--url` also if the file tells no version or the one
+the reader had before.
 
-With `--release` the reader needs a firmware with `fwload` in `commands`
+With `--release` or `--url` the reader needs a firmware with `fwload` in `commands`
 ([updates over Wi-Fi](building.md#updates-over-wi-fi)), else `not_supported`, and a network (`wifi join`), else `wifi_failed`.
-It loads the firmware, checks its signature and restarts; the command then
+It loads the firmware, also an older one or the same again, and restarts; the command then
 compares the version. Stopping the program (Ctrl+C) does not stop the reader.
 
 NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
@@ -296,8 +298,7 @@ The same situation has the same code in every command. Failed (1):
 - Spoolman: `network`, `timeout`, `http`, `bad_reply`, `too_old`, `conflict`;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
   `version_mismatch`; over Wi-Fi `wifi_failed`, `download_failed`,
-  `update_refused` (no update for this board, or it cannot be used), `no_update` (the latest release is not newer
-  any more); the firmware did not change;
+  `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
   return it), `save_failed` (it could not be saved which password the tag
   gets; nothing written), `no_storage` (the board could not save them),

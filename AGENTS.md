@@ -35,8 +35,6 @@ for, given for that specific action:
   `wifiset` (Wi-Fi network stored on a board),
   `bambu read` without `--no-save` (their scan collection), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1`;
-- create or use the key that signs firmware updates
-  (`tools/make_device_update.py --key`);
 - install software, change system settings or use root rights;
 - add or update a dependency (library, tool, data source, runtime, GitHub
   Action), also with `tools/update_sources.py --bump`.

@@ -80,10 +80,10 @@ Storage withFaults(Storage real)
     return s;
 }
 
-// ---- Releases page on the device itself, 127.0.0.1:8080
+// ---- Web server on the device itself, 127.0.0.1:8080
 // Image from the unused partition spiffs
 char g_otaFault[8] = "none";
-osc::Bytes g_otaFile; // description
+osc::Bytes g_otaFile; // description, empty: none
 volatile unsigned g_otaSize = 0;
 
 void otaAnswer(int client)
@@ -95,7 +95,7 @@ void otaAnswer(int client)
             return;
     }
     const auto is = [](const char *fault) { return strcmp(g_otaFault, fault) == 0; };
-    const bool image = strstr(request, ".ota.bin "), hopped = strstr(request, " /hop/");
+    const bool image = strstr(request, ".bin "), hopped = strstr(request, " /hop/");
     const auto header = [client](const char *status, unsigned size, const char *more = "") {
         char text[400];
         const int n = snprintf(text, sizeof text, "HTTP/1.1 %s\r\nContent-Length: %u\r\nConnection: close\r\n%s\r\n", status,
@@ -104,13 +104,15 @@ void otaAnswer(int client)
     };
     if (is("404") || is("503"))
         return header(g_otaFault, 0);
-    if (is("loop") || is("away") || (is("hop") && !hopped)) {
+    if (is("loop") || is("away") || ((is("hop") || is("rel")) && !hopped)) {
         char to[160];
-        snprintf(to, sizeof to, "Location: http://127.0.0.%d:8080/hop/OmniSpool-esp32s3_lcdwiki_es3c40p.ota%s\r\n",
-                 is("away") ? 2 : 1, image ? ".bin" : "");
+        snprintf(to, sizeof to, "Location: %s/hop/fix%s\r\n",
+                 is("rel") ? "" : is("away") ? "http://127.0.0.2:8080" : "http://127.0.0.1:8080", image ? ".bin" : ".json");
         return header("302 Found", 0, to);
     }
     if (!image) {
+        if (g_otaFile.empty())
+            return header("404 Not Found", 0);
         header("200 OK", g_otaFile.size());
         send(client, g_otaFile.data(), g_otaFile.size(), 0);
         return;
@@ -164,7 +166,7 @@ void scriptOta(const char *line, char *answer, std::size_t size)
 {
     static bool runs = false; // needs the network started
     if (!runs)
-        runs = xTaskCreatePinnedToCore(otaServer, "releases", 8192, nullptr, 1, nullptr, 0) == pdPASS;
+        runs = xTaskCreatePinnedToCore(otaServer, "webserver", 8192, nullptr, 1, nullptr, 0) == pdPASS;
     char hex[440] = "";
     unsigned value = 0;
     if (strcmp(line, "clear") == 0)
@@ -182,11 +184,11 @@ void scriptOta(const char *line, char *answer, std::size_t size)
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
     esp_ota_get_state_partition(running, &state);
-    const UpdateView v = g_update ? g_update->view() : UpdateView();
-    snprintf(answer, size, "can=%d state=%d version=%d size=%u loaded=%u file=%u running=%s image=%x tried=%d up=%u stack=%u ramlow=%u text=%.90s",
-             g_update != nullptr, static_cast<int>(v.state), v.version, static_cast<unsigned>(v.size),
+    const UpdateView v = g_update->view();
+    snprintf(answer, size, "state=%d version=%d size=%u loaded=%u file=%u running=%s image=%x note=%d up=%u stack=%u ramlow=%u text=%.90s",
+             static_cast<int>(v.state), v.version, static_cast<unsigned>(v.size),
              static_cast<unsigned>(v.loaded), static_cast<unsigned>(g_otaFile.size()), running->label,
-             static_cast<unsigned>(state), updateNote(), static_cast<unsigned>(now() / 1000), updateStackLeft(),
+             static_cast<unsigned>(state), static_cast<int>(updateNote()), static_cast<unsigned>(now() / 1000), updateStackLeft(),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)), v.message.render().c_str());
 }
 

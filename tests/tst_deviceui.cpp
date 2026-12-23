@@ -56,7 +56,7 @@ class Screens
 {
 public:
     explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
-                     bool withSpoolman = false, int triedFirmware = 0)
+                     bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None)
         : device(std::make_unique<Device>(reader))
     {
         const osd::Secrets secrets(card.storage(), vault.hooks());
@@ -71,14 +71,13 @@ public:
             card.storage(), osd::PasswordFiles::Hooks{kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
                                                       fakepasswords::readContent}, passwords.get());
         transfer = std::make_unique<osd::Transfer>(passwords.get());
-        update = std::make_unique<osd::Update>(releases.port(), fakeupdate::Board, 1005);
+        update = std::make_unique<osd::Update>(releases.port(), fakeupdate::Board);
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
         osd::ui::Settings settings;
         settings.firmware = 1005;
         settings.offSeconds = 30;
-        settings.triedFirmware = triedFirmware;
-        settings.checksFirmware = triedFirmware == settings.firmware;
+        settings.firmwareNote = note;
         ui = std::make_unique<osd::ui::Ui>(device->session, settings,
                                            osd::ui::Hooks{[this] { return device->now; },
                                                           [this](std::uint32_t s) { offSeconds = s; },
@@ -3623,11 +3622,23 @@ void TestDeviceUi::updateScreens()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
     shot("looking");
     QCOMPARE(s.releases.asked.size(), size_t(1));
-    s.releases.offers(s.releases.text(1005));
+    s.releases.offers(1005);
     next();
-    shot("current");
+    shot("same");
+    QVERIFY(!s.tap(OSC_TR("OsdUi", "Install")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Look again")));
-    s.releases.offers(s.releases.text(1006, "3040352"));
+    s.releases.offers(1004);
+    next();
+    shot("older");
+    QVERIFY(!s.tap(OSC_TR("OsdUi", "Install")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Look again")));
+    s.releases.offers(0);
+    next();
+    shot("untold");
+    QVERIFY(s.tap(cancel));
+    QVERIFY(s.tap(osc::Text("", "Firmware")));
+    QVERIFY(s.tap(look));
+    s.releases.offers(1006);
     next();
     shot("found");
     QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
@@ -3642,14 +3653,14 @@ void TestDeviceUi::updateScreens()
     QCOMPARE(s.releases.abandoned, 1);
     QCOMPARE(s.update->view().state, osd::UpdateView::State::Idle);
     QVERIFY(s.tap(look));
-    s.releases.offers(s.releases.text(1006));
+    s.releases.offers(1006);
     next();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
     s.releases.reply = osd::UpdatePort::Reply{200, {}, osc::onlineText(osc::Online::Damaged), {}};
     next();
     shot("damaged");
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
-    s.releases.offers(s.releases.text(1006));
+    s.releases.offers(1006);
     next();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
     s.releases.reply = osd::UpdatePort::Reply{200, {}, {}, {}};
@@ -3662,8 +3673,9 @@ void TestDeviceUi::updateScreens()
 // First start after an update
 void TestDeviceUi::updateTried()
 {
+    using Note = osd::FirmwareNote;
     for (const bool worked : {true, false}) {
-        Screens s(Language::English, Rc522, false, false, worked ? 1005 : 1006);
+        Screens s(Language::English, Rc522, false, false, worked ? Note::Checking : Note::WentBack);
         s.ui->open(Page::Firmware);
         s.show();
         if (worked) {
@@ -3675,24 +3687,18 @@ void TestDeviceUi::updateTried()
             s.tap(28, 56);
             QVERIFY(s.tap(osc::Text("", "Firmware"))); // not read yet
             QVERIFY(s.contains("Checking the new version."));
-            s.ui->confirmed();
-            s.show();
         }
+        s.ui->confirmed();
+        s.show();
         check(worked ? u"update-worked"_s : u"update-went-back"_s);
         QCOMPARE(s.contains("The update worked."), worked);
-        QCOMPARE(s.contains("v1006 did not finish its first start. The device went back to v1005."), !worked);
+        QCOMPARE(s.contains("The new firmware did not finish its first start. The device went back to v1005."), !worked);
         s.tap(28, 56);
         QCOMPARE(s.ui->page(), Page::Settings);
         QVERIFY(s.tap(osc::Text("", "Firmware"))); // told once
         QVERIFY(!s.contains("The update worked."));
         QVERIFY(!s.contains("first start"));
     }
-    // Flashed from the PC since then
-    Screens s(Language::English, Rc522, false, false, 1004);
-    s.ui->open(Page::Firmware);
-    s.show();
-    QVERIFY(!s.contains("The update worked."));
-    QVERIFY(!s.contains("first start"));
 }
 
 void TestDeviceUi::soundScreens_data()

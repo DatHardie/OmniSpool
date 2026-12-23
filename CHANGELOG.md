@@ -9,9 +9,9 @@ newer and offers the update after connecting.
 - ESP32 boards and ESP8266: updates need no boot button any more. If the boot loader cannot be reached, the
   running firmware takes the new one over USB; an ESP32 returns to the old one if the new one does not start.
   Needs firmware 42, which has to be flashed the usual way once
-- ESP32 boards (except ESP32-H2) and ESP8266 can join a Wi-Fi network (**Wi-Fi...**, `wifi join`) and load new firmware from
-  the GitHub releases themselves (`firmware flash --release`), signed and checked before it is used. Hidden until
-  there is a key ([building.md](docs/building.md#updates-over-wi-fi))
+- ESP32 boards (except ESP32-H2) and ESP8266 can join a Wi-Fi network (**Wi-Fi...**, `wifi join`) and load firmware
+  themselves from the latest GitHub release (`firmware flash --release`), scripts from any address
+  (`--url`, [building.md](docs/building.md#updates-over-wi-fi)). The LCDWIKI ES3C40P can too
 - nRF52840 boards with firmware 42 open their boot loader drive for an update by themselves
 - A full flash of an ESP32 board keeps what is saved on it
 - Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.
@@ -70,7 +70,7 @@ newer and offers the update after connecting.
     --for-device`)
   - sounds while it works on a tag and at the end, each one of your choice or off (not tested: whether
     a speaker can be heard)
-  - firmware updates from the PC keep what is saved on the board; it loads updates from the GitHub releases like the
+  - firmware updates from the PC keep what is saved on the board; over Wi-Fi it loads firmware like the
     other ESP boards
 - Sidebar: Raspberry Pi Pico, ESP32 and LCDWIKI ES3C40P are no longer marked experimental, they are tested
   with a reader

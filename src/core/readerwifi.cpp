@@ -6,6 +6,7 @@
 #include "readerinfo.h"
 
 #include <OscOnline.h>
+#include <OscRelease.h>
 
 #include <QJsonObject>
 
@@ -51,6 +52,11 @@ QString ReaderWifi::entryError(const QString &ssid, const QString &password)
     return corebridge::toQString(osc::wifiEntryError(corebridge::toStd(ssid), corebridge::toStd(password)));
 }
 
+QString ReaderWifi::addressError(const QString &address)
+{
+    return address.isEmpty() ? QString() : corebridge::toQString(osc::release::addressError(corebridge::toStd(address)));
+}
+
 bool ReaderWifi::askNetwork()
 {
     return send(tr("Wi-Fi network"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_WIFI_GET)}}, 0);
@@ -71,9 +77,12 @@ bool ReaderWifi::forget()
                 {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_WIFI_SET)}, {proto::str(SP_KEY_SSID), QString()}}, 0);
 }
 
-bool ReaderWifi::lookForFirmware()
+bool ReaderWifi::lookForFirmware(const QString &address)
 {
-    return send(tr("Look for new firmware"), {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_FW_CHECK)}}, 0);
+    QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_FW_CHECK)}};
+    if (!address.isEmpty())
+        command.insert(proto::str(SP_KEY_URL), address);
+    return send(tr("Look for new firmware"), command, 0);
 }
 
 void ReaderWifi::cancel()

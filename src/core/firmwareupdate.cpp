@@ -119,12 +119,13 @@ void FirmwareUpdate::cancel()
 QString FirmwareUpdate::question(const Request &request)
 {
     const FirmwareFlasher::Firmware &firmware = request.firmware;
-    if (request.release)
-        //: %1 = version, %2 = board
-        return tr("Install the OmniSpool firmware v%1 on the %2 over Wi-Fi?\n\nThe reader loads it from the latest "
-                  "release on GitHub, checks its signature and restarts. Tags are not touched.")
-            .arg(firmware.fw)
-            .arg(request.mcuName);
+    if (request.overWifi) {
+        const QString file = firmware.fw > 0 ? tr("firmware v%1").arg(firmware.fw) : tr("firmware that tells no version");
+        const QString source = request.address.isEmpty() ? tr("latest OmniSpool release") : request.address;
+        //: %1 = firmware v42, %2 = board, %3 = release or address
+        return tr("Install %1 on the %2 over Wi-Fi?\n\nSource: %3\nThe reader loads the file and restarts. Tags are not touched.")
+            .arg(file, request.mcuName, source);
+    }
     const QString what = firmware.fw > 0 ? tr("the OmniSpool firmware v%1 (protocol %2)")
                                                .arg(firmware.fw)
                                                .arg(firmware.proto)
@@ -329,7 +330,7 @@ bool FirmwareUpdate::start(const Request &request)
     }
     m_result = {};
     m_request = request;
-    if (request.release) {
+    if (request.overWifi) {
         if (!ReaderWifi::isSupported(m_connection->readerInfo())) {
             m_result.code = u"not_supported"_s;
             say(tr("The reader cannot update itself over Wi-Fi."));
@@ -383,8 +384,8 @@ void FirmwareUpdate::run()
     m_checkPending = false;
     m_written = m_cancelled = false;
     ++m_run;
-    if (m_request.release) {
-        loadRelease();
+    if (m_request.overWifi) {
+        loadOverWifi();
         return;
     }
     // Identified meanwhile: its board decides again
@@ -545,17 +546,23 @@ void FirmwareUpdate::onSent(bool ok, const QString &error)
     m_connection->scheduleGreeting(SilentMs); // unless it reports by itself
 }
 
-void FirmwareUpdate::loadRelease()
+void FirmwareUpdate::loadOverWifi()
 {
     m_process = m_connection->processes()->begin(tr("Flash firmware"));
     m_connection->processes()->setStep(m_process, tr("Load the firmware over Wi-Fi"));
     m_taking = Taking::Loading;
-    say(tr("The reader loads firmware v%1 over Wi-Fi ...").arg(m_request.firmware.fw));
+    m_before = m_connection->readerInfo().firmware();
+    say(tr("The reader loads the firmware over Wi-Fi ..."));
     emit status(tr("Flashing ..."));
     const QStringList quiet{proto::str(SP_ERR_WIFI_FAILED), proto::str(SP_ERR_DOWNLOAD_FAILED),
                             proto::str(SP_ERR_UPDATE_REFUSED), proto::str(SP_ERR_CANCELLED)};
-    if (!m_connection->startAction(LoadAction, tr("Flash firmware"),
-                                   {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_FW_LOAD)}}, 0, quiet)
+    QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_FW_LOAD)}};
+    if (!m_request.address.isEmpty())
+        command.insert(proto::str(SP_KEY_URL), m_request.address);
+    // Only what the user agreed to
+    if (m_request.firmware.fw > 0)
+        command.insert(proto::str(SP_KEY_FW), m_request.firmware.fw);
+    if (!m_connection->startAction(LoadAction, tr("Flash firmware"), command, 0, quiet)
         && m_taking == Taking::Loading)
         loadFailed(u"no_answer"_s, tr("The reader does not take the firmware."));
 }
@@ -567,13 +574,7 @@ void FirmwareUpdate::onLoaded(const QJsonObject &reply)
                                                               : ReaderConnection::errorText(reply));
         return;
     }
-    // The release may have changed since the question
-    const int fw = reply.value(proto::str(SP_KEY_FW)).toInt();
-    if (fw <= m_connection->readerInfo().firmware()) {
-        loadFailed(u"no_update"_s, tr("The latest release has firmware v%1; nothing was changed.").arg(fw));
-        return;
-    }
-    m_request.firmware.fw = fw;
+    m_request.firmware.fw = reply.value(proto::str(SP_KEY_FW)).toInt();
     m_taking = Taking::Sending;
     onSent(true, {});
 }
@@ -652,8 +653,12 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
         return;
     }
     if (m_taking == Taking::Loading) {
-        if (message.value(proto::str(SP_KEY_FW)).toInt(-1) < m_request.firmware.fw) {
-            loadFailed(u"no_answer"_s, tr("The reader restarted.") + u' ' + tr("The reader keeps its firmware."));
+        const int now = message.value(proto::str(SP_KEY_FW)).toInt(-1), wanted = m_request.firmware.fw;
+        if (now != wanted || now == m_before) {
+            const bool told = wanted > 0 && wanted != m_before && now == m_before;
+            loadFailed(u"no_answer"_s, tr("The reader restarted.") + u' '
+                       + (told ? tr("The reader keeps its firmware.")
+                               : tr("It is not known whether it has the new firmware.")));
             return;
         }
         // Installed, only the reply got lost
@@ -671,6 +676,13 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
     m_checkPending = false;
     const int fw = message.value(proto::str(SP_KEY_FW)).toInt(-1);
     m_result.readerFw = fw;
+    if (m_request.overWifi && fw >= 0 && (m_request.firmware.fw <= 0 || (fw == m_before && fw == m_request.firmware.fw))) {
+        // The version does not tell which one runs
+        say(fw == m_before ? tr("The reader reports firmware v%1 as before. If the new file did not start, the old one "
+                                "still runs.").arg(fw)
+                           : tr("The reader restarted with firmware v%1.").arg(fw));
+        return;
+    }
     if (m_request.firmware.fw <= 0)
         return; // own file: nothing to compare
     if (fw == m_request.firmware.fw) {

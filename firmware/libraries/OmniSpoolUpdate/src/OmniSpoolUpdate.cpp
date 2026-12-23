@@ -7,7 +7,6 @@
 
 #if defined(ESP8266)
 #include <Updater.h>
-#include <bearssl/bearssl_hash.h>
 #include <eboot_command.h>
 #else
 #include <Update.h>
@@ -21,12 +20,6 @@ namespace osu {
 namespace {
 
 bool g_first = false; // the header is still to come
-#if defined(ESP8266)
-// Update knows MD5 only
-bool g_hashed = false;
-br_sha256_context g_hash;
-uint8_t g_expected[br_sha256_SIZE];
-#endif
 
 #if defined(ESP8266)
 constexpr size_t HeaderSize = 8;
@@ -65,26 +58,7 @@ Begun begun(bool good)
 Begun begin(uint32_t size, const char *md5)
 {
     cancel();
-#if defined(ESP8266)
-    g_hashed = false;
-#endif
-    return begun(Update.begin(size) && Update.setMD5(md5));
-}
-
-Begun begin(uint32_t size, const uint8_t sha256[32])
-{
-    cancel();
-#if defined(ESP8266)
-    g_hashed = true;
-    br_sha256_init(&g_hash);
-    memcpy(g_expected, sha256, sizeof g_expected);
-    return begun(Update.begin(size));
-#else
-    char hex[65];
-    for (int i = 0; i < 32; ++i)
-        snprintf(hex + 2 * i, 3, "%02x", sha256[i]);
-    return begun(Update.begin(size) && Update.setSHA256(hex));
-#endif
+    return begun(Update.begin(size) && (!md5 || Update.setMD5(md5)));
 }
 
 bool isIntact(const uint8_t *data, size_t len, const char *md5)
@@ -103,23 +77,11 @@ Written write(uint8_t *data, size_t len)
     if (g_first && (len < HeaderSize || !fitsChip(data)))
         return Written::WrongChip;
     g_first = false;
-#if defined(ESP8266)
-    if (g_hashed)
-        br_sha256_update(&g_hash, data, len);
-#endif
     return Update.write(data, len) == len ? Written::Yes : Written::Failed;
 }
 
 bool finish()
 {
-#if defined(ESP8266)
-    if (g_hashed) {
-        uint8_t hash[br_sha256_SIZE];
-        br_sha256_out(&g_hash, hash);
-        if (memcmp(hash, g_expected, sizeof hash) != 0)
-            return false;
-    }
-#endif
     return Update.end();
 }
 

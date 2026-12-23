@@ -402,12 +402,14 @@ private:
     struct WifiAnswer
     {
         QString ssid, address;
-        int firmware = -1;
+        int firmware = 0; // 0: not told
         qint64 bytes = 0;
     };
     // One step of the reader over Wi-Fi
     Outcome waitForWifi(const std::function<bool(ReaderWifi &)> &step, WifiAnswer *answer);
-    Outcome releaseFlash();
+    Outcome askWeb(WifiAnswer *answer);
+    Outcome webFlash();
+    bool usesWeb() const { return m_values.contains(u"release"_s) || m_values.contains(u"url"_s); }
     // Several or no board fits
     Outcome boardNeeded(const QStringList &ids);
     Outcome passwordsList();
@@ -480,8 +482,8 @@ const QList<Runner::Command> &Runner::commands()
         {u"spoolman unlink"_s, Reader::No, &Runner::spoolmanUnlink,
          server + QStringList{u"spool"_s}, {}},
         {u"spoolman find"_s, Reader::Later, &Runner::spoolmanFind, server + tag, {}},
-        {u"firmware check"_s, Reader::AnyFirmware, &Runner::firmwareCheck, {u"board"_s, u"release"_s}, {}},
-        {u"firmware flash"_s, Reader::Later, &Runner::firmwareFlash, {u"board"_s, u"file"_s, u"release"_s}, {}},
+        {u"firmware check"_s, Reader::AnyFirmware, &Runner::firmwareCheck, {u"board"_s, u"release"_s, u"url"_s}, {}},
+        {u"firmware flash"_s, Reader::Later, &Runner::firmwareFlash, {u"board"_s, u"file"_s, u"release"_s, u"url"_s}, {}},
         {u"wifi status"_s, Reader::Yes, &Runner::wifiStatus, {}, {}},
         {u"wifi join"_s, Reader::Later, &Runner::wifiJoin, {u"ssid"_s, u"wifi-password-stdin"_s}, {}},
         {u"wifi forget"_s, Reader::Yes, &Runner::wifiForget, {}, {}},
@@ -574,6 +576,7 @@ int Runner::run(const QStringList &arguments)
         {u"spool"_s, tr("Spoolman spool ID.")},
         {u"board"_s, tr("Board ID, e.g. esp8266_d1mini; default: as the reader reports.")},
         {u"file"_s, tr("Firmware file instead of the shipped one.")},
+        {u"url"_s, tr("Address of a firmware file (.bin); the reader loads it over Wi-Fi (firmware check/flash).")},
         {u"ssid"_s, tr("Name of the Wi-Fi network (wifi join).")},
         {u"source-uid"_s, tr("UID in hex: read only this tag as the source (tag clone).")},
         {u"block"_s, tr("Block number (type5 write).")},
@@ -632,6 +635,9 @@ int Runner::run(const QStringList &arguments)
                                                        {u"password"_s, u"all"_s},
                                                        {u"release"_s, u"file"_s},
                                                        {u"release"_s, u"board"_s},
+                                                       {u"release"_s, u"url"_s},
+                                                       {u"url"_s, u"file"_s},
+                                                       {u"url"_s, u"board"_s},
                                                        {u"dump"_s, u"material"_s},
                                                        {u"dump"_s, u"variant"_s}};
     for (const auto &[one, other] : exclusive) {
@@ -1950,14 +1956,15 @@ Outcome Runner::firmwareCheck()
                 {u"shipped_firmware"_s, countJson(shipped.fw)},
                 {u"shipped_protocol"_s, countJson(shipped.proto)},
                 {u"update_available"_s, offer.newer}};
-    if (m_values.contains(u"release"_s)) {
+    if (usesWeb()) {
         WifiAnswer answer;
-        const Outcome asked = waitForWifi([](ReaderWifi &wifi) { return wifi.lookForFirmware(); }, &answer);
+        const Outcome asked = askWeb(&answer);
         if (!asked.code.isEmpty())
             return asked;
-        o.result[u"release_firmware"_s] = answer.firmware;
-        o.result[u"release_bytes"_s] = answer.bytes;
-        o.lines << tr("The latest release has firmware v%1.").arg(answer.firmware);
+        o.result[u"web_firmware"_s] = countJson(answer.firmware);
+        o.result[u"web_bytes"_s] = answer.bytes > 0 ? QJsonValue(answer.bytes) : QJsonValue(QJsonValue::Null);
+        o.lines << (answer.firmware > 0 ? tr("The address has firmware v%1.").arg(answer.firmware)
+                                        : tr("There is firmware at the address. It tells no version."));
     }
     if (shipped.fw <= 0)
         o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(offer.board)->name);
@@ -2041,24 +2048,27 @@ Outcome Runner::wifiForget()
     return o;
 }
 
-// firmware flash --release: the reader loads it itself
-Outcome Runner::releaseFlash()
+// --release or --url: what is there for this reader
+Outcome Runner::askWeb(WifiAnswer *answer)
+{
+    const QString address = m_values.value(u"url"_s);
+    if (const QString error = ReaderWifi::addressError(address); !error.isEmpty() || (m_values.contains(u"url"_s) && address.isEmpty()))
+        return failure(Usage, u"invalid_argument"_s, error.isEmpty() ? tr("--url needs an address.") : error);
+    return waitForWifi([&address](ReaderWifi &wifi) { return wifi.lookForFirmware(address); }, answer);
+}
+
+// The reader loads it itself
+Outcome Runner::webFlash()
 {
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
     const ReaderInfo info = m_conn.readerInfo();
     WifiAnswer answer;
-    Outcome o = waitForWifi([](ReaderWifi &wifi) { return wifi.lookForFirmware(); }, &answer);
+    Outcome o = askWeb(&answer);
     if (!o.code.isEmpty())
         return o;
-    o.result = {{u"release_firmware"_s, answer.firmware}, {u"reader_firmware"_s, info.firmware()}, {u"written"_s, false}};
-    if (answer.firmware <= info.firmware()) {
-        o.lines << tr("The reader runs v%1, the latest release has v%2: no update needed.")
-                       .arg(info.firmware())
-                       .arg(answer.firmware);
-        return o;
-    }
+    o.result = {{u"web_firmware"_s, countJson(answer.firmware)}};
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     FirmwareUpdate flow(&m_conn, &asker);
     QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });
@@ -2074,7 +2084,8 @@ Outcome Runner::releaseFlash()
     request.mcuName = chip ? chip->name : info.mcu();
     request.port = m_port;
     request.firmware.fw = answer.firmware;
-    request.release = true;
+    request.overWifi = true;
+    request.address = m_values.value(u"url"_s);
     const FirmwareUpdate::Result &r = flow.result();
     if (!flow.start(request))
         return failure(exitFor(r.code), r.code, r.message, true);
@@ -2086,7 +2097,8 @@ Outcome Runner::releaseFlash()
     if (r.code == u"version_mismatch"_s)
         return failure(Failed, r.code, r.message, true);
     o.result[u"reader_firmware"_s] = r.readerFw >= 0 ? QJsonValue(r.readerFw) : QJsonValue(QJsonValue::Null);
-    o.result[u"written"_s] = true;
+    const bool tells = answer.firmware > 0 && answer.firmware != info.firmware(); // which one runs
+    o.result[u"verified"_s] = tells ? QJsonValue(r.readerFw >= 0) : QJsonValue(QJsonValue::Null);
     o.lines << r.message;
     return o;
 }
@@ -2101,8 +2113,8 @@ Outcome Runner::boardNeeded(const QStringList &ids)
 
 Outcome Runner::firmwareFlash()
 {
-    if (m_values.contains(u"release"_s))
-        return releaseFlash();
+    if (usesWeb())
+        return webFlash();
     QString mcu = m_values.value(u"board"_s);
     if (mcu.isEmpty()) {
         if (m_port.isEmpty() && !m_device)

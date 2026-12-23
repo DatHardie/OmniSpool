@@ -46,6 +46,7 @@ private slots:
     void installFails();
     void installCancelled();
     void installConnectionLost();
+    void installReset_data();
     void installReset();
     void panelAfterInstall();
     void notSupported();
@@ -109,7 +110,7 @@ FirmwareUpdate::Request TestReaderWifi::request(int fw) const
     r.mcu = u"esp32"_s;
     r.mcuName = u"ESP32"_s;
     r.firmware.fw = fw;
-    r.confirmed = r.release = true;
+    r.confirmed = r.overWifi = true;
     return r;
 }
 
@@ -171,7 +172,13 @@ void TestReaderWifi::network()
     QTRY_VERIFY(!m_connection->isTaskRunning());
     QVERIFY(wifi.lookForFirmware());
     QTRY_COMPARE(found.size(), 1);
-    QCOMPARE(found.first(), (QVariantList{43, qint64(1000000)}));
+    QCOMPARE(found.takeFirst(), (QVariantList{43, qint64(1000000)}));
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    m_reader->webFw = 0;
+    QVERIFY(wifi.lookForFirmware(u"http://192.0.2.9/fix.bin"_s));
+    QTRY_COMPARE(found.size(), 1);
+    QCOMPARE(found.first(), (QVariantList{0, qint64(1000000)}));
+    QCOMPARE(m_reader->addresses, (QStringList{QString(), u"http://192.0.2.9/fix.bin"_s}));
     QTRY_VERIFY(!m_connection->isTaskRunning());
     QVERIFY(wifi.forget());
     QTRY_COMPARE(network.size(), 1);
@@ -187,9 +194,8 @@ void TestReaderWifi::failures_data()
     QTest::addColumn<QString>("message");
     QTest::newRow("password") << "wifi_failed"_ba << u"The password is probably wrong. A weak signal can cause this too."_s;
     QTest::newRow("nested") << "download_failed"_ba
-                            << u"The releases on GitHub cannot be reached: no answer within 10 seconds."_s;
-    QTest::newRow("signature") << "update_refused"_ba
-                               << u"The signature of the update is not valid. Nothing was changed."_s;
+                            << u"The address cannot be reached: no answer within 10 seconds."_s;
+    QTest::newRow("no file") << "update_refused"_ba << u"There is no firmware at this address."_s;
     QTest::newRow("later text") << "update_refused"_ba << u"Moon phase wrong"_s;
 }
 
@@ -310,24 +316,41 @@ void TestReaderWifi::progressKeepsWaiting()
 
 void TestReaderWifi::installs_data()
 {
+    QTest::addColumn<int>("fw");
+    QTest::addColumn<int>("after"); // reported then
     QTest::addColumn<bool>("replyLost");
-    QTest::newRow("usual") << false;
-    QTest::newRow("restart before the reply") << true;
+    QTest::addColumn<QString>("message");
+    const QString same = u"The reader reports firmware v42 as before. If the new file did not start, the old one still runs."_s;
+    QTest::newRow("newer") << 43 << 43 << false << u"OK: the reader runs the new firmware v43."_s;
+    QTest::newRow("older") << 41 << 41 << false << u"OK: the reader runs the new firmware v41."_s;
+    QTest::newRow("same again") << 42 << 42 << false << same;
+    QTest::newRow("tells no version") << 0 << 7 << false << u"The reader restarted with firmware v7."_s;
+    QTest::newRow("tells no version, same after") << 0 << 42 << false << same;
+    QTest::newRow("restart before the reply") << 43 << 43 << true << u"OK: the reader runs the new firmware v43."_s;
 }
 
 void TestReaderWifi::installs()
 {
+    QFETCH(int, fw);
+    QFETCH(int, after);
     QFETCH(bool, replyLost);
+    QFETCH(QString, message);
     connectReader();
     m_reader->loadReplyLost = replyLost;
+    m_reader->webFw = fw;
+    m_reader->nextFw = after;
     FirmwareUpdate update(m_connection.get(), nullptr);
     QSignalSpy finished(&update, &FirmwareUpdate::finished), progress(&update, &FirmwareUpdate::progress);
-    QVERIFY(update.start(request()));
+    FirmwareUpdate::Request own = request(fw);
+    own.address = u"http://192.0.2.9/fix.bin"_s;
+    QVERIFY(update.start(own));
     QVERIFY(update.isRunning());
     QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
     QVERIFY(finished.first().first().toBool());
     QCOMPARE(update.result().code, QString());
-    QCOMPARE(update.result().readerFw, 43);
+    QCOMPARE(update.result().readerFw, after);
+    QCOMPARE(update.result().message, message);
+    QCOMPARE(m_reader->addresses, QStringList{own.address});
     QCOMPARE(progress.size(), 4);
     QCOMPARE(progress.last().first().toInt(), 100);
     QVERIFY(!m_connection->processes()->isActive());
@@ -337,22 +360,22 @@ void TestReaderWifi::installs()
 void TestReaderWifi::installFails_data()
 {
     QTest::addColumn<QByteArray>("code");
-    QTest::addColumn<int>("releaseFw");
+    QTest::addColumn<int>("webFw");
     QTest::addColumn<QString>("result");
     QTest::newRow("no Wi-Fi") << "wifi_failed"_ba << 43 << u"wifi_failed"_s;
     QTest::newRow("download") << "download_failed"_ba << 43 << u"download_failed"_s;
     QTest::newRow("refused") << "update_refused"_ba << 43 << u"update_refused"_s;
-    QTest::newRow("release withdrawn") << QByteArray() << 42 << u"no_update"_s;
+    QTest::newRow("changed since the question") << QByteArray() << 44 << u"update_refused"_s;
 }
 
 void TestReaderWifi::installFails()
 {
     QFETCH(QByteArray, code);
-    QFETCH(int, releaseFw);
+    QFETCH(int, webFw);
     QFETCH(QString, result);
     connectReader();
     m_reader->wifiCode = code;
-    m_reader->releaseFw = releaseFw;
+    m_reader->webFw = webFw;
     FirmwareUpdate update(m_connection.get(), nullptr);
     QSignalSpy finished(&update, &FirmwareUpdate::finished);
     QVERIFY(update.start(request()));
@@ -364,7 +387,7 @@ void TestReaderWifi::installFails()
     QVERIFY(m_connection->isOpen());
     QCOMPARE(m_reader->fw, 42);
     // And once more
-    m_reader->releaseFw = 43;
+    m_reader->webFw = 43;
     QTRY_VERIFY(!m_connection->isTaskRunning());
     QVERIFY(update.start(request()));
     QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, 10000);
@@ -397,19 +420,37 @@ void TestReaderWifi::installConnectionLost()
     QVERIFY(!m_connection->processes()->isActive());
 }
 
-// Reset while it loads: nothing was installed
+// Reset while it loads: nothing was installed, or nobody knows
+void TestReaderWifi::installReset_data()
+{
+    QTest::addColumn<int>("wanted");
+    QTest::addColumn<int>("after");
+    QTest::addColumn<QString>("message");
+    const QString kept = u"The reader restarted. The reader keeps its firmware."_s;
+    const QString unknown = u"The reader restarted. It is not known whether it has the new firmware."_s;
+    QTest::newRow("newer") << 43 << 42 << kept;
+    QTest::newRow("older") << 41 << 42 << kept;
+    QTest::newRow("same again") << 42 << 42 << unknown;
+    QTest::newRow("tells no version") << 0 << 42 << unknown;
+    QTest::newRow("yet another one") << 43 << 44 << unknown;
+}
+
 void TestReaderWifi::installReset()
 {
+    QFETCH(int, wanted);
+    QFETCH(int, after);
+    QFETCH(QString, message);
     connectReader();
     m_reader->holds = true;
-    m_reader->nextFw = 42;
+    m_reader->nextFw = after;
     FirmwareUpdate update(m_connection.get(), nullptr);
     QSignalSpy finished(&update, &FirmwareUpdate::finished), status(&update, &FirmwareUpdate::status);
-    QVERIFY(update.start(request()));
+    QVERIFY(update.start(request(wanted)));
     m_reader->restart();
     QTRY_COMPARE(finished.size(), 1);
     QVERIFY(!finished.first().first().toBool());
     QCOMPARE(update.result().code, u"no_answer"_s);
+    QCOMPARE(update.result().message, message);
     QCOMPARE(status.last().first().toString(), u"Flashing failed."_s);
 }
 
@@ -439,8 +480,12 @@ void TestReaderWifi::notSupported()
 void TestReaderWifi::question()
 {
     const QString text = FirmwareUpdate::question(request());
-    QVERIFY(text.contains(u"v43"_s) && text.contains(u"ESP32"_s) && text.contains(u"GitHub"_s));
+    QVERIFY(text.contains(u"v43"_s) && text.contains(u"ESP32"_s) && text.contains(u"latest OmniSpool release"_s));
     QVERIFY(!text.contains(u"BOOT"_s));
+    FirmwareUpdate::Request own = request(0);
+    own.address = u"http://192.0.2.9/fix.bin"_s;
+    const QString other = FirmwareUpdate::question(own);
+    QVERIFY(other.contains(own.address) && other.contains(u"tells no version"_s));
 }
 
 void TestReaderWifi::dialogJoins()
@@ -488,14 +533,22 @@ void TestReaderWifi::dialogInstalls()
     const auto text = [&dialog](const char16_t *name) { return dialog.findChild<QLabel *>(QString(name))->text(); };
     QTRY_VERIFY(button(u"wifiLook")->isEnabled());
     QCOMPARE(text(u"wifiFirmware"), u"The reader runs firmware v42."_s);
-    m_reader->releaseFw = 42;
-    button(u"wifiLook")->click();
-    QTRY_VERIFY(text(u"wifiStatus").contains(u"no update needed"_s));
     QVERIFY(!button(u"wifiInstall")->isEnabled());
-    m_reader->releaseFw = 43;
-    QTRY_VERIFY(button(u"wifiLook")->isEnabled());
-    button(u"wifiLook")->click();
-    QTRY_VERIFY(button(u"wifiInstall")->isEnabled());
+    const auto finds = [&](int fw, const QString &message) {
+        QTRY_VERIFY(button(u"wifiLook")->isEnabled());
+        m_reader->webFw = fw;
+        button(u"wifiLook")->click();
+        QTRY_COMPARE(text(u"wifiStatus"), message);
+        QTRY_VERIFY(button(u"wifiLook")->isEnabled());
+    };
+    for (const int fw : {42, 41}) {
+        finds(fw, u"The reader runs v42, the latest release has v%1: no update needed."_s.arg(fw));
+        QVERIFY(!button(u"wifiInstall")->isEnabled());
+    }
+    finds(0, u"The latest release tells no version."_s);
+    QVERIFY(button(u"wifiInstall")->isEnabled());
+    finds(43, u"Firmware v43 is available."_s);
+    QVERIFY(button(u"wifiInstall")->isEnabled());
     QCOMPARE(button(u"wifiInstall")->text(), u"Install v43"_s);
     // First no, then yes
     for (const bool yes : {false, true}) {

@@ -75,30 +75,18 @@ instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE,
 
 ### Updates over Wi-Fi
 
-Boards with an ESP32 (except ESP32-H2) or ESP8266 can load a new firmware from the latest GitHub
-release themselves. They only install files signed with the key whose public part is compiled in.
-The repository holds no key yet, so the shipped firmware does not offer it.
+Your own build goes to any board from the app: **Flash firmware → Other file...**. Boards with an ESP32 (except
+ESP32-H2) or ESP8266 can also load it over Wi-Fi, for scripts:
 
-1. Create the key once, with OpenSSL 3.0 or newer, and keep it and its passphrase outside the
-   repository. Without it no device takes another update over Wi-Fi, only over USB:
+```bash
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --libraries firmware/libraries --output-dir build-esp32 firmware/OmniSpool
+python3 -m http.server 8000 --directory build-esp32
+build/omnispool-cli --port /dev/ttyUSB0 firmware flash --url http://192.168.1.5:8000/OmniSpool.ino.bin
+```
 
-   ```bash
-   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes256 -out ~/omnispool-update-key.pem
-   python3 -I tools/make_device_update.py --public ~/omnispool-update-key.pem
-   ```
-
-2. Put the printed public key into `OMNISPOOL_UPDATE_KEY` in
-   `firmware/libraries/OmniSpoolUpdate/src/OsuKey.h`, raise `FW_VERSION` and
-   `FW_VERSION_ESP32S3_LCDWIKI_ES3C40P` if their present values are released already, and renew the
-   images ([After a change](development.md#after-a-change)).
-3. For every release, sign the images from `firmware/images` and attach all files to the release:
-
-   ```bash
-   python3 -I tools/make_device_update.py --key ~/omnispool-update-key.pem --out release
-   ```
-
-To change the key, put the new public key into the firmware, but sign this one release with the
-old key and `--new-public` with the new public key.
+The app and the LCDWIKI ES3C40P take `OmniSpool-<board>.bin` from the latest GitHub release: attach the `.bin`
+and `.json` files of `firmware/images` to a release. The `.json` tells the version and lets the board refuse a
+file for another board and a damaged download.
 
 ## Platforms
 

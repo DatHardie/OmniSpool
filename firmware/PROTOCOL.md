@@ -181,8 +181,8 @@ released; the app only recognizes it and offers the update.
 | `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
 | `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware |
 | `wifi_failed` | The network cannot be joined; `message` says why |
-| `download_failed` | The releases on GitHub cannot be reached, or the download broke off; `message` says why |
-| `update_refused` | The release has no update for this board, or it is not genuine, damaged, too large, not usable or could not be written; the firmware did not change |
+| `download_failed` | The address cannot be reached, its server answers with an error, or the download broke off; `message` says why; the firmware did not change |
+| `update_refused` | No firmware at the address, another version than `fw`, or the file is for another board, damaged, too large, not usable or could not be written; `message` says why; the firmware did not change |
 
 ## Events
 
@@ -719,17 +719,15 @@ loader, whose drive takes the firmware; without a new firmware a reset starts th
 
 ### Over Wi-Fi
 
-Boards with Wi-Fi, except boards with a screen, list these commands if their
-firmware was built with the public key of the releases
-([docs/building.md](../docs/building.md#updates-over-wi-fi)). The radio is on
-only while one of them runs.
+ESP8266 and ESP32 boards with Wi-Fi, except boards with a screen, list these
+commands. The radio is on only while one of them runs.
 
 | Command | Request | Reply keys |
 |---------|---------|------------|
 | `wifiget` | – | `ssid` of the stored network, `""`: none |
 | `wifiset` | `ssid` (1 to 32 bytes, `""`: forget the network), optional `password` (8 to 63 characters, missing: open network) | `ssid`, `address` (IPv4 address the board got) |
-| `fwcheck` | – | `fw`, `size` (bytes) of the firmware in the latest release |
-| `fwload` | – | the same. It is newer than the running one: the board has loaded and checked it, and restarts with it after the reply (`ready`). Else nothing happens |
+| `fwcheck` | optional `url` of a firmware file (http or https, ends with `.bin`, at most 200 bytes, missing: the latest release) | `size` (bytes of the file), `fw` (missing if not told) |
+| `fwload` | optional `url`; optional `fw`: only this version, else `update_refused` | the same. The board has loaded the firmware and restarts with it after the reply (`ready`) |
 
 - `wifiset` stores a network only after it could join it. The password goes
   over the cable in clear text and stays readable in the flash memory for
@@ -738,15 +736,15 @@ only while one of them runs.
   sends `progress`, `done` and `total` in bytes.
 - Any line from the app, also an empty one, withdraws the running command
   (`cancelled`).
-- The board accepts only files with a valid signature for its own `board`, and a
-  firmware that does not start is dropped as after `fwupdate` (ESP32 family).
-
-What a release holds per board, `<board>` as in the names of the shipped images:
-
-- `OmniSpool-<board>.ota`: text lines `omnispool-update/1`, `board=<board>`,
-  `fw=<version>`, `size=<bytes>`, `sha256=<64 hex>`, `signature=<128 hex>`. The
-  signature is ECDSA P-256 with SHA-256 over all lines before it, `r` and `s` with 32 bytes each.
-- `OmniSpool-<board>.ota.bin`: the firmware, the same bytes as for `fwupdate`.
+- The file is a complete image as in `firmware/images` or only the app, as for `fwupdate`. Any version is
+  installed. A firmware that does not start is dropped as after `fwupdate` (ESP32 family).
+- A file of the same name with `.json` instead of `.bin` may describe it: `mcu`, `fw`, `size` and `sha256`
+  of the file, as in `firmware/images`; each may be missing. The board refuses an `mcu` that is not its own
+  and a download that does not fit `size` or `sha256`. Only the first 1024 bytes of the description count.
+- The server or the description must tell the size, else `update_refused`.
+- Nothing is signed. An ESP32 checks the server's certificate of an https address, an ESP8266 does not.
+- Up to 5 redirects are followed, to a complete address or to a path that starts with `/`, but not from
+  https to http.
 
 ## Planned commands
 

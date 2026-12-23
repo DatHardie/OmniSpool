@@ -24,7 +24,7 @@ void Update::look(bool online)
     if (!online)
         return fail(osc::onlineText(osc::Online::NotConnected));
     to(UpdateView::State::Looking);
-    m_port.get(osc::release::description(m_base, m_board));
+    m_port.look(source());
 }
 
 void Update::install()
@@ -36,7 +36,7 @@ void Update::install()
     m_claimed = true;
     m_view.loaded = 0;
     to(UpdateView::State::Loading);
-    m_port.install(osc::release::firmware(m_base, m_board), m_offer.size, m_offer.sha256, m_offer.version);
+    m_port.install(source(), m_offer);
 }
 
 void Update::cancel()
@@ -61,23 +61,26 @@ void Update::tick(long long nowMs)
             m_port.restart();
         return;
     }
-    if (m_view.state == UpdateView::State::Loading)
-        m_view.loaded = m_port.loaded();
+    if (m_view.state == UpdateView::State::Loading) {
+        std::uint32_t all = 0;
+        m_view.loaded = m_port.loaded(&all);
+        if (all)
+            m_view.size = all;
+    }
     UpdatePort::Reply reply;
     if ((m_view.state != UpdateView::State::Looking && m_view.state != UpdateView::State::Loading) || !m_port.next(&reply))
         return;
     if (!reply.error.isEmpty())
         return fail(reply.error);
-    osc::Text error = osc::release::answerError(m_view.state == UpdateView::State::Loading, reply.status, reply.network);
+    const osc::Text error = osc::release::answerError(m_view.state == UpdateView::State::Loading, reply.status, reply.network);
     if (!error.isEmpty())
         return fail(error);
     if (m_view.state == UpdateView::State::Loading)
         return to(UpdateView::State::Done);
-    if (!osc::release::readOffer(reply.body, m_board, m_port.room, m_port.isGenuine, &m_offer, &error))
-        return fail(error);
+    m_offer = reply.offer;
     m_view.version = m_offer.version;
     m_view.size = m_offer.size;
-    to(m_offer.version > m_version ? UpdateView::State::Found : UpdateView::State::Current);
+    to(UpdateView::State::Found);
 }
 
 } // namespace osd

@@ -39,9 +39,10 @@ public:
     bool wrongChip = false, damaged = false;
     bool restarts = true;  // says "ready" afterwards
     std::function<void()> onRestart;
-    bool wifi = false;     // can join a network and load a release
+    bool wifi = false;     // can join a network and load firmware
     QString ssid, password; // stored
-    int releaseFw = 43;
+    int webFw = 43;         // 0: tells no version
+    QStringList addresses; // asked for
     QByteArray wifiCode;   // error of the next Wi-Fi command
     QString wifiMessage;
     bool holds = false;    // answers only after interrupted()
@@ -184,9 +185,13 @@ private:
             reply(request, answer);
             return;
         }
-        answer.insert(QStringLiteral("fw"), releaseFw);
+        addresses << request.value(QStringLiteral("url")).toString();
+        if (const int wanted = request.value(QStringLiteral("fw")).toInt(webFw); wanted != webFw)
+            return fail(request, "update_refused", QStringLiteral("The address has another version now. Nothing was changed."));
+        if (webFw)
+            answer.insert(QStringLiteral("fw"), webFw);
         answer.insert(QStringLiteral("size"), 1000000);
-        const bool install = cmd == QLatin1String("fwload") && releaseFw > fw;
+        const bool install = cmd == QLatin1String("fwload");
         for (int done = 250000; install && done <= 1000000; done += 250000)
             reply(request, {{QStringLiteral("status"), QStringLiteral("event")},
                             {QStringLiteral("event"), QStringLiteral("progress")},

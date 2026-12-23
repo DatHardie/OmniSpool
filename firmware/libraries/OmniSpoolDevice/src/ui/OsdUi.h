@@ -40,9 +40,8 @@ struct Settings
     bool canTurnOff = true;       // else no touch could wake it
     std::vector<std::string> makers; // last used first
     std::uint32_t hiddenModes = 0;   // bits of mode::
-    int triedFirmware = 0; // update before this start, 0: none
     SoundSettings sounds;
-    bool checksFirmware = false; // the update may still go back
+    FirmwareNote firmwareNote = FirmwareNote::None;
 };
 
 struct Hooks

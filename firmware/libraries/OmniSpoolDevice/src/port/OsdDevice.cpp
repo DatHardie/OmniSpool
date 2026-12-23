@@ -274,7 +274,7 @@ void keepAwake()
     const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask
         || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey
         || g_transfer->asks() != Transfer::Asks::Nothing
-        || (g_update && g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed);
+        || (g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed);
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -366,12 +366,14 @@ bool begin(int firmware, const char *board)
         return dump;
     };
     hooks.passwords = [](const std::string &uid, osc::Text *problem) { return g_passwords->lookUp(uid, problem); };
-    if (canUpdate()) {
-        UpdatePort port = updatePort();
-        port.claim = hooks.claim;
-        port.release = hooks.release;
-        g_update = new Update(std::move(port), board, firmware, updateServer());
-    }
+    UpdatePort port = updatePort(board);
+    port.claim = hooks.claim;
+    port.release = hooks.release;
+#if defined(OSD_SCRIPT)
+    g_update = new Update(std::move(port), board, "http://127.0.0.1:8080/fix.bin");
+#else
+    g_update = new Update(std::move(port), board);
+#endif
     g_session = new Session(hooks);
     ui::Settings settings;
     settings.firmware = firmware;
@@ -379,11 +381,10 @@ bool begin(int firmware, const char *board)
     settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
     settings.hiddenModes = g_hiddenModes;
-    settings.triedFirmware = g_update ? updateNote() : 0;
+    settings.firmwareNote = updateNote();
     settings.sounds = loadSounds();
     g_sounds.set(settings.sounds);
     const bool speaker = audio::begin();
-    settings.checksFirmware = settings.triedFirmware == firmware;
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
                                           storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump) {
@@ -393,7 +394,7 @@ bool begin(int firmware, const char *board)
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,
                                           [](int sound, int volume) { audio::run(sound, volume, 2000); }});
-    if (settings.triedFirmware >= firmware)
+    if (settings.firmwareNote != FirmwareNote::None)
         g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());
     vTaskPrioritySet(nullptr, ReaderPriority); // of loop()

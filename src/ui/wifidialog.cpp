@@ -109,7 +109,7 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
         updateControls();
     });
     connect(m_look, &QPushButton::clicked, this, [this] {
-        m_offered = 0;
+        m_offered.reset();
         if (m_wifi->lookForFirmware())
             say(tr("The reader asks for the latest release ..."));
         updateControls();
@@ -125,11 +125,13 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     });
     connect(m_wifi, &ReaderWifi::firmwareFound, this, [this](int version) {
         const int running = m_connection->readerInfo().firmware();
-        m_offered = version > running ? version : 0;
-        say(m_offered ? tr("Firmware v%1 is available.").arg(version)
-                      : tr("The reader runs v%1, the latest release has v%2: no update needed.")
-                            .arg(running)
-                            .arg(version));
+        if (version <= 0 || version > running)
+            m_offered = version;
+        say(version <= 0  ? tr("The latest release tells no version.")
+            : m_offered ? tr("Firmware v%1 is available.").arg(version)
+                        : tr("The reader runs v%1, the latest release has v%2: no update needed.")
+                              .arg(running)
+                              .arg(version));
         updateControls();
     });
     connect(m_wifi, &ReaderWifi::failed, this, [this](const QString &, const QString &text) {
@@ -142,7 +144,7 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     connect(m_update, &FirmwareUpdate::logMessage, this, &WifiDialog::say);
     connect(m_update, &FirmwareUpdate::finished, this, [this](bool ok) {
         if (ok)
-            m_offered = 0;
+            m_offered.reset();
         updateControls();
     });
     connect(m_update, &FirmwareUpdate::runningChanged, this, &WifiDialog::updateControls);
@@ -200,8 +202,8 @@ void WifiDialog::updateControls()
     m_join->setToolTip(m_ssid->text().isEmpty() ? QString() : error);
     m_forget->setEnabled(free && !m_stored.isEmpty());
     m_look->setEnabled(free && !m_stored.isEmpty());
-    m_install->setEnabled(free && m_offered > 0);
-    m_install->setText(m_offered ? tr("Install v%1").arg(m_offered) : tr("Install"));
+    m_install->setEnabled(free && m_offered);
+    m_install->setText(m_offered.value_or(0) > 0 ? tr("Install v%1").arg(*m_offered) : tr("Install"));
     m_cancel->setVisible(isRunning());
     if (const int running = m_connection->readerInfo().firmware(); running > 0)
         m_firmware->setText(tr("The reader runs firmware v%1.").arg(running));
@@ -209,9 +211,9 @@ void WifiDialog::updateControls()
 
 void WifiDialog::install()
 {
-    m_request.release = m_request.confirmed = true;
+    m_request.overWifi = m_request.confirmed = true;
     m_request.firmware = {};
-    m_request.firmware.fw = m_offered;
+    m_request.firmware.fw = m_offered.value_or(0);
     // The dialog may close while it asks
     auto *box = new QMessageBox(QMessageBox::Question, tr("Flash firmware"), FirmwareUpdate::question(m_request),
                                 QMessageBox::Cancel, this);

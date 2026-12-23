@@ -224,7 +224,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     root->addWidget(m_update);
     m_wifi = new QPushButton(tr("Wi-Fi..."), this);
     m_wifi->setObjectName(u"wifiButton"_s);
-    m_wifi->setToolTip(tr("Network of the reader; it can load new firmware from GitHub itself."));
+    m_wifi->setToolTip(tr("Network of the reader; it can load new firmware itself."));
     root->addWidget(m_wifi);
     hideUpdate();
     root->addStretch(1);

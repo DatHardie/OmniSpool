@@ -270,6 +270,12 @@ private slots:
     void openPrintTagMaterialType();
     void spoolmanFirstColor();
     void onlineTexts();
+    void firmwareAddress_data();
+    void firmwareAddress();
+    void firmwareOffer_data();
+    void firmwareOffer();
+    void firmwareSentOn_data();
+    void firmwareSentOn();
     void wifiEntry();
     void openSpoolJson();
     void openSpoolRead();
@@ -4319,6 +4325,118 @@ void TestCoreLib::tagResetFlowRefuses()
 }
 
 // A board sends English, the app finds the text again
+void TestCoreLib::firmwareAddress_data()
+{
+    QTest::addColumn<QString>("address");
+    QTest::addColumn<bool>("good");
+    QTest::newRow("latest release") << QString::fromStdString(osc::release::latest("esp32")) << true;
+    QTest::newRow("own server") << u"http://192.168.1.5:8000/OmniSpool.ino.bin"_s << true;
+    QTest::newRow("query before the end") << u"https://example.com/get?file=a.bin"_s << true;
+    QTest::newRow("longest") << u"http://a/"_s + QString(187, u'b') + u".bin"_s << true;
+    QTest::newRow("too long") << u"http://a/"_s + QString(188, u'b') + u".bin"_s << false;
+    QTest::newRow("empty") << QString() << false;
+    QTest::newRow("other file") << u"https://example.com/a.json"_s << false;
+    QTest::newRow("only the end") << u".bin"_s << false;
+    QTest::newRow("no scheme") << u"example.com/a.bin"_s << false;
+    QTest::newRow("other scheme") << u"ftp://example.com/a.bin"_s << false;
+    QTest::newRow("no host") << u"http:///a.bin"_s << false;
+    QTest::newRow("only a port") << u"http://:80/a.bin"_s << false;
+    QTest::newRow("no port") << u"http://192.0.2.7:/a.bin"_s << false;
+    QTest::newRow("port 0") << u"http://192.0.2.7:0/a.bin"_s << false;
+    QTest::newRow("highest port") << u"http://192.0.2.7:65535/a.bin"_s << true;
+    QTest::newRow("port too high") << u"http://192.0.2.7:65536/a.bin"_s << false;
+    QTest::newRow("two ports") << u"http://192.0.2.7:80:81/a.bin"_s << false;
+    QTest::newRow("name with _") << u"http://my_nas:8000/a.bin"_s << true;
+    QTest::newRow("user name") << u"http://me@example.com/a.bin"_s << false;
+    QTest::newRow("space") << u"http://example.com/a b.bin"_s << false;
+    QTest::newRow("line break") << u"http://example.com/a\r\nHost: b.bin"_s << false;
+    QTest::newRow("umlaut") << u"http://example.com/\u00e4.bin"_s << false;
+}
+
+void TestCoreLib::firmwareAddress()
+{
+    QFETCH(QString, address);
+    QFETCH(bool, good);
+    QCOMPARE(osc::release::addressError(address.toStdString()).isEmpty(), good);
+    if (good)
+        QCOMPARE(QString::fromStdString(osc::release::description(address.toStdString())), address.chopped(4) + u".json"_s);
+}
+
+void TestCoreLib::firmwareOffer_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<int>("version");
+    QTest::addColumn<int>("size");
+    QTest::addColumn<bool>("hashed");
+    QTest::addColumn<QString>("error");
+    const QByteArray hash(64, 'a');
+    const QString damaged = u"The download is damaged. The firmware did not change."_s, other = u"The update is not for this device."_s;
+    QTest::newRow("all") << QByteArray(R"({"mcu":"esp32","fw":43,"proto":22,"size":1318000,"sha256":")" + hash + R"("})") << 43 << 1318000 << true << QString();
+    QTest::newRow("spaces") << QByteArray("\r\n{ \"mcu\" : \"esp32\",\n  \"fw\" : 43 ,\n \"size\" : 5 }\n") << 43 << 5 << false << QString();
+    QTest::newRow("only the version") << R"({"fw":43})"_ba << 43 << 0 << false << QString();
+    QTest::newRow("nothing told") << "{}"_ba << 0 << 0 << false << QString();
+    QTest::newRow("no file") << QByteArray() << 0 << 0 << false << QString();
+    QTest::newRow("a page") << "<!DOCTYPE html>\n<p>{\"fw\":43}"_ba << 0 << 0 << false << QString();
+    QTest::newRow("cut off") << R"({"mcu":"esp32","fw":4)"_ba << 0 << 0 << false << QString();
+    QTest::newRow("no numbers") << R"({"fw":"x","size":-5})"_ba << 0 << 0 << false << QString();
+    QTest::newRow("numbers too large") << R"({"fw":4298007648,"size":4298007648})"_ba << 0 << 0 << false << QString();
+    QTest::newRow("escaped") << R"({"mcu":"esp\u0033","fw":43})"_ba << 43 << 0 << false << QString();
+    QTest::newRow("other board") << R"({"mcu":"esp32s3","fw":43})"_ba << 43 << 0 << false << other;
+    QTest::newRow("fills the slot") << R"({"fw":43,"size":2031616})"_ba << 43 << 2031616 << false << QString();
+    QTest::newRow("too large") << R"({"fw":43,"size":2031617})"_ba << 43 << 2031617 << false << u"The update is too large for this device."_s;
+    QTest::newRow("short hash") << QByteArray(R"({"fw":43,"sha256":")" + hash.chopped(2) + R"("})") << 43 << 0 << false << damaged;
+    QTest::newRow("hash not hex") << QByteArray(R"({"fw":43,"sha256":")" + QByteArray(64, 'x') + R"("})") << 43 << 0 << false << damaged;
+}
+
+void TestCoreLib::firmwareOffer()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(int, version);
+    QFETCH(int, size);
+    QFETCH(bool, hashed);
+    QFETCH(QString, error);
+    osc::release::Offer offer{7, 7, "old"};
+    osc::Text problem;
+    QCOMPARE(osc::release::readOffer(json.toStdString(), "esp32", 2031616, &offer, &problem), error.isEmpty());
+    QCOMPARE(QString::fromStdString(problem.render()), error);
+    QCOMPARE(offer.version, version);
+    QCOMPARE(offer.size, std::uint32_t(size));
+    if (error.isEmpty())
+        QCOMPARE(offer.sha256, hashed ? osc::Bytes(32, '\xAA') : osc::Bytes());
+}
+
+void TestCoreLib::firmwareSentOn_data()
+{
+    QTest::addColumn<QString>("from");
+    QTest::addColumn<QString>("to");
+    QTest::addColumn<QString>("next");
+    const QString git = u"https://github.com/a/b.bin"_s, own = u"http://192.0.2.7:8000/a/b.bin"_s;
+    const auto row = [](const char *name, const QString &from, const QString &to, const QString &next) {
+        QTest::newRow(name) << from << to << next;
+    };
+    for (const QString &good : {u"https://release-assets.githubusercontent.com/a?sig=b%2Bc&x=1"_s, u"https://example.com/a"_s})
+        row(qPrintable(good), git, good, good);
+    row("more protection", own, git, git);
+    row("same protection", own, u"http://example.com/a"_s, u"http://example.com/a"_s);
+    row("same host", own, u"/c?d=1"_s, u"http://192.0.2.7:8000/c?d=1"_s);
+    row("less protection", git, u"http://github.com/a"_s, {});
+    row("only a host", git, u"//example.com/a"_s, {});
+    row("beside", git, u"c.bin"_s, {});
+    row("user name", git, u"https://github.com@example.com/a"_s, {});
+    row("back slash", git, u"https://example.com\\a"_s, {});
+    row("line break", git, u"/a\r\nHost: b"_s, {});
+    row("empty", git, {}, {});
+    row("too long", git, u"https://github.com/"_s + QString(2000, u'a'), {});
+}
+
+void TestCoreLib::firmwareSentOn()
+{
+    QFETCH(QString, from);
+    QFETCH(QString, to);
+    QFETCH(QString, next);
+    QCOMPARE(QString::fromStdString(osc::release::next(from.toStdString(), to.toStdString())), next);
+}
+
 void TestCoreLib::onlineTexts()
 {
     using osc::Online;
@@ -4335,13 +4453,13 @@ void TestCoreLib::onlineTexts()
         }
     }
     // Both parts in the language of the user
-    const osc::Text nested = osc::onlineText("The releases on GitHub cannot be reached: no answer within 10 seconds.");
+    const osc::Text nested = osc::onlineText("The address cannot be reached: no answer within 10 seconds.");
     const auto marked = [](const char *context, const char *source) {
         return *context ? "<" + std::string(source) + ">" : std::string(source);
     };
-    QCOMPARE(nested.render(marked), std::string("<The releases on GitHub cannot be reached: <no answer within 10 seconds>.>"));
-    for (const char *other : {"", "%1", "Moon phase wrong", "The releases on GitHub cannot be reached: ",
-                              "The releases on GitHub cannot be reached: .", "no answer within  second"})
+    QCOMPARE(nested.render(marked), std::string("<The address cannot be reached: <no answer within 10 seconds>.>"));
+    for (const char *other : {"", "%1", "Moon phase wrong", "The address cannot be reached: ",
+                              "The address cannot be reached: .", "no answer within  second"})
         QCOMPARE(osc::onlineText(std::string(other)).render(), std::string(other));
     QCOMPARE(osc::errorText(object(R"({"code":"wifi_failed","message":"No Wi-Fi connection."})")).context(),
              osc::onlineText(Online::NotConnected).context());

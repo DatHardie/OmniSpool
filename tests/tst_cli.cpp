@@ -279,7 +279,7 @@ private slots:
     void passwordsExportImport();
     void wifi();
     void wifiRefuses();
-    void releaseFlash();
+    void webFlash();
     void passwordsSend();
     void passwordsSendFails_data();
     void passwordsSendFails();
@@ -528,8 +528,8 @@ void TestCli::capabilities()
         {u"spoolman link"_s, server + tag + QStringList{u"spool"_s}},
         {u"spoolman unlink"_s, server + QStringList{u"spool"_s}},
         {u"spoolman find"_s, server + tag},
-        {u"firmware check"_s, {u"board"_s, u"release"_s}},
-        {u"firmware flash"_s, {u"board"_s, u"file"_s, u"release"_s}},
+        {u"firmware check"_s, {u"board"_s, u"release"_s, u"url"_s}},
+        {u"firmware flash"_s, {u"board"_s, u"file"_s, u"release"_s, u"url"_s}},
         {u"wifi status"_s, {}},
         {u"wifi join"_s, {u"ssid"_s, u"wifi-password-stdin"_s}},
         {u"wifi forget"_s, {}},
@@ -3619,6 +3619,15 @@ void TestCli::wifiRefuses()
     verifyError(run({u"--json"_s, u"firmware"_s, u"flash"_s, u"--release"_s, u"--file"_s, u"x"_s}), cli::Usage,
                 u"invalid_argument"_s);
     verifyError(run({u"--json"_s, u"wifi"_s, u"status"_s, u"--release"_s}), cli::Usage, u"invalid_argument"_s);
+    const QString own = u"http://192.0.2.9/fix.bin"_s;
+    for (const QStringList &other : {QStringList{u"--release"_s}, {u"--file"_s, u"x"_s}, {u"--board"_s, u"esp32"_s}})
+        verifyError(run(QStringList{u"--json"_s, u"firmware"_s, u"flash"_s, u"--url"_s, own} + other), cli::Usage,
+                    u"invalid_argument"_s);
+    for (const QString &wrong : {QString(), u"fix.bin"_s, u"ftp://192.0.2.9/fix.bin"_s, u"http://192.0.2.9/fix.uf2"_s,
+                                 u"http://me@192.0.2.9/fix.bin"_s}) {
+        for (const QString &step : {u"check"_s, u"flash"_s})
+            verifyError(run({u"--json"_s, u"firmware"_s, step, u"--url"_s, wrong}), cli::Usage, u"invalid_argument"_s);
+    }
     // A reader without it
     for (const QStringList &args : {QStringList{u"wifi"_s, u"status"_s}, {u"wifi"_s, u"forget"_s},
                                     {u"wifi"_s, u"join"_s, u"--ssid"_s, u"Home"_s}, {u"firmware"_s, u"flash"_s, u"--release"_s},
@@ -3635,47 +3644,64 @@ void TestCli::wifiRefuses()
     QVERIFY(r.json.value(u"message"_s).toString().startsWith(u"The password is probably wrong."_s));
 }
 
-void TestCli::releaseFlash()
+void TestCli::webFlash()
 {
-    int release = 32;
+    int offered = 32; // 0: tells no version
     bool starts = true;
+    QJsonArray asked; // url and fw of each command
     const auto start = [&](const QStringList &args) {
         m_reader->identity = wifiIdentity();
         LoopbackDevice *device = m_device;
         Responder *reader = m_reader;
-        m_reader->tag = [&release, &starts, device, reader](const QJsonObject &cmd) -> QJsonObject {
+        m_reader->tag = [&offered, &starts, &asked, device, reader](const QJsonObject &cmd) -> QJsonObject {
+            asked << QJsonObject{{u"url"_s, cmd.value(u"url"_s)}, {u"fw"_s, cmd.value(u"fw"_s)}};
             if (cmd.value(u"cmd"_s) == u"fwload"_s) {
                 if (starts)
-                    reader->identity.insert(u"fw"_s, release);
+                    reader->identity.insert(u"fw"_s, offered ? offered : 7);
                 QTimer::singleShot(20, reader, [device, reader] {
                     QJsonObject ready = reader->identity;
                     ready.insert(u"status"_s, u"ready"_s);
                     device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
                 });
             }
-            return {{u"status"_s, u"ok"_s}, {u"fw"_s, release}, {u"size"_s, 1234567}};
+            QJsonObject answer{{u"status"_s, u"ok"_s}, {u"size"_s, 1234567}};
+            if (offered)
+                answer.insert(u"fw"_s, offered);
+            return answer;
         };
+        asked = {};
         return run(QStringList{u"--json"_s, u"firmware"_s} + args);
     };
+    const auto result = [](const Run &r) { return r.json.value(u"result"_s).toObject(); };
+    const QString own = u"http://192.0.2.9/fix.bin"_s;
     Run r = start({u"check"_s, u"--release"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    QJsonObject result = r.json.value(u"result"_s).toObject();
-    QCOMPARE(result.value(u"release_firmware"_s).toInt(), 32);
-    QCOMPARE(result.value(u"release_bytes"_s).toInt(), 1234567);
-    // Nothing newer: no question
-    r = start({u"flash"_s, u"--release"_s});
+    QCOMPARE(result(r).value(u"web_firmware"_s).toInt(), 32);
+    QCOMPARE(result(r).value(u"web_bytes"_s).toInt(), 1234567);
+    QVERIFY(asked.first().toObject().value(u"url"_s).isUndefined());
+    offered = 0;
+    r = start({u"check"_s, u"--url"_s, own});
     QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(r.json.value(u"result"_s).toObject(),
-             (QJsonObject{{u"release_firmware"_s, 32}, {u"reader_firmware"_s, 32}, {u"written"_s, false}}));
-    release = 33;
+    QVERIFY(result(r).value(u"web_firmware"_s).isNull());
+    QCOMPARE(asked.first().toObject().value(u"url"_s).toString(), own);
     r = start({u"flash"_s, u"--release"_s});
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm firmware-flash"_s));
-    r = start({u"flash"_s, u"--release"_s, u"--confirm"_s, u"firmware-flash"_s});
-    QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(r.json.value(u"result"_s).toObject(),
-             (QJsonObject{{u"release_firmware"_s, 33}, {u"reader_firmware"_s, 33}, {u"written"_s, true}}));
+    // Newer, the same again, older, no version
+    for (const int fw : {33, 32, 31, 0}) {
+        offered = fw;
+        r = start({u"flash"_s, u"--url"_s, own, u"--confirm"_s, u"firmware-flash"_s});
+        QCOMPARE(r.exit, int(cli::Ok));
+        const QJsonValue none(QJsonValue::Null);
+        QCOMPARE(result(r), (QJsonObject{{u"web_firmware"_s, fw ? QJsonValue(fw) : none},
+                                         {u"reader_firmware"_s, fw ? fw : 7},
+                                         {u"verified"_s, fw && fw != 32 ? QJsonValue(true) : none}}));
+        QCOMPARE(asked.size(), 2);
+        QCOMPARE(asked.last().toObject().value(u"url"_s).toString(), own);
+        QCOMPARE(asked.last().toObject().value(u"fw"_s).toInt(), fw); // the one agreed to
+    }
     // It fell back to the old one
+    offered = 33;
     starts = false;
     r = start({u"flash"_s, u"--release"_s, u"--confirm"_s, u"firmware-flash"_s});
     verifyError(r, cli::Failed, u"version_mismatch"_s);

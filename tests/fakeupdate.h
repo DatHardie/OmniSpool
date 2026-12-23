@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-// Releases page and flash memory of the tests
+// Web server and flash memory of the tests
 namespace fakeupdate {
 
 inline constexpr const char *Board = "esp32s3_lcdwiki_es3c40p";
@@ -15,25 +15,21 @@ inline constexpr const char *Board = "esp32s3_lcdwiki_es3c40p";
 struct FakeUpdate
 {
     std::vector<std::string> asked; // addresses
-    std::uint32_t size = 0, loaded = 0;
-    osc::Bytes sha256;
-    int version = 0;
+    std::uint32_t loaded = 0, all = 0;
+    osc::release::Offer taken; // by install()
     std::optional<osd::UpdatePort::Reply> reply;
     bool tooLate = false;
     int abandoned = 0, restarts = 0;
-    std::string genuine; // text the signature belongs to
     bool pcReads = false, ends = false; // ends: one given up
     int claims = 0; // held now
 
     osd::UpdatePort port()
     {
         osd::UpdatePort p;
-        p.get = [this](const std::string &url) { asked.push_back(url); };
-        p.install = [this](const std::string &url, std::uint32_t bytes, const osc::Bytes &hash, int number) {
-            asked.push_back(url);
-            size = bytes;
-            sha256 = hash;
-            version = number;
+        p.look = [this](const std::string &address) { asked.push_back(address); };
+        p.install = [this](const std::string &address, const osc::release::Offer &offer) {
+            asked.push_back(address);
+            taken = offer;
         };
         p.next = [this](osd::UpdatePort::Reply *r) {
             if (!reply)
@@ -42,13 +38,13 @@ struct FakeUpdate
             reply.reset();
             return true;
         };
-        p.loaded = [this] { return loaded; };
+        p.loaded = [this](std::uint32_t *bytes) {
+            *bytes = all;
+            return loaded;
+        };
         p.abandon = [this] {
             abandoned += !tooLate;
             return !tooLate;
-        };
-        p.isGenuine = [this](const osc::Bytes &signature, const osc::Bytes &text) {
-            return signature == osc::Bytes(64, 'S') && text == genuine;
         };
         p.restart = [this] { ++restarts; };
         p.claim = [this] {
@@ -57,26 +53,11 @@ struct FakeUpdate
         };
         p.release = [this] { --claims; };
         p.busy = [this] { return ends; };
-        p.room = 0x640000;
         return p;
     }
-    static std::string text(int version, const std::string &size = "3040352", const std::string &board = Board,
-                            const std::string &hash = std::string(64, 'a'), const std::string &format = "omnispool-update/1")
+    void offers(int version, std::uint32_t size = 3040352)
     {
-        return format + "\nboard=" + board + "\nfw=" + std::to_string(version) + "\nsize=" + size + "\nsha256=" + hash + "\n";
-    }
-    // 64 times 'S'
-    static std::string signature()
-    {
-        std::string s = "signature=";
-        for (int i = 0; i < 64; ++i)
-            s += "53";
-        return s;
-    }
-    void offers(const std::string &description)
-    {
-        genuine = description;
-        reply = osd::UpdatePort::Reply{200, description + signature() + "\n", {}, {}};
+        reply = osd::UpdatePort::Reply{200, {version, size, osc::Bytes(32, '\xAA')}, {}, {}};
     }
 };
 

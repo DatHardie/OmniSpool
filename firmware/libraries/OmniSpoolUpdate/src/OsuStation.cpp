@@ -189,7 +189,7 @@ void withStack(Result *result, const std::function<void()> &work)
     if (xTaskCreate(run, "update", StackBytes, &job, 1, nullptr) == pdPASS)
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     else
-        *result = {Kind::Download, osc::onlineText(Online::NoReleases).arg(osc::onlineText(Online::NoMemory))};
+        *result = {Kind::Download, osc::onlineText(Online::NoServer).arg(osc::onlineText(Online::NoMemory))};
 #endif
 }
 
@@ -203,18 +203,7 @@ Result told(const Answer &answer, bool firmware, const Stop &stop)
     return {text.isEmpty() ? Kind::Good : answer.status == 404 ? Kind::Update : Kind::Download, text};
 }
 
-Result lookNow(const Stop &stop, osc::release::Offer *offer)
-{
-    osc::Bytes file;
-    const Answer answer = loadDescription(osc::release::description(server(), board()), stop, &file);
-    Result result = told(answer, false, stop);
-    if (result.kind == Kind::Good && !osc::release::readOffer(file, board(), room(), isGenuine, offer, &result.text))
-        result.kind = Kind::Update;
-    return result;
-}
-
-} // namespace
-
+// Id of its firmware
 const char *board()
 {
 #if defined(ESP8266)
@@ -223,6 +212,13 @@ const char *board()
     return CONFIG_IDF_TARGET;
 #endif
 }
+
+std::string addressOr(const std::string &address)
+{
+    return address.empty() ? osc::release::latest(board()) : address;
+}
+
+} // namespace
 
 std::string network()
 {
@@ -254,32 +250,35 @@ void forget()
     write({}, {});
 }
 
-Result look(const Stop &stop, osc::release::Offer *offer)
+Result look(const std::string &address, const Stop &stop, osc::release::Offer *offer)
 {
     const Radio radio;
     Result result = joinStored(radio, stop);
     if (result.kind == Kind::Good)
-        withStack(&result, [&] { result = lookNow(stop, offer); });
+        withStack(&result, [&] { result = told(osu::look(addressOr(address), board(), stop, offer), false, stop); });
     return result;
 }
 
-Result load(int running, const Stop &stop, const std::function<void(std::uint32_t bytes, std::uint32_t all)> &loaded,
-            osc::release::Offer *offer)
+Result load(const std::string &address, int version, const Stop &stop,
+            const std::function<void(std::uint32_t bytes, std::uint32_t all)> &loaded, osc::release::Offer *offer)
 {
     const Radio radio;
     Result result = joinStored(radio, stop);
     if (result.kind != Kind::Good)
         return result;
     withStack(&result, [&] {
-        result = lookNow(stop, offer);
-        if (result.kind != Kind::Good || offer->version <= running)
-            return;
         Firmware firmware;
-        firmware.url = osc::release::firmware(server(), board());
-        firmware.size = offer->size;
-        firmware.sha256 = offer->sha256;
+        firmware.address = addressOr(address);
+        result = told(osu::look(firmware.address, board(), stop, offer), false, stop);
+        if (result.kind != Kind::Good)
+            return;
+        if (version > 0 && offer->version != version) {
+            result = {Kind::Update, osc::onlineText(Online::OtherVersion)};
+            return;
+        }
+        firmware.offer = *offer;
         firmware.stop = stop;
-        firmware.loaded = [&](std::uint32_t bytes) { loaded(bytes, offer->size); };
+        firmware.loaded = loaded;
         bool kept = false; // too late to give up
         firmware.keep = [&] { return kept = !stopped(stop); };
         const Answer answer = install(firmware);

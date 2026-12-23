@@ -3,44 +3,15 @@
 #include "OscOnline.h"
 #include "OscStrings.h"
 
-#include <string_view>
-
 namespace osc::release {
 
 namespace {
 
-constexpr std::string_view Format = "omnispool-update/1", Signature = "signature=";
+const std::string Ending = ".bin";
 
-// "https://host:80/a" -> "https" and "host:80"; false: other text
-bool split(const std::string &url, std::string *scheme, std::string *host)
+bool isSecure(const std::string &address)
 {
-    const std::size_t end = url.find("://");
-    if (end == std::string::npos)
-        return false;
-    *scheme = url.substr(0, end);
-    const std::size_t from = end + 3, to = url.find_first_of("/?#", from);
-    *host = url.substr(from, to == std::string::npos ? to : to - from);
-    if (host->empty())
-        return false;
-    for (char &c : *host) {
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<char>(c - 'A' + 'a');
-        // No user name, no other letters
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':'))
-            return false;
-    }
-    return true;
-}
-
-// Line "key=value"; empty: missing or twice
-std::string value(const Bytes &text, const std::string &key)
-{
-    const std::string start = "\n" + key + "=";
-    const std::size_t at = text.find(start);
-    if (at == std::string::npos || text.find(start, at + 1) != std::string::npos)
-        return {};
-    const std::size_t from = at + start.size();
-    return text.substr(from, text.find('\n', from) - from);
+    return address.compare(0, 8, "https://") == 0;
 }
 
 // 1 to 2147483647, digits only
@@ -51,72 +22,94 @@ int number(const std::string &text)
     return ok ? n : 0;
 }
 
-} // namespace
-
-std::string description(const std::string &base, const std::string &board)
+// http or https, a host, no spaces or control characters
+bool isAddress(const std::string &text)
 {
-    return base + "OmniSpool-" + board + ".ota";
-}
-
-std::string firmware(const std::string &base, const std::string &board)
-{
-    return base + "OmniSpool-" + board + ".ota.bin";
-}
-
-bool readOffer(const Bytes &file, const std::string &board, std::uint32_t room, const IsGenuine &isGenuine, Offer *offer,
-               Text *error)
-{
-    // The last line signs all lines before it
-    const std::size_t at = file.rfind("\n" + std::string(Signature));
-    const Bytes text = at == Bytes::npos ? Bytes() : file.substr(0, at + 1);
-    std::string code = at == Bytes::npos ? std::string() : file.substr(text.size() + Signature.size());
-    if (!code.empty() && code.back() == '\n')
-        code.pop_back();
-    Bytes signature;
-    // Nothing of it is used before this
-    if (code.size() != 128 || !fromHex(code, &signature) || !isGenuine(signature, text)) {
-        *error = onlineText(Online::NotGenuine);
+    if (!isSecure(text) && text.compare(0, 7, "http://") != 0)
         return false;
-    }
-    if (text.compare(0, Format.size() + 1, std::string(Format) + "\n") != 0) {
-        *error = onlineText(Online::NewerFormat);
-        return false;
-    }
-    offer->version = number(value(text, "fw"));
-    offer->size = static_cast<std::uint32_t>(number(value(text, "size")));
-    const std::string hash = value(text, "sha256");
-    if (value(text, "board") != board || offer->version < 1 || offer->size < 1 || hash.size() != 64
-        || !fromHex(hash, &offer->sha256)) {
-        *error = onlineText(Online::OtherBoard);
-        return false;
-    }
-    if (offer->size > room) {
-        *error = onlineText(Online::TooLarge);
-        return false;
-    }
-    return true;
-}
-
-bool mayFollow(const std::string &base, const std::string &url)
-{
-    constexpr std::string_view Downloads = ".githubusercontent.com";
-    std::string from, home, scheme, host;
-    if (url.size() > 2000 || !split(base, &from, &home) || !split(url, &scheme, &host) || scheme != from)
-        return false;
-    for (const char c : url) {
+    for (const char c : text) {
         if (c <= ' ' || c > '~')
             return false;
     }
-    return host == home || (host.size() > Downloads.size()
-                            && host.compare(host.size() - Downloads.size(), Downloads.size(), Downloads) == 0);
+    const std::size_t from = text.find("://") + 3;
+    const std::string place = text.substr(from, text.find_first_of("/?#", from) - from);
+    const std::size_t colon = place.find(':');
+    if (colon != std::string::npos) {
+        const int port = number(place.substr(colon + 1));
+        if (port < 1 || port > 65535)
+            return false;
+    }
+    const std::string host = place.substr(0, colon);
+    // No user name, no other letters
+    return !host.empty()
+        && host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_") == std::string::npos;
+}
+
+// Of a flat JSON object: number or text without escapes
+std::string value(const Bytes &json, const std::string &key)
+{
+    const auto skip = [&json](std::size_t at) { return json.find_first_not_of(" \t\r\n", at); };
+    const std::size_t at = json.find('"' + key + '"');
+    std::size_t from = at == Bytes::npos ? at : skip(at + key.size() + 2);
+    if (from == Bytes::npos || json[from] != ':' || (from = skip(from + 1)) == Bytes::npos)
+        return {};
+    const bool quoted = json[from] == '"';
+    from += quoted;
+    const std::size_t to = json.find_first_of(quoted ? "\"\\" : ",} \t\r\n", from);
+    return to == Bytes::npos || json[to] == '\\' ? std::string() : json.substr(from, to - from);
+}
+
+} // namespace
+
+std::string latest(const std::string &board)
+{
+    return "https://github.com/DatHardie/OmniSpool/releases/latest/download/OmniSpool-" + board + Ending;
+}
+
+Text addressError(const std::string &address)
+{
+    const bool good = address.size() <= MaxAddress && isAddress(address) && address.size() > Ending.size()
+        && address.compare(address.size() - Ending.size(), Ending.size(), Ending) == 0;
+    return good ? Text() : onlineText(Online::BadAddress);
+}
+
+std::string description(const std::string &address)
+{
+    return address.substr(0, address.size() - Ending.size()) + ".json";
+}
+
+bool readOffer(const Bytes &file, const std::string &board, std::uint32_t room, Offer *offer, Text *error)
+{
+    *offer = {};
+    const std::size_t start = file.find_first_not_of(" \t\r\n");
+    if (start == Bytes::npos || file[start] != '{')
+        return true; // e.g. a page that says "not found"
+    const std::string made = value(file, "mcu"), hash = value(file, "sha256");
+    offer->version = number(value(file, "fw"));
+    offer->size = static_cast<std::uint32_t>(number(value(file, "size")));
+    if (!made.empty() && made != board)
+        *error = onlineText(Online::OtherBoard);
+    else if (offer->size > room)
+        *error = onlineText(Online::TooLarge);
+    else if (!hash.empty() && (hash.size() != 64 || !fromHex(hash, &offer->sha256)))
+        *error = onlineText(Online::Damaged);
+    return error->isEmpty();
+}
+
+std::string next(const std::string &from, const std::string &to)
+{
+    const bool samePlace = to.size() > 1 && to[0] == '/' && to[1] != '/';
+    const std::string address = samePlace ? from.substr(0, from.find_first_of("/?#", from.find("://") + 3)) + to : to;
+    const bool good = address.size() <= 2000 && isAddress(address) && (isSecure(address) || !isSecure(from));
+    return good ? address : std::string();
 }
 
 Text answerError(bool firmware, int status, const Text &network)
 {
     if (!network.isEmpty())
-        return onlineText(firmware ? Online::DownloadFailed : Online::NoReleases).arg(network);
+        return onlineText(firmware ? Online::DownloadFailed : Online::NoServer).arg(network);
     if (status == 404)
-        return onlineText(Online::NoUpdate);
+        return onlineText(Online::NoFile);
     return status == 200 ? Text() : onlineText(Online::StatusCode).arg(status);
 }
 

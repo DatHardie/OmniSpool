@@ -27,7 +27,7 @@ Every rule exists once. App, command line and display use the same one:
 | `src/core/` | Qt wrappers, serial port, HTTP, files, keychain, processes; what only the PC does | A second version of a rule from `OmniSpoolCore`; widgets |
 | `src/ui/`, `src/cli/` | Forms, dialogs, output | Tag rules, commands that write |
 | `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
-| `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download from the releases, Wi-Fi of boards without a screen; the same code for them and the display | Rules and texts, they are in `osc::release` and `OscOnline.h` |
+| `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download of firmware files, Wi-Fi of boards without a screen; the same code for them and the display | Rules and texts, they are in `osc::release` and `OscOnline.h` |
 | `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for reader commands (8-bit boards cannot build it) |
 
 Only the PC does, so only `src/core` has: text reports, sector scan, NTAG details, tag clone, the

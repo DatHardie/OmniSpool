@@ -14,29 +14,16 @@
 #if defined(ESP8266)
 #include <ESP8266HTTPClient.h>
 #include <ESP8266WiFi.h>
-#include <StackThunk.h>
 #include <WiFiClientSecureBearSSL.h>
+#include <bearssl/bearssl_hash.h>
 #else
 #include <HTTPClient.h>
 #include <NetworkClientSecure.h>
 
+#include "esp_app_desc.h"
+#include "esp_app_format.h"
 #include "esp_ota_ops.h"
 #include "psa/crypto.h"
-#endif
-
-#if !defined(OMNISPOOL_UPDATE_KEY)
-#define OMNISPOOL_UPDATE_KEY ""
-#endif
-// Test builds ask another server
-#if !defined(OMNISPOOL_UPDATE_URL)
-#define OMNISPOOL_UPDATE_URL osc::release::Releases
-#endif
-
-#if defined(ESP8266)
-// BearSSL needs more stack than loop() has
-make_stack_thunk(br_ecdsa_i15_vrfy_raw);
-extern "C" uint32_t thunk_br_ecdsa_i15_vrfy_raw(const br_ec_impl *impl, const void *hash, size_t hashLen,
-                                                const br_ec_public_key *key, const void *signature, size_t length);
 #endif
 
 namespace osu {
@@ -52,18 +39,81 @@ constexpr int LimitS = 10; // without any answer, as in the app
 constexpr int MaxHops = 5;
 constexpr std::size_t PieceSize = 2048;
 
-osc::Bytes key()
+// Of the whole file
+class Sha256
 {
-    osc::Bytes bytes;
-    osc::fromHex(OMNISPOOL_UPDATE_KEY, &bytes);
-    return bytes.size() == 65 && bytes[0] == 4 ? bytes : osc::Bytes();
+public:
+#if defined(ESP8266)
+    Sha256() { br_sha256_init(&m_context); }
+    void add(const std::uint8_t *data, std::size_t size) { br_sha256_update(&m_context, data, size); }
+    osc::Bytes result()
+    {
+        std::uint8_t hash[br_sha256_SIZE];
+        br_sha256_out(&m_context, hash);
+        return {reinterpret_cast<const char *>(hash), sizeof hash};
+    }
+
+private:
+    br_sha256_context m_context;
+#else
+    Sha256()
+    {
+        if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&m_hash, PSA_ALG_SHA_256) != PSA_SUCCESS)
+            psa_hash_abort(&m_hash);
+    }
+    ~Sha256() { psa_hash_abort(&m_hash); }
+    Sha256(const Sha256 &) = delete;
+    Sha256 &operator=(const Sha256 &) = delete;
+    void add(const std::uint8_t *data, std::size_t size) { psa_hash_update(&m_hash, data, size); }
+    osc::Bytes result() // empty: failed before
+    {
+        std::uint8_t hash[32];
+        std::size_t size = 0;
+        const bool good = psa_hash_finish(&m_hash, hash, sizeof hash, &size) == PSA_SUCCESS;
+        return {reinterpret_cast<const char *>(hash), good ? size : 0};
+    }
+
+private:
+    psa_hash_operation_t m_hash = PSA_HASH_OPERATION_INIT;
+#endif
+};
+
+#if defined(ESP8266)
+constexpr std::uint32_t AppStart = 0; // boot loader and app are one
+bool isApp(const std::uint8_t *, std::size_t)
+{
+    return true;
+}
+#else
+// Files as for a cable have boot loader and tables first
+constexpr std::uint32_t AppStart = 0x10000;
+bool isApp(const std::uint8_t *data, std::size_t size)
+{
+    constexpr std::size_t At = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+    std::uint32_t magic = 0;
+    if (size < At + sizeof magic)
+        return false;
+    memcpy(&magic, data + At, sizeof magic);
+    return magic == ESP_APP_DESC_MAGIC_WORD;
+}
+#endif
+
+// Bytes a file may have
+std::uint32_t room()
+{
+#if defined(ESP8266)
+    return ESP.getFreeSketchSpace();
+#else
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(nullptr);
+    return slot ? slot->size + AppStart : 0;
+#endif
 }
 
 #if defined(ESP8266)
 using Plain = WiFiClient;
 struct Secure : BearSSL::WiFiClientSecure
 {
-    // No memory for the authorities; the signature protects
+    // No memory for the authorities: anyone could answer
     Secure() { setInsecure(); }
     int error() { return getLastSSLError(); }
 };
@@ -117,7 +167,7 @@ bool resolves(const std::string &url)
 }
 
 // location: where to go on, else empty
-osc::Text once(const Download &download, const std::string &url, unsigned long start, int *status, std::string *location)
+osc::Text once(Download &download, const std::string &url, unsigned long start, int *status, std::string *location)
 {
     if (!resolves(url))
         return osc::onlineText(osc::Online::HostNotFound);
@@ -151,6 +201,7 @@ osc::Text once(const Download &download, const std::string &url, unsigned long s
     }
     osc::Text error;
     const int size = http.getSize(); // -1: not told
+    download.size = size > 0 ? static_cast<std::uint32_t>(size) : 0;
     auto &stream = http.getStream();
     const auto piece = std::make_unique<std::uint8_t[]>(PieceSize);
     std::size_t filled = 0, got = 0;
@@ -195,125 +246,101 @@ osc::Text once(const Download &download, const std::string &url, unsigned long s
 
 } // namespace
 
-bool hasKey()
-{
-    return !key().empty();
-}
-
-const char *server()
-{
-    return OMNISPOOL_UPDATE_URL;
-}
-
-bool isGenuine(const osc::Bytes &signature, const osc::Bytes &text)
-{
-    const osc::Bytes known = key();
-    if (known.empty() || signature.size() != 64)
-        return false;
-#if defined(ESP8266)
-    std::uint8_t hash[br_sha256_SIZE];
-    br_sha256_context context;
-    br_sha256_init(&context);
-    br_sha256_update(&context, text.data(), text.size());
-    br_sha256_out(&context, hash);
-    osc::Bytes point = known; // BearSSL wants it writable
-    const br_ec_public_key pub = {BR_EC_secp256r1, reinterpret_cast<unsigned char *>(&point[0]), point.size()};
-    stack_thunk_add_ref();
-    const bool good = thunk_br_ecdsa_i15_vrfy_raw(br_ec_get_default(), hash, sizeof hash, &pub, signature.data(),
-                                                  signature.size()) == 1;
-    stack_thunk_del_ref();
-    return good;
-#else
-    constexpr psa_algorithm_t Algorithm = PSA_ALG_ECDSA(PSA_ALG_SHA_256);
-    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
-    psa_set_key_type(&attributes, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1));
-    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_VERIFY_MESSAGE);
-    psa_set_key_algorithm(&attributes, Algorithm);
-    const auto bytes = [](const osc::Bytes &b) { return reinterpret_cast<const std::uint8_t *>(b.data()); };
-    psa_key_id_t id = 0;
-    if (psa_crypto_init() != PSA_SUCCESS || psa_import_key(&attributes, bytes(known), known.size(), &id) != PSA_SUCCESS)
-        return false;
-    const bool good = psa_verify_message(id, Algorithm, bytes(text), text.size(), bytes(signature), signature.size())
-        == PSA_SUCCESS;
-    psa_destroy_key(id);
-    return good;
-#endif
-}
-
-std::uint32_t room()
-{
-#if defined(ESP8266)
-    return ESP.getFreeSketchSpace();
-#else
-    const esp_partition_t *slot = esp_ota_get_next_update_partition(nullptr);
-    return slot ? slot->size : 0;
-#endif
-}
-
-osc::Text download(const Download &download, int *status)
+osc::Text download(Download *download, int *status)
 {
     const unsigned long start = millis();
-    std::string url = download.url;
+    std::string url = download->url;
     for (int hop = 0;; ++hop) {
         std::string location;
         *status = 0;
-        const osc::Text error = once(download, url, start, status, &location);
-        if (!error.isEmpty() || *status < 300 || *status > 399 || (download.stop && download.stop()))
+        const osc::Text error = once(*download, url, start, status, &location);
+        if (!error.isEmpty() || *status < 300 || *status > 399 || (download->stop && download->stop()))
             return error;
-        if (hop == MaxHops || !osc::release::mayFollow(server(), location))
+        url = hop < MaxHops ? osc::release::next(url, location) : std::string();
+        if (url.empty())
             return osc::onlineText(osc::Online::SentOn);
-        url = std::move(location);
     }
 }
 
-Answer loadDescription(const std::string &url, const std::function<bool()> &stop, osc::Bytes *text)
+Answer look(const std::string &address, const std::string &board, const std::function<bool()> &stop,
+            osc::release::Offer *offer)
 {
     Answer answer;
+    answer.error = osc::release::addressError(address);
+    if (!answer.error.isEmpty())
+        return answer;
+    osc::Bytes text;
     Download d;
-    d.url = url;
+    d.url = osc::release::description(address);
     d.stop = stop;
-    d.take = [text](std::uint8_t *data, std::size_t size) {
-        if (text->size() + size > osc::release::MaxDescription)
-            return false;
-        text->append(reinterpret_cast<const char *>(data), size);
-        return true;
+    d.take = [&text](std::uint8_t *data, std::size_t size) {
+        text.append(reinterpret_cast<const char *>(data), std::min(size, osc::release::MaxDescription - text.size()));
+        return text.size() < osc::release::MaxDescription;
     };
-    answer.network = download(d, &answer.status);
+    answer.network = download(&d, &answer.status);
+    const bool sentAway = answer.status / 100 == 3; // e.g. to a login page
+    if ((!answer.network.isEmpty() && !sentAway) || (stop && stop()))
+        return answer;
+    if (answer.status != 200)
+        text.clear(); // some servers say 403, not 404
+    if (!osc::release::readOffer(text, board, room(), offer, &answer.error))
+        return answer;
+    if (offer->version > 0 && offer->size > 0) {
+        answer.status = 200;
+        return answer;
+    }
+    // Is the file there, how large is it
+    d.url = address;
+    d.take = [](std::uint8_t *, std::size_t) { return false; };
+    answer.network = download(&d, &answer.status);
+    if (offer->size == 0)
+        offer->size = d.size;
+    if (answer.network.isEmpty() && answer.status == 200 && (offer->size == 0 || offer->size > room()))
+        answer.error = osc::onlineText(offer->size ? osc::Online::TooLarge : osc::Online::NoSize);
     return answer;
 }
 
 Answer install(const Firmware &firmware)
 {
     Answer answer;
-    if (firmware.sha256.size() != 32
-        || begin(firmware.size, reinterpret_cast<const std::uint8_t *>(firmware.sha256.data())) != Begun::Yes) {
-        answer.error = osc::onlineText(osc::Online::NoRoom);
-        return answer;
-    }
     Written written = Written::Yes;
-    std::uint32_t loaded = 0;
-    bool fits = true;
+    Sha256 hash;
+    std::uint32_t all = firmware.offer.size, loaded = 0, skip = 0;
+    bool fits = true, roomy = true;
     Download d;
-    d.url = firmware.url;
+    d.url = firmware.address;
     d.stop = firmware.stop;
     d.limitS = 900;
     d.take = [&](std::uint8_t *data, std::size_t size) {
-        fits = size <= firmware.size - loaded;
-        if (fits)
+        if (loaded == 0) {
+            all = d.size ? d.size : all;
+            skip = isApp(data, size) ? 0 : AppStart;
+            fits = all > skip && (firmware.offer.size == 0 || firmware.offer.size == all);
+            roomy = fits && begin(all - skip) == Begun::Yes;
+        }
+        fits = fits && size <= all - loaded;
+        if (!fits || !roomy)
+            return false;
+        hash.add(data, size);
+        // Whole pieces: none has both
+        if (loaded >= skip)
             written = write(data, size);
-        if (!fits || written != Written::Yes)
+        if (written != Written::Yes)
             return false;
         loaded += size;
-        firmware.loaded(loaded);
+        firmware.loaded(loaded, all);
         return true;
     };
-    answer.network = download(d, &answer.status);
+    answer.network = download(&d, &answer.status);
     if (written == Written::WrongChip) {
         answer.error = osc::onlineText(osc::Online::NotUsable);
     } else if (written == Written::Failed) {
         answer.error = osc::onlineText(osc::Online::WriteFailed);
+    } else if (fits && !roomy) {
+        answer.error = osc::onlineText(osc::Online::NoRoom);
     } else if (answer.network.isEmpty() && answer.status == 200 && !(firmware.stop && firmware.stop())) {
-        const bool complete = fits && loaded == firmware.size;
+        const osc::Bytes &wanted = firmware.offer.sha256;
+        const bool complete = fits && loaded > skip && loaded == all && (wanted.empty() || hash.result() == wanted);
         if (complete && !firmware.keep())
             return cancel(), answer;
         if (complete && finish())

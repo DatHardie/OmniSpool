@@ -38,19 +38,22 @@ Text onlineText(Online what)
     case Online::Lost:
         return OSC_TR("OsdHttp", "connection lost");
     case Online::SentOn:
-        return OSC_TR("OsdHttp", "the server sends the download on to another address");
-    case Online::NoReleases:
-        return OSC_TR("OsdUpdate", "The releases on GitHub cannot be reached: %1.");
+        return OSC_TR("OsdHttp", "the server sends the download on too often or to an unsafe address");
+    case Online::BadAddress:
+        return OSC_TR("OsdUpdate", "The address must start with http:// or https://, end with .bin and have at most 200 "
+                                   "characters, without spaces, special letters or a user name.");
+    case Online::NoServer:
+        return OSC_TR("OsdUpdate", "The address cannot be reached: %1.");
     case Online::DownloadFailed:
         return OSC_TR("OsdUpdate", "The download failed: %1. The firmware did not change.");
     case Online::StatusCode:
         return OSC_TR("OsdUpdate", "The server answered with code %1.");
-    case Online::NoUpdate:
-        return OSC_TR("OsdUpdate", "The latest release has no update for this device.");
-    case Online::NotGenuine:
-        return OSC_TR("OsdUpdate", "The signature of the update is not valid. Nothing was changed.");
-    case Online::NewerFormat:
-        return OSC_TR("OsdUpdate", "This firmware cannot read the update. Flash the new one from the PC.");
+    case Online::NoFile:
+        return OSC_TR("OsdUpdate", "There is no firmware at this address.");
+    case Online::NoSize:
+        return OSC_TR("OsdUpdate", "The server does not tell the size of the file.");
+    case Online::OtherVersion:
+        return OSC_TR("OsdUpdate", "The address has another version now. Nothing was changed.");
     case Online::OtherBoard:
         return OSC_TR("OsdUpdate", "The update is not for this device.");
     case Online::TooLarge:

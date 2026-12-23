@@ -31,7 +31,7 @@
  *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663, PN71xx)
  *   {"cmd":"fwupdate",...}               -> new firmware over the serial line (ESP32, ESP8266)
  *   {"cmd":"wifiget"|"wifiset",...}      -> network of the board (ESP32, ESP8266)
- *   {"cmd":"fwcheck"}, {"cmd":"fwload"}  -> firmware of the latest release over Wi-Fi
+ *   {"cmd":"fwcheck"}, {"cmd":"fwload"}  -> firmware from the web over Wi-Fi
  *
  * Commands that write to a tag need its "uid".
  * Bambu Lab tags: the app derives the keys from the UID and
@@ -308,7 +308,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #include <OmniSpoolUpdate.h>
 #include <OsuStation.h>
 #if defined(OSU_STATION)
-#define WITH_WIFI 1 // and a key for updates
+#define WITH_WIFI 1
 #endif
 #endif
 #if defined(OMNI_HOLD)
@@ -422,7 +422,7 @@ enum ReqKey : uint8_t {
   RK_SIZE, RK_MD5, RK_BAUD, RK_OFFSET,
 #endif
 #if WITH_WIFI
-  RK_SSID, RK_PASSWORD,
+  RK_SSID, RK_PASSWORD, RK_URL, RK_FW,
 #endif
 #if defined(OMNI_DISPLAY)
   RK_INDEX,
@@ -451,7 +451,7 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_SIZE, SP_KEY_MD5, SP_KEY_BAUD, SP_KEY_OFFSET,
 #endif
 #if WITH_WIFI
-  SP_KEY_SSID, SP_KEY_PASSWORD,
+  SP_KEY_SSID, SP_KEY_PASSWORD, SP_KEY_URL, SP_KEY_FW,
 #endif
 #if defined(OMNI_DISPLAY)
   SP_KEY_INDEX,
@@ -2975,24 +2975,32 @@ static void handleWifiSet() {
   jEnd();
 }
 
-// Newer than this one: with install the next start runs it
-static void handleFwRelease(bool install) {
+// With install the next start runs it
+static void handleFwFromWeb(bool install) {
+  const bool good = (reqIsNull(RK_URL) || (g_req[RK_URL].t == JT_STR && strlen(reqStr(RK_URL)) == g_req[RK_URL].n))
+      && (reqIsNull(RK_FW) || reqInt(RK_FW, 0) > 0);
+  const std::string address = reqStr(RK_URL);
+  if (!good || (!address.empty() && !osc::release::addressError(address).isEmpty())) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid url (http or https, ends with .bin) or fw"));
+    return;
+  }
+  const int version = reqInt(RK_FW, 0);
   if (g_updateSize) updateEnd();
   osc::release::Offer offer;
   int percent = -1;
   const osu::station::Result result = install
-      ? osu::station::load(FW_VERSION, wifiStopped, [&percent](uint32_t bytes, uint32_t all) {
+      ? osu::station::load(address, version, wifiStopped, [&percent](uint32_t bytes, uint32_t all) {
           const int now = (uint64_t)bytes * 100 / all;
           if (now != percent) sendProgress(bytes, all);
           percent = now;
         }, &offer)
-      : osu::station::look(wifiStopped, &offer);
+      : osu::station::look(address, wifiStopped, &offer);
   if (!wifiDone(result)) return;
   jBegin(SP_ST_OK);
-  jInt(SP_KEY_FW, offer.version);
-  jInt(SP_KEY_SIZE, offer.size);
+  if (offer.version) jInt(SP_KEY_FW, offer.version);
+  if (offer.size) jInt(SP_KEY_SIZE, offer.size);
   jEnd();
-  if (!install || offer.version <= FW_VERSION) return;
+  if (!install) return;
   g_out->flush();
   delay(100);
   ESP.restart();
@@ -3210,9 +3218,9 @@ static void handleRequest() {
   } else if (strcmp_P(cmd, SP_CMD_WIFI_SET) == 0) {
     handleWifiSet();
   } else if (strcmp_P(cmd, SP_CMD_FW_CHECK) == 0) {
-    handleFwRelease(false);
+    handleFwFromWeb(false);
   } else if (strcmp_P(cmd, SP_CMD_FW_LOAD) == 0) {
-    handleFwRelease(true);
+    handleFwFromWeb(true);
 #endif
   } else {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));

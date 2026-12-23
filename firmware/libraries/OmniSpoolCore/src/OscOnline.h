@@ -32,12 +32,13 @@ enum class Online : std::uint8_t {
     Lost,
     SentOn,
     // Update
-    NoReleases,     // reason
+    BadAddress,
+    NoServer,       // reason
     DownloadFailed, // reason
     StatusCode,     // of the server
-    NoUpdate,
-    NotGenuine,
-    NewerFormat,
+    NoFile,
+    NoSize,
+    OtherVersion,
     OtherBoard,
     TooLarge,
     NoRoom,

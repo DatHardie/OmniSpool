@@ -17,9 +17,9 @@ components and data.
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1; its boot loader eboot BSD-3-Clause, © 2015-2016 Ivan Grokhotkov |
 | [uzlib](https://github.com/pfalcon/uzlib) (in the boot loader of the ESP8266 core) | reader firmware binary (ESP8266) | Zlib; parts MIT |
-| [BearSSL](https://bearssl.org/) (in the ESP8266 core) | reader firmware binary (ESP8266): SHA-256; built with a key for updates over Wi-Fi also HTTPS and signature | MIT, © 2016 Thomas Pornin |
+| [BearSSL](https://bearssl.org/) (in the ESP8266 core) | reader firmware binary (ESP8266): SHA-256 and HTTPS | MIT, © 2016 Thomas Pornin |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
-| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 and Espressif's component esp_diagnostics 1.3.4 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
+| [ESP-IDF](https://github.com/espressif/esp-idf) v6.1.1 and Espressif's components esp_diagnostics 1.3.4, network_provisioning 1.4.0 and json_generator 2.1.0 (boot loader and libraries precompiled in the Arduino core for ESP32) | reader firmware binary (ESP32 family) | Apache-2.0; third-party parts see below |
 | [TLSF](https://github.com/mattconte/tlsf) (in ESP-IDF) | reader firmware binary (ESP32 family), memory allocator | BSD-3-Clause, © 2006-2016 Matthew Conte |
 | Xtensa HAL and interrupt code of Cadence Design Systems (in ESP-IDF) | reader firmware binary (ESP32, ESP32-S2, ESP32-S3, LCDWIKI ES3C40P) | MIT, © 1999-2019 Cadence Design Systems, Inc. |
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
@@ -35,13 +35,14 @@ components and data.
 | [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311) of Espressif (esp-bsp) | register values of the audio codec in `firmware/libraries/OmniSpoolDevice/src/port/OsdAudio.cpp`; reader firmware binary (LCDWIKI ES3C40P), tones | Apache-2.0, © Espressif Systems (Shanghai) CO LTD |
 | [cJSON](https://github.com/DaveGamble/cJSON) 1.7.19 (in the Arduino core for ESP32) | reader firmware binary (LCDWIKI ES3C40P), replies of the reader for the screens | MIT |
 | [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto) 1.1.1 (in ESP-IDF) | reader firmware binary (ESP32 family); LCDWIKI ES3C40P: also keys of Bambu Lab tags | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
-| [FatFs](http://elm-chan.org/fsw/ff/) R0.16 and the SD/MMC driver derived from [OpenBSD](https://www.openbsd.org/) (both in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), microSD card | FatFs license (BSD style); ISC |
-| Wi-Fi libraries of Espressif ([esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib), [esp-phy-lib](https://github.com/espressif/esp-phy-lib), [esp-coex-lib](https://github.com/espressif/esp-coex-lib)), [wpa_supplicant](https://w1.fi/wpa_supplicant/) and [lwIP](https://savannah.nongnu.org/projects/lwip/) (all in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P; ESP32 family built with a key for updates over Wi-Fi), Wi-Fi | Apache-2.0; wpa_supplicant and lwIP BSD-3-Clause |
+| [FatFs](http://elm-chan.org/fsw/ff/) R0.16 and the SD/MMC driver derived from [OpenBSD](https://www.openbsd.org/) (both in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), microSD card; the driver also in ESP32-P4, link to its Wi-Fi chip | FatFs license (BSD style); ISC |
+| Wi-Fi libraries of Espressif ([esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib), [esp-phy-lib](https://github.com/espressif/esp-phy-lib), [esp-coex-lib](https://github.com/espressif/esp-coex-lib)), [wpa_supplicant](https://w1.fi/wpa_supplicant/) and [lwIP](https://savannah.nongnu.org/projects/lwip/) (all in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P; ESP32 family except ESP32-H2), Wi-Fi | Apache-2.0; wpa_supplicant and lwIP BSD-3-Clause |
 | [http_parser](https://github.com/nodejs/http-parser) 2.7.0 (in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P), requests to Spoolman | MIT |
-| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.1.1 (in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P; ESP32 family built with a key for updates over Wi-Fi), HTTPS | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
-| [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu) with [protobuf-c](https://github.com/protobuf-c/protobuf-c), [NimBLE](https://github.com/espressif/esp-nimble) with [TinyCrypt](https://github.com/intel/tinycrypt) (in the Arduino core for ESP32) | reader firmware binary (ESP32-P4) built with a key for updates over Wi-Fi: Wi-Fi through a second chip | Apache-2.0; protobuf-c BSD-2-Clause; TinyCrypt BSD-3-Clause, micro-ecc in it BSD-2-Clause |
+| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 4.1.1 (in ESP-IDF) | reader firmware binary (LCDWIKI ES3C40P; ESP32 family except ESP32-H2), HTTPS | Apache-2.0 or GPL-2.0-or-later, used under Apache-2.0 |
+| [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu) with [protobuf-c](https://github.com/protobuf-c/protobuf-c), [NimBLE](https://github.com/espressif/esp-nimble) with [TinyCrypt](https://github.com/intel/tinycrypt) (in the Arduino core for ESP32) | reader firmware binary (ESP32-P4), Wi-Fi through a second chip | Apache-2.0; protobuf-c BSD-2-Clause; TinyCrypt BSD-3-Clause, micro-ecc in it BSD-2-Clause |
+| [argtable3](https://github.com/argtable/argtable3) with code of NetBSD, Tcl and The Better String Library (in ESP-IDF, not used) | reader firmware binary (ESP32-P4) | BSD-3-Clause; NetBSD BSD-2-Clause; Tcl license |
 | [esp_cam_sensor_imx](https://github.com/mushBrainDave/esp32-p4-imx-camera) 0.4.0 of David Swanson and contributors (precompiled in the Arduino core for ESP32, not used) | reader firmware binary (ESP32-P4) | Apache-2.0 |
-| Root certificates of Mozilla, [converted by curl](https://curl.se/docs/caextract.html), as [cacrt_all.pem](https://github.com/espressif/esp-idf/blob/v6.1.1/components/mbedtls/esp_crt_bundle/cacrt_all.pem) of 2026-02-11 in ESP-IDF v6.1.1 | reader firmware binary (LCDWIKI ES3C40P; ESP32 family built with a key for updates over Wi-Fi), names and keys of the authorities for HTTPS | MPL-2.0 |
+| Root certificates of Mozilla, [converted by curl](https://curl.se/docs/caextract.html), as [cacrt_all.pem](https://github.com/espressif/esp-idf/blob/v6.1.1/components/mbedtls/esp_crt_bundle/cacrt_all.pem) of 2026-02-11 in ESP-IDF v6.1.1 | reader firmware binary (LCDWIKI ES3C40P; ESP32 family except ESP32-H2), names and keys of the authorities for HTTPS | MPL-2.0 |
 | [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015, Regular, unhinted (file from [notofonts.github.io](https://github.com/notofonts/notofonts.github.io), downloaded when building) | reader firmware binary (LCDWIKI ES3C40P), screen font | OFL-1.1 |
 | [M5Unit-NFC](https://github.com/m5stack/M5Unit-NFC) 0.2.0 and [M5Utility](https://github.com/m5stack/M5Utility) 0.3.1 | MIFARE Classic Crypto1 in `firmware/libraries/OmniSpoolReaders/src/OsrCrypto1.cpp` (adapted), reader firmware binary | MIT |
 
@@ -211,13 +212,13 @@ license texts of the parts:
 
 | Images | Parts | License texts |
 |---|---|---|
-| all | Arduino cores and their SPI and Wire libraries | `LGPL-2.1.txt` |
+| all | Arduino cores and their libraries | `LGPL-2.1.txt` |
 | all except AVR and megaAVR | C library newlib or picolibc | `newlib.txt`, `picolibc.txt` |
 | all except AVR and megaAVR | MIFARE Classic cipher adapted from M5Unit-NFC and M5Utility | in the section below |
 | `esp8266_*` | Espressif SDK, lwIP, umm_malloc, BearSSL, boot loader eboot with uzlib | `ESP8266-SDK.txt`, `lwIP.txt`, `umm_malloc.txt`, `BearSSL.txt`, `eboot.txt`, `uzlib.txt` |
 | `esp32*` | ESP-IDF, FreeRTOS, TF-PSA-Crypto, memory allocator TLSF; `esp32`, `esp32s2` and `esp32s3*` also Xtensa code of Cadence | `Apache-2.0.txt`, `FreeRTOS.txt`, `TLSF.txt`, `Xtensa.txt`; more in the section below |
-| `esp32*` except `esp32h2`, with a key for updates over Wi-Fi | Wi-Fi libraries, wpa_supplicant, lwIP, Mbed TLS, root certificates of Mozilla | `Apache-2.0.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `MPL-2.0.txt` |
-| `esp32p4` with this key | ESP-Hosted, protobuf-c, NimBLE, TinyCrypt | `Apache-2.0.txt`, `protobuf-c.txt`, `NimBLE.txt`, `TinyCrypt.txt` |
+| `esp32*` except `esp32h2` | Wi-Fi libraries, wpa_supplicant, lwIP, Mbed TLS, root certificates of Mozilla | `Apache-2.0.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `MPL-2.0.txt` |
+| `esp32p4` | ESP-Hosted, protobuf-c, NimBLE, TinyCrypt, SD/MMC driver, argtable3 | `Apache-2.0.txt`, `protobuf-c.txt`, `NimBLE.txt`, `TinyCrypt.txt`, `sdmmc.txt`, `argtable3.txt` |
 | `rp2040*`, `rp2350` | Raspberry Pi Pico SDK, TinyUSB | in the section below |
 | `avr`, `atmega*` | avr-libc, USB code of the core (`atmega32u4`) | `avr-libc.txt`, `USBCore.txt` |
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |

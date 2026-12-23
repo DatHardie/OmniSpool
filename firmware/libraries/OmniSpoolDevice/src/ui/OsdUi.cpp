@@ -739,8 +739,7 @@ void Ui::settingsScreen()
     row(list, y, 56, render(OSC_TR("OsdUi", "Language")),
         texts::language() == texts::Language::German ? "Deutsch" : "English", true,
         [this] { open(Page::Language); });
-    row(list, y + 56, 56, "Firmware", "v" + std::to_string(m_settings.firmware), m_hooks.update != nullptr,
-        m_hooks.update ? Action([this] { open(Page::Firmware); }) : Action());
+    row(list, y + 56, 56, "Firmware", "v" + std::to_string(m_settings.firmware), true, [this] { open(Page::Firmware); });
     row(list, y + 112, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
 }
 

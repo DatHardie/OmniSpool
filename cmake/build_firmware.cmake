@@ -113,7 +113,7 @@ elseif(FQBN MATCHES "^esp32:")
     endif()
 endif()
 
-# Versions for the check after flashing
+# Versions for the check after flashing; hash for downloads
 file(STRINGS ${SOURCE_DIR}/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
 string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw "${_fw}")
 # Board images count on their own
@@ -131,7 +131,9 @@ if(NOT _fw MATCHES "^[0-9]+$" OR NOT _proto MATCHES "^[0-9]+$")
 endif()
 
 execute_process(COMMAND ${CMAKE_COMMAND} -E copy ${_image} ${OUT_DIR}/${_name}.${_ext})
+file(SIZE ${_image} _size)
+file(SHA256 ${_image} _sha256)
 file(WRITE ${OUT_DIR}/${_name}.json
-     "{\"mcu\":\"${FW_ID}\",\"fw\":${_fw},\"proto\":${_proto}}\n")
+     "{\"mcu\":\"${FW_ID}\",\"fw\":${_fw},\"proto\":${_proto},\"size\":${_size},\"sha256\":\"${_sha256}\"}\n")
 file(WRITE ${WORK_DIR}/${FW_ID}.stamp "${_fw}\n")
 message(STATUS "OmniSpool: reader firmware ${FW_ID} v${_fw} (protocol ${_proto}) built")
