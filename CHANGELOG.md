@@ -27,6 +27,7 @@ newer and offers the update after connecting.
 - Filament forms: a brand typed in another case and a color name with a blank at the end are found in the list
 - Raw console and `reader send`: tag passwords are shown as `***` (except inside `raw` frames); the console
   asks before the first command of a connection
+- Reader wiring: the notes below the pins are no longer cut off; the panel scrolls when the window is too low
 - Firmware update: the program says when the reader reports a board it does not know; the command line offers no
   update to a reader that reports no firmware version
 - After a failed clone or block write in the diagnostics and a failed `bambu read`, a hint names the next step
@@ -44,7 +45,7 @@ newer and offers the update after connecting.
   (not tested with a real tag)
 
 **2026-12-22**
-- LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1020,
+- LCDWIKI ES3C40P, an ESP32-S3 board with a touch display that works without a PC (firmware v1021,
   [its page](docs/hardware/lcdwiki-es3c40p.md)):
   - shows the tag on the reader, resets tags and writes OpenSpool and OpenPrintTag tags (OpenPrintTag not
     tested with a real tag)

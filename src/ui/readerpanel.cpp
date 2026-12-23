@@ -21,6 +21,9 @@
 #include <QListView>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSerialPortInfo>
 #include <QSettings>
 
@@ -67,6 +70,48 @@ void selectItem(QComboBox *combo, const QVariant &wanted)
     }
 }
 
+// As high as its content; scrolls when the window is too low
+class SettingsArea : public QScrollArea
+{
+public:
+    explicit SettingsArea(QWidget *parent)
+        : QScrollArea(parent)
+    {
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWidgetResizable(true);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+    }
+    QSize sizeHint() const override
+    {
+        // Texts wrap beside a scroll bar, too
+        const int bar = verticalScrollBar()->sizeHint().width();
+        const int least = minimumSizeHint().width();
+        const int height = widget() ? widget()->heightForWidth(qMax(width(), least) - bar) : 0;
+        return {least, height < 0 ? widget()->sizeHint().height() : height}; // -1: no text wraps
+    }
+    QSize minimumSizeHint() const override
+    {
+        // Room for the scroll bar
+        return {(widget() ? widget()->minimumSizeHint().width() : 0) + verticalScrollBar()->sizeHint().width(),
+                fontMetrics().height() * 6};
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == widget() && event->type() == QEvent::LayoutRequest)
+            updateGeometry();
+        return QScrollArea::eventFilter(object, event);
+    }
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QScrollArea::resizeEvent(event);
+        if (event->size().width() != event->oldSize().width())
+            updateGeometry(); // texts wrap elsewhere
+    }
+};
+
 } // namespace
 
 ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
@@ -76,7 +121,15 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
 
-    auto *readerBox = new QGroupBox(tr("Reader"), this);
+    // The buttons below stay in view
+    auto *settings = new SettingsArea(this);
+    settings->setObjectName(u"readerSettings"_s);
+    auto *content = new QWidget(settings);
+    auto *boxes = new QVBoxLayout(content);
+    boxes->setContentsMargins(0, 0, 0, 0);
+    root->addWidget(settings);
+
+    auto *readerBox = new QGroupBox(tr("Reader"), content);
     auto *form = new QFormLayout(readerBox);
     m_search = new QLineEdit(readerBox);
     m_search->setObjectName(u"mcuSearch"_s);
@@ -110,9 +163,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     form->addRow(tr("Connection:"), m_transport);
     form->addRow(tr("Port:"), portRow);
     form->addRow(tr("RFID reader:"), m_reader);
-    root->addWidget(readerBox);
+    boxes->addWidget(readerBox);
 
-    m_pinsBox = new QGroupBox(tr("Reader wiring"), this);
+    m_pinsBox = new QGroupBox(tr("Reader wiring"), content);
     m_pinsBox->setObjectName(u"pinsBox"_s);
     auto *pinsRoot = new QVBoxLayout(m_pinsBox);
     // Only modules that offer both buses
@@ -131,7 +184,11 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_pinNote->setObjectName(u"pinNote"_s);
     m_pinNote->setWordWrap(true);
     pinsRoot->addWidget(m_pinNote);
-    root->addWidget(m_pinsBox);
+    boxes->addWidget(m_pinsBox);
+    boxes->addStretch(1);
+    settings->setWidget(content);
+    content->setAutoFillBackground(false);
+    settings->viewport()->setAutoFillBackground(false);
 
     m_flash = new QPushButton(tr("Flash firmware"), this);
     m_flash->setObjectName(u"flashButton"_s);

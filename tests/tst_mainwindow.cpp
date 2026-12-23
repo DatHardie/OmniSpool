@@ -51,6 +51,8 @@
 #include <QRadioButton>
 #include <QUuid>
 #include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QListView>
 #include <QSettings>
 #include <QSignalSpy>
@@ -3840,6 +3842,48 @@ void TestMainWindow::readerPanelShowsAllText()
         for (QComboBox *c : panel->findChildren<QComboBox *>()) {
             if (c->isVisible())
                 QVERIFY2(c->width() >= c->minimumSizeHint().width(), qPrintable(c->objectName()));
+        }
+        // Every wiring: note in full, buttons in view
+        auto *mcu = window.findChild<QComboBox *>(u"mcuCombo"_s);
+        auto *reader = window.findChild<QComboBox *>(u"readerCombo"_s);
+        auto *bus = window.findChild<QComboBox *>(u"busCombo"_s);
+        auto *note = window.findChild<QLabel *>(u"pinNote"_s);
+        auto *area = window.findChild<QScrollArea *>(u"readerSettings"_s);
+        int scrolled = 0, notes = 0;
+        // The texts wrap again beside a scroll bar
+        const auto settle = [] {
+            for (int i = 0; i < 5; ++i)
+                QCoreApplication::processEvents();
+        };
+        for (int m = 0; m < mcu->count(); ++m) {
+            mcu->setCurrentIndex(m);
+            for (int r = 0; r < reader->count(); ++r) {
+                reader->setCurrentIndex(r);
+                for (int b = 0; b < bus->count(); ++b) {
+                    bus->setCurrentIndex(b);
+                    settle();
+                    const QString name = mcu->currentText() + u" / "_s + reader->currentText() + u" / "_s + bus->currentText();
+                    if (note->isVisible() && !note->text().isEmpty()) {
+                        ++notes;
+                        QVERIFY2(note->height() >= note->heightForWidth(note->width()), qPrintable(name));
+                    }
+                    scrolled += area->verticalScrollBar()->maximum() > 0;
+                    QVERIFY2(area->verticalScrollBar()->maximum() == 0 || area->height() < area->sizeHint().height(),
+                             qPrintable(name));
+                    for (QPushButton *button : panel->findChildren<QPushButton *>()) {
+                        if (button->isVisible() && !area->isAncestorOf(button))
+                            QVERIFY2(panel->rect().contains(button->geometry()), qPrintable(name));
+                    }
+                }
+            }
+        }
+        QVERIFY(notes > 100 && scrolled > 0);
+        // A high window needs no scroll bar
+        window.resize(1100, 1400);
+        for (int m = 0; m < mcu->count(); ++m) {
+            mcu->setCurrentIndex(m);
+            settle();
+            QCOMPARE(area->verticalScrollBar()->maximum(), 0);
         }
         QCoreApplication::removeTranslator(&german);
     }
