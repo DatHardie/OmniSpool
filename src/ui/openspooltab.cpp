@@ -377,14 +377,7 @@ void OpenSpoolTab::readTag()
 void OpenSpoolTab::onReadFinished(bool ok, const QString &error)
 {
     const OpenSpoolRead::Result &r = m_reader->result();
-    // Tag read: preselect its saved password
-    const bool tagRead = ok || r.code == u"no_data"_s || r.code == u"invalid_data"_s;
-    const QString uid = r.identity.isValid() ? r.identity.uid : r.ntag.uid;
-    const QString saved = tagRead && !uid.isEmpty() ? m_store->passwordForUid(uid) : QString();
-    if (!saved.isEmpty()) {
-        m_protection->selectName(saved);
-        emit logMessage(tr("Saved password for this tag: \"%1\".").arg(saved));
-    }
+    m_protection->selectForTag(r.identity.isValid() ? r.identity.uid : r.ntag.uid);
     if (!ok) {
         if (!error.isEmpty())
             emit logMessage(error);

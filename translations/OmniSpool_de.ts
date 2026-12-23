@@ -2789,77 +2789,77 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
 <context>
     <name>NtagProtectionBox</name>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="16"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="17"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="137"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="614"/>
         <source>Write protection</source>
         <translation>Schreibschutz</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="20"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="21"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="616"/>
         <source>None (tag stays writable)</source>
         <translation>Keiner (Tag bleibt beschreibbar)</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="23"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="24"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="618"/>
         <source>Password (writing needs the password, reversible)</source>
         <translation>Passwort (Schreiben nur mit Passwort, umkehrbar)</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="25"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="26"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="619"/>
         <source>Lock permanently (can never be changed again)</source>
         <translation>Dauerhaft sperren (nie wieder änderbar)</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="37"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="38"/>
         <source>Used to protect the tag and to write already protected tags.</source>
         <translation>Zum Schützen des Tags und zum Beschreiben schon geschützter Tags.</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="38"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="39"/>
         <source>New...</source>
         <translation>Neu …</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="40"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="41"/>
         <source>Delete</source>
         <translation>Löschen</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="42"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="43"/>
         <source>Password:</source>
         <translation>Passwort:</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="53"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="54"/>
         <source>Remove password from tag</source>
         <translation>Passwort vom Tag entfernen</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="117"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="127"/>
         <source>%1 (this session only)</source>
         <translation>%1 (nur diese Sitzung)</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="123"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="133"/>
         <source>Remembered passwords are kept in the system password store.</source>
         <translation>Gemerkte Passwörter liegen im Passwortspeicher des Systems.</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="124"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="134"/>
         <source>No system password store available: passwords are only kept until OmniSpool is closed.</source>
         <translation>Kein System-Passwortspeicher verfügbar: Passwörter bleiben nur bis zum Beenden von OmniSpool erhalten.</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="138"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="148"/>
         <source>Password &quot;%1&quot; is only kept for this session.</source>
         <translation>Passwort „%1“ gilt nur für diese Sitzung.</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="147"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="157"/>
         <source>Password &quot;%1&quot; saved in the system password store.</source>
         <translation>Passwort „%1“ im Passwortspeicher des Systems gespeichert.</translation>
     </message>
@@ -2874,7 +2874,7 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
         <translation>Gespeichertes Passwort „%1“ löschen? Damit geschützte Tags lassen sich danach nur noch ändern, wenn du das Passwort kennst.</translation>
     </message>
     <message>
-        <location filename="../src/ui/ntagprotectionbox.cpp" line="160"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="170"/>
         <source>Password &quot;%1&quot; deleted.</source>
         <translation>Passwort „%1“ gelöscht.</translation>
     </message>
@@ -3190,27 +3190,22 @@ Die Firmware auf dem Controller wird ersetzt. Tags werden nicht verändert.</tra
         <translation>Filament-Datenbank: %1 Hersteller, Stand %2 (%3). OpenPrintTag-Listen: %4, Stand %5.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="693"/>
-        <source>Saved password for this tag: &quot;%1&quot;.</source>
-        <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="701"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="697"/>
         <source>The tag holds fields unknown to OmniSpool; writing keeps them.</source>
         <translation>Der Tag enthält Felder, die OmniSpool nicht kennt; beim Schreiben bleiben sie erhalten.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="704"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="700"/>
         <source>Protection: password (ICODE SLIX2 page protection).</source>
         <translation>Schutz: Passwort (Seitenschutz des ICODE SLIX2).</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="706"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="702"/>
         <source>Protection: locked for good; only the aux region can be written.</source>
         <translation>Schutz: dauerhaft gesperrt; nur der aux-Bereich ist beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="713"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="709"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
@@ -3671,13 +3666,14 @@ Source: %3</source>
 Quelle: %3</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="401"/>
+        <location filename="../src/ui/openspooltab.cpp" line="394"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="386"/>
+        <location filename="../src/ui/ntagprotectionbox.cpp" line="94"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
+        <extracomment>%1 = name of the password</extracomment>
         <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
     </message>
 </context>

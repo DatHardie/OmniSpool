@@ -176,6 +176,7 @@ private slots:
     void bambuVariantShowsColor();
     void bambuDumpInfoShowsColor();
     void dataPathOverrides();
+    void savedPasswordOfReadTag();
     void filamentDbMaterialOrder();
     void filamentDbRefresh();
     void bambuCloneGen4();
@@ -5725,6 +5726,60 @@ void TestMainWindow::dataPathOverrides()
 }
 
 // Merge, user folder, newer wins, safe save
+void TestMainWindow::savedPasswordOfReadTag()
+{
+    PasswordStore *store = m_window->passwordStore();
+    int added = 0;
+    for (const QString &name : {u"Box"_s, u"Shelf"_s})
+        store->add({name, QByteArray::fromHex("11223344"), QByteArray(2, '\0')}, [&added](bool ok, const QString &) { added += ok; });
+    QTRY_COMPARE(added, 2);
+    const QString uid = u"04AABBCCDDEEFF"_s;
+    store->setPasswordForUid(uid, u"Shelf"_s);
+    auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
+    const QString told = u"Saved password for this tag: \"Shelf\"."_s;
+    connectLoopback();
+    const auto read = [&](const std::function<void()> &answer) {
+        QVERIFY(box->selectName(u"Box"_s));
+        child<QPlainTextEdit>(u"log"_s)->clear();
+        child<QPushButton>(u"openSpoolRead"_s)->click();
+        answer();
+    };
+    // Lost after it was identified
+    read([&] {
+        answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+        m_device->takeWritten();
+        m_device->feedReply(R"({"status":"error","code":"tag_lost"})");
+    });
+    QCOMPARE(box->selectedName(), u"Shelf"_s);
+    QVERIFY2(logText().contains(told), qPrintable(logText()));
+    // Without a tag, of another tag, name gone
+    read([&] { noTag(); });
+    QCOMPARE(box->selectedName(), u"Box"_s);
+    QVERIFY(!logText().contains(u"Saved password"_s));
+    store->setPasswordForUid(uid, u"Gone"_s);
+    read([&] {
+        answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+        m_device->takeWritten();
+        m_device->feedReply(R"({"status":"error","code":"tag_lost"})");
+    });
+    QCOMPARE(box->selectedName(), u"Box"_s);
+    QVERIFY(!logText().contains(u"Saved password"_s));
+    // The same in the OpenPrintTag tab
+    auto tag = fake::slix2();
+    FakeReaderV reader({tag});
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); }); // subscribe
+    store->setPasswordForUid(u"E0040108662F6FBC"_s, u"Shelf"_s);
+    auto *optBox = child<NtagProtectionBox>(u"optProtection"_s);
+    QVERIFY(optBox->selectName(u"Box"_s));
+    child<QPushButton>(u"optRead"_s)->click();
+    answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); });
+    QCOMPARE(optBox->selectedName(), u"Shelf"_s);
+    QVERIFY(logText().contains(told));
+}
+
 // Same data as test_material_order in tst_sources
 void TestMainWindow::filamentDbMaterialOrder()
 {

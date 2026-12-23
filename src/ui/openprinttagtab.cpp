@@ -687,11 +687,7 @@ void OpenPrintTagTab::onReadFinished(bool ok)
 {
     const OpenPrintTagRead::Result &r = m_reader->result();
     const QString uid = r.report.identity.uid;
-    const QString saved = uid.isEmpty() ? QString() : m_store->passwordForUid(uid);
-    if (!saved.isEmpty()) {
-        m_protection->selectName(saved);
-        emit logMessage(tr("Saved password for this tag: \"%1\".").arg(saved));
-    }
+    m_protection->selectForTag(uid);
     if (!ok)
         return;
     setFields(r.data.value(u"main"_s).toObject(), r.data.value(u"aux"_s).toObject());

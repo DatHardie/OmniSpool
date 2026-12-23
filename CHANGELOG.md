@@ -18,6 +18,7 @@ newer and offers the update after connecting.
 - "No tag on the reader" and "The tag was lost" appear in your language everywhere
 - OpenSpool: the nozzle temperatures of the type or material before no longer stay when the new one has none in
   the list; enter them then
+- OpenSpool: the saved password of a tag is also selected when reading it failed
 - Filament list: after loading it from the web, the materials of a brand keep the order of the shipped list, the
   most common ones first
 - Filament forms: a brand typed in another case and a color name with a blank at the end are found in the list

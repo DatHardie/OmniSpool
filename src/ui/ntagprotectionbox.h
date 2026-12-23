@@ -25,6 +25,8 @@ public:
     TagProtection mode() const;
     QString selectedName() const;
     bool selectName(const QString &name);
+    // Saved password of a tag just read
+    void selectForTag(const QString &uid);
     bool isRemembered(const QString &name) const;
     void addSessionPassword(const NtagPassword &password);
     void fetch(const QString &name, PasswordStore::Fetched done);

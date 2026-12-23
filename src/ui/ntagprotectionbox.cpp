@@ -4,6 +4,7 @@
 #include "passworddialogs.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -82,6 +83,15 @@ bool NtagProtectionBox::selectName(const QString &name)
     if (index >= 0)
         m_combo->setCurrentIndex(index);
     return index >= 0;
+}
+
+void NtagProtectionBox::selectForTag(const QString &uid)
+{
+    const QString saved = uid.isEmpty() ? QString() : m_store->passwordForUid(uid);
+    if (saved.isEmpty() || !selectName(saved))
+        return;
+    //: %1 = name of the password
+    emit logMessage(QCoreApplication::translate("OpenSpoolTab", "Saved password for this tag: \"%1\".").arg(saved));
 }
 
 bool NtagProtectionBox::isRemembered(const QString &name) const
