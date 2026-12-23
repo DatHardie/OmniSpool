@@ -62,7 +62,7 @@ work:
 | `--protect keep\|none\|password\|lock` | `openspool write`, `openprinttag write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password. `openprinttag write`: `password` and `lock` on ICODE SLIX2 only |
 | `--password <name>` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | A password saved in the system keychain |
 | `--password <name>`, `--all` | `passwords send` | One saved password, or all of them |
-| `--password-stdin` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only. OpenPrintTag uses the first 8 |
+| `--password-stdin` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only. OpenPrintTag uses the first 8. With `--protect password`, `FFFFFFFF` is an `invalid_argument`: tags are delivered with it |
 | `--no-save` | `bambu read` | Do not save the dump |
 | `--dump <uid>` | `bambu clone` | This dump |
 | `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app |
@@ -116,7 +116,7 @@ shell history would see them.
 | `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version) |
 | `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified` |
 | `passwords list` | no | `passwords` (names only), `persistent` |
-| `passwords add <name>` | no | `name` |
+| `passwords add <name>` | no | `name`. Reads the password from stdin like `--password-stdin`; `FFFFFFFF` is refused |
 | `passwords remove <name>` | no | `name` |
 | `passwords export <file>` | no | `file`, `count`; never overwrites a file |
 | `passwords import <file>` | no | `added`, `renamed` |

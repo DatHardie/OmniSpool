@@ -36,6 +36,7 @@ newer and offers the update after connecting.
 - Tag passwords: an NTAG that needs its password for reading can be written with a chosen or typed password,
   unless another saved one is linked to it (not tested with a real tag); a saved password the tag refused is
   not tried twice
+- `passwords add` and `--protect password` refuse `FFFFFFFF`, the password tags are delivered with, like the app
 - Tag passwords: an imported password that is saved under another name while its own name is taken is not
   added again; the same on the display
 - OpenPrintTag: with several weights in the filament list, the empty spool weight follows the net weight you

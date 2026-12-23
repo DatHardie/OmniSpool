@@ -353,6 +353,8 @@ private:
     bool readOptData(opt::Request *request, QString *error);
     // Password from --password or --password-stdin
     Outcome readPassword(PasswordStore &store, NtagPassword *session, QString *name);
+    // --protect password: given, and a typed one protects
+    Outcome checkNewPassword(TagProtection protection, const NtagPassword &session, const QString &name);
     // UID from --uid or the reader's tag
     QString tagUid(Outcome *failed);
     // Server, user, password as saved by the app
@@ -1193,6 +1195,17 @@ Outcome Runner::readPassword(PasswordStore &store, NtagPassword *session, QStrin
     return {};
 }
 
+Outcome Runner::checkNewPassword(TagProtection protection, const NtagPassword &session, const QString &name)
+{
+    if (protection != TagProtection::Password)
+        return {};
+    if (name.isEmpty())
+        return failure(Usage, u"invalid_argument"_s,
+                       tr("--protect password needs --password or --password-stdin."));
+    const QString problem = session.isValid() ? PasswordStore::digitsProblem(session.digits()) : QString();
+    return problem.isEmpty() ? Outcome() : failure(Usage, u"invalid_argument"_s, problem);
+}
+
 Outcome Runner::readProtection(TagProtection *protection)
 {
     const std::optional<TagProtection> named = protectionFromName(m_values.value(u"protect"_s, u"keep"_s));
@@ -1225,9 +1238,9 @@ Outcome Runner::openSpoolWrite()
     if (!password.code.isEmpty())
         return password;
     request.data = data;
-    if (request.protection == OpenSpoolWrite::Protection::Password && request.passwordName.isEmpty())
-        return failure(Usage, u"invalid_argument"_s,
-                       tr("--protect password needs --password or --password-stdin."));
+    const Outcome chosen = checkNewPassword(request.protection, session, request.passwordName);
+    if (!chosen.code.isEmpty())
+        return chosen;
     FilamentDb db;
     db.load();
     const QStringList warnings = filamentcheck::warnings(data, db);
@@ -1451,9 +1464,9 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
     const Outcome password = readPassword(store, &session, &passwordName);
     if (!password.code.isEmpty())
         return password;
-    if (request.protection == TagProtection::Password && passwordName.isEmpty())
-        return failure(Usage, u"invalid_argument"_s,
-                       tr("--protect password needs --password or --password-stdin."));
+    const Outcome chosen = checkNewPassword(request.protection, session, passwordName);
+    if (!chosen.code.isEmpty())
+        return chosen;
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
@@ -2047,6 +2060,8 @@ Outcome Runner::passwordsAdd()
             return failure(Usage, u"invalid_argument"_s,
                            tr("Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK "
                               "0000; or use --generate."));
+        if (const QString problem = PasswordStore::digitsProblem(pw.digits()); !problem.isEmpty())
+            return failure(Usage, u"invalid_argument"_s, problem);
     }
     if (!store.isPersistent())
         return failure(Failed, u"no_keychain"_s,

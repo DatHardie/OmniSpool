@@ -1709,6 +1709,12 @@ void TestCli::openPrintTag()
     verifyError(r, cli::Usage, u"invalid_argument"_s);
     r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s,
              u"password"_s, u"--password-stdin"_s},
+            true, u"FFFFFFFF\n"_s);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"protects nothing"_s));
+    QCOMPARE(tag->writes, writes);
+    r = run({u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file, u"--protect"_s,
+             u"password"_s, u"--password-stdin"_s},
             true, u"11223344\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
@@ -2181,6 +2187,9 @@ void TestCli::openSpoolWriteInvalid_data()
     QTest::newRow("short stdin password") << ok + QStringList{u"--protect"_s, u"password"_s,
                                                               u"--password-stdin"_s}
                                           << u"11223344AA\n"_s;
+    QTest::newRow("password as delivered") << ok + QStringList{u"--protect"_s, u"password"_s,
+                                                               u"--password-stdin"_s}
+                                           << u"FFFFFFFF\n"_s;
     QTest::newRow("hex check") << ok + QStringList{u"--password-stdin"_s} << u"11223344AAGG\n"_s;
     QTest::newRow("data not json") << QStringList{u"--data"_s, u"-"_s} << u"type=PLA"_s;
     QTest::newRow("data missing file") << QStringList{u"--data"_s, u"/nonexistent/x.json"_s}
@@ -2221,6 +2230,11 @@ void TestCli::openSpoolWritePassword()
     QCOMPARE(tag.memory, before);
     r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--password-stdin"_s} + data, true,
             u"999999999999\n"_s);
+    verifyError(r, cli::Refused, u"password_needed"_s);
+    QCOMPARE(tag.memory, before);
+    // As delivered: no new password, but still tried
+    r = run(QStringList{u"--json"_s, u"openspool"_s, u"write"_s, u"--password-stdin"_s} + data, true,
+            u"FFFFFFFF\n"_s);
     verifyError(r, cli::Refused, u"password_needed"_s);
     QCOMPARE(tag.memory, before);
     // No such name
@@ -3477,7 +3491,8 @@ void TestCli::passwords()
     QCOMPARE(text, u"Shelf\nSpare\nWorkshop\n"_s);
     QVERIFY(!r.out.contains(u"11223344"_s));
     // Invalid entries
-    for (const QString &input : {u"1122334\n"_s, u"GGHHIIJJ\n"_s, u""_s, u"11223344556\n"_s}) {
+    for (const QString &input : {u"1122334\n"_s, u"GGHHIIJJ\n"_s, u""_s, u"11223344556\n"_s, u"FFFFFFFF\n"_s,
+                                 u"ffffffff1234\n"_s}) {
         verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Other"_s}, false, input),
                     cli::Usage, u"invalid_argument"_s);
     }
