@@ -59,6 +59,7 @@ private slots:
     void pn71xxPins();
     void defaultPinsSelectable();
     void st25rPins();
+    void readersForChip();
     void readerSetting_data();
     void readerSetting();
     void progressPercent_data();
@@ -735,6 +736,31 @@ void TestFirmwareFlasher::defaultPinsSelectable()
     // MKS THR, RC522 on I2C: RST is SDA
     QCOMPARE(hw::readerSetting(u"rp2040_mks_thr"_s, u"rc522"_s, hw::BusI2c, 0x28, {}),
              u"mfrc522,i2c,addr=40"_s);
+}
+
+void TestFirmwareFlasher::readersForChip()
+{
+    const QStringList rfid2First{u"rfid2"_s, u"rc522"_s}, rc522First{u"rc522"_s, u"rfid2"_s};
+    QCOMPARE(hw::readersForChip(u"MFRC522"_s, hw::BusI2c), rfid2First);
+    QCOMPARE(hw::readersForChip(u"MFRC522"_s, hw::BusSpi), rc522First);
+    // All names of the firmware (chipName)
+    const QList<QPair<QString, QString>> names{
+        {u"PN532"_s, u"pn532"_s},      {u"CLRC663"_s, u"clrc663"_s},     {u"MFRC630"_s, u"clrc663"_s},
+        {u"MFRC631"_s, u"clrc663"_s},  {u"PN5180"_s, u"pn5180"_s},       {u"PN7150"_s, u"pn7150"_s},
+        {u"PN7160"_s, u"pn7160"_s},    {u"PN7161"_s, u"pn7160"_s},       {u"ST25R3916"_s, u"st25r3916"_s},
+        {u"ST25R3916B"_s, u"st25r3916"_s}};
+    for (const auto &[chip, reader] : names) {
+        for (const int bus : {int(hw::BusSpi), int(hw::BusI2c)})
+            QCOMPARE(hw::readersForChip(chip, bus), QStringList{reader});
+    }
+    for (const QString &chip : {QString(), u"TRF7970A"_s, u"mfrc522"_s, u"PN53"_s, u"rc522"_s})
+        QVERIFY2(hw::readersForChip(chip, hw::BusSpi).isEmpty(), qPrintable(chip));
+    // Every supported reader is found
+    QStringList found = rc522First;
+    for (const auto &name : names)
+        found << name.second;
+    for (const hw::Reader &r : hw::readers())
+        QVERIFY2(!r.supported || found.contains(r.id), qPrintable(r.id));
 }
 
 void TestFirmwareFlasher::readerSetting_data()

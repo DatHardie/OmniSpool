@@ -70,6 +70,8 @@ bool hasFixedPins(const QString &mcuId);
 // cfgset value; pins by role; empty if none
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);
+// Reader ids for a reported chip, usual module first
+QStringList readersForChip(const QString &chip, int bus);
 // "mcu" of ready/ping; USB IDs tell boards with one chip apart
 // Fitting boards; a reported "board" only
 QStringList mcuCandidates(const QString &reported, quint16 usbProductId = 0,

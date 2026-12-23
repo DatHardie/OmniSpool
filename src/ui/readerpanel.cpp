@@ -865,32 +865,16 @@ void ReaderPanel::selectReportedReader()
     const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
     if (fronts.isEmpty() || fronts.first().bus.isEmpty())
         return;
-    const QString chip = fronts.first().chip;
-    QString wanted;
-    if (chip == u"PN532"_s)
-        wanted = u"pn532"_s;
-    else if (chip == u"CLRC663"_s || chip == u"MFRC630"_s || chip == u"MFRC631"_s)
-        wanted = u"clrc663"_s;
-    else if (chip == u"PN5180"_s)
-        wanted = u"pn5180"_s;
-    else if (chip == u"PN7150"_s)
-        wanted = u"pn7150"_s;
-    else if (chip == u"PN7160"_s || chip == u"PN7161"_s)
-        wanted = u"pn7160"_s;
-    else if (chip == u"ST25R3916"_s || chip == u"ST25R3916B"_s)
-        wanted = u"st25r3916"_s;
-    else if (chip != u"MFRC522"_s)
-        return;
     const int bus = fronts.first().bus == proto::str(SP_BUS_I2C) ? hw::BusI2c : hw::BusSpi;
+    const QStringList fits = hw::readersForChip(fronts.first().chip, bus);
+    if (fits.isEmpty())
+        return;
     const hw::Reader *current = findReader(selectedReader());
-    const bool sameChip = current
-                          && (wanted.isEmpty() ? current->id == u"rc522"_s || current->id == u"rfid2"_s
-                                               : current->id == wanted);
+    const bool sameChip = current && fits.contains(current->id);
     m_syncingReader = true;
     if (!sameChip || !(current->buses & bus)
         || hw::readerPins(selectedMcu(), current->id, bus).isEmpty()) {
-        const int idx = m_reader->findData(!wanted.isEmpty() ? wanted
-                                           : bus == hw::BusI2c ? u"rfid2"_s : u"rc522"_s);
+        const int idx = m_reader->findData(fits.first());
         if (idx >= 0) {
             m_reader->setCurrentIndex(idx);
             //: %1 = reader, e.g. RC522 (MFRC522)

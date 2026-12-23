@@ -574,19 +574,53 @@ QString pinLabel(const QString &mcuId, int gpio)
     return arduino ? QString::number(gpio) : u"GPIO%1"_s.arg(gpio);
 }
 
+// Reader ids with their chips
+struct ReaderChip
+{
+    QString reader;       // hw::Reader id
+    const char *setting;  // name in the reader setting
+    QStringList reported; // names the firmware reports (chipName)
+};
+
+static const QList<ReaderChip> &readerChips()
+{
+    static const QList<ReaderChip> chips{
+        {u"rc522"_s, SP_CHIP_MFRC522, {u"MFRC522"_s}},
+        {u"rfid2"_s, SP_CHIP_MFRC522, {u"MFRC522"_s}},
+        {u"pn532"_s, SP_CHIP_PN532, {u"PN532"_s}},
+        {u"clrc663"_s, SP_CHIP_CLRC663, {u"CLRC663"_s, u"MFRC630"_s, u"MFRC631"_s}},
+        {u"pn5180"_s, SP_CHIP_PN5180, {u"PN5180"_s}},
+        {u"pn7150"_s, SP_CHIP_PN7150, {u"PN7150"_s}},
+        {u"pn7160"_s, SP_CHIP_PN7160, {u"PN7160"_s, u"PN7161"_s}},
+        {u"st25r3916"_s, SP_CHIP_ST25R3916, {u"ST25R3916"_s, u"ST25R3916B"_s}},
+    };
+    return chips;
+}
+
+QStringList readersForChip(const QString &chip, int bus)
+{
+    QStringList out;
+    for (const ReaderChip &c : readerChips()) {
+        if (c.reported.contains(chip))
+            out << c.reader;
+    }
+    // Two modules with the MFRC522: the RFID2 is I2C
+    if (bus == BusI2c && out.removeOne(u"rfid2"_s))
+        out.prepend(u"rfid2"_s);
+    return out;
+}
+
 // Format of the firmware's cfgset "reader" (PROTOCOL.md)
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins)
 {
     if (readerPins(mcuId, readerId, bus).isEmpty())
         return {};
-    const QString chip = proto::str(readerId == u"pn532"     ? SP_CHIP_PN532
-                                    : readerId == u"clrc663" ? SP_CHIP_CLRC663
-                                    : readerId == u"pn5180"  ? SP_CHIP_PN5180
-                                    : readerId == u"pn7150"  ? SP_CHIP_PN7150
-                                    : readerId == u"pn7160"  ? SP_CHIP_PN7160
-                                    : readerId == u"st25r3916" ? SP_CHIP_ST25R3916
-                                                             : SP_CHIP_MFRC522);
+    QString chip;
+    for (const ReaderChip &c : readerChips()) {
+        if (c.reader == readerId)
+            chip = proto::str(c.setting);
+    }
     // ST25R3916: IRQ only when a pin is chosen
     const int irq = readerId == u"st25r3916" ? pins.value(u"IRQ"_s, -1) : -1;
     const QString irqPart = irq >= 0 ? u",irq=%1"_s.arg(irq) : QString();
