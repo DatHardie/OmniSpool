@@ -476,6 +476,9 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
 #if WITH_WIFI
   SP_CMD_WIFI_GET, SP_CMD_WIFI_SET, SP_CMD_FW_CHECK, SP_CMD_FW_LOAD,
 #endif
+#if defined(ARDUINO_ARCH_NRF52)
+  SP_CMD_BOOTLOADER, // 1200 baud starts serial DFU only
+#endif
 };
 
 // Raw frame wait times
@@ -3125,6 +3128,9 @@ static void handleRequest() {
       || strcmp_P(cmd, SP_CMD_WIFI_GET) == 0 || strcmp_P(cmd, SP_CMD_WIFI_SET) == 0
       || strcmp_P(cmd, SP_CMD_FW_CHECK) == 0 || strcmp_P(cmd, SP_CMD_FW_LOAD) == 0
 #endif
+#if defined(ARDUINO_ARCH_NRF52)
+      || strcmp_P(cmd, SP_CMD_BOOTLOADER) == 0
+#endif
       ;
 #if defined(OMNI_DISPLAY)
   // Reader shared with the screens, first come, first served
@@ -3185,6 +3191,14 @@ static void handleRequest() {
 #if defined(OMNI_DISPLAY)
   } else if (strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) {
     handlePwdSave();
+#endif
+#if defined(ARDUINO_ARCH_NRF52)
+  } else if (strcmp_P(cmd, SP_CMD_BOOTLOADER) == 0) {
+    jBegin(SP_ST_OK);
+    jEnd();
+    g_out->flush();
+    delay(100);
+    enterUf2Dfu();
 #endif
 #if WITH_UPDATE
   } else if (strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0) {

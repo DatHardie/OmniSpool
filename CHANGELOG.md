@@ -12,6 +12,7 @@ newer and offers the update after connecting.
 - ESP32 boards (except ESP32-H2) and ESP8266 can join a Wi-Fi network (**Wi-Fi...**, `wifi join`) and load new firmware from
   the GitHub releases themselves (`firmware flash --release`), signed and checked before it is used. Hidden until
   there is a key ([building.md](docs/building.md#updates-over-wi-fi))
+- nRF52840 boards with firmware 42 open their boot loader drive for an update by themselves
 - A full flash of an ESP32 board keeps what is saved on it
 - Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.
   Leave only one." (code `several_tags`) before a command goes to a tag; before, some readers took one of them

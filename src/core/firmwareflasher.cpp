@@ -1,6 +1,7 @@
 #include "firmwareflasher.h"
 
 #include "hardware.h"
+#include "protocol.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -172,7 +173,7 @@ const Uf2Board Uf2Boards[] = {
      "SAMD51G19A-Itsy-v0"_L1, true, ".bin"_L1, AdafruitVid, 0x802b},
     {"samd51_metro_m4"_L1, "SAMD51"_L1, Samd51Family, 0x4000, 0x80000,
      "SAMD51J19A-Metro-v0"_L1, true, ".bin"_L1, AdafruitVid, 0x8020},
-    // 1200 baud starts serial DFU only: double reset
+    // 1200 baud starts serial DFU only: our firmware is asked
     // revD before boot loader 0bc8a899 (2024)
     {"nrf52840_feather"_L1, "nRF52840"_L1, Nrf52840Family, 0x26000, 0xed000,
      "nRF52840-Feather-revE|nRF52840-Feather-revD"_L1, false, ".hex"_L1, AdafruitVid, 0x8029,
@@ -262,6 +263,18 @@ QString touch1200(const QString &port)
     serial.setBaudRate(1200);
     serial.setDataTerminalReady(false);
     serial.close();
+    return {};
+}
+
+// Our firmware opens the drive (nRF52)
+QString askBootLoader(const QString &port)
+{
+    QSerialPort serial(port);
+    if (!serial.open(QIODevice::ReadWrite))
+        return serial.errorString();
+    serial.write("\n{\"cmd\":\"" + QByteArray(proto::str(SP_CMD_BOOTLOADER).latin1()) + "\"}\n");
+    serial.waitForBytesWritten(1000);
+    serial.waitForReadyRead(1000); // closing earlier may lose it
     return {};
 }
 
@@ -567,11 +580,8 @@ QString FirmwareFlasher::filePatterns(const QString &mcuId)
 // Buttons and ports per board documentation
 QString FirmwareFlasher::preparation(const QString &mcuId)
 {
-    if (const Uf2Board *b = findUf2Board(mcuId)) {
-        return b->touch ? tr("If no drive appears, press the reset button twice quickly.")
-                        : tr("Press the reset button twice quickly so that the board's drive "
-                             "appears, then flash.");
-    }
+    if (findUf2Board(mcuId))
+        return tr("If no drive appears, press the reset button twice quickly.");
     if (mcuId == "sam3x8e"_L1)
         return tr("Connect the Due's Programming Port (next to the power jack).");
     if (mcuId == "samd21_mkrwifi1010"_L1 || mcuId == "samd21_nano33iot"_L1)
@@ -925,10 +935,11 @@ void FirmwareFlasher::uf2Tick()
                                "%2; it is not used.")
                                 .arg(QDir::toNativeSeparators(other), m_uf2Port));
         const Uf2Board *board = findUf2Board(m_uf2Mcu);
-        if (!m_uf2Port.isEmpty() && (!board || board->touch)) {
+        if (!m_uf2Port.isEmpty()) {
             emit step(tr("Restart the controller into its boot loader"));
             // arduino-pico, ArduinoCore-samd: 1200 baud with DTR off
-            if (const QString error = touch1200(m_uf2Port); !error.isEmpty())
+            const QString error = board && !board->touch ? askBootLoader(m_uf2Port) : touch1200(m_uf2Port);
+            if (!error.isEmpty())
                 emit outputLine(tr("%1 could not be opened for the boot loader reset: %2")
                                     .arg(m_uf2Port, error));
         }

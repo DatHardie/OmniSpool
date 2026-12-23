@@ -154,6 +154,7 @@ static const char SP_CMD_WIFI_GET[] SP_PROGMEM = "wifiget"; // stored network
 static const char SP_CMD_WIFI_SET[] SP_PROGMEM = "wifiset"; // join and store a network, or forget it
 static const char SP_CMD_FW_CHECK[] SP_PROGMEM = "fwcheck"; // firmware of the latest release, over Wi-Fi
 static const char SP_CMD_FW_LOAD[] SP_PROGMEM  = "fwload";  // install it, over Wi-Fi
+static const char SP_CMD_BOOTLOADER[] SP_PROGMEM = "bootloader"; // restart into the boot loader drive
 
 // Reserved commands (planned, not implemented)
 static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running command

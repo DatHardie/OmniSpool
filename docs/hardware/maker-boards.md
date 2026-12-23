@@ -22,8 +22,8 @@ The SPI pins of the Metro M4 and the Due are only on the 6-pin header; pin 2 the
 
 | Board | What to do |
 |---|---|
-| Feather M0, Feather M4, QT Py, XIAO SAMD21, ItsyBitsy M4, Metro M4 | Click **Flash firmware**. |
-| Feather nRF52840, XIAO nRF52840 (also Sense) | Press reset twice quickly, then click **Flash firmware**. |
+| Feather M0, Feather M4, QT Py, XIAO SAMD21, ItsyBitsy M4, Metro M4 | Click **Flash firmware**. If no drive appears, press reset twice quickly. |
+| Feather nRF52840, XIAO nRF52840 (also Sense) | The first time, press reset twice quickly, then click **Flash firmware**. With firmware 42 or newer on the board, pick the port and click **Flash firmware**. |
 | MKR WiFi 1010, Nano 33 IoT, Due | Pick the port and click **Flash firmware**. |
 | Black Pill F401CC, F411CE | Hold BOOT0, press and release NRST, release BOOT0, then click **Flash firmware**. The boot loader may fail when the chip is colder than about 25 °C. The firmware is not shipped, [build it yourself](../building.md#boards-without-a-shipped-image). |
 

@@ -707,6 +707,16 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
   ESP8266 has no way back, and no power failure may happen while its boot loader
   copies the new firmware after the restart.
 
+### Boot loader drive
+
+nRF52840 boards list `bootloader` in `cmds`. After the reply `ok` the board restarts into its boot
+loader, whose drive takes the firmware; without a new firmware a reset starts the old one.
+
+```json
+{"cmd":"bootloader"}
+{"status":"ok","cmd":"bootloader"}
+```
+
 ### Over Wi-Fi
 
 Boards with Wi-Fi, except boards with a screen, list these commands if their

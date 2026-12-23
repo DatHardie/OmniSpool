@@ -109,6 +109,7 @@ private slots:
     void findUf2DriveForMakerBoards();
     void flashUf2FromBin();
     void flashUf2NrfWithoutDrive();
+    void flashUf2NrfByCommand();
     void bundledFirmwareForMakerBoards();
     void makerBoardPins();
     void espReservedPins();
@@ -1871,13 +1872,49 @@ void TestFirmwareFlasher::flashUf2NrfWithoutDrive()
     QVERIFY(f.open(QIODevice::WriteOnly));
     f.write(hex);
     f.close();
-    // No 1200-baud reset: it starts serial DFU only
-    QVERIFY(flasher.startUf2(u"nrf52840_feather"_s, u"/dev/OMNISPOOL_NO_PORT"_s, f.fileName()));
+    QVERIFY(flasher.startUf2(u"nrf52840_feather"_s, QString(), f.fileName()));
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
     QCOMPARE(finished.at(0).at(0).toBool(), false);
     QVERIFY(finished.at(0).at(1).toString().contains(u"reset button twice"_s));
     QCOMPARE(steps.count(), 1);
     QCOMPARE(steps.at(0).at(0).toString(), u"Wait for the boot loader drive"_s);
+}
+
+// The running firmware opens the drive, 1200 baud would not
+void TestFirmwareFlasher::flashUf2NrfByCommand()
+{
+#ifdef Q_OS_LINUX
+    const QString foreign = makeDrive(u"foreign"_s, "nRF52840-Feather-revE");
+    qputenv("OMNISPOOL_UF2_DRIVES", foreign.toUtf8());
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    QVERIFY(master >= 0);
+    const auto close = qScopeGuard([master] { ::close(master); });
+    QVERIFY(::grantpt(master) == 0 && ::unlockpt(master) == 0);
+    const QString pty = QString::fromLocal8Bit(::ptsname(master));
+    FirmwareFlasher::setPortSource([pty] {
+        return QList<FirmwareFlasher::Port>{{pty, pty, 0x239a, 0x8029, {}}};
+    });
+    QFile f(m_dir.filePath(u"fw.hex"_s));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(hexLine(0x04, 0, QByteArray::fromHex("0002")) + hexLine(0x00, 0x6000, QByteArray(16, '\x01'))
+            + hexLine(0x01, 0, {}));
+    f.close();
+    FirmwareFlasher flasher;
+    flasher.setUf2Timeout(3000);
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished), steps(&flasher, &FirmwareFlasher::step);
+    QVERIFY(flasher.startUf2(u"nrf52840_feather"_s, pty, f.fileName()));
+    QTRY_COMPARE_WITH_TIMEOUT(steps.count(), 2, 5000);
+    char got[64] = {};
+    QVERIFY(::read(master, got, sizeof got - 1) > 0);
+    QCOMPARE(QByteArray(got), "\n{\"cmd\":\"bootloader\"}\n");
+    const QString drive = makeDrive(u"own"_s, "nRF52840-Feather-revE");
+    qputenv("OMNISPOOL_UF2_DRIVES", (foreign + QDir::listSeparator() + drive).toUtf8());
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 8000);
+    QVERIFY2(finished.at(0).at(0).toBool(), qPrintable(finished.at(0).at(1).toString()));
+    QVERIFY(QFile::exists(QDir(drive).filePath(u"OmniSpool.uf2"_s)));
+    QVERIFY(!QFile::exists(QDir(foreign).filePath(u"OmniSpool.uf2"_s)));
+    QCOMPARE(steps.at(0).at(0).toString(), u"Restart the controller into its boot loader"_s);
+#endif
 }
 
 void TestFirmwareFlasher::bundledFirmwareForMakerBoards()

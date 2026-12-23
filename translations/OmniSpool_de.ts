@@ -1789,259 +1789,254 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>FirmwareFlasher</name>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="571"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="584"/>
         <source>If no drive appears, press the reset button twice quickly.</source>
         <translation>Erscheint kein Laufwerk, die Reset-Taste zweimal kurz hintereinander drücken.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="572"/>
-        <source>Press the reset button twice quickly so that the board&apos;s drive appears, then flash.</source>
-        <translation>Die Reset-Taste zweimal kurz hintereinander drücken, bis das Laufwerk des Boards erscheint, dann flashen.</translation>
-    </message>
-    <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="576"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="586"/>
         <source>Connect the Due&apos;s Programming Port (next to the power jack).</source>
         <translation>Den Programming Port des Due anschließen (neben der Strombuchse).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="578"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="588"/>
         <source>If flashing fails, press the reset button twice quickly and flash again.</source>
         <translation>Schlägt das Flashen fehl, die Reset-Taste zweimal kurz hintereinander drücken und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="580"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="590"/>
         <source>Hold BOOT0, press and release NRST, then release BOOT0. The board then waits in its DFU boot loader.</source>
         <translation>BOOT0 gedrückt halten, NRST drücken und loslassen, dann BOOT0 loslassen. Das Board wartet dann in seinem DFU-Bootloader.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="584"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="594"/>
         <source>Disconnect 24 V first: on V1.1 the boot loader switches the heater on. Hold BOOT, press and release RST, then release BOOT. The board then waits in its DFU boot loader.</source>
         <translation>Zuerst die 24 V trennen: Bei V1.1 schaltet der Bootloader die Heizung ein. BOOT gedrückt halten, RST drücken und loslassen, dann BOOT loslassen. Das Board wartet dann in seinem DFU-Bootloader.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="588"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="598"/>
         <source>Hold BOOT (BOOT0), press and release RESET (RST), then release BOOT. The board then waits in its DFU boot loader.</source>
         <translation>BOOT (BOOT0) gedrückt halten, RESET (RST) drücken und loslassen, dann BOOT loslassen. Das Board wartet dann in seinem DFU-Bootloader.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="591"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="601"/>
         <source>If no drive appears: hold BOOT while connecting USB, or hold BOOT and press RESET.</source>
         <translation>Erscheint kein Laufwerk: BOOT beim Anschließen von USB gedrückt halten, oder BOOT gedrückt halten und RESET drücken.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="595"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="605"/>
         <source>If the controller does not enter its boot loader by itself: hold BOOT (FLASH on NodeMCU boards), press and release EN or RST, release BOOT and flash again. After writing, press EN or RST once if the controller does not restart.</source>
         <translation>Wechselt der Controller nicht von selbst in seinen Bootloader: BOOT gedrückt halten (bei NodeMCU-Boards FLASH), EN oder RST drücken und loslassen, BOOT loslassen und erneut flashen. Startet der Controller nach dem Schreiben nicht neu, einmal EN oder RST drücken.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="705"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="715"/>
         <source>Connect to the controller</source>
         <translation>Mit dem Controller verbinden</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="707"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="717"/>
         <source>Detect the chip</source>
         <translation>Chip erkennen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="709"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="719"/>
         <source>Start the flasher stub</source>
         <translation>Flash-Hilfsprogramm (Stub) starten</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="711"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="721"/>
         <source>Change the transfer speed</source>
         <translation>Übertragungsgeschwindigkeit umstellen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="713"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="723"/>
         <source>Configure the flash memory</source>
         <translation>Flash-Speicher einstellen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="715"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="732"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="725"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="742"/>
         <source>Erase the flash memory</source>
         <translation>Flash-Speicher löschen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="717"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="728"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="976"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="727"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="738"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="987"/>
         <source>Write the firmware</source>
         <translation>Firmware schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="719"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="730"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="729"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="740"/>
         <source>Verify the written data</source>
         <translation>Geschriebene Daten prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="721"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1016"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1212"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="731"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1027"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1223"/>
         <source>Wait for the chip to reconnect</source>
         <translation>Warten, bis sich der Chip wieder meldet</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="724"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="734"/>
         <source>Restart the controller</source>
         <translation>Controller neu starten</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="740"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="750"/>
         <source>This microcontroller is not flashed with UF2 files.</source>
         <translation>Dieser Mikrocontroller wird nicht mit UF2-Dateien geflasht.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="742"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="749"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="752"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="759"/>
         <source>Not a UF2 file.</source>
         <translation>Keine UF2-Datei.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="753"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="767"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="763"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="777"/>
         <source>The UF2 file is not for the %1.</source>
         <translation>Die UF2-Datei ist nicht für den %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="760"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="770"/>
         <source>The firmware lies outside the application area of the %1 (0x%2 to 0x%3).</source>
         <translation>Die Firmware liegt außerhalb des Anwendungsbereichs des %1 (0x%2 bis 0x%3).</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="787"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="797"/>
         <source>Not a valid Intel HEX file.</source>
         <translation>Keine gültige Intel-HEX-Datei.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="796"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="806"/>
         <source>The firmware file is empty.</source>
         <translation>Die Firmware-Datei ist leer.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="909"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="919"/>
         <source>%1 could not be read: %2</source>
         <translation>%1 konnte nicht gelesen werden: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="924"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="934"/>
         <source>Boot loader drive %1 belongs to another board than the one on %2; it is not used.</source>
         <extracomment>%1 = drive, %2 = serial port</extracomment>
         <translation>Bootloader-Laufwerk %1 gehört zu einem anderen Board als dem an %2; es wird nicht benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="929"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1097"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="939"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1108"/>
         <source>Restart the controller into its boot loader</source>
         <translation>Controller in seinen Bootloader neu starten</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="932"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1099"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="943"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1110"/>
         <source>%1 could not be opened for the boot loader reset: %2</source>
         <translation>%1 ließ sich für den Neustart in den Bootloader nicht öffnen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="935"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="946"/>
         <source>Wait for the boot loader drive</source>
         <translation>Auf das Bootloader-Laufwerk warten</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="946"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="957"/>
         <source>Several boot loader drives fit: %1. Leave only the board to be flashed in its boot loader.</source>
         <extracomment>%1 = drives</extracomment>
         <translation>Mehrere Bootloader-Laufwerke passen: %1. Nur das Board, das beschrieben werden soll, im Bootloader lassen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="956"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="967"/>
         <source>No boot loader drive of the %1 found. Press the reset button twice quickly, wait until its drive appears (on Linux it must be mounted) and flash again.</source>
         <translation>Kein Bootloader-Laufwerk des %1 gefunden. Die Reset-Taste zweimal kurz hintereinander drücken, warten, bis sein Laufwerk erscheint (unter Linux muss es eingehängt sein), und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="961"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="972"/>
         <source>No boot loader drive of the %1 found. Hold BOOT while connecting USB, or hold BOOT and press RESET, wait until its drive appears (on Linux it must be mounted) and flash again.</source>
         <translation>Kein Bootloader-Laufwerk des %1 gefunden. BOOT beim Anschließen von USB gedrückt halten oder BOOT gedrückt halten und RESET drücken, warten, bis sein Laufwerk erscheint (unter Linux muss es eingehängt sein), und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="967"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="978"/>
         <source>No boot loader drive of the %1 found. Hold BOOTSEL while plugging the board in, wait until its drive appears (on Linux it must be mounted) and flash again.</source>
         <translation>Kein Bootloader-Laufwerk des %1 gefunden. BOOTSEL beim Einstecken des Boards gedrückt halten, warten, bis sein Laufwerk erscheint (unter Linux muss es eingehängt sein), und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="975"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="986"/>
         <source>Boot loader drive: %1</source>
         <translation>Bootloader-Laufwerk: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="985"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1000"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="996"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1011"/>
         <source>Writing to %1 failed: %2</source>
         <translation>Schreiben nach %1 fehlgeschlagen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1011"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1022"/>
         <source>The drive reported an error after the last block; the board may already have restarted.</source>
         <translation>Das Laufwerk meldete nach dem letzten Block einen Fehler; das Board ist womöglich schon neu gestartet.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1042"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1053"/>
         <source>The drive reported an error after the last block and the board did not come back; the firmware is probably not written.</source>
         <translation>Das Laufwerk meldete nach dem letzten Block einen Fehler, und das Board hat sich nicht wieder gemeldet; die Firmware ist wahrscheinlich nicht geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1047"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1177"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1058"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1188"/>
         <source>The reader did not come back as a serial port; connect it manually.</source>
         <translation>Der Reader hat sich nicht wieder als serieller Port gemeldet; bitte von Hand verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1132"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1143"/>
         <source>No boot loader port appeared; trying %1.</source>
         <translation>Es erschien kein Bootloader-Port; versuche %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1147"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1158"/>
         <source>The boot loader did not appear as a serial port. Press the reset button twice quickly and flash again.</source>
         <translation>Der Bootloader hat sich nicht als serieller Port gemeldet. Die Reset-Taste zweimal kurz hintereinander drücken und erneut flashen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1137"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1152"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1148"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1163"/>
         <source>Boot loader port: %1</source>
         <translation>Bootloader-Port: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1158"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1169"/>
         <source>%1 could not be started.</source>
         <translation>%1 konnte nicht gestartet werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1193"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1195"/>
-        <location filename="../src/core/firmwareflasher.cpp" line="1254"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1204"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1206"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1265"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1256"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1267"/>
         <source>%1 crashed.</source>
         <translation>%1 ist abgestürzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1260"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1271"/>
         <source>%1 ended with code %2.</source>
         <translation>%1 endete mit Code %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1266"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1277"/>
         <source>%1 failed (%2); trying the older boot loader settings.</source>
         <translation>%1 fehlgeschlagen (%2); versuche die Einstellungen des älteren Bootloaders.</translation>
     </message>
     <message>
-        <location filename="../src/core/firmwareflasher.cpp" line="1280"/>
+        <location filename="../src/core/firmwareflasher.cpp" line="1291"/>
         <source>%1 could not be started: %2</source>
         <translation>%1 konnte nicht gestartet werden: %2</translation>
     </message>
