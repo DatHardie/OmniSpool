@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 39, protocol 20, command line level 19. The program needs reader firmware 32 or
+Reader firmware 40, protocol 20, command line level 19. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-23**
