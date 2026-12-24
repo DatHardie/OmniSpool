@@ -272,6 +272,8 @@ Text modeName(Mode mode)
         return literal("OpenSpool");
     case Mode::OpenPrintTag:
         return literal("OpenPrintTag");
+    case Mode::TigerTag:
+        return literal("TigerTag");
     case Mode::BambuRead:
         return OSC_TR("tagid", "Bambu Lab: read original");
     case Mode::BambuClone:
@@ -360,6 +362,11 @@ std::vector<ModeFit> modes(const Identity &identity)
                        OSC_TR("tagid", "NDEF on ICODE SLIX2, with password protection or lock if wanted")});
     else
         out.push_back({Mode::OpenPrintTag, true, OSC_TR("tagid", "NDEF on NFC-V; protection only on ICODE SLIX2")});
+
+    if (!model.empty())
+        out.push_back({Mode::TigerTag, true, Text()});
+    else
+        out.push_back({Mode::TigerTag, false, OSC_TR("tagid", "needs an NTAG213, NTAG215 or NTAG216")});
 
     if (identity.classicBlocks() == 64)
         out.push_back({Mode::BambuRead, true,

@@ -1,7 +1,7 @@
 #if defined(ARDUINO_ARCH_ESP32)
 #include "OsdHttp.h"
 
-#include "../session/OsdJsonList.h"
+#include <OmniSpoolCore.h>
 #include "OsdJson.h"
 #include "OsdMemory.h"
 
@@ -215,7 +215,7 @@ private:
     }
 
     ListKind m_kind;
-    JsonList m_list;
+    osc::JsonList m_list;
     std::size_t m_count = 0, m_kept = 0;
     std::vector<osc::spoolman::Spool> m_spools;
     std::vector<osc::spoolman::Filament> m_filaments;

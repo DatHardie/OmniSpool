@@ -1,0 +1,524 @@
+tigertag	1	2026-12-23T22:31:43Z
+material	425	142	ABS-CF	ABS	240	280	80	8	85	90
+material	735	142	ABS-AF	ABS	240	290	85	8	85	90
+material	1173	142	PA6-GF	PA6	260	300	85	12	100	105
+material	1680	142	PE-GF	PE	220	260	80	8	60	80
+material	2053	142	PA12-GF	PA12	260	300	85	12	70	90
+material	3368	142	PC-ABS	PC	240	290	85	8	90	95
+material	3481	142	PCTG-GF	PCTG	240	270	65	8	70	75
+material	4587	142	PC-PBT	PC	260	280	90	2	90	100
+material	5238	142	PETG-PTFE	PETG	230	255	55	6	70	80
+material	5733	142	TPU-AMS	TPU	200	250	75	8	35	40
+material	6605	142	PA11-GF	PA11	270	300	80	12	80	100
+material	7649	142	PETG HS	PETG	220	270	70	8	70	75
+material	7951	142	PETG-rCF	PETG	240	270	70	8	65	70
+material	8345	142	PLA+ Silk	PLA	190	240	50	8	45	55
+material	8394	173	Castable Resin	Castable Resin	0	0	0	0	0	0
+material	8504	142	PPA-CF	PPA	280	320	110	12	100	105
+material	9456	142	PLA Marble	PLA	190	260	50	8	45	55
+material	9483	142	PVA	PVA	190	240	85	12	30	60
+material	9691	142	EVA	EVA	175	220	50	4	55	60
+material	10122	142	PEKK-CF	PEKK	350	400	120	6	120	140
+material	10187	142	PHA	PHA	190	240	50	24	55	60
+material	10222	142	MABS	ABS	230	260	0	0	70	100
+material	10272	142	PSU	PSU	360	400	110	4	140	160
+material	10478	142	Castable Filament	Castable Filament	190	220	55	12	30	70
+material	10602	142	PLA Silk	PLA	190	240	50	8	45	55
+material	10738	142	PC-PTFE	PC	270	290	80	4	110	130
+material	11053	142	PET-CF	PET	260	290	85	12	90	95
+material	11506	142	PLA-AERO	PLA	210	260	50	8	45	55
+material	12216	142	PEEK-GF	PEEK	380	420	120	6	130	160
+material	12264	142	PA6-CF	PA6	260	300	85	12	100	105
+material	12844	142	ASA	ASA	240	280	80	8	95	100
+material	12878	142	CoPE	CoPE	190	240	70	6	30	45
+material	13850	142	PPA	PPA	280	320	110	12	100	105
+material	14508	142	PEI-9085	PEI	350	390	150	12	120	160
+material	15041	142	PCTG	PCTG	240	270	65	8	70	75
+material	18130	142	PS	PS	220	260	75	2	60	100
+material	18451	142	PA11-CF	PA11	270	300	80	12	80	100
+material	18703	142	PETP	PET	220	260	70	8	90	95
+material	18775	142	PE-CF	PE	175	220	80	12	55	60
+material	18922	142	PLA-ESD	PLA	190	240	50	8	45	55
+material	20073	142	PVC	PVC	215	230	80	1	80	85
+material	20562	142	ABS	ABS	240	280	80	8	85	90
+material	20588	142	PC-CF	PC	270	310	90	8	100	120
+material	21307	142	SBS	SBS	195	250	50	4	0	55
+material	22652	142	PAHT-GF	PAHT	270	310	90	12	90	110
+material	22678	142	PET-GF	PET	280	300	50	8	80	85
+material	23080	142	PAHT	PAHT	260	300	90	12	90	110
+material	24115	142	SEBS	SEBS	245	260	65	3	70	80
+material	24116	142	TPC	TPC	220	245	75	8	60	90
+material	24270	142	PPS-CF	PPS	310	340	130	12	110	115
+material	24629	142	PLA High Speed	PLA	190	240	50	8	45	55
+material	26029	142	HIPS	HIPS	220	270	80	6	90	95
+material	27268	142	PCTPE	PCPTFE	235	245	90	3	50	55
+material	27635	142	PE	PE	175	220	0	0	55	60
+material	27676	142	ASA-CF	ASA	250	280	80	8	90	95
+material	28110	142	SBC	SBC	220	260	45	6	65	70
+material	29272	142	PA11	PA11	260	290	80	12	80	100
+material	29815	142	PEEK	PEEK	390	410	120	6	130	145
+material	30458	142	PC	PC	260	290	85	8	110	115
+material	30594	142	PA-GF	PA	260	300	85	12	100	105
+material	30884	142	PP	PP	220	250	60	4	55	60
+material	31011	142	ASA-AERO	ASA	240	280	80	8	95	100
+material	33173	142	Conductive	None	0	0	0	0	0	0
+material	33514	142	PEBU H Foam	TPU	0	0	0	0	0	0
+material	33958	142	TPE	TPE	210	260	65	8	45	60
+material	34049	142	BVOH	BVOH	190	240	85	12	55	60
+material	34409	142	TPS	TPS	280	290	80	24	70	90
+material	34944	142	PETG-GF	PETG	230	270	70	8	70	90
+material	35100	142	ASA-GF	ASA	250	280	80	8	90	95
+material	35377	142	PEI-9085-GF	PEI	360	400	150	12	120	160
+material	37101	142	PEBU	TPU	0	0	0	0	0	0
+material	38219	142	PLA	PLA	190	240	50	8	45	55
+material	38250	142	PEI-1010-GF	PEI-1010	380	430	150	12	120	160
+material	38256	142	PETG	PETG	220	270	70	8	70	75
+material	39667	142	PA12-CF	PA12	260	300	85	12	70	90
+material	39944	142	PA-CF	PA	260	300	85	12	100	105
+material	41134	142	PEI-9085-CF	PEI	360	400	150	12	120	160
+material	42623	142	PMMA	PMMA	240	265	80	4	100	110
+material	42962	142	PP-GF	PP	220	250	60	4	55	60
+material	43518	142	TPU	TPU	200	250	75	8	35	40
+material	45962	142	PVB	PVB	205	225	45	8	30	70
+material	46154	142	PPS	PPS	300	340	130	12	110	115
+material	46276	142	PPA-GF	PPA	280	320	110	12	100	105
+material	46591	142	PLA+	PLA	190	240	50	8	45	55
+material	47651	142	PC-PBT-CF	PC	260	280	90	2	90	100
+material	48001	142	PLA Wood	PLA	190	240	60	8	45	55
+material	48047	142	TPU High Speed	TPU	200	250	75	8	35	40
+material	48310	142	PLA-CF	PLA	190	240	60	8	45	55
+material	48469	142	PEEK-CF	PEEK	380	420	120	6	130	160
+material	48815	142	PAHT-CF	PAHT	260	300	85	12	100	105
+material	49074	142	ABS-GF	ABS	240	280	80	8	85	90
+material	49152	142	PPSU	PPSU	360	400	130	12	140	170
+material	49804	142	ASA-AF	ASA	250	280	80	8	90	95
+material	50206	142	POM	POM	230	250	75	3	90	110
+material	50497	142	PP-CF	PP	220	250	60	4	55	60
+material	51007	142	Biopolymer	PLA	190	240	50	8	45	50
+material	51636	142	PES	PES	340	380	120	6	120	140
+material	51861	142	PETG-ESD	PETG	240	270	70	8	65	70
+material	52077	142	PET	PET	260	290	85	12	65	70
+material	53890	142	PCTG-CF	PCTG	240	270	65	8	70	75
+material	53970	142	PEKK	PEKK	380	440	130	4	120	140
+material	54568	142	ASA+	ASA	250	280	65	8	90	110
+material	55279	142	PBT	PBT	235	245	75	6	0	0
+material	55418	142	PETG-CF	PETG	240	270	70	8	75	80
+material	55796	142	PA12	PA12	250	290	85	12	70	90
+material	56527	142	PEI-1010	PEI-1010	370	420	130	12	150	160
+material	56666	142	PA6	PA6	240	280	85	12	100	105
+material	57469	142	PETG HF	PETG	220	270	70	8	70	75
+material	58142	142	TPU-GF	TPU	200	250	75	8	35	40
+material	58498	142	PEBA	PEBA	225	250	70	3	95	100
+material	59328	142	PA	PA	240	280	85	12	100	105
+material	59849	142	PCL	PCL	80	140	0	0	25	45
+material	61048	142	PVDF	PVDF	240	265	0	0	90	110
+material	61563	142	PC-PBT-GF	PC	260	280	90	2	90	100
+material	62335	142	PEI-1010-CF	PEI-1010	370	430	150	8	150	160
+material	63946	142	TPI	TPI	360	390	120	24	0	0
+material	65535	142	None	None	0	0	0	0	0	0
+aspect	0	0	-
+aspect	21	1	Clear
+aspect	24	3	Tricolor
+aspect	64	1	Glitter
+aspect	67	1	Translucent
+aspect	91	1	Glow in the Dark
+aspect	92	1	Silk
+aspect	97	1	Lithophane
+aspect	104	1	Basic
+aspect	123	1	Wood
+aspect	126	1	Pearl
+aspect	129	1	Gloss
+aspect	132	1	Fiber
+aspect	134	1	Satin
+aspect	145	3	Rainbow
+aspect	168	1	Thermoreactif
+aspect	173	1	Stone
+aspect	216	1	Neon
+aspect	220	1	Pastel
+aspect	226	1	Metal
+aspect	232	1	Marble
+aspect	238	1	Carbon
+aspect	247	1	Matt
+aspect	252	2	Bicolor
+aspect	255	0	None
+brand	1	1	Atome3D
+brand	500	1	Hobby Lobby
+brand	628	1	Buddy3D
+brand	1068	1	SainSmart
+brand	1120	1	Proto-Pasta
+brand	1421	1	3DJake
+brand	1621	1	DoPro 3D
+brand	1636	1	Reprapper
+brand	2049	1	Inslogic
+brand	2517	1	Smart Materials 3D
+brand	2542	1	Recycling Fabrik
+brand	2833	1	Xstrand
+brand	3132	1	Hatchbox
+brand	3308	1	American Filament
+brand	3575	1	Conjure
+brand	3608	1	Filazoo
+brand	3924	1	FiloAlfa
+brand	4011	1	QIDI Tech
+brand	4048	1	Owa
+brand	4344	1	MatterHackers
+brand	4356	1	Landu
+brand	4565	1	Valment
+brand	4700	1	Filforme
+brand	4742	1	Insignia
+brand	5048	1	Marswork
+brand	5942	1	Filamix
+brand	6112	1	NextShapes
+brand	6305	1	Markforged
+brand	7432	1	Aliz
+brand	7674	1	Extrudr
+brand	7812	1	Jayo
+brand	7980	1	Fillamentum
+brand	8163	1	Sakata3D
+brand	8182	1	Fiberlogy
+brand	8303	1	GST3D
+brand	8384	1	Taulman3D
+brand	8496	1	CaiLab
+brand	8503	0	E3D
+brand	8586	1	NinjaTek
+brand	8675	1	SOVB 3D
+brand	8756	0	BlueCast
+brand	8921	1	Duramic 3D
+brand	8990	1	Ice Filaments
+brand	9192	1	3D Solutech
+brand	9299	1	FDPlast
+brand	9394	1	Gizmo Dorks
+brand	9596	1	Ziro
+brand	9798	1	AMOLEN
+brand	11379	1	Filaments.ca
+brand	11429	1	3D4Makers
+brand	11474	1	FilamentOn
+brand	11501	1	InnovateFil
+brand	11750	1	VOXELPLA
+brand	12345	1	MakerBot
+brand	12373	1	ZYLtech
+brand	12498	1	Forshape
+brand	12635	1	Snapmaker
+brand	13061	1	GratKit
+brand	13667	1	RS Pro
+brand	14250	1	Jessie (Printed Solid)
+brand	14896	1	Figutech
+brand	14982	1	3D-Fuel
+brand	15248	1	3DK Berlin
+brand	15899	1	Kimya
+brand	15962	1	Anycubic
+brand	16162	1	Material4Print
+brand	16433	1	3DKordo (Everfil)
+brand	17095	1	Sting3D
+brand	17689	1	Professional Lab
+brand	18065	1	Forward AM
+brand	18629	1	PrintoMax 3D
+brand	19265	1	CC3D
+brand	19868	1	3DPower
+brand	19961	1	Rosa3D
+brand	20523	1	Raise3D
+brand	20644	1	Filamatrix
+brand	20851	1	Tronxy
+brand	20922	1	Unveil Form
+brand	21210	1	Spool-Craft
+brand	21492	1	Eolas Prints
+brand	21569	1	3Dmensionals
+brand	22239	1	Aurapol
+brand	22652	1	Spectrum
+brand	22997	1	Majkl3D
+brand	23180	1	Matter3D
+brand	23181	1	ArianePlast
+brand	23456	1	Monoprice
+brand	24147	1	Cookiecad
+brand	24363	1	Tecbears
+brand	26145	1	3DMA
+brand	26379	0	Formlabs
+brand	26380	1	Unger
+brand	26595	1	Sovol
+brand	26956	1	Creality
+brand	27187	1	California Filament
+brand	27793	1	Justmaker
+brand	28055	1	TAGin3D
+brand	28136	1	Polar Filament
+brand	28940	1	Eryone
+brand	28988	1	KINGROON
+brand	29045	1	Yousu
+brand	29302	1	IIIDMAX
+brand	30075	1	Uzy Filament
+brand	30128	1	Princore
+brand	31367	1	3D Printing Canada
+brand	31438	1	Wondermaker
+brand	31781	1	Filament 3D
+brand	32348	1	Addnorth
+brand	32587	1	Amazon
+brand	33566	1	Siraya Tech
+brand	33594	1	DEEPLEE
+brand	33788	1	Verbatim
+brand	34409	1	3DTrcek
+brand	34567	1	Push Plastic
+brand	34597	1	EconoFil
+brand	35123	1	Bambu Lab
+brand	35501	1	Zortrax
+brand	35517	1	NFIL3D
+brand	35857	1	Nobufil
+brand	35882	1	Phrozen
+brand	36366	1	LDO
+brand	36702	1	Tianse
+brand	37434	1	Winkle
+brand	38533	1	Lotactree
+brand	38953	1	Tucab
+brand	39002	1	GreenGate3D
+brand	39382	1	Longer
+brand	39652	1	3DXTech
+brand	39851	1	3DFILS
+brand	40403	1	Filament2Print
+brand	40853	1	Subink
+brand	41444	1	Make Market
+brand	41564	1	XYZprinting
+brand	41847	1	OneFil
+brand	41932	1	Jamg He
+brand	42911	1	UltiMaker
+brand	43431	1	Das Filament
+brand	43488	1	Devil Design
+brand	44630	1	NIT
+brand	45233	1	NEXAFORGE
+brand	45589	1	iBOSS
+brand	45670	1	Panchroma
+brand	45678	1	Atomic Filament
+brand	45993	1	U3Print
+brand	46010	1	AceAddity
+brand	46203	1	Overture
+brand	46392	1	Prusament
+brand	46915	1	SunDots
+brand	47122	0	Zimple3D
+brand	47560	1	Wanhao
+brand	47930	1	eSUN
+brand	48261	1	Gsun3D
+brand	48804	1	R3D
+brand	49784	1	GIANTARM
+brand	50187	1	3DHoJor
+brand	50266	1	IEMAI
+brand	50311	1	G3D Pro
+brand	50600	1	Bavaria Filaments
+brand	50604	1	Polymaker
+brand	51139	1	FusRock
+brand	51443	1	BASF
+brand	51857	1	Sunlu
+brand	51978	1	Inland
+brand	52222	1	ColorFabb
+brand	52300	1	Swissfil
+brand	52412	1	Phaetus
+brand	52467	1	Geeetech
+brand	52757	1	Yumi
+brand	53043	1	FormFutura
+brand	53146	1	EPAX
+brand	53640	1	Magigoo
+brand	53856	1	Lattice Medical
+brand	54112	1	Kexcelled
+brand	54744	1	HERZ
+brand	55195	1	CR-3D
+brand	55229	1	Filament PM
+brand	55763	1	Nanovia
+brand	55869	1	Biqu
+brand	56780	1	Fiberon
+brand	56789	1	Coex 3D
+brand	57209	1	FrancoFil
+brand	57221	1	Filamentcore
+brand	57632	1	ELEGOO
+brand	57839	1	ALL3DP
+brand	58231	1	IC3D
+brand	58351	1	CCTREE
+brand	58410	1	AzureFilm
+brand	58863	1	iSANMATE
+brand	58972	1	Tinmorry
+brand	59210	1	YourDroid
+brand	59597	1	Filamentive
+brand	60073	0	3D Lac
+brand	60882	1	Recreus
+brand	62276	1	SmartPrint
+brand	62436	1	Ambrosia
+brand	62674	1	OVV3D
+brand	62754	1	Fusion Filament
+brand	62835	1	Epelay
+brand	62968	1	3D Saga
+brand	63024	1	Multicomp Pro
+brand	63141	1	Redline-Filament
+brand	63340	1	Flashforge
+brand	63438	1	MECPOW
+brand	63757	1	Copper3D
+brand	64036	1	Synbotron
+brand	64457	1	YXPOLYER
+brand	65178	1	Smart3DPT
+brand	65535	1	Generic
+file	500	39	50172	518fc934741e95db26b89228435cb21609d9f8371f415e204182dd60e0da1dba	id_hobby_lobby.json
+file	628	21	26034	6ee361d495aa2220198c78ed9562cb1b4894c3b6f3bda5e625b0c2964183a648	id_buddy3d.json
+file	1068	33	43005	25216eb7d9a04c84af58feff3967c2721605fcc2a079afcc287ec806e79c8cb7	id_sainsmart.json
+file	1120	174	218622	fa6ffc4c44e5b569b6a313bf7047648569777388e5261a428450320be2f16591	id_proto_pasta.json
+file	1421	215	272580	65673baa4563407d77256b9c6ac9417d68c9cd93bd0444dea974942c908823f8	id_3djake.json
+file	1621	72	93092	f517a769c2229fd291d7d19838397445406dcd131117f781cde3a50f5b007315	id_dopro_3d.json
+file	1636	107	138838	baaafb0ebe787becbce6f4356bca51d866d37ef5f8379883af4c2f3f6c390d22	id_reprapper.json
+file	2049	113	140864	074b84c282c3072739121146327f858de44fd750e4d97d872d775591121b8124	id_inslogic.json
+file	2517	50	62580	b13a1bc13db744a1bab99594450919e226b6ad21d04e042e8a086831853e64af	id_smart_materials_3d.json
+file	2542	441	574615	9fb64823630104911b302e0a52f64b8cfe54c6239d2c112c6d83cd328a0dd726	id_recycling_fabrik.json
+file	3132	201	251620	6b13ea7f52e0a600593a3416b52ff7db28841749fc726686bd4bcd08c61e455a	id_hatchbox.json
+file	3308	87	109758	c24e59114d7a1963a143f3eef9b2f5b22c3620fc3d13e809e9c561d2b5e8c8d4	id_american_filament.json
+file	3575	42	54729	498cdba790ebfb792ace7399e9b39da4228300b1aabbed5f45e10583a054e38e	id_conjure.json
+file	3608	329	415448	1b91f7d30b99f6271be9f5d232bbba6cc4712e1dff3a9bb8fae3182e437a9cef	id_filazoo.json
+file	4011	144	179234	1f971e1f6188bac9eb93194ea32fb33a67618f09dc82a8025b3c61320bec9d6a	id_qidi_tech.json
+file	4344	491	616879	4496307db639dad62a5b53c2a6678c52a471dfc1fd36c2b1279bf1ce6fa0c8d5	id_matterhackers.json
+file	4356	44	54862	ccd07fdb163da246ec5961ab4fabf9328a04ac055cc2107d30fa6e116bc80fee	id_landu.json
+file	4700	73	92265	8eec4d316e688eb97cbba3971c33ea14db1d68addd023b3d663634cd7c72d7d1	id_filforme.json
+file	4742	53	66598	ad88e5453befd8833b1ba5a396f745d71465539ce28104c498103804594e1317	id_insignia.json
+file	5048	134	169998	b31c2449d54daff7d8bfe5d538b248c959d5aeb369a6b0ac0e4df4b9417e9068	id_marswork.json
+file	5942	210	262627	f9c86567a507311743ec77990067a9aa77e71b94a3470afdaf165bd53c28fe10	id_filamix.json
+file	6112	127	159727	7e216e31a57d22ffb021e9e12e6c8f6df6b9c0bd09fa4b21c101c4de2ee59151	id_nextshapes.json
+file	7432	62	76927	9e69c384230863e3f8eacd0e53443dad728033b69947c1def83ae8fc538d6750	id_aliz.json
+file	7674	387	494234	1d7f67f147e26bffc5abe83309da7ef7cd6051644e3ff746e7763e7f8e0a9e8d	id_extrudr.json
+file	7812	313	395163	64a6576059a49ca39438152092f6fbd66b4b5ab33538ecdc3b3481929bc765e4	id_jayo.json
+file	7980	177	222732	1301d7082bd224ba171411bfad6699a01eea69948dfab569313841a8600321c8	id_fillamentum.json
+file	8163	231	290740	b6b26618ff6b8db8e6760263463bc752d8b90a0d91a276e918680070971d667e	id_sakata3d.json
+file	8182	256	323144	bb62b8f5f4752483eec796e70d051afdfe2ff3908bcf88c8b8a4c1120f42a69e	id_fiberlogy.json
+file	8303	84	104722	e89e79d744be6378c11a43595c5c1779bff92ae3adc3e21914b810be75459f77	id_gst3d.json
+file	8496	187	242324	a2ad5fd71117a3867bd9edae887b15f598d3aa53b04da1144d75238c7409e2d7	id_cailab.json
+file	8586	67	84283	d2df889c37edac638819fad39a04995fed4be130065bb2b89500cc7b2ab091c2	id_ninjatek.json
+file	8675	131	162886	4e24bbb05ea1b806cd7ee08a26a6b63f616ec6b589f6a804399d2faabca37579	id_sovb_3d.json
+file	8921	118	146441	623c96e7d278f781cc41089e50fb2986c6e2a17ce0db83b7218c0960fc936743	id_duramic_3d.json
+file	9299	10	12012	83894cef79fc145f42034d910e2613f7983fd7d175a7a30f499abe12d0ca5d07	id_fdplast.json
+file	9394	375	491370	f5a7cede1471f9448994dbb1a1979e2aefe5f41e8a4b135719e95c05c356b89a	id_gizmo_dorks.json
+file	9596	289	365472	43d96d82a1e84d67bc2aa917bd644f73fa361612d74f17e09baa257054d8e023	id_ziro.json
+file	9798	256	342426	da7ca0c55058f43bbd84fe474a987655c7dfc80a836b2be14bb7e7b777365d79	id_amolen.json
+file	11379	10	12373	b3e863e3afd89af76732f2cc0f8b3710efd0b437c3021fa678ee1e99d9acb1db	id_filaments_ca.json
+file	11429	194	254686	f886320ffab8b7d3e05f28fb9afe5b04a886f46492114f7b8e58ea622c2830fd	id_3d4makers.json
+file	11474	278	350402	635b0b795ed2c03d00f2b51d08905a36b3031ac4264a897648c0af62c2061a44	id_filamenton.json
+file	11501	9	11362	ef929d07e37e356e5b4d957799d91e22bb8bca5b0fd851fd17117411cd11b7e8	id_innovatefil.json
+file	11750	58	73977	9b197ee7cd0ea4e8f996c96765775161afac603b0035af24f19c8591e90fc7f6	id_voxelpla.json
+file	12373	224	285989	7a8d4cf5a6441d61786c8d62706dfa2e1168f210542fe6cf1db0848608cb95a4	id_zyltech.json
+file	12498	104	133698	310eaaff09ca35bd4aec9be6b8800d311274162cd8631ced3711bdaa2a8a53a8	id_forshape.json
+file	12635	139	173093	2ca881c9455455f1907a330fd9aa8832509d25abb725b18247bbed8938e208b5	id_snapmaker.json
+file	13061	101	133650	33da4167f746deaf337887f59dfca114216c79f4f4408f9f52f028fc9d1ae85b	id_gratkit.json
+file	14250	36	47599	a5394979f3c79d1e39f6284a8991be68f9921cb6e2b78fa3ca361d76a3960bd6	id_jessie_printed_solid.json
+file	14896	65	81508	a805180e902c23f685a5b30f051e1ae87ca746c28ae33275b8f2ce921d727973	id_figutech.json
+file	14982	162	206881	02a377d0ae4ddcbb500f8a021812918838493102c9f411ef21fdca853c61a684	id_3d_fuel.json
+file	15248	818	1022505	e4904acfae416551aebd73c8dd8e0ecc45c33092786c1955a13460c85cd61457	id_3dk_berlin.json
+file	15899	3	3760	17e673b25de1c0f5fe8fa7fb472ea5d41339947f39018346b6a90d30c4e22c66	id_kimya.json
+file	15962	231	286294	5de4d287ef0301eaffcd7767c748a4f5492ad6a163139db19b6584ed0d75c12e	id_anycubic.json
+file	16162	340	421201	03b482cb9208780584ecfc8a31cf408a801206661b8b1b4538736b11feec0ee7	id_material4print.json
+file	16433	316	407554	32e4b4c308e203271a65c556324169fbd4e0c740b696d53014c1e75f773a47a7	id_3dkordo_everfil.json
+file	17095	125	158907	84a89f7da6b40055fb0eebc24288e7ea97fe0bf3c8ae337377012761a7f74b30	id_sting3d.json
+file	17689	176	229618	e20f4295e3a22b187a04ecd1f123fc9441f9039bbb5daa4a57e2dfdf666ae7bd	id_professional_lab.json
+file	18065	35	44247	31fd610282601696492e948892a318cea1865993a09ec03728d156fb2decfbf4	id_forward_am.json
+file	18629	173	222424	78d37704876b070250fa4ad261e4c79fde677ea5f7c1c0c5b12584cb45bc776a	id_printomax_3d.json
+file	19265	310	384000	5ab515f8fffbc3167cc86fbb0b0702289e1c3865bb928a1a8f12dc94b631bcaf	id_cc3d.json
+file	19868	28	35649	8a90229b8192127d4ec8b17bfda8152083fe67ebf4212cd5f586595e4b05cfd8	id_3dpower.json
+file	19961	561	723238	1b34237b86fe3c7f0319e067d0609aba7634b3c2d251d5197847bc9bb83d4a58	id_rosa3d.json
+file	20523	34	44019	aa5ebf33cc538d574db04834a8edaf212a022ffe1869c89468c77a13d7e5d0a0	id_raise3d.json
+file	20644	500	627305	287fffa1de0a71b9c296f16b3227867801aa1a3685e1ae7548d0c3240c0e6e15	id_filamatrix.json
+file	20922	77	99048	0ace1037fce274157db65c3a441650eca0fb4e9400c380cdd797bacf11b31edb	id_unveil_form.json
+file	21210	28	35383	1c205cdee0234878ab96e6cdb31e000197a5b6228393c4c7eb4e0cc3052e0822	id_spool_craft.json
+file	21492	239	289864	f1963b44f2d3022c23404afafdef068bb5b9cb7affde7ffa02000cda0c0ee6fa	id_eolas_prints.json
+file	21569	27	33749	cffe101b079b5dbcc8b7bd3797e1b61066175ecff2ec09fa6b1ee5c60d074bff	id_3dmensionals.json
+file	22239	203	254185	971ba12b4983487d43edb7af7c806854cc74c341203e4420ebe9cf49cc546e45	id_aurapol.json
+file	22652	474	604520	ae0080fe144e8046bbb132ada574262aa7f863f3aa3adfccf4fac62f8d29a435	id_spectrum.json
+file	22997	30	37297	fa545dfe4f901d19cc63daadeff087723425c9e546c2d0464bb6f6b5c54b6f90	id_majkl3d.json
+file	23180	264	337692	efc889c0d16f9b67fd2b2f994857f9ae7a89432c7b44ab6316e62c6529c19cf5	id_matter3d.json
+file	23181	622	793535	7903f85ce2aa2cf829a7f43fe02b77df0987984e1705c6d103657a02d689b790	id_arianeplast.json
+file	24147	88	115506	037b86eb8f5a137a4709c78c2f37e93544629df748824bcefc7093e42c65a16c	id_cookiecad.json
+file	24363	204	257183	b2c61e20c9a1c3a113f7cf427a8f44679c8d2dbf60305f93b446014250777bfa	id_tecbears.json
+file	26145	110	139571	f31dcfa1a54c438f8ff113b3fa7493d2af0b0b9060cf4f480855d2ca9f9b3558	id_3dma.json
+file	26380	99	124222	8d6f4ccfbb7e65af8f1b05bebaf089255cf5138f4e040696fb578d257bf1c4b6	id_unger.json
+file	26595	37	47004	6df4acd0c770cbdb4e9141e93937dc8b6a0248ec67eda0990d16089702222564	id_sovol.json
+file	26956	204	258032	8549e772cf31aaaf2f7b881778da8f8067438052e339a5407c35cddb09c482c7	id_creality.json
+file	27187	94	119256	e3ee823ae11b032666b0be3d12df21d457a4ee63b79704e679a7cbf93fb38290	id_california_filament.json
+file	27793	17	21514	804a2b868ecce52b6a5e281a010411947f804997ad77b7f29a309e9e97970ccc	id_justmaker.json
+file	28055	10	12779	1360c8ca592e130c4298a5153ee5329e6e30ea2e1f2b92bbe0dbff1e87e4bacc	id_tagin3d.json
+file	28136	95	118217	77b574c098fd05c7eec80194b4d348e302f76c851b1851e24524fa09f8fd635e	id_polar_filament.json
+file	28940	426	561438	3aded9e50923e082bb661da7a73a499d7ffad24d9da8a9240fa9d75e9a2a4416	id_eryone.json
+file	28988	140	174962	0697cd6ebb06e1ee6284d03455bf658be9a79e4a33a208843184e2c7f78cbb7b	id_kingroon.json
+file	29302	134	174530	b3f9445fd657b1650e9293b36d222f163de957f47a779c81ead488c69dd4b3e1	id_iiidmax.json
+file	30075	30	37705	f16bc47f57b8fcbd09592716141dc157e31329dcf61e4d0749739051257cce24	id_uzy_filament.json
+file	30128	176	218358	0e1c4b60d0ff29ab1b21c6d5c07789ce2fc558341c670c183364348b4eec31aa	id_princore.json
+file	31367	263	337678	469fd47f96480ef6e2c78b2b8f976ac501dbeb71d2e214207893ea144ded9afe	id_3d_printing_canada.json
+file	31781	70	88333	bc9803374f4031351838817da5c1bba4f3efabe69dae43ca6c8c19ba5e0d7ae3	id_filament_3d.json
+file	32348	107	135690	20d4435c89cd605e0f1a7c283575d113dc10e8c1bf476262304ac4d34ffcee36	id_addnorth.json
+file	32587	37	45617	5da5c290da3f1d74e8bd3e5683e8f2b3b2d51e2adb5aa9f60d6ee92023434385	id_amazon.json
+file	33566	43	54750	47ca160022b610d5afe5da1c7566312e472f230f94f3d461e9ecd4205fb6a830	id_siraya_tech.json
+file	33594	149	186958	00628dbbb7796639cdebddcb207661e7b76c4757c0171635d50488ec500b2f6c	id_deeplee.json
+file	33788	51	62812	675d2f54a7d2b05ee175804d155da6261d60dcab8edc64c83822f2278fccd1b5	id_verbatim.json
+file	34409	375	476233	aa588ed861a71854b43392241d2fad58089e79994c4a7366f7d91870d5566319	id_3dtrcek.json
+file	34567	443	554932	ca7b0c5529914827ab9ea526a6c42ab6fb0acd2bc3fcdc0de83c467afea279f4	id_push_plastic.json
+file	34597	110	139752	2ccd9ca8fd27ad6c66858dbe23e3d609f72acef171fc278286b64bfc3d8680c1	id_econofil.json
+file	35123	423	536897	d7be2f7ba7bb60a0121c11c6881aa90f3d38f659f8cb2a8097c7bf06b5c68dfc	id_bambu_lab.json
+file	35517	127	162573	b042bf8bfbafc34fd9d97a21cfea310995714b1465bf337eee600511847c82c5	id_nfil3d.json
+file	35857	147	183416	341213753a438bcc284475f56ece42cb953c44e6649525d840a9c57c0eb11743	id_nobufil.json
+file	35882	27	34029	4c72141c2ae7dcd7acf44c4adb47ec951dff2025f8b63d0f97a01a52f0bd7ad3	id_phrozen.json
+file	36366	28	34968	92f50812eb93b40ba6c26c1e3ae2465cf4ebf7c1f0907039044112cc8937b0cd	id_ldo.json
+file	37434	231	298059	26b525b66c9b509948a94b0e8169b613033ea8d1a38efa00b8e67251c1737233	id_winkle.json
+file	38533	177	221369	95ce531145329ab48abc1b1efbeb7ccd233d9edab459d6bd1b58118b82329ce2	id_lotactree.json
+file	38953	62	77572	ebcf789d70494c0600c7b6ca38275f19c8a465f46e9026c1e3b20e87779099a5	id_tucab.json
+file	39002	60	75577	31af793ddaa9bce1f2e71924911d8e01b7f5f4de2e703f138098bd80aa881a35	id_greengate3d.json
+file	39382	22	27104	28dfb786663c3ad8cb818215aabd91a4e7efbb5b3990cc21d557d2638167b209	id_longer.json
+file	39652	38	48230	1a5c88044c45cf01cab9afce434e2db8ab39c09eb542143bef66c7c4df1e9721	id_3dxtech.json
+file	39851	181	221833	7796bfac29c062ebdae7333a55d5f98f9b564ad494018b3a3f6ceb8ebf02e650	id_3dfils.json
+file	40403	73	97057	84bf11cbfe4799bdcb034a2892a3057b096d4d2f127241a3ca877060de4e958b	id_filament2print.json
+file	40853	119	148612	50ca7591ae46006edba22d6cad4c3d03cd6cc72c6f9224c24303727915f35ff7	id_subink.json
+file	41444	20	24927	008248182ada3696871047a97d3a910daf78f62fd29ba3a3b1fa6451c0462db4	id_make_market.json
+file	41564	25	31431	38319b698c93c55d1bc4962f9edd1e58c32179d3d382638a41952992e497c8ba	id_xyzprinting.json
+file	41932	47	59328	53b3b67c8ede83afcfb77e7831a8ab1a6b4e20ae20fd07062f6837b471979438	id_jamg_he.json
+file	42911	60	75789	a473be3a6d149cff1dc9d96da15c9a50ae8cadd0fa6289e246bb1fe48b1498e5	id_ultimaker.json
+file	43431	65	81390	91474c06988cc4a3098fdc955c774b1dc15965a812c602ae4e705e8f93380b46	id_das_filament.json
+file	43488	89	110230	5f0ffeab90b082e20c52faacef55589aa29cd8725a2b22d43dbe391f13f028c3	id_devil_design.json
+file	45233	658	836950	c22c91229b4d61de915647c605268ea4275987c667f220942dccb57f5a70a7b8	id_nexaforge.json
+file	45589	59	76427	62c3b16055d97d9b6ff962a77a662ca8cef41b69fe37aec76ce9e1c3493886fa	id_iboss.json
+file	45670	266	342354	19c30b6c455669f7d76872ab09964a9458c7c9999c81c3019a8842f5524b438b	id_panchroma.json
+file	45678	192	253572	41dc5a39fb20df7cebda65ce6c210677f1cdd61a7ffd406da40d95f79449c661	id_atomic_filament.json
+file	45993	186	232243	9f976acf61d753f42fb71b0ac33f02253a0d85c0def228275a1e6e0b95868ee1	id_u3print.json
+file	46203	390	496934	10f34897da39b211d15fdc98cc90ab2dd6d784bb42a7d2bc3570f843bfeabee4	id_overture.json
+file	46392	128	160120	8a62ea570e7ef16fc9a3ac7d5699f8e3967eb6bf429a1e3e2c913e2e5e893fa4	id_prusament.json
+file	46915	114	142615	f1e8fe141cc924c419f710ec9f0d0c30682b27650757413a3aee792974402415	id_sundots.json
+file	47560	156	199041	27f049441714dd990c02d45658f6a18f7474234e4b552eb5aaf6be0c74475b73	id_wanhao.json
+file	47930	438	549507	b45eb817a841ab359352cd0766458d2b62fdae79bd0739695191f7def266ee43	id_esun.json
+file	48804	259	326476	4840c5bbc6c5711dfcc56b28de5d881ceed40b0237385be08c3226fcffdfecf1	id_r3d.json
+file	49784	42	54070	2692a258def0e75bbc9c76fbd7fdb8766e179e193bd3da9032eead8240ccfbd0	id_giantarm.json
+file	50187	140	182895	0feae66b454369269c37b35a22f0b8494bc11339317f0220e942607a9a1a1b4b	id_3dhojor.json
+file	50266	31	38946	2674032841ad0162a97723cc0abb879aacd73b25ace852e2094502b204b37b58	id_iemai.json
+file	50311	128	162053	20300a113d2f7e67bf9641dfd78053cf621d9f6fe8282681af6112becd9ba262	id_g3d_pro.json
+file	50600	239	304264	11be7f9f2f7483e208a3a4f720d3a2ba7f98a8991e7ca3c40caadedc0b35da68	id_bavaria_filaments.json
+file	50604	900	1147808	85a038e5ed6d3161778307954be0e6c018d6ce4824d28fcfe38c17a059fb2f72	id_polymaker.json
+file	51857	581	734226	ccb27093813a108d56b4a4cba61f531c2c4b5add864138515a83bfa453569350	id_sunlu.json
+file	51978	458	575711	30b4eadee63e7fb39533a72ad35850a9eaa5ea192e9a254d08a52797dcbf5ea2	id_inland.json
+file	52222	337	427350	e207eea34c76e83f538fb663887f5809db2fa80e44ebec4b3392efd15bad0095	id_colorfabb.json
+file	52300	64	79686	a9d06afa5a3bd30413be31a6e7a16ae2d375d0ad9c4a1ded379464d64606ccb4	id_swissfil.json
+file	52412	63	80040	641f3b12d99f0f787d85c5aaac79febe0974953e4322e566bc8e23721bab1779	id_phaetus.json
+file	52467	168	211139	e8dd5320cfdc6e8b327e735c96c50a98014f3b0efa135b563cce5153b107ae86	id_geeetech.json
+file	52757	110	143017	512a48fc0b5604e6efad1ba4d0f2e7c7a8f228b32a908a901c9008c53850ad13	id_yumi.json
+file	53043	136	173871	affb98b014305cabb7bcd9955ced80c4a43bf3b1eae95a4c2e030761e121930e	id_formfutura.json
+file	53146	111	142471	2f3111b0ffb147b2c21d2629f1a245cb2430990ccf886c338090c5c16adf9dc5	id_epax.json
+file	54112	2836	3628318	6297fa37d329311b7b95645396aab8754a471a5df1ae7eee685fc74b4477353c	id_kexcelled.json
+file	54744	56	68884	da7fd581dea83e2c96386b1d0fc9fe3fb43a22721c77b5a04aec1bea24b0e475	id_herz.json
+file	55195	1049	1296624	bd30decbf71ca4a86f630324c540ceeb5bdd87ccde3c133a30bfcfc6fb83d803	id_cr_3d.json
+file	55229	115	147302	b920cc54798b57820ad81ad4206dcf582d1aaa22bedf965171854a3089ba79eb	id_filament_pm.json
+file	55763	223	279804	24c6d85ca40a496151f0663a58e0891261df3c6a760e3565f2e91c1ea676b4e7	id_nanovia.json
+file	55869	69	85694	0e596007558de56e449dda97eb0d50a7aa1a14e5c6e7b6be930cb405b3e5485b	id_biqu.json
+file	56789	150	192347	ea198ea8c5b7a054cf2889c5ccb5b9892a5a854b70fbbaad711716e3a1ebe3b9	id_coex_3d.json
+file	57209	459	584838	a8800a4e6fc1f748e7a1c360635509c6ff1bc930f44ef0104b26bea01214891c	id_francofil.json
+file	57632	289	360700	3756059c6959827d71fa379be493409ebea28424b7d179dbc8ec711059f03db8	id_elegoo.json
+file	57839	171	219045	b77b6b04dd1945829a7da60186eaaa6a8c3c97929075162f760c424c25318945	id_all3dp.json
+file	58231	153	194646	7855c9a6b491579f175ba0b5364abcb9b71cb986a254cf2faef16734c023ef90	id_ic3d.json
+file	58351	112	138786	9e180127a3a5b6783ea2283272feb7d36440c4f0fdc3035a95a428fd6667ce18	id_cctree.json
+file	58410	182	230236	ae8276435ad4aacf64d92f6fb200c0bfe122325939077a58565b6753e916b52e	id_azurefilm.json
+file	58863	243	315724	31a66f5f281e0a0f9c5fe52a253b406822ba34295ef25db72f79c8a998e25092	id_isanmate.json
+file	58972	265	334999	7f3a45594f17d91fc515fe819705d7c3950b31c9240ac77e2d64fbd50023f597	id_tinmorry.json
+file	59210	54	67874	8dc60fa6b25a71137481ae7f7385ba309a0b884b27caabcfb4b5a3a3b107ea95	id_yourdroid.json
+file	59597	52	64768	14f778988ee953560a17a64820ffae365836aacdbed35b22ca4ba0cce820f248	id_filamentive.json
+file	60882	214	272990	db14cb8f764e121b803dfa85dd040bd179e502f5ba1ad426c7ae89f66d9ea290	id_recreus.json
+file	62276	192	245993	8da1e2459380ec93f252502d4217bea168ef190e0d2256439d1cc183cc439b0a	id_smartprint.json
+file	62436	184	230788	2f688c4e693a20e9e0a532071e0c5d67755dadd3f54cd694401c6005b7e4b6b1	id_ambrosia.json
+file	62674	49	67497	66613d8035cd7d15fc467ce47e61b27b398a3d083cf3a343994867b3c314399a	id_ovv3d.json
+file	62754	185	234233	676580b414c2126e40b032755b443f60b78195d1dd063f03dd2dbf65e574284c	id_fusion_filament.json
+file	62835	45	56977	6e7c962d4d6a490ce53bc6d1076324cff6c641cdc9d4ab25da76d44d4474134a	id_epelay.json
+file	63141	579	734722	d3e78e9ccf99d22c0b5ca8b628f03af4b35de6dc63599f1e4dd0b46b27e8c838	id_redline_filament.json
+file	63340	154	195604	50c3f9ac8bef6606dd45b576316f890c61d7f3900a6c2b8f9fa9f49a72ff97c4	id_flashforge.json
+file	63438	37	48060	ea1212ef44f0a01ff39b8f3879c5087077d1b118bfb44c43990276ce427dabcb	id_mecpow.json
+file	63757	4	4984	e2b9e6e14cb5c0de2ad576a0a1b86ef2a10e925dbc458003773656fce591898f	id_copper3d.json
+file	64036	30	37638	7404efc62c2625f5807a8261630ac79a4cf72e52c05d3411998a1ee6b2de64c7	id_synbotron.json
+file	64457	149	188409	2f31e728be42d104474728be09a587a062884942aa476d9a14ddf2800dd32fde	id_yxpolyer.json
+file	65178	89	110812	df3a70c94eb803b818c6220c6593f7a097b4fd7b3c0c7a559fb0a3a1746aff24	id_smart3dpt.json

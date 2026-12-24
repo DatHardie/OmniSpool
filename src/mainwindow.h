@@ -14,6 +14,7 @@ class QAction;
 class QTabWidget;
 class ReaderConnection;
 class ReaderPanel;
+class TigerTagDb;
 
 // Hauptfenster: Seitenleiste, Format-Tabs, Protokoll
 class MainWindow : public QMainWindow
@@ -37,6 +38,7 @@ private:
 
     ReaderConnection *m_connection;
     FilamentDb *m_filamentDb;
+    TigerTagDb *m_tigerTagDb;
     PasswordStore *m_passwords;
     PasswordTransfer *m_passwordTransfer;
     ReaderPanel *m_readerPanel;

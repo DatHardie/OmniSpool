@@ -101,10 +101,28 @@ void evaluateClassic(Report *report, const JsonParser &parseJson)
         report->content = Content::Partial;
 }
 
+bool evaluateTiger(Report *report)
+{
+    const Bytes area = tigerArea(*report);
+    report->tiger = tiger::parse(area);
+    if (report->tiger.kind == tiger::Kind::None)
+        return false;
+    report->content = Content::TigerTag;
+    Bytes uid;
+    fromHex(tagid::cleanUid(report->identity.uid), &uid);
+    report->tigerSignature = tiger::signature(uid, area);
+    if (report->tigerSignature == tiger::Signature::Valid)
+        report->contentDetail = OSC_TR("taganalysis", "certified");
+    else if (report->tigerSignature == tiger::Signature::Invalid)
+        report->contentDetail = OSC_TR("taganalysis", "signature of another tag");
+    return true;
+}
+
 void evaluateNtag(Report *report, const JsonParser &parseJson)
 {
     const ntag::TagInfo &tag = report->ntag;
-    if (!tag.isValid())
+    // Before NDEF: raw data can look like it
+    if (!tag.isValid() || evaluateTiger(report))
         return;
     bool found = false;
     const Bytes message = ndefMessage(*report, &found);
@@ -208,12 +226,23 @@ void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec
 {
     report->content = Content::Unknown;
     report->contentDetail = Text();
+    report->tiger = {};
+    report->tigerSignature = tiger::Signature::None;
     if (report->family == Family::Classic)
         evaluateClassic(report, parseJson);
     else if (report->family == Family::Ntag)
         evaluateNtag(report, parseJson);
     else if (report->family == Family::Type5)
         evaluateType5(report, parseJson, spec);
+    else if (report->family == Family::Other)
+        evaluateTiger(report);
+}
+
+Bytes tigerArea(const Report &report)
+{
+    if (report.family == Family::Ntag)
+        return slice(report.ntag.data, 0, tiger::TagBytes);
+    return slice(report.type2, tiger::FirstPage * tiger::PageBytes, tiger::TagBytes);
 }
 
 Bytes ntagDeliveryData(const std::string &type, int bytes)
@@ -245,6 +274,8 @@ Text contentName(Content content)
         return OSC_TR("taganalysis", "partly in the transport state");
     case Content::OpenPrintTag:
         return Text("", "%1").arg("OpenPrintTag");
+    case Content::TigerTag:
+        return Text("", "%1").arg("TigerTag");
     }
     return {};
 }

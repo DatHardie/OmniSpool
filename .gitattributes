@@ -9,3 +9,6 @@
 *.hex binary
 *.png binary
 *.jpg binary
+
+# Tests compare checksums of these files
+tests/tigertag/** -text

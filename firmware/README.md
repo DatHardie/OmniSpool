@@ -115,7 +115,7 @@ To check on real modules:
      `src/session/OsdDumpIndex` reads the index of the Bambu Lab dumps in pieces and keeps only
      names and UIDs.
      Wi-Fi (`src/port/OsdRadio.cpp`) starts with a saved network or on its page. Requests to Spoolman
-     (`src/port/OsdHttp.cpp`) run in their own task; `src/session/OsdJsonList` cuts the lists into
+     (`src/port/OsdHttp.cpp`) run in their own task; `OscJsonList` of OmniSpoolCore cuts the lists into
      elements, so that only one is in memory. HTTPS uses the certificate bundle of ESP-IDF, plus
      `/OmniSpool/ca.pem` of the card, read once per action. If no authority matches, it tries again
      with the bundle alone, for cross-signed roots. The NVS key `modes_off` holds the modes turned

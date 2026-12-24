@@ -1,0 +1,55 @@
+#ifndef OSC_TIGERTAGFLOW_H
+#define OSC_TIGERTAGFLOW_H
+
+#include "OscFlow.h"
+#include "OscReply.h"
+#include "OscTagAnalysis.h"
+#include "OscTagIdentity.h"
+#include "OscTigerTag.h"
+
+#include <string>
+#include <vector>
+
+// Writing a TigerTag onto an NTAG21x
+namespace osc::tigertag {
+
+// Values no reader understands; empty: fine
+std::vector<Text> inputErrors(const tiger::Data &data);
+
+class WriteFlow
+{
+public:
+    struct Result
+    {
+        tagid::Identity identity;
+        bool signatureLost = false; // of a certified tag
+    };
+
+    // false: *error says what is wrong
+    bool start(tiger::Data data, Text *error);
+    // Reasons against this tag; empty: cleared() may follow
+    std::vector<Text> check(const taganalysis::Report &report);
+    FlowNext refused(const std::string &code, const Text &message);
+    FlowNext cleared();
+    FlowNext answered(bool yes);
+    FlowNext reply(const Reply &reply);
+    FlowNext noAnswer();
+    FlowNext notSent();
+
+    const Result &result() const { return m_result; }
+
+private:
+    enum class State { Idle, Checking, Checked, Asking, Writing };
+
+    FlowNext write();
+    FlowNext fail(const std::string &code, const Text &message);
+
+    State m_state = State::Idle;
+    tiger::Data m_data;
+    taganalysis::Report m_report;
+    Result m_result;
+};
+
+} // namespace osc::tigertag
+
+#endif // OSC_TIGERTAGFLOW_H

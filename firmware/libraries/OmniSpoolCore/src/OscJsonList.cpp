@@ -1,6 +1,6 @@
-#include "OsdJsonList.h"
+#include "OscJsonList.h"
 
-namespace osd {
+namespace osc {
 
 bool JsonList::feed(const char *data, std::size_t size)
 {
@@ -59,4 +59,4 @@ bool JsonList::take(char c)
     return m_text.size() <= m_max;
 }
 
-} // namespace osd
+} // namespace osc

@@ -107,6 +107,7 @@ Environment variables, also honored by the programs:
 |---|---|
 | `OMNISPOOL_NO_KEYCHAIN=1` | do not use the system keychain |
 | `OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB` | other folders or file for the data |
+| `OMNISPOOL_TIGERTAG_DATA`, `OMNISPOOL_TIGERTAG_DIR`, `OMNISPOOL_TIGERTAG_URL` | other folder of the shipped TigerTag data, of its update, other source |
 | `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC` | other flashing tools |
 | `OMNISPOOL_FIRMWARE_DIR`, `OMNISPOOL_UF2_DRIVES` | other firmware folder, boot loader drive |
 

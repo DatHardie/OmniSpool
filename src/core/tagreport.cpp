@@ -66,6 +66,8 @@ QString modeKey(tagid::Mode mode)
         return u"openspool_write"_s;
     case tagid::Mode::OpenPrintTag:
         return u"openprinttag_write"_s;
+    case tagid::Mode::TigerTag:
+        return u"tigertag_write"_s;
     case tagid::Mode::BambuRead:
         return u"bambu_read"_s;
     case tagid::Mode::BambuClone:
@@ -91,6 +93,8 @@ QString contentKey(taganalysis::Content content)
         return u"partial"_s;
     case taganalysis::Content::OpenPrintTag:
         return u"openprinttag"_s;
+    case taganalysis::Content::TigerTag:
+        return u"tigertag"_s;
     }
     return {};
 }

@@ -224,6 +224,15 @@ private slots:
     void ndefInvalid();
     void ndefTlv();
     void ntagSignature();
+    void ecdsaP256();
+    void sha256Vectors();
+    void tigerFields();
+    void tigerInvalid();
+    void tigerSignature();
+    void tigerContent();
+    void tigerWriteCheck();
+    void tigerWriteFlow();
+    void analyzerType2();
     void textNested();
     void mfcAccess();
     void sketchTables();
@@ -606,6 +615,355 @@ void TestCoreLib::ntagSignature()
     QCOMPARE(s::origin(uid, sig, true), s::Origin::Nxp);
     QCOMPARE(s::origin(uid, osc::Bytes(), true), s::Origin::Other);
     QCOMPARE(s::origin(uid, sig, false), s::Origin::Unknown);
+}
+
+void TestCoreLib::ecdsaP256()
+{
+    namespace e = osc::ecdsa;
+    // RFC 6979, A.2.5 with SHA-256
+    const osc::Bytes key = hex("60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6"
+                               "7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299");
+    const osc::Bytes sample = hex("EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716"
+                                  "F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8");
+    const osc::Bytes test = hex("F1ABB023518351CD71D881567B1EA663ED3EFCF6C5132B354F28D3B0B7D38367"
+                                "019F4113742A2B14BD25926B49C649155F267E60D3814B4C0CC84250E46F0083");
+    const auto verify = [&key](const char *text, const osc::Bytes &sig) {
+        return e::verify(e::Curve::P256, key, osc::sha256(text), sig);
+    };
+    QVERIFY(verify("sample", sample));
+    QVERIFY(verify("test", test));
+    QVERIFY(!verify("test", sample));
+    for (size_t i = 0; i < sample.size(); i += 9) {
+        osc::Bytes bad = sample;
+        bad[i] = char(bad[i] ^ 1);
+        QVERIFY(!verify("sample", bad));
+    }
+    QVERIFY(!verify("sample", sample.substr(1)));
+    QVERIFY(!verify("sample", osc::Bytes(64, '\0')));
+    QVERIFY(!verify("sample", osc::Bytes(64, '\xFF')));
+    // Key not on the curve
+    osc::Bytes off = key;
+    off[63] = char(off[63] ^ 1);
+    QVERIFY(!e::verify(e::Curve::P256, off, osc::sha256("sample"), sample));
+    QVERIFY(!e::verify(e::Curve::P256, {}, osc::sha256("sample"), sample));
+}
+
+void TestCoreLib::sha256Vectors()
+{
+    // Against Qt, all lengths around the block size
+    std::string text;
+    for (int n = 0; n < 200; ++n) {
+        const QByteArray expected = QCryptographicHash::hash(QByteArray::fromStdString(text), QCryptographicHash::Sha256);
+        QCOMPARE(osc::sha256(text), expected.toStdString());
+        osc::Sha256 pieces;
+        pieces.add(std::string_view(text).substr(0, size_t(n) / 3));
+        pieces.add(std::string_view(text).substr(size_t(n) / 3));
+        QCOMPARE(pieces.result(), expected.toStdString());
+        text += char(n * 7);
+    }
+}
+
+namespace {
+
+// TigerTag-RFID-Guide @46b1c641, README section 4.3, resin
+osc::Bytes tigerResin()
+{
+    osc::Bytes b = hex("5BF59264FFFFFFFF20CA4300AD05FFFFFFA500800001F4300014001E3C1E19052F7A0A5C"
+                       "000000110000000000000000") + "Castable 500ml";
+    b.resize(76, '\0');
+    b += hex("0001F400");
+    b.resize(osc::tiger::TagBytes, '\0');
+    return b;
+}
+
+osc::tiger::Data tigerFilament()
+{
+    osc::tiger::Data d;
+    d.kind = osc::tiger::Kind::Standard;
+    d.material = 38219;
+    d.aspect1 = 104;
+    d.diameter = osc::tiger::Diameter175;
+    d.brand = 65535;
+    d.color = {0x12, 0x34, 0x56};
+    d.measure = d.available = 1000;
+    d.nozzleMin = 200;
+    d.nozzleMax = 230;
+    d.bedMin = 50;
+    d.bedMax = 60;
+    d.dryTemp = 50;
+    d.dryTime = 6;
+    d.timestamp = 0x2F7A0A5C;
+    d.message = "Test";
+    return d;
+}
+
+} // namespace
+
+void TestCoreLib::tigerFields()
+{
+    namespace g = osc::tiger;
+    const g::Data d = g::parse(tigerResin());
+    QVERIFY(d.kind == g::Kind::Standard);
+    QCOMPARE(d.product, g::NoProduct);
+    QCOMPARE(int(d.material), 0x20CA);
+    QCOMPARE(int(d.aspect1), 67);
+    QCOMPARE(int(d.type), int(g::TypeResin));
+    QCOMPARE(int(d.diameter), 5);
+    QCOMPARE(int(d.brand), 65535);
+    QVERIFY(d.color == (g::Rgb{0xFF, 0xA5, 0x00}));
+    QCOMPARE(int(d.alpha), 0x80);
+    QCOMPARE(d.measure, 500u);
+    QCOMPARE(int(d.unit), 48);
+    QCOMPARE(g::grams(d), 0u); // millilitres
+    QCOMPARE(int(d.nozzleMin), 20);
+    QCOMPARE(int(d.nozzleMax), 30);
+    QCOMPARE(int(d.dryTemp), 60);
+    QCOMPARE(int(d.dryTime), 30);
+    QCOMPARE(int(d.bedMin), 25);
+    QCOMPARE(int(d.bedMax), 5);
+    QCOMPARE(d.timestamp, 0x2F7A0A5Cu);
+    QCOMPARE(int(d.tagIndex), 0x11);
+    QCOMPARE(d.message, std::string("Castable 500ml"));
+    QCOMPARE(d.available, 500u);
+    QCOMPARE(g::build(d), tigerResin());
+    // Every field survives
+    g::Data f = tigerFilament();
+    f.kind = g::Kind::Plus;
+    f.product = 0xFEDCBA98;
+    f.aspect2 = 24;
+    f.color2 = {1, 2, 3};
+    f.color3 = {4, 5, 6};
+    f.td = 1000;
+    f.alpha = 7;
+    f.measure = 0xFFFFFF;
+    f.available = 0xABCDEF;
+    f.nozzleMax = 0x1234;
+    const osc::Bytes b = g::build(f);
+    QCOMPARE(b.size(), g::TagBytes);
+    QCOMPARE(osc::toHex(b.substr(0, 8)), std::string("BC0FCB97FEDCBA98"));
+    QVERIFY(g::parse(b) == f);
+    QCOMPARE(b.substr(g::FieldBytes), osc::Bytes(64, '\0'));
+    // Without a catalog product the number is fixed
+    f.kind = g::Kind::Standard;
+    QCOMPARE(g::parse(g::build(f)).product, g::NoProduct);
+    f.unit = g::UnitKilogram;
+    f.measure = 2;
+    QCOMPARE(g::grams(f), 2000u);
+    f.unit = 10; // mg
+    f.measure = 750000;
+    QCOMPARE(g::grams(f), 750u);
+}
+
+void TestCoreLib::tigerInvalid()
+{
+    namespace g = osc::tiger;
+    osc::Bytes b = tigerResin();
+    QVERIFY(g::parse(b.substr(0, g::FieldBytes)).kind == g::Kind::Standard);
+    QVERIFY(g::parse(b.substr(0, g::FieldBytes - 1)).kind == g::Kind::None);
+    QVERIFY(g::parse({}).kind == g::Kind::None);
+    QVERIFY(g::parse(osc::Bytes(144, '\0')).kind == g::Kind::None);
+    b.replace(0, 4, hex("6C41A2E1"));
+    QVERIFY(g::parse(b).kind == g::Kind::Init);
+    b[3] = char(b[3] ^ 1);
+    QVERIFY(g::parse(b).kind == g::Kind::None);
+    // Message without a terminator, cut at whole characters
+    b = tigerResin();
+    b.replace(48, 28, std::string(28, 'x'));
+    QCOMPARE(g::parse(b).message, std::string(28, 'x'));
+    QCOMPARE(g::fitMessage(std::string(40, 'x')).size(), size_t(28));
+    QCOMPARE(g::fitMessage(std::string(27, 'x') + "\xC3\xA4").size(), size_t(27));
+    QCOMPARE(g::fitMessage(std::string(26, 'x') + "\xC3\xA4").size(), size_t(28));
+    QCOMPARE(g::fitMessage(std::string(25, 'x') + "\xF0\x9F\x98\x80").size(), size_t(25));
+    QCOMPARE(g::fitMessage({}), std::string());
+}
+
+void TestCoreLib::tigerSignature()
+{
+    namespace g = osc::tiger;
+    // Own key pair, made for this test
+    const osc::Bytes key = hex("AC91263E1617584EBCAC41CDE3DCE933F45301CE39FCA5572AFCCBADFA27D2D7"
+                               "89B554F9BC6A826D30D962482879543C71C5E4DE2D26D9B6E397C83B7BD7F30F");
+    const osc::Bytes uid = hex("04B1C2D3E4F506");
+    g::Data d = tigerFilament();
+    d.kind = g::Kind::Plus;
+    d.product = 123456789;
+    osc::Bytes b = g::build(d);
+    QVERIFY(g::signature(uid, b) == g::Signature::None);
+    b.replace(g::FieldBytes, 64, hex("485893E3F8EB76BB223C33B2640BA33B597BFF43AB67D36101D9B1C1A9184E5B"
+                               "A2EEB9B230B924BDCBB48377D3F8D30A541DEE9082E69B21B95D0B3B27868BBF"));
+    QVERIFY(g::signature(uid, b, key) == g::Signature::Valid);
+    QVERIFY(g::signature(uid, b) == g::Signature::Invalid); // not TigerTag's key
+    QVERIFY(g::signature(hex("04B1C2D3E4F507"), b, key) == g::Signature::Invalid);
+    osc::Bytes other = b;
+    other[7] = char(other[7] ^ 1);
+    QVERIFY(g::signature(uid, other, key) == g::Signature::Invalid);
+    QVERIFY(g::signature(uid.substr(0, 4), b, key) == g::Signature::None);
+    QVERIFY(g::signature(uid, b.substr(0, 143), key) == g::Signature::None);
+}
+
+namespace {
+
+osc::taganalysis::Report tigerReport(const osc::Bytes &data)
+{
+    osc::taganalysis::Report r;
+    r.identity.uid = "04B1C2D3E4F506";
+    r.identity.type = "ULTRALIGHT_NTAG";
+    r.identity.getver = "0004040201000F03";
+    r.family = osc::taganalysis::Family::Ntag;
+    r.ntag.uid = r.identity.uid;
+    r.ntag.type = "NTAG213";
+    r.ntag.pages = 45;
+    r.ntag.cc = hex("E1101200");
+    r.ntag.lock = osc::Bytes(5, '\0');
+    r.ntag.auth0 = 0xFF;
+    r.ntag.data = data;
+    osc::taganalysis::evaluate(&r, {}, nullptr);
+    return r;
+}
+
+} // namespace
+
+void TestCoreLib::tigerContent()
+{
+    using osc::taganalysis::Content;
+    namespace g = osc::tiger;
+    osc::taganalysis::Report r = tigerReport(tigerResin());
+    QVERIFY(r.content == Content::TigerTag);
+    QVERIFY(r.contentDetail.isEmpty());
+    QCOMPARE(r.tiger.message, std::string("Castable 500ml"));
+    // Another tag's signature is no reason to refuse
+    osc::Bytes b = tigerResin();
+    b[100] = 1;
+    r = tigerReport(b);
+    QVERIFY(r.tigerSignature == g::Signature::Invalid);
+    QCOMPARE(r.contentDetail.render(), std::string("signature of another tag"));
+    // Unknown number: no TigerTag
+    b[0] = 0x5A;
+    QVERIFY(tigerReport(b).content != Content::TigerTag);
+    // Later evaluations forget the old tag
+    osc::taganalysis::Report again = r;
+    again.ntag.data = osc::Bytes(144, '\0');
+    osc::taganalysis::evaluate(&again, {}, nullptr);
+    QVERIFY(again.content == Content::Empty);
+    QVERIFY(again.tiger.kind == g::Kind::None && again.tigerSignature == g::Signature::None);
+}
+
+void TestCoreLib::tigerWriteCheck()
+{
+    using osc::taganalysis::Family;
+    const auto check = [](const osc::taganalysis::Report &r) {
+        std::vector<std::string> out;
+        for (const osc::Text &text : osc::writecheck::tigerTag(r))
+            out.push_back(text.render());
+        return out;
+    };
+    osc::taganalysis::Report r = tigerReport(osc::Bytes(144, '\0'));
+    QCOMPARE(check(r), list({}));
+    r.ntag.cc = hex("00000000"); // not needed for raw data
+    QCOMPARE(check(r), list({}));
+    r.ntag.cc = hex("E110120F");
+    QCOMPARE(check(r), list({"The tag is locked for good."}));
+    r.ntag.cc = hex("E1101200");
+    r.ntag.lock[0] = 1;
+    QCOMPARE(check(r), list({"The tag is locked for good."}));
+    r.ntag.lock[0] = 0;
+    r.ntag.auth0 = 4;
+    r.ntagPassword = hex("010203040506");
+    QCOMPARE(check(r), list({"TigerTag works without a password only. Reset the tag first."}));
+    r.ntag = {};
+    QCOMPARE(check(r), list({"The tag could not be read, not even with the saved passwords."}));
+    for (const Family f : {Family::Classic, Family::Type5, Family::Other}) {
+        r = tigerReport(osc::Bytes(144, '\0'));
+        r.family = f;
+        QCOMPARE(check(r), list({"TigerTag needs an NTAG213, NTAG215 or NTAG216."}));
+    }
+    QCOMPARE(check({}), list({"No tag identified."}));
+}
+
+void TestCoreLib::tigerWriteFlow()
+{
+    using Next = osc::FlowNext::Kind;
+    using osc::tigertag::WriteFlow;
+    osc::Text error;
+    WriteFlow f;
+    QVERIFY(f.cleared().kind == Next::Failed); // not started
+    // Empty and TigerTag content: no question
+    for (const osc::Bytes &content : {osc::Bytes(144, '\0'), tigerResin()}) {
+        QVERIFY(f.start(tigerFilament(), &error));
+        QVERIFY(f.check(tigerReport(content)).empty());
+        const osc::FlowNext n = f.cleared();
+        QVERIFY(n.kind == Next::Send);
+        QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("ntagwrite"));
+        QCOMPARE(osc::stringAt(n.command, "uid"), std::string("04B1C2D3E4F506"));
+        QCOMPARE(osc::jsonValue(n.command, "page").text, std::string("4"));
+        QCOMPARE(osc::stringAt(n.command, "data"), osc::toHex(osc::tiger::build(tigerFilament())));
+        QVERIFY(f.cleared().kind == Next::Failed); // only once
+        QVERIFY(f.reply(reply(R"({"status":"ok"})")).kind == Next::Finished);
+        QVERIFY(!f.result().signatureLost);
+        QVERIFY(f.reply(reply(R"({"status":"ok"})")).kind == Next::Failed);
+    }
+    // Other data: ask first
+    const osc::Bytes other = hex("0312D1010E5402656E68656C6C6F20776F726C64FE") + osc::Bytes(123, '\0');
+    f.start(tigerFilament(), &error);
+    f.check(tigerReport(other));
+    osc::FlowNext n = f.cleared();
+    QVERIFY(n.kind == Next::Ask);
+    QCOMPARE(n.question.id, std::string("tigertag-overwrite"));
+    n = f.answered(false);
+    QVERIFY(n.kind == Next::Failed);
+    QCOMPARE(n.code, std::string("declined"));
+    f.start(tigerFilament(), &error);
+    f.check(tigerReport(other));
+    f.cleared();
+    QVERIFY(f.answered(true).kind == Next::Send);
+    n = f.reply(reply(R"({"status":"error","code":"write_failed","message":"x"})"));
+    QVERIFY(n.kind == Next::Failed && n.readerError);
+    QCOMPARE(n.code, std::string("write_failed"));
+    // Certified: asked with a tick, and a reset warns
+    osc::taganalysis::Report certified = tigerReport(tigerResin());
+    certified.tigerSignature = osc::tiger::Signature::Valid;
+    f.start(tigerFilament(), &error);
+    f.check(certified);
+    n = f.cleared();
+    QVERIFY(n.kind == Next::Ask);
+    QCOMPARE(n.question.id, std::string("tigertag-signed"));
+    QVERIFY(!n.question.checkText.isEmpty());
+    QVERIFY(f.answered(true).kind == Next::Send);
+    QVERIFY(f.result().signatureLost);
+    QCOMPARE(f.noAnswer().code, std::string("no_answer"));
+    QVERIFY(osc::tagreset::plan(certified).strongConfirm);
+    QVERIFY(!osc::tagreset::plan(tigerReport(tigerResin())).strongConfirm);
+    // Refused tag: nothing can be sent
+    f.start(tigerFilament(), &error);
+    osc::taganalysis::Report locked = tigerReport(tigerResin());
+    locked.ntag.lock[0] = 1;
+    QVERIFY(!f.check(locked).empty());
+    QVERIFY(f.cleared().kind == Next::Failed);
+    QVERIFY(f.answered(true).kind == Next::Failed);
+    // Values that make no TigerTag
+    const auto refused = [&](auto change) {
+        osc::tiger::Data d = tigerFilament();
+        change(&d);
+        error = {};
+        return !f.start(d, &error) && !error.isEmpty() && f.cleared().kind == Next::Failed;
+    };
+    using osc::tiger::Data;
+    using osc::tiger::Kind;
+    QVERIFY(refused([](Data *d) { d->kind = Kind::None; }));
+    QVERIFY(refused([](Data *d) { d->kind = Kind::Init; }));
+    QVERIFY(refused([](Data *d) { d->kind = Kind::Plus; }));
+    QVERIFY(refused([](Data *d) { d->kind = Kind::Plus; d->product = 0; }));
+    QVERIFY(refused([](Data *d) { d->type = osc::tiger::TypeResin; }));
+    QVERIFY(refused([](Data *d) { d->material = 0; }));
+    QVERIFY(refused([](Data *d) { d->diameter = 0; }));
+    QVERIFY(refused([](Data *d) { d->nozzleMin = 231; }));
+    QVERIFY(refused([](Data *d) { d->bedMin = 61; d->bedMax = 60; }));
+    QVERIFY(!refused([](Data *d) { d->nozzleMax = d->bedMax = 0; })); // as in the source
+    QVERIFY(refused([](Data *d) { d->bedMin = 61; }));
+    QVERIFY(refused([](Data *d) { d->measure = 0x1000000; }));
+    QVERIFY(refused([](Data *d) { d->available = 0x1000000; }));
+    QVERIFY(refused([](Data *d) { d->td = 9; }));
+    QVERIFY(refused([](Data *d) { d->td = 1001; }));
 }
 
 void TestCoreLib::textNested()
@@ -2057,9 +2415,10 @@ void TestCoreLib::tagIdentityModes()
     c.magic = {"gen2", "gen4gtu"};
     QVERIFY(t::clonePath(c, nullptr) == t::ClonePath::Gen4Gtu);
     const std::vector<t::ModeFit> m = t::modes(c);
-    QCOMPARE(m.size(), size_t(5));
+    QCOMPARE(m.size(), size_t(6));
     QVERIFY(m[1].possible); // OpenSpool on Classic
     QVERIFY(!m[2].possible);
+    QVERIFY(m[3].mode == t::Mode::TigerTag && !m[3].possible);
     QCOMPARE(t::modeName(t::Mode::Spoolman).render(), std::string("Spoolman"));
     c.uid = "11223344556677";
     QCOMPARE(c.chipName().render(), std::string("MIFARE Classic 1K (7-byte UID)"));
@@ -3973,6 +4332,90 @@ void TestCoreLib::analyzerOther()
     n = a.reply(reply(R"({"status":"ok","uid":"04112233445566","sak":"20","type":"ISO14443_4"})"));
     QVERIFY(n.kind == Kind::Finished);
     QVERIFY(a.report().family == osc::taganalysis::Family::Other);
+}
+
+void TestCoreLib::analyzerType2()
+{
+    // Type 2 without GET_VERSION: pages through raw frames
+    const char *select = R"({"status":"ok","uid":"04B1C2D3E4F506","sak":"00","type":"ULTRALIGHT_NTAG","getver":""})";
+    const auto crc = [](const osc::Bytes &data) {
+        std::uint16_t c = 0x6363;
+        for (const char ch : data) {
+            std::uint8_t b = std::uint8_t(std::uint8_t(ch) ^ c);
+            b = std::uint8_t(b ^ (b << 4));
+            c = std::uint16_t((c >> 8) ^ (b << 8) ^ (b << 3) ^ (b >> 4));
+        }
+        return osc::Bytes{char(c), char(c >> 8)};
+    };
+    // ISO/IEC 14443-3 annex B: 0000 gives A01E
+    QCOMPARE(osc::toHex(crc(osc::Bytes(2, '\0'))), std::string("A01E"));
+    const osc::Bytes memory = hex("04B1C2FFD3E4F50600480000E1101200") + tigerResin() + osc::Bytes(20, '\0');
+    const auto frame = [&](size_t page, const char *uid = "04B1C2D3E4F506") {
+        const osc::Bytes data = memory.substr(page * 4, 16);
+        return reply((R"({"status":"ok","uid":")" + std::string(uid) + R"(","data":")" + osc::toHex(data + crc(data))
+                      + R"("})").c_str());
+    };
+    osc::Analyzer a = analyzer();
+    a.start({});
+    osc::Analyzer::Next n = a.reply(reply(select));
+    std::vector<std::string> sent;
+    while (n.kind == Kind::Send && sent.size() < 30) {
+        sent.push_back(osc::compactJson(n.command));
+        n = a.reply(frame(4 * (sent.size() - 1)));
+    }
+    QVERIFY(n.kind == Kind::Finished);
+    QCOMPARE(sent.size(), size_t(10)); // pages 0 to 39
+    QCOMPARE(sent[0], std::string(R"({"cmd":"raw","crc":true,"data":"3000","wupa":true})"));
+    QCOMPARE(sent[9], std::string(R"({"cmd":"raw","crc":true,"data":"3024","wupa":true})"));
+    QVERIFY(a.report().family == osc::taganalysis::Family::Other); // so never writable
+    QVERIFY(a.report().content == osc::taganalysis::Content::TigerTag);
+    QCOMPARE(a.report().tiger.message, std::string("Castable 500ml"));
+    // Garbled answers are repeated, three times in a row end it
+    const char *garbled = R"({"status":"ok","uid":"04B1C2D3E4F506","data":"00112233445566778899AABBCCDDEEFF0000"})";
+    const char *silent = R"({"status":"ok","uid":"04B1C2D3E4F506","data":""})";
+    a.start({});
+    a.reply(reply(select));
+    a.reply(reply(garbled));
+    n = a.reply(reply(silent));
+    QCOMPARE(osc::stringAt(n.command, "data"), std::string("3000"));
+    n = a.reply(frame(0));
+    QCOMPARE(osc::stringAt(n.command, "data"), std::string("3004"));
+    a.reply(reply(garbled));
+    a.reply(reply(garbled));
+    n = a.reply(reply(garbled));
+    QVERIFY(n.kind == Kind::Finished);
+    QCOMPARE(a.report().type2.size(), size_t(16));
+    QVERIFY(a.report().content == osc::taganalysis::Content::Unknown);
+    // NAK: end of a small memory
+    a.start({});
+    a.reply(reply(select));
+    a.reply(frame(0));
+    n = a.reply(reply(R"({"status":"ok","uid":"04B1C2D3E4F506","data":"00","bits":4})"));
+    QVERIFY(n.kind == Kind::Finished);
+    // Another tag, or the tag is gone
+    a.start({});
+    a.reply(reply(select));
+    n = a.reply(frame(0, "04B1C2D3E4F507"));
+    QVERIFY(n.kind == Kind::Failed);
+    QCOMPARE(n.code, std::string("tag_mismatch"));
+    a.start({});
+    a.reply(reply(select));
+    n = a.reply(reply(R"({"status":"error","code":"no_tag"})"));
+    QVERIFY(n.kind == Kind::Failed);
+    QCOMPARE(n.code, std::string("no_tag"));
+    // Reader without raw frames: chip only
+    a.start({});
+    a.reply(reply(select));
+    n = a.reply(reply(R"({"status":"error","code":"not_supported"})"));
+    QVERIFY(n.kind == Kind::Finished);
+    QVERIFY(a.report().type2.empty());
+    // No NDEF container: one read is enough
+    const osc::Bytes plain = hex("04B1C2FFD3E4F5060048000000000000");
+    a.start({});
+    a.reply(reply(select));
+    n = a.reply(reply((R"({"status":"ok","uid":"04B1C2D3E4F506","data":")" + osc::toHex(plain + crc(plain))
+                       + R"("})").c_str()));
+    QVERIFY(n.kind == Kind::Finished);
 }
 
 void TestCoreLib::analyzerFails_data()

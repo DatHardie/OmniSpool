@@ -43,6 +43,8 @@ Text protectionUntold(const taganalysis::Report &report);
 std::vector<Text> type5BlockOpen(const taganalysis::Report &report, int block, const Bytes &data);
 // OpenPrintTag data and protection
 std::vector<Text> openPrintTag(const opt::Spec &spec, const taganalysis::Report &report, const opt::Request &request);
+// Raw data without protection: OscTigerTagFlow.h
+std::vector<Text> tigerTag(const taganalysis::Report &report);
 std::vector<Text> openPrintTagUnprotect(const opt::Spec &spec, const taganalysis::Report &report);
 
 } // namespace osc::writecheck

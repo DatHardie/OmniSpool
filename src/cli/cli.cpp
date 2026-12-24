@@ -28,6 +28,10 @@
 #include "core/taganalyzer.h"
 #include "core/tagcloneflow.h"
 #include "core/tagreport.h"
+#include "core/tigertag.h"
+#include "core/tigertagdb.h"
+#include "core/tigertagread.h"
+#include "core/tigertagwrite.h"
 #include "core/tagreset.h"
 #include "core/tagresetflow.h"
 #include "core/type5write.h"
@@ -163,7 +167,8 @@ int exitFor(const QString &code)
 const QStringList &alwaysConfirm()
 {
     static const QStringList ids{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                                 u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s};
+                                 u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s,
+                                 u"tigertag-signed"_s};
     return ids;
 }
 
@@ -177,7 +182,8 @@ const QStringList &questionIds()
                                  u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
                                  u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s,
                                  u"protection-remove"_s, u"openprinttag-replace"_s,
-                                 u"magic-overwrite"_s};
+                                 u"magic-overwrite"_s, u"tigertag-overwrite"_s,
+                                 u"tigertag-signed"_s};
     return ids;
 }
 
@@ -361,6 +367,8 @@ private:
     Outcome declined(const CliAsker &asker, const QString &code, const QString &message);
     void logHint(const Hint &hint);
     bool readData(OpenSpoolData *data, QString *error);
+    // --data as JSON object
+    bool readJson(QJsonObject *in, QString *error);
     // --data for openprinttag write
     bool readOptData(opt::Request *request, QString *error);
     // Password from --password or --password-stdin
@@ -395,6 +403,14 @@ private:
     Outcome openPrintTagUnprotect();
     // Shared by write and unprotect
     Outcome runOpenPrintTagWrite(const opt::Request &request);
+    Outcome tigerTagRead();
+    Outcome tigerTagWrite();
+    Outcome tigerTagProducts();
+    Outcome tigerTagLists();
+    Outcome databaseStatus();
+    Outcome databaseUpdate();
+    static QJsonObject databaseJson(const TigerTagDb &db);
+    static Outcome noDatabase();
     Outcome tagReset();
     Outcome tagClone();
     // Source gone, next tag there; empty code: yes
@@ -487,6 +503,12 @@ const QList<Runner::Command> &Runner::commands()
         {u"openprinttag write"_s, Reader::Later, &Runner::openPrintTagWrite,
          tag + QStringList{u"data"_s, u"clear"_s, u"protect"_s} + password, {}},
         {u"openprinttag unprotect"_s, Reader::Later, &Runner::openPrintTagUnprotect, tag + password, {}},
+        {u"tigertag read"_s, Reader::Yes, &Runner::tigerTagRead, tag, {}},
+        {u"tigertag write"_s, Reader::Later, &Runner::tigerTagWrite, tag + QStringList{u"data"_s}, {}},
+        {u"tigertag products"_s, Reader::No, &Runner::tigerTagProducts, {u"brand"_s}, {}},
+        {u"tigertag lists"_s, Reader::No, &Runner::tigerTagLists, {}, {}},
+        {u"database status"_s, Reader::No, &Runner::databaseStatus, {}, {}},
+        {u"database update"_s, Reader::No, &Runner::databaseUpdate, {}, u"<tigertag>"_s},
         {u"bambu read"_s, Reader::Yes, &Runner::bambuRead, tag + QStringList{u"no-save"_s}, {}},
         {u"bambu clone"_s, Reader::Later, &Runner::bambuClone,
          tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}, {}},
@@ -581,9 +603,9 @@ int Runner::run(const QStringList &arguments)
                        archived, generate, passphraseStdin, forDevice, all, clear, release, wifiPasswordStdin});
     // Options with a value, kept by name
     const QList<std::pair<QString, QString>> valued{
-        {u"data"_s, tr("OpenSpool or OpenPrintTag data as JSON file, - for stdin.")},
+        {u"data"_s, tr("OpenSpool, OpenPrintTag or TigerTag data as JSON file, - for stdin.")},
         {u"type"_s, tr("Filament type (OpenSpool \"type\").")},
-        {u"brand"_s, tr("Brand.")},
+        {u"brand"_s, tr("Brand; for tigertag products as listed by tigertag lists.")},
         {u"color-hex"_s, tr("Color code, 6 hex digits.")},
         {u"min-temp"_s, tr("Lowest nozzle temperature in °C.")},
         {u"max-temp"_s, tr("Highest nozzle temperature in °C.")},
@@ -1452,8 +1474,7 @@ Outcome Runner::openPrintTagRead()
     return o;
 }
 
-// The format of rec_update.py and "openprinttag read"
-bool Runner::readOptData(opt::Request *request, QString *error)
+bool Runner::readJson(QJsonObject *in, QString *error)
 {
     const QString source = m_values.value(u"data"_s);
     QByteArray bytes;
@@ -1468,11 +1489,20 @@ bool Runner::readOptData(opt::Request *request, QString *error)
         bytes = f.readAll();
     }
     QJsonParseError parseError{};
-    QJsonObject in = QJsonDocument::fromJson(bytes, &parseError).object();
-    if (parseError.error != QJsonParseError::NoError || in.isEmpty()) {
+    *in = QJsonDocument::fromJson(bytes, &parseError).object();
+    if (parseError.error != QJsonParseError::NoError || in->isEmpty()) {
         *error = tr("--data is not a JSON object.");
         return false;
     }
+    return true;
+}
+
+// The format of rec_update.py and "openprinttag read"
+bool Runner::readOptData(opt::Request *request, QString *error)
+{
+    QJsonObject in;
+    if (!readJson(&in, error))
+        return false;
     if (in.value(u"result"_s).toObject().contains(u"data"_s))
         in = in.value(u"result"_s).toObject();
     static const QStringList known{u"data"_s, u"unknown_fields"_s, u"remove"_s};
@@ -1614,6 +1644,212 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
                 {u"blocks_written"_s, r.blocksWritten},
                 {u"protection"_s, protectionName(r.protection)},
                 {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
+    return o;
+}
+
+Outcome Runner::tigerTagRead()
+{
+    TigerTagRead flow(&m_conn);
+    QObject::connect(&flow, &TigerTagRead::logMessage, [this](const QString &t) { log(t); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &TigerTagRead::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    if (!flow.start())
+        return failure(exitFor(flow.result().code), flow.result().code, flow.result().message);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const TigerTagRead::Result &r = flow.result();
+    if (!ok)
+        return failure(exitFor(r.code), r.code, failureText(r.code, r.message), true);
+    TigerTagDb db;
+    db.load();
+    const QJsonObject data = tigertag::json(r.report.tiger, db);
+    const QString signature = tigertag::signatureName(r.report.tigerSignature);
+    Outcome o;
+    o.result = {{u"tag"_s, tagreport::identityJson(r.report.identity)},
+                {u"signature"_s, signature},
+                {u"data"_s, data}};
+    o.lines = keyLines(data);
+    QStringList colors;
+    for (const QJsonValue &c : data.value(u"colors"_s).toArray())
+        colors << c.toString();
+    o.lines << u"colors: "_s + colors.join(u' ') << u"signature: "_s + signature;
+    return o;
+}
+
+Outcome Runner::noDatabase()
+{
+    return failure(Failed, u"no_database"_s, tr("The TigerTag data is missing. Load it with \"database update tigertag\"."));
+}
+
+Outcome Runner::tigerTagWrite()
+{
+    if (!m_values.contains(u"data"_s))
+        return failure(Usage, u"missing_argument"_s, tr("tigertag write needs --data."));
+    QJsonObject in;
+    QString error;
+    if (!readJson(&in, &error))
+        return failure(Usage, u"invalid_argument"_s, error);
+    // Output of "tigertag read --json" too
+    if (const QJsonObject result = in.value(u"result"_s).toObject(); result.contains(u"data"_s))
+        in = result.value(u"data"_s).toObject();
+    TigerTagDb db;
+    if (!db.load())
+        return noDatabase();
+    tigertag::Data data;
+    if (!tigertag::fromJson(in, db, &data, &error))
+        return failure(Usage, u"invalid_argument"_s, error);
+    // Before connecting
+    const QStringList errors = corebridge::toQStringList(osc::tigertag::inputErrors(data));
+    if (!errors.isEmpty())
+        return failure(Usage, u"invalid_argument"_s, errors.join(u' '));
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    PasswordStore store(systemSecrets());
+    CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
+    TigerTagWrite flow(&m_conn, &store, &asker);
+    QObject::connect(&flow, &TigerTagWrite::logMessage, [this](const QString &t) { log(t); });
+    QObject::connect(&flow, &TigerTagWrite::hint, [this](const Hint &h) { logHint(h); });
+    bool done = false;
+    bool ok = false;
+    QObject::connect(&flow, &TigerTagWrite::finished, [&](bool success) {
+        ok = success;
+        done = true;
+    });
+    if (!flow.start(data))
+        return failure(exitFor(flow.result().code), flow.result().code, flow.result().message, true);
+    waitUntil([&] { return done; }, FlowLimitMs);
+    const TigerTagWrite::Result &r = flow.result();
+    if (!ok)
+        return declined(asker, r.code, r.message);
+    QStringList warnings;
+    if (const QString origin = tagid::originWarning(r.identity); !origin.isEmpty())
+        warnings << origin;
+    Outcome o;
+    o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
+                {u"data"_s, tigertag::json(r.data, db)},
+                {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
+    o.lines << r.message;
+    return o;
+}
+
+Outcome Runner::tigerTagProducts()
+{
+    const QString name = m_values.value(u"brand"_s);
+    if (name.isEmpty())
+        return failure(Usage, u"missing_argument"_s, tr("tigertag products needs --brand."));
+    TigerTagDb db;
+    if (!db.load())
+        return noDatabase();
+    const auto &brands = db.tables().brands;
+    const auto brand = std::find_if(brands.begin(), brands.end(), [&](const osc::tigerdb::Brand &b) {
+        return corebridge::fromStd(b.name).compare(name, Qt::CaseInsensitive) == 0;
+    });
+    if (brand == brands.end())
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown brand %1.").arg(name));
+    QJsonArray list;
+    Outcome o;
+    const QList<osc::tigerdb::Product> products = db.products(brand->id);
+    for (const osc::tigerdb::Product &p : products) {
+        const QJsonObject data = tigertag::json(p, db);
+        list.append(data);
+        QStringList line{QString::number(p.id), corebridge::fromStd(p.series), corebridge::fromStd(p.name)};
+        if (p.data.measure)
+            line << u"%1 g"_s.arg(p.data.measure);
+        if (const double mm = tigertag::diameter(p.data); mm > 0)
+            line << u"%1 mm"_s.arg(mm);
+        o.lines << line.join(u"  "_s);
+    }
+    if (products.isEmpty())
+        o.lines << tr("No products.");
+    o.result = {{u"brand"_s, corebridge::fromStd(brand->name)}, {u"products"_s, list}};
+    return o;
+}
+
+Outcome Runner::tigerTagLists()
+{
+    TigerTagDb db;
+    if (!db.load())
+        return noDatabase();
+    const osc::tigerdb::Tables &t = db.tables();
+    QJsonArray materials, aspects, brands;
+    Outcome o;
+    for (const osc::tigerdb::Material &m : t.materials) {
+        if (m.type == osc::tiger::TypeFilament)
+            materials.append(corebridge::fromStd(m.name));
+    }
+    for (const osc::tigerdb::Aspect &a : t.aspects) {
+        if (a.colors > 0)
+            aspects.append(corebridge::fromStd(a.name));
+    }
+    for (const osc::tigerdb::Brand &b : t.brands) {
+        if (b.filament)
+            brands.append(QJsonObject{{u"name"_s, corebridge::fromStd(b.name)},
+                                      {u"products"_s, t.file(b.id) ? t.file(b.id)->products : 0}});
+    }
+    const auto line = [&o](const QString &title, const QJsonArray &list) {
+        QStringList names;
+        for (const QJsonValue &v : list)
+            names << (v.isObject() ? v.toObject().value(u"name"_s).toString() : v.toString());
+        names.sort(Qt::CaseInsensitive);
+        o.lines << title + u": "_s + names.join(u", "_s);
+    };
+    line(u"materials"_s, materials);
+    line(u"aspects"_s, aspects);
+    line(u"brands"_s, brands);
+    o.result = {{u"materials"_s, materials}, {u"aspects"_s, aspects}, {u"brands"_s, brands}};
+    return o;
+}
+
+QJsonObject Runner::databaseJson(const TigerTagDb &db)
+{
+    return {{u"name"_s, u"tigertag"_s},
+            {u"date"_s, tagreport::textJson(db.date())},
+            {u"products"_s, db.productCount()}};
+}
+
+Outcome Runner::databaseStatus()
+{
+    TigerTagDb db;
+    const bool there = db.load();
+    Outcome o;
+    o.result = {{u"databases"_s, QJsonArray{databaseJson(db)}}};
+    //: %1 = name, %2 = number of products, %3 = date
+    o.lines << (there ? tr("%1: %2 products, as of %3").arg(u"tigertag"_s, QString::number(db.productCount()), db.date())
+                      : noDatabase().message);
+    return o;
+}
+
+Outcome Runner::databaseUpdate()
+{
+    if (m_args.value(0) != u"tigertag"_s)
+        return failure(Usage, u"invalid_argument"_s, tr("Unknown database %1; available: tigertag.").arg(m_args.value(0)));
+    TigerTagDb db;
+    db.load();
+    bool done = false, ok = false, changed = false;
+    QString code, message;
+    QObject::connect(&db, &TigerTagDb::updated, [&](bool success, bool c, const QString &e, const QString &text) {
+        ok = success;
+        changed = c;
+        code = e;
+        message = text;
+        done = true;
+    });
+    log(tr("Loading the TigerTag data ..."));
+    db.update();
+    waitUntil([&] { return done; }, FlowLimitMs);
+    if (!ok) {
+        if (!done)
+            return failure(Failed, u"timeout"_s, tr("Download failed: %1").arg(u"timeout"_s));
+        return failure(Failed, code, message);
+    }
+    Outcome o;
+    o.result = databaseJson(db);
+    o.result.insert(u"changed"_s, changed);
+    o.lines << message;
     return o;
 }
 

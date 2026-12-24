@@ -60,7 +60,7 @@ bool isUid(const std::string &uid);
 // Typed with separators or 0x; empty: invalid
 std::string typedUid(const std::string &text);
 
-enum class Mode { Spoolman, OpenSpool, OpenPrintTag, BambuRead, BambuClone };
+enum class Mode { Spoolman, OpenSpool, OpenPrintTag, TigerTag, BambuRead, BambuClone };
 
 struct ModeFit
 {

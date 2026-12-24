@@ -1,0 +1,37 @@
+[
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 221,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 2,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 30,
+  "measure": "2.85 kg",
+  "name": "White",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ }
+]

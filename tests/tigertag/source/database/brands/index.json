@@ -1,0 +1,25 @@
+{
+ "format": 1,
+ "source": "id_catalog.json",
+ "sourceSha256": "abababababababababababababababababababababababababababababababab",
+ "products": 19,
+ "unassigned": 0,
+ "brands": [
+  {
+   "id_brand": 2,
+   "brand": "Beta-2",
+   "file": "id_beta-2.json",
+   "entries": 1,
+   "bytes": 561,
+   "sha256": "5738f8ce1e259479e15b138efd4b09cbdefcc3ebd82185bb2fa29755225ee3f1"
+  },
+  {
+   "id_brand": 1,
+   "brand": "Acme",
+   "file": "id_acme.json",
+   "entries": 18,
+   "bytes": 9389,
+   "sha256": "d5d531e57de7d27e16b2710a7bc0cf837cadb95cf0806513fe645816e9be628a"
+  }
+ ]
+}

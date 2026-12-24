@@ -5,7 +5,7 @@
 
 #include <OmniSpoolCore.h>
 
-#include <OsdJsonList.h>
+#include <OscJsonList.h>
 #include <OsdSpoolman.h>
 
 #include <memory>
@@ -118,7 +118,7 @@ private:
             return reply;
         // As the port: element by element
         const osc::spoolman::Parser parser = SpoolmanClient::parser();
-        osd::JsonList cut(4096, [&](const std::string &json) {
+        osc::JsonList cut(4096, [&](const std::string &json) {
             if (kindOfList == osd::ListKind::Spools) {
                 std::vector<osc::spoolman::Spool> one;
                 const bool good = parser.spools('[' + json + ']', &one) && one.size() == 1;

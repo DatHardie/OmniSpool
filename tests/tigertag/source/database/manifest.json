@@ -1,0 +1,30 @@
+{
+ "format": 1,
+ "generatedAt": "2026-01-02T03:04:05Z",
+ "files": {
+  "id_aspect.json": {
+   "sha256": "ee889958e6caece6b4141d68c6cd7b2785c6e4374784494053a531b161241437",
+   "bytes": 237,
+   "entries": 4,
+   "updatedAt": "2026-01-02T03:04:05Z"
+  },
+  "id_brand.json": {
+   "sha256": "2003c65892db9d5bd7aec38fd35492f9cb918e8db5fab3809213e7d4dded02d0",
+   "bytes": 358,
+   "entries": 4,
+   "updatedAt": "2026-01-02T03:04:05Z"
+  },
+  "id_catalog.json": {
+   "sha256": "abababababababababababababababababababababababababababababababab",
+   "bytes": 12345,
+   "entries": 19,
+   "updatedAt": "2026-01-02T03:04:05Z"
+  },
+  "id_material.json": {
+   "sha256": "fe73441f2d320a79938c84d823ef8be7b29764db23c7c9864f00f990793627f1",
+   "bytes": 757,
+   "entries": 3,
+   "updatedAt": "2026-01-02T03:04:05Z"
+  }
+ }
+}

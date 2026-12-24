@@ -1,12 +1,12 @@
-#ifndef OSD_JSONLIST_H
-#define OSD_JSONLIST_H
+#ifndef OSC_JSONLIST_H
+#define OSC_JSONLIST_H
 
 #include <cstddef>
 #include <functional>
 #include <string>
 #include <utility>
 
-namespace osd {
+namespace osc {
 
 // Cuts a long JSON array into its elements
 // Holds one element, does not check it
@@ -35,6 +35,6 @@ private:
     bool m_quoted = false, m_escaped = false;
 };
 
-} // namespace osd
+} // namespace osc
 
-#endif // OSD_JSONLIST_H
+#endif // OSC_JSONLIST_H

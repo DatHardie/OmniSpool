@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 22. What is tested on hardware:
+This document describes interface level 23. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -31,8 +31,8 @@ Results go to stdout, log lines (progress, reader errors) to stderr. The
 text output is for people and may change; scripts use `--json`.
 
 Groups: `tag` works with every tag, `classic`, `type2` and `type5` with one
-tag family (the value of `family` in the results), `openspool`, `openprinttag` and `bambu` with
-one format.
+tag family (the value of `family` in the results), `openspool`, `openprinttag`, `tigertag` and
+`bambu` with one format, `database` with the data OmniSpool can update.
 
 ## Options
 
@@ -58,6 +58,8 @@ work:
 | `--reader-setting <value>` | all that read a tag, `reader info`, `reader send` | Send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, `pn532,spi,ss=15`, `clrc663,i2c,addr=43`, `pn5180,spi,ss=15,busy=16,rst=0`, `pn7160,i2c,addr=40,irq=16,rst=0`, `st25r3916,i2c,addr=80`, see [PROTOCOL.md](../firmware/PROTOCOL.md#device-settings)); not on 8-bit AVR boards (`not_supported`) |
 | `--data <file\|->` | `openspool write` | OpenSpool data as JSON, `-` for stdin; the keys of `openspool read`, also its whole `--json` output |
 | `--data <file\|->` | `openprinttag write` | OpenPrintTag data as JSON, `-` for stdin (see [below](#openprinttag-data)) |
+| `--data <file\|->` | `tigertag write` | TigerTag data as JSON, `-` for stdin (see [below](#tigertag-data)) |
+| `--brand` | `tigertag products` | Name of the brand as in `tigertag lists`, upper or lower case |
 | `--clear` | `openprinttag write` | New spool: empty main and aux before writing; a tag that held data gets a new `instance_uuid` unless `--data` names one. Fields in `--data` are written with it, too, also `consumed_weight`: leave it out for a full spool |
 | `--type`, `--brand`, `--color-hex`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`, `--diameter`, `--note` | `openspool write` | The fields; they win over `--data` |
 | `--protect keep\|none\|password\|lock` | `openspool write`, `openprinttag write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password. `openprinttag write`: `password` and `lock` on ICODE SLIX2 only |
@@ -110,6 +112,12 @@ shell history would see them.
 | `openprinttag read` | yes | `tag`, `data` (`meta`, `main`, `aux`), `unknown_fields`, `uuids` (`brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`: from the tag or derived, else `null`), `uri` (first URI record or `null`), `regions` (`meta`, `main`, `aux`: `offset`, `size`, `used`), `protection` (`none`, `password`, `lock` or `null`) |
 | `openprinttag write` | yes | `tag`, `initialized` (`true`: the tag was set up anew), `blocks_written`, `protection`, `warnings`. Needs `--data` |
 | `openprinttag unprotect` | yes | `tag`, `warnings` (e.g. privacy and destroy passwords that could not be changed). Removes the password protection of an ICODE SLIX2 |
+| `tigertag read` | yes | `tag`, `signature` (`valid`: certified TigerTag+ of a manufacturer, `none`, `invalid`: not made for this tag), `data` (see [below](#tigertag-data)) |
+| `tigertag write` | yes | `tag`, `data` (as written), `warnings`. Needs `--data`. Writes NTAG213, NTAG215 and NTAG216 without a password; the tag is never signed |
+| `tigertag products` | no | `brand`, `products` (each like `data`, without what only a tag has: `date` and `message` are `null`). Needs `--brand` |
+| `tigertag lists` | no | `materials`, `aspects` (names), `brands`: `name`, `products` (number) |
+| `database status` | no | `databases`: `name` (`tigertag`), `date` (of the data, `null`: not there), `products` |
+| `database update <name>` | no | `name`, `date`, `products`, `changed` (`false`: it was up to date). Loads what changed from the [source](../THIRD_PARTY_NOTICES.md); on an error the old data stays |
 | `bambu read` | yes | `tag`, `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64); `stored` (`not_saved`, `saved`, `already_stored`, `differs`, `save_failed`); `file` (of a new scan) |
 | `bambu clone` | yes | `dump_uid`, `tag` (as found before writing), `method` (`unknown`, `cuid`, `fuid`, `ufuid`, `gen4`), `verified`, `ams` (`safe`, `writable`, `no_result`, `skipped`, `not_checked`) |
 | `bambu keys` | no | `uid`, `keys_a` (16) |
@@ -214,8 +222,8 @@ omnispool-cli --port wifi:omnispool-1a2b3c firmware flash --file OmniSpool.ino.m
 ## Results
 
 ```json
-{"cli":21,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":21,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":23,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":23,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -256,7 +264,7 @@ The object `tag` is the same in every result:
   or refused), `null` if not read.
 
 `mode` in `tag info`: `spoolman_link`, `openspool_write`,
-`openprinttag_write`, `bambu_read`, `bambu_clone`.
+`openprinttag_write`, `tigertag_write`, `bambu_read`, `bambu_clone`.
 
 Details of `tag analyse`, only for the family of the tag:
 
@@ -276,7 +284,7 @@ Details of `tag analyse`, only for the family of the tag:
   `locked`; else `null`). `null` if the memory could not be read.
 
 `content`: `unknown`, `empty`, `openspool`, `ndef`, `bambu`, `partial`,
-`openprinttag`.
+`openprinttag`, `tigertag`.
 
 `type_mismatch` (`sak`, `atqa`): a magic MIFARE Classic tag whose block 0
 claims another type.
@@ -303,6 +311,39 @@ value as CBOR in lower-case hex. They go back unchanged with `--data`.
  "primary_color":"#ff0000","min_print_temperature":205},"aux":{"consumed_weight":120}}}
 ```
 
+### TigerTag data
+
+`data` of `tigertag read`; `--data` of `tigertag write` takes the same keys or
+the whole `--json` output of `tigertag read`. Unknown keys are refused.
+
+| Key | Value |
+|-----|-------|
+| `kind` | `tigertag` (own values), `tigertag+` (a product of the database) or `init` (prepared, no data yet; not for writing) |
+| `product` | Product number of a TigerTag+, else `null`. With `--data` it fills in all other keys; those given win |
+| `series`, `name`, `sku` | Of the product, from the database; `--data` ignores them |
+| `type` | `filament`, `resin` or a number; only `filament` can be written |
+| `material`, `brand`, `aspect`, `aspect2` | Names as in `tigertag lists` |
+| `material_id`, `brand_id`, `aspect_id`, `aspect2_id` | Their numbers; in `--data` the number wins over the name |
+| `colors` | One to three, `#RRGGBB`; two or three need an aspect such as `Bicolor` or `Tricolor` |
+| `alpha` | Opacity, 0 to 255 |
+| `weight`, `remaining` | g; without `remaining` the spool is full |
+| `diameter` | 1.75 or 2.85 mm |
+| `min_temp`, `max_temp`, `bed_min_temp`, `bed_max_temp`, `dry_temp` | °C |
+| `dry_time` | h |
+| `td` | HueForge transmission distance, 1 to 100 |
+| `message` | Text of at most 28 bytes |
+| `date` | UTC, e.g. `2026-01-02T03:04:05Z`; without it the time of writing |
+| `tag_number`, `tag_count` | This tag and all tags of the spool, 1 to 15 |
+
+`null`: not given. The keys from `diameter` to `td` are missing for anything
+but filament. A new TigerTag needs at least `material`; without `brand` it is
+`Generic`, without `diameter` 1.75 mm.
+
+```json
+{"product":3671725876,"message":"Shelf 3"}
+{"material":"PLA","brand":"Prusament","aspect":"Matt","colors":["#112233"],"weight":1000,"min_temp":200,"max_temp":220}
+```
+
 ## Codes and exit codes
 
 | Exit code | Meaning | Codes |
@@ -316,14 +357,15 @@ value as CBOR in lower-case hex. They go back unchanged with `--data`.
 The same situation has the same code in every command. Failed (1):
 
 - tag: `no_tag` (none within `--wait`), `several_tags` (only one may lie on the reader), `wrong_tag`, `tag_lost`, `no_data`
-  (empty, not formatted, no Bambu Lab tag, no OpenPrintTag data), `invalid_data`, and the other
+  (empty, not formatted, no Bambu Lab tag, no OpenPrintTag or TigerTag data), `invalid_data`, and the other
   error codes of [PROTOCOL.md](../firmware/PROTOCOL.md#errors);
 - after the first write command, so the tag may be partly written:
   `write_failed`, `verify_failed`, `protect_failed` (data written, password or
   lock not), `lock_incomplete` (data written, permanent lock stopped half
   way), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
-- Spoolman: `network`, `timeout`, `http`, `bad_reply`, `too_old`, `conflict`;
+- Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
+  `database update` also `save_failed`; `no_database`: the TigerTag data is missing;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
   `version_mismatch`; over Wi-Fi `wifi_failed`, `download_failed`,
   `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
@@ -362,6 +404,8 @@ the message names the missing `--confirm`).
 | `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data | |
 | `openprinttag-replace` | `openprinttag write --clear` | replacing all OpenPrintTag data of the tag | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
+| `tigertag-overwrite` | `tigertag write` | overwriting a tag that holds other data | |
+| `tigertag-signed` | `tigertag write` | overwriting a certified TigerTag+: its signature is lost for good | always |
 
 A write asks at most one question before `lock-permanent`. Its text can name a
 second effect, such as the password that goes; the `--confirm` of its own ID
@@ -400,5 +444,5 @@ that none changes unnoticed.
 ## Settings and data
 
 As in the app: settings, own scans, the dump collection and filament database
-next to the program, the language setting and the environment variables
+next to the program, the TigerTag data there or its newer update, the language setting and the environment variables
 listed under [Tests](development.md#tests).

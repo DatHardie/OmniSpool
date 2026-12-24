@@ -40,6 +40,7 @@ private slots:
     void mainWindow();
     void openSpool();
     void openPrintTag();
+    void tigerTag();
     void bambu();
     void diagnostics();
     void readerWiring();
@@ -213,9 +214,20 @@ void TestScreenshots::openPrintTag()
     save(child<QTabWidget>(u"formatTabs"_s), u"openprinttag"_s);
 }
 
-void TestScreenshots::bambu()
+// A product of the shipped TigerTag data
+void TestScreenshots::tigerTag()
 {
     selectTab(3);
+    auto *brand = child<QComboBox>(u"tigerBrand"_s);
+    brand->setCurrentIndex(brand->findText(u"Rosa3D"_s));
+    auto *product = child<QComboBox>(u"tigerProduct"_s);
+    product->setCurrentIndex(qMax(0, product->findText(u"PLA"_s, Qt::MatchContains)));
+    save(child<QTabWidget>(u"formatTabs"_s), u"tigertag"_s);
+}
+
+void TestScreenshots::bambu()
+{
+    selectTab(4);
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     material->setCurrentIndex(qMax(0, material->findText(u"PLA"_s)));
     auto *variant = child<QComboBox>(u"bambuVariant"_s);
@@ -225,7 +237,7 @@ void TestScreenshots::bambu()
 
 void TestScreenshots::diagnostics()
 {
-    selectTab(4);
+    selectTab(5);
     m_device->takeWritten();
     child<QPushButton>(u"ntagButton"_s)->click();
     // Firmware 19 reads in page ranges

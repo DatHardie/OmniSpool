@@ -71,7 +71,7 @@ public:
 
 private:
     enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
-                       ProbeType, Type5Info, Type5Size, Type5Read, Type5Nxp, Type5Sig };
+                       ProbeType, Type2Read, Type5Info, Type5Size, Type5Read, Type5Nxp, Type5Sig };
 
     Next send(State state, JsonObject command);
     Text stepText(State state) const;
@@ -86,6 +86,9 @@ private:
     Next readNtag();
     Next onNtag(const Reply &reply);
     Next probeType();
+    // Type 2 tag that names no chip
+    Next readType2();
+    Next onType2(const Reply &reply, const Bytes &frame);
     Next probeBlock0(const Bytes &key);
     Next startType5();
     Next readType5();
@@ -120,7 +123,7 @@ private:
     bool m_optionWorks = false;
     bool m_plainWorks = false;
     int m_sigTries = 0; // sent: READ SIGNATURE, NXP system information
-    int m_readTries = 0; // garbled NFC-V reads in a row
+    int m_readTries = 0; // garbled reads in a row
     tagkeys::Source m_preferA = tagkeys::Source::Transport;
     tagkeys::Source m_preferB = tagkeys::Source::Transport;
 };

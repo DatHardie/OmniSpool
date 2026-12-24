@@ -1,6 +1,7 @@
 """Parser in tools/parsers: gueltige und unbrauchbare Quellen."""
 import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -144,6 +145,45 @@ class SpoolmanDb(Base):
             got = self.colors(bad)[0]
             for key in ("density", "bed_temp", "spool_weights"):
                 self.assertNotIn(key, got, bad)
+
+
+class TigerTag(Base):
+    """tests/tigertag: tst_tigertagdb holds the program to the same files."""
+
+    VECTORS = Path(__file__).resolve().parent / "tigertag"
+
+    def setUp(self):
+        super().setUp()
+        shutil.copytree(self.VECTORS / "source", self.dir / "src")
+
+    def parse(self):
+        return load("tigertag").parse(self.dir / "src", self.dir / "out", SOURCE)
+
+    def written(self):
+        return {p.name: p.read_bytes() for p in (self.dir / "out").iterdir()}
+
+    def test_valid(self):
+        self.assertEqual(self.parse(), {"Marken": 2, "Produkte": 11, "Stand": "2026-01-02"})
+        self.assertEqual(self.written(), {p.name: p.read_bytes() for p in (self.VECTORS / "expected").iterdir()})
+        # A brand the source dropped goes away
+        (self.dir / "out" / "9.tsv").write_text("old")
+        self.parse()
+        self.assertNotIn("9.tsv", self.written())
+
+    def test_unusable(self):
+        self.parse()
+        before = self.written()
+        for name, old, new in (("manifest.json", "generatedAt", "other"), ("manifest.json", "{", "["),
+                               ("brands/index.json", 'sourceSha256": "', 'sourceSha256": "0'),
+                               ("brands/index.json", "id_acme.json", "../id_acme.json"),
+                               ("id_material.json", "PLA+", "PLA-"), ("brands/id_acme.json", "Black", "Blank")):
+            path = self.dir / "src" / "database" / name
+            good = path.read_text(encoding="utf-8")
+            path.write_text(good.replace(old, new), encoding="utf-8", newline="\n")
+            with self.subTest(name, new=new), self.assertRaises(ValueError):
+                self.parse()
+            self.assertEqual(self.written(), before)
+            path.write_text(good, encoding="utf-8", newline="\n")
 
 
 class OpenPrintTag(Base):

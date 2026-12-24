@@ -1,8 +1,10 @@
 #include "OscAnalyzer.h"
 
+#include "OscGate.h"
 #include "OscMfc.h"
 #include "OscNtag.h"
 #include "OscProtocol.h"
+#include "OscStrings.h"
 #include "OscTagIdentity.h"
 #include "OscType5.h"
 
@@ -29,6 +31,20 @@ const TypeProbe TypeProbes[] = {{"FFFFFFFFFFFF", false}, {"A0A1A2A3A4A5", false}
 constexpr int Type5MaxBytes = 160;
 constexpr int Type5MaxBlocks = 256; // size not reported
 constexpr int SigTries = 3;         // as the firmware repeats reads
+
+constexpr std::size_t Type2Frame = 18; // four pages and CRC_A
+
+// ISO/IEC 14443-3, annex B; 0 over data with its CRC
+std::uint16_t crcA(const Bytes &data)
+{
+    std::uint16_t crc = 0x6363;
+    for (const char c : data) {
+        std::uint8_t b = std::uint8_t(std::uint8_t(c) ^ crc);
+        b = std::uint8_t(b ^ (b << 4));
+        crc = std::uint16_t((crc >> 8) ^ (b << 8) ^ (b << 3) ^ (b >> 4));
+    }
+    return crc;
+}
 
 bool isLost(const std::string &code)
 {
@@ -78,7 +94,7 @@ Analyzer::Next Analyzer::send(State state, JsonObject command)
 {
     Next next;
     next.kind = Next::Kind::Send;
-    if (state != State::Select)
+    if (state != State::Select && state != State::Type2Read) // raw takes no UID
         jsonInsert(&command, SP_KEY_UID, jsonString(m_report.identity.uid));
     next.command = std::move(command);
     m_state = state;
@@ -128,6 +144,8 @@ Text Analyzer::stepText(State state) const
     case State::Type5Size:
     case State::Type5Read:
         return OSC_TR("TagAnalyzer", "Read the NFC-V memory");
+    case State::Type2Read:
+        return OSC_TR("TagAnalyzer", "Read the tag memory");
     case State::Type5Nxp:
         return OSC_TR("TagAnalyzer", "Read the page protection (ICODE SLIX2)");
     case State::Type5Sig:
@@ -219,6 +237,8 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
             return probeType();
         }
         return finish(); // only a probe
+    case State::Type2Read:
+        return onType2(reply, data);
     case State::Type5Info:
     case State::Type5Size:
         return ok || refused ? onType5(data) : failed();
@@ -277,6 +297,10 @@ Analyzer::Next Analyzer::onSelected(const Reply &reply)
         if (id.uid.size() == 8) {
             m_typeProbe = 0;
             return probeType();
+        }
+        if (id.uid.size() == 14 && id.type == "ULTRALIGHT_NTAG") {
+            m_readTries = 0;
+            return readType2();
         }
         return finish();
     }
@@ -431,6 +455,46 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     if (!ok && !m_report.ntag.isValid())
         return fail(errorText(reply.message), reply.code());
     return finish();
+}
+
+// READ of four pages; the firmware's ntagread refuses these tags
+Analyzer::Next Analyzer::readType2()
+{
+    const int page = int(m_report.type2.size()) / tiger::PageBytes;
+    Next next = send(State::Type2Read, {{SP_KEY_CMD, jsonString(SP_CMD_RAW)},
+                                        {SP_KEY_DATA, jsonString("30" + toHex(Bytes(1, char(page))))},
+                                        {SP_KEY_CRC, jsonBool(true)},
+                                        {SP_KEY_WUPA, jsonBool(true)}});
+    next.quiet.push_back(SP_ERR_NOT_SUPPORTED); // reader without raw frames
+    return next;
+}
+
+Analyzer::Next Analyzer::onType2(const Reply &reply, const Bytes &frame)
+{
+    if (!reply.isOk() && reply.code() != SP_ERR_READ_FAILED) {
+        if (isLost(reply.code()))
+            return fail(errorText(reply.message), reply.code());
+        return finish(); // reader without raw frames
+    }
+    if (reply.isOk() && !equalNoCase(stringAt(reply.message, SP_KEY_UID), m_report.identity.uid))
+        return fail(gate::tagChanged(), SP_ERR_TAG_MISMATCH);
+    if (reply.isOk() && frame.size() == 1)
+        return finish(); // NAK: end of the memory
+    if (!reply.isOk() || frame.size() != Type2Frame || crcA(frame) != 0) {
+        if (++m_readTries < SigTries)
+            return readType2();
+        return finish();
+    }
+    m_readTries = 0;
+    m_report.type2 += frame.substr(0, Type2Frame - 2);
+    // Capability container: NFC Forum Type 2 Tag, 6.1
+    const Bytes cc = m_report.type2.substr(12, 4);
+    const std::size_t size = std::uint8_t(cc[0]) == 0xE1 ? 16 + 8 * std::size_t(std::uint8_t(cc[2])) : 0;
+    const std::size_t wanted = std::min(size, tiger::FirstPage * tiger::PageBytes + tiger::TagBytes);
+    if (m_report.type2.size() >= wanted)
+        return finish();
+    progress(int(m_report.type2.size()), int(wanted));
+    return readType2();
 }
 
 Analyzer::Next Analyzer::probeType()

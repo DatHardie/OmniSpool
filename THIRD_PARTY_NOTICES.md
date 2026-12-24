@@ -9,6 +9,7 @@ components and data.
 | [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`) | GPL-3.0 |
 | [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`); reader firmware binary (LCDWIKI ES3C40P), filament list of the screens | MIT |
 | [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) | `data/openprinttag.json` (field tables and lists, compiled by `tools/parsers/openprinttag.py`, built into the program); reader firmware binary (LCDWIKI ES3C40P); `tests/openprinttag/` (test vectors) | MIT |
+| [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) | `data/tigertag/` (products, brands and materials, compiled by `tools/parsers/tigertag.py`), updated by the program from `database/` there | CC0-1.0 (`database/`) |
 | [ndeflib](https://github.com/nfcpy/ndeflib) | list of NDEF URI prefixes in `firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | ISC |
 | [PyYAML](https://github.com/yaml/pyyaml) | `tools/update_sources.py` for the OpenPrintTag source; not shipped | MIT |
 | [Qt 6](https://www.qt.io/) (Core, Gui, Widgets, Network, SerialPort) | Qt app, dynamically linked | LGPL-3.0 |

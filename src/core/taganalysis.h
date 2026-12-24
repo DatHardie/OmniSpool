@@ -53,11 +53,16 @@ struct Report
     ntag::TagInfo ntag;
     QByteArray ntagPassword; // verified PWD+PACK, if needed
     QList<QByteArray> ntagRefused; // saved ones the tag refused
+    // Other Type 2 tags: from page 0 on, as far as read
+    QByteArray type2;
     // NFC-V
     type5::Memory type5;
     // Content found
     Content content = Content::Unknown;
     QString contentDetail;
+    // Only with content TigerTag
+    osc::tiger::Data tiger;
+    osc::tiger::Signature tigerSignature = osc::tiger::Signature::None;
 };
 
 osc::taganalysis::Sector toCore(const Sector &sector);

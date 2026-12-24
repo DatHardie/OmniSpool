@@ -383,7 +383,8 @@ void TestTagIdentity::modes()
     QVERIFY(tagid::modes(tagid::Identity()).isEmpty());
 
     const tagid::Identity k1 = classic(R"(["gen2"])");
-    QCOMPARE(tagid::modes(k1).size(), 5);
+    QCOMPARE(tagid::modes(k1).size(), 6);
+    QVERIFY(!fit(k1, Mode::TigerTag).possible);
     QVERIFY(fit(k1, Mode::Spoolman).possible);
     QVERIFY(fit(k1, Mode::OpenSpool).possible);
     QVERIFY(fit(k1, Mode::OpenSpool).note.contains(u"AN1304"_s));

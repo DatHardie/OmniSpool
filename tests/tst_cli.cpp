@@ -15,12 +15,18 @@
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 
+#include <OscTigerTag.h>
+#include <OsrReader.h>
+
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QScopeGuard>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSettings>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextStream>
@@ -226,6 +232,12 @@ private slots:
     void type5WriteArguments();
     void type5WriteRefused_data();
     void type5WriteRefused();
+    void tigerTagWriteAndRead();
+    void tigerTagQuestions();
+    void tigerTagInvalid_data();
+    void tigerTagInvalid();
+    void tigerTagForeignChip();
+    void tigerTagDatabase();
     void type5OtherCommands_data();
     void type5OtherCommands();
     void type5Reset();
@@ -290,6 +302,7 @@ private slots:
     void raw();
 
 private:
+    QString tigerFile(const QByteArray &json);
     struct Run
     {
         int exit = -1;
@@ -327,6 +340,9 @@ void TestCli::initTestCase()
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", m_dir.filePath(u"dumps"_s).toUtf8());
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
+    qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
+    qputenv("OMNISPOOL_TIGERTAG_DIR", m_dir.filePath(u"tigertag"_s).toUtf8());
+    qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/"); // never the real source
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // never the real network
 }
 
@@ -525,6 +541,12 @@ void TestCli::capabilities()
         {u"openprinttag read"_s, tag},
         {u"openprinttag write"_s, tag + QStringList{u"data"_s, u"clear"_s, u"protect"_s} + password},
         {u"openprinttag unprotect"_s, tag + password},
+        {u"tigertag read"_s, tag},
+        {u"tigertag write"_s, tag + QStringList{u"data"_s}},
+        {u"tigertag products"_s, {u"brand"_s}},
+        {u"tigertag lists"_s, {}},
+        {u"database status"_s, {}},
+        {u"database update"_s, {}},
         {u"bambu read"_s, tag + QStringList{u"no-save"_s}},
         {u"bambu clone"_s, tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}},
         {u"bambu keys"_s, {u"uid"_s}},
@@ -564,10 +586,12 @@ void TestCli::capabilities()
                           u"spoolman-move"_s, u"spoolman-unlink"_s, u"firmware-flash"_s,
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
                           u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s,
-                          u"openprinttag-replace"_s, u"magic-overwrite"_s}));
+                          u"openprinttag-replace"_s, u"magic-overwrite"_s, u"tigertag-overwrite"_s,
+                          u"tigertag-signed"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                          u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s}));
+                          u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s,
+                          u"tigertag-signed"_s}));
     QCOMPARE(res.value(u"exit_codes"_s).toObject(),
              (QJsonObject{{u"ok"_s, 0}, {u"failed"_s, 1}, {u"usage"_s, 2}, {u"refused"_s, 3},
                           {u"reader"_s, 4}}));
@@ -800,7 +824,7 @@ void TestCli::oldFirmwareRefused_data()
 {
     QTest::addColumn<QStringList>("args");
     for (const char *c : {"tag info", "tag analyse", "classic scan", "tag reset", "type2 details",
-                          "openspool read", "openspool unprotect", "bambu read"})
+                          "openspool read", "openspool unprotect", "tigertag read", "bambu read"})
         QTest::newRow(c) << QString::fromLatin1(c).split(u' ');
     QTest::newRow("reader send") << QStringList{u"reader"_s, u"send"_s, u"{\"cmd\":\"ping\"}"_s,
                                                     u"--confirm"_s, u"reader-send"_s};
@@ -903,10 +927,11 @@ void TestCli::tagCommands()
     const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color-hex"_s,
                            u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
     for (const char *c : {"tag info", "tag analyse", "classic scan", "type2 details",
-                          "openspool read", "openspool unprotect", "bambu read"})
+                          "openspool read", "openspool unprotect", "tigertag read", "bambu read"})
         QTest::newRow(c) << QString::fromLatin1(c).split(u' ');
     QTest::newRow("tag reset") << QStringList{u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s};
     QTest::newRow("openspool write") << QStringList{u"openspool"_s, u"write"_s} + data;
+    QTest::newRow("tigertag write") << QStringList{u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(R"({"material":"PLA"})")};
     QTest::newRow("bambu clone") << QStringList{u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s,
                                                 u"--confirm"_s, u"magic-cuid"_s};
 }
@@ -956,7 +981,7 @@ void TestCli::uidGuard()
     FakeClassic classic(64);
     classic.block0Writable = true;
     FakeNtag ntag(u"NTAG215"_s);
-    const bool type2 = args.first() == u"type2"_s;
+    const bool type2 = args.first() == u"type2"_s || args.first() == u"tigertag"_s;
     m_reader->tag = [&](const QJsonObject &cmd) {
         return type2 ? ntag.handle(cmd) : classic.handle(cmd);
     };
@@ -1168,7 +1193,8 @@ void TestCli::tagInfo()
         modes << m.toObject().value(u"mode"_s).toString();
     }
     QCOMPARE(modes, (QStringList{u"spoolman_link"_s, u"openspool_write"_s,
-                                 u"openprinttag_write"_s, u"bambu_read"_s, u"bambu_clone"_s}));
+                                 u"openprinttag_write"_s, u"tigertag_write"_s, u"bambu_read"_s,
+                                 u"bambu_clone"_s}));
     QCOMPARE(m_reader->commands.count(u"select"_s), 1);
     const Run t = run({u"tag"_s, u"info"_s});
     QVERIFY(t.out.startsWith(u"MIFARE Classic 1K, UID 3A1C6DAE"_s));
@@ -1432,7 +1458,7 @@ void TestCli::type5TagInfo()
         possible.insert(m[u"mode"_s].toString(), m[u"possible"_s].toBool());
     QCOMPARE(possible, (QHash<QString, bool>{{u"spoolman_link"_s, true}, {u"openspool_write"_s, false},
                                              {u"openprinttag_write"_s, true}, {u"bambu_read"_s, false},
-                                             {u"bambu_clone"_s, false}}));
+                                             {u"bambu_clone"_s, false}, {u"tigertag_write"_s, false}}));
     r = run({u"tag"_s, u"info"_s});
     QVERIFY(r.out.startsWith(u"ICODE SLIX2, UID E0040108662F6FBC, DSFID A5, AFI 00, 80 blocks of 4 bytes\n"_s));
     QVERIFY(!r.out.contains(u"Magic"_s));
@@ -1910,10 +1936,234 @@ void TestCli::type5OtherCommands_data()
                                      << int(cli::Refused) << u"refused"_s;
     QTest::newRow("openspool unprotect") << QStringList{u"openspool"_s, u"unprotect"_s}
                                          << int(cli::Refused) << u"refused"_s;
+    QTest::newRow("tigertag read") << QStringList{u"tigertag"_s, u"read"_s} << int(cli::Failed) << u"wrong_tag"_s;
+    QTest::newRow("tigertag write") << QStringList{u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(R"({"material":"PLA"})")}
+                                    << int(cli::Refused) << u"refused"_s;
     QTest::newRow("bambu read") << QStringList{u"bambu"_s, u"read"_s} << int(cli::Failed) << u"wrong_tag"_s;
     QTest::newRow("bambu clone") << QStringList{u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s,
                                                 u"--confirm"_s, u"magic-cuid"_s}
                                  << int(cli::Refused) << u"refused"_s;
+}
+
+QString TestCli::tigerFile(const QByteArray &json)
+{
+    const QString path = m_dir.filePath(
+        QString::fromLatin1(QCryptographicHash::hash(json, QCryptographicHash::Md5).toHex()) + u".json"_s);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(json) != json.size())
+        qFatal("no test file");
+    return path;
+}
+
+void TestCli::tigerTagWriteAndRead()
+{
+    FakeNtag tag(u"NTAG213"_s);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const auto write = [&](const QByteArray &json, const QStringList &more = {}) {
+        return run(QStringList{u"--json"_s, u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(json)} + more);
+    };
+    const QStringList read{u"--json"_s, u"tigertag"_s, u"read"_s};
+    verifyError(run(read), cli::Failed, u"no_data"_s);
+    // A product of the database
+    Run r = write(R"({"product":16,"message":"Shelf 3"})");
+    QCOMPARE(r.exit, int(cli::Ok));
+    QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"data"_s, u"warnings"_s});
+    QJsonObject data = res.value(u"data"_s).toObject();
+    verifyKeys(data, {u"kind"_s, u"product"_s, u"series"_s, u"name"_s, u"sku"_s, u"type"_s, u"material"_s,
+                      u"material_id"_s, u"brand"_s, u"brand_id"_s, u"aspect"_s, u"aspect_id"_s, u"aspect2"_s,
+                      u"aspect2_id"_s, u"colors"_s, u"alpha"_s, u"weight"_s, u"remaining"_s, u"date"_s,
+                      u"tag_number"_s, u"tag_count"_s, u"message"_s, u"diameter"_s, u"min_temp"_s, u"max_temp"_s,
+                      u"bed_min_temp"_s, u"bed_max_temp"_s, u"dry_temp"_s, u"dry_time"_s, u"td"_s});
+    QCOMPARE(data.value(u"kind"_s).toString(), u"tigertag+"_s);
+    QCOMPARE(data.value(u"name"_s).toString(), u"Three colours"_s);
+    QCOMPARE(data.value(u"brand"_s).toString(), u"Acme 3D"_s);
+    QCOMPARE(data.value(u"colors"_s).toArray(), (QJsonArray{u"#010203"_s, u"#040506"_s, u"#070809"_s}));
+    QCOMPARE(data.value(u"weight"_s).toInt(), 1000);
+    QVERIFY(QDateTime::fromString(data.value(u"date"_s).toString(), Qt::ISODate).secsTo(QDateTime::currentDateTimeUtc()) < 60);
+    // Pages 04 to 27 only
+    QCOMPARE(tag.data.first(8).toHex().toUpper(), "BC0FCB9700000010"_ba);
+    QCOMPARE(tag.data.mid(80, 64), QByteArray(64, '\0'));
+    QCOMPARE(tag.cc, ntag::defaultCc(u"NTAG213"_s));
+    QCOMPARE(int(tag.auth0), 0xFF);
+    r = run(read);
+    QCOMPARE(r.exit, int(cli::Ok));
+    res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"signature"_s, u"data"_s});
+    QCOMPARE(res.value(u"data"_s).toObject(), data);
+    QCOMPARE(res.value(u"signature"_s).toString(), u"none"_s);
+    QCOMPARE(run({u"--json"_s, u"tag"_s, u"analyse"_s}).json[u"result"_s][u"content"_s].toString(), u"tigertag"_s);
+    QVERIFY(run({u"tigertag"_s, u"read"_s}).out.contains(u"name: Three colours\n"_s));
+    // The output of read is input again
+    QCOMPARE(write(r.out.toUtf8()).exit, int(cli::Ok));
+    QCOMPARE(run(read).json[u"result"_s][u"data"_s].toObject(), data);
+    // Own values, by name and by number
+    r = write(R"({"material":"pla+","brand":"beta","aspect":"basic","colors":["#AABBCC"],"weight":750,"remaining":500,
+                  "min_temp":190,"max_temp":230,"diameter":2.85,"td":2.3,"tag_number":1,"tag_count":2,
+                  "date":"2026-01-02T03:04:05Z"})");
+    QCOMPARE(r.exit, int(cli::Ok));
+    data = run(read).json[u"result"_s][u"data"_s].toObject();
+    QCOMPARE(data, r.json[u"result"_s][u"data"_s].toObject());
+    QCOMPARE(data.value(u"kind"_s).toString(), u"tigertag"_s);
+    QVERIFY(data.value(u"product"_s).isNull());
+    QCOMPARE(data.value(u"material_id"_s).toInt(), 300);
+    QCOMPARE(data.value(u"brand_id"_s).toInt(), 2);
+    QCOMPARE(data.value(u"remaining"_s).toInt(), 500);
+    QCOMPARE(data.value(u"diameter"_s).toDouble(), 2.85);
+    QCOMPARE(data.value(u"td"_s).toDouble(), 2.3);
+    QCOMPARE(data.value(u"tag_count"_s).toInt(), 2);
+    QCOMPARE(data.value(u"date"_s).toString(), u"2026-01-02T03:04:05Z"_s);
+    r = write(R"({"material_id":999,"brand_id":4711,"aspect_id":7})"); // newer than the database
+    QCOMPARE(r.exit, int(cli::Ok));
+    data = r.json[u"result"_s][u"data"_s].toObject();
+    QVERIFY(data.value(u"material"_s).isNull() && data.value(u"brand"_s).isNull());
+    QCOMPARE(data.value(u"material_id"_s).toInt(), 999);
+}
+
+void TestCli::tigerTagQuestions()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QStringList write{u"--json"_s, u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(R"({"material":"PLA"})")};
+    // Other content
+    tag.data.replace(0, 21, QByteArray::fromHex("0312D1010E5402656E68656C6C6F20776F726C64FE"));
+    const QByteArray before = tag.data;
+    verifyError(run(write), cli::Refused, u"declined"_s);
+    QCOMPARE(tag.data, before);
+    QCOMPARE(run(write + QStringList{u"--confirm"_s, u"tigertag-overwrite"_s}).exit, int(cli::Ok));
+    QCOMPARE(tag.data.mid(144), before.mid(144)); // behind the TigerTag
+    // Locked, protected
+    tag.lock[0] = 1;
+    verifyError(run(write), cli::Refused, u"refused"_s);
+    tag.lock[0] = 0;
+    tag.auth0 = 4;
+    verifyError(run(write), cli::Refused, u"refused"_s);
+}
+
+void TestCli::tigerTagInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    for (const char *json :
+         {"", "[]", "{}", "{\"material\":", R"({"material":"Wood"})", R"({"material":7})", R"({"material_id":65536})",
+          R"({"material_id":1.5})", R"({"brand":"Acme 3D"})", R"({"material":"PLA","colour":"red"})",
+          R"({"material":"PLA","colors":[]})", R"({"material":"PLA","colors":["#12345"]})",
+          R"({"material":"PLA","colors":["#111111","#222222","#333333","#444444"]})",
+          R"({"material":"PLA","weight":-1})", R"({"material":"PLA","weight":16777216})",
+          R"({"material":"PLA","weight":100,"remaining":101})", R"({"material":"PLA","diameter":3})",
+          R"({"material":"PLA","min_temp":230,"max_temp":200})", R"({"material":"PLA","bed_max_temp":256})",
+          R"({"material":"PLA","td":0.9})", R"({"material":"PLA","td":101})", R"({"material":"PLA","date":"yesterday"})",
+          R"({"material":"PLA","date":"1999-01-01T00:00:00Z"})", R"({"material":"PLA","tag_count":16})",
+          R"({"material":"PLA","message":"12345678901234567890123456789"})", R"({"material":"PLA","type":"resin"})",
+          R"({"material":"Castable Resin","type":"resin"})", R"({"product":1})", R"({"product":0})",
+          R"({"product":"10"})", R"({"kind":"tigertag+","material":"PLA"})", R"({"kind":"init"})"})
+        QTest::newRow(json) << QByteArray(json);
+}
+
+// Refused before the reader is touched
+void TestCli::tigerTagInvalid()
+{
+    QFETCH(QByteArray, json);
+    const Run r = run({u"--json"_s, u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(json)});
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(m_reader->commands.isEmpty());
+}
+
+// Factory tags may name no chip: read, never written
+void TestCli::tigerTagForeignChip()
+{
+    QByteArray memory = QByteArray::fromHex("04A1B28FC3D4E5F60448000000000000");
+    osc::tiger::Data d;
+    d.kind = osc::tiger::Kind::Plus;
+    d.product = 10;
+    d.brand = 1;
+    d.material = 100;
+    d.diameter = osc::tiger::Diameter175;
+    d.measure = 1000;
+    memory.replace(12, 4, QByteArray::fromHex("E1101200"));
+    memory += QByteArray::fromStdString(osc::tiger::build(d)) + QByteArray(16, '\0');
+    int others = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const QString name = cmd.value(u"cmd"_s).toString();
+        QJsonObject reply{{u"id"_s, cmd.value(u"id"_s)}, {u"status"_s, u"ok"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s}};
+        if (name == u"select"_s) {
+            reply.insert(u"sak"_s, u"00"_s);
+            reply.insert(u"atqa"_s, u"0044"_s);
+            reply.insert(u"type"_s, u"ULTRALIGHT_NTAG"_s);
+            reply.insert(u"getver"_s, u""_s);
+        } else if (name == u"raw"_s && cmd.value(u"data"_s).toString().startsWith(u"30"_s)) {
+            const int page = cmd.value(u"data"_s).toString().mid(2).toInt(nullptr, 16);
+            QByteArray frame = memory.mid(page * 4, 16);
+            uint8_t crc[2];
+            osrCrcA(reinterpret_cast<const uint8_t *>(frame.constData()), 16, crc);
+            frame.append(char(crc[0])).append(char(crc[1]));
+            reply.insert(u"data"_s, QString::fromLatin1(frame.toHex().toUpper()));
+        } else {
+            ++others;
+            reply.insert(u"status"_s, u"error"_s);
+            reply.insert(u"code"_s, u"tag_error"_s);
+        }
+        return reply;
+    };
+    const Run r = run({u"--json"_s, u"tigertag"_s, u"read"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out));
+    QCOMPARE(r.json[u"result"_s][u"data"_s][u"name"_s].toString(), u"Black"_s);
+    QCOMPARE(others, 0);
+    verifyError(run({u"--json"_s, u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(R"({"material":"PLA"})")}),
+                cli::Refused, u"refused"_s);
+    verifyError(run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s}), cli::Refused, u"not_possible"_s);
+    QCOMPARE(others, 0);
+}
+
+void TestCli::tigerTagDatabase()
+{
+    Run r = run({u"--json"_s, u"database"_s, u"status"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json[u"result"_s][u"databases"_s].toArray(),
+             (QJsonArray{QJsonObject{{u"name"_s, u"tigertag"_s}, {u"date"_s, u"2026-01-02"_s}, {u"products"_s, 11}}}));
+    r = run({u"--json"_s, u"tigertag"_s, u"products"_s, u"--brand"_s, u"BETA"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonArray products = r.json[u"result"_s][u"products"_s].toArray();
+    QCOMPARE(products.size(), 1);
+    QCOMPARE(products.first()[u"product"_s].toInt(), 30);
+    QVERIFY(run({u"tigertag"_s, u"products"_s, u"--brand"_s, u"Beta"_s}).out.contains(u"30  PLA  White  2850 g  2.85 mm"_s));
+    r = run({u"--json"_s, u"tigertag"_s, u"lists"_s});
+    verifyKeys(r.json.value(u"result"_s).toObject(), {u"materials"_s, u"aspects"_s, u"brands"_s});
+    QCOMPARE(r.json[u"result"_s][u"materials"_s].toArray(), (QJsonArray{u"PLA"_s, u"PLA+"_s})); // no resin
+    QCOMPARE(r.json[u"result"_s][u"brands"_s].toArray().size(), 3);
+    verifyError(run({u"--json"_s, u"tigertag"_s, u"products"_s}), cli::Usage, u"missing_argument"_s);
+    verifyError(run({u"--json"_s, u"tigertag"_s, u"products"_s, u"--brand"_s, u"No"_s}), cli::Usage, u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"database"_s, u"update"_s, u"other"_s}), cli::Usage, u"invalid_argument"_s);
+    verifyError(run({u"--json"_s, u"database"_s, u"update"_s}), cli::Usage, u"missing_argument"_s);
+    // Update from a local source
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    connect(&server, &QTcpServer::newConnection, this, [&server] {
+        QTcpSocket *s = server.nextPendingConnection();
+        connect(s, &QTcpSocket::readyRead, s, [s] {
+            QFile f(QStringLiteral(TIGERTAG_VECTORS "/source/database") + QString::fromUtf8(s->readAll().split(' ').value(1)));
+            const QByteArray body = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+            s->write((body.isEmpty() ? "HTTP/1.1 404 x\r\n" : "HTTP/1.1 200 OK\r\n") + QByteArray("Connection: close\r\nContent-Length: ")
+                     + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            s->disconnectFromHost();
+        });
+    });
+    const auto restore = qScopeGuard([] {
+        qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
+        qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
+    });
+    const QStringList update{u"--json"_s, u"database"_s, u"update"_s, u"tigertag"_s};
+    verifyError(run(update), cli::Failed, u"network"_s);
+    qputenv("OMNISPOOL_TIGERTAG_DATA", m_dir.filePath(u"none"_s).toUtf8());
+    verifyError(run({u"--json"_s, u"tigertag"_s, u"lists"_s}), cli::Failed, u"no_database"_s);
+    qputenv("OMNISPOOL_TIGERTAG_URL", u"http://127.0.0.1:%1/"_s.arg(server.serverPort()).toUtf8());
+    for (const bool changed : {true, false}) {
+        r = run(update);
+        QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out));
+        QCOMPARE(r.json[u"result"_s].toObject(),
+                 (QJsonObject{{u"name"_s, u"tigertag"_s}, {u"date"_s, u"2026-01-02"_s}, {u"products"_s, 11},
+                              {u"changed"_s, changed}}));
+    }
+    QCOMPARE(run({u"--json"_s, u"tigertag"_s, u"products"_s, u"--brand"_s, u"Beta"_s}).exit, int(cli::Ok));
 }
 
 // Refused with a reason, nothing written

@@ -8,6 +8,7 @@
 #include "core/passwordtransfer.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/tigertagdb.h"
 #include "ui/bambutab.h"
 #include "ui/diagnosticstab.h"
 #include "ui/logview.h"
@@ -17,6 +18,7 @@
 #include "ui/processstatus.h"
 #include "ui/readerpanel.h"
 #include "ui/spoolmantab.h"
+#include "ui/tigertagtab.h"
 
 #include <QActionGroup>
 #include <QCoreApplication>
@@ -38,6 +40,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_connection(new ReaderConnection(this))
     , m_filamentDb(new FilamentDb(this))
+    , m_tigerTagDb(new TigerTagDb(this))
     , m_passwords(new PasswordStore(SecretBackend::createSystemBackend(), this))
     , m_passwordTransfer(new PasswordTransfer(m_connection, m_passwords, this))
 {
@@ -59,6 +62,7 @@ MainWindow::MainWindow(QWidget *parent)
     resize(1100, 720);
 
     const bool dbLoaded = m_filamentDb->load();
+    m_tigerTagDb->load();
 
     auto *central = new QWidget(this);
     auto *root = new QHBoxLayout(central);
@@ -73,12 +77,14 @@ MainWindow::MainWindow(QWidget *parent)
     auto *spoolman = new SpoolmanTab(m_connection, m_tabs);
     auto *openSpool = new OpenSpoolTab(m_filamentDb, m_connection, m_passwords, m_tabs);
     auto *openPrintTag = new OpenPrintTagTab(m_filamentDb, m_connection, m_passwords, m_tabs);
+    auto *tigerTag = new TigerTagTab(m_tigerTagDb, m_connection, m_passwords, m_tabs);
     auto *bambu = new BambuTab(m_connection, m_passwords, m_tabs);
     auto *diagnostics = new DiagnosticsTab(m_connection, m_passwords, m_tabs);
     m_diagnostics = diagnostics;
     m_tabs->addTab(spoolman, u"Spoolman"_s);
     m_tabs->addTab(openSpool, u"OpenSpool"_s);
     m_tabs->addTab(openPrintTag, u"OpenPrintTag"_s);
+    m_tabs->addTab(tigerTag, u"TigerTag"_s);
     m_tabs->addTab(bambu, u"Bambu Lab"_s);
     m_tabs->addTab(diagnostics, tr("Diagnostics"));
 
@@ -112,6 +118,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(openSpool, &OpenSpoolTab::logLink, this, &MainWindow::appendLogLink);
     connect(openPrintTag, &OpenPrintTagTab::logMessage, this, &MainWindow::appendLog);
     connect(openPrintTag, &OpenPrintTagTab::logLink, this, &MainWindow::appendLogLink);
+    connect(tigerTag, &TigerTagTab::logMessage, this, &MainWindow::appendLog);
+    connect(tigerTag, &TigerTagTab::logLink, this, &MainWindow::appendLogLink);
     connect(bambu, &BambuTab::logMessage, this, &MainWindow::appendLog);
     connect(bambu, &BambuTab::logLink, this, &MainWindow::appendLogLink);
     connect(m_readerPanel, &ReaderPanel::logMessage, this, &MainWindow::appendLog);

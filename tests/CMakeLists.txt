@@ -16,7 +16,7 @@ function(omnispool_add_test name)
     add_test(NAME ${name} COMMAND ${name})
     # Tests nie gegen Passwortspeicher und eigene Scans
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
-        "${_test_env};OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans")
+        "${_test_env};OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans;OMNISPOOL_TIGERTAG_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tigertag")
     if(WIN32)
         # windeployqt leaves out Qt6Test.dll
         set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION
@@ -74,7 +74,7 @@ target_sources(tst_devicesounds PRIVATE ${_osds}/OsdSounds.cpp)
 target_include_directories(tst_devicesounds PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_devicespoolman)
 target_sources(tst_devicespoolman PRIVATE fakedevice.h fakewifi.h fakehttp.h ${_osds}/OsdSecrets.cpp
-    ${_osds}/OsdJsonList.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/../data/OsdFilaments.cpp
+    ${_osds}/OsdSpoolman.cpp ${_osds}/../data/OsdFilaments.cpp
     ${_osds}/../data/OsdFilamentData.cpp)
 target_include_directories(tst_devicespoolman PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_readerconnection)
@@ -86,6 +86,9 @@ omnispool_add_test(tst_openspool)
 # Type mapping of all shipped materials
 target_compile_definitions(tst_openspool PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
 omnispool_add_test(tst_filamentcolors)
+omnispool_add_test(tst_tigertagdb)
+target_compile_definitions(tst_tigertagdb PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
+    TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_passwordstore)
 omnispool_add_test(tst_keychain)
 omnispool_add_test(tst_spoolman)
@@ -111,6 +114,7 @@ target_compile_definitions(tst_firmwareflasher PRIVATE
 # Firmware reader drivers against chip models
 target_sources(tst_mainwindow PRIVATE fakefwreader.h fakenetreader.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_mainwindow PRIVATE ${_osr})
+target_compile_definitions(tst_mainwindow PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_readers)
 target_sources(tst_readers PRIVATE fakerc522.h readerchecks.h ${_osr}/OsrReader.cpp
     ${_osr}/OsrMfrc522.cpp)
@@ -167,7 +171,8 @@ target_sources(tst_cli PRIVATE fakefwreader.h fakenetreader.h fakespoolman.h fak
     ${_osr}/OsrI15.cpp)
 target_include_directories(tst_cli PRIVATE ${_osr})
 target_link_libraries(tst_cli PRIVATE omnispool_cli)
-target_compile_definitions(tst_cli PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>")
+target_compile_definitions(tst_cli PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>"
+    TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 add_dependencies(tst_cli fake_esptool)
 add_dependencies(tst_translations release_translations)
 
@@ -246,7 +251,7 @@ if(_fw_lvgl AND _fw_font)
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
         ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
         ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp ${_osds}/OsdUpdate.cpp ${_osds}/OsdSession.cpp
-        ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdJsonList.cpp
+        ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp
         ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp

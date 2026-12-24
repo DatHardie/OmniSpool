@@ -26,6 +26,7 @@
 #include "ui/processstatus.h"
 #include "ui/passworddialogs.h"
 #include "ui/readerpanel.h"
+#include "ui/tigertagtab.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -179,6 +180,9 @@ private slots:
     void openPrintTagTab();
     void openPrintTagTabModes();
     void openPrintTagFromDatabase();
+    void tigerTagTabForm();
+    void tigerTagTabWriteAndRead();
+    void tigerTagTabUpdate();
     void colorCodeWithTransparency();
     void filamentDbOpenPrintTagValues();
     void bambuErrorsPointToReset();
@@ -400,6 +404,9 @@ void TestMainWindow::initTestCase()
     qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dumpDir).toUtf8());
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
     qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
+    qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
+    qputenv("OMNISPOOL_TIGERTAG_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"tigertag"_s)).toUtf8());
+    qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/"); // never the real source
     qputenv("OMNISPOOL_NO_KEYCHAIN", "1"); // never the real keychain
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // nor the real network
 }
@@ -868,7 +875,7 @@ QStringList TestMainWindow::readerActions()
             u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
             u"resetTagButton"_s, u"cloneReadButton"_s, u"cloneWriteButton"_s, u"nfcVReadButton"_s,
             u"nfcVWriteButton"_s, u"pingButton"_s, u"consoleSend"_s, u"optWrite"_s,
-            u"optRead"_s, u"opt_removeProtection"_s};
+            u"optRead"_s, u"opt_removeProtection"_s, u"tigerWrite"_s, u"tigerRead"_s};
 }
 
 void TestMainWindow::reactivate()
@@ -1029,7 +1036,7 @@ void TestMainWindow::tabOrder()
 {
     auto *tabs = child<QTabWidget>(u"formatTabs"_s);
     const QStringList expected{u"Spoolman"_s, u"OpenSpool"_s, u"OpenPrintTag"_s,
-                               u"Bambu Lab"_s, u"Diagnostics"_s};
+                               u"TigerTag"_s, u"Bambu Lab"_s, u"Diagnostics"_s};
     QStringList actual;
     for (int i = 0; i < tabs->count(); ++i)
         actual << tabs->tabText(i);
@@ -1048,7 +1055,7 @@ void TestMainWindow::configurationOutsideTabs()
         QVERIFY2(panel->isAncestorOf(w), qPrintable(name));
         QVERIFY2(!tabs->isAncestorOf(w), qPrintable(name));
     }
-    QVERIFY(tabs->widget(4)->isAncestorOf(child<QPushButton>(u"scanButton"_s)));
+    QVERIFY(tabs->widget(5)->isAncestorOf(child<QPushButton>(u"scanButton"_s)));
 }
 
 void TestMainWindow::vendorListFiltersChips()
@@ -4477,11 +4484,11 @@ void TestMainWindow::openSpoolTypedFieldsThenMouse()
     // Focus left to another tab: no question there
     QVERIFY(typeKeys(type->lineEdit(), u"TPU"_s));
     auto *tabs = child<QTabWidget>(u"formatTabs"_s);
-    const QPoint diagnostics = tabs->tabBar()->tabRect(4).center();
+    const QPoint diagnostics = tabs->tabBar()->tabRect(5).center();
     seen = dialogsDuring([tabs, diagnostics] {
         QTest::mouseClick(tabs->tabBar(), Qt::LeftButton, {}, diagnostics);
     }, {}, 300);
-    QCOMPARE(tabs->currentIndex(), 4);
+    QCOMPARE(tabs->currentIndex(), 5);
     QVERIFY(seen.isEmpty());
     // Writing still checks it
     tabs->setCurrentIndex(1);
@@ -4726,7 +4733,7 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
     // Link: analysis, then the usual confirmation
     answerNextMessageBox(QMessageBox::Cancel);
     QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
-    QCOMPARE(tabs->currentIndex(), 4);
+    QCOMPARE(tabs->currentIndex(), 5);
     QVERIFY(tools->isVisible());
     QVERIFY(answerFake(card).isEmpty());
     QVERIFY(tools->toPlainText().contains(u"Reset cancelled; the tag was not changed."_s));
@@ -4759,7 +4766,7 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
     answerCheck(foreign);
     QCOMPARE(logLinks().last(), u"omnispool:analyse"_s);
     QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
-    QCOMPARE(tabs->currentIndex(), 4);
+    QCOMPARE(tabs->currentIndex(), 5);
     QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->isVisible());
     QVERIFY(answerFake(foreign).isEmpty());
     QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText().contains(u"0       no known key fits"_s));
@@ -4965,7 +4972,7 @@ void TestMainWindow::resetOpenSpoolCard()
 
     // Analysis only: nothing written
     auto *view = child<QPlainTextEdit>(u"analysisOutput"_s);
-    m_window->findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(4);
+    m_window->findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(5);
     m_window->resize(1100, 720);
     m_window->show();
     view->setFixedHeight(150); // shorter than the analysis
@@ -6721,6 +6728,152 @@ void TestMainWindow::openSpoolLockMagicNote()
     }
 }
 
+// Invented products of tests/tigertag
+void TestMainWindow::tigerTagTabForm()
+{
+    auto *tab = m_window->findChild<TigerTagTab *>();
+    QVERIFY(tab);
+    auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
+    auto *product = tab->findChild<QComboBox *>(u"tigerProduct"_s);
+    auto *material = tab->findChild<QComboBox *>(u"tigerMaterial"_s);
+    auto *aspect = tab->findChild<QComboBox *>(u"tigerAspect"_s);
+    auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
+    const auto color = [tab](int i) { return tab->findChild<QLineEdit *>(u"tigerColor%1"_s.arg(i)); };
+    QVERIFY(state->text().isEmpty());
+    QCOMPARE(tab->findChild<QLabel *>(u"tigerDbInfo"_s)->text(), u"11 products, as of 2026-01-02"_s);
+    QCOMPARE(tab->data().kind, osc::tiger::Kind::Standard);
+    // Own values: recommended temperatures, one color
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    QVERIFY(tab->data().nozzleMax > 0);
+    QVERIFY(color(1)->isEnabled() && !color(1)->isHidden() && color(2)->isHidden());
+    QCOMPARE(state->text(), u"Enter the color as 6 hex digits, e.g. FF8800."_s);
+    color(1)->setText(u"112233"_s);
+    QVERIFY(state->text().isEmpty());
+    aspect->setCurrentIndex(aspect->findText(u"Tricolor"_s));
+    QVERIFY(color(3)->isEnabled() && !color(3)->isHidden());
+    QVERIFY(!state->text().isEmpty());
+    color(2)->setText(u"445566"_s);
+    color(3)->setText(u"#778899"_s);
+    QVERIFY(state->text().isEmpty());
+    QCOMPARE(tab->data().color3, (osc::tiger::Rgb{0x77, 0x88, 0x99}));
+    tab->findChild<QSpinBox *>(u"tigerMinTemp"_s)->setValue(300);
+    QCOMPARE(state->text(), u"The lowest temperature is above the highest."_s);
+    tab->findChild<QSpinBox *>(u"tigerMinTemp"_s)->setValue(200);
+    tab->findChild<QSpinBox *>(u"tigerWeight"_s)->setValue(500);
+    QCOMPARE(tab->data().available, 500U);
+    tab->findChild<QSpinBox *>(u"tigerRemaining"_s)->setValue(501);
+    QCOMPARE(state->text(), u"More is left than the spool weighs."_s);
+    tab->findChild<QSpinBox *>(u"tigerRemaining"_s)->setValue(499);
+    QCOMPARE(tab->data().available, 499U);
+    tab->findChild<QDoubleSpinBox *>(u"tigerTd"_s)->setValue(0.5);
+    QCOMPARE(state->text(), u"The TD must be between 1 and 100."_s);
+    tab->findChild<QDoubleSpinBox *>(u"tigerTd"_s)->setValue(2.3);
+    QCOMPARE(int(tab->data().td), 23);
+    tab->findChild<QLineEdit *>(u"tigerMessage"_s)->setText(QString(29, u'x'));
+    QVERIFY(!state->text().isEmpty());
+    tab->findChild<QLineEdit *>(u"tigerMessage"_s)->setText(QString(28, u'x'));
+    QVERIFY(state->text().isEmpty());
+    // A product fixes its values
+    brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+    QVERIFY(product->isEnabled() && product->count() > 1);
+    QCOMPARE(product->currentIndex(), 0);
+    const int three = product->findText(u"Three colours"_s, Qt::MatchContains);
+    QVERIFY(three > 0);
+    product->setCurrentIndex(three);
+    QCOMPARE(tab->data().kind, osc::tiger::Kind::Plus);
+    QCOMPARE(tab->data().product, 16U);
+    QCOMPARE(tab->data().measure, 1000U);
+    QVERIFY(!material->isEnabled() && !color(1)->isEnabled());
+    QCOMPARE(color(3)->text().toUpper(), u"070809"_s);
+    product->setCurrentIndex(0);
+    QCOMPARE(tab->data().kind, osc::tiger::Kind::Standard);
+    QCOMPARE(int(tab->data().brand), 1);
+    QVERIFY(material->isEnabled());
+}
+
+void TestMainWindow::tigerTagTabWriteAndRead()
+{
+    connectLoopback();
+    feedReader();
+    auto *tab = m_window->findChild<TigerTagTab *>();
+    auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
+    auto *product = tab->findChild<QComboBox *>(u"tigerProduct"_s);
+    auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
+    auto *write = tab->findChild<QPushButton *>(u"tigerWrite"_s);
+    auto *read = tab->findChild<QPushButton *>(u"tigerRead"_s);
+    FakeNtag tag = ntagFake("NTAG213", "E1101200", 255, QByteArray(144, '\0'));
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return tag.handle(cmd); }); };
+    // Incomplete: nothing sent
+    write->click();
+    QVERIFY(!state->text().isEmpty());
+    QVERIFY(m_device->takeWritten().isEmpty());
+    // Empty tag
+    read->click();
+    answer();
+    QVERIFY2(logText().contains(u"The tag holds no TigerTag data."_s), qPrintable(logText()));
+    brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+    product->setCurrentIndex(product->findText(u"Three colours"_s, Qt::MatchContains));
+    tab->findChild<QLineEdit *>(u"tigerMessage"_s)->setText(u"Shelf 3"_s);
+    write->click();
+    answer();
+    QVERIFY2(logText().contains(u"TigerTag written and checked."_s), qPrintable(logText()));
+    QCOMPARE(tag.data.first(8).toHex().toUpper(), "BC0FCB9700000010"_ba);
+    // Read back into another form
+    brand->setCurrentIndex(brand->findText(u"Generic"_s));
+    tab->findChild<QLineEdit *>(u"tigerMessage"_s)->clear();
+    read->click();
+    answer();
+    QCOMPARE(tab->data().product, 16U);
+    QCOMPARE(tab->data().message, std::string("Shelf 3"));
+    QVERIFY(state->text().isEmpty());
+    // A product the list does not know
+    tag.data[4] = 1;
+    read->click();
+    answer();
+    QCOMPARE(tab->data().kind, osc::tiger::Kind::Standard);
+    QCOMPARE(tab->data().measure, 1000U);
+    QVERIFY(state->text().contains(u"not in the list"_s));
+    // Other content: asked first
+    tag.data.replace(0, 21, QByteArray::fromHex("0312D1010E5402656E68656C6C6F20776F726C64FE"));
+    const QByteArray before = tag.data;
+    brand->setCurrentIndex(brand->findText(u"Generic"_s));
+    auto *material = tab->findChild<QComboBox *>(u"tigerMaterial"_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    answerDialogs({u"Cancel"_s});
+    write->click();
+    answer();
+    QCOMPARE(tag.data, before);
+    answerDialogs({u"Overwrite"_s});
+    write->click();
+    answer();
+    QCOMPARE(tag.data.first(4).toHex().toUpper(), "5BF59264"_ba);
+    // With a password: refused, not one write
+    tag.auth0 = 4;
+    const int writes = tag.writes;
+    write->click();
+    answer();
+    QCOMPARE(tag.writes, writes);
+    QVERIFY(logText().contains(u"TigerTag works without a password only. Reset the tag first."_s));
+}
+
+void TestMainWindow::tigerTagTabUpdate()
+{
+    auto *tab = m_window->findChild<TigerTagTab *>();
+    auto *button = tab->findChild<QPushButton *>(u"tigerDbUpdate"_s);
+    auto *info = tab->findChild<QLabel *>(u"tigerDbInfo"_s);
+    // Port 9: nobody answers
+    button->click();
+    QCOMPARE(button->text(), u"Cancel"_s);
+    QTRY_COMPARE(button->text(), u"Update"_s);
+    QCOMPARE(info->text(), u"11 products, as of 2026-01-02"_s);
+    QVERIFY2(logText().contains(u"Download failed: "_s), qPrintable(logText()));
+    button->click();
+    button->click();
+    QCOMPARE(button->text(), u"Update"_s);
+    QVERIFY(logText().contains(u"Update cancelled."_s));
+    QCOMPARE(info->text(), u"11 products, as of 2026-01-02"_s);
+}
+
 void TestMainWindow::openSpoolTooLargeForTag()
 {
     connectLoopback();
@@ -7086,7 +7239,7 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     FakeClassic card(64);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     // Visible from every tab
-    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(4);
+    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(5);
     QVERIFY(!child<QTabWidget>(u"formatTabs"_s)->isAncestorOf(status));
     QCOMPARE(status->text(), u"OpenSpool: checking the tag"_s);
     QCOMPARE(status->step(), u"Identify the tag"_s);

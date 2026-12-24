@@ -28,5 +28,14 @@
     "extensions": [
       ".yaml"
     ]
+  },
+  "tigertag": {
+    "repo": "TigerTag-Project/TigerTag-RFID-Guide",
+    "ref": "main",
+    "commit": "46b1c64100d477f491ac16d2a6973d32f2558ab0",
+    "date": "2026-12-23",
+    "license": "CC0-1.0",
+    "parser": "tigertag",
+    "output": "data/tigertag"
   }
 }

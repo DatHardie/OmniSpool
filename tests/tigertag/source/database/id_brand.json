@@ -1,0 +1,36 @@
+[
+ {
+  "id": 65535,
+  "name": "Generic",
+  "type_ids": [
+   142,
+   173
+  ],
+  "logo_url": null
+ },
+ {
+  "id": 1,
+  "name": "Acme  3D",
+  "type_ids": [
+   116,
+   142
+  ],
+  "logo_url": "x"
+ },
+ {
+  "id": 2,
+  "name": "Beta",
+  "type_ids": [
+   142
+  ],
+  "logo_url": "x"
+ },
+ {
+  "id": 3,
+  "name": "Goo",
+  "type_ids": [
+   173
+  ],
+  "logo_url": "x"
+ }
+]

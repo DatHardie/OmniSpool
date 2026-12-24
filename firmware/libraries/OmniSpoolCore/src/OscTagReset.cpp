@@ -178,6 +178,11 @@ void planNtag(const Report &report, Plan *p)
                                      {SP_KEY_DATA, jsonString(toHex(data))}}),
                            {}, 0, Text(), {}});
     p->steps.push_back(OSC_TR("tagreset", "Erases all data on the tag."));
+    if (report.tigerSignature == tiger::Signature::Valid) {
+        p->strongConfirm = true;
+        p->steps.push_back(OSC_TR("tagreset", "This is a certified TigerTag+ of the manufacturer. Its signature cannot be "
+                                              "restored."));
+    }
     if (tag.configLocked()) {
         p->keeps.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK) and stays."));
     } else {

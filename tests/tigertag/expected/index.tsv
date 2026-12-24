@@ -1,0 +1,14 @@
+tigertag	1	2026-01-02T03:04:05Z
+material	100	142	PLA	PLA	190	240	0	8	45	0
+material	300	142	PLA+	PLA	190	240	50	8	45	55
+material	8394	173	Castable Resin	Castable Resin	0	0	0	0	0	0
+aspect	0	0	-
+aspect	24	3	Tricolor
+aspect	104	1	Basic
+aspect	252	2	Bicolor
+brand	1	1	Acme 3D
+brand	2	1	Beta
+brand	3	0	Goo
+brand	65535	1	Generic
+file	1	10	9389	d5d531e57de7d27e16b2710a7bc0cf837cadb95cf0806513fe645816e9be628a	id_acme.json
+file	2	1	561	5738f8ce1e259479e15b138efd4b09cbdefcc3ebd82185bb2fa29755225ee3f1	id_beta-2.json

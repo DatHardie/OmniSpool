@@ -111,6 +111,10 @@ qt_add_library(omnispool_core STATIC
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
     src/core/spoolmanlink.cpp src/core/spoolmanlink.h
     src/core/tagidentity.cpp src/core/tagidentity.h
+    src/core/tigertag.cpp src/core/tigertag.h
+    src/core/tigertagdb.cpp src/core/tigertagdb.h
+    src/core/tigertagread.cpp src/core/tigertagread.h
+    src/core/tigertagwrite.cpp src/core/tigertagwrite.h
     src/core/type5.cpp src/core/type5.h
     src/core/type5write.cpp src/core/type5write.h
 )
@@ -128,6 +132,7 @@ qt_add_library(omnispool_lib STATIC
     src/ui/passworddialogs.cpp src/ui/passworddialogs.h
     src/ui/processstatus.cpp src/ui/processstatus.h
     src/ui/readerpanel.cpp src/ui/readerpanel.h
+    src/ui/tigertagtab.cpp src/ui/tigertagtab.h
     src/ui/wifidialog.cpp src/ui/wifidialog.h
     src/ui/spoolmantab.cpp src/ui/spoolmantab.h
     src/ui/uihelpers.cpp src/ui/uihelpers.h

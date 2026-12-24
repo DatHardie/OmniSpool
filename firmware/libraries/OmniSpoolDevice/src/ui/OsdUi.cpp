@@ -50,6 +50,8 @@ std::string contentTitle(Content content)
         return render(OSC_TR("OsdUi", "Partly erased tag"));
     case Content::OpenPrintTag:
         return "OpenPrintTag";
+    case Content::TigerTag:
+        return "TigerTag";
     }
     return render(OSC_TR("OsdUi", "Unknown content"));
 }

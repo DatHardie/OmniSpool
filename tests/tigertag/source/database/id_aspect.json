@@ -1,0 +1,22 @@
+[
+ {
+  "id": 0,
+  "label": "-",
+  "color_count": 0
+ },
+ {
+  "id": 252,
+  "label": "Bicolor",
+  "color_count": 2
+ },
+ {
+  "id": 24,
+  "label": "Tricolor",
+  "color_count": 3
+ },
+ {
+  "id": 104,
+  "label": "Basic",
+  "color_count": 1
+ }
+]

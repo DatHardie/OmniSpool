@@ -2,7 +2,7 @@
 #include "fakehttp.h"
 #include "fakewifi.h"
 
-#include <OsdJsonList.h>
+#include <OscJsonList.h>
 #include <OsdSecrets.h>
 #include <OsdSpoolman.h>
 
@@ -176,7 +176,7 @@ void TestDeviceSpoolman::jsonList()
     // The same in pieces of any size
     for (int piece = 1; piece <= int(text.size()) + 1; ++piece) {
         QByteArrayList got;
-        osd::JsonList list(32, [&got](const std::string &json) {
+        osc::JsonList list(32, [&got](const std::string &json) {
             if (json == "bad")
                 return false;
             got.append(QByteArray::fromStdString(json));

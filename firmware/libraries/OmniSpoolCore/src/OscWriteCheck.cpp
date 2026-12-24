@@ -78,6 +78,22 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
     return wrongFamily(report);
 }
 
+std::vector<Text> tigerTag(const Report &report)
+{
+    if (report.family == Family::None)
+        return {OSC_TR("writecheck", "No tag identified.")};
+    if (report.family != Family::Ntag)
+        return {OSC_TR("writecheck", "TigerTag needs an NTAG213, NTAG215 or NTAG216.")};
+    if (!report.ntag.isValid())
+        return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
+    if (report.ntag.isReadOnly())
+        return {OSC_TR("writecheck", "The tag is locked for good.")};
+    // Other programs write TigerTags, too
+    if (report.ntag.isPasswordProtected())
+        return {OSC_TR("writecheck", "TigerTag works without a password only. Reset the tag first.")};
+    return {};
+}
+
 Text noPassword()
 {
     return OSC_TR("writecheck", "The tag has no password protection.").as(Text::Meaning::NotProtected);

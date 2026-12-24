@@ -8,6 +8,7 @@
 #include "OscTagKeys.h"
 #include "OscTagProtection.h"
 #include "OscText.h"
+#include "OscTigerTag.h"
 #include "OscType5.h"
 
 #include <cstdint>
@@ -45,7 +46,7 @@ struct Sector
     int trailerCondition() const;
 };
 
-enum class Content { Unknown, Empty, OpenSpool, Ndef, Bambu, Partial, OpenPrintTag };
+enum class Content { Unknown, Empty, OpenSpool, Ndef, Bambu, Partial, OpenPrintTag, TigerTag };
 
 struct Report
 {
@@ -63,11 +64,16 @@ struct Report
     ntag::TagInfo ntag;
     Bytes ntagPassword; // verified PWD+PACK, if needed
     std::vector<Bytes> ntagRefused; // saved ones the tag or a sector refused
+    // Other Type 2 tags: from page 0 on, as far as read
+    Bytes type2;
     // NFC-V
     type5::Memory type5;
     // Content found
     Content content = Content::Unknown;
     Text contentDetail;
+    // Only with content TigerTag
+    tiger::Data tiger;
+    tiger::Signature tigerSignature = tiger::Signature::None;
 };
 
 SectorKind classify(const Sector &sector);
@@ -78,6 +84,8 @@ void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec
 Bytes ndefMessage(const Report &report, bool *found);
 // All sectors of a Bambu tag, else invalid
 bambu::Dump bambuDump(const Report &report);
+// Data area of a TigerTag, empty if not read
+Bytes tigerArea(const Report &report);
 // Password, Lock or None; empty: unknown
 std::optional<TagProtection> protectionOf(const Report &report);
 // NXP data sheet Rev. 3.2, 8.5.6 Tables 5-7

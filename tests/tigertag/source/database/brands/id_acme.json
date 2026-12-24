@@ -1,0 +1,585 @@
+[
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 10,
+  "measure": "1000 g",
+  "name": "Black",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1
+  },
+  "brand": "Acme",
+  "id": 4294700419,
+  "measure": "1 kg",
+  "name": "Big \"number\" {x]",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 0.5
+  },
+  "brand": "Acme",
+  "id": 12,
+  "measure": "0.5 kg",
+  "name": "Half",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 13,
+  "measure": "2.8055 kg",
+  "name": "Rounded",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 14,
+  "measure": "750 g",
+  "name": "Tab\tand  line\n",
+  "series": "PLA",
+  "sku": null,
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 15,
+  "measure": "62.5 g",
+  "name": "Ünï çode 赤",
+  "series": "PLA \\ Silk",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": 24,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000,
+   "color_r2": 4,
+   "color_g2": 5,
+   "color_b2": 6,
+   "color_r3": 7,
+   "color_g3": 8,
+   "color_b3": 9
+  },
+  "brand": "Acme",
+  "id": 16,
+  "measure": "1000 g",
+  "name": "Three colours",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": 252,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000,
+   "color_r2": 0,
+   "color_g2": 0,
+   "color_b2": 0
+  },
+  "brand": "Acme",
+  "id": 17,
+  "measure": "1000 g",
+  "name": "Black second colour",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 128,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": null,
+   "data3": null,
+   "data4": null,
+   "data5": null,
+   "data6": null,
+   "data7": null,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 18,
+  "measure": "1000 g",
+  "name": "Nothing known",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 19,
+  "measure": "1 spool",
+  "name": "Odd weight",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 70000,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 20,
+  "measure": "1000 g",
+  "name": "Too hot",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 256,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 21,
+  "measure": "1000 g",
+  "name": "Bed too hot",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200.5,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 22,
+  "measure": "1000 g",
+  "name": "Fraction",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 173,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 23,
+  "measure": "1000 g",
+  "name": "Resin",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 0,
+  "measure": "1000 g",
+  "name": "No number",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": {
+   "color_a": 255,
+   "color_b": 3,
+   "color_g": 2,
+   "color_r": 1,
+   "data1": 56,
+   "data2": 200,
+   "data3": 230,
+   "data4": 50,
+   "data5": 6,
+   "data6": 50,
+   "data7": 60,
+   "id_aspect1": 104,
+   "id_aspect2": null,
+   "id_brand": 1,
+   "id_material": 100,
+   "id_type": 142,
+   "id_unit": 21,
+   "measure": 1000
+  },
+  "brand": "Acme",
+  "id": 4294967295,
+  "measure": "1000 g",
+  "name": "Reserved number",
+  "series": "PLA",
+  "sku": "A-1",
+  "color_info": {
+   "colors": [
+    "#010203"
+   ],
+   "type": "mono"
+  },
+  "updated_at": 1
+ },
+ {
+  "RFID_Data": null,
+  "brand": "Acme",
+  "id": 24,
+  "measure": "1000 g",
+  "name": "No tag data",
+  "series": "PLA",
+  "sku": null
+ },
+ {
+  "brand": "Acme",
+  "id": 25,
+  "name": "No member"
+ }
+]

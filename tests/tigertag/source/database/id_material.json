@@ -1,0 +1,46 @@
+[
+ {
+  "id": 300,
+  "label": "PLA+",
+  "material_type": "PLA",
+  "density": 1.24,
+  "product_type_id": 142,
+  "recommended": {
+   "nozzleTempMin": 190,
+   "nozzleTempMax": 240,
+   "dryTemp": 50,
+   "dryTime": 8,
+   "bedTempMin": 45,
+   "bedTempMax": 55
+  },
+  "metadata": {}
+ },
+ {
+  "id": 100,
+  "label": "PLA",
+  "material_type": "PLA",
+  "density": null,
+  "product_type_id": 142,
+  "recommended": {
+   "nozzleTempMin": 190,
+   "nozzleTempMax": 240,
+   "dryTemp": null,
+   "dryTime": 8,
+   "bedTempMin": 45,
+   "bedTempMax": 300
+  },
+  "metadata": {
+   "recommended": {
+    "dryTemp": 1
+   }
+  }
+ },
+ {
+  "id": 8394,
+  "label": "Castable Resin",
+  "material_type": "Castable Resin",
+  "product_type_id": 173,
+  "recommended": null,
+  "metadata": {}
+ }
+]
