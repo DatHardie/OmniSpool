@@ -20,9 +20,9 @@ QString tr(const char *text)
 
 } // namespace
 
-Plan plan(const Report &report)
+Plan plan(const Report &report, bool passwordSaved)
 {
-    return fromCore(osc::tagreset::plan(taganalysis::toCore(report)));
+    return fromCore(osc::tagreset::plan(taganalysis::toCore(report), passwordSaved));
 }
 
 Plan fromCore(const osc::tagreset::Plan &c)

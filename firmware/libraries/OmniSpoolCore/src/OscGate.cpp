@@ -31,7 +31,9 @@ Verdict decide(const std::string &mode, const taganalysis::Report &report, const
         v.code = Refused;
         //: %1 = mode, %2 = reasons
         v.message = OSC_TR("WriteGate", "%1: nothing written. %2").arg(mode).arg(all);
-        v.reset = tagreset::plan(report);
+        // NFC-V: helps rarely, the reason says so
+        if (report.family != taganalysis::Family::Type5)
+            v.reset = tagreset::plan(report);
         return v;
     }
     v.cleared = true;

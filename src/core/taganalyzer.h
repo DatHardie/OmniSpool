@@ -38,6 +38,8 @@ public:
     // Both complete after finished()
     const taganalysis::Report &report() const { return m_report; }
     const tagkeys::Keys &keys() const { return m_keys; }
+    // One may fit; NFC-V: not tried
+    bool passwordSaved() const;
     // After finished(false): reader code, no_answer or failed
     const QString &errorCode() const { return m_errorCode; }
 

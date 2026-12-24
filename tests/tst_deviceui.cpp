@@ -1453,6 +1453,20 @@ void TestDeviceUi::openPrintTagScreens()
     s.ui->open(Page::Tag);
     s.show();
     shot("tag");
+    for (const int conditions : {0x02, 0x00}) {
+        tag->conditions = uint8_t(conditions);
+        tag->pointer = 69;
+        s.device->noTag();
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        s.device->place(&reader);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+        s.ui->open(Page::Tag);
+        s.show();
+        if (language == Language::English)
+            QCOMPARE(s.shows("Write protection"), conditions != 0);
+        if (conditions)
+            shot("tag-protected");
+    }
     s.ui->open(Page::Start);
     s.show();
     s.tap(83, 400);

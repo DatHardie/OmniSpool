@@ -136,6 +136,23 @@ std::string upperAscii(std::string text)
     return text;
 }
 
+std::vector<std::string> upperWords(const std::string &upper)
+{
+    std::vector<std::string> out;
+    std::string w;
+    for (const char c : upper) {
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+            w += c;
+        } else if (!w.empty()) {
+            out.push_back(w);
+            w.clear();
+        }
+    }
+    if (!w.empty())
+        out.push_back(w);
+    return out;
+}
+
 int toInt(const std::string &text, bool *ok)
 {
     long long value = 0;

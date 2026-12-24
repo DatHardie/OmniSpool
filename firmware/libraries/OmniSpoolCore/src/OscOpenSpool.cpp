@@ -57,24 +57,6 @@ std::string family(const std::string &type)
     return stripDigits(firstSection(upperAscii(trimmed(type))));
 }
 
-// Runs of A-Z and 0-9
-std::vector<std::string> words(const std::string &upper)
-{
-    std::vector<std::string> out;
-    std::string w;
-    for (const char c : upper) {
-        if ((c >= 'A' && c <= 'Z') || isDigit(c)) {
-            w += c;
-        } else if (!w.empty()) {
-            out.push_back(w);
-            w.clear();
-        }
-    }
-    if (!w.empty())
-        out.push_back(w);
-    return out;
-}
-
 // ^(CF|GF)\d*$ -> "CF" or "GF", else empty
 std::string fiberOf(const std::string &w)
 {
@@ -119,7 +101,7 @@ std::string typeForMaterial(const std::string &material)
     // Words, e.g. PLA+WOOD, "Silk PLA", PA12-CF15
     std::vector<std::string> list;
     std::string fiber;
-    for (const std::string &w : words(name)) {
+    for (const std::string &w : upperWords(name)) {
         const std::string f = fiberOf(w);
         if (f.empty())
             list.push_back(w);

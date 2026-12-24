@@ -5148,6 +5148,22 @@ void TestMainWindow::nfcVBox()
     QVERIFY(out->toPlainText().contains(u"\n    1: 00 00 00 00 (locked)"_s));
     QCOMPARE(tag->writes, 0);
 
+    // Reset: locked, then with a question
+    auto *reset = child<QPushButton>(u"resetTagButton"_s);
+    reset->click();
+    answer();
+    QVERIFY(logText().contains(u"The tag is locked for good."_s));
+    tag->locked.clear();
+    tag->blocks[4] = {1, 2, 3, 4};
+    out->clear();
+    reset->click();
+    QCOMPARE(dialogDuring(answer, u"Reset"_s), u"Erases all data on the tag.\n\nThe UID stays."_s);
+    answer();
+    QVERIFY(out->toPlainText().endsWith(u"Tag reset."_s));
+    QCOMPARE(tag->blocks[4], fake::Bytes(4, 0));
+    tag->locked = {1};
+    tag->writes = 0;
+
     auto *block = child<QSpinBox>(u"nfcVBlock"_s);
     auto *hex = child<QLineEdit>(u"nfcVHex"_s);
     auto *write = child<QPushButton>(u"nfcVWriteButton"_s);
@@ -5473,7 +5489,7 @@ void TestMainWindow::openPrintTagFromDatabase()
     };
     brand->setCurrentText(u"Acme"_s);
     material->setCurrentText(u"PLA+"_s);
-    QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null)); // no exact match
+    QCOMPARE(type->currentData().toString(), u"PLA"_s);
     pick(name, u"Basic Black"_s);
     QCOMPARE(text("min_print_temperature"), u"200"_s);
     QCOMPARE(text("max_print_temperature"), u"220"_s);
@@ -5530,7 +5546,7 @@ void TestMainWindow::openPrintTagFromDatabase()
     material->setCurrentText(u"petg"_s);
     QCOMPARE(type->currentData().toString(), u"PETG"_s);
     // No match: not the type of the material before
-    material->setCurrentText(u"PLA+"_s);
+    material->setCurrentText(u"PC+ABS"_s);
     QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null));
     // Data of a tag: nothing is added
     tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Basic White"_s},

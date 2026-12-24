@@ -154,7 +154,7 @@ struct Record
 Record parseTag(const Bytes &data);
 // Material, brand, name, color of a tag
 std::string summary(const Spec &spec, const Bytes &data);
-// Listed type of that name, else empty
+// Listed type in the name, else empty
 std::string materialTypeFor(const Spec &spec, const std::string &material);
 
 struct Layout

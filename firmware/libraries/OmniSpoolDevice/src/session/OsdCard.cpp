@@ -26,17 +26,16 @@ std::string positive(const osc::opt::Fields &main, const char *field)
 
 } // namespace
 
-Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson)
+Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson, bool passwordSaved)
 {
     Card card;
     card.uid = report.identity.uid;
     card.chip = report.identity.chipName();
     card.content = report.content;
     card.warning = osc::tagid::originWarning(report.identity);
-    const osc::tagreset::Plan plan = osc::tagreset::plan(report);
-    card.canReset = plan.possible();
-    if (report.family != osc::taganalysis::Family::Type5) // never possible: no fault of this tag
-        card.resetBlockers = plan.blockers;
+    card.protection = osc::taganalysis::protectionOf(report);
+    card.resetBlockers = osc::writecheck::reset(report, passwordSaved);
+    card.canReset = card.resetBlockers.empty();
     if (report.content == Content::Bambu) {
         const osc::bambu::Dump dump = osc::taganalysis::bambuDump(report);
         card.brand = "Bambu Lab";

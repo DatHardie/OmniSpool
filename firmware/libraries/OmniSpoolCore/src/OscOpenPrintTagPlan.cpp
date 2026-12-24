@@ -72,7 +72,7 @@ void dropKept(const Request &request, Fields *main, Fields *aux)
 
 } // namespace
 
-std::optional<TagProtection> protectionOf(const Report &report)
+std::optional<TagProtection> type5Protection(const Report &report)
 {
     const type5::Memory &memory = report.type5;
     if (report.family != Family::Type5 || !memory.isRead())
@@ -148,6 +148,30 @@ std::vector<Text> inputErrors(const Spec &spec, const Request &request)
 
 namespace {
 
+// Every user block 00, no password
+void planErase(const Report &report, Plan *p)
+{
+    const type5::Memory &memory = report.type5;
+    p->initialize = true; // AFI and DSFID, too
+    p->wasProtected = p->unprotect = memory.nxp.isProtected();
+    if (!memory.lockedBlocks().empty())
+        p->blockers.push_back(OSC_TR("tagreset", "The tag is locked for good."));
+    else if (const Text untold = writecheck::protectionUntold(report); !untold.isEmpty())
+        p->blockers.push_back(untold);
+    else if (p->wasProtected && memory.nxp.protectionLocked())
+        p->blockers.push_back(OSC_TR("tagreset", "The password of this tag can never be removed."));
+    const std::string uid = tagid::cleanUid(report.identity.uid);
+    const Bytes empty(static_cast<std::size_t>(memory.blockSize), '\0');
+    for (std::size_t i = 0; i < memory.blocks.size() && p->blockers.empty(); ++i) {
+        const int block = static_cast<int>(i);
+        p->image += empty;
+        if (memory.blocks[i].data == empty || type5::isCounterBlock(uid, block))
+            continue;
+        p->blockers = writecheck::type5Block(report, block, empty);
+        p->blocks.push_back(block);
+    }
+}
+
 Plan planFor(const Spec &spec, const Report &report, const Request &request)
 {
     Plan p;
@@ -162,6 +186,10 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     const type5::Memory &memory = report.type5;
     if (!memory.isRead()) {
         p.blockers.push_back(OSC_TR("opt", "The memory of the tag could not be read."));
+        return p;
+    }
+    if (request.erase) {
+        planErase(report, &p);
         return p;
     }
     const std::string uid = tagid::cleanUid(report.identity.uid);
@@ -290,7 +318,8 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     const bool auxLast = target.main.offset + target.main.size <= target.aux.offset;
     const bool pointerOk = p.auxBlock > 0 && p.auxBlock <= 0x4E && auxLast; // PROTECT PAGE range
     const Text onlySlix2 = OSC_TR("opt", "Only ICODE SLIX2 tags can be protected.");
-    const Text noAux = OSC_TR("opt", "OmniSpool cannot protect this tag: its data is laid out differently.");
+    const Text noAux = OSC_TR("opt", "OmniSpool cannot protect this tag: its data is laid out differently. "
+                                    "Reset it first.");
     const Text locked = OSC_TR("opt", "The protection of this tag can never be changed again.");
     const Text untold = writecheck::protectionUntold(report);
     if (request.unprotectOnly) {

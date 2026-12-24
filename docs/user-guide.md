@@ -74,8 +74,9 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 
 1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
    what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. If the
-   list has several weights, enter the net weight; the empty spool follows. The **material type** follows only if the database material is exactly one of the OpenPrintTag list;
-   otherwise it stays "not set".
+   list has several weights, enter the net weight; the empty spool follows. The **material type** is
+   the coarse type of the OpenPrintTag list, for example PLA for PLA+ or PLA-CF. If the name does not
+   show one, or two as in PC+ABS, it stays "not set": choose it yourself.
 2. Fields that the form does not show: choose one under **Other fields**, click **Add field** and
    type the value; lists separated by commas.
 3. Choose **Change these fields** or **New spool**, the
@@ -161,9 +162,9 @@ filament values do not work in this format.
 
 ### Reset tag
 
-Makes a used tag blank again: OpenSpool tags, clones on magic cards, NTAGs. It
-shows what it will do and asks first. The UID always stays. An interrupted reset
-continues when you start it again.
+Makes a used tag blank again: OpenSpool tags, clones on magic cards, NTAGs and NFC-V tags with
+OpenPrintTag or other data. It shows what it will do and asks first. The UID always stays. An
+interrupted reset continues when you start it again.
 
 Not possible: permanently locked tags and tags with unknown keys or passwords.
 

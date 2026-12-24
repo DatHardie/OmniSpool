@@ -11,6 +11,7 @@
 #include <QObject>
 
 class PasswordStore;
+class ReaderAction;
 class ReaderConnection;
 class TagResetJob;
 class WriteGate;
@@ -49,14 +50,18 @@ private:
     void proceed(const osc::FlowNext &next);
     void run(const osc::FlowNext &next);
 
+    ReaderConnection *m_connection;
+    PasswordStore *m_store;
     PasswordNames m_names;
     WriteGate *m_gate;
     TagResetJob *m_job;
+    ReaderAction *m_action; // NFC-V: commands of the flow
     Asker *m_asker;
     osc::tagreset::Flow m_flow;
     QString m_gateText; // last line of the gate
     Result m_result;
     bool m_running = false;
+    int m_task = 0; // status bar token, NFC-V
 };
 
 #endif // TAGRESETFLOW_H

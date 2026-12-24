@@ -661,6 +661,10 @@ void Ui::tagScreen()
     for (const osc::Text &blocker : card.resetBlockers)
         blockers += (blockers.empty() ? "" : "\n") + render(blocker);
     field(render(OSC_TR("OsdUi", "Reset not possible")), blockers, color::Text);
+    if (card.protection == osc::TagProtection::Password || card.protection == osc::TagProtection::Lock)
+        field(render(OSC_TR("NtagProtectionBox", "Write protection")),
+              render(card.protection == osc::TagProtection::Lock ? OSC_TR("OsdUi", "permanent") : OSC_TR("OsdUi", "Password")),
+              color::Text);
     field(render(OSC_TR("OsdUi", "Chip")), render(card.chip), color::Text);
     field("UID", card.uid, color::Text);
     field(render(OSC_TR("OsdUi", "Content")), contentTitle(card.content), color::Text);

@@ -12,18 +12,6 @@ namespace osd {
 
 namespace {
 
-// Without saved passwords
-class NoPasswords : public osc::PasswordNames
-{
-public:
-    bool contains(const std::string &) const override { return false; }
-    std::string forUid(const std::string &) const override { return {}; }
-    void setForUid(const std::string &, const std::string &) override {}
-    std::vector<std::string> pendingForUid(const std::string &) const override { return {}; }
-    bool addPendingForUid(const std::string &, const std::string &) override { return true; }
-    void clearUid(const std::string &) override {}
-};
-
 // The saved passwords during one process
 class OpenPasswords
 {
@@ -90,7 +78,7 @@ public:
     // Why none of the saved ones fits
     std::vector<osc::Text> explained(std::vector<osc::Text> reasons, const osc::taganalysis::Report &report)
     {
-        if (!m_saved || reasons.empty() || report.identity.uid != m_uid || !osc::writecheck::passwordUnknown(report))
+        if (!m_saved || report.identity.uid != m_uid || !needsPassword(reasons, report))
             return reasons;
         if (m_state != Passwords::State::Ok) {
             reasons.push_back(Passwords::text(m_state));
@@ -112,7 +100,7 @@ public:
 
 private:
     Passwords *m_saved;
-    NoPasswords m_none;
+    osc::NoPasswordNames m_none;
     std::string m_uid; // of the tag they were asked for
     std::string m_chosen;
     Passwords::State m_state = Passwords::State::Ok;
@@ -133,17 +121,26 @@ public:
 
     osc::Text title() const override { return OSC_TR("OsdMode", "Reset tag"); }
     osc::Text gateName() const override { return osc::tagreset::Flow::mode(); }
+    osc::Text caution() const override { return m_caution; }
+    osc::Text keepHint() const override
+    {
+        return osc::gate::keepTagHint(m_flow.plan().strategy != osc::tagreset::Strategy::Type5);
+    }
     ~ResetMode() override { wipe(); }
     bool start(osc::Text *) override
     {
         m_passwords.start();
         m_flow.start(m_expected);
+        m_caution = {};
         return true;
     }
     std::vector<osc::Bytes> passwords(const std::string &uid) override { return m_passwords.forTag(uid, {}); }
     void takeAnyTag() override { m_expected.clear(); }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
+        // The analysis asks for none on NFC-V tags
+        if (report.family == osc::taganalysis::Family::Type5)
+            m_passwords.has(report.identity.uid, {});
         return m_passwords.explained(m_flow.check(report), report);
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
@@ -152,6 +149,10 @@ public:
     }
     osc::FlowNext cleared() override { return closed(m_flow.cleared()); }
     osc::FlowNext answered(bool yes) override { return closed(m_flow.answered(yes)); }
+    osc::FlowNext reply(const osc::Reply &reply) override { return closed(m_flow.reply(reply)); }
+    osc::FlowNext notSent() override { return closed(m_flow.notSent()); }
+    osc::FlowNext noAnswer() override { return closed(m_flow.noAnswer()); }
+    osc::FlowNext fetch(const std::string &name) override { return closed(m_passwords.fetch(name, &m_flow)); }
     osc::JobNext startJob() override { return m_job.start(m_flow.plan()); }
     osc::JobNext jobReply(const osc::Reply &reply) override { return m_job.reply(reply); }
     osc::JobNext jobNotSent() override { return m_job.notSent(); }
@@ -168,6 +169,9 @@ private:
             m_passwords.close();
             wipe();
         }
+        // What the tag kept
+        if (next.kind == osc::FlowNext::Kind::Finished && !next.log.empty())
+            m_caution = osc::joined(next.log);
         return next;
     }
     void wipe()
@@ -177,6 +181,7 @@ private:
     }
 
     std::string m_expected;
+    osc::Text m_caution;
     OpenPasswords m_passwords;
     osc::tagreset::Flow m_flow{m_passwords.names()};
     osc::tagreset::Job m_job;
@@ -522,11 +527,21 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
     return std::make_shared<OpenSpoolMode>(std::move(data), protection, passwords, std::move(passwordName));
 }
 
+static bool isUnknown(const osc::Text &reason)
+{
+    return reason.meaning() == osc::Text::Meaning::PasswordUnknown;
+}
+
+bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis::Report &report)
+{
+    // Protected NFC-V tags may be locked, too
+    return !reasons.empty() && osc::writecheck::passwordUnknown(report)
+           && (report.family != osc::taganalysis::Family::Type5
+               || std::any_of(reasons.begin(), reasons.end(), isUnknown));
+}
+
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text)
 {
-    const auto isUnknown = [](const osc::Text &reason) {
-        return reason.meaning() == osc::Text::Meaning::PasswordUnknown;
-    };
     reasons->erase(std::remove_if(reasons->begin(), reasons->end(), isUnknown), reasons->end());
     reasons->push_back(text);
 }

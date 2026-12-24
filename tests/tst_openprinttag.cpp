@@ -8,6 +8,8 @@
 #include "core/secretbackend.h"
 #include "core/taganalyzer.h"
 #include "core/tagreport.h"
+#include "core/tagreset.h"
+#include "core/tagresetflow.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
 #include "qtcore.h"
@@ -65,10 +67,15 @@ public:
     void ask(const Question &question, std::function<void(bool)> answer) override
     {
         asked << question.id;
+        text = question.text;
+        if (before)
+            before();
         answer(yes);
     }
     bool yes = true;
     QStringList asked;
+    QString text; // of the last one
+    std::function<void()> before;
 };
 
 const QByteArray Pw = QByteArray::fromHex("11223344");
@@ -158,6 +165,28 @@ private:
         *result = flow.result();
         return ok;
     }
+    // Runs a reset; false: failed, see result
+    bool reset(TagResetFlow::Result *result)
+    {
+        TagResetFlow flow(m_conn.get(), m_store.get(), &m_asker);
+        bool ok = false;
+        connect(&flow, &TagResetFlow::finished, this, [&ok](bool o) { ok = o; });
+        QString error;
+        if (flow.start({}, &error))
+            answer();
+        *result = flow.result();
+        return ok;
+    }
+    static bool isBlank(const fake::TagV &tag)
+    {
+        for (size_t i = 0; i < tag.blocks.size(); ++i) {
+            const bool counter = tag.kind == fake::TagV::Kind::Slix2 && i == 79;
+            if (!counter && tag.blocks[i] != fake::Bytes(size_t(tag.blockSize), 0))
+                return false;
+        }
+        return tag.conditions == 0 && tag.afi == 0 && tag.dsfid == 0;
+    }
+    static bool hasFactoryPasswords(const fake::TagV &tag) { return tag.passwords == fake::slix2()->passwords; }
     OpenPrintTagRead::Result read()
     {
         OpenPrintTagRead flow(m_conn.get());
@@ -238,6 +267,13 @@ private slots:
     void invalidKeptOnReadTagOnly();
     void readerWithoutNfcV();
     void unchangedOutOfRange();
+    void resetTag_data();
+    void resetTag();
+    void resetRefused();
+    void resetDisturbed_data();
+    void resetDisturbed();
+    void resetRestoresPasswords();
+    void resetAfiOnly();
     void analysis();
     void specLoads();
     void vectors_data();
@@ -258,6 +294,240 @@ private slots:
     void otherLayouts_data();
     void otherLayouts();
 };
+
+void TestOpenPrintTag::resetTag_data()
+{
+    QTest::addColumn<QString>("kind");
+    for (const char *kind : {"blank", "data", "password", "foreign", "st"})
+        QTest::newRow(kind) << QString::fromLatin1(kind);
+}
+
+void TestOpenPrintTag::resetTag()
+{
+    QFETCH(QString, kind);
+    const bool password = kind == u"password"_s;
+    auto tag = kind == u"st"_s ? fake::st25dv() : fake::slix2();
+    connectReader({tag});
+    m_store->clearUid(Uid);
+    addP2();
+    OpenPrintTagWrite::Result w;
+    opt::Request request = pla();
+    request.protection = password ? TagProtection::Password : TagProtection::None;
+    if (kind == u"foreign"_s) {
+        for (size_t i = 0; i < tag->blocks.size(); ++i)
+            tag->blocks[i] = {uint8_t(i), 0xFF, 0x03, 0xE1};
+    } else if (kind != u"blank"_s) {
+        QVERIFY2(write(request, &w, password ? u"P1"_s : QString()), qPrintable(w.message));
+    }
+    newSession(*tag);
+    tag->afi = 0x11;
+    tag->dsfid = 0x22;
+    const fake::Bytes counter = {7, 0, 0, 0};
+    tag->blocks[79] = counter;
+    m_asker = TestAsker();
+
+    TagResetFlow::Result r;
+    QVERIFY2(reset(&r), qPrintable(r.message));
+    QCOMPARE(m_asker.asked, QStringList{u"reset"_s});
+    const QString erases = u"Erases all data on the tag."_s;
+    QCOMPARE(r.plan.steps, password ? QStringList({erases, u"Removes the password."_s}) : QStringList(erases));
+    QCOMPARE(m_asker.text, r.plan.steps.join(u'\n') + u"\n\nThe UID stays."_s);
+    QCOMPARE(r.message, u"Tag reset."_s);
+    QVERIFY(isBlank(*tag));
+    QVERIFY(hasFactoryPasswords(*tag));
+    if (tag->kind == fake::TagV::Kind::Slix2)
+        QCOMPARE(tag->blocks[79], counter);
+    QVERIFY(m_store->passwordForUid(Uid).isEmpty());
+    QVERIFY(!m_conn->processes()->isActive());
+    // Nothing left to do
+    newSession(*tag);
+    const int writes = tag->writes, others = tag->others;
+    QVERIFY2(reset(&r), qPrintable(r.message));
+    QCOMPARE(tag->writes, writes);
+    QCOMPARE(tag->others, others);
+    // Usable as a new tag
+    if (tag->kind == fake::TagV::Kind::Slix2) {
+        request.protection = TagProtection::Password;
+        QVERIFY2(write(request, &w, u"P2"_s), qPrintable(w.message));
+        QVERIFY(w.initialized);
+        checkProtected(*tag, Pw2);
+    }
+}
+
+void TestOpenPrintTag::resetRefused()
+{
+    auto tag = fake::slix2();
+    connectReader({tag});
+    m_store->clearUid(Uid);
+    addP2();
+    opt::Request request = pla();
+    request.protection = TagProtection::Password;
+    OpenPrintTagWrite::Result w;
+    QVERIFY(write(request, &w, u"P1"_s));
+    const fake::TagV before = *tag;
+    TagResetFlow::Result r;
+    const auto refused = [&](const QString &code, const QString &message, bool asked) {
+        newSession(*tag);
+        m_asker.asked.clear();
+        QVERIFY(!reset(&r));
+        QCOMPARE(r.code, code);
+        QCOMPARE(r.message, message);
+        QCOMPARE(m_asker.asked.size(), asked ? 1 : 0);
+        QCOMPARE(tag->blocks, before.blocks);
+        QVERIFY(tag->passwords == before.passwords);
+        QCOMPARE(tag->conditions, before.conditions);
+        QCOMPARE(tag->writes, before.writes);
+        QVERIFY(!m_conn->processes()->isActive());
+    };
+    m_asker.yes = false;
+    refused(u"declined"_s, u"Reset cancelled; the tag was not changed."_s, true);
+    QCOMPARE(m_store->passwordForUid(Uid), u"P1"_s);
+    m_asker.yes = true;
+    m_store->clearUid(Uid);
+    refused(u"not_possible"_s,
+            u"Reset not possible: A password protects the tag, and OmniSpool does not know it."_s, false);
+    m_store->setPasswordForUid(Uid, u"P2"_s);
+    refused(u"password_needed"_s, u"Reset not possible: The password does not fit this tag."_s, true);
+    QCOMPARE(m_store->passwordForUid(Uid), u"P2"_s);
+    // Analysis and reset say the same
+    TagAnalyzer analyzer(m_conn.get(), m_store.get());
+    QString error;
+    for (const bool saved : {true, false}) {
+        if (!saved)
+            m_store->clearUid(Uid);
+        QVERIFY(analyzer.start(&error));
+        answer();
+        QCOMPARE(analyzer.passwordSaved(), saved);
+        QCOMPARE(tagreset::plan(analyzer.report(), analyzer.passwordSaved()).possible(), saved);
+    }
+    m_store->setPasswordForUid(Uid, u"P1"_s);
+    tag->pageLocked = true;
+    refused(u"not_possible"_s, u"Reset not possible: The password of this tag can never be removed."_s, false);
+    tag->pageLocked = false;
+    tag->locked = {5};
+    refused(u"not_possible"_s, u"Reset not possible: The tag is locked for good."_s, false);
+    tag->locked.clear();
+    newSession(*tag);
+    QVERIFY2(reset(&r), qPrintable(r.message));
+    QVERIFY(isBlank(*tag));
+}
+
+// Disturbs every request once
+void TestOpenPrintTag::resetDisturbed_data()
+{
+    QTest::addColumn<int>("how");
+    QTest::newRow("lifted before") << 0;
+    QTest::newRow("lifted after") << 1;
+    QTest::newRow("not heard") << 2;
+    QTest::newRow("garbled") << 3;
+}
+
+void TestOpenPrintTag::resetDisturbed()
+{
+    QFETCH(int, how);
+    opt::Request request = pla();
+    request.protection = TagProtection::Password;
+    OpenPrintTagWrite::Result w;
+    TagResetFlow::Result r;
+    const auto prepare = [&] {
+        auto tag = fake::slix2();
+        connectReader({tag});
+        m_store->clearUid(Uid);
+        addP2();
+        if (!write(request, &w, u"P1"_s))
+            tag.reset();
+        else
+            tag->afi = tag->dsfid = 0x07;
+        return tag;
+    };
+    auto probe = prepare();
+    QVERIFY(probe);
+    const int first = probe->requests;
+    QVERIFY(reset(&r));
+    QVERIFY(isBlank(*probe) && hasFactoryPasswords(*probe));
+    const int count = probe->requests - first;
+    QVERIFY2(count > 40, qPrintable(QString::number(count)));
+    for (int k = 0; k < count; ++k) {
+        const QString at = u"request %1 of %2: "_s.arg(k).arg(count);
+        auto tag = prepare();
+        QVERIFY(tag);
+        (how < 2 ? tag->removeAt : how == 2 ? tag->dropAt : tag->garbleAt) = first + k;
+        tag->removeAfterAction = how == 1;
+        const bool ok = reset(&r);
+        if (ok) {
+            QVERIFY2(isBlank(*tag), qPrintable(at));
+            // Privacy and destroy may stay, but known
+            QVERIFY2(hasFactoryPasswords(*tag) || !m_store->pendingPasswordsForUid(Uid).isEmpty(),
+                     qPrintable(at + r.message));
+        } else {
+            QVERIFY2(how < 2, qPrintable(at + r.code + u' ' + r.message));
+            QVERIFY2(!r.message.contains(u"  "_s), qPrintable(at + r.message));
+        }
+        newSession(*tag);
+        QVERIFY2(reset(&r), qPrintable(at + r.code + u' ' + r.message));
+        QVERIFY2(isBlank(*tag) && hasFactoryPasswords(*tag), qPrintable(at));
+        QVERIFY2(m_store->pendingPasswordsForUid(Uid).isEmpty(), qPrintable(at));
+        QVERIFY2(write(request, &w, u"P2"_s), qPrintable(at + w.code + u' ' + w.message));
+        checkProtected(*tag, Pw2);
+    }
+}
+
+// Passwords left by a stopped write
+void TestOpenPrintTag::resetRestoresPasswords()
+{
+    const auto prepare = [this](const QByteArray &pw) {
+        auto tag = fake::slix2();
+        tag->blocks[3] = {1, 2, 3, 4};
+        for (uint8_t id : {0x01, 0x02, 0x04, 0x08})
+            tag->passwords[id] = bytesOf(pw);
+        connectReader({tag});
+        m_store->clearUid(Uid);
+        addP2();
+        return tag;
+    };
+    TagResetFlow::Result r;
+    // Nothing known: the tag is not asked
+    auto tag = prepare(Pw);
+    QVERIFY2(reset(&r), qPrintable(r.message));
+    QVERIFY(isBlank(*tag));
+    QCOMPARE(tag->others, 0);
+    // Linked or pending
+    for (const bool pending : {false, true}) {
+        tag = prepare(Pw);
+        if (pending)
+            m_store->addPendingPasswordForUid(Uid, u"P1"_s);
+        else
+            m_store->setPasswordForUid(Uid, u"P1"_s);
+        QVERIFY2(reset(&r), qPrintable(r.message));
+        QCOMPARE(r.plan.steps, QStringList{u"Erases all data on the tag."_s});
+        QVERIFY(isBlank(*tag) && hasFactoryPasswords(*tag));
+        QVERIFY(m_store->passwordForUid(Uid).isEmpty() && m_store->pendingPasswordsForUid(Uid).isEmpty());
+    }
+    // None fits: the data goes all the same
+    tag = prepare(Pw);
+    m_store->setPasswordForUid(Uid, u"P2"_s);
+    QVERIFY2(reset(&r), qPrintable(r.message));
+    QVERIFY(isBlank(*tag));
+    QCOMPARE(tag->passwords.at(0x02), bytesOf(Pw));
+    QCOMPARE(m_store->pendingPasswordsForUid(Uid), QStringList{u"P2"_s});
+}
+
+// Only AFI is left to do
+void TestOpenPrintTag::resetAfiOnly()
+{
+    TagResetFlow::Result r;
+    for (const int request : {-1, 0}) {
+        auto tag = fake::slix2();
+        tag->afi = 0x07;
+        connectReader({tag});
+        m_store->clearUid(Uid);
+        // Lifted while the question is open
+        m_asker.before = [&] { tag->removeAt = request < 0 ? -1 : tag->requests; };
+        QCOMPARE(reset(&r), request < 0);
+        QCOMPARE(int(tag->afi), request < 0 ? 0 : 0x07);
+        QCOMPARE(r.code, request < 0 ? QString() : u"reset_failed"_s);
+    }
+}
 
 void TestOpenPrintTag::specLoads()
 {

@@ -588,7 +588,6 @@ private slots:
             QVERIFY(!writecheck::openSpool(r, "x").isEmpty());
             QVERIFY(!writecheck::openSpoolUnprotect(r).isEmpty());
             QVERIFY(!writecheck::bambuClone(r).isEmpty());
-            QVERIFY(!writecheck::reset(r).isEmpty());
             QVERIFY(!writecheck::sectorScan(r).isEmpty());
         }
     }

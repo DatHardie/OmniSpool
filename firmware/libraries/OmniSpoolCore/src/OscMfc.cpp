@@ -256,6 +256,13 @@ Bytes dataArea(const Bytes &blocks, int firstBlockNumber)
     return out;
 }
 
+TagProtection tagProtection(Protection protection)
+{
+    return protection == Protection::Lock       ? TagProtection::Lock
+           : protection == Protection::Password ? TagProtection::Password
+                                                : TagProtection::None;
+}
+
 bool protectionOf(const Bytes &access, Protection *protection)
 {
     for (Protection p : {Protection::None, Protection::Password, Protection::Lock}) {

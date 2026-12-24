@@ -103,7 +103,7 @@ struct Record
 };
 Record fromCore(const osc::opt::Record &record);
 
-// Listed type of that name, else empty
+// Listed type in the name, else empty
 QString materialTypeFor(const Spec &spec, const QString &material);
 // Bytes of the main section, room on new tags
 QString sizeText(const Spec &spec, const QJsonObject &main);

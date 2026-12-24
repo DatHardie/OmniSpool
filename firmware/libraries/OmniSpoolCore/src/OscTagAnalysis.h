@@ -6,10 +6,12 @@
 #include "OscNtag.h"
 #include "OscTagIdentity.h"
 #include "OscTagKeys.h"
+#include "OscTagProtection.h"
 #include "OscText.h"
 #include "OscType5.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -76,6 +78,8 @@ void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec
 Bytes ndefMessage(const Report &report, bool *found);
 // All sectors of a Bambu tag, else invalid
 bambu::Dump bambuDump(const Report &report);
+// Password, Lock or None; empty: unknown
+std::optional<TagProtection> protectionOf(const Report &report);
 // NXP data sheet Rev. 3.2, 8.5.6 Tables 5-7
 Bytes ntagDeliveryData(const std::string &type, int bytes);
 Text contentName(Content content);

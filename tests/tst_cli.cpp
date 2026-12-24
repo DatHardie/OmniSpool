@@ -228,6 +228,7 @@ private slots:
     void type5WriteRefused();
     void type5OtherCommands_data();
     void type5OtherCommands();
+    void type5Reset();
     void openPrintTag();
     void openPrintTagInput_data();
     void openPrintTagInput();
@@ -1900,8 +1901,6 @@ void TestCli::type5OtherCommands_data()
     QTest::addColumn<QString>("code");
     const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color-hex"_s,
                            u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
-    QTest::newRow("tag reset") << QStringList{u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s}
-                               << int(cli::Refused) << u"not_possible"_s;
     QTest::newRow("classic scan") << QStringList{u"classic"_s, u"scan"_s} << int(cli::Failed) << u"wrong_tag"_s;
     QTest::newRow("type2 details") << QStringList{u"type2"_s, u"details"_s} << int(cli::Failed) << u"wrong_tag"_s;
     QTest::newRow("openspool read") << QStringList{u"openspool"_s, u"read"_s} << int(cli::Failed) << u"wrong_tag"_s;
@@ -1931,6 +1930,30 @@ void TestCli::type5OtherCommands()
     for (const QString &c : std::as_const(m_reader->commands))
         QVERIFY2(QStringList({u"ping"_s, u"subscribe"_s, u"select"_s, u"i15inv"_s, u"i15xfer"_s}).contains(c),
                  qPrintable(c));
+}
+
+void TestCli::type5Reset()
+{
+    auto tag = fake::slix2();
+    tag->blocks[4] = {1, 2, 3, 4};
+    useNfcV({tag});
+    const QStringList reset{u"--json"_s, u"tag"_s, u"reset"_s};
+    verifyError(run(reset), cli::Refused, u"declined"_s);
+    QCOMPARE(tag->writes + tag->others, 0);
+    Run r = run(reset + QStringList{u"--confirm"_s, u"reset"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QJsonObject res = r.json.value(u"result"_s).toObject();
+    verifyKeys(res, {u"tag"_s, u"steps"_s, u"keeps"_s});
+    QCOMPARE(res.value(u"steps"_s).toArray(), QJsonArray{u"Erases all data on the tag."_s});
+    QCOMPARE(tag->blocks[4], fake::Bytes(4, 0));
+    QCOMPARE(tag->writes, 1); // only what is not empty
+    // Password not saved: told by the analysis, too
+    tag->conditions = 0x02;
+    tag->pointer = 69;
+    r = run({u"--json"_s, u"tag"_s, u"analyse"_s});
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"reset"_s).toObject().value(u"possible"_s), QJsonValue(false));
+    verifyError(run(reset + QStringList{u"--confirm"_s, u"reset"_s}), cli::Refused, u"not_possible"_s);
+    QCOMPARE(tag->writes, 1);
 }
 
 void TestCli::openSpoolReadClassic()

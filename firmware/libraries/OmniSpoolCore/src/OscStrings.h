@@ -2,6 +2,7 @@
 #define OSC_STRINGS_H
 
 #include <string>
+#include <vector>
 
 // Text helpers that behave like their QString models
 namespace osc {
@@ -14,6 +15,8 @@ bool isUtf8(const std::string &bytes);
 std::string upperAscii(std::string text);
 // ASCII letters only: UIDs, file names
 bool equalNoCase(const std::string &a, const std::string &b);
+// Runs of A-Z and 0-9
+std::vector<std::string> upperWords(const std::string &upper);
 // QString::toInt: up to NUL; blanks, sign, digits
 int toInt(const std::string &text, bool *ok = nullptr);
 // QString::toLongLong, read like toInt

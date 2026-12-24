@@ -51,7 +51,8 @@ command and take the reply. `ReaderConnection` sends and receives; `TagAnalyzer`
 the saved passwords and shows the progress. `osc::gate` decides after the analysis whether a
 mode may write, for `WriteGate`. `osc::Sequence` runs commands for `CommandSequence`,
 `osc::tagreset::Job` for `TagResetJob`; `osc::tagreset::Flow` holds the order check, question, reset
-and its texts for `TagResetFlow` and forgets the password of the tag. `osc::mfcndef::Job` reads and writes NDEF on MIFARE
+and its texts for `TagResetFlow` and forgets the password of the tag; NFC-V tags it erases with
+`osc::opt::WriteFlow`. `osc::mfcndef::Job` reads and writes NDEF on MIFARE
 Classic for `MfcNdefJob`; `osc::openspool::ReadFlow` and `WriteFlow` are the OpenSpool modes
 behind `OpenSpoolRead` and `OpenSpoolWrite`. `osc::bambu::ReadFlow` and `CloneFlow` are the
 Bambu Lab modes behind `BambuRead`, which also keeps the dump, and `BambuClone`. `osc::opt::read` and

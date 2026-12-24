@@ -7,7 +7,11 @@ newer and offers the update after connecting.
 
 **2026-12-24**
 - App and LCDWIKI ES3C40P: texts that only repeated what the window shows, or told protocol details, are gone;
-  questions and refusals are shorter. The display needs firmware 1026
+  questions and refusals are shorter. The display needs firmware 1027
+- **Reset tag** works for NFC-V tags, too, in the app, on the LCDWIKI ES3C40P and with `tag reset`: it erases the
+  data and removes a saved password of an ICODE SLIX2
+- OpenPrintTag: the material type follows names such as PLA+, PLA-CF or PET-G; before, it stayed "not set"
+- LCDWIKI ES3C40P: the page of the tag shows its write protection
 - **Read tag** in the OpenSpool tab tells when an NTAG is protected or locked
 - The app tells which firmware runs after flashing your own file
 - OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are

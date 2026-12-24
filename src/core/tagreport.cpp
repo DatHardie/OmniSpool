@@ -391,9 +391,9 @@ QJsonObject readerJson(const ReaderInfo &info)
             {u"events"_s, strings(info.events())}};
 }
 
-QJsonObject analysisJson(const taganalysis::Report &report)
+QJsonObject analysisJson(const taganalysis::Report &report, bool passwordSaved)
 {
-    const tagreset::Plan plan = tagreset::plan(report);
+    const tagreset::Plan plan = tagreset::plan(report, passwordSaved);
     QJsonValue mismatch(QJsonValue::Null);
     if (report.wrongType()) {
         const QByteArray &b = report.wrongTypeBlock0;

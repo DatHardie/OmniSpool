@@ -2,6 +2,7 @@
 #define OSC_MFC_H
 
 #include "OscBytes.h"
+#include "OscTagProtection.h"
 #include "OscText.h"
 
 #include <array>
@@ -66,6 +67,7 @@ enum class Protection {
     Password, // secret key B, data writable only with it
     Lock,     // AN1304 read-only, permanent
 };
+TagProtection tagProtection(Protection protection);
 
 // NDEF sectors and their capacity in bytes
 struct Layout

@@ -48,6 +48,13 @@ bool TagInfo::isReadOnly() const
     return std::count(lock.begin(), lock.end(), '\0') != long(lock.size());
 }
 
+TagProtection TagInfo::protection() const
+{
+    return isReadOnly()            ? TagProtection::Lock
+           : isPasswordProtected() ? TagProtection::Password
+                                   : TagProtection::None;
+}
+
 int TagInfo::ndefCapacity() const
 {
     const Bytes c = isFormatted() ? cc : ccFor(type);

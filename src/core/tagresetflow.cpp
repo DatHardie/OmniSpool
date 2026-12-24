@@ -1,16 +1,25 @@
 #include "tagresetflow.h"
 
 #include "corebridge.h"
+#include "readeraction.h"
+#include "readerconnection.h"
 #include "writegate.h"
 
 #include <QPointer>
 
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
 TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *passwords, Asker *asker,
                            QObject *parent)
     : QObject(parent)
+    , m_connection(connection)
+    , m_store(passwords)
     , m_names(passwords)
     , m_gate(new WriteGate(connection, passwords, this))
     , m_job(new TagResetJob(connection, this))
+    , m_action(new ReaderAction(connection, u"tag-reset-nfcv"_s, this))
     , m_asker(asker)
     , m_flow(passwords ? &m_names : nullptr)
 {
@@ -18,6 +27,10 @@ TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *password
     connect(m_gate, &WriteGate::refused, this, [this] {
         if (m_running)
             proceed(m_flow.refused(corebridge::toStd(m_gate->code()), corebridge::shown(m_gateText)));
+    });
+    connect(m_action, &ReaderAction::finished, this, [this](const QJsonObject &response) {
+        if (m_running)
+            proceed(response.isEmpty() ? m_flow.noAnswer() : m_flow.reply(corebridge::toReply(response)));
     });
     connect(m_job, &TagResetJob::finished, this, [this](bool ok, const QString &error) {
         if (m_running)
@@ -58,8 +71,8 @@ QStringList TagResetFlow::check(const taganalysis::Report &report)
 void TagResetFlow::proceed(const osc::FlowNext &next)
 {
     using Kind = osc::FlowNext::Kind;
+    QPointer<TagResetFlow> self(this);
     if (next.kind == Kind::Ask) {
-        QPointer<TagResetFlow> self(this);
         m_asker->ask(corebridge::toQuestion(next.question), [self](bool yes) {
             if (self)
                 self->proceed(self->m_flow.answered(yes));
@@ -70,10 +83,34 @@ void TagResetFlow::proceed(const osc::FlowNext &next)
         run(next);
         return;
     }
+    for (const std::vector<osc::Text> *texts : {&next.log, &next.logStarted}) {
+        for (const osc::Text &text : *texts)
+            emit stepMessage(corebridge::toQString(text));
+    }
+    if (next.kind == Kind::Fetch) {
+        m_store->fetch(corebridge::fromStd(next.password), [self](bool ok, const NtagPassword &pw, const QString &error) {
+            if (self)
+                self->proceed(ok ? self->m_flow.fetched(corebridge::toBytes(pw.pwd), corebridge::toBytes(pw.pack))
+                                 : self->m_flow.notFetched(corebridge::shown(error)));
+        });
+        return;
+    }
+    if (next.kind == Kind::Send) {
+        if (!m_task)
+            m_task = m_connection->processes()->begin(TagResetJob::tr("Reset tag"));
+        const QString step = corebridge::toQString(next.description);
+        m_connection->processes()->setStep(m_task, step);
+        if (!m_action->start(step, corebridge::toQJsonObject(next.command), 0, corebridge::toQStringList(next.quiet)))
+            proceed(m_flow.notSent());
+        return;
+    }
     const bool ok = next.kind == Kind::Finished;
     m_result.code = corebridge::orNull(next.code);
     m_result.message = corebridge::toQString(next.message);
     m_running = false;
+    m_flow.wipePasswords();
+    if (m_task)
+        m_connection->processes()->end(std::exchange(m_task, 0));
     emit finished(ok, ok ? QString() : m_result.message);
 }
 

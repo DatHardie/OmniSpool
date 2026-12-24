@@ -295,6 +295,7 @@ private slots:
     void writeChecks();
     void unknownPasswords();
     void writeChecksType5();
+    void protectionOfTags();
     void jsonAccess();
     void replyErrorTexts();
     void splitterWhole();
@@ -1794,8 +1795,20 @@ void TestCoreLib::openPrintTagMaterialType()
     spec.enums["material_type"] = {{0, "PLA", {}}, {30, "PETG", {}}};
     QCOMPARE(osc::opt::materialTypeFor(spec, " petg "), std::string("PETG"));
     QCOMPARE(osc::opt::materialTypeFor(spec, "PLA"), std::string("PLA"));
-    for (const char *other : {"", " ", "PLA+", "PL", "PLA-CF"})
+    for (const char *other : {"", " ", "PL", "HTPLA+", "PLAX", "WOOD", "PLA+PETG", "PETG/PLA", "PA", "PA-CF", "PE"})
         QVERIFY2(osc::opt::materialTypeFor(spec, other).empty(), other);
+    spec.enums["material_type"] = {{0, "PLA", {}},  {1, "PETG", {}},  {3, "ABS", {}}, {5, "PC", {}},
+                                   {8, "PA6", {}},  {10, "PA12", {}}, {11, "PA66", {}}, {16, "PET", {}}};
+    const std::pair<const char *, const char *> known[] = {
+        {"PLA+", "PLA"},       {"pla+ wood", "PLA"}, {"Silk PLA", "PLA"},   {"PLA-CF", "PLA"},     {"PLA+PLA", "PLA"},
+        {"ABS+GF20", "ABS"},   {"PA6-CF20", "PA6"},  {"PA 12 CF", "PA12"},  {"PA6.6", "PA66"},     {"PET-CF", "PET"},
+        {"PET-G", "PETG"},     {"PETG-CF", "PETG"},  {"PC+FR", "PC"},       {"PC+ABS", ""},        {"PC/ABS CF", ""},
+        {"PA 6.6", "PA66"},    {"PA 6 6 CF", "PA66"}, {"PA 6", "PA6"},      {"PLA 2.0", "PLA"},    {"PET 85A", "PET"},
+        // No PA6, and PA is not listed
+        {"PA 6.12", ""},       {"PA6/66", ""},       {"PA6.10", ""},        {"PA+ABS", ""},        {"ABS/PA", ""},
+        {"PE/ABS", ""},        {"Support for PA/PET", ""}};
+    for (const auto &[material, type] : known)
+        QCOMPARE(osc::opt::materialTypeFor(spec, material), std::string(type));
 }
 
 void TestCoreLib::spoolmanFirstColor()
@@ -2363,7 +2376,27 @@ void TestCoreLib::resetPlans()
     QCOMPARE(r::plan(none).blockers[0].render(), std::string("No tag identified."));
     a::Report v;
     v.family = a::Family::Type5;
-    QVERIFY(!r::plan(v).possible());
+    v.identity.uid = "E004010812345678"; // ICODE SLIX2
+    QCOMPARE(r::plan(v).blockers[0].render(), std::string("The memory of the tag could not be read."));
+    v.type5.blockSize = 4;
+    for (int i = 0; i < 80; ++i)
+        v.type5.blocks.push_back({osc::Bytes(4, i == 0 || i == 79 ? 'x' : '\0'), 0});
+    QCOMPARE(r::plan(v).blockers[0].render(), std::string("The tag does not tell whether a password protects it."));
+    v.type5.nxp.valid = true;
+    QVERIFY(r::plan(v).possible());
+    QCOMPARE(r::plan(v).steps.size(), size_t(1));
+    v.type5.nxp.conditions = 0x02;
+    QCOMPARE(r::plan(v).blockers.size(), size_t(1));
+    QVERIFY(r::plan(v).blockers[0].meaning() == osc::Text::Meaning::PasswordUnknown);
+    QVERIFY(r::plan(v, true).possible());
+    QCOMPARE(r::plan(v, true).steps.size(), size_t(2));
+    v.type5.blocks[0].data.clear();
+    QVERIFY(r::plan(v, true).blockers[0].render().find("Block 0 is not readable") == 0);
+    // A refused mode: resetting would not help
+    v.type5.blocks[0].data = osc::Bytes(4, 'x');
+    v.type5.nxp.conditions = 0;
+    QVERIFY(r::plan(v).possible());
+    QVERIFY(!osc::gate::decide("OpenSpool", v, {"No."}).reset.possible());
     // Classic: transport sector kept, unread sectors grouped
     a::Report c;
     c.family = a::Family::Classic;
@@ -2635,6 +2668,62 @@ void TestCoreLib::writeChecksType5()
     r.identity.uid = "E002010812345678"; // not NXP: block 79 is data
     QVERIFY(w::type5Block(r, 79, "abcd").empty());
     QVERIFY(w::type5BlockOpen(r, 79, "abcd").empty());
+}
+
+void TestCoreLib::protectionOfTags()
+{
+    namespace a = osc::taganalysis;
+    using osc::TagProtection;
+    a::Report r;
+    QVERIFY(!a::protectionOf(r));
+    r.family = a::Family::Ntag;
+    QVERIFY(!a::protectionOf(r)); // not read
+    r.ntag.uid = "04A1B2C3D4E5F6";
+    r.ntag.type = "NTAG215";
+    r.ntag.pages = 135;
+    r.ntag.cc = hex("E1103E00");
+    r.ntag.lock = osc::Bytes(5, '\0');
+    r.ntag.data = osc::Bytes(504, '\0');
+    QVERIFY(r.ntag.isValid());
+    QVERIFY(a::protectionOf(r) == TagProtection::None);
+    r.ntag.auth0 = 4;
+    QVERIFY(a::protectionOf(r) == TagProtection::Password);
+    r.ntag.cc = hex("E1103E0F"); // locked, with a password
+    QVERIFY(a::protectionOf(r) == TagProtection::Lock);
+    r.ntag.auth0 = 0xFF;
+    QVERIFY(a::protectionOf(r) == TagProtection::Lock);
+    // NFC-V without OpenPrintTag data
+    r = {};
+    r.family = a::Family::Type5;
+    r.identity.uid = "E004010812345678";
+    QVERIFY(!a::protectionOf(r));
+    r.type5.blockSize = 4;
+    r.type5.nxp.valid = true;
+    for (int i = 0; i < 80; ++i)
+        r.type5.blocks.push_back({osc::Bytes(4, '\0'), 0});
+    QVERIFY(a::protectionOf(r) == TagProtection::None);
+    r.type5.nxp.pointer = 40;
+    r.type5.nxp.conditions = 0x02;
+    QVERIFY(a::protectionOf(r) == TagProtection::Password);
+    r.type5.blocks[3].locked = 1;
+    QVERIFY(a::protectionOf(r) == TagProtection::Lock);
+    r.type5.nxp.conditions = 0;
+    QVERIFY(a::protectionOf(r) == TagProtection::Lock);
+    // MIFARE Classic: the strongest sector
+    r = {};
+    r.family = a::Family::Classic;
+    QVERIFY(!a::protectionOf(r));
+    const auto add = [&r](const char *access) {
+        a::Sector s;
+        s.kind = a::SectorKind::Ndef;
+        s.access = hex(access);
+        r.sectors.push_back(s);
+    };
+    add("7F0788");
+    QVERIFY(a::protectionOf(r) == TagProtection::None);
+    add("078F0F");
+    add("787788");
+    QVERIFY(a::protectionOf(r) == TagProtection::Lock);
 }
 
 void TestCoreLib::jsonAccess()

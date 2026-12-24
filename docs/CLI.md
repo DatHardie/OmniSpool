@@ -136,7 +136,8 @@ shell history would see them.
 Every command that writes onto a tag runs the read-only tag analysis first
 and refuses without a write command when the tag does not fit (exit code 3),
 like the app; only `reader send` does not. `tag analyse` and `tag reset`
-try the saved password linked to the UID; `openspool write` and
+try the saved password linked to the UID (NFC-V tags: only `tag reset`, the
+analysis tells `possible` if one is saved); `openspool write` and
 `openspool unprotect` also try the given one. `openspool write` reports
 mismatches of filament type and material or of colour and colour code, and
 an NTAG that is no NXP original, as warnings (stderr and `warnings`); they

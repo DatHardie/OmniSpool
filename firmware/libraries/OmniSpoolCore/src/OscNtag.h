@@ -3,6 +3,7 @@
 
 #include "OscBytes.h"
 #include "OscReply.h"
+#include "OscTagProtection.h"
 #include "OscText.h"
 
 #include <string>
@@ -28,6 +29,7 @@ struct TagInfo
     bool isFormatted() const;
     bool isPasswordProtected() const;
     bool isReadOnly() const;
+    TagProtection protection() const;
     bool configLocked() const { return access & 0x40; }    // CFGLCK, for good
     bool limitsPasswords() const { return access & 0x07; } // AUTHLIM
     int ndefCapacity() const;

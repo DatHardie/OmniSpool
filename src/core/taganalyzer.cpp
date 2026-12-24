@@ -63,6 +63,11 @@ void TagAnalyzer::setProcessName(const QString &name)
     m_processName = name;
 }
 
+bool TagAnalyzer::passwordSaved() const
+{
+    return m_passwords && !PasswordNames(m_passwords).namesForTag(corebridge::toStd(m_report.identity.uid)).empty();
+}
+
 bool TagAnalyzer::send(const osc::Analyzer::Next &next)
 {
     m_state = State::Command;

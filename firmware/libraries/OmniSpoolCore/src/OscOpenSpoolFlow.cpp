@@ -556,9 +556,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         return fail(outcome.code, outcome.error, outcome.code != "no_answer");
     }
     const std::string &uid = m_identity.uid;
-    m_protection = outcome.protection == mfc::Protection::Password ? TagProtection::Password
-                   : outcome.protection == mfc::Protection::Lock   ? TagProtection::Lock
-                                                                   : TagProtection::None;
+    m_protection = mfc::tagProtection(outcome.protection);
     if (m_request.removeOnly) {
         m_names->clearUid(uid);
         log(OSC_TR("OpenSpoolWrite", "Password protection removed from the tag."));

@@ -12,7 +12,7 @@
 // Back to the delivery state, per tag family
 namespace osc::tagreset {
 
-enum class Strategy { None, Classic, Gen1Backdoor, Gen4Gtu, Ntag, WrongType };
+enum class Strategy { None, Classic, Gen1Backdoor, Gen4Gtu, Ntag, WrongType, Type5 };
 
 struct Plan
 {
@@ -22,12 +22,13 @@ struct Plan
     std::vector<Text> blockers; // why it is not possible
     bool strongConfirm = false; // cannot be recreated
     mfcreset::Request classic;  // Classic
-    std::vector<Step> sequence; // all others
+    std::vector<Step> sequence; // all others but Type5: Flow
 
     bool possible() const { return strategy != Strategy::None && blockers.empty(); }
 };
 
-Plan plan(const taganalysis::Report &report);
+// passwordSaved: one may fit an NFC-V tag
+Plan plan(const taganalysis::Report &report, bool passwordSaved = false);
 // Blocks 1 to the end in transport state
 Bytes transportImage(int tagBlocks);
 

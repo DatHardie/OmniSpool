@@ -22,6 +22,7 @@
 namespace osc::opt {
 
 // Writes OpenPrintTag data, sets or removes protection
+// Request::erase: asks nothing, reports bare reasons
 class WriteFlow
 {
 public:
@@ -135,6 +136,7 @@ private:
     bool m_written = false; // tag changed
     int m_locked = 0;       // blocks locked for good
     int m_lockAgain = 0;    // LOCK BLOCK sent once more
+    bool m_restores = false; // erase: sets known passwords back
     bool m_skipLast = false;
     std::string m_endCode; // failed, but the field goes off first
     Text m_endText;

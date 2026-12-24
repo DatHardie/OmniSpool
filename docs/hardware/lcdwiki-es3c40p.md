@@ -64,8 +64,8 @@ example **Reset**.
   collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
   card. For each clone the board picks one of its dumps at random; a few colors have only one, so their
   clones share the UID.
-- **Reset tag** makes a MIFARE Classic or NTAG tag blank again, not NFC-V tags. Do not reset original Bambu
-  Lab tags: OmniSpool cannot restore them.
+- **Reset tag** makes a used tag blank again. Do not reset original Bambu Lab tags: OmniSpool cannot
+  restore them.
 
 If a question comes up, you may lift the tag to answer; put it back within 10 seconds.
 
@@ -107,8 +107,8 @@ firmware → Other file...**.
 
 They are saved encrypted in the same way. To protect a tag, choose **Write protection → Password** and a
 saved password or a new random one. The display never shows the digits. A tag with a password can be written
-and reset if the board has saved the password for this tag; OpenPrintTag tags can only be written. With
-write protection **None**, writing removes the password after a question.
+and reset if the board has saved the password for this tag. With write protection **None**, writing removes
+the password after a question.
 
 **Export new passwords.** If the board is lost, or the card without a copy of its key file, these tags stay
 read-only for good.

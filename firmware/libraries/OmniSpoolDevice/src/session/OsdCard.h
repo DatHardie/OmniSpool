@@ -3,6 +3,7 @@
 
 #include <OmniSpoolCore.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,12 +26,14 @@ struct Card
     std::string weight;   // g
     osc::Text detail;     // other content
     osc::Text warning;    // may be no original chip
+    std::optional<osc::TagProtection> protection; // empty: unknown
     bool canReset = false;
     std::vector<osc::Text> resetBlockers; // why not
     bool needsPassword = false; // unknown when it was read
 };
 
-Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson);
+// passwordSaved: as for osc::tagreset::plan
+Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson, bool passwordSaved = false);
 
 } // namespace osd
 

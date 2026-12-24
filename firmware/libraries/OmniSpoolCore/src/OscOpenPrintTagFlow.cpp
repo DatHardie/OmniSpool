@@ -166,6 +166,9 @@ FlowNext WriteFlow::cleared()
     // Nobody confirms a write that cannot start
     const Plan &p = m_plan;
     m_oldNames = m_names->namesForTag(m_uid);
+    // Left by a write or reset that stopped
+    m_restores = m_request.erase && !p.unprotect && !m_oldNames.empty()
+                 && type5::isSlix2(tagid::cleanUid(m_uid)) && !m_report.type5.nxp.protectionLocked();
     m_toFetch = m_names->namesForTag(m_uid, m_passwordName);
     if (p.wasProtected && (p.needsPassword || p.unprotect || p.protect || p.lock) && m_toFetch.empty())
         return fail("password_needed", OSC_TR("OpenPrintTagWrite", "The tag is password-protected. Choose its "
@@ -187,7 +190,7 @@ FlowNext WriteFlow::cleared()
                                                  "stays."), text),
                  OSC_TR("OsdMode", "Replace"), {}};
     }
-    if (p.unprotect && !m_request.unprotectOnly) {
+    if (p.unprotect && !m_request.unprotectOnly && !m_request.erase) {
         const Question removes = writecheck::removesPassword({});
         if (first.id.empty())
             first = removes;
@@ -224,7 +227,7 @@ FlowNext WriteFlow::fetchPasswords()
 {
     const Plan &p = m_plan;
     const bool setsNew = (p.protect || p.lock) && !m_passwordName.empty();
-    if (!p.unprotect && !p.protect && !setsNew && !(p.wasProtected && p.needsPassword))
+    if (!p.unprotect && !p.protect && !setsNew && !m_restores && !(p.wasProtected && p.needsPassword))
         return buildSteps();
     return fetchNext();
 }
@@ -270,6 +273,10 @@ FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &)
 
 FlowNext WriteFlow::notFetched(const Text &error)
 {
+    if (m_state == State::Fetch && m_restores) { // others may fit
+        m_toFetch.erase(m_toFetch.begin());
+        return fetchNext();
+    }
     return m_state == State::Fetch ? fail("password", error) : FlowNext();
 }
 
@@ -426,7 +433,13 @@ FlowNext WriteFlow::buildSteps()
     }
     // Privacy and destroy last: wrong ones mute
     // Always: a stopped run may have left any
-    if (p.unprotect || ((p.protect || p.lock) && hasNew)) {
+    if (m_restores) {
+        for (const std::uint8_t id : {ReadPassword, WritePasswordId}) {
+            addKnownAuth(id, Stage::Last);
+            addWritePassword(id, FactoryReadWrite, Stage::Last);
+        }
+    }
+    if (p.unprotect || m_restores || ((p.protect || p.lock) && hasNew)) {
         for (const std::uint8_t id : {PrivacyPassword, DestroyPassword}) {
             addKnownAuth(id, Stage::Last);
             addWritePassword(id, hasNew ? m_new : FactoryPrivacy, Stage::Last);
@@ -450,8 +463,9 @@ Text WriteFlow::stageText(const Step &step) const
     if (step.stage == Stage::Protect || step.stage == Stage::Last)
         return m_plan.lock ? OSC_TR("OpenPrintTagWrite", "Locking the tag")
                            : OSC_TR("OpenPrintTagWrite", "Changing the protection");
-    return step.verifyCount > 0 ? OSC_TR("OpenPrintTagWrite", "Checking the data")
-                                : OSC_TR("OpenPrintTagWrite", "Writing the data");
+    if (step.verifyCount > 0)
+        return OSC_TR("OpenPrintTagWrite", "Checking the data");
+    return m_request.erase ? OSC_TR("OpenPrintTagWrite", "Erasing the data") : OSC_TR("OpenPrintTagWrite", "Writing the data");
 }
 
 FlowNext WriteFlow::nextStep()
@@ -545,7 +559,9 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
             //: %1 = first block
             const Text text = OSC_TR("OpenPrintTagWrite", "Block %1 and the following read back other data than "
                                                           "written; write the tag again.");
-            return fail("verify_failed", Text(text).arg(s.verifyFirst), true);
+            //: %1 = first block
+            const Text kept = OSC_TR("OpenPrintTagWrite", "Block %1 and the following are not erased.");
+            return fail("verify_failed", Text(m_request.erase ? kept : text).arg(s.verifyFirst), true);
         }
     }
     if (s.checkPages) {
@@ -569,6 +585,13 @@ bool WriteFlow::askWhatHappened(const Step &step, const std::string &error)
     // Once written, the tag refuses it again (measured)
     if (error != SP_ERR_WRITE_FAILED && !(step.again && error == SP_ERR_TAG_ERROR))
         return false;
+    if (code == type5::WriteAfi || code == type5::WriteDsfid) {
+        if (step.again)
+            return false;
+        m_steps.insert(m_steps.begin() + static_cast<std::ptrdiff_t>(m_step), step);
+        m_steps[m_step].again = true;
+        return true;
+    }
     if (step.knownPassword) // without power all are forgotten
         return !m_twice.count({step.passwordId, m_try[step.passwordId]}) && tryNextPassword(step);
     const bool setAgain = code == type5::SetPassword && !step.again;
@@ -670,6 +693,8 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
     }
     if (code == SP_ERR_BUSY)
         reason = OSC_TR("CommandSequence", "The reader did not accept the command.");
+    if (code == "no_answer")
+        reason = OSC_TR("CommandSequence", "The reader did not answer.");
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     // Wrong password: error 0Fh, then the tag is mute (measured)
     if (step.passwordId && (code == SP_ERR_TAG_ERROR || code == SP_ERR_TAG_LOST)) {
@@ -678,7 +703,9 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         addFieldOff(m_step);
         if (step.stage == Stage::Last) {
             m_skipLast = true;
-            warn(OSC_TR("OpenPrintTagWrite", "The privacy and destroy passwords could not be changed."));
+            const Text kept = OSC_TR("OpenPrintTagWrite", "The old password of the tag could not be removed.");
+            warn(m_request.erase ? kept : OSC_TR("OpenPrintTagWrite", "The privacy and destroy passwords could not be "
+                                                                      "changed."));
             return nextStep();
         }
         m_steps.resize(m_step + 1);
@@ -687,10 +714,17 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         if (step.afterWrite) {
             const bool prepare = step.stage == Stage::Prepare;
             m_endCode = prepare ? "write_failed" : "protect_failed";
-            m_endText = prepare ? stoppedHalfWay(reason) : notProtected(reason);
+            m_endText = m_request.erase ? reason : prepare ? stoppedHalfWay(reason) : notProtected(reason);
             m_endAnalyse = prepare;
         }
         return nextStep(); // switches the field off, then ends
+    }
+    if (m_request.erase) {
+        // Only the tag itself may keep AFI or DSFID
+        const bool skips = code == SP_ERR_TAG_ERROR ? step.stage == Stage::Optional || step.stage == Stage::Last
+                                                    : step.stage == Stage::Last && m_written;
+        if (!skips)
+            return fail("write_failed", reason);
     }
     switch (step.stage) {
     case Stage::Optional:
@@ -741,7 +775,7 @@ FlowNext WriteFlow::succeed()
             log(OSC_TR("OpenPrintTagWrite", "Tag protected with password \"%1\". It is not saved: write down its "
                                             "first 8 digits.").arg(m_passwordName));
         }
-    } else if (p.unprotect) {
+    } else if (p.unprotect || m_restores) {
         m_names->clearUid(m_uid);
     }
     // Privacy and destroy unchanged: old name stays known

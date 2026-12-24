@@ -300,7 +300,7 @@ std::vector<osc::Bytes> Session::passwords()
 void Session::explain(std::vector<osc::Text> *reasons) const
 {
     const osc::taganalysis::Report &report = m_analyzer.report();
-    if (reasons->empty() || !osc::writecheck::passwordUnknown(report))
+    if (!needsPassword(*reasons, report))
         return;
     if (!m_passwordProblem.isEmpty())
         reasons->push_back(m_passwordProblem);
@@ -315,15 +315,16 @@ void Session::analysed(long long nowMs)
     m_lost = 0;
     if (!m_mode) {
         m_seenUid = m_outdated ? std::string() : osc::tagid::cleanUid(report.identity.uid);
-        m_view.card = cardOf(report, m_hooks.parseJson);
         // The analysis asks for none on NFC-V tags
-        if (report.family == osc::taganalysis::Family::Type5 && osc::writecheck::passwordUnknown(report)) {
+        const bool type5 = report.family == osc::taganalysis::Family::Type5;
+        if (type5 && osc::writecheck::passwordUnknown(report)) {
             for (osc::Bytes &password : passwords())
                 osc::wipe(&password);
         }
-        m_view.card.needsPassword = osc::writecheck::passwordUnknown(report) && report.family != osc::taganalysis::Family::Type5;
-        if (report.family != osc::taganalysis::Family::Type5) // no reset at all
-            explain(&m_view.card.resetBlockers);
+        m_view.card = cardOf(report, m_hooks.parseJson, m_hasPasswords);
+        m_view.card.needsPassword = type5 ? needsPassword(m_view.card.resetBlockers, report)
+                                          : osc::writecheck::passwordUnknown(report);
+        explain(&m_view.card.resetBlockers);
         m_analyzer.wipePasswords();
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
@@ -335,6 +336,7 @@ void Session::analysed(long long nowMs)
         return;
     }
     m_view.reasons = m_mode->check(report);
+    m_view.keepHint = m_mode->keepHint(); // by the kind of tag
     if (!m_mode->writes()) {
         proceed(m_view.reasons.empty() ? m_mode->cleared() : m_mode->refused(osc::gate::Refused, {}), nowMs);
         return;

@@ -40,8 +40,18 @@ void Job::wipePasswords()
     m_sequence.wipeCommands();
 }
 
+namespace {
+
+const opt::Spec NoFields;
+NoPasswordNames NoNames;
+
+} // namespace
+
+Flow::Flow(PasswordNames *names) : m_names(names), m_type5(&NoFields, names ? names : &NoNames) {}
+
 void Flow::wipePasswords()
 {
+    m_type5.wipePasswords();
     m_plan.classic.wipeKeys();
     for (Step &step : m_plan.sequence) {
         for (auto &member : step.command)
@@ -70,7 +80,8 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
     m_code.clear();
     m_message = {};
     m_uid = report.identity.uid;
-    m_plan = tagreset::plan(report);
+    const bool passwordSaved = m_names && !m_names->namesForTag(m_uid).empty();
+    m_plan = tagreset::plan(report, passwordSaved);
     if (!m_expected.empty() && !equalNoCase(m_uid, m_expected)) {
         m_code = "tag_mismatch";
         //: %1 = UID on the reader, %2 = UID of the tag to reset
@@ -78,11 +89,18 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
         m_message = Text(text).arg(m_uid).arg(m_expected);
         return {m_message};
     }
-    const std::vector<Text> blockers = writecheck::reset(report);
+    const std::vector<Text> blockers = writecheck::reset(report, passwordSaved);
     if (!blockers.empty()) {
         m_code = "not_possible";
         m_message = OSC_TR("TagResetFlow", "Reset not possible: %1").arg(joined(blockers));
         return blockers;
+    }
+    if (m_plan.strategy == Strategy::Type5) {
+        opt::Request erase;
+        erase.erase = true;
+        Text error;
+        m_type5.start(erase, {}, &error);
+        m_type5.check(report);
     }
     m_state = State::Checked;
     return {};
@@ -112,9 +130,59 @@ FlowNext Flow::answered(bool yes)
     if (!yes)
         return fail("declined", OSC_TR("TagResetFlow", "Reset cancelled; the tag was not changed."));
     m_state = State::Running;
+    const bool type5 = m_plan.strategy == Strategy::Type5;
     FlowNext next;
     next.kind = FlowNext::Kind::Run;
-    next.logStarted = {OSC_TR("TagResetFlow", "Resetting tag %1 ...").arg(m_uid), gate::keepTagHint()};
+    if (type5)
+        next = forwarded(m_type5.cleared());
+    next.logStarted = {OSC_TR("TagResetFlow", "Resetting tag %1 ...").arg(m_uid), gate::keepTagHint(!type5)};
+    return next;
+}
+
+FlowNext Flow::reply(const Reply &reply)
+{
+    return forwarded(m_type5.reply(reply));
+}
+
+FlowNext Flow::notSent()
+{
+    return forwarded(m_type5.notSent());
+}
+
+FlowNext Flow::noAnswer()
+{
+    return forwarded(m_type5.noAnswer());
+}
+
+FlowNext Flow::fetched(const Bytes &pwd, const Bytes &pack)
+{
+    return forwarded(m_type5.fetched(pwd, pack));
+}
+
+FlowNext Flow::notFetched(const Text &error)
+{
+    return forwarded(m_type5.notFetched(error));
+}
+
+// Ends worded as for other tags
+FlowNext Flow::forwarded(FlowNext next)
+{
+    using Kind = FlowNext::Kind;
+    if (m_state != State::Running)
+        return {};
+    next.log.clear();
+    if (next.kind == Kind::Finished) {
+        next = ended(true, {});
+        next.log = m_type5.result().warnings;
+    } else if (next.kind == Kind::Failed) {
+        const bool password = next.code == "password_needed" || next.code == "password";
+        if (password) // nothing changed
+            next = fail(next.code, OSC_TR("TagResetFlow", "Reset not possible: %1").arg(next.message));
+        else if (next.code == "busy")
+            next = notStarted(OSC_TR("CommandSequence", "The reader did not accept the command."));
+        else
+            next = ended(false, next.message);
+    }
     return next;
 }
 
@@ -133,7 +201,8 @@ FlowNext Flow::ended(bool ok, const Text &error)
                                         .arg(m_uid)
                                         .arg(error));
     // Repairing block 0 leaves the sectors protected
-    if (m_names && m_plan.strategy != Strategy::WrongType)
+    // Type5: forgotten with the passwords on the tag
+    if (m_names && m_plan.strategy != Strategy::WrongType && m_plan.strategy != Strategy::Type5)
         m_names->clearUid(m_uid);
     m_state = State::Idle;
     FlowNext next;

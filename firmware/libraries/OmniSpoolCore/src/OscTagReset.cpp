@@ -2,6 +2,7 @@
 
 #include "OscMagicClone.h"
 #include "OscMfc.h"
+#include "OscOpenPrintTagPlan.h"
 #include "OscProtocol.h"
 #include "OscWriteCheck.h"
 
@@ -201,9 +202,23 @@ void planNtag(const Report &report, Plan *p)
     p->keeps.push_back(OSC_TR("tagreset", "UID, lock bits and the originality signature stay."));
 }
 
+void planType5(const Report &report, bool passwordSaved, Plan *p)
+{
+    opt::Request request;
+    request.erase = true;
+    const opt::Plan erase = opt::plan({}, report, request);
+    p->strategy = Strategy::Type5;
+    p->blockers = erase.blockers;
+    if (p->blockers.empty() && erase.wasProtected && !passwordSaved)
+        p->blockers.push_back(writecheck::unknownPassword());
+    p->steps.push_back(OSC_TR("tagreset", "Erases all data on the tag."));
+    if (erase.wasProtected)
+        p->steps.push_back(OSC_TR("tagreset", "Removes the password."));
+}
+
 } // namespace
 
-Plan plan(const Report &report)
+Plan plan(const Report &report, bool passwordSaved)
 {
     Plan p;
     const tagid::Identity &id = report.identity;
@@ -219,7 +234,7 @@ Plan plan(const Report &report)
         planNtag(report, &p);
         break;
     case taganalysis::Family::Type5:
-        p.blockers.push_back(OSC_TR("tagreset", "This kind of tag cannot be reset."));
+        planType5(report, passwordSaved, &p);
         break;
     case taganalysis::Family::Other:
         if (report.wrongType() && !id.magicChecked)

@@ -157,9 +157,7 @@ QWidget *DiagnosticsTab::buildToolsPage()
 
     auto *resetBox = new QGroupBox(tr("Reset tag"), page);
     auto *resetRow = new QHBoxLayout(resetBox);
-    auto *resetHint = new QLabel(tr("Deletes data, keys and passwords on MIFARE Classic and NTAG213/215/216. "
-                                    "The UID stays."),
-                                 resetBox);
+    auto *resetHint = new QLabel(tr("Deletes data, keys and passwords. The UID stays."), resetBox);
     resetHint->setWordWrap(true);
     m_reset = new QPushButton(tr("Reset tag"), resetBox);
     m_reset->setObjectName(u"resetTagButton"_s);
@@ -501,7 +499,7 @@ void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
         return;
     }
     const taganalysis::Report &report = m_analyzer->report();
-    showAnalysis(m_analysisOut, report, tagreset::plan(report));
+    showAnalysis(m_analysisOut, report, tagreset::plan(report, m_analyzer->passwordSaved()));
 }
 
 void DiagnosticsTab::showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,

@@ -38,7 +38,8 @@ QStringList type5Lines(const taganalysis::Report &report);
 QJsonValue type5Json(const taganalysis::Report &report);
 
 QJsonObject readerJson(const ReaderInfo &info);
-QJsonObject analysisJson(const taganalysis::Report &report);
+// passwordSaved: as for tagreset::plan
+QJsonObject analysisJson(const taganalysis::Report &report, bool passwordSaved = false);
 QJsonObject openSpoolJson(const OpenSpoolData &data);
 QJsonObject bambuJson(const BambuDump &dump);
 

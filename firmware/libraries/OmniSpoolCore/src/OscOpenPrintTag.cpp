@@ -1,6 +1,7 @@
 #include "OscOpenPrintTag.h"
 
 #include "OscCbor.h"
+#include "OscOpenSpool.h"
 #include "OscStrings.h"
 #include "OscType5.h"
 
@@ -842,12 +843,40 @@ std::string summary(const Spec &spec, const Bytes &data)
 
 std::string materialTypeFor(const Spec &spec, const std::string &material)
 {
-    const std::string wanted = upperAscii(trimmed(material));
-    for (const Item &item : spec.items("material_type")) {
-        if (upperAscii(item.name) == wanted)
-            return item.name;
+    const std::vector<Item> &items = spec.items("material_type");
+    const std::vector<std::string> &others = openspool::filamentTypes();
+    const std::vector<std::string> words = upperWords(upperAscii(material));
+    const auto isNumber = [](const std::string &word) {
+        return std::all_of(word.begin(), word.end(), [](char c) { return c >= '0' && c <= '9'; });
+    };
+    std::string found;
+    bool isListed = false;
+    for (std::size_t i = 0; i < words.size();) {
+        // Split names first: PET-G, PA 6.6
+        std::size_t used = std::min<std::size_t>(3, words.size() - i);
+        auto item = items.end();
+        for (; used > 0 && item == items.end(); --used) {
+            std::string name;
+            for (std::size_t k = i; k < i + used; ++k)
+                name += words[k];
+            item = std::find_if(items.begin(), items.end(), [&](const Item &one) { return upperAscii(one.name) == name; });
+        }
+        const std::size_t at = i;
+        i += used + 1;
+        const bool here = item != items.end();
+        // PA and PE are plastics, too, but not listed
+        if (!here && std::find(others.begin(), others.end(), words[at]) == others.end())
+            continue;
+        const std::string type = here ? item->name : words[at];
+        if (!found.empty() && type != found)
+            return {}; // blend, e.g. PC+ABS
+        // PA6/66 is no PA6
+        if (here && isNumber(type.substr(type.size() - 1)) && i < words.size() && isNumber(words[i]))
+            return {};
+        found = type;
+        isListed = here;
     }
-    return {};
+    return isListed ? found : std::string();
 }
 
 Bytes initialize(const Layout &layout, Text *error)

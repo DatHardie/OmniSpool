@@ -123,18 +123,10 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
         return wrongFamily(report);
     if (report.content == Content::Bambu)
         return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
-    bool password = false;
-    bool locked = false;
-    for (const Sector &s : report.sectors) {
-        mfc::Protection protection;
-        if (s.kind != SectorKind::Ndef || !mfc::protectionOf(s.access, &protection))
-            continue;
-        password = password || protection == mfc::Protection::Password;
-        locked = locked || protection == mfc::Protection::Lock;
-    }
-    if (locked)
+    const std::optional<TagProtection> protection = taganalysis::protectionOf(report);
+    if (protection == TagProtection::Lock)
         return {OSC_TR("writecheck", "The tag is locked for good.")};
-    if (!password)
+    if (protection != TagProtection::Password)
         return {noPassword()};
     return {};
 }
@@ -172,9 +164,9 @@ std::vector<Text> bambuClone(const Report &report)
     return {};
 }
 
-std::vector<Text> reset(const Report &report)
+std::vector<Text> reset(const Report &report, bool passwordSaved)
 {
-    return tagreset::plan(report).blockers;
+    return tagreset::plan(report, passwordSaved).blockers;
 }
 
 std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)

@@ -4,6 +4,7 @@
 #include "OscFlow.h"
 #include "OscJob.h"
 #include "OscMfcReset.h"
+#include "OscOpenPrintTagFlow.h"
 #include "OscPasswordNames.h"
 #include "OscQuestion.h"
 #include "OscReply.h"
@@ -42,7 +43,7 @@ class Flow
 {
 public:
     // names may be null; forgets the tag after a reset
-    explicit Flow(PasswordNames *names = nullptr) : m_names(names) {}
+    explicit Flow(PasswordNames *names = nullptr);
     // Name of the mode for the write gate
     static Text mode();
 
@@ -58,6 +59,12 @@ public:
     // Run: the Job did not start
     FlowNext notStarted(const Text &error);
     FlowNext ended(bool ok, const Text &error);
+    // NFC-V tags: commands and passwords, no Job
+    FlowNext reply(const Reply &reply);
+    FlowNext notSent();
+    FlowNext noAnswer();
+    FlowNext fetched(const Bytes &pwd, const Bytes &pack);
+    FlowNext notFetched(const Text &error);
 
     // Complete after check()
     const Plan &plan() const { return m_plan; }
@@ -68,9 +75,11 @@ private:
     enum class State { Idle, Checking, Checked, Asking, Running };
 
     Question question() const;
+    FlowNext forwarded(FlowNext next);
     FlowNext fail(const std::string &code, const Text &message);
 
     PasswordNames *m_names;
+    opt::WriteFlow m_type5; // erases NFC-V tags
     State m_state = State::Idle;
     std::string m_expected;
     std::string m_uid;

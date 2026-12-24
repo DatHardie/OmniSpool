@@ -156,6 +156,7 @@ private slots:
     void openPrintTagNextTag();
     void openPrintTagPassword();
     void openPrintTagPasswordRefused();
+    void resetNfcV();
     void openPrintTagPasswordStopped();
     void nfcVReader();
     void tones();
@@ -2034,14 +2035,15 @@ void TestDevice::passwordOtherFamily()
     d.noTag();
     d.run(2000);
     const std::shared_ptr<fake::TagV> other = fake::slix2Genuine();
+    other->locked = {3};
     other->pointer = 40;
-    other->conditions = 0x02;
+    other->conditions = 0x02; // a password does not help
     FakeReaderV reader({other});
     d.place(&reader);
     d.session.retry(d.now); // the same process goes on
     QVERIFY(d.until(State::Refused));
-    for (const osc::Text &reason : d.session.view().reasons)
-        QVERIFY2(reason.render().find("microSD") == std::string::npos, reason.render().c_str());
+    QCOMPARE(d.session.view().reasons.size(), size_t(1));
+    QCOMPARE(d.session.view().reasons[0].render(), "The tag is locked for good.");
     d.session.leave(d.now);
     QVERIFY(d.until(Tag::Present));
     QVERIFY(!d.session.view().card.needsPassword);
@@ -3443,14 +3445,15 @@ void TestDevice::openPrintTagData()
     f.pickColor(t, 0, 1, 2);
     QVERIFY(f.data.minTemp > 0);
     r = request(f);
-    for (const char *field : {"material_type", "min_print_temperature", "max_print_temperature", "min_bed_temperature",
+    QCOMPARE(textAt(r.main, "material_type"), "PLA");
+    for (const char *field : {"min_print_temperature", "max_print_temperature", "min_bed_temperature",
                               "density", "empty_container_weight"})
         QVERIFY2(missing(r, field), field);
     f.typicalTemps = false; // taken over by the user
     QCOMPARE(number(request(f), "min_print_temperature"), double(f.data.minTemp));
-    f.pickMaterialType(t, "PLA");
+    f.pickMaterialType(t, "PETG");
     QCOMPARE(f.data.material, "PLA+"); // listed: only the type
-    QCOMPARE(textAt(request(f).main, "material_type"), "PLA");
+    QCOMPARE(textAt(request(f).main, "material_type"), "PETG");
     // 8 digits: no color code
     f.pickColor(t, 0, 0, 1);
     QVERIFY(missing(request(f), "primary_color"));
@@ -3471,11 +3474,20 @@ void TestDevice::openPrintTagData()
 
     // Types that only OpenSpool lists keep their name
     f.pickOwn("Mine", "PLA-CF", "123456", {});
-    QVERIFY(f.materialType.empty());
-    f.pickMaterialType(t, "PLA");
-    QCOMPARE(f.data.type, "PLA-CF");
-    QCOMPARE(f.product(), "PLA-CF");
     QCOMPARE(f.materialType, "PLA");
+    for (const char *type : {"PETG", "PLA"}) {
+        f.pickMaterialType(t, type);
+        QCOMPARE(f.data.type, "PLA-CF");
+        QCOMPARE(f.product(), "PLA-CF");
+        QCOMPARE(f.materialType, type);
+    }
+    f.pickOwn("Mine", "PLA+", "123456", {});
+    QCOMPARE(f.materialType, "PLA");
+    f.pickMaterialType(t, "PETG");
+    QCOMPARE(f.product(), "PLA+");
+    // A blend names no single type
+    f.pickOwn("Mine", "PC+ABS", "123456", {});
+    QVERIFY(f.materialType.empty());
     // Own temperatures stay with the same type
     f.pickOwn("Mine", "PA", "123456", {});
     f.data.minTemp = 270;
@@ -3507,7 +3519,7 @@ void TestDevice::openPrintTagData()
     QVERIFY(!fits(umlauts, "n"));
 
     QCOMPARE(osc::opt::materialTypeFor(osd::openprinttag::shipped(), " petg "), "PETG");
-    QVERIFY(osc::opt::materialTypeFor(osd::openprinttag::shipped(), "PLA+").empty());
+    QCOMPARE(osc::opt::materialTypeFor(osd::openprinttag::shipped(), "PLA+"), "PLA");
     QVERIFY(osc::opt::materialTypeFor(osd::openprinttag::shipped(), "").empty());
     QCOMPARE(osd::randomUuid(osc::Bytes(16, '\xFF')), "FFFFFFFF-FFFF-4FFF-BFFF-FFFFFFFFFFFF");
     QCOMPARE(osd::randomUuid({}), "00000000-0000-4000-8000-000000000000");
@@ -4256,6 +4268,137 @@ void TestDevice::openPrintTagPasswordRefused()
     QCOMPARE(tag->writes, writes);
     QVERIFY(tag->passwords == digits);
     QVERIFY(!saved.passwords.isOpen());
+}
+
+void TestDevice::resetNfcV()
+{
+    using osc::TagProtection;
+    Device d(Pn5180);
+    Saved saved(&d);
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    const std::string uid = osc::toHex(osc::Bytes(tag->uid.rbegin(), tag->uid.rend()));
+    const auto place = [&]() -> const osd::Card & {
+        d.session.leave(d.now);
+        d.noTag();
+        d.until(Tag::None);
+        d.place(&reader);
+        d.until(Tag::Present);
+        return d.session.view().card;
+    };
+    const auto write = [&](TagProtection protection) {
+        d.session.leave(d.now);
+        d.session.begin(osd::openPrintTagMode(pinkRequest(protection), fakeRandom, d.passwords, "Shelf"), d.now);
+        d.until([&] { return ended(d); });
+        while (d.session.view().state == State::Ask) {
+            d.session.answer(true, d.now);
+            d.until([&] { return ended(d); });
+        }
+        QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    };
+    const auto reset = [&](bool yes) {
+        d.session.leave(d.now);
+        d.session.begin(osd::resetMode(uid, d.passwords), d.now);
+        d.until([&] { return ended(d); });
+        if (d.session.view().state != State::Ask)
+            return;
+        QCOMPARE(d.session.view().question.id, "reset");
+        d.session.answer(yes, d.now);
+        d.until([&] { return ended(d) || d.session.view().state == State::None; });
+    };
+    const auto isBlank = [&] {
+        return std::all_of(tag->blocks.begin(), tag->blocks.end(), [](const fake::Bytes &b) { return b == fake::Bytes(4, 0); });
+    };
+    // Without a password
+    const osd::Card *card = &place();
+    QVERIFY(card->canReset);
+    write(TagProtection::None);
+    card = &place();
+    QVERIFY(card->canReset && card->resetBlockers.empty() && !card->needsPassword);
+    QVERIFY(card->protection == TagProtection::None);
+    reset(true);
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(d.session.view().message.render(), "Tag reset.");
+    QVERIFY(isBlank());
+
+    // With a saved one
+    write(TagProtection::Password);
+    card = &place();
+    QVERIFY(card->canReset && card->resetBlockers.empty() && !card->needsPassword);
+    QVERIFY(card->protection == TagProtection::Password);
+    const std::vector<fake::Bytes> blocks = tag->blocks;
+    reset(false);
+    QCOMPARE(d.session.view().state, State::None);
+    QVERIFY(tag->blocks == blocks);
+    QVERIFY(!saved.passwords.isOpen());
+    reset(true);
+    QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
+    QVERIFY(isBlank());
+    QVERIFY(isFactory(*tag));
+    QCOMPARE(tag->conditions, uint8_t(0));
+    QCOMPARE(saved.links(uid), std::string());
+    QVERIFY(!saved.passwords.isOpen());
+
+    // An unknown password stays: told
+    QVERIFY(d.session.view().caution.isEmpty());
+    write(TagProtection::None);
+    const auto factory = tag->passwords;
+    for (auto &[id, password] : tag->passwords)
+        password = {1, 2, 3, uint8_t(id)};
+    saved.passwords.open();
+    saved.passwords.setForUid(uid, "Shelf");
+    saved.passwords.close();
+    reset(true);
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(isBlank());
+    QCOMPARE(d.session.view().caution.render(), "The old password of the tag could not be removed.");
+    tag->passwords = factory;
+    reset(true);
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(d.session.view().caution.isEmpty());
+
+    // Not saved, or its card is missing
+    write(TagProtection::Password);
+    const int writes = tag->writes, others = tag->others;
+    const auto refused = [&](const std::string &reason, size_t count) {
+        card = &place();
+        QVERIFY(!card->canReset && card->needsPassword);
+        QCOMPARE(card->resetBlockers.size(), count);
+        QCOMPARE(card->resetBlockers.back().render(), reason);
+        reset(true);
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(d.session.view().reasons.size(), count);
+        QCOMPARE(d.session.view().reasons.back().render(), reason);
+        QVERIFY(d.session.view().resetUid.empty());
+        QCOMPARE(tag->writes, writes);
+        QCOMPARE(tag->others, others);
+        QVERIFY(!saved.passwords.isOpen());
+    };
+    saved.card.state = osd::Storage::State::NoCard;
+    refused("No microSD card found. Insert a card formatted with FAT32.", 2);
+    saved.card.state = osd::Storage::State::Ready;
+    saved.passwords.open();
+    saved.passwords.clearUid(uid);
+    saved.passwords.close();
+    refused("A password protects the tag, and OmniSpool does not know it.", 1);
+    d.passwords = nullptr;
+    refused("A password protects the tag, and OmniSpool does not know it.", 1);
+    d.passwords = &saved.passwords;
+
+    // The hint fits the tag
+    QCOMPARE(d.session.view().keepHint.render(), osc::gate::keepTagHint(false).render());
+
+    // Locked for good
+    saved.passwords.open();
+    saved.passwords.setForUid(uid, "Shelf");
+    saved.passwords.close();
+    write(TagProtection::Lock);
+    card = &place();
+    QVERIFY(card->protection == TagProtection::Lock);
+    QVERIFY(!card->canReset && !card->needsPassword);
+    QCOMPARE(card->resetBlockers.size(), size_t(1));
+    QCOMPARE(card->resetBlockers[0].render(), "The tag is locked for good.");
+    QCOMPARE(d.claims, d.releases);
 }
 
 // The next write finds the right one of all saved

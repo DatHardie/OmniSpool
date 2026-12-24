@@ -82,6 +82,8 @@ std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, 
                                         osc::TagProtection protection, bool passwordTried = true);
 // Says more than that OmniSpool does not know it
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text);
+// Would a saved password help against these reasons?
+bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis::Report &report);
 
 using Random = std::function<osc::Bytes(std::size_t count)>;
 // request: valid, clears; protection: not Keep; passwordName: for Password

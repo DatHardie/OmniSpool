@@ -14,8 +14,8 @@
 // OpenPrintTag data of an analysed tag
 namespace osc::opt {
 
-// Password, Lock or None; empty: unknown
-std::optional<TagProtection> protectionOf(const taganalysis::Report &report);
+// NFC-V tags: use taganalysis::protectionOf
+std::optional<TagProtection> type5Protection(const taganalysis::Report &report);
 
 // The data of an analysed tag
 struct Reading
@@ -43,6 +43,7 @@ struct Request
     // Fields with invalid values on the read tag
     std::vector<std::string> keepInvalid; // main.<name>, aux.<name>
     std::string readUid;                  // applies only to this tag
+    bool erase = false; // no data, no password; else unused
 };
 
 struct Plan

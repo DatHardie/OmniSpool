@@ -4,6 +4,7 @@
 #include "OscMfc.h"
 #include "OscNdef.h"
 #include "OscOpenPrintTag.h"
+#include "OscOpenPrintTagPlan.h"
 #include "OscOpenSpool.h"
 
 #include <algorithm>
@@ -172,6 +173,35 @@ Bytes ndefMessage(const Report &report, bool *found)
 bambu::Dump bambuDump(const Report &report)
 {
     return report.content == Content::Bambu ? sectorDump(report) : bambu::Dump();
+}
+
+std::optional<TagProtection> protectionOf(const Report &report)
+{
+    std::optional<TagProtection> strongest;
+    switch (report.family) {
+    case Family::Type5:
+        // Locked blocks count without OpenPrintTag data, too
+        if (report.content != Content::OpenPrintTag && !report.type5.lockedBlocks().empty())
+            return TagProtection::Lock;
+        return opt::type5Protection(report);
+    case Family::Ntag:
+        if (report.ntag.isValid())
+            strongest = report.ntag.protection();
+        break;
+    case Family::Classic:
+        for (const Sector &s : report.sectors) {
+            mfc::Protection found;
+            if (s.kind != SectorKind::Ndef || !mfc::protectionOf(s.access, &found))
+                continue;
+            const TagProtection one = mfc::tagProtection(found);
+            strongest = std::max(strongest.value_or(one), one);
+        }
+        break;
+    case Family::Other:
+    case Family::None:
+        break;
+    }
+    return strongest;
 }
 
 void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec)

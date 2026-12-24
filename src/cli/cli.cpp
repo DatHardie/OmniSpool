@@ -998,8 +998,8 @@ Outcome Runner::tagAnalyse()
                        failureText(analyzer.errorCode(), error));
     const taganalysis::Report &report = analyzer.report();
     Outcome o;
-    o.result = tagreport::analysisJson(report);
-    o.lines = taganalysis::describe(report, {tagreset::summary(tagreset::plan(report))});
+    o.result = tagreport::analysisJson(report, analyzer.passwordSaved());
+    o.lines = taganalysis::describe(report, {tagreset::summary(tagreset::plan(report, analyzer.passwordSaved()))});
     return o;
 }
 

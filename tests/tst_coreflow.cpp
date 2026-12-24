@@ -625,6 +625,7 @@ private slots:
     void resetForgetsPassword();
     void cloneOutOfOrder();
     void openPrintTagWrite();
+    void resetNfcVReaderStops();
     void openPrintTagPassword();
     void openPrintTagLock();
     void openPrintTagLockResumed();
@@ -2985,6 +2986,44 @@ void TestCoreFlow::resetForgetsPassword()
     none.answered(true);
     QVERIFY(none.ended(true, {}).kind == Do::Finished);
     QVERIFY(known());
+}
+
+// NFC-V: the reader stops halfway
+void TestCoreFlow::resetNfcVReaderStops()
+{
+    const TagV tag = fake::slix2();
+    tag->blocks[4] = tag->blocks[5] = {1, 2, 3, 4};
+    FakeReaderV reader({tag});
+    Device d = nfcVDevice(&reader);
+    osc::tagreset::Flow flow;
+    const auto begin = [&] {
+        flow.start({});
+        QVERIFY(flow.check(d.analyze()).empty());
+        QVERIFY(flow.cleared().kind == Do::Ask);
+        const osc::FlowNext n = flow.answered(true);
+        QVERIFY(n.kind == Do::Send);
+        QCOMPARE(n.logStarted.back().render(), osc::gate::keepTagHint(false).render());
+        QCOMPARE(osc::stringAt(n.command, "data").substr(0, 4), std::string("2104"));
+    };
+    const std::string stopped = "Reset of tag E0040108662F6FBC stopped: The reader did not %1. Place the tag again and "
+                                "repeat the reset to continue.";
+    const auto text = [&stopped](const char *what) { return osc::Text("", stopped.c_str()).arg(what).render(); };
+    begin();
+    osc::FlowNext n = flow.notSent(); // nothing written yet
+    QCOMPARE(n.code, std::string("busy"));
+    QCOMPARE(n.message.render(), std::string("The reader did not accept the command."));
+    begin();
+    n = flow.noAnswer();
+    QCOMPARE(n.code, std::string("reset_failed"));
+    QCOMPARE(n.message.render(), text("answer"));
+    begin();
+    QVERIFY(flow.reply(reply("ok")).kind == Do::Send);
+    n = flow.notSent();
+    QCOMPARE(n.code, std::string("reset_failed"));
+    QCOMPARE(n.message.render(), text("accept the command"));
+    // Ended: nothing goes on
+    QVERIFY(flow.reply(reply("ok")).kind == Do::Failed);
+    QVERIFY(flow.noAnswer().kind == Do::Failed);
 }
 
 void TestCoreFlow::cloneOutOfOrder()

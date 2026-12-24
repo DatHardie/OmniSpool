@@ -113,8 +113,8 @@ void Filament::pickType(const filaments::Table &table, const std::string &type)
 void Filament::pickMaterialType(const filaments::Table &table, const std::string &type)
 {
     // Only a product named like a listed type
-    const std::string named = materialTypeFor(product());
-    if (color < 0 && !type.empty() && !named.empty() && named != type) {
+    const std::string name = osc::trimmed(product()), listed = materialTypeFor(name);
+    if (color < 0 && !type.empty() && !listed.empty() && osc::equalNoCase(name, listed) && listed != type) {
         data.material.clear();
         pickType(table, osc::openspool::typeForMaterial(type));
         if (data.type != type)

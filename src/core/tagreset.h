@@ -28,7 +28,8 @@ struct Plan
     bool possible() const { return strategy != Strategy::None && blockers.isEmpty(); }
 };
 
-Plan plan(const taganalysis::Report &report);
+// passwordSaved: one may fit an NFC-V tag
+Plan plan(const taganalysis::Report &report, bool passwordSaved = false);
 Plan fromCore(const osc::tagreset::Plan &plan);
 // "Reset:" entry for taganalysis::describe
 taganalysis::Field summary(const Plan &plan);
@@ -36,6 +37,7 @@ taganalysis::Field summary(const Plan &plan);
 } // namespace tagreset
 
 // Runs a plan, steps from osc::tagreset::Job
+// NFC-V tags: TagResetFlow
 class TagResetJob : public QObject
 {
     Q_OBJECT

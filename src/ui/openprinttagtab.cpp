@@ -533,7 +533,6 @@ void OpenPrintTagTab::onBrandChanged()
 void OpenPrintTagTab::onMaterialChanged()
 {
     m_checks->fillColors();
-    // Only an exact match with the list
     const int i = m_type->findData(opt::materialTypeFor(spec(), m_dbMaterial->currentText()));
     m_type->setCurrentIndex(std::max(0, i));
     onNameChanged();
