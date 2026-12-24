@@ -96,6 +96,24 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 - Below the buttons you see what is wrong, or that the data does not fit on an ICODE SLIX2.
 - Set up by OmniSpool, an ICODE SLIX2 has room for 230 bytes of main data, an ICODE SLIX for 51.
 
+## TigerTag
+
+![TigerTag tab](screenshots/tigertag.png)
+
+Writes and reads tags compatible with [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) on NTAG213, NTAG215 and NTAG216.
+
+- **TigerTag+**: pick **brand** and **product**. The tag gets the number of the product; its values are
+  fixed, you add only what is left of the filament, the TD value and a message.
+- **TigerTag**: choose **own values** as the product and enter them. Tag readers show a brand that TigerTag does
+  not know as "Generic".
+
+**Read tag** fills the form and says whether the tag is certified: only TigerTag can sign tags, so a tag you
+write is never certified. If you write on a certified one, OmniSpool asks first, because its signature is lost for
+good.
+
+The products come from TigerTag's public database and are shipped with OmniSpool. **Update** loads what is new
+since then; nothing is loaded without your click. There is no write protection for TigerTags.
+
 ## Write protection and passwords
 
 | Choice | Effect | Reversible |
@@ -193,3 +211,4 @@ copied.
   the OpenSpool tab saves the newest one as `filament_db.json` in the same user
   data folder. OmniSpool uses the newer of the two, so a program update with
   newer data replaces an older download.
+- **TigerTag products**: the same, in the folder `tigertag/`.

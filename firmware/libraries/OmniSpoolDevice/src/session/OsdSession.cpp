@@ -321,7 +321,7 @@ void Session::analysed(long long nowMs)
             for (osc::Bytes &password : passwords())
                 osc::wipe(&password);
         }
-        m_view.card = cardOf(report, m_hooks.parseJson, m_hasPasswords);
+        m_view.card = cardOf(report, m_hooks.parseJson, m_hasPasswords, m_hooks.tiger);
         m_view.card.needsPassword = type5 ? needsPassword(m_view.card.resetBlockers, report)
                                           : osc::writecheck::passwordUnknown(report);
         explain(&m_view.card.resetBlockers);
@@ -329,7 +329,7 @@ void Session::analysed(long long nowMs)
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
     }
-    m_view.card = cardOf(report, m_hooks.parseJson);
+    m_view.card = cardOf(report, m_hooks.parseJson, false, m_hooks.tiger);
     const std::string uid = osc::tagid::cleanUid(report.identity.uid);
     if (!uid.empty() && uid == m_writtenUid) {
         waitForOther(uid, nowMs);
@@ -487,6 +487,12 @@ std::vector<osc::Text> Session::openPrintTagReasons(const osc::opt::Request &req
                                  m_hasPasswords || request.protection == osc::TagProtection::Password);
     explain(&reasons);
     return reasons;
+}
+
+std::vector<osc::Text> Session::tigerTagReasons(bool *ok) const
+{
+    *ok = !m_mode && m_view.tag == View::Tag::Present;
+    return *ok ? osc::writecheck::tigerTag(m_analyzer.report()) : std::vector<osc::Text>();
 }
 
 // Any tag, also the refused one

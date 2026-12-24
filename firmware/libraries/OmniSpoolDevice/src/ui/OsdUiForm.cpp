@@ -68,12 +68,20 @@ static std::vector<osc::Text> labelled(std::vector<osc::Text> errors)
 
 std::vector<osc::Text> Ui::dataErrors(Format format) const
 {
+    if (format == Format::TigerTag) {
+        std::vector<osc::Text> errors = osc::tigertag::inputErrors(tigerData());
+        if (!m_product && m_filament.data.colorHex.size() != 6)
+            errors.push_back(OSC_TR("openspool", "Color code must have 6 hex digits (RRGGBB, e.g. FF8800)."));
+        return errors;
+    }
     return format == Format::OpenSpool ? osc::openspool::validate(m_filament.data)
                                        : labelled(osc::opt::inputErrors(openprinttag::shipped(), request()));
 }
 
 std::vector<osc::Text> Ui::tagReasons(Format format, bool *present) const
 {
+    if (format == Format::TigerTag)
+        return m_session.tigerTagReasons(present);
     return format == Format::OpenSpool ? m_session.openSpoolReasons(m_message, m_protection, present)
                                        : m_session.openPrintTagReasons(request(), present);
 }
@@ -82,11 +90,39 @@ void Ui::openForm(Format format)
 {
     m_format = format;
     m_formY = 0;
+    if (format == Format::TigerTag)
+        m_hooks.tiger->load(); // the card may be another one
     open(Page::Form);
+}
+
+bool Ui::hasFilament() const
+{
+    return !m_filament.data.brand.empty() || !m_filament.product().empty() || !m_filament.data.colorHex.empty();
+}
+
+// Empty brand and product: nothing chosen yet
+void Ui::filamentCard(const std::string &colorHex, const std::string &brand, const std::string &product, Action pick)
+{
+    lv_obj_t *card = box(m_screen, 12, 92, 296, 80, color::Surface, 12);
+    lv_obj_t *dot = circle(card, 12, 16, 48, parseColor(colorHex, color::Surface));
+    outline(dot, 2, color::Line);
+    if (colorHex.empty())
+        lv_obj_center(label(dot, 0, 0, 0, "?", Size::Large, color::Muted));
+    label(card, 272, 27, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+    tapped(card, std::move(pick));
+    if (brand.empty() && product.empty() && colorHex.empty()) {
+        line(card, 72, 27, 194, render(OSC_TR("OsdUi", "Choose filament")), Size::Medium, color::Text);
+        return;
+    }
+    line(card, 72, 8, 194, brand, Size::Small, color::Muted);
+    line(card, 72, 27, 194, product, Size::Medium, color::Text);
+    line(card, 72, 54, 194, colorHex.empty() ? std::string() : "#" + colorHex, Size::Small, color::Muted);
 }
 
 void Ui::formScreen()
 {
+    if (m_format == Format::TigerTag)
+        return tigerForm();
     const osc::openspool::Data &d = m_filament.data;
     const bool openPrintTag = m_format == Format::OpenPrintTag;
     statusBar();
@@ -94,27 +130,15 @@ void Ui::formScreen()
         m_protection = osc::TagProtection::None; // never by accident
         open(Page::Start);
     });
-    const bool chosen = !d.brand.empty() || !m_filament.product().empty() || !d.colorHex.empty();
-    lv_obj_t *card = box(m_screen, 12, 92, 296, 80, color::Surface, 12);
-    lv_obj_t *dot = circle(card, 12, 16, 48, parseColor(d.colorHex, color::Surface));
-    outline(dot, 2, color::Line);
-    if (d.colorHex.empty())
-        lv_obj_center(label(dot, 0, 0, 0, "?", Size::Large, color::Muted));
-    label(card, 272, 27, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
-    tapped(card, [this] {
+    std::string product = m_filament.product();
+    append(&product, d.colorName);
+    filamentCard(d.colorHex, d.brand, product, [this] {
         m_chain = true;
         openMakers();
     });
-    if (!chosen) {
-        line(card, 72, 27, 194, render(OSC_TR("OsdUi", "Choose filament")), Size::Medium, color::Text);
+    if (!hasFilament())
         return;
-    }
-    line(card, 72, 8, 194, d.brand, Size::Small, color::Muted);
-    std::string product = m_filament.product();
-    append(&product, d.colorName);
-    line(card, 72, 27, 194, product, Size::Medium, color::Text);
     const bool own = m_filament.color < 0;
-    line(card, 72, 54, 194, d.colorHex.empty() ? std::string() : "#" + d.colorHex, Size::Small, color::Muted);
 
     m_form = scrollArea(m_screen, 12, 180, 304, 224);
     int y = 0;
@@ -188,14 +212,16 @@ void Ui::updateFit()
         add(render(error));
     bool warning = !text.empty();
     if (!warning) {
-        const bool openPrintTag = m_format == Format::OpenPrintTag;
-        const osc::Text size = openPrintTag ? osc::opt::sizeText(openprinttag::shipped(), request().main)
-                                            : osc::openspool::sizeText(m_message);
+        const bool openPrintTag = m_format == Format::OpenPrintTag, tigerTag = m_format == Format::TigerTag;
+        const osc::Text size = tigerTag       ? osc::Text()
+                               : openPrintTag ? osc::opt::sizeText(openprinttag::shipped(), request().main)
+                                              : osc::openspool::sizeText(m_message);
         if (!size.isEmpty())
             add(render(size));
         const osc::Text noType = OSC_TR("OsdUi", "Without a filament type, the material is not on the tag.");
         const osc::openspool::Data &data = m_filament.data;
-        const osc::Text hint = !openPrintTag                     ? osc::openspool::typeHint(data.type, data.material)
+        const osc::Text hint = tigerTag                          ? tigerHint()
+                               : !openPrintTag                   ? osc::openspool::typeHint(data.type, data.material)
                                : m_filament.materialType.empty() ? noType
                                                                  : osc::Text();
         if (!hint.isEmpty())
@@ -216,6 +242,8 @@ void Ui::writeTag()
 {
     if (!dataErrors(m_format).empty())
         lv_obj_scroll_to_y(m_form, LV_COORD_MAX, LV_ANIM_OFF); // the errors stand there
+    else if (m_format == Format::TigerTag)
+        m_session.begin(tigerTagMode(tigerData(), tigerSubject()), m_hooks.now());
     else if (m_format == Format::OpenPrintTag)
         m_session.begin(openPrintTagMode(request(), m_hooks.random, m_hooks.passwords, m_passwordName),
                         m_hooks.now());
@@ -341,6 +369,7 @@ void Ui::picked()
         makers.resize(std::min(makers.size(), MaxMakers));
         m_hooks.setMakers(makers);
     }
+    m_product.reset();
     dataChanged();
     m_formY = 0;
     open(Page::Form);
@@ -383,6 +412,8 @@ void Ui::search(bool keepPlace)
             m_found.push_back(FirstRecent - static_cast<int>(i));
     } else if (m_page == Page::Spools) {
         m_found = searchSpools(m_hooks.spoolman->view().spools, m_text);
+    } else if (m_page == Page::TigerBrands || m_page == Page::TigerProducts) {
+        m_found = searchTiger();
     } else {
         found = filaments::searchColors(m_table, filaments::colors(m_table, m_material), m_text);
     }
@@ -505,6 +536,7 @@ void Ui::temperatureScreen()
     showTemperatures();
     actionButton(0, 1, "OK", color::Primary, [this] {
         m_filament.typicalTemps = false; // taken over
+        dataChanged();
         open(Page::Form);
     });
 }
@@ -594,9 +626,11 @@ void Ui::diameterScreen()
     for (const int d : Diameters)
         diameters.push_back(diameterText(d));
     const std::string current = m_filament.data.diameter;
-    if (!current.empty() && std::find(diameters.begin(), diameters.end(), current) == diameters.end())
+    const bool two = m_format == Format::TigerTag; // it knows no others
+    if (!two && !current.empty() && std::find(diameters.begin(), diameters.end(), current) == diameters.end())
         diameters.push_back(current);
-    diameters.emplace_back(); // not set
+    if (!two)
+        diameters.emplace_back(); // not set
     int index = 0;
     for (const std::string &diameter : diameters) {
         choice(list, index++, orNotSet(decimal(diameter), " mm"), diameter == current, [this, diameter] {

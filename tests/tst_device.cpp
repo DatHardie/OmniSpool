@@ -6,6 +6,7 @@
 #include <OsdMode.h>
 #include <OsdSounds.h>
 #include "../data/OsdOpenPrintTag.h"
+#include "../data/OsdTigerTag.h"
 
 #include <QTemporaryDir>
 
@@ -144,6 +145,9 @@ private slots:
     void dumpIndexBad();
     void dumpIndexCard();
     void dumpScans();
+    void tigerTagData();
+    void tigerTagWrite();
+    void tigerTagRefused();
     void openPrintTagData();
     void openPrintTagWrite();
     void openPrintTagRefused_data();
@@ -3391,6 +3395,188 @@ void TestDevice::dumpScans()
     QVERIFY(uids.empty());
     card.state = osd::Storage::State::NoCard;
     QCOMPARE(dumps->scans(&uids), Read::Failed);
+}
+
+// Own values with the numbers of TigerTag
+void TestDevice::tigerTagData()
+{
+    namespace fil = osd::filaments;
+    osc::tigerdb::Tables names;
+    QVERIFY(osc::tigerdb::parseTables(osd::tigertag::shippedNames(), &names));
+    const auto number = [](const auto &entries, const char *name) {
+        for (const auto &e : entries) {
+            if (e.name == name)
+                return int(e.id);
+        }
+        return -1;
+    };
+    const fil::Maker makers[] = {{"Bambu Lab", 0, 2}};
+    const fil::Material materials[] = {{"petg", 0, 1}, {"PLA+", 1, 1}};
+    const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"Red", 0xFF0000, 1, 6}};
+    const fil::Values values[] = {{230, 250, {750, 1000}, {175}, 60, 80, 11965, {0, 2192}},
+                                  {0, 0, {1000}, {285}, 0, 0, 0, {}}};
+    const fil::Table t = {"", "", makers, materials, colors, values, 1, 2, 2, 2};
+    osd::Filament f;
+    f.pickColor(t, 0, 0, 0);
+    f.data.weight = "750";
+    osc::tiger::Data d = osd::tigerTagData(f, t, names);
+    QVERIFY(d.kind == osc::tiger::Kind::Standard);
+    QCOMPARE(int(d.brand), number(names.brands, "Bambu Lab"));
+    QCOMPARE(int(d.material), number(names.materials, "PETG"));
+    QCOMPARE(int(d.aspect1), int(osd::BasicAspect));
+    QVERIFY(d.color == (osc::tiger::Rgb{0x00, 0xFF, 0x00}));
+    QCOMPARE(int(d.nozzleMin), 230);
+    QCOMPARE(int(d.nozzleMax), 250);
+    QCOMPARE(int(d.bedMin), 60);
+    QCOMPARE(int(d.bedMax), 80);
+    QVERIFY(d.dryTemp > 0 && d.dryTime > 0); // of the material
+    QCOMPARE(osc::tiger::grams(d), 750u);
+    QCOMPARE(d.available, 750u);
+    QVERIFY(d.diameter == osc::tiger::Diameter175);
+    QCOMPARE(d.timestamp, 0u);
+    QVERIFY(osc::tigertag::inputErrors(d).empty());
+    // Chosen by the user
+    f.tigerMaterial = 38219;
+    f.tigerAspect = 21;
+    f.data.diameter = "2.85";
+    f.data.weight.clear();
+    f.data.brand = " bambu lab ";
+    d = osd::tigerTagData(f, t, names);
+    QCOMPARE(int(d.material), 38219);
+    QCOMPARE(int(d.aspect1), 21);
+    QVERIFY(d.diameter == osc::tiger::Diameter285);
+    QCOMPARE(osc::tiger::grams(d), 0u);
+    QCOMPARE(int(d.brand), number(names.brands, "Bambu Lab"));
+    // Another choice forgets it
+    f.pickColor(t, 0, 1, 1);
+    d = osd::tigerTagData(f, t, names);
+    QVERIFY(int(d.material) != 38219);
+    QCOMPARE(int(d.aspect1), int(osd::BasicAspect));
+    // The bed values of the chosen material
+    f.pickColor(t, 0, 0, 0);
+    QCOMPARE(int(osd::tigerTagData(f, t, names).bedMin), 60);
+    f.tigerMaterial = 38219;
+    QCOMPARE(int(osd::tigerTagData(f, t, names).bedMin), names.material(38219)->bedMin);
+    // Another type forgets the material
+    osd::Filament own;
+    own.pickOwn("Me", "PLA", "FF0000", {});
+    own.tigerMaterial = 38219;
+    own.pickType(t, "PLA");
+    QCOMPARE(int(own.tigerMaterial), 38219);
+    own.pickType(t, "PETG");
+    QCOMPARE(int(osd::tigerTagData(own, t, names).material), number(names.materials, "PETG"));
+    // Only two diameters exist
+    for (const char *mm : {"3", "2.8", "1.75 "}) {
+        own.data.diameter = mm;
+        QCOMPARE(int(osd::tigerTagData(own, t, names).diameter), 0);
+        QVERIFY(!osc::tigertag::inputErrors(osd::tigerTagData(own, t, names)).empty());
+    }
+    own.data.diameter.clear();
+    QVERIFY(osd::tigerTagData(own, t, names).diameter == osc::tiger::Diameter175);
+    // Unknown to TigerTag
+    f.data.brand = "Nobody";
+    QCOMPARE(int(osd::tigerTagData(f, t, names).brand), int(osd::GenericBrand));
+    osd::Filament none;
+    d = osd::tigerTagData(none, t, names);
+    QCOMPARE(int(d.brand), int(osd::GenericBrand));
+    QCOMPARE(int(d.material), 0);
+    QVERIFY(!osc::tigertag::inputErrors(d).empty());
+    f.data.colorHex = "XYZ";
+    QVERIFY(osd::tigerTagData(f, t, names).color == osc::tiger::Rgb{});
+}
+
+namespace {
+
+osc::tiger::Data tigerPla()
+{
+    osc::tiger::Data d;
+    d.kind = osc::tiger::Kind::Standard;
+    d.material = 38219;
+    d.brand = osd::GenericBrand;
+    d.aspect1 = osd::BasicAspect;
+    d.diameter = osc::tiger::Diameter175;
+    d.color = {0x11, 0x22, 0x33};
+    d.measure = d.available = 1000;
+    d.nozzleMin = 190;
+    d.nozzleMax = 230;
+    return d;
+}
+
+} // namespace
+
+void TestDevice::tigerTagWrite()
+{
+    FakeCard card;
+    osd::TigerData names(card.storage(), osd::tigertag::shippedNames());
+    for (const char *type : {"NTAG213", "NTAG215", "NTAG216"}) {
+        Device d(Rc522, 300, &names);
+        FakeNtag tag(QString::fromLatin1(type));
+        d.place(&tag);
+        QVERIFY(d.until(Tag::Present));
+        d.session.begin(osd::tigerTagMode(tigerPla(), {"Generic PLA", "112233"}), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        const osc::tiger::Data written = osc::tiger::parse(tag.data.toStdString());
+        QVERIFY(written.kind == osc::tiger::Kind::Standard);
+        // No clock: no time, but "tag 1 of 1"
+        QCOMPARE(written.timestamp, 0u);
+        QCOMPARE(int(written.tagIndex), 0x11);
+        d.session.leave(d.now);
+        QVERIFY(d.until([&] { return d.session.view().card.content == Content::TigerTag; }));
+        const osd::Card &shown = d.session.view().card;
+        QCOMPARE(shown.brand, "Generic");
+        QCOMPARE(shown.material, "PLA");
+        QCOMPARE(shown.colorHex, "112233");
+        QCOMPARE(shown.minTemp, 190);
+        QCOMPARE(shown.maxTemp, 230);
+        QCOMPARE(shown.weight, "1000");
+        QCOMPARE(shown.diameter, "1.75");
+        // The time of a tag that has one stays
+        osc::tiger::Data dated = tigerPla();
+        dated.timestamp = 1000;
+        d.session.begin(osd::tigerTagMode(dated, {}), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        QCOMPARE(osc::tiger::parse(tag.data.toStdString()).timestamp, 1000u);
+        QCOMPARE(int(osc::tiger::parse(tag.data.toStdString()).tagIndex), 0);
+    }
+}
+
+// Never tried on a tag that cannot hold it
+void TestDevice::tigerTagRefused()
+{
+    const auto refused = [](auto *tag) {
+        Device d;
+        d.place(tag);
+        QVERIFY(d.until(Tag::Present));
+        bool present = false;
+        QVERIFY(!d.session.tigerTagReasons(&present).empty());
+        QVERIFY(present);
+        d.session.begin(osd::tigerTagMode(tigerPla(), {}), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Refused);
+        QVERIFY(!d.session.view().reasons.empty());
+        QVERIFY(!d.commands.contains(u"ntagwrite"_s) && !d.commands.contains(u"mfcwrite"_s));
+    };
+    FakeClassic classic(64);
+    refused(&classic);
+    FakeNtag locked(u"NTAG213"_s);
+    locked.lock[0] = char(0xF0);
+    refused(&locked);
+    FakeNtag secret(u"NTAG215"_s);
+    secret.auth0 = 4;
+    refused(&secret);
+    // Values that make no TigerTag
+    Device d;
+    FakeNtag tag(u"NTAG213"_s);
+    d.place(&tag);
+    QVERIFY(d.until(Tag::Present));
+    osc::tiger::Data bad = tigerPla();
+    bad.material = 0;
+    d.session.begin(osd::tigerTagMode(bad, {}), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QVERIFY(!d.commands.contains(u"ntagwrite"_s));
 }
 
 void TestDevice::openPrintTagData()

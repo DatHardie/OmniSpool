@@ -3,7 +3,9 @@
 #include "../OmniSpoolDevice.h"
 #include "../session/OsdArbiter.h"
 #include "../session/OsdSession.h"
+#include "../data/OsdTigerTag.h"
 #include "../session/OsdSounds.h"
+#include "../session/OsdTiger.h"
 #include "../session/OsdTransfer.h"
 #include "../ui/OsdFonts.h"
 #include "../ui/OsdUi.h"
@@ -12,10 +14,12 @@
 #include "OsdJson.h"
 #include "OsdKdf.h"
 #include "OsdLink.h"
+#include "OsdMemory.h"
 #include "OsdOta.h"
 #include "OsdPanel.h"
 #include "OsdRadio.h"
 #include "OsdSd.h"
+#include "OsdTigerLoad.h"
 #include "OsdVault.h"
 
 #include <Arduino.h>
@@ -62,6 +66,8 @@ Passwords *g_passwords = nullptr;
 PasswordFiles *g_passwordFiles = nullptr;
 Transfer *g_transfer = nullptr;
 Update *g_update = nullptr;
+TigerData *g_tiger = nullptr;
+TigerUpdate *g_tigerUpdate = nullptr;
 std::atomic<std::uint32_t> g_waitsSince{0}; // for a tag, 0: does not
 Sounds g_sounds(audio::play, [](int sound, int volume) { audio::run(sound, volume); });
 bool g_confirmed = false;   // this firmware works
@@ -293,7 +299,8 @@ void keepAwake()
     const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask
         || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey
         || g_transfer->asks() != Transfer::Asks::Nothing
-        || (g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed);
+        || (g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed)
+        || (g_tigerUpdate->view().state == TigerView::State::Loading && g_ui->page() == ui::Ui::Page::TigerUpdate);
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -314,10 +321,13 @@ void uiTask(void *)
     panel::wake();
     g_wifi->begin(now());
     g_spoolman->begin();
+    g_tiger->load();
     for (;;) {
         if (g_stopping) {
-            g_stopped = true;
-            vTaskDelay(portMAX_DELAY);
+            g_tigerUpdate->cancel(); // closes its file, too
+            g_stopped = !g_tigerUpdate->busy();
+            vTaskDelay(g_stopped ? portMAX_DELAY : 5);
+            continue;
         }
         exchange();
         g_wifi->tick(now());
@@ -327,6 +337,7 @@ void uiTask(void *)
         g_passwordFiles->tick();
         takeTransfer();
         g_update->tick(now());
+        g_tigerUpdate->tick();
         confirm();
         g_ui->update();
         keepAwake();
@@ -371,6 +382,9 @@ bool begin(int firmware, const char *board)
     storage = withFaults(std::move(storage));
 #endif
     g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
+    g_tiger = new TigerData(storage, tigertag::shippedNames(), [] { return std::make_shared<ListMemory>(); });
+    g_tigerUpdate = new TigerUpdate(tigerPort(storage), g_tiger);
+    hooks.tiger = g_tiger;
     const Radio radio = wifiRadio();
     Secrets::Hooks vault = vaultHooks(hmacSha256);
     // Passwords also come without a network
@@ -393,6 +407,12 @@ bool begin(int firmware, const char *board)
     UpdatePort port = updatePort(board);
     port.claim = hooks.claim;
     port.release = hooks.release;
+    // Asked again until the card is no longer used
+    port.restart = [restart = port.restart] {
+        g_tigerUpdate->cancel();
+        if (!g_tigerUpdate->busy())
+            restart();
+    };
 #if defined(OSD_SCRIPT)
     g_update = new Update(std::move(port), board, "http://127.0.0.1:8080/fix.bin");
 #else
@@ -418,7 +438,8 @@ bool begin(int firmware, const char *board)
                                           }, json::parseObject, g_passwords, g_passwordFiles,
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,
-                                          [](int sound, int volume) { audio::run(sound, volume, 2000); }});
+                                          [](int sound, int volume) { audio::run(sound, volume, 2000); },
+                                          g_tiger, g_tigerUpdate});
     if (settings.firmwareNote != FirmwareNote::None)
         g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());

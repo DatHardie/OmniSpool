@@ -25,7 +25,7 @@ Update::Next Update::fetch(State state, const std::string &path, std::size_t byt
     m_text.clear();
     m_size = 0;
     m_tooLong = false;
-    m_limit = bytes ? bytes : MaxSmallFile;
+    m_limit = state == State::Products ? bytes : MaxSmallFile;
     Next next;
     next.kind = Next::Kind::Fetch;
     next.url = SourceUrl + path;
@@ -50,7 +50,7 @@ Update::Next Update::fail(const char *code)
 Update::Next Update::start()
 {
     m_new = {};
-    m_changed = false;
+    m_changed = m_saveFailed = false;
     m_wanted.clear();
     m_next = m_done = m_total = 0;
     return fetch(State::Manifest, "manifest.json", 0);
@@ -111,6 +111,10 @@ Update::Next Update::fetched()
         BrandFile &file = m_new.files[m_wanted[m_next]];
         if (m_size != file.bytes || !equalNoCase(toHex(m_hash.result()), file.sha256) || !m_list->isComplete())
             return fail("bad_reply");
+        // Other fields than today: keep the products
+        const BrandFile *old = m_old.file(file.brand);
+        if (m_products == 0 && m_unreadable && old && old->products > 0)
+            return fail("bad_reply");
         if (!m_store.commit())
             return fail("save_failed");
         file.products = m_products;
@@ -142,7 +146,7 @@ Update::Next Update::table(State state)
         const auto add = [&](auto *out, auto from) {
             typename std::remove_pointer_t<decltype(out)>::value_type item;
             if (!from(json, m_parse, &item))
-                return false;
+                return state != State::Files; // skipped; every file is needed
             out->push_back(std::move(item));
             return true;
         };
@@ -195,14 +199,17 @@ Update::Next Update::nextBrand()
         return finish();
     const BrandFile &file = m_new.files[m_wanted[m_next]];
     m_products = 0;
+    m_unreadable = false;
     m_hash = {};
     m_saveFailed = !m_store.begin(fileName(file.brand));
     if (m_saveFailed)
         return fail("save_failed");
     m_list = std::make_unique<JsonList>(MaxElement, [this](const std::string &json) {
         Product p;
-        if (!productFrom(json, m_parse, &p))
+        if (!productFrom(json, m_parse, &p)) {
+            m_unreadable = m_unreadable || p.data.type == tiger::TypeFilament;
             return true; // no filament, or incomplete
+        }
         ++m_products;
         m_saveFailed = !m_store.write(productLine(p));
         return !m_saveFailed;
@@ -212,6 +219,8 @@ Update::Next Update::nextBrand()
 
 Update::Next Update::finish()
 {
+    if (std::none_of(m_new.files.begin(), m_new.files.end(), [](const BrandFile &f) { return f.products > 0; }))
+        return fail("bad_reply");
     if (!m_store.begin(IndexName) || !m_store.write(tablesText(m_new)) || !m_store.commit())
         return fail("save_failed");
     m_state = State::Idle;
@@ -222,6 +231,26 @@ Update::Next Update::finish()
     next.done = m_done;
     next.total = m_total;
     return next;
+}
+
+void Update::keep()
+{
+    if (m_next == 0 || m_changed)
+        return; // nothing new
+    Tables part = m_new;
+    part.date = m_old.isValid() ? m_old.date : PartialDate;
+    // Not loaded: the old entry, its file is still there
+    std::vector<std::size_t> missing(m_wanted.begin() + std::ptrdiff_t(m_next), m_wanted.end());
+    for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
+        const BrandFile *old = m_old.file(part.files[*it].brand);
+        if (old)
+            part.files[*it] = *old;
+        else
+            part.files.erase(part.files.begin() + std::ptrdiff_t(*it));
+    }
+    m_next = 0;
+    if (m_store.begin(IndexName) && m_store.write(tablesText(part)))
+        m_store.commit();
 }
 
 bool Update::hasAll() const

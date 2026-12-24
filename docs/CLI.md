@@ -230,7 +230,7 @@ omnispool-cli --port wifi:omnispool-1a2b3c firmware flash --file OmniSpool.ino.m
 - Every key named above is always there. `null` means: nothing there, not
   known or not checked.
 - Bytes are upper-case hex without separators, colors `RRGGBB` or
-  `RRGGBBAA` without `#` (OpenPrintTag data: see below).
+  `RRGGBBAA` without `#` (OpenPrintTag and TigerTag data: see below).
 - `chip`, `note`, `text`, `steps`, `keeps`, `blockers` and `warnings` are
   texts for people and translated.
 

@@ -27,4 +27,10 @@ std::string temperatures(int minTemp, int maxTemp)
     return std::to_string(minTemp) + "–" + std::to_string(maxTemp) + " °C";
 }
 
+std::string megabytes(std::uint32_t bytes)
+{
+    const std::uint32_t tenths = (bytes + 99999) / 100000;
+    return decimal(std::to_string(tenths / 10) + "." + std::to_string(tenths % 10));
+}
+
 } // namespace osd::ui

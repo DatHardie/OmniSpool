@@ -102,6 +102,8 @@ void Ui::update()
         m_stale = true;
     if (m_page == Page::Firmware && m_updateRevision != m_hooks.update->revision())
         m_stale = true;
+    if (m_page == Page::TigerUpdate && m_tigerRevision != m_hooks.tigerUpdate->revision())
+        m_stale = true;
     // The PC took the reader: no process runs here
     if (m_page != Page::Firmware && m_hooks.update && m_hooks.update->view().state == UpdateView::State::FromPc)
         open(Page::Firmware);
@@ -115,11 +117,11 @@ void Ui::update()
         updateFit();
     }
     if (m_loadBar)
-        showLoaded();
+        m_page == Page::TigerUpdate ? showTigerLoaded() : showLoaded();
     if (m_changed)
         inputChanged();
     if (m_loading && m_hooks.now() - m_shownAt >= DrawnMs)
-        loadCollection();
+        m_page == Page::TigerProducts ? loadTigerProducts() : loadCollection();
     else if (m_scanWanted >= 0)
         loadScan();
     if (m_stepRevision != m_session.stepRevision())
@@ -141,6 +143,7 @@ void Ui::rebuild()
     m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
     m_transferRevision = m_hooks.transfer ? m_hooks.transfer->revision() : 0;
     m_updateRevision = m_hooks.update ? m_hooks.update->revision() : 0;
+    m_tigerRevision = m_hooks.tigerUpdate ? m_hooks.tigerUpdate->revision() : 0;
     m_loadBar = m_loadText = nullptr;
     m_step = m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
@@ -197,6 +200,10 @@ std::array<int, 4> Ui::shownNow() const
         shown[2] = static_cast<int>(m_passwordsState);
     } else if (m_page == Page::Firmware) {
         shown[2] = static_cast<int>(m_hooks.update->view().state);
+    } else if (m_page == Page::TigerUpdate) {
+        shown[2] = static_cast<int>(m_hooks.tigerUpdate->view().state);
+    } else if (m_page == Page::TigerProducts) {
+        shown[2] = m_loading;
     }
     return shown;
 }
@@ -304,6 +311,16 @@ void Ui::pageScreen()
         return soundScreen();
     case Page::Volume:
         return volumeScreen();
+    case Page::TigerBrands:
+        return tigerBrandsScreen();
+    case Page::TigerProducts:
+        return tigerProductsScreen();
+    case Page::TigerMaterials:
+        return tigerMaterialsScreen();
+    case Page::TigerFinishes:
+        return tigerFinishesScreen();
+    case Page::TigerUpdate:
+        return tigerUpdateScreen();
     }
 }
 
@@ -475,6 +492,8 @@ void Ui::startScreen()
     }
     if (view.nfcV && isOffered(mode::OpenPrintTag))
         tiles.push_back(writeTile(OSC_TR("OsdUi", "Write OpenPrintTag"), "OpenPrintTag", Format::OpenPrintTag));
+    if (m_hooks.tiger && isOffered(mode::TigerTag))
+        tiles.push_back(writeTile(OSC_TR("OsdUi", "Write TigerTag"), "TigerTag", Format::TigerTag));
     if (m_hooks.readBambu && isOffered(mode::Bambu)) {
         const bool bambu = present && card.content == Content::Bambu;
         const std::string text = !present ? std::string()
@@ -562,7 +581,8 @@ Ui::Tile Ui::writeTile(const osc::Text &title, const char *brief, Format format)
     std::string fit;
     TileStatus fits = TileStatus::Neutral;
     bool known = false;
-    if (!m_filament.data.brand.empty() && dataErrors(format).empty()) {
+    const bool chosen = !m_filament.data.brand.empty() || (format == Format::TigerTag && m_product);
+    if (chosen && dataErrors(format).empty()) {
         const bool ok = tagReasons(format, &known).empty();
         if (known)
             fit = ok ? render(OSC_TR("OsdUi", "fits")) : render(OSC_TR("OsdUi", "does not fit"));
@@ -587,7 +607,8 @@ void Ui::showTiles(std::vector<Tile> tiles)
         return;
     }
     const int columns = count > 2 ? 2 : 1, rows = (count + columns - 1) / columns;
-    const int top = rows > 2 ? 204 : 212, height = rows > 2 ? 84 : 116, step = height + (rows > 2 ? 8 : 12);
+    const int top = rows > 2 ? 204 : 212, height = rows > 3 ? 60 : rows > 2 ? 84 : 116;
+    const int step = height + (rows > 3 ? 7 : rows > 2 ? 8 : 12);
     for (int i = 0; i < count; ++i) {
         Tile &tile = tiles[static_cast<size_t>(i)];
         const bool wide = columns == 1 || (i % 2 == 0 && i == count - 1);
@@ -595,6 +616,8 @@ void Ui::showTiles(std::vector<Tile> tiles)
                           color::Surface, 12);
         if (wide)
             wideTile(t, height, tile);
+        else if (rows > 3)
+            compactTile(t, height, tile);
         else if (rows > 2)
             smallTile(t, tile);
         else
@@ -635,6 +658,15 @@ void Ui::smallTile(lv_obj_t *t, const Tile &tile)
     lv_obj_set_pos(tileIcon(t, tile.icon, off), 12, 4);
     fitted(t, 12, 34, 124, tile.brief, Size::Medium, Size::Small, off ? color::Disabled : color::Text);
     tileText(t, 12, 61, 126, tile.text, tile.status == TileStatus::Good);
+}
+
+void Ui::compactTile(lv_obj_t *t, int height, const Tile &tile)
+{
+    const bool off = tile.status == TileStatus::Off;
+    lv_obj_align(tileIcon(t, tile.icon, off), LV_ALIGN_LEFT_MID, 6, 0);
+    const int y = height / 2 - (tile.text.empty() ? 10 : 20);
+    line(t, 38, y, 103, tile.brief, Size::Small, off ? color::Disabled : color::Text);
+    tileText(t, 38, y + 20, 103, tile.text, tile.status == TileStatus::Good);
 }
 
 void Ui::largeTile(lv_obj_t *t, const Tile &tile)
@@ -746,7 +778,7 @@ std::uint32_t Ui::knownModes() const
 {
     return mode::OpenSpool | mode::Reset | (m_session.view().nfcV ? mode::OpenPrintTag : 0)
         | (m_hooks.readBambu ? mode::Bambu : 0) | (m_hooks.spoolman ? mode::Spoolman : 0)
-        | (m_hooks.cloneBambu && m_session.view().fullRaw ? mode::BambuClone : 0);
+        | (m_hooks.cloneBambu && m_session.view().fullRaw ? mode::BambuClone : 0) | (m_hooks.tiger ? mode::TigerTag : 0);
 }
 
 void Ui::modesScreen()
@@ -757,6 +789,7 @@ void Ui::modesScreen()
     const std::pair<std::uint32_t, osc::Text> modes[] = {{mode::OpenSpool, OSC_TR("OsdUi", "Write OpenSpool")},
                                                          {mode::Reset, OSC_TR("OsdUi", "Reset tag")},
                                                          {mode::OpenPrintTag, OSC_TR("OsdUi", "Write OpenPrintTag")},
+                                                         {mode::TigerTag, OSC_TR("OsdUi", "Write TigerTag")},
                                                          {mode::Bambu, OSC_TR("BambuRead", "Read Bambu tag")},
                                                          {mode::BambuClone, OSC_TR("OsdUi", "Clone Bambu tag")},
                                                          {mode::Spoolman, osc::Text("", "Spoolman")}};
@@ -973,7 +1006,7 @@ void Ui::questionScreen(const osc::Question &q, std::function<void(bool)> answer
     lv_obj_t *mark = label(b, 0, 0, 0, LV_SYMBOL_OK, Size::Small, color::White);
     lv_obj_center(mark);
     lv_obj_set_hidden(mark, true);
-    label(r, 52, 4, 238, render(q.checkText), Size::Small, color::Text);
+    lv_obj_align(label(r, 0, 0, 238, render(q.checkText), Size::Small, color::Text), LV_ALIGN_LEFT_MID, 52, 0);
     lv_obj_set_state(yes, LV_STATE_DISABLED, true);
     lv_obj_set_style_bg_color(yes, lv_color_hex(color::Raised), LV_STATE_DISABLED);
     lv_obj_set_style_opa(yes, LV_OPA_50, LV_STATE_DISABLED);

@@ -56,6 +56,9 @@ private:
     DialogAsker m_asker{this};
     QList<osc::tigerdb::Product> m_products; // of the brand
     tigertag::Data m_blank;
+    // Read from the tag, not shown
+    quint8 m_alpha = 255;
+    quint8 m_tagIndex = 0;
 
     QComboBox *m_brand;
     QComboBox *m_product;

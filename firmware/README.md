@@ -113,7 +113,9 @@ To check on real modules:
      the field tables `OsdOpenPrintTagData.cpp` are generated from `data/`; the NVS key `makers` holds the last used manufacturers.
      The microSD card (`src/port/OsdSd.cpp`) uses the SDMMC driver of ESP-IDF with FAT;
      `src/session/OsdDumpIndex` reads the index of the Bambu Lab dumps in pieces and keeps only
-     names and UIDs.
+     names and UIDs. `src/session/OsdTiger` finds TigerTag products in the files of `data/tigertag`;
+     `src/port/OsdTigerLoad.cpp` loads newer ones in its own task, packed with gzip, over one connection. Their
+     names are also built in: `src/data/OsdTigerTagData.cpp`, generated.
      Wi-Fi (`src/port/OsdRadio.cpp`) starts with a saved network or on its page. Requests to Spoolman
      (`src/port/OsdHttp.cpp`) run in their own task; `OscJsonList` of OmniSpoolCore cuts the lists into
      elements, so that only one is in memory. HTTPS uses the certificate bundle of ESP-IDF, plus

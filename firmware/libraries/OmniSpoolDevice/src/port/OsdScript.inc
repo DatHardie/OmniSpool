@@ -8,6 +8,7 @@
 // !net state | !net drop
 // !web state | !web set URL | !web login USER PASSWORD URL
 // !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
+// !tiger state | !tiger start | !tiger cancel | !tiger each BRAND | !tiger find BRAND ID
 // !answer Y [Y2]: tap X 160 when the next passwords from the PC are on the screen (0: no tap)
 // !away DELAY MS: no tag is found from DELAY ms on, for MS ms
 // !tone state | !tone T V (tone, volume) | !tone run S V MS (sound, volume)
@@ -76,6 +77,11 @@ Storage withFaults(Storage real)
         return is("full")    ? Storage::Written::Full
                : is("write") ? Storage::Written::Failed
                              : real.write(path, content, replace);
+    };
+    s.add = [=](const char *data, std::size_t size) {
+        return is("full")    ? Storage::Written::Full
+               : is("write") ? Storage::Written::Failed
+                             : real.add(data, size);
     };
     return s;
 }
@@ -369,6 +375,34 @@ void scriptCard()
                  v.filament ? v.filament->id : 0, httpStackLeft(),
                  static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), v.message.render().c_str());
+    } else if (strncmp(g_cardLine, "tiger ", 6) == 0) {
+        unsigned brand = 0, id = 0, count = 0;
+        osc::tigerdb::Product product;
+        if (sscanf(g_cardLine + 6, "find %u %u", &brand, &id) == 2) {
+            const bool found = g_tiger->find(static_cast<std::uint16_t>(brand), id, &product);
+            snprintf(g_cardAnswer, sizeof g_cardAnswer, "found=%d ms=%d name=%s", found, static_cast<int>(now() - start),
+                     product.name.c_str());
+        } else if (sscanf(g_cardLine + 6, "each %u", &brand) == 1) {
+            const bool read = g_tiger->each(static_cast<std::uint16_t>(brand), [&](const osc::tigerdb::Product &) { return ++count > 0; });
+            snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d count=%u", read, static_cast<int>(now() - start), count);
+        } else {
+            if (strcmp(g_cardLine + 6, "start") == 0)
+                g_tigerUpdate->start(g_wifi->view().state == WifiView::State::Connected);
+            else if (strcmp(g_cardLine + 6, "cancel") == 0)
+                g_tigerUpdate->cancel();
+            const TigerView &v = g_tigerUpdate->view();
+            for (const osc::tigerdb::BrandFile &file : g_tiger->card().files)
+                count += static_cast<unsigned>(file.products);
+            snprintf(g_cardAnswer, sizeof g_cardAnswer,
+                     "state=%d loaded=%u size=%u changed=%d busy=%d stack=%u ramlow=%u psram=%u files=%u products=%u date=%s "
+                     "text=%.90s",
+                     static_cast<int>(v.state), static_cast<unsigned>(v.loaded), static_cast<unsigned>(v.size), v.changed,
+                     g_tigerUpdate->busy(), tigerStackLeft(),
+                     static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+                     static_cast<unsigned>(g_tiger->card().files.size()), count, g_tiger->card().date.c_str(),
+                     v.message.render().c_str());
+        }
     } else if (sscanf(g_cardLine, "fault %7s", g_fault) == 1) {
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "fault=%s", g_fault);
     } else {
@@ -409,7 +443,7 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.print("!state ");
         pc.println(text);
     } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0
-                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0
+                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0 || strncmp(line, "!tiger ", 7) == 0
                 || strncmp(line, "!tone ", 6) == 0)
                && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
         const bool sd = line[1] == 's';

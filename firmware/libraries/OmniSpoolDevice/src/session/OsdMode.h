@@ -96,6 +96,9 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
 // RFC 9562 version 4, from 16 random bytes
 std::string randomUuid(osc::Bytes random);
 
+// data must be valid
+std::shared_ptr<Mode> tigerTagMode(osc::tiger::Data data, Subject subject);
+
 Subject subjectOf(const osc::bambu::Dump &dump);
 // Saves the dump of a Bambu Lab tag
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps);

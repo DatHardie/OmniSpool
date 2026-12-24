@@ -1,10 +1,12 @@
 #include "fakedevice.h"
 #include "fakehttp.h"
 #include "fakepasswords.h"
+#include "faketiger.h"
 #include "fakeupdate.h"
 #include "fakewifi.h"
 
 #include <OsdFonts.h>
+#include <OsdTigerTag.h>
 #include <OsdUi.h>
 #include <OsdWidgets.h>
 
@@ -56,8 +58,9 @@ class Screens
 {
 public:
     explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
-                     bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None)
-        : device(std::make_unique<Device>(reader))
+                     bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None, bool withTiger = false)
+        : tiger(card.storage(), osd::tigertag::shippedNames()), tigerUpdate(tigerPort.port(), &tiger),
+          device(std::make_unique<Device>(reader, 300, &tiger))
     {
         const osd::Secrets secrets(card.storage(), vault.hooks());
         if (saved)
@@ -104,7 +107,9 @@ public:
                                                           },
                                                           [this](int sound, int volume) {
                                                               tried.push_back({sound, volume});
-                                                          }});
+                                                          },
+                                                          withTiger ? &tiger : nullptr,
+                                                          withTiger ? &tigerUpdate : nullptr});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
         ui->create(lv_screen_active());
@@ -252,6 +257,9 @@ public:
     std::unique_ptr<osd::Passwords> passwords;
     std::unique_ptr<osd::PasswordFiles> passwordFiles;
     std::unique_ptr<osd::Transfer> transfer;
+    faketiger::FakePort tigerPort;
+    osd::TigerData tiger;
+    osd::TigerUpdate tigerUpdate;
     fakeupdate::FakeUpdate releases;
     std::unique_ptr<osd::Update> update;
     osd::SoundSettings sounds; // stored
@@ -397,6 +405,11 @@ private slots:
     void modesAnyChoice_data();
     void modesAnyChoice();
     void modesOff();
+    void tigerTagScreens_data();
+    void tigerTagScreens();
+    void tigerTagProducts();
+    void tigerTagOwnValues();
+    void tigerTagUpdate();
     void cleanupTestCase();
 
 private:
@@ -4121,9 +4134,10 @@ void TestDeviceUi::modesAnyChoice()
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
     const osc::Text names[] = {OSC_TR("OsdUi", "Write OpenSpool"), OSC_TR("OsdUi", "Reset tag"),
                                OSC_TR("OsdUi", "Write OpenPrintTag"), OSC_TR("BambuRead", "Read Bambu tag"),
-                               osc::Text("", "Spoolman"), OSC_TR("OsdUi", "Clone Bambu tag")};
+                               osc::Text("", "Spoolman"), OSC_TR("OsdUi", "Clone Bambu tag"),
+                               OSC_TR("OsdUi", "Write TigerTag")};
     FakeNtag tag(u"NTAG215"_s);
-    Screens s(language, EveryMode, false, true);
+    Screens s(language, EveryMode, false, true, osd::FirmwareNote::None, true);
     s.hidden = 0;
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     for (const bool present : {false, true}) {
@@ -4131,17 +4145,17 @@ void TestDeviceUi::modesAnyChoice()
             s.device->place(&tag);
             QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
         }
-        for (std::uint32_t modes = 0; modes < 64; ++modes) {
+        for (std::uint32_t modes = 0; modes < 128; ++modes) {
             s.ui->open(Page::Modes);
             s.show();
-            for (int i = 0; i < 6; ++i) {
+            for (int i = 0; i < 7; ++i) {
                 if ((modes >> i & 1) == (s.hidden >> i & 1))
                     QVERIFY(s.tap(names[i]));
             }
-            QCOMPARE(s.hidden, ~modes & 63);
+            QCOMPARE(s.hidden, ~modes & 127);
             s.ui->open(Page::Start);
             s.show();
-            check(u"modes-%1%2"_s.arg(modes, 2, 10, u'0').arg(present ? u"-tag"_s : QString()) + suffix);
+            check(u"modes-%1%2"_s.arg(modes, 3, 10, u'0').arg(present ? u"-tag"_s : QString()) + suffix);
             QCOMPARE(s.shows("Spoolman"), (modes & 16) != 0);
             const osc::Text off = OSC_TR("OsdUi", "All modes are turned off in the settings.");
             QCOMPARE(s.find(QString::fromStdString(osd::texts::render(off))) != nullptr, modes == 0);
@@ -4186,6 +4200,320 @@ void TestDeviceUi::modesOff()
     s.ui->open(Page::Spool);
     s.show();
     QVERIFY(s.shows("Write OpenSpool"));
+}
+
+namespace {
+
+// Card with the invented products of tests/tigertag
+void fillTiger(FakeCard *card)
+{
+    const QDir dir(QStringLiteral(TIGERTAG_VECTORS "/expected"));
+    for (const QString &name : dir.entryList(QDir::Files)) {
+        QFile f(dir.filePath(name));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        card->files[osd::TigerData::Dir + ("/" + name.toStdString())] = f.readAll().toStdString();
+    }
+    // Newer than the built-in names, which lack them
+    osc::Bytes &index = card->files[osd::TigerData::Dir + std::string("/index.tsv")];
+    index.replace(index.find("2026-01-02"), 10, "2099-01-02");
+}
+
+// The products of a maker are read after the screen is drawn
+void loaded(Screens *s)
+{
+    s->device->now += 500;
+    s->show();
+    s->show();
+}
+
+// Asks as for a certified tag, which nobody else can make
+class CertifiedMode : public osd::Mode
+{
+public:
+    osc::Text title() const override { return OSC_TR("OsdMode", "Write"); }
+    osc::Text subtitle() const override { return gateName(); }
+    osc::Text gateName() const override { return osc::Text("", "TigerTag"); }
+    osd::Subject subject() const override { return {"Acme 3D PLA · Black", "010203"}; }
+    bool start(osc::Text *error) override
+    {
+        osc::tiger::Data d;
+        d.kind = osc::tiger::Kind::Plus;
+        d.product = 10;
+        d.material = 100;
+        d.diameter = osc::tiger::Diameter175;
+        d.measure = 1000;
+        d.unit = osc::tiger::UnitGram;
+        return m_flow.start(d, error);
+    }
+    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
+    {
+        osc::taganalysis::Report certified = report;
+        certified.tigerSignature = osc::tiger::Signature::Valid;
+        return m_flow.check(certified);
+    }
+    osc::FlowNext refused(const std::string &code, const osc::Text &text) override { return m_flow.refused(code, text); }
+    osc::FlowNext cleared() override { return m_flow.cleared(); }
+    osc::FlowNext answered(bool yes) override { return m_flow.answered(yes); }
+
+private:
+    osc::tigertag::WriteFlow m_flow;
+};
+
+std::unique_ptr<Screens> tigerScreens(Language language, bool withProducts)
+{
+    auto s = std::make_unique<Screens>(language, Rc522, false, false, osd::FirmwareNote::None, true);
+    if (withProducts)
+        fillTiger(&s->card);
+    s->tiger.load();
+    return s;
+}
+
+} // namespace
+
+void TestDeviceUi::tigerTagScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::tigerTagScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"tiger-"_s + QString::fromUtf8(name) + suffix); };
+    const std::unique_ptr<Screens> own = tigerScreens(language, false);
+    Screens &s = *own;
+    FakeNtag tag(u"NTAG213"_s);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.tap(plain("TigerTag")));
+    shot("form-empty");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "not loaded")));
+    shot("update-none");
+    s.ui->open(Page::Form);
+    s.show();
+    pickJadeWhite(&s);
+    shot("form-own");
+    s.drag(400, 190);
+    lvgl(1000);
+    shot("form-own-end");
+    s.drag(190, 400);
+    lvgl(1000);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Material")));
+    shot("materials");
+    s.ui->open(Page::Form);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Finish")));
+    shot("finishes");
+    s.ui->open(Page::Diameter);
+    s.show();
+    shot("diameter");
+    s.ui->open(Page::Start);
+    s.show();
+    shot("start-fits");
+    s.ui->open(Page::Form);
+    s.show();
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    shot("done");
+    QVERIFY(s.tap(plain("OK")));
+    s.ui->open(Page::Start);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    shot("start-card");
+    s.ui->open(Page::Tag);
+    s.show();
+    shot("tag-own");
+    s.device->session.begin(std::make_shared<CertifiedMode>(), s.device->now);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    shot("certified");
+    const int before = tag.writes;
+    s.tap(160, 367); // not without the tick
+    QCOMPARE(s.device->session.view().state, State::Ask);
+    s.tap(80, 440);
+    QCOMPARE(tag.writes, before);
+    QCOMPARE(s.device->session.view().state, State::None);
+
+    // With products
+    const std::unique_ptr<Screens> full = tigerScreens(language, true);
+    Screens &p = *full;
+    p.device->place(&tag);
+    QVERIFY(p.until([&] { return p.device->session.view().tag == Tag::Present; }));
+    p.tap(80, 340); // the card says TigerTag, too
+    p.tap(160, 130);
+    check(u"tiger-brands"_s + suffix, true);
+    QVERIFY(p.tap(plain("Acme 3D")));
+    check(u"tiger-reading"_s + suffix);
+    // One name has a character no font here has
+    osc::Bytes &file = p.card.files[osd::TigerData::Dir + std::string("/1.tsv")];
+    file.replace(file.find("\xE8\xB5\xA4"), 3, "\xE2\x84\xA2"); // but this one
+    loaded(&p);
+    check(u"tiger-products"_s + suffix, true);
+    QVERIFY(p.tap(plain("Black")));
+    check(u"tiger-form-product"_s + suffix, true);
+    p.tap(160, 440);
+    QVERIFY(p.until([&] { return p.device->session.view().state == State::Done; }));
+    check(u"tiger-done-product"_s + suffix);
+    QVERIFY(p.tap(plain("OK")));
+    QVERIFY(p.until([&] { return p.device->session.view().tag == Tag::Present; }));
+    p.ui->open(Page::Tag);
+    p.show();
+    check(u"tiger-tag-product"_s + suffix, true);
+    p.ui->open(Page::TigerUpdate);
+    p.show();
+    check(u"tiger-update"_s + suffix);
+}
+
+// Products of the card, by touch
+void TestDeviceUi::tigerTagProducts()
+{
+    const std::unique_ptr<Screens> screens = tigerScreens(Language::English, true);
+    Screens &s = *screens;
+    FakeNtag tag(u"NTAG213"_s);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.tap(plain("TigerTag")));
+    s.tap(160, 130);
+    QCOMPARE(s.ui->page(), Page::TigerBrands);
+    QVERIFY(s.shows("Acme 3D") && s.shows("Own values ..."));
+    s.tap(160, 116);
+    QVERIFY(s.type(u"acm"_s));
+    QVERIFY(s.tap(plain("Acme 3D")));
+    loaded(&s);
+    QCOMPARE(s.ui->page(), Page::TigerProducts);
+    s.tap(160, 116);
+    QVERIFY(s.type(u"three"_s));
+    QVERIFY(s.tap(plain("Three colours")));
+    QCOMPARE(s.ui->page(), Page::Form);
+    QVERIFY(s.contains("Three colours"));
+    // The product fixes its values
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Material")));
+    QCOMPARE(s.ui->page(), Page::Form);
+    s.tap(28, 56);
+    QVERIFY(s.shows("fits"));
+    QVERIFY(s.tap(plain("TigerTag")));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(tag.writes > 0);
+    QVERIFY(s.tap(plain("OK")));
+    // The names come from the card
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.ui->open(Page::Tag);
+    s.show();
+    QVERIFY(s.contains("Three colours"));
+    // Two diameters of one product look different
+    s.ui->open(Page::Form);
+    s.show();
+    s.tap(160, 130);
+    QVERIFY(s.tap(plain("Beta")));
+    loaded(&s);
+    QVERIFY(s.contains("2.85 mm"));
+    // Same text: the article numbers, too
+    QVERIFY(!s.contains("A-1"));
+    osc::Bytes &beta = s.card.files["/OmniSpool/tigertag/2.tsv"];
+    QVERIFY(!beta.empty());
+    osc::Bytes twin = beta;
+    twin.replace(twin.find("A-1"), 3, "B-2").replace(0, 1, "9");
+    beta += twin;
+    s.ui->open(Page::Form);
+    s.show();
+    s.tap(160, 130);
+    QVERIFY(s.tap(plain("Beta")));
+    loaded(&s);
+    QVERIFY(s.contains("A-1 · PLA") && s.contains("B-2 · PLA"));
+    check(u"tiger-twins"_s);
+    // Own values forget the product
+    s.ui->open(Page::Form);
+    s.show();
+    s.tap(160, 130);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Own values ...")));
+    QCOMPARE(s.ui->page(), Page::Makers);
+    // Card pulled while the list is open
+    s.ui->open(Page::Form);
+    s.show();
+    s.tap(160, 130);
+    QVERIFY(s.tap(plain("Acme 3D")));
+    loaded(&s);
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.tap(plain("Black")));
+    s.show();
+    QVERIFY(s.shows("Not possible"));
+}
+
+void TestDeviceUi::tigerTagOwnValues()
+{
+    const std::unique_ptr<Screens> screens = tigerScreens(Language::English, false);
+    Screens &s = *screens;
+    FakeNtag tag(u"NTAG213"_s);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.tap(plain("TigerTag")));
+    s.tap(160, 440); // nothing chosen, no button
+    QCOMPARE(s.device->session.view().state, State::None);
+    pickJadeWhite(&s);
+    QVERIFY(s.shows("PLA · Jade White"));
+    // The chosen material is the one shown
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Material")));
+    QVERIFY(s.tap(plain("PLA Marble")));
+    QCOMPARE(s.ui->page(), Page::Form);
+    QVERIFY(s.contains("PLA Marble · Jade"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Material")));
+    s.drag(400, 190);
+    lvgl(1000);
+    s.ui->open(Page::Form);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Finish")));
+    QVERIFY(s.tap(plain("Glitter")));
+    QVERIFY(s.shows("Glitter"));
+    s.drag(400, 190);
+    lvgl(1000);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Diameter")));
+    QVERIFY(!s.shows("not set"));
+    QVERIFY(s.tap(plain("2.85 mm")));
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(s.contains("TigerTag"));
+}
+
+void TestDeviceUi::tigerTagUpdate()
+{
+    const std::unique_ptr<Screens> screens = tigerScreens(Language::English, false);
+    Screens &s = *screens;
+    s.ui->open(Page::TigerUpdate);
+    s.show();
+    // Without Wi-Fi
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Load")));
+    QVERIFY(s.shows("Try again"));
+    QCOMPARE(s.tigerPort.starts, 0);
+    s.tigerUpdate.start(true);
+    s.show();
+    QVERIFY(s.contains("Looking for an update"));
+    check(u"tiger-looking"_s);
+    s.tigerPort.loaded = 12345678;
+    s.tigerPort.all = 42000000;
+    s.tigerUpdate.tick();
+    s.show();
+    QVERIFY(s.contains("12.4 of 42.0 MB"));
+    check(u"tiger-loading"_s);
+    // Goes on without the page
+    s.tap(28, 56);
+    QCOMPARE(s.tigerPort.abandoned, 0);
+    fillTiger(&s.card);
+    s.tigerPort.reply = osd::TigerReply{true, {}};
+    s.tigerUpdate.tick();
+    s.ui->open(Page::TigerUpdate);
+    s.show();
+    QVERIFY(s.contains("The update worked."));
+    QVERIFY(s.shows("Update"));
+    check(u"tiger-loaded"_s);
+    s.tigerUpdate.start(true);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QCOMPARE(s.tigerPort.abandoned, 1);
+    s.tigerUpdate.start(true);
+    s.tigerPort.reply = osd::TigerReply{false, OSC_TR("OsdUi", "The products on the microSD card cannot be read.")};
+    s.tigerUpdate.tick();
+    s.show();
+    check(u"tiger-failed"_s);
+    QVERIFY(s.shows("Try again"));
 }
 
 QTEST_GUILESS_MAIN(TestDeviceUi)

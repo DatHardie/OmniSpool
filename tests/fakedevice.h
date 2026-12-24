@@ -125,9 +125,31 @@ public:
             return names->empty() ? osd::Storage::Read::Missing : osd::Storage::Read::Ok;
         };
         storage.remove = [this](const std::string &path) { return fault == osd::Storage::Written::Ok && files.erase(path); };
+        storage.begin = [this](const std::string &path) {
+            m_newPath = path;
+            m_newFile.clear();
+            return state == osd::Storage::State::Ready ? fault : osd::Storage::Written::Failed;
+        };
+        storage.add = [this](const char *data, std::size_t size) {
+            m_newFile.append(data, size);
+            return m_newFile.size() > room ? osd::Storage::Written::Full : fault;
+        };
+        storage.commit = [this] {
+            ++writes;
+            if (fault == osd::Storage::Written::Ok && m_newFile.size() <= room)
+                files[m_newPath] = m_newFile;
+            return m_newFile.size() > room ? osd::Storage::Written::Full : fault;
+        };
+        storage.drop = [this] {
+            ++drops;
+            m_newPath.clear();
+            m_newFile.clear();
+        };
         return storage;
     }
 
+    int drops = 0;
+    std::size_t room = SIZE_MAX; // of one file in pieces
     std::map<std::string, osc::Bytes> files;
     osd::Storage::State state = osd::Storage::State::Ready;
     osd::Storage::Written fault = osd::Storage::Written::Ok;
@@ -136,13 +158,18 @@ public:
     int pieces = 0;     // read so far
     int failingPiece = -1;
     int writes = 0;
+
+private:
+    std::string m_newPath;
+    osc::Bytes m_newFile;
 };
 
 // Reader part and UI task of a device
 class Device
 {
 public:
-    explicit Device(const char *reader = Rc522, int limit = 300) : m_limit(limit)
+    explicit Device(const char *reader = Rc522, int limit = 300, const osd::TigerData *tiger = nullptr)
+        : m_limit(limit), m_tiger(tiger)
     {
         chip = reader;
         noTag();
@@ -237,6 +264,7 @@ public:
 
 private:
     int m_limit;
+    const osd::TigerData *m_tiger; // null: no names
 
 public:
     osd::Session session{{corebridge::hmacSha256, corebridge::parseJsonObject,
@@ -256,7 +284,8 @@ public:
                           },
                           [this](const std::string &uid, osc::Text *problem) {
                               return passwords ? passwords->lookUp(uid, problem) : std::vector<osc::Bytes>();
-                          }}};
+                          },
+                          m_tiger}};
 };
 
 inline osc::openspool::Data openSpoolData()

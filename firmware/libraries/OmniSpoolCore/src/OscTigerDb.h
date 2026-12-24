@@ -14,6 +14,8 @@
 namespace osc::tigerdb {
 
 inline constexpr char IndexName[] = "index.tsv";
+// Date of an index that was never complete
+inline constexpr char PartialDate[] = "1970-01-01T00:00:00Z";
 // CC0-1.0, database/ of TigerTag-RFID-Guide
 inline constexpr char SourceUrl[] =
     "https://raw.githubusercontent.com/TigerTag-Project/TigerTag-RFID-Guide/main/database/";
@@ -91,6 +93,8 @@ std::string fileName(std::uint16_t brand);
 
 // Text of a member that is an object, else empty
 std::string memberText(const std::string &json, const std::string &key);
+// Object with only these members
+std::string membersText(const std::string &json, const std::vector<std::string> &keys);
 // One element of the source lists; false: skip it
 bool materialFrom(const std::string &json, const JsonParser &parse, Material *out);
 bool aspectFrom(const std::string &json, const JsonParser &parse, Aspect *out);

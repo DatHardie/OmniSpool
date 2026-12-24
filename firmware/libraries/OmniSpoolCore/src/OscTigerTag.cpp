@@ -172,7 +172,7 @@ std::uint32_t grams(const Data &d)
     case UnitGram:
         return d.measure;
     case UnitKilogram:
-        return d.measure * 1000;
+        return d.measure <= 0xFFFFFF / 1000 ? d.measure * 1000 : 0; // no real weight
     default:
         return 0;
     }

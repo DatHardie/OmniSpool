@@ -5,10 +5,13 @@
 #include <cerrno>
 #include <dirent.h>
 #include <fcntl.h>
+#include <mutex>
 #include <sys/stat.h>
+#include <utility>
 #include <unistd.h>
 
 #include "driver/sdmmc_host.h"
+#include "esp_rom_crc.h"
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
 
@@ -22,7 +25,9 @@ constexpr gpio_num_t Clk = GPIO_NUM_38, Cmd = GPIO_NUM_40, D0 = GPIO_NUM_39, D1 
 constexpr const char *Root = "/sd";
 constexpr size_t MaxBytes = 8192; // a dump has 2269
 
+std::recursive_mutex g_lock; // a mount closes the files of all tasks
 sdmmc_card_t *g_card = nullptr;
+unsigned g_mounts = 0;
 
 // No card detect: ask the card every time
 Storage::State mount()
@@ -43,10 +48,11 @@ Storage::State mount()
     slot.width = 4;
     esp_vfs_fat_mount_config_t config = VFS_FAT_MOUNT_DEFAULT_CONFIG();
     config.format_if_mount_failed = false; // never
-    config.max_files = 2;
+    config.max_files = 4;
     esp_err_t error = esp_vfs_fat_sdmmc_mount(Root, &host, &slot, &config, &g_card);
     if (error == ESP_FAIL) // no file system, or a bad contact
         error = esp_vfs_fat_sdmmc_mount(Root, &host, &slot, &config, &g_card);
+    ++g_mounts;
     if (error == ESP_OK)
         return Storage::State::Ready;
     g_card = nullptr;
@@ -160,11 +166,119 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
     return full ? Storage::Written::Full : Storage::Written::Failed;
 }
 
+// One file in pieces, beside the old one until it is whole
+constexpr size_t BufferBytes = 4096;
+int g_file = -1;
+unsigned g_fileMount = 0;
+std::string g_path;
+osc::Bytes g_buffer;
+std::uint32_t g_crc = 0;
+
+std::string partOf(const std::string &path)
+{
+    return path + ".new";
+}
+
+// Of another mount: closed with it
+bool isOpen()
+{
+    return g_file >= 0 && g_fileMount == g_mounts;
+}
+
+Storage::Written giveUp(bool full)
+{
+    if (isOpen())
+        close(g_file);
+    if (std::exchange(g_file, -1) >= 0 && g_fileMount == g_mounts)
+        remove(partOf(g_path));
+    return full ? Storage::Written::Full : Storage::Written::Failed;
+}
+
+Storage::Written begin(const std::string &path)
+{
+    giveUp(false);
+    if (mount() != Storage::State::Ready)
+        return Storage::Written::Failed;
+    makeFolders(path);
+    g_path = path;
+    g_buffer.clear();
+    g_crc = 0;
+    g_fileMount = g_mounts;
+    errno = 0;
+    g_file = open((Root + partOf(path)).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    return g_file >= 0 ? Storage::Written::Ok : errno == ENOSPC ? Storage::Written::Full : Storage::Written::Failed;
+}
+
+Storage::Written writeBuffer()
+{
+    if (!isOpen())
+        return giveUp(false);
+    for (size_t size = 0; size < g_buffer.size();) {
+        errno = 0;
+        const ssize_t n = ::write(g_file, g_buffer.data() + size, g_buffer.size() - size);
+        if (n <= 0) // 0: no room, too
+            return giveUp(n == 0 || errno == ENOSPC);
+        size += static_cast<size_t>(n);
+    }
+    g_crc = esp_rom_crc32_le(g_crc, reinterpret_cast<const std::uint8_t *>(g_buffer.data()), g_buffer.size());
+    g_buffer.clear();
+    return Storage::Written::Ok;
+}
+
+Storage::Written add(const char *data, std::size_t size)
+{
+    if (g_file < 0)
+        return Storage::Written::Failed;
+    g_buffer.append(data, size);
+    return g_buffer.size() < BufferBytes ? Storage::Written::Ok : writeBuffer();
+}
+
+Storage::Written commit()
+{
+    if (g_file < 0)
+        return Storage::Written::Failed;
+    const Storage::Written written = writeBuffer();
+    if (written != Storage::Written::Ok)
+        return written;
+    errno = 0;
+    const bool synced = fsync(g_file) == 0;
+    const bool full = errno == ENOSPC;
+    const bool closed = close(std::exchange(g_file, -1)) == 0;
+    std::uint32_t crc = 0;
+    const Storage::Read back = pieces(partOf(g_path), [&crc](const char *data, std::size_t size) {
+        crc = esp_rom_crc32_le(crc, reinterpret_cast<const std::uint8_t *>(data), size);
+        return true;
+    });
+    if (synced && closed && back == Storage::Read::Ok && crc == g_crc) {
+        remove(g_path); // FAT renames onto no file
+        if (rename((Root + partOf(g_path)).c_str(), (Root + g_path).c_str()) == 0)
+            return Storage::Written::Ok;
+    }
+    remove(partOf(g_path));
+    return full ? Storage::Written::Full : Storage::Written::Failed;
+}
+
+void drop()
+{
+    giveUp(false);
+}
+
+// One task at a time
+template <typename Result, typename... Args>
+std::function<Result(Args...)> locked(Result (*use)(Args...))
+{
+    return [use](Args... args) {
+        const std::lock_guard<std::recursive_mutex> lock(g_lock);
+        return use(std::forward<Args>(args)...);
+    };
+}
+
 } // namespace
 
 Storage sdStorage()
 {
-    return {mount, read, write, pieces, list, remove};
+    return {locked(mount), locked(read), locked(write), locked(pieces), locked(list),
+            locked(remove), locked(begin), locked(add), locked(commit), locked(drop)};
 }
 
 } // namespace osd

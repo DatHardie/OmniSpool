@@ -46,7 +46,10 @@ QComboBox *searchCombo(QWidget *parent, const QString &objectName)
     combo->completer()->setFilterMode(Qt::MatchContains);
     combo->completer()->setCompletionMode(QCompleter::PopupCompletion);
     QObject::connect(combo->lineEdit(), &QLineEdit::editingFinished, combo, [combo] {
-        const int found = combo->findText(combo->currentText().trimmed(), Qt::MatchFixedString);
+        // Several products may have the same text
+        const QString text = combo->currentText().trimmed();
+        const bool chosen = combo->itemText(combo->currentIndex()).trimmed().compare(text, Qt::CaseInsensitive) == 0;
+        const int found = chosen ? -1 : combo->findText(text, Qt::MatchFixedString);
         if (found >= 0)
             combo->setCurrentIndex(found);
         combo->setEditText(combo->itemText(combo->currentIndex()));
@@ -84,6 +87,8 @@ QString productText(const tigerdb::Product &p)
         text += u", %1 g"_s.arg(p.data.measure);
     if (const double mm = tigertag::diameter(p.data); mm > 0)
         text += u", %1 mm"_s.arg(mm);
+    if (!p.sku.empty())
+        text += u", "_s + corebridge::fromStd(p.sku);
     return text;
 }
 
@@ -207,6 +212,7 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     connect(m_td, &QDoubleSpinBox::valueChanged, this, &TigerTagTab::updateStatus);
     for (QLineEdit *edit : std::as_const(m_colors))
         connect(edit, &QLineEdit::textChanged, this, &TigerTagTab::updateStatus);
+    connect(m_colors.first(), &QLineEdit::textEdited, this, [this] { m_alpha = 255; });
     connect(m_message, &QLineEdit::textChanged, this, &TigerTagTab::updateStatus);
 
     for (QPushButton *b : {m_write, m_read})
@@ -231,9 +237,14 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
         if (ok && changed) {
             const tigertag::Data kept = data();
             const bool blank = kept == m_blank;
+            QStringList typed; // also unfinished ones
+            for (const QLineEdit *edit : std::as_const(m_colors))
+                typed << edit->text();
             fillLists();
             if (!blank)
                 setData(kept);
+            for (qsizetype i = 0; i < m_colors.size() && !blank && !product(); ++i)
+                m_colors.at(i)->setText(typed.at(i));
         }
         updateDatabaseInfo();
     });
@@ -284,6 +295,7 @@ void TigerTagTab::fillLists()
     select(m_aspect, BasicAspect);
     select(m_brand, GenericBrand);
     onBrandChanged();
+    m_alpha = tigertag::Data().alpha;
     m_blank = data();
     updateStatus();
 }
@@ -318,6 +330,7 @@ void TigerTagTab::onBrandChanged()
 // The product number stands for these values
 void TigerTagTab::onProductChanged()
 {
+    m_tagIndex = 0; // another spool
     const tigerdb::Product *p = product();
     if (p)
         showValues(p->data);
@@ -344,6 +357,7 @@ void TigerTagTab::onMaterialChanged()
 
 void TigerTagTab::showValues(const tigertag::Data &d)
 {
+    m_alpha = d.alpha;
     {
         const QSignalBlocker blocker(m_material); // keep the temperatures
         select(m_material, d.material);
@@ -371,6 +385,7 @@ tigertag::Data TigerTagTab::data() const
     } else {
         d.kind = tiger::Kind::Standard;
         d.brand = quint16(m_brand->currentData().toInt());
+        d.alpha = m_alpha;
         d.material = quint16(m_material->currentData().toInt());
         d.aspect1 = quint8(m_aspect->currentData().toInt());
         d.aspect2 = quint8(m_aspect2->currentData().toInt());
@@ -388,13 +403,20 @@ tigertag::Data TigerTagTab::data() const
     }
     d.available = m_remaining->value() ? quint32(m_remaining->value()) : d.measure;
     d.td = quint16(qRound(m_td->value() * 10));
+    d.tagIndex = m_tagIndex;
     d.message = corebridge::toStd(m_message->text().trimmed());
     return d;
 }
 
 void TigerTagTab::setData(const tigertag::Data &d)
 {
-    select(m_brand, d.brand);
+    const int brand = d.brand ? d.brand : GenericBrand;
+    if (m_brand->findData(brand) < 0) {
+        const QSignalBlocker blocker(m_brand);
+        const QString name = tigertag::brandName(d, *m_db);
+        m_brand->addItem(name.isEmpty() ? QString::number(brand) : name, brand);
+    }
+    select(m_brand, brand);
     int index = 0;
     for (qsizetype i = 0; i < m_products.size() && d.kind == tiger::Kind::Plus; ++i) {
         if (m_products.at(i).id == d.product)
@@ -403,6 +425,7 @@ void TigerTagTab::setData(const tigertag::Data &d)
     m_product->setCurrentIndex(m_product->findData(index));
     if (!index)
         showValues(d);
+    m_tagIndex = d.tagIndex;
     tigertag::Data left = d;
     left.measure = d.available;
     m_remaining->setValue(d.available == d.measure ? 0 : int(tiger::grams(left)));
@@ -450,13 +473,14 @@ void TigerTagTab::writeTag()
         emit logMessage(wrong.first());
         return;
     }
+    updateStatus(); // what was read is replaced
     m_writer->start(data());
 }
 
 void TigerTagTab::onRead(bool ok)
 {
     if (!ok)
-        return;
+        return updateStatus();
     const taganalysis::Report &r = m_reader->result().report;
     const tigertag::Data &d = r.tiger;
     if (d.type != tiger::TypeFilament) {
@@ -465,12 +489,15 @@ void TigerTagTab::onRead(bool ok)
         return;
     }
     setData(d);
+    QStringList lines;
     if (d.kind == tiger::Kind::Init)
         m_state->setText(tr("The tag is prepared for TigerTag, but holds no data yet."));
     else if (d.kind == tiger::Kind::Plus && !product())
-        m_state->setText(tr("This product is not in the list. Update the TigerTag products below."));
-    else if (r.tigerSignature == tiger::Signature::Valid)
-        m_state->setText(tr("Certified by the manufacturer."));
+        lines << tr("This product is not in the list. Update the TigerTag products below.");
+    if (r.tigerSignature == tiger::Signature::Valid)
+        lines << tr("Certified by the manufacturer.");
+    if (!lines.isEmpty())
+        m_state->setText(lines.join(u'\n'));
 }
 
 void TigerTagTab::updateDatabase()

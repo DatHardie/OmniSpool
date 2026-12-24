@@ -55,7 +55,8 @@ set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
 target_sources(tst_device PRIVATE fakedevice.h fakewifi.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
     ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdReader.cpp
-    ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/OsdSounds.cpp ${_osds}/../data/OsdFilaments.cpp
+    ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/OsdSounds.cpp ${_osds}/OsdTiger.cpp ${_osds}/../data/OsdFilaments.cpp
+    ${_osds}/../data/OsdTigerTagData.cpp
     ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_device PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
@@ -237,6 +238,23 @@ add_custom_target(update_device_openprinttag
     VERBATIM
 )
 
+# TigerTag names of the display boards from data/tigertag/index.tsv
+omnispool_add_test(tst_devicetigertag)
+target_sources(tst_devicetigertag PRIVATE fakedevice.h faketiger.h ${PROJECT_SOURCE_DIR}/tools/devicetigertag.cpp
+    ${PROJECT_SOURCE_DIR}/tools/devicetigertag.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
+    ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osdd}/OsdTigerTag.h ${_osdd}/OsdTigerTagData.cpp
+    ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdTiger.cpp)
+target_include_directories(tst_devicetigertag PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osr} ${_osds} ${_osdd})
+target_compile_definitions(tst_devicetigertag PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+add_custom_target(update_device_tigertag
+    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_TIGERTAG=1
+            $<TARGET_FILE:tst_devicetigertag> tableIsCurrent
+    DEPENDS tst_devicetigertag
+    COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/data/OsdTigerTagData.cpp"
+    VERBATIM
+)
+
 # Screens of the display boards, with the firmware's LVGL
 if(_fw_lvgl AND _fw_font)
     enable_language(C)
@@ -247,20 +265,21 @@ if(_fw_lvgl AND _fw_font)
     target_compile_definitions(omnispool_lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
     set(_osdu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/ui)
     omnispool_add_test(tst_deviceui)
-    target_sources(tst_deviceui PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakeupdate.h fakewifi.h fakenfcv.h fakereaderv.h
+    target_sources(tst_deviceui PRIVATE fakedevice.h fakehttp.h fakepasswords.h faketiger.h fakeupdate.h fakewifi.h fakenfcv.h fakereaderv.h
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
         ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
         ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp ${_osds}/OsdUpdate.cpp ${_osds}/OsdSession.cpp
-        ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp
+        ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTiger.cpp
         ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
-        ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp
+        ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp ${_osdd}/OsdTigerTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp
         ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiBambu.cpp ${_osdu}/OsdUiForm.cpp
-        ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSounds.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
+        ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSounds.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiTiger.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
         ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
-    target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd})
-    target_compile_definitions(tst_deviceui PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
+    target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd} ${_osdd})
+    target_compile_definitions(tst_deviceui PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
+        TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)
     # Pictures of docs/hardware/lcdwiki-es3c40p.md
     set(_screens ${PROJECT_BINARY_DIR}/device-screens)

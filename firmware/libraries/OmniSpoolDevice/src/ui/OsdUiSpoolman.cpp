@@ -244,6 +244,7 @@ void Ui::spoolScreen()
 void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
 {
     m_filament.pickSpool(m_table, spool);
+    m_product.reset();
     dataChanged();
     openForm(format);
 }

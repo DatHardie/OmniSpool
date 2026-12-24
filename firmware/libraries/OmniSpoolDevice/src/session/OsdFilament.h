@@ -2,9 +2,11 @@
 #define OSD_FILAMENT_H
 
 #include "../data/OsdFilaments.h"
+#include "OsdTiger.h"
 
 #include <OmniSpoolCore.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,9 @@ struct Filament
     int color = -1; // of the table, -1: own color
     std::string materialType;  // of OpenPrintTag, empty: not set
     bool typicalTemps = false; // of the type, not the product
+    // Of TigerTag; 0: by the product's name
+    std::uint16_t tigerMaterial = 0;
+    std::uint8_t tigerAspect = BasicAspect;
 
     // Replaces all but the note
     void pickColor(const filaments::Table &table, int maker, int material, int color);
@@ -39,6 +44,9 @@ std::string diameterText(int hundredths);
 // New spool; only values known of this product
 osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments::Table &table,
                                       osc::TagProtection protection);
+// Own values, no product of the database
+osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &table,
+                              const osc::tigerdb::Tables &names);
 
 } // namespace osd
 

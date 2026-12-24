@@ -1,6 +1,8 @@
 #ifndef OSD_CARD_H
 #define OSD_CARD_H
 
+#include "OsdTiger.h"
+
 #include <OmniSpoolCore.h>
 
 #include <optional>
@@ -33,7 +35,9 @@ struct Card
 };
 
 // passwordSaved: as for osc::tagreset::plan
-Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson, bool passwordSaved = false);
+// tiger: names for TigerTags, may be null
+Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson, bool passwordSaved = false,
+            const TigerData *tiger = nullptr);
 
 } // namespace osd
 

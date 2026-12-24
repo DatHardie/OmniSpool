@@ -414,6 +414,41 @@ private:
     osc::opt::WriteFlow m_flow{&openprinttag::shipped(), m_passwords.names()};
 };
 
+class TigerTagMode : public Mode
+{
+public:
+    TigerTagMode(osc::tiger::Data data, Subject subject) : m_data(std::move(data)), m_subject(std::move(subject))
+    {
+        // No clock: without a date only "tag 1 of 1"
+        // keeps readers from pairing two spools
+        if (m_data.timestamp == 0)
+            m_data.tagIndex = 0x11;
+    }
+
+    osc::Text title() const override { return OSC_TR("OsdMode", "Write"); }
+    osc::Text subtitle() const override { return gateName(); }
+    osc::Text gateName() const override { return osc::Text("", "TigerTag"); }
+    Subject subject() const override { return m_subject; }
+    bool repeats() const override { return true; }
+
+    bool start(osc::Text *error) override { return m_flow.start(m_data, error); }
+    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override { return m_flow.check(report); }
+    osc::FlowNext refused(const std::string &code, const osc::Text &message) override
+    {
+        return m_flow.refused(code, message);
+    }
+    osc::FlowNext cleared() override { return m_flow.cleared(); }
+    osc::FlowNext answered(bool yes) override { return m_flow.answered(yes); }
+    osc::FlowNext reply(const osc::Reply &reply) override { return m_flow.reply(reply); }
+    osc::FlowNext notSent() override { return m_flow.notSent(); }
+    osc::FlowNext noAnswer() override { return m_flow.noAnswer(); }
+
+private:
+    osc::tiger::Data m_data;
+    Subject m_subject;
+    osc::tigertag::WriteFlow m_flow;
+};
+
 // The analysis has read the whole tag
 class BambuReadMode : public Mode
 {
@@ -561,6 +596,11 @@ Subject subjectOf(const osc::bambu::Dump &dump)
     if (color.size() == 8 && color.compare(6, 2, "00") == 0)
         color.clear(); // transparent filament
     return {dump.filamentName().empty() ? dump.material() : dump.filamentName(), std::move(color)};
+}
+
+std::shared_ptr<Mode> tigerTagMode(osc::tiger::Data data, Subject subject)
+{
+    return std::make_shared<TigerTagMode>(std::move(data), std::move(subject));
 }
 
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps)

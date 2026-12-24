@@ -69,6 +69,17 @@ public:
         const qsizetype when = manifest.indexOf("generatedAt\": \"") + 15;
         manifest.replace(when, manifest.indexOf('"', when) - when, date.toUtf8());
     }
+    // A table, with its new size and checksum
+    void changeTable(const QString &name, const QByteArray &from, const QByteArray &to)
+    {
+        const auto hash = [](const QByteArray &d) {
+            return QCryptographicHash::hash(d, QCryptographicHash::Sha256).toHex();
+        };
+        QByteArray &file = files[name], &manifest = files[u"manifest.json"_s];
+        const QByteArray old = hash(file), size = "\"bytes\": " + QByteArray::number(file.size());
+        file.replace(from, to);
+        manifest.replace(old, hash(file)).replace(size, "\"bytes\": " + QByteArray::number(file.size()));
+    }
 
 private:
     void answer(QTcpSocket *s)
@@ -115,6 +126,8 @@ private slots:
     void updateChanged();
     void updateFails_data();
     void updateFails();
+    void updateSkipsRows();
+    void updateWithoutProducts();
     void updateNotSaved();
     void updateCancelled();
     void olderOwnData();
@@ -247,6 +260,12 @@ void TestTigerTagDb::updateFails_data()
     QTest::newRow("path as file name") << replace("brands/index.json", "id_acme.json", "../acme.json") << u"bad_reply"_s;
     QTest::newRow("table changed") << replace("id_material.json", "PLA+", "PLA-") << u"bad_reply"_s;
     QTest::newRow("table longer") << replace("id_aspect.json", "Basic", "Basic one") << u"bad_reply"_s;
+    QTest::newRow("table far too long") << Change([](FakeSource *s) {
+        s->changeTable(u"id_aspect.json"_s, "]", QByteArray(600000, ' ') + "]");
+    }) << u"bad_reply"_s;
+    QTest::newRow("products in other fields") << Change([](FakeSource *s) {
+        s->change(u"2026-02-03T00:00:02Z"_s, u"id_acme.json"_s, "RFID_Data", "RFID");
+    }) << u"bad_reply"_s;
     QTest::newRow("brand changed") << replace("brands/id_acme.json", "Black", "Blank") << u"bad_reply"_s;
     QTest::newRow("brand longer") << replace("brands/id_acme.json", "Black", "Blackest") << u"bad_reply"_s;
     QTest::newRow("brand shorter") << replace("brands/id_beta-2.json", "White", "") << u"bad_reply"_s;
@@ -276,6 +295,34 @@ void TestTigerTagDb::updateFails()
     QCOMPARE(data.date(), u"2026-01-02"_s);
     QCOMPARE(data.products(1).size(), 10);
     QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
+}
+
+// One unusable row is no reason to stop
+void TestTigerTagDb::updateSkipsRows()
+{
+    FakeSource source;
+    source.changeTable(u"id_brand.json"_s, "Acme  3D", " ");
+    TigerTagDb data;
+    data.setSource(source.url(), 5000);
+    const Result r = updated(&data);
+    QVERIFY2(r.ok && r.changed, qPrintable(r.message));
+    QVERIFY(!data.tables().brand(1));
+    QVERIFY(data.tables().brand(2));
+    QCOMPARE(data.productCount(), 11);
+}
+
+// First data without one readable product
+void TestTigerTagDb::updateWithoutProducts()
+{
+    FakeSource source;
+    source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "RFID_Data", "RFID");
+    source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "RFID_Data", "RFID");
+    TigerTagDb data;
+    data.setSource(source.url(), 5000);
+    const Result r = updated(&data);
+    QVERIFY(!r.ok && !r.changed);
+    QCOMPARE(r.code, u"bad_reply"_s);
+    QVERIFY(!QFile::exists(own(u"index.tsv"_s)));
 }
 
 void TestTigerTagDb::updateNotSaved()

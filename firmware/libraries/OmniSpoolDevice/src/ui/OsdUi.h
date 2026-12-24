@@ -9,6 +9,7 @@
 #include "../session/OsdSpoolman.h"
 #include "../session/OsdTransfer.h"
 #include "../session/OsdSounds.h"
+#include "../session/OsdTiger.h"
 #include "../session/OsdUpdate.h"
 #include "../session/OsdWifi.h"
 #include "OsdKeys.h"
@@ -21,6 +22,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,7 +32,7 @@ namespace osd::ui {
 // Modes on offer; stored bits, keep them
 namespace mode {
 inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Bambu = 8, Spoolman = 16,
-                               BambuClone = 32;
+                               BambuClone = 32, TigerTag = 64;
 } // namespace mode
 
 struct Settings
@@ -71,6 +73,9 @@ struct Hooks
     std::function<void(const SoundSettings &)> setSounds; // stores them
     std::function<void(int tone, int volume)> play;
     std::function<void(int sound, int volume)> tryRunning; // for a moment, 0: stop
+    // Both null: no TigerTags
+    TigerData *tiger = nullptr;
+    TigerUpdate *tigerUpdate = nullptr;
 };
 
 class Ui
@@ -78,7 +83,7 @@ class Ui
 public:
     enum class Page {
         Start, Tag, Settings, Timeout, Language,
-        // Data to write, for both formats
+        // Data to write, for all formats
         Form, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
         Diameter, Protection,
         Wifi, WifiName, WifiPassword, WifiNetwork,
@@ -86,9 +91,10 @@ public:
         SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
-        PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume
+        PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
+        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, TigerUpdate
     };
-    enum class Format { OpenSpool, OpenPrintTag };
+    enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
 
     Ui(Session &session, Settings settings, Hooks hooks, const filaments::Table &table = filaments::shipped());
@@ -144,6 +150,7 @@ private:
     void showTiles(std::vector<Tile> tiles);
     void wideTile(lv_obj_t *t, int height, const Tile &tile);
     void smallTile(lv_obj_t *t, const Tile &tile);
+    void compactTile(lv_obj_t *t, int height, const Tile &tile);
     void largeTile(lv_obj_t *t, const Tile &tile);
     std::uint32_t knownModes() const; // of this device and reader
     bool isOffered(std::uint32_t mode) const { return !(m_settings.hiddenModes & mode); }
@@ -163,6 +170,8 @@ private:
 
     // Data to write (OsdUiForm.cpp)
     void formScreen();
+    void filamentCard(const std::string &colorHex, const std::string &brand, const std::string &product, Action pick);
+    bool hasFilament() const;
     void dataChanged();
     void updateFit();
     void writeTag();
@@ -274,6 +283,23 @@ private:
     // Updates (OsdUiUpdate.cpp)
     void firmwareScreen();
     void showLoaded();
+    // TigerTag (OsdUiTiger.cpp)
+    osc::tiger::Data tigerData() const;
+    Subject tigerSubject() const;
+    osc::Text tigerHint() const;
+    void tigerForm();
+    void openTigerOwn();
+    void openTigerBrands();
+    void tigerBrandsScreen();
+    void openTigerProducts(std::uint16_t brand);
+    void loadTigerProducts();
+    void tigerProductsScreen();
+    std::string tigerMaterialName() const;
+    void tigerMaterialsScreen();
+    void tigerFinishesScreen();
+    std::vector<int> searchTiger() const;
+    void tigerUpdateScreen();
+    void showTigerLoaded();
     // Tones (OsdUiSounds.cpp)
     std::string soundSetting() const;
     void soundsScreen();
@@ -402,6 +428,20 @@ private:
     std::string m_passphrase; // until it is repeated
     bool m_mismatch = false;
     osc::Text m_removed; // after an import
+    // TigerTag
+    std::optional<osc::tigerdb::Product> m_product; // of a TigerTag+, else own values
+    unsigned m_tigerRevision = 0;
+    std::vector<osc::tigerdb::Brand> m_tigerBrands; // with products
+    std::uint16_t m_tigerBrand = 0; // products of this one
+    struct TigerProduct
+    {
+        std::uint32_t id = 0;
+        std::uint32_t name = 0, detail = 0, sku = 0; // in m_tigerNames
+        bool twin = false; // another one has the same text
+        osc::tiger::Rgb color{};
+    };
+    std::vector<TigerProduct> m_tigerProducts;
+    std::string m_tigerNames; // each ends with 0
 };
 
 } // namespace osd::ui

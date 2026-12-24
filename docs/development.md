@@ -13,7 +13,7 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 | `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
 | `firmware/libraries/` | Protocol constants, reader chip drivers, `OmniSpoolCore` (shared logic, plain C++17 without Qt), `OmniSpoolUpdate` (updates of ESP boards), `OmniSpoolDevice` (display boards, LVGL) |
 | `firmware/images/` | Built firmware per board |
-| `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, and the scripts that make them; `tools/devicetexts.*`, `tools/devicefilaments.*` and `tools/deviceopenprinttag.*` make the tables of the device screens |
+| `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, TigerTag products, and the scripts that make them; `tools/devicetexts.*`, `tools/devicefilaments.*`, `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device screens |
 | `tests/` | Test programs, models of reader chips and tags |
 | `translations/` | German translation |
 
@@ -36,7 +36,7 @@ the system keychain and sending passwords to a display. If the display needs one
 
 `OmniSpoolCore` holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
-OpenPrintTag, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
+OpenPrintTag, TigerTag with its signature and database, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
 the write checks, the splitting of long reader commands, the reset itself, the export file
 of tag passwords and what an import adds (the encryption is in `src/core/exportcrypto`, on the display
 in `OsdKdf`), and the Spoolman requests; `src/core/ndef`, `mfc`,
@@ -119,6 +119,7 @@ Environment variables, also honored by the programs:
 | Texts of `OmniSpoolCore` or the device screens | as for the app, then `cmake --build build --target update_device_texts` (`tst_devicetexts` fails while the table is stale) |
 | `data/filament_db.json` | `cmake --build build --target update_device_filaments` (`tst_devicefilaments` fails while the list is stale) |
 | `data/openprinttag.json` | `cmake --build build --target update_device_openprinttag` (`tst_deviceopenprinttag` fails while the tables are stale) |
+| `data/tigertag/` | `cmake --build build --target update_device_tigertag` (`tst_devicetigertag` fails while the names are stale) |
 | User interface | `cmake --build build --target update_screenshots` |
 | Device screens | `cmake --build build --target update_device_screenshots` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON`, arduino-cli and the ESP32 core) |
 | `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and all Arduino cores) |
@@ -129,10 +130,15 @@ Environment variables, also honored by the programs:
 `data/` is generated from pinned commits of
 [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT), the
 [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (GPL-3.0) and
-[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (MIT); never edit it by hand, except the
-source list `data/sources.json`. Python 3.12
+[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (MIT) and
+[TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (CC0-1.0, `database/`); never edit
+it by hand, except the source list `data/sources.json`. Python 3.12
 or newer, with [PyYAML](https://pyyaml.org/) for the OpenPrintTag source and `tst_sources`. The
 OpenPrintTag tables are built into the program; rebuild after an update.
+
+`data/tigertag/` has an `index.tsv` with the names, the date and the checksums of the source files, and one file per
+brand. `osc::tigerdb` reads them; its `Update` makes the same files from the source on the PC and on the display
+(`tst_tigertagdb` compares both ways with `tests/tigertag/`).
 
 ```bash
 python tools/update_sources.py               # from the pinned commits

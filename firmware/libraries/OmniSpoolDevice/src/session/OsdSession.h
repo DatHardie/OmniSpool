@@ -89,6 +89,7 @@ public:
         std::function<osc::bambu::Dump(const std::string &uid)> dump;
         // Outside of a process; as Passwords::lookUp(), may be null
         std::function<std::vector<osc::Bytes>(const std::string &uid, osc::Text *problem)> passwords;
+        const TigerData *tiger = nullptr; // names for TigerTags
     };
 
     explicit Session(Hooks hooks);
@@ -120,6 +121,7 @@ public:
                                             bool *ok) const;
     // Whether a saved one fits is still open
     std::vector<osc::Text> openPrintTagReasons(const osc::opt::Request &request, bool *ok) const;
+    std::vector<osc::Text> tigerTagReasons(bool *ok) const;
 
     // Often, also without anything received
     void tick(long long nowMs);

@@ -162,6 +162,9 @@ void TestDeviceSpoolman::jsonList_data()
     QTest::newRow("object") << "{\"a\":[]}"_ba << QByteArrayList{} << false;
     QTest::newRow("html") << "<html>[]</html>"_ba << QByteArrayList{} << false;
     QTest::newRow("comma first") << "[,1]"_ba << QByteArrayList{} << false;
+    const QByteArray longest = '"' + QByteArray(30, 'x') + '"', tooLong = '"' + QByteArray(31, 'x') + '"';
+    QTest::newRow("longest text") << '[' + longest + ']' << QByteArrayList{longest} << true;
+    QTest::newRow("text too long") << '[' + tooLong + ']' << QByteArrayList{} << false;
     QTest::newRow("comma last") << "[1,]"_ba << QByteArrayList{"1"} << false;
     QTest::newRow("two commas") << "[1,,2]"_ba << QByteArrayList{"1"} << false;
     QTest::newRow("closed twice") << "[1}]"_ba << QByteArrayList{} << false;

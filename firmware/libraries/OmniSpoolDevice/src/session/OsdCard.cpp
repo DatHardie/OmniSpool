@@ -24,9 +24,39 @@ std::string positive(const osc::opt::Fields &main, const char *field)
     return v.isNumber() && v.toDouble() > 0 ? osc::numberText(v.toDouble()) : std::string();
 }
 
+// Only a filament; other content keeps its title
+void addTiger(const osc::tiger::Data &d, const TigerData &tiger, Card *card)
+{
+    using osc::tiger::Kind;
+    if (d.kind == Kind::Init || d.type != osc::tiger::TypeFilament)
+        return;
+    const osc::tigerdb::Tables &names = tiger.names();
+    const osc::tigerdb::Brand *brand = names.brand(d.brand);
+    const osc::tigerdb::Material *material = names.material(d.material);
+    const osc::tigerdb::Aspect *aspect = names.aspect(d.aspect1);
+    card->brand = brand ? brand->name : std::string();
+    card->material = material ? material->name : std::string();
+    if (aspect && aspect->colors > 0 && d.aspect1 != BasicAspect)
+        card->material += (card->material.empty() ? "" : " ") + aspect->name;
+    osc::tigerdb::Product product;
+    if (d.kind == Kind::Plus && tiger.find(d.brand, d.product, &product)) {
+        card->material = product.series;
+        card->colorName = product.name;
+    }
+    card->colorHex = osc::toHex(osc::Bytes(d.color.begin(), d.color.end()));
+    card->minTemp = d.nozzleMin;
+    card->maxTemp = d.nozzleMax;
+    card->diameter = d.diameter == osc::tiger::Diameter175   ? "1.75"
+                     : d.diameter == osc::tiger::Diameter285 ? "2.85"
+                                                             : "";
+    if (const std::uint32_t grams = osc::tiger::grams(d))
+        card->weight = std::to_string(grams);
+}
+
 } // namespace
 
-Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson, bool passwordSaved)
+Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parseJson, bool passwordSaved,
+            const TigerData *tiger)
 {
     Card card;
     card.uid = report.identity.uid;
@@ -61,6 +91,8 @@ Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parse
         return card;
     }
     card.detail = report.contentDetail;
+    if (report.content == Content::TigerTag && tiger)
+        addTiger(report.tiger, *tiger, &card);
     if (report.content != Content::OpenPrintTag)
         return card;
     const osc::opt::Reading tag = osc::opt::read(openprinttag::shipped(), report);

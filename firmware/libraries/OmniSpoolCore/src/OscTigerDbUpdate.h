@@ -49,6 +49,9 @@ public:
     // Next piece of the file; false: stop, then fetched()
     bool data(const char *data, std::size_t size);
     Next fetched();
+    // Broken off: an index of what is there, so that the
+    // next update goes on from here. Not after Finished
+    void keep();
 
     // Once finished
     const Tables &tables() const { return m_new; }
@@ -88,6 +91,7 @@ private:
     std::unique_ptr<JsonList> m_list;
     Sha256 m_hash;
     int m_products = 0;
+    bool m_unreadable = false; // a filament of the brand file
     bool m_saveFailed = false;
 };
 

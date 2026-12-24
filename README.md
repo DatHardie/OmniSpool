@@ -24,9 +24,11 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
   [OpenSpool](https://github.com/spuder/OpenSpool) format, with password or permanent lock
 - **OpenPrintTag**: write and read material data in the [OpenPrintTag](https://openprinttag.org)
   format on NFC-V tags, with password or permanent lock on ICODE SLIX2
+- **TigerTag**: write and read tags compatible with [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), with your own values or as
+  TigerTag+ with a product of its database; checks the signature of certified tags
 - **Bambu Lab**: read original tags and clone known ones onto magic cards
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
-- **Filament data built in**: 87 manufacturers from SpoolmanDB, 9536 Bambu Lab tag dumps
+- **Filament data built in**: 87 manufacturers from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
 - **Reader included**: firmware for 48 boards, flashed from the app
 - **USB or Wi-Fi**: readers with an ESP32 or ESP8266 also work [without a cable](docs/getting-started.md#5-use-the-reader-over-wi-fi), firmware updates included
@@ -39,13 +41,14 @@ More is planned, see the [roadmap](ROADMAP.md).
 
 ## Supported tags and hardware
 
-| Tag | Spoolman | OpenSpool | OpenPrintTag | Bambu Lab clone |
-|---|---|---|---|---|
-| NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ❌ |
-| MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ |
-| Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ✅ the AMS can damage it |
-| Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ☑️ |
-| NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ✅ tested with an ICODE SLIX2 | ❌ |
+| Tag | Spoolman | OpenSpool | OpenPrintTag | TigerTag | Bambu Lab clone |
+|---|---|---|---|---|---|
+| NTAG213 | ☑️ | ☑️ if the data fits | ❌ | ✅ tested with a clone | ❌ |
+| NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ☑️ | ❌ |
+| MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ | ❌ |
+| Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ❌ | ✅ the AMS can damage it |
+| Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ❌ | ☑️ |
+| NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ✅ tested with an ICODE SLIX2 | ❌ | ❌ |
 
 ✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
 [all tags](docs/supported-tags.md)
@@ -99,13 +102,15 @@ OmniSpool stands on the work of these projects. Thank you!
   [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) (tag dumps),
   [Bambu Studio](https://github.com/bambulab/BambuStudio) (filament types, temperatures),
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (fields, material types and tags, test
-  data; read with [PyYAML](https://github.com/yaml/pyyaml))
+  data; read with [PyYAML](https://github.com/yaml/pyyaml)),
+  [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (products, brands, materials)
 - **Tag formats and knowledge:** [OpenSpool](https://github.com/spuder/OpenSpool),
   [Spoolman](https://github.com/Donkie/Spoolman),
   [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) and
   [queengooborg's fork](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide) (Bambu Lab tags),
   [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards, NXP signature keys),
-  [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag), [ESPHome](https://github.com/esphome/esphome),
+  [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag),
+  [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), [ESPHome](https://github.com/esphome/esphome),
   [Snapmaker U1 extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware),
   [OpenRFID](https://github.com/suchmememanyskill/OpenRFID), [ndeflib](https://github.com/nfcpy/ndeflib)
   (NDEF URI prefixes), data sheets of NXP and ST

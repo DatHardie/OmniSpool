@@ -197,6 +197,36 @@ std::string memberText(const std::string &json, const std::string &key)
     return {};
 }
 
+std::string membersText(const std::string &json, const std::vector<std::string> &keys)
+{
+    std::string out;
+    int depth = 0;
+    bool quoted = false, escaped = false;
+    std::size_t begin = 0; // of the member
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        if (quoted) {
+            quoted = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+            continue;
+        }
+        const bool closes = c == '}' || c == ']';
+        if (depth == 1 && (c == ',' || closes)) {
+            const std::size_t key = json.find('"', begin) + 1;
+            for (const std::string &k : keys) {
+                if (key > begin && json.compare(key, k.size(), k) == 0 && json[key + k.size()] == '"')
+                    out += (out.empty() ? "{" : ",") + json.substr(begin, i - begin);
+            }
+            begin = i + 1;
+        }
+        quoted = c == '"';
+        depth += c == '{' || c == '[' ? 1 : closes ? -1 : 0;
+        if (depth == 1 && begin == 0)
+            begin = i + 1;
+    }
+    return out.empty() ? "{}" : out + '}';
+}
+
 const Material *Tables::material(std::uint16_t id) const
 {
     return find(materials, id);
@@ -391,7 +421,9 @@ bool productFrom(const std::string &json, const JsonParser &parse, Product *p)
 {
     *p = {};
     JsonObject o, r;
-    if (!parse(json, &o) || !parse(memberText(json, "RFID_Data"), &r) || !take(o, "id", &p->id))
+    // Two thirds of the text is not needed
+    if (!parse(membersText(json, {"id", "series", "name", "sku", "measure"}), &o)
+        || !parse(memberText(json, "RFID_Data"), &r) || !take(o, "id", &p->id))
         return false;
     p->series = cleaned(stringAt(o, "series"));
     p->name = cleaned(stringAt(o, "name"));

@@ -1,7 +1,7 @@
 # LCDWIKI ES3C40P: reader with a display
 
 An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows what is
-on a tag, writes OpenSpool and OpenPrintTag tags, clones Bambu Lab tags, links tags in Spoolman and
+on a tag, writes OpenSpool, OpenPrintTag and TigerTag tags, clones Bambu Lab tags, links tags in Spoolman and
 resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
 
 **Not tested:** permanent lock of an OpenPrintTag tag, moving and unlinking tags on a real Spoolman server, WPA3,
@@ -14,7 +14,7 @@ whether a speaker can be heard
 | ![Start screen with a tag](../screenshots/device-start.png) | ![OpenSpool form](../screenshots/device-openspool.png) | ![Spool with its tag](../screenshots/device-spoolman.png) |
 
 You need the board and a [reader module](readers.md). A microSD card keeps Wi-Fi and Spoolman server over a
-restart and holds the Bambu Lab dumps; tag passwords work only with the card in the board. It needs FAT32;
+restart and holds the Bambu Lab dumps and TigerTag products; tag passwords work only with the card in the board. It needs FAT32;
 cards over 32 GB are usually sold with exFAT. The board never formats a card.
 
 ## Connect the reader
@@ -55,6 +55,8 @@ example **Reset**.
 - **OpenSpool, OpenPrintTag**: choose manufacturer, material and color from the built-in SpoolmanDB list, or
   enter your own values. Write protection is none, a permanent lock or a [saved password](#tag-passwords).
   OpenPrintTag needs a [reader for NFC-V](readers.md) and always writes a new spool.
+- **TigerTag**: choose a manufacturer and one of its [products](#tigertag-products), or **Own values ...** at the
+  end of a list. TigerTag knows no write protection. The board has no clock, so the tag gets no date.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
   to write the spool's data as OpenSpool or OpenPrintTag.
 - **Read Bambu tag** saves the dump of an original tag on the card, as `OmniSpool/bambu_scans/<UID>.json`.
@@ -80,6 +82,13 @@ runs: hold the tag still until it ends. It also stops when the tag loses contact
 Short tones tell a placed tag, success, a refusal or an error, and a question. Choose each sound, or none,
 and the volume under gear → **Tones**. Commands from the PC make no sound, and reading on the start screen
 makes only the tone for the placed tag.
+
+### TigerTag products
+
+They are on the microSD card. **TigerTag → Products** loads them over Wi-Fi, the first time all of them (about five
+minutes in our test), later only what is new. Or copy the folder `data/tigertag` of OmniSpool to
+`OmniSpool/tigertag` on the card. Without them you can still write your own values, and the start screen shows
+manufacturer and material of a TigerTag+, but not its name.
 
 ### Wi-Fi and Spoolman
 

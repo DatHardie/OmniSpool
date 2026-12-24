@@ -17,6 +17,7 @@
 #include "fakentag.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
+#include "core/tigertagdb.h"
 #include "mainwindow.h"
 #include "ui/bambutab.h"
 #include "ui/filamentchecks.h"
@@ -6847,6 +6848,39 @@ void TestMainWindow::tigerTagTabWriteAndRead()
     write->click();
     answer();
     QCOMPARE(tag.data.first(4).toHex().toUpper(), "5BF59264"_ba);
+    // What the form does not show is kept
+    osc::tiger::Data hidden;
+    hidden.kind = osc::tiger::Kind::Standard;
+    hidden.brand = 4711; // not in the list
+    hidden.material = 100;
+    hidden.aspect1 = 104;
+    hidden.diameter = osc::tiger::Diameter175;
+    hidden.color = {1, 2, 3};
+    hidden.alpha = 128;
+    hidden.measure = hidden.available = 1000;
+    hidden.nozzleMin = 200;
+    hidden.nozzleMax = 230;
+    hidden.tagIndex = 0x12;
+    const osc::Bytes bytes = osc::tiger::build(hidden);
+    tag.data = QByteArray(bytes.data(), qsizetype(bytes.size()));
+    read->click();
+    answer();
+    write->click();
+    answer();
+    osc::tiger::Data kept = osc::tiger::parse(tag.data.toStdString());
+    QVERIFY(kept.timestamp != 0);
+    kept.timestamp = 0;
+    QVERIFY(kept == hidden);
+    // Another color is opaque, another brand another spool
+    QTest::keyClicks(tab->findChild<QLineEdit *>(u"tigerColor1"_s), u"\b4"_s);
+    QCOMPARE(int(tab->data().alpha), 255);
+    brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+    QCOMPARE(int(tab->data().tagIndex), 0);
+    // Two products of the same text: the chosen one stays
+    product->addItem(product->itemText(2), 3);
+    product->setCurrentIndex(product->count() - 1);
+    emit product->lineEdit()->editingFinished();
+    QCOMPARE(product->currentIndex(), product->count() - 1);
     // With a password: refused, not one write
     tag.auth0 = 4;
     const int writes = tag.writes;
@@ -6872,6 +6906,16 @@ void TestMainWindow::tigerTagTabUpdate()
     QCOMPARE(button->text(), u"Update"_s);
     QVERIFY(logText().contains(u"Update cancelled."_s));
     QCOMPARE(info->text(), u"11 products, as of 2026-01-02"_s);
+    // New data leaves a color half typed
+    auto *color = tab->findChild<QLineEdit *>(u"tigerColor1"_s);
+    auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
+    auto *material = tab->findChild<QComboBox *>(u"tigerMaterial"_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    color->setText(u"12"_s);
+    QVERIFY(state->text().contains(u"6 hex digits"_s));
+    emit m_window->findChild<TigerTagDb *>()->updated(true, true, {}, u"New data"_s);
+    QCOMPARE(color->text(), u"12"_s);
+    QVERIFY(state->text().contains(u"6 hex digits"_s));
 }
 
 void TestMainWindow::openSpoolTooLargeForTag()

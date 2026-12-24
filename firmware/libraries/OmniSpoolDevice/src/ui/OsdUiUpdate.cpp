@@ -18,13 +18,6 @@ std::string version(int number)
     return "v" + std::to_string(number);
 }
 
-// Rounded up, one digit
-std::string megabytes(std::uint32_t bytes)
-{
-    const std::uint32_t tenths = (bytes + 99999) / 100000;
-    return decimal(std::to_string(tenths / 10) + "." + std::to_string(tenths % 10));
-}
-
 } // namespace
 
 void Ui::showLoaded()
