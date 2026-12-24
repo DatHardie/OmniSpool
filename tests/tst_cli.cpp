@@ -129,6 +129,9 @@ public:
     bool silent = false;
     bool mute = false; // identifies itself, answers no tag command
     int delayMs = 0; // of replies to tag commands
+    bool restarts = true; // when opened; else waits for ping
+
+    void opened() { m_greeted = !restarts; }
 
 private:
     void feed(QJsonObject reply)
@@ -372,6 +375,8 @@ TestCli::Run TestCli::run(const QStringList &args, bool withDevice, const QStrin
     QTextStream e(&err);
     QTextStream in(&inText);
     Run r;
+    if (withDevice)
+        m_reader->opened();
     r.exit = cli::run(QStringList{u"omnispool-cli"_s} + args, o, e, withDevice ? m_device : nullptr,
                       &in);
     o.flush();
@@ -998,7 +1003,7 @@ void TestCli::uidGuard()
     r = run(QStringList{u"--json"_s, u"--uid"_s, type2 ? u"04:a1:b2:c3:d4:e5:f6"_s : u"3a-1c-6d-ae"_s}
             + args);
     QVERIFY2(r.json.value(u"code"_s).toString() != u"tag_mismatch"_s, qPrintable(r.out));
-    QVERIFY(m_reader->commands.size() > 4);
+    QVERIFY(m_reader->commands.count(u"select"_s) > 1);
 }
 
 void TestCli::waitForTag()
@@ -3795,7 +3800,9 @@ void TestCli::firmwareFlash()
             {u"OMNISPOOL_TEST_NO_PORT"_s, u"OMNISPOOL_TEST_NO_PORT"_s, 0x2e8a, 0x000a, u"P"_s}};
     });
     const auto ports = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    m_reader->restarts = false; // native USB
     r = run(pico);
+    m_reader->restarts = true;
     verifyError(r, cli::Usage, u"invalid_argument"_s);
     QVERIFY(m_reader->commands.contains(u"ping"_s));
     // ES3C40P: its own image with esptool chip esp32s3
