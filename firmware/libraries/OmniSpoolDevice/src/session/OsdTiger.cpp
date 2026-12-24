@@ -18,6 +18,14 @@ std::string path(const std::string &name)
     return TigerData::Dir + ("/" + name);
 }
 
+Storage::Read pieces(const Storage &storage, const std::string &name,
+                     const std::function<bool(const char *, std::size_t)> &take)
+{
+    const Storage::Read read = storage.pieces(path(name), take);
+    const bool again = read == Storage::Read::Missing && storage.recover && storage.recover(path(name));
+    return again ? storage.pieces(path(name), take) : read;
+}
+
 } // namespace
 
 TigerData::TigerData(Storage storage, const char *builtIn, Memory memory)
@@ -35,7 +43,7 @@ void TigerData::load()
         return;
     const std::shared_ptr<void> held = m_memory ? m_memory() : nullptr;
     std::string text;
-    const Storage::Read read = m_storage.pieces(path(osc::tigerdb::IndexName), [&](const char *data, std::size_t size) {
+    const Storage::Read read = pieces(m_storage, osc::tigerdb::IndexName, [&](const char *data, std::size_t size) {
         text.append(data, size);
         return text.size() <= MaxIndex;
     });
@@ -56,7 +64,7 @@ bool TigerData::each(std::uint16_t brand, const std::function<bool(const Product
     Product product;
     bool more = true;
     const Storage::Read read =
-        m_storage.pieces(path(osc::tigerdb::fileName(brand)), [&](const char *data, std::size_t size) {
+        pieces(m_storage, osc::tigerdb::fileName(brand), [&](const char *data, std::size_t size) {
             for (std::size_t at = 0; more && at < size;) {
                 const char *const end = std::find(data + at, data + size, '\n');
                 line.append(data + at, end);
@@ -94,7 +102,7 @@ TigerReply loadTiger(const Storage &storage, const Tables &current, const TigerS
     osc::tigerdb::Update::Store store;
     bool full = false;
     store.exists = [&](const std::string &name) {
-        return storage.pieces(path(name), [](const char *, std::size_t) { return false; }) == Storage::Read::Ok;
+        return pieces(storage, name, [](const char *, std::size_t) { return false; }) == Storage::Read::Ok;
     };
     const auto good = [&](Storage::Written written) {
         full = full || written == Storage::Written::Full;

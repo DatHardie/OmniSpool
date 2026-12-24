@@ -586,6 +586,7 @@ private slots:
     void writeNtag();
     void writeNtagPassword();
     void wipesPasswords();
+    void writeOverCertified();
     void writeQuestions();
     void writeInvalidData();
     void namesForTags();
@@ -1544,6 +1545,58 @@ void TestCoreFlow::writeNtagPassword()
     QCOMPARE(e.lines.back(), std::string("failed protect_failed: The data is written, but the protection could not be "
                                          "changed: Password unknown."));
     QCOMPARE(other.writes, 1);
+}
+
+// The signature of a TigerTag+ goes with any write
+void TestCoreFlow::writeOverCertified()
+{
+    osc::taganalysis::Report report;
+    report.identity.uid = report.ntag.uid = "04B1C2D3E4F506";
+    report.identity.type = "ULTRALIGHT_NTAG";
+    report.identity.getver = "0004040201001103"; // NTAG215
+    report.family = osc::taganalysis::Family::Ntag;
+    report.ntag.type = "NTAG215";
+    report.ntag.pages = 135;
+    report.ntag.lock = osc::Bytes(5, '\0');
+    report.ntag.data = osc::Bytes(504, '\0');
+    report.content = osc::taganalysis::Content::TigerTag;
+    const auto ask = [&](Protection protection, const char *cc, const char *password) {
+        Names names;
+        report.ntag.cc = hex(cc);
+        report.ntag.auth0 = *password ? 4 : 0xFF;
+        report.ntagPassword = hex(password);
+        if (*password)
+            names.saved[report.identity.uid] = "one";
+        osc::openspool::WriteFlow flow(&names);
+        osc::Text error;
+        if (!flow.start({data(), protection, {}, false}, &error) || !flow.check(report).empty())
+            return osc::Question{"refused", {}, {}, {}, {}, {}};
+        const osc::FlowNext next = flow.cleared();
+        // A no sends nothing
+        if (next.kind == Do::Ask && (flow.answered(false).code != "declined" || flow.answered(true).kind == Do::Send))
+            return osc::Question{"wrote", {}, {}, {}, {}, {}};
+        return next.question;
+    };
+    const auto has = [](const osc::Question &q, const char *text) { return q.text.render().find(text) != std::string::npos; };
+    const char *formatted = "E1103E00", *raw = "00000000", *one = "010203040506";
+    for (const osc::tiger::Signature signature : {osc::tiger::Signature::None, osc::tiger::Signature::Invalid}) {
+        report.tigerSignature = signature;
+        QVERIFY(ask(Protection::Keep, formatted, "").id.empty());
+    }
+    report.tigerSignature = osc::tiger::Signature::Valid;
+    osc::Question q = ask(Protection::Keep, formatted, "");
+    QCOMPARE(q.id, std::string("tigertag-signed"));
+    QVERIFY(has(q, "certified TigerTag+") && !q.checkText.isEmpty());
+    // One question names everything
+    q = ask(Protection::None, formatted, one);
+    QCOMPARE(q.id, std::string("tigertag-signed"));
+    QVERIFY(has(q, "certified TigerTag+") && has(q, "The password “one” protects"));
+    q = ask(Protection::Keep, raw, "");
+    QCOMPARE(q.id, std::string("ntag-cc"));
+    QVERIFY(has(q, "certified TigerTag+") && has(q, "not formatted yet") && !q.checkText.isEmpty());
+    q = ask(Protection::Lock, formatted, "");
+    QCOMPARE(q.id, std::string("lock-permanent"));
+    QVERIFY(has(q, "certified TigerTag+") && has(q, "never be changed"));
 }
 
 void TestCoreFlow::writeQuestions()

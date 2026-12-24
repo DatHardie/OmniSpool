@@ -15,6 +15,8 @@ namespace osc::tigertag {
 
 // Values no reader understands; empty: fine
 std::vector<Text> inputErrors(const tiger::Data &data);
+// Before any write onto a certified tag
+Question losesSignature();
 
 class WriteFlow
 {

@@ -34,6 +34,8 @@ struct Storage
     std::function<Written(const char *data, std::size_t size)> add;
     std::function<Written()> commit;
     std::function<void()> drop; // gives up the file begun
+    // The old file, if power was lost while commit() replaced it
+    std::function<bool(const std::string &path)> recover;
 };
 
 // Why the card cannot be used; Ready: empty

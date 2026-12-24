@@ -230,6 +230,15 @@ void TestDeviceTigerTag::load()
     reply = osd::loadTiger(card.storage(), data.card(), web.source());
     QVERIFY(reply.error.isEmpty() && !reply.changed);
     QCOMPARE(web.asked.size(), 1U);
+    // Power lost while a file was replaced
+    for (const QString &name : {u"index.tsv"_s, u"1.tsv"_s}) {
+        card.files[onCard(name) + ".old"] = card.files[onCard(name)];
+        card.files.erase(onCard(name));
+        data.load();
+        Product p;
+        QVERIFY(data.hasProducts() && data.find(1, 16, &p));
+        QVERIFY(isAsExpected(card));
+    }
     // A file is gone
     card.files.erase(onCard(u"2.tsv"_s));
     reply = osd::loadTiger(card.storage(), data.card(), web.source());

@@ -145,6 +145,14 @@ public:
             m_newPath.clear();
             m_newFile.clear();
         };
+        storage.recover = [this](const std::string &path) {
+            const auto old = files.find(path + ".old");
+            if (old == files.end() || files.count(path))
+                return false;
+            files[path] = old->second;
+            files.erase(old);
+            return true;
+        };
         return storage;
     }
 

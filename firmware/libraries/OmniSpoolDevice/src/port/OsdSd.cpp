@@ -194,12 +194,30 @@ Storage::Written giveUp(bool full)
     return full ? Storage::Written::Full : Storage::Written::Failed;
 }
 
+std::string oldOf(const std::string &path)
+{
+    return path + ".old";
+}
+
+bool rename(const std::string &from, const std::string &to)
+{
+    return ::rename((Root + from).c_str(), (Root + to).c_str()) == 0;
+}
+
+// Power lost while commit() replaced the file
+bool recover(const std::string &path)
+{
+    struct stat info;
+    return stat((Root + path).c_str(), &info) != 0 && rename(oldOf(path), path);
+}
+
 Storage::Written begin(const std::string &path)
 {
     giveUp(false);
     if (mount() != Storage::State::Ready)
         return Storage::Written::Failed;
     makeFolders(path);
+    recover(path);
     g_path = path;
     g_buffer.clear();
     g_crc = 0;
@@ -250,9 +268,16 @@ Storage::Written commit()
         return true;
     });
     if (synced && closed && back == Storage::Read::Ok && crc == g_crc) {
-        remove(g_path); // FAT renames onto no file
-        if (rename((Root + partOf(g_path)).c_str(), (Root + g_path).c_str()) == 0)
+        // FAT renames onto no file
+        remove(oldOf(g_path));
+        const bool had = rename(g_path, oldOf(g_path));
+        if (rename(partOf(g_path), g_path)) {
+            if (had)
+                remove(oldOf(g_path));
             return Storage::Written::Ok;
+        }
+        if (had)
+            rename(oldOf(g_path), g_path);
     }
     remove(partOf(g_path));
     return full ? Storage::Written::Full : Storage::Written::Failed;
@@ -278,7 +303,7 @@ std::function<Result(Args...)> locked(Result (*use)(Args...))
 Storage sdStorage()
 {
     return {locked(mount), locked(read), locked(write), locked(pieces), locked(list),
-            locked(remove), locked(begin), locked(add), locked(commit), locked(drop)};
+            locked(remove), locked(begin), locked(add), locked(commit), locked(drop), locked(recover)};
 }
 
 } // namespace osd

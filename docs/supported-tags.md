@@ -15,7 +15,7 @@ NTAG215 or NTAG216; the tags after "Other Type 2 tags" are ❌ for it.
 | NTAG215, NTAG216 | ☑️ | ☑️ read, write, protect | ☑️ read, write | ❌ not MIFARE Classic |
 | NTAG213 | ☑️ | ☑️ if the data fits (144 bytes) | ☑️ read, write | ❌ |
 | NTAG21x of other vendors (e.g. Feiju) and clones⁶ | ✅ (clone) | ✅ read, write, password, with a warning (clones); ☑️ permanent lock | ✅ read, write (NTAG213) | ❌ |
-| Certified TigerTag+ of a manufacturer⁷ | ☑️ | ☑️ | ✅ read (one tag); ☑️ write, after a question | ❌ |
+| Certified TigerTag+ of a manufacturer⁷ | ☑️ | ☑️ after a question | ✅ read (one tag); ☑️ write, after a question | ❌ |
 | MIFARE Ultralight, other Type 2 tags | ☑️ | ⏳ | ☑️ read; ❌ write | ❌ |
 
 | Tag | Spoolman | OpenSpool | Bambu Lab |
@@ -57,8 +57,7 @@ and checks that the password protects. Boards with an 8-bit AVR do not read the 
 SLIX2: NXP does not publish the key; OmniSpool uses the one from Proxmark3. It fits the one SLIX2
 we tried.
 
-⁷ Its signature belongs to the tag and its data: only TigerTag can make it. Every write deletes it for good;
-the OpenSpool tab does not ask about it.
+⁷ Its signature belongs to the tag and its data: only TigerTag can make it. Every write deletes it for good.
 
 ## Which tag to choose
 

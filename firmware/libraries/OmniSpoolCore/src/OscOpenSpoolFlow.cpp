@@ -4,6 +4,7 @@
 #include "OscNdef.h"
 #include "OscProtocol.h"
 #include "OscStrings.h"
+#include "OscTigerTagFlow.h"
 #include "OscWriteCheck.h"
 
 #include <algorithm>
@@ -204,6 +205,7 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     m_removes = m_request.protection == TagProtection::None
                 && (isNtag ? m_isProtected : writecheck::openSpoolUnprotect(report).empty());
     m_block0Writable = report.block0Writable == 1;
+    m_isCertified = report.tigerSignature == tiger::Signature::Valid;
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
                              : writecheck::openSpool(report, m_message, m_request.protection);
@@ -260,6 +262,8 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
                                                        "after locking."));
         if (m_newCc)
             text = both(text, cc);
+        if (m_isCertified)
+            text = both(tigertag::losesSignature().text, text);
         return {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenSpoolWrite", "Lock tag permanently"), text,
                 {}, {}};
     }
@@ -267,6 +271,13 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
     if (m_removes && !names.empty()) {
         const bool isSure = m_isKnown && names.size() == 1 && m_names->contains(names.front());
         q = writecheck::removesPassword(isSure ? names.front() : std::string());
+    }
+    if (m_isCertified) {
+        const Text password = q.text;
+        const bool removes = !q.id.empty();
+        q = tigertag::losesSignature();
+        if (removes)
+            q.text = both(password, q.text);
     }
     if (m_newCc)
         q = {"ntag-cc", Question::Kind::Warning, OSC_TR("OsdMode", "Format tag"),

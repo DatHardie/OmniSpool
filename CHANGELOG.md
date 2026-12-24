@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 43, protocol 22, command line level 23. The program needs reader firmware 32 or
+Reader firmware 43, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-24**
@@ -11,6 +11,9 @@ newer and offers the update after connecting.
   other chips. OmniSpool brings the products of the TigerTag database; the tab or `database update tigertag` loads newer ones
 - LCDWIKI ES3C40P: writes TigerTag and TigerTag+, names the tag on the reader, and loads the products over Wi-Fi onto the
   microSD card. Needs firmware 1028
+- Writing OpenSpool over a certified TigerTag+ asks first, too: its signature is lost for good (command line: question
+  `tigertag-signed`). On the LCDWIKI ES3C40P from firmware 1029 on; there, power lost during the load of the TigerTag
+  products no longer costs a file
 - App and LCDWIKI ES3C40P: texts that only repeated what the window shows, or told protocol details, are gone;
   questions and refusals are shorter. The display needs firmware 1027
 - **Reset tag** works for NFC-V tags, too, in the app, on the LCDWIKI ES3C40P and with `tag reset`: it erases the

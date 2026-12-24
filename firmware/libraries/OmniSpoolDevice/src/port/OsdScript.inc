@@ -2,7 +2,7 @@
 // !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
 // !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd index | !sd scans | !sd ca NAME | !sd fault none|card|format|read|full|write
 // !sd put NAME HEX (appends) | !sd get NAME FROM | !sd cut NAME | !sd names: files in PasswordFiles::Dir
-// !sd cut /PATH: any other file
+// !sd cut /PATH: any other file | !sd old /PATH: to PATH.old
 // !sd pw: state of the import or export and what is saved, no passwords
 // !sd pw clear: deletes all tag passwords
 // !net state | !net drop
@@ -297,6 +297,9 @@ void scriptCard()
         });
         const std::string part = from < content.size() ? content.substr(from, 200) : std::string();
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "size=%u part=%s", static_cast<unsigned>(content.size()), part.c_str());
+    } else if (sscanf(g_cardLine, "old %63s", file) == 1) { // as if power was lost
+        const std::string from = "/sd" + std::string(file);
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", rename(from.c_str(), (from + ".old").c_str()) == 0);
     } else if (sscanf(g_cardLine, "cut %63s", file) == 1) {
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", card.remove(file[0] == '/' ? file : std::string(PasswordFiles::Dir) + '/' + file));
     } else if (strcmp(g_cardLine, "names") == 0) {

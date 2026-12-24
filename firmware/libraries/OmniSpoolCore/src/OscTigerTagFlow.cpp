@@ -32,6 +32,14 @@ std::vector<Text> inputErrors(const tiger::Data &d)
     return out;
 }
 
+Question losesSignature()
+{
+    return {"tigertag-signed", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
+            OSC_TR("TigerTagWrite", "This is a certified TigerTag+ of the manufacturer. Writing deletes its "
+                                    "signature, and it cannot be restored."),
+            OSC_TR("OpenPrintTagWrite", "Overwrite"), OSC_TR("TigerTagWrite", "Delete the signature")};
+}
+
 bool WriteFlow::start(tiger::Data data, Text *error)
 {
     *this = WriteFlow();
@@ -72,10 +80,7 @@ FlowNext WriteFlow::cleared()
     FlowNext out;
     out.kind = FlowNext::Kind::Ask;
     if (m_result.signatureLost) {
-        out.question = {"tigertag-signed", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
-                        OSC_TR("TigerTagWrite", "This is a certified TigerTag+ of the manufacturer. Writing deletes its "
-                                                "signature, and it cannot be restored."),
-                        OSC_TR("OpenPrintTagWrite", "Overwrite"), OSC_TR("TigerTagWrite", "Delete the signature")};
+        out.question = losesSignature();
     } else {
         Text content = taganalysis::contentName(m_report.content);
         if (!m_report.contentDetail.isEmpty())
