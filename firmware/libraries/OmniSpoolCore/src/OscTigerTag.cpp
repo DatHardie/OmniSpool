@@ -135,6 +135,9 @@ Bytes build(const Data &d)
     return b;
 }
 
+// Only UID, kind and product are signed
+constexpr std::size_t SignedBytes = 8;
+
 Signature signature(const Bytes &uid, const Bytes &area, const Bytes &key)
 {
     if (area.size() < TagBytes || uid.size() != 7)
@@ -142,9 +145,15 @@ Signature signature(const Bytes &uid, const Bytes &area, const Bytes &key)
     const Bytes sig = area.substr(FieldBytes, TagBytes - FieldBytes);
     if (sig.find_first_not_of('\0') == Bytes::npos)
         return Signature::None;
-    // Only UID, kind and product are signed
-    return ecdsa::verify(ecdsa::Curve::P256, key, sha256(uid + area.substr(0, 8)), sig) ? Signature::Valid
-                                                                                        : Signature::Invalid;
+    const bool valid = ecdsa::verify(ecdsa::Curve::P256, key, sha256(uid + area.substr(0, SignedBytes)), sig);
+    return valid ? Signature::Valid : Signature::Invalid;
+}
+
+bool keepsSignature(const Bytes &before, const Bytes &after)
+{
+    return before.size() >= TagBytes && after.size() >= TagBytes
+           && before.compare(0, SignedBytes, after, 0, SignedBytes) == 0
+           && before.compare(FieldBytes, TagBytes - FieldBytes, after, FieldBytes, TagBytes - FieldBytes) == 0;
 }
 
 Signature signature(const Bytes &uid, const Bytes &area)

@@ -523,6 +523,10 @@ void OpenPrintTagTab::onBrandChanged()
 {
     const QSignalBlocker b1(m_dbMaterial);
     const QSignalBlocker b2(m_name);
+    // Its type goes, too, unless changed
+    const QString type = opt::materialTypeFor(spec(), m_dbMaterial->currentText());
+    if (!type.isEmpty() && m_type->currentData().toString() == type)
+        m_type->setCurrentIndex(0);
     m_dbMaterial->clear();
     m_name->clear();
     m_dbMaterial->addItems(m_db->materialsOf(m_brand->currentText().trimmed()));

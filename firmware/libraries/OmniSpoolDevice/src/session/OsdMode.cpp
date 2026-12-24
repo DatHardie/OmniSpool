@@ -107,6 +107,11 @@ private:
     Passwords::State m_state = Passwords::State::Ok;
 };
 
+bool isUnknown(const osc::Text &reason)
+{
+    return reason.meaning() == osc::Text::Meaning::PasswordUnknown;
+}
+
 bool hasEnded(const osc::FlowNext &next)
 {
     return next.kind == osc::FlowNext::Kind::Finished || next.kind == osc::FlowNext::Kind::Failed;
@@ -418,7 +423,8 @@ private:
 class TigerTagMode : public Mode
 {
 public:
-    TigerTagMode(osc::tiger::Data data, Subject subject) : m_data(std::move(data)), m_subject(std::move(subject))
+    TigerTagMode(osc::tiger::Data data, Subject subject, Passwords *passwords)
+        : m_data(std::move(data)), m_subject(std::move(subject)), m_passwords(passwords)
     {
         // No clock: without a date only "tag 1 of 1"
         // keeps readers from pairing two spools
@@ -432,10 +438,26 @@ public:
     Subject subject() const override { return m_subject; }
     bool repeats() const override { return true; }
 
-    bool start(osc::Text *error) override { return m_flow.start(m_data, error); }
-    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override { return m_flow.check(report); }
+    bool start(osc::Text *error) override
+    {
+        m_passwords.start();
+        return m_flow.start(m_data, error);
+    }
+    // Is a reset possible first?
+    std::vector<osc::Bytes> passwords(const std::string &uid) override { return m_passwords.forTag(uid, {}); }
+    std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
+    {
+        std::vector<osc::Text> reasons = m_flow.check(report);
+        // No password helps against the others
+        if (std::any_of(reasons.begin(), reasons.end(), isUnknown))
+            reasons = m_passwords.explained(std::move(reasons), report);
+        m_passwords.close();
+        return reasons;
+    }
+    // Also if the tag could not be read
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
     {
+        m_passwords.close();
         return m_flow.refused(code, message);
     }
     osc::FlowNext cleared() override { return m_flow.cleared(); }
@@ -447,6 +469,7 @@ public:
 private:
     osc::tiger::Data m_data;
     Subject m_subject;
+    OpenPasswords m_passwords;
     osc::tigertag::WriteFlow m_flow;
 };
 
@@ -563,11 +586,6 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
     return std::make_shared<OpenSpoolMode>(std::move(data), protection, passwords, std::move(passwordName));
 }
 
-static bool isUnknown(const osc::Text &reason)
-{
-    return reason.meaning() == osc::Text::Meaning::PasswordUnknown;
-}
-
 bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis::Report &report, bool reset)
 {
     // Protected NFC-V tags may be locked, too
@@ -601,9 +619,9 @@ Subject subjectOf(const osc::bambu::Dump &dump)
     return {dump.filamentName().empty() ? dump.material() : dump.filamentName(), std::move(color)};
 }
 
-std::shared_ptr<Mode> tigerTagMode(osc::tiger::Data data, Subject subject)
+std::shared_ptr<Mode> tigerTagMode(osc::tiger::Data data, Subject subject, Passwords *passwords)
 {
-    return std::make_shared<TigerTagMode>(std::move(data), std::move(subject));
+    return std::make_shared<TigerTagMode>(std::move(data), std::move(subject), passwords);
 }
 
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps)

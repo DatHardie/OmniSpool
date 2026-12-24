@@ -88,6 +88,8 @@ public:
             const auto it = files.find(path);
             if (it == files.end())
                 return osd::Storage::Read::Missing;
+            if (it->second.size() > 8192) // as OsdSd.cpp
+                return osd::Storage::Read::Failed;
             *content = it->second;
             return osd::Storage::Read::Ok;
         };

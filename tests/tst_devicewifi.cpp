@@ -289,10 +289,21 @@ void TestDeviceWifi::keyNeverReplaced()
         card.files[Key] = fault ? corebridge::toBytes(keyFile()) : "x";
         const osc::Bytes before = card.files[Key];
         card.readFaults = fault ? 1 : 0;
-        QCOMPARE(secrets.write("wifi", fields(), true), Secret::BadKey);
+        QCOMPARE(secrets.write("wifi", fields(), true), fault ? Secret::KeyNotRead : Secret::BadKey);
         QCOMPARE(card.files[Key], before);
         QCOMPARE(card.writes, 0);
         QVERIFY(vault.records.empty());
+    }
+    // Too large: trying again does not help
+    for (const std::size_t size : {std::size_t(1025), std::size_t(8192), std::size_t(8193), std::size_t(20000)}) {
+        FakeCard card;
+        FakeVault vault;
+        const Secrets secrets(card.storage(), vault.hooks());
+        card.files[Key] = osc::Bytes(size, 'x');
+        QCOMPARE(secrets.write("wifi", fields(), true), Secret::BadKey);
+        card.readFaults = 2;
+        QCOMPARE(secrets.write("wifi", fields(), true), Secret::KeyNotRead);
+        QCOMPARE(card.files[Key], osc::Bytes(size, 'x'));
     }
     FakeCard card;
     FakeVault vault;

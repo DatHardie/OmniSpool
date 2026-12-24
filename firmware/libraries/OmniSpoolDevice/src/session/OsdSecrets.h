@@ -23,7 +23,8 @@ public:
         NoFileSystem,
         NoKey,       // the card has no key file
         OtherKey,    // key of another device
-        BadKey,      // key file not readable or damaged
+        BadKey,      // key file damaged
+        KeyNotRead,  // the card failed, perhaps just now
         Newer,       // written by a newer firmware
         Damaged,     // the record
         KeyNotSaved,

@@ -160,7 +160,7 @@ void TagCloneFlow::onCleared()
         return;
     }
     QPointer<TagCloneFlow> self(this);
-    m_asker->ask(question(report), [self](bool yes) {
+    m_asker->ask(question(m_source, m_plan, report), [self](bool yes) {
         if (!self || self->m_step != Step::Check)
             return;
         if (yes)
@@ -170,30 +170,39 @@ void TagCloneFlow::onCleared()
     });
 }
 
-Question TagCloneFlow::question(const taganalysis::Report &target) const
+Question TagCloneFlow::question(const tagclone::Source &source, const tagclone::Plan &plan,
+                                const taganalysis::Report &target)
 {
     //: %1 = tag that was read, %2 = tag on the reader
     QStringList text{tr("Write the clone of %1 onto tag %2?")
-                         .arg(tagid::describe(m_source.identity), target.identity.uid)};
+                         .arg(tagid::describe(source.identity), target.identity.uid)};
     if (target.content != taganalysis::Content::Empty)
         //: %1 = content, e.g. OpenSpool
         text << tr("The tag is not empty (content: %1); it is overwritten.")
                     .arg(taganalysis::contentName(target.content)
                          + (target.contentDetail.isEmpty() ? QString() : u", "_s + target.contentDetail));
-    if (m_plan.writesUid())
-        text << tr("The UID is copied, too: the tag gets UID %1.").arg(m_source.identity.uid);
-    else if (target.identity.uid != m_source.identity.uid)
+    if (plan.writesUid())
+        text << tr("The UID is copied, too: the tag gets UID %1.").arg(source.identity.uid);
+    else if (target.identity.uid != source.identity.uid)
         text << tr("Only the content is copied: the tag keeps its UID %1.").arg(target.identity.uid);
-    text << m_source.notes;
-    if (m_plan.method == Method::Fuid)
+    text << source.notes;
+    if (plan.method == Method::Fuid)
         text << tr("A FUID tag takes the UID only once and keeps it for good.");
-    if (m_source.bambu && m_plan.method == Method::Cuid)
+    if (source.bambu && plan.method == Method::Cuid)
         text << tr("The AMS writes to block 0 of Gen 2 (CUID) tags and can make them unusable (Bambu "
                    "Research Group RFID Tag Guide, issue #41).");
-    else if (m_source.bambu && !m_plan.writesUid() && target.identity.uid != m_source.identity.uid)
+    else if (source.bambu && !plan.writesUid() && target.identity.uid != source.identity.uid)
         text << tr("The AMS derives the keys from the UID, so it cannot read this clone.");
     Question q;
-    q.id = m_plan.method == Method::Fuid ? u"magic-fuid"_s : u"tag-clone"_s;
+    // A tag with it is no MIFARE Classic
+    if (target.tigerSignature == osc::tiger::Signature::Valid
+        && !osc::tiger::keepsSignature(corebridge::toBytes(target.ntag.data), corebridge::toBytes(source.data))) {
+        q = corebridge::toQuestion(osc::tigertag::losesSignature());
+        text.prepend(q.text);
+        q.text = text.join(u"\n\n"_s);
+        return q;
+    }
+    q.id = plan.method == Method::Fuid ? u"magic-fuid"_s : u"tag-clone"_s;
     q.kind = Question::Kind::Warning;
     q.title = tr("Clone tag");
     q.text = text.join(u"\n\n"_s);
@@ -223,9 +232,10 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
         // Gen 1: the UID is compared only before writing
         const bool checked = m_sequence->failedStep() == 0
                              || (m_plan.method == Method::Gen1 && code == proto::str(SP_ERR_TAG_MISMATCH));
-        if (checked && osc::notSentToTag(code.toStdString())) {
+        const bool busy = code == proto::str(SP_ERR_BUSY);
+        if (checked && (busy || osc::notSentToTag(code.toStdString()))) {
             m_result.written = false;
-            fail(code, code == proto::str(SP_ERR_SEVERAL_TAGS)
+            fail(code, busy || code == proto::str(SP_ERR_SEVERAL_TAGS)
                            ? ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}})
                            : tr("The tag changed after the check; nothing written."));
             return;

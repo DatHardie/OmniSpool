@@ -152,6 +152,8 @@ private:
     bool m_removes = false;     // the tag loses its password
     bool m_isCertified = false; // a TigerTag+ that would lose its signature
     Text m_reason; // the only one against writing
+    bool m_resetHelps = false; // as the tag was checked
+    bool m_resetNeedsName = false; // only with a saved password
     tagid::Identity m_identity;
     TagProtection m_protection = TagProtection::None;
     ntag::TagInfo m_tag;

@@ -42,8 +42,15 @@ newer and offers the update after connecting.
 - MIFARE Classic: when removing the password stopped just before the end, `openspool unprotect` said "no password" and
   **Reset tag** refused. Now the rest is removed, with the password; without it, `password_needed` tells so
 - MIFARE Classic: removing the password tells when the directory of the tag keeps its key
-- **Reset tag** is no longer advised where it cannot help, e.g. when the data are too large for the tag.
-  On the LCDWIKI ES3C40P, these three need firmware 1031
+- **Reset tag** is no longer advised where it cannot help or is not needed: data too large for the tag, tag lifted
+  too early, reader busy, a password that is unknown or not saved
+- An NTAG is recognized even if its first answer gets lost
+- LCDWIKI ES3C40P: a microSD card that fails once is no longer taken for a damaged key file, which offered to delete
+  all passwords. All since "stopped just before the end" needs firmware 1032 there
+- **Clone tag** onto a certified TigerTag+ asks first, as writing does: its signature is lost for good (command line:
+  question `tigertag-signed`)
+- `openprinttag write` refuses a lowest temperature above the highest one on the tag, too
+- OpenPrintTag tab: another brand no longer keeps the material type of the material before
 
 **2026-12-23**
 - NFC-V tags with a CLRC663: reading broke off in up to half of the attempts, and an ICODE SLIX2 alone on the

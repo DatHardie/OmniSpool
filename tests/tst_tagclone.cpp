@@ -804,6 +804,53 @@ private slots:
         QCOMPARE(to.memory, card("A1B2C3D4").memory);
     }
 
+    // The reader went to its own screen meanwhile
+    void busyAfterTheCheck()
+    {
+        FakeClassic from = card("11223344"), to = card("A1B2C3D4");
+        writeOpenSpool(from, mfc::Protection::None);
+        QVERIFY(read(from));
+        const QJsonObject busy{{u"status"_s, u"error"_s}, {u"code"_s, u"busy"_s}, {u"message"_s, u"In use"_s}};
+        m_asker.before = [&] { m_tag = [busy](const QJsonObject &) { return busy; }; };
+        QVERIFY(!write(to));
+        m_asker.before = {};
+        QCOMPARE(code(), u"busy"_s);
+        QCOMPARE(message(), u"The reader is in use on its own screen or by another program."_s);
+        QVERIFY(!m_flow->result().written);
+        QCOMPARE(to.memory, card("A1B2C3D4").memory);
+        QVERIFY2(write(to), qPrintable(message()));
+    }
+
+    // Its signature is lost: asked first
+    void certifiedTarget()
+    {
+        using osc::tiger::Signature;
+        FakeNtag from(u"NTAG213"_s);
+        QVERIFY(read(from));
+        taganalysis::Report target;
+        target.identity.uid = u"04B1C2D3E4F506"_s;
+        target.content = taganalysis::Content::TigerTag;
+        for (const Signature signature : {Signature::None, Signature::Invalid, Signature::Valid}) {
+            target.tigerSignature = signature;
+            const Question q = TagCloneFlow::question(m_flow->source(), {}, target);
+            const bool certified = signature == Signature::Valid;
+            QCOMPARE(q.id, certified ? u"tigertag-signed"_s : u"tag-clone"_s);
+            QCOMPARE(q.checkText.isEmpty(), !certified);
+            QCOMPARE(q.text.contains(u"Writing deletes its signature, and it cannot be restored."_s), certified);
+            QVERIFY(q.text.contains(u"onto tag 04B1C2D3E4F506"_s) && q.text.contains(u"it is overwritten"_s));
+        }
+        // Back onto its own tag: the signature stays
+        tagclone::Source own = m_flow->source();
+        own.data = QByteArray(36 * 4, 'x');
+        target.ntag.data = own.data;
+        const std::vector<std::pair<int, bool>> changes{{0, true}, {7, true}, {8, false}, {79, false}, {80, true}, {143, true}};
+        for (const auto &[at, lost] : changes) {
+            target.ntag.data = own.data;
+            target.ntag.data[at] = 'y';
+            QCOMPARE(TagCloneFlow::question(own, {}, target).id, lost ? u"tigertag-signed"_s : u"tag-clone"_s);
+        }
+    }
+
     void damagedCopy()
     {
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");

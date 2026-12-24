@@ -29,8 +29,6 @@ struct Plan
 
 // passwordSaved: one may fit an NFC-V tag
 Plan plan(const taganalysis::Report &report, bool passwordSaved = false);
-// These magic tags are reset without keys
-bool usesBackdoor(const tagid::Identity &identity);
 // Blocks 1 to the end in transport state
 Bytes transportImage(int tagBlocks);
 

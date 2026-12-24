@@ -107,7 +107,13 @@ Secrets::State Secrets::loadKey(Key *key) const
     const Storage::Read read = m_card.read(KeyPath, &file.bytes);
     if (read == Storage::Read::Missing)
         return State::NoKey;
-    if (read == Storage::Read::Failed || file.bytes.size() > MaxKeyFile)
+    if (read == Storage::Read::Failed) {
+        // The card failed, or too large
+        std::size_t size = 0;
+        const auto count = [&size](const char *, std::size_t n) { return (size += n) <= MaxKeyFile; };
+        return m_card.pieces(KeyPath, count) == Storage::Read::Ok && size > MaxKeyFile ? State::BadKey : State::KeyNotRead;
+    }
+    if (file.bytes.size() > MaxKeyFile)
         return State::BadKey;
     key->rest = file.bytes.empty();
     if (key->rest)
@@ -255,6 +261,8 @@ osc::Text Secrets::text(State state)
                                     "card or enter the password again.");
     case State::BadKey:
         return OSC_TR("OsdSecrets", "The key file %1 cannot be read. Restore it from your copy.").arg(KeyPath);
+    case State::KeyNotRead:
+        return OSC_TR("OsdSecrets", "The microSD card could not be read. Try again.");
     case State::Newer:
         return OSC_TR("OsdSecrets", "Saved by a newer firmware.");
     case State::Damaged:

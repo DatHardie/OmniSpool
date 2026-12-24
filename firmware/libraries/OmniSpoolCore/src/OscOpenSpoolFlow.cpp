@@ -208,6 +208,11 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
                 && (isNtag ? m_isProtected : writecheck::openSpoolUnprotect(report).empty());
     m_block0Writable = report.block0Writable == 1;
     m_isCertified = report.tigerSignature == tiger::Signature::Valid;
+    const tagreset::Plan reset = tagreset::plan(report);
+    m_resetHelps = reset.possible();
+    const bool getsPassword = !m_request.removeOnly && m_request.protection == TagProtection::Password;
+    m_resetNeedsName = isNtag ? m_isProtected || getsPassword
+                              : reset.strategy == tagreset::Strategy::Classic && (m_isKnown || getsPassword);
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
                              : writecheck::openSpool(report, m_message, m_request.protection);
@@ -348,7 +353,7 @@ FlowNext WriteFlow::notSent()
         return end;
     // The data is on the tag already
     if (m_state == State::Protect || m_state == State::Lock || (m_state == State::Unprotect && !m_request.removeOnly))
-        return failProtection(OSC_TR("CommandSequence", "The reader did not accept the command."));
+        return failProtection(OSC_TR("CommandSequence", "The reader did not accept the command."), false);
     m_state = State::Idle;
     end.code = "busy"; // the sender told why
     return end;
@@ -411,14 +416,14 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
                     OSC_TR("OpenSpoolWrite", "Writing failed. The tag may be partly written; write it again."), true);
     case State::Protect:
         if (!ok)
-            return failProtection(error);
+            return failProtection(error, !notSent);
         protectedWith(m_tag.uid);
         m_protection = TagProtection::Password;
         break;
     case State::Unprotect:
     case State::Lock:
-        if (!ok && !m_request.removeOnly)
-            return failProtection(error);
+        if (!ok && !m_request.removeOnly) // maybe locked for good
+            return failProtection(error, !notSent && m_state == State::Unprotect);
         if (!ok && code == SP_ERR_AUTH_FAILED)
             return failWrongPassword();
         if (!ok) {
@@ -568,23 +573,22 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         // A reset cannot undo locked sectors
         if (outcome.lockIncomplete)
             return fail("lock_incomplete", outcome.error);
-        // Nothing changed yet, or a key is missing
-        const bool stays = outcome.code == "no_answer" || outcome.code == SP_ERR_BUSY
-                           || (outcome.code == "password_needed" && !tagreset::usesBackdoor(m_checked))
-                           || notSentToTag(outcome.code);
-        return fail(outcome.code, outcome.error, !stays);
+        // Once a write was sent: write_failed
+        const std::string &code = outcome.code;
+        const bool unchanged = code == "no_answer" || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST
+                               || code == SP_ERR_NO_READER || notSentToTag(code);
+        return fail(code, outcome.error, !unchanged);
     }
     // Directory kept: a linked password that was hidden stays
     const bool untried = !outcome.keptMad.empty() && m_names->namesForTag(m_identity.uid).empty();
+    const Text kept = OSC_TR("OpenSpoolWrite", "Password removed. The directory of the tag could not be changed and "
+                                               "keeps its key.");
     const std::string &uid = m_identity.uid;
     m_protection = mfc::tagProtection(outcome.protection);
     if (m_request.removeOnly) {
         if (!untried)
             m_names->clearUid(uid);
-        log(outcome.keptMad.empty()
-                ? OSC_TR("OpenSpoolWrite", "Password protection removed from the tag.")
-                : OSC_TR("OpenSpoolWrite", "Password removed. The directory of the tag could not be changed and keeps "
-                                           "its key."));
+        log(outcome.keptMad.empty() ? OSC_TR("OpenSpoolWrite", "Password protection removed from the tag.") : kept);
     } else {
         log(OSC_TR("OpenSpoolWrite", "OpenSpool data written."));
         switch (m_request.protection) {
@@ -593,6 +597,8 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         case TagProtection::None:
             if (!untried)
                 m_names->clearUid(uid);
+            if (m_removes && !outcome.keptMad.empty())
+                log(kept);
             break;
         case TagProtection::Lock:
             m_names->clearUid(uid);
@@ -742,7 +748,12 @@ FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool resetHi
         log(text);
     m_state = State::Idle;
     FlowNext end = next(Kind::Failed);
-    end.hint = resetHint ? FlowNext::Hint::Reset : FlowNext::Hint::None;
+    // The reset tries only its saved passwords
+    const std::vector<std::string> names = m_names->namesForTag(m_checked.uid);
+    const std::string &given = m_request.passwordName;
+    const bool saved = given.empty() ? !names.empty() : std::find(names.begin(), names.end(), given) != names.end();
+    const bool canReset = m_resetHelps && (saved || !m_resetNeedsName);
+    end.hint = resetHint && canReset ? FlowNext::Hint::Reset : FlowNext::Hint::None;
     end.code = code.empty() ? "failed" : code;
     end.readerError = text.isEmpty() && !m_readerError.empty();
     end.message = end.readerError ? Text("", "%1").arg(m_readerError) : text;

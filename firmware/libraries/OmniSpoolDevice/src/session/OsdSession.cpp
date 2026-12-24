@@ -488,7 +488,13 @@ std::vector<osc::Text> Session::openPrintTagReasons(const osc::opt::Request &req
 std::vector<osc::Text> Session::tigerTagReasons(bool *ok) const
 {
     *ok = !m_mode && m_view.tag == View::Tag::Present;
-    return *ok ? osc::writecheck::tigerTag(m_analyzer.report()) : std::vector<osc::Text>();
+    if (!*ok)
+        return {};
+    std::vector<osc::Text> reasons = osc::writecheck::tigerTag(m_analyzer.report());
+    // No password helps against the others
+    if (!reasons.empty() && reasons.front().meaning() == osc::Text::Meaning::PasswordUnknown)
+        explain(&reasons);
+    return reasons;
 }
 
 // Any tag, also the refused one

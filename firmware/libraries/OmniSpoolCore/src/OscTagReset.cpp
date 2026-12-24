@@ -223,19 +223,14 @@ void planType5(const Report &report, bool passwordSaved, Plan *p)
 
 } // namespace
 
-bool usesBackdoor(const tagid::Identity &identity)
-{
-    return identity.hasMagic(SP_MAGIC_GEN1A) || identity.hasMagic(SP_MAGIC_USCUID)
-           || identity.hasMagic(SP_MAGIC_GEN4GTU);
-}
-
 Plan plan(const Report &report, bool passwordSaved)
 {
     Plan p;
     const tagid::Identity &id = report.identity;
     switch (report.family) {
     case taganalysis::Family::Classic:
-        if (usesBackdoor(id))
+        // Backdoor writes need no keys
+        if (id.hasMagic(SP_MAGIC_GEN1A) || id.hasMagic(SP_MAGIC_USCUID) || id.hasMagic(SP_MAGIC_GEN4GTU))
             planBackdoor(report, &p);
         else
             planClassic(report, &p);

@@ -137,19 +137,20 @@ OmniSpool stands on the work of these projects. Thank you!
   [Montserrat](https://github.com/JulietaUla/Montserrat) and [Font Awesome 5](https://fontawesome.com), the font
   [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic)
   ([file](https://github.com/notofonts/notofonts.github.io)), [cJSON](https://github.com/DaveGamble/cJSON),
-  [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/),
+  [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/), Espressif's
+  [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311)
+  and [http_parser](https://github.com/nodejs/http-parser) (LCDWIKI ES3C40P);
   [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto), [wpa_supplicant](https://w1.fi/wpa_supplicant/),
-  [lwIP](https://savannah.nongnu.org/projects/lwip/), [TLSF](https://github.com/mattconte/tlsf), Xtensa code of Cadence, Espressif's
-  [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311), [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
+  [lwIP](https://savannah.nongnu.org/projects/lwip/), [TLSF](https://github.com/mattconte/tlsf), Xtensa code of Cadence,
+  Espressif's [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
   [esp-phy-lib](https://github.com/espressif/esp-phy-lib),
-  [esp-coex-lib](https://github.com/espressif/esp-coex-lib),
-  [http_parser](https://github.com/nodejs/http-parser), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
-  and the root certificates of Mozilla [converted by curl](https://curl.se/docs/caextract.html)
-  (LCDWIKI ES3C40P); [BearSSL](https://bearssl.org), [LEAmDNS](https://github.com/LaborEtArs/ESP8266mDNS),
+  [esp-coex-lib](https://github.com/espressif/esp-coex-lib), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
+  and the root certificates of Mozilla ([file](https://github.com/espressif/esp-idf/blob/v6.1.1/components/mbedtls/esp_crt_bundle/cacrt_all.pem)
+  [converted by curl](https://curl.se/docs/caextract.html)), [BearSSL](https://bearssl.org), [LEAmDNS](https://github.com/LaborEtArs/ESP8266mDNS),
   [mdns](https://github.com/espressif/esp-protocols), [uzlib](https://github.com/pfalcon/uzlib),
   [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu), [protobuf-c](https://github.com/protobuf-c/protobuf-c),
   [NimBLE](https://github.com/espressif/esp-nimble), [TinyCrypt](https://github.com/intel/tinycrypt), [argtable3](https://github.com/argtable/argtable3),
-  [esp_cam_sensor_imx](https://github.com/mushBrainDave/esp32-p4-imx-camera) (other ESP boards)
+  [esp_cam_sensor_imx](https://github.com/mushBrainDave/esp32-p4-imx-camera) (ESP boards)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
   [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),
   [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)

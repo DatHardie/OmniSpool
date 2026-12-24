@@ -59,7 +59,12 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
         return {}; // not started
     const std::vector<Text> reasons = writecheck::tigerTag(report);
     m_state = reasons.empty() ? State::Checked : State::Checking;
-    m_report = report;
+    // Never its passwords and keys
+    m_report = {};
+    m_report.identity = report.identity;
+    m_report.content = report.content;
+    m_report.contentDetail = report.contentDetail;
+    m_report.tigerSignature = report.tigerSignature;
     return reasons;
 }
 

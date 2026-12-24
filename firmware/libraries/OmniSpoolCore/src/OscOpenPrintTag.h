@@ -116,6 +116,8 @@ bool apply(const Spec &spec, Region region, const Fields &fields, const Fields &
            std::vector<Entry> *entries, std::vector<Text> *errors);
 // Impossible values and turned ranges; refused
 std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fields);
+// Lowest above highest, if given names one
+std::vector<Text> rangeErrors(const Fields &main, const Fields &given);
 // Values against each other, like utils/opt_check.py
 std::vector<Text> relationErrors(const Fields &main);
 // Field names as a form calls them

@@ -98,7 +98,8 @@ std::vector<osc::Text> openPrintTagReasons(const osc::taganalysis::Report &repor
 std::string randomUuid(osc::Bytes random);
 
 // data must be valid
-std::shared_ptr<Mode> tigerTagMode(osc::tiger::Data data, Subject subject);
+// passwords: may be null
+std::shared_ptr<Mode> tigerTagMode(osc::tiger::Data data, Subject subject, Passwords *passwords);
 
 Subject subjectOf(const osc::bambu::Dump &dump);
 // Saves the dump of a Bambu Lab tag

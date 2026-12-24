@@ -12,7 +12,7 @@ with the app.
 
 | Function | Works with | Last test | Not tested |
 |---|---|---|---|
-| Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P from both, ESP32 from the command line, all on Linux | firmware 44 and v1031, 2026-12-24 (NodeMCU: 42) | flashing on Windows and macOS, flashing other boards |
+| Connect, flash the firmware | NodeMCU and Raspberry Pi Pico from the app and the command line, LCDWIKI ES3C40P from both, ESP32 from the command line, all on Linux | firmware 44 and v1032, 2026-12-24 (NodeMCU: 42) | flashing on Windows and macOS, flashing other boards |
 | Update by the running firmware, over USB | ESP32: installed at 921600 and 115200 baud; damaged, unfinished and wrong ones dropped; back to the old firmware after a crash | firmware 42, 2026-12-23 | ESP8266, the other ESP32 chips |
 | Use over Wi-Fi | ESP32 and LCDWIKI ES3C40P: found in the network and by name behind a router, NTAG215 and NTAG216 clones written, read, protected and reset, own firmware file flashed; flashing cancelled with Ctrl+C (ES3C40P); connection lost while flashing or writing, USB in use meanwhile. ES3C40P: access password set, missing, wrong, removed | firmware 42 and v1023, 2026-12-23; v1029, 2026-12-24 | ESP8266, the other ESP32 chips, the search on Windows and macOS |
 | Update over Wi-Fi | ESP32: networks with WPA2 and open, wrong password, missing network; installed from a server by address: newer, older and same version, complete image and only the app, with and without description, over redirects; file for another board or chip, damaged, cut off and stalled download, unknown size, cancel; back after a crash; **Forget network** clears the password. HTTPS: a file of another project found on GitHub, not installed | firmware 42, 2026-12-23 | ESP8266, the other ESP32 chips, a release of OmniSpool |
@@ -36,7 +36,7 @@ with the app.
 | Board | Reader | Last tested firmware | What worked |
 |---|---|---|---|
 | Raspberry Pi Pico | RC522 over SPI | 44, 2026-12-24 | Gen 2/CUID tag: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset, cloned from a Bambu Lab dump; the same without the clone with an NTAG215 clone (firmware 40, 2026-12-23); two stacked tags refused (43); NTAG213 clone (firmware 38, 2026-12-22) |
-| LCDWIKI ES3C40P | CLRC663 over SPI | v1031, 2026-12-24 (reader part as firmware 44); NTAG and Gen 2/CUID: v1023 | [below](#lcdwiki-es3c40p) |
+| LCDWIKI ES3C40P | CLRC663 over SPI | v1032, 2026-12-24 (reader part as firmware 44); NTAG and Gen 2/CUID: v1023 | [below](#lcdwiki-es3c40p) |
 | ESP32 | PN532 over I²C | 44, 2026-12-24 | NTAG213 clone: OpenSpool written, overwritten and read, password set and removed, writing without it or with a wrong one refused, reset, also from the window of the app; TigerTag written, read and reset; the OpenSpool part also with an NTAG215 clone (43), an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
@@ -46,7 +46,7 @@ and the PN532 over I²C has been tried.
 
 ### LCDWIKI ES3C40P
 
-Firmware v1001 to v1031, 2026-12-19 to 2026-12-24, each part with the version that brought it; the later ones as
+Firmware v1001 to v1032, 2026-12-19 to 2026-12-24, each part with the version that brought it; the later ones as
 test builds that a script can tap. NTAG means clones. Until v1013, and for NTAG213, NTAG215 and
 Bambu Lab in every version, the screens used the RC522 of another board through the PC.
 

@@ -226,6 +226,8 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     if (!request.unprotectOnly) {
         if (!p.main.count("material_class"))
             p.blockers.push_back(OSC_TR("opt", "The field material_class is required."));
+        // Also against what stays on the tag
+        append(&p.blockers, rangeErrors(p.main, main));
         append(&p.warnings, relationErrors(p.main));
         append(&p.warnings, impliedTagWarnings(spec, p.main));
         std::string missing;

@@ -233,6 +233,7 @@ private slots:
     void tigerContent();
     void tigerWriteCheck();
     void tigerWriteFlow();
+    void analyzerLostVersion();
     void analyzerType2();
     void textNested();
     void mfcAccess();
@@ -895,6 +896,16 @@ void TestCoreLib::tigerWriteCheck()
     r.ntag.auth0 = 4;
     r.ntagPassword = hex("010203040506");
     QCOMPARE(check(r), list({"TigerTag works without a password only. Reset the tag first."}));
+    // A reset would refuse, too
+    r.identity.getver = hex("0004040201000F03");
+    r.ntagPassword.clear();
+    QCOMPARE(check(r), list({"A password protects the tag, and OmniSpool does not know it."}));
+    QVERIFY(!osc::gate::decide("TigerTag", r, osc::writecheck::tigerTag(r)).reset.possible());
+    r.ntagPassword = hex("010203040506");
+    QVERIFY(osc::gate::decide("TigerTag", r, osc::writecheck::tigerTag(r)).reset.possible());
+    r.ntag.access = 0x40;
+    QCOMPARE(check(r), list({"The protection of this tag can never be changed again."}));
+    QVERIFY(!osc::gate::decide("TigerTag", r, osc::writecheck::tigerTag(r)).reset.possible());
     r.ntag = {};
     QCOMPARE(check(r), list({"The tag could not be read, not even with the saved passwords."}));
     for (const Family f : {Family::Classic, Family::Type5, Family::Other}) {
@@ -4401,6 +4412,56 @@ void TestCoreLib::analyzerOther()
     QVERIFY(a.report().family == osc::taganalysis::Family::Other);
 }
 
+// One lost answer does not hide an NTAG
+void TestCoreLib::analyzerLostVersion()
+{
+    using osc::taganalysis::Family;
+    const char *lost = R"({"status":"ok","uid":"04A1B2C3D4E5F6","sak":"00","type":"ULTRALIGHT_NTAG","getver":""})";
+    const char *known = R"({"status":"ok","uid":"04A1B2C3D4E5F6","sak":"00","type":"ULTRALIGHT_NTAG","getver":"0004040201001103"})";
+    const char *wrong = R"({"status":"error","code":"wrong_tag"})";
+    const char *memory = R"({"status":"ok","uid":"04A1B2C3D4E5F6","model":"NTAG215","pages":135,"cc":"E1103E00","lock":"0000000000","auth0":255,"access":0,"first":4,"count":126,"data":""})";
+    osc::Analyzer a = analyzer();
+    a.start({});
+    a.reply(reply(lost));
+    // Another tag in between is refused
+    for (const char *other : {R"({"status":"ok","uid":"04A1B2C3D4E5F7","sak":"00","type":"ULTRALIGHT_NTAG","getver":"0004040201001103"})",
+                              R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K"})"}) {
+        const osc::Analyzer::Next swapped = a.reply(reply(other));
+        QVERIFY(swapped.kind == Kind::Failed);
+        QCOMPARE(swapped.code, std::string("tag_mismatch"));
+        a.start({});
+        a.reply(reply(lost));
+    }
+    QVERIFY(a.reply(reply(known)).kind == Kind::Passwords);
+    QVERIFY(a.report().family == Family::Ntag);
+    // Also while its memory is read
+    osc::Analyzer::Next n = a.passwords({hex("010203040506")});
+    const std::string read = osc::compactJson(n.command);
+    // Asked again without an error in the log
+    QVERIFY(std::find(n.quiet.begin(), n.quiet.end(), "wrong_tag") != n.quiet.end());
+    n = a.reply(reply(wrong));
+    QCOMPARE(osc::compactJson(n.command), read);
+    n = a.reply(reply(memory));
+    QVERIFY(n.kind == Kind::Finished);
+    QCOMPARE(a.report().ntag.type, std::string("NTAG215"));
+    QVERIFY(a.report().ntagRefused.empty());
+    // Three in a row end it
+    a.start({});
+    a.reply(reply(known));
+    n = a.passwords({});
+    int sent = 0;
+    while (n.kind == Kind::Send && sent < 20) {
+        n = a.reply(reply(wrong));
+        ++sent;
+    }
+    QVERIFY(n.kind == Kind::Failed);
+    QCOMPARE(n.code, std::string("wrong_tag"));
+    QCOMPARE(sent, 3);
+    // Other tags are selected once
+    a.start({});
+    QVERIFY(a.reply(reply(R"({"status":"ok","uid":"04112233445566","sak":"20","type":"ISO14443_4"})")).kind == Kind::Finished);
+}
+
 void TestCoreLib::analyzerType2()
 {
     // Type 2 without GET_VERSION: pages through raw frames
@@ -4423,8 +4484,17 @@ void TestCoreLib::analyzerType2()
                       + R"("})").c_str());
     };
     osc::Analyzer a = analyzer();
-    a.start({});
-    osc::Analyzer::Next n = a.reply(reply(select));
+    // Its GET_VERSION answer may be lost: three tries
+    const auto begin = [&] {
+        a.start({});
+        for (int i = 0; i < 2; ++i) {
+            const osc::Analyzer::Next again = a.reply(reply(select));
+            if (osc::compactJson(again.command) != R"({"cmd":"select"})")
+                QTest::qFail("not selected again", __FILE__, __LINE__);
+        }
+        return a.reply(reply(select));
+    };
+    osc::Analyzer::Next n = begin();
     std::vector<std::string> sent;
     while (n.kind == Kind::Send && sent.size() < 30) {
         sent.push_back(osc::compactJson(n.command));
@@ -4440,8 +4510,7 @@ void TestCoreLib::analyzerType2()
     // Garbled answers are repeated, three times in a row end it
     const char *garbled = R"({"status":"ok","uid":"04B1C2D3E4F506","data":"00112233445566778899AABBCCDDEEFF0000"})";
     const char *silent = R"({"status":"ok","uid":"04B1C2D3E4F506","data":""})";
-    a.start({});
-    a.reply(reply(select));
+    begin();
     a.reply(reply(garbled));
     n = a.reply(reply(silent));
     QCOMPARE(osc::stringAt(n.command, "data"), std::string("3000"));
@@ -4454,32 +4523,27 @@ void TestCoreLib::analyzerType2()
     QCOMPARE(a.report().type2.size(), size_t(16));
     QVERIFY(a.report().content == osc::taganalysis::Content::Unknown);
     // NAK: end of a small memory
-    a.start({});
-    a.reply(reply(select));
+    begin();
     a.reply(frame(0));
     n = a.reply(reply(R"({"status":"ok","uid":"04B1C2D3E4F506","data":"00","bits":4})"));
     QVERIFY(n.kind == Kind::Finished);
     // Another tag, or the tag is gone
-    a.start({});
-    a.reply(reply(select));
+    begin();
     n = a.reply(frame(0, "04B1C2D3E4F507"));
     QVERIFY(n.kind == Kind::Failed);
     QCOMPARE(n.code, std::string("tag_mismatch"));
-    a.start({});
-    a.reply(reply(select));
+    begin();
     n = a.reply(reply(R"({"status":"error","code":"no_tag"})"));
     QVERIFY(n.kind == Kind::Failed);
     QCOMPARE(n.code, std::string("no_tag"));
     // Reader without raw frames: chip only
-    a.start({});
-    a.reply(reply(select));
+    begin();
     n = a.reply(reply(R"({"status":"error","code":"not_supported"})"));
     QVERIFY(n.kind == Kind::Finished);
     QVERIFY(a.report().type2.empty());
     // No NDEF container: one read is enough
     const osc::Bytes plain = hex("04B1C2FFD3E4F5060048000000000000");
-    a.start({});
-    a.reply(reply(select));
+    begin();
     n = a.reply(reply((R"({"status":"ok","uid":"04B1C2D3E4F506","data":")" + osc::toHex(plain + crc(plain))
                        + R"("})").c_str()));
     QVERIFY(n.kind == Kind::Finished);
@@ -5049,6 +5113,11 @@ void TestCoreLib::reasonsThatStay()
     // The probe opens sector 0 only while empty
     r.identity.magic.clear();
     QVERIFY(isSo(w::bambuClone(r), Meaning::Stays));
+    QCOMPARE(w::bambuClone(r)[0].render(), std::string("The UID of this tag cannot be changed."));
+    r.identity.uid = "04A1B2C3D4E5F6"; // this reason is told as it is
+    QVERIFY(isSo(w::bambuClone(r), Meaning::Stays));
+    QCOMPARE(w::bambuClone(r)[0].render(), std::string("A Bambu Lab clone needs a card with a 4-byte UID."));
+    r.identity.uid = "3A1C6DAE";
     r.sectors[0].kind = a::SectorKind::Mad;
     QVERIFY(isSo(w::bambuClone(r), Meaning::None));
     r.sectors.clear();

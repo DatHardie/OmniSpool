@@ -5560,6 +5560,21 @@ void TestMainWindow::openPrintTagFromDatabase()
     // No match: not the type of the material before
     material->setCurrentText(u"PC+ABS"_s);
     QCOMPARE(type->currentData().toJsonValue(), QJsonValue(QJsonValue::Null));
+    // Another brand: the type goes with its material
+    const QJsonValue unset(QJsonValue::Null);
+    material->setCurrentText(u"PETG"_s);
+    brand->setCurrentText(u"Other"_s);
+    QVERIFY(material->currentText().isEmpty());
+    QCOMPARE(type->currentData().toJsonValue(), unset);
+    // Chosen by hand: it stays
+    type->setCurrentIndex(type->findData(u"PLA"_s));
+    brand->setCurrentText(u"Acme"_s);
+    QCOMPARE(type->currentData().toString(), u"PLA"_s);
+    material->setCurrentText(u"PETG"_s);
+    type->setCurrentIndex(type->findData(u"PLA"_s));
+    brand->setCurrentText(u"Other"_s);
+    QCOMPARE(type->currentData().toString(), u"PLA"_s);
+    brand->setCurrentText(u"Acme"_s);
     // Data of a tag: nothing is added
     tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Basic White"_s},
                     {u"nominal_netto_full_weight"_s, 1000}}, {});

@@ -123,7 +123,7 @@ private:
     bool m_optionWorks = false;
     bool m_plainWorks = false;
     int m_sigTries = 0; // sent: READ SIGNATURE, NXP system information
-    int m_readTries = 0; // garbled reads in a row
+    int m_readTries = 0; // garbled or lost answers in a row
     tagkeys::Source m_preferA = tagkeys::Source::Transport;
     tagkeys::Source m_preferB = tagkeys::Source::Transport;
 };

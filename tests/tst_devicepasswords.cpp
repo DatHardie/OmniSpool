@@ -731,6 +731,7 @@ void TestDevicePasswords::texts()
     QVERIFY(Passwords::text(State::Ok).isEmpty());
     std::vector<std::string> seen;
     for (const State state : {State::NoCard, State::NoFileSystem, State::NoKey, State::OtherKey, State::BadKey,
+                              State::KeyNotRead,
                               State::Newer, State::Damaged, State::KeyNotSaved, State::NotStored, State::NotReadable, State::Full,
                               State::NoRandom}) {
         const std::string text = Passwords::text(state).source();

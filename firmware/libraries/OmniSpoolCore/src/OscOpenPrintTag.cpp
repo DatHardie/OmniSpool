@@ -683,10 +683,6 @@ std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fie
     static const char *const positive[] = {
         "nominal_netto_full_weight", "actual_netto_full_weight", "nominal_full_length", "actual_full_length", "density",
         "filament_diameter", "min_nozzle_diameter", "min_print_temperature", "max_print_temperature"};
-    static const std::pair<const char *, const char *> ranges[] = {
-        {"min_print_temperature", "max_print_temperature"},
-        {"min_bed_temperature", "max_bed_temperature"},
-        {"min_chamber_temperature", "max_chamber_temperature"}};
     std::vector<Text> out;
     for (const auto &[name, value] : fields) {
         const Field *f = spec.field(region, name);
@@ -699,8 +695,22 @@ std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fie
         if (value.toDouble() < 0 || (above && value.toDouble() == 0))
             out.push_back(Text(above ? zero : negative).arg(name));
     }
-    for (const auto &[low, high] : ranges)
-        addIfGreater(fields, low, high, &out);
+    for (Text &error : rangeErrors(fields, fields))
+        out.push_back(std::move(error));
+    return out;
+}
+
+std::vector<Text> rangeErrors(const Fields &main, const Fields &given)
+{
+    static const std::pair<const char *, const char *> ranges[] = {
+        {"min_print_temperature", "max_print_temperature"},
+        {"min_bed_temperature", "max_bed_temperature"},
+        {"min_chamber_temperature", "max_chamber_temperature"}};
+    std::vector<Text> out;
+    for (const auto &[low, high] : ranges) {
+        if (valueAt(given, low).isNumber() || valueAt(given, high).isNumber())
+            addIfGreater(main, low, high, &out);
+    }
     return out;
 }
 

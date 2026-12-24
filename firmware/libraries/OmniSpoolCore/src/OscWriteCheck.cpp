@@ -93,10 +93,14 @@ std::vector<Text> tigerTag(const Report &report)
         return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
     if (report.ntag.isReadOnly())
         return {OSC_TR("writecheck", "The tag is locked for good.")};
+    if (!report.ntag.isPasswordProtected())
+        return {};
     // Other programs write TigerTags, too
-    if (report.ntag.isPasswordProtected())
-        return {OSC_TR("writecheck", "TigerTag works without a password only. Reset the tag first.")};
-    return {};
+    if (report.ntag.configLocked())
+        return {unchangeable()};
+    if (passwordUnknown(report))
+        return {unknownPassword()};
+    return {OSC_TR("writecheck", "TigerTag works without a password only. Reset the tag first.")};
 }
 
 Text noPassword()
@@ -181,10 +185,13 @@ std::vector<Text> bambuClone(const Report &report)
     Text reason;
     switch (tagid::clonePath(report.identity, &reason)) {
     case tagid::ClonePath::None:
+        if (report.sectors.empty() || report.sectors[0].kind != SectorKind::Transport)
+            return {reason};
         // Open with the transport key: probed for good
-        if (!report.sectors.empty() && report.sectors[0].kind == SectorKind::Transport)
-            return {std::move(reason).as(Text::Meaning::Stays)};
-        return {reason};
+        if (report.identity.classicBlocks() == 64 && report.identity.uidBytes() == 4
+            && reason.meaning() != Text::Meaning::Stays)
+            reason = OSC_TR("tagid", "The UID of this tag cannot be changed.");
+        return {std::move(reason).as(Text::Meaning::Stays)};
     case tagid::ClonePath::Ufuid:
     case tagid::ClonePath::Gen4Gtu:
         return {}; // backdoor writes need no keys

@@ -159,7 +159,11 @@ data. A blank tag is set up for OpenPrintTag; a tag with other
 content, or whose OpenPrintTag regions are too small, only after the
 question `openprinttag-overwrite`. Only the blocks that change are written.
 Missing recommended fields and values that contradict each other (e.g. a
-lower temperature above the upper one) are `warnings`, not errors.
+preheat temperature above the lowest print temperature) are `warnings`, not
+errors. A lowest temperature above the highest, a negative value, or 0 for a
+net weight, length, density, filament or nozzle diameter or print
+temperature ends with `invalid_argument`; if the other temperature is the one
+on the tag, with `refused`.
 
 `tag clone` needs both tags one after the other: when it logs "swap the
 tags" on stderr, take the source away and place the target. It waits up to
@@ -412,7 +416,7 @@ the message names the missing `--confirm`).
 | `openprinttag-replace` | `openprinttag write --clear` | replacing all OpenPrintTag data of the tag | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
 | `tigertag-overwrite` | `tigertag write` | overwriting a tag that holds other data | |
-| `tigertag-signed` | `tigertag write`, `openspool write` | overwriting a certified TigerTag+: its signature is lost for good | always |
+| `tigertag-signed` | `tigertag write`, `openspool write`, `tag clone` | overwriting a certified TigerTag+: its signature is lost for good | always |
 
 A write asks at most one question before `lock-permanent`. Its text can name a
 second effect, such as the password that goes; the `--confirm` of its own ID

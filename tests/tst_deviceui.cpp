@@ -3392,9 +3392,17 @@ void TestDeviceUi::passwordsLocked()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
     QVERIFY(!s.shows("Delete all"));
     s.vault.loadFails = false;
+    // One failed read: the key is not lost
+    s.card.readFaults = 1;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.contains("could not be read"));
+    QVERIFY(!s.shows("Delete all"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.shows("Regal"));
     const osc::Bytes key = s.card.files[osd::Secrets::KeyPath];
     s.card.files.erase(osd::Secrets::KeyPath);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    s.tap(28, 56);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Tag passwords")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Delete all")));
     s.tap(160, 300);
     s.tap(160, 440);

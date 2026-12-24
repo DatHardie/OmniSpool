@@ -78,6 +78,8 @@ Bytes build(const Data &data);
 Signature signature(const Bytes &uid, const Bytes &area);
 // With another key, for tests
 Signature signature(const Bytes &uid, const Bytes &area, const Bytes &key);
+// A valid signature stays valid with these data
+bool keepsSignature(const Bytes &before, const Bytes &after);
 // At most MessageBytes, whole characters
 std::string fitMessage(const std::string &text);
 // Grams, 0 if the unit is no weight

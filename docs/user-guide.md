@@ -195,7 +195,8 @@ Copies a tag onto another one of the same kind.
 
 1. Lay the source on the reader and click **Read source**.
 2. Lay the target on the reader and click **Write to target**. Several targets in
-   a row are possible. A target that holds data is overwritten after a question.
+   a row are possible. A target that holds data is overwritten after a question;
+   a certified TigerTag+ loses its signature for good.
 
 The UID comes along only onto magic 1K cards. Locks and NTAG passwords are not
 copied.

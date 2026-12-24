@@ -296,6 +296,7 @@ public:
     int failAt = -1;            // job command without good answer
     bool linkedOnly = false;    // analysis as in the app
     std::string chosen;         // likewise: one more to try
+    std::string uid;            // for tests that link passwords
     std::function<osc::JobNext(osc::mfcndef::Job *)> broken;
     std::function<void()> afterCheck;
     osc::FlowNext end;
@@ -599,6 +600,8 @@ private slots:
     void writeNtagLock();
     void writeNtagFails_data();
     void writeNtagFails();
+    void typedPasswordNoReset();
+    void resetHintHolds();
     void removeNtagPassword();
     void writeClassic();
     void writeClassicPassword();
@@ -1224,7 +1227,7 @@ void TestCoreFlow::notSentAfterWriting()
         n.cut = cut;
         QVERIFY(n.write({data(), protection, "one", false}));
         QCOMPARE(n.lines.back(), "failed protect_failed: The data is written, but the protection could not be changed: " + why);
-        QVERIFY(resetHint(n.end));
+        QVERIFY(!resetHint(n.end)); // the tag is fine
     }
     QVERIFY(n.write({{}, Protection::Keep, "one", true}));
     QCOMPARE(n.lines.back(), std::string("failed busy: ")); // nothing changed
@@ -2086,9 +2089,13 @@ void TestCoreFlow::writeNtagFails_data()
     QTest::newRow("other tag") << u"ntagwrite"_s << error("tag_mismatch") << keep << u"tag_mismatch"_s
                                << u"Another tag is on the reader."_s << false;
     QTest::newRow("protect") << u"ntagprotect"_s << error("no_tag") << password << u"protect_failed"_s
-                             << u"The data is written, but the protection could not be changed: No tag on the reader."_s << true;
+                             << u"The data is written, but the protection could not be changed: No tag on the reader."_s << false;
+    QTest::newRow("protect, lost") << u"ntagprotect"_s << error("tag_lost", "gone") << password << u"protect_failed"_s
+                                   << u"The data is written, but the protection could not be changed: The tag was lost during the command."_s << true;
+    QTest::newRow("protect, busy") << u"ntagprotect"_s << error("busy") << password << u"protect_failed"_s
+                                   << u"The data is written, but the protection could not be changed: The reader is in use on its own screen or by another program."_s << false;
     QTest::newRow("lock") << u"ntaglock"_s << error("no_tag") << lock << u"protect_failed"_s
-                          << u"The data is written, but the protection could not be changed: No tag on the reader."_s << true;
+                          << u"The data is written, but the protection could not be changed: No tag on the reader."_s << false;
 }
 
 void TestCoreFlow::writeNtagFails()
@@ -2111,6 +2118,116 @@ void TestCoreFlow::writeNtagFails()
     QCOMPARE(QString::fromStdString(d.end.message.render()), text);
     QCOMPARE(resetHint(d.end), hint);
     QVERIFY(d.names.saved.empty());
+}
+
+// The reset tries saved passwords only
+void TestCoreFlow::typedPasswordNoReset()
+{
+    FakeNtag ntag(u"NTAG215"_s);
+    Device n(&ntag);
+    QVERIFY(n.write({data(), Protection::Password, "one", false}));
+    n.silent = "ntagwrite";
+    osc::openspool::Data other = data();
+    other.brand = "Other";
+    for (const bool linked : {true, false}) {
+        if (!linked) {
+            n.names.unsaved = {"one"};
+            n.names.saved.clear();
+        }
+        QVERIFY(n.write({other, Protection::Keep, "one", false}));
+        QCOMPARE(n.end.code, std::string("write_failed"));
+        QCOMPARE(resetHint(n.end), linked);
+    }
+    FakeClassic classic(64);
+    Device c(&classic);
+    QVERIFY(c.write({data(), Protection::Password, "one", false}));
+    c.afterCheck = [&classic] { classic.sectorsLeft = 1; };
+    for (const bool linked : {true, false}) {
+        if (!linked) {
+            c.names.unsaved = {"one"};
+            c.names.saved.clear();
+            other.brand = "Third";
+        }
+        classic.sectorsLeft = -1;
+        QVERIFY(c.write({other, Protection::Keep, "one", false}));
+        QCOMPARE(c.end.code, std::string("write_failed"));
+        QCOMPARE(resetHint(c.end), linked);
+    }
+}
+
+// Advised only if the reset then works
+void TestCoreFlow::resetHintHolds()
+{
+    int hints = 0, none = 0;
+    osc::openspool::Data other = data();
+    other.brand = "Other";
+    const auto stopped = [&](Device &d, const std::string &linked, const std::string &given, bool typed,
+                             Protection protection, const std::function<void()> &repair, const QByteArray &what) {
+        d.linkedOnly = true;
+        d.chosen = given;
+        d.names.saved.clear();
+        if (!linked.empty())
+            d.names.saved[d.uid] = linked;
+        if (typed)
+            d.names.unsaved = {given};
+        if (!d.write({other, protection, given, false}))
+            return;
+        repair();
+        d.chosen.clear();
+        const bool possible = osc::tagreset::plan(d.analyze()).possible();
+        const bool open = !possible || resetHint(d.end);
+        QVERIFY2(possible || !resetHint(d.end), what + " " + d.lines.back().c_str());
+        // The plain case keeps its advice
+        if (d.end.code == "write_failed" && given.empty())
+            QVERIFY2(open, what);
+        ++(resetHint(d.end) ? hints : none);
+    };
+    const std::vector<std::string> names{"", "one", "two"};
+    for (const std::string &has : names) {
+        for (const std::string &linked : names) {
+            for (const std::string &given : names) {
+                for (const bool typed : {false, true}) {
+                    if (typed && (given.empty() || given == linked))
+                        continue;
+                    for (const Protection protection : {Protection::Keep, Protection::None, Protection::Password, Protection::Lock}) {
+                        const QByteArray what = QByteArray::fromStdString("has " + has + ", linked " + linked + ", given " + given)
+                                                + (typed ? " typed, " : ", ") + QByteArray::number(int(protection));
+                        for (const char *cmd : {"ntagwrite", "ntagprotect", "ntagunprotect", "ntaglock"}) {
+                            for (const bool done : {false, true}) { // only its answer is lost
+                                FakeNtag tag(u"NTAG215"_s);
+                                Device before(&tag);
+                                if (!has.empty())
+                                    QVERIFY(before.write({data(), Protection::Password, has, false}));
+                                bool lost = false;
+                                Device d([&](const QJsonObject &o) {
+                                    if (!lost || o.value(u"cmd"_s) != QLatin1StringView(cmd))
+                                        return tag.handle(o);
+                                    if (done)
+                                        tag.handle(o);
+                                    return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}};
+                                });
+                                d.uid = tag.uid.toStdString();
+                                d.afterCheck = [&lost] { lost = true; };
+                                stopped(d, linked, given, typed, protection, [&lost] { lost = false; }, "NTAG, " + what + ", " + cmd);
+                            }
+                        }
+                        for (const int sectors : {0, 1, 2, 5}) {
+                            FakeClassic tag(64);
+                            Device before(&tag);
+                            if (!has.empty())
+                                QVERIFY(before.write({data(), Protection::Password, has, false}));
+                            Device d(&tag);
+                            d.uid = tag.uid.toStdString();
+                            d.afterCheck = [&tag, sectors] { tag.sectorsLeft = sectors; };
+                            stopped(d, linked, given, typed, protection, [&tag] { tag.sectorsLeft = -1; },
+                                    "Classic, " + what + ", " + QByteArray::number(sectors));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    QVERIFY2(hints > 50 && none > 50, qPrintable(u"%1 %2"_s.arg(hints).arg(none)));
 }
 
 void TestCoreFlow::removeNtagPassword()
@@ -2289,8 +2406,8 @@ void TestCoreFlow::writeClassicFails()
     QCOMPARE(n.code, std::string("busy"));
     QCOMPARE(n.message.render(), std::string("Another %1"));
     QVERIFY(!resetHint(n));
-    // Nothing changed, or no key: no reset
-    for (const std::string code : {"no_answer", "busy", "password_needed", "no_tag", "several_tags", "tag_mismatch",
+    // Nothing changed yet: no reset
+    for (const std::string code : {"no_answer", "busy", "tag_lost", "no_reader", "no_tag", "several_tags", "tag_mismatch",
                                    "read_failed", "write_failed"}) {
         run();
         osc::mfcndef::Outcome o;
@@ -2302,6 +2419,21 @@ void TestCoreFlow::writeClassicFails()
         QCOMPARE(n.message.render(), std::string("Why"));
         QCOMPARE(resetHint(n), code == "read_failed" || code == "write_failed");
     }
+    // Directory of another program: a reset refuses, too
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
+    setMad(&tag, 1, QByteArray::fromHex("02"));
+    tag.setTrailer(0, tag.keyA(0), tag.access(0), 0xC1, QByteArray::fromHex("A5A4A3A2A1A0"));
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
+    QCOMPARE(d.end.code, std::string("not_possible"));
+    QVERIFY(!resetHint(d.end));
+    run();
+    osc::mfcndef::Outcome half;
+    half.code = "write_failed";
+    QVERIFY(!resetHint(flow.ended(half)));
+    tag.gen1a = true; // reset without keys
+    QVERIFY(d.write({data(), Protection::Keep, {}, false}));
+    QCOMPARE(d.end.code, std::string("not_possible"));
+    QVERIFY(resetHint(d.end));
 }
 
 // Directory with a key that did not fit
@@ -2333,12 +2465,19 @@ void TestCoreFlow::directoryKept()
         QVERIFY(d.write(none));
         QVERIFY(d.end.kind == Do::Finished);
         QCOMPARE(d.names.saved.count(uid), size_t(closed ? 1 : 0));
+        QCOMPARE(d.lines.back(), std::string("finished: OpenSpool data written.")); // none was there
         // Another one given: the hidden link stays, too
         QVERIFY(d.write({data(), Protection::Password, "two", false}));
         d.names.saved[uid] = "one";
         QVERIFY(d.write({{}, Protection::Keep, "two", true}));
         QVERIFY(d.end.kind == Do::Finished);
         QCOMPARE(d.names.saved.count(uid), size_t(closed ? 1 : 0));
+        // Written without: told as well
+        QVERIFY(d.write({data(), Protection::Password, "two", false}));
+        d.names.closed = false;
+        QVERIFY(d.write({data(), Protection::None, "two", false}));
+        QCOMPARE(d.lines.back(), std::string("finished: Password removed. The directory of the tag could not be "
+                                             "changed and keeps its key."));
     }
 }
 
@@ -2867,6 +3006,8 @@ void TestCoreFlow::cloneFails_data()
     QTest::newRow("several tags") << u"select"_s << 1 << error("several_tags") << u"several_tags"_s
                                   << u"Writing the clone failed: Several tags on the reader. Leave only one."_s
                                   << false;
+    QTest::newRow("busy") << u"select"_s << 1 << error("busy", "In use") << u"busy"_s
+                          << u"Writing the clone failed: In use"_s << false;
     QTest::newRow("other tag") << u"select"_s << 1 << error("tag_mismatch") << u"tag_mismatch"_s
                                << u"Writing the clone failed: "_s << false;
     QTest::newRow("odd error") << u"select"_s << 1 << error("tag_error", "Odd") << u"write_failed"_s
@@ -3693,6 +3834,37 @@ void TestCoreFlow::openPrintTagPlans()
     const Lines warnings = texts(osc::opt::plan(spec, d.analyze(), request).warnings);
     QVERIFY(contains(warnings, "min_print_temperature (220) is greater than max_print_temperature (200)."));
     QVERIFY(contains(warnings, "Tag emi_shielding is set, but the tag conductive it implies is not."));
+    // Against a value that stays on the tag
+    const TagV second = fake::slix2();
+    FakeReaderV secondReader({second});
+    Device s = nfcVDevice(&secondReader);
+    const auto onTag = [&](int max, const char *field, double value, bool clear = false) {
+        osc::opt::Request r;
+        r.protection = Protection::Keep;
+        r.main = {{"material_class", osc::opt::textValue("FFF")}, {"max_print_temperature", osc::opt::integerValue(max)}};
+        r.clear = true;
+        r.newInstanceUuid = "11111111-2222-4333-8444-555555555555";
+        if (!s.write(r))
+            QTest::qFail("not written", __FILE__, __LINE__);
+        r = {};
+        r.protection = Protection::Keep;
+        r.clear = clear;
+        r.main = {{field, osc::opt::numberValue(value)}};
+        if (clear)
+            r.main["material_class"] = osc::opt::textValue("FFF");
+        return texts(osc::opt::plan(spec, s.analyze(), r).blockers);
+    };
+    QCOMPARE(onTag(230, "min_print_temperature", 250),
+             Lines{"min_print_temperature (250) is greater than max_print_temperature (230)."});
+    QCOMPARE(onTag(230, "min_print_temperature", 230), Lines());
+    QCOMPARE(onTag(230, "density", 1.24), Lines());
+    QCOMPARE(onTag(230, "min_print_temperature", 250, true), Lines()); // the old value goes
+    // Wrong already: other fields can still be written
+    const osc::opt::Fields wrong{{"min_print_temperature", osc::opt::integerValue(250)},
+                                 {"max_print_temperature", osc::opt::integerValue(230)}};
+    QVERIFY(osc::opt::rangeErrors(wrong, {{"density", osc::opt::numberValue(1.24)}}).empty());
+    QCOMPARE(osc::opt::rangeErrors(wrong, {{"max_print_temperature", osc::opt::integerValue(230)}}).size(), size_t(1));
+    QVERIFY(osc::opt::rangeErrors(wrong, {{"max_print_temperature", {}}}).empty()); // removed
     // Impossible values are refused before a tag is needed
     const auto errors = [&spec](const char *field, double value, const char *other = nullptr, int second = 0) {
         osc::opt::Request r;

@@ -87,6 +87,7 @@ Analyzer::Next Analyzer::start(const tagkeys::Keys &moreKeys)
     m_report = Report();
     m_keys = tagkeys::Keys();
     m_done = m_total = 0;
+    m_readTries = 0;
     return send(State::Select, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
 }
 
@@ -279,9 +280,17 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
 
 Analyzer::Next Analyzer::onSelected(const Reply &reply)
 {
+    const std::string before = m_report.identity.uid;
     m_report.identity = tagid::fromReply(tagid::selectReply(reply));
     const tagid::Identity &id = m_report.identity;
+    // The caller may want the first one only
+    if (!before.empty() && !equalNoCase(before, id.uid))
+        return fail(gate::tagChanged(), SP_ERR_TAG_MISMATCH);
     const int blocks = id.classicBlocks();
+    // One lost GET_VERSION answer hides an NTAG
+    if (id.type == "ULTRALIGHT_NTAG" && id.uid.size() == 14 && id.getver.empty() && ++m_readTries < SigTries)
+        return send(State::Select, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
+    m_readTries = 0;
     if (id.isNfcV()) {
         m_report.family = Family::Type5;
         return startType5();
@@ -426,12 +435,18 @@ Analyzer::Next Analyzer::readNtag()
     JsonObject command{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}};
     if (m_password >= 0)
         jsonInsert(&command, SP_KEY_PWD, jsonString(toHex(m_keys.ntagPasswords[size_t(m_password)].substr(0, 4))));
-    return send(State::NtagRead, std::move(command));
+    Next next = send(State::NtagRead, std::move(command));
+    next.quiet.push_back(SP_ERR_WRONG_TAG); // asked again
+    return next;
 }
 
 Analyzer::Next Analyzer::onNtag(const Reply &reply)
 {
     const bool ok = reply.isOk();
+    // Its model is known: the answer got lost
+    if (reply.code() == SP_ERR_WRONG_TAG && ++m_readTries < SigTries)
+        return readNtag();
+    m_readTries = 0;
     if (ok && m_password >= 0) {
         // PWD_AUTH passed: password fits
         m_report.ntagPassword = m_keys.ntagPasswords[size_t(m_password)];

@@ -151,6 +151,7 @@ private slots:
     void tigerTagData();
     void tigerTagWrite();
     void tigerTagRefused();
+    void tigerTagPassword();
     void openPrintTagData();
     void openPrintTagWrite();
     void openPrintTagRefused_data();
@@ -3636,7 +3637,7 @@ void TestDevice::tigerTagWrite()
         FakeNtag tag(QString::fromLatin1(type));
         d.place(&tag);
         QVERIFY(d.until(Tag::Present));
-        d.session.begin(osd::tigerTagMode(tigerPla(), {"Generic PLA", "112233"}), d.now);
+        d.session.begin(osd::tigerTagMode(tigerPla(), {"Generic PLA", "112233"}, d.passwords), d.now);
         QVERIFY(d.until([&] { return ended(d); }));
         QCOMPARE(d.session.view().state, State::Done);
         const osc::tiger::Data written = osc::tiger::parse(tag.data.toStdString());
@@ -3657,7 +3658,7 @@ void TestDevice::tigerTagWrite()
         // The time of a tag that has one stays
         osc::tiger::Data dated = tigerPla();
         dated.timestamp = 1000;
-        d.session.begin(osd::tigerTagMode(dated, {}), d.now);
+        d.session.begin(osd::tigerTagMode(dated, {}, d.passwords), d.now);
         QVERIFY(d.until([&] { return ended(d); }));
         QCOMPARE(d.session.view().state, State::Done);
         QCOMPARE(osc::tiger::parse(tag.data.toStdString()).timestamp, 1000u);
@@ -3675,7 +3676,7 @@ void TestDevice::tigerTagRefused()
         bool present = false;
         QVERIFY(!d.session.tigerTagReasons(&present).empty());
         QVERIFY(present);
-        d.session.begin(osd::tigerTagMode(tigerPla(), {}), d.now);
+        d.session.begin(osd::tigerTagMode(tigerPla(), {}, d.passwords), d.now);
         QVERIFY(d.until([&] { return ended(d); }));
         QCOMPARE(d.session.view().state, State::Refused);
         QVERIFY(!d.session.view().reasons.empty());
@@ -3697,10 +3698,94 @@ void TestDevice::tigerTagRefused()
     QVERIFY(d.until(Tag::Present));
     osc::tiger::Data bad = tigerPla();
     bad.material = 0;
-    d.session.begin(osd::tigerTagMode(bad, {}), d.now);
+    d.session.begin(osd::tigerTagMode(bad, {}, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Failed);
     QVERIFY(!d.commands.contains(u"ntagwrite"_s));
+}
+
+// Reset first only if the password is known
+void TestDevice::tigerTagPassword()
+{
+    Device d;
+    Saved saved(&d);
+    FakeNtag tag(u"NTAG215"_s);
+    FakeClassic classic(64);
+    const auto lay = [&](auto *next) {
+        d.session.leave(d.now);
+        d.noTag();
+        d.until(Tag::None);
+        d.place(next);
+        QVERIFY(d.until(Tag::Present));
+    };
+    const auto protect = [&](auto *next) {
+        lay(next);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+        QVERIFY(d.until(State::Done));
+    };
+    protect(&classic);
+    protect(&tag);
+    const int before = writes(d);
+    const auto refused = [&](auto *next, const std::vector<std::string> &reasons, bool resetHelps) {
+        lay(next);
+        bool present = false;
+        std::vector<std::string> form, result;
+        for (const osc::Text &reason : d.session.tigerTagReasons(&present))
+            form.push_back(reason.render());
+        QVERIFY(present);
+        d.session.begin(osd::tigerTagMode(tigerPla(), {}, d.passwords), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Refused);
+        for (const osc::Text &reason : d.session.view().reasons)
+            result.push_back(reason.render());
+        QVERIFY(result == reasons && form == reasons);
+        QCOMPARE(!d.session.view().resetUid.empty(), resetHelps);
+        QCOMPARE(writes(d), before);
+        QVERIFY(!saved.passwords.isOpen());
+    };
+    const std::string unknown = "A password protects the tag, and OmniSpool does not know it.";
+    refused(&tag, {"TigerTag works without a password only. Reset the tag first."}, true);
+    saved.card.state = osd::Storage::State::NoCard;
+    refused(&tag, {unknown, "No microSD card found. Insert a card formatted with FAT32."}, false);
+    // No card helps here
+    refused(&classic, {"TigerTag needs an NTAG213, NTAG215 or NTAG216."}, false);
+    tag.access = 0x40;
+    refused(&tag, {"The protection of this tag can never be changed again."}, false);
+    tag.access = 0;
+    saved.card.state = osd::Storage::State::Ready;
+    // It counts wrong ones: one try, and told
+    FakeNtag counting = tag;
+    counting.access = 3;
+    counting.pwd = QByteArray::fromHex("01020304");
+    lay(&counting);
+    int tries = 0;
+    d.tag = [&](const QJsonObject &o) {
+        tries += o.contains(u"pwd"_s);
+        return counting.handle(o);
+    };
+    d.session.begin(osd::tigerTagMode(tigerPla(), {}, d.passwords), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(tries, 1);
+    QCOMPARE(d.session.view().reasons.size(), size_t(1));
+    QCOMPARE(d.session.view().reasons[0].render(),
+             std::string("The tag refused the saved password “Shelf”. It counts wrong passwords and locks itself for good "
+                         "after too many of them."));
+    QVERIFY(!saved.passwords.isOpen());
+    // Not readable: closed as well
+    FakeNtag secret(u"NTAG215"_s);
+    secret.auth0 = 4;
+    secret.access = 0x80;
+    secret.pwd = QByteArray::fromHex("01020304");
+    d.session.leave(d.now);
+    d.place(&secret);
+    d.session.begin(osd::tigerTagMode(tigerPla(), {}, d.passwords), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QVERIFY(!saved.passwords.isOpen());
+    QCOMPARE(writes(d), before);
+    d.passwords = nullptr;
+    refused(&tag, {unknown}, false);
 }
 
 void TestDevice::openPrintTagData()

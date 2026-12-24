@@ -243,7 +243,7 @@ void Ui::writeTag()
     if (!dataErrors(m_format).empty())
         lv_obj_scroll_to_y(m_form, LV_COORD_MAX, LV_ANIM_OFF); // the errors stand there
     else if (m_format == Format::TigerTag)
-        m_session.begin(tigerTagMode(tigerData(), tigerSubject()), m_hooks.now());
+        m_session.begin(tigerTagMode(tigerData(), tigerSubject(), m_hooks.passwords), m_hooks.now());
     else if (m_format == Format::OpenPrintTag)
         m_session.begin(openPrintTagMode(request(), m_hooks.random, m_hooks.passwords, m_passwordName),
                         m_hooks.now());
