@@ -297,10 +297,10 @@ std::vector<osc::Bytes> Session::passwords()
     return saved;
 }
 
-void Session::explain(std::vector<osc::Text> *reasons) const
+void Session::explain(std::vector<osc::Text> *reasons, bool reset) const
 {
     const osc::taganalysis::Report &report = m_analyzer.report();
-    if (!needsPassword(*reasons, report))
+    if (!needsPassword(*reasons, report, reset))
         return;
     if (!m_passwordProblem.isEmpty())
         reasons->push_back(m_passwordProblem);
@@ -322,9 +322,8 @@ void Session::analysed(long long nowMs)
                 osc::wipe(&password);
         }
         m_view.card = cardOf(report, m_hooks.parseJson, m_hasPasswords, m_hooks.tiger);
-        m_view.card.needsPassword = type5 ? needsPassword(m_view.card.resetBlockers, report)
-                                          : osc::writecheck::passwordUnknown(report);
-        explain(&m_view.card.resetBlockers);
+        m_view.card.needsPassword = needsPassword(m_view.card.resetBlockers, report, true);
+        explain(&m_view.card.resetBlockers, true);
         m_analyzer.wipePasswords();
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
@@ -341,10 +340,7 @@ void Session::analysed(long long nowMs)
         proceed(m_view.reasons.empty() ? m_mode->cleared() : m_mode->refused(osc::gate::Refused, {}), nowMs);
         return;
     }
-    std::vector<std::string> shown;
-    for (const osc::Text &reason : m_view.reasons)
-        shown.push_back(m_hooks.render(reason));
-    const osc::gate::Verdict verdict = osc::gate::decide(m_hooks.render(m_mode->gateName()), report, shown);
+    const osc::gate::Verdict verdict = osc::gate::decide(m_hooks.render(m_mode->gateName()), report, m_view.reasons);
     m_view.resetUid = verdict.reset.possible() ? report.identity.uid : std::string();
     m_view.warning = verdict.warning;
     proceed(verdict.cleared ? m_mode->cleared() : m_mode->refused(verdict.code, verdict.message), nowMs);

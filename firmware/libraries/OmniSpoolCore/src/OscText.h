@@ -59,7 +59,8 @@ public:
     bool isEmpty() const { return !m_source || !*m_source; }
 
     // What code has to recognize in a text
-    enum class Meaning { None, PasswordUnknown, NotProtected };
+    // Stays: a reset does not change it
+    enum class Meaning { None, PasswordUnknown, NotProtected, Stays };
     Text as(Meaning meaning) &&
     {
         m_meaning = meaning;

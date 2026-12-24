@@ -85,6 +85,8 @@ private slots:
     void passwordWrites();
     void passwordReset_data();
     void passwordReset();
+    void passwordInDirectory();
+    void openSpoolTooLarge();
     void passwordWrongType_data();
     void passwordWrongType();
     void passwordUnknown_data();
@@ -1565,6 +1567,105 @@ void TestDevice::passwordReset()
     QVERIFY(tag.password().empty());
     QCOMPARE(saved.links(tag.uid()), std::string());
     QVERIFY(!saved.passwords.isOpen());
+}
+
+// Removing it stopped before the directory
+void TestDevice::passwordInDirectory()
+{
+    Device d;
+    Saved saved(&d);
+    FakeClassic tag(64);
+    d.place(&tag);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    QVERIFY(d.until(State::Done));
+    const QByteArray key = tag.keyB(0);
+    for (int s = 1; s < 16; ++s)
+        tag.setTrailer(s, mfc::ndefKeyA(), QByteArray::fromHex("7F0788"), 0x40, mfc::transportKey());
+    const QByteArray half = tag.memory;
+    const auto card = [&]() -> const osd::Card & {
+        d.session.leave(d.now);
+        d.noTag();
+        d.until(Tag::None);
+        d.place(&tag);
+        d.until(Tag::Present);
+        return d.session.view().card;
+    };
+    const auto run = [&](const std::shared_ptr<osd::Mode> &mode) {
+        d.session.leave(d.now);
+        d.session.begin(mode, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    };
+    QVERIFY(card().protection == osc::TagProtection::Password);
+    QVERIFY(d.session.view().card.canReset && !d.session.view().card.needsPassword);
+    // Without the card: told, not one write
+    saved.card.state = osd::Storage::State::NoCard;
+    const int before = writes(d);
+    QVERIFY(!card().canReset && d.session.view().card.needsPassword);
+    QCOMPARE(d.session.view().card.resetBlockers.back().render(), "No microSD card found. Insert a card formatted with FAT32.");
+    run(osd::resetMode({}, d.passwords));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(d.session.view().reasons.back().render(), "No microSD card found. Insert a card formatted with FAT32.");
+    QCOMPARE(writes(d), before);
+    saved.card.state = osd::Storage::State::Ready;
+    // Never known here: writing works, the directory stays
+    d.passwords = nullptr;
+    run(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(tag.keyB(0), key);
+    // Known: asked, then removed
+    d.passwords = &saved.passwords;
+    run(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords));
+    QCOMPARE(d.session.view().state, State::Ask);
+    QCOMPARE(d.session.view().question.id, "protection-remove");
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(tag.keyB(0), mfc::transportKey());
+    QCOMPARE(saved.links(tag.uid.toStdString()), std::string());
+    // Reset from the same state
+    tag.memory = half;
+    saved.passwords.open();
+    saved.passwords.setForUid(tag.uid.toStdString(), "Shelf");
+    saved.passwords.close();
+    QVERIFY(card().canReset);
+    run(osd::resetMode({}, d.passwords));
+    if (d.session.view().state == State::Ask)
+        d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.access(s), QByteArray::fromHex("FF0780"));
+    // Only a reset asks for the password of the directory
+    tag.memory = half;
+    tag.setTrailer(5, QByteArray::fromHex("0A0B0C0D0E0F"), QByteArray::fromHex("7F0788"), 0x40, mfc::transportKey());
+    saved.card.state = osd::Storage::State::NoCard;
+    QVERIFY(card().needsPassword);
+    QCOMPARE(d.session.view().card.resetBlockers.size(), size_t(3)); // sector 0, sector 5, card
+    bool ok = false;
+    QCOMPARE(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &ok).size(), size_t(1));
+    QVERIFY(ok);
+    run(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(d.session.view().reasons.size(), size_t(1));
+    QCOMPARE(d.session.view().reasons[0].render(), "Sector 5: no known key fits.");
+    QVERIFY(!saved.passwords.isOpen());
+}
+
+// Data that never fits: no reset offered
+void TestDevice::openSpoolTooLarge()
+{
+    Device d;
+    FakeNtag tag(u"NTAG213"_s);
+    d.place(&tag);
+    for (const char fill : {'\0', 'x'}) { // empty, and in use
+        tag.data.fill(fill);
+        d.session.leave(d.now);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Refused);
+        QCOMPARE(d.session.view().reasons.size(), size_t(1));
+        QVERIFY(d.session.view().reasons[0].render().find("does not fit") != std::string::npos);
+        QVERIFY(d.session.view().resetUid.empty());
+        QCOMPARE(tag.writes, 0);
+    }
 }
 
 // Block 0 repaired: the sectors keep their password

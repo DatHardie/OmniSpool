@@ -306,6 +306,7 @@ private slots:
     void unknownPasswords();
     void writeChecksType5();
     void protectionOfTags();
+    void reasonsThatStay();
     void jsonAccess();
     void replyErrorTexts();
     void splitterWhole();
@@ -2785,7 +2786,7 @@ void TestCoreLib::resetPlans()
     v.type5.blocks[0].data = osc::Bytes(4, 'x');
     v.type5.nxp.conditions = 0;
     QVERIFY(r::plan(v).possible());
-    QVERIFY(!osc::gate::decide("OpenSpool", v, {"No."}).reset.possible());
+    QVERIFY(!osc::gate::decide("OpenSpool", v, {osc::Text("", "No.")}).reset.possible());
     // Classic: transport sector kept, unread sectors grouped
     a::Report c;
     c.family = a::Family::Classic;
@@ -3013,6 +3014,32 @@ void TestCoreLib::unknownPasswords()
     QVERIFY(w::passwordUnknown(c));
     c.sectors[1].kind = a::SectorKind::Other;
     QVERIFY(!w::passwordUnknown(c));
+    // Open except for the directory: writing works
+    const auto meaning = [&c] {
+        const std::vector<osc::Text> list = w::openSpoolUnprotect(c);
+        return list.size() == 1 ? list[0].meaning() : Meaning::None;
+    };
+    c.sectors[0].access = hex("7F0788");
+    c.sectors[1].kind = a::SectorKind::Mad;
+    c.sectors[1].access = hex("787788");
+    QVERIFY(w::directoryPasswordUnknown(c) && !w::passwordUnknown(c));
+    QVERIFY(meaning() == Meaning::PasswordUnknown);
+    c.sectors[1].access = hex("078F0F"); // key B may change nothing
+    QVERIFY(!w::directoryPasswordUnknown(c));
+    c.sectors[1].access = hex("787788");
+    c.sectors[1].keyB = {osc::mfc::transportKey(), osc::tagkeys::Source::Transport};
+    QVERIFY(!w::directoryPasswordUnknown(c));
+    QVERIFY(meaning() == Meaning::NotProtected);
+    c.sectors[1].keyB = {osc::Bytes(6, 'x'), osc::tagkeys::Source::Password};
+    QVERIFY(!w::directoryPasswordUnknown(c) && !w::passwordUnknown(c));
+    QVERIFY(w::openSpoolUnprotect(c).empty());
+    c.sectors[1].keyB = {};
+    c.sectors[0].access = hex("787788"); // all of it protected
+    QVERIFY(!w::directoryPasswordUnknown(c) && w::openSpoolUnprotect(c).empty());
+    c.sectors.erase(c.sectors.begin()); // blank but for the directory
+    QVERIFY(!w::directoryPasswordUnknown(c));
+    QVERIFY(!w::directoryPasswordUnknown(r) && !w::directoryPasswordUnknown(v));
+    QVERIFY(!w::directoryPasswordUnknown(a::Report()));
 }
 
 void TestCoreLib::writeChecksType5()
@@ -3108,7 +3135,17 @@ void TestCoreLib::protectionOfTags()
         s.access = hex(access);
         r.sectors.push_back(s);
     };
+    // Directory: only a password found there counts
+    add("787788");
+    r.sectors[0].kind = a::SectorKind::Mad;
+    QVERIFY(!a::protectionOf(r));
+    r.sectors[0].keyB = {osc::Bytes(6, 'x'), osc::tagkeys::Source::Password};
+    QVERIFY(!a::protectionOf(r)); // no NDEF sector
     add("7F0788");
+    QVERIFY(a::protectionOf(r) == TagProtection::Password);
+    r.sectors[0].keyB = {osc::mfc::transportKey(), osc::tagkeys::Source::Transport};
+    QVERIFY(a::protectionOf(r) == TagProtection::None);
+    r.sectors[0].keyB = {};
     QVERIFY(a::protectionOf(r) == TagProtection::None);
     add("078F0F");
     add("787788");
@@ -4524,7 +4561,8 @@ void TestCoreLib::gateDecides()
     v = osc::gate::decide("OpenSpool", r, {});
     QVERIFY(v.cleared && !v.warning.isEmpty());
     // Reasons go in as they are
-    v = osc::gate::decide("Mode %2", r, {"Because %1.", "Second."});
+    const auto text = [](const char *s) { return osc::Text("", "%1").arg(s); };
+    v = osc::gate::decide("Mode %2", r, {text("Because %1."), text("Second.")});
     QVERIFY(!v.cleared && v.warning.isEmpty());
     QCOMPARE(v.code, std::string("refused"));
     QCOMPARE(v.message.render(), std::string("Mode %2: nothing written. Because %1. Second."));
@@ -4536,14 +4574,14 @@ void TestCoreLib::gateDecides()
     r.ntag.cc = hex("E1101200");
     r.ntag.lock = osc::Bytes(5, '\0');
     r.ntag.data = osc::Bytes(144, '\x01');
-    v = osc::gate::decide("OpenSpool", r, {"No."});
+    v = osc::gate::decide("OpenSpool", r, {text("No.")});
     QVERIFY(!v.cleared && v.reset.possible());
     v = osc::gate::failed("OpenSpool", "No tag.", "no_tag");
     QVERIFY(!v.cleared && !v.reset.possible());
     QCOMPARE(v.code, std::string("no_tag"));
     QCOMPARE(v.message.render(), std::string("OpenSpool: nothing written. No tag."));
     // An empty reason also refuses
-    QVERIFY(!osc::gate::decide("OpenSpool", r, {""}).cleared);
+    QVERIFY(!osc::gate::decide("OpenSpool", r, {osc::Text()}).cleared);
     QVERIFY(osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F6"));
     QVERIFY(!osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F7"));
     QVERIFY(!osc::gate::isCheckedTag({}, ""));
@@ -4929,16 +4967,25 @@ void TestCoreLib::tagResetFlow()
     QVERIFY(n.question.text.render().find("original") == std::string::npos);
 }
 
-// A reset helps only where the kind of tag fits
+// Offered only if the mode could write then
 void TestCoreLib::gateOffersReset()
 {
+    using Meaning = osc::Text::Meaning;
     namespace a = osc::taganalysis;
     a::Report r = blankClassic();
     const auto offered = [&r](const char *mode) {
-        return osc::gate::decide(mode, r, {"No."}).reset.possible();
+        return osc::gate::decide(mode, r, {osc::Text("", "No.")}).reset.possible();
     };
     QVERIFY(offered("OpenSpool"));
     QVERIFY(offered("Bambu Lab"));
+    // One reason that stays is enough
+    for (const Meaning meaning : {Meaning::None, Meaning::PasswordUnknown, Meaning::NotProtected, Meaning::Stays}) {
+        const bool helps = meaning == Meaning::None || meaning == Meaning::PasswordUnknown;
+        const osc::gate::Verdict v =
+            osc::gate::decide("OpenSpool", r, {osc::Text("", "No."), osc::Text("", "Never.").as(meaning)});
+        QCOMPARE(v.reset.possible(), helps);
+        QCOMPARE(v.message.render(), std::string("OpenSpool: nothing written. No. Never."));
+    }
     QVERIFY(!offered("TigerTag"));
     QVERIFY(!offered("OpenPrintTag"));
     r.identity.type = "MIFARE_MINI";
@@ -4958,6 +5005,54 @@ void TestCoreLib::gateOffersReset()
     r.block0Writable = 1;
     QVERIFY(offered("OpenSpool"));
     QVERIFY(!offered("TigerTag") && !offered("OpenPrintTag"));
+}
+
+// Reasons that no reset removes
+void TestCoreLib::reasonsThatStay()
+{
+    namespace a = osc::taganalysis;
+    namespace w = osc::writecheck;
+    using Meaning = osc::Text::Meaning;
+    using osc::TagProtection;
+    const osc::Bytes small(20, 'x'), large(150, 'x'), huge(1000, 'x');
+    const auto isSo = [](const std::vector<osc::Text> &list, Meaning meaning) {
+        return list.size() == 1 && list[0].meaning() == meaning;
+    };
+    a::Report r;
+    r.family = a::Family::Ntag;
+    r.identity.uid = "04A1B2C3D4E5F6";
+    r.ntag = {"04A1B2C3D4E5F6", "NTAG213", 45, hex("E1101200"), osc::Bytes(5, '\0'), 0xFF, 0, osc::Bytes(144, '\0')};
+    QVERIFY(w::openSpool(r, small).empty());
+    QVERIFY(isSo(w::openSpool(r, large), Meaning::Stays));
+    r.ntag.cc = hex("E1201200"); // NDEF version 2
+    QVERIFY(isSo(w::openSpool(r, small), Meaning::Stays));
+    r.ntag.cc = hex("AA101200");
+    QVERIFY(isSo(w::openSpool(r, small), Meaning::Stays));
+    r.ntag.cc = hex("E1101200");
+    r.ntag.access = 0x40; // configuration locked
+    QVERIFY(isSo(w::openSpool(r, small, TagProtection::Password), Meaning::Stays));
+    r.ntag.auth0 = 4;
+    QVERIFY(isSo(w::openSpoolUnprotect(r), Meaning::Stays));
+    r = blankClassic();
+    for (a::Sector &s : r.sectors)
+        s.kind = a::SectorKind::Transport;
+    QVERIFY(w::openSpool(r, large).empty());
+    QVERIFY(isSo(w::openSpool(r, huge), Meaning::Stays));
+    r.content = a::Content::Bambu;
+    QVERIFY(isSo(w::openSpool(r, huge), Meaning::None)); // a reset comes first
+    r.content = a::Content::Empty;
+    r.identity.magicChecked = true;
+    for (const char *magic : {"gen1a", "gen1b", "gen3", "gdm"}) {
+        r.identity.magic = {magic};
+        QVERIFY2(isSo(w::bambuClone(r), Meaning::Stays), magic);
+    }
+    // The probe opens sector 0 only while empty
+    r.identity.magic.clear();
+    QVERIFY(isSo(w::bambuClone(r), Meaning::Stays));
+    r.sectors[0].kind = a::SectorKind::Mad;
+    QVERIFY(isSo(w::bambuClone(r), Meaning::None));
+    r.sectors.clear();
+    QVERIFY(isSo(w::bambuClone(r), Meaning::None));
 }
 
 void TestCoreLib::tagResetFlowRefuses()

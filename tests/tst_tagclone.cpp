@@ -528,6 +528,7 @@ private slots:
         QTest::newRow("unknown key A") << 3 << u"Sector 7: no known key fits."_s << false;
         QTest::newRow("4K tag") << 4 << u"needs the same kind of tag, not a MIFARE Classic 4K"_s << false;
         QTest::newRow("NTAG") << 5 << u"needs the same kind of tag, not a NTAG215"_s << false;
+        QTest::newRow("too much for the NTAG") << 8 << u"The content does not fit on the NTAG213"_s << false;
         QTest::newRow("other SAK") << 6 << u"needs the same kind of tag"_s << true;
         QTest::newRow("other SAK for good") << 7 << u"needs the same kind of tag"_s << false;
     }
@@ -537,7 +538,8 @@ private slots:
         QFETCH(QString, reason);
         QFETCH(bool, reset);
         FakeClassic from = card("11223344"), to = card("A1B2C3D4", kind == 4 ? 256 : 64);
-        FakeNtag ntag(u"NTAG215"_s);
+        FakeNtag ntag(kind == 8 ? u"NTAG213"_s : u"NTAG215"_s), large(u"NTAG215"_s);
+        large.data = QByteArray::fromHex("03C8") + QByteArray(200, 'x') + QByteArray(302, '\0');
         from.memory.replace(16, 48, QByteArray(32, 'x') + from.block(3));
         for (int s = 1; s < 16; ++s)
             from.memory.replace(s * 64, 16, QByteArray(16, char(s)));
@@ -547,7 +549,7 @@ private slots:
             writeBambu(to);
         if (kind == 3)
             to.setTrailer(7, h("010203040506"), h("FF0780"), 0x69, mfc::transportKey());
-        if (kind >= 6) {
+        if (kind == 6 || kind == 7) {
             to.block0Writable = kind == 6;
             to.sakFromBlock0 = true;
             to.memory[5] = '\0';
@@ -555,8 +557,8 @@ private slots:
         }
         const QByteArray before = to.memory;
         const QByteArray ntagBefore = ntag.data;
-        QVERIFY(read(from));
-        QVERIFY(!(kind == 5 ? write(ntag) : write(to)));
+        QVERIFY(kind == 8 ? read(large) : read(from));
+        QVERIFY(!(kind == 5 || kind == 8 ? write(ntag) : write(to)));
         QCOMPARE(code(), u"refused"_s);
         QVERIFY2(message().contains(reason), qPrintable(message()));
         QVERIFY(m_writes.isEmpty());

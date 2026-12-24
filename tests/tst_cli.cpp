@@ -264,6 +264,10 @@ private slots:
     void openSpoolWriteLock();
     void openSpoolWriteRefused();
     void openSpoolUnprotect();
+    void openSpoolUnprotectStopped_data();
+    void openSpoolUnprotectStopped();
+    void openSpoolForeignDirectory();
+    void openSpoolTooLarge();
     void openSpoolPasswordStopped_data();
     void openSpoolPasswordStopped();
     void passwordNamedStdin();
@@ -2776,6 +2780,147 @@ void TestCli::openSpoolUnprotect()
     // No protection left: refused by the check
     r = run({u"--json"_s, u"openspool"_s, u"unprotect"_s});
     verifyError(r, cli::Refused, u"not_protected"_s);
+}
+
+// Stopped half way: removed, reset and set again
+void TestCli::openSpoolUnprotectStopped_data()
+{
+    QTest::addColumn<int>("blocks");
+    QTest::addColumn<int>("sectors");
+    for (int n : {1, 7, 14, 15}) // 15: only the directory is left
+        QTest::addRow("1K, %d sectors", n) << 64 << n;
+    for (int n : {1, 37, 38, 39}) // 38: both directories
+        QTest::addRow("4K, %d sectors", n) << 256 << n;
+}
+
+void TestCli::openSpoolUnprotectStopped()
+{
+    QFETCH(int, blocks);
+    QFETCH(int, sectors);
+    const QStringList write{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s,
+                            u"--brand"_s, u"Acme"_s, u"--color-hex"_s, u"112233"_s,
+                            u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    const QStringList typed{u"--password-stdin"_s};
+    const QStringList unprotect{u"--json"_s, u"openspool"_s, u"unprotect"_s};
+    const QStringList reset{u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s};
+    const QString password = u"5A6B7C8DE1F2\n"_s;
+    FakeClassic tag(blocks);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    QCOMPARE(run(write + typed + QStringList{u"--protect"_s, u"password"_s}, true, password).exit, int(cli::Ok));
+    tag.sectorsLeft = sectors;
+    verifyError(run(unprotect + typed, true, password), cli::Failed, u"write_failed"_s);
+    tag.sectorsLeft = -1;
+    QCOMPARE(tag.keyB(0), QByteArray::fromHex("5A6B7C8DE1F2"));
+    const QByteArray half = tag.memory;
+    // Missing or wrong: never "no password"
+    verifyError(run(unprotect), cli::Refused, u"password_needed"_s);
+    verifyError(run(unprotect + typed, true, u"112233445566\n"_s), cli::Refused, u"password_needed"_s);
+    verifyError(run(reset), cli::Refused, u"not_possible"_s);
+    QCOMPARE(tag.memory, half);
+    // Set again: one password everywhere
+    Run r = run(write + typed + QStringList{u"--protect"_s, u"keep"_s}, true, password);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"protection"_s).toString(), u"password"_s);
+    for (int s = 0; s < mfc::sectorCount(blocks); ++s)
+        QCOMPARE(tag.keyB(s), QByteArray::fromHex("5A6B7C8DE1F2"));
+    // Removed, then the reset works
+    tag.memory = half;
+    r = run(unprotect + typed, true, password);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    for (int s = 0; s < mfc::sectorCount(blocks); ++s)
+        QCOMPARE(tag.keyB(s), mfc::transportKey());
+    verifyError(run(unprotect), cli::Refused, u"not_protected"_s);
+    r = run(reset);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    // Writing without protection removes it, asked before
+    tag.memory = half;
+    const QStringList none = write + typed + QStringList{u"--protect"_s, u"none"_s};
+    verifyError(run(none, true, password), cli::Refused, u"declined"_s);
+    QCOMPARE(tag.memory, half);
+    r = run(none + QStringList{u"--confirm"_s, u"protection-remove"_s}, true, password);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    QCOMPARE(tag.keyB(0), mfc::transportKey());
+}
+
+// A directory key of another program stays
+void TestCli::openSpoolForeignDirectory()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QStringList write{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s,
+                            u"--brand"_s, u"Acme"_s, u"--color-hex"_s, u"112233"_s,
+                            u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    QCOMPARE(run(write).exit, int(cli::Ok));
+    const QByteArray foreign = QByteArray::fromHex("010203040506");
+    tag.setTrailer(0, mfc::madKeyA(), QByteArray::fromHex("787788"), 0xC1, foreign);
+    Run r = run(write);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    r = run(write + QStringList{u"--protect"_s, u"none"_s}); // asks nothing
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    QCOMPARE(tag.keyB(0), foreign);
+    const QStringList typed{u"--password-stdin"_s};
+    const QString password = u"5A6B7C8DE1F2\n"_s;
+    r = run(write + typed + QStringList{u"--protect"_s, u"password"_s}, true, password);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    r = run(QStringList{u"--json"_s, u"openspool"_s, u"unprotect"_s} + typed, true, password);
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.err));
+    QVERIFY2(r.err.contains(u"keeps its key"_s), qPrintable(r.err));
+    QCOMPARE(tag.keyB(1), mfc::transportKey());
+    QCOMPARE(tag.keyB(0), foreign);
+    // The same once more
+    r = run(QStringList{u"--json"_s, u"openspool"_s, u"unprotect"_s} + typed, true, password);
+    verifyError(r, cli::Refused, u"password_needed"_s);
+    QVERIFY2(r.json.value(u"message"_s).toString().startsWith(u"The directory of this tag"_s), qPrintable(r.err));
+    QVERIFY2(!r.err.contains(u"\"tag reset\""_s), qPrintable(r.err));
+    // Its key locks all data sectors, too
+    for (int s = 1; s < 16; ++s)
+        tag.setTrailer(s, mfc::ndefKeyA(), QByteArray::fromHex("7F0788"), 0x40, foreign);
+    for (const bool backdoor : {false, true}) { // resets without keys
+        tag.gen1a = backdoor;
+        r = run(write);
+        verifyError(r, cli::Refused, u"password_needed"_s);
+        QCOMPARE(r.err.contains(u"\"tag reset\""_s), backdoor);
+        r = run({u"--json"_s, u"openspool"_s, u"unprotect"_s});
+        verifyError(r, cli::Refused, u"password_needed"_s);
+        QCOMPARE(r.err.contains(u"\"tag reset\""_s), backdoor);
+    }
+}
+
+// Too large even when empty: no reset
+void TestCli::openSpoolTooLarge()
+{
+    const QStringList write{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s,
+                            u"--brand"_s, QString(60, u'x'), u"--color-hex"_s, u"112233"_s,
+                            u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
+    const auto isRefused = [&](const QString &reason, bool reset) {
+        const Run r = run(write);
+        verifyError(r, cli::Refused, u"refused"_s);
+        QVERIFY2(r.json.value(u"message"_s).toString().contains(reason), qPrintable(r.err));
+        QCOMPARE(r.err.contains(u"\"tag reset\""_s), reset);
+    };
+    for (const char fill : {'\0', 'x'}) { // empty, and in use
+        FakeNtag tag(u"NTAG213"_s);
+        tag.data.fill(fill);
+        m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+        isRefused(u"does not fit on the NTAG213"_s, false);
+        QCOMPARE(tag.writes, 0);
+    }
+    FakeClassic bambu = bambuCard(); // here it helps
+    bambu.block0Writable = true;
+    for (int s = 0; s < 16; ++s) {
+        if (s % 4 == 1) // not a Bambu tag any more
+            bambu.setTrailer(s, mfc::transportKey(), QByteArray::fromHex("7F0788"), 0x69, mfc::transportKey());
+        else
+            bambu.setTrailer(s, mfc::transportKey(), QByteArray::fromHex("FF0780"), 0x69, mfc::transportKey());
+    }
+    m_reader->tag = [&](const QJsonObject &cmd) { return bambu.handle(cmd); };
+    isRefused(u"neither blank nor NDEF formatted"_s, true);
+    // Nothing to remove: no reset either
+    FakeNtag open(u"NTAG215"_s);
+    m_reader->tag = [&](const QJsonObject &cmd) { return open.handle(cmd); };
+    const Run r = run({u"--json"_s, u"openspool"_s, u"unprotect"_s});
+    verifyError(r, cli::Refused, u"not_protected"_s);
+    QVERIFY2(!r.err.contains(u"\"tag reset\""_s), qPrintable(r.err));
 }
 
 // Stopped half way: two different keys B

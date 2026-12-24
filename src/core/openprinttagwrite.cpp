@@ -88,7 +88,7 @@ bool OpenPrintTagWrite::start(const opt::Request &request, const QString &passwo
     m_task = m_connection->processes()->begin(
         request.unprotectOnly ? tr("Remove tag password") : tr("Write OpenPrintTag tag"), false);
     const WriteGate::Check check = [this](const taganalysis::Report &report) {
-        return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));
+        return m_flow.check(taganalysis::toCore(report));
     };
     if (!m_gate->start(u"OpenPrintTag"_s, check, [this] {
             if (m_running)

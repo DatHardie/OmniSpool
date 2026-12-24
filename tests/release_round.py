@@ -338,12 +338,6 @@ class Round:
             for group in ("openspool", "openprinttag"):
                 for password in PASSWORDS:
                     self.on_reader(group, "unprotect", "--password-stdin", stdin=password)
-            if self.family == "classic":
-                # Unprotect overlooks a password left in sector 0 only
-                for password in PASSWORDS:
-                    self.on_reader("openspool", "write", "--type", "PLA", "--brand", "X", "--color-hex", "112233",
-                                   "--min-temp", 200, "--max-temp", 220, "--protect", "none", "--password-stdin",
-                                   "--confirm", "protection-remove", stdin=password)
             self.on_reader(*self.reset_command())
             self.empty()
             if self.family == "type5":

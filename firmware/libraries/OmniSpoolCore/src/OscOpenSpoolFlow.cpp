@@ -4,6 +4,7 @@
 #include "OscNdef.h"
 #include "OscProtocol.h"
 #include "OscStrings.h"
+#include "OscTagReset.h"
 #include "OscTigerTagFlow.h"
 #include "OscWriteCheck.h"
 
@@ -19,7 +20,8 @@ namespace {
 bool knowsKeyB(const taganalysis::Report &report)
 {
     return std::any_of(report.sectors.begin(), report.sectors.end(), [](const taganalysis::Sector &s) {
-        return s.kind == taganalysis::SectorKind::Ndef && s.keyB.source == tagkeys::Source::Password;
+        return (s.kind == taganalysis::SectorKind::Ndef || s.kind == taganalysis::SectorKind::Mad)
+               && s.keyB.source == tagkeys::Source::Password;
     });
 }
 
@@ -209,7 +211,7 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     const std::vector<Text> reasons =
         m_request.removeOnly ? writecheck::openSpoolUnprotect(report)
                              : writecheck::openSpool(report, m_message, m_request.protection);
-    m_hasNoPassword = reasons.size() == 1 && reasons.front().meaning() == Text::Meaning::NotProtected;
+    m_reason = reasons.size() == 1 ? reasons.front() : Text();
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
@@ -218,9 +220,11 @@ FlowNext WriteFlow::refused(const std::string &code, const Text &message)
 {
     m_state = State::Idle;
     FlowNext end;
-    const bool noPassword = m_hasNoPassword && code == gate::Refused;
-    end.code = noPassword ? "not_protected" : code;
-    end.message = noPassword ? writecheck::noPassword() : message;
+    const Text::Meaning why = code == gate::Refused ? m_reason.meaning() : Text::Meaning::None;
+    const bool noPassword = why == Text::Meaning::NotProtected;
+    const bool unknown = why == Text::Meaning::PasswordUnknown;
+    end.code = noPassword ? "not_protected" : unknown ? "password_needed" : code;
+    end.message = noPassword || unknown ? m_reason : message;
     return end;
 }
 
@@ -379,6 +383,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
     const std::string code = answer ? reply.code() : "no_answer";
     const Text silent = OSC_TR("OpenSpoolWrite", "The reader did not answer.");
     const Text error = answer ? errorText(reply.message) : silent;
+    const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     m_readerError = stringAt(reply.message, SP_KEY_ERROR);
     switch (m_state) {
     case State::Select:
@@ -400,7 +405,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         }
         if (code == SP_ERR_AUTH_FAILED)
             return failWrongPassword();
-        if (notSentToTag(code))
+        if (notSent)
             return fail(code, error); // nothing written
         return fail(code == SP_ERR_VERIFY_FAILED ? code : "write_failed",
                     OSC_TR("OpenSpoolWrite", "Writing failed. The tag may be partly written; write it again."), true);
@@ -419,7 +424,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         if (!ok) {
             // Sent: the tag may be half changed
             const bool open = !answer || code == SP_ERR_TAG_LOST;
-            return fail(open ? "write_failed" : code, answer ? Text() : silent, true);
+            return fail(open ? "write_failed" : code, answer ? Text() : silent, !notSent);
         }
         m_names->clearUid(m_tag.uid);
         m_protection = m_state == State::Lock ? TagProtection::Lock : TagProtection::None;
@@ -462,8 +467,7 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
     }
     return fail(SP_ERR_WRONG_TAG,
                 blocks == 20 ? OSC_TR("OpenSpoolWrite", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")
-                             : OSC_TR("OpenSpoolWrite", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."),
-                true);
+                             : OSC_TR("OpenSpoolWrite", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
 }
 
 FlowNext WriteFlow::fetchKeys()
@@ -547,7 +551,7 @@ FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &pack)
 FlowNext WriteFlow::notFetched(const Text &error)
 {
     if (m_state == State::FetchNew)
-        return failProtection(error);
+        return failProtection(error, false); // the tag is fine
     return m_state == State::FetchKeys || m_state == State::FetchCurrent ? fail("password", error) : FlowNext();
 }
 
@@ -564,20 +568,31 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         // A reset cannot undo locked sectors
         if (outcome.lockIncomplete)
             return fail("lock_incomplete", outcome.error);
-        return fail(outcome.code, outcome.error, outcome.code != "no_answer");
+        // Nothing changed yet, or a key is missing
+        const bool stays = outcome.code == "no_answer" || outcome.code == SP_ERR_BUSY
+                           || (outcome.code == "password_needed" && !tagreset::usesBackdoor(m_checked))
+                           || notSentToTag(outcome.code);
+        return fail(outcome.code, outcome.error, !stays);
     }
+    // Directory kept: a linked password that was hidden stays
+    const bool untried = !outcome.keptMad.empty() && m_names->namesForTag(m_identity.uid).empty();
     const std::string &uid = m_identity.uid;
     m_protection = mfc::tagProtection(outcome.protection);
     if (m_request.removeOnly) {
-        m_names->clearUid(uid);
-        log(OSC_TR("OpenSpoolWrite", "Password protection removed from the tag."));
+        if (!untried)
+            m_names->clearUid(uid);
+        log(outcome.keptMad.empty()
+                ? OSC_TR("OpenSpoolWrite", "Password protection removed from the tag.")
+                : OSC_TR("OpenSpoolWrite", "Password removed. The directory of the tag could not be changed and keeps "
+                                           "its key."));
     } else {
         log(OSC_TR("OpenSpoolWrite", "OpenSpool data written."));
         switch (m_request.protection) {
         case TagProtection::Keep:
             break;
         case TagProtection::None:
-            m_names->clearUid(uid);
+            if (!untried)
+                m_names->clearUid(uid);
             break;
         case TagProtection::Lock:
             m_names->clearUid(uid);
@@ -606,7 +621,7 @@ FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
         return tag.isPasswordProtected() ? withTagPassword() : fail("not_protected", writecheck::noPassword());
     const ntag::WritePlan plan = ntag::planWrite(tag, m_message);
     if (!plan.error.isEmpty())
-        return fail("not_possible", plan.error, true);
+        return fail("not_possible", plan.error); // a reset helps with none
     return withTagPassword();
 }
 
@@ -714,11 +729,11 @@ void WriteFlow::protectedWith(const std::string &uid)
     }
 }
 
-FlowNext WriteFlow::failProtection(const Text &reason)
+FlowNext WriteFlow::failProtection(const Text &reason, bool resetHint)
 {
     //: %1 = reason
     const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but the protection could not be changed: %1");
-    return fail("protect_failed", Text(text).arg(reason), true);
+    return fail("protect_failed", Text(text).arg(reason), resetHint);
 }
 
 FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool resetHint)

@@ -80,7 +80,7 @@ void WriteGate::onFinished(bool ok, const QString &error)
     const taganalysis::Report &report = m_analyzer->report();
     const std::string mode = corebridge::toStd(m_mode);
     const osc::gate::Verdict verdict =
-        ok ? osc::gate::decide(mode, taganalysis::toCore(report), corebridge::toStrings(m_check(report)))
+        ok ? osc::gate::decide(mode, taganalysis::toCore(report), m_check(report))
            : osc::gate::failed(mode, corebridge::toStd(error), corebridge::toStd(m_analyzer->errorCode()));
     const QString text = corebridge::toQString(verdict.message);
     m_code = corebridge::orNull(verdict.code);

@@ -6,9 +6,9 @@
 #include "taganalysis.h"
 
 #include <QObject>
-#include <QStringList>
 
 #include <functional>
+#include <vector>
 
 class ReaderConnection;
 class TagAnalyzer;
@@ -20,7 +20,7 @@ class WriteGate : public QObject
 
 public:
     // Reasons against writing; empty allows it
-    using Check = std::function<QStringList(const taganalysis::Report &)>;
+    using Check = std::function<std::vector<osc::Text>(const taganalysis::Report &)>;
 
     // passwords may be null
     WriteGate(ReaderConnection *connection, PasswordStore *passwords, QObject *parent = nullptr);

@@ -5745,13 +5745,13 @@ void TestMainWindow::bambuErrorsPointToReset()
                   {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
     QCOMPARE(logText().count(hint), 1);
 
-    // No magic card: refused by the check
+    // Empty and no magic tag: no reset helps
     FakeClassic plain(64);
     plain.uid = u"0E8976BB"_s;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(plain);
     QVERIFY(logText().contains(u"The UID of this tag cannot be changed."_s));
-    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logText().count(hint), 1);
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Other tag after the check
@@ -5767,7 +5767,7 @@ void TestMainWindow::bambuErrorsPointToReset()
     answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
-    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logText().count(hint), 1);
 
     // Tag gone after block 0: half written, hint
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
@@ -5776,7 +5776,7 @@ void TestMainWindow::bambuErrorsPointToReset()
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"bytes"_s, 16}});
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
-    QCOMPARE(logText().count(hint), 3);
+    QCOMPARE(logText().count(hint), 2);
     // UID of the tag or of the dump: any tag
     QCOMPARE(logLinks().last(), u"omnispool:reset"_s);
 
@@ -5787,7 +5787,7 @@ void TestMainWindow::bambuErrorsPointToReset()
                            {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected"_s}};
     });
     QVERIFY(logText().contains(u"Bambu Lab: nothing written. No tag on the reader."_s));
-    QCOMPARE(logText().count(hint), 3);
+    QCOMPARE(logText().count(hint), 2);
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -6935,6 +6935,8 @@ void TestMainWindow::openSpoolTooLargeForTag()
              qPrintable(logText()));
     QVERIFY(m_device->takeWritten().isEmpty());
     QCOMPARE(small.writes, 0);
+    // Empty already: a reset would not help
+    QCOMPARE(logLinks(), QStringList{u"omnispool:analyse"_s});
 
     // Locked tag
     FakeNtag locked = ntagFake("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'), "FFFF000000");

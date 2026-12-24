@@ -23,12 +23,11 @@ struct Verdict
     tagreset::Plan reset; // refused: the way back
 };
 
-// mode, reasons, error: as shown to the user
+// mode, error: as shown to the user
 Text checking(const std::string &mode);
 Verdict failed(const std::string &mode, const std::string &error, const std::string &code);
 // reasons: from the mode's writecheck; empty allows writing
-Verdict decide(const std::string &mode, const taganalysis::Report &report,
-               const std::vector<std::string> &reasons);
+Verdict decide(const std::string &mode, const taganalysis::Report &report, const std::vector<Text> &reasons);
 
 // uid: tag about to be written
 bool isCheckedTag(const tagid::Identity &checked, const std::string &uid);

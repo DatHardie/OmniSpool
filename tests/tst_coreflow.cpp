@@ -82,7 +82,7 @@ class Names : public osc::PasswordNames
 {
 public:
     bool contains(const std::string &name) const override { return secrets.count(name) > 0 && !unsaved.count(name); }
-    std::string forUid(const std::string &uid) const override { return get(saved, uid); }
+    std::string forUid(const std::string &uid) const override { return closed ? std::string() : get(saved, uid); }
     void setForUid(const std::string &uid, const std::string &name) override
     {
         saved[uid] = name;
@@ -112,6 +112,7 @@ public:
     std::map<std::string, std::string> saved;
     std::map<std::string, std::vector<std::string>> pending;
     bool full = false; // nothing more can be saved
+    bool closed = false; // no microSD card
 
 private:
     static std::string get(const std::map<std::string, std::string> &map, const std::string &uid)
@@ -603,6 +604,7 @@ private slots:
     void writeClassicPassword();
     void writeClassicLock();
     void writeClassicFails();
+    void directoryKept();
     void writeWrongTag();
     void writeTagChanged();
     void writeOutOfOrder();
@@ -1437,7 +1439,7 @@ void TestCoreFlow::writeNtag()
     const int writes = tag.writes;
     QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     QCOMPARE(d.end.code, std::string("not_possible"));
-    QVERIFY(resetHint(d.end));
+    QVERIFY(!resetHint(d.end));
     QCOMPARE(tag.writes, writes);
     // Not formatted yet: with the capability container
     FakeNtag raw(u"NTAG215"_s);
@@ -1544,6 +1546,7 @@ void TestCoreFlow::writeNtagPassword()
     QVERIFY(e.write({data(), Protection::Password, "gone", false}));
     QCOMPARE(e.lines.back(), std::string("failed protect_failed: The data is written, but the protection could not be "
                                          "changed: Password unknown."));
+    QVERIFY(!resetHint(e.end)); // the tag is fine
     QCOMPARE(other.writes, 1);
 }
 
@@ -2076,6 +2079,8 @@ void TestCoreFlow::writeNtagFails_data()
     QTest::newRow("write") << u"ntagwrite"_s << error("tag_lost") << keep << u"write_failed"_s << partly << true;
     QTest::newRow("verify") << u"ntagwrite"_s << error("verify_failed") << keep << u"verify_failed"_s << partly << true;
     QTest::newRow("no tag") << u"ntagwrite"_s << error("no_tag") << keep << u"no_tag"_s << u"No tag on the reader."_s << false;
+    QTest::newRow("busy") << u"ntagwrite"_s << error("busy") << keep << u"busy"_s
+                          << u"The reader is in use on its own screen or by another program."_s << false;
     QTest::newRow("several tags") << u"ntagwrite"_s << error("several_tags") << keep << u"several_tags"_s
                                   << u"Several tags on the reader. Leave only one."_s << false;
     QTest::newRow("other tag") << u"ntagwrite"_s << error("tag_mismatch") << keep << u"tag_mismatch"_s
@@ -2142,7 +2147,9 @@ void TestCoreFlow::removeNtagPassword()
     QCOMPARE(d.lines.back(), std::string("failed write_failed: Writing failed. The tag may be partly written; write it again."));
     // Wrong password, locked, lost
     const std::vector<std::tuple<const char *, const char *, bool>> cases{
-        {"auth_failed", "password_needed", false}, {"locked", "locked", true}, {"tag_lost", "write_failed", true}};
+        {"auth_failed", "password_needed", false}, {"locked", "locked", true}, {"tag_lost", "write_failed", true},
+        {"no_tag", "no_tag", false}, {"several_tags", "several_tags", false}, {"tag_mismatch", "tag_mismatch", false},
+        {"busy", "busy", false}};
     for (const auto &c : cases) {
         tag.auth0 = 2;
         d.afterCheck = nullptr;
@@ -2156,7 +2163,8 @@ void TestCoreFlow::removeNtagPassword()
         QVERIFY(e.write(remove));
         QCOMPARE(e.end.code, std::string(std::get<1>(c)));
         QCOMPARE(resetHint(e.end), std::get<2>(c));
-        QCOMPARE(e.end.message.render(), std::string(std::get<2>(c) ? "why" : "The password does not fit this tag; nothing written."));
+        const bool wrong = std::string(std::get<0>(c)) == "auth_failed";
+        QCOMPARE(e.end.message.render() == "The password does not fit this tag; nothing written.", wrong);
         QCOMPARE(e.names.saved["04A1B2C3D4E5F6"], std::string("one")); // still protected
     }
 }
@@ -2281,17 +2289,56 @@ void TestCoreFlow::writeClassicFails()
     QCOMPARE(n.code, std::string("busy"));
     QCOMPARE(n.message.render(), std::string("Another %1"));
     QVERIFY(!resetHint(n));
-    // Silence is no reason for a reset
-    for (const bool silent : {true, false}) {
+    // Nothing changed, or no key: no reset
+    for (const std::string code : {"no_answer", "busy", "password_needed", "no_tag", "several_tags", "tag_mismatch",
+                                   "read_failed", "write_failed"}) {
         run();
         osc::mfcndef::Outcome o;
-        o.code = silent ? "no_answer" : "read_failed";
+        o.code = code;
         o.error = raw("Why");
         n = flow.ended(o);
         QVERIFY(n.kind == Do::Failed);
         QCOMPARE(n.code, o.code);
         QCOMPARE(n.message.render(), std::string("Why"));
-        QCOMPARE(resetHint(n), !silent);
+        QCOMPARE(resetHint(n), code == "read_failed" || code == "write_failed");
+    }
+}
+
+// Directory with a key that did not fit
+void TestCoreFlow::directoryKept()
+{
+    const osc::openspool::WriteRequest remove{{}, Protection::Keep, {}, true};
+    const osc::openspool::WriteRequest none{data(), Protection::None, {}, false};
+    const QByteArray foreign = QByteArray::fromHex("0A0B0C0D0E0F");
+    for (const bool closed : {false, true}) {
+        FakeClassic tag(64);
+        Device d(&tag);
+        const std::string uid = tag.uid.toStdString();
+        QVERIFY(d.write({data(), Protection::Password, "one", false}));
+        tag.setTrailer(0, mfc::madKeyA(), QByteArray::fromHex("787788"), 0xC1, foreign);
+        QCOMPARE(d.names.saved[uid], std::string("one"));
+        QVERIFY(d.write(remove));
+        QCOMPARE(d.lines.back(), std::string("finished: Password removed. The directory of the tag could not be "
+                                             "changed and keeps its key."));
+        QVERIFY(d.names.saved.empty()); // tried, does not fit
+        QCOMPARE(tag.keyB(0), foreign);
+        QCOMPARE(tag.keyB(1), mfc::transportKey());
+        // Asked again: never "no password"
+        QVERIFY(d.write(remove));
+        QCOMPARE(d.end.code, std::string("password_needed"));
+        QVERIFY(!resetHint(d.end));
+        // Written without: the link stays if untried
+        d.names.saved[uid] = "one";
+        d.names.closed = closed;
+        QVERIFY(d.write(none));
+        QVERIFY(d.end.kind == Do::Finished);
+        QCOMPARE(d.names.saved.count(uid), size_t(closed ? 1 : 0));
+        // Another one given: the hidden link stays, too
+        QVERIFY(d.write({data(), Protection::Password, "two", false}));
+        d.names.saved[uid] = "one";
+        QVERIFY(d.write({{}, Protection::Keep, "two", true}));
+        QVERIFY(d.end.kind == Do::Finished);
+        QCOMPARE(d.names.saved.count(uid), size_t(closed ? 1 : 0));
     }
 }
 
@@ -2321,7 +2368,7 @@ void TestCoreFlow::writeWrongTag()
                                                                 {u"type"_s, QString::fromUtf8(std::get<1>(c))}}));
         QCOMPARE(n.code, std::string("wrong_tag"));
         QCOMPARE(n.message.render(), std::string(std::get<2>(c)));
-        QVERIFY(resetHint(n));
+        QVERIFY(!resetHint(n));
     }
 }
 
@@ -2787,6 +2834,17 @@ void TestCoreFlow::cloneRefuses()
     QVERIFY(resetHint(e.end));
     QCOMPARE(e.lines.back().rfind("failed not_possible: No Bambu clone possible: The UID of this tag cannot be changed.", 0), size_t(0));
     QCOMPARE(tag.writes, 0);
+    // Second probe disturbed: no reset helps
+    for (const QString &magic : {u"gen1a"_s, u"gen3"_s, u"gdm"_s}) {
+        FakeClassic ufuid(64);
+        ufuid.extraMagic = QStringList{u"uscuid"_s};
+        Device f = magicDevice(&ufuid);
+        f.afterCheck = [&] { ufuid.extraMagic = QStringList{magic}; };
+        f.clone(original());
+        QCOMPARE(f.end.code, std::string("not_possible"));
+        QVERIFY(!resetHint(f.end));
+        QCOMPARE(ufuid.writes, 0);
+    }
 }
 
 void TestCoreFlow::cloneFails_data()

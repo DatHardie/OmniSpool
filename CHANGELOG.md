@@ -39,6 +39,11 @@ newer and offers the update after connecting.
   refused everywhere; before, they were written with a warning
 - OpenPrintTag: the result says when writing removed the password of the tag
 - NFC-V tags: a disturbed answer is no longer taken for a locked block, which made a good tag look empty
+- MIFARE Classic: when removing the password stopped just before the end, `openspool unprotect` said "no password" and
+  **Reset tag** refused. Now the rest is removed, with the password; without it, `password_needed` tells so
+- MIFARE Classic: removing the password tells when the directory of the tag keeps its key
+- **Reset tag** is no longer advised where it cannot help, e.g. when the data are too large for the tag.
+  On the LCDWIKI ES3C40P, these three need firmware 1031
 
 **2026-12-23**
 - NFC-V tags with a CLRC663: reading broke off in up to half of the attempts, and an ICODE SLIX2 alone on the

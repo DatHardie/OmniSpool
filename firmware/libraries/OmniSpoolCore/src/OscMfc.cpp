@@ -237,7 +237,8 @@ Bytes tlv(const Bytes &message, int capacity, Text *error)
             *error = OSC_TR("mfc", "The data does not fit on the MIFARE Classic "
                                    "tag: %1 bytes needed, %2 available.")
                          .arg(out.size())
-                         .arg(capacity);
+                         .arg(capacity)
+                         .as(Text::Meaning::Stays);
         }
         return {};
     }

@@ -47,7 +47,7 @@ bool TigerTagWrite::start(tigertag::Data data)
     m_running = true;
     m_task = m_connection->processes()->begin(tr("Write TigerTag"), false);
     const WriteGate::Check check = [this](const taganalysis::Report &report) {
-        return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));
+        return m_flow.check(taganalysis::toCore(report));
     };
     if (!m_gate->start(u"TigerTag"_s, check, [this] {
             if (m_running)

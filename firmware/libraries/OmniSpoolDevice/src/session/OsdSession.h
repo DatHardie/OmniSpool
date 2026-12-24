@@ -154,7 +154,7 @@ private:
     int tagWait();
     std::vector<osc::Bytes> passwords();
     // The card may be why no password fits
-    void explain(std::vector<osc::Text> *reasons) const;
+    void explain(std::vector<osc::Text> *reasons, bool reset = false) const;
     void analysed(long long nowMs);
     void analysisFailed(const osc::Analyzer::Next &next, long long nowMs);
     void show(View::State state);

@@ -27,12 +27,12 @@ TagCloneFlow::TagCloneFlow(ReaderConnection *connection, PasswordStore *password
         emit logMessage(text);
     });
     connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) {
-        // A reset does not change the kind of tag
+        // A reset does not change the kind of tag,
+        // nor what an NTAG refuses
         const taganalysis::Report &target = m_gate->report();
         const int blocks = m_source.identity.classicBlocks();
         const bool fits = target.wrongType() ? blocks == 64 // becomes a 1K tag
-                                             : target.family == m_source.family
-                                                   && target.identity.classicBlocks() == blocks;
+                                             : blocks > 0 && target.identity.classicBlocks() == blocks;
         emit hint(fits ? h : Hint());
     });
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
@@ -97,7 +97,7 @@ bool TagCloneFlow::writeClone()
         return false;
     m_gate->setMoreKeys(m_source.keys); // continues a stopped clone
     const auto check = [this](const taganalysis::Report &report) {
-        return writecheck::tagClone(report, m_source);
+        return corebridge::shown(writecheck::tagClone(report, m_source));
     };
     if (m_gate->start(tr("Clone"), check, [this] { onCleared(); }))
         return true;

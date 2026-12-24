@@ -257,7 +257,8 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
     const Text replaces = OSC_TR("OsdMode", "The clone replaces all data and the UID of tag %1.").arg(card.uid);
     switch (m_result.path) {
     case tagid::ClonePath::None:
-        return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason), true);
+        return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason),
+                    reason.meaning() != Text::Meaning::Stays);
     case tagid::ClonePath::Unknown:
         // PN532: frames for the probes not tested yet
         if (!reader.hasFullRaw()) {

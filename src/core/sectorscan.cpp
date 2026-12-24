@@ -1,6 +1,7 @@
 #include "sectorscan.h"
 
 #include "bambudumpstore.h"
+#include "corebridge.h"
 #include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
@@ -34,7 +35,10 @@ bool SectorScan::start()
     if (m_running)
         return false;
     m_result = Result();
-    if (!m_gate->start(tr("Sector scan"), writecheck::sectorScan, [this] { onCleared(); }))
+    const auto check = [](const taganalysis::Report &report) {
+        return corebridge::shown(writecheck::sectorScan(report));
+    };
+    if (!m_gate->start(tr("Sector scan"), check, [this] { onCleared(); }))
         return false;
     m_running = true;
     return true;

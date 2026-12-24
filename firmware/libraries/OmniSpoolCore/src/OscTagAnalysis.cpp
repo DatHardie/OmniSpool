@@ -214,6 +214,12 @@ std::optional<TagProtection> protectionOf(const Report &report)
             const TagProtection one = mfc::tagProtection(found);
             strongest = std::max(strongest.value_or(one), one);
         }
+        // Opened last: a stop leaves its password
+        if (strongest == TagProtection::None
+            && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
+                   return s.kind == SectorKind::Mad && s.keyB.source == tagkeys::Source::Password;
+               }))
+            strongest = TagProtection::Password;
         break;
     case Family::Other:
     case Family::None:

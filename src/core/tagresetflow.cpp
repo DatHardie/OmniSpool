@@ -59,13 +59,13 @@ bool TagResetFlow::start(const QString &expectedUid, QString *error)
 }
 
 // Reasons against it
-QStringList TagResetFlow::check(const taganalysis::Report &report)
+std::vector<osc::Text> TagResetFlow::check(const taganalysis::Report &report)
 {
-    const std::vector<osc::Text> reasons = m_flow.check(taganalysis::toCore(report));
+    std::vector<osc::Text> reasons = m_flow.check(taganalysis::toCore(report));
     m_result.report = report;
     m_result.plan = tagreset::fromCore(m_flow.plan());
     emit analysed(m_result.report, m_result.plan);
-    return corebridge::toQStringList(reasons);
+    return reasons;
 }
 
 void TagResetFlow::proceed(const osc::FlowNext &next)

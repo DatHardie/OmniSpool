@@ -24,6 +24,11 @@ std::vector<Text> wrongFamily(const Report &report)
     return {OSC_TR("writecheck", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.")};
 }
 
+Text unchangeable()
+{
+    return OSC_TR("writecheck", "The protection of this tag can never be changed again.").as(Text::Meaning::Stays);
+}
+
 std::vector<Text> classicNdef(const Report &report, const Bytes &message)
 {
     const int blocks = report.identity.classicBlocks();
@@ -65,7 +70,7 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
         const bool changes = protection == TagProtection::Password || protection == TagProtection::Lock
                              || (protection == TagProtection::None && report.ntag.isPasswordProtected());
         if (changes && report.ntag.configLocked())
-            return {OSC_TR("writecheck", "The protection of this tag can never be changed again.")};
+            return {unchangeable()};
         return {};
     }
     case Family::Classic:
@@ -119,6 +124,15 @@ bool passwordUnknown(const Report &report)
               });
 }
 
+bool directoryPasswordUnknown(const Report &report)
+{
+    // Same access bits with and without a password
+    return taganalysis::protectionOf(report) == TagProtection::None
+           && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
+                  return s.kind == SectorKind::Mad && s.keyB.isEmpty() && mfc::writableWithKeyB(s.access);
+              });
+}
+
 bool countsPasswords(const Report &report)
 {
     return report.family == Family::Ntag && report.ntag.limitsPasswords();
@@ -132,7 +146,7 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
         if (!report.ntag.isPasswordProtected())
             return {noPassword()};
         if (report.ntag.configLocked())
-            return {OSC_TR("writecheck", "The protection of this tag can never be changed again.")};
+            return {unchangeable()};
         return {};
     }
     if (report.family != Family::Classic)
@@ -142,6 +156,10 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
     const std::optional<TagProtection> protection = taganalysis::protectionOf(report);
     if (protection == TagProtection::Lock)
         return {OSC_TR("writecheck", "The tag is locked for good.")};
+    if (directoryPasswordUnknown(report))
+        return {OSC_TR("writecheck", "The directory of this tag has a key OmniSpool does not know, from an earlier "
+                                     "password or another program. If you know the password, choose it and try again.")
+                    .as(Text::Meaning::PasswordUnknown)};
     if (protection != TagProtection::Password)
         return {noPassword()};
     return {};
@@ -163,6 +181,9 @@ std::vector<Text> bambuClone(const Report &report)
     Text reason;
     switch (tagid::clonePath(report.identity, &reason)) {
     case tagid::ClonePath::None:
+        // Open with the transport key: probed for good
+        if (!report.sectors.empty() && report.sectors[0].kind == SectorKind::Transport)
+            return {std::move(reason).as(Text::Meaning::Stays)};
         return {reason};
     case tagid::ClonePath::Ufuid:
     case tagid::ClonePath::Gen4Gtu:

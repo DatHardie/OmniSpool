@@ -135,7 +135,7 @@ private:
     FlowNext failNoPassword();
     Question question(const std::vector<std::string> &names) const;
     // Data is written, the protection is not changed
-    FlowNext failProtection(const Text &reason);
+    FlowNext failProtection(const Text &reason, bool resetHint = true);
 
     PasswordNames *m_names;
     WriteRequest m_request;
@@ -151,7 +151,7 @@ private:
     bool m_newCc = false;       // the tag gets its NDEF format
     bool m_removes = false;     // the tag loses its password
     bool m_isCertified = false; // a TigerTag+ that would lose its signature
-    bool m_hasNoPassword = false; // the only reason against removeOnly
+    Text m_reason; // the only one against writing
     tagid::Identity m_identity;
     TagProtection m_protection = TagProtection::None;
     ntag::TagInfo m_tag;

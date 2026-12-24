@@ -76,9 +76,10 @@ public:
         return OSC_TR("OsdMode", "Only this device has the password “%1”. Export it in the settings.").arg(name);
     }
     // Why none of the saved ones fits
-    std::vector<osc::Text> explained(std::vector<osc::Text> reasons, const osc::taganalysis::Report &report)
+    std::vector<osc::Text> explained(std::vector<osc::Text> reasons, const osc::taganalysis::Report &report,
+                                     bool reset = false)
     {
-        if (!m_saved || report.identity.uid != m_uid || !needsPassword(reasons, report))
+        if (!m_saved || report.identity.uid != m_uid || !needsPassword(reasons, report, reset))
             return reasons;
         if (m_state != Passwords::State::Ok) {
             reasons.push_back(Passwords::text(m_state));
@@ -141,7 +142,7 @@ public:
         // The analysis asks for none on NFC-V tags
         if (report.family == osc::taganalysis::Family::Type5)
             m_passwords.has(report.identity.uid, {});
-        return m_passwords.explained(m_flow.check(report), report);
+        return m_passwords.explained(m_flow.check(report), report, true);
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
     {
@@ -567,10 +568,12 @@ static bool isUnknown(const osc::Text &reason)
     return reason.meaning() == osc::Text::Meaning::PasswordUnknown;
 }
 
-bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis::Report &report)
+bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis::Report &report, bool reset)
 {
     // Protected NFC-V tags may be locked, too
-    return !reasons.empty() && osc::writecheck::passwordUnknown(report)
+    return !reasons.empty()
+           && (osc::writecheck::passwordUnknown(report)
+               || (reset && osc::writecheck::directoryPasswordUnknown(report)))
            && (report.family != osc::taganalysis::Family::Type5
                || std::any_of(reasons.begin(), reasons.end(), isUnknown));
 }

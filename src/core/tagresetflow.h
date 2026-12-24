@@ -47,7 +47,7 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    QStringList check(const taganalysis::Report &report);
+    std::vector<osc::Text> check(const taganalysis::Report &report);
     void proceed(const osc::FlowNext &next);
     void run(const osc::FlowNext &next);
 

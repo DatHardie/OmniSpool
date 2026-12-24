@@ -64,7 +64,7 @@ bool BambuClone::start(const BambuDump &dump)
     }
     m_running = true;
     const auto check = [this](const taganalysis::Report &report) {
-        return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));
+        return m_flow.check(taganalysis::toCore(report));
     };
     const bool started = m_gate->start(u"Bambu Lab"_s, check, [this] { proceed(m_flow.cleared()); });
     if (!started) {

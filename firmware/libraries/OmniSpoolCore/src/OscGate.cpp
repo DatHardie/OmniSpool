@@ -2,6 +2,8 @@
 
 #include "OscTagIdentity.h"
 
+#include <algorithm>
+
 namespace osc::gate {
 
 namespace {
@@ -19,6 +21,12 @@ bool fitsAfterReset(const std::string &mode, const taganalysis::Report &report)
             return fit.possible;
     }
     return true; // no rule for this mode
+}
+
+// Still refused after a reset
+bool stays(const Text &reason)
+{
+    return reason.meaning() == Text::Meaning::Stays || reason.meaning() == Text::Meaning::NotProtected;
 }
 
 } // namespace
@@ -40,18 +48,16 @@ Verdict failed(const std::string &mode, const std::string &error, const std::str
     return v;
 }
 
-Verdict decide(const std::string &mode, const taganalysis::Report &report, const std::vector<std::string> &reasons)
+Verdict decide(const std::string &mode, const taganalysis::Report &report, const std::vector<Text> &reasons)
 {
     Verdict v;
     if (!reasons.empty()) {
-        std::string all;
-        for (const std::string &reason : reasons)
-            all += (&reason == &reasons.front() ? "" : " ") + reason;
         v.code = Refused;
         //: %1 = mode, %2 = reasons
-        v.message = OSC_TR("WriteGate", "%1: nothing written. %2").arg(mode).arg(all);
+        v.message = OSC_TR("WriteGate", "%1: nothing written. %2").arg(mode).arg(joined(reasons));
         // NFC-V: helps rarely, the reason says so
-        if (report.family != taganalysis::Family::Type5 && fitsAfterReset(mode, report))
+        if (report.family != taganalysis::Family::Type5 && fitsAfterReset(mode, report)
+            && std::none_of(reasons.begin(), reasons.end(), stays))
             v.reset = tagreset::plan(report);
         return v;
     }

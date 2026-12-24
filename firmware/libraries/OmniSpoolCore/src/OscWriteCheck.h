@@ -28,6 +28,8 @@ Text noPassword(); // Meaning::NotProtected
 // NFC-V: true for every password, none is tried
 bool passwordUnknown(const taganalysis::Report &report);
 Text unknownPassword(); // Meaning::PasswordUnknown
+// MIFARE Classic: open except for the directory
+bool directoryPasswordUnknown(const taganalysis::Report &report);
 // AUTHLIM: locks itself after too many wrong ones
 bool countsPasswords(const taganalysis::Report &report);
 // Protection None removes a password; name may be empty

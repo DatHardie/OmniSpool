@@ -80,6 +80,14 @@ inline osc::Text shown(const QString &text)
     return text.isEmpty() ? osc::Text() : osc::Text("", "%1").arg(toStd(text));
 }
 
+inline std::vector<osc::Text> shown(const QStringList &texts)
+{
+    std::vector<osc::Text> out;
+    for (const QString &text : texts)
+        out.push_back(shown(text));
+    return out;
+}
+
 // Null when empty, as before returned {}
 inline QString orNull(const std::string &text)
 {

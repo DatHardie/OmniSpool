@@ -63,7 +63,7 @@ bool OpenSpoolWrite::start(const Request &request)
     m_task = m_connection->processes()->begin(
         request.removeOnly ? tr("Remove tag password") : tr("Write OpenSpool tag"), false);
     const auto check = [this](const taganalysis::Report &report) {
-        return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));
+        return m_flow.check(taganalysis::toCore(report));
     };
     m_gate->setPassword(request.passwordName, m_fetch);
     if (!m_gate->start(u"OpenSpool"_s, check, [this] { proceed(m_flow.cleared()); })) {

@@ -44,7 +44,7 @@ bool Type5Write::start(int block, const QByteArray &data)
     }
     m_flow.start(block, corebridge::toBytes(data));
     const auto check = [this](const taganalysis::Report &report) {
-        return corebridge::toQStringList(m_flow.check(taganalysis::toCore(report)));
+        return m_flow.check(taganalysis::toCore(report));
     };
     if (!m_gate->start(tr("NFC-V block"), check, [this] {
             if (m_running)

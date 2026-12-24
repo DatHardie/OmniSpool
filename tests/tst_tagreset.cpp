@@ -844,6 +844,16 @@ void TestTagReset::writeCheckClassic()
     QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
     QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()), QStringList());
 
+    // Removing it stopped before the directory
+    password.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("5A6B7C8DE1F2"));
+    for (int s = 1; s < 16; ++s)
+        password.setTrailer(s, mfc::ndefKeyA(), h("7F0788"), 0x40, mfc::transportKey());
+    QVERIFY(check(password));
+    QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+             QStringList{u"The directory of this tag has a key OmniSpool does not know, from an earlier password or "
+                         "another program. If you know the password, choose it and try again."_s});
+
     FakeClassic locked(64);
     writeOpenSpool(locked, mfc::Protection::Lock);
     QVERIFY(check(locked));

@@ -98,7 +98,8 @@ WritePlan planArea(const TagInfo &tag, int size)
     if (tag.isFormatted()) {
         if ((std::uint8_t(tag.cc[1]) >> 4) != 1) {
             plan.error = OSC_TR("ntag", "Unsupported NDEF version in the capability container (%1).")
-                             .arg(toHex(tag.cc));
+                             .arg(toHex(tag.cc))
+                             .as(Text::Meaning::Stays);
             return plan;
         }
     } else if (tag.cc == Bytes(4, '\0')) {
@@ -106,7 +107,8 @@ WritePlan planArea(const TagInfo &tag, int size)
         plan.bytes = ccFor(tag.type);
     } else {
         plan.error = OSC_TR("ntag", "The tag is not NDEF formatted (capability container %1).")
-                         .arg(toHex(tag.cc));
+                         .arg(toHex(tag.cc))
+                         .as(Text::Meaning::Stays);
         return plan;
     }
     if (size > tag.ndefCapacity()) {
@@ -114,7 +116,8 @@ WritePlan planArea(const TagInfo &tag, int size)
         plan.error = OSC_TR("ntag", "The data does not fit on the %1: %2 bytes needed, %3 available.")
                          .arg(tag.type)
                          .arg(size)
-                         .arg(tag.ndefCapacity());
+                         .arg(tag.ndefCapacity())
+                         .as(Text::Meaning::Stays);
         plan.bytes.clear();
     }
     return plan;

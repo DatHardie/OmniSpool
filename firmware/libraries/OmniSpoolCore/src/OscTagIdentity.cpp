@@ -304,12 +304,12 @@ ClonePath clonePath(const Identity &identity, Text *reason)
     if (identity.hasMagic(SP_MAGIC_GEN2))
         return ClonePath::Cuid;
     if (identity.hasMagic(SP_MAGIC_GEN1A) || identity.hasMagic(SP_MAGIC_GEN1B)) {
-        return fail(OSC_TR("tagid", "The AMS rejects Gen 1 tags."));
+        return fail(OSC_TR("tagid", "The AMS rejects Gen 1 tags.").as(Text::Meaning::Stays));
     }
     if (identity.hasMagic(SP_MAGIC_GEN3))
-        return fail(OSC_TR("tagid", "OmniSpool cannot write Gen 3 tags."));
+        return fail(OSC_TR("tagid", "OmniSpool cannot write Gen 3 tags.").as(Text::Meaning::Stays));
     if (identity.hasMagic(SP_MAGIC_GDM))
-        return fail(OSC_TR("tagid", "OmniSpool cannot write GDM tags."));
+        return fail(OSC_TR("tagid", "OmniSpool cannot write GDM tags.").as(Text::Meaning::Stays));
     return fail(OSC_TR("tagid", "The UID of this tag cannot be changed. Used Gen 2 tags are only recognized "
                                 "after a reset."));
 }
