@@ -6,10 +6,10 @@ Network, SerialPort, LinguistTools, Test).
 ```bash
 cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -j 8
 ```
 
-With Python 3 found, `ctest` also runs `tst_sources`, which needs PyYAML (`pip install pyyaml`,
+With Python 3 found, `ctest` also runs `tst_release` and `tst_sources`; the latter needs PyYAML (`pip install pyyaml`,
 Arch `python-yaml`, Debian/Ubuntu `python3-yaml`).
 
 On Windows the MinGW compiler that comes with Qt is enough; put CMake and the compiler in

@@ -105,7 +105,9 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 
 - Every change comes with tests that use **valid and invalid** values.
 - Run the test programs from the same build folder under the same names:
-  `ctest --test-dir build --output-on-failure`.
+  `ctest --test-dir build --output-on-failure -j 8`.
+- Before a release, `tests/release_tests.py` runs them from a fresh clone, and the tests with real readers, tags and
+  servers ([Development](docs/development.md#before-a-release)).
 - Never weaken, skip or delete a test to make a change pass.
 - Tests never touch the real system keychain or a real reader. Hardware
   tests (`OMNISPOOL_TEST_PORT`) and keychain tests (`OMNISPOOL_TEST_KEYCHAIN`)

@@ -10,8 +10,6 @@ tested on hardware: [test status](docs/test-status.md).
   ICODE SLIX2, OpenPrintTag tags written by others, and reading our tags with OpenSpool's ESPHome firmware.
 - **Builds and packages** of app and firmware for Windows, Linux and macOS, x86_64 and ARM64, built and tested
   automatically.
-- **Test suite in two levels**: required tests during development; before every release also the
-  optional ones with real readers, all tag types and a Spoolman server.
 - **Tests of the user interface**: state of every control, every dialog, keyboard use, both languages.
 
 ## More tags

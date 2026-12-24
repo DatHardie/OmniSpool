@@ -20,7 +20,7 @@ with the app.
 | Tag info, analysis, sector scan | MIFARE Classic 1K, Gen 2/CUID; NTAG213/215/216 clones, shown as no NXP original | firmware 38, 2026-12-22 | NTAG from NXP, 4K, Mini, other magic cards |
 | OpenSpool: write, read, password | MIFARE Classic 1K: Gen 2/CUID, once a tag with a fixed UID; NTAG215, NTAG216 clones; NTAG213 clone with a brand of one character, more does not fit | firmware 44, 2026-12-24 (NTAG215: 43, NTAG216: 42); fixed UID: firmware 12, 2026-12-04 | NTAG from NXP, 4K, 7-byte UIDs, reading with OpenSpool's ESPHome firmware |
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | NTAG; the current version, which locks in another order |
-| Spoolman: link, move, unlink, find | Spoolman 0.27.1; NTAG216 clone and Gen 2/CUID tag linked and found (2026-12-22) | 2026-12-12 | reverse proxy, HTTPS, login |
+| Spoolman: link, move, unlink, find | Spoolman 0.27.1: linked, moved, found and unlinked, an unknown spool refused; NTAG213 clone, NTAG216 clone and Gen 2/CUID tag linked and found. 0.26.1 refused as too old | 2026-12-24 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
 | Bambu Lab: clone, AMS check | Gen 2/CUID | firmware 44, 2026-12-24 | Gen 4, UFUID, FUID |
 | Reset tag | Gen 2/CUID, also after an interrupted write and a Bambu Lab clone the AMS cannot overwrite; NTAG213/215/216 clones; ICODE SLIX2 without a password and with a saved one, also after an interrupted reset | firmware 44, 2026-12-24 (NTAG215: 43, NTAG216: 42); ICODE SLIX2: v1027, 2026-12-24, command line, app and display | NTAG from NXP, Gen 1a, Gen 4, UFUID |
@@ -28,7 +28,7 @@ with the app.
 | Several tags on the reader | a Gen 2/CUID tag and an NTAG stacked on an RC522 compatible (chip version 82): every command that reads or writes a tag ends with "Several tags on the reader" | firmware 41, 2026-12-23; three of them again with 42, reading once more with 43 | other readers, tags side by side, swapping tags without a gap |
 | NFC-V tags | two ICODE SLIX2 from NXP, one at a time, on a CLRC663: found, identified, NXP signature checked, read | v1024 (reader part as firmware 43), 2026-12-23 | other NFC-V tags, two at once or beside an NTAG, the PN5180, PN7150 and PN7160, cloning |
 | OpenPrintTag: write, read, protect | ICODE SLIX2: written, changed and read; password set, kept and removed, a missing or wrong one refused | v1026, 2026-12-24, at the display and from the window of the app; password at the display: v1025 | permanent lock, tags written by others, reading ours with other programs |
-| TigerTag: write, read | NTAG213 clone: own values and products written, overwritten, read and reset; writing over OpenSpool data only after the question. One certified TigerTag+ read, signature valid. TigerTag's sample program `parse_tigertag.py` read ours with every value right | firmware 43, 2026-12-24, in the app and from the command line (the certified tag only there) | NTAG215, NTAG216, writing over a certified tag (only simulated), reading ours with apps and printers |
+| TigerTag: write, read | NTAG213 clone: own values and products written, overwritten, read and reset; writing over OpenSpool data only after the question. One certified TigerTag+ read, signature valid. TigerTag's sample program `parse_tigertag.py` read ours with every value right | firmware 44, 2026-12-24, from the command line; in the app: 43 (the certified tag only there) | NTAG215, NTAG216, writing over a certified tag (only simulated), reading ours with apps and printers |
 | Command line | the functions above | firmware 44, 2026-12-24 | |
 
 ## Boards and readers
@@ -37,7 +37,7 @@ with the app.
 |---|---|---|---|
 | Raspberry Pi Pico | RC522 over SPI | 44, 2026-12-24 | Gen 2/CUID tag: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset, cloned from a Bambu Lab dump; the same without the clone with an NTAG215 clone (firmware 40, 2026-12-23); two stacked tags refused (43); NTAG213 clone (firmware 38, 2026-12-22) |
 | LCDWIKI ES3C40P | CLRC663 over SPI | v1030, 2026-12-24 (reader part as firmware 44); NTAG and Gen 2/CUID: v1023 | [below](#lcdwiki-es3c40p) |
-| ESP32 | PN532 over I²C | 44, 2026-12-24 | NTAG213 clone: OpenSpool written, overwritten and read, password set and removed, writing without it or with a wrong one refused, reset; TigerTag written, read and reset (43); the OpenSpool part also with an NTAG215 clone (43), an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
+| ESP32 | PN532 over I²C | 44, 2026-12-24 | NTAG213 clone: OpenSpool written, overwritten and read, password set and removed, writing without it or with a wrong one refused, reset, also from the window of the app; TigerTag written, read and reset; the OpenSpool part also with an NTAG215 clone (43), an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
 

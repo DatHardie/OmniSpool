@@ -77,9 +77,15 @@ with sources: [tag formats](research/tag-formats.md),
 
 ## Tests
 
-`ctest --test-dir build --output-on-failure` runs all test programs with simulated readers,
-tags and servers. They never touch your keychain, a real reader or a real server. Two run only
-when you ask for them, also under `ctest` if these variables are set in your shell:
+There are two levels: the required tests for every change, and everything else [before a release](#before-a-release).
+
+```bash
+ctest --test-dir build --output-on-failure -j 8
+```
+
+runs the required ones: all test programs, with simulated readers, tags and servers. They never touch your keychain, a
+real reader or a real server. Two run only when you ask for them (`ctest` shows them as skipped), also under `ctest` if
+these variables are set in your shell:
 
 ```bash
 OMNISPOOL_TEST_KEYCHAIN=1 build/tests/tst_keychain
@@ -87,9 +93,47 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
 ```
 
 - `tst_keychain` stores, reads and deletes a test entry in the system keychain.
-- `tst_hardware` **writes to the tag on the reader**. Use a blank MIFARE Classic 1K/4K or a
-  free NTAG215/216. It never locks a tag. NTAGs get their content back; MIFARE Classic tags stay
-  NDEF formatted.
+- `tst_hardware` uses the app's window and the reader protocol at a real reader. It **writes to the tag on the reader**;
+  with `OMNISPOOL_TEST_UID=<UID>` only to this one. Use a blank MIFARE Classic 1K/4K or a free NTAG. It never locks a tag.
+  NTAGs get their content back; MIFARE Classic tags stay NDEF formatted. With `OMNISPOOL_TEST_SETTINGS=1` it also tries
+  other reader settings on a board with an RC522 over SPI, which drives the pins they name.
+
+A new test that needs no hardware is a required one. A new function that uses a reader or a server also gets a step in
+`tests/release_round.py` or `tests/release_tests.py`; `tst_release` runs the rounds with simulated tags.
+
+### Before a release
+
+`tests/release_tests.py` (Python 3.12 or newer) runs the required tests and all others. Without options it clones the
+last commit into `build-release/`, builds and tests it there, builds the firmware of every board whose Arduino core is
+installed, and runs `tst_deviceui`. The rest it runs for what you name:
+
+```bash
+python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /dev/ttyACM0=3A1C6DAE \
+    --spoolman http://127.0.0.1:7915 --keychain
+```
+
+| Option | What it does |
+|---|---|
+| `--reader PORT=UID` | **Writes this tag about 10 to 20 times** and leaves it empty: every format it can hold, with and without a password, with refused calls in between, through `omnispool-cli` and, over a serial port, the app's window (ICODE SLIX2: only `omnispool-cli`). The tag must be empty and open. Name each type of tag you have, also several for one reader: it asks for the next one. NTAG213/215/216, MIFARE Classic, with a Gen 2/CUID tag also a Bambu Lab clone, ICODE SLIX2; also `wifi:NAME` as the port |
+| `--flash` | Flash the shipped firmware on these readers first |
+| `--endurance N` | Also write and read each tag N times |
+| `--settings` | Also try other reader settings; this drives the pins they name |
+| `--spoolman URL` | Link, move, find and unlink on an **empty** Spoolman server; one with data is refused. For example `podman run --rm -p 127.0.0.1:7915:8000 ghcr.io/donkie/spoolman:0.27.1` |
+| `--keychain` | `tst_keychain` with the system keychain |
+| `--build build` | Use this build instead of a fresh clone |
+| `-DNAME=VALUE` | For CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards without a shipped image (Uno R4, STM32) |
+
+It asks before it writes a tag, except with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,
+no FUID or UFUID tag. The only question of that kind it answers is `reset-unrecoverable`, for the Bambu Lab clone it wrote
+itself. After a failure it removes the password, resets the tag and goes on with the next tag. If that is not possible, it
+says `NOT CLEAN` and names what is needed by hand: the passwords, always the two in `release_round.py`, and block 0 of a
+cloned tag. The summary, also in `build-release/summary.txt`, names what failed and what did not run. The exit code is 1 if
+something failed. Enter the results in the [test status](test-status.md); hardware you do not have is no obstacle.
+
+By hand: cloning between two tags, two tags side by side, a tag lifted while it is written, and the screen of the
+LCDWIKI ES3C40P.
+
+### Notes on single tests
 
 `tst_deviceui` draws the screens of the display boards with the firmware's LVGL and taps through
 them, with an emulated reader. It is built with `-DOMNISPOOL_BUILD_FIRMWARE=ON` if

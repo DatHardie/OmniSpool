@@ -20,12 +20,13 @@ for, given for that specific action:
   `openprinttag write`, `openprinttag unprotect`, `tigertag write`, `type5 write`,
   `tag reset`, `tag clone`, `classic scan`, `bambu clone`, `reader send`,
   `firmware flash`. Several of them ask no question first. Also: run
-  `tst_hardware` or flash firmware;
+  `tst_hardware` or `tests/release_tests.py` with `--reader`, or flash firmware;
 - answer a question of `omnispool-cli`, with `--confirm <id>` or a `y` at
   its prompt. Without a terminal it answers `declined` and names the
   missing `--confirm`: then ask the human, do not add it;
-- change the reader setting (`cfgset`, `--reader-setting`): it drives the
-  pins it names until the board restarts;
+- change the reader setting (`cfgset`, `--reader-setting`, `--settings` of
+  `tests/release_tests.py`): it drives the pins it names until the board
+  restarts;
 - change the human's data outside the repository: `omnispool-cli spoolman
   link`, `spoolman unlink` (their Spoolman server), `passwords add`,
   `passwords remove`, `passwords import` (system keychain), `passwords
@@ -35,7 +36,8 @@ for, given for that specific action:
   unprotect` and the firmware commands `wifiset`, `wifipwd` (Wi-Fi network and
   access password stored on a board),
   `bambu read` without `--no-save` (their scan collection), or run
-  `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1`;
+  `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1` or
+  `tests/release_tests.py` with `--keychain` or `--spoolman`;
 - install software, change system settings or use root rights;
 - add or update a dependency (library, tool, data source, runtime, GitHub
   Action), also with `tools/update_sources.py --bump`.
@@ -148,7 +150,8 @@ Every rule exists once ([layers](docs/development.md#layers)):
 ```bash
 cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>   # configure
 cmake --build build                                    # build
-ctest --test-dir build --output-on-failure             # all tests
+ctest --test-dir build --output-on-failure -j 8        # all required tests
+python3 tests/release_tests.py                         # before a release, docs/development.md
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
 cmake --build build --target update_device_screenshots # after changes of the device screens; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and the ESP32 core
@@ -168,4 +171,5 @@ Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1` and
 `OMNISPOOL_BAMBU_SCANS_DIR` (set by ctest). ctest passes on
 `OMNISPOOL_TEST_PORT` and `OMNISPOOL_TEST_KEYCHAIN` from your shell: then
 `tst_hardware` writes to the real tag and `tst_keychain` uses the real
-keychain. Never set them without the human's OK.
+keychain. Never set them without the human's OK, nor
+`OMNISPOOL_TEST_SETTINGS`.

@@ -14,6 +14,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
@@ -21,6 +22,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
@@ -34,6 +36,7 @@ using namespace Qt::StringLiterals;
 /*
  * Real reader, NTAG213/215/216 on it, content restored afterwards.
  * Only with OMNISPOOL_TEST_PORT, e.g. /dev/ttyUSB0.
+ * With OMNISPOOL_TEST_UID only on this tag.
  * Permanent locking is not tested.
  * MIFARE Classic 1K/4K: stays NDEF formatted, key B FFFFFFFFFFFF.
  */
@@ -67,7 +70,10 @@ private:
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
 
+    void write(MainWindow &window);
+
     QString m_port;
+    QString m_only; // OMNISPOOL_TEST_UID
     QTemporaryDir m_settings;
     ntag::TagInfo m_original;
     QString m_ntagSkip; // why the NTAG tests are skipped
@@ -77,6 +83,22 @@ private:
 namespace {
 const auto TestPwd = "11223344"_L1;
 const auto TestPack = "AABB"_L1;
+const auto SecondPwd = "55667788"_L1; // release_round.py knows both
+const auto SecondPack = "CCDD"_L1;
+
+// Firmware of the sketch; board images count on their own
+int currentFirmware(const QString &board)
+{
+    QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
+    if (!ino.open(QIODevice::ReadOnly))
+        return -1;
+    const QString source = QString::fromUtf8(ino.readAll());
+    const QRegularExpression own(u"^#define FW_VERSION_%1 +(\\d+)"_s.arg(board.toUpper()),
+                                 QRegularExpression::MultilineOption);
+    static const QRegularExpression general(u"FW_VERSION = (\\d+)"_s);
+    const QRegularExpressionMatch m = own.match(source);
+    return (m.hasMatch() ? m : general.match(source)).captured(1).toInt();
+}
 }
 
 // Clicks "Write tag" as soon as OmniSpool asks
@@ -159,17 +181,19 @@ void TestHardware::initTestCase()
     ReaderConnection conn;
     QVERIFY2(open(conn), "Reader not ready");
     const QJsonObject ping = call(conn, {{u"cmd"_s, u"ping"_s}});
-    QCOMPARE(ping.value(u"fw").toInt(), 38);
+    QCOMPARE(ping.value(u"fw").toInt(), currentFirmware(ping.value(u"board").toString()));
     QCOMPARE(ping.value(u"proto").toInt(), SP_PROTOCOL_VERSION);
-    // General images name no board
-    QVERIFY(!ping.contains(u"board"));
     const QJsonObject sel = call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}});
+    m_only = qEnvironmentVariable("OMNISPOOL_TEST_UID");
+    if (!m_only.isEmpty())
+        QCOMPARE(sel.value(u"uid").toString(), m_only);
     const tagid::Identity id = tagid::fromResponse(sel);
     const int blocks = id.classicBlocks();
     if (blocks != 64 && blocks != 256)
         m_mfcSkip = u"No MIFARE Classic 1K/4K on the reader: use a blank one"_s;
     // Remove what a stopped run left
-    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, id.uid}, {u"pwd"_s, TestPwd}});
+    for (const auto pwd : {TestPwd, SecondPwd})
+        call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, id.uid}, {u"pwd"_s, pwd}});
     const QJsonObject r = call(conn, {{u"cmd"_s, u"ntagread"_s}});
     if (code(r) == proto::str(SP_ERR_NO_TAG) || code(r) == proto::str(SP_ERR_WRONG_TAG)) {
         m_ntagSkip = u"No NTAG on the reader: use a free NTAG213/215/216"_s;
@@ -192,7 +216,8 @@ void TestHardware::cleanupTestCase()
         return;
     ReaderConnection conn;
     QVERIFY(open(conn));
-    call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, m_original.uid}, {u"pwd"_s, TestPwd}});
+    for (const auto pwd : {TestPwd, SecondPwd})
+        call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, m_original.uid}, {u"pwd"_s, pwd}});
     const QJsonObject w = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, m_original.uid}, {u"page"_s, 4},
                                       {u"data"_s, QString::fromLatin1(m_original.data.toHex())}});
     QVERIFY2(status(w) == "ok"_L1, qPrintable(error(w)));
@@ -200,6 +225,13 @@ void TestHardware::cleanupTestCase()
     QCOMPARE(back.data, m_original.data);
     QCOMPARE(back.auth0, 255);
     qInfo("Original tag content restored.");
+}
+
+// Clicks "Write tag", only for the tag named
+void TestHardware::write(MainWindow &window)
+{
+    window.connection()->setExpectedUid(m_only);
+    window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
 }
 
 void TestHardware::appWriteProtectReadUnprotect()
@@ -218,8 +250,8 @@ void TestHardware::appWriteProtectReadUnprotect()
     window.findChild<QLineEdit *>(u"noteEdit"_s)->setText(u"Hardware test"_s);
     if (m_original.type == "NTAG213"_L1) {
         // The app adds the material: never 144 bytes
-        window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
-        QVERIFY2(waitLog(u"cannot write this tag, nothing written"_s), qPrintable(log->toPlainText()));
+        write(window);
+        QVERIFY2(waitLog(u"nothing written. The data does not fit on the NTAG213"_s), qPrintable(log->toPlainText()));
         QVERIFY(log->toPlainText().contains(u"144 available"_s));
         const ntag::TagInfo t = ntag::fromResponse(call(*window.connection(), {{u"cmd"_s, u"ntagread"_s}}));
         QCOMPARE(t.data, m_original.data);
@@ -231,7 +263,7 @@ void TestHardware::appWriteProtectReadUnprotect()
                              QByteArray::fromHex(TestPack.data())});
     window.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
 
-    window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
+    write(window);
     QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s), qPrintable(log->toPlainText()));
 
     // Clear the form, read the tag
@@ -248,7 +280,7 @@ void TestHardware::appWriteProtectReadUnprotect()
     // Protection "none": write with password, then remove it
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
     acceptQuestion();
-    window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
+    write(window);
     QVERIFY2(waitLog(u"Password protection removed from the tag."_s), qPrintable(log->toPlainText()));
     qInfo("%s", qPrintable(log->toPlainText()));
 }
@@ -266,7 +298,6 @@ void TestHardware::appMfcWriteProtectRead()
     };
     auto *hex = window.findChild<QLineEdit *>(u"colorHex"_s);
     auto *note = window.findChild<QLineEdit *>(u"noteEdit"_s);
-    auto *write = window.findChild<QPushButton *>(u"openSpoolWrite"_s);
     auto *read = window.findChild<QPushButton *>(u"openSpoolRead"_s);
     window.findChild<QComboBox *>(u"brandCombo"_s)->setEditText(u"OmniSpool Test"_s);
     window.findChild<QComboBox *>(u"typeCombo"_s)->setEditText(u"PETG"_s);
@@ -281,7 +312,7 @@ void TestHardware::appMfcWriteProtectRead()
 
     // Blank or NDEF tag, no protection
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
-    write->click();
+    write(window);
     QVERIFY2(waitLog(written, 1), qPrintable(log->toPlainText()));
     hex->clear();
     note->clear();
@@ -295,7 +326,7 @@ void TestHardware::appMfcWriteProtectRead()
 
     // Password: key B is PWD plus PACK
     window.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
-    write->click();
+    write(window);
     QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s, 1), qPrintable(log->toPlainText()));
     read->click();
     QVERIFY2(waitLog(dataRead, 2), qPrintable(log->toPlainText()));
@@ -304,7 +335,7 @@ void TestHardware::appMfcWriteProtectRead()
     // None again: key B back to FFFFFFFFFFFF
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
     acceptQuestion();
-    write->click();
+    write(window);
     QVERIFY2(waitLog(written, 3), qPrintable(log->toPlainText()));
     read->click();
     QVERIFY2(waitLog(dataRead, 3), qPrintable(log->toPlainText()));
@@ -368,12 +399,12 @@ void TestHardware::firmwareNtagCommands()
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
 
     // Change the password, then remove the protection
-    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, TestPwd}, {u"newpwd"_s, u"55667788"_s},
-                    {u"pack"_s, u"CCDD"_s}, {u"auth0"_s, 2}});
+    r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, TestPwd}, {u"newpwd"_s, SecondPwd},
+                    {u"pack"_s, SecondPack}, {u"auth0"_s, 2}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
     r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, TestPwd}});
     QVERIFY2(error(r).contains(u"Password authentication failed"_s), qPrintable(error(r)));
-    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, u"55667788"_s}});
+    r = call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, SecondPwd}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
     t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.auth0, 255);
@@ -441,17 +472,22 @@ void TestHardware::firmwareEnvelope()
     QVERIFY(open(conn));
     const ReaderInfo info = conn.readerInfo();
     QCOMPARE(info.protocol(), SP_PROTOCOL_VERSION);
-    QVERIFY2(QStringList({u"ESP8266"_s, u"RP2040"_s}).contains(info.mcu()), qPrintable(info.mcu()));
+    QVERIFY2(!hw::mcuCandidates(info.mcu()).isEmpty(), qPrintable(info.mcu()));
     QVERIFY(info.supports(proto::str(SP_CMD_SUBSCRIBE)));
     QVERIFY(info.supports(proto::str(SP_CMD_NTAG_LOCK)));
     QCOMPARE(info.readers().size(), 1);
-    QCOMPARE(info.readers().at(0).chip, u"MFRC522"_s);
-    qInfo("MFRC522 version register: %s", qPrintable(info.readers().at(0).version));
+    const QString chip = info.readers().at(0).chip;
+    // 8-bit AVR boards name no chips
+    const bool settings = info.supports(proto::str(SP_CMD_CFG_SET));
+    QVERIFY2(!settings || info.chips().contains(chip.toLower()), qPrintable(chip));
+    qInfo("%s, version %s", qPrintable(chip), qPrintable(info.readers().at(0).version));
     QVERIFY(info.hasRf(proto::str(SP_RF_14A)));
     QCOMPARE(info.maxLine(), 300);
     QCOMPARE(info.maxData(), 300);
-    QCOMPARE(info.chips().size(), 7);
-    QVERIFY(info.hasFullRaw());
+    if (settings && info.board().isEmpty()) // board images leave some out
+        QCOMPARE(info.chips().size(), 7);
+    if (chip == "MFRC522"_L1)
+        QVERIFY(info.hasFullRaw());
     QCOMPARE(info.events(), QStringList{u"progress"_s});
 
     // Replies echo "cmd" and "id"
@@ -548,6 +584,8 @@ void TestHardware::firmwareScan()
         tagid::fromResponse(call(conn, {{u"cmd"_s, u"select"_s}, {u"timeout"_s, 2000}}));
     if (!id.isClassic())
         QSKIP("No MIFARE Classic on the reader");
+    if (!m_only.isEmpty())
+        QCOMPARE(id.uid, m_only);
     QString keys;
     for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(id.uid.toLatin1())))
         keys += QString::fromLatin1(k.toHex().toUpper());
@@ -709,7 +747,9 @@ void TestHardware::firmwareTagAccess()
     };
     for (const auto &c : cases) {
         const QJsonObject r = call(conn, c.cmd);
-        QVERIFY2(status(r) == "error"_L1 && code(r) == c.code,
+        // The write probe needs incomplete frames
+        const bool missing = !info.hasFullRaw() && c.cmd.value(u"cmd").toString() == "mfcwprobe"_L1;
+        QVERIFY2(status(r) == "error"_L1 && code(r) == (missing ? "not_supported"_L1 : c.code),
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
     // 65 blocks: the app refuses, the raw line is too long
@@ -748,12 +788,12 @@ void TestHardware::firmwareTagAccess()
     QVERIFY2(status(r) == "ok"_L1, qPrintable(compact(r)));
     const tagid::Identity id = tagid::fromResponse(r);
     QVERIFY(id.isValid());
-    QVERIFY(id.magicChecked);
+    QCOMPARE(id.magicChecked, info.hasFullRaw()); // the probes need incomplete frames
     qInfo("select: %s", qPrintable(tagid::describe(id)));
     for (const QString &line : tagid::magicDescriptions(id))
         qInfo("  %s", qPrintable(line));
-    // NTAG: READ_SIG answer, empty if none
-    QCOMPARE(id.sigRead, !id.ntagModel().isEmpty());
+    // NTAG: READ_SIG answer, empty if none; not on AVR boards
+    QCOMPARE(id.sigRead, !id.ntagModel().isEmpty() && info.supports(proto::str(SP_CMD_CFG_SET)));
     if (id.sigRead)
         qInfo("  sig %s: %s", id.sig.toHex().toUpper().constData(),
               id.origin() == ntagsig::Origin::Nxp ? "NXP original" : "no NXP original");
@@ -781,16 +821,22 @@ void TestHardware::firmwareTagAccess()
     QCOMPARE(tagid::fromResponse(again).sig, id.sig);
 }
 
-// cfgget/cfgset; no tag needed, nothing written
+// cfgget/cfgset; no tag needed, nothing written.
+// Drives the pins of the settings it tries.
 void TestHardware::firmwareReaderSetting()
 {
+    if (qEnvironmentVariableIntValue("OMNISPOOL_TEST_SETTINGS") != 1)
+        QSKIP("OMNISPOOL_TEST_SETTINGS=1 not set");
     ReaderConnection conn;
     QVERIFY(open(conn));
+    if (!conn.readerInfo().supports(proto::str(SP_CMD_CFG_SET)))
+        QSKIP("No reader setting on this board");
     const QJsonObject setting{{u"cmd"_s, u"cfgget"_s}, {u"name"_s, u"reader"_s}};
     QJsonObject r = call(conn, setting);
     QCOMPARE(status(r), u"ok"_s);
     const QString found = r.value(u"value").toString();
-    QVERIFY2(found.startsWith(u"mfrc522,"_s), qPrintable(compact(r)));
+    if (!found.startsWith(u"mfrc522,spi,"_s))
+        QSKIP("Written for an RC522 over SPI");
     const auto set = [&](const QString &value) {
         return call(conn, {{u"cmd"_s, u"cfgset"_s}, {u"name"_s, u"reader"_s}, {u"value"_s, value}});
     };

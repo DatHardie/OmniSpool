@@ -183,7 +183,8 @@ To check on real modules:
    `select` and `scan` against a MIFARE Classic tag and `ntagread` against
    an NTAG215/216. The hardware test `tests/tst_hardware.cpp` covers the
    NTAG commands, the identification, the argument checks of all tag
-   commands, `select`, `scan` and the reader setting
+   commands, `select`, `scan` and, only with
+   `OMNISPOOL_TEST_SETTINGS=1` and an RC522 over SPI, the reader setting
    ([Development](../docs/development.md#tests)).
 
 ## Rules for all platforms

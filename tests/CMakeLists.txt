@@ -98,6 +98,9 @@ omnispool_add_test(tst_mfc)
 omnispool_add_test(tst_tagreset)
 omnispool_add_test(tst_tagidentity)
 omnispool_add_test(tst_hardware)
+target_compile_definitions(tst_hardware PRIVATE OMNISPOOL_FIRMWARE_INO="${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino")
+# Only on request: ctest says "Skipped", not "Passed"
+set_tests_properties(tst_keychain tst_hardware PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   : Test(Hardware::initTestCase|Keychain::writeReadRemove)")
 omnispool_add_test(tst_mainwindow)
 omnispool_add_test(tst_firmwareupdate)
 target_sources(tst_firmwareupdate PRIVATE fakefwreader.h)
@@ -157,6 +160,18 @@ target_include_directories(tst_st25r3916 PRIVATE ${_osr})
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME tst_sources COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
+endif()
+
+# Reader with a simulated tag, for the tests before a release
+qt_add_executable(fake_reader fake_reader.cpp fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
+target_link_libraries(fake_reader PRIVATE omnispool_lib)
+target_include_directories(fake_reader PRIVATE ${_osr})
+if(Python3_Interpreter_FOUND)
+    add_test(NAME tst_release COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_release.py
+             $<TARGET_FILE:omnispool-cli> $<TARGET_FILE:fake_reader>)
+    # On macOS they are in the app's bundle
+    set_tests_properties(tst_release PROPERTIES ENVIRONMENT
+        "OMNISPOOL_FIRMWARE_DIR=${PROJECT_SOURCE_DIR}/firmware/images;OMNISPOOL_BAMBU_DUMPS_DIR=${PROJECT_SOURCE_DIR}/data/bambu_dumps;OMNISPOOL_TIGERTAG_DATA=${PROJECT_SOURCE_DIR}/data/tigertag")
 endif()
 
 # Stand-in for esptool, never touches a port
