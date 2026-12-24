@@ -75,6 +75,7 @@ private:
         int maxData = 0;
         int done = 0;
         int total = 0;
+        int garbled = 0; // answers to the same i15xfer
         long long bytes = 0;
         // Tag search with both air interfaces
         int findMs = 0; // 0: ISO 14443-A only

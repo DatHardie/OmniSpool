@@ -264,6 +264,11 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         *next = send(std::move(*next), type5::request(uid, Bytes(1, char(type5::SystemInformation)), false));
         return false;
     }
+    if (code == SP_ERR_READ_FAILED && ++m_s.garbled < XferTries) {
+        const std::string uid = stringAt(m_s.nfcV, SP_KEY_UID);
+        *next = send(std::move(*next), type5::request(uid, Bytes(1, char(type5::SystemInformation)), false));
+        return false;
+    }
     // Optional command: a refusal is an answer
     if (!ok && code != SP_ERR_TAG_ERROR && code != SP_ERR_READ_FAILED)
         return true;
@@ -326,9 +331,9 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
     const std::string code = stringAt(message, SP_KEY_CODE);
     if (m_s.kind == Kind::Repeat) {
         // "no_tag" would mean nothing was sent
-        if (m_s.done > 0 && notSentToTag(code))
+        if (m_s.garbled > 0 && notSentToTag(code))
             return finish(std::move(next), {m_s.kept, {}});
-        if (code != SP_ERR_WRITE_FAILED || ++m_s.done == XferTries)
+        if (code != SP_ERR_WRITE_FAILED || ++m_s.garbled == XferTries)
             return finish(std::move(next), std::move(current));
         m_s.kept = current.reply;
         return send(std::move(next), m_s.command);

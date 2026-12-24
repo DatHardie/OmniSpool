@@ -67,6 +67,9 @@ private:
     int m_sigRequests = 0; // READ SIGNATURE requests
     QString m_sigError;    // reader error for them instead
     QString m_nxpError;    // same for GET NXP SYSTEM INFORMATION
+    int m_xfers = 0;       // i15xfer commands so far
+    int m_garbleFrom = 0;  // from this one on,
+    int m_garble = 0;      // this many answers are noise
 
     void connectReader(std::vector<std::shared_ptr<fake::TagV>> tags)
     {
@@ -109,6 +112,12 @@ private:
             QJsonObject reply = name == u"subscribe"_s ? QJsonObject{{u"status"_s, u"ok"_s}}
                                 : !error.isEmpty() ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, error}}
                                                    : m_reader->handle(cmd);
+            // Noise: the reader's own repeats failed, too
+            if (name == u"i15xfer"_s && m_xfers++ >= m_garbleFrom && m_garble > 0) {
+                --m_garble;
+                const bool reads = data.startsWith(u'2') || data.startsWith(u'3');
+                reply = {{u"status"_s, u"error"_s}, {u"code"_s, reads ? u"read_failed"_s : u"write_failed"_s}};
+            }
             reply.insert(u"id"_s, cmd.value(u"id"_s));
             m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
         }
@@ -445,6 +454,42 @@ private slots:
     }
 
     // Tag taken away at every request
+    // Noise is no locked or missing memory
+    void analysisWithNoise_data()
+    {
+        QTest::addColumn<int>("inARow");
+        QTest::newRow("once") << 1;
+        QTest::newRow("twice") << 2;
+    }
+    void analysisWithNoise()
+    {
+        QFETCH(int, inARow);
+        auto tag = fake::slix2();
+        tag->locked = {3};
+        connectReader({tag});
+        taganalysis::Report want;
+        m_xfers = 0;
+        QVERIFY(analyse(&want));
+        const int xfers = m_xfers;
+        QVERIFY(xfers > 4);
+        for (int k = 0; k < xfers; ++k) {
+            taganalysis::Report r;
+            m_xfers = 0;
+            m_garbleFrom = k;
+            m_garble = inARow;
+            QVERIFY(analyse(&r));
+            QCOMPARE(m_garble, 0);
+            const QByteArray at = QByteArray::number(k);
+            QCOMPARE(r.type5.blocks.size(), want.type5.blocks.size());
+            for (int i = 0; i < want.type5.blocks.size(); ++i) {
+                QVERIFY2(r.type5.blocks.at(i).data == want.type5.blocks.at(i).data, at);
+                QVERIFY2(r.type5.blocks.at(i).locked == want.type5.blocks.at(i).locked, at);
+            }
+            QVERIFY2(r.type5.nxp.valid && r.identity.sig == want.identity.sig, at);
+            QVERIFY2(r.identity.system.afi == want.identity.system.afi, at);
+        }
+    }
+
     void analysisTagGone()
     {
         for (int at = 0;; ++at) {

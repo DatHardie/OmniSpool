@@ -114,6 +114,8 @@ Fields toFields(const Spec &spec, Region region, const Section &section, Fields 
 // Changes by field name, null removes; false: errors
 bool apply(const Spec &spec, Region region, const Fields &fields, const Fields &unknown,
            std::vector<Entry> *entries, std::vector<Text> *errors);
+// Impossible values and turned ranges; refused
+std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fields);
 // Values against each other, like utils/opt_check.py
 std::vector<Text> relationErrors(const Fields &main);
 std::vector<std::string> missingRecommended(const Spec &spec, const Fields &main);

@@ -722,6 +722,8 @@ const Entry German[] = {
     {"openspool", "Weight must be a positive whole number (grams).", "Das Gewicht muss eine positive ganze Zahl sein (Gramm)."},
     {"opt", "%1 (%2) is greater than %3 (%4).", "%1 (%2) ist gr\303\266\303\237er als %3 (%4)."},
     {"opt", "%1 expects %2.", "%1 erwartet %2."},
+    {"opt", "%1 must be greater than 0.", "%1 muss gr\303\266\303\237er als 0 sein."},
+    {"opt", "%1 must not be negative.", "%1 darf nicht negativ sein."},
     {"opt", "%1: %2 is outside %3 to %4.", "%1: %2 liegt au\303\237erhalb von %3 bis %4."},
     {"opt", "%1: at most %2 bytes (UTF-8), not %3.", "%1: h\303\266chstens %2 Bytes (UTF-8), nicht %3."},
     {"opt", "%1: at most %2 items.", "%1: h\303\266chstens %2 Eintr\303\244ge."},

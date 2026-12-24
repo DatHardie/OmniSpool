@@ -418,6 +418,16 @@ void setUpRegions(Record *r, const Bytes &payload)
     r->found = true;
 }
 
+void addIfGreater(const Fields &fields, const char *low, const char *high, std::vector<Text> *out)
+{
+    const Value &a = valueAt(fields, low);
+    const Value &b = valueAt(fields, high);
+    //: %1, %3 = fields, %2, %4 = values
+    const Text text = OSC_TR("opt", "%1 (%2) is greater than %3 (%4).");
+    if (a.isNumber() && b.isNumber() && a.toDouble() > b.toDouble())
+        out->push_back(Text(text).arg(low).arg(valueText(a)).arg(high).arg(valueText(b)));
+}
+
 } // namespace
 
 const char *regionName(Region region)
@@ -634,6 +644,33 @@ bool apply(const Spec &spec, Region region, const Fields &fields, const Fields &
     return errors->size() == before;
 }
 
+// Impossible values, OpenSpool refuses them as well
+std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fields)
+{
+    static const char *const positive[] = {
+        "nominal_netto_full_weight", "actual_netto_full_weight", "nominal_full_length", "actual_full_length", "density",
+        "filament_diameter", "min_nozzle_diameter", "min_print_temperature", "max_print_temperature"};
+    static const std::pair<const char *, const char *> ranges[] = {
+        {"min_print_temperature", "max_print_temperature"},
+        {"min_bed_temperature", "max_bed_temperature"},
+        {"min_chamber_temperature", "max_chamber_temperature"}};
+    std::vector<Text> out;
+    for (const auto &[name, value] : fields) {
+        const Field *f = spec.field(region, name);
+        if (!f || (f->type != Type::Int && f->type != Type::Number) || !value.isNumber())
+            continue;
+        const bool above = std::find(std::begin(positive), std::end(positive), name) != std::end(positive);
+        //: %1 = field
+        const Text zero = OSC_TR("opt", "%1 must be greater than 0.");
+        const Text negative = OSC_TR("opt", "%1 must not be negative.");
+        if (value.toDouble() < 0 || (above && value.toDouble() == 0))
+            out.push_back(Text(above ? zero : negative).arg(name));
+    }
+    for (const auto &[low, high] : ranges)
+        addIfGreater(fields, low, high, &out);
+    return out;
+}
+
 // utils/opt_check.py:71-78, all pairs in order
 std::vector<Text> relationErrors(const Fields &main)
 {
@@ -644,17 +681,11 @@ std::vector<Text> relationErrors(const Fields &main)
         {"min_bed_temperature", "max_bed_temperature"},
         {"min_chamber_temperature", "chamber_temperature", "max_chamber_temperature"},
         {"container_hole_diameter", "container_inner_diameter", "container_outer_diameter"}};
-    //: %1, %3 = fields, %2, %4 = values
-    const Text text = OSC_TR("opt", "%1 (%2) is greater than %3 (%4).");
     std::vector<Text> out;
     for (const auto &chain : chains) {
         for (std::size_t i = 0; i < chain.size(); ++i) {
-            for (std::size_t k = i + 1; k < chain.size(); ++k) {
-                const Value a = valueAt(main, chain[i]);
-                const Value b = valueAt(main, chain[k]);
-                if (a.isNumber() && b.isNumber() && a.toDouble() > b.toDouble())
-                    out.push_back(Text(text).arg(chain[i]).arg(valueText(a)).arg(chain[k]).arg(valueText(b)));
-            }
+            for (std::size_t k = i + 1; k < chain.size(); ++k)
+                addIfGreater(main, chain[i], chain[k], &out);
         }
     }
     return out;

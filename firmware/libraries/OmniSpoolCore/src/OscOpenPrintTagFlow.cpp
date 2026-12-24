@@ -556,6 +556,11 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
 bool WriteFlow::askWhatHappened(const Step &step, const std::string &error)
 {
     const std::uint8_t code = codeOf(step.data);
+    if (step.verifyFirst >= 0 && error == SP_ERR_READ_FAILED && !step.again) {
+        m_steps.insert(m_steps.begin() + static_cast<std::ptrdiff_t>(m_step), step);
+        m_steps[m_step].again = true;
+        return true;
+    }
     // Once written, the tag refuses it again (measured)
     if (error != SP_ERR_WRITE_FAILED && !(step.again && error == SP_ERR_TAG_ERROR))
         return false;
@@ -750,9 +755,13 @@ FlowNext WriteFlow::succeed()
     //: %1 = blocks, %2 = UID
     const Text written = OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written (%1 blocks) and read back, tag %2.");
     const Text locked = OSC_TR("OsdMode", "The data of tag %1 is now locked permanently.");
-    const Text message = m_request.unprotectOnly ? Text(removed).arg(m_uid)
-                         : m_plan.resumesLock    ? Text(locked).arg(m_uid)
-                                                 : Text(written).arg(m_result.blocksWritten).arg(m_uid);
+    Text message = m_request.unprotectOnly ? Text(removed).arg(m_uid)
+                   : m_plan.resumesLock    ? Text(locked).arg(m_uid)
+                                           : Text(written).arg(m_result.blocksWritten).arg(m_uid);
+    if (p.unprotect && !m_request.unprotectOnly) {
+        message = Text("", "%1\n%2").arg(message)
+                      .arg(OSC_TR("OpenSpoolWrite", "Password protection removed from the tag."));
+    }
     log(message);
     m_state = State::Idle;
     FlowNext end = next(Kind::Finished);

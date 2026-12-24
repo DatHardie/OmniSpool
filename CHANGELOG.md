@@ -5,6 +5,12 @@
 Reader firmware 43, protocol 22, command line level 21. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
+**2026-12-24**
+- OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are
+  refused everywhere; before, they were written with a warning
+- OpenPrintTag: the result says when writing removed the password of the tag
+- NFC-V tags: a disturbed answer is no longer taken for a locked block, which made a good tag look empty
+
 **2026-12-23**
 - NFC-V tags with a CLRC663: reading broke off in up to half of the attempts, and an ICODE SLIX2 alone on the
   reader ended with "Several tags on the reader". Tried with a real tag for the first time. Needs firmware 43

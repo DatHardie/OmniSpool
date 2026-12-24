@@ -1211,6 +1211,7 @@ void TestOpenPrintTag::removeWhileWriting()
     QVERIFY2(write(request, &r), qPrintable(r.message)); // the linked password
     QCOMPARE(m_asker.asked, QStringList{u"protection-remove"_s});
     QCOMPARE(r.protection, TagProtection::None);
+    QVERIFY2(r.message.endsWith(u"Password protection removed from the tag."_s), qPrintable(r.message));
     QCOMPARE(tag->conditions, 0);
     QCOMPARE(tag->passwords[0x01], (fake::Bytes{0, 0, 0, 0}));
     QCOMPARE(tag->passwords[0x02], (fake::Bytes{0, 0, 0, 0}));

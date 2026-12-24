@@ -3543,6 +3543,23 @@ void TestCoreFlow::openPrintTagPlans()
     const Lines warnings = texts(osc::opt::plan(spec, d.analyze(), request).warnings);
     QVERIFY(contains(warnings, "min_print_temperature (220) is greater than max_print_temperature (200)."));
     QVERIFY(contains(warnings, "Tag emi_shielding is set, but the tag conductive it implies is not."));
+    // Impossible values are refused before a tag is needed
+    const auto errors = [&spec](const char *field, double value, const char *other = nullptr, int second = 0) {
+        osc::opt::Request r;
+        r.main = {{"material_class", osc::opt::textValue("FFF")}, {field, osc::opt::numberValue(value)}};
+        if (other)
+            r.main[other] = osc::opt::integerValue(second);
+        return texts(osc::opt::inputErrors(spec, r));
+    };
+    QVERIFY(contains(errors("density", -1), "density must be greater than 0."));
+    QVERIFY(contains(errors("nominal_netto_full_weight", 0), "nominal_netto_full_weight must be greater than 0."));
+    QVERIFY(contains(errors("empty_container_weight", -5), "empty_container_weight must not be negative."));
+    QVERIFY(errors("empty_container_weight", 0).empty() && errors("density", 1.24).empty());
+    QVERIFY(contains(errors("min_print_temperature", 999, "max_print_temperature", 255),
+                     "min_print_temperature (999) is greater than max_print_temperature (255)."));
+    QVERIFY(errors("min_print_temperature", 255, "max_print_temperature", 255).empty());
+    // Less than nominal is a real spool
+    QVERIFY(errors("actual_netto_full_weight", 987, "nominal_netto_full_weight", 1000).empty());
     // Asks only before data goes
     const osc::taganalysis::Report used = d.analyze();
     osc::opt::Request again = pla();

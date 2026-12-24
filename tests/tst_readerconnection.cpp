@@ -1573,7 +1573,8 @@ void TestReaderConnection::findsNfcVTags()
             return json(R"({"status":"error","code":"no_tag","message":"No tag"})");
         return json(name == u"i15inv"_s ? R"({"status":"ok","tags":)" + tags + "}" : info);
     });
-    QCOMPARE(sent.size(), 3);
+    // Noise: asked three times
+    QCOMPARE(sent.size(), info.contains("read_failed") ? 5 : 3);
     const auto request = [&](int i) {
         QJsonObject o = QJsonDocument::fromJson(sent.at(i)).object();
         o.remove(u"id"_s);

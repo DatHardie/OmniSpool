@@ -78,7 +78,7 @@ private:
         bool fieldOff = false;
         bool checkPages = false; // compare GET NXP SYSTEM INFORMATION
         int checkLock = -1;      // did LOCK BLOCK reach this block?
-        bool again = false;      // WRITE or SET PASSWORD sent once more
+        bool again = false;      // sent once more
         bool afterWrite = false; // did WRITE PASSWORD reach the tag?
     };
 

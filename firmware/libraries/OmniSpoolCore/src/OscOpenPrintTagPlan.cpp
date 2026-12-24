@@ -144,6 +144,8 @@ std::vector<Text> inputErrors(const Spec &spec, const Request &request)
     std::vector<Entry> aux;
     apply(spec, Region::Main, request.main, request.unknownMain, &main, &errors);
     apply(spec, Region::Aux, request.aux, request.unknownAux, &aux, &errors);
+    append(&errors, valueErrors(spec, Region::Main, request.main));
+    append(&errors, valueErrors(spec, Region::Aux, request.aux));
     return errors;
 }
 

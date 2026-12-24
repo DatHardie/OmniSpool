@@ -224,7 +224,15 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
         return finish(); // only a probe
     case State::Type5Info:
     case State::Type5Size:
+        return ok || refused ? onType5(data) : failed();
     case State::Type5Read:
+        // Noise is no locked block; tags silent on errors end it
+        if (code == SP_ERR_READ_FAILED && m_readTries < SigTries) {
+            ++m_readTries;
+            return readType5();
+        }
+        if (ok)
+            m_readTries = 0;
         return ok || refused ? onType5(data) : failed();
     case State::Type5Nxp:
         if (isLost(code))
@@ -450,6 +458,7 @@ Analyzer::Next Analyzer::startType5()
     m_report.type5.blockSize = info.blockSize;
     m_singles = 0;
     m_sigTries = 0;
+    m_readTries = 0;
     m_multiple = true;
     m_option = true;
     m_optionWorks = m_plainWorks = false;
