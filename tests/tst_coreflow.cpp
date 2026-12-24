@@ -2664,7 +2664,7 @@ void TestCoreFlow::cloneUfuidSealing()
         osc::FlowNext n = d.cloner.reply(corebridge::toReply(readBambu(&tag)));
         QVERIFY(n.kind == Do::Run);
         QCOMPARE(n.description.render(), std::string("Seal UFUID card"));
-        QCOMPARE(d.cloner.steps().size(), size_t(8));
+        QCOMPARE(d.cloner.steps().size(), size_t(9));
         QCOMPARE(d.cloner.steps()[0].uids, std::vector<std::string>{"11223344"});
         QVERIFY(!d.cloner.result().verified);
         n = d.cloner.ended(true, {}, {}, -1);

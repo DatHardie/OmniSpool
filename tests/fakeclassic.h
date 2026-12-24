@@ -282,6 +282,9 @@ private:
         } else if (gen1a && unlock >= 1 && frame == QByteArray(1, char(0x43))) {
             unlock = 2;
             answer = QStringLiteral("0A");
+        } else if (unlock == 2 && frame == QByteArray::fromHex("3000")) {
+            // CRC_A as 0000, the host ignores it
+            answer = QString::fromLatin1(block(0).toHex().toUpper()) + QStringLiteral("0000");
         } else if (unlock == 2 && frame.size() == 2 && quint8(frame.at(0)) == 0xA0) {
             pending = quint8(frame.at(1));
             answer = QStringLiteral("0A");

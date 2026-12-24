@@ -95,6 +95,7 @@ private:
     Secrets m_secrets;
     Data m_data;
     osc::pwexport::Links m_refused; // until something changes
+    std::vector<std::string> m_cleared; // UIDs, until the next open()
     bool m_open = false;
     State m_last = State::Ok;
 };

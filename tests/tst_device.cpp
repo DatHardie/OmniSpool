@@ -103,6 +103,7 @@ private slots:
     void passwordHalfReset_data();
     void passwordHalfReset();
     void passwordOtherFamily();
+    void resetWithoutCard();
     void passwordReadAgain();
     void passwordBreaks_data();
     void passwordBreaks();
@@ -2053,6 +2054,27 @@ void TestDevice::passwordOtherFamily()
     QVERIFY(!d.session.view().card.needsPassword);
 }
 
+// The link goes as soon as the card is back
+void TestDevice::resetWithoutCard()
+{
+    Device d;
+    Saved saved(&d);
+    AnyTag tag(&d, true);
+    saved.passwords.open();
+    saved.passwords.setForUid(tag.uid(), "Shelf");
+    saved.passwords.close();
+    QCOMPARE(saved.links(tag.uid()), std::string("Shelf"));
+    saved.card.state = osd::Storage::State::NoCard;
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(!saved.passwords.isOpen());
+    saved.card.state = osd::Storage::State::Ready;
+    QCOMPARE(saved.links(tag.uid()), std::string());
+}
+
 // The tag stays on the reader
 void TestDevice::passwordReadAgain()
 {
@@ -3545,7 +3567,7 @@ void TestDevice::tigerTagWrite()
 // Never tried on a tag that cannot hold it
 void TestDevice::tigerTagRefused()
 {
-    const auto refused = [](auto *tag) {
+    const auto refused = [](auto *tag, bool resetHelps) {
         Device d;
         d.place(tag);
         QVERIFY(d.until(Tag::Present));
@@ -3556,16 +3578,17 @@ void TestDevice::tigerTagRefused()
         QVERIFY(d.until([&] { return ended(d); }));
         QCOMPARE(d.session.view().state, State::Refused);
         QVERIFY(!d.session.view().reasons.empty());
+        QCOMPARE(!d.session.view().resetUid.empty(), resetHelps);
         QVERIFY(!d.commands.contains(u"ntagwrite"_s) && !d.commands.contains(u"mfcwrite"_s));
     };
     FakeClassic classic(64);
-    refused(&classic);
+    refused(&classic, false); // wrong kind of tag
     FakeNtag locked(u"NTAG213"_s);
     locked.lock[0] = char(0xF0);
-    refused(&locked);
+    refused(&locked, false);
     FakeNtag secret(u"NTAG215"_s);
     secret.auth0 = 4;
-    refused(&secret);
+    refused(&secret, true);
     // Values that make no TigerTag
     Device d;
     FakeNtag tag(u"NTAG213"_s);
@@ -3861,6 +3884,7 @@ void TestDevice::openPrintTagRefused()
     QCOMPARE(tag->others, 0);
     QCOMPARE(writes(d), 0);
     QCOMPARE(d.releases, 1);
+    QVERIFY(d.session.view().resetUid.empty()); // no help here
 }
 
 void TestDevice::openPrintTagLock()

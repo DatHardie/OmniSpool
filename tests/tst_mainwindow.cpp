@@ -667,6 +667,8 @@ QJsonObject TestMainWindow::answerMagicSteps(int *answered, QString cardUid)
                           {u"bits"_s, gtu ? 0 : 4}};
             if (cmd.value(u"wupa"_s).toBool())
                 a.insert(u"uid"_s, cardUid);
+            if (cmd.value(u"data"_s).toString() == u"3000"_s) // block 0 and CRC_A
+                a.insert(u"data"_s, cardUid.leftJustified(36, u'0'));
             reply(cmd, a);
         } else {
             return cmd;
@@ -2892,11 +2894,11 @@ void TestMainWindow::bambuCloneUfuidSeals()
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a","uscuid"])");
     int steps = 0;
     const QJsonObject verify = answerMagicSteps(&steps);
-    QCOMPARE(steps, 4 + 128 + 1);
+    QCOMPARE(steps, 5 + 128 + 1);
     const QString uid = clonedUid();
     answerBambuRead(uid, storedBlocks("PLA", uid), verify);
     const QJsonObject check = answerMagicSteps(&steps, uid);
-    QCOMPARE(steps, 7);
+    QCOMPARE(steps, 8);
     reply(check, {{u"status"_s, u"ok"_s}, {u"uid"_s, uid}, {u"type"_s, u"MIFARE_1K"_s},
                   {u"magic"_s, QJsonArray{u"gen1a"_s}}});
     QVERIFY(logText().contains(u"The tag may not be sealed."_s));
@@ -4680,14 +4682,16 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     answerCheck(mini);
     QVERIFY(logText().contains(u"nothing written. OpenSpool needs a MIFARE Classic tag with 1K or 4K."_s));
-    QCOMPARE(logText().count(hint), 2);
-    QCOMPARE(logLinks().last(), u"omnispool:reset?uid=3A1C6DAE"_s);
+    // A reset would not help
+    QCOMPARE(logText().count(hint), 1);
+    QCOMPARE(logText().count(analysis), 4);
+    QCOMPARE(logLinks().last(), toAnalysis);
 
     // Reading never shows it
     const qsizetype links = logLinks().size();
     child<QPushButton>(u"openSpoolRead"_s)->click();
     answerSelect("3A1C6DAE", "MIFARE_MINI", "09", "[]");
-    QCOMPARE(logText().count(hint), 2);
+    QCOMPARE(logText().count(hint), 1);
     QCOMPARE(logLinks().size(), links);
 }
 

@@ -669,6 +669,17 @@ void TestTagReset::gen1aBackdoor()
     QVERIFY2(error.contains(u"instead of tag 3A1C6DAE; nothing written"_s), qPrintable(error));
     QCOMPARE(other.memory, before);
     QCOMPARE(other.writes, 0);
+    // A covered neighbour answers only the backdoor
+    FakeClassic below(64);
+    below.gen1a = true;
+    below.uid = u"11223344"_s;
+    below.memory.replace(0, 5, h("1122334444"));
+    const QByteArray untouched = below.memory;
+    QVERIFY(!reset(p, [&](const QJsonObject &c) {
+        return c.value(u"cmd"_s).toString() == u"select"_s ? tag.handle(c) : below.handle(c);
+    }, &error));
+    QVERIFY2(error.contains(u"Tag 11223344 is on the reader instead of tag 3A1C6DAE; stopped."_s), qPrintable(error));
+    QCOMPARE(below.memory, untouched);
 }
 
 void TestTagReset::gen4Backdoor()

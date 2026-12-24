@@ -205,6 +205,7 @@ private slots:
     void full();
     void links();
     void linksRefused();
+    void clearsWithoutCard();
     void removes();
     void creates();
     void createRefused();
@@ -568,6 +569,31 @@ void TestDevicePasswords::linksRefused()
     QCOMPARE(s.passwords.remove("Other"), State::Ok);
     QCOMPARE(s.passwords.forUid(UidA), std::string("Shelf"));
     QCOMPARE(s.vault.records["tags"], record);
+}
+
+// The tag lost its password while the card was missing
+void TestDevicePasswords::clearsWithoutCard()
+{
+    Setup s;
+    s.filled();
+    const osc::Bytes record = s.vault.records["tags"];
+    s.card.state = osd::Storage::State::NoCard;
+    QCOMPARE(s.again(), State::NoCard);
+    s.passwords.clearUid("04a1b2c3d4e5f6"); // UidA
+    s.passwords.clearUid(UidC); // never linked
+    s.passwords.clearUid("zz");
+    QCOMPARE(s.again(), State::NoCard);
+    QCOMPARE(s.vault.records["tags"], record);
+    s.card.state = osd::Storage::State::Ready;
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(s.passwords.forUid(UidA), std::string());
+    QCOMPARE(names(s.passwords), std::string("Shelf+, Box+"));
+    QVERIFY(s.passwords.pendingForUid(UidB) == (std::vector<std::string>{"Shelf", "Box"}));
+    QVERIFY(s.vault.records["tags"] != record);
+    // Cleared only once: a new link stays
+    s.passwords.setForUid(UidA, "Box");
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(s.passwords.forUid(UidA), std::string("Box"));
 }
 
 void TestDevicePasswords::removes()

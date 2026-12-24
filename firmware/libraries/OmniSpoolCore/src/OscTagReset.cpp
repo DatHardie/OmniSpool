@@ -138,8 +138,8 @@ void planClassic(const Report &report, Plan *p)
     p->keeps.push_back(OSC_TR("tagreset", "Block 0 with the UID and the manufacturer data stays."));
     if (report.content == taganalysis::Content::Bambu && report.block0Writable != 1) {
         p->strongConfirm = true;
-        p->steps.push_back(OSC_TR("tagreset", "This may be an original Bambu Lab tag or a sealed clone. OmniSpool cannot "
-                                              "turn it back into a Bambu tag."));
+        p->steps.push_back(OSC_TR("tagreset", "If this is an original Bambu Lab tag or a clone on a FUID or UFUID tag, "
+                                              "OmniSpool cannot turn it back into a Bambu tag."));
     }
 }
 

@@ -345,6 +345,7 @@ private slots:
     void tagResetJob();
     void tagResetFlow();
     void tagResetFlowRefuses();
+    void gateOffersReset();
 };
 
 void TestCoreLib::hexValid()
@@ -2702,13 +2703,14 @@ void TestCoreLib::magicCloneSteps()
     namespace m = osc::magicclone;
     const osc::Bytes blocks(64, '\x11');
     std::vector<osc::Step> w = m::ufuidWrite(blocks, 1);
-    QCOMPARE(w.size(), size_t(4 + 4 * 2 + 1)); // unlock, 2 per block, field off
+    QCOMPARE(w.size(), size_t(5 + 4 * 2 + 1)); // unlock, read, 2 per block, field off
     QCOMPARE(osc::compactJson(w[2].command), std::string("{\"bits\":7,\"cmd\":\"raw\",\"data\":\"40\"}"));
     QCOMPARE(w[2].expect, std::string("0A"));
-    QCOMPARE(osc::jsonValue(w[4].command, "data").text, std::string("A001"));
-    QCOMPARE(w[4].text.render(), std::string("Block 1: start writing"));
-    QCOMPARE(m::ufuidWrite({}, 0).size(), size_t(5));
-    QCOMPARE(m::ufuidSeal().size(), size_t(7));
+    QCOMPARE(osc::compactJson(w[4].command), std::string("{\"cmd\":\"raw\",\"crc\":true,\"data\":\"3000\"}"));
+    QCOMPARE(osc::jsonValue(w[5].command, "data").text, std::string("A001"));
+    QCOMPARE(w[5].text.render(), std::string("Block 1: start writing"));
+    QCOMPARE(m::ufuidWrite({}, 0).size(), size_t(6));
+    QCOMPARE(m::ufuidSeal().size(), size_t(8));
     // CUID: block 0 first, then whole sectors that fit the line
     std::vector<osc::Step> c = m::cuidWrite(blocks, "01020304", 300);
     QCOMPARE(c.size(), size_t(2));
@@ -2746,6 +2748,11 @@ void TestCoreLib::magicCloneSteps()
     QCOMPARE(b[1].uids, (std::vector<std::string>{"01020304", "05060708"}));
     QVERIFY(b[3].uids.empty()); // field off has no wupa
     QCOMPARE(m::boundTo("01020304", g, "01020304")[1].uids.size(), size_t(1));
+    // Backdoor: before block 0 only the old UID
+    std::vector<osc::Step> u = m::boundTo("01020304", m::ufuidWrite(blocks, 0), "05060708");
+    QCOMPARE(osc::jsonValue(u[5].command, "data").text, std::string("3000"));
+    QCOMPARE(u[5].uids, std::vector<std::string>{"01020304"});
+    QVERIFY(u[4].uids.empty() && u[6].uids.empty());
 }
 
 void TestCoreLib::resetPlans()
@@ -2824,7 +2831,7 @@ void TestCoreLib::resetPlans()
     c.identity.magic = {"gen1a"};
     p = r::plan(c);
     QVERIFY(p.strategy == r::Strategy::Gen1Backdoor);
-    QCOMPARE(p.sequence.size(), size_t(1 + 4 + 2 * 63 + 1));
+    QCOMPARE(p.sequence.size(), size_t(1 + 5 + 2 * 63 + 1));
     QVERIFY(p.classic.keysA.empty());
     // Wrong type: needs the magic check and a good BCC
     a::Report w;
@@ -4614,6 +4621,24 @@ void TestCoreLib::sequenceStops()
     QCOMPARE(s.failedStep(), 1);
     QVERIFY(second());
     QCOMPARE(line(s.noAnswer()), std::string("failed: The reader did not answer."));
+    // Gen 1 backdoor: block 0 names the tag
+    const std::vector<osc::Step> seal = osc::magicclone::boundTo("3A1C6DAE", osc::magicclone::ufuidSeal());
+    const auto block0 = [&](const char *data) {
+        s.start(seal);
+        for (const char *r : {R"({"status":"ok","uid":"3A1C6DAE"})", R"({"status":"ok","on":false})",
+                              R"({"status":"ok","on":true})", R"({"status":"ok","data":"0A"})",
+                              R"({"status":"ok","data":"0A"})"})
+            s.reply(reply(r));
+        return s.reply(dataReply(hex(data)));
+    };
+    QCOMPARE(line(block0("3A1C6DAEE508040062636465666768690000")), std::string("raw E100"));
+    n = block0("112233444408040062636465666768690000");
+    QCOMPARE(line(n), std::string("failed: Tag 11223344 is on the reader instead of tag 3A1C6DAE; stopped."));
+    QCOMPARE(n.code, std::string("tag_mismatch"));
+    QCOMPARE(s.failedStep(), 5);
+    // No answer, NAK, cut
+    for (const char *bad : {"", "04", "3A1C6DAE", "3A1C6DAEE50804006263646566676869"})
+        QCOMPARE(line(block0(bad)), std::string("failed: The tag gave an unexpected answer."));
     // A new start forgets the failure
     s.start(steps);
     QCOMPARE(s.failedStep(), -1);
@@ -4884,6 +4909,55 @@ void TestCoreLib::tagResetFlow()
     QCOMPARE(n.question.id, std::string("reset-unrecoverable"));
     QCOMPARE(n.question.checkText.render(), std::string("I know what I am doing and want to erase this tag."));
     QVERIFY(n.question.text.render().find("OmniSpool cannot turn it back into a Bambu tag.") != std::string::npos);
+    // Not known whether original or clone, also without a probe
+    for (const int writable : {-1, 0}) {
+        bambu.block0Writable = writable;
+        f.start({});
+        QVERIFY(f.check(bambu).empty());
+        n = f.cleared();
+        QCOMPARE(n.question.id, std::string("reset-unrecoverable"));
+        QVERIFY(n.question.text.render().find("If this is an original Bambu Lab tag or a clone on a FUID or UFUID tag, ")
+                != std::string::npos);
+    }
+    // Block 0 writable: surely a clone
+    bambu.block0Writable = 1;
+    f.start({});
+    QVERIFY(f.check(bambu).empty());
+    n = f.cleared();
+    QCOMPARE(n.question.id, std::string("reset"));
+    QVERIFY(n.question.checkText.isEmpty());
+    QVERIFY(n.question.text.render().find("original") == std::string::npos);
+}
+
+// A reset helps only where the kind of tag fits
+void TestCoreLib::gateOffersReset()
+{
+    namespace a = osc::taganalysis;
+    a::Report r = blankClassic();
+    const auto offered = [&r](const char *mode) {
+        return osc::gate::decide(mode, r, {"No."}).reset.possible();
+    };
+    QVERIFY(offered("OpenSpool"));
+    QVERIFY(offered("Bambu Lab")); // no rule by this name
+    QVERIFY(!offered("TigerTag"));
+    QVERIFY(!offered("OpenPrintTag"));
+    r.identity.type = "MIFARE_MINI";
+    QVERIFY(osc::tagreset::plan(r).possible());
+    QVERIFY(!offered("OpenSpool"));
+    r = tigerReport(osc::Bytes(144, '\x01')); // NTAG213
+    r.identity.getver = hex("0004040201000F03");
+    QVERIFY(offered("OpenSpool") && offered("TigerTag"));
+    QVERIFY(!offered("OpenPrintTag"));
+    // Wrong SAK: the reset makes it a MIFARE Classic 1K
+    r = a::Report();
+    r.family = a::Family::Other;
+    r.identity.uid = "11223344";
+    r.identity.magicChecked = true;
+    r.wrongTypeBlock0 = hex("11223344441802000000000000000000");
+    r.wrongTypeKey = osc::mfc::transportKey();
+    r.block0Writable = 1;
+    QVERIFY(offered("OpenSpool"));
+    QVERIFY(!offered("TigerTag") && !offered("OpenPrintTag"));
 }
 
 void TestCoreLib::tagResetFlowRefuses()

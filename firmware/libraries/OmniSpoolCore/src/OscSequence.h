@@ -12,6 +12,9 @@
 // Reader commands run one after another
 namespace osc {
 
+// Raw READ whose answer starts with the UID
+inline constexpr char ReadBlock0[] = "3000";
+
 struct Step
 {
     JsonObject command;

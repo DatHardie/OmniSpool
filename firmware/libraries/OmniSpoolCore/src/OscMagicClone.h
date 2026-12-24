@@ -20,7 +20,7 @@ std::vector<Step> ufuidSeal();
 std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, int maxLine);
 // Gen 4 GTU write with password
 std::vector<Step> gtuWrite(const Bytes &blocks, const Bytes &password = Bytes(4, '\0'), int firstBlock = 0);
-// Same tag as checked: select and every wupa
+// Same tag as checked: select, block 0, wupa
 std::vector<Step> boundTo(const std::string &uid, std::vector<Step> steps, const std::string &newUid = {});
 
 } // namespace osc::magicclone

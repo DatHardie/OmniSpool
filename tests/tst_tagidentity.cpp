@@ -424,41 +424,43 @@ void TestTagIdentity::ufuidSteps()
     for (int i = 0; i < 64 * 16; ++i)
         blocks += char(i);
     const QList<CommandSequence::Step> steps = magicclone::ufuidWrite(blocks);
-    QCOMPARE(steps.size(), 4 + 2 * 64 + 1);
+    QCOMPARE(steps.size(), 5 + 2 * 64 + 1);
     QCOMPARE(steps.at(0).command, json(R"({"cmd":"field","on":false})"));
     QCOMPARE(steps.at(1).command, json(R"({"cmd":"field","on":true})"));
     QCOMPARE(steps.at(2).command, json(R"({"cmd":"raw","data":"40","bits":7})"));
     QCOMPARE(steps.at(2).expect, u"0A"_s);
     QCOMPARE(steps.at(3).command, json(R"({"cmd":"raw","data":"43"})"));
-    QCOMPARE(steps.at(4).command, json(R"({"cmd":"raw","data":"A000","crc":true})"));
-    QCOMPARE(steps.at(5).command.value(u"data"_s).toString(), u"000102030405060708090A0B0C0D0E0F"_s);
-    QCOMPARE(steps.at(4 + 2 * 63).command, json(R"({"cmd":"raw","data":"A03F","crc":true})"));
+    QCOMPARE(steps.at(4).command, json(R"({"cmd":"raw","data":"3000","crc":true})"));
+    QCOMPARE(steps.at(5).command, json(R"({"cmd":"raw","data":"A000","crc":true})"));
+    QCOMPARE(steps.at(6).command.value(u"data"_s).toString(), u"000102030405060708090A0B0C0D0E0F"_s);
+    QCOMPARE(steps.at(5 + 2 * 63).command, json(R"({"cmd":"raw","data":"A03F","crc":true})"));
     for (int i = 2; i < steps.size() - 1; ++i)
-        QCOMPARE(steps.at(i).expect, u"0A"_s);
+        QCOMPARE(steps.at(i).expect, i == 4 ? QString() : u"0A"_s); // 4: block 0
     QCOMPARE(steps.last().command, json(R"({"cmd":"field","on":false})"));
     // Every step names itself in the status bar
     QCOMPARE(steps.at(0).text, u"Switch the field off"_s);
     QCOMPARE(steps.at(1).text, u"Switch the field on"_s);
     QCOMPARE(steps.at(2).text, u"Unlock the card (Gen 1, command 40)"_s);
     QCOMPARE(steps.at(3).text, u"Unlock the card (Gen 1, command 43)"_s);
-    QCOMPARE(steps.at(4).text, u"Block 0: start writing"_s);
-    QCOMPARE(steps.at(5).text, u"Block 0: send the data"_s);
-    QCOMPARE(steps.at(4 + 2 * 63).text, u"Block 63: start writing"_s);
-    QCOMPARE(steps.at(5 + 2 * 63).text, u"Block 63: send the data"_s);
+    QCOMPARE(steps.at(4).text, u"Check that the same tag is on the reader"_s);
+    QCOMPARE(steps.at(5).text, u"Block 0: start writing"_s);
+    QCOMPARE(steps.at(6).text, u"Block 0: send the data"_s);
+    QCOMPARE(steps.at(5 + 2 * 63).text, u"Block 63: start writing"_s);
+    QCOMPARE(steps.at(6 + 2 * 63).text, u"Block 63: send the data"_s);
     QCOMPARE(steps.last().text, u"Switch the field off"_s);
     // Offset start block
     const QList<CommandSequence::Step> part = magicclone::ufuidWrite(blocks.left(32), 8);
-    QCOMPARE(part.at(4).text, u"Block 8: start writing"_s);
-    QCOMPARE(part.at(7).text, u"Block 9: send the data"_s);
+    QCOMPARE(part.at(5).text, u"Block 8: start writing"_s);
+    QCOMPARE(part.at(8).text, u"Block 9: send the data"_s);
 
     // Sealing as in the RFID Tag Guide WriteTags.md
     const QList<CommandSequence::Step> seal = magicclone::ufuidSeal();
-    QCOMPARE(seal.size(), 7);
-    QCOMPARE(seal.at(4).command, json(R"({"cmd":"raw","data":"E100","crc":true})"));
-    QCOMPARE(seal.at(5).command,
+    QCOMPARE(seal.size(), 8);
+    QCOMPARE(seal.at(5).command, json(R"({"cmd":"raw","data":"E100","crc":true})"));
+    QCOMPARE(seal.at(6).command,
              json(R"({"cmd":"raw","data":"85000000000000000000000000000008","crc":true})"));
-    QCOMPARE(seal.at(4).text, u"Seal the card, step 1 of 2"_s);
-    QCOMPARE(seal.at(5).text, u"Seal the card, step 2 of 2"_s);
+    QCOMPARE(seal.at(5).text, u"Seal the card, step 1 of 2"_s);
+    QCOMPARE(seal.at(6).text, u"Seal the card, step 2 of 2"_s);
     for (const CommandSequence::Step &step : seal)
         QVERIFY(!step.text.isEmpty());
 }
@@ -546,6 +548,10 @@ void TestTagIdentity::sequenceBoundToTag()
     QCOMPARE(steps.at(0).uids, QStringList{u"3A1C6DAE"_s});
     QCOMPARE(steps.at(2).uids, (QStringList{u"3A1C6DAE"_s, u"0A0B0C0D"_s}));
     QVERIFY(steps.at(3).uids.isEmpty());
+    // Backdoor: block 0 names the tag
+    const auto gen1 = magicclone::boundTo(u"3A1C6DAE"_s, magicclone::ufuidWrite(data), u"0A0B0C0D"_s);
+    QCOMPARE(gen1.at(5).command.value(u"data"_s).toString(), u"3000"_s);
+    QCOMPARE(gen1.at(5).uids, QStringList{u"3A1C6DAE"_s});
     CommandSequence seq(m_conn);
     QSignalSpy finished(&seq, &CommandSequence::finished);
     QVERIFY(seq.start(u"Write"_s, steps));

@@ -59,6 +59,9 @@ Passwords::State Passwords::open()
             return state;
     }
     m_open = true;
+    // Cleared while the card was missing
+    for (const std::string &uid : std::exchange(m_cleared, {}))
+        clearUid(uid);
     return State::Ok;
 }
 
@@ -397,6 +400,10 @@ bool Passwords::addPendingForUid(const std::string &uid, const std::string &name
 void Passwords::clearUid(const std::string &uid)
 {
     const std::string wanted = osc::upperAscii(uid);
+    if (!m_open && stored()) { // no card: open() does it
+        m_cleared.push_back(wanted);
+        return;
+    }
     Data next = m_data;
     const auto isTag = [&wanted](const auto &link) { return link.first == wanted; };
     eraseLinks(&next.linked, isTag);

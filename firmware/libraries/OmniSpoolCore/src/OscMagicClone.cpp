@@ -35,7 +35,9 @@ std::vector<Step> unlock()
 {
     return {field(false), field(true),
             raw(Bytes(1, char(0x40)), 7, false, Ack, OSC_TR("magicclone", "Unlock the card (Gen 1, command 40)")),
-            raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_TR("magicclone", "Unlock the card (Gen 1, command 43)"))};
+            raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_TR("magicclone", "Unlock the card (Gen 1, command 43)")),
+            // ReadBlock0: boundTo() names the UID
+            raw(Bytes("\x30\x00", 2), 0, true, {}, OSC_TR("magicclone", "Check that the same tag is on the reader"))};
 }
 
 } // namespace
@@ -132,6 +134,8 @@ std::vector<Step> boundTo(const std::string &uid, std::vector<Step> steps, const
         const JsonValue wupa = jsonValue(s.command, SP_KEY_WUPA);
         if (wupa.kind == JsonValue::Kind::Bool && wupa.text == "true")
             s.uids = uids;
+        else if (stringAt(s.command, SP_KEY_DATA) == ReadBlock0)
+            s.uids = {uid}; // before any write
     }
     steps.insert(steps.begin(), Step{{{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}},
                                      {},

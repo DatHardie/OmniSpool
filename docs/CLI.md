@@ -398,7 +398,7 @@ the message names the missing `--confirm`).
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
 | `magic-overwrite` | `bambu clone` | overwriting a Gen 4 tag that is not empty | |
 | `reset` | `tag reset` | resetting the tag | |
-| `reset-unrecoverable` | `tag reset` | resetting a tag whose content cannot be recreated | always |
+| `reset-unrecoverable` | `tag reset` | resetting a tag whose content may be lost for good | always |
 | `plain-http` | `spoolman` commands | sending user name and password to an `http://` address | |
 | `spoolman-move` | `spoolman link` | moving a tag that another spool or filament holds | |
 | `spoolman-unlink` | `spoolman unlink` | unlinking all tags of the spool | |

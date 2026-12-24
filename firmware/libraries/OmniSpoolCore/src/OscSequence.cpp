@@ -39,7 +39,13 @@ JobNext Sequence::reply(const Reply &reply)
     if (!reply.isOk()) {
         return fail(shownError(reply.message), reply.code());
     }
-    const std::string uid = stringAt(reply.message, SP_KEY_UID);
+    const std::string data = upperAscii(stringAt(reply.message, SP_KEY_DATA));
+    std::string uid = stringAt(reply.message, SP_KEY_UID);
+    if (!step.uids.empty() && stringAt(step.command, SP_KEY_DATA) == ReadBlock0) {
+        if (data.size() != 36) // 16 bytes and CRC_A
+            return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
+        uid = data.substr(0, step.uids.front().size());
+    }
     const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
     if (!step.uids.empty() && std::none_of(step.uids.begin(), step.uids.end(), isUid)) {
         //: %1 = UID on the reader, %2 = expected UID
@@ -48,7 +54,6 @@ JobNext Sequence::reply(const Reply &reply)
                                : OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; stopped.");
         return fail(Text(error).arg(uid).arg(step.uids.front()), SP_ERR_TAG_MISMATCH);
     }
-    const std::string data = upperAscii(stringAt(reply.message, SP_KEY_DATA));
     if (!step.expect.empty() && data != step.expect) {
         return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
     }

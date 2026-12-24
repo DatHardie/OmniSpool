@@ -25,6 +25,12 @@ newer and offers the update after connecting.
 - The app tells which firmware runs after flashing your own file
 - `firmware flash`: Ctrl+C cancels cleanly (code `cancelled`); a reader that takes the firmware itself keeps the one
   before and works at once, also with `--release` and `--url`
+- **Reset tag** is no longer offered when the kind of tag does not fit, e.g. an NTAG for OpenPrintTag or a MIFARE Classic
+  for TigerTag. The question before resetting a Bambu Lab tag names the tags that cannot become one again
+- Magic Gen 1a and UFUID tags: reset, clone and sealing stop before the first write when a covered second tag answers;
+  before, that tag was changed (tried with simulated tags only)
+- LCDWIKI ES3C40P: a tag reset without the microSD card no longer counts for its old password once the card is back.
+  These three need firmware 1030 there
 - OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are
   refused everywhere; before, they were written with a warning
 - OpenPrintTag: the result says when writing removed the password of the tag
