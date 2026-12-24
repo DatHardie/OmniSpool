@@ -2218,6 +2218,13 @@ Outcome Runner::spoolmanLink()
     setUpSpoolman(link, *secrets);
     const SpoolmanLink::Result r =
         waitFor([&](SpoolmanLink::Done d) { link.link(spoolId, uid, d); });
+    if (r.httpStatus == 404 && !r.moveTried) {
+        // This spool, or no Spoolman at this address?
+        const SpoolmanLink::Result list = waitFor([&](SpoolmanLink::Done d) { link.spools(true, d); });
+        if (list.ok() && std::none_of(list.spools.cbegin(), list.spools.cend(),
+                                      [spoolId](const SpoolmanSpool &s) { return s.id == spoolId; }))
+            return failure(Failed, u"not_found"_s, tr("No spool with ID %1.").arg(spoolId));
+    }
     if (!r.ok())
         return spoolmanFailure(asker, r);
     Outcome o;

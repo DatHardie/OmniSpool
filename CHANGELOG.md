@@ -24,6 +24,7 @@ newer and offers the update after connecting.
 - `tag reset` and `openprinttag unprotect` report in `warnings` when an old password stayed on an ICODE SLIX2
 - **Read tag** in the OpenSpool tab tells when an NTAG is protected or locked
 - The app tells which firmware runs after flashing your own file
+- `spoolman link` to a spool that does not exist ends with `not_found`, before with `http`
 - `firmware flash`: Ctrl+C cancels cleanly (code `cancelled`); a reader that takes the firmware itself keeps the one
   before and works at once, also with `--release` and `--url`
 - **Reset tag** is no longer offered when the kind of tag does not fit, e.g. an NTAG for OpenPrintTag or a MIFARE Classic

@@ -3262,6 +3262,23 @@ void TestCli::spoolmanLinkMove()
     server.reply(200, R"({"version":"0.26.1"})"_ba);
     verifyError(run(base + QStringList{u"--spool"_s, u"6"_s}, false), cli::Failed, u"too_old"_s);
     QCOMPARE(server.lines(), QByteArrayList{"GET /api/v1/info"_ba});
+    // Unknown spool
+    server.requests.clear();
+    server.reply(200, SpoolmanInfo);
+    server.reply(404, R"({"message":"No spool with ID 99 found."})"_ba);
+    server.reply(200, SpoolmanSpools);
+    verifyError(run(base + QStringList{u"--spool"_s, u"99"_s}, false), cli::Failed, u"not_found"_s);
+    QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/99/tag"_ba,
+                                             "GET /api/v1/spool?allow_archived=true"_ba}));
+    // Another server at this address
+    server.reply(404);
+    server.reply(404);
+    verifyError(run(base + QStringList{u"--spool"_s, u"6"_s}, false), cli::Failed, u"http"_s);
+    // The spool is there, its link not
+    server.reply(200, SpoolmanInfo);
+    server.reply(404);
+    server.reply(200, SpoolmanSpools);
+    verifyError(run(base + QStringList{u"--spool"_s, u"5"_s}, false), cli::Failed, u"http"_s);
 }
 
 void TestCli::spoolmanLinkFromReader()
