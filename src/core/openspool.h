@@ -8,19 +8,19 @@
 #include <QString>
 #include <QStringList>
 
-// OpenSpool-Daten (github.com/spuder/OpenSpool, Version 1.0)
+// OpenSpool data (github.com/spuder/OpenSpool, version 1.0)
 struct OpenSpoolData
 {
-    // Pflichtfelder
-    QString type; // Bambu-Studio-Materialtyp
+    // Required fields
+    QString type; // Bambu Studio filament type
     QString brand;
-    QString colorHex; // 6 oder 8 Hex-Zeichen, ohne '#'
+    QString colorHex; // 6 or 8 hex digits, no '#'
     int minTemp = 0;
     int maxTemp = 0;
-    // OmniSpool-Zusatzfelder, nur wenn gesetzt
+    // OmniSpool extras, written only when set
     QString colorName;
-    QString material; // SpoolmanDB-Material, z. B. TPU-95A
-    QString weight;   // Gramm
+    QString material; // SpoolmanDB material, e.g. TPU-95A
+    QString weight;   // grams
     QString diameter; // mm
     QString note;
 };

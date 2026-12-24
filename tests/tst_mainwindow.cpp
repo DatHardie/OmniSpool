@@ -921,7 +921,7 @@ void TestMainWindow::typeIn(QComboBox *combo, const QString &text)
 
 void TestMainWindow::answerNextMessageBox(QMessageBox::StandardButton button)
 {
-    // Modalen Dialog aus der inneren Ereignisschleife beantworten
+    // Answers the modal dialog in its event loop
     QTimer::singleShot(0, [button] {
         auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
         if (box)
@@ -1324,7 +1324,7 @@ void TestMainWindow::plannedEntriesDisabled()
     auto *transport = child<QComboBox>(u"transportCombo"_s);
     QVERIFY(enabled(transport, u"usb"_s));
     QVERIFY(enabled(transport, u"wifi"_s));
-    QCOMPARE(transport->findData(u"bluetooth"_s), -1); // ESP8266 ohne Bluetooth
+    QCOMPARE(transport->findData(u"bluetooth"_s), -1); // ESP8266 has no Bluetooth
 }
 
 void TestMainWindow::defaultPinsAndBootPinNotes()
@@ -1340,7 +1340,7 @@ void TestMainWindow::defaultPinsAndBootPinNotes()
     sda->setCurrentIndex(sda->findData(2));
     QVERIFY(panel->pinNote().contains(u"D4 (GPIO2) is a boot pin and must be HIGH at power-up."_s));
     sda->setCurrentIndex(sda->findData(15));
-    // Fest verdrahtete SPI-Pins stehen nicht zur Wahl
+    // Fixed SPI pins are not offered
     QCOMPARE(child<QComboBox>(u"pin_RST"_s)->findData(14), -1);
 }
 
@@ -6263,14 +6263,14 @@ void TestMainWindow::openSpoolFormFromDatabase()
     QVERIFY2(child<QLabel>(u"payloadSize"_s)->text().isEmpty(), // fits
              qPrintable(child<QLabel>(u"payloadSize"_s)->text()));
 
-    // Mehrere Gewichte: Auswahl, nicht vorbelegt; Einzelwert -> min = max
+    // Several weights: none preselected; single temperature: min = max
     color->setCurrentIndex(color->findText(u"Basic White"_s));
     QVERIFY(weight->currentText().isEmpty());
     QCOMPARE(weight->count(), 2);
     QCOMPARE(minTemp->value(), 210);
     QCOMPARE(maxTemp->value(), 210);
 
-    // Ohne Temperatur in der Datenbank: Standard des Bambu-Profils
+    // No temperature in the database: Bambu default
     QVERIFY(!dialogDuring([material] { pick(material, u"PETG"_s); }, u"Use filament type PETG"_s)
                  .isEmpty());
     color->setCurrentIndex(color->findText(u"Plain Red"_s));
@@ -6278,7 +6278,7 @@ void TestMainWindow::openSpoolFormFromDatabase()
     QCOMPARE(minTemp->value(), 220);
     QCOMPARE(maxTemp->value(), 260);
 
-    // Kein Bambu-Typ bekannt
+    // No Bambu type known
     typeIn(type, QString());
     pick(material, u"PEEK"_s);
     QVERIFY(type->currentText().isEmpty());
@@ -6611,7 +6611,7 @@ void TestMainWindow::openSpoolProtectedTagUsesSavedPassword()
     store->setPasswordForUid(u"04AABBCCDDEEFF"_s, u"Regal"_s);
     connectLoopback();
     feedReader();
-    fillOpenSpoolForm(); // Schutz "keiner": vorhandener Schutz wird entfernt
+    fillOpenSpoolForm(); // protection "none": removes what is there
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
     tag.pwd = QByteArray::fromHex("11223344");
     tag.pack = QByteArray::fromHex("AABB");
@@ -6936,7 +6936,7 @@ void TestMainWindow::openSpoolTooLargeForTag()
     QVERIFY(m_device->takeWritten().isEmpty());
     QCOMPARE(small.writes, 0);
 
-    // Gesperrter Tag
+    // Locked tag
     FakeNtag locked = ntagFake("NTAG215", "E1103E0F", 255, QByteArray(504, '\0'), "FFFF000000");
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     answerCheck(locked);
@@ -6949,7 +6949,7 @@ void TestMainWindow::openSpoolTooLargeForTag()
     QVERIFY(logText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
-    // Ungueltige Formulardaten: gar kein Kommando
+    // Invalid form data: no command at all
     child<QLineEdit>(u"colorHex"_s)->setText(u"12"_s);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     QVERIFY(m_device->takeWritten().isEmpty());
@@ -7328,7 +7328,7 @@ void TestMainWindow::screenshots()
     const QString dir = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_DIR");
     if (dir.isEmpty())
         QSKIP("OMNISPOOL_SCREENSHOT_DIR not set");
-    // Optional deutsch: OMNISPOOL_SCREENSHOT_LANG=de
+    // German with OMNISPOOL_SCREENSHOT_LANG=de
     QTranslator german;
     const bool de = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_LANG") == u"de";
     if (de) {

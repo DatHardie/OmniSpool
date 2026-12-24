@@ -71,7 +71,7 @@
         <translation>Versiegeln fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="360"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="363"/>
         <source>Writing the clone failed: %1</source>
         <translation>Schreiben des Klons fehlgeschlagen: %1</translation>
     </message>
@@ -134,64 +134,64 @@ Schreiben und versiegeln?</translation>
         <translation>UFUID-Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="363"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="366"/>
         <source>Verify Bambu clone</source>
         <translation>Bambu-Klon prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="373"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="376"/>
         <source>The clone was not written correctly.</source>
         <translation>Der Klon wurde nicht richtig geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="378"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="381"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCloneMode.cpp" line="93"/>
         <source>Bambu clone written and checked.</source>
         <translation>Bambu-Klon geschrieben und geprüft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="387"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="390"/>
         <source>No or another tag is on the reader; the clone may not be sealed.</source>
         <translation>Kein oder ein anderes Tag liegt auf dem Reader; der Klon ist vielleicht nicht versiegelt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="391"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="394"/>
         <source>The tag may not be sealed.</source>
         <translation>Das Tag ist vielleicht nicht versiegelt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="393"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="396"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCloneMode.cpp" line="92"/>
         <source>Bambu clone written, checked and sealed.</source>
         <translation>Bambu-Klon geschrieben, geprüft und versiegelt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="412"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="415"/>
         <source>Choose the material and color of the clone first.</source>
         <translation>Zuerst Material und Farbe des Klons wählen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="417"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="420"/>
         <source>This reader cannot check for AMS safety.</source>
         <translation>Dieser Reader kann die AMS-Sicherheit nicht prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="441"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="444"/>
         <source>AMS check without result.</source>
         <translation>AMS-Prüfung ohne Ergebnis.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="447"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="450"/>
         <source>Do not put this tag into the AMS: it overwrites such tags and makes them unusable.</source>
         <translation>Dieses Tag nicht ins AMS legen: Es überschreibt solche Tags und macht sie unbrauchbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="455"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="458"/>
         <source>The AMS cannot overwrite this tag.</source>
         <translation>Das AMS kann dieses Tag nicht überschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="375"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="378"/>
         <source>Seal UFUID card</source>
         <translation>UFUID-Karte versiegeln</translation>
     </message>
@@ -206,12 +206,12 @@ Schreiben und versiegeln?</translation>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="434"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="437"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="449"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="452"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
@@ -627,7 +627,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="917"/>
-        <location filename="../src/cli/cli.cpp" line="2873"/>
+        <location filename="../src/cli/cli.cpp" line="2877"/>
         <source>The reader did not answer.</source>
         <translation>Der Reader hat nicht geantwortet.</translation>
     </message>
@@ -831,14 +831,14 @@ Schreiben und versiegeln?</translation>
         <translation>firmware flash braucht --board oder --port eines Readers, der seinen Mikrocontroller meldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2673"/>
+        <location filename="../src/cli/cli.cpp" line="2677"/>
         <source>Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK 0000; or use --generate.</source>
         <translation>Auf stdin erwartet: 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000; oder --generate verwenden.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1350"/>
-        <location filename="../src/cli/cli.cpp" line="2703"/>
-        <location filename="../src/cli/cli.cpp" line="2800"/>
+        <location filename="../src/cli/cli.cpp" line="2707"/>
+        <location filename="../src/cli/cli.cpp" line="2804"/>
         <source>Unknown password: %1</source>
         <translation>Unbekanntes Passwort: %1</translation>
     </message>
@@ -1161,78 +1161,78 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="2575"/>
-        <location filename="../src/cli/cli.cpp" line="2759"/>
+        <location filename="../src/cli/cli.cpp" line="2763"/>
         <source>Cannot read %1</source>
         <translation>%1 kann nicht gelesen werden</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2658"/>
+        <location filename="../src/cli/cli.cpp" line="2662"/>
         <source>No saved passwords.</source>
         <translation>Keine gespeicherten Passwörter.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2680"/>
+        <location filename="../src/cli/cli.cpp" line="2684"/>
         <source>No system password store available; the password cannot be saved.</source>
         <translation>Kein System-Passwortspeicher verfügbar; das Passwort kann nicht gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2694"/>
+        <location filename="../src/cli/cli.cpp" line="2698"/>
         <source>Password &quot;%1&quot; saved in the system password store.</source>
         <translation>Passwort „%1“ im Passwortspeicher des Systems gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2722"/>
+        <location filename="../src/cli/cli.cpp" line="2726"/>
         <source>Password &quot;%1&quot; deleted.</source>
         <translation>Passwort „%1“ gelöscht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2731"/>
+        <location filename="../src/cli/cli.cpp" line="2735"/>
         <source>No saved passwords to export.</source>
         <translation>Keine gespeicherten Passwörter zum Exportieren.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2733"/>
+        <location filename="../src/cli/cli.cpp" line="2737"/>
         <source>%1 already exists.</source>
         <translation>%1 gibt es schon.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2736"/>
+        <location filename="../src/cli/cli.cpp" line="2740"/>
         <source>passwords export needs --passphrase-stdin.</source>
         <translation>passwords export braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2751"/>
+        <location filename="../src/cli/cli.cpp" line="2755"/>
         <source>NTAG passwords exported (encrypted): %1</source>
         <translation>NTAG-Passwörter exportiert (verschlüsselt): %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2762"/>
+        <location filename="../src/cli/cli.cpp" line="2766"/>
         <source>passwords import needs --passphrase-stdin.</source>
         <translation>passwords import braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2784"/>
+        <location filename="../src/cli/cli.cpp" line="2788"/>
         <source>NTAG passwords imported: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>NTAG-Passwörter importiert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2793"/>
+        <location filename="../src/cli/cli.cpp" line="2797"/>
         <source>passwords send needs --password or --all.</source>
         <translation>passwords send braucht --password oder --all.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2797"/>
+        <location filename="../src/cli/cli.cpp" line="2801"/>
         <source>No saved passwords to send.</source>
         <translation>Keine gespeicherten Passwörter zum Senden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2811"/>
+        <location filename="../src/cli/cli.cpp" line="2815"/>
         <source>Send passwords</source>
         <translation>Passwörter senden</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="2812"/>
+        <location filename="../src/cli/cli.cpp" line="2816"/>
         <source>Send %n saved password(s) to the display device? They go over USB in clear text. The device saves them encrypted, the key is on its microSD card: anyone who has the device and the card can read them.</source>
         <translation>
             <numerusform>%n gespeichertes Passwort an das Display-Gerät senden? Es geht im Klartext über USB. Das Gerät speichert es verschlüsselt, der Schlüssel liegt auf seiner microSD-Karte: Wer Gerät und Karte hat, kann es lesen.</numerusform>
@@ -1240,17 +1240,17 @@ Schreiben und versiegeln?</translation>
         </translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2828"/>
+        <location filename="../src/cli/cli.cpp" line="2832"/>
         <source>Confirm it on the screen of the device (60 seconds).</source>
         <translation>Am Bildschirm des Geräts bestätigen (60 Sekunden).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2832"/>
+        <location filename="../src/cli/cli.cpp" line="2836"/>
         <source>The password store did not answer.</source>
         <translation>Der Passwortspeicher hat nicht geantwortet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2838"/>
+        <location filename="../src/cli/cli.cpp" line="2842"/>
         <source>Passwords saved on the device: %1 new, %2 of them renamed (name already used).</source>
         <extracomment>%1 = new entries, %2 = of them renamed</extracomment>
         <translation>Passwörter auf dem Gerät gespeichert: %1 neu, davon %2 umbenannt (Name schon vergeben).</translation>
@@ -2161,6 +2161,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/core/firmwareupdate.cpp" line="447"/>
+        <location filename="../src/cli/cli.cpp" line="2620"/>
         <source>Flashing cancelled. The board may have no working firmware now; flash it again.</source>
         <translation>Flashen abgebrochen. Das Board hat jetzt womöglich keine lauffähige Firmware; bitte erneut flashen.</translation>
     </message>
@@ -4342,27 +4343,27 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Die Datei konnte nicht auf der microSD-Karte gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="418"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="423"/>
         <source>This microSD card has another key than the saved tag passwords. Insert the right card.</source>
         <translation>Diese microSD-Karte enthält einen anderen Schlüssel als den der gespeicherten Tag-Passwörter. Die richtige Karte einlegen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="421"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="426"/>
         <source>This microSD card does not have the key of the saved tag passwords. Insert the right card, or copy your key file to %1.</source>
         <translation>Diese microSD-Karte enthält nicht den Schlüssel der gespeicherten Tag-Passwörter. Die richtige Karte einlegen oder die eigene Schlüsseldatei nach %1 kopieren.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="424"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="429"/>
         <source>The saved tag passwords are damaged.</source>
         <translation>Die gespeicherten Tag-Passwörter sind beschädigt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="426"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="431"/>
         <source>The tag passwords could not be saved in the device.</source>
         <translation>Die Tag-Passwörter konnten nicht im Gerät gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="428"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdPasswords.cpp" line="433"/>
         <source>The device has no more room for tag passwords. Delete some you do not need.</source>
         <translation>Das Gerät hat keinen Platz mehr für Tag-Passwörter. Nicht mehr gebrauchte löschen.</translation>
     </message>
@@ -7489,148 +7490,148 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>TagCloneFlow</name>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="48"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="56"/>
         <source>Connect to the reader first.</source>
         <translation>Erst mit dem Reader verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="50"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="58"/>
         <source>Another action is still running (%1).</source>
         <translation>Es läuft noch eine andere Aktion (%1).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="66"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="74"/>
         <source>Read the tag to clone</source>
         <translation>Quell-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="83"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="91"/>
         <source>Read the tag to clone first.</source>
         <translation>Zuerst das Quell-Tag lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="94"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="102"/>
         <source>Clone</source>
         <translation>Klonen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="105"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="113"/>
         <source>The tag could not be read: %1</source>
         <translation>Das Tag ließ sich nicht lesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="112"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="120"/>
         <source>%1 cannot be cloned: %2</source>
         <extracomment>%1 = tag, %2 = reasons</extracomment>
         <translation>%1 lässt sich nicht klonen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="116"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="124"/>
         <source>Ready to clone: %1.</source>
         <extracomment>%1 = tag</extracomment>
         <translation>Bereit zum Klonen: %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="128"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="136"/>
         <source>OK: clone written and compared, UID %1. A UFUID tag is not sealed by this; the Bambu Lab tab does that.</source>
         <translation>OK: Klon geschrieben und verglichen, UID %1. Ein UFUID-Tag wird dabei nicht versiegelt; das macht der Tab Bambu Lab.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="130"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="138"/>
         <source>OK: clone written and compared, UID %1.</source>
         <translation>OK: Klon geschrieben und verglichen, UID %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="133"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="141"/>
         <source>The clone does not read back as written. Place the tag again and repeat writing; only what differs is written.</source>
         <translation>Der Klon liest sich nicht so zurück wie geschrieben. Tag neu auflegen und das Schreiben wiederholen; geschrieben wird nur, was abweicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="135"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="143"/>
         <source>The clone was written but could not be read back: %1</source>
         <translation>Der Klon wurde geschrieben, ließ sich aber nicht zurücklesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="150"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="158"/>
         <source>Tag %1 already holds exactly this content; nothing written. Is the tag you cloned still on the reader?</source>
         <extracomment>%1 = UID</extracomment>
         <translation>Tag %1 hat schon genau diesen Inhalt; nichts geschrieben. Liegt noch das Quell-Tag auf dem Reader?</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="161"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="169"/>
         <source>Cancelled; nothing written.</source>
         <translation>Abgebrochen; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="168"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="176"/>
         <source>Write the clone of %1 onto tag %2?</source>
         <extracomment>%1 = tag that was read, %2 = tag on the reader</extracomment>
         <translation>Den Klon von %1 auf Tag %2 schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="172"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="180"/>
         <source>The tag is not empty (content: %1); it is overwritten.</source>
         <extracomment>%1 = content, e.g. OpenSpool</extracomment>
         <translation>Das Tag ist nicht leer (Inhalt: %1); es wird überschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="176"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="184"/>
         <source>The UID is copied, too: the tag gets UID %1.</source>
         <translation>Die UID kommt mit: Das Tag bekommt die UID %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="178"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="186"/>
         <source>Only the content is copied: the tag keeps its UID %1.</source>
         <translation>Nur der Inhalt wird kopiert: Das Tag behält seine UID %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="181"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="189"/>
         <source>A FUID tag takes the UID only once and keeps it for good.</source>
         <translation>Ein FUID-Tag nimmt die UID nur einmal an und behält sie für immer.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="183"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="191"/>
         <source>The AMS writes to block 0 of Gen 2 (CUID) tags and can make them unusable (Bambu Research Group RFID Tag Guide, issue #41).</source>
         <translation>Das AMS schreibt auf Block 0 von Gen-2-Tags (CUID) und kann sie unbrauchbar machen (Bambu Research Group RFID Tag Guide, Issue #41).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="186"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="194"/>
         <source>The AMS derives the keys from the UID, so it cannot read this clone.</source>
         <translation>Das AMS leitet die Schlüssel aus der UID ab und kann diesen Klon deshalb nicht lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="190"/>
-        <location filename="../src/core/tagcloneflow.cpp" line="199"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="198"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="207"/>
         <source>Clone tag</source>
         <translation>Tag klonen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="192"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="200"/>
         <source>Write</source>
         <translation>Schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="200"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="208"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="204"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="212"/>
         <source>Writing the clone onto tag %1 ...</source>
         <translation>Schreibe den Klon auf Tag %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="219"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="230"/>
         <source>The tag changed after the check; nothing written.</source>
         <translation>Nach der Prüfung liegt ein anderes Tag auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="222"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="233"/>
         <source>Writing the clone stopped: %1 Place the tag again and repeat writing to continue.</source>
         <translation>Das Schreiben des Klons ist abgebrochen: %1 Zum Fortsetzen das Tag neu auflegen und noch einmal schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="228"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="239"/>
         <source>Compare the clone</source>
         <translation>Klon vergleichen</translation>
     </message>
@@ -8007,7 +8008,7 @@ Die UID bleibt.</translation>
 <context>
     <name>Type5Write</name>
     <message>
-        <location filename="../src/core/type5write.cpp" line="48"/>
+        <location filename="../src/core/type5write.cpp" line="49"/>
         <source>NFC-V block</source>
         <translation>NFC-V-Block</translation>
     </message>
@@ -8262,14 +8263,14 @@ Neu: %4</translation>
         <translation>%1: Tag wird geprüft</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="27"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="29"/>
         <source>%1: checking the tag ... (place it on the reader)</source>
         <extracomment>%1 = mode, e.g. OpenSpool</extracomment>
         <translation>%1: Prüfe das Tag … (auf den Reader legen)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="37"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="50"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="39"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="52"/>
         <source>%1: nothing written. %2</source>
         <extracomment>%1 = mode, %2 = reason
 ----------
@@ -8277,17 +8278,17 @@ Neu: %4</translation>
         <translation>%1: Nichts geschrieben. %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="68"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="70"/>
         <source>The tag changed after the check; nothing written.</source>
         <translation>Nach der Prüfung liegt ein anderes Tag auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="74"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="76"/>
         <source>Keep the tag on the reader until writing is done.</source>
         <translation>Das Tag liegen lassen, bis das Schreiben fertig ist.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="75"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="77"/>
         <source>Keep the tag on the reader until writing is done. Removed too early, it can become unusable for good.</source>
         <translation>Das Tag liegen lassen, bis das Schreiben fertig ist. Zu früh entfernt, kann es dauerhaft unbrauchbar werden.</translation>
     </message>

@@ -154,7 +154,7 @@ QString BambuDumpStore::defaultDir()
     if (!overrideDir.isEmpty())
         return overrideDir;
 
-    // Neu data/bambu_dumps, alte Ablage weiter nutzbar
+    // New: data/bambu_dumps, the old folder still works
     const QString app = QCoreApplication::applicationDirPath();
     const QString current = app + u"/data/bambu_dumps"_s;
     const QString legacy = app + u"/bambu_dumps"_s;
@@ -385,7 +385,7 @@ bool BambuDumpStore::registerScan(const BambuDump &dump)
 
 bool BambuDumpStore::addScan(const BambuDump &dump, const QList<First> &firsts)
 {
-    // Schluessel: Name (Block 4) / RGBA (Block 5)
+    // Key: name (block 4) / RGBA (block 5)
     QString material = dump.material();
     if (material.isEmpty() || m_index.value(u"meta").toObject().contains(dump.uid))
         return false;

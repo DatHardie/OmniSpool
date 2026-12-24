@@ -7,7 +7,7 @@
 
 using namespace Qt::StringLiterals;
 
-// Prueft die gebaute deutsche Uebersetzung
+// Checks the built German translation
 class TestTranslations : public QObject
 {
     Q_OBJECT

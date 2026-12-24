@@ -17,7 +17,7 @@ class NetworkLink;
 class QIODevice;
 class QTcpSocket;
 
-// Zeilen-JSON-Protokoll zum Reader, unabhaengig vom Transport
+// JSON lines to the reader, over any transport
 class ReaderConnection : public QObject
 {
     Q_OBJECT

@@ -16,7 +16,7 @@ qt_standard_project_setup(REQUIRES 6.7
     I18N_TRANSLATED_LANGUAGES de
 )
 
-# Optional: System-Passwortspeicher und verschluesselter Passwort-Export
+# Optional: system password store, encrypted password export
 option(OMNISPOOL_WITH_KEYCHAIN "Use QtKeychain for the NTAG passwords if found" ON)
 option(OMNISPOOL_WITH_SODIUM "Use libsodium for the encrypted password export if found" ON)
 if(OMNISPOOL_WITH_KEYCHAIN)
@@ -28,7 +28,7 @@ if(OMNISPOOL_WITH_SODIUM)
         pkg_check_modules(SODIUM QUIET IMPORTED_TARGET libsodium>=1.0.13)
     endif()
     if(NOT SODIUM_FOUND)
-        # z. B. Windows: CMAKE_PREFIX_PATH auf das libsodium-Paket setzen
+        # E.g. Windows: point CMAKE_PREFIX_PATH at the libsodium package
         find_path(SODIUM_INCLUDE_DIR sodium.h)
         find_library(SODIUM_LIBRARY NAMES sodium libsodium)
     endif()
@@ -120,7 +120,7 @@ qt_add_library(omnispool_core STATIC
 )
 # Field tables of the OpenPrintTag specification
 qt_add_resources(omnispool_core "openprinttag_data" PREFIX "/" FILES data/openprinttag.json)
-# Oberflaeche als Bibliothek, damit Tests sie nutzen koennen
+# User interface as a library, for the tests
 qt_add_library(omnispool_lib STATIC
     src/ui/bambutab.cpp src/ui/bambutab.h
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
@@ -144,7 +144,7 @@ target_include_directories(omnispool_core PUBLIC
     firmware/libraries/OmniSpoolProtocol/src
 )
 target_compile_definitions(omnispool_core PUBLIC QT_NO_CAST_FROM_ASCII)
-# Gui nur fuer QColor (filamentcolors)
+# Gui only for QColor (filamentcolors)
 target_link_libraries(omnispool_core PUBLIC
     omnispool_corelib
     Qt6::Core
@@ -181,7 +181,7 @@ endif()
 
 qt_add_executable(OmniSpool src/main.cpp)
 target_link_libraries(OmniSpool PRIVATE omnispool_lib)
-# Versionsnummer nur hier pflegen (project VERSION)
+# The version is set only in project()
 target_compile_definitions(OmniSpool PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}")
 set_target_properties(OmniSpool PROPERTIES
     WIN32_EXECUTABLE ON
@@ -195,7 +195,7 @@ qt_add_executable(omnispool-cli src/cli/main.cpp)
 target_link_libraries(omnispool-cli PRIVATE omnispool_cli)
 target_compile_definitions(omnispool-cli PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}")
 
-# Uebersetzungen: translations/OmniSpool_de.ts (+ _en.ts fuer Pluralformen)
+# Translations: translations/OmniSpool_de.ts (+ _en.ts for plurals)
 # Device screens have no PC target
 file(GLOB_RECURSE OMNISPOOL_DEVICE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/*.cpp
@@ -208,7 +208,7 @@ qt_add_translations(TARGETS OmniSpool omnispool-cli
     LUPDATE_OPTIONS -no-obsolete -tr-function-alias QT_TRANSLATE_NOOP+=OSC_TR
 )
 
-# Datenbanken neben das Programm kopieren
+# Copy the databases next to the program
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
     set(OMNISPOOL_COPY_DIR copy_directory_if_different)
 else()

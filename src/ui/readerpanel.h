@@ -21,7 +21,7 @@ class QTimer;
 class ReaderConnection;
 class ReaderSearch;
 
-// Seitenleiste: Controller, Verbindung, Reader, Pins, Flashen, Verbinden
+// Sidebar: controller, connection, reader, pins, flashing, connecting
 class ReaderPanel : public QWidget
 {
     Q_OBJECT

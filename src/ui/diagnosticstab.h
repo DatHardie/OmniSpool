@@ -24,7 +24,7 @@ class TagResetFlow;
 class TagCloneFlow;
 class Type5Write;
 
-// Diagnose: Tag-Analyse, Werkzeuge, Geraet, Rohkonsole
+// Diagnostics: tag analysis, tools, device, raw console
 class DiagnosticsTab : public QWidget
 {
     Q_OBJECT

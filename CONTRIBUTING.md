@@ -43,8 +43,6 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 
 - **Change as little as possible** and reuse what exists.
 - **Comments** are English and at most 8 words. Explain why, not what.
-  (Older code still has German comments; they are being translated, see
-  [ROADMAP.md](ROADMAP.md).)
 - **Qt conventions**: [Qt Coding Style](https://wiki.qt.io/Qt_Coding_Style)
   and [Coding Conventions](https://wiki.qt.io/Coding_Conventions). In this
   project:

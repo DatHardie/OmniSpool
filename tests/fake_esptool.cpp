@@ -3,6 +3,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#ifdef __unix__
+#include <csignal>
+#include <unistd.h>
+#endif
 
 int main(int argc, char **argv)
 {
@@ -40,6 +44,14 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "\nERROR: A fatal error occurred: Serial data stream stopped\n");
         return 2;
     }
+#ifdef __unix__
+    if (mode && std::strcmp(mode, "ctrl-c") == 0) { // as in a terminal: both get it
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        kill(getppid(), SIGINT);
+        std::signal(SIGINT, SIG_DFL);
+        raise(SIGINT);
+    }
+#endif
     // Fails at 115200 baud only (Nano, old boot loader)
     if (mode && std::strcmp(mode, "fail-115200") == 0) {
         for (int i = 1; i < argc; ++i) {

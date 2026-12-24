@@ -6,7 +6,7 @@
 #include <QString>
 #include <QStringList>
 
-// Bekannte Controller, Reader und Board-Pins
+// Known controllers, readers and board pins
 namespace hw {
 
 // Chip maker, first sidebar list
@@ -22,10 +22,10 @@ struct Mcu
     QString id;
     QString name;
     QString vendor;  // Vendor::id
-    bool supported;  // Firmware vorhanden
+    bool supported;  // firmware available
     bool wifi;       // of the chip, or of one beside it
     bool bluetooth;
-    bool experimental = false; // auf Hardware nicht getestet
+    bool experimental = false; // not tested on hardware
 };
 
 // Buses of a reader module (flags)
@@ -36,7 +36,7 @@ struct Reader
     QString id;
     QString name;
     bool supported;
-    bool pcDevice;   // direkt am PC, ohne Controller
+    bool pcDevice;   // directly on the PC, no controller
     int buses = BusSpi;
     QList<int> i2cAddresses = {}; // choices, first is the default
     bool experimental = false;    // driver not tested on hardware
@@ -45,16 +45,16 @@ struct Reader
 
 struct BoardPin
 {
-    QString label;   // Board-Beschriftung, z. B. "D8"
+    QString label;   // board label, e.g. "D8"
     int gpio;
-    char strap;      // Startpegel 'L'/'H', 0 = frei
+    char strap;      // boot level 'L'/'H', 0 = free
 };
 
 struct PinRole
 {
-    QString role;    // z. B. "SDA / SS"
+    QString role;    // e.g. "SDA / SS"
     int defaultGpio;
-    bool fixed;      // Hardware-SPI, nicht waehlbar
+    bool fixed;      // hardware SPI, cannot be chosen
     bool optional = false; // may stay unused (-1)
 };
 

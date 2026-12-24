@@ -5,7 +5,7 @@
 
 #include <QLatin1StringView>
 
-// Protokollnamen als Qt-Zeichenkette (QT_NO_CAST_FROM_ASCII)
+// Protocol names as Qt strings (QT_NO_CAST_FROM_ASCII)
 namespace proto {
 
 inline QLatin1StringView str(const char *name)

@@ -184,9 +184,9 @@ void TestBambuDumpStore::readsValidDump()
 void TestBambuDumpStore::rejectsInvalidDumps()
 {
     BambuDumpStore store(m_dir, m_scanDir);
-    QVERIFY(!store.readDump(u"U4"_s).isValid()); // 63 Bloecke
-    QVERIFY(!store.readDump(u"U5"_s).isValid()); // kaputtes Hex
-    QVERIFY(!store.readDump(u"U9"_s).isValid()); // Datei fehlt
+    QVERIFY(!store.readDump(u"U4"_s).isValid()); // 63 blocks
+    QVERIFY(!store.readDump(u"U5"_s).isValid()); // broken hex
+    QVERIFY(!store.readDump(u"U9"_s).isValid()); // file missing
 }
 
 void TestBambuDumpStore::dumpFieldsFromBlocks()
@@ -298,7 +298,7 @@ void TestBambuDumpStore::doesNotRegisterTwice()
     QVERIFY(store.saveScan(scan));
     QVERIFY(store.saveScan(scan));
     QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);
-    // Bereits bekannte UID aus der Sammlung
+    // UID already known from the collection
     QVERIFY(store.saveScan(BambuDump::fromJsonBlocks(u"U1"_s,
                                                      blocks("PLA", "PLA Basic", "000000FF"))));
     QCOMPARE(store.dumpCount(u"PLA"_s, u"PLA Basic / Black"_s), 3);

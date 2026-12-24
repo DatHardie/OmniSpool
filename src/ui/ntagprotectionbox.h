@@ -12,7 +12,7 @@ class QLabel;
 class QPushButton;
 class QRadioButton;
 
-// Schutz je Schreibvorgang und Passwortauswahl
+// Protection per write and choice of password
 class NtagProtectionBox : public QGroupBox
 {
     Q_OBJECT
@@ -43,7 +43,7 @@ private:
     void deletePassword();
 
     PasswordStore *m_store;
-    QHash<QString, NtagPassword> m_session; // nicht gemerkte Passwoerter
+    QHash<QString, NtagPassword> m_session; // passwords not remembered
     QRadioButton *m_none;
     QRadioButton *m_password;
     QRadioButton *m_lock;

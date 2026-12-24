@@ -299,7 +299,7 @@ const QList<Vendor> &vendors()
 
 const QList<Mcu> &mcus()
 {
-    // id, Name, Hersteller, Firmware vorhanden, WLAN, Bluetooth, experimentell
+    // id, name, vendor, supported, Wi-Fi, Bluetooth, experimental
     // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
     static const QList<Mcu> list = {
         {u"esp8266_d1mini"_s, u"ESP8266 (NodeMCU / D1 mini)"_s, u"espressif"_s, true, true, false},
@@ -359,7 +359,7 @@ const QList<Mcu> &mcus()
 
 const QList<Reader> &readers()
 {
-    // id, Name, Firmware vorhanden, PC-Geraet
+    // id, name, supported, PC device
     static const QList<Reader> list = {
         // MFRC522 I2C address with EA LOW: 0101xxx (Rev. 3.9 8.1.4.4)
         {u"rc522"_s, u"RC522 (MFRC522)"_s, true, false, BusSpi | BusI2c,
@@ -386,7 +386,7 @@ const QList<Reader> &readers()
 
 QList<BoardPin> boardPins(const QString &mcuId)
 {
-    // RX/TX fehlen: belegt durch USB-Seriell
+    // No RX/TX: used by USB serial
     if (mcuId == u"esp8266_d1mini") {
         return {{u"D0"_s, 16, 0}, {u"D1"_s, 5, 0},  {u"D2"_s, 4, 0},
                 {u"D3"_s, 0, 'H'}, {u"D4"_s, 2, 'H'}, {u"D5"_s, 14, 0},

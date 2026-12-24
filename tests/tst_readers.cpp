@@ -208,6 +208,27 @@ private slots:
         QVERIFY(!m_rc->read16(0, out));
     }
 
+    // READ_SIG of a tag and its copy
+    void collisionInReadSig()
+    {
+        auto tag = ntag215();
+        auto copy = std::make_shared<fake::Ntag>(tag->uid(), 0x83, 0x11);
+        tag->signature = Bytes(32, 0xA5);
+        copy->signature = Bytes(32, 0x5A);
+        m_bus.chip.addTag(copy);
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t)); // one UID, no collision
+        QVERIFY(!m_rc->several());
+        const uint8_t cmd[2] = {0x3C, 0x00};
+        uint8_t rx[34], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_COLLISION);
+        copy->signature.clear(); // only one answers
+        n = sizeof(rx);
+        QCOMPARE(m_rc->transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(Bytes(rx, rx + n), tag->signature);
+    }
+
     void invalidTransceiveArguments_data()
     {
         QTest::addColumn<int>("len");

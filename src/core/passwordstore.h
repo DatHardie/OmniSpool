@@ -12,7 +12,7 @@
 #include <functional>
 #include <memory>
 
-// NTAG-Passwort: PWD (4 Byte) und PACK (2 Byte)
+// NTAG password: PWD (4 bytes), PACK (2 bytes)
 struct NtagPassword
 {
     QString name;
@@ -27,8 +27,8 @@ struct NtagPassword
 };
 
 /*
- * Benannte NTAG-Passwoerter: Geheimnisse im Backend (System-Passwortspeicher),
- * Namen und Zuordnung UID -> Name in QSettings. Export nur verschluesselt.
+ * Named NTAG passwords: secrets in the system store,
+ * names and UID -> name in QSettings; exports encrypted.
  */
 class PasswordStore : public QObject
 {
@@ -89,7 +89,7 @@ private:
     void finishImport(const std::shared_ptr<ImportState> &state);
 
     std::unique_ptr<SecretBackend> m_backend;
-    QStringList m_sessionNames; // ohne Systemspeicher
+    QStringList m_sessionNames; // without system store
 };
 
 #endif // PASSWORDSTORE_H

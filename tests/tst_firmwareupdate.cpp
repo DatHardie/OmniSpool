@@ -108,6 +108,7 @@ private slots:
     void comesBackWithOldFirmware();
     void neverReports();
     void cancelWhileSending();
+    void cancelWhileAsking();
     void questionWithoutButtons();
 
 private:
@@ -666,6 +667,22 @@ void TestFirmwareUpdate::cancelWhileSending()
     QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 2, 20000);
     QCOMPARE(run.update.result().code, u"cancelled"_s);
     QVERIFY(run.log.last().contains(u"may have no working firmware"_s));
+}
+
+// No boot loader, the running firmware does not answer yet
+void TestFirmwareUpdate::cancelWhileAsking()
+{
+    NEEDS_PORT;
+    FakeFwReader reader;
+    reader.mute = true;
+    Run run(&reader);
+    QVERIFY(run.update.start(run.request(write(u"fw.bin"_s, fakeImage(fakeApp(30000))))));
+    QTRY_VERIFY(run.connection.isOpen());
+    run.update.cancel();
+    QCOMPARE(run.finished.count(), 1);
+    QCOMPARE(run.update.result().code, u"cancelled"_s);
+    QCOMPARE(run.log.last(), u"Flashing cancelled. The reader keeps its firmware."_s);
+    QCOMPARE(reader.starts, 0);
 }
 
 void TestFirmwareUpdate::questionWithoutButtons()

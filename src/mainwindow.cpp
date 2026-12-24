@@ -139,7 +139,7 @@ void MainWindow::buildMenu()
         QString text;
     } entries[] = {
         {u"system"_s, tr("&System language")},
-        {u"en"_s, u"English"_s},  // Sprachnamen in eigener Sprache
+        {u"en"_s, u"English"_s},  // language names in their own language
         {u"de"_s, u"Deutsch"_s},
     };
     const QString current = language::setting();
@@ -176,7 +176,7 @@ void MainWindow::buildMenu()
     connect(m_connection, &ReaderConnection::readerReady, sendAction, offerSend);
     connect(m_connection, &ReaderConnection::connectionChanged, sendAction, offerSend);
     offerSend();
-    // Export nur verschluesselt
+    // Export only encrypted
     for (QAction *action : {exportAction, importAction}) {
         action->setEnabled(crypto);
         if (!crypto)

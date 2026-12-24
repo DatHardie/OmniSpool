@@ -88,7 +88,7 @@ bool PasswordStore::isPersistent() const
 
 QStringList PasswordStore::names() const
 {
-    // Ohne Systemspeicher sind gemerkte Namen wertlos
+    // Without system store, remembered names are useless
     if (!isPersistent())
         return m_sessionNames;
     QStringList list = QSettings().value(NamesKey).toStringList();
@@ -351,7 +351,7 @@ void PasswordStore::collect(const QStringList &names, Collected done)
 void PasswordStore::collectNext(std::shared_ptr<CollectState> state)
 {
     osc::pwexport::Content &content = state->content;
-    // Backend arbeitet asynchron: Eintraege nacheinander lesen
+    // Backend is asynchronous: read one by one
     if (const auto index = qsizetype(content.passwords.size()); index < state->names.size()) {
         QPointer<PasswordStore> self(this);
         fetch(state->names.at(index), [self, state](bool ok, const NtagPassword &pw, const QString &error) {

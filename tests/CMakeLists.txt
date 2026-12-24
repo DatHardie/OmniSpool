@@ -14,7 +14,7 @@ function(omnispool_add_test name)
         OMNISPOOL_QM_DIR="${PROJECT_BINARY_DIR}"
     )
     add_test(NAME ${name} COMMAND ${name})
-    # Tests nie gegen Passwortspeicher und eigene Scans
+    # Never the user's keychain, scans or TigerTag data
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
         "${_test_env};OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans;OMNISPOOL_TIGERTAG_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tigertag")
     if(WIN32)

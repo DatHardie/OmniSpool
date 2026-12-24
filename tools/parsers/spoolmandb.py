@@ -10,7 +10,7 @@ import json
 
 
 def _number(value):
-    """Zahl oder None; ganze Zahlen als int."""
+    """Number or None; whole numbers as int."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return int(value) if float(value).is_integer() else value
@@ -32,7 +32,7 @@ def _temp(fil, key="extruder_temp"):
 
 
 def _extras(fil):
-    """Optionale Felder, nur wenn vorhanden."""
+    """Optional fields, only if present."""
     out = {}
     for name, key in (("temp", "extruder_temp"), ("bed_temp", "bed_temp")):
         temp = _temp(fil, key)
@@ -59,7 +59,7 @@ def _extras(fil):
 
 
 def _merge(entry, extras):
-    """Gleiche Farbe in mehreren Bloecken: Listen vereinen."""
+    """Same color in several blocks: merges the lists."""
     # Sources disagree: the value stays empty
     for key in ("temp", "bed_temp", "density"):
         conflict = f"{key}_conflict"
@@ -91,7 +91,7 @@ def _clean(entry):
 
 
 def label(source):
-    """Quellenangabe; ohne Commit: lokale Kopie."""
+    """Source label; without commit: local copy."""
     commit = source.get("commit") or ""
     return f"SpoolmanDB (https://github.com/{source['repo']}, {commit[:7] or 'local copy'})"
 

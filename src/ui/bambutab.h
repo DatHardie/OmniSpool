@@ -16,7 +16,7 @@ class ReaderConnection;
 class BambuClone;
 class BambuRead;
 
-// Original-Bambu-Tags lesen und als Vollklon schreiben
+// Reads original Bambu tags, writes full clones
 class BambuTab : public QWidget
 {
     Q_OBJECT

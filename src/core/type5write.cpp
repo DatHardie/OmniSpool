@@ -19,7 +19,8 @@ Type5Write::Type5Write(ReaderConnection *connection, Asker *asker, QObject *pare
     , m_action(new ReaderAction(connection, u"type5-write"_s, this))
 {
     connect(m_gate, &WriteGate::logMessage, this, &Type5Write::logMessage);
-    connect(m_gate, &WriteGate::hint, this, &Type5Write::hint);
+    // A reset never helps here
+    connect(m_gate, &WriteGate::hint, this, [this] { emit hint(Hint()); });
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
         if (m_running)
             proceed(m_flow.refused(corebridge::toStd(m_gate->code()), corebridge::shown(text)));

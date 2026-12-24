@@ -661,7 +661,7 @@ void FirmwareUpdate::endTaking(const QString &error)
         m_connection->processes()->end(m_process);
     m_taking = Taking::No;
     m_takingTimer.stop();
-    if (asked) {
+    if (asked && !m_cancelled) {
         flashFailed(error);
         return;
     }

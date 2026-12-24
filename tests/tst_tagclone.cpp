@@ -10,6 +10,7 @@
 #include "core/taganalyzer.h"
 #include "core/tagcloneflow.h"
 #include "core/tagreset.h"
+#include "core/type5write.h"
 #include "core/writecheck.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
@@ -20,6 +21,7 @@
 #include <QJsonDocument>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QSignalSpy>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -418,6 +420,43 @@ private slots:
         QVERIFY(m_writes.isEmpty());
     }
 
+    // A covered second tag answers the backdoor
+    void neighbourGen1()
+    {
+        FakeClassic from = card("C0FFEE01"), to = card("A1B2C3D4"), below = card("11223344");
+        writeBambu(from);
+        to.gen1a = below.gen1a = true;
+        const QByteArray before = below.memory;
+        QVERIFY(read(from));
+        m_tag = [&](const QJsonObject &cmd) {
+            return cmd.value(u"cmd"_s).toString() == u"raw"_s ? below.handle(cmd) : to.handle(cmd);
+        };
+        QVERIFY(!run(&TagCloneFlow::writeClone));
+        QCOMPARE(code(), u"tag_mismatch"_s);
+        QVERIFY(!m_flow->result().written);
+        QCOMPARE(below.memory, before);
+    }
+
+    // NFC-V blocks: a reset of an NTAG does not help
+    void blockOntoNtag()
+    {
+        connectReader(QByteArray(FakeReaderV::identity()).replace("{\"device\"", "{\"status\":\"ready\",\"device\""));
+        FakeNtag ntag(u"NTAG215"_s);
+        const QByteArray before = ntag.data;
+        Type5Write flow(m_conn.get(), &m_asker);
+        QList<Hint> hints;
+        QSignalSpy done(&flow, &Type5Write::finished);
+        connect(&flow, &Type5Write::hint, this, [&](const Hint &hint) { hints << hint; });
+        place(ntag);
+        QVERIFY(flow.start(7, QByteArray::fromHex("CAFE0001")));
+        serve();
+        QCOMPARE(done.size(), 1);
+        QVERIFY(!done.at(0).at(0).toBool());
+        QCOMPARE(ntag.data, before);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().kind, Hint::Kind::Analyse);
+    }
+
     // Content only where the UID cannot follow
     void uidStays_data()
     {
@@ -487,8 +526,8 @@ private slots:
         QTest::newRow("locked for good") << 1 << u"Sectors 0–15: locked for good."_s << false;
         QTest::newRow("Bambu content") << 2 << u"Sectors 0–15: the access bits do not allow writing."_s << true;
         QTest::newRow("unknown key A") << 3 << u"Sector 7: no known key fits."_s << false;
-        QTest::newRow("4K tag") << 4 << u"needs the same kind of tag, not a MIFARE Classic 4K"_s << true;
-        QTest::newRow("NTAG") << 5 << u"needs the same kind of tag, not a NTAG215"_s << true;
+        QTest::newRow("4K tag") << 4 << u"needs the same kind of tag, not a MIFARE Classic 4K"_s << false;
+        QTest::newRow("NTAG") << 5 << u"needs the same kind of tag, not a NTAG215"_s << false;
         QTest::newRow("other SAK") << 6 << u"needs the same kind of tag"_s << true;
         QTest::newRow("other SAK for good") << 7 << u"needs the same kind of tag"_s << false;
     }

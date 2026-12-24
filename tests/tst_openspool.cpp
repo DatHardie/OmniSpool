@@ -86,7 +86,7 @@ void TestOpenSpool::ndefRoundTripShortAndLong()
 {
     const ndef::Record shortRec{ndef::TnfMimeMedia, "application/json"_ba, "{}"_ba};
     const QByteArray msg = ndef::encodeMessage({shortRec});
-    // MB|ME|SR|TNF=2, Typlaenge 16, Nutzlast 2
+    // MB|ME|SR|TNF=2, type length 16, payload 2
     QCOMPARE(msg.left(3), QByteArray::fromHex("D21002"));
     bool ok = false;
     QList<ndef::Record> back = ndef::decodeMessage(msg, &ok);
@@ -97,7 +97,7 @@ void TestOpenSpool::ndefRoundTripShortAndLong()
 
     const ndef::Record longRec{ndef::TnfMimeMedia, "a/b"_ba, QByteArray(300, 'x')};
     const QByteArray longMsg = ndef::encodeMessage({longRec, shortRec});
-    QCOMPARE(quint8(longMsg.at(0)), quint8(0x82)); // MB, kein SR, TNF 2
+    QCOMPARE(quint8(longMsg.at(0)), quint8(0x82)); // MB, no SR, TNF 2
     QCOMPARE(longMsg.mid(2, 4), QByteArray::fromHex("0000012C"));
     back = ndef::decodeMessage(longMsg, &ok);
     QVERIFY(ok);
@@ -144,9 +144,9 @@ void TestOpenSpool::tlvFindHandlesOtherTlvs_data()
     QTest::addColumn<QByteArray>("area");
     QTest::addColumn<bool>("found");
     QTest::addColumn<QByteArray>("message");
-    // Auslieferung NTAG215: leere NDEF-TLV (Datenblatt Tabelle 6)
+    // Empty NDEF TLV (NTAG data sheet Table 6)
     QTest::newRow("NTAG215 delivery") << QByteArray::fromHex("0300FE00") << true << QByteArray();
-    // NTAG213-Auslieferung: Lock Control TLV vor NDEF (Tabelle 5)
+    // NTAG213: Lock Control TLV before NDEF (Table 5)
     QTest::newRow("NTAG213 delivery") << QByteArray::fromHex("0103A00C340300FE") << true << QByteArray();
     QTest::newRow("null padding") << QByteArray::fromHex("0000000302ABCDFE") << true
                                   << QByteArray::fromHex("ABCD");
@@ -284,7 +284,7 @@ void TestOpenSpool::planWriteCapacityBoundary()
 {
     const ntag::TagInfo t = ntag::fromResponse(
         response(u"NTAG213"_s, QByteArray::fromHex("E1101200"), QByteArray(5, '\0'), 255, 144));
-    // TLV: 03 len (1 Byte) + Nachricht + FE = Nachricht + 3
+    // TLV adds 3 bytes: 03, length, FE
     const QByteArray fits(144 - 3, 'x');
     QVERIFY(ntag::planWrite(t, fits).error.isEmpty());
     QCOMPARE(ntag::planWrite(t, fits).bytes.size(), 144);
@@ -589,7 +589,7 @@ void TestOpenSpool::jsonFieldsAndRoundTrip()
 
 void TestOpenSpool::readsSpecExampleAndNumbers()
 {
-    // Beispiel aus spuder/OpenSpool README
+    // Example from the spuder/OpenSpool README
     const QByteArray spec = R"({"protocol":"openspool","version":"1.0","type":"PLA",)"
                             R"("color_hex":"FFAABB","brand":"Generic","min_temp":"220","max_temp":"240"})";
     OpenSpoolData d;
@@ -600,7 +600,7 @@ void TestOpenSpool::readsSpecExampleAndNumbers()
     QVERIFY(d.material.isEmpty());
     QVERIFY(openspool::validate(d).isEmpty());
 
-    // Zahlen statt Zeichenketten (OpenSpool-Firmware schreibt Zahlen)
+    // Numbers instead of strings, as OpenSpool firmware writes
     const QByteArray numbers = R"({"protocol":"openspool","type":"PETG","color_hex":"00ff00AA",)"
                                R"("brand":"X","min_temp":230,"max_temp":250.0,"weight":750})";
     QVERIFY(openspool::fromJson(QJsonDocument::fromJson(numbers).object(), &d, &error));
@@ -638,7 +638,7 @@ void TestOpenSpool::fromNdefRejects()
 
 void TestOpenSpool::requiredFieldsFitNtag213()
 {
-    // Messung: wie viel Platz brauchen die Pflichtfelder?
+    // Measures the space of the required fields
     const QByteArray tlv = ndef::wrapTlv(openspool::toNdefMessage(sample()));
     qInfo("Pflichtfelder als TLV: %lld Bytes (NTAG213: 144)", qlonglong(tlv.size()));
     const ntag::TagInfo t = ntag::fromResponse(

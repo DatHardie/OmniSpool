@@ -362,6 +362,33 @@ private slots:
         QVERIFY(m_pn->mfcAuth(4, ffKey(), false, t));
     }
 
+    // A second tag later: commands stay with the first
+    void secondTagLater_data() { chips(); }
+    void secondTagLater()
+    {
+        useChip();
+        auto first = ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        auto second = std::make_shared<fake::Ntag>(Bytes{0x04, 0x99, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11);
+        m_bus.chip.addTag(second);
+        const Bytes before = second->pages;
+        const uint8_t data[4] = {1, 2, 3, 4};
+        for (int i = 0; i < 3; i++) { // also after a new selection
+            QVERIFY(m_pn->ulWrite(uint8_t(4 + i), data));
+            m_pn->halt();
+            QVERIFY(m_pn->wakeup(t));
+            QCOMPARE(Bytes(t.uid, t.uid + t.uidLen), first->uid());
+        }
+        QCOMPARE(second->pages, before);
+        // The next discovery finds both
+        m_pn->field(false);
+        m_pn->field(true);
+        QVERIFY(!m_pn->wakeup(t));
+        QVERIFY(m_pn->several());
+    }
+
     // T2T and ISO-DEP of one tag: one UID
     void oneTagTwoProtocols()
     {

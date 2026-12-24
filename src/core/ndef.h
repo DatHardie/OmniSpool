@@ -6,7 +6,7 @@
 #include <QByteArray>
 #include <QList>
 
-// NDEF-Nachrichten und TLV-Huelle (NFC Forum Type 2 Tag)
+// NDEF messages and TLV wrapper, NFC Type 2
 namespace ndef {
 
 struct Record
@@ -18,7 +18,7 @@ struct Record
 
 QList<Record> decodeMessage(const QByteArray &message, bool *ok);
 
-// Erste NDEF-TLV im Datenbereich suchen
+// First NDEF TLV in the data area
 QByteArray findTlvMessage(const QByteArray &dataArea, bool *found);
 
 } // namespace ndef

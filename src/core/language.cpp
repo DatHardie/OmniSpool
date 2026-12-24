@@ -36,7 +36,7 @@ void installTranslators(QCoreApplication &app)
 {
     const QString lang = effective();
     if (lang == u"en")
-        return; // Quellsprache, nichts zu laden
+        return; // source language, nothing to load
     const QLocale locale(lang);
     auto *appTranslator = new QTranslator(&app);
     if (appTranslator->load(locale, u"OmniSpool"_s, u"_"_s, u":/i18n"_s))

@@ -69,7 +69,7 @@ QString portKey(bool wifi)
 
 constexpr int SearchAgainMs = 10000;
 
-// Gespeicherten Eintrag waehlen, sonst ersten waehlbaren
+// Selects the saved entry, else the first enabled
 void selectItem(QComboBox *combo, const QVariant &wanted)
 {
     const int idx = combo->findData(wanted);
@@ -172,7 +172,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     portRow->addWidget(m_refreshPorts);
     m_reader = new QComboBox(readerBox);
     m_reader->setObjectName(u"readerCombo"_s);
-    // Lange Eintraege duerfen die Seitenleiste nicht verbreitern
+    // Long entries must not widen the sidebar
     for (QComboBox *combo : {m_vendor, m_mcu, m_transport, m_port, m_reader}) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(12);

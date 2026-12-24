@@ -11,12 +11,12 @@ class QNetworkAccessManager;
 
 struct ColorEntry
 {
-    QString name;     // Farb-/Produktname des Herstellers
+    QString name;     // color or product name of the maker
     QString material; // PLA, PETG, ...
-    QString hex;      // z. B. "013220" (ohne '#')
-    int minTemp = 0;  // Duesentemperatur, 0 = unbekannt
+    QString hex;      // e.g. "013220" (without '#')
+    int minTemp = 0;  // nozzle temperature, 0 = unknown
     int maxTemp = 0;
-    QList<int> weights;       // Nettogewicht in g
+    QList<int> weights;       // net weight in g
     QList<double> diameters;  // mm
     double density = 0;       // g/cm³, 0 = unknown
     int minBed = 0;           // bed temperature, 0 = unknown
@@ -35,8 +35,8 @@ struct Manufacturer
 };
 
 /*
- * Filament-Datenbank: data/filament_db.json (aus tools/update_sources.py),
- * optional neu aus der SpoolmanDB im Netz zusammengestellt.
+ * Filament database: data/filament_db.json (from tools/update_sources.py),
+ * optionally rebuilt from SpoolmanDB on the web.
  */
 class FilamentDb : public QObject
 {
@@ -47,7 +47,7 @@ public:
 
     bool load();
     bool save(QString *error = nullptr); // into the user data folder
-    void refreshFromInternet(); // asynchron, Ergebnis per refreshed()
+    void refreshFromInternet(); // asynchronous, result by refreshed()
     void setDownload(const QUrl &url, int timeoutMs); // tests
     // SpoolmanDB filaments.json; false: nothing usable, data kept
     bool compileAndApply(const QByteArray &rawSpoolmanJson);

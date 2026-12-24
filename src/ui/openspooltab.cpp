@@ -192,7 +192,7 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
 }
 
 // ---------------------------------------------------------------------------
-// Formular
+// Form
 // ---------------------------------------------------------------------------
 OpenSpoolData OpenSpoolTab::data() const
 {
@@ -212,7 +212,7 @@ OpenSpoolData OpenSpoolTab::data() const
 
 void OpenSpoolTab::setData(const OpenSpoolData &d)
 {
-    // Tag-Inhalt ohne Datenbank-Automatik uebernehmen
+    // Tag content as is, nothing from the database
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
         w->blockSignals(true);
     m_brand->setEditText(d.brand);
@@ -285,7 +285,7 @@ void OpenSpoolTab::onColorChanged()
             const QSignalBlocker blocker(combo);
             combo->clear();
             combo->addItems(values);
-            // Nur eindeutige Werte vorbelegen
+            // Preselect only if there is one value
             combo->setCurrentIndex(values.size() == 1 ? 0 : -1);
         };
         QStringList weights, diameters;
@@ -338,7 +338,7 @@ void OpenSpoolTab::updateDatabaseInfo()
 }
 
 // ---------------------------------------------------------------------------
-// Tag-Ablaeufe
+// Tag actions
 // ---------------------------------------------------------------------------
 void OpenSpoolTab::readTag()
 {

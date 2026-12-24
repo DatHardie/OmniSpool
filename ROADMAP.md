@@ -13,7 +13,6 @@ tested on hardware: [test status](docs/test-status.md).
 - **Test suite in two levels**: required tests during development; before every release also the
   optional ones with real readers, all tag types and a Spoolman server.
 - **Tests of the user interface**: state of every control, every dialog, keyboard use, both languages.
-- **English comments** in all source files.
 
 ## More tags
 

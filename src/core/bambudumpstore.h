@@ -10,7 +10,7 @@
 #include <QString>
 #include <QStringList>
 
-// Ein Bambu-Tag-Dump: 64 Bloecke zu 16 Bytes
+// Bambu tag dump: 64 blocks of 16 bytes
 struct BambuDump
 {
     static constexpr int BlockCount = osc::bambu::Dump::BlockCount;
@@ -32,8 +32,8 @@ struct BambuDump
     static QList<QByteArray> deriveKeysA(const QByteArray &uid);
 };
 
-// Dump-Ordner mit index.json (Format siehe tools/parsers/bambu.py)
-// Eigene Scans: eigener Ordner, eigene index.json
+// Dump folder with index.json (format: tools/parsers/bambu.py)
+// Own scans: own folder, own index.json
 class BambuDumpStore
 {
 public:

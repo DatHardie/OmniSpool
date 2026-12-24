@@ -5,7 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
-// Ersatz fuer den seriellen Port in Tests
+// Stand-in for the serial port in tests
 class LoopbackDevice : public QIODevice
 {
     Q_OBJECT
@@ -17,7 +17,7 @@ public:
         open(QIODevice::ReadWrite | QIODevice::Unbuffered);
     }
 
-    // Daten "vom Reader" einspeisen
+    // Feeds data "from the reader"
     void feed(const QByteArray &data)
     {
         m_incoming += data;

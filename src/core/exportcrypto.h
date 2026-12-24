@@ -6,7 +6,7 @@
 #include <QByteArray>
 #include <QString>
 
-// Passwort-Export: Argon2id + XChaCha20-Poly1305 (libsodium)
+// Password export: Argon2id + XChaCha20-Poly1305 (libsodium)
 namespace exportcrypto {
 
 inline constexpr int MinPassphraseLength = int(osc::pwexport::MinPassphrase);

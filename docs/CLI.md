@@ -189,7 +189,8 @@ compares the version.
 
 Ctrl+C or `SIGTERM` while `firmware flash` writes cancels it and still prints the result, code `cancelled`. A reader that
 takes the firmware itself, over USB or Wi-Fi, keeps the one before; a flash tool may leave the board without working
-firmware. After the last byte it is too late to cancel: the firmware is installed. On Linux and macOS the program then
+firmware. When a reader that takes the firmware itself has the last byte, it is too late to cancel: the firmware is
+installed. On Linux and macOS the program then
 ends by the signal (130 or 143 in a shell), on Windows with the exit code of the result. A second Ctrl+C ends it at
 once, as the first one does everywhere else; the reader gives up an upload over USB after 10 seconds.
 

@@ -11,7 +11,7 @@ class QLineEdit;
 class QListWidget;
 class QPushButton;
 
-// Neues NTAG-Passwort: Name, 8 Hex-Zeichen, Merken nur auf Wunsch
+// New NTAG password: name, digits, remembered on request
 class NewPasswordDialog : public QDialog
 {
     Q_OBJECT
@@ -33,7 +33,7 @@ private:
     QPushButton *m_ok;
 };
 
-// Passwort fuer den verschluesselten Export/Import
+// Password of the encrypted export or import
 class PassphraseDialog : public QDialog
 {
     Q_OBJECT

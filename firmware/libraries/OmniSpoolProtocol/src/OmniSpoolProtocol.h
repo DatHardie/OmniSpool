@@ -1,13 +1,13 @@
 #pragma once
 // ---------------------------------------------------------------------------
-// OmniSpool – serielles JSON-Protokoll (plattformunabhaengig)
+// OmniSpool – serial JSON protocol for all platforms
 //
-// Diese Header-Datei ist die EINZIGE Quelle fuer alle Protokoll-Konstanten.
-// Jede Firmware-Plattform (ESP8266, ESP32, Arduino, RP2040/Pico, ...) bindet
-// sie ein, damit App und Reader garantiert dieselben Namen verwenden.
+// The ONLY source of the protocol names.
+// Every firmware platform and the app include it,
+// so both use the same names.
 //
-// Protokoll: Zeilenbasiertes JSON ueber USB-Serial (115200 Baud), eine
-// Zeile = ein JSON-Objekt, mit '\n' terminiert. Siehe ../PROTOCOL.md.
+// One JSON object per line, ended by '\n',
+// USB serial at 115200 baud. See firmware/PROTOCOL.md.
 // ---------------------------------------------------------------------------
 
 #define SP_PROTOCOL_VERSION 22
@@ -20,33 +20,33 @@
 #define SP_PROGMEM
 #endif
 
-// --- JSON-Schluessel (beide Richtungen) -----------------------------------
-static const char SP_KEY_CMD[] SP_PROGMEM    = "cmd";     // App -> Reader: gewuenschtes Kommando
-static const char SP_KEY_STATUS[] SP_PROGMEM = "status";  // Reader -> App: Antworttyp
-static const char SP_KEY_ERROR[] SP_PROGMEM  = "message"; // Fehlertext (bei status=error)
-static const char SP_KEY_UID[] SP_PROGMEM    = "uid";     // Tag-UID als Hex-String
-static const char SP_KEY_TYPE[] SP_PROGMEM   = "type";    // Tag-Klasse nach SAK (z. B. "MIFARE_1K")
-static const char SP_KEY_FW[] SP_PROGMEM     = "fw";      // Firmware-Version (int)
-static const char SP_KEY_PROTO[] SP_PROGMEM  = "proto";   // Protokollversion (int)
-static const char SP_KEY_DEVICE[] SP_PROGMEM = "device";  // Plattform-Kennung (z. B. "OmniSpool-ESP8266")
-static const char SP_KEY_DATA[] SP_PROGMEM   = "data";    // Seiten, Bloecke oder Frame als Hex-String
-static const char SP_KEY_BYTES[] SP_PROGMEM   = "bytes";   // ntagwrite: Anzahl geschriebener Bytes
-static const char SP_KEY_KEY[] SP_PROGMEM     = "key";     // benutzter Schluessel als Hex-String
-static const char SP_KEY_KEYS[] SP_PROGMEM    = "keys";    // scan: 12 Hex-Zeichen je Sektor ab 0
-static const char SP_KEY_SECTORS[] SP_PROGMEM = "sectors"; // scan: Liste der Sektoren
-static const char SP_KEY_SECTOR[] SP_PROGMEM  = "s";       // scan: Sektornummer
-static const char SP_KEY_SLOT[] SP_PROGMEM    = "slot";    // scan: Schluesseltyp "A", "B", "-"
-static const char SP_KEY_READ[] SP_PROGMEM    = "read";    // scan: Sektor lesbar (bool)
-static const char SP_KEY_WRITE[] SP_PROGMEM   = "write";   // scan: Sektor beschreibbar (bool)
-static const char SP_KEY_PAGE[] SP_PROGMEM    = "page";    // ntag: erste Seite; Fehler: betroffene Seite
-static const char SP_KEY_PAGES[] SP_PROGMEM   = "pages";   // ntag: Seitenzahl des Tags
-static const char SP_KEY_PWD[] SP_PROGMEM     = "pwd";     // NTAG-Passwort, 8 Hex-Zeichen
-static const char SP_KEY_NEWPWD[] SP_PROGMEM  = "newpwd";  // ntagprotect: neues Passwort
-static const char SP_KEY_PACK[] SP_PROGMEM    = "pack";    // ntagprotect: Bestaetigung, 4 Hex-Zeichen
-static const char SP_KEY_AUTH0[] SP_PROGMEM   = "auth0";   // erste geschuetzte Seite (255 = aus)
-static const char SP_KEY_ACCESS[] SP_PROGMEM  = "access";  // ntag: ACCESS-Byte (PROT, CFGLCK, ...)
-static const char SP_KEY_CC[] SP_PROGMEM     = "cc";      // ntag: Capability Container (Seite 3)
-static const char SP_KEY_LOCK[] SP_PROGMEM   = "lock";    // ntag: statische + dynamische Sperrbytes
+// --- JSON keys (both directions) ------------------------------------------
+static const char SP_KEY_CMD[] SP_PROGMEM    = "cmd";     // App -> Reader: command
+static const char SP_KEY_STATUS[] SP_PROGMEM = "status";  // Reader -> App: reply type
+static const char SP_KEY_ERROR[] SP_PROGMEM  = "message"; // error text (with status=error)
+static const char SP_KEY_UID[] SP_PROGMEM    = "uid";     // tag UID as hex
+static const char SP_KEY_TYPE[] SP_PROGMEM   = "type";    // tag class from the SAK, e.g. "MIFARE_1K"
+static const char SP_KEY_FW[] SP_PROGMEM     = "fw";      // firmware version (int)
+static const char SP_KEY_PROTO[] SP_PROGMEM  = "proto";   // protocol version (int)
+static const char SP_KEY_DEVICE[] SP_PROGMEM = "device";  // platform name, e.g. "OmniSpool-ESP8266"
+static const char SP_KEY_DATA[] SP_PROGMEM   = "data";    // pages, blocks or a frame as hex
+static const char SP_KEY_BYTES[] SP_PROGMEM   = "bytes";   // ntagwrite, mfcwrite: number of bytes written
+static const char SP_KEY_KEY[] SP_PROGMEM     = "key";     // key as hex
+static const char SP_KEY_KEYS[] SP_PROGMEM    = "keys";    // scan: 12 hex digits per sector from 0
+static const char SP_KEY_SECTORS[] SP_PROGMEM = "sectors"; // scan: list of sectors
+static const char SP_KEY_SECTOR[] SP_PROGMEM  = "s";       // scan: sector number
+static const char SP_KEY_SLOT[] SP_PROGMEM    = "slot";    // scan: key type "A", "B", "-"
+static const char SP_KEY_READ[] SP_PROGMEM    = "read";    // scan: sector readable (bool)
+static const char SP_KEY_WRITE[] SP_PROGMEM   = "write";   // scan: sector writable (bool)
+static const char SP_KEY_PAGE[] SP_PROGMEM    = "page";    // ntag: first page; error: failed page
+static const char SP_KEY_PAGES[] SP_PROGMEM   = "pages";   // ntag: page count of the tag
+static const char SP_KEY_PWD[] SP_PROGMEM     = "pwd";     // NTAG password, 8 hex digits
+static const char SP_KEY_NEWPWD[] SP_PROGMEM  = "newpwd";  // ntagprotect: new password
+static const char SP_KEY_PACK[] SP_PROGMEM    = "pack";    // ntagprotect: password acknowledge, 4 hex digits
+static const char SP_KEY_AUTH0[] SP_PROGMEM   = "auth0";   // first protected page (255 = off)
+static const char SP_KEY_ACCESS[] SP_PROGMEM  = "access";  // ntag: ACCESS byte (PROT, CFGLCK, ...)
+static const char SP_KEY_CC[] SP_PROGMEM     = "cc";      // ntag: capability container (page 3)
+static const char SP_KEY_LOCK[] SP_PROGMEM   = "lock";    // ntag: static and dynamic lock bytes
 static const char SP_KEY_MODEL[] SP_PROGMEM  = "model";   // ntag: "NTAG213", "NTAG215", "NTAG216"
 
 // Envelope, identification and capabilities
@@ -135,7 +135,7 @@ static const char SP_KEY_BUTTON[] SP_PROGMEM  = "button";  // button event: butt
 static const char SP_KEY_PRESSED[] SP_PROGMEM = "pressed"; // button event: pressed or released
 static const char SP_KEY_TEXT[] SP_PROGMEM    = "text";    // log event: diagnostic text
 
-// --- Kommandos (App -> Reader) --------------------------------------------
+// --- Commands (App -> Reader) ---------------------------------------------
 static const char SP_CMD_PING[] SP_PROGMEM      = "ping";
 static const char SP_CMD_SCAN[] SP_PROGMEM      = "scan";
 static const char SP_CMD_NTAG_READ[] SP_PROGMEM  = "ntagread";
@@ -176,10 +176,10 @@ static const char SP_CMD_SELFTEST[] SP_PROGMEM = "selftest"; // reader chip self
 // TXT entries besides SP_KEY_MCU, SP_KEY_BOARD, SP_KEY_FW, SP_KEY_PROTO
 #define SP_NET_PROTECTED "pw" // "1": needs a password
 
-// --- Statuswerte (Reader -> App) ------------------------------------------
-static const char SP_ST_READY[] SP_PROGMEM    = "ready";     // nach Boot
-static const char SP_ST_OK[] SP_PROGMEM       = "ok";        // Kommando erfolgreich
-static const char SP_ST_ERROR[] SP_PROGMEM    = "error";     // Kommando fehlgeschlagen (+ SP_KEY_ERROR)
+// --- Status values (Reader -> App) ----------------------------------------
+static const char SP_ST_READY[] SP_PROGMEM    = "ready";     // after boot
+static const char SP_ST_OK[] SP_PROGMEM       = "ok";        // command succeeded
+static const char SP_ST_ERROR[] SP_PROGMEM    = "error";     // command failed (+ SP_KEY_ERROR)
 static const char SP_ST_EVENT[] SP_PROGMEM    = "event";     // unsolicited, after subscribe
 
 // --- Error codes (SP_KEY_CODE) --------------------------------

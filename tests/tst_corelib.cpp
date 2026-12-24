@@ -4938,16 +4938,16 @@ void TestCoreLib::gateOffersReset()
         return osc::gate::decide(mode, r, {"No."}).reset.possible();
     };
     QVERIFY(offered("OpenSpool"));
-    QVERIFY(offered("Bambu Lab")); // no rule by this name
+    QVERIFY(offered("Bambu Lab"));
     QVERIFY(!offered("TigerTag"));
     QVERIFY(!offered("OpenPrintTag"));
     r.identity.type = "MIFARE_MINI";
     QVERIFY(osc::tagreset::plan(r).possible());
-    QVERIFY(!offered("OpenSpool"));
+    QVERIFY(!offered("OpenSpool") && !offered("Bambu Lab"));
     r = tigerReport(osc::Bytes(144, '\x01')); // NTAG213
     r.identity.getver = hex("0004040201000F03");
     QVERIFY(offered("OpenSpool") && offered("TigerTag"));
-    QVERIFY(!offered("OpenPrintTag"));
+    QVERIFY(!offered("OpenPrintTag") && !offered("Bambu Lab"));
     // Wrong SAK: the reset makes it a MIFARE Classic 1K
     r = a::Report();
     r.family = a::Family::Other;

@@ -1,13 +1,13 @@
 """Bambu-Lab-RFID-Library -> data/bambu_dumps/ (<UID>.json + index.json).
 
-Quelle:  <Material>/<Filamentname>/<Farbe>/[<UID-Ordner>/]*-dump.json
-Ausgabe: <UID>.json = {"uid": "...", "blocks": ["hex32" x64]}
-         index.json = {"materials": {MAT: {"NAME / FARBE": [UID, ...]}},
-                       "meta": {UID: {"material", "name", "color"[, "source"]}}}
+Source: <material>/<filament name>/<color>/[<UID folder>/]*-dump.json
+Output: <UID>.json = {"uid": "...", "blocks": ["hex32" x64]}
+        index.json = {"materials": {MAT: {"NAME / COLOR": [UID, ...]}},
+                      "meta": {UID: {"material", "name", "color"[, "source"]}}}
 
-Doppelte UIDs: erster Fund in sortierter Reihenfolge zaehlt.
-Eigene Scans der App (meta.source == "scan") bleiben erhalten,
-alle anderen Dumps ohne Quelle werden entfernt.
+Duplicate UIDs: the first in sorted order counts.
+The app's own scans (meta.source == "scan") stay,
+other dumps missing in the source are removed.
 """
 import json
 import os
@@ -19,7 +19,7 @@ UID_RE = re.compile(r"[0-9A-Fa-f]{8,20}")
 
 
 def read_dump(path):
-    """(UID, 64 Bloecke) oder None bei ungueltigem Dump."""
+    """(UID, 64 blocks), None if invalid."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -57,7 +57,7 @@ def parse(src_dir, out_dir, source):
     for root, dirs, files in os.walk(src_dir):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         rel = Path(root).relative_to(src_dir).parts
-        if len(rel) < 3:  # Material/Name/Farbe fehlt
+        if len(rel) < 3:  # material/name/color missing
             continue
         for fn in sorted(files):
             if not fn.endswith("-dump.json"):
@@ -77,7 +77,7 @@ def parse(src_dir, out_dir, source):
             meta[uid] = {"material": material, "name": name, "color": color}
             ok += 1
 
-    if not ok:  # falscher Pfad oder neuer Aufbau: nichts loeschen
+    if not ok:  # wrong path or new layout: delete nothing
         raise ValueError(f"keine gueltigen Dumps in {src_dir} ({skipped} uebersprungen)")
 
     scans = 0

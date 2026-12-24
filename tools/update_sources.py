@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Externe Datenquellen laden und nach data/ aufbereiten.
+"""Loads the external data sources, converts them into data/.
 
-Die Quellen stehen mit festem Commit in data/sources.json. Je Quelle
-wird das Archiv dieses Commits geladen (nur .json-Dateien, oder die
-Endungen unter "extensions") und vom zugehoerigen Parser in
-tools/parsers/<parser>.py umgewandelt. Der Parser "openprinttag"
-braucht PyYAML.
+data/sources.json names each source with a fixed commit.
+Its archive is loaded (only .json files,
+or the endings in "extensions"),
+then converted by tools/parsers/<parser>.py.
+The parser "openprinttag" needs PyYAML.
 
-Aufruf aus dem Projektordner:
-  python tools/update_sources.py                 alle Quellen, fester Stand
-  python tools/update_sources.py --bump          vorher auf neuesten Commit heben
-  python tools/update_sources.py --only bambu    nur eine Quelle
-  python tools/update_sources.py --source-dir bambu=PFAD   lokale Kopie nutzen
+Call from the project folder:
+  python tools/update_sources.py                 all sources, fixed commits
+  python tools/update_sources.py --bump          newest commits first
+  python tools/update_sources.py --only bambu    only one source
+  python tools/update_sources.py --source-dir bambu=PATH   use a local copy
 
-Umgebungsvariable GITHUB_TOKEN (optional) hebt das API-Limit fuer --bump.
+GITHUB_TOKEN (optional) raises the API limit for --bump.
 """
 import argparse
 import datetime
@@ -47,7 +47,7 @@ def latest_commit(repo, ref):
 
 
 def fetch(name, src):
-    """Archiv des festen Commits laden, nur passende Endungen entpacken."""
+    """Loads the fixed commit, unpacks matching files only."""
     target = CACHE / f"{name}-{src['commit']}"
     if (target / ".complete").exists():
         return target
@@ -102,11 +102,11 @@ def main(argv=None):
                 print(f"[{name}] {src['commit'][:7]} -> {sha[:7]} ({date})")
             src["commit"], src["date"] = sha, date
         src_dir = Path(local[name]) if name in local else fetch(name, src)
-        # Lokale Kopie: Commit unbekannt, Datum heute
+        # Local copy: commit unknown, date of today
         used = src | {"commit": "", "date": datetime.date.today().isoformat()} if name in local else src
         stats = load_parser(src["parser"]).parse(src_dir, ROOT / src["output"], used)
         print(f"[{name}] {used['commit'][:7] or 'lokal'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
-        if args.bump:  # je Quelle, passend zu data/
+        if args.bump:  # after each source, to match data/
             SOURCES.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
     return 0
 

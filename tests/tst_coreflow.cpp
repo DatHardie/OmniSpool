@@ -2605,6 +2605,19 @@ void TestCoreFlow::cloneUfuid()
     QCOMPARE(e.asked.text.render().find("The clone replaces all data and the UID of tag 3A1C6DAE.\n\nAfter writing"),
              size_t(0));
     QCOMPARE(used.memory, before);
+    // A covered second tag answers the backdoor
+    FakeClassic top(64), below(64);
+    top.gen1a = below.gen1a = true;
+    top.extraMagic = QStringList{u"uscuid"_s};
+    below.uid = u"11223344"_s;
+    below.memory.replace(0, 5, QByteArray::fromHex("1122334444"));
+    const QByteArray untouched = below.memory;
+    Device f([&](const QJsonObject &o) {
+        return o.value(u"cmd"_s) == u"raw"_s ? below.handle(o) : o.value(u"cmd"_s) == u"bamburead"_s ? readBambu(&top) : top.handle(o);
+    });
+    f.clone(dump);
+    QCOMPARE(f.end.code, std::string("tag_mismatch"));
+    QCOMPARE(below.memory, untouched);
 }
 
 void TestCoreFlow::cloneUfuidSealing_data()

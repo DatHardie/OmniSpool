@@ -26,7 +26,15 @@ TagCloneFlow::TagCloneFlow(ReaderConnection *connection, PasswordStore *password
         m_result.message = text;
         emit logMessage(text);
     });
-    connect(m_gate, &WriteGate::hint, this, &TagCloneFlow::hint);
+    connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) {
+        // A reset does not change the kind of tag
+        const taganalysis::Report &target = m_gate->report();
+        const int blocks = m_source.identity.classicBlocks();
+        const bool fits = target.wrongType() ? blocks == 64 // becomes a 1K tag
+                                             : target.family == m_source.family
+                                                   && target.identity.classicBlocks() == blocks;
+        emit hint(fits ? h : Hint());
+    });
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
         if (m_step != Step::Check)
             return;
@@ -212,7 +220,10 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
     if (!ok) {
         // No or another tag: nothing written yet
         const QString code = m_sequence->errorCode();
-        if (m_sequence->failedStep() == 0 && osc::notSentToTag(code.toStdString())) {
+        // Gen 1: the UID is compared only before writing
+        const bool checked = m_sequence->failedStep() == 0
+                             || (m_plan.method == Method::Gen1 && code == proto::str(SP_ERR_TAG_MISMATCH));
+        if (checked && osc::notSentToTag(code.toStdString())) {
             m_result.written = false;
             fail(code, code == proto::str(SP_ERR_SEVERAL_TAGS)
                            ? ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}})

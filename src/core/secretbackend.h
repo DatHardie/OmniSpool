@@ -8,7 +8,7 @@
 #include <functional>
 #include <memory>
 
-// Ablage fuer Geheimnisse: System-Passwortspeicher oder Arbeitsspeicher
+// Keeps secrets: system password store or memory
 class SecretBackend
 {
 public:
@@ -23,11 +23,11 @@ public:
     // Error text of read() for a missing entry
     static QString notFoundText();
 
-    // QtKeychain, falls vorhanden; OMNISPOOL_NO_KEYCHAIN=1 erzwingt Arbeitsspeicher
+    // QtKeychain if built in; OMNISPOOL_NO_KEYCHAIN=1 forces memory
     static std::unique_ptr<SecretBackend> createSystemBackend();
 };
 
-// Nur fuer die laufende Sitzung (Tests, Builds ohne QtKeychain)
+// This session only (tests, builds without QtKeychain)
 class MemorySecretBackend : public SecretBackend
 {
 public:

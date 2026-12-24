@@ -7,7 +7,7 @@
 #include <QJsonObject>
 #include <QString>
 
-// NTAG213/215/216: Antwort von "ntagread"
+// NTAG213/215/216: "ntagread" answer
 namespace ntag {
 
 struct TagInfo
@@ -15,11 +15,11 @@ struct TagInfo
     QString uid;
     QString type;
     int pages = 0;
-    QByteArray cc;   // Seite 3
-    QByteArray lock; // statisch (2) + dynamisch (3)
+    QByteArray cc;   // page 3
+    QByteArray lock; // static (2) + dynamic (3)
     int auth0 = 0xFF;
     int access = 0;
-    QByteArray data; // Nutzerbereich ab Seite 4
+    QByteArray data; // user memory from page 4
 
     bool isValid() const;
     bool isFormatted() const;

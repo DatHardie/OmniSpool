@@ -367,6 +367,7 @@ void Passwords::setForUid(const std::string &uid, const std::string &name)
     const std::string wanted = osc::upperAscii(uid);
     if (!osc::tagid::isUid(wanted) || !contains(name))
         return;
+    m_cleared.erase(std::remove(m_cleared.begin(), m_cleared.end(), wanted), m_cleared.end());
     Data next = m_data;
     const auto isTag = [&wanted](const auto &link) { return link.first == wanted; };
     eraseLinks(&next.linked, isTag);
@@ -391,6 +392,8 @@ bool Passwords::addPendingForUid(const std::string &uid, const std::string &name
     const std::pair<std::string, std::string> link{osc::upperAscii(uid), name};
     if (!osc::tagid::isUid(link.first) || !contains(name))
         return false;
+    // The tag still has it: old links stay
+    m_cleared.erase(std::remove(m_cleared.begin(), m_cleared.end(), link.first), m_cleared.end());
     Data next = m_data;
     if (std::find(next.pending.begin(), next.pending.end(), link) == next.pending.end())
         next.pending.push_back(link);
@@ -408,7 +411,9 @@ void Passwords::clearUid(const std::string &uid)
     const auto isTag = [&wanted](const auto &link) { return link.first == wanted; };
     eraseLinks(&next.linked, isTag);
     eraseLinks(&next.pending, isTag);
-    change(std::move(next));
+    // Card gone meanwhile: the next open() does it
+    if (change(std::move(next)) != State::Ok && m_open)
+        m_cleared.push_back(wanted);
 }
 
 osc::Text Passwords::text(State state)

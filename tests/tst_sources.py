@@ -1,4 +1,4 @@
-"""Parser in tools/parsers: gueltige und unbrauchbare Quellen."""
+"""Parsers in tools/parsers: valid and unusable sources."""
 import importlib.util
 import json
 import shutil
@@ -51,7 +51,7 @@ class Bambu(Base):
         self.parse()
         before = self.files()
         self.dir.joinpath("flat").mkdir()
-        self.dir.joinpath("flat", "11111111-dump.json").write_text("{}")  # ohne Ordnerebenen
+        self.dir.joinpath("flat", "11111111-dump.json").write_text("{}")  # without the folder levels
         self.dump("33333333", "../broken/PLA/Basic/Red", blocks=63)
         for src in ("missing", "flat", "broken"):
             with self.subTest(src), self.assertRaises(ValueError):
@@ -239,7 +239,7 @@ class OpenPrintTag(Base):
 
 
 class UpdateSources(Base):
-    """update_sources.py ohne Netz: Laden und Parser ersetzt."""
+    """update_sources.py offline: stand-ins for download and parser."""
 
     def setUp(self):
         super().setUp()

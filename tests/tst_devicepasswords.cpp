@@ -594,6 +594,21 @@ void TestDevicePasswords::clearsWithoutCard()
     s.passwords.setForUid(UidA, "Box");
     QCOMPARE(s.again(), State::Ok);
     QCOMPARE(s.passwords.forUid(UidA), std::string("Box"));
+    // Card gone after the passwords were opened
+    s.card.state = osd::Storage::State::NoCard;
+    s.passwords.clearUid(UidA);
+    s.passwords.close();
+    s.card.state = osd::Storage::State::Ready;
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(s.passwords.forUid(UidA), std::string());
+    // Then a new link: that one stays
+    s.passwords.setForUid(UidA, "Shelf");
+    s.card.state = osd::Storage::State::NoCard;
+    s.passwords.clearUid(UidA);
+    s.card.state = osd::Storage::State::Ready;
+    s.passwords.setForUid(UidA, "Box");
+    QCOMPARE(s.again(), State::Ok);
+    QCOMPARE(s.passwords.forUid(UidA), std::string("Box"));
 }
 
 void TestDevicePasswords::removes()

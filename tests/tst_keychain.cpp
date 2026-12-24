@@ -5,7 +5,7 @@
 
 using namespace Qt::StringLiterals;
 
-// Echter System-Passwortspeicher, nur mit OMNISPOOL_TEST_KEYCHAIN=1
+// The real system keychain, only with OMNISPOOL_TEST_KEYCHAIN=1
 class TestKeychain : public QObject
 {
     Q_OBJECT
@@ -42,7 +42,7 @@ void TestKeychain::writeReadRemove()
     QVERIFY2(s.ok, qPrintable(s.error));
     s = run([&](SecretBackend::Done d) { backend->read(key, d); });
     QVERIFY(s.done && !s.ok);
-    // Loeschen eines fehlenden Eintrags gilt als Erfolg
+    // Removing a missing entry counts as success
     s = run([&](SecretBackend::Done d) { backend->remove(key, d); });
     QVERIFY2(s.ok, qPrintable(s.error));
 }

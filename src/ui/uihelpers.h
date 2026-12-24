@@ -15,7 +15,7 @@ class ReaderConnection;
 class QPushButton;
 class QWidget;
 
-// Gemeinsame Bausteine der Oberflaeche
+// Shared parts of the user interface
 namespace ui {
 
 // Log line with one clickable part

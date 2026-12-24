@@ -25,7 +25,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-// Wie der System-Passwortspeicher: dauerhaft und asynchron
+// Like the system keychain: persistent and asynchronous
 class AsyncPersistentBackend : public MemorySecretBackend
 {
 public:
@@ -436,7 +436,7 @@ void TestPasswordStore::persistentAsyncBackend()
     QVERIFY(store.isPersistent());
     bool called = false;
     store.add(pw("a", "11223344", "AABB"), [&called](bool, const QString &) { called = true; });
-    QVERIFY(!called); // erst in der Ereignisschleife
+    QVERIFY(!called); // only in the event loop
     QTRY_VERIFY(called);
     QCOMPARE(QSettings().value(u"ntag/passwordNames"_s).toStringList(), QStringList{u"a"_s});
     QCOMPARE(fetch(store, u"a"_s).password.pack, QByteArray::fromHex("AABB"));
@@ -480,7 +480,7 @@ void TestPasswordStore::exportImportRoundTrip()
     QCOMPARE(fetch(fresh, u"Werkstatt"_s).password.pwd, QByteArray::fromHex("55667788"));
     QCOMPARE(fresh.passwordForUid(u"04AA"_s), u"Regal"_s);
 
-    // Zweiter Import: alles schon vorhanden
+    // Second import: everything is there already
     const Result again = importFrom(fresh, file, u"geheim-123"_s);
     QVERIFY(again.ok);
     QCOMPARE(again.added, 0);
@@ -510,8 +510,8 @@ void TestPasswordStore::importKeepsExistingEntries()
     QCOMPARE(target.names(), (QStringList{u"Regal"_s, u"Regal (2)"_s}));
     QCOMPARE(fetch(target, u"Regal"_s).password.pwd, QByteArray::fromHex("99999999"));
     QCOMPARE(fetch(target, u"Regal (2)"_s).password.pwd, QByteArray::fromHex("11223344"));
-    QCOMPARE(target.passwordForUid(u"04AA"_s), u"Regal"_s);     // nicht ueberschrieben
-    QCOMPARE(target.passwordForUid(u"04BB"_s), u"Regal (2)"_s); // neu, umbenannt
+    QCOMPARE(target.passwordForUid(u"04AA"_s), u"Regal"_s);     // not overwritten
+    QCOMPARE(target.passwordForUid(u"04BB"_s), u"Regal (2)"_s); // new, renamed
     // Changed elsewhere: both are tried
     QCOMPARE(target.pendingPasswordsForUid(u"04AA"_s), QStringList{u"Regal (2)"_s});
     QVERIFY(target.pendingPasswordsForUid(u"04BB"_s).isEmpty());

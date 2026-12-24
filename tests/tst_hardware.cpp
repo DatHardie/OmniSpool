@@ -32,9 +32,9 @@
 using namespace Qt::StringLiterals;
 
 /*
- * Test mit echtem Reader und NTAG215/216 auf dem Reader.
- * Nur mit OMNISPOOL_TEST_PORT=/dev/ttyUSB0 (o. ae.); stellt den
- * Tag-Inhalt am Ende wieder her. Dauerhaftes Sperren wird nicht getestet.
+ * Real reader, NTAG213/215/216 on it, content restored afterwards.
+ * Only with OMNISPOOL_TEST_PORT, e.g. /dev/ttyUSB0.
+ * Permanent locking is not tested.
  * MIFARE Classic 1K/4K: stays NDEF formatted, key B FFFFFFFFFFFF.
  */
 class TestHardware : public QObject
@@ -168,7 +168,7 @@ void TestHardware::initTestCase()
     const int blocks = id.classicBlocks();
     if (blocks != 64 && blocks != 256)
         m_mfcSkip = u"No MIFARE Classic 1K/4K on the reader: use a blank one"_s;
-    // Reste eines abgebrochenen Laufs entfernen
+    // Remove what a stopped run left
     call(conn, {{u"cmd"_s, u"ntagunprotect"_s}, {u"uid"_s, id.uid}, {u"pwd"_s, TestPwd}});
     const QJsonObject r = call(conn, {{u"cmd"_s, u"ntagread"_s}});
     if (code(r) == proto::str(SP_ERR_NO_TAG) || code(r) == proto::str(SP_ERR_WRONG_TAG)) {
@@ -234,7 +234,7 @@ void TestHardware::appWriteProtectReadUnprotect()
     window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
     QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s), qPrintable(log->toPlainText()));
 
-    // Formular leeren, vom Tag lesen
+    // Clear the form, read the tag
     window.findChild<QLineEdit *>(u"colorHex"_s)->clear();
     window.findChild<QLineEdit *>(u"noteEdit"_s)->clear();
     window.findChild<QPushButton *>(u"openSpoolRead"_s)->click();
@@ -245,7 +245,7 @@ void TestHardware::appWriteProtectReadUnprotect()
     QCOMPARE(window.findChild<QSpinBox *>(u"minTemp"_s)->value(), 220);
     QCOMPARE(window.findChild<QSpinBox *>(u"maxTemp"_s)->value(), 260);
 
-    // Schutz "keiner": Tag mit gewaehltem Passwort schreiben, Schutz entfernen
+    // Protection "none": write with password, then remove it
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
     acceptQuestion();
     window.findChild<QPushButton *>(u"openSpoolWrite"_s)->click();
@@ -338,7 +338,7 @@ void TestHardware::firmwareNtagCommands()
     ntag::TagInfo t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.data.left(image.size()), image);
 
-    // Passwort setzen: Lesen bleibt frei, Schreiben nur mit Passwort
+    // Password set: reading free, writing needs it
     r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"newpwd"_s, TestPwd},
                     {u"pack"_s, TestPack}, {u"auth0"_s, 2}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
@@ -356,7 +356,7 @@ void TestHardware::firmwareNtagCommands()
              qPrintable(compact(r)));
     t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.data.left(image.size()), image);
-    // Seite 3 (CC) mit Nullen: aendert nichts, muss aber abgelehnt werden
+    // Zeros to page 3 (CC): harmless, still refused
     r = call(conn, {{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, uid}, {u"page"_s, 3}, {u"data"_s, u"00000000"_s}});
     QVERIFY2(code(r) == "write_failed"_L1 && r.value(u"page").toInt() == 3, qPrintable(compact(r)));
     QJsonObject withPwd = write;
@@ -367,7 +367,7 @@ void TestHardware::firmwareNtagCommands()
     r = call(conn, withPwd);
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
 
-    // Passwort wechseln, dann Schutz entfernen
+    // Change the password, then remove the protection
     r = call(conn, {{u"cmd"_s, u"ntagprotect"_s}, {u"uid"_s, uid}, {u"pwd"_s, TestPwd}, {u"newpwd"_s, u"55667788"_s},
                     {u"pack"_s, u"CCDD"_s}, {u"auth0"_s, 2}});
     QVERIFY2(status(r) == "ok"_L1, qPrintable(error(r)));
@@ -427,7 +427,7 @@ void TestHardware::firmwareRejectsInvalidInput()
         QVERIFY2(status(r) == "error"_L1 && error(r).contains(c.part) && code(r) == c.code,
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
-    // Tag unveraendert, ungeschuetzt
+    // Tag unchanged, unprotected
     const ntag::TagInfo t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.auth0, 255);
     QVERIFY(!t.isReadOnly());

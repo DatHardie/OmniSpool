@@ -5,7 +5,7 @@
 
 class QCoreApplication;
 
-// Sprachwahl: "system", "en" oder "de"
+// Language setting: "system", "en" or "de"
 namespace language {
 
 QString setting();

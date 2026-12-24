@@ -356,7 +356,10 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
     if (m_state != State::Write)
         return {};
     if (!ok) {
-        const bool nothing = failedStep == 0 && notSentToTag(code);
+        // UFUID: the UID is compared only before writing
+        const bool checked = failedStep == 0
+                             || (m_result.path == tagid::ClonePath::Ufuid && code == SP_ERR_TAG_MISMATCH);
+        const bool nothing = checked && notSentToTag(code);
         return fail(nothing ? code : "write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error),
                     !nothing);
     }

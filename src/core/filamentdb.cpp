@@ -26,7 +26,7 @@ using namespace Qt::StringLiterals;
 namespace {
 const auto SpoolmanDbUrl = "https://donkie.github.io/SpoolmanDB/filaments.json"_L1;
 
-// Zusatzfelder aus filament_db.json lesen
+// Reads the extra fields of filament_db.json
 void readExtras(const QJsonObject &c, ColorEntry *entry)
 {
     const QJsonArray temp = c.value(u"temp").toArray();
@@ -121,7 +121,7 @@ bool FilamentDb::load()
     // Override set: no working directory fallback
     if (!shipped && !QFile::exists(dbPath())
         && qEnvironmentVariable("OMNISPOOL_FILAMENT_DB").isEmpty())
-        shipped = readFile(u"data/filament_db.json"_s); // Start aus der Entwicklungsumgebung
+        shipped = readFile(u"data/filament_db.json"_s); // run from the development environment
     // Own refresh, unless the program brings newer
     FilamentDb own;
     if (userPath() != dbPath() && own.readFile(userPath())
@@ -244,7 +244,7 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         return false;
 
     QHash<QString, QHash<QString, int>> materialsByMaker; // entries per material
-    QHash<QString, QHash<QString, ColorEntry>> colorsByMaker; // Schluessel name|material|hex
+    QHash<QString, QHash<QString, ColorEntry>> colorsByMaker; // key name|material|hex
     QSet<QString> tempConflicts;
     QSet<QString> bedConflicts;
     QSet<QString> densityConflicts;
@@ -267,7 +267,7 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         if (name.isEmpty())
             continue;
         ++materialsByMaker[maker][material];
-        // Ein Eintrag je Gewicht x Durchmesser x Farbe
+        // One entry per weight x diameter x color
         const QString key = maker + u'|' + name + u'|' + material + u'|' + hex;
         ColorEntry &entry = colorsByMaker[maker][name + u'|' + material + u'|' + hex];
         entry.name = name;

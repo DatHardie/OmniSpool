@@ -16,7 +16,7 @@ class ReaderConnection;
 class ReaderPanel;
 class TigerTagDb;
 
-// Hauptfenster: Seitenleiste, Format-Tabs, Protokoll
+// Main window: sidebar, format tabs, log
 class MainWindow : public QMainWindow
 {
     Q_OBJECT

@@ -2614,6 +2614,10 @@ Outcome Runner::firmwareFlash()
     const FirmwareUpdate::Result &r = flow.result();
     if (!ok && isBoardCode(r.code))
         return boardFailure(r.code, r.message, true);
+    // Ctrl+C reaches the flash tool, too: it may end first
+    if (!ok && g_stopSignal && r.code == u"flash_failed"_s)
+        return failure(Failed, u"cancelled"_s,
+                       FirmwareUpdate::tr("Flashing cancelled. The board may have no working firmware now; flash it again."));
     if (!ok)
         return declined(asker, r.code, r.message);
     // Written; an unreachable reader is only not verified

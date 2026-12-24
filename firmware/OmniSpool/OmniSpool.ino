@@ -1,11 +1,10 @@
 /*
- * OmniSpool – Firmware für ESP8266 (LOLIN D1 mini / WEMOS) + RFID-RC522
+ * OmniSpool firmware: ESP8266 (LOLIN D1 mini / WEMOS), RC522.
  * ESP32 family, RP2040, RP2350 and Arduino boards too;
  * pins in ../../docs/hardware. 5 V boards: level shifter for the RC522.
  *
- * Arbeitet als serielle Brücke (115200 Baud, JSON-Zeilen) für die Qt-App.
- * Protokoll-Konstanten kommen aus der geteilten Bibliothek OmniSpoolProtocol
- * (siehe ../PROTOCOL.md); weitere Plattformen: ../README.md.
+ * Serial bridge to the app, JSON, 115200 baud.
+ * Names: library OmniSpoolProtocol (../PROTOCOL.md); other platforms: ../README.md.
  *
  *   ESP8266      RC522
  *   ------------------
@@ -14,20 +13,21 @@
  *   D7  (MOSI)-> MOSI
  *   D8  (SS)  -> SDA
  *   D3  (RST) -> RST
- *   3V3       -> 3.3V   (NIEMALS an 5V anschließen!)
+ *   3V3       -> 3.3V   (NEVER connect to 5V!)
  *   GND       -> GND
  *
- * Protokoll (Zeilen-JSON, Details in ../PROTOCOL.md):
+ * Protocol (JSON lines, details in ../PROTOCOL.md):
  *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":35,"proto":17,...}
  *   {"cmd":"subscribe","events":["progress"]} -> progress events
  *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes
  *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
  *   {"cmd":"raw",...}, {"cmd":"field",...} -> raw ISO 14443-A frames, RF field
- *   {"cmd":"scan","uid":"..."}           -> je Sektor Lesen/Schreiben pruefen
- *     optional "keys": 12 Hex je Sektor ab 0, zuerst probiert
- *   {"cmd":"ntagread","page":4,"count":32} -> NTAG213/215/216 lesen (Inhalt + Konfiguration)
- *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> NTAG-Seiten schreiben und pruefen
- *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> Passwortschutz, Sperre
+ *   {"cmd":"scan","uid":"..."}           -> tests reading and writing per sector
+ *     optional "keys": 12 hex digits per sector,
+ *     from sector 0, tried first
+ *   {"cmd":"ntagread","page":4,"count":32} -> reads NTAG213/215/216: content and configuration
+ *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> writes and verifies NTAG pages
+ *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> password protection, lock
  *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663, PN71xx)
  *   {"cmd":"fwupdate",...}               -> new firmware over the serial line (ESP32, ESP8266)
  *   {"cmd":"wifiget"|"wifiset",...}      -> network of the board (ESP32, ESP8266)
@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1029 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1030 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 43;
+static const int FW_VERSION = 44;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -513,14 +513,14 @@ static uint32_t g_cardTimeoutMs = CARD_TIMEOUT_MS;
 static bool g_progressOn = false;    // set by "subscribe"
 static JVal g_req[RK_N];             // parsed request keys
 
-// NTAG213/215/216 (NXP-Datenblatt Rev. 3.2)
+// NTAG213/215/216 (NXP data sheet Rev. 3.2)
 struct NtagModel {
   const char *name; // in flash
-  byte storage;     // GET_VERSION Byte 6
-  byte lastUser;    // letzte Nutzerseite
-  byte dynLock;     // Seite der dynamischen Sperrbytes
-  byte cfg0;        // CFG0, danach CFG1, PWD, PACK
-  byte dynBits[3];  // Sperrwerte, RFUI-Bits bleiben 0
+  byte storage;     // GET_VERSION byte 6
+  byte lastUser;    // last user page
+  byte dynLock;     // page of the dynamic lock bytes
+  byte cfg0;        // CFG0, then CFG1, PWD, PACK
+  byte dynBits[3];  // lock values, RFUI bits stay 0
 };
 
 static const char NTAG213_NAME[] PROGMEM = "NTAG213";
@@ -537,16 +537,16 @@ static const byte NTAG_PWD_AUTH = 0x1B;
 static const byte NTAG_READ_SIG = 0x3C;
 static const byte NTAG_ACCESS_PROT = 0x80;
 static const byte NTAG_ACCESS_CFGLCK = 0x40;
-static const int NTAG_MAX_BYTES = 892; // CC + 888 Nutzerbytes
+static const int NTAG_MAX_BYTES = 892; // CC + 888 user bytes
 
 // ---------------------------------------------------------------
-// Schluessel-Woerterbuch fuer MIFARE-Classic-Tags
+// Key dictionary for MIFARE Classic tags
 // ---------------------------------------------------------------
 static const byte KEY_COUNT = 46;
 static const byte KEYS[KEY_COUNT][6] PROGMEM = {
-  {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF}, // MIFARE Transport-Standard
+  {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF}, // MIFARE transport key
   {0xA0,0xA1,0xA2,0xA3,0xA4,0xA5}, // MAD
-  {0xD3,0xF7,0xD3,0xF7,0xD3,0xF7}, // NXP / NTAG-Style
+  {0xD3,0xF7,0xD3,0xF7,0xD3,0xF7}, // NDEF (AN1304)
   {0x00,0x00,0x00,0x00,0x00,0x00},
   {0xB0,0xB1,0xB2,0xB3,0xB4,0xB5},
   {0x4D,0x3A,0x99,0xC3,0x51,0xDD},
@@ -600,7 +600,7 @@ static bool g_lost = false;    // no or another tag after a reselect
 static OsrSeveral g_several = OSR_ONE; // of the last selection
 
 // ---------------------------------------------------------------------------
-// Serielle Zeile lesen
+// Read a serial line
 // ---------------------------------------------------------------------------
 #if defined(OMNI_DISPLAY)
 static const byte BUF_COUNT = 3; // screens as well
@@ -953,7 +953,7 @@ static void jEnd() {
 }
 
 // ---------------------------------------------------------------------------
-// Hilfsfunktionen
+// Helpers
 // ---------------------------------------------------------------------------
 static int hexVal(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -1376,7 +1376,7 @@ static void addIdentity() {
 }
 
 // ---------------------------------------------------------------------------
-// Authentifizierung
+// Authentication
 // ---------------------------------------------------------------------------
 static bool authWithKey(byte blockAddr, const byte *k, bool useKeyB = false) {
   if (!rdr->mfcAuth(blockAddr, k, useKeyB, g_tag)) { rdr->mfcStop(); return false; }
@@ -1416,8 +1416,8 @@ static bool tryKeys(byte blockAddr, const byte *first) {
   return false;
 }
 
-// Karte halt + wakeup + neu selektieren - noetig bei vielen Karten-Klonen,
-// bevor ein NEUER Sektor authentifiziert werden kann.
+// Halt, wake up and select the tag again:
+// many clones need it before another sector.
 // Only the same UID counts
 static bool reselectCard() {
   const OsrTag before = g_tag;
@@ -1459,7 +1459,7 @@ static void mfcFail(const char *code, const __FlashStringHelper *msg, int block)
 }
 
 // ---------------------------------------------------------------------------
-// Scan: je Sektor Key, Lesen, Schreiben melden
+// Scan: key, reading, writing per sector
 // ---------------------------------------------------------------------------
 static bool probeBlock(byte blockAddr, const byte *first, byte *content, bool *readOk,
                        bool *writeOk) {
@@ -1552,7 +1552,7 @@ static void handleScan() {
 }
 
 // ---------------------------------------------------------------------------
-// NTAG213/215/216 (NXP-Datenblatt Rev. 3.2)
+// NTAG213/215/216 (NXP data sheet Rev. 3.2)
 // ---------------------------------------------------------------------------
 // out may be hex itself: byte i overwrites chars i/2
 static bool parseHex(const char *hex, byte *out, size_t len) {
@@ -1565,7 +1565,7 @@ static bool parseHex(const char *hex, byte *out, size_t len) {
   return true;
 }
 
-// Befehl mit CRC senden, Antwort ohne CRC liefern
+// Sends with CRC, returns the answer without
 static bool ntagTransceive(const byte *cmd, byte len, byte *resp, byte respLen) {
   byte back[16], n = sizeof(back), bits = 0;
   if (rdr->transceive(cmd, len, 0, true, back, &n, &bits, OSR_FRAME_MS) != OSR_OK || bits
@@ -1590,7 +1590,7 @@ static bool ntagAuth(const byte pwd[4], byte pack[2]) {
   return ntagTransceive(cmd, sizeof(cmd), pack, 2);
 }
 
-// READ liefert immer 4 Seiten
+// READ always returns 4 pages
 static bool ntagReadPages(byte start, int count, byte *out) {
   for (int i = 0; i < count; i += 4) {
     byte buf[16];
@@ -1648,7 +1648,7 @@ static bool uidArgOk(bool required) {
   return false;
 }
 
-// Gemeinsamer Start: Tag, Modell, UID-Abgleich, Passwort
+// Common start: tag, model, UID check, password
 static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   if (!uidArgOk(needUid)) return nullptr;
   byte pwd[4];
@@ -1701,8 +1701,8 @@ static void handleNtagRead() {
   if (ranged && first < 4) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid page (4 or higher)")); return; }
   const NtagModel *m = ntagBegin(false, false);
   if (!m) return;
-  byte head[16];   // Seiten 0-3: UID, statische Sperre, CC
-  byte cfg[16];    // dynamische Sperre, CFG0, CFG1, PWD
+  byte head[16];   // pages 0-3: UID, static lock, CC
+  byte cfg[16];    // dynamic lock, CFG0, CFG1, PWD
   byte *user = (byte *)g_line; // request no longer needed
   const int userPages = ranged ? count : m->lastUser - 3;
   if (ranged && first + count - 1 > m->lastUser) {
@@ -1739,7 +1739,7 @@ static void handleNtagRead() {
   rdr->halt();
 }
 
-// Schreibt ab Seite 3 (CC) bis zur letzten Nutzerseite, prueft danach
+// Page 3 (CC) to last user page, verified
 static void handleNtagWrite() {
   if (!need(RK_PAGE) || !need(RK_DATA)) return;
   char *hex = (char *)reqStr(RK_DATA);
@@ -1783,7 +1783,7 @@ static void handleNtagWrite() {
     if (!ntagReadPages(page + i, n, back)) { ntagFailAt(SP_ERR_READ_FAILED, F("Read-back failed"), page + i); return; }
     for (int j = 0; j < n * 4; j++) {
       byte want = data[i * 4 + j];
-      // CC-Bits werden verodert (OTP)
+      // CC bits are ORed (OTP)
       bool ok = (page + i + j / 4 == 3) ? ((back[j] & want) == want) : (back[j] == want);
       if (!ok) {
         ntagFailAt(SP_ERR_VERIFY_FAILED, F("Verification failed"), page + i + j / 4);
@@ -1814,7 +1814,7 @@ static bool ntagConfigure(const NtagStep *s, byte n) {
   return bad < 0;
 }
 
-// PWD und PACK zuerst, AUTH0 zuletzt (Datenblatt 8.8)
+// PWD, PACK first, AUTH0 last (data sheet 8.8)
 static void handleNtagProtect() {
   if (!need(RK_NEWPWD) || !need(RK_PACK) || !need(RK_AUTH0)) return;
   byte newPwd[4], pack[2];
@@ -1848,7 +1848,7 @@ static void handleNtagProtect() {
       return;
     }
   }
-  // Pruefen: neu anwaehlen, Passwort und PACK testen
+  // Verify: select again, test password and PACK
   byte answer[2];
   if (!reselectCard() || !ntagAuth(newPwd, answer) || answer[0] != pack[0] || answer[1] != pack[1]) {
     ntagFail(SP_ERR_VERIFY_FAILED, F("Verification of the new password failed"));
@@ -1869,7 +1869,7 @@ static void handleNtagUnprotect() {
   sendNtagOk(m);
 }
 
-// Dauerhaft: CC schreibgeschuetzt, Sperrbits, CFGLCK
+// Permanent: CC read-only, lock bits, CFGLCK
 static void handleNtagLock() {
   const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
@@ -1957,7 +1957,8 @@ static void handleSelect() {
   if (ntag) {
     const byte cmd[2] = { NTAG_READ_SIG, 0x00 };
     // Broken answer: unknown, not "no answer"
-    ntag = rdr->transceive(cmd, 2, 0, true, sig, &sigLen, &sigBits, OSR_FRAME_MS) != OSR_ERROR;
+    const OsrStatus st = rdr->transceive(cmd, 2, 0, true, sig, &sigLen, &sigBits, OSR_FRAME_MS);
+    ntag = st == OSR_OK || st == OSR_TIMEOUT;
   }
 #endif
   const char *magic[9];

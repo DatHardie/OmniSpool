@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 43, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 44, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-24**
@@ -30,8 +30,10 @@ newer and offers the update after connecting.
   for TigerTag. The question before resetting a Bambu Lab tag names the tags that cannot become one again
 - Magic Gen 1a and UFUID tags: reset, clone and sealing stop before the first write when a covered second tag answers;
   before, that tag was changed (tried with simulated tags only)
-- LCDWIKI ES3C40P: a tag reset without the microSD card no longer counts for its old password once the card is back.
-  These three need firmware 1030 there
+- An NTAG is no longer called a clone when the answer with its signature collides. Readers need firmware 44
+- LCDWIKI ES3C40P: a tag reset without the microSD card no longer counts for its old password once the card is back,
+  unless the board was restarted in between.
+  All of this needs firmware 1030 there
 - OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are
   refused everywhere; before, they were written with a warning
 - OpenPrintTag: the result says when writing removed the password of the tag

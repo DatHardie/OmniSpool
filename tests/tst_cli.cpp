@@ -3690,6 +3690,13 @@ void TestCli::firmwareFlash()
     r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false);
     verifyError(r, cli::Failed, u"cancelled"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"may have no working firmware"_s));
+#ifdef Q_OS_UNIX
+    // The tool ends before the program cancels
+    qputenv("FAKE_ESPTOOL_MODE", "ctrl-c");
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false);
+    verifyError(r, cli::Failed, u"cancelled"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"may have no working firmware"_s));
+#endif
     qunsetenv("FAKE_ESPTOOL_MODE");
     // Nothing shipped, no esptool
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
