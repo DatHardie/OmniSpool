@@ -92,6 +92,8 @@ private slots:
     void sendFails();
     void slowAfterDeafReader();
     void cancelled();
+    void cancelledTooLate_data();
+    void cancelledTooLate();
     void connectionLost();
     void readerRestarts();
     void hidesData();
@@ -336,6 +338,37 @@ void TestFirmwareUpdate::cancelled()
     QCOMPARE(finished.at(0).at(1).toString(), u"Cancelled."_s);
     QCOMPARE(reader.stops, 1);
     QVERIFY(reader.written.isEmpty());
+}
+
+void TestFirmwareUpdate::cancelledTooLate_data()
+{
+    QTest::addColumn<bool>("damaged");
+    QTest::newRow("arrived") << false;
+    QTest::newRow("arrived damaged") << true;
+}
+
+// Only the last block is missing
+void TestFirmwareUpdate::cancelledTooLate()
+{
+    QFETCH(bool, damaged);
+    FakeFwReader reader;
+    reader.restarts = false;
+    reader.damaged = damaged;
+    ReaderDevice device(&reader);
+    ReaderConnection connection;
+    connection.attachDevice(&device);
+    FirmwareSender sender(&connection);
+    QSignalSpy finished(&sender, &FirmwareSender::finished);
+    connect(&sender, &FirmwareSender::progress, &sender, [&](int percent) {
+        if (percent > 90)
+            sender.cancel();
+    });
+    const QByteArray app = fakeApp(30000);
+    QVERIFY(sender.start(app));
+    QVERIFY(finished.wait(10000));
+    QCOMPARE(finished.at(0).at(0).toBool(), !damaged);
+    QCOMPARE(reader.stops, damaged ? 1 : 0);
+    QCOMPARE(reader.written, damaged ? QByteArray() : app);
 }
 
 void TestFirmwareUpdate::connectionLost()

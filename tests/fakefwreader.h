@@ -168,6 +168,8 @@ public:
             fail(std::exchange(m_held, {}), "cancelled");
     }
 
+    bool isHolding() const { return !m_held.isEmpty(); }
+
     void restart()
     {
         fw = nextFw;

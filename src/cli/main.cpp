@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QTextStream>
 
+#include <csignal>
 #include <cstdio>
 
 using namespace Qt::StringLiterals;
@@ -18,5 +19,11 @@ int main(int argc, char *argv[])
     language::installTranslators(app);
     QTextStream out(stdout);
     QTextStream err(stderr);
-    return cli::run(QCoreApplication::arguments(), out, err);
+    const int code = cli::run(QCoreApplication::arguments(), out, err);
+#ifdef Q_OS_UNIX
+    // As unhandled: a shell script stops, too
+    if (const int number = cli::stopSignal())
+        std::raise(number);
+#endif
+    return code;
 }

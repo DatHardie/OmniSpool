@@ -23,6 +23,8 @@ newer and offers the update after connecting.
 - `tag reset` and `openprinttag unprotect` report in `warnings` when an old password stayed on an ICODE SLIX2
 - **Read tag** in the OpenSpool tab tells when an NTAG is protected or locked
 - The app tells which firmware runs after flashing your own file
+- `firmware flash`: Ctrl+C cancels cleanly (code `cancelled`); a reader that takes the firmware itself keeps the one
+  before and works at once, also with `--release` and `--url`
 - OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are
   refused everywhere; before, they were written with a warning
 - OpenPrintTag: the result says when writing removed the password of the tag

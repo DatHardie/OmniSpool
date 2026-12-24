@@ -51,6 +51,8 @@
 #include <QTextStream>
 #include <QTimer>
 
+#include <atomic>
+#include <csignal>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -127,6 +129,35 @@ bool waitUntil(const std::function<bool()> &done, int limitMs)
     limit.start(limitMs);
     loop.exec();
     return done();
+}
+
+// Set by the handler, 0: none
+std::atomic<int> g_stopSignal{0};
+
+void noteSignal(int number)
+{
+    std::signal(number, SIG_DFL); // the next one ends the program
+    g_stopSignal = number;
+}
+
+// Ctrl+C or a kill cancels, the reader stays usable
+void waitForFlash(FirmwareUpdate &flow, const bool &done)
+{
+    g_stopSignal = 0;
+    QList<std::pair<int, void (*)(int)>> before;
+    for (const int number : {SIGINT, SIGTERM}) {
+        before.append({number, std::signal(number, noteSignal)});
+        if (before.last().second == SIG_IGN) // the caller wants it so
+            std::signal(number, SIG_IGN);
+    }
+    bool cancelled = false;
+    waitUntil([&] {
+        if (g_stopSignal != 0 && !std::exchange(cancelled, true))
+            flow.cancel();
+        return done;
+    }, FlowLimitMs);
+    for (const auto &[number, handler] : std::as_const(before))
+        std::signal(number, handler);
 }
 
 Outcome failure(int exit, const QString &code, const QString &message, bool logged = false)
@@ -2488,10 +2519,10 @@ Outcome Runner::webFlash()
     const FirmwareUpdate::Result &r = flow.result();
     if (!flow.start(request))
         return failure(exitFor(r.code), r.code, r.message, true);
-    waitUntil([&] { return done; }, FlowLimitMs);
+    waitForFlash(flow, done);
     if (!ok)
         return declined(asker, r.code, r.message);
-    if (r.reopened)
+    if (r.reopened && !g_stopSignal)
         waitUntil([&] { return r.readerFw >= 0; }, ConnectLimitMs);
     if (r.code == u"version_mismatch"_s)
         return failure(Failed, r.code, r.message, true);
@@ -2579,14 +2610,14 @@ Outcome Runner::firmwareFlash()
             return boardFailure(r.code, r.message, true);
         return failure(exitFor(r.code), r.code, r.message, !r.message.isEmpty());
     }
-    waitUntil([&] { return done; }, FlowLimitMs);
+    waitForFlash(flow, done);
     const FirmwareUpdate::Result &r = flow.result();
     if (!ok && isBoardCode(r.code))
         return boardFailure(r.code, r.message, true);
     if (!ok)
         return declined(asker, r.code, r.message);
     // Written; an unreachable reader is only not verified
-    if (r.reopened)
+    if (r.reopened && !g_stopSignal)
         waitUntil([&] { return r.readerFw >= 0; }, ConnectLimitMs);
     const bool ownFile = firmware.fw <= 0;
     if (r.code == u"version_mismatch"_s)
@@ -2847,6 +2878,11 @@ Outcome Runner::readerSend()
 }
 
 } // namespace
+
+int stopSignal()
+{
+    return g_stopSignal;
+}
 
 void setSecretsFactory(std::function<std::unique_ptr<SecretBackend>()> factory)
 {

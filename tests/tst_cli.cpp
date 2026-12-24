@@ -33,6 +33,7 @@
 #include <QTimer>
 #include <QUuid>
 
+#include <csignal>
 #include <functional>
 
 using namespace Qt::StringLiterals;
@@ -290,6 +291,8 @@ private slots:
     void firmwareFlash();
     void firmwareFlashArguments_data();
     void firmwareFlashArguments();
+    void firmwareFlashStopped_data();
+    void firmwareFlashStopped();
     void passwords();
     void passwordsExportImport();
     void wifi();
@@ -3673,6 +3676,20 @@ void TestCli::firmwareFlash()
     qputenv("FAKE_ESPTOOL_MODE", "fail");
     verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false), cli::Failed,
                 u"flash_failed"_s);
+    // Ctrl+C ends the tool, too
+    qputenv("FAKE_ESPTOOL_MODE", "hang");
+    QFile::remove(argsFile);
+    QTimer watch;
+    connect(&watch, &QTimer::timeout, this, [&] {
+        if (QFile::exists(argsFile)) {
+            watch.stop();
+            std::raise(SIGINT);
+        }
+    });
+    watch.start(10);
+    r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}, false);
+    verifyError(r, cli::Failed, u"cancelled"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"may have no working firmware"_s));
     qunsetenv("FAKE_ESPTOOL_MODE");
     // Nothing shipped, no esptool
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
@@ -3830,6 +3847,69 @@ void TestCli::firmwareFlashArguments()
     const auto restore = qScopeGuard([] { qunsetenv("OMNISPOOL_ESPTOOL"); });
     verifyError(run(QStringList{u"--json"_s, u"firmware"_s, u"flash"_s} + args, false), cli::Usage,
                 code);
+}
+
+void TestCli::firmwareFlashStopped_data()
+{
+    QTest::addColumn<int>("number");
+    QTest::addColumn<QString>("when");
+    QTest::addColumn<int>("exit");
+    QTest::newRow("Ctrl+C while sending") << int(SIGINT) << u"sending"_s << int(cli::Failed);
+    QTest::newRow("kill while sending") << int(SIGTERM) << u"sending"_s << int(cli::Failed);
+    QTest::newRow("Ctrl+C while the reader loads") << int(SIGINT) << u"loading"_s << int(cli::Failed);
+    QTest::newRow("Ctrl+C too late") << int(SIGINT) << u"written"_s << int(cli::Ok);
+    QTest::newRow("Ctrl+C ignored by the caller") << int(SIGINT) << u"ignored"_s << int(cli::Ok);
+}
+
+// Through the running firmware: the reader stays usable
+void TestCli::firmwareFlashStopped()
+{
+    QFETCH(int, number);
+    QFETCH(QString, when);
+    QFETCH(int, exit);
+    const bool ignored = when == u"ignored"_s, loading = when == u"loading"_s;
+    FakeNetReader net;
+    net.reader.maxLine = 300; // many small blocks
+    const auto before = ignored ? std::signal(number, SIG_IGN) : SIG_DFL;
+    const auto restore = qScopeGuard([&] {
+        if (ignored)
+            std::signal(number, before);
+        ReaderSearch::setResponder(QHostAddress::LocalHost, 9);
+        QSettings().remove(u"network"_s);
+    });
+    QTemporaryDir dir;
+    QFile file(dir.filePath(u"fw.bin"_s));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray app = fakeApp(60000);
+    file.write(fakeImage(app));
+    file.close();
+    QTimer watch;
+    connect(&watch, &QTimer::timeout, this, [&] {
+        net.reader.holds = loading && !net.reader.addresses.isEmpty(); // after fwcheck
+        const bool now = loading ? net.reader.isHolding()
+                         : when == u"written"_s ? !net.reader.written.isEmpty() : net.reader.dataLines > 2;
+        if (now) {
+            watch.stop();
+            std::raise(number);
+        }
+    });
+    watch.start(0);
+    const QStringList source = loading ? QStringList{u"--release"_s} : QStringList{u"--file"_s, file.fileName()};
+    const Run r = run(QStringList{u"--json"_s, u"--port"_s, u"wifi"_s, u"firmware"_s, u"flash"_s, u"--confirm"_s,
+                                  u"firmware-flash"_s} + source, false);
+    QVERIFY2(r.exit == exit, qPrintable(r.err));
+    QCOMPARE(cli::stopSignal(), ignored ? 0 : number);
+    QCOMPARE(net.reader.written, exit == int(cli::Ok) ? app : QByteArray());
+    if (exit == int(cli::Ok))
+        return;
+    verifyError(r, exit, u"cancelled"_s);
+    QCOMPARE(r.json.value(u"message"_s).toString(),
+             loading ? u"Flashing cancelled."_s : u"Flashing cancelled. The reader keeps its firmware."_s);
+    QCOMPARE(net.reader.stops, loading ? 0 : 1);
+    QCOMPARE(net.reader.interrupts, loading ? 1 : 0);
+    // The next command finds the reader
+    QTRY_VERIFY(!net.hasClient());
+    QCOMPARE(run({u"--json"_s, u"--port"_s, u"wifi"_s, u"reader"_s, u"info"_s}, false).exit, int(cli::Ok));
 }
 
 void TestCli::passwords()

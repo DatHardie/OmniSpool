@@ -172,7 +172,8 @@ void FirmwareSender::onReply(const QJsonObject &reply)
         finish(false, m_error);
         return;
     }
-    if (m_cancelled) {
+    // All arrived: the reader restarts with it
+    if (m_cancelled && reply.value(proto::str(SP_KEY_OFFSET)).toInteger(-1) != m_firmware.size()) {
         stop(tr("Cancelled."));
         return;
     }

@@ -185,7 +185,13 @@ the reader had before.
 With `--release` or `--url` the reader needs a firmware with `fwload` in `commands`
 ([updates over Wi-Fi](building.md#updates-over-wi-fi)), else `not_supported`, and a network (`wifi join`), else `wifi_failed`.
 It loads the firmware, also an older one or the same again, and restarts; the command then
-compares the version. Stopping the program (Ctrl+C) does not stop the reader.
+compares the version.
+
+Ctrl+C or `SIGTERM` while `firmware flash` writes cancels it and still prints the result, code `cancelled`. A reader that
+takes the firmware itself, over USB or Wi-Fi, keeps the one before; a flash tool may leave the board without working
+firmware. After the last byte it is too late to cancel: the firmware is installed. On Linux and macOS the program then
+ends by the signal (130 or 143 in a shell), on Windows with the exit code of the result. A second Ctrl+C ends it at
+once, as the first one does everywhere else; the reader gives up an upload over USB after 10 seconds.
 
 NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
 PN5180, the CLRC663, the PN7150 and the PN7160). With one, every command
@@ -367,7 +373,7 @@ The same situation has the same code in every command. Failed (1):
 - Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
   `database update` also `save_failed`; `no_database`: the TigerTag data is missing;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
-  `version_mismatch`; over Wi-Fi `wifi_failed`, `download_failed`,
+  `version_mismatch`, `cancelled` (Ctrl+C); over Wi-Fi `wifi_failed`, `download_failed`,
   `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
   return it), `save_failed` (it could not be saved which password the tag
