@@ -1,6 +1,9 @@
 #include <QDir>
+#include <QFile>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTranslator>
+#include <QXmlStreamReader>
 
 using namespace Qt::StringLiterals;
 
@@ -14,10 +17,29 @@ private slots:
     void translatesKeyTexts_data();
     void translatesKeyTexts();
     void keepsPlaceholders();
+    void findsMasculineTag_data();
+    void findsMasculineTag();
+    void tagIsNeuter();
 
 private:
     QTranslator m_de;
 };
+
+namespace {
+
+// "das Tag": finds masculine articles and endings
+bool masculineTag(const QString &text)
+{
+    static const QRegularExpression re(
+        uR"re(\b(?:[Dd]er|[Dd]en|[Dd]iese[rn]|[KkSsMm]?[Ee]inen|[Jj]ede[rn]|[Ww]elche[rn]|[Dd]erselbe|[Dd]enselben))re"
+        uR"re((?: \w+en?| \S+- oder)? (?:[\w/+-]*Tag|NTAG\w*)(?![\w-]))re"
+        uR"re(|\b(?!(?:od|ab|wied)er\b)\w+er (?:[\w/+-]*Tag|NTAG\w*)(?![\w-]))re"
+        uR"re(|^\w+en Tag(?![\w-]))re"_s,
+        QRegularExpression::UseUnicodePropertiesOption);
+    return re.match(text).hasMatch();
+}
+
+} // namespace
 
 void TestTranslations::initTestCase()
 {
@@ -33,6 +55,8 @@ void TestTranslations::translatesKeyTexts_data()
     QTest::newRow("tab") << u"MainWindow"_s << u"Diagnostics"_s << u"Diagnose"_s;
     QTest::newRow("planned") << u"Planned"_s << u"%1 (planned)"_s << u"%1 (geplant)"_s;
     QTest::newRow("umlaut") << u"DiagnosticsTab"_s << u"Device"_s << u"Gerät"_s;
+    // Starts the German flash question
+    QTest::newRow("flash question") << u"FirmwareUpdate"_s << u"the OmniSpool firmware v%1"_s << u"OmniSpool-Firmware v%1"_s;
 }
 
 void TestTranslations::translatesKeyTexts()
@@ -49,6 +73,54 @@ void TestTranslations::keepsPlaceholders()
     for (int i = 1; i <= 5; ++i)
         QVERIFY(de.contains(u"%%1"_s.arg(i)));
     QVERIFY(m_de.translate("MainWindow", "unknown text").isEmpty());
+}
+
+void TestTranslations::findsMasculineTag_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<bool>("masculine");
+    QTest::newRow("article") << u"Den Tag auflegen"_s << true;
+    QTest::newRow("adjective") << u"Leerer Tag"_s << true;
+    QTest::newRow("accusative") << u"Anderen Tag auflegen"_s << true;
+    QTest::newRow("umlaut") << u"ein geschützter Tag"_s << true;
+    QTest::newRow("compound") << u"einen leeren Magic-Tag"_s << true;
+    QTest::newRow("two types") << u"einen NTAG21x- oder MIFARE-Classic-Tag"_s << true;
+    QTest::newRow("chip") << u"auf den NTAG215"_s << true;
+    QTest::newRow("neuter") << u"Das Tag auflegen"_s << false;
+    QTest::newRow("none") << u"kein Tag"_s << false;
+    QTest::newRow("plural") << u"auf den Tags"_s << false;
+    QTest::newRow("dative") << u"zu einem anderen Tag"_s << false;
+    QTest::newRow("password") << u"der gespeicherten Tag-Passwörter"_s << false;
+    QTest::newRow("neuter types") << u"ein NTAG21x- oder MIFARE-Classic-Tag"_s << false;
+    QTest::newRow("memory") << u"Der NTAG-Speicher"_s << false;
+}
+
+void TestTranslations::findsMasculineTag()
+{
+    QFETCH(QString, text);
+    QFETCH(bool, masculine);
+    QCOMPARE(masculineTag(text), masculine);
+}
+
+void TestTranslations::tagIsNeuter()
+{
+    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DIR "/translations/OmniSpool_de.ts"));
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QXmlStreamReader xml(&file);
+    QStringList wrong;
+    int texts = 0;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (!xml.isStartElement() || xml.name() != "translation"_L1)
+            continue;
+        const QString text = xml.readElementText(QXmlStreamReader::IncludeChildElements);
+        ++texts;
+        if (masculineTag(text))
+            wrong << text;
+    }
+    QVERIFY2(!xml.hasError(), qPrintable(xml.errorString()));
+    QVERIFY(texts > 0);
+    QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(u"\n"_s)));
 }
 
 QTEST_GUILESS_MAIN(TestTranslations)

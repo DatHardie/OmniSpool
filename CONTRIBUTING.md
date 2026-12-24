@@ -119,7 +119,7 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
 After a change that users can see:
 
 - update the translations: `cmake --build build --target update_translations`,
-  then translate the new entries in `translations/OmniSpool_de.ts`; texts of
+  then translate the new entries in `translations/OmniSpool_de.ts` (an NFC tag is "das Tag"); texts of
   `OmniSpoolCore` and of the device screens then need
   `cmake --build build --target update_device_texts`;
 - update the screenshots: `cmake --build build --target update_screenshots`,

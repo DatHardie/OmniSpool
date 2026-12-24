@@ -176,6 +176,7 @@ target_compile_definitions(tst_cli PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_espt
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 add_dependencies(tst_cli fake_esptool)
 add_dependencies(tst_translations release_translations)
+target_compile_definitions(tst_translations PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # README screenshots: needs data/ next to the program
 omnispool_add_test(tst_screenshots)

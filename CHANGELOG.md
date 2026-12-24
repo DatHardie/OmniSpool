@@ -14,6 +14,7 @@ newer and offers the update after connecting.
 - Writing OpenSpool over a certified TigerTag+ asks first, too: its signature is lost for good (command line: question
   `tigertag-signed`). On the LCDWIKI ES3C40P from firmware 1029 on; there, power lost during the load of the TigerTag
   products no longer costs a file
+- German texts say "das Tag" everywhere. The display needs firmware 1030
 - App and LCDWIKI ES3C40P: texts that only repeated what the window shows, or told protocol details, are gone;
   questions and refusals are shorter. The display needs firmware 1027
 - **Reset tag** works for NFC-V tags, too, in the app, on the LCDWIKI ES3C40P and with `tag reset`: it erases the

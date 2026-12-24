@@ -14,7 +14,7 @@
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="92"/>
         <source>Block 0 of dump %1 does not describe a MIFARE Classic tag with a 4-byte UID (SAK %2, ATQA %3); writing it would make the card unusable.</source>
-        <translation>Block 0 von Dump %1 beschreibt keinen MIFARE-Classic-Tag mit 4-Byte-UID (SAK %2, ATQA %3); ihn zu schreiben würde die Karte unbrauchbar machen.</translation>
+        <translation>Block 0 von Dump %1 beschreibt kein MIFARE-Classic-Tag mit 4-Byte-UID (SAK %2, ATQA %3); ihn zu schreiben würde die Karte unbrauchbar machen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="171"/>
@@ -36,7 +36,7 @@
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="106"/>
         <source>Block 0 of dump %1 has a wrong check byte (BCC); writing it would make the card unusable.</source>
         <extracomment>%1 = UID, BCC = check byte of the UID</extracomment>
-        <translation>Block 0 des Dumps %1 hat ein falsches Prüfbyte (BCC); geschrieben würde er den Tag unbrauchbar machen.</translation>
+        <translation>Block 0 des Dumps %1 hat ein falsches Prüfbyte (BCC); geschrieben würde er das Tag unbrauchbar machen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="114"/>
@@ -110,7 +110,7 @@ Klon trotzdem schreiben?</translation>
         <source>A FUID tag takes a UID only once. After this write it keeps UID %1 for good.
 
 Write the clone?</source>
-        <translation>Ein FUID-Tag nimmt eine UID nur einmal an. Danach behält er die UID %1 für immer.
+        <translation>Ein FUID-Tag nimmt eine UID nur einmal an. Danach behält es die UID %1 für immer.
 
 Klon schreiben?</translation>
     </message>
@@ -124,7 +124,7 @@ Klon schreiben?</translation>
         <source>After writing, the tag is sealed: its content and UID can then never be changed again. The AMS ignores unsealed tags.
 
 Write and seal?</source>
-        <translation>Nach dem Schreiben wird der Tag versiegelt: Inhalt und UID lassen sich dann nie wieder ändern. Das AMS ignoriert unversiegelte Tags.
+        <translation>Nach dem Schreiben wird das Tag versiegelt: Inhalt und UID lassen sich dann nie wieder ändern. Das AMS ignoriert unversiegelte Tags.
 
 Schreiben und versiegeln?</translation>
     </message>
@@ -152,12 +152,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="387"/>
         <source>No or another tag is on the reader; the clone may not be sealed.</source>
-        <translation>Kein oder ein anderer Tag liegt auf dem Reader; der Klon ist vielleicht nicht versiegelt.</translation>
+        <translation>Kein oder ein anderes Tag liegt auf dem Reader; der Klon ist vielleicht nicht versiegelt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="391"/>
         <source>The tag may not be sealed.</source>
-        <translation>Der Tag ist vielleicht nicht versiegelt.</translation>
+        <translation>Das Tag ist vielleicht nicht versiegelt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="393"/>
@@ -183,12 +183,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="447"/>
         <source>Do not put this tag into the AMS: it overwrites such tags and makes them unusable.</source>
-        <translation>Diesen Tag nicht ins AMS legen: Es überschreibt solche Tags und macht sie unbrauchbar.</translation>
+        <translation>Dieses Tag nicht ins AMS legen: Es überschreibt solche Tags und macht sie unbrauchbar.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="455"/>
         <source>The AMS cannot overwrite this tag.</source>
-        <translation>Das AMS kann diesen Tag nicht überschreiben.</translation>
+        <translation>Das AMS kann dieses Tag nicht überschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="375"/>
@@ -229,7 +229,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="36"/>
         <source>Reading the Bambu tag ... (place it on the reader)</source>
-        <translation>Lese den Bambu-Tag … (auf den Reader legen)</translation>
+        <translation>Lese das Bambu-Tag … (auf den Reader legen)</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="55"/>
@@ -239,7 +239,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="198"/>
         <source>This tag is already saved.</source>
-        <translation>Dieser Tag ist schon gespeichert.</translation>
+        <translation>Dieses Tag ist schon gespeichert.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="200"/>
@@ -690,12 +690,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/cli/cli.cpp" line="1275"/>
         <source>Hint: &quot;tag reset&quot; shows what is on the tag and resets it where possible.</source>
-        <translation>Hinweis: „tag reset“ zeigt, was auf dem Tag ist, und setzt ihn zurück, wo es geht.</translation>
+        <translation>Hinweis: „tag reset“ zeigt, was auf dem Tag ist, und setzt es zurück, wo es geht.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1279"/>
         <source>Hint: &quot;tag reset&quot; shows what is on tag %1 and resets it where possible.</source>
-        <translation>Hinweis: „tag reset“ zeigt, was auf Tag %1 steht, und setzt ihn zurück, wo möglich.</translation>
+        <translation>Hinweis: „tag reset“ zeigt, was auf Tag %1 steht, und setzt es zurück, wo möglich.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1281"/>
@@ -845,17 +845,17 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/cli/cli.cpp" line="603"/>
         <source>Milliseconds to wait for each reader reply, besides the wait for a tag (default 120000).</source>
-        <translation>Wartezeit in Millisekunden auf jede Antwort des Readers, zusätzlich zum Warten auf einen Tag (Standard 120000).</translation>
+        <translation>Wartezeit in Millisekunden auf jede Antwort des Readers, zusätzlich zum Warten auf ein Tag (Standard 120000).</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="605"/>
         <source>Milliseconds to wait for a tag, 100 to 60000 (default 10000).</source>
-        <translation>Wartezeit in Millisekunden auf einen Tag, 100 bis 60000 (Standard 10000).</translation>
+        <translation>Wartezeit in Millisekunden auf ein Tag, 100 bis 60000 (Standard 10000).</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="607"/>
         <source>UID in hex: only this tag, any other one is refused.</source>
-        <translation>UID in Hex: nur dieser Tag, jeder andere wird abgelehnt.</translation>
+        <translation>UID in Hex: nur dieses Tag, jedes andere wird abgelehnt.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="613"/>
@@ -988,7 +988,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/cli/cli.cpp" line="1047"/>
         <source>Analysing tag ...</source>
-        <translation>Analysiere den Tag …</translation>
+        <translation>Analysiere das Tag …</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1715"/>
@@ -1307,7 +1307,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="46"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscSequence.cpp" line="58"/>
         <source>The tag gave an unexpected answer.</source>
-        <translation>Der Tag hat unerwartet geantwortet.</translation>
+        <translation>Das Tag hat unerwartet geantwortet.</translation>
     </message>
 </context>
 <context>
@@ -1458,7 +1458,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="227"/>
         <source>Checks the tag, asks, writes one block and reads it back. Locked blocks are refused.</source>
-        <translation>Prüft den Tag, fragt nach, schreibt einen Block und liest ihn zurück. Gesperrte Blöcke werden abgelehnt.</translation>
+        <translation>Prüft das Tag, fragt nach, schreibt einen Block und liest ihn zurück. Gesperrte Blöcke werden abgelehnt.</translation>
     </message>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="231"/>
@@ -1549,12 +1549,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="357"/>
         <source>Scanning tag ...</source>
-        <translation>Scanne den Tag …</translation>
+        <translation>Scanne das Tag …</translation>
     </message>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="434"/>
         <source>Analysing tag ...</source>
-        <translation>Analysiere den Tag …</translation>
+        <translation>Analysiere das Tag …</translation>
     </message>
     <message>
         <location filename="../src/ui/diagnosticstab.cpp" line="548"/>
@@ -1584,7 +1584,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../src/ui/filamentchecks.cpp" line="159"/>
         <source>The tag has the color code %1 for %2; the color list has %3.</source>
         <extracomment>%1 = color code, %2 = color, %3 = color code in the list</extracomment>
-        <translation>Der Tag hat den Farbcode %1 für %2; die Farbliste hat %3.</translation>
+        <translation>Das Tag hat den Farbcode %1 für %2; die Farbliste hat %3.</translation>
     </message>
     <message>
         <location filename="../src/ui/filamentchecks.cpp" line="188"/>
@@ -2249,7 +2249,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/core/firmwareupdate.cpp" line="145"/>
         <source>the OmniSpool firmware v%1</source>
-        <translation>die OmniSpool-Firmware v%1</translation>
+        <translation>OmniSpool-Firmware v%1</translation>
     </message>
     <message>
         <location filename="../src/core/firmwareupdate.cpp" line="150"/>
@@ -2538,7 +2538,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="40"/>
         <source>NDEF needs a MIFARE Classic 1K or 4K tag.</source>
-        <translation>NDEF braucht einen MIFARE-Classic-1K- oder -4K-Tag.</translation>
+        <translation>NDEF braucht ein MIFARE-Classic-1K- oder -4K-Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="53"/>
@@ -2591,7 +2591,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="93"/>
         <source>%1: check whether the tag is blank</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
-        <translation>%1: prüfen, ob der Tag leer ist</translation>
+        <translation>%1: prüfen, ob das Tag leer ist</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="96"/>
@@ -2635,41 +2635,41 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="183"/>
         <source>The tag holds no OpenSpool data.</source>
-        <translation>Der Tag enthält keine OpenSpool-Daten.</translation>
+        <translation>Das Tag enthält keine OpenSpool-Daten.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="269"/>
         <source>Another application uses this tag; OmniSpool does not overwrite it.</source>
-        <translation>Eine andere Anwendung benutzt diesen Tag; OmniSpool überschreibt ihn nicht.</translation>
+        <translation>Eine andere Anwendung benutzt dieses Tag; OmniSpool überschreibt es nicht.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="272"/>
         <source>The tag is formatted differently; OmniSpool cannot write it.</source>
-        <translation>Der Tag ist anders formatiert; OmniSpool kann ihn nicht beschreiben.</translation>
+        <translation>Das Tag ist anders formatiert; OmniSpool kann es nicht beschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="291"/>
         <source>OmniSpool cannot format this tag: sector %1 is in use.</source>
         <extracomment>%1 = sector number</extracomment>
-        <translation>OmniSpool kann diesen Tag nicht formatieren: Sektor %1 ist belegt.</translation>
+        <translation>OmniSpool kann dieses Tag nicht formatieren: Sektor %1 ist belegt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="343"/>
         <source>OmniSpool cannot format this tag: sector %1 has an unknown key.</source>
         <extracomment>%1 = sector number</extracomment>
-        <translation>OmniSpool kann diesen Tag nicht formatieren: Sektor %1 hat einen unbekannten Schlüssel.</translation>
+        <translation>OmniSpool kann dieses Tag nicht formatieren: Sektor %1 hat einen unbekannten Schlüssel.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="354"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="397"/>
         <source>This tag is write-protected and cannot be written.</source>
-        <translation>Dieser Tag ist schreibgeschützt und lässt sich nicht beschreiben.</translation>
+        <translation>Dieses Tag ist schreibgeschützt und lässt sich nicht beschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="423"/>
         <source>OmniSpool cannot write this tag: a key of sector %1 is not known.</source>
         <extracomment>%1 = sector number</extracomment>
-        <translation>OmniSpool kann diesen Tag nicht beschreiben: Ein Schlüssel von Sektor %1 ist unbekannt.</translation>
+        <translation>OmniSpool kann dieses Tag nicht beschreiben: Ein Schlüssel von Sektor %1 ist unbekannt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="187"/>
@@ -2689,7 +2689,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="211"/>
         <source>OmniSpool cannot read this tag: it uses other keys.</source>
-        <translation>OmniSpool kann diesen Tag nicht lesen: Er benutzt andere Schlüssel.</translation>
+        <translation>OmniSpool kann dieses Tag nicht lesen: Es benutzt andere Schlüssel.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="248"/>
@@ -2700,18 +2700,18 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="333"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="352"/>
         <source>The tag is locked (read-only) for good.</source>
-        <translation>Der Tag ist dauerhaft gesperrt (nur lesbar).</translation>
+        <translation>Das Tag ist dauerhaft gesperrt (nur lesbar).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="400"/>
         <source>The tag is protected with a password that is not known. Enter the tag password.</source>
-        <translation>Der Tag ist mit einem unbekannten Passwort geschützt. Bitte das Tag-Passwort angeben.</translation>
+        <translation>Das Tag ist mit einem unbekannten Passwort geschützt. Bitte das Tag-Passwort angeben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="510"/>
         <source>The data is written completely, but locking stopped at sector %1: %2 Sectors locked before it stay locked for good, the others are still writable. The tag stays readable.</source>
         <extracomment>%1 = sector number, %2 = reason</extracomment>
-        <translation>Die Daten sind vollständig geschrieben, aber das Sperren brach bei Sektor %1 ab: %2 Davor gesperrte Sektoren bleiben dauerhaft gesperrt, die übrigen sind noch beschreibbar. Der Tag bleibt lesbar.</translation>
+        <translation>Die Daten sind vollständig geschrieben, aber das Sperren brach bei Sektor %1 ab: %2 Davor gesperrte Sektoren bleiben dauerhaft gesperrt, die übrigen sind noch beschreibbar. Das Tag bleibt lesbar.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="519"/>
@@ -2727,7 +2727,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="521"/>
         <source>Sector %1 does not accept the key. The tag may be partly written; write it again.</source>
         <extracomment>%1 = sector number</extracomment>
-        <translation>Sektor %1 nimmt den Schlüssel nicht an. Der Tag ist eventuell teilweise beschrieben; bitte erneut schreiben.</translation>
+        <translation>Sektor %1 nimmt den Schlüssel nicht an. Das Tag ist eventuell teilweise beschrieben; bitte erneut schreiben.</translation>
     </message>
 </context>
 <context>
@@ -2775,7 +2775,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="80"/>
         <source>Check whether the tag is still on the reader</source>
-        <translation>Prüfen, ob der Tag noch auf dem Reader liegt</translation>
+        <translation>Prüfen, ob das Tag noch auf dem Reader liegt</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcReset.cpp" line="155"/>
@@ -2889,7 +2889,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/ui/passworddialogs.cpp" line="93"/>
         <source>Not remembered: write down all digits. Without them a protected tag cannot be changed any more.</source>
-        <translation>Nicht gemerkt: Alle Ziffern aufschreiben. Ohne sie lässt sich ein geschützter Tag nicht mehr ändern.</translation>
+        <translation>Nicht gemerkt: Alle Ziffern aufschreiben. Ohne sie lässt sich ein geschütztes Tag nicht mehr ändern.</translation>
     </message>
     <message>
         <location filename="../src/ui/passworddialogs.cpp" line="45"/>
@@ -3028,12 +3028,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/core/openprinttagread.cpp" line="39"/>
         <source>Reading the tag ... (place the tag on the reader)</source>
-        <translation>Lese den Tag ... (Tag auf den Reader legen)</translation>
+        <translation>Lese das Tag ... (Tag auf den Reader legen)</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="106"/>
         <source>OpenPrintTag needs an NFC-V tag such as ICODE SLIX2.</source>
-        <translation>OpenPrintTag braucht einen NFC-V-Tag wie ICODE SLIX2.</translation>
+        <translation>OpenPrintTag braucht ein NFC-V-Tag wie ICODE SLIX2.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="109"/>
@@ -3087,7 +3087,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="154"/>
         <source>&lt;a href=&quot;https://openprinttag.org&quot;&gt;OpenPrintTag&lt;/a&gt; needs an NFC-V tag such as ICODE SLIX2 and a reader with PN5180, CLRC663, PN7150 or PN7160.</source>
-        <translation>&lt;a href=&quot;https://openprinttag.org&quot;&gt;OpenPrintTag&lt;/a&gt; braucht einen NFC-V-Tag wie ICODE SLIX2 und einen Reader mit PN5180, CLRC663, PN7150 oder PN7160.</translation>
+        <translation>&lt;a href=&quot;https://openprinttag.org&quot;&gt;OpenPrintTag&lt;/a&gt; braucht ein NFC-V-Tag wie ICODE SLIX2 und einen Reader mit PN5180, CLRC663, PN7150 oder PN7160.</translation>
     </message>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="162"/>
@@ -3299,7 +3299,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="981"/>
         <source>Too much data for an ICODE SLIX2 tag.</source>
-        <translation>Zu viele Daten für einen ICODE-SLIX2-Tag.</translation>
+        <translation>Zu viele Daten für ein ICODE-SLIX2-Tag.</translation>
     </message>
 </context>
 <context>
@@ -3346,12 +3346,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="174"/>
         <source>The tag is password-protected. Choose its password and try again.</source>
-        <translation>Der Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
+        <translation>Das Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="258"/>
         <source>It could not be saved which password the tag gets; nothing written.</source>
-        <translation>Es ließ sich nicht speichern, welches Passwort der Tag bekommt; nichts geschrieben.</translation>
+        <translation>Es ließ sich nicht speichern, welches Passwort das Tag bekommt; nichts geschrieben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="319"/>
@@ -3448,7 +3448,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="796"/>
         <source>The tag already holds this data; nothing written.</source>
-        <translation>Der Tag enthält diese Daten schon; nichts geschrieben.</translation>
+        <translation>Das Tag enthält diese Daten schon; nichts geschrieben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="797"/>
@@ -3459,18 +3459,18 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="455"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="330"/>
         <source>Keep the tag on the reader until writing is done.</source>
-        <translation>Den Tag liegen lassen, bis das Schreiben fertig ist.</translation>
+        <translation>Das Tag liegen lassen, bis das Schreiben fertig ist.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="560"/>
         <source>Block %1 and the following read back other data than written; write the tag again.</source>
         <extracomment>%1 = first block</extracomment>
-        <translation>Block %1 und die folgenden lesen sich anders zurück als geschrieben; den Tag erneut beschreiben.</translation>
+        <translation>Block %1 und die folgenden lesen sich anders zurück als geschrieben; das Tag erneut beschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="570"/>
         <source>The data is written, but the tag does not report the page protection.</source>
-        <translation>Die Daten sind geschrieben, aber der Tag meldet den Seitenschutz nicht.</translation>
+        <translation>Die Daten sind geschrieben, aber das Tag meldet den Seitenschutz nicht.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="665"/>
@@ -3519,7 +3519,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTigerTagFlow.cpp" line="89"/>
         <source>The tag holds other data (%1). It will be lost.</source>
         <extracomment>%1 = content</extracomment>
-        <translation>Der Tag enthält andere Daten (%1). Sie gehen verloren.</translation>
+        <translation>Das Tag enthält andere Daten (%1). Sie gehen verloren.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="186"/>
@@ -3560,7 +3560,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="691"/>
         <source>The tag refused (error %1).</source>
         <extracomment>%1 = error code of the tag, hex</extracomment>
-        <translation>Der Tag hat abgelehnt (Fehler %1).</translation>
+        <translation>Das Tag hat abgelehnt (Fehler %1).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="744"/>
@@ -3570,7 +3570,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="749"/>
         <source>Writing failed; the tag may be partly written, write it again. %1</source>
-        <translation>Schreiben fehlgeschlagen; der Tag kann teilweise beschrieben sein, ihn erneut beschreiben. %1</translation>
+        <translation>Schreiben fehlgeschlagen; das Tag kann teilweise beschrieben sein, es erneut beschreiben. %1</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="757"/>
@@ -3580,7 +3580,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="56"/>
         <source>The data is written, the protection is not: %1 Write the tag again.</source>
-        <translation>Die Daten sind geschrieben, der Schutz nicht: %1 Den Tag erneut beschreiben.</translation>
+        <translation>Die Daten sind geschrieben, der Schutz nicht: %1 Das Tag erneut beschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="772"/>
@@ -3604,7 +3604,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="37"/>
         <source>Checking the tag ... (place the tag on the reader)</source>
-        <translation>Prüfe den Tag … (Tag auf den Reader legen)</translation>
+        <translation>Prüfe das Tag … (Tag auf den Reader legen)</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="58"/>
@@ -3615,7 +3615,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="64"/>
         <source>The tag holds no OpenSpool data.</source>
-        <translation>Der Tag enthält keine OpenSpool-Daten.</translation>
+        <translation>Das Tag enthält keine OpenSpool-Daten.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="77"/>
@@ -3625,12 +3625,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="90"/>
         <source>OpenSpool needs a MIFARE Classic tag with 1K or 4K.</source>
-        <translation>OpenSpool braucht einen MIFARE-Classic-Tag mit 1K oder 4K.</translation>
+        <translation>OpenSpool braucht ein MIFARE-Classic-Tag mit 1K oder 4K.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="91"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
-        <translation>OpenSpool braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
+        <translation>OpenSpool braucht ein NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="142"/>
@@ -3785,7 +3785,7 @@ Schreiben und versiegeln?</translation>
         <location filename="../src/ui/ntagprotectionbox.cpp" line="94"/>
         <source>Saved password for this tag: &quot;%1&quot;.</source>
         <extracomment>%1 = name of the password</extracomment>
-        <translation>Gespeichertes Passwort für diesen Tag: „%1“.</translation>
+        <translation>Gespeichertes Passwort für dieses Tag: „%1“.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp" line="282"/>
@@ -3810,7 +3810,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="257"/>
         <source>After writing, the tag is locked permanently and can never be changed again. Continue?</source>
-        <translation>Nach dem Schreiben wird der Tag dauerhaft gesperrt und lässt sich nie wieder ändern. Fortfahren?</translation>
+        <translation>Nach dem Schreiben wird das Tag dauerhaft gesperrt und lässt sich nie wieder ändern. Fortfahren?</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="298"/>
@@ -3830,7 +3830,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="464"/>
         <source>OpenSpool needs a MIFARE Classic tag with 1K or 4K.</source>
-        <translation>OpenSpool braucht einen MIFARE-Classic-Tag mit 1K oder 4K.</translation>
+        <translation>OpenSpool braucht ein MIFARE-Classic-Tag mit 1K oder 4K.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="649"/>
@@ -3840,7 +3840,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="406"/>
         <source>Writing failed. The tag may be partly written; write it again.</source>
-        <translation>Schreiben fehlgeschlagen. Der Tag ist eventuell nur teilweise beschrieben; erneut schreiben.</translation>
+        <translation>Schreiben fehlgeschlagen. Das Tag ist eventuell nur teilweise beschrieben; erneut schreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="261"/>
@@ -3890,12 +3890,12 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="457"/>
         <source>Note: this tag has a 7-byte UID. OpenSpool&apos;s firmware reads such MIFARE Classic tags only if it is built with ESPHome 2026.10.0 or newer.</source>
-        <translation>Hinweis: Dieser Tag hat eine 7-Byte-UID. Die OpenSpool-Firmware liest solche MIFARE-Classic-Tags nur, wenn sie mit ESPHome 2026.10.0 oder neuer gebaut ist.</translation>
+        <translation>Hinweis: Dieses Tag hat eine 7-Byte-UID. Die OpenSpool-Firmware liest solche MIFARE-Classic-Tags nur, wenn sie mit ESPHome 2026.10.0 oder neuer gebaut ist.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="465"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
-        <translation>OpenSpool braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
+        <translation>OpenSpool braucht ein NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="586"/>
@@ -3905,7 +3905,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="644"/>
         <source>The tag is password-protected. Choose its password and try again.</source>
-        <translation>Der Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
+        <translation>Das Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="540"/>
@@ -3915,7 +3915,7 @@ Schreiben und versiegeln?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="654"/>
         <source>It could not be saved which password the tag gets; nothing written.</source>
-        <translation>Es ließ sich nicht speichern, welches Passwort der Tag bekommt; nichts geschrieben.</translation>
+        <translation>Es ließ sich nicht speichern, welches Passwort das Tag bekommt; nichts geschrieben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="709"/>
@@ -4148,14 +4148,14 @@ Schreiben und versiegeln?</translation>
 
 Do not swap the tag now.</source>
         <extracomment>%1 = UID</extracomment>
-        <translation>Ein FUID-Tag nimmt die UID nur einmal an: Er behält UID %1 für immer. Bricht das Schreiben ab, lässt sich der Klon nie mehr fertigstellen.
+        <translation>Ein FUID-Tag nimmt die UID nur einmal an: Es behält UID %1 für immer. Bricht das Schreiben ab, lässt sich der Klon nie mehr fertigstellen.
 
-Den Tag jetzt nicht tauschen.</translation>
+Das Tag jetzt nicht tauschen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCloneMode.cpp" line="84"/>
         <source>I know that the tag keeps this UID for good.</source>
-        <translation>Mir ist klar, dass der Tag diese UID für immer behält.</translation>
+        <translation>Mir ist klar, dass das Tag diese UID für immer behält.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCloneMode.cpp" line="87"/>
@@ -4168,12 +4168,12 @@ Den Tag jetzt nicht tauschen.</translation>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCloneMode.cpp" line="88"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="244"/>
         <source>I know that this tag can never be changed again.</source>
-        <translation>Mir ist klar, dass sich dieser Tag nie wieder ändern lässt.</translation>
+        <translation>Mir ist klar, dass sich dieses Tag nie wieder ändern lässt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="93"/>
         <source>The tag refused the saved password “%1”. It counts wrong passwords and locks itself for good after too many of them.</source>
-        <translation>Der Tag hat das gespeicherte Passwort „%1“ abgelehnt. Er zählt falsche Passwörter und sperrt sich nach zu vielen endgültig.</translation>
+        <translation>Das Tag hat das gespeicherte Passwort „%1“ abgelehnt. Es zählt falsche Passwörter und sperrt sich nach zu vielen endgültig.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdMode.cpp" line="96"/>
@@ -4183,7 +4183,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="254"/>
         <source>This tag is not formatted yet. Writing formats it; this cannot be undone.</source>
-        <translation>Dieser Tag ist noch nicht formatiert. Beim Schreiben wird er formatiert; das lässt sich nicht rückgängig machen.</translation>
+        <translation>Dieses Tag ist noch nicht formatiert. Beim Schreiben wird es formatiert; das lässt sich nicht rückgängig machen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="283"/>
@@ -4199,7 +4199,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="155"/>
         <source>The password “%1” protects this tag. Write protection is set to none: writing removes the password, then anyone can change the tag.</source>
-        <translation>Das Passwort „%1“ schützt diesen Tag. Als Schreibschutz ist „keiner“ gewählt: Beim Schreiben wird das Passwort entfernt, danach kann jeder den Tag ändern.</translation>
+        <translation>Das Passwort „%1“ schützt dieses Tag. Als Schreibschutz ist „keiner“ gewählt: Beim Schreiben wird das Passwort entfernt, danach kann jeder das Tag ändern.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="157"/>
@@ -4219,7 +4219,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="153"/>
         <source>A password protects this tag. Write protection is set to none: writing removes the password, then anyone can change the tag.</source>
-        <translation>Ein Passwort schützt diesen Tag. Als Schreibschutz ist „keiner“ gewählt: Beim Schreiben wird das Passwort entfernt, danach kann jeder den Tag ändern.</translation>
+        <translation>Ein Passwort schützt dieses Tag. Als Schreibschutz ist „keiner“ gewählt: Beim Schreiben wird das Passwort entfernt, danach kann jeder das Tag ändern.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="188"/>
@@ -4415,7 +4415,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="308"/>
         <source>A password protects the tag, and it counts wrong ones. The saved password is only tried when writing or resetting.</source>
-        <translation>Ein Passwort schützt den Tag, und er zählt falsche Passwörter. Das gespeicherte wird erst beim Schreiben oder Zurücksetzen versucht.</translation>
+        <translation>Ein Passwort schützt das Tag, und es zählt falsche Passwörter. Das gespeicherte wird erst beim Schreiben oder Zurücksetzen versucht.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="436"/>
@@ -4465,7 +4465,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="42"/>
         <source>Empty tag</source>
-        <translation>Leerer Tag</translation>
+        <translation>Leeres Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="46"/>
@@ -4475,7 +4475,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="50"/>
         <source>Partly erased tag</source>
-        <translation>Teilweise gelöschter Tag</translation>
+        <translation>Teilweise gelöschtes Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="56"/>
@@ -4605,7 +4605,7 @@ Den Tag jetzt nicht tauschen.</translation>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="546"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="930"/>
         <source>Reading the tag</source>
-        <translation>Lese den Tag</translation>
+        <translation>Lese das Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="552"/>
@@ -4777,7 +4777,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="926"/>
         <source>Place another tag</source>
-        <translation>Anderen Tag auflegen</translation>
+        <translation>Anderes Tag auflegen</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="927"/>
@@ -4792,7 +4792,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="929"/>
         <source>Checking the tag</source>
-        <translation>Prüfe den Tag</translation>
+        <translation>Prüfe das Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="942"/>
@@ -4816,12 +4816,12 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="954"/>
         <source>Clone this tag</source>
-        <translation>Diesen Tag klonen</translation>
+        <translation>Dieses Tag klonen</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="959"/>
         <source>Next tag</source>
-        <translation>Nächster Tag</translation>
+        <translation>Nächstes Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="965"/>
@@ -4853,7 +4853,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="976"/>
         <source>Other tag</source>
-        <translation>Anderer Tag</translation>
+        <translation>Anderes Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="976"/>
@@ -4956,7 +4956,7 @@ Den Tag jetzt nicht tauschen.</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="232"/>
         <source>Not for the tag on the reader:</source>
-        <translation>Nicht für den Tag auf dem Reader:</translation>
+        <translation>Nicht für das Tag auf dem Reader:</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="268"/>
@@ -5080,7 +5080,7 @@ Ohne die Karte ist der Server nach einem Neustart unbekannt. Wer Gerät und Kart
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="230"/>
         <source>Place a tag to link it.</source>
-        <translation>Zum Verknüpfen einen Tag auflegen.</translation>
+        <translation>Zum Verknüpfen ein Tag auflegen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="232"/>
@@ -5332,7 +5332,7 @@ Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät u
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="313"/>
         <source>Needs an empty magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID).</source>
-        <translation>Braucht einen leeren Magic-Tag: Gen 4, FUID, UFUID oder Gen 2 (CUID).</translation>
+        <translation>Braucht ein leeres Magic-Tag: Gen 4, FUID, UFUID oder Gen 2 (CUID).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="310"/>
@@ -6187,7 +6187,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="42"/>
         <source>The tag was lost during the command.</source>
-        <translation>Der Tag ging während des Befehls verloren.</translation>
+        <translation>Das Tag ging während des Befehls verloren.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="44"/>
@@ -6212,7 +6212,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="52"/>
         <source>Another tag is on the reader.</source>
-        <translation>Auf dem Reader liegt ein anderer Tag.</translation>
+        <translation>Auf dem Reader liegt ein anderes Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscReply.cpp" line="54"/>
@@ -7062,7 +7062,7 @@ Jetzt Firmware v%2 für %3 schreiben?</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="312"/>
         <source>Spool %1 has no linked tag.</source>
-        <translation>Spule %1 hat keinen verknüpften Tag.</translation>
+        <translation>Spule %1 hat kein verknüpftes Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="457"/>
@@ -7218,7 +7218,7 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="44"/>
         <source>Links a tag to a spool in Spoolman. Nothing is written onto the tag, so any tag works.</source>
-        <translation>Verknüpft einen Tag mit einer Spule in Spoolman. Auf den Tag wird nichts geschrieben, deshalb geht jeder Tag.</translation>
+        <translation>Verknüpft ein Tag mit einer Spule in Spoolman. Auf das Tag wird nichts geschrieben, deshalb geht jedes Tag.</translation>
     </message>
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="68"/>
@@ -7436,7 +7436,7 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscAnalyzer.cpp" line="133"/>
         <source>Check for a MIFARE Classic magic tag with a wrong SAK (nothing is written)</source>
-        <translation>Auf einen MIFARE-Classic-Magic-Tag mit falschem SAK prüfen (es wird nichts geschrieben)</translation>
+        <translation>Auf ein MIFARE-Classic-Magic-Tag mit falschem SAK prüfen (es wird nichts geschrieben)</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscAnalyzer.cpp" line="136"/>
@@ -7478,7 +7478,7 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscAnalyzer.cpp" line="539"/>
         <source>The tag reports %1 blocks; this device reads at most %2.</source>
         <extracomment>%1 = blocks of the tag, %2 = limit</extracomment>
-        <translation>Der Tag meldet %1 Blöcke; dieses Gerät liest höchstens %2.</translation>
+        <translation>Das Tag meldet %1 Blöcke; dieses Gerät liest höchstens %2.</translation>
     </message>
     <message>
         <location filename="../src/core/taganalyzer.cpp" line="137"/>
@@ -7622,7 +7622,7 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
     <message>
         <location filename="../src/core/tagcloneflow.cpp" line="219"/>
         <source>The tag changed after the check; nothing written.</source>
-        <translation>Nach der Prüfung liegt ein anderer Tag auf dem Reader; nichts geschrieben.</translation>
+        <translation>Nach der Prüfung liegt ein anderes Tag auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
         <location filename="../src/core/tagcloneflow.cpp" line="222"/>
@@ -8047,7 +8047,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5Flow.cpp" line="123"/>
         <source>The tag refused to write block %1 (error %2).</source>
         <extracomment>%1 = block, %2 = error code of the tag, hex</extracomment>
-        <translation>Der Tag hat das Schreiben von Block %1 abgelehnt (Fehler %2).</translation>
+        <translation>Das Tag hat das Schreiben von Block %1 abgelehnt (Fehler %2).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscType5Flow.cpp" line="124"/>
@@ -8265,7 +8265,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="27"/>
         <source>%1: checking the tag ... (place it on the reader)</source>
         <extracomment>%1 = mode, e.g. OpenSpool</extracomment>
-        <translation>%1: Prüfe den Tag … (auf den Reader legen)</translation>
+        <translation>%1: Prüfe das Tag … (auf den Reader legen)</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="37"/>
@@ -8279,17 +8279,17 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="68"/>
         <source>The tag changed after the check; nothing written.</source>
-        <translation>Nach der Prüfung liegt ein anderer Tag auf dem Reader; nichts geschrieben.</translation>
+        <translation>Nach der Prüfung liegt ein anderes Tag auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="74"/>
         <source>Keep the tag on the reader until writing is done.</source>
-        <translation>Den Tag liegen lassen, bis das Schreiben fertig ist.</translation>
+        <translation>Das Tag liegen lassen, bis das Schreiben fertig ist.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscGate.cpp" line="75"/>
         <source>Keep the tag on the reader until writing is done. Removed too early, it can become unusable for good.</source>
-        <translation>Den Tag liegen lassen, bis das Schreiben fertig ist. Zu früh entfernt, kann er dauerhaft unbrauchbar werden.</translation>
+        <translation>Das Tag liegen lassen, bis das Schreiben fertig ist. Zu früh entfernt, kann es dauerhaft unbrauchbar werden.</translation>
     </message>
 </context>
 <context>
@@ -8422,7 +8422,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="40"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="143"/>
         <source>Check that the same tag is on the reader</source>
-        <translation>Prüfen, ob derselbe Tag auf dem Reader liegt</translation>
+        <translation>Prüfen, ob dasselbe Tag auf dem Reader liegt</translation>
     </message>
 </context>
 <context>
@@ -8451,7 +8451,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="237"/>
         <source>The data does not fit on the MIFARE Classic tag: %1 bytes needed, %2 available.</source>
         <extracomment>%1 = needed bytes, %2 = available bytes</extracomment>
-        <translation>Die Daten passen nicht auf den MIFARE-Classic-Tag: %1 Bytes nötig, %2 vorhanden.</translation>
+        <translation>Die Daten passen nicht auf das MIFARE-Classic-Tag: %1 Bytes nötig, %2 vorhanden.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="306"/>
@@ -8531,7 +8531,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="376"/>
         <source>NDEF needs a MIFARE Classic 1K or 4K tag.</source>
-        <translation>NDEF braucht einen MIFARE-Classic-1K- oder -4K-Tag.</translation>
+        <translation>NDEF braucht ein MIFARE-Classic-1K- oder -4K-Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfc.cpp" line="381"/>
@@ -8549,7 +8549,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="95"/>
         <source>The tag is locked (read-only) and cannot be written.</source>
-        <translation>Der Tag ist gesperrt (nur lesbar) und lässt sich nicht beschreiben.</translation>
+        <translation>Das Tag ist gesperrt (nur lesbar) und lässt sich nicht beschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="100"/>
@@ -8559,13 +8559,13 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="108"/>
         <source>The tag is not NDEF formatted (capability container %1).</source>
-        <translation>Der Tag ist nicht NDEF-formatiert (Capability Container %1).</translation>
+        <translation>Das Tag ist nicht NDEF-formatiert (Capability Container %1).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="114"/>
         <source>The data does not fit on the %1: %2 bytes needed, %3 available.</source>
         <extracomment>%1 = tag type, %2 = needed bytes, %3 = available bytes</extracomment>
-        <translation>Die Daten passen nicht auf den %1: %2 Bytes nötig, %3 vorhanden.</translation>
+        <translation>Die Daten passen nicht auf das %1: %2 Bytes nötig, %3 vorhanden.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscNtag.cpp" line="137"/>
@@ -8721,7 +8721,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="784"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="826"/>
         <source>The tag holds no OpenPrintTag data.</source>
-        <translation>Der Tag enthält keine OpenPrintTag-Daten.</translation>
+        <translation>Das Tag enthält keine OpenPrintTag-Daten.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="813"/>
@@ -8738,7 +8738,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="1001"/>
         <source>The data does not fit on this tag: %1 bytes needed, %2 available.</source>
         <extracomment>%1 = bytes needed, %2 = bytes on the tag</extracomment>
-        <translation>Die Daten passen nicht auf diesen Tag: %1 Bytes nötig, %2 vorhanden.</translation>
+        <translation>Die Daten passen nicht auf dieses Tag: %1 Bytes nötig, %2 vorhanden.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="610"/>
@@ -8806,7 +8806,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="901"/>
         <source>The tag is too small for OpenPrintTag.</source>
-        <translation>Der Tag ist zu klein für OpenPrintTag.</translation>
+        <translation>Das Tag ist zu klein für OpenPrintTag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="911"/>
@@ -8821,7 +8821,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="990"/>
         <source>The tag has no %1 region.</source>
-        <translation>Der Tag hat keinen %1-Bereich.</translation>
+        <translation>Das Tag hat keinen %1-Bereich.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="179"/>
@@ -8831,7 +8831,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="183"/>
         <source>OpenPrintTag needs an NFC-V tag (ISO 15693).</source>
-        <translation>OpenPrintTag braucht einen NFC-V-Tag (ISO 15693).</translation>
+        <translation>OpenPrintTag braucht ein NFC-V-Tag (ISO 15693).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="188"/>
@@ -8853,7 +8853,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="263"/>
         <source>The tag is too small for OpenPrintTag (%1 bytes of user memory).</source>
         <extracomment>%1 = bytes</extracomment>
-        <translation>Der Tag ist zu klein für OpenPrintTag (%1 Bytes Nutzerspeicher).</translation>
+        <translation>Das Tag ist zu klein für OpenPrintTag (%1 Bytes Nutzerspeicher).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="295"/>
@@ -9104,7 +9104,7 @@ Neu: %4</translation>
     <message>
         <location filename="../src/core/taganalysis.cpp" line="276"/>
         <source>SAK %1 and ATQA %2 make this MIFARE Classic magic tag claim another type, so readers no longer treat it as MIFARE Classic.</source>
-        <translation>SAK %1 und ATQA %2 lassen diesen MIFARE-Classic-Magic-Tag einen anderen Typ melden; Reader behandeln ihn deshalb nicht mehr als MIFARE Classic.</translation>
+        <translation>SAK %1 und ATQA %2 lassen dieses MIFARE-Classic-Magic-Tag einen anderen Typ melden; Reader behandeln es deshalb nicht mehr als MIFARE Classic.</translation>
     </message>
     <message>
         <location filename="../src/core/taganalysis.cpp" line="299"/>
@@ -9154,7 +9154,7 @@ Neu: %4</translation>
         <location filename="../src/core/tagclone.cpp" line="98"/>
         <location filename="../src/core/tagclone.cpp" line="238"/>
         <source>The tag could not be read, not even with the saved passwords.</source>
-        <translation>Der Tag ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
+        <translation>Das Tag ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
     </message>
     <message>
         <location filename="../src/core/tagclone.cpp" line="104"/>
@@ -9228,7 +9228,7 @@ Neu: %4</translation>
     <message>
         <location filename="../src/core/tagclone.cpp" line="266"/>
         <source>The tag is locked for good.</source>
-        <translation>Der Tag ist dauerhaft gesperrt.</translation>
+        <translation>Das Tag ist dauerhaft gesperrt.</translation>
     </message>
     <message>
         <location filename="../src/core/tagclone.cpp" line="280"/>
@@ -9289,7 +9289,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="154"/>
         <source>Unknown tag (SAK %1)</source>
-        <translation>Unbekannter Tag (SAK %1)</translation>
+        <translation>Unbekanntes Tag (SAK %1)</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="202"/>
@@ -9401,7 +9401,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="347"/>
         <source>OpenSpool needs a MIFARE Classic tag with 1K or 4K</source>
-        <translation>OpenSpool braucht einen MIFARE-Classic-Tag mit 1K oder 4K</translation>
+        <translation>OpenSpool braucht ein MIFARE-Classic-Tag mit 1K oder 4K</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="123"/>
@@ -9424,7 +9424,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="229"/>
         <source>Not an NXP original: the tag may behave differently.</source>
-        <translation>Kein NXP-Original: Der Tag kann sich anders verhalten.</translation>
+        <translation>Kein NXP-Original: Das Tag kann sich anders verhalten.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="307"/>
@@ -9449,7 +9449,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="323"/>
         <source>links the UID only, nothing is written onto the tag</source>
-        <translation>verknüpft nur die UID, auf den Tag wird nichts geschrieben</translation>
+        <translation>verknüpft nur die UID, auf das Tag wird nichts geschrieben</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="329"/>
@@ -9464,7 +9464,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="332"/>
         <source>; magic NTAG: whether it behaves like a genuine NTAG is not tested</source>
-        <translation>; Magic-NTAG: ob er sich wie ein echter NTAG verhält, ist nicht getestet</translation>
+        <translation>; Magic-NTAG: ob es sich wie ein echtes NTAG verhält, ist nicht getestet</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="335"/>
@@ -9484,7 +9484,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="349"/>
         <source>needs an NTAG21x or a MIFARE Classic 1K/4K tag</source>
-        <translation>braucht einen NTAG21x- oder MIFARE-Classic-1K/4K-Tag</translation>
+        <translation>braucht ein NTAG21x- oder MIFARE-Classic-1K/4K-Tag</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="351"/>
@@ -9499,7 +9499,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="359"/>
         <source>needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2</source>
-        <translation>braucht einen ISO-15693-Tag (NFC-V) wie ICODE SLIX2</translation>
+        <translation>braucht ein ISO-15693-Tag (NFC-V) wie ICODE SLIX2</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="362"/>
@@ -9536,7 +9536,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="388"/>
         <source>Gen 2 (CUID): the AMS can make the tag unusable</source>
-        <translation>Gen 2 (CUID): das AMS kann den Tag unbrauchbar machen</translation>
+        <translation>Gen 2 (CUID): das AMS kann das Tag unbrauchbar machen</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagIdentity.cpp" line="391"/>
@@ -9720,7 +9720,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="85"/>
         <source>First only block 0 is repaired. Then reset the tag again to erase its data.</source>
-        <translation>Zuerst wird nur Block 0 repariert. Danach den Tag noch einmal zurücksetzen, um seine Daten zu löschen.</translation>
+        <translation>Zuerst wird nur Block 0 repariert. Danach das Tag noch einmal zurücksetzen, um seine Daten zu löschen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="86"/>
@@ -9796,18 +9796,18 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="141"/>
         <source>If this is an original Bambu Lab tag or a clone on a FUID or UFUID tag, OmniSpool cannot turn it back into a Bambu tag.</source>
-        <translation>Ist das ein Original-Tag von Bambu Lab oder ein Klon auf einem FUID- oder UFUID-Tag, kann OmniSpool daraus keinen Bambu-Tag mehr machen.</translation>
+        <translation>Ist das ein Original-Tag von Bambu Lab oder ein Klon auf einem FUID- oder UFUID-Tag, kann OmniSpool daraus kein Bambu-Tag mehr machen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="151"/>
         <source>The tag could not be read.</source>
-        <translation>Der Tag ließ sich nicht lesen.</translation>
+        <translation>Das Tag ließ sich nicht lesen.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="158"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagReset.cpp" line="157"/>
         <source>The tag is locked for good.</source>
-        <translation>Der Tag ist dauerhaft gesperrt.</translation>
+        <translation>Das Tag ist dauerhaft gesperrt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagPlan.cpp" line="162"/>
@@ -9893,13 +9893,13 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="24"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
-        <translation>OpenSpool braucht einen NTAG21x oder einen MIFARE Classic 1K/4K.</translation>
+        <translation>OpenSpool braucht ein NTAG21x oder ein MIFARE Classic 1K/4K.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="33"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="141"/>
         <source>The tag holds Bambu Lab data.</source>
-        <translation>Der Tag enthält Bambu-Lab-Daten.</translation>
+        <translation>Das Tag enthält Bambu-Lab-Daten.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="38"/>
@@ -9919,18 +9919,18 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="99"/>
         <source>The tag has no password protection.</source>
-        <translation>Der Tag hat keinen Passwortschutz.</translation>
+        <translation>Das Tag hat keinen Passwortschutz.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="90"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="144"/>
         <source>The tag is locked for good.</source>
-        <translation>Der Tag ist dauerhaft gesperrt.</translation>
+        <translation>Das Tag ist dauerhaft gesperrt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="228"/>
         <source>The tag does not tell whether a password protects it.</source>
-        <translation>Der Tag verrät nicht, ob ihn ein Passwort schützt.</translation>
+        <translation>Das Tag verrät nicht, ob ein Passwort es schützt.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="239"/>
@@ -9940,19 +9940,19 @@ Neu: %4</translation>
     <message>
         <location filename="../src/core/writecheck.cpp" line="29"/>
         <source>The sector scan needs a MIFARE Classic tag.</source>
-        <translation>Der Sektor-Scan braucht einen MIFARE-Classic-Tag.</translation>
+        <translation>Der Sektor-Scan braucht ein MIFARE-Classic-Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="31"/>
         <source>OpenSpool needs a MIFARE Classic tag with 1K or 4K.</source>
-        <translation>OpenSpool braucht einen MIFARE-Classic-Tag mit 1K oder 4K.</translation>
+        <translation>OpenSpool braucht ein MIFARE-Classic-Tag mit 1K oder 4K.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="60"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="88"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="131"/>
         <source>The tag could not be read, not even with the saved passwords.</source>
-        <translation>Der Tag ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
+        <translation>Das Tag ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="68"/>
@@ -9973,12 +9973,12 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="178"/>
         <source>The tag is not empty; a clone needs an empty tag.</source>
-        <translation>Der Tag ist nicht leer; ein Klon braucht einen leeren Tag.</translation>
+        <translation>Das Tag ist nicht leer; ein Klon braucht ein leeres Tag.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="193"/>
         <source>This needs an NFC-V tag (ISO 15693).</source>
-        <translation>Das braucht einen NFC-V-Tag (ISO 15693).</translation>
+        <translation>Das braucht ein NFC-V-Tag (ISO 15693).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="196"/>
@@ -9989,7 +9989,7 @@ Neu: %4</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="199"/>
         <source>The tag has no block %1 (last block: %2).</source>
         <extracomment>%1 = block, %2 = last block of the tag</extracomment>
-        <translation>Der Tag hat keinen Block %1 (letzter Block: %2).</translation>
+        <translation>Das Tag hat keinen Block %1 (letzter Block: %2).</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="204"/>
@@ -10020,7 +10020,7 @@ Neu: %4</translation>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="220"/>
         <source>The tag does not tell whether block %1 is locked.</source>
-        <translation>Der Tag verrät nicht, ob Block %1 gesperrt ist.</translation>
+        <translation>Das Tag verrät nicht, ob Block %1 gesperrt ist.</translation>
     </message>
 </context>
 </TS>
