@@ -471,9 +471,8 @@ void TestFirmwareUpdate::readerTakesUpdate()
     QCOMPARE(run.update.result().code, QString());
     QVERIFY(run.update.result().reopened);
     QCOMPARE(run.update.result().port, run.port.name);
-    QVERIFY(log.contains(u"The running firmware takes the update; no boot button needed."_s));
     QVERIFY(log.contains(u"OK: the reader runs the new firmware v43."_s));
-    QVERIFY(!log.contains(u"hold BOOT"_s));
+    QVERIFY(!log.contains(u"hold BOOT"_s, Qt::CaseInsensitive));
     QVERIFY2(!log.contains(u"Reader error"_s), qPrintable(log));
     QVERIFY(run.connection.isOpen());
     QVERIFY(!run.connection.processes()->isActive());
@@ -508,7 +507,7 @@ void TestFirmwareUpdate::oldFirmwareNeedsBoot()
     QCOMPARE(run.update.result().code, u"flash_failed"_s);
     QVERIFY2(run.log.last().startsWith(u"Flashing failed: A fatal error occurred: Failed to connect"_s),
              qPrintable(run.log.last()));
-    QVERIFY(run.log.last().contains(u"hold BOOT"_s));
+    QVERIFY(run.log.last().contains(u"hold BOOT"_s, Qt::CaseInsensitive));
     QVERIFY(!run.connection.processes()->isActive());
     // Known: not asked again
     run.connection.close();
@@ -537,7 +536,7 @@ void TestFirmwareUpdate::toolHasWritten()
     QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 1, 20000);
     QCOMPARE(run.update.result().code, u"flash_failed"_s);
     QCOMPARE(reader.starts, 0);
-    QVERIFY(run.log.last().contains(u"hold BOOT"_s));
+    QVERIFY(run.log.last().contains(u"hold BOOT"_s, Qt::CaseInsensitive));
 }
 
 void TestFirmwareUpdate::withoutTool()
@@ -639,7 +638,9 @@ void TestFirmwareUpdate::cancelWhileSending()
 void TestFirmwareUpdate::questionWithoutButtons()
 {
     FirmwareUpdate::Request r{u"esp32"_s, u"ESP32"_s, u"COM3"_s, {u"fw.bin"_s, 43, 22}};
-    QVERIFY(FirmwareUpdate::question(r).contains(u"hold BOOT"_s));
+    // Only after a failure
+    QVERIFY(!FirmwareUpdate::question(r).contains(u"BOOT"_s));
+    QVERIFY(FirmwareFlasher::preparation(r.mcu, true).contains(u"Hold BOOT"_s));
     r.takesIt = true;
     QVERIFY(!FirmwareUpdate::question(r).contains(u"BOOT"_s));
     QVERIFY(FirmwareUpdate::question(r).startsWith(u"Write the OmniSpool firmware v43"_s));

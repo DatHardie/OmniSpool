@@ -25,6 +25,12 @@ bool notSentToTag(const std::string &code)
     return code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_MISMATCH;
 }
 
+std::vector<std::string> tagErrors()
+{
+    return {SP_ERR_NO_TAG,      SP_ERR_SEVERAL_TAGS, SP_ERR_TAG_MISMATCH, SP_ERR_TAG_LOST, SP_ERR_TAG_ERROR,
+            SP_ERR_AUTH_FAILED, SP_ERR_READ_FAILED,  SP_ERR_WRITE_FAILED, SP_ERR_BUSY};
+}
+
 Text errorText(const JsonObject &message)
 {
     const std::string code = stringAt(message, SP_KEY_CODE);

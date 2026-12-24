@@ -138,22 +138,19 @@ FlowNext Flow::ended(bool ok, const Text &error)
     m_state = State::Idle;
     FlowNext next;
     next.kind = FlowNext::Kind::Finished;
-    next.message = OSC_TR("TagResetFlow", "Tag %1 reset.").arg(m_uid);
+    next.message = OSC_TR("TagResetFlow", "Tag reset.");
     return next;
 }
 
 Question Flow::question() const
 {
-    std::vector<Text> keeps;
-    for (const Text &k : m_plan.keeps)
-        keeps.push_back(Text("", "- %1").arg(k));
     Question q;
     q.id = m_plan.strongConfirm ? "reset-unrecoverable" : "reset";
     q.kind = Question::Kind::Warning;
     q.title = OSC_TR("TagResetFlow", "Reset tag");
-    //: %1 = UID, %2 = what is written, %3 = what stays
-    const Text text = OSC_TR("TagResetFlow", "Reset tag %1?\n\n%2\n\nStays:\n%3");
-    q.text = Text(text).arg(m_uid).arg(joined(m_plan.steps, "%1\n%2")).arg(joined(keeps, "%1\n%2"));
+    //: %1 = what is erased
+    const Text text = OSC_TR("TagResetFlow", "%1\n\nThe UID stays.");
+    q.text = Text(text).arg(joined(m_plan.steps, "%1\n%2"));
     q.acceptText = OSC_TR("TagResetFlow", "Reset");
     if (m_plan.strongConfirm)
         q.checkText = OSC_TR("TagResetFlow", "I know what I am doing and want to erase this tag.");

@@ -27,7 +27,7 @@ with the app.
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
 | Several tags on the reader | a Gen 2/CUID tag and an NTAG stacked on an RC522 compatible (chip version 82): every command that reads or writes a tag ends with "Several tags on the reader" | firmware 41, 2026-12-23; three of them again with 42, reading once more with 43 | other readers, tags side by side, swapping tags without a gap |
 | NFC-V tags | one ICODE SLIX2 from NXP on a CLRC663: found, identified, NXP signature checked, read | v1024 (reader part as firmware 43), 2026-12-23 | other NFC-V tags, two at once or beside an NTAG, the PN5180, PN7150 and PN7160, cloning |
-| OpenPrintTag: write, read, protect | ICODE SLIX2: written, changed and read; password set, kept and removed, a missing or wrong one refused | v1025, 2026-12-24; the same from the window of the app | permanent lock, tags written by others, reading ours with other programs |
+| OpenPrintTag: write, read, protect | ICODE SLIX2: written, changed and read; password set, kept and removed, a missing or wrong one refused | v1026, 2026-12-24, at the display and from the window of the app; password at the display: v1025 | permanent lock, tags written by others, reading ours with other programs |
 | Command line | the functions above | firmware 43, 2026-12-23 | |
 
 ## Boards and readers
@@ -35,7 +35,7 @@ with the app.
 | Board | Reader | Last tested firmware | What worked |
 |---|---|---|---|
 | Raspberry Pi Pico | RC522 over SPI | 43, 2026-12-23: two stacked tags refused; one tag: 40, 2026-12-23 | NTAG215 clone: OpenSpool written and read, password set and removed, writing without it or with a wrong one refused, reset; the same with a Gen 2/CUID tag, also cloned from a Bambu Lab dump, read and reset; NTAG213 clone (firmware 38, 2026-12-22) |
-| LCDWIKI ES3C40P | CLRC663 over SPI | v1025, 2026-12-24 (reader part as firmware 43); NTAG and Gen 2/CUID: v1023 | [below](#lcdwiki-es3c40p) |
+| LCDWIKI ES3C40P | CLRC663 over SPI | v1026, 2026-12-24 (reader part as firmware 43); NTAG and Gen 2/CUID: v1023 | [below](#lcdwiki-es3c40p) |
 | ESP32 | PN532 over I²C | 43, 2026-12-23 | NTAG215 clone: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; the same with an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
@@ -45,7 +45,7 @@ and the PN532 over I²C has been tried.
 
 ### LCDWIKI ES3C40P
 
-Firmware v1001 to v1025, 2026-12-19 to 2026-12-24, each part with the version that brought it; the later ones as
+Firmware v1001 to v1026, 2026-12-19 to 2026-12-24, each part with the version that brought it; the later ones as
 test builds that a script can tap. NTAG means clones. Until v1013, and for NTAG213, NTAG215 and
 Bambu Lab in every version, the screens used the RC522 of another board through the PC.
 

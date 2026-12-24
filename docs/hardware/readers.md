@@ -27,7 +27,8 @@ CLRC663 over SPI. The NTAGs were clones.
 - **CLRC663, pin 3V3**: the module's schematic calls it an input, its manual an
   output. Connect only 5 V and measure the pin before you wire it.
 - **PN7160, 5 V on VANT**: the schematic shows a bridge (R25) between VDD and VANT.
-  Make sure the two are not connected before you apply 5 V.
+  Make sure the two are not connected before you apply 5 V. The RF supply setting stored
+  in the chip must fit the voltage on VANT; OmniSpool does not change it.
 - **PN7160 over I²C**: the module has no pull-up resistors, add them to SDA and SCL.
 - **PN5180 on an Arduino Nano 33 IoT or MKR WiFi 1010**: the 5 V pin of the Nano
   33 IoT needs the solder bridge SJ1; on the MKR measure the pin first.

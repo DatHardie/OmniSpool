@@ -28,7 +28,7 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message)
 {
     const int blocks = report.identity.classicBlocks();
     if (blocks != 64 && blocks != 256)
-        return {OSC_TR("writecheck", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.")};
+        return {OSC_TR("writecheck", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")};
     if (report.content == Content::Bambu)
         return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
     taganalysis::SectorReasons reasons;
@@ -57,7 +57,7 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
     switch (report.family) {
     case Family::Ntag: {
         if (!report.ntag.isValid())
-            return {OSC_TR("writecheck", "The NTAG memory could not be read, not even with the stored passwords.")};
+            return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
         const Text error = ntag::planWrite(report.ntag, ndefMessage).error;
         if (!error.isEmpty())
             return {error};
@@ -65,8 +65,7 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
         const bool changes = protection == TagProtection::Password || protection == TagProtection::Lock
                              || (protection == TagProtection::None && report.ntag.isPasswordProtected());
         if (changes && report.ntag.configLocked())
-            return {OSC_TR("writecheck", "The configuration is locked for good (CFGLCK); the protection of this tag "
-                                         "cannot be changed.")};
+            return {OSC_TR("writecheck", "The protection of this tag can never be changed again.")};
         return {};
     }
     case Family::Classic:
@@ -113,11 +112,11 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
 {
     if (report.family == Family::Ntag) {
         if (!report.ntag.isValid())
-            return {OSC_TR("writecheck", "The NTAG memory could not be read, not even with the stored passwords.")};
+            return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
         if (!report.ntag.isPasswordProtected())
             return {noPassword()};
         if (report.ntag.configLocked())
-            return {OSC_TR("writecheck", "The configuration is locked for good (CFGLCK).")};
+            return {OSC_TR("writecheck", "The protection of this tag can never be changed again.")};
         return {};
     }
     if (report.family != Family::Classic)
@@ -166,21 +165,11 @@ std::vector<Text> bambuClone(const Report &report)
         break;
     }
     // Both clone paths need the transport key everywhere
-    std::vector<int> used;
     for (const Sector &s : report.sectors) {
         if (s.kind != SectorKind::Transport)
-            used.push_back(s.index);
+            return {OSC_TR("writecheck", "The tag is not empty; a clone needs an empty tag.")};
     }
-    if (used.empty())
-        return {};
-    //: %1 = sector list
-    return {(used.size() == 1 ? OSC_TR("writecheck", "Sector %1 is not in the blank state (blank: keys "
-                                                     "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
-                                                     "blank card.")
-                              : OSC_TR("writecheck", "Sectors %1 are not in the blank state (blank: keys "
-                                                     "FFFFFFFFFFFF, access bits FF0780); a full clone needs a "
-                                                     "blank card."))
-                .arg(taganalysis::sectorList(used))};
+    return {};
 }
 
 std::vector<Text> reset(const Report &report)

@@ -600,19 +600,19 @@ void TestDeviceUi::cancelAndDecline()
 void TestDeviceUi::longTexts()
 {
     Screens s;
-    // UID in full beside a long chip name
+    // A long chip name
     FakeNtag clone(u"NTAG215"_s);
     clone.sig = QString(64, u'0');
     s.device->place(&clone);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     QVERIFY(!s.device->session.view().card.warning.isEmpty());
-    QVERIFY(s.shows(clone.uid.toLatin1().constData()));
+    QVERIFY(s.contains("NTAG215 clone") && !s.contains(clone.uid.toLatin1().constData()));
     QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
-    // The longest step stays inside the card
+    // A step stays inside the card, and off a page with a bar
     FakeClassic classic(64);
     classic.block0Writable = true;
     s.device->place(&classic);
-    int longest = 0;
+    int bars = 0;
     while (s.device->session.view().tag != Tag::Present || s.device->session.view().card.uid != "3A1C6DAE") {
         s.device->turn();
         s.show();
@@ -623,11 +623,12 @@ void TestDeviceUi::longTexts()
             lv_obj_t *child = lv_obj_get_child(screen, int32_t(i));
             if (!lv_obj_check_type(child, &lv_label_class) || lv_obj_get_y(child) < 150 || lv_obj_get_y(child) > 195)
                 continue;
-            longest = std::max(longest, int(strlen(lv_label_get_text(child))));
+            if (s.device->session.view().total > 0 && ++bars)
+                QCOMPARE(lv_label_get_text(child), "");
             QVERIFY(lv_obj_get_y(child) + lv_obj_get_height(child) <= 196);
         }
     }
-    QVERIFY(longest > 20);
+    QVERIFY(bars > 0);
     // PC at work before a reader was found
     Screens none;
     none.device->chip = "{}";
@@ -842,7 +843,7 @@ void TestDeviceUi::openSpoolScreens()
     tag.cc = QByteArray(4, '\0');
     s.ui->open(Page::Protection);
     s.show();
-    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None (tag stays writable)")));
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None")));
     s.tap(160, 440);
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     shot("write-format");
@@ -1254,11 +1255,9 @@ void TestDeviceUi::bambuCloneCollection()
     for (int i = 0; i < 12; ++i) {
         QVERIFY(openIt());
         QVERIFY(s.tap(plain("ABS")));
-        if (s.contains("0A000004, random of 4"))
-            ++found;
-        else
-            QVERIFY(s.shows("Not possible"));
-        QVERIFY(s.shows("Write clone") == s.contains("0A000004, random"));
+        const bool usable = s.shows("Write clone");
+        QVERIFY(s.shows("Not possible") != usable);
+        found += usable;
     }
     QVERIFY(found >= 6); // three are tried
     // Again and again until it works
@@ -1270,7 +1269,7 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.contains("Dump 0B000001 is missing"));
     files[Collection + "0B000001.json"] = dumpFile("0B000001");
     s.tapTwice(160, 440); // "Try again", then at this place "Write clone"
-    QVERIFY(s.shows("0B000001") && s.shows("Write clone"));
+    QVERIFY(s.shows("PLA Basic") && s.shows("Write clone"));
     QCOMPARE(s.device->session.view().state, State::None);
     // Card pulled out
     s.card.state = osd::Storage::State::NoCard;
@@ -1280,7 +1279,7 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.contains("No microSD card found"));
     s.card.state = osd::Storage::State::Ready;
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
-    QVERIFY(s.shows("0C000001"));
+    QVERIFY(s.shows("Write clone"));
     // The way back: colors, types, materials
     s.tap(28, 56);
     s.tap(28, 56);
@@ -1322,7 +1321,7 @@ void TestDeviceUi::bambuCloneScans()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
     for (int i = 0; i < 30; ++i)
         s.show();
-    QVERIFY(s.shows("Type 39") && s.shows("Type 33") && s.shows("Dumps: 40"));
+    QVERIFY(s.shows("Type 39") && s.shows("Type 33"));
     QVERIFY(reads > 0 && reads <= 9);
     // Scrolling reads on, nothing twice
     for (int n = 0; n < 12; ++n) {
@@ -1499,7 +1498,7 @@ void TestDeviceUi::openPrintTagScreens()
     storePasswords(&s, false);
     s.ui->open(Page::Protection);
     s.show();
-    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)")));
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "Password (reversible)")));
     QVERIFY(s.tap(plain("Regal")));
     s.tap(160, 440);
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
@@ -1510,7 +1509,7 @@ void TestDeviceUi::openPrintTagScreens()
     QVERIFY(s.tap(plain("OK")));
     s.ui->open(Page::Protection);
     s.show();
-    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None (tag stays writable)")));
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None")));
     s.tap(160, 440);
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     shot("write-replace-remove");
@@ -1653,8 +1652,6 @@ void TestDeviceUi::longList()
     s.ui->open(Page::Form);
     s.show();
     s.tap(160, 130);
-    const int makers = osd::filaments::shipped().makerCount;
-    QVERIFY(s.shows(qPrintable(u"Manufacturers: %1"_s.arg(makers))));
     // Few objects, whatever the length
     QVERIFY2(s.labels().size() < 50, qPrintable(QString::number(s.labels().size())));
     QVERIFY(s.shows("3D Printing Canada"));
@@ -1679,7 +1676,6 @@ void TestDeviceUi::longList()
     s.drag(470, 180, 40);
     s.tap(160, 300);
     QVERIFY(s.shows("Manufacturer"));
-    QVERIFY(s.find(u"Manufacturers: %1"_s.arg(makers)));
     lvgl(2000);
     // The row under the finger
     QString wanted;
@@ -1694,7 +1690,7 @@ void TestDeviceUi::longList()
         }
     }
     QVERIFY(!wanted.isEmpty());
-    QVERIFY(!s.shows(qPrintable(u"Manufacturers: %1"_s.arg(makers))));
+    QVERIFY(!s.shows("Manufacturer"));
     QVERIFY2(s.contains(qPrintable(wanted)), qPrintable(wanted));
 }
 
@@ -1726,7 +1722,7 @@ void TestDeviceUi::searchByKeys()
     QVERIFY(s.shows("Bambu Lab"));
     // OK keeps the text and closes the keys
     QVERIFY(s.key(u"OK"_s));
-    QVERIFY(s.contains("Manufacturers: "));
+    QVERIFY(s.shows("Manufacturer"));
     QVERIFY(s.shows("Bambu"));
     // The typed text becomes the own name
     QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
@@ -1857,7 +1853,7 @@ void TestDeviceUi::inputStays()
     QVERIFY(s.shows("bambu"));
     s.device->pc = true;
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::PcBusy; }));
-    QVERIFY(s.contains("used by the PC"));
+    QVERIFY(s.contains("The PC is using the reader"));
     QCOMPARE(lv_obj_get_child(lv_screen_active(), -1), keys);
 }
 
@@ -1921,6 +1917,15 @@ void openList(Screens *s, const std::vector<osd::Network> &networks = Networks)
 bool tapText(Screens *s, const char *text)
 {
     return s->tap(osc::Text("", text));
+}
+
+// Rows of the spool list: "#7 · ..."
+int spoolRows()
+{
+    const QList<lv_obj_t *> labels = Screens::labels();
+    return int(std::count_if(labels.begin(), labels.end(), [](lv_obj_t *label) {
+        return Screens::text(label).startsWith(u'#');
+    }));
 }
 
 // Long texts end with "..."
@@ -2079,7 +2084,7 @@ void TestDeviceUi::wifiByTouch()
     s.radio.networks = Networks;
     s.radio.done();
     s.air();
-    QVERIFY(s.shows("Networks: 5 · 2.4 GHz, WPA2/WPA3"));
+    QVERIFY(s.shows("Only 2.4 GHz networks"));
     s.tap(292, 56); // again
     QCOMPARE(s.radio.calls(), "start, search");
     s.radio.done();
@@ -2726,7 +2731,7 @@ void TestDeviceUi::spoolmanSetUp()
     QVERIFY(tapText(&s, "OK"));
     s.net();
     QCOMPARE(s.server.calls(), "GET /api/v1/spool");
-    QVERIFY(s.shows("Spools: 3") && s.shows("no tag"));
+    QVERIFY(spoolRows() == 3 && s.shows("no tag"));
     s.tap(28, 56);
     QVERIFY(!s.shows("not set up"));
     // Not loaded again
@@ -3016,7 +3021,7 @@ void TestDeviceUi::spoolmanWithoutCard()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
     s.net();
-    QVERIFY(s.shows("Spools: 3"));
+    QVERIFY(spoolRows() == 3);
     QCOMPARE(s.server.password, "Blau-Wal 7");
 }
 
@@ -3033,7 +3038,7 @@ void TestDeviceUi::spoolmanOffline()
     s.net();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
     s.net();
-    QVERIFY(s.shows("Spools: 3"));
+    QVERIFY(spoolRows() == 3);
     // Back while it loads: no reply any more
     s.server.silent = true;
     s.tap(292, 56);
@@ -3425,7 +3430,7 @@ void TestDeviceUi::passwordHint()
 namespace {
 
 const osc::Text ProtectionRow = OSC_TR("NtagProtectionBox", "Write protection"),
-                PasswordRow = OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)"),
+                PasswordRow = OSC_TR("NtagProtectionBox", "Password (reversible)"),
                 NewRow = OSC_TR("OsdUi", "New random password ...");
 
 // From the PC, all lines
@@ -4061,7 +4066,7 @@ void TestDeviceUi::protectionNoCard()
     QVERIFY(s.contains("Tags: 0 · not exported yet"));
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::Protection);
-    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None (tag stays writable)")));
+    QVERIFY(s.tap(OSC_TR("NtagProtectionBox", "None")));
     QVERIFY(s.shows("none"));
 }
 

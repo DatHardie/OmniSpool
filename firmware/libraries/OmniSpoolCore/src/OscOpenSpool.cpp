@@ -283,28 +283,28 @@ Bytes toNdefMessage(const Data &d)
 Text sizeText(const Bytes &ndefMessage)
 {
     const size_t size = ndef::wrapTlv(ndefMessage).size();
-    std::string fits;
-    const auto add = [&fits](const char *name) { fits += (fits.empty() ? "" : ", ") + std::string(name); };
-    for (const char *type : {"NTAG213", "NTAG215", "NTAG216"}) {
-        if (size <= size_t(std::uint8_t(ntag::defaultCc(type)[2])) * 8)
+    std::string small;
+    const auto add = [&small](const char *name) { small += (small.empty() ? "" : ", ") + std::string(name); };
+    // NTAG213: small for most data, the check names it
+    for (const char *type : {"NTAG215", "NTAG216"}) {
+        if (size > size_t(std::uint8_t(ntag::defaultCc(type)[2])) * 8)
             add(type);
     }
     for (const auto &[name, blocks] : {std::pair{"MIFARE Classic 1K", 64}, std::pair{"MIFARE Classic 4K", 256}}) {
-        if (!mfc::tlv(ndefMessage, mfc::ndefLayout(blocks).capacity, nullptr).empty())
+        if (mfc::tlv(ndefMessage, mfc::ndefLayout(blocks).capacity, nullptr).empty())
             add(name);
     }
-    //: %1 = bytes
-    if (fits.empty())
-        return OSC_TR("OpenSpoolTab", "%1 bytes on the tag: too large for every NTAG.").arg(size);
-    //: %1 = bytes, %2 = list of tag types
-    return OSC_TR("OpenSpoolTab", "%1 bytes on the tag, fits %2.").arg(size).arg(fits);
+    if (small.empty())
+        return {};
+    //: %1 = list of tag types
+    return OSC_TR("OpenSpoolTab", "Too much data for %1.").arg(small);
 }
 
 bool fromJson(const JsonObject &json, Data *d, Text *error)
 {
     const JsonValue protocol = jsonValue(json, "protocol");
     if (protocol.kind != JsonValue::Kind::String || protocol.text != "openspool") {
-        *error = OSC_TR("openspool", "No OpenSpool data (protocol field missing).");
+        *error = OSC_TR("openspool", "This is not an OpenSpool tag.");
         return false;
     }
     Data out;
@@ -327,7 +327,7 @@ bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *d, Tex
     bool ok = false;
     const std::vector<ndef::Record> records = ndef::decodeMessage(message, &ok);
     if (!ok) {
-        *error = OSC_TR("openspool", "The NDEF message on the tag is damaged.");
+        *error = OSC_TR("openspool", "The OpenSpool data on the tag is damaged.");
         return false;
     }
     for (const ndef::Record &r : records) {
@@ -335,12 +335,12 @@ bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *d, Tex
             continue;
         JsonObject object;
         if (!parse || !parse(r.payload, &object)) {
-            *error = OSC_TR("openspool", "The JSON record on the tag is invalid.");
+            *error = OSC_TR("openspool", "The OpenSpool data on the tag is damaged.");
             return false;
         }
         return fromJson(object, d, error);
     }
-    *error = OSC_TR("openspool", "The tag has no application/json record (not an OpenSpool tag).");
+    *error = OSC_TR("openspool", "This is not an OpenSpool tag.");
     return false;
 }
 

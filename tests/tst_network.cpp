@@ -654,7 +654,7 @@ void TestNetwork::flashes_data()
     QTest::addColumn<bool>("replyLost");
     QTest::addColumn<QString>("text");
     QTest::newRow("shipped") << 43 << 43 << false << u"OK: the reader runs the new firmware v43."_s;
-    QTest::newRow("own file") << 0 << 42 << false << u"The running firmware takes the update; no boot button needed."_s;
+    QTest::newRow("own file") << 0 << 42 << false << u"The reader restarted with firmware v42."_s;
     QTest::newRow("last reply lost") << 43 << 43 << true << u"OK: the reader runs the new firmware v43."_s;
     QTest::newRow("last reply lost, same version") << 42 << 42 << true << u"The reader reports firmware v42 as before."_s;
 }

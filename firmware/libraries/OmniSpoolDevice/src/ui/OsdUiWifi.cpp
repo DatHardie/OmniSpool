@@ -39,10 +39,10 @@ osc::Question keyQuestion()
     osc::Question q;
     q.title = OSC_TR("OsdUi", "Save this network?");
     //: %1 = file on the microSD card
-    q.text = OSC_TR("OsdUi", "Name and password are encrypted with a new key. The key is saved on the microSD "
-                             "card: %1. Copy this file to a safe place; without it, saved passwords are lost.\n\n"
-                             "Without the card, the device does not connect after a restart. Anyone who has the "
-                             "device and the card can read the password.").arg(Secrets::KeyPath);
+    q.text = OSC_TR("OsdUi", "The key for it is saved on the microSD card: %1. Copy this file to a safe place; "
+                             "without it, saved passwords are lost.\n\nWithout the card, the device does not "
+                             "connect after a restart. Anyone who has the device and the card can read the "
+                             "password.").arg(Secrets::KeyPath);
     return q;
 }
 
@@ -103,7 +103,7 @@ void Ui::wifiScreen()
         } else if (network < static_cast<int>(m_networks.size())) {
             const Network &n = m_networks[static_cast<size_t>(network)];
             r->name = shownName(n.ssid);
-            r->detail = n.protection.empty() ? render(OSC_TR("OsdUi", "open")) : n.protection;
+            r->detail = n.protection.empty() ? render(OSC_TR("OsdUi", "open")) : std::string();
             r->bars = signalBars(n.rssi);
         } else {
             r->name = render(OSC_TR("OsdUi", "Hidden network ..."));
@@ -133,8 +133,7 @@ void Ui::showNetworks()
     lv_obj_set_hidden(m_refresh, searching);
     const osc::Text count = searching ? OSC_TR("OsdUi", "Searching for networks ...")
         : view.searchFailed ? OSC_TR("OsdUi", "The search failed.")
-                            : OSC_TR("OsdUi", "Networks: %1 · 2.4 GHz, WPA2/WPA3")
-                                  .arg(static_cast<int>(view.found.size()));
+                            : OSC_TR("OsdUi", "Only 2.4 GHz networks");
     lv_label_set_text(m_count, render(count).c_str());
     m_list->setCount(static_cast<int>(m_networks.size()) + (m_current ? 2 : 1), m_list->scrollY());
 }
@@ -182,7 +181,7 @@ void Ui::wifiPasswordScreen()
         m_network = {};
         m_hooks.wifi->cancel(m_hooks.now()); // failed: back to the stored one
         open(Page::Wifi);
-    }, m_hidden ? render(OSC_TR("OsdUi", "Hidden network")) : m_network.protection);
+    }, m_hidden ? render(OSC_TR("OsdUi", "Hidden network")) : std::string());
     passwordField(92);
     const osc::Text hint = !m_cardReady
         ? OSC_TR("OsdUi", "No usable microSD card: the password is kept only until the next start.")

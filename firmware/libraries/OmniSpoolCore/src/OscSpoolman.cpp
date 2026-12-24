@@ -451,7 +451,6 @@ Job::Next Job::onDeleted()
                                    .arg(uid).arg(source).arg(m_result.message);
             return finish();
         }
-        m_log.push_back(OSC_TR("SpoolmanClient", "Step 1 of 2: tag %1 unlinked from %2.").arg(uid).arg(source));
         return postTag();
     }
     if (m_result.httpStatus == 404) { // removed meanwhile: the others still go
@@ -494,11 +493,8 @@ Job::Next Job::onPosted(const Bytes &body)
                                    .arg(uid).arg(holder.filamentId);
     }
     if (m_kind == Kind::Move) {
-        if (m_result.ok())
-            m_log.push_back(OSC_TR("SpoolmanClient", "Step 2 of 2: tag %1 linked to spool %2.")
-                                .arg(uid).arg(m_spoolId));
-        else
-            m_result.message = OSC_TR("SpoolmanClient", "Step 2 of 2 failed, tag %1 is now not linked to anything: %2")
+        if (!m_result.ok())
+            m_result.message = OSC_TR("SpoolmanClient", "Tag %1 is now not linked to anything: %2")
                                    .arg(uid).arg(m_result.message);
     }
     return finish();
@@ -705,7 +701,6 @@ Flow::Next Flow::ended()
             return finish(r.message);
         const Text source = r.holder.spoolId > 0 ? OSC_TR("SpoolmanLink", "spool %1").arg(r.holder.spoolId)
                                                  : OSC_TR("SpoolmanLink", "filament %1").arg(r.holder.filamentId);
-        tell(r.message);
         Question question;
         question.id = "spoolman-move";
         question.title = OSC_TR("SpoolmanLink", "Move tag");
@@ -720,6 +715,7 @@ Flow::Next Flow::ended()
         return finish(OSC_TR("SpoolmanLink", "Connected to Spoolman %1. Linking tags needs Spoolman "
                                              "%2 or newer.").arg(m_outcome.version).arg(minimumVersion()));
     case Action::Link:
+    case Action::Move:
         return finish(OSC_TR("SpoolmanLink", "Tag %1 linked to spool %2.").arg(uid()).arg(m_spoolId));
     case Action::FindSpools:
         return finish(OSC_TR("SpoolmanLink", "Tag %1 belongs to spool %2.")
@@ -736,7 +732,6 @@ Flow::Next Flow::ended()
         return finish(name.empty() ? filled : filled.arg(name));
     }
     case Action::Spools:
-    case Action::Move:
     case Action::Unlink:
         break;
     }

@@ -6,6 +6,10 @@ Reader firmware 43, protocol 22, command line level 21. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-24**
+- App and LCDWIKI ES3C40P: texts that only repeated what the window shows, or told protocol details, are gone;
+  questions and refusals are shorter. The display needs firmware 1026
+- **Read tag** in the OpenSpool tab tells when an NTAG is protected or locked
+- The app tells which firmware runs after flashing your own file
 - OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are
   refused everywhere; before, they were written with a warning
 - OpenPrintTag: the result says when writing removed the password of the tag

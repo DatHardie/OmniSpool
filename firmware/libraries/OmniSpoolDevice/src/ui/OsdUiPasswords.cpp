@@ -249,8 +249,8 @@ void Ui::passwordNameScreen()
     field(92, 296, render(OSC_TR("OsdUi", "Name")), {});
     label(m_screen, 16, 146, 288,
           render(m_mismatch ? OSC_TR("OsdUi", "This name is taken.")
-                            : OSC_TR("OsdUi", "The device draws random digits and does not show them. Export the password "
-                                              "later, so that there is a copy.")),
+                            : OSC_TR("OsdUi", "The device does not show the password. Export it later, so that "
+                                              "there is a copy.")),
           Size::Small, m_mismatch ? color::Warning : color::Muted);
     keys(MaxPasswordName, [this] { return osc::pwexport::isDeviceName(m_text); }, [this] {
         m_mismatch = isTaken(m_text);

@@ -66,6 +66,25 @@ std::string substitute(const std::string &pattern, const std::vector<std::string
     return out;
 }
 
+Text Text::withArgs(const std::function<Text(const std::string &)> &named) const
+{
+    Text out(m_context, m_source);
+    out.m_meaning = m_meaning;
+    size_t nested = 0;
+    for (size_t i = 0; i < m_args.size(); ++i) {
+        if (nested < m_nestedAt.size() && m_nestedAt[nested] == i) {
+            out.arg(m_nested[nested++].withArgs(named));
+            continue;
+        }
+        const Text name = named(m_args[i]);
+        if (name.isEmpty())
+            out.arg(m_args[i]);
+        else
+            out.arg(name);
+    }
+    return out;
+}
+
 Text joined(const std::vector<Text> &texts, const char *pattern)
 {
     Text out;

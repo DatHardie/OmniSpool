@@ -107,6 +107,7 @@ Record fromCore(const osc::opt::Record &record);
 QString materialTypeFor(const Spec &spec, const QString &material);
 // Bytes of the main section, room on new tags
 QString sizeText(const Spec &spec, const QJsonObject &main);
+QString fieldLabel(const QString &field);
 
 // UUIDs: nfc_data_format.md 3.2.1, empty if not derivable
 QJsonObject uuids(const QJsonObject &main, const QString &uid);

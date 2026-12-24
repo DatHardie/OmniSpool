@@ -18,10 +18,10 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, cons
     , m_store(store)
 {
     auto *root = new QVBoxLayout(this);
-    m_none = new QRadioButton(tr("None (tag stays writable)"), this);
+    m_none = new QRadioButton(tr("None"), this);
     m_none->setObjectName(prefix + u"protectNone"_s);
     m_none->setChecked(true);
-    m_password = new QRadioButton(tr("Password (writing needs the password, reversible)"), this);
+    m_password = new QRadioButton(tr("Password (reversible)"), this);
     m_password->setObjectName(prefix + u"protectPassword"_s);
     m_lock = new QRadioButton(tr("Lock permanently (can never be changed again)"), this);
     m_lock->setObjectName(prefix + u"protectLock"_s);
@@ -129,10 +129,8 @@ void NtagProtectionBox::refresh()
     if (!selectName(current))
         m_combo->setCurrentIndex(m_combo->count() > 0 ? 0 : -1);
     m_delete->setEnabled(isRemembered(selectedName()));
-    m_note->setText(m_store->isPersistent()
-                        ? tr("Remembered passwords are kept in the system password store.")
-                        : tr("No system password store available: passwords are only kept "
-                             "until OmniSpool is closed."));
+    m_note->setText(tr("Passwords are only kept until OmniSpool is closed."));
+    m_note->setVisible(!m_store->isPersistent());
 }
 
 void NtagProtectionBox::createPassword()
@@ -145,7 +143,6 @@ void NtagProtectionBox::createPassword()
     const NtagPassword pw = dialog.password();
     if (!dialog.remember()) {
         addSessionPassword(pw);
-        emit logMessage(tr("Password \"%1\" is only kept for this session.").arg(pw.name));
         return;
     }
     m_store->add(pw, [this, pw](bool ok, const QString &error) {
@@ -154,7 +151,6 @@ void NtagProtectionBox::createPassword()
             return;
         }
         selectName(pw.name);
-        emit logMessage(tr("Password \"%1\" saved in the system password store.").arg(pw.name));
     });
 }
 
@@ -166,8 +162,9 @@ void NtagProtectionBox::deletePassword()
     DialogAsker(this).ask(PasswordStore::removeQuestion(name), [this, name](bool yes) {
         if (!yes)
             return;
-        m_store->remove(name, [this, name](bool ok, const QString &error) {
-            emit logMessage(ok ? tr("Password \"%1\" deleted.").arg(name) : error);
+        m_store->remove(name, [this](bool ok, const QString &error) {
+            if (!ok)
+                emit logMessage(error);
         });
     });
 }

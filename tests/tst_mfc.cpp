@@ -530,8 +530,9 @@ void TestMfc::jobWritesBlankTagAndReadsBack()
     QCOMPARE(tag.block(1), h("140103E103E103E103E103E103E103E1"));
     QCOMPARE(tag.block(7), h("D3F7D3F7D3F77F078840FFFFFFFFFFFF"));
     QCOMPARE(tag.writes, 2);
-    // MAD key refused: job reports it, not the connection
-    QVERIFY(m_log->first().at(0).toString().contains(u"No MAD found"_s));
+    // MAD key refused: expected, not told
+    for (const QList<QVariant> &line : std::as_const(*m_log))
+        QVERIFY2(!line.at(0).toString().contains(u"MAD"_s), qPrintable(line.at(0).toString()));
     QCOMPARE(readerErrors(), 0);
 
     result = start(request(MfcNdefJob::Kind::Read, tag), tag);
@@ -689,10 +690,6 @@ void TestMfc::jobKeepsForeignMadKey()
     QList<QVariant> result = start(w, tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
     QCOMPARE(tag.keyB(0), h("89ECA97F8C2A"));
-    bool logged = false;
-    for (const QList<QVariant> &l : std::as_const(*m_log))
-        logged |= l.at(0).toString().contains(u"MAD sector 0 is already correct"_s);
-    QVERIFY(logged);
 
     // A different MAD directory is not skipped
     QByteArray dir = tag.memory.mid(17, 31);
@@ -702,7 +699,7 @@ void TestMfc::jobKeepsForeignMadKey()
     tag.writes = 0;
     result = start(w, tag);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"MAD sector 0 needs a change"_s));
+    QVERIFY(result.at(1).toString().contains(u"a key of sector 0 is not known"_s));
     QCOMPARE(tag.writes, 0);
     QCOMPARE(tag.memory, before);
 
@@ -863,7 +860,7 @@ void TestMfc::jobFirstFormatResumes()
     foreign.setTrailer(3, mfc::ndefKeyA(), h("FF0780"), 0x69, mfc::transportKey());
     result = start(w, foreign);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"neither blank nor NDEF formatted: sector 3"_s));
+    QVERIFY(result.at(1).toString().contains(u"cannot format this tag: sector 3 has an unknown key"_s));
     QCOMPARE(foreign.writes, 0);
 
     // Unknown password: refused, nothing more written
@@ -1047,7 +1044,7 @@ void TestMfc::jobSectorNotWritable()
     tag.writes = 0;
     QList<QVariant> result = start(w, tag);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"do not allow writing with key B"_s));
+    QVERIFY(result.at(1).toString().contains(u"write-protected"_s));
     QCOMPARE(tag.writes, 0);
     QCOMPARE(tag.memory, before);
     QVERIFY(start(request(MfcNdefJob::Kind::Read, tag), tag).at(0).toBool());
@@ -1073,7 +1070,7 @@ void TestMfc::jobRefusesForeignTags()
     FakeClassic tag(64);
     QList<QVariant> result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"not NDEF formatted"_s));
+    QVERIFY(result.at(1).toString().contains(u"holds no OpenSpool data"_s));
     QCOMPARE(m_job->errorCode(), u"no_data"_s);
 
     // Bambu-like: other keys in sector 5
@@ -1090,7 +1087,7 @@ void TestMfc::jobRefusesForeignTags()
     locked.setTrailer(9, h("FFFFFFFFFFFF"), h("7F0788"), 0x69, h("FFFFFFFFFFFF"));
     result = start(w, locked);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"Sector 9"_s));
+    QVERIFY(result.at(1).toString().contains(u"sector 9"_s));
     QCOMPARE(m_job->errorCode(), u"not_possible"_s);
     QCOMPARE(locked.writes, 0);
 
@@ -1112,7 +1109,7 @@ void TestMfc::jobRefusesOtherApplications()
     tag.memory.replace(16, 32, QByteArray(1, char(mfc::madCrc(dir))) + dir);
     QList<QVariant> result = start(w, tag);
     QVERIFY(!result.at(0).toBool());
-    QVERIFY(result.at(1).toString().contains(u"other applications"_s));
+    QVERIFY(result.at(1).toString().contains(u"Another application uses this tag"_s));
     QCOMPARE(m_job->errorCode(), u"not_possible"_s);
     result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));

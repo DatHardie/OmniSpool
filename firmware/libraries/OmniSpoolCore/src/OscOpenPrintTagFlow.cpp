@@ -162,8 +162,7 @@ FlowNext WriteFlow::cleared()
     m_result.identity = m_report.identity;
     m_result.main = m_plan.main;
     m_result.aux = m_plan.aux;
-    for (const Text &w : m_plan.warnings)
-        warn(w);
+    m_result.warnings = m_plan.warnings;
     // Nobody confirms a write that cannot start
     const Plan &p = m_plan;
     m_oldNames = m_names->namesForTag(m_uid);
@@ -176,17 +175,16 @@ FlowNext WriteFlow::cleared()
         Text content = taganalysis::contentName(m_report.content);
         if (!m_report.contentDetail.isEmpty())
             content = Text("", "%1 (%2)").arg(content).arg(m_report.contentDetail);
-        //: %1 = UID, %2 = content
-        const Text text = OSC_TR("OpenPrintTagWrite", "Tag %1 holds other data (%2). OmniSpool sets it up anew for "
-                                                      "OpenPrintTag; the old content is lost. Continue?");
+        //: %1 = content
+        const Text text = OSC_TR("OpenPrintTagWrite", "The tag holds other data (%1). It will be lost.");
         first = {"openprinttag-overwrite", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
-                 Text(text).arg(m_uid).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}};
+                 Text(text).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}};
     } else if (p.replace) {
-        const Text text = OSC_TR("OpenPrintTagWrite", "Tag %1 already holds OpenPrintTag data. Writing replaces all "
-                                                      "of it; what the new data does not contain is lost. Continue?");
+        const Text text = OSC_TR("OpenPrintTagWrite", "Writing replaces all OpenPrintTag data on the tag. What the new "
+                                                      "data does not contain is lost.");
         first = {"openprinttag-replace", Question::Kind::Warning, OSC_TR("OsdMode", "Replace data"),
                  withOthers(p, OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds other data; it "
-                                                 "stays."), Text(text).arg(m_uid)),
+                                                 "stays."), text),
                  OSC_TR("OsdMode", "Replace"), {}};
     }
     if (p.unprotect && !m_request.unprotectOnly) {
@@ -203,9 +201,8 @@ FlowNext WriteFlow::askLock()
 {
     if (!m_plan.lock)
         return fetchPasswords();
-    const Text text = OSC_TR("OpenPrintTagWrite", "After writing, the OpenPrintTag data of the tag is locked "
-                                                  "permanently and can never be changed again; only the aux region "
-                                                  "stays writable. Continue?");
+    const Text text = OSC_TR("OpenPrintTagWrite", "After writing, the material data can never be changed again. Only "
+                                                  "usage data such as the used weight stays writable. Continue?");
     return ask(State::AskLock,
                {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Lock tag permanently"),
                 withOthers(m_plan, OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds other data; it "
@@ -229,9 +226,6 @@ FlowNext WriteFlow::fetchPasswords()
     const bool setsNew = (p.protect || p.lock) && !m_passwordName.empty();
     if (!p.unprotect && !p.protect && !setsNew && !(p.wasProtected && p.needsPassword))
         return buildSteps();
-    if (p.wasProtected)
-        log(OSC_TR("OpenPrintTagWrite", "The tag is password-protected, using password \"%1\".")
-                .arg(m_toFetch.front()));
     return fetchNext();
 }
 
@@ -443,11 +437,21 @@ FlowNext WriteFlow::buildSteps()
                                                                 "are; choose a password to change them."));
     m_state = State::Steps;
     if (m_steps.empty()) {
-        log(OSC_TR("OpenPrintTagWrite", "Tag %1 already holds this data; nothing written.").arg(m_uid));
-        return succeed();
+        return succeed(); // the tag holds this data already
     }
     log(OSC_TR("OpenPrintTagWrite", "Keep the tag on the reader until writing is done."));
     return nextStep();
+}
+
+Text WriteFlow::stageText(const Step &step) const
+{
+    if (step.passwordId || step.stage == Stage::Prepare)
+        return OSC_TR("OpenPrintTagWrite", "Checking the password");
+    if (step.stage == Stage::Protect || step.stage == Stage::Last)
+        return m_plan.lock ? OSC_TR("OpenPrintTagWrite", "Locking the tag")
+                           : OSC_TR("OpenPrintTagWrite", "Changing the protection");
+    return step.verifyCount > 0 ? OSC_TR("OpenPrintTagWrite", "Checking the data")
+                                : OSC_TR("OpenPrintTagWrite", "Writing the data");
 }
 
 FlowNext WriteFlow::nextStep()
@@ -457,7 +461,8 @@ FlowNext WriteFlow::nextStep()
         if (m_skipLast && s.stage == Stage::Last)
             continue;
         FlowNext out = next(Kind::Send);
-        out.description = s.text;
+        out.description = stageText(s);
+        out.quiet = tagErrors(); // failStep() names them
         if (s.fieldOff) {
             out.command = {{SP_KEY_CMD, jsonString(SP_CMD_FIELD)}, {SP_KEY_ON, jsonBool(false)}};
             return out;
@@ -659,9 +664,9 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
 {
     Text reason = errorText(reply.message);
     if (code == SP_ERR_TAG_ERROR) {
-        //: %1 = step, %2 = error code of the tag, hex
-        const Text text = OSC_TR("OpenPrintTagWrite", "%1: the tag refused (error %2).");
-        reason = Text(text).arg(step.text).arg(stringAt(reply.message, SP_KEY_TAGCODE));
+        //: %1 = error code of the tag, hex
+        const Text text = OSC_TR("OpenPrintTagWrite", "The tag refused (error %1).");
+        reason = Text(text).arg(stringAt(reply.message, SP_KEY_TAGCODE));
     }
     if (code == SP_ERR_BUSY)
         reason = OSC_TR("CommandSequence", "The reader did not accept the command.");
@@ -750,17 +755,14 @@ FlowNext WriteFlow::succeed()
                           : p.lock      ? TagProtection::Lock
                           : p.unprotect ? TagProtection::None
                                         : protectionOf(m_report).value_or(TagProtection::None);
-    //: %1 = UID
-    const Text removed = OSC_TR("OpenPrintTagWrite", "Protection of tag %1 removed.");
-    //: %1 = blocks, %2 = UID
-    const Text written = OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written (%1 blocks) and read back, tag %2.");
-    const Text locked = OSC_TR("OsdMode", "The data of tag %1 is now locked permanently.");
-    Text message = m_request.unprotectOnly ? Text(removed).arg(m_uid)
-                   : m_plan.resumesLock    ? Text(locked).arg(m_uid)
-                                           : Text(written).arg(m_result.blocksWritten).arg(m_uid);
+    const Text removed = OSC_TR("OpenSpoolWrite", "Password protection removed from the tag.");
+    Text message = m_request.unprotectOnly ? removed
+                   : m_plan.resumesLock ? OSC_TR("OsdMode", "The data on the tag is now locked permanently.")
+                   : m_steps.empty()
+                       ? OSC_TR("OpenPrintTagWrite", "The tag already holds this data; nothing written.")
+                       : OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written.");
     if (p.unprotect && !m_request.unprotectOnly) {
-        message = Text("", "%1\n%2").arg(message)
-                      .arg(OSC_TR("OpenSpoolWrite", "Password protection removed from the tag."));
+        message = Text("", "%1\n%2").arg(message).arg(removed);
     }
     log(message);
     m_state = State::Idle;
@@ -803,10 +805,10 @@ void WriteFlow::log(const Text &text)
     m_log.push_back(text);
 }
 
+// For the command line: nothing to do in a GUI
 void WriteFlow::warn(const Text &text)
 {
     m_result.warnings.push_back(text);
-    log(OSC_TR("OpenPrintTagWrite", "Warning: %1").arg(text));
 }
 
 } // namespace osc::opt

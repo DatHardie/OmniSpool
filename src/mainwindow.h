@@ -43,6 +43,7 @@ private:
     QTabWidget *m_tabs;
     DiagnosticsTab *m_diagnostics;
     LogView *m_log;
+    bool m_readyTold = false;
 };
 
 #endif // MAINWINDOW_H

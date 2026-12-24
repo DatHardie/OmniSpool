@@ -58,10 +58,18 @@ osc::opt::Request Ui::request() const
     return r;
 }
 
+// Names of the form instead of the fields
+static std::vector<osc::Text> labelled(std::vector<osc::Text> errors)
+{
+    for (osc::Text &e : errors)
+        e = osc::opt::withLabels(e);
+    return errors;
+}
+
 std::vector<osc::Text> Ui::dataErrors(Format format) const
 {
     return format == Format::OpenSpool ? osc::openspool::validate(m_filament.data)
-                                       : osc::opt::inputErrors(openprinttag::shipped(), request());
+                                       : labelled(osc::opt::inputErrors(openprinttag::shipped(), request()));
 }
 
 std::vector<osc::Text> Ui::tagReasons(Format format, bool *present) const
@@ -98,8 +106,7 @@ void Ui::formScreen()
         openMakers();
     });
     if (!chosen) {
-        line(card, 72, 8, 194, render(OSC_TR("OsdUi", "Choose filament")), Size::Medium, color::Text);
-        label(card, 72, 36, 194, render(OSC_TR("OsdUi", "Manufacturer, material, color")), Size::Small, color::Muted);
+        line(card, 72, 27, 194, render(OSC_TR("OsdUi", "Choose filament")), Size::Medium, color::Text);
         return;
     }
     line(card, 72, 8, 194, d.brand, Size::Small, color::Muted);
@@ -107,10 +114,7 @@ void Ui::formScreen()
     append(&product, d.colorName);
     line(card, 72, 27, 194, product, Size::Medium, color::Text);
     const bool own = m_filament.color < 0;
-    const bool listed = !own && m_table.colors[m_filament.color].digits == 6;
-    std::string code = d.colorHex.empty() ? std::string() : "#" + d.colorHex;
-    append(&code, listed || (!own && code.empty()) ? "SpoolmanDB" : "");
-    line(card, 72, 54, 194, code, Size::Small, color::Muted);
+    line(card, 72, 54, 194, d.colorHex.empty() ? std::string() : "#" + d.colorHex, Size::Small, color::Muted);
 
     m_form = scrollArea(m_screen, 12, 180, 304, 224);
     int y = 0;
@@ -143,7 +147,7 @@ void Ui::formScreen()
     value(render(OSC_TR("OsdUi", "Weight")), orNotSet(d.weight, " g"), [this] { open(Page::Weight); });
     value(render(OSC_TR("OsdUi", "Diameter")), orNotSet(decimal(d.diameter), " mm"), [this] { open(Page::Diameter); });
     // Own color or entry without usable code
-    if (!listed)
+    if (own || m_table.colors[m_filament.color].digits != 6)
         value(render(OSC_TR("OsdUi", "Color code")), orNotSet(d.colorHex, ""),
               [this] { openInput(Page::Hex, m_filament.data.colorHex, Keys::Layout::Hex); });
     if (own)
@@ -173,7 +177,7 @@ void Ui::formScreen()
     tapped(write, [this] { writeTag(); });
 }
 
-// Errors, or size and whether the tag fits
+// Errors, or what does not fit
 void Ui::updateFit()
 {
     if (!m_fit)
@@ -185,8 +189,10 @@ void Ui::updateFit()
     bool warning = !text.empty();
     if (!warning) {
         const bool openPrintTag = m_format == Format::OpenPrintTag;
-        add(render(openPrintTag ? osc::opt::sizeText(openprinttag::shipped(), request().main)
-                                : osc::openspool::sizeText(m_message)));
+        const osc::Text size = openPrintTag ? osc::opt::sizeText(openprinttag::shipped(), request().main)
+                                            : osc::openspool::sizeText(m_message);
+        if (!size.isEmpty())
+            add(render(size));
         const osc::Text noType = OSC_TR("OsdUi", "Without a filament type, the material is not on the tag.");
         const osc::openspool::Data &data = m_filament.data;
         const osc::Text hint = !openPrintTag                     ? osc::openspool::typeHint(data.type, data.material)
@@ -200,7 +206,7 @@ void Ui::updateFit()
             add(render(OSC_TR("OsdUi", "Not for the tag on the reader:")));
         for (const osc::Text &reason : reasons)
             add("• " + render(reason));
-        warning = !hint.isEmpty() || !reasons.empty();
+        warning = !size.isEmpty() || !hint.isEmpty() || !reasons.empty();
     }
     lv_label_set_text(m_fit, text.c_str());
     lv_obj_set_style_text_color(m_fit, lv_color_hex(warning ? color::Warning : color::Muted), 0);
@@ -278,9 +284,7 @@ void Ui::materialsScreen()
     statusBar();
     header(render(OSC_TR("OsdUi", "Material")), [this] { openMakers(); }, m_ownMaker);
     const auto fill = [this, range](int index, List::Row *r) {
-        const int material = range.first + index;
-        r->name = m_table.materials[material].name;
-        r->value = render(OSC_TR("OsdUi", "Colors: %1").arg(static_cast<int>(filaments::colors(m_table, material).count)));
+        r->name = m_table.materials[range.first + index].name;
     };
     m_list = std::make_unique<List>(m_screen, 92, 388, fill, [this, range](int index) {
         m_pending = [this, material = range.first + index] { openColors(material); };
@@ -364,8 +368,7 @@ void Ui::searchList(const std::string &title, const std::string &subtitle, Actio
             m_layout = Keys::Layout::Letters;
             m_stale = true;
         });
-        m_count = line(m_screen, 16, 144, 288, "", Size::Small, color::Muted);
-        m_list = std::make_unique<List>(m_screen, 168, 312, std::move(fill), taps);
+        m_list = std::make_unique<List>(m_screen, 148, 332, std::move(fill), taps);
     }
     search();
 }
@@ -374,21 +377,15 @@ void Ui::search(bool keepPlace)
 {
     m_found.clear();
     std::vector<std::uint16_t> found;
-    osc::Text count;
     if (m_page == Page::Makers) {
         found = filaments::searchMakers(m_table, m_text);
-        count = OSC_TR("OsdUi", "Manufacturers: %1");
         for (size_t i = 0; m_text.empty() && i < m_settings.makers.size(); ++i)
             m_found.push_back(FirstRecent - static_cast<int>(i));
     } else if (m_page == Page::Spools) {
         m_found = searchSpools(m_hooks.spoolman->view().spools, m_text);
-        count = OSC_TR("OsdUi", "Spools: %1");
     } else {
         found = filaments::searchColors(m_table, filaments::colors(m_table, m_material), m_text);
-        count = OSC_TR("OsdUi", "Colors: %1");
     }
-    if (m_count)
-        lv_label_set_text(m_count, render(count.arg(static_cast<int>(m_page == Page::Spools ? m_found.size() : found.size()))).c_str());
     m_found.insert(m_found.end(), found.begin(), found.end());
     m_found.push_back(OwnRow);
     m_list->setCount(static_cast<int>(m_found.size()), keepPlace ? m_list->scrollY() : 0);
@@ -615,9 +612,9 @@ void Ui::protectionScreen()
     statusBar();
     header(render(OSC_TR("NtagProtectionBox", "Write protection")), [this] { open(Page::Form); });
     const std::pair<osc::TagProtection, osc::Text> choices[] = {
-        {osc::TagProtection::None, OSC_TR("NtagProtectionBox", "None (tag stays writable)")},
+        {osc::TagProtection::None, OSC_TR("NtagProtectionBox", "None")},
         {osc::TagProtection::Password,
-         OSC_TR("NtagProtectionBox", "Password (writing needs the password, reversible)")},
+         OSC_TR("NtagProtectionBox", "Password (reversible)")},
         {osc::TagProtection::Lock, OSC_TR("NtagProtectionBox", "Lock permanently (can never be changed again)")}};
     int y = 92;
     for (const auto &[protection, text] : choices) {

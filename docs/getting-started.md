@@ -71,9 +71,8 @@ yourself, see [Building](building.md#build-the-firmware-with-arduino-cli).
 ## 4. Connect
 
 Pick the serial port and click **Connect**. About 1.5 s later OmniSpool
-checks the reader with a ping and logs *Reader ready (device, firmware
-version)*; if the reader announces itself first, the ping is skipped. The
-sidebar switches to the chip the reader reports and logs the change.
+logs *Reader ready*, and the sidebar shows the firmware version and the chip
+the reader reports.
 
 Then lay one tag on the reader and open **Diagnostics → Tag info**: it shows
 the chip and what you can do with it. All functions are explained in the

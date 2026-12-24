@@ -310,7 +310,7 @@ void Ui::updateStep()
     m_stepRevision = m_session.stepRevision();
     const View &view = m_session.view();
     if (m_step)
-        lv_label_set_text(m_step, render(view.step).c_str());
+        lv_label_set_text(m_step, view.total > 0 ? "" : render(view.step).c_str()); // the bar tells enough
     if (!m_bar)
         return;
     lv_obj_set_hidden(m_bar, view.total <= 0);
@@ -351,11 +351,10 @@ void Ui::fillStatusBar()
         text = render(OSC_TR("OsdUi", "No reader"));
         dot = color::Warning;
     } else if (view.tag == View::Tag::PcBusy) {
-        text = view.chip.empty() ? render(OSC_TR("OsdUi", "The PC is using the reader"))
-                                 : render(OSC_TR("OsdUi", "%1 used by the PC").arg(view.chip));
+        text = render(OSC_TR("OsdUi", "The PC is using the reader"));
         dot = color::PcLight;
     } else {
-        text = render(OSC_TR("OsdUi", "%1 ready").arg(view.chip));
+        text = render(OSC_TR("OsdUi", "Reader ready"));
     }
     circle(m_status, 12, 9, 10, dot);
     line(m_status, 28, 4, 254, text, Size::Small, color::Muted);
@@ -461,8 +460,6 @@ void Ui::startScreen()
         std::string status; // empty: not known yet
         if (present)
             status = card.canReset ? render(OSC_TR("OsdUi", "possible")) : render(OSC_TR("OsdUi", "not possible"));
-        else if (view.tag == View::Tag::None)
-            status = render(OSC_TR("OsdUi", "no tag"));
         tiles.push_back({LV_SYMBOL_REFRESH, render(OSC_TR("OsdUi", "Reset tag")), render(OSC_TR("OsdUi", "Reset")), status,
                          present && card.canReset ? TileStatus::Good : TileStatus::Off, [this] {
                              const View &v = m_session.view();
@@ -478,10 +475,9 @@ void Ui::startScreen()
         tiles.push_back(writeTile(OSC_TR("OsdUi", "Write OpenPrintTag"), "OpenPrintTag", Format::OpenPrintTag));
     if (m_hooks.readBambu && isOffered(mode::Bambu)) {
         const bool bambu = present && card.content == Content::Bambu;
-        const std::string text = present ? bambu ? render(OSC_TR("OsdUi", "possible"))
-                                                 : render(OSC_TR("OsdUi", "no Bambu tag"))
-            : view.tag == View::Tag::None ? render(OSC_TR("OsdUi", "no tag"))
-                                          : std::string();
+        const std::string text = !present ? std::string()
+            : bambu ? render(OSC_TR("OsdUi", "possible"))
+                    : render(OSC_TR("OsdUi", "no Bambu tag"));
         tiles.push_back({LV_SYMBOL_DOWNLOAD, render(OSC_TR("BambuRead", "Read Bambu tag")),
                          render(OSC_TR("OsdUi", "Read Bambu")), text,
                          bambu ? TileStatus::Good : TileStatus::Neutral,
@@ -520,8 +516,7 @@ void Ui::tagCard()
         return;
     case View::Tag::PcBusy:
         outline(c, 2, color::Pc);
-        message(render(OSC_TR("OsdUi", "The PC is using the reader")),
-                render(OSC_TR("OsdUi", "This screen goes on when the PC is done.")), color::PcLight);
+        message(render(OSC_TR("OsdUi", "The PC is using the reader")), {}, color::PcLight);
         return;
     case View::Tag::None:
         message(render(OSC_TR("OsdUi", "Place a tag on the reader")), {}, color::Text);
@@ -554,12 +549,7 @@ void Ui::tagCard()
     line(c, 80, 8, 180, card.brand, Size::Medium, color::Muted);
     line(c, 80, 32, 206, big, Size::Large, color::Text);
     line(c, 80, 62, 206, small, Size::Small, color::Muted);
-    // UID in full, chip as it fits
-    lv_obj_t *uid = label(c, 0, 82, 0, card.uid, Size::Small, color::Muted);
-    lv_obj_update_layout(uid);
-    const int width = lv_obj_get_width(uid);
-    lv_obj_set_x(uid, 284 - width);
-    line(c, 12, 82, 260 - width, render(card.chip), Size::Small, color::Muted);
+    line(c, 80, 82, 206, render(card.chip), Size::Small, color::Muted);
     if (!card.warning.isEmpty())
         label(c, 266, 8, 0, LV_SYMBOL_WARNING, Size::Medium, color::Warning);
 }
@@ -757,7 +747,7 @@ void Ui::modesScreen()
 {
     statusBar();
     header(render(OSC_TR("OsdUi", "Start screen")), [this] { open(Page::Settings); });
-    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 336);
+    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
     const std::pair<std::uint32_t, osc::Text> modes[] = {{mode::OpenSpool, OSC_TR("OsdUi", "Write OpenSpool")},
                                                          {mode::Reset, OSC_TR("OsdUi", "Reset tag")},
                                                          {mode::OpenPrintTag, OSC_TR("OsdUi", "Write OpenPrintTag")},
@@ -774,8 +764,6 @@ void Ui::modesScreen()
             m_stale = true;
         });
     }
-    label(m_screen, 16, 436, 288, render(OSC_TR("OsdUi", "Modes without a check mark are not offered on this device.")),
-          Size::Small, color::Muted);
 }
 
 void Ui::timeoutScreen()
@@ -852,7 +840,6 @@ void Ui::result(int y, int height, const std::string &link, Action action)
     std::string text;
     if (view.state == View::State::Refused) {
         std::string found = render(view.card.chip);
-        append(&found, view.card.uid);
         append(&found, view.card.uid.empty() ? std::string() : contentTitle(view.card.content));
         if (!found.empty())
             add(found, color::Muted);
@@ -861,8 +848,6 @@ void Ui::result(int y, int height, const std::string &link, Action action)
     } else {
         text = render(view.message);
     }
-    if (done && !view.warning.isEmpty())
-        text += "\n\n" + render(view.warning);
     if (!view.caution.isEmpty())
         add(render(view.caution), color::Warning);
     add(text, color::Text);

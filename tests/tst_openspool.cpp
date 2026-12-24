@@ -617,13 +617,13 @@ void TestOpenSpool::fromNdefRejects_data()
     const QByteArray json = R"({"protocol":"other"})";
     QTest::newRow("damaged") << QByteArray::fromHex("D201") << u"damaged"_s;
     QTest::newRow("text record") << ndef::encodeMessage({{0x01, "T"_ba, "\x02" "enHallo"_ba}})
-                                 << u"application/json"_s;
+                                 << u"not an OpenSpool tag"_s;
     QTest::newRow("invalid json")
         << ndef::encodeMessage({{ndef::TnfMimeMedia, "application/json"_ba, "{nope"_ba}})
-        << u"invalid"_s;
+        << u"damaged"_s;
     QTest::newRow("other protocol")
         << ndef::encodeMessage({{ndef::TnfMimeMedia, "application/json"_ba, json}})
-        << u"protocol"_s;
+        << u"not an OpenSpool tag"_s;
 }
 
 void TestOpenSpool::fromNdefRejects()

@@ -30,6 +30,7 @@ struct FlowNext
     JsonObject command;
     Question question;
     std::string password; // name to fetch
+    std::vector<std::string> quiet; // error codes the flow shows itself
     Hint hint = Hint::None;
     std::string code;
     Text message;             // empty: unknown error

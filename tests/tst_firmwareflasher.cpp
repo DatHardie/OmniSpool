@@ -904,9 +904,9 @@ void TestFirmwareFlasher::arduinoPins()
     QCOMPARE(roles(u"atmega32u4"_s), (QList<int>{10, 9, 15, 16, 14}));
     QCOMPARE(roles(u"ra4m1_wifi"_s), (QList<int>{10, 9, 13, 11, 12}));
     QVERIFY(roles(u"avr"_s.left(2)).isEmpty());
-    QCOMPARE(hw::pinLabel(u"avr"_s, 10), u"D10 (10)"_s);
-    QCOMPARE(hw::pinLabel(u"avr"_s, 14), u"A0 (14)"_s);
-    QCOMPARE(hw::pinLabel(u"atmega32u4"_s, 15), u"ICSP-3 (15)"_s);
+    QCOMPARE(hw::pinLabel(u"avr"_s, 10), u"D10"_s);
+    QCOMPARE(hw::pinLabel(u"avr"_s, 14), u"A0"_s);
+    QCOMPARE(hw::pinLabel(u"atmega32u4"_s, 15), u"ICSP-3"_s);
     QCOMPARE(hw::pinLabel(u"esp32"_s, 5), u"GPIO5"_s);
     // Uno: D0/D1 carry the USB bridge
     bool rx = false;
@@ -1039,7 +1039,9 @@ void TestFirmwareFlasher::missingFirmware()
     const QString uf2 = native(u"OmniSpool-rp2040.uf2"_s), json = native(u"OmniSpool-rp2040.json"_s);
     QCOMPARE(QDir::toNativeSeparators(FirmwareFlasher::firmwareDir()), QDir::toNativeSeparators(m_dir.path()));
     QCOMPARE(FirmwareFlasher::missingFirmware(u"rp2040"_s), (QStringList{uf2, json}));
-    const QString text = FirmwareUpdate::noFirmware(u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s);
+    QCOMPARE(FirmwareUpdate::noFirmware(u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s),
+             u"This program has no firmware for the RP2040 (Pico / Pico W)."_s);
+    const QString text = FirmwareUpdate::noFirmware(u"rp2040"_s, u"RP2040 (Pico / Pico W)"_s, true);
     for (const QString &part : {uf2, json, u"RP2040 (Pico / Pico W)"_s, u"arduino-cli"_s})
         QVERIFY2(text.contains(part), qPrintable(text));
     QFile image(m_dir.filePath(u"OmniSpool-rp2040.uf2"_s));
@@ -1611,7 +1613,9 @@ void TestFirmwareFlasher::makerBoardTools()
         QCOMPARE(FirmwareFlasher::tool(id), T::Bossac);
         QVERIFY(FirmwareFlasher::needsPort(id));
         QCOMPARE(FirmwareFlasher::filePatterns(id), u"*.bin"_s);
-        QVERIFY2(!FirmwareFlasher::preparation(id).isEmpty(), qPrintable(id));
+        if (id != u"sam3x8e"_s) // only after a failure
+            QVERIFY2(FirmwareFlasher::preparation(id).isEmpty(), qPrintable(id));
+        QVERIFY2(!FirmwareFlasher::preparation(id, true).isEmpty(), qPrintable(id));
     }
     for (const QString &id : {u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s}) {
         QCOMPARE(FirmwareFlasher::tool(id), T::DfuUtil);
@@ -1630,8 +1634,8 @@ void TestFirmwareFlasher::makerBoardTools()
                               u"esp32s3_lcdwiki_es3c40p"_s}) {
         QVERIFY2(FirmwareFlasher::needsPort(id), qPrintable(id));
         QCOMPARE(FirmwareFlasher::filePatterns(id), u"*.bin"_s);
-        const QString text = FirmwareFlasher::preparation(id);
-        QVERIFY2(text.contains(u"hold BOOT"_s) && text.contains(u"EN or RST"_s), qPrintable(id));
+        const QString text = FirmwareFlasher::preparation(id, true);
+        QVERIFY2(FirmwareFlasher::preparation(id).isEmpty() && text.contains(u"Hold BOOT"_s) && text.contains(u"EN or RST"_s), qPrintable(id));
     }
     // Toolhead boards: STM32 ROM DFU, RP2040 UF2
     for (const QString &id : {u"stm32g0b1_btt_sb2209"_s, u"stm32g0b1_fysetc_h36_v13"_s,
@@ -1977,8 +1981,8 @@ void TestFirmwareFlasher::makerBoardPins()
                          qPrintable(m.id + u' ' + r.role));
         }
     }
-    QCOMPARE(hw::pinLabel(u"samd51_metro_m4"_s, 25), u"ICSP-3 (25)"_s);
-    QCOMPARE(hw::pinLabel(u"samd21_feather_m0"_s, 10), u"D10 (10)"_s);
+    QCOMPARE(hw::pinLabel(u"samd51_metro_m4"_s, 25), u"ICSP-3"_s);
+    QCOMPARE(hw::pinLabel(u"samd21_feather_m0"_s, 10), u"D10"_s);
     // Due: D0/D1 carry the host link
     for (const hw::BoardPin &p : hw::boardPins(u"sam3x8e"_s))
         QVERIFY(p.gpio > 1);
@@ -2045,7 +2049,7 @@ void TestFirmwareFlasher::toolheadBoards()
     QCOMPARE(i2c.at(0).defaultGpio, 20);
     QVERIFY(i2c.at(0).fixed);
     QCOMPARE(i2c.at(1).defaultGpio, 19);
-    QCOMPARE(hw::pinLabel(ebb36, 19), u"P8-3 PB3 (19)"_s);
+    QCOMPARE(hw::pinLabel(ebb36, 19), u"P8-3 PB3"_s);
     QCOMPARE(hw::readerSetting(ebb36, u"rfid2"_s, hw::BusI2c, 0x28, {}), u"mfrc522,i2c,addr=40"_s);
     QVERIFY(hw::readerSetting(ebb36, u"rc522"_s, hw::BusSpi, 0x28, {}).isEmpty());
     // SB2209: SPI2 on P18, ADXL345 CS not offered
@@ -2054,7 +2058,7 @@ void TestFirmwareFlasher::toolheadBoards()
     QCOMPARE(spi.at(0).defaultGpio, 10);
     QCOMPARE(spi.at(1).defaultGpio, 8);
     QCOMPARE(spi.at(2).defaultGpio, 26);
-    QCOMPARE(hw::pinLabel(u"stm32g0b1_btt_sb2209"_s, 8), u"P18-8 PA8 (8)"_s);
+    QCOMPARE(hw::pinLabel(u"stm32g0b1_btt_sb2209"_s, 8), u"P18-8 PA8"_s);
     for (const hw::BoardPin &p : hw::boardPins(u"stm32g0b1_btt_sb2240"_s))
         QVERIFY(p.gpio != 28 && p.gpio != 15); // ADXL345, TMC2240
     QCOMPARE(hw::readerSetting(u"stm32g0b1_btt_sb2209"_s, u"rc522"_s, hw::BusSpi, 0x28,
@@ -2111,7 +2115,7 @@ void TestFirmwareFlasher::toolheadBoards()
     QVERIFY(pn532.at(1).fixed);
     QCOMPARE(hw::readerSetting(es, u"pn532"_s, hw::BusI2c, 0x24, {}), u"pn532,i2c,addr=36"_s);
     QVERIFY(hw::readerSetting(es, u"pn5180"_s, hw::BusSpi, 0, {}).isEmpty());
-    QCOMPARE(hw::pinLabel(es, 16), u"IIC_SDA (16)"_s);
+    QCOMPARE(hw::pinLabel(es, 16), u"IIC_SDA"_s);
     QList<int> header;
     for (const hw::BoardPin &p : hw::boardPins(es))
         header << p.gpio;
@@ -2574,6 +2578,7 @@ void TestFirmwareFlasher::updateIgnoresForeignPort()
     connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
     QSignalSpy finished(&update, &FirmwareUpdate::finished);
     const QString image = writeImage(uf2Block(0xe48bff56u));
+    update.setVerbose(true); // command line
     QVERIFY(update.start({u"rp2040"_s, u"Pico"_s, u"p1"_s, {image, 30, 15}, true}));
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
     QCOMPARE(finished.at(0).at(0).toBool(), true);
@@ -2634,25 +2639,24 @@ void TestFirmwareFlasher::questionShowsPreparation()
 {
     FirmwareUpdate::Request r{u"esp32"_s, u"ESP32"_s, u"COM3"_s, {u"fw.bin"_s, 23, 10}};
     QString q = FirmwareUpdate::question(r);
-    QVERIFY(q.startsWith(u"Write the OmniSpool firmware v23 (protocol 10) to the ESP32 on COM3?"_s));
-    QVERIFY(q.endsWith(FirmwareFlasher::preparation(u"esp32"_s)));
+    QVERIFY(q.startsWith(u"Write the OmniSpool firmware v23 to the ESP32 on COM3?"_s));
+    QVERIFY(q.endsWith(u"The firmware on the controller is replaced."_s));
     QVERIFY(!q.contains(u"file manager"_s)); // no boot drive
     QVERIFY(FirmwareUpdate::driveNote(u"esp32"_s).isEmpty());
     // Pico: its own text and the drive note
     r = {u"rp2040"_s, u"RP2040"_s, QString(), {u"fw.uf2"_s, 23, 10}};
-    QVERIFY(FirmwareUpdate::question(r).contains(u"hold BOOTSEL"_s));
+    QVERIFY(FirmwareUpdate::question(r).contains(u"Hold BOOTSEL"_s));
     QVERIFY(!FirmwareUpdate::question(r).contains(u"EN or RST"_s));
     QVERIFY(FirmwareUpdate::question(r).endsWith(FirmwareUpdate::driveNote(u"rp2040"_s)));
     QVERIFY(FirmwareUpdate::driveNote(u"rp2040"_s).contains(u"file manager"_s));
     // A port is used: the question names it
     r.port = u"COM7"_s;
     QVERIFY(FirmwareUpdate::question(r).startsWith(
-        u"Write the OmniSpool firmware v23 (protocol 10) to the RP2040 on COM7?"_s));
+        u"Write the OmniSpool firmware v23 to the RP2040 on COM7?"_s));
     r = {u"nrf52840_xiao"_s, u"nRF52840"_s, u"COM7"_s, {u"fw.hex"_s, 23, 10}};
     QVERIFY(FirmwareUpdate::question(r).contains(u"nRF52840 on COM7?"_s));
     r = {u"nrf52840_xiao"_s, u"nRF52840"_s, QString(), {u"fw.hex"_s, 23, 10}};
     q = FirmwareUpdate::question(r);
-    QVERIFY(q.contains(u"drive of the board's boot loader"_s));
     QVERIFY(q.contains(FirmwareUpdate::driveNote(u"nrf52840_xiao"_s)));
     QVERIFY(q.endsWith(FirmwareFlasher::preparation(u"nrf52840_xiao"_s)));
 }

@@ -51,7 +51,6 @@ Content ndefContent(const Bytes &message, bool found, const JsonParser &parseJso
         *detail = Text("", "%1, %2, #%3").arg(data.type).arg(data.brand).arg(data.colorHex);
         return Content::OpenSpool;
     }
-    *detail = OSC_TR("taganalysis", "NDEF message, %1 bytes").arg(message.size());
     return Content::Ndef;
 }
 
@@ -209,7 +208,7 @@ Text contentName(Content content)
     case Content::OpenSpool:
         return Text("", "%1").arg("OpenSpool");
     case Content::Ndef:
-        return OSC_TR("taganalysis", "NDEF, not OpenSpool");
+        return OSC_TR("taganalysis", "other NDEF data");
     case Content::Bambu:
         return Text("", "%1").arg("Bambu Lab");
     case Content::Partial:

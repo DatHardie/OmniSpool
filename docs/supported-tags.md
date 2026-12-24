@@ -15,7 +15,7 @@ OpenPrintTag needs an NFC-V tag; all other tags in this table are ❌ for it.
 | NTAG213 | ☑️ | ☑️ if the data fits (144 bytes) | ❌ |
 | NTAG21x of other vendors (e.g. Feiju) and clones⁶ | ✅ (clone) | ✅ read, write, password, with a warning (clones); ☑️ permanent lock | ❌ |
 | MIFARE Classic 1K/4K, UID fixed | ☑️ | ✅ read, write, password (1K); ☑️ 4K, permanent lock¹ | ❌ UID cannot be changed |
-| MIFARE Mini | ☑️ | ❌ OmniSpool writes NDEF only on 1K/4K | ❌ |
+| MIFARE Mini | ☑️ | ❌ needs 1K or 4K | ❌ |
 | Bambu Lab original (MIFARE Classic 1K, FM11RF08S) | ☑️ | ❌ sectors are read-only | ✅ read (one tag); write never⁵ |
 | Magic Gen 4 GTU (1K, 4-byte UID) | ☑️ | ☑️ as MIFARE Classic¹ | ☑️ clone target |
 | Magic UFUID / USCUID (1K) | ☑️ | ☑️ as MIFARE Classic¹ | ☑️ clone target, sealed after writing |

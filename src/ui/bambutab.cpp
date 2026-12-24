@@ -58,22 +58,20 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     auto *root = new QVBoxLayout(this);
 
     // Originals are read-only: full clone onto magic cards
-    auto *box = new QGroupBox(tr("Read original tags, clone onto a magic card"), this);
+    auto *box = new QGroupBox(tr("Filament to clone"), this);
     auto *form = new QFormLayout(box);
     m_material = new QComboBox(box);
     m_material->setObjectName(u"bambuMaterial"_s);
     m_variant = new QComboBox(box);
     m_variant->setObjectName(u"bambuVariant"_s);
-    m_count = new QLabel(box);
-    m_count->setObjectName(u"bambuCount"_s);
-    m_dumpInfo = new QLabel(tr("No dump loaded"), box);
+    m_dumpInfo = new QLabel(box);
     m_dumpInfo->setObjectName(u"bambuDumpInfo"_s);
     m_dumpInfo->setTextFormat(Qt::RichText);
     m_dumpInfo->setWordWrap(true);
     form->addRow(tr("Material:"), m_material);
     form->addRow(tr("Filament / color:"), m_variant);
-    form->addRow(tr("Available dumps:"), m_count);
     form->addRow(tr("Loaded dump:"), m_dumpInfo);
+    m_form = form;
     root->addWidget(box);
 
     auto *buttons = new QHBoxLayout;
@@ -84,8 +82,7 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     m_clone->setDefault(true);
     m_amsCheck = new QPushButton(tr("Check AMS safety"), this);
     m_amsCheck->setObjectName(u"bambuAmsCheck"_s);
-    m_amsCheck->setToolTip(tr("Checks whether block 0 of the clone accepts writes; "
-                              "the AMS makes such cards unusable."));
+    m_amsCheck->setToolTip(tr("Checks whether the AMS could make the clone unusable."));
     buttons->addWidget(m_read);
     buttons->addWidget(m_clone);
     buttons->addWidget(m_amsCheck);
@@ -99,7 +96,6 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     root->addStretch(1);
 
     connect(m_material, &QComboBox::currentIndexChanged, this, &BambuTab::refreshVariants);
-    connect(m_variant, &QComboBox::currentIndexChanged, this, &BambuTab::updateCount);
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
     connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(m_dump); });
@@ -116,6 +112,7 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     connect(m_reader, &BambuRead::finished, this, &BambuTab::onReadFinished);
 
     reloadStore();
+    showDump();
 }
 
 void BambuTab::reloadStore()
@@ -152,42 +149,23 @@ void BambuTab::refreshVariants()
         if (color.isValid())
             m_variant->setItemData(m_variant->count() - 1, color, Qt::DecorationRole);
     }
-    updateCount();
-}
-
-void BambuTab::updateCount()
-{
-    // Dumps der gewaehlten Sorte, sonst des Materials
-    const QString variant = m_variant->currentIndex() > 0 ? m_variant->currentText() : QString();
-    const int n = m_store.dumpCount(m_material->currentText(), variant);
-    m_count->setText(n > 0 ? tr("%1 dumps").arg(n) : tr("No dumps"));
 }
 
 void BambuTab::updateDatabaseInfo()
 {
-    const QString date = m_store.collectionDate();
-    m_dbInfo->setText(date.isEmpty()
-                          ? tr("Dump database: %1 dumps.").arg(m_store.totalDumps())
-                          : tr("Dump database: %1 dumps, collection as of %2.")
-                                .arg(m_store.totalDumps())
-                                .arg(date));
+    m_dbInfo->setText(tr("No dumps"));
+    m_dbInfo->setVisible(m_store.totalDumps() == 0);
 }
 
 void BambuTab::showDump()
 {
-    if (!m_dump.isValid()) {
-        m_dumpInfo->setText(tr("No dump loaded"));
+    m_form->setRowVisible(m_dumpInfo, m_dump.isValid());
+    if (!m_dump.isValid())
         return;
-    }
-    const QString hex = m_dump.colorRgba().toHtmlEscaped();
     const QColor color = rgbaColor(m_dump.colorRgba());
     const int box = m_dumpInfo->fontMetrics().ascent();
-    const QString colorText = color.isValid() ? swatchHtml(color, box) + u' ' + hex : hex;
-    m_dumpInfo->setText(tr("UID %1 | %2 | %3 | color %4 | variant %5 | %6")
-                            .arg(m_dump.uid.toHtmlEscaped(), m_dump.filamentName().toHtmlEscaped(),
-                                 m_dump.material().toHtmlEscaped(), colorText,
-                                 m_dump.variantId().toHtmlEscaped(),
-                                 m_dump.productionDate().toHtmlEscaped()));
+    m_dumpInfo->setText((color.isValid() ? swatchHtml(color, box) + u' ' : QString())
+                        + m_dump.filamentName().toHtmlEscaped());
 }
 
 bool BambuTab::pickRandomDump()
@@ -197,8 +175,9 @@ bool BambuTab::pickRandomDump()
     if (pick.code.isEmpty()) {
         m_dump = pick.dump;
         showDump();
+    } else {
+        emit logMessage(pick.message);
     }
-    emit logMessage(pick.message);
     return pick.code.isEmpty();
 }
 

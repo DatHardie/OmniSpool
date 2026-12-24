@@ -367,7 +367,6 @@ public:
     osc::FlowNext cleared() override
     {
         osc::FlowNext next = m_flow.cleared();
-        m_known = m_flow.result().warnings.size();
         return worded(std::move(next));
     }
     osc::FlowNext answered(bool yes) override { return worded(m_flow.answered(yes)); }
@@ -377,7 +376,7 @@ public:
     osc::FlowNext fetch(const std::string &name) override { return worded(m_passwords.fetch(name, &m_flow)); }
 
 private:
-    // Lock question: tick box; result: new warnings
+    // Lock question: tick box; result: password
     osc::FlowNext worded(osc::FlowNext next)
     {
         if (next.kind == osc::FlowNext::Kind::Ask && next.question.id == "lock-permanent") {
@@ -390,9 +389,6 @@ private:
             };
             if (!m_passwordName.empty())
                 add(OSC_TR("OpenPrintTagWrite", "Tag protected with password \"%1\" (saved).").arg(m_passwordName));
-            const std::vector<osc::Text> &warnings = m_flow.result().warnings;
-            for (size_t i = m_known; i < warnings.size(); ++i)
-                add(warnings[i]);
             const osc::Text hint = m_passwords.exportHint(m_passwordName);
             if (!hint.isEmpty())
                 add(hint);
@@ -408,7 +404,6 @@ private:
 
     osc::opt::Request m_request;
     Random m_random;
-    size_t m_known = 0; // warnings from before writing
     std::string m_passwordName; // empty: none chosen
     OpenPasswords m_passwords;
     osc::opt::WriteFlow m_flow{&openprinttag::shipped(), m_passwords.names()};
@@ -482,7 +477,7 @@ public:
             return ended(osc::bambu::keepText(m_keep, m_dump.uid), "save_failed");
         switch (m_dumps->save(m_dump, m_keep == Keep::Replace)) {
         case Storage::Written::Ok:
-            return ended(OSC_TR("BambuRead", "Dump saved: %1").arg(Dumps::scanPath(m_dump.uid)), {});
+            return ended(OSC_TR("OsdMode", "Saved under \"Own scans\"."), {});
         case Storage::Written::Full:
             return ended(OSC_TR("OsdMode", "The microSD card is full; the dump was not saved."), "save_failed");
         case Storage::Written::Failed:

@@ -267,6 +267,7 @@ private slots:
     void bambuDraw();
     void openSpoolSizeText();
     void openPrintTagSizeText();
+    void openPrintTagLabels();
     void openPrintTagMaterialType();
     void spoolmanFirstColor();
     void onlineTexts();
@@ -1689,7 +1690,7 @@ void TestCoreLib::bambuKeep()
     for (const Keep keep : {Keep::Save, Keep::Replace, Keep::Stored, Keep::Differs, Keep::Unusable}) {
         const std::string text = b::keepText(keep, uid).render();
         QCOMPARE(text.empty(), keep == Keep::Save || keep == Keep::Replace);
-        QVERIFY(text.empty() || text.find(uid) != std::string::npos);
+        QVERIFY(text.empty() || keep == Keep::Stored || text.find(uid) != std::string::npos);
     }
     for (const std::string &name : {uid, std::string(20, 'x'), std::string("0")})
         QVERIFY2(b::isFileName(name), name.c_str());
@@ -1742,18 +1743,16 @@ void TestCoreLib::openSpoolSizeText()
     const auto text = [](int bytes) {
         return QString::fromStdString(osc::openspool::sizeText(osc::Bytes(size_t(bytes), 'x')).render());
     };
-    const QString classic = u"MIFARE Classic 1K, MIFARE Classic 4K."_s;
-    QCOMPARE(text(141), u"144 bytes on the tag, fits NTAG213, NTAG215, NTAG216, "_s + classic);
-    QCOMPARE(text(142), u"145 bytes on the tag, fits NTAG215, NTAG216, "_s + classic);
-    QCOMPARE(text(491), u"496 bytes on the tag, fits NTAG215, NTAG216, "_s + classic);
-    QCOMPARE(text(492), u"497 bytes on the tag, fits NTAG216, "_s + classic);
+    for (const int fits : {1, 141, 142, 491})
+        QCOMPARE(text(fits), QString());
+    QCOMPARE(text(492), u"Too much data for NTAG215."_s);
     // Without the terminator it just fits a 1K tag
-    QCOMPARE(text(716), u"721 bytes on the tag, fits NTAG216, "_s + classic);
-    QCOMPARE(text(717), u"722 bytes on the tag, fits NTAG216, MIFARE Classic 4K."_s);
-    QCOMPARE(text(867), u"872 bytes on the tag, fits NTAG216, MIFARE Classic 4K."_s);
-    QCOMPARE(text(868), u"873 bytes on the tag, fits MIFARE Classic 4K."_s);
-    QCOMPARE(text(3356), u"3361 bytes on the tag, fits MIFARE Classic 4K."_s);
-    QCOMPARE(text(3357), u"3362 bytes on the tag: too large for every NTAG."_s);
+    QCOMPARE(text(716), u"Too much data for NTAG215."_s);
+    QCOMPARE(text(717), u"Too much data for NTAG215, MIFARE Classic 1K."_s);
+    QCOMPARE(text(867), u"Too much data for NTAG215, MIFARE Classic 1K."_s);
+    QCOMPARE(text(868), u"Too much data for NTAG215, NTAG216, MIFARE Classic 1K."_s);
+    QCOMPARE(text(3356), u"Too much data for NTAG215, NTAG216, MIFARE Classic 1K."_s);
+    QCOMPARE(text(3357), u"Too much data for NTAG215, NTAG216, MIFARE Classic 1K, MIFARE Classic 4K."_s);
 }
 
 void TestCoreLib::openPrintTagSizeText()
@@ -1769,12 +1768,23 @@ void TestCoreLib::openPrintTagSizeText()
             main["brand_name"] = osc::opt::textValue(std::string(size_t(letters), 'A'));
         return QString::fromStdString(osc::opt::sizeText(spec, main).render());
     };
-    QCOMPARE(text(1), u"Main section: 5 bytes. Room on a new tag: ICODE SLIX2 (230), ST25DV04KC (429), "
-                      u"ICODE SLIX (51). On a tag that holds OpenPrintTag already, the room it has counts."_s);
-    QVERIFY(text(0).startsWith(u"Main section: 2 bytes."_s));
-    QVERIFY(text(46).contains(u"Main section: 51 bytes."_s) && text(46).contains(u"ICODE SLIX (51)."_s));
-    QVERIFY(text(47).contains(u"ICODE SLIX (51, too small)"_s) && text(47).contains(u"ICODE SLIX2 (230)"_s));
-    QVERIFY(text(226).contains(u"ICODE SLIX2 (230, too small)"_s) && text(226).contains(u"ST25DV04KC (429)"_s));
+    for (const int fits : {0, 1, 47, 225})
+        QCOMPARE(text(fits), QString());
+    QCOMPARE(text(226), u"Too much data for an ICODE SLIX2 tag."_s); // 231 of 230 bytes
+}
+
+void TestCoreLib::openPrintTagLabels()
+{
+    const osc::Text raw = OSC_TR("opt", "%1 must be greater than 0.").arg("min_print_temperature");
+    QCOMPARE(raw.render(), std::string("min_print_temperature must be greater than 0."));
+    QCOMPARE(osc::opt::withLabels(raw).render(), std::string("Nozzle temperature (min) must be greater than 0."));
+    // Other fields and nested texts stay
+    const osc::Text other = OSC_TR("opt", "%1 expects %2.").arg("drying_time").arg(OSC_TR("opt", "a number"));
+    QCOMPARE(osc::opt::withLabels(other).render(), std::string("drying_time expects a number."));
+    const osc::Text nested = osc::Text("", "%1 %2").arg(raw).arg("density");
+    QCOMPARE(osc::opt::withLabels(nested).render(),
+             std::string("Nozzle temperature (min) must be greater than 0. Density"));
+    QVERIFY(osc::opt::withLabels(osc::Text()).isEmpty());
 }
 
 void TestCoreLib::openPrintTagMaterialType()
@@ -1860,7 +1870,7 @@ void TestCoreLib::openSpoolRead()
     for (const osc::JsonValue &v : {osc::JsonValue{K::String, " openspool"}, osc::JsonValue{K::Number, "1"},
                                     osc::JsonValue{}}) {
         QVERIFY(!s::fromJson({{"protocol", v}}, &d, &error));
-        QCOMPARE(error.render(), std::string("No OpenSpool data (protocol field missing)."));
+        QCOMPARE(error.render(), std::string("This is not an OpenSpool tag."));
     }
     // NDEF round trip through the caller's parser
     s::Data w;
@@ -1879,13 +1889,13 @@ void TestCoreLib::openSpoolRead()
     QCOMPARE(d.brand, std::string("B"));
     QCOMPARE(d.maxTemp, 220);
     QVERIFY(!s::fromNdefMessage("\xD1", qt, &d, &error));
-    QCOMPARE(error.render(), std::string("The NDEF message on the tag is damaged."));
+    QCOMPARE(error.render(), std::string("The OpenSpool data on the tag is damaged."));
     const osc::Bytes text = osc::ndef::encodeMessage({{osc::ndef::TnfMimeMedia, "application/json", "[1]"}});
     QVERIFY(!s::fromNdefMessage(text, qt, &d, &error));
-    QCOMPARE(error.render(), std::string("The JSON record on the tag is invalid."));
+    QCOMPARE(error.render(), std::string("The OpenSpool data on the tag is damaged."));
     QVERIFY(!s::fromNdefMessage(text, osc::JsonParser(), &d, &error));
     QVERIFY(!s::fromNdefMessage(osc::ndef::encodeMessage({{1, "T", "x"}}), qt, &d, &error));
-    QCOMPARE(error.render(), std::string("The tag has no application/json record (not an OpenSpool tag)."));
+    QCOMPARE(error.render(), std::string("This is not an OpenSpool tag."));
 }
 
 void TestCoreLib::tagKeys()
@@ -1974,7 +1984,7 @@ void TestCoreLib::tagIdentityReply()
     QVERIFY(!id.sigRead);
     QCOMPARE(t::describe(id).render(), std::string("NTAG213, UID 04A1B2C3D4E5F6, ATQA 0044, SAK 00"));
     r.getver = "0053040201000F03"; // other vendor
-    QCOMPARE(t::fromReply(r).chipName().render(), std::string("NTAG213 compatible (vendor 53)"));
+    QCOMPARE(t::fromReply(r).chipName().render(), std::string("NTAG213 compatible"));
     // Invalid: status, odd or non-hex UID, empty UID
     for (const char *uid : {"04A", "0G", ""}) {
         t::SelectReply bad = r;
@@ -2028,7 +2038,7 @@ void TestCoreLib::tagIdentityModes()
     c.magicChecked = true;
     osc::Text why;
     QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
-    QVERIFY(why.render().find("No writable magic card") == 0);
+    QVERIFY(why.render().find("The UID of this tag cannot be changed.") == 0);
     c.magic = {"gen1a"};
     QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
     c.magic = {"gen2", "gen4gtu"};
@@ -2210,7 +2220,7 @@ void TestCoreLib::analysisNtagAndType5()
     // Without a JSON parser it is plain NDEF
     a::evaluate(&r, osc::JsonParser(), nullptr);
     QVERIFY(r.content == a::Content::Ndef);
-    QCOMPARE(r.contentDetail.render(), std::string("NDEF message, ") + std::to_string(message.size()) + " bytes");
+    QVERIFY(r.contentDetail.isEmpty());
     // Invalid NTAG info: content stays unknown
     r.ntag.lock.clear();
     a::evaluate(&r, parse, nullptr);
@@ -2390,7 +2400,7 @@ void TestCoreLib::resetPlans()
     QVERIFY(r::plan(c).possible());
     QVERIFY(r::plan(c).classic.trailers[0] == osc::mfcreset::TrailerWrite::KeyB);
     c.sectors[0].access = osc::Bytes("\xFF\x07\x80", 3);
-    QCOMPARE(p.steps[0].render(), std::string("All 16 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00."));
+    QCOMPARE(p.steps[0].render(), std::string("Erases all data on the tag and sets its keys back to delivery state."));
     // Backdoor cards: sequence, no keys
     c.identity.magic = {"gen4gtu"};
     p = r::plan(c);
@@ -2439,8 +2449,18 @@ void TestCoreLib::resetPlans()
     QCOMPARE(p.sequence.size(), size_t(2));
     QCOMPARE(osc::jsonValue(p.sequence[1].command, "auth0").text, std::string("255"));
     QCOMPARE(p.keeps[0].render(), std::string("ACCESS byte 05: counter and limit bits stay."));
+    // The password is named only if there is one
+    QCOMPARE(p.steps.size(), size_t(1));
+    QCOMPARE(p.steps[0].render(), std::string("Erases all data on the tag."));
+    n.ntag.auth0 = 4;
+    n.ntagPassword = osc::Bytes(6, '\x01');
+    p = r::plan(n);
+    QVERIFY(p.possible());
+    QCOMPARE(p.steps.size(), size_t(2));
+    QCOMPARE(p.steps[1].render(), std::string("Removes the password."));
+    n.ntag.auth0 = 0xFF;
     n.ntag.lock[0] = '\x01';
-    QCOMPARE(r::plan(n).blockers[0].render(), std::string("Lock bits 0100000000 are set; locked pages can never be written again."));
+    QCOMPARE(r::plan(n).blockers[0].render(), std::string("The tag is locked for good."));
     // Transport image
     QCOMPARE(r::transportImage(64).size(), size_t(63 * 16));
     QCOMPARE(osc::toHex(r::transportImage(64).substr(2 * 16, 16)), std::string("FFFFFFFFFFFFFF078069FFFFFFFFFFFF"));
@@ -2475,11 +2495,11 @@ void TestCoreLib::writeChecks()
     QVERIFY(w::openSpool(n, osc::Bytes(200, 'x'))[0].render().find("does not fit on the NTAG213") != std::string::npos);
     n.ntag.access = 0x40;
     QVERIFY(w::openSpool(n, message, osc::TagProtection::Keep).empty());
-    QVERIFY(w::openSpool(n, message, osc::TagProtection::Password)[0].render().find("CFGLCK") != std::string::npos);
+    QVERIFY(w::openSpool(n, message, osc::TagProtection::Password)[0].render().find("can never be changed again") != std::string::npos);
     QCOMPARE(texts(w::openSpoolUnprotect(n)), w::noPassword().render() + "|");
     n.ntag.lock.clear();
     QCOMPARE(w::openSpool(n, message)[0].render(),
-             std::string("The NTAG memory could not be read, not even with the stored passwords."));
+             std::string("The tag could not be read, not even with the saved passwords."));
     // Classic 1K: blank passes, bad sectors grouped
     a::Report c;
     c.family = a::Family::Classic;
@@ -2508,14 +2528,14 @@ void TestCoreLib::writeChecks()
     QVERIFY(w::openSpoolUnprotect(c).empty());
     c.identity.magicChecked = true;
     c.identity.magic = {"gen2"};
-    QCOMPARE(texts(w::bambuClone(c)).substr(0, 23), std::string("Sectors 5, 7 are not in")); // by kind
+    QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|")); // by kind
     c.identity.magic = {"uscuid"};
     QVERIFY(w::bambuClone(c).empty());
     c.content = a::Content::Bambu;
     QCOMPARE(texts(w::openSpool(c, message)), std::string("The tag holds Bambu Lab data.|"));
     QCOMPARE(texts(w::openSpoolUnprotect(c)), std::string("The tag holds Bambu Lab data.|"));
     c.identity.type = "MIFARE_MINI";
-    QCOMPARE(texts(w::openSpool(c, message)), std::string("OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.|"));
+    QCOMPARE(texts(w::openSpool(c, message)), std::string("OpenSpool needs a MIFARE Classic tag with 1K or 4K.|"));
     QCOMPARE(w::bambuClone(c)[0].render(), std::string("A Bambu Lab clone needs a MIFARE Classic 1K card."));
     QCOMPARE(texts(w::reset(none)), std::string("No tag identified.|"));
 }
@@ -3128,7 +3148,7 @@ void TestCoreLib::analyzerClassic()
     QVERIFY(n.kind == Kind::Send);
     QCOMPARE(osc::compactJson(n.command), std::string(R"({"cmd":"select"})"));
     QCOMPARE(n.step.render(), std::string("Identify the tag"));
-    QCOMPARE(n.quiet, list({"auth_failed", "read_failed", "tag_error"}));
+    QCOMPARE(n.quiet, osc::tagErrors()); // expected while trying
     n = a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K","magic":[]})"));
     QVERIFY(n.kind == Kind::Passwords);
     QCOMPARE(a.report().identity.uid, std::string("3A1C6DAE"));
@@ -3766,7 +3786,7 @@ void TestCoreLib::analyzerSlix2()
                                               R"("sysinfo":"0FBC6F2F66080104E00000030301"})"));
         n = a.reply(dataReply(osc::Bytes(4 * 5, '\0')));
         QCOMPARE(osc::stringAt(n.command, "data"), std::string("AB04"));
-        QCOMPARE(n.quiet, list({"auth_failed", "read_failed", "tag_error", "write_failed"}));
+        QCOMPARE(n.quiet, osc::tagErrors());
         // Silent: asked three times, then unknown
         for (int i = 0; i < 3; ++i) {
             QCOMPARE(osc::stringAt(n.command, "data"), std::string("AB04"));
@@ -3936,7 +3956,7 @@ void TestCoreLib::gateDecides()
     r.identity.getver = hex("0004040201000F03");
     osc::gate::Verdict v = osc::gate::decide("OpenSpool", r, {});
     QVERIFY(v.cleared && v.code.empty() && v.warning.isEmpty());
-    QCOMPARE(v.message.render(), std::string("Tag 04A1B2C3D4E5F6 checked (NTAG213, content unknown)."));
+    QVERIFY(v.message.isEmpty()); // nothing to tell
     // Signature read but none there: perhaps no original
     r.identity.sigRead = true;
     v = osc::gate::decide("OpenSpool", r, {});
@@ -3945,7 +3965,7 @@ void TestCoreLib::gateDecides()
     v = osc::gate::decide("Mode %2", r, {"Because %1.", "Second."});
     QVERIFY(!v.cleared && v.warning.isEmpty());
     QCOMPARE(v.code, std::string("refused"));
-    QCOMPARE(v.message.render(), std::string("Mode %2 cannot write this tag, nothing written: Because %1. Second."));
+    QCOMPARE(v.message.render(), std::string("Mode %2: nothing written. Because %1. Second."));
     QVERIFY(!v.reset.possible());
     // A tag to reset comes with a plan
     r.ntag.uid = r.identity.uid;
@@ -3959,7 +3979,7 @@ void TestCoreLib::gateDecides()
     v = osc::gate::failed("OpenSpool", "No tag.", "no_tag");
     QVERIFY(!v.cleared && !v.reset.possible());
     QCOMPARE(v.code, std::string("no_tag"));
-    QCOMPARE(v.message.render(), std::string("OpenSpool: tag check failed, nothing written: No tag."));
+    QCOMPARE(v.message.render(), std::string("OpenSpool: nothing written. No tag."));
     // An empty reason also refuses
     QVERIFY(!osc::gate::decide("OpenSpool", r, {""}).cleared);
     QVERIFY(osc::gate::isCheckedTag(r.identity, "04A1B2C3D4E5F6"));
@@ -4018,20 +4038,20 @@ void TestCoreLib::sequenceStops()
     QCOMPARE(s.failedStep(), 1);
     QVERIFY(second());
     n = s.reply(reply(R"({"status":"ok","uid":"04AB","data":"0b"})"));
-    QCOMPARE(line(n), std::string("failed: Step 2: the tag answered \"0B\" instead of \"0A\"."));
+    QCOMPARE(line(n), std::string("failed: The tag gave an unexpected answer."));
     QVERIFY(n.code.empty());
     QVERIFY(second());
     n = s.reply(reply(R"({"status":"ok","uid":"04AB"})"));
-    QCOMPARE(line(n), std::string("failed: Step 2: the tag answered \"nothing\" instead of \"0A\"."));
+    QCOMPARE(line(n), std::string("failed: The tag gave an unexpected answer."));
     // Neither ok nor error
     QVERIFY(second());
-    QCOMPARE(line(s.reply(reply(R"({"uid":"04AB","data":"0A"})"))), std::string("failed: Step 2 failed: "));
+    QCOMPARE(line(s.reply(reply(R"({"uid":"04AB","data":"0A"})"))), std::string("failed: "));
     // The reader's own text where it says more
     for (const auto &[code, text] : {std::pair("read_failed", "text"), std::pair("no_tag", "No tag on the reader."),
                                      std::pair("several_tags", "Several tags on the reader. Leave only one.")}) {
         QVERIFY(second());
         n = s.reply(error(code));
-        QCOMPARE(line(n), std::string("failed: Step 2 failed: ") + text);
+        QCOMPARE(line(n), std::string("failed: ") + text);
         QCOMPARE(n.code, std::string(code));
     }
     QVERIFY(second());
@@ -4278,8 +4298,7 @@ void TestCoreLib::tagResetFlow()
     QVERIFY(n.question.kind == osc::Question::Kind::Warning);
     QCOMPARE(n.question.title.render(), std::string("Reset tag"));
     QCOMPARE(n.question.text.render(),
-             std::string("Reset tag 3A1C6DAE?\n\nAll 16 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks "
-                         "00.\n\nStays:\n- Block 0 with the UID and the manufacturer data stays."));
+             std::string("Erases all data on the tag and sets its keys back to delivery state.\n\nThe UID stays."));
     QCOMPARE(n.question.acceptText.render(), std::string("Reset"));
     QVERIFY(n.question.checkText.isEmpty());
     n = f.answered(true);
@@ -4289,7 +4308,7 @@ void TestCoreLib::tagResetFlow()
     QCOMPARE(n.logStarted[1].render(), osc::gate::keepTagHint().render());
     n = f.ended(true, {});
     QVERIFY(n.kind == Do::Finished && n.code.empty());
-    QCOMPARE(n.message.render(), std::string("Tag 3A1C6DAE reset."));
+    QCOMPARE(n.message.render(), std::string("Tag reset."));
     QVERIFY(f.ended(true, {}).kind == Do::Failed); // only once
     // Stopped halfway
     f.start({});
@@ -4309,7 +4328,7 @@ void TestCoreLib::tagResetFlow()
     n = f.cleared();
     QCOMPARE(n.question.id, std::string("reset-unrecoverable"));
     QCOMPARE(n.question.checkText.render(), std::string("I know what I am doing and want to erase this tag."));
-    QVERIFY(n.question.text.render().find("data stays.\n- Block 0 is not writable") != std::string::npos);
+    QVERIFY(n.question.text.render().find("OmniSpool cannot turn it back into a Bambu tag.") != std::string::npos);
 }
 
 void TestCoreLib::tagResetFlowRefuses()
@@ -4357,11 +4376,10 @@ void TestCoreLib::tagResetFlowRefuses()
     locked.ntag.lock = hex("0F00000000");
     locked.ntag.data = osc::Bytes(144, '\0');
     f.start({});
-    QCOMPARE(f.check(locked).size(), size_t(2));
+    QCOMPARE(f.check(locked).size(), size_t(1));
     QVERIFY(isRefusal(f.cleared(), "", ""));
     QVERIFY(isRefusal(f.refused("refused", {}), "not_possible",
-                      "Reset not possible: Lock bits 0F00000000 are set; locked pages can never be written again. The "
-                      "capability container marks the tag read-only for good."));
+                      "Reset not possible: The tag is locked for good."));
     // The last check counts, also after the question
     f.start({});
     QVERIFY(f.check(blankClassic()).empty());

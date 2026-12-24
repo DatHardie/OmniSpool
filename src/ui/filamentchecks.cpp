@@ -146,8 +146,7 @@ void FilamentChecks::checkRead()
         }
         emit formChanged();
         //: %1 = material, %2 = filament type
-        emit logMessage(tr("The material %1 on the tag does not fit the filament type %2; the "
-                           "form keeps the type, which printers use.")
+        emit logMessage(tr("Material %1 left out: it does not fit the filament type %2.")
                             .arg(material, type));
     }
     if (m_fields.color && m_fields.hex) {
@@ -261,8 +260,8 @@ bool FilamentChecks::checkColor(bool picked)
                 kept = false;
             }
             //: %1 = color, %2 = color code with 8 digits
-            emit logMessage(tr("The color list has the code %2 for %1. It does not tell which digits are the "
-                               "transparency: enter the color code yourself.")
+            emit logMessage(tr("Enter the color code for %1 yourself: the list has only %2, with unclear "
+                               "transparency.")
                                 .arg(color, known->hex));
         }
     } else if (!knownHex.isEmpty() && hexText.isEmpty()) {
@@ -311,9 +310,6 @@ bool FilamentChecks::checkHex()
             }
             updateDeleteButton();
             emit formChanged();
-            //: %1 = color name, %2 = color code, %3 = brand, %4 = material
-            emit logMessage(tr("Color %1 (%2) saved as own color of %3 %4.")
-                                .arg(name, hex, brand, material));
             kept = false;
         }
     }
@@ -346,11 +342,9 @@ void FilamentChecks::deleteOwnColor()
         return;
     const QString brand = text(m_fields.brand);
     const QString material = text(m_fields.material);
-    //: %1 = color name, %2 = color code, %3 = brand, %4 = material
+    //: %1 = color name, %2 = brand, %3 = material
     QMessageBox box(QMessageBox::Question, tr("Delete own color"),
-                    tr("Delete the own color %1 (%2) of %3 %4 from the color list? The form "
-                       "keeps its values.")
-                        .arg(name, own->hex, brand, material),
+                    tr("Delete the own color %1 of %2 %3?").arg(name, brand, material),
                     QMessageBox::NoButton, m_dialogParent);
     QPushButton *remove = box.addButton(tr("Delete"), QMessageBox::DestructiveRole);
     QPushButton *keep = box.addButton(QMessageBox::Cancel);
@@ -366,8 +360,6 @@ void FilamentChecks::deleteOwnColor()
         m_fields.color->setEditText(name);
     }
     accept();
-    //: %1 = color name
-    emit logMessage(tr("Own color %1 deleted.").arg(name));
 }
 
 void FilamentChecks::updateDeleteButton()
@@ -398,9 +390,7 @@ QString FilamentChecks::askColorName(const QString &color, const QString &knownH
 {
     const QString question = filamentcheck::colorHint(hex, color, knownHex)
                              + u"\n\n"_s
-                             //: %1 = brand, %2 = material
-                             + tr("Name of the new color (saved as own color of %1 %2):")
-                                   .arg(text(m_fields.brand), text(m_fields.material));
+                             + tr("Name of the new color:");
     QInputDialog dialog(m_dialogParent);
     dialog.setWindowTitle(tr("New color"));
     dialog.setOkButtonText(tr("Save as own color"));
@@ -432,11 +422,8 @@ QStringList FilamentChecks::materialItems() const
 void FilamentChecks::setMaterialForType(const QString &type)
 {
     QString material = openspool::materialForType(type, materialItems());
-    if (material.isEmpty()) {
+    if (material.isEmpty())
         material = type;
-        //: %1 = reason, %2 = material
-        emit logMessage(tr("%1 Material set to %2.").arg(noMaterialListText(type), material));
-    }
     m_fields.material->setEditText(material);
 }
 

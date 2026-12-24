@@ -20,7 +20,6 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QPlainTextEdit;
 class QPushButton;
 class QRadioButton;
 class QTableWidget;
@@ -55,8 +54,7 @@ private:
     const ColorEntry *selectedEntry() const;
     void addOtherField();
     void setOther(const QString &name, const QJsonValue &value);
-    void updatePreview();
-    void updateDatabaseInfo();
+    void updateStatus();
     void readTag();
     void onReadFinished(bool ok);
     void writeTag();
@@ -93,7 +91,6 @@ private:
     QPushButton *m_write;
     QPushButton *m_read;
     QLabel *m_status;
-    QPlainTextEdit *m_preview;
     QLabel *m_dbInfo;
 };
 

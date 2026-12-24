@@ -37,9 +37,7 @@ JobNext Sequence::reply(const Reply &reply)
         return {}; // no command is out
     const Step &step = m_steps[size_t(m_index)];
     if (!reply.isOk()) {
-        //: %1 = step number, %2 = reader error
-        const Text error = OSC_TR("CommandSequence", "Step %1 failed: %2");
-        return fail(Text(error).arg(m_index + 1).arg(shownError(reply.message)), reply.code());
+        return fail(shownError(reply.message), reply.code());
     }
     const std::string uid = stringAt(reply.message, SP_KEY_UID);
     const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
@@ -52,14 +50,7 @@ JobNext Sequence::reply(const Reply &reply)
     }
     const std::string data = upperAscii(stringAt(reply.message, SP_KEY_DATA));
     if (!step.expect.empty() && data != step.expect) {
-        //: %1 = step number, %2 = expected answer, %3 = received answer
-        Text error = OSC_TR("CommandSequence", "Step %1: the tag answered \"%3\" instead of \"%2\".");
-        error.arg(m_index + 1).arg(step.expect);
-        if (data.empty())
-            error.arg(OSC_TR("CommandSequence", "nothing"));
-        else
-            error.arg(data);
-        return fail(error);
+        return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
     }
     const int total = int(m_steps.size());
     ++m_index;

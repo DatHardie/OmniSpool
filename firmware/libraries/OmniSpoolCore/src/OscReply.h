@@ -25,6 +25,8 @@ struct Reply
 
 // None, several or another: no command sent
 bool notSentToTag(const std::string &code);
+// Codes of the tag, for flows that show them
+std::vector<std::string> tagErrors();
 
 // Common codes translated, else the reader's text
 Text errorText(const JsonObject &message);

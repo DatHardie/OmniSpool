@@ -103,8 +103,8 @@ Reading read(const Spec &spec, const Report &report)
         return out;
     };
     if (report.family != Family::Type5)
-        return fail(SP_ERR_WRONG_TAG, OSC_TR("OpenPrintTagRead", "OpenPrintTag needs an NFC-V tag (ISO 15693): %1")
-                                          .arg(tagid::describe(report.identity)));
+        return fail(SP_ERR_WRONG_TAG, OSC_TR("OpenPrintTagRead", "OpenPrintTag needs an NFC-V tag such as "
+                                                                 "ICODE SLIX2."));
     if (!report.type5.isRead())
         return fail(SP_ERR_READ_FAILED, OSC_TR("OpenPrintTagRead", "The memory of the tag could not be read."));
     out.protection = protectionOf(report);
@@ -114,7 +114,7 @@ Reading read(const Spec &spec, const Report &report)
         return fail("no_data", r.error);
     if (r.main.section.corrupt)
         return fail("invalid_data",
-                    OSC_TR("OpenPrintTagRead", "The main section of the OpenPrintTag data is damaged."));
+                    OSC_TR("OpenPrintTagRead", "The OpenPrintTag data on the tag is damaged."));
     for (const Region region : AllRegions) {
         const int i = static_cast<int>(region);
         if (r.area(region).present)
@@ -130,10 +130,7 @@ Reading read(const Spec &spec, const Report &report)
                 out.invalid.push_back(std::string(regionName(region)) + '.' + field->name);
         }
     }
-    const Fields &main = *out.data[static_cast<int>(Region::Main)];
-    //: %1 = brand, %2 = material name
-    const Text text = OSC_TR("OpenPrintTagRead", "OpenPrintTag data read: %1 %2.");
-    out.message = Text(text).arg(textAt(main, "brand_name")).arg(textAt(main, "material_name"));
+    out.message = OSC_TR("OpenPrintTagRead", "OpenPrintTag data read.");
     return out;
 }
 
@@ -292,11 +289,9 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
         p.auxBlock = auxStart / memory.blockSize;
     const bool auxLast = target.main.offset + target.main.size <= target.aux.offset;
     const bool pointerOk = p.auxBlock > 0 && p.auxBlock <= 0x4E && auxLast; // PROTECT PAGE range
-    const Text onlySlix2 = OSC_TR("opt", "Protection is implemented for ICODE SLIX2 tags only.");
-    const Text noAux = auxLast || p.auxBlock < 0
-        ? OSC_TR("opt", "Protection needs an aux region that starts at a block border.")
-        : OSC_TR("opt", "Protection needs the aux region behind the main region.");
-    const Text locked = OSC_TR("opt", "The page protection of this tag is locked for good.");
+    const Text onlySlix2 = OSC_TR("opt", "Only ICODE SLIX2 tags can be protected.");
+    const Text noAux = OSC_TR("opt", "OmniSpool cannot protect this tag: its data is laid out differently.");
+    const Text locked = OSC_TR("opt", "The protection of this tag can never be changed again.");
     const Text untold = writecheck::protectionUntold(report);
     if (request.unprotectOnly) {
         if (!untold.isEmpty())

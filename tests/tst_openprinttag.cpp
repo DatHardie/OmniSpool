@@ -644,15 +644,15 @@ void TestOpenPrintTag::parseErrors()
     QVERIFY(opt::parseTag(good).found);
     QByteArray b = good;
     b[0] = char(0xE2);
-    QVERIFY(opt::parseTag(b).error.contains(u"8-byte"_s));
+    QVERIFY(opt::parseTag(b).error.contains(u"tags of this size"_s));
     QVERIFY(!opt::parseTag(QByteArray(312, '\0')).found);
     QVERIFY(!opt::parseTag(hex("e1402701fe")).found);
     b = good;
     b[8] = char(quint8(b[8]) | 0x20); // chunked record
-    QVERIFY(opt::parseTag(b).error.contains(u"chunks"_s));
+    QVERIFY(opt::parseTag(b).error.contains(u"split record"_s));
     b = good;
     b.replace(14, 5, "x-opt"); // other MIME type
-    QCOMPARE(opt::parseTag(b).error, u"The tag holds no OpenPrintTag record."_s);
+    QCOMPARE(opt::parseTag(b).error, u"The tag holds no OpenPrintTag data."_s);
     b = good;
     b.replace(opt::parseTag(good).payloadStart, 4, hex("a1031820")); // aux size alone
     QVERIFY(!opt::parseTag(b).found);
@@ -830,7 +830,7 @@ void TestOpenPrintTag::updateOnlyChanged()
     const int writesBefore = tag->writes;
     QVERIFY(!write(big, &r));
     QCOMPARE(r.code, u"refused"_s);
-    QVERIFY(r.message.contains(u"its region on the tag has"_s) || r.message.contains(u"needs"_s));
+    QVERIFY(r.message.contains(u"does not fit on this tag"_s) || r.message.contains(u"Too much data"_s));
     QCOMPARE(tag->writes, writesBefore);
 }
 
@@ -950,7 +950,7 @@ void TestOpenPrintTag::refusedWithoutWriting()
     opt::Request locked = pla();
     locked.protection = TagProtection::Lock;
     QVERIFY(!write(locked, &r));
-    QVERIFY(r.message.contains(u"ICODE SLIX2 tags only"_s));
+    QVERIFY(r.message.contains(u"Only ICODE SLIX2 tags can be protected."_s));
     QCOMPARE(st->writes + st->others, 0);
     QVERIFY(write(pla(), &r)); // without protection it works
     QCOMPARE(opt::parseTag(memory(*st, 128)).capacity, 512);
@@ -1191,7 +1191,7 @@ void TestOpenPrintTag::pageProtectionLocked()
     const int others = tag->others;
     QVERIFY(!write(none, &r));
     QCOMPARE(r.code, u"refused"_s);
-    QVERIFY(r.message.contains(u"locked for good"_s));
+    QVERIFY(r.message.contains(u"can never be changed again"_s));
     QCOMPARE(tag->writes, writes);
     QCOMPARE(tag->others, others);
 }
@@ -1384,7 +1384,7 @@ void TestOpenPrintTag::auxBeforeMain()
         const int others = tag->others;
         QVERIFY(!write(protect, &r, u"P1"_s));
         QCOMPARE(r.code, u"refused"_s);
-        QVERIFY2(r.message.contains(u"behind the main region"_s), qPrintable(r.message));
+        QVERIFY2(r.message.contains(u"laid out differently"_s), qPrintable(r.message));
         QCOMPARE(tag->writes, writes);
         QCOMPARE(tag->others, others);
     }

@@ -43,15 +43,19 @@ MainWindow::MainWindow(QWidget *parent)
 {
     connect(m_passwordTransfer, &PasswordTransfer::finished, this, [this](bool ok) {
         const PasswordTransfer::Result &r = m_passwordTransfer->result();
-        //: %1 = new entries, %2 = of them renamed
-        appendLog(ok ? tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
-                           .arg(r.added)
-                           .arg(r.renamed)
-                     : r.message);
+        if (!ok)
+            appendLog(r.message);
+        else if (r.renamed == 0)
+            //: %1 = new entries
+            appendLog(tr("Passwords saved on the device: %1 new.").arg(r.added));
+        else
+            //: %1 = new entries, %2 = of them renamed
+            appendLog(tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
+                          .arg(r.added)
+                          .arg(r.renamed));
     });
     //: %1 = version number, e.g. 0.0.1
-    setWindowTitle(tr("OmniSpool %1 - RFID spool tags")
-                       .arg(QCoreApplication::applicationVersion()));
+    setWindowTitle(tr("OmniSpool %1").arg(QCoreApplication::applicationVersion()));
     resize(1100, 720);
 
     const bool dbLoaded = m_filamentDb->load();
@@ -92,17 +96,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(m_connection, &ReaderConnection::logMessage, this, &MainWindow::appendLog);
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
-        appendLog(open ? tr("Reader connected.") : tr("Reader disconnected."));
+        m_readyTold = false;
+        if (!open)
+            appendLog(tr("Reader disconnected."));
     });
     connect(m_connection, &ReaderConnection::readerReady, this, [this] {
-        const ReaderInfo info = m_connection->readerInfo();
-        appendLog(tr("Reader ready (%1, firmware v%2).").arg(info.device()).arg(info.firmware()));
-        if (info.protocol() < SP_PROTOCOL_VERSION) {
-            appendLog(tr("The reader firmware is older than this program (protocol %1, "
-                         "needed %2). Please flash the current firmware.")
-                          .arg(info.protocol())
-                          .arg(SP_PROTOCOL_VERSION));
-        }
+        if (!std::exchange(m_readyTold, true)) // again after every setting
+            appendLog(tr("Reader ready."));
     });
     // Running process of every tab
     statusBar()->setObjectName(u"statusBar"_s);
@@ -118,11 +118,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(diagnostics, &DiagnosticsTab::logMessage, this, &MainWindow::appendLog);
     connect(diagnostics, &DiagnosticsTab::logLink, this, &MainWindow::appendLogLink);
 
-    appendLog(dbLoaded ? tr("Filament database loaded: %1 manufacturers, as of %2.")
-                             .arg(m_filamentDb->manufacturers().size())
-                             .arg(m_filamentDb->updated())
-                       : tr("Filament database not found. Load it in the OpenSpool tab."));
-    appendLog(tr("Bambu dump database: %1 dumps.").arg(bambu->store().totalDumps()));
+    if (!dbLoaded)
+        appendLog(tr("Filament database not found. Load it in the OpenSpool tab."));
 }
 
 void MainWindow::buildMenu()
@@ -213,12 +210,17 @@ void MainWindow::importPasswords()
     m_passwords->importFrom(path, dialog.passphrase(),
                             [this](bool ok, int added, int renamed, const QString &error) {
                                 QGuiApplication::restoreOverrideCursor();
-                                //: %1 = new entries, %2 = of them renamed
-                                appendLog(ok ? tr("NTAG passwords imported: %1 new, %2 of them "
-                                                  "renamed (name already used).")
-                                                   .arg(added)
-                                                   .arg(renamed)
-                                             : error);
+                                if (!ok)
+                                    appendLog(error);
+                                else if (renamed == 0)
+                                    //: %1 = new entries
+                                    appendLog(tr("NTAG passwords imported: %1 new.").arg(added));
+                                else
+                                    //: %1 = new entries, %2 = of them renamed
+                                    appendLog(tr("NTAG passwords imported: %1 new, %2 of them "
+                                                 "renamed (name already used).")
+                                                  .arg(added)
+                                                  .arg(renamed));
                             });
 }
 
@@ -233,7 +235,7 @@ void MainWindow::sendPasswords()
         return;
     QString error;
     appendLog(m_passwordTransfer->start(dialog.selected(), &error)
-                  ? tr("Sending the passwords. Confirm it on the screen of the device.")
+                  ? tr("Confirm on the screen of the device.")
                   : error);
 }
 

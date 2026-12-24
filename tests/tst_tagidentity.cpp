@@ -159,14 +159,14 @@ void TestTagIdentity::ntagModels()
     // Feiju clones (Proxmark3 cmdhfmfu.c table)
     QCOMPARE(ntag("0053040201000F03").ntagModel(), u"NTAG213"_s);
     QCOMPARE(ntag("0005340201001103").ntagModel(), u"NTAG215"_s);
-    QCOMPARE(ntag("0005340201001103").chipName(), u"NTAG215 compatible (vendor 05)"_s);
+    QCOMPARE(ntag("0005340201001103").chipName(), u"NTAG215 compatible"_s);
     // Not NTAG: Ultralight EV1, Mikron, unknown size
     QVERIFY(ntag("0004030101000B03").ntagModel().isEmpty());
     QCOMPARE(ntag("0004030101000B03").chipName(), u"MIFARE Ultralight EV1"_s);
     QVERIFY(ntag("0034210101000E03").ntagModel().isEmpty());
     QVERIFY(ntag("0004040201000E03").ntagModel().isEmpty());
     QCOMPARE(ntag("0004040201000E03").chipName(), u"NTAG (unknown size)"_s);
-    QVERIFY(ntag("").chipName().contains(u"no GET_VERSION"_s));
+    QCOMPARE(ntag("").chipName(), u"MIFARE Ultralight, Ultralight C or NTAG203"_s);
 }
 
 void TestTagIdentity::ntagSignature()
@@ -241,7 +241,7 @@ void TestTagIdentity::ntagOrigin()
     const tagid::Identity clone = ntag("0467C8B1D72A81", "0004040201001103",
                                        "0467C823B1D72A81CD480000E1103E000467C823B1D72A81CD480000E1103E00");
     QCOMPARE(clone.origin(), ntagsig::Origin::Other);
-    QCOMPARE(clone.chipName(), u"NTAG215 clone (NXP signature invalid)"_s);
+    QCOMPARE(clone.chipName(), u"NTAG215 clone"_s);
     QVERIFY(tagid::originWarning(clone).contains(u"Not an NXP original"_s));
     QVERIFY(openSpoolNote(clone).contains(u"not an NXP original"_s));
     // No answer to READ_SIG
@@ -252,7 +252,7 @@ void TestTagIdentity::ntagOrigin()
     QCOMPARE(ntag("04F35A25D12A81", "0004040201001303", genuine).origin(), ntagsig::Origin::Other);
     // Other vendor: name as before, warning added
     const tagid::Identity feiju = ntag("536B62C5A50001", "0053040201000F03", "");
-    QCOMPARE(feiju.chipName(), u"NTAG213 compatible (vendor 53)"_s);
+    QCOMPARE(feiju.chipName(), u"NTAG213 compatible"_s);
     QVERIFY(!tagid::originWarning(feiju).isEmpty());
     // Not an NTAG: never a claim
     QCOMPARE(ntag("04E10CDA993C80", "0004030101000B03", "").origin(), ntagsig::Origin::Unknown);
@@ -317,9 +317,8 @@ void TestTagIdentity::slix2Origin()
     for (const char *sig : {"CAE8183CB4823C765AFDEB78C9D66C959990FD52A5820E76E1D6E025D76EAD79", ""}) {
         const tagid::Identity clone = nfcV("E00401086FC2621F", sig);
         QCOMPARE(clone.origin(), ntagsig::Origin::Other);
-        QCOMPARE(clone.chipName(), u"ICODE SLIX2 clone (NXP signature invalid)"_s);
-        QCOMPARE(tagid::originWarning(clone), u"Not an NXP original: the tag has no valid NXP signature and may "
-                                              u"behave differently from the data sheet."_s);
+        QCOMPARE(clone.chipName(), u"ICODE SLIX2 clone"_s);
+        QCOMPARE(tagid::originWarning(clone), u"Not an NXP original: the tag may behave differently."_s);
     }
     // ICODE SLIX, ST: never a claim
     QCOMPARE(nfcV("E004011000000000", "").origin(), ntagsig::Origin::Unknown);
@@ -361,7 +360,7 @@ void TestTagIdentity::clonePaths()
     QCOMPARE(tagid::clonePath(classic(R"(["gen2"])"), &reason), ClonePath::Cuid);
     QCOMPARE(tagid::clonePath(classic(nullptr), &reason), ClonePath::Unknown);
     QCOMPARE(tagid::clonePath(classic(R"(["gen1a"])"), &reason), ClonePath::None);
-    QVERIFY(reason.contains(u"0x40"_s));
+    QVERIFY(reason.contains(u"AMS rejects Gen 1"_s));
     QCOMPARE(tagid::clonePath(classic(R"(["gen1b"])"), &reason), ClonePath::None);
     QCOMPARE(tagid::clonePath(classic(R"(["gen3"])"), &reason), ClonePath::None);
     QVERIFY(reason.contains(u"Gen 3"_s));
@@ -391,7 +390,7 @@ void TestTagIdentity::modes()
     QVERIFY(!fit(k1, Mode::OpenPrintTag).possible);
     QVERIFY(fit(k1, Mode::BambuRead).possible);
     QVERIFY(fit(k1, Mode::BambuClone).possible);
-    QVERIFY(fit(k1, Mode::BambuClone).note.contains(u"#41"_s));
+    QVERIFY(fit(k1, Mode::BambuClone).note.contains(u"unusable"_s));
 
     const tagid::Identity k1u7 = classic("[]", "04AABBCCDDEEFF");
     QVERIFY(fit(k1u7, Mode::OpenSpool).note.contains(u"2026.10.0"_s));
@@ -521,7 +520,7 @@ void TestTagIdentity::sequenceStopsOnWrongAnswer()
     answer(takeCommand(), R"("status":"ok","data":"","bits":0)"); // no answer to 40
     QCOMPARE(finished.size(), 1);
     QCOMPARE(finished.first().at(0).toBool(), false);
-    QVERIFY(finished.first().at(1).toString().contains(u"Step 3: the tag answered \"nothing\" instead of \"0A\""_s));
+    QVERIFY(finished.first().at(1).toString().contains(u"The tag gave an unexpected answer."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -532,7 +531,7 @@ void TestTagIdentity::sequenceStopsOnReaderError()
     QVERIFY(seq.start(u"Write"_s, magicclone::gtuWrite(QByteArray(32, '\0'))));
     answer(takeCommand(), R"("status":"error","code":"no_tag","message":"No tag detected")");
     QCOMPARE(finished.size(), 1);
-    QVERIFY(finished.first().at(1).toString().contains(u"Step 1 failed: No tag on the reader."_s));
+    QVERIFY(finished.first().at(1).toString().contains(u"No tag on the reader."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 

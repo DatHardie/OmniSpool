@@ -38,6 +38,7 @@ public:
     static QString errorText(const QJsonObject &message);
     // errorText where the reader's text adds nothing
     static QString shownError(const QJsonObject &message);
+    static QString errorLine(const QJsonObject &message);
     // The line without passwords, to show it
     static QByteArray shownLine(const QByteArray &line);
     // Before "ready" or the ping reply
@@ -120,7 +121,7 @@ private:
     void onRestart();
     void sendGreeting();
     void processLine(const QByteArray &line);
-    void logUnknownLine(const QString &text);
+    void checkBootFailure(const QByteArray &line);
     void writeLine(const QByteArray &line);
     void finishAction();
     void onReaderIdentified(const QJsonObject &message);

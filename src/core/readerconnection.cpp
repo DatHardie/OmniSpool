@@ -136,6 +136,13 @@ QString ReaderConnection::shownError(const QJsonObject &message)
     return corebridge::orNull(osc::shownError(corebridge::toJsonObject(message)));
 }
 
+// Only text of the firmware itself says whose it is
+QString ReaderConnection::errorLine(const QJsonObject &message)
+{
+    const QString text = shownError(message);
+    return text == message.value(proto::str(SP_KEY_ERROR)).toString() ? tr("Reader error: %1").arg(text) : text;
+}
+
 QByteArray ReaderConnection::shownLine(const QByteArray &line)
 {
     QJsonObject message = QJsonDocument::fromJson(line).object();
@@ -424,13 +431,7 @@ void ReaderConnection::processLine(const QByteArray &line)
         // ESP8266: boot output without line end before "ready"
         const qsizetype start = line.lastIndexOf("{\"status\":");
         doc = start > 0 ? QJsonDocument::fromJson(line.mid(start)) : QJsonDocument();
-        // Boot output: no control characters in the log
-        QString text = QString::fromUtf8(doc.isObject() ? line.left(start) : line);
-        for (QChar &c : text) {
-            if (c.unicode() < 0x20 || c.unicode() == 0x7F || c == QChar::ReplacementCharacter)
-                c = u'?';
-        }
-        logUnknownLine(text);
+        checkBootFailure(doc.isObject() ? line.left(start) : line);
         if (!doc.isObject())
             return;
     }
@@ -466,7 +467,7 @@ void ReaderConnection::processLine(const QByteArray &line)
                            || errorCode(message) == proto::str(SP_ERR_LINE_TOO_LONG));
     if (status == proto::str(SP_ST_ERROR) && !split && !again
         && !(reply && m_actionQuietErrors.contains(errorCode(message))))
-        emit logMessage(tr("Reader error: %1").arg(shownError(message)));
+        emit logMessage(errorLine(message));
     const int finished = m_finished;
     emit messageReceived(message);
     if (split) {
@@ -491,17 +492,16 @@ void ReaderConnection::processLine(const QByteArray &line)
 }
 
 // The ESP32 boot ROM repeats its lines without end
-void ReaderConnection::logUnknownLine(const QString &text)
+void ReaderConnection::checkBootFailure(const QByteArray &line)
 {
     if (m_bootFailed)
         return;
-    emit logMessage(tr("Reader sent an unknown line: %1").arg(text));
     // Header at 0x1000 or 0x0 unreadable (esptool, "Boot Mode Selection")
-    m_bootFailed = text.contains(u"flash read err"_s) || text.contains(u"invalid header"_s, Qt::CaseInsensitive);
+    m_bootFailed = line.contains("flash read err") || line.toLower().contains("invalid header");
     if (m_bootFailed) {
         emit logMessage(tr("The board does not start: it cannot read firmware from its flash memory. Is a wire "
                            "on a pin of the flash chip (ESP32: CMD, CLK, SD0 to SD3 or D0 to D3)? Unplug USB and "
-                           "move it. Otherwise flash the firmware again. Further lines of this kind are hidden."));
+                           "move it. Otherwise flash the firmware again."));
     }
 }
 
@@ -617,7 +617,7 @@ void ReaderConnection::finishSplit(const QJsonObject &response)
     const QString id = m_actionId;
     if (response.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_ERROR)
         && !m_actionQuietErrors.contains(errorCode(response)))
-        emit logMessage(tr("Reader error: %1").arg(shownError(response)));
+        emit logMessage(errorLine(response));
     finishAction();
     emit actionFinished(id, response);
     startSubscription();

@@ -88,7 +88,7 @@ void NewPasswordDialog::validate()
     if (!problem.isEmpty())
         m_hint->setText(problem);
     else if (remember())
-        m_hint->setText(tr("The password is stored in the system password store."));
+        m_hint->clear();
     else
         m_hint->setText(tr("Not remembered: write down all digits. Without them a protected "
                            "tag cannot be changed any more."));
@@ -145,14 +145,13 @@ bool PassphraseDialog::forDevice() const
 void PassphraseDialog::validate()
 {
     QString problem;
+    const bool empty = m_first->text().isEmpty();
     if (m_purpose == Purpose::Export) {
         problem = exportcrypto::passphraseProblem(m_first->text(), forDevice());
         if (problem.isEmpty() && m_first->text() != m_second->text())
             problem = tr("The passwords do not match.");
-    } else if (m_first->text().isEmpty()) {
-        problem = tr("Enter the export password.");
     }
-    m_ok->setEnabled(problem.isEmpty());
+    m_ok->setEnabled(problem.isEmpty() && !empty);
     m_hint->setText(problem.isEmpty() && m_purpose == Purpose::Export
                         ? forDevice()
                             //: %1 = folder on the microSD card
@@ -171,9 +170,7 @@ SendPasswordsDialog::SendPasswordsDialog(const QStringList &names, QWidget *pare
 {
     setWindowTitle(tr("Send passwords to the display device"));
     auto *root = new QVBoxLayout(this);
-    auto *text = new QLabel(tr("The passwords go to the device over the USB cable in clear text. The device saves "
-                               "them encrypted, the key is on its microSD card: anyone who has the device and the "
-                               "card can read them."), this);
+    auto *text = new QLabel(tr("Anyone who has the device and its microSD card can read the passwords."), this);
     text->setWordWrap(true);
     root->addWidget(text);
     m_list = new QListWidget(this);

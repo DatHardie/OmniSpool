@@ -588,7 +588,7 @@ void TestReaderWifi::notSupported()
 void TestReaderWifi::question()
 {
     const QString text = FirmwareUpdate::question(request());
-    QVERIFY(text.contains(u"v43"_s) && text.contains(u"ESP32"_s) && text.contains(u"latest OmniSpool release"_s));
+    QVERIFY(text.contains(u"v43"_s) && text.contains(u"ESP32"_s) && !text.contains(u"Source"_s));
     QVERIFY(!text.contains(u"BOOT"_s));
     FirmwareUpdate::Request own = request(0);
     own.address = u"http://192.0.2.9/fix.bin"_s;

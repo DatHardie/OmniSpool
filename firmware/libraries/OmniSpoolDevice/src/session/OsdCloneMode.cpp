@@ -25,10 +25,7 @@ public:
     Subject subject() const override { return subjectOf(m_dump); }
     osc::Text caution() const override
     {
-        if (m_flow.result().ams != Ams::Writable)
-            return {};
-        return OSC_TR("OsdMode", "Do not put this tag into the AMS: its block 0 accepts writes, and the AMS would make "
-                                 "the tag unusable.");
+        return m_flow.result().amsWarning;
     }
     bool changesUid() const override { return true; }
 
@@ -92,9 +89,8 @@ private:
         } else if (next.kind == osc::FlowNext::Kind::Finished) {
             const osc::Text done =
                 (m_flow.result().path == ClonePath::Ufuid
-                     ? OSC_TR("BambuClone", "OK: Bambu clone written, verified and sealed (UID %1).")
-                     : OSC_TR("BambuClone", "OK: Bambu clone written and verified (UID %1)."))
-                    .arg(m_dump.uid);
+                     ? OSC_TR("BambuClone", "Bambu clone written, checked and sealed.")
+                     : OSC_TR("BambuClone", "Bambu clone written and checked."));
             next.message = m_flow.result().ams == Ams::Writable
                                ? done // see caution()
                                : osc::Text("", "%1\n\n%2").arg(done).arg(next.message);

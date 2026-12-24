@@ -336,7 +336,7 @@ The same situation has the same code in every command. Failed (1):
 
 Before risky steps the commands ask by a stable ID. In a terminal the
 CLI asks; without one, or for the IDs marked *always*, only `--confirm <id>`
-says yes. Without a yes nothing is written (exit code 3, code `declined`,
+says yes; the question still goes to stderr. Without a yes nothing is written (exit code 3, code `declined`,
 the message names the missing `--confirm`).
 
 | ID | Command | Asks before | |

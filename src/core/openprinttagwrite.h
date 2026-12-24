@@ -39,7 +39,8 @@ struct Request
 
 osc::opt::Request toCore(const Request &request);
 // Errors of the data alone
-QStringList inputErrors(const Request &request);
+// labels: field names as in the form
+QStringList inputErrors(const Request &request, bool labels = false);
 // none, password, lock or null
 QJsonValue protectionJson(const std::optional<TagProtection> &protection);
 

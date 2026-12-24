@@ -54,6 +54,8 @@ public:
 
     // asker may be null for confirmed requests
     FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
+    // Logs every line of the flash tool, for a terminal
+    void setVerbose(bool verbose) { m_verbose = verbose; }
 
     FirmwareFlasher *flasher() const { return m_flasher; }
     FirmwareSender *sender() const { return m_sender; }
@@ -68,7 +70,8 @@ public:
     // Boot drive boards: the desktop may open it
     static QString driveNote(const QString &mcu);
     // Nothing to flash: names the missing files
-    static QString noFirmware(const QString &mcu, const QString &mcuName);
+    // files: with what a build lacks
+    static QString noFirmware(const QString &mcu, const QString &mcuName, bool files = false);
     // Reader runs another board's image (hw::boardImage)
     static QString wrongBoard(const QString &readerImage, const QString &mcu);
     // Reader's board unknown or not fitting
@@ -113,6 +116,8 @@ private:
     // boardRefusal of the connected reader, nothing written
     QPair<QString, QString> flashRefusal(const QString &mcu) const;
 
+    bool m_verbose = false;
+    QStringList m_toolLines; // logged after a failure
     ReaderConnection *m_connection;
     Asker *m_asker;
     FirmwareFlasher *m_flasher;

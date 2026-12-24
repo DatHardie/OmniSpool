@@ -251,6 +251,11 @@ QString materialTypeFor(const Spec &spec, const QString &material)
     return corebridge::orNull(osc::opt::materialTypeFor(spec.core(), corebridge::toStd(material)));
 }
 
+QString fieldLabel(const QString &field)
+{
+    return corebridge::toQString(osc::opt::withLabels(osc::Text("", "%1").arg(corebridge::toStd(field))));
+}
+
 QString sizeText(const Spec &spec, const QJsonObject &main)
 {
     return corebridge::toQString(osc::opt::sizeText(spec.core(), toCore(main)));

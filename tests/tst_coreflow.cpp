@@ -29,8 +29,8 @@ using Do = osc::FlowNext::Kind;
 using JobDo = osc::JobNext::Kind;
 using Protection = osc::TagProtection;
 
-const char KeepTag[] = "log: Keep the tag on the reader until writing is done; removing it while a sector is written "
-                       "can make that sector unusable for good.";
+const char KeepTag[] = "log: Keep the tag on the reader until writing is done. Removed too early, it can "
+                       "become unusable for good.";
 
 osc::Bytes hex(const char *text)
 {
@@ -652,10 +652,8 @@ void TestCoreFlow::ndefBlank()
     COMPARE_LINES(d.lines, {
         "step: Read the application directory (MAD)",
         "> mfcread block 1 count 2 uid 3A1C6DAE key A0A1A2A3A4A5",
-        "log: No MAD found, checking for a blank tag.",
         "step: Sectors 0–15: check whether the tag is blank",
         "> mfcread block 0 count 64 uid 3A1C6DAE key FFFFFFFFFFFF",
-        "log: Blank tag, formatting it for NDEF.",
         "step: Sectors 1–15: write",
         "> mfcwrite block 4 uid 3A1C6DAE key FFFFFFFFFFFF data 960",
         "step: Sector 0: write",
@@ -743,7 +741,6 @@ void TestCoreFlow::ndefProtect()
     d.lines.clear();
     osc::mfcndef::Outcome o = d.run(r);
     QVERIFY(o.ok && o.protectionKnown && o.protection == osc::mfc::Protection::Password);
-    QVERIFY(contains(d.lines, "log: Key B found."));
     QCOMPARE(tag.keyB(9), QByteArray::fromHex(KeyOne));
     o = d.run(request(osc::mfcndef::Kind::Read));
     QCOMPARE(o.message, message());
@@ -759,7 +756,7 @@ void TestCoreFlow::ndefProtect()
     Device b(&blank);
     o = b.run(r);
     QCOMPARE(o.code, std::string("no_data"));
-    QCOMPARE(b.lines.back(), std::string("job no_data: The tag is not NDEF formatted (the MAD key was not accepted)."));
+    QCOMPARE(b.lines.back(), std::string("job no_data: The tag holds no OpenSpool data."));
 }
 
 void TestCoreFlow::ndefKeep()
@@ -875,7 +872,6 @@ void TestCoreFlow::ndefPartlyFormatted()
     d.lines.clear();
     o = d.run(r);
     QVERIFY(o.ok);
-    QVERIFY(contains(d.lines, "log: The tag is only partly formatted; writing it completely."));
     QVERIFY(contains(d.lines, "step: Sector 1: check the format"));
     QVERIFY(contains(d.lines, "step: Sector 5: check whether the tag is blank"));
     for (int s = 0; s < 16; ++s)
@@ -963,8 +959,6 @@ void TestCoreFlow::ndefKeepsMad()
     osc::mfcndef::Outcome o = d.run(r);
     QVERIFY(o.ok);
     QCOMPARE(o.keptMad, std::vector<int>{0});
-    QVERIFY(contains(d.lines, "log: MAD sector 0 is already correct; it keeps its keys and access bits (its key B is not "
-                              "known)."));
     QCOMPARE(count(d.lines, "> mfcwrite block 1 "), 0);
     // Locking leaves it alone as well
     r.protection = osc::mfc::Protection::Lock;
@@ -991,7 +985,7 @@ void TestCoreFlow::ndefKeepsMad()
     const QByteArray before = info.memory;
     o = i.run(request(osc::mfcndef::Kind::Write));
     QCOMPARE(o.code, std::string("not_possible"));
-    QCOMPARE(o.error.render(), std::string("MAD sector 0 needs a change, but its key B is not known."));
+    QCOMPARE(o.error.render(), std::string("OmniSpool cannot write this tag: a key of sector 0 is not known."));
     QCOMPARE(info.memory, before);
 }
 
@@ -1031,7 +1025,7 @@ void TestCoreFlow::ndefRefuses_data()
     QTest::addColumn<QString>("text");
     const int read = int(osc::mfcndef::Kind::Read), write = int(osc::mfcndef::Kind::Write);
     QTest::newRow("read blank") << read << 0 << u"no_data"_s
-                                << u"The tag is not NDEF formatted (the MAD key was not accepted)."_s;
+                                << u"The tag holds no OpenSpool data."_s;
     QTest::newRow("read empty") << read << 1 << u"no_data"_s << u"No NDEF message on the tag."_s;
     QTest::newRow("read bad directory") << read << 2 << u"invalid_data"_s << u"MAD: checksum wrong."_s;
     QTest::newRow("write bad directory") << write << 2 << u"not_possible"_s << u"MAD: checksum wrong."_s;
@@ -1039,26 +1033,26 @@ void TestCoreFlow::ndefRefuses_data()
     QTest::newRow("write odd sector") << write << 3 << u"password_needed"_s
                                       << u"The tag is protected with a password that is not known. Enter the tag password."_s;
     QTest::newRow("write foreign blank") << write << 4 << u"not_possible"_s
-                                         << u"The tag is neither blank nor NDEF formatted: sector 5 does not accept the transport key."_s;
+                                         << u"OmniSpool cannot format this tag: sector 5 has an unknown key."_s;
     QTest::newRow("write odd access") << write << 5 << u"not_possible"_s
-                                      << u"Sector 5 is not in transport configuration; OmniSpool cannot format it."_s;
+                                      << u"OmniSpool cannot format this tag: sector 5 is in use."_s;
     QTest::newRow("write odd NDEF access") << write << 6 << u"not_possible"_s
-                                           << u"The access bits of the NDEF sectors do not allow writing with key B."_s;
+                                           << u"This tag is write-protected and cannot be written."_s;
     QTest::newRow("write no key") << write << 7 << u"not_possible"_s
-                                  << u"The tag is neither blank nor NDEF formatted: sector 0 does not accept the transport key."_s;
+                                  << u"OmniSpool cannot format this tag: sector 0 has an unknown key."_s;
     QTest::newRow("write other application")
         << write << 8 << u"not_possible"_s
-        << u"The MAD lists other applications. OmniSpool does not overwrite them."_s;
+        << u"Another application uses this tag; OmniSpool does not overwrite it."_s;
     QTest::newRow("write other layout")
         << write << 9 << u"not_possible"_s
-        << u"The tag uses a different NDEF sector layout. OmniSpool needs every sector for NDEF."_s;
+        << u"The tag is formatted differently; OmniSpool cannot write it."_s;
     QTest::newRow("write one locked sector") << write << 10 << u"not_possible"_s
-                                             << u"The access bits of the NDEF sectors do not allow writing with key B."_s;
+                                             << u"This tag is write-protected and cannot be written."_s;
     QTest::newRow("write no directory, locked sector") << write << 11 << u"not_possible"_s
                                                        << u"The tag is locked (read-only) for good."_s;
     QTest::newRow("write no directory, odd access")
         << write << 12 << u"not_possible"_s
-        << u"The tag is neither blank nor NDEF formatted: sector 5 does not accept the transport key."_s;
+        << u"OmniSpool cannot format this tag: sector 5 has an unknown key."_s;
 }
 
 void TestCoreFlow::ndefRefuses()
@@ -1136,7 +1130,8 @@ void TestCoreFlow::ndefReaderErrors_data()
     QTest::newRow("write, silent") << 2 << false << 2 << u"write_failed"_s << silent;
     QTest::newRow("write, busy") << 2 << false << 3 << u"write_failed"_s << busy;
     QTest::newRow("access bits") << 1 << true << 0 << u"no_tag"_s << u"No tag on the reader."_s;
-    QTest::newRow("access bits, key") << 1 << true << 4 << u"auth_failed"_s << u"The NDEF sectors do not accept the NDEF key A."_s;
+    QTest::newRow("access bits, key") << 1 << true << 4 << u"auth_failed"_s << u"OmniSpool cannot read this "
+                                                                                "tag: it uses other keys."_s;
     QTest::newRow("key B") << 2 << true << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("key B, silent") << 2 << true << 2 << u"no_answer"_s << silent;
 }
@@ -1277,8 +1272,20 @@ void TestCoreFlow::readTags()
     QVERIFY(n.kind == Do::Finished && n.code.empty());
     QCOMPARE(d.lines[0], std::string("> select"));
     QCOMPARE(d.lines[1], std::string("log: Checking the tag ... (place the tag on the reader)"));
-    QCOMPARE(d.lines[3], std::string("> ntagread uid 04A1B2C3D4E5F6"));
-    QCOMPARE(d.lines[5], std::string("log: OpenSpool data read: Generic PLA, #FF00AA, 190-230 °C."));
+    QCOMPARE(d.lines[2], std::string("> ntagread uid 04A1B2C3D4E5F6"));
+    QCOMPARE(d.lines[3], std::string("log: OpenSpool data read."));
+    // The user learns about a protection
+    const std::string password = "log: Protected with a password.", locked = "log: Locked for good.";
+    QVERIFY(!contains(d.lines, password) && !contains(d.lines, locked));
+    ntag.auth0 = 4;
+    d.lines.clear();
+    QVERIFY(d.read(&flow).kind == Do::Finished);
+    QVERIFY(contains(d.lines, password));
+    ntag.lock = QByteArray::fromHex("0F00000000");
+    ntag.cc[3] = 0x0F;
+    d.lines.clear();
+    QVERIFY(d.read(&flow).kind == Do::Finished);
+    QVERIFY(contains(d.lines, locked) && !contains(d.lines, password));
     QCOMPARE(flow.result().data.type, std::string("PLA"));
     QCOMPARE(flow.result().data.maxTemp, 230);
     QCOMPARE(flow.result().message, message());
@@ -1287,9 +1294,9 @@ void TestCoreFlow::readTags()
     QVERIFY(!flow.result().protectionKnown);
     // MIFARE Classic, each protection
     const std::vector<std::pair<Protection, const char *>> cases{
-        {Protection::None, "log: Protection: none."},
-        {Protection::Password, "log: Protection: password (key B)."},
-        {Protection::Lock, "log: Protection: locked (read-only)."}};
+        {Protection::None, ""},
+        {Protection::Password, "log: Protected with a password."},
+        {Protection::Lock, "log: Locked for good."}};
     for (const auto &c : cases) {
         FakeClassic classic(64);
         Device e(&classic);
@@ -1297,7 +1304,8 @@ void TestCoreFlow::readTags()
         e.lines.clear();
         n = e.read(&flow);
         QVERIFY(n.kind == Do::Finished);
-        QVERIFY(contains(e.lines, c.second));
+        for (const std::string &line : {password, locked})
+            QCOMPARE(contains(e.lines, line), line == c.second);
         QVERIFY(flow.result().protectionKnown);
         QCOMPARE(int(flow.result().protection), int(c.first == Protection::None       ? osc::mfc::Protection::None
                                                     : c.first == Protection::Password ? osc::mfc::Protection::Password
@@ -1322,7 +1330,7 @@ void TestCoreFlow::readFails_data()
                             << u"none %1"_s << true;
     QTest::newRow("no code") << u"select"_s << R"({"status":"error"})"_ba << u"failed"_s << QString() << true;
     QTest::newRow("Mini") << u"select"_s << tag("3A1C6DAE", "09", "MIFARE_MINI") << u"wrong_tag"_s
-                          << u"OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."_s << false;
+                          << u"OpenSpool needs a MIFARE Classic tag with 1K or 4K."_s << false;
     QTest::newRow("DESFire") << u"select"_s << tag("04112233445566", "20", "MIFARE_DESFIRE") << u"wrong_tag"_s
                              << u"OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."_s << false;
     QTest::newRow("no NTAG data") << u"ntagread"_s << R"({"status":"ok"})"_ba << u"unexpected_reply"_s
@@ -1330,7 +1338,7 @@ void TestCoreFlow::readFails_data()
     QTest::newRow("NTAG error") << u"ntagread"_s << R"({"status":"error","code":"read_failed","message":"bad"})"_ba
                                 << u"read_failed"_s << u"bad"_s << true;
     QTest::newRow("empty") << u""_s << QByteArray() << u"no_data"_s
-                           << u"No NDEF data on the tag (empty or not formatted)."_s << false;
+                           << u"The tag holds no OpenSpool data."_s << false;
 }
 
 void TestCoreFlow::readFails()
@@ -1410,14 +1418,11 @@ void TestCoreFlow::writeNtag()
     QVERIFY(d.write({data(), Protection::Keep, {}, false}));
     COMPARE_LINES(d.lines, {
         "> select",
-        "log: Checking the tag ... (place the tag on the reader)",
-        d.lines[2],
         "> ntagread uid 04A1B2C3D4E5F6",
-        d.lines[4],
         "> ntagwrite page 4 uid 04A1B2C3D4E5F6 data " + std::to_string((message().size() + 3 + 3) / 4 * 4),
-        KeepTag,
-        "log: OpenSpool data written (" + std::to_string((message().size() + 3 + 3) / 4 * 4) + " bytes, UID 04A1B2C3D4E5F6).",
-        "finished: OpenSpool data written (" + std::to_string((message().size() + 3 + 3) / 4 * 4) + " bytes, UID 04A1B2C3D4E5F6).",
+        "log: Keep the tag on the reader until writing is done.",
+        "log: OpenSpool data written.",
+        "finished: OpenSpool data written.",
     });
     QVERIFY(d.protection == Protection::None && d.end.code.empty());
     // Nothing to remove
@@ -1440,8 +1445,6 @@ void TestCoreFlow::writeNtag()
     QCOMPARE(raw.cc, QByteArray::fromHex("E1103E00"));
     QCOMPARE(count(e.lines, "ask"), 1);
     QCOMPARE(count(e.lines, "ask ntag-cc"), 1);
-    QVERIFY(contains(e.lines, "log: The tag is not NDEF formatted yet: writing the capability container (one-time "
-                              "programmable) for the NTAG215."));
 }
 
 // After the end nothing holds the digits
@@ -1500,7 +1503,7 @@ void TestCoreFlow::writeNtagPassword()
     d.lines.clear();
     QVERIFY(d.write({data("ABS"), Protection::Keep, {}, false}));
     QVERIFY(d.protection == Protection::Password);
-    QVERIFY(contains(d.lines, "log: The tag is password-protected, using password \"one\"."));
+    QVERIFY(contains(d.lines, "fetch one"));
     QVERIFY(count(d.lines, "> ntagwrite page 4 uid 04A1B2C3D4E5F6 pwd 01020304 data ") == 1);
     // Changed: old one writes, new one protects
     d.lines.clear();
@@ -1546,7 +1549,7 @@ void TestCoreFlow::writeQuestions()
 {
     const std::string uid = "04A1B2C3D4E5F6";
     const auto has = [](const Device &d, const char *text) { return d.asked.text.render().find(text) != std::string::npos; };
-    const char *cc = "one-time programmable", *named = "The password “one” protects", *generic = "A password protects";
+    const char *cc = "not formatted yet", *named = "The password “one” protects", *generic = "A password protects";
     enum Tag { Plain, Raw, Protected, RawProtected };
     const auto ntag = [](Tag kind) {
         FakeNtag tag(u"NTAG215"_s);
@@ -1808,7 +1811,8 @@ void TestCoreFlow::stoppedPasswordChanges()
         lost.clear();
         d.lines.clear();
         return d.write({data("ABS"), Protection::Keep, {}, false}) && d.end.kind == Do::Finished
-            && contains(d.lines, std::string("log: The tag is password-protected, using password \"") + name + "\".");
+            && *std::find_if(d.lines.rbegin(), d.lines.rend(), [](const std::string &l) { return l.rfind("fetch ", 0) == 0; })
+                   == std::string("fetch ") + name;
     };
     // First protection, the answer is lost
     lost = u"ntagprotect"_s;
@@ -1992,8 +1996,7 @@ void TestCoreFlow::writeNtagLock()
     QVERIFY(flow.start({data(), Protection::Lock, {}, false}, &error));
     flow.check(report);
     QCOMPARE(flow.cleared().question.text.render(),
-             text + "\n\nThis is a magic tag: block 0 with the UID stays writable even after locking, so the UID can "
-                    "still be changed.");
+             text + "\n\nThis is a magic tag: its UID can still be changed after locking.");
 }
 
 void TestCoreFlow::writeNtagFails_data()
@@ -2111,9 +2114,9 @@ void TestCoreFlow::writeClassic()
     d.names.saved["3A1C6DAE"] = "gone";
     d.names.secrets["gone"] = {hex("0A0B0C0D"), hex("0E0F")};
     QVERIFY(d.write({data(), Protection::None, {}, false}));
-    QCOMPARE(d.lines[3], std::string("fetch gone"));
-    QCOMPARE(d.lines[4], std::string(KeepTag));
-    QCOMPARE(d.lines.back(), std::string("finished: OpenSpool data written to the MIFARE Classic tag (UID 3A1C6DAE)."));
+    QCOMPARE(d.lines[1], std::string("fetch gone"));
+    QCOMPARE(d.lines[2], std::string(KeepTag));
+    QCOMPARE(d.lines.back(), std::string("finished: OpenSpool data written."));
     QVERIFY(d.protection == Protection::None);
     QVERIFY(d.names.saved.empty()); // no password any more
     // 7-byte UID: a note, not for removing
@@ -2155,8 +2158,8 @@ void TestCoreFlow::writeClassicPassword()
     d.afterCheck = nullptr;
     d.lines.clear();
     QVERIFY(d.write({data(), Protection::Keep, {}, false}));
-    QCOMPARE(d.lines[3], std::string("fetch one"));
-    QCOMPARE(d.lines[4], std::string("fetch two"));
+    QCOMPARE(d.lines[1], std::string("fetch one"));
+    QCOMPARE(d.lines[2], std::string("fetch two"));
     QVERIFY(d.end.kind == Do::Finished);
     // Removed
     d.lines.clear();
@@ -2244,7 +2247,7 @@ void TestCoreFlow::writeWrongTag()
     FakeClassic mini(20);
     Device d(&mini);
     QVERIFY(d.write({data(), Protection::Keep, {}, false}));
-    COMPARE_LINES(d.lines, {"failed refused: OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."});
+    COMPARE_LINES(d.lines, {"failed refused: OpenSpool needs a MIFARE Classic tag with 1K or 4K."});
     QCOMPARE(mini.writes, 0);
     // And by the flow, should the check fail
     osc::openspool::WriteFlow flow(&d.names);
@@ -2252,7 +2255,7 @@ void TestCoreFlow::writeWrongTag()
     FakeClassic tag(64);
     Device e(&tag);
     const std::vector<std::tuple<const char *, const char *, const char *>> cases{
-        {"09", "MIFARE_MINI", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."},
+        {"09", "MIFARE_MINI", "OpenSpool needs a MIFARE Classic tag with 1K or 4K."},
         {"20", "MIFARE_DESFIRE", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."}};
     for (const auto &c : cases) {
         QVERIFY(flow.start({data(), Protection::Keep, {}, false}, &error));
@@ -2374,8 +2377,7 @@ void TestCoreFlow::bambuRead()
     QVERIFY(n.kind == Do::Finished && n.code.empty() && n.message.isEmpty());
     COMPARE_LINES(d.lines, {
         "> bamburead",
-        "log: Reading original Bambu tag (keys are derived from the UID) ...",
-        "log: Keys derived from the UID for 16 of 16 sectors (not readable from the tag).",
+        "log: Reading the Bambu tag ... (place it on the reader)",
         "finished: ",
     });
     QCOMPARE(flow.identity().uid, std::string("3A1C6DAE"));
@@ -2448,8 +2450,6 @@ void TestCoreFlow::cloneCuid()
     d.clone(dump);
     COMPARE_LINES(d.lines, {
         "> select",
-        "log: Detecting the card type ...",
-        d.lines[2],
         "ask magic-cuid",
         "log: Cancelled.",
         "failed declined: Cancelled.",
@@ -2459,15 +2459,10 @@ void TestCoreFlow::cloneCuid()
     d.lines.clear();
     d.clone(dump);
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
-    QCOMPARE(d.lines[4], std::string("log: Writing a full clone of UID 11223344 (including the UID) ..."));
-    QCOMPARE(d.lines[5], std::string(KeepTag));
-    QVERIFY(contains(d.lines, "log: Reading the clone back ..."));
-    QVERIFY(contains(d.lines, "log: OK: Bambu clone written and verified (UID 11223344)."));
-    QVERIFY(contains(d.lines, "log: Checking whether the AMS can overwrite block 0 of UID 11223344 ..."));
+    QCOMPARE(count(d.lines, KeepTag), 1);
+    QVERIFY(contains(d.lines, "log: Bambu clone written and checked."));
     // Block 0 stays writable
-    const std::string warning = "Block 0 accepts writes with key A. The AMS overwrites block 0 of such cards and makes "
-                                "them unusable (Bambu Research Group RFID Tag Guide, issue #41). Do not put this card "
-                                "into the AMS.";
+    const std::string warning = "Do not put this tag into the AMS: it overwrites such tags and makes them unusable.";
     QCOMPARE(d.lines.back(), "finished: Warning: " + warning);
     QVERIFY(d.end.kind == Do::Finished && d.end.code.empty());
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Writable);
@@ -2499,8 +2494,7 @@ void TestCoreFlow::cloneFuid()
     });
     d.clone(dump);
     QVERIFY(contains(d.lines, "ask magic-fuid"));
-    QCOMPARE(d.lines.back(), std::string("finished: OK: block 0 refuses writes with key A and key B. Cards like this "
-                                         "survive the AMS (RFID Tag Guide, issue #41)."));
+    QCOMPARE(d.lines.back(), std::string("finished: The AMS cannot overwrite this tag."));
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
     QVERIFY(d.cloner.result().amsWarning.isEmpty());
     // Both keys of sector 0, key B marked
@@ -2517,8 +2511,8 @@ void TestCoreFlow::cloneFuid()
     e.cloner.cleared();
     const osc::FlowNext n = e.cloner.reply(corebridge::toReply(other.handle({{u"cmd"_s, u"select"_s}})));
     QVERIFY(n.kind == Do::Ask && n.question.kind == osc::Question::Kind::Question);
-    QCOMPARE(n.question.text.render(), std::string("A FUID card takes the UID only once. After this write the card keeps "
-                                                   "UID 11223344 for good.\n\nWrite the clone?"));
+    QCOMPARE(n.question.text.render(), std::string("A FUID tag takes a UID only once. After this write it "
+                                                   "keeps UID 11223344 for good.\n\nWrite the clone?"));
 }
 
 void TestCoreFlow::cloneUfuid()
@@ -2531,21 +2525,19 @@ void TestCoreFlow::cloneUfuid()
     Device d = magicDevice(&tag);
     d.reader.readers[0].raw.clear();
     d.clone(dump);
-    QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot send the short frames a UFUID card needs."));
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: This reader cannot write UFUID tags."));
     QCOMPARE(tag.writes, 0);
     d.reader = fullReader();
     d.lines.clear();
     d.clone(dump);
     QVERIFY(contains(d.lines, "ask magic-ufuid"));
-    QVERIFY(contains(d.lines, "log: Writing a full clone of UID 11223344 onto the UFUID card ..."));
-    QVERIFY(contains(d.lines, "log: Clone verified, sealing the UFUID card ..."));
-    QVERIFY(contains(d.lines, "log: OK: Bambu clone written, verified and sealed (UID 11223344)."));
+    QVERIFY(contains(d.lines, "log: Bambu clone written, checked and sealed."));
     QVERIFY(d.end.kind == Do::Finished);
     QVERIFY(d.cloner.result().verified);
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
     QVERIFY(!tag.gen1a);
-    QCOMPARE(d.asked.text.render().find("The clone is written through"), size_t(0));
+    QCOMPARE(d.asked.text.render().find("After writing, the tag is sealed"), size_t(0));
     // Not empty: says what goes
     FakeClassic used(64);
     used.gen1a = true;
@@ -2556,7 +2548,7 @@ void TestCoreFlow::cloneUfuid()
     e.yes = false;
     e.clone(dump);
     QCOMPARE(e.end.code, std::string("declined"));
-    QCOMPARE(e.asked.text.render().find("The clone replaces all data and the UID of tag 3A1C6DAE.\n\nThe clone is"),
+    QCOMPARE(e.asked.text.render().find("The clone replaces all data and the UID of tag 3A1C6DAE.\n\nAfter writing"),
              size_t(0));
     QCOMPARE(used.memory, before);
 }
@@ -2567,12 +2559,12 @@ void TestCoreFlow::cloneUfuidSealing_data()
     QTest::addColumn<QString>("code");
     QTest::addColumn<QString>("text");
     QTest::addColumn<bool>("hint");
-    const QString still = u"The card still answers magic commands: sealing is not confirmed."_s;
+    const QString still = u"The tag may not be sealed."_s;
     QTest::newRow("refused") << 0 << u"seal_failed"_s << u"Sealing failed: "_s << true;
     QTest::newRow("still Gen 1a") << 1 << u"seal_unconfirmed"_s << still << false;
     QTest::newRow("still Gen 1b") << 2 << u"seal_unconfirmed"_s << still << false;
     QTest::newRow("still UFUID") << 3 << u"seal_unconfirmed"_s << still << false;
-    const QString other = u"No or another tag is on the reader: sealing is not confirmed."_s;
+    const QString other = u"No or another tag is on the reader; the clone may not be sealed."_s;
     QTest::newRow("gone") << 4 << u"seal_unconfirmed"_s << other << false;
     QTest::newRow("other tag") << 5 << u"seal_unconfirmed"_s << other << false;
     QTest::newRow("not sent") << 6 << u"seal_unconfirmed"_s << other << false;
@@ -2651,8 +2643,7 @@ void TestCoreFlow::cloneGen4()
     Device d = magicDevice(&tag);
     d.clone(dump);
     QCOMPARE(count(d.lines, "ask"), 0);
-    QCOMPARE(d.lines[3], std::string("log: Writing a full clone of UID 11223344 onto the Gen 4 card ..."));
-    QVERIFY(contains(d.lines, "log: OK: Bambu clone written and verified (UID 11223344)."));
+    QVERIFY(contains(d.lines, "log: Bambu clone written and checked."));
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
     QVERIFY(d.cloner.result().path == osc::tagid::ClonePath::Gen4Gtu);
     // Now it holds data: only after a yes
@@ -2693,17 +2684,15 @@ void TestCoreFlow::cloneUnknown()
     d.reader.readers[0].raw.clear();
     d.reader.readers[0].chip = "PN532";
     d.clone(dump);
-    QCOMPARE(d.lines.back(), std::string("failed not_supported: The PN532 cannot check for magic cards yet; no clone is written."));
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: The PN532 cannot write clones yet."));
     d.reader.readers.clear();
     d.clone(dump);
-    QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot check for magic cards yet; no clone is written."));
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot write clones yet."));
     QCOMPARE(tag.writes, 0);
     d.reader = fullReader();
     d.reader.maxLine = 300; // more, shorter commands
     d.lines.clear();
     d.clone(dump);
-    QVERIFY(contains(d.lines, "log: The reader did not check for magic features; writing as on a Magic CUID Gen 2 card."));
-    QCOMPARE(count(d.lines, "ask"), 0);
     QVERIFY(d.cloner.result().verified);
     QVERIFY(count(d.lines, "> mfcwrite") > 5);
 }
@@ -2729,7 +2718,7 @@ void TestCoreFlow::cloneRefuses()
     e.clone(original());
     QCOMPARE(e.end.code, std::string("not_possible"));
     QVERIFY(resetHint(e.end));
-    QCOMPARE(e.lines.back().rfind("failed not_possible: No Bambu clone possible: No writable magic card found", 0), size_t(0));
+    QCOMPARE(e.lines.back().rfind("failed not_possible: No Bambu clone possible: The UID of this tag cannot be changed.", 0), size_t(0));
     QCOMPARE(tag.writes, 0);
 }
 
@@ -2744,17 +2733,17 @@ void TestCoreFlow::cloneFails_data()
     const auto error = [](const char *code, const char *text = "") {
         return QByteArray(R"({"status":"error","code":"%1","message":"%2"})").replace("%1", code).replace("%2", text);
     };
-    const QString verify = u"Verification failed: the card does not read back as the dump."_s;
+    const QString verify = u"The clone was not written correctly."_s;
     QTest::newRow("select") << u"select"_s << 0 << error("no_tag", "gone") << u"no_tag"_s << u"gone"_s << false;
     QTest::newRow("select, no code") << u"select"_s << 0 << R"({"status":"error"})"_ba << u"failed"_s << QString() << false;
     // Bound to the tag: the sequence selects first
     QTest::newRow("no tag") << u"select"_s << 1 << error("no_tag") << u"no_tag"_s
-                            << u"Writing the clone failed: Step 1 failed: No tag on the reader."_s << false;
+                            << u"Writing the clone failed: No tag on the reader."_s << false;
     QTest::newRow("several tags") << u"select"_s << 1 << error("several_tags") << u"several_tags"_s
-                                  << u"Writing the clone failed: Step 1 failed: Several tags on the reader. Leave only one."_s
+                                  << u"Writing the clone failed: Several tags on the reader. Leave only one."_s
                                   << false;
     QTest::newRow("other tag") << u"select"_s << 1 << error("tag_mismatch") << u"tag_mismatch"_s
-                               << u"Writing the clone failed: Step 1 failed: "_s << false;
+                               << u"Writing the clone failed: "_s << false;
     QTest::newRow("odd error") << u"select"_s << 1 << error("tag_error", "Odd") << u"write_failed"_s
                                << u"Writing the clone failed: "_s << true;
     QTest::newRow("later") << u"raw"_s << 2 << error("no_tag") << u"write_failed"_s << u"Writing the clone failed: "_s << true;
@@ -2810,17 +2799,17 @@ void TestCoreFlow::cloneAms_data()
     QTest::addColumn<int>("ams");
     QTest::addColumn<QString>("text");
     using osc::bambu::Ams;
-    QTest::newRow("key B writes") << 0 << int(Ams::Writable) << u"Warning: Block 0 accepts writes with key B. The AMS"_s;
+    QTest::newRow("key B writes") << 0 << int(Ams::Writable) << u"Warning: Do not put this tag into the AMS"_s;
     QTest::newRow("no result, key A") << 1 << int(Ams::NoResult)
-                                      << u"AMS check without result (key A); the card was not changed."_s;
+                                      << u"AMS check without result."_s;
     QTest::newRow("no result, key B") << 2 << int(Ams::NoResult)
-                                      << u"AMS check without result (key B); the card was not changed."_s;
+                                      << u"AMS check without result."_s;
     QTest::newRow("no answer") << 3 << int(Ams::NoResult)
-                               << u"AMS check without result (key A); the card was not changed."_s;
+                               << u"AMS check without result."_s;
     QTest::newRow("no short frames") << 4 << int(Ams::Skipped)
-                                     << u"AMS check skipped: this reader chip cannot test block 0 yet."_s;
+                                     << u"This reader cannot check for AMS safety."_s;
     QTest::newRow("not now") << 5 << int(Ams::NotChecked) << u"Later %1"_s;
-    QTest::newRow("text, not true") << 6 << int(Ams::Safe) << u"OK: block 0 refuses writes with key A and key B."_s;
+    QTest::newRow("text, not true") << 6 << int(Ams::Safe) << u"The AMS cannot overwrite this tag."_s;
 }
 
 // The clone is fine whatever the check says
@@ -2865,11 +2854,10 @@ void TestCoreFlow::cloneAmsAlone()
     QVERIFY(d.end.kind == Do::Finished);
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
     QVERIFY(!d.cloner.result().verified);
-    QCOMPARE(d.lines[0], std::string("log: Checking whether the AMS can overwrite block 0 of UID 3A1C6DAE ..."));
     // Not possible now: no code
     d.checkAms({});
     QVERIFY(d.end.kind == Do::Failed && d.end.code.empty());
-    QCOMPARE(d.end.message.render(), std::string("No dump loaded: the AMS check uses the keys of the cloned dump."));
+    QCOMPARE(d.end.message.render(), std::string("Choose the material and color of the clone first."));
     d.reader.readers[0].raw.clear();
     d.checkAms(dump);
     QVERIFY(d.end.kind == Do::Failed && d.end.code.empty());
@@ -3074,14 +3062,14 @@ void TestCoreFlow::openPrintTagWrite()
     // Open maps: other apps can add fields
     QCOMPARE(memory(*tag).at(size_t(record.payloadStart + record.main.offset)), '\xBF');
     QVERIFY(first.aux.empty());
-    QVERIFY(contains(d.lines, "log: Warning: " + first.warnings.front().render()));
+    QCOMPARE(count(d.lines, "log: Warning: "), 0); // only for the command line
     QVERIFY(contains(d.lines, "log: " + d.end.message.render()));
     // The same again: nothing to write
     const int writes = tag->writes;
     d.lines.clear();
     QVERIFY(d.write(pla()));
     QCOMPARE(tag->writes, writes);
-    QVERIFY(contains(d.lines, "log: Tag E0040108662F6FBC already holds this data; nothing written."));
+    QCOMPARE(d.end.message.render(), std::string("The tag already holds this data; nothing written."));
     QVERIFY(d.end.kind == Do::Finished);
     QCOMPARE(d.openPrintTag.result().blocksWritten, 0);
     QVERIFY(!d.openPrintTag.result().initialized);
@@ -3095,8 +3083,8 @@ void TestCoreFlow::openPrintTagWrite()
     QCOMPARE(d.end.code, std::string("declined"));
     QCOMPARE(tag->writes, writes);
     QCOMPARE(d.asked.id, std::string("openprinttag-replace"));
-    QCOMPARE(d.asked.text.render(), std::string("Tag E0040108662F6FBC already holds OpenPrintTag data. Writing replaces "
-                                                "all of it; what the new data does not contain is lost. Continue?"));
+    QCOMPARE(d.asked.text.render(), std::string("Writing replaces all OpenPrintTag data on the tag. What the new data "
+                                                "does not contain is lost."));
     d.yes = true;
     d.lines.clear();
     QVERIFY(d.write(next));
@@ -3176,7 +3164,7 @@ void TestCoreFlow::openPrintTagPassword()
     QCOMPARE(count(d.lines, "ask"), 1);
     QCOMPARE(d.asked.id, std::string("openprinttag-replace"));
     QCOMPARE(d.asked.text.render().find("A password protects this tag."), size_t(0));
-    QVERIFY(d.asked.text.render().find("Writing replaces all of it") != std::string::npos);
+    QVERIFY(d.asked.text.render().find("Writing replaces all OpenPrintTag data on the tag") != std::string::npos);
     // Without a password no question
     for (const Protection protection : {Protection::None, Protection::Password, Protection::Lock}) {
         change.protection = protection;
@@ -3195,7 +3183,7 @@ void TestCoreFlow::openPrintTagPassword()
     QVERIFY(d.write(off, "one"));
     QVERIFY(d.end.kind == Do::Finished);
     QVERIFY(d.asked.id.empty()); // the command is the yes
-    QCOMPARE(d.end.message.render(), "Protection of tag " + uid + " removed.");
+    QCOMPARE(d.end.message.render(), std::string("Password protection removed from the tag."));
     QVERIFY(d.openPrintTag.result().protection == Protection::None);
     QCOMPARE(int(tag->conditions), 0);
     QVERIFY(d.write(off, "one"));
@@ -3276,8 +3264,7 @@ void TestCoreFlow::openPrintTagLockResumed()
         QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
         QCOMPARE(count(d.lines, "ask"), 1);
         QCOMPARE(count(d.lines, "ask lock-permanent"), 1);
-        QCOMPARE(d.end.message.render(), "The data of tag " + d.openPrintTag.result().identity.uid
-                                             + " is now locked permanently.");
+        QCOMPARE(d.end.message.render(), std::string("The data on the tag is now locked permanently."));
         QVERIFY(d.openPrintTag.result().protection == Protection::Lock);
         QCOMPARE(tag->writes, writes);
         QVERIFY(tag->blocks == blocks);
@@ -3371,7 +3358,7 @@ void TestCoreFlow::openPrintTagSetup()
     QCOMPARE(int(blank->dsfid), 0);
     QCOMPARE(int(blank->afi), 5);
     QCOMPARE(d.openPrintTag.result().warnings.back().render(),
-             std::string("Set AFI to 0 failed: Set AFI to 0: the tag refused (error 0F)."));
+             std::string("Set AFI to 0 failed: The tag refused (error 0F)."));
     // Block 0 locked, but right: not written
     const TagV locked = fake::slix2();
     locked->blocks = {{0xE1, 0x40, 0x27, 0x01}};

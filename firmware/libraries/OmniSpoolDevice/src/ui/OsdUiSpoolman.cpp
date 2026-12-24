@@ -21,10 +21,10 @@ osc::Question keyQuestion()
     osc::Question q;
     q.title = OSC_TR("OsdUi", "Save this server?");
     //: %1 = file on the microSD card
-    q.text = OSC_TR("OsdUi", "Address, user name and password are encrypted with a new key. The key is saved on the "
-                             "microSD card: %1. Copy this file to a safe place; without it, saved passwords are "
-                             "lost.\n\nWithout the card, the server is not known after a restart. Anyone who has "
-                             "the device and the card can read the password.").arg(Secrets::KeyPath);
+    q.text = OSC_TR("OsdUi", "The key for it is saved on the microSD card: %1. Copy this file to a safe place; "
+                             "without it, saved passwords are lost.\n\nWithout the card, the server is not "
+                             "known after a restart. Anyone who has the device and the card can read the "
+                             "password.").arg(Secrets::KeyPath);
     return q;
 }
 
@@ -113,8 +113,6 @@ void Ui::spoolsScreen()
     const std::string &server = view.server;
     if (view.state != State::Failed) {
         emblem(120, Tone::Neutral, LV_SYMBOL_DOWNLOAD, render(OSC_TR("OsdUi", "Loading spools ...")));
-        lv_obj_t *l = line(m_screen, 16, 268, 288, server, Size::Small, color::Muted);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         return;
     }
     const bool offline = view.code == "offline";
@@ -273,7 +271,7 @@ void Ui::spoolmanResultScreen()
            : !working      ? render(OSC_TR("OsdUi", "Not done"))
            : check         ? render(OSC_TR("OsdUi", "Connecting ..."))
                            : render(OSC_TR("OsdUi", "Saving in Spoolman ...")));
-    std::string text = working ? view.server : render(view.message);
+    std::string text = working ? std::string() : render(view.message);
     const bool unsaved = done && check && !view.stored;
     if (unsaved)
         text += '\n' + render(view.secret == Secrets::State::NoKey

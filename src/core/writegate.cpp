@@ -84,14 +84,14 @@ void WriteGate::onFinished(bool ok, const QString &error)
            : osc::gate::failed(mode, corebridge::toStd(error), corebridge::toStd(m_analyzer->errorCode()));
     const QString text = corebridge::toQString(verdict.message);
     m_code = corebridge::orNull(verdict.code);
-    emit logMessage(text);
+    if (!text.isEmpty())
+        emit logMessage(text);
     if (!ok) {
         emit refused(text);
         return;
     }
     if (!verdict.cleared) {
         const tagreset::Plan plan = tagreset::fromCore(verdict.reset);
-        emit logMessage(tagreset::brief(report, plan));
         // Reset only where it can work
         emit hint(plan.possible() ? Hint{Hint::Kind::Reset, report.identity.uid}
                                   : Hint{Hint::Kind::Analyse, {}});

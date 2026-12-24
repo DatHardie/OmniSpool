@@ -16,6 +16,7 @@
 #include <QComboBox>
 #include <QCompleter>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -102,7 +103,8 @@ public:
         const int bar = verticalScrollBar()->sizeHint().width();
         const int least = minimumSizeHint().width();
         const int height = widget() ? widget()->heightForWidth(qMax(width(), least) - bar) : 0;
-        return {least, height < 0 ? widget()->sizeHint().height() : height}; // -1: no text wraps
+        const int most = height < 0 ? widget()->sizeHint().height() : height; // -1: no text wraps
+        return {least, widget() ? qMax(most, widget()->minimumSizeHint().height()) : most};
     }
     QSize minimumSizeHint() const override
     {
@@ -126,6 +128,13 @@ protected:
     }
 };
 
+// Linux names 32 ports even without the chip
+bool isUsable(const QSerialPortInfo &port)
+{
+    QFile type(u"/sys/class/tty/%1/type"_s.arg(port.portName()));
+    return !port.portName().startsWith(u"ttyS"_s) || !type.open(QIODevice::ReadOnly) || type.readAll().trimmed() != "0";
+}
+
 } // namespace
 
 ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
@@ -148,8 +157,6 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_search = new QLineEdit(readerBox);
     m_search->setObjectName(u"mcuSearch"_s);
     m_search->setPlaceholderText(tr("e.g. Uno, Pico, D1 mini"));
-    m_search->setToolTip(tr("Finds the microcontroller by board or chip name, across all "
-                            "manufacturers."));
     m_search->setClearButtonEnabled(true);
     m_vendor = new QComboBox(readerBox);
     m_vendor->setObjectName(u"vendorCombo"_s);
@@ -160,7 +167,6 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_port = new QComboBox(readerBox);
     m_port->setObjectName(u"portCombo"_s);
     m_refreshPorts = new QPushButton(tr("Refresh"), readerBox);
-    m_refreshPorts->setToolTip(tr("Search for serial ports or readers in the network again"));
     auto *portRow = new QHBoxLayout;
     portRow->addWidget(m_port, 1);
     portRow->addWidget(m_refreshPorts);
@@ -215,27 +221,24 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
 
     m_flash = new QPushButton(tr("Flash firmware"), this);
     m_flash->setObjectName(u"flashButton"_s);
-    m_flash->setToolTip(tr("Writes the OmniSpool firmware to the microcontroller: ESP chips "
-                           "with esptool, the Raspberry Pi Pico via its boot loader drive."));
     m_firmware = new FirmwareUpdate(m_connection, nullptr, this);
     m_flasher = m_firmware->flasher();
     m_cancelFlash = new QPushButton(tr("Cancel flashing"), this);
     m_cancelFlash->setObjectName(u"cancelFlashButton"_s);
-    m_cancelFlash->setToolTip(tr("Ends the flash tool or the wait for the board."));
     m_connect = new QPushButton(tr("Connect"), this);
     m_connect->setObjectName(u"connectButton"_s);
     m_status = new QLabel(tr("Not connected"), this);
     m_status->setObjectName(u"statusLabel"_s);
     m_status->setWordWrap(true);
-    m_device = new QLabel(tr("Device: -"), this);
+    m_device = new QLabel(this);
     m_device->setObjectName(u"deviceLabel"_s);
     m_device->setWordWrap(true);
+    m_device->hide();
     m_updateNote = new QLabel(this);
     m_updateNote->setObjectName(u"updateNote"_s);
     m_updateNote->setWordWrap(true);
     m_update = new QPushButton(tr("Update firmware"), this);
     m_update->setObjectName(u"updateButton"_s);
-    m_update->setToolTip(tr("Writes the firmware shipped with this program to the reader."));
     root->addWidget(m_flash);
     root->addWidget(m_cancelFlash);
     root->addWidget(m_connect);
@@ -286,9 +289,6 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_reader, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/device"_s, selectedReader());
-        const hw::Reader *reader = findReader(selectedReader());
-        const bool pc = reader && reader->pcDevice;
-        m_pinsBox->setVisible(!pc);
         updateControls();
         syncBus();
         rebuildPins();
@@ -297,7 +297,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_bus, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/bus/%1"_s.arg(selectedReader()), m_bus->currentData());
-        m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 0);
+        m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
         rebuildPins();
         if (!m_syncingReader)
             applyReaderSetting(true);
@@ -356,9 +356,6 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
                 m_settingAnswered = true;
                 if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
                     return;
-                //: %1 = setting, e.g. mfrc522,spi,ss=15,rst=0
-                emit logMessage(tr("Reader setting sent: %1")
-                                    .arg(reply.value(proto::str(SP_KEY_VALUE)).toString()));
                 m_connection->refreshIdentity();
             });
     // No answer in time: may be sent again
@@ -556,11 +553,8 @@ void ReaderPanel::syncBus()
     const QList<int> addresses = reader ? reader->i2cAddresses : QList<int>();
     for (int a : addresses) {
         const QString hex = u"0x%1"_s.arg(a, 2, 16, QLatin1Char('0')).toUpper().replace(u"0X"_s, u"0x"_s);
-        // One address: shown, not selectable
-        //: %1 = I2C address, e.g. 0x28
-        m_i2cAddress->addItem(addresses.size() == 1 ? tr("%1 (fixed)").arg(hex) : hex, a);
+        m_i2cAddress->addItem(hex, a);
     }
-    m_i2cAddress->setEnabled(addresses.size() > 1);
     if (reader && !reader->i2cAddresses.isEmpty()) {
         const int saved = QSettings()
                               .value(u"reader/i2caddress/%1"_s.arg(selectedReader()),
@@ -569,7 +563,7 @@ void ReaderPanel::syncBus()
         m_i2cAddress->setCurrentIndex(qMax(0, m_i2cAddress->findData(saved)));
     }
     m_pinsLayout->setRowVisible(m_bus, both);
-    m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 0);
+    m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
 }
 
 void ReaderPanel::fillConnections()
@@ -579,7 +573,7 @@ void ReaderPanel::fillConnections()
     // An open connection keeps its kind
     const QVariant wanted = m_connection->isOpen() ? m_transport->currentData() : QSettings().value(u"reader/connection"_s);
     m_transport->clear();
-    ui::addComboItem(m_transport, tr("USB serial"), u"usb"_s, true);
+    ui::addComboItem(m_transport, tr("USB"), u"usb"_s, true);
     if (mcu && mcu->wifi)
         ui::addComboItem(m_transport, tr("Wi-Fi"), u"wifi"_s, hw::hasNetwork(mcu->id));
     if (mcu && mcu->bluetooth)
@@ -601,8 +595,7 @@ void ReaderPanel::rebuildPins()
     const QString mcu = selectedMcu();
     const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader(), selectedBus());
     if (roles.isEmpty()) {
-        auto *info = new QLabel(tr("The pin layout follows with firmware support "
-                                   "for this combination."), m_pinsBox);
+        auto *info = new QLabel(tr("This reader does not work with this microcontroller yet."), m_pinsBox);
         info->setWordWrap(true);
         m_pinsLayout->addRow(info);
         m_pinNote->clear();
@@ -616,13 +609,8 @@ void ReaderPanel::rebuildPins()
             fixedPins << r.defaultGpio;
     }
     for (const hw::PinRole &r : roles) {
-        if (r.fixed) {
-            const bool i2c = r.role == u"SDA"_s || r.role == u"SCL"_s;
-            //: %1 = board pin, e.g. "D5 (GPIO14)"
-            auto *label = new QLabel((i2c ? tr("%1 (hardware I\u00B2C, fixed)")
-                                          : tr("%1 (hardware SPI, fixed)"))
-                                         .arg(hw::pinLabel(mcu, r.defaultGpio)), m_pinsBox);
-            m_pinsLayout->addRow(r.role + u':', label);
+        if (r.fixed || hw::hasFixedPins(mcu)) {
+            m_pinsLayout->addRow(r.role + u':', new QLabel(hw::pinLabel(mcu, r.defaultGpio), m_pinsBox));
             continue;
         }
         auto *combo = new QComboBox(m_pinsBox);
@@ -669,16 +657,13 @@ void ReaderPanel::updatePinNote()
     const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader(), selectedBus());
     QStringList lines;
     QMap<int, QString> used;
-    QStringList defaults;
     for (const hw::PinRole &r : roles) {
         const int gpio = pinGpio(r.role);
         if (used.contains(gpio))
             lines << tr("%1 and %2 use the same pin.").arg(used.value(gpio), r.role);
         used.insert(gpio, r.role);
-        if (!r.fixed && !r.optional)
-            defaults << u"%1 = %2"_s.arg(r.role, hw::pinLabel(mcu, r.defaultGpio));
         for (const hw::BoardPin &p : hw::boardPins(mcu)) {
-            if (p.gpio != gpio || r.fixed)
+            if (p.gpio != gpio || r.fixed || gpio == r.defaultGpio) // the usual module fits
                 continue;
             if (p.strap == 'L')
                 lines << tr("%1 is a boot pin and must be LOW at power-up.")
@@ -690,8 +675,8 @@ void ReaderPanel::updatePinNote()
     }
     // ESP32-DevKitC V4 user guide, notes on J2 and J3
     if (mcu == u"esp32"_s && !roles.isEmpty())
-        lines << tr("Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free: they belong to the flash chip, and "
-                    "the ESP32 does not start with a wire on them.");
+        lines << tr("Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free, otherwise the ESP32 does not "
+                    "start.");
     const bool i2c = selectedBus() == hw::BusI2c;
     // RP2040 Table 280: SDA 4n with SCL 4n+1, or 4n+2 with 4n+3
     const int sda = pinGpio(u"SDA"_s), scl = pinGpio(u"SCL"_s);
@@ -710,27 +695,15 @@ void ReaderPanel::updatePinNote()
         lines << (i2c ? tr("Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I\u00B2C.")
                       : tr("Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI."));
         lines << tr("On boards with 3.3 V signals, supply the PN532 with 3.3 V.");
-        lines << tr("The PN532 is tested over I²C only; magic card functions stay off.");
     }
     // Elechouse CLRC663 V1 manual and schematic
     if (selectedReader() == u"clrc663"_s && !roles.isEmpty()) {
         lines << (i2c ? tr("CLRC663 module switches: 1 ON, 2 ON for I\u00B2C; address 0x2B "
                            "unless J1 or J2 is bridged.")
                       : tr("CLRC663 module switches: 1 OFF, 2 OFF for SPI."));
-        lines << tr("The CLRC663 module documents disagree on pin 3V3 (logic supply input "
-                    "or regulator output): measure it with only 5 V connected before wiring "
-                    "it.");
+        lines << tr("Pin 3V3 of the CLRC663 module may be an output: connect only 5 V and measure it before wiring it.");
         lines << tr("CLRC663 modules with a pin SD: connect SD to GND.");
-        lines << tr("The CLRC663 is tested over SPI only; magic card functions stay off.");
     }
-    if (i2c && !roles.isEmpty())
-        lines << tr("The reader gets these settings when the app connects.");
-    else if (hw::hasFixedPins(mcu))
-        //: %1 = pins, e.g. "RST = D9 (9)"
-        lines << tr("This board always uses %1; other pins chosen here have no effect.")
-                     .arg(defaults.join(u", "_s));
-    else if (!defaults.isEmpty())
-        lines << tr("The reader gets these pins when the app connects.");
     // Toolhead boards: connector, supply, power
     const hw::BoardInfo board = hw::boardInfo(mcu);
     if ((board.flags & hw::DisplayBoard) && !roles.isEmpty()) {
@@ -739,9 +712,7 @@ void ReaderPanel::updatePinNote()
                         "connector.");
         if (selectedReader() == u"rc522"_s)
             lines << tr("Connect RST of the RC522 to 3.3 V.");
-    } else if (i2c && !(board.flags & hw::DisplayBoard) && hw::readerPins(mcu, selectedReader(), hw::BusSpi).isEmpty()
-             && (findReader(selectedReader()) && (findReader(selectedReader())->buses & hw::BusSpi)))
-        lines << tr("This board has no SPI at its connectors; the reader runs on I\u00B2C.");
+    }
     if (board.supplyMv == 5000)
         lines << tr("The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.");
     else if (board.supplyMv == 3300)
@@ -775,52 +746,36 @@ void ReaderPanel::updatePinNote()
         if (!board.fiveVolt.isEmpty())
             //: %1 = connector pins, e.g. P3-1
             lines << tr("5 V for the module: %1.").arg(board.fiveVolt);
-        lines << tr("IRQ is optional: without it the firmware asks the chip over the bus.");
-        lines << tr("The ST25R3916 is not tested on hardware yet; magic card functions "
-                    "stay off.");
+        lines << tr("IRQ may stay unconnected.");
     }
     // PN5180 data sheet Tables 124, 128
     if (selectedReader() == u"pn5180"_s && !roles.isEmpty()) {
-        lines << tr("The PN5180 module needs 5 V (RF driver, up to 250 mA) and 3.3 V (logic, "
-                    "about 40 mA); its signals are 3.3 V.");
+        lines << tr("The PN5180 module needs 5 V (up to 250 mA) and 3.3 V (about 40 mA); its signals are 3.3 V.");
         if (!board.fiveVolt.isEmpty())
             //: %1 = connector pins, e.g. P3-1
             lines << tr("5 V for the PN5180: %1.").arg(board.fiveVolt);
         if (board.flags & hw::FiveVoltJumper)
             lines << tr("Pin VUSB carries the USB 5 V only with solder bridge SJ1 closed.");
         if (board.flags & hw::FiveVoltUnclear)
-            lines << tr("The board's documents disagree whether pin 5V carries the USB 5 V: "
-                        "measure it before wiring.");
+            lines << tr("Before wiring, measure whether pin 5V carries 5 V.");
         if (board.flags & hw::UsbBudget500)
             lines << tr("USB supplies 500 mA for all outputs together; the PN5180 takes up to "
                         "about 290 mA of it.");
         if (pinGpio(u"BUSY"_s) < 0)
             lines << tr("Choose a free pin for BUSY.");
-        lines << tr("The PN5180 is not tested on hardware yet; magic card functions stay "
-                    "off.");
     }
     // Elechouse module schematics; UM10936, UM11495
     const bool pn7150 = selectedReader() == u"pn7150"_s, pn7160 = selectedReader() == u"pn7160"_s;
     if ((pn7150 || pn7160) && !roles.isEmpty()) {
-        lines << tr("IRQ and VEN must both be connected: the modules have no pull resistor on "
-                    "VEN, and the chip is read only when IRQ is high.");
+        lines << tr("IRQ and VEN must both be connected.");
         if (pn7150)
-            lines << tr("PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V; the I\u00B2C pull-ups are on "
-                        "the module.");
+            lines << tr("PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V.");
         else
-            lines << tr("PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before "
-                        "5 V on VANT check that VDD and VANT are not connected (the schematic "
-                        "shows a 0 \u03A9 bridge R25).");
+            lines << tr("PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before 5 V on VANT check that "
+                        "VDD and VANT are not connected (bridge R25).");
         if (pn7160 && i2c)
             lines << tr("The PN7160 module has no I\u00B2C pull-ups: 2.2 k\u03A9 from SDA and "
                         "SCL to 3.3 V.");
-        if (pn7160)
-            lines << tr("OmniSpool never changes the chip's stored settings; its RF supply "
-                        "setting must fit the VANT voltage.");
-        //: %1 = reader chip, PN7150 or PN7160
-        lines << tr("The %1 is not tested on hardware yet; this chip cannot send the frames "
-                    "for magic card functions.")
-                     .arg(pn7150 ? u"PN7150"_s : u"PN7160"_s);
     }
     m_pinNote->setText(lines.join(u'\n'));
 }
@@ -853,9 +808,8 @@ void ReaderPanel::fillNetwork()
     m_networkNote->setVisible(m_port->count() == 0);
     m_networkNote->setText(m_network->isRunning()
                                ? tr("Looking for readers in the network ...")
-                               : tr("No reader found. A new reader needs your network first: connect it once over USB "
-                                    "and enter the network under \"Wi-Fi...\"; a reader with a screen joins it in its "
-                                    "settings. A reader behind a router is found once it was connected over USB."));
+                               : tr("No reader found. Connect it once over USB and enter your network under "
+                                    "\"Wi-Fi...\", on a reader with a screen in its settings."));
 }
 
 // The connection goes on with the answer
@@ -896,6 +850,8 @@ void ReaderPanel::refreshPorts()
         wanted = QSettings().value(portKey(false));
     m_port->clear();
     for (const QSerialPortInfo &info : QSerialPortInfo::availablePorts()) {
+        if (!isUsable(info))
+            continue;
         QString label = info.portName();
         if (!info.description().isEmpty())
             label = u"%1 - %2"_s.arg(info.portName(), info.description());
@@ -947,7 +903,7 @@ void ReaderPanel::onConnectionChanged(bool open)
                            : tr("Not connected"));
     if (!open) {
         m_flashNext = false;
-        m_device->setText(tr("Device: -"));
+        m_device->hide();
         hideUpdate();
         m_sentSetting.clear();
         m_settingAnswered = false;
@@ -963,6 +919,9 @@ void ReaderPanel::updateControls()
     const bool flashing = m_flasher->isRunning() || m_firmware->isRunning();
     const bool open = m_connection->isOpen(), opening = m_connection->isOpening();
     const bool idle = !open && !opening && !flashing;
+    // Wired once the chip answers
+    const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
+    m_pinsBox->setVisible(!pc && !(open && !fronts.isEmpty() && !fronts.first().chip.isEmpty()));
     m_connect->setText(open ? tr("Disconnect") : opening ? tr("Cancel") : tr("Connect"));
     m_search->setEnabled(idle && !pc);
     m_vendor->setEnabled(idle && !pc);
@@ -1031,7 +990,6 @@ void ReaderPanel::flashFirmware()
             continue;
         }
         if (box.clickedButton() != flash) {
-            emit logMessage(tr("Cancelled."));
             return;
         }
         if (request.mcu == selectedMcu())
@@ -1044,9 +1002,8 @@ void ReaderPanel::flashFirmware()
 bool ReaderPanel::askForOwnFile(const FirmwareUpdate::Request &request)
 {
     const QString text = FirmwareUpdate::noFirmware(request.mcu, request.mcuName);
-    emit logMessage(text);
     QMessageBox box(QMessageBox::Warning, tr("No firmware"),
-                    text + u"\n\n"_s + tr("You can also choose a firmware file yourself."),
+                    text,
                     QMessageBox::Cancel, this);
     QPushButton *choose = box.addButton(tr("Choose file..."), QMessageBox::AcceptRole);
     box.setDefaultButton(QMessageBox::Cancel);
@@ -1097,18 +1054,11 @@ void ReaderPanel::selectReportedReader()
     if (!sameChip || !(current->buses & bus)
         || hw::readerPins(selectedMcu(), current->id, bus).isEmpty()) {
         const int idx = m_reader->findData(fits.first());
-        if (idx >= 0) {
+        if (idx >= 0)
             m_reader->setCurrentIndex(idx);
-            //: %1 = reader, e.g. RC522 (MFRC522)
-            emit logMessage(tr("Reader set to %1, as reported by the reader.")
-                                .arg(m_reader->itemText(idx)));
-        }
     }
-    if (selectedBus() != bus && m_bus->findData(bus) >= 0) {
+    if (selectedBus() != bus && m_bus->findData(bus) >= 0)
         m_bus->setCurrentIndex(m_bus->findData(bus));
-        //: %1 = SPI or I2C
-        emit logMessage(tr("Bus set to %1, as reported by the reader.").arg(m_bus->currentText()));
-    }
     m_syncingReader = false;
 }
 
@@ -1155,9 +1105,6 @@ void ReaderPanel::selectReportedMcu()
     if (id.isEmpty() || idx < 0 || id == selectedMcu())
         return;
     m_mcu->setCurrentIndex(idx);
-    //: %1 = microcontroller, e.g. ESP32-S3
-    emit logMessage(tr("Microcontroller set to %1, as reported by the reader.")
-                        .arg(findMcu(id)->name));
 }
 
 // Offers shipped firmware newer than the reader's
@@ -1170,15 +1117,15 @@ void ReaderPanel::checkForUpdate()
     const FirmwareUpdate::Offer offer = FirmwareUpdate::check(
         info, FirmwareUpdate::boards(info, m_port->currentData().toString()), selectedMcu());
     m_updateMcu = offer.board;
+    if (info.protocol() < SP_PROTOCOL_VERSION && !offer.required)
+        emit logMessage(tr("The reader firmware is older than this program. Flash the current firmware."));
     if (offer.missing)
-        emit logMessage(FirmwareUpdate::noFirmware(m_updateMcu,
-                                                   m_mcu->itemText(m_mcu->findData(m_updateMcu))));
+        emit logMessage(FirmwareUpdate::noFirmware(m_updateMcu, m_mcu->itemText(m_mcu->findData(m_updateMcu))));
     if (!offer.newer)
         return;
     m_updateNote->setText(tr("Firmware update available: v%1 → v%2").arg(info.firmware()).arg(offer.shipped.fw));
     m_updateNote->show();
     m_update->show();
-    emit logMessage(FirmwareUpdate::offerText(info, offer));
     if (offer.required)
         askForUpdate(offer);
 }
@@ -1188,13 +1135,9 @@ void ReaderPanel::askForUpdate(const FirmwareUpdate::Offer &offer)
 {
     if (m_updateBox)
         return;
-    //: %5 = name of the board
-    QString text = tr("The reader runs firmware v%1 (protocol %2). This program needs protocol %3 "
-                      "to work with the reader.\n\nWrite firmware v%4 for the %5 now? The "
-                      "firmware on the controller is replaced. Tags are not touched.")
+    //: %1, %2 = versions, %3 = name of the board
+    QString text = tr("The reader firmware v%1 is too old for this program.\n\nWrite firmware v%2 for the %3 now?")
                        .arg(m_connection->readerInfo().firmware())
-                       .arg(m_connection->readerInfo().protocol())
-                       .arg(SP_PROTOCOL_VERSION)
                        .arg(offer.shipped.fw)
                        .arg(m_mcu->itemText(m_mcu->findData(m_updateMcu)));
     if (const QString note = FirmwareUpdate::driveNote(m_updateMcu); !note.isEmpty())
@@ -1258,7 +1201,6 @@ void ReaderPanel::onMessage(const QJsonObject &message)
 {
     if (!message.contains(proto::str(SP_KEY_DEVICE)))
         return;
-    m_device->setText(tr("Device: %1\nFirmware: v%2")
-                          .arg(message.value(proto::str(SP_KEY_DEVICE)).toString(),
-                               message.value(proto::str(SP_KEY_FW)).toVariant().toString()));
+    m_device->setText(tr("Firmware: v%1").arg(message.value(proto::str(SP_KEY_FW)).toVariant().toString()));
+    m_device->show();
 }

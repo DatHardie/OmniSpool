@@ -13,11 +13,6 @@ namespace {
 using texts::render;
 using Node = DumpIndex::Node;
 
-std::string dumpCount(std::size_t count)
-{
-    return render(OSC_TR("OsdUi", "Dumps: %1").arg(static_cast<int>(count)));
-}
-
 // On the tag: 2024_07_15_09_30
 std::string dateText(std::string date)
 {
@@ -97,7 +92,6 @@ void Ui::cloneMaterialsScreen()
         }
         const Node &material = materials[static_cast<std::size_t>(index)];
         r->name = m_dumps.name(material);
-        r->detail = dumpCount(m_dumps.uidsOfMaterial(material));
     };
     collectionList(title, render(OSC_TR("OsdUi", "Material")), back, count + 1, fill, [this, count](int index) {
         index == count ? openScans() : openCloneTypes(static_cast<std::uint32_t>(index));
@@ -117,7 +111,6 @@ void Ui::cloneTypesScreen()
     const auto fill = [this, material](int index, List::Row *r) {
         const Node &type = m_dumps.types()[material.first + static_cast<std::uint32_t>(index)];
         r->name = m_dumps.name(type);
-        r->detail = dumpCount(m_dumps.uidsOfType(type));
     };
     collectionList(render(OSC_TR("OsdUi", "Type")), m_dumps.name(material), [this] { open(Page::CloneMaterials); },
                    static_cast<int>(material.count), fill, [this, material](int index) {
@@ -142,7 +135,6 @@ void Ui::cloneColorsScreen()
     const auto fill = [this, type](int index, List::Row *r) {
         const Node &color = m_dumps.colors()[type.first + static_cast<std::uint32_t>(index)];
         r->name = m_dumps.name(color);
-        r->detail = dumpCount(color.count);
     };
     const bool types = m_dumps.materials()[m_dumpMaterial].count > 1;
     collectionList(render(OSC_TR("OsdUi", "Color")), m_dumps.name(type),
@@ -215,7 +207,7 @@ void Ui::cloneScansScreen()
         else if (m_scanWanted < 0)
             m_scanWanted = index;
     };
-    collectionList(title, dumpCount(m_scans.size()), back, static_cast<int>(m_scans.size()), fill, [this](int index) {
+    collectionList(title, {}, back, static_cast<int>(m_scans.size()), fill, [this](int index) {
         m_source = {};
         m_source.from = Source::From::Scans;
         loadSource(m_scans[static_cast<std::size_t>(index)].uid);
@@ -313,13 +305,12 @@ void Ui::cloneSourceScreen()
 
     lv_obj_t *area = scrollArea(m_screen, 12, 192, 304, 128);
     int y = 0;
-    const int count = collection ? static_cast<int>(m_dumps.colors()[m_dumpColor].count) : 0;
-    fact(area, &y, "Dump",
-         count > 1 ? render(OSC_TR("OsdUi", "%1, random of %2").arg(dump.uid).arg(count)) : dump.uid, color::Text);
-    fact(area, &y, render(OSC_TR("OsdUi", "Produced")), dateText(dump.productionDate()), color::Text);
+    if (!collection) { // tells own scans apart
+        fact(area, &y, "UID", dump.uid, color::Text);
+        fact(area, &y, render(OSC_TR("OsdUi", "Produced")), dateText(dump.productionDate()), color::Text);
+    }
     label(m_screen, 16, 332, 288,
-          render(OSC_TR("OsdUi", "Needs an empty magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID). It gets the UID of the "
-                                 "dump.")),
+          render(OSC_TR("OsdUi", "Needs an empty magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID).")),
           Size::Small, color::Muted);
     actionButton(0, 1, render(OSC_TR("OsdUi", "Write clone")), color::Primary,
                  [this] { m_session.begin(m_hooks.cloneBambu(m_source.dump), m_hooks.now()); });

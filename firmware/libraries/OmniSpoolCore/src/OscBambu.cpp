@@ -195,7 +195,7 @@ Text keepText(Keep keep, const std::string &uid)
     case Keep::Replace:
         break;
     case Keep::Stored:
-        return OSC_TR("BambuRead", "Dump %1 is already stored; its file stays as it is.").arg(uid);
+        return OSC_TR("BambuRead", "This tag is already saved.");
     case Keep::Differs:
         return OSC_TR("BambuRead", "Warning: the tag differs from the stored dump %1; the "
                                    "stored file is kept.").arg(uid);

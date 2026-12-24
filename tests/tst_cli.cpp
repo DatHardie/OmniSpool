@@ -400,7 +400,7 @@ void TestCli::verifyTagV(const QJsonValue &value, const QString &uid, const QJso
     verifyKeys(iso, {u"dsfid"_s, u"afi"_s, u"ic_reference"_s, u"manufacturer"_s, u"block_count"_s,
                      u"block_size"_s, u"sig"_s});
     QCOMPARE(iso.value(u"sig"_s).isNull(), original.isNull());
-    QCOMPARE(tag.value(u"chip"_s).toString().endsWith(u" clone (NXP signature invalid)"_s),
+    QCOMPARE(tag.value(u"chip"_s).toString().endsWith(u" clone"_s),
              original == QJsonValue(false));
     QCOMPARE(tag.value(u"uid"_s).toString(), uid);
     QCOMPARE(tag.value(u"rf"_s).toString(), u"15693"_s);
@@ -1188,7 +1188,7 @@ void TestCli::tagInfo()
     const QJsonObject clone = third.value(u"tag"_s).toObject();
     QCOMPARE(clone.value(u"nxp_original"_s), QJsonValue(false));
     QCOMPARE(clone.value(u"iso14443a"_s).toObject().value(u"sig"_s), QJsonValue(u""_s));
-    QCOMPARE(clone.value(u"chip"_s).toString(), u"NTAG215 clone (NXP signature invalid)"_s);
+    QCOMPARE(clone.value(u"chip"_s).toString(), u"NTAG215 clone"_s);
     QVERIFY(third.value(u"modes"_s).toArray().at(1).toObject().value(u"note"_s).toString()
                 .contains(u"not an NXP original"_s));
     // The analysis names the reason
@@ -1210,7 +1210,7 @@ void TestCli::tagInfoErrors()
     Run r = run({u"--json"_s, u"tag"_s, u"info"_s});
     verifyError(r, cli::Failed, u"no_tag"_s);
     QCOMPARE(r.json.value(u"message"_s).toString(), u"No tag on the reader."_s);
-    QVERIFY(r.err.contains(u"Reader error: No tag on the reader."_s));
+    QVERIFY(r.err.contains(u"No tag on the reader."_s));
     // Text mode: logged once, no second line
     r = run({u"tag"_s, u"info"_s});
     QCOMPARE(r.exit, int(cli::Failed));
@@ -1671,7 +1671,9 @@ void TestCli::openPrintTag()
     QCOMPARE(res.value(u"initialized"_s), QJsonValue(true));
     QVERIFY(res.value(u"blocks_written"_s).toInt() > 10);
     QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
-    QVERIFY(res.value(u"warnings"_s).toArray().first().toString().contains(u"gtin"_s));
+    const QString missing = res.value(u"warnings"_s).toArray().first().toString();
+    QVERIFY(missing.contains(u"gtin"_s));
+    QCOMPARE(r.err.count(u"Warning: "_s + missing), 1); // for people, too
     // No valid NXP signature: one warning, not stopped
     const auto originWarnings = [](const QJsonObject &result) {
         int n = 0;
@@ -1953,7 +1955,7 @@ void TestCli::openSpoolReadClassic()
         QVERIFY2(data.value(key).isNull(), qPrintable(key)); // not set
     const Run t = run({u"openspool"_s, u"read"_s});
     QVERIFY(t.out.contains(u"brand: Acme\n"_s));
-    QVERIFY(t.err.contains(u"OpenSpool data read: Acme PLA, #112233, 190-220 °C."_s));
+    QVERIFY(t.err.contains(u"OpenSpool data read."_s));
 }
 
 void TestCli::openSpoolReadNtag()
@@ -2027,7 +2029,7 @@ void TestCli::openSpoolReadErrors()
     m_reader->tag = [&](const QJsonObject &cmd) { return empty.handle(cmd); };
     r = run({u"--json"_s, u"openspool"_s, u"read"_s});
     verifyError(r, cli::Failed, u"no_data"_s);
-    QVERIFY(r.json.value(u"message"_s).toString().startsWith(u"No NDEF data on the tag"_s));
+    QVERIFY(r.json.value(u"message"_s).toString().startsWith(u"The tag holds no OpenSpool data."_s));
     // NDEF that is not OpenSpool
     FakeNtag other(u"NTAG213"_s);
     const QByteArray text = ndef::wrapTlv(QByteArray::fromHex("D101045402656E"));
@@ -2137,8 +2139,7 @@ void TestCli::openSpoolWriteClassic()
     verifyKeys(res, {u"tag"_s, u"protection"_s, u"warnings"_s});
     QCOMPARE(res.value(u"protection"_s).toString(), u"none"_s);
     QCOMPARE(res.value(u"tag"_s).toObject().value(u"uid"_s).toString(), u"3A1C6DAE"_s);
-    QVERIFY(r.err.contains(u"Blank tag, formatting it for NDEF."_s));
-    QVERIFY(r.err.contains(u"OpenSpool data written to the MIFARE Classic tag (UID 3A1C6DAE)."_s));
+    QVERIFY(r.err.contains(u"OpenSpool data written."_s));
     // Read back
     r = run({u"--json"_s, u"openspool"_s, u"read"_s});
     const QJsonObject data = r.json.value(u"result"_s).toObject().value(u"data"_s).toObject();
@@ -2899,7 +2900,7 @@ void TestCli::spoolmanLinkMove()
     r = run(base + QStringList{u"--spool"_s, u"6"_s}, false);
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm spoolman-move"_s));
-    QVERIFY(r.err.contains(u"already linked to spool 5"_s));
+    QVERIFY(r.err.contains(u"is linked to spool 5"_s));
     QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/6/tag"_ba}));
     // Confirmed: unlink there, link here
     server.requests.clear();
@@ -2916,7 +2917,7 @@ void TestCli::spoolmanLinkMove()
                                              "GET /api/v1/info"_ba,
                                              "DELETE /api/v1/filament/7/tag/04A1B2C3D4E5F6"_ba,
                                              "POST /api/v1/spool/6/tag"_ba}));
-    QVERIFY(r.err.contains(u"Step 2 of 2"_s));
+    QVERIFY(r.err.contains(u"Tag 04A1B2C3D4E5F6 linked to spool 6."_s));
     // Old server: nothing sent after the version
     server.requests.clear();
     server.reply(200, R"({"version":"0.26.1"})"_ba);

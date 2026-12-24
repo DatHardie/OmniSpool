@@ -197,9 +197,11 @@ public:
             answer(true);
             return;
         }
+        // Without a terminal, too: what --confirm would allow
+        m_err << question.title << u"\n"_s << question.text << u"\n"_s;
+        m_err.flush();
         if (m_terminal && !alwaysConfirm().contains(question.id)) {
-            m_err << question.title << u"\n"_s << question.text << u"\n"_s
-                  << QCoreApplication::translate("Cli", "Answer y for yes: ");
+            m_err << QCoreApplication::translate("Cli", "Answer y for yes: ");
             m_err.flush();
             const QString reply = m_terminal->readLine().trimmed().toLower();
             if (reply == u"y"_s || reply == u"yes"_s
@@ -989,7 +991,7 @@ Outcome Runner::tagAnalyse()
     QString startError;
     if (!analyzer.start(&startError))
         return failure(ReaderProblem, u"busy"_s, startError);
-    log(tr("Analysing tag (reads with the known keys, writes nothing) ..."));
+    log(tr("Analysing tag ..."));
     waitUntil([&] { return done; }, FlowLimitMs);
     if (!ok)
         return failure(exitFor(analyzer.errorCode()), analyzer.errorCode(),
@@ -1601,6 +1603,8 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
         return o;
     }
     QStringList warnings = r.warnings;
+    for (const QString &w : std::as_const(warnings))
+        log(tr("Warning: %1").arg(w));
     const QString origin = tagid::originWarning(r.identity);
     if (!origin.isEmpty())
         warnings << origin;
@@ -2227,6 +2231,7 @@ Outcome Runner::webFlash()
     o.result = {{u"web_firmware"_s, countJson(answer.firmware)}};
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     FirmwareUpdate flow(&m_conn, &asker);
+    flow.setVerbose(true);
     QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });
     bool done = false, ok = false;
     QObject::connect(&flow, &FirmwareUpdate::finished, [&](bool success) {
@@ -2316,6 +2321,7 @@ Outcome Runner::firmwareFlash()
     }
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     FirmwareUpdate flow(&m_conn, &asker);
+    flow.setVerbose(true);
     QObject::connect(&flow, &FirmwareUpdate::logMessage, [this](const QString &t) { log(t); });
     bool done = false;
     bool ok = false;

@@ -53,18 +53,20 @@ FlowNext ReadFlow::reply(const Reply &reply)
                                    OSC_TR("OpenSpoolRead", "Unexpected answer from the reader (NTAG data)."))
                             : failReader(reply);
     m_result.ntag = tag;
-    m_log.push_back(ntag::describe(tag));
+    if (tag.isReadOnly())
+        m_log.push_back(OSC_TR("OpenSpoolRead", "Locked for good."));
+    else if (tag.isPasswordProtected())
+        m_log.push_back(OSC_TR("OpenPrintTagTab", "Protected with a password."));
     bool found = false;
     const Bytes message = ndef::findTlvMessage(tag.data, &found);
     if (!found || message.empty())
-        return fail("no_data", OSC_TR("OpenSpoolRead", "No NDEF data on the tag (empty or not formatted)."));
+        return fail("no_data", OSC_TR("OpenSpoolRead", "The tag holds no OpenSpool data."));
     return decode(message);
 }
 
 FlowNext ReadFlow::onSelected()
 {
     const tagid::Identity &id = m_result.identity;
-    m_log.push_back(tagid::describe(id));
     if (id.sak == "00") {
         // Type 2: NTAG flow
         m_state = State::Ntag;
@@ -84,7 +86,7 @@ FlowNext ReadFlow::onSelected()
         return next;
     }
     return fail(SP_ERR_WRONG_TAG,
-                blocks == 20 ? OSC_TR("OpenSpoolRead", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.")
+                blocks == 20 ? OSC_TR("OpenSpoolRead", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")
                              : OSC_TR("OpenSpoolRead", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
 }
 
@@ -112,13 +114,12 @@ FlowNext ReadFlow::ended(const mfcndef::Outcome &outcome)
     if (outcome.protectionKnown) {
         switch (outcome.protection) {
         case mfc::Protection::None:
-            m_log.push_back(OSC_TR("OpenSpoolRead", "Protection: none."));
             break;
         case mfc::Protection::Password:
-            m_log.push_back(OSC_TR("OpenSpoolRead", "Protection: password (key B)."));
+            m_log.push_back(OSC_TR("OpenPrintTagTab", "Protected with a password."));
             break;
         case mfc::Protection::Lock:
-            m_log.push_back(OSC_TR("OpenSpoolRead", "Protection: locked (read-only)."));
+            m_log.push_back(OSC_TR("OpenSpoolRead", "Locked for good."));
             break;
         }
     }
@@ -137,12 +138,7 @@ FlowNext ReadFlow::decode(const Bytes &message)
     FlowNext next;
     next.kind = Kind::Finished;
     next.log = std::exchange(m_log, {});
-    next.log.push_back(OSC_TR("OpenSpoolRead", "OpenSpool data read: %1 %2, #%3, %4-%5 °C.")
-                           .arg(data.brand)
-                           .arg(data.type)
-                           .arg(data.colorHex)
-                           .arg(data.minTemp)
-                           .arg(data.maxTemp));
+    next.log.push_back(OSC_TR("OpenSpoolRead", "OpenSpool data read."));
     return next;
 }
 
@@ -253,15 +249,15 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
     const auto both = [](const Text &first, const Text &second) {
         return Text("", "%1\n\n%2").arg(first).arg(second);
     };
-    const Text cc = OSC_TR("OsdMode", "This tag has no NDEF format yet. Writing gives it one (capability "
-                                      "container, one-time programmable); this cannot be undone.");
+    const Text cc = OSC_TR("OsdMode", "This tag is not formatted yet. Writing formats it; this cannot be "
+                                      "undone.");
     if (m_request.protection == TagProtection::Lock) {
         Text text = OSC_TR("OpenSpoolWrite", "After writing, the tag is locked permanently and can never be changed "
                                              "again. Continue?");
         // Names a writable block 0
         if (m_block0Writable)
-            text = both(text, OSC_TR("OpenSpoolWrite", "This is a magic tag: block 0 with the UID stays writable even "
-                                                       "after locking, so the UID can still be changed."));
+            text = both(text, OSC_TR("OpenSpoolWrite", "This is a magic tag: its UID can still be changed "
+                                                       "after locking."));
         if (m_newCc)
             text = both(text, cc);
         return {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenSpoolWrite", "Lock tag permanently"), text,
@@ -296,8 +292,6 @@ FlowNext WriteFlow::select()
 {
     FlowNext out = send(State::Select, OSC_TR("OpenSpoolWrite", "Identify tag"),
                         {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
-    out.logStarted = {OSC_TR("OpenSpoolWrite", "Checking the tag ... (place the tag on the reader)")};
-    m_last = out.logStarted.back();
     return out;
 }
 
@@ -390,9 +384,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
     }
     case State::Write:
         if (ok) {
-            log(OSC_TR("OpenSpoolWrite", "OpenSpool data written (%1 bytes, UID %2).")
-                    .arg(intAt(reply.message, SP_KEY_BYTES))
-                    .arg(m_tag.uid));
+            log(OSC_TR("OpenSpoolWrite", "OpenSpool data written."));
             return sendProtectionStep();
         }
         if (code == SP_ERR_AUTH_FAILED)
@@ -436,7 +428,6 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
 {
     m_identity = tagid::fromReply(tagid::selectReply(reply));
     const tagid::Identity &id = m_identity;
-    log(tagid::describe(id));
     if (!gate::isCheckedTag(m_checked, id.uid))
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     if (id.sak == "00") {
@@ -459,7 +450,7 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
         return fetchKeys();
     }
     return fail(SP_ERR_WRONG_TAG,
-                blocks == 20 ? OSC_TR("OpenSpoolWrite", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K.")
+                blocks == 20 ? OSC_TR("OpenSpoolWrite", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")
                              : OSC_TR("OpenSpoolWrite", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."),
                 true);
 }
@@ -524,7 +515,6 @@ FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &pack)
             return failWrongPassword();
         if (skip)
             return fetch(State::FetchCurrent, m_toFetch.front());
-        log(OSC_TR("OpenSpoolWrite", "The tag is password-protected, using password \"%1\".").arg(name));
         m_tagPwd = pwd;
         return afterTagPassword();
     }
@@ -573,7 +563,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         m_names->clearUid(uid);
         log(OSC_TR("OpenSpoolWrite", "Password protection removed from the tag."));
     } else {
-        log(OSC_TR("OpenSpoolWrite", "OpenSpool data written to the MIFARE Classic tag (UID %1).").arg(uid));
+        log(OSC_TR("OpenSpoolWrite", "OpenSpool data written."));
         switch (m_request.protection) {
         case TagProtection::Keep:
             break;
@@ -601,7 +591,6 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
 FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
 {
     m_tag = tag;
-    log(ntag::describe(tag));
     if (!gate::isCheckedTag(m_checked, upperAscii(tag.uid)))
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     if (m_request.removeOnly)
@@ -609,10 +598,6 @@ FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
     const ntag::WritePlan plan = ntag::planWrite(tag, m_message);
     if (!plan.error.isEmpty())
         return fail("not_possible", plan.error, true);
-    if (plan.startPage == 3)
-        log(OSC_TR("OpenSpoolWrite", "The tag is not NDEF formatted yet: writing the capability container (one-time "
-                                     "programmable) for the %1.")
-                .arg(tag.type));
     return withTagPassword();
 }
 
@@ -679,7 +664,7 @@ FlowNext WriteFlow::afterTagPassword()
     if (!m_tagPwd.empty())
         jsonInsert(&cmd, SP_KEY_PWD, jsonString(toHex(m_tagPwd)));
     FlowNext out = send(State::Write, OSC_TR("OpenSpoolWrite", "Write OpenSpool tag"), std::move(cmd));
-    out.logStarted = {gate::keepTagHint()};
+    out.logStarted = {gate::keepTagHint(false)};
     m_last = out.logStarted.back();
     return out;
 }

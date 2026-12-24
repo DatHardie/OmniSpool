@@ -120,18 +120,18 @@ Text Identity::chipName() const
     if (isNfcV()) {
         const Text name = type5::chipName(cleanUid(uid), system.icRef);
         //: %1 = NTAG model or ICODE SLIX2
-        return origin() == ntagsig::Origin::Other ? OSC_TR("tagid", "%1 clone (NXP signature invalid)").arg(name)
+        return origin() == ntagsig::Origin::Other ? OSC_TR("tagid", "%1 clone").arg(name)
                                                    : name;
     }
     const std::string model = ntagModel();
     if (!model.empty()) {
         const auto vendor = static_cast<unsigned char>(getver[1]);
         if (vendor != 0x04) {
-            //: %1 = NTAG model, %2 = vendor byte of GET_VERSION
-            return OSC_TR("tagid", "%1 compatible (vendor %2)").arg(model).arg(toHex(getver.substr(1, 1)));
+            //: %1 = NTAG model
+            return OSC_TR("tagid", "%1 compatible").arg(model);
         }
         //: %1 = NTAG model or ICODE SLIX2
-        return origin() == ntagsig::Origin::Other ? OSC_TR("tagid", "%1 clone (NXP signature invalid)").arg(model)
+        return origin() == ntagsig::Origin::Other ? OSC_TR("tagid", "%1 clone").arg(model)
                                                    : literal(model);
     }
     if (productType(getver) == 0x03)
@@ -150,7 +150,7 @@ Text Identity::chipName() const
         break;
     }
     if (type == "ULTRALIGHT_NTAG")
-        return OSC_TR("tagid", "MIFARE Ultralight, Ultralight C or NTAG203 (no GET_VERSION)");
+        return OSC_TR("tagid", "MIFARE Ultralight, Ultralight C or NTAG203");
     return OSC_TR("tagid", "Unknown tag (SAK %1)").arg(sak);
 }
 
@@ -226,13 +226,7 @@ Text originWarning(const Identity &identity)
 {
     if (identity.origin() != ntagsig::Origin::Other)
         return {};
-    if (identity.isNfcV())
-        return OSC_TR("tagid", "Not an NXP original: the tag has no valid NXP signature and may "
-                               "behave differently from the data sheet.");
-    return OSC_TR("tagid", "Not an NXP original: the tag has no valid NXP signature and may behave "
-                           "differently from the data sheet. Clones we tested apply a new password "
-                           "only after a restart; the reader firmware restarts them and checks the "
-                           "protection since firmware 36.");
+    return OSC_TR("tagid", "Not an NXP original: the tag may behave differently.");
 }
 
 std::vector<Text> magicDescriptions(const Identity &identity)
@@ -308,15 +302,14 @@ ClonePath clonePath(const Identity &identity, Text *reason)
     if (identity.hasMagic(SP_MAGIC_GEN2))
         return ClonePath::Cuid;
     if (identity.hasMagic(SP_MAGIC_GEN1A) || identity.hasMagic(SP_MAGIC_GEN1B)) {
-        return fail(OSC_TR("tagid", "Gen 1 cards answer the backdoor command 0x40, and the AMS rejects such "
-                                    "cards (Bambu Research Group RFID Tag Guide)."));
+        return fail(OSC_TR("tagid", "The AMS rejects Gen 1 tags."));
     }
     if (identity.hasMagic(SP_MAGIC_GEN3))
-        return fail(OSC_TR("tagid", "Writing Gen 3 cards (APDU commands) is not implemented."));
+        return fail(OSC_TR("tagid", "OmniSpool cannot write Gen 3 tags."));
     if (identity.hasMagic(SP_MAGIC_GDM))
-        return fail(OSC_TR("tagid", "Writing GDM cards through the magic authentication is not implemented."));
-    return fail(OSC_TR("tagid", "No writable magic card found: the UID of this card cannot be changed. "
-                                "(Gen 2 cards are only detected while sector 0 has the transport key FFFFFFFFFFFF.)"));
+        return fail(OSC_TR("tagid", "OmniSpool cannot write GDM tags."));
+    return fail(OSC_TR("tagid", "The UID of this tag cannot be changed. Used Gen 2 tags are only recognized "
+                                "after a reset."));
 }
 
 std::vector<ModeFit> modes(const Identity &identity)
@@ -349,7 +342,7 @@ std::vector<ModeFit> modes(const Identity &identity)
                               : Text();
         openSpool.note = Text("", "%1%2").arg(base).arg(uid7);
     } else if (identity.classicBlocks() == 20) {
-        openSpool.note = OSC_TR("tagid", "OmniSpool writes NDEF only on MIFARE Classic 1K and 4K");
+        openSpool.note = OSC_TR("tagid", "OpenSpool needs a MIFARE Classic tag with 1K or 4K");
     } else if (identity.isNfcV()) {
         openSpool.note = OSC_TR("tagid", "needs an NTAG21x or a MIFARE Classic 1K/4K tag");
     } else if (identity.type == "ULTRALIGHT_NTAG") {
@@ -385,8 +378,7 @@ std::vector<ModeFit> modes(const Identity &identity)
         break;
     case ClonePath::Cuid:
         out.push_back({Mode::BambuClone, true,
-                       OSC_TR("tagid", "Gen 2 (CUID): the AMS may overwrite block 0 and make the card unusable "
-                                       "(RFID Tag Guide issue #41)")});
+                       OSC_TR("tagid", "Gen 2 (CUID): the AMS can make the tag unusable")});
         break;
     case ClonePath::Fuid:
         out.push_back({Mode::BambuClone, true, OSC_TR("tagid", "FUID: the UID can be written only once")});

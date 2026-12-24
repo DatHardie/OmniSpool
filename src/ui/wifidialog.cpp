@@ -58,8 +58,8 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     form->addRow(tr("Password:"), m_password);
     entry->addLayout(form);
     entry->addWidget(label(networkBox, u"wifiNote"_s,
-                             tr("The password goes to the reader over USB in clear text. The reader keeps it in its "
-                                "flash memory: anyone who has the board can read it.")));
+                             tr("The reader stores the password unencrypted: anyone who has the board can read "
+                                "it.")));
     auto *networkButtons = new QHBoxLayout;
     m_join = new QPushButton(tr("Connect and save"), networkBox);
     m_join->setObjectName(u"wifiJoin"_s);
@@ -231,9 +231,9 @@ void WifiDialog::showNetwork(const ReaderWifi::Network &network)
     if (m_ssid->text().isEmpty())
         m_ssid->setText(ssid);
     m_access->setText(network.isProtected
-                          ? tr("Programs in the network need the password of this reader.")
-                          : tr("Everyone in your network can use this reader and change its firmware. With a password, "
-                               "programs have to log in; the data itself is not encrypted."));
+                          ? tr("A password is set.")
+                          : tr("Everyone in your network can use this reader and change its firmware. A "
+                               "password prevents that, but does not encrypt the data."));
 }
 
 void WifiDialog::updateControls()

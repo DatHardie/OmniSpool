@@ -21,9 +21,12 @@ osc::opt::Request toCore(const Request &r)
             corebridge::toStd(r.readUid)};
 }
 
-QStringList inputErrors(const Request &request)
+QStringList inputErrors(const Request &request, bool labels)
 {
-    return corebridge::toQStringList(osc::opt::inputErrors(Spec::shipped().core(), toCore(request)));
+    std::vector<osc::Text> errors = osc::opt::inputErrors(Spec::shipped().core(), toCore(request));
+    for (osc::Text &e : errors)
+        e = labels ? osc::opt::withLabels(e) : e;
+    return corebridge::toQStringList(errors);
 }
 
 QJsonValue protectionJson(const std::optional<TagProtection> &protection)
@@ -108,7 +111,7 @@ void OpenPrintTagWrite::proceed(const osc::FlowNext &next)
     case Kind::Send: {
         const QString step = corebridge::toQString(next.description);
         m_connection->processes()->setStep(m_task, step);
-        if (!m_action->start(step, corebridge::toQJsonObject(next.command)))
+        if (!m_action->start(step, corebridge::toQJsonObject(next.command), 0, corebridge::toQStringList(next.quiet)))
             proceed(m_flow.notSent()); // the connection logged why
         return;
     }

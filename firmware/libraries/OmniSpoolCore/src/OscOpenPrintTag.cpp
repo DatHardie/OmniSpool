@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <utility>
 
 namespace osc::opt {
@@ -193,7 +194,7 @@ Bytes encodeValue(const Spec &spec, const Field &f, const Value &v, Text *error)
             return expects(OSC_TR("opt", "a text"));
         if (f.maxLength > 0 && v.text.size() > static_cast<std::size_t>(f.maxLength)) {
             //: %1 = field, %2 = bytes allowed, %3 = bytes given
-            const Text text = OSC_TR("opt", "%1: at most %2 bytes (UTF-8), not %3.");
+            const Text text = OSC_TR("opt", "%1 is too long: %3 bytes, at most %2 (umlauts count twice).");
             *error = Text(text).arg(f.name).arg(f.maxLength).arg(v.text.size());
             return {};
         }
@@ -369,7 +370,7 @@ void setUpRegions(Record *r, const Bytes &payload)
 {
     const Section metaSection = decodeSection(payload.substr(0, MaxRegion));
     if (metaSection.corrupt) {
-        r->error = OSC_TR("opt", "The meta section is not valid CBOR.");
+        r->error = OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
         return;
     }
     // Not an integer 0 to INT_MAX: outside, corrupt
@@ -386,7 +387,7 @@ void setUpRegions(Record *r, const Bytes &payload)
     const std::optional<long long> auxOffset = number(2);
     const std::optional<long long> auxSize = number(3);
     if (auxSize && !auxOffset) {
-        r->error = OSC_TR("opt", "The meta section gives an aux size without an aux offset.");
+        r->error = OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
         return;
     }
     const long long end = static_cast<long long>(payload.size());
@@ -644,6 +645,37 @@ bool apply(const Spec &spec, Region region, const Fields &fields, const Fields &
     return errors->size() == before;
 }
 
+// As the forms call the fields
+Text withLabels(const Text &text)
+{
+    static const std::map<std::string, Text> labels{
+        {"brand_name", OSC_TR("OptLabel", "Brand")},
+        {"material_name", OSC_TR("OptLabel", "Material name")},
+        {"primary_color", OSC_TR("OptLabel", "Color code")},
+        {"material_class", OSC_TR("OptLabel", "Material class")},
+        {"material_type", OSC_TR("OptLabel", "Material type")},
+        {"tags", OSC_TR("OptLabel", "Material tags")},
+        {"min_print_temperature", OSC_TR("OptLabel", "Nozzle temperature (min)")},
+        {"max_print_temperature", OSC_TR("OptLabel", "Nozzle temperature (max)")},
+        {"preheat_temperature", OSC_TR("OptLabel", "Preheat temperature")},
+        {"min_bed_temperature", OSC_TR("OptLabel", "Bed temperature (min)")},
+        {"max_bed_temperature", OSC_TR("OptLabel", "Bed temperature (max)")},
+        {"density", OSC_TR("OptLabel", "Density")},
+        {"filament_diameter", OSC_TR("OptLabel", "Diameter")},
+        {"nominal_netto_full_weight", OSC_TR("OptLabel", "Net weight (nominal)")},
+        {"actual_netto_full_weight", OSC_TR("OptLabel", "Net weight (actual)")},
+        {"nominal_full_length", OSC_TR("OptLabel", "Length (nominal)")},
+        {"actual_full_length", OSC_TR("OptLabel", "Length (actual)")},
+        {"empty_container_weight", OSC_TR("OptLabel", "Empty spool")},
+        {"gtin", OSC_TR("OptLabel", "GTIN")},
+        {"manufactured_date", OSC_TR("OptLabel", "Manufactured")},
+        {"consumed_weight", OSC_TR("OptLabel", "Used")}};
+    return text.withArgs([](const std::string &arg) {
+        const auto it = labels.find(arg);
+        return it == labels.end() ? Text() : it->second;
+    });
+}
+
 // Impossible values, OpenSpool refuses them as well
 std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fields)
 {
@@ -739,9 +771,8 @@ Record parseTag(const Bytes &data)
         return data.substr(std::min(static_cast<std::size_t>(pos), data.size()), static_cast<std::size_t>(size));
     };
     if (at(0) != 0xE1) {
-        r.error = at(0) == 0xE2 ? OSC_TR("opt", "The tag has an 8-byte capability container; OmniSpool "
-                                                "reads only the 4-byte one.")
-                                : OSC_TR("opt", "The tag has no NDEF capability container.");
+        r.error = at(0) == 0xE2 ? OSC_TR("opt", "OmniSpool cannot read tags of this size.")
+                                : OSC_TR("opt", "The tag holds no OpenPrintTag data.");
         return r;
     }
     r.capacity = std::max(0, at(2)) * 8;
@@ -749,7 +780,7 @@ Record parseTag(const Bytes &data)
     std::size_t start = 0;
     const int length = static_cast<int>(type5::ndefMessage(data, &found, &start).size());
     if (!found) {
-        r.error = OSC_TR("opt", "The tag holds no NDEF message.");
+        r.error = OSC_TR("opt", "The tag holds no OpenPrintTag data.");
         return r;
     }
     const int message = static_cast<int>(start);
@@ -769,7 +800,7 @@ Record parseTag(const Bytes &data)
         const int type = p;
         const int payload = p + typeLength + idLength;
         if (typeLength < 0 || idLength < 0 || payload + payloadLength > stop) {
-            r.error = OSC_TR("opt", "The NDEF message is damaged.");
+            r.error = OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
             return r;
         }
         const Bytes typeName = mid(type, typeLength);
@@ -778,7 +809,7 @@ Record parseTag(const Bytes &data)
             r.uri = uriOf(mid(payload, payloadLength));
         if (tnf == ndef::TnfMimeMedia && typeName == MimeType) {
             if (head & 0x20) {
-                r.error = OSC_TR("opt", "The OpenPrintTag record is split into chunks.");
+                r.error = OSC_TR("opt", "OmniSpool cannot read this OpenPrintTag data (split record).");
                 return r;
             }
             r.preceding = pos - message;
@@ -791,7 +822,7 @@ Record parseTag(const Bytes &data)
             break;
         pos = payload + static_cast<int>(payloadLength);
     }
-    r.error = OSC_TR("opt", "The tag holds no OpenPrintTag record.");
+    r.error = OSC_TR("opt", "The tag holds no OpenPrintTag data.");
     return r;
 }
 
@@ -916,22 +947,9 @@ Text sizeText(const Spec &spec, const Fields &main)
     std::vector<Text> errors;
     apply(spec, Region::Main, main, {}, &entries, &errors);
     const int size = static_cast<int>(encodeSection(entries, true).size());
-    std::vector<Text> room;
-    for (const auto &[chip, usable] : {std::pair{"ICODE SLIX2", 316}, std::pair{"ST25DV04KC", 512},
-                                       std::pair{"ICODE SLIX", 112}}) {
-        Text error;
-        const int capacity = parseTag(initialize(layoutFor(usable, 4, true), &error)).main.size;
-        //: %1 = chip, %2 = bytes
-        const Text fits = OSC_TR("OpenPrintTagTab", "%1 (%2)");
-        //: %1 = chip, %2 = bytes; the main data does not fit
-        const Text small = OSC_TR("OpenPrintTagTab", "%1 (%2, too small)");
-        room.push_back(Text(size <= capacity ? fits : small).arg(chip).arg(capacity));
-    }
-    //: %1 = bytes, %2 = chips with the bytes of their main region
-    return OSC_TR("OpenPrintTagTab", "Main section: %1 bytes. Room on a new tag: %2. On a tag that holds "
-                                     "OpenPrintTag already, the room it has counts.")
-        .arg(size)
-        .arg(joined(room, "%1, %2"));
+    Text error;
+    const int capacity = parseTag(initialize(layoutFor(316, 4, true), &error)).main.size; // ICODE SLIX2
+    return size <= capacity ? Text() : OSC_TR("OpenPrintTagTab", "Too much data for an ICODE SLIX2 tag.");
 }
 
 bool writeArea(Bytes *data, const Record &record, Region region, const Bytes &section, Text *error)
@@ -944,16 +962,15 @@ bool writeArea(Bytes *data, const Record &record, Region region, const Bytes &se
         return false;
     }
     if (section.size() > static_cast<std::size_t>(MaxRegion)) {
-        //: %1 = region, %2 = bytes needed
-        const Text text = OSC_TR("opt", "The %1 data needs %2 bytes; a section may have at most 512 "
-                                        "(specification 3.1).");
-        *error = Text(text).arg(regionName(region)).arg(section.size());
+        //: %1 = bytes needed, %2 = bytes possible
+        const Text text = OSC_TR("opt", "Too much data: %1 bytes, at most %2 are possible.");
+        *error = Text(text).arg(section.size()).arg(MaxRegion);
         return false;
     }
     if (section.size() > static_cast<std::size_t>(a.size)) {
-        //: %1 = region, %2 = bytes needed, %3 = bytes of the region
-        const Text text = OSC_TR("opt", "The %1 data needs %2 bytes; its region on the tag has %3.");
-        *error = Text(text).arg(regionName(region)).arg(section.size()).arg(a.size);
+        //: %1 = bytes needed, %2 = bytes on the tag
+        const Text text = OSC_TR("opt", "The data does not fit on this tag: %1 bytes needed, %2 available.");
+        *error = Text(text).arg(section.size()).arg(a.size);
         return false;
     }
     Bytes padded = section;

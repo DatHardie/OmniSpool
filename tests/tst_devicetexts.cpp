@@ -246,12 +246,12 @@ void TestDeviceTexts::renderWithArguments()
     using osd::texts::Language;
     osd::texts::setLanguage(Language::German);
     QCOMPARE(osd::texts::language(), Language::German);
-    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "%1 ready").arg("PN532")),
-             std::string("PN532 bereit"));
+    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "%1 of %2 MB").arg("1").arg("2")),
+             std::string("1 von 2 MB"));
     QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "unknown %1").arg("x")), std::string("unknown x"));
     osd::texts::setLanguage(Language::English);
-    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "%1 ready").arg("PN532")),
-             std::string("PN532 ready"));
+    QCOMPARE(osd::texts::render(OSC_TR("OsdUi", "%1 of %2 MB").arg("1").arg("2")),
+             std::string("1 of 2 MB"));
 }
 
 void TestDeviceTexts::languageCodes_data()

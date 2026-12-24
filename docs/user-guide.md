@@ -49,7 +49,7 @@ Writes and reads filament data in the
    everything. If neither SpoolmanDB nor the type has temperatures, enter them
    yourself. For some transparent colors it leaves the color code empty and
    says so in the log: enter it yourself.
-2. Below the buttons you see which tags the data fits on, or what is missing.
+2. Below the buttons you see what is missing or wrong, and which tags are too small for the data.
 3. Choose the [write protection](#write-protection-and-passwords) and click
    **Write tag**.
 
@@ -92,7 +92,7 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
   question; its old content is lost.
 - **Used in g** goes into the aux region, which printers update. It stays writable on protected
   tags.
-- Below the buttons you see how many bytes the main data needs and whether a new tag has room.
+- Below the buttons you see what is wrong, or that the data does not fit on an ICODE SLIX2.
 - Set up by OmniSpool, an ICODE SLIX2 has room for 230 bytes of main data, an ICODE SLIX for 51.
 
 ## Write protection and passwords
@@ -149,7 +149,7 @@ filament values do not work in this format.
 
 | Function | What it does |
 |---|---|
-| **Tag info and magic card detection** | Chip, UID, magic card type, NTAGs that are no NXP original, and which tabs can use the tag |
+| **Tag info** | Chip, UID, magic card type, NTAGs that are no NXP original, and which tabs can use the tag |
 | **Analyse tag** | Content, keys and protection in plain text, ICODE SLIX2 tags that are no NXP original, and whether a reset is possible; writes nothing |
 | **Sector scan** | Keys and access of every MIFARE Classic sector; with unknown keys it takes more than a minute |
 | **NTAG details** | Type, protection, NDEF records and memory |

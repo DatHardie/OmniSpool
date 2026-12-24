@@ -102,6 +102,7 @@ private:
     bool askWhatHappened(const Step &step, const std::string &error);
     bool lockAgain(const Step &check);
     std::vector<Step> takeRest();
+    Text stageText(const Step &step) const;
     FlowNext nextStep();
     FlowNext handle(const Reply &reply, const std::string &failure);
     FlowNext failStep(const Step &step, const Reply &reply, const std::string &code);

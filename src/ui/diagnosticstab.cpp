@@ -124,9 +124,9 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     m_scan = new QPushButton(tr("Sector scan (MIFARE Classic)"), page);
     m_scan->setObjectName(u"scanButton"_s);
     m_scan->setToolTip(tr("Tests keys, read and write access for every sector."));
-    m_tagInfo = new QPushButton(tr("Tag info and magic card detection"), page);
+    m_tagInfo = new QPushButton(tr("Tag info"), page);
     m_tagInfo->setObjectName(u"tagInfoButton"_s);
-    m_tagInfo->setToolTip(tr("Chip, UID, magic card features and the modes that fit the tag."));
+    m_tagInfo->setToolTip(tr("Chip, UID, magic card features and the modes that fit the tag. Never writes."));
     m_analyse = new QPushButton(tr("Analyse tag"), page);
     m_analyse->setObjectName(u"analyseButton"_s);
     m_analyse->setToolTip(tr("Reads the tag with the known keys: content, keys, access bits in "
@@ -139,12 +139,6 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     m_ntag->setToolTip(tr("Type, protection, lock bits and memory of an NTAG213/215/216."));
     grid->addWidget(m_ntag, 1, 0);
     root->addLayout(grid);
-
-    auto *hint = new QLabel(tr("Tag info identifies the chip and probes for magic card "
-                               "features (Gen 1a/1b, USCUID/UFUID, Gen 2/CUID, FUID, Gen 3, "
-                               "Gen 4 GTU, GDM). The probes never write."), page);
-    hint->setWordWrap(true);
-    root->addWidget(hint);
 
     m_analysisOut = ui::outputView(page);
     m_analysisOut->setObjectName(u"analysisOutput"_s);
@@ -161,36 +155,10 @@ QWidget *DiagnosticsTab::buildToolsPage()
     auto *page = new QWidget;
     auto *root = new QVBoxLayout(page);
 
-    auto *keyBox = new QGroupBox(tr("Key test"), page);
-    auto *keyRow = new QHBoxLayout(keyBox);
-    auto *key = new QLineEdit(keyBox);
-    key->setPlaceholderText(tr("Own key, 12 hex digits (optional)"));
-    key->setEnabled(false);
-    keyRow->addWidget(key, 1);
-    keyRow->addWidget(ui::plannedButton(tr("Test keys"), keyBox));
-    root->addWidget(keyBox);
-
-    auto *dumpBox = new QGroupBox(tr("Dumps (Proxmark format hf-mf-UID-dump.json)"), page);
-    auto *dumpRow = new QHBoxLayout(dumpBox);
-    dumpRow->addWidget(ui::plannedButton(tr("Save dump"), dumpBox));
-    dumpRow->addWidget(ui::plannedButton(tr("Load dump"), dumpBox));
-    dumpRow->addWidget(ui::plannedButton(tr("Compare two dumps"), dumpBox));
-    dumpRow->addStretch(1);
-    root->addWidget(dumpBox);
-
-    auto *antennaBox = new QGroupBox(tr("Antenna and range"), page);
-    auto *antennaRow = new QHBoxLayout(antennaBox);
-    auto *antennaHint = new QLabel(tr("Reads continuously and shows the hit rate."), antennaBox);
-    antennaRow->addWidget(antennaHint, 1);
-    antennaRow->addWidget(ui::plannedButton(tr("Start range test"), antennaBox));
-    root->addWidget(antennaBox);
-
     auto *resetBox = new QGroupBox(tr("Reset tag"), page);
     auto *resetRow = new QHBoxLayout(resetBox);
-    auto *resetHint = new QLabel(tr("Analyses the tag first and shows what will be written and "
-                                    "what stays. MIFARE Classic: keys FFFFFFFFFFFF, access bits "
-                                    "FF0780, data 00; NTAG213/215/216: delivery content, no "
-                                    "password. The UID and one-time programmable parts stay."),
+    auto *resetHint = new QLabel(tr("Deletes data, keys and passwords on MIFARE Classic and NTAG213/215/216. "
+                                    "The UID stays."),
                                  resetBox);
     resetHint->setWordWrap(true);
     m_reset = new QPushButton(tr("Reset tag"), resetBox);
@@ -237,8 +205,7 @@ void DiagnosticsTab::onCloneFinished()
         source.isValid()
             ? tr("Source: %1. Place a target tag; several in a row are possible.")
                   .arg(tagid::describe(source.identity))
-            : tr("Read the source tag, then place the target tag and write. Works between tags of the "
-                 "same kind: MIFARE Classic, NTAG213/215/216, NFC-V."));
+            : tr("Only between tags of the same kind: MIFARE Classic, NTAG213/215/216, NFC-V."));
 }
 
 QGroupBox *DiagnosticsTab::buildNfcVBox(QWidget *page)
@@ -322,7 +289,6 @@ QWidget *DiagnosticsTab::buildDevicePage()
     m_ping = new QPushButton(tr("Ping and firmware version"), page);
     m_ping->setObjectName(u"pingButton"_s);
     buttons->addWidget(m_ping);
-    buttons->addWidget(ui::plannedButton(tr("Reader chip version and self-test"), page));
     buttons->addStretch(1);
     root->addLayout(buttons);
 
@@ -349,10 +315,6 @@ QWidget *DiagnosticsTab::buildConsolePage()
 {
     auto *page = new QWidget;
     auto *root = new QVBoxLayout(page);
-    auto *hint = new QLabel(tr("Sends JSON commands to the reader as they are and shows every "
-                               "line in both directions (> sent, < received)."), page);
-    hint->setWordWrap(true);
-    root->addWidget(hint);
     m_consoleOut = ui::outputView(page);
     m_consoleOut->setObjectName(u"consoleOutput"_s);
     root->addWidget(m_consoleOut, 1);
@@ -389,14 +351,12 @@ void DiagnosticsTab::showTagInfo(const QJsonObject &response)
     const tagid::Identity identity = tagid::fromResponse(response);
     for (const QString &line : tagreport::tagInfoLines(identity))
         m_analysisOut->appendPlainText(line);
-    emit logMessage(tr("Tag info: %1").arg(tagid::describe(identity)));
 }
 
 void DiagnosticsTab::scanSectors()
 {
     if (m_sectorScan->start()) {
-        m_analysisOut->appendPlainText(tr("Scanning tag (checks read and write per sector, "
-                                          "takes a few seconds) ..."));
+        m_analysisOut->appendPlainText(tr("Scanning tag ..."));
     }
 }
 
@@ -473,8 +433,7 @@ void DiagnosticsTab::sendConsoleLine()
 void DiagnosticsTab::analyseTag()
 {
     if (startAnalysis())
-        m_analysisOut->appendPlainText(tr("Analysing tag (reads with the known keys, writes "
-                                          "nothing) ..."));
+        m_analysisOut->appendPlainText(tr("Analysing tag ..."));
 }
 
 void DiagnosticsTab::resetTag()
@@ -554,9 +513,6 @@ void DiagnosticsTab::showAnalysis(QPlainTextEdit *out, const taganalysis::Report
     out->moveCursor(QTextCursor::End);
     out->setTextCursor(QTextCursor(out->document()->findBlockByNumber(first)));
     out->ensureCursorVisible();
-    emit logMessage(tr("Tag analysis: %1, content %2.")
-                        .arg(tagid::describe(report.identity),
-                             taganalysis::contentName(report.content)));
 }
 
 void DiagnosticsTab::onResetFinished(bool ok)
@@ -601,7 +557,4 @@ void DiagnosticsTab::showScan(const QJsonObject &response)
 {
     for (const QString &line : tagreport::scanLines(response))
         m_analysisOut->appendPlainText(line);
-    emit logMessage(tr("Sector scan finished: %1 of %2 sectors writable.")
-                        .arg(tagreport::scanWritable(response))
-                        .arg(response.value(proto::str(SP_KEY_SECTORS)).toArray().size()));
 }

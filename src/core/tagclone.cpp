@@ -95,7 +95,7 @@ void readNtag(const Report &report, Source *s)
 {
     const ntag::TagInfo &tag = report.ntag;
     if (!tag.isValid()) {
-        s->blockers << tr("The NTAG memory could not be read, not even with the stored passwords.");
+        s->blockers << tr("The tag could not be read, not even with the saved passwords.");
         return;
     }
     s->cc = tag.cc;
@@ -235,7 +235,7 @@ void planNtag(const Source &source, const Report &target, Plan *p)
 {
     const ntag::TagInfo &tag = target.ntag;
     if (!tag.isValid()) {
-        p->blockers << tr("The NTAG memory could not be read, not even with the stored passwords.");
+        p->blockers << tr("The tag could not be read, not even with the saved passwords.");
         return;
     }
     QByteArray data = source.data;

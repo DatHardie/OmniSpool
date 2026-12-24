@@ -9,7 +9,6 @@
 
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -18,7 +17,6 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStyle>
@@ -59,21 +57,20 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
 {
     auto *root = new QVBoxLayout(this);
 
-    auto *intro = new QLabel(tr("OpenSpool stores the filament data as JSON (NDEF record) on "
-                                "an NTAG215/216 tag, readable without any server. OmniSpool also "
-                                "writes it onto MIFARE Classic 1K/4K tags (NXP AN1304)."), this);
+    auto *intro = new QLabel(tr("OpenSpool stores the filament data on an NTAG215/216 or MIFARE Classic 1K/4K "
+                                "tag."), this);
     intro->setWordWrap(true);
     root->addWidget(intro);
 
     auto *columns = new QHBoxLayout;
-    auto *dataBox = new QGroupBox(tr("Filament data (pick from the database or type freely)"),
+    auto *dataBox = new QGroupBox(tr("Filament data"),
                                   this);
     auto *form = new QFormLayout(dataBox);
     m_brand = editableCombo(dataBox, u"brandCombo"_s);
     m_type = editableCombo(dataBox, u"typeCombo"_s);
     m_type->addItems(openspool::filamentTypes());
     m_type->setCurrentIndex(-1);
-    m_type->setToolTip(tr("Material type as used by Bambu Studio (OpenSpool field \"type\")."));
+    m_type->setToolTip(tr("Tag readers choose the printer profile by it."));
     m_material = editableCombo(dataBox, u"materialCombo"_s);
     m_color = editableCombo(dataBox, u"colorCombo"_s);
     m_deleteColor = new QToolButton(dataBox);
@@ -87,7 +84,7 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     colorRow->addWidget(m_deleteColor);
     m_hex = new QLineEdit(dataBox);
     m_hex->setObjectName(u"colorHex"_s);
-    m_hex->setPlaceholderText(tr("e.g. FF8800 (RRGGBB)"));
+    m_hex->setPlaceholderText(tr("e.g. FF8800"));
     m_minTemp = tempSpin(dataBox, u"minTemp"_s);
     m_maxTemp = tempSpin(dataBox, u"maxTemp"_s);
     auto *temps = new QHBoxLayout;
@@ -98,25 +95,15 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_diameter = editableCombo(dataBox, u"diameterCombo"_s);
     m_note = new QLineEdit(dataBox);
     m_note->setObjectName(u"noteEdit"_s);
-    // Long JSON must wrap, not widen the window
-    m_preview = new QPlainTextEdit(dataBox);
-    m_preview->setObjectName(u"payloadPreview"_s);
-    m_preview->setReadOnly(true);
-    m_preview->setWordWrapMode(QTextOption::WrapAnywhere);
-    m_preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_preview->setFixedHeight(m_preview->fontMetrics().lineSpacing() * 4
-                              + 2 * m_preview->frameWidth()
-                              + int(2 * m_preview->document()->documentMargin()));
     form->addRow(tr("Brand:"), m_brand);
     form->addRow(tr("Filament type:"), m_type);
-    form->addRow(tr("Material (SpoolmanDB):"), m_material);
+    form->addRow(tr("Material:"), m_material);
     form->addRow(tr("Color:"), colorRow);
-    form->addRow(tr("Color code (hex):"), m_hex);
+    form->addRow(tr("Color code:"), m_hex);
     form->addRow(tr("Nozzle temperature:"), temps);
     form->addRow(tr("Weight in g (optional):"), m_weight);
     form->addRow(tr("Diameter in mm (optional):"), m_diameter);
     form->addRow(tr("Note (optional):"), m_note);
-    form->addRow(tr("Data for the tag:"), m_preview);
     columns->addWidget(dataBox, 3);
 
     auto *side = new QVBoxLayout;
@@ -160,13 +147,13 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_checks = new FilamentChecks(m_db, {m_brand, m_type, m_material, m_color, m_hex, m_deleteColor},
                                   this);
     connect(m_checks, &FilamentChecks::logMessage, this, &OpenSpoolTab::logMessage);
-    connect(m_checks, &FilamentChecks::formChanged, this, &OpenSpoolTab::updatePreview);
+    connect(m_checks, &FilamentChecks::formChanged, this, &OpenSpoolTab::updateStatus);
     for (QComboBox *combo : {m_weight, m_diameter})
-        connect(combo, &QComboBox::currentTextChanged, this, &OpenSpoolTab::updatePreview);
+        connect(combo, &QComboBox::currentTextChanged, this, &OpenSpoolTab::updateStatus);
     for (QLineEdit *edit : {m_hex, m_note})
-        connect(edit, &QLineEdit::textChanged, this, &OpenSpoolTab::updatePreview);
+        connect(edit, &QLineEdit::textChanged, this, &OpenSpoolTab::updateStatus);
     for (QSpinBox *spin : {m_minTemp, m_maxTemp})
-        connect(spin, &QSpinBox::valueChanged, this, &OpenSpoolTab::updatePreview);
+        connect(spin, &QSpinBox::valueChanged, this, &OpenSpoolTab::updateStatus);
     connect(m_write, &QPushButton::clicked, this, &OpenSpoolTab::writeTag);
     connect(m_read, &QPushButton::clicked, this, &OpenSpoolTab::readTag);
     connect(m_protection, &NtagProtectionBox::removeProtectionRequested, this,
@@ -200,6 +187,8 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
 
     populateBrands();
     updateDatabaseInfo();
+    m_blank = payload();
+    updateStatus();
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +229,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     m_diameter->setEditText(d.diameter);
     m_note->setText(d.note);
     m_checks->accept();
-    updatePreview();
+    updateStatus();
 }
 
 QString OpenSpoolTab::payload() const
@@ -259,7 +248,7 @@ void OpenSpoolTab::populateBrands()
     m_brand->setCurrentIndex(-1);
     m_material->clear();
     m_color->clear();
-    updatePreview();
+    updateStatus();
 }
 
 void OpenSpoolTab::onBrandChanged()
@@ -311,7 +300,7 @@ void OpenSpoolTab::onColorChanged()
     if (entry || (m_minTemp->value() == m_filledMin && m_maxTemp->value() == m_filledMax))
         onTypeChanged();
     else
-        updatePreview();
+        updateStatus();
 }
 
 void OpenSpoolTab::onTypeChanged()
@@ -325,30 +314,27 @@ void OpenSpoolTab::onTypeChanged()
     const QSignalBlocker b2(m_maxTemp);
     m_minTemp->setValue(m_filledMin);
     m_maxTemp->setValue(m_filledMax);
-    updatePreview();
+    updateStatus();
 }
 
-void OpenSpoolTab::updatePreview()
+void OpenSpoolTab::updateStatus()
 {
     const OpenSpoolData d = data();
-    m_preview->setPlainText(payload());
     const QStringList errors = openspool::validate(d);
-    if (!errors.isEmpty()) {
-        m_size->setText(errors.join(u'\n'));
-        return;
-    }
-    m_size->setText(openspool::sizeText(d));
+    if (payload() == m_blank) // nothing entered yet
+        m_size->clear();
+    else
+        m_size->setText(errors.isEmpty() ? openspool::sizeText(d) : errors.join(u'\n'));
 }
 
 void OpenSpoolTab::updateDatabaseInfo()
 {
     if (m_db->manufacturers().isEmpty()) {
-        m_dbInfo->setText(tr("Not loaded. Use the button to load it from the web."));
+        m_dbInfo->setText(tr("Not loaded."));
         return;
     }
-    m_dbInfo->setText(tr("%1 manufacturers, as of %2\nSource: %3")
-                          .arg(m_db->manufacturers().size())
-                          .arg(m_db->updated(), m_db->source()));
+    //: %1 = date
+    m_dbInfo->setText(tr("As of %1").arg(m_db->updated()));
 }
 
 // ---------------------------------------------------------------------------

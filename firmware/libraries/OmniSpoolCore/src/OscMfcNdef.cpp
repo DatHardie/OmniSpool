@@ -175,13 +175,12 @@ JobNext Job::reply(const Reply &reply)
             return m_request.tagBlocks == 256 ? read(State::ReadMad2, 64, 3, mfc::madKeyA()) : afterMad();
         }
         if (authFailed && m_request.kind == Kind::Write) {
-            m_log.push_back(OSC_TR("MfcNdefJob", "No MAD found, checking for a blank tag."));
             for (int b = 0; b < m_request.tagBlocks; b += MaxBlocks)
                 m_ranges.push_back({b, std::min(MaxBlocks, m_request.tagBlocks - b)});
             return readNextRange();
         }
         if (authFailed)
-            return fail(OSC_TR("MfcNdefJob", "The tag is not NDEF formatted (the MAD key was not accepted)."), "no_data");
+            return fail(OSC_TR("MfcNdefJob", "The tag holds no OpenSpool data."), "no_data");
         return fail(errorText(reply.message));
     case State::ReadMad2:
         if (!ok)
@@ -209,7 +208,7 @@ JobNext Job::reply(const Reply &reply)
         return fail(OSC_TR("MfcNdefJob", "An NDEF sector does not accept the NDEF key."));
     case State::CheckLock:
         if (!ok)
-            return fail(authFailed ? OSC_TR("MfcNdefJob", "The NDEF sectors do not accept the NDEF key A.")
+            return fail(authFailed ? OSC_TR("MfcNdefJob", "OmniSpool cannot read this tag: it uses other keys.")
                                    : errorText(reply.message));
         return checkWritable(data);
     case State::FindKeyB:
@@ -267,11 +266,10 @@ JobNext Job::afterMad()
         return readNextRange();
     }
     if (mad.otherApplications)
-        return fail(OSC_TR("MfcNdefJob", "The MAD lists other applications. OmniSpool does not overwrite them."),
+        return fail(OSC_TR("MfcNdefJob", "Another application uses this tag; OmniSpool does not overwrite it."),
                     "not_possible");
     if (mad.ndefSectors != m_layout.sectors)
-        return fail(OSC_TR("MfcNdefJob", "The tag uses a different NDEF sector layout. OmniSpool needs every sector "
-                                         "for NDEF."),
+        return fail(OSC_TR("MfcNdefJob", "The tag is formatted differently; OmniSpool cannot write it."),
                     "not_possible");
     return read(State::CheckLock, mfc::trailerBlock(m_layout.sectors.front()), 1, mfc::ndefKeyA());
 }
@@ -290,8 +288,7 @@ JobNext Job::checkBlank(int block, const Bytes &data)
         const int b = block + int(i / 16);
         if (mfc::isTrailer(b) && !mfc::writableWithKeyA(accessOf(data, i))) {
             //: %1 = sector number
-            const Text error = OSC_TR("MfcNdefJob", "Sector %1 is not in transport configuration; OmniSpool cannot "
-                                                    "format it.");
+            const Text error = OSC_TR("MfcNdefJob", "OmniSpool cannot format this tag: sector %1 is in use.");
             return fail(Text(error).arg(mfc::sectorOf(b)), "not_possible");
         }
     }
@@ -303,11 +300,9 @@ JobNext Job::nextBlankRange()
     if (++m_range < m_ranges.size())
         return readNextRange();
     if (m_formatted.empty()) {
-        m_log.push_back(OSC_TR("MfcNdefJob", "Blank tag, formatting it for NDEF."));
         return startWrites({{mfc::transportKey(), false}});
     }
     // An earlier run stopped before the MAD
-    m_log.push_back(OSC_TR("MfcNdefJob", "The tag is only partly formatted; writing it completely."));
     return findKeysB(m_formatted);
 }
 
@@ -345,8 +340,7 @@ JobNext Job::checkFormatted(int sector, const Bytes &trailer)
 JobNext Job::failNotBlank(int sector)
 {
     //: %1 = sector number
-    const Text error = OSC_TR("MfcNdefJob", "The tag is neither blank nor NDEF formatted: sector %1 does not accept the "
-                                            "transport key.");
+    const Text error = OSC_TR("MfcNdefJob", "OmniSpool cannot format this tag: sector %1 has an unknown key.");
     return fail(Text(error).arg(sector), "not_possible");
 }
 
@@ -357,7 +351,7 @@ JobNext Job::checkWritable(const Bytes &trailer)
     if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock)
         return fail(OSC_TR("MfcNdefJob", "The tag is locked (read-only) for good."), "not_possible");
     if (!mfc::writableWithKeyB(access))
-        return fail(OSC_TR("MfcNdefJob", "The access bits of the NDEF sectors do not allow writing with key B."),
+        return fail(OSC_TR("MfcNdefJob", "This tag is write-protected and cannot be written."),
                     "not_possible");
     std::vector<int> sectors = m_layout.sectors;
     sectors.push_back(0);
@@ -400,7 +394,7 @@ JobNext Job::onKeyB(bool accepted, const Bytes &trailer)
     } else if ((sector == 0 && !m_mad1.empty()) || (sector == 16 && !m_mad2.empty())) {
         m_out.keptMad.push_back(sector); // other tools set their own key
     } else if (accepted) {
-        return fail(OSC_TR("MfcNdefJob", "The access bits of the NDEF sectors do not allow writing with key B."),
+        return fail(OSC_TR("MfcNdefJob", "This tag is write-protected and cannot be written."),
                     "not_possible");
     } else {
         return fail(OSC_TR("MfcNdefJob", "The tag is protected with a password that is not known. Enter the tag "
@@ -413,7 +407,6 @@ JobNext Job::onKeyB(bool accepted, const Bytes &trailer)
 
 JobNext Job::keysFound()
 {
-    m_log.push_back(OSC_TR("MfcNdefJob", "Key B found."));
     if (m_request.keepProtection && !m_passwordKey.empty()) {
         // Same key B again, data stays password protected
         m_out.protection = mfc::Protection::Password;
@@ -427,15 +420,12 @@ JobNext Job::keysFound()
                 continue;
             if (w.data.size() > 16 && w.data.compare(0, mad.size(), mad) != 0) {
                 //: %1 = sector number
-                const Text error = OSC_TR("MfcNdefJob", "MAD sector %1 needs a change, but its key B is not known.");
+                const Text error = OSC_TR("MfcNdefJob", "OmniSpool cannot write this tag: a key of sector %1 "
+                                                        "is not known.");
                 return fail(Text(error).arg(sector), "not_possible");
             }
             m_writes.erase(m_writes.begin() + std::ptrdiff_t(i));
         }
-        //: %1 = sector number
-        const Text kept = OSC_TR("MfcNdefJob", "MAD sector %1 is already correct; it keeps its keys and access bits "
-                                               "(its key B is not known).");
-        m_log.push_back(Text(kept).arg(sector));
     }
     std::vector<Key> keys;
     if (m_mad1.empty()) {

@@ -48,7 +48,7 @@ the audio codec. OmniSpool refuses it only when the board already runs its own f
 
 ## Use
 
-Lay a tag on the reader: the start screen shows chip, UID and filament. Tap what you want to do. The board
+Lay a tag on the reader: the start screen shows chip and filament. Tap what you want to do. The board
 checks the tag first and says why if it cannot do it. With more than four tiles the names are shorter, for
 example **Reset**.
 

@@ -32,6 +32,11 @@ std::string hex2(int value)
     return out;
 }
 
+Text erasesClassic()
+{
+    return OSC_TR("tagreset", "Erases all data on the tag and sets its keys back to delivery state.");
+}
+
 // Same content as Proxmark3 cwipe, block 0 kept
 void planBackdoor(const Report &report, Plan *p)
 {
@@ -40,16 +45,11 @@ void planBackdoor(const Report &report, Plan *p)
     if (report.identity.hasMagic(SP_MAGIC_GEN4GTU)) {
         p->strategy = Strategy::Gen4Gtu;
         p->sequence = magicclone::boundTo(report.identity.uid, magicclone::gtuWrite(image, Bytes(4, '\0'), 1));
-        p->steps.push_back(OSC_TR("tagreset", "Gen 4 GTU: blocks 1 to %1 through the CF commands (password 00000000): "
-                                              "keys FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.")
-                               .arg(blocks - 1));
     } else {
         p->strategy = Strategy::Gen1Backdoor;
         p->sequence = magicclone::boundTo(report.identity.uid, magicclone::ufuidWrite(image, 1));
-        p->steps.push_back(OSC_TR("tagreset", "Gen 1a/UFUID: blocks 1 to %1 through the backdoor commands 40/43: keys "
-                                              "FFFFFFFFFFFF, access bits FF0780, data 00. No key needed.")
-                               .arg(blocks - 1));
     }
+    p->steps.push_back(erasesClassic());
     p->keeps.push_back(OSC_TR("tagreset", "Block 0 with the UID and the manufacturer data stays."));
 }
 
@@ -81,8 +81,7 @@ void planWrongType(const Report &report, Plan *p)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
     p->strategy = Strategy::WrongType;
     p->sequence.push_back({cmd, {}, 0, OSC_TR("tagreset", "Write SAK and ATQA of block 0"), {}});
-    p->steps.push_back(OSC_TR("tagreset", "Block 0 gets SAK 08 and ATQA 0004 (MIFARE Classic 1K) back. Then run "
-                                          "the reset again for the sectors."));
+    p->steps.push_back(OSC_TR("tagreset", "First only block 0 is repaired. Then reset the tag again to erase its data."));
     p->keeps.push_back(OSC_TR("tagreset", "UID, BCC and the manufacturer bytes of block 0 stay."));
 }
 
@@ -134,14 +133,12 @@ void planClassic(const Report &report, Plan *p)
     for (const Text &reason : refused.list())
         p->blockers.push_back(reason);
     p->strategy = Strategy::Classic;
-    p->steps.push_back(OSC_TR("tagreset", "All %1 sectors: keys FFFFFFFFFFFF, access bits FF0780, data blocks 00.")
-                           .arg(report.sectors.size()));
+    p->steps.push_back(erasesClassic());
     p->keeps.push_back(OSC_TR("tagreset", "Block 0 with the UID and the manufacturer data stays."));
     if (report.content == taganalysis::Content::Bambu && report.block0Writable != 1) {
         p->strongConfirm = true;
-        p->keeps.push_back(OSC_TR("tagreset", "Block 0 is not writable (or not checked): this may be an original "
-                                              "Bambu Lab tag or a sealed clone. OmniSpool cannot turn it back into "
-                                              "a Bambu tag."));
+        p->steps.push_back(OSC_TR("tagreset", "This may be an original Bambu Lab tag or a sealed clone. OmniSpool cannot "
+                                              "turn it back into a Bambu tag."));
     }
 }
 
@@ -150,21 +147,18 @@ void planNtag(const Report &report, Plan *p)
     const ntag::TagInfo &tag = report.ntag;
     p->strategy = Strategy::Ntag;
     if (!tag.isValid()) {
-        p->blockers.push_back(OSC_TR("tagreset", "The NTAG memory could not be read."));
+        p->blockers.push_back(OSC_TR("tagreset", "The tag could not be read."));
         return;
     }
     // NXP data sheet Rev. 3.2, 8.5.2-8.5.4
-    if (std::count(tag.lock.begin(), tag.lock.end(), '\0') != static_cast<std::ptrdiff_t>(tag.lock.size()))
-        p->blockers.push_back(OSC_TR("tagreset", "Lock bits %1 are set; locked pages can never be written again.")
-                                  .arg(toHex(tag.lock)));
-    if (tag.cc.size() == 4 && tag.cc[3] != 0)
-        p->blockers.push_back(OSC_TR("tagreset", "The capability container marks the tag read-only for good."));
+    if (std::count(tag.lock.begin(), tag.lock.end(), '\0') != static_cast<std::ptrdiff_t>(tag.lock.size())
+        || (tag.cc.size() == 4 && tag.cc[3] != 0))
+        p->blockers.push_back(OSC_TR("tagreset", "The tag is locked for good."));
     const bool protectedTag = tag.isPasswordProtected();
     if (protectedTag && report.ntagPassword.empty())
         p->blockers.push_back(writecheck::unknownPassword());
     if (protectedTag && tag.configLocked())
-        p->blockers.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK), so the password "
-                                                 "cannot be removed."));
+        p->blockers.push_back(OSC_TR("tagreset", "The password of this tag can never be removed."));
     const Bytes data = taganalysis::ntagDeliveryData(tag.type, int(tag.data.size()));
     if (data.empty())
         p->blockers.push_back(OSC_TR("tagreset", "Unknown NTAG type %1.").arg(tag.type));
@@ -182,8 +176,7 @@ void planNtag(const Report &report, Plan *p)
                                      {SP_KEY_PAGE, jsonNumber(4)},
                                      {SP_KEY_DATA, jsonString(toHex(data))}}),
                            {}, 0, Text(), {}});
-    p->steps.push_back(OSC_TR("tagreset", "User memory from page 4: delivery content (empty NDEF message), the rest "
-                                          "00."));
+    p->steps.push_back(OSC_TR("tagreset", "Erases all data on the tag."));
     if (tag.configLocked()) {
         p->keeps.push_back(OSC_TR("tagreset", "The configuration is locked for good (CFGLCK) and stays."));
     } else {
@@ -195,7 +188,8 @@ void planNtag(const Report &report, Plan *p)
                                          {SP_KEY_PACK, jsonString("0000")},
                                          {SP_KEY_AUTH0, jsonNumber(255)}}),
                                {}, 0, Text(), {}});
-        p->steps.push_back(OSC_TR("tagreset", "Password FFFFFFFF, PACK 0000, AUTH0 FF (no password), as delivered."));
+        if (protectedTag)
+            p->steps.push_back(OSC_TR("tagreset", "Removes the password."));
     }
     const Bytes cc = ntag::defaultCc(tag.type);
     if (tag.cc != cc)
@@ -225,7 +219,7 @@ Plan plan(const Report &report)
         planNtag(report, &p);
         break;
     case taganalysis::Family::Type5:
-        p.blockers.push_back(OSC_TR("tagreset", "Resetting is implemented for MIFARE Classic and NTAG213/215/216."));
+        p.blockers.push_back(OSC_TR("tagreset", "This kind of tag cannot be reset."));
         break;
     case taganalysis::Family::Other:
         if (report.wrongType() && !id.magicChecked)
@@ -234,7 +228,7 @@ Plan plan(const Report &report)
         else if (report.wrongType())
             planWrongType(report, &p);
         else
-            p.blockers.push_back(OSC_TR("tagreset", "Resetting is implemented for MIFARE Classic and NTAG213/215/216."));
+            p.blockers.push_back(OSC_TR("tagreset", "This kind of tag cannot be reset."));
         break;
     case taganalysis::Family::None:
         p.blockers.push_back(OSC_TR("tagreset", "No tag identified."));

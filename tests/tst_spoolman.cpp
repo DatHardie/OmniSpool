@@ -271,7 +271,7 @@ private slots:
 
 private:
     static bool logContains(const QSignalSpy &spy, const QString &text);
-    static void answerNextDialog(QMessageBox::StandardButton button);
+    static void answerNextDialog(QMessageBox::StandardButton button, const QString &text = {});
     SpoolmanJobs::Result linkAndWait(int spoolId, const QString &uid, const QString &format = {});
     void attachReader(const QByteArray &readyLine);
     void readUidInTab(SpoolmanTab *tab);
@@ -294,17 +294,18 @@ bool TestSpoolman::logContains(const QSignalSpy &spy, const QString &text)
     return false;
 }
 
-void TestSpoolman::answerNextDialog(QMessageBox::StandardButton button)
+void TestSpoolman::answerNextDialog(QMessageBox::StandardButton button, const QString &text)
 {
     // Poll until the modal question appears
     auto *timer = new QTimer(qApp);
     timer->setInterval(20);
-    QObject::connect(timer, &QTimer::timeout, timer, [timer, button] {
+    QObject::connect(timer, &QTimer::timeout, timer, [timer, button, text] {
         auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
         if (!box)
             return;
         timer->stop();
         timer->deleteLater();
+        QVERIFY2(box->text().startsWith(text), qPrintable(box->text()));
         box->button(button)->click();
     });
     timer->start();
@@ -1111,10 +1112,7 @@ void TestSpoolman::moveFromSpool()
                                               "DELETE /api/v1/spool/3/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/5/tag"_ba}));
     QCOMPARE(m_fake->requests.at(2).body, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
-    QCOMPARE(log.size(), 2);
-    QCOMPARE(log.at(0).at(0).toString(),
-             u"Step 1 of 2: tag 04A1B2C3D4E5F6 unlinked from spool 3."_s);
-    QCOMPARE(log.at(1).at(0).toString(), u"Step 2 of 2: tag 04A1B2C3D4E5F6 linked to spool 5."_s);
+    QVERIFY(log.isEmpty()); // the caller tells the end
 }
 
 void TestSpoolman::moveFromFilament()
@@ -1134,7 +1132,6 @@ void TestSpoolman::moveFromFilament()
     QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba,
                                               "DELETE /api/v1/filament/7/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/5/tag"_ba}));
-    QVERIFY(logContains(log, u"unlinked from filament 7"_s));
 }
 
 void TestSpoolman::moveUnlinkFails()
@@ -1664,7 +1661,7 @@ void TestSpoolman::tabReadUid()
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     readUidInTab(&tab);
-    QVERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
+    QCOMPARE(tab.findChild<QLabel *>(u"spoolmanUid"_s)->text(), u"04A1B2C3D4E5F6"_s);
     QVERIFY(m_fake->requests.isEmpty());
 }
 
@@ -1742,7 +1739,7 @@ void TestSpoolman::tabMoveAfterConflict()
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     m_fake->reply(200, SpoolList);
-    answerNextDialog(QMessageBox::Yes);
+    answerNextDialog(QMessageBox::Yes, u"Tag 04A1B2C3D4E5F6 is linked to spool 5."_s);
     tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
     QTRY_COMPARE(m_fake->requests.size(), 7);
     QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
@@ -1750,8 +1747,7 @@ void TestSpoolman::tabMoveAfterConflict()
                                               "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/6/tag"_ba,
                                               "GET /api/v1/spool"_ba}));
-    QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 is already linked to spool 5."_s));
-    QTRY_VERIFY(logContains(log, u"Step 2 of 2: tag 04A1B2C3D4E5F6 linked to spool 6."_s));
+    QTRY_VERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 linked to spool 6."_s));
 }
 
 void TestSpoolman::tabMoveDeclined()
@@ -1764,9 +1760,9 @@ void TestSpoolman::tabMoveDeclined()
     readUidInTab(&tab);
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"m","spool_id":null,"filament_id":7})"_ba);
-    answerNextDialog(QMessageBox::No);
+    answerNextDialog(QMessageBox::No, u"Tag 04A1B2C3D4E5F6 is linked to filament 7."_s);
     tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QTRY_VERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 is already linked to filament 7."_s));
+    QTRY_COMPARE(m_fake->requests.size(), 3);
     // Give a wrong DELETE time to show up
     QTest::qWait(300);
     QCOMPARE(m_fake->requests.size(), 3);
@@ -1868,7 +1864,7 @@ void TestSpoolman::tabFindWhileBusy()
     m_device->feed(R"({"status":"ok","cmd":"select","id":)"
                    + QByteArray::number(cmd.value(u"id"_s).toInt())
                    + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
-    QTRY_VERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
+    QTRY_COMPARE(tab.findChild<QLabel *>(u"spoolmanUid"_s)->text(), u"04A1B2C3D4E5F6"_s);
     QVERIFY(logContains(log, u"Another Spoolman request is still running"_s));
     QCOMPARE(m_fake->requests.size(), 2);
 }

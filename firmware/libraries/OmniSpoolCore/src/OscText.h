@@ -50,6 +50,9 @@ public:
     Text &arg(const Text &value) &;
     Text arg(const Text &value) && { return std::move(arg(value)); }
 
+    // Arguments replaced by texts; empty: kept
+    Text withArgs(const std::function<Text(const std::string &)> &named) const;
+
     const char *context() const { return m_context; }
     const char *source() const { return m_source; }
     const std::vector<std::string> &args() const { return m_args; }

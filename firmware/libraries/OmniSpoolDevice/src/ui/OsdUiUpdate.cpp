@@ -94,7 +94,6 @@ void Ui::firmwareScreen()
         else if (m_settings.firmwareNote == FirmwareNote::WentBack)
             text(OSC_TR("OsdUi", "The new firmware did not finish its first start. The device went back to %1.").arg(version(m_settings.firmware)),
                  color::Warning);
-        text(OSC_TR("OsdUi", "Looks for a newer version in the OmniSpool releases on GitHub, only when you tap."), color::Muted);
         return bottom(0, 1, OSC_TR("OsdUi", "Look for an update"), color::Primary, look);
     case State::Looking:
         text(OSC_TR("OsdUi", "Looking for an update ..."), color::Text);
@@ -106,10 +105,7 @@ void Ui::firmwareScreen()
             return bottom(0, 1, OSC_TR("OsdUi", "Look again"), color::Raised, look);
         }
         offered(color::GoodLight);
-        if (view.size)
-            fact(area, &y, render(OSC_TR("OsdUi", "Download")), megabytes(view.size) + " MB", color::Text);
-        text(OSC_TR("OsdUi", "Settings and saved passwords stay. The device restarts at the end. If the new version does "
-                             "not start, it goes back to this one."), color::Muted);
+        text(OSC_TR("OsdUi", "Settings and saved passwords stay."), color::Muted);
         bottom(0, 2, OSC_TR("OsdUi", "Cancel"), color::Raised, [this] { leaveFirmware(); });
         return bottom(1, 2, OSC_TR("OsdUi", "Install"), color::Primary, [this] { m_hooks.update->install(); });
     case State::Loading:

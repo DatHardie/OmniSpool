@@ -35,7 +35,8 @@ Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parse
     card.warning = osc::tagid::originWarning(report.identity);
     const osc::tagreset::Plan plan = osc::tagreset::plan(report);
     card.canReset = plan.possible();
-    card.resetBlockers = plan.blockers;
+    if (report.family != osc::taganalysis::Family::Type5) // never possible: no fault of this tag
+        card.resetBlockers = plan.blockers;
     if (report.content == Content::Bambu) {
         const osc::bambu::Dump dump = osc::taganalysis::bambuDump(report);
         card.brand = "Bambu Lab";

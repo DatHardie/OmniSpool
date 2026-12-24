@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QPushButton;
 class PasswordStore;
@@ -34,7 +35,6 @@ private:
     void reloadStore();
     void refreshMaterials();
     void refreshVariants();
-    void updateCount();
     void updateDatabaseInfo();
     void showDump();
     void readTag();
@@ -46,7 +46,7 @@ private:
     BambuDump m_dump;
     QComboBox *m_material;
     QComboBox *m_variant;
-    QLabel *m_count;
+    QFormLayout *m_form;
     QLabel *m_dumpInfo;
     QLabel *m_dbInfo;
     QPushButton *m_read;

@@ -34,7 +34,7 @@ Verdict decide(const std::string &mode, const taganalysis::Report &report,
 bool isCheckedTag(const tagid::Identity &checked, const std::string &uid);
 Text tagChanged();
 // Shown when writing starts
-Text keepTagHint();
+Text keepTagHint(bool sectors = true); // MIFARE Classic: a break can ruin one
 
 } // namespace osc::gate
 

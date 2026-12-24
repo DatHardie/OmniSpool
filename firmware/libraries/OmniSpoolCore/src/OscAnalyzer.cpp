@@ -83,11 +83,8 @@ Analyzer::Next Analyzer::send(State state, JsonObject command)
     next.command = std::move(command);
     m_state = state;
     next.step = stepText(state);
-    // Wrong keys are expected while probing
-    next.quiet = {SP_ERR_AUTH_FAILED, SP_ERR_READ_FAILED, SP_ERR_TAG_ERROR};
-    // No answer to NXP commands: firmware says write_failed
-    if (state == State::Type5Nxp || state == State::Type5Sig)
-        next.quiet.push_back(SP_ERR_WRITE_FAILED);
+    // The caller shows the error that ends it
+    next.quiet = tagErrors();
     next.done = m_done;
     next.total = m_total;
     m_done = m_total = 0;

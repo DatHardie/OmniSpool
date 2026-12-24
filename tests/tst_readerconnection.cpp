@@ -36,7 +36,7 @@ private slots:
     void quietErrorsEndWithAction();
     void refusesSecondActionWhileBusy();
     void timeoutReleasesBusyState();
-    void unknownLineIsLogged();
+    void unknownLineIsNotLogged();
     void rawLineDoesNotStartAction();
     void rawLineWaitsForRunningTasks();
     void closeWhileBusy();
@@ -351,7 +351,7 @@ void TestReaderConnection::quietErrors()
     QSignalSpy done(m_conn, &ReaderConnection::actionFinished);
     QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"mfcread"})"), 0, quiet));
     m_device->feed(reply + '\n');
-    QCOMPARE(logContains(u"Reader error:"_s), logged);
+    QCOMPARE(logContains(u"Reader error: Auth"_s) || logContains(u"No tag on the reader."_s), logged);
     QCOMPARE(done.count(), finished);
 }
 
@@ -385,13 +385,13 @@ void TestReaderConnection::timeoutReleasesBusyState()
     QVERIFY(logContains(u"Timeout: Slow"_s));
 }
 
-void TestReaderConnection::unknownLineIsLogged()
+void TestReaderConnection::unknownLineIsNotLogged()
 {
     m_conn->attachDevice(m_device);
     QSignalSpy lines(m_conn, &ReaderConnection::lineReceived);
     m_device->feed("garbage\n\n");
     QCOMPARE(lines.count(), 1);
-    QVERIFY(logContains(u"Reader sent an unknown line: garbage"_s));
+    QVERIFY(m_log->isEmpty()); // only in the raw log
 }
 
 // No raw line between two steps
@@ -540,7 +540,6 @@ void TestReaderConnection::unknownLineHasNoControlCharacters()
     m_conn->attachDevice(m_device);
     // ESP8266 boot output at the wrong baud rate
     m_device->feed(QByteArray("x\x00\x01\x7F\xFF\x1Fy\n", 9));
-    QVERIFY(logContains(u"Reader sent an unknown line: x?????y"_s));
     for (const QList<QVariant> &entry : std::as_const(*m_log)) {
         for (const QChar c : entry.at(0).toString())
             QVERIFY(c.unicode() >= 0x20 && c.unicode() != 0x7F && c != QChar::ReplacementCharacter);
@@ -562,14 +561,12 @@ void TestReaderConnection::bootFailureIsToldOnce()
         m_device->feed(boot);
     QCOMPARE(lines.count(), 80); // the raw log keeps all
     QCOMPARE(count(u"does not start"_s), 1);
-    QCOMPARE(count(u"unknown line"_s), 3);
-    // The reader answers: later lines count again
+    QCOMPARE(m_log->count(), 1); // nothing else
+    // The reader answers: told again later
     m_device->feed(R"({"status":"ready","device":"X","fw":38,"proto":19,"readers":[]})" "\n");
-    m_device->feed("garbage\n");
-    QCOMPARE(count(u"unknown line: garbage"_s), 1);
     m_device->feed("invalid header: 0xffffffff\r\ninvalid header: 0xffffffff\r\n");
     QCOMPARE(count(u"does not start"_s), 2);
-    QCOMPARE(count(u"unknown line: invalid header"_s), 1);
+    QCOMPARE(count(u"invalid header"_s), 0);
     // A new connection tells it again
     m_conn->close();
     LoopbackDevice other;
@@ -590,7 +587,6 @@ void TestReaderConnection::readyAfterBootOutput()
     m_device->feed(boot + message + '\n');
     QCOMPARE(ready.count(), 1);
     QCOMPARE(m_conn->readerInfo().firmware(), 32);
-    QVERIFY(logContains(u"Reader sent an unknown line: {l"_s));
     QVERIFY(!logContains(u"\"fw\":32"_s));
     // Reset in the middle of a reply
     m_device->feed(R"({"status":"ok","id":1,"data":"00)" + boot + message + '\n');
@@ -1616,7 +1612,7 @@ void TestReaderConnection::nfcVSearchInTurns()
     // One turn each, never below 100 ms
     QCOMPARE(search(R"({"cmd":"select","timeout":100})"), (QList<int>{100, 100}));
     QCOMPARE(finished.first().at(1).toJsonObject().value(u"code"_s).toString(), u"no_tag"_s);
-    QVERIFY(logContains(u"Reader error: No tag"_s));
+    QVERIFY(logContains(u"No tag on the reader."_s));
     const QList<int> waits = search(R"({"cmd":"select","timeout":1200})");
     QVERIFY(waits.size() == 4);
     QCOMPARE(waits.first(), 500);

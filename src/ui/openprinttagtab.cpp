@@ -11,17 +11,14 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
@@ -99,7 +96,7 @@ QJsonValue textValue(const opt::Field &f, const QString &text, QStringList *erro
         if (when.isValid())
             return when.toSecsSinceEpoch();
         //: %1 = field
-        *errors << QCoreApplication::translate("OpenPrintTagTab", "%1: not a date (YYYY-MM-DD).").arg(f.name);
+        *errors << QCoreApplication::translate("OpenPrintTagTab", "%1: not a date (YYYY-MM-DD).").arg(opt::fieldLabel(f.name));
         return QJsonValue::Undefined;
     }
     case opt::Type::Int: {
@@ -154,16 +151,15 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     intro->setWordWrap(true);
     intro->setTextFormat(Qt::RichText);
     intro->setOpenExternalLinks(true);
-    intro->setText(tr("<a href=\"https://openprinttag.org\">OpenPrintTag</a> stores the material "
-                      "data as CBOR on an NFC-V tag (ISO 15693), made for the ICODE SLIX2. It "
-                      "needs a reader chip with NFC-V: PN5180, CLRC663, PN7150 or PN7160."));
+    intro->setText(tr("<a href=\"https://openprinttag.org\">OpenPrintTag</a> needs an NFC-V tag such as "
+                      "ICODE SLIX2 and a reader with PN5180, CLRC663, PN7150 or PN7160."));
     root->addWidget(intro);
 
     auto *columns = new QHBoxLayout;
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto *dataBox = new QGroupBox(tr("Material data (pick from the database or type freely)"));
+    auto *dataBox = new QGroupBox(tr("Material data"));
     scroll->setWidget(dataBox);
     auto *form = new QFormLayout(dataBox);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows); // narrow windows
@@ -181,7 +177,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     const auto edit = [this, dataBox](const QString &field, const QString &placeholder = {}) {
         auto *e = new QLineEdit(dataBox);
         e->setObjectName(u"opt_"_s + field);
-        e->setPlaceholderText(placeholder.isEmpty() ? tr("not set") : placeholder);
+        e->setPlaceholderText(placeholder);
         m_edits.insert(field, e);
         return e;
     };
@@ -199,7 +195,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_name = combo(u"optName"_s, true);
     m_hex = new QLineEdit(dataBox);
     m_hex->setObjectName(u"optColor"_s);
-    m_hex->setPlaceholderText(tr("e.g. FF8800 (RRGGBB or RRGGBBAA)"));
+    m_hex->setPlaceholderText(tr("e.g. FF8800 or FF8800CC"));
     m_class = combo(u"optClass"_s, false);
     for (const opt::Item &i : spec().items(u"material_class"_s))
         m_class->addItem(itemText(i), i.name);
@@ -220,7 +216,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     form->addRow(tr("Brand:"), m_brand);
     form->addRow(tr("Material in the database:"), m_dbMaterial);
     form->addRow(tr("Material name:"), m_name);
-    form->addRow(tr("Color code (hex):"), m_hex);
+    form->addRow(tr("Color code:"), m_hex);
     form->addRow(tr("Material class:"), m_class);
     form->addRow(tr("Material type:"), m_type);
     form->addRow(tr("Material tags:"), m_tags);
@@ -238,15 +234,14 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
                                            edit(u"actual_full_length"_s, tr("actual"))));
     form->addRow(tr("Empty spool in g:"), edit(u"empty_container_weight"_s));
     form->addRow(tr("GTIN:"), edit(u"gtin"_s));
-    form->addRow(tr("Manufactured (UTC):"), edit(u"manufactured_date"_s, tr("YYYY-MM-DD, not set")));
+    form->addRow(tr("Manufactured:"), edit(u"manufactured_date"_s, tr("YYYY-MM-DD")));
     m_used = new QLineEdit(dataBox);
     m_used->setObjectName(u"optUsed"_s);
-    m_used->setPlaceholderText(tr("not set"));
     m_remaining = new QLabel(dataBox);
     auto *usedRow = new QHBoxLayout;
     usedRow->addWidget(m_used);
     usedRow->addWidget(m_remaining, 1);
-    form->addRow(tr("Used in g (aux):"), usedRow);
+    form->addRow(tr("Used in g:"), usedRow);
 
     m_other = new QTableWidget(0, 2, dataBox);
     m_other->setObjectName(u"optOther"_s);
@@ -289,8 +284,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     side->addWidget(modeBox);
     m_protection = new NtagProtectionBox(m_store, this, u"opt_"_s);
     m_protection->setObjectName(u"optProtection"_s);
-    m_protection->setToolTip(tr("Password and lock work on ICODE SLIX2 tags; the aux region "
-                                "always stays writable."));
+    m_protection->setToolTip(tr("Only on ICODE SLIX2 tags. The used amount stays writable."));
     side->addWidget(m_protection);
     auto *actions = new QHBoxLayout;
     m_write = new QPushButton(tr("Write tag"), this);
@@ -305,17 +299,14 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_status->setObjectName(u"optStatus"_s);
     m_status->setWordWrap(true);
     side->addWidget(m_status);
-    m_preview = new QPlainTextEdit(this);
-    m_preview->setObjectName(u"optPreview"_s);
-    m_preview->setReadOnly(true);
-    m_preview->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    side->addWidget(m_preview, 1);
+    side->addStretch(1);
     columns->addLayout(side, 2);
     root->addLayout(columns, 1);
 
     m_dbInfo = new QLabel(this);
     m_dbInfo->setObjectName(u"optDbInfo"_s);
     m_dbInfo->setWordWrap(true);
+    m_dbInfo->setText(tr("Filament database not loaded. Load it in the OpenSpool tab."));
     root->addWidget(m_dbInfo);
 
     connect(m_brand, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onBrandChanged);
@@ -323,19 +314,19 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_name, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onNameChanged);
     m_checks = new FilamentChecks(m_db, {m_brand, nullptr, m_dbMaterial, m_name, m_hex, nullptr}, this);
     connect(m_checks, &FilamentChecks::logMessage, this, &OpenPrintTagTab::logMessage);
-    connect(m_checks, &FilamentChecks::formChanged, this, &OpenPrintTagTab::updatePreview);
+    connect(m_checks, &FilamentChecks::formChanged, this, &OpenPrintTagTab::updateStatus);
     for (QLineEdit *e : m_edits.values() + QList<QLineEdit *>{m_hex, m_used})
-        connect(e, &QLineEdit::textChanged, this, &OpenPrintTagTab::updatePreview);
+        connect(e, &QLineEdit::textChanged, this, &OpenPrintTagTab::updateStatus);
     connect(m_edits.value(u"nominal_netto_full_weight"_s), &QLineEdit::textChanged, this,
             &OpenPrintTagTab::fillEmptySpool);
     for (QComboBox *c : {m_class, m_type})
-        connect(c, &QComboBox::currentIndexChanged, this, &OpenPrintTagTab::updatePreview);
-    connect(m_tags, &QListWidget::itemChanged, this, &OpenPrintTagTab::updatePreview);
-    connect(m_other, &QTableWidget::itemChanged, this, &OpenPrintTagTab::updatePreview);
+        connect(c, &QComboBox::currentIndexChanged, this, &OpenPrintTagTab::updateStatus);
+    connect(m_tags, &QListWidget::itemChanged, this, &OpenPrintTagTab::updateStatus);
+    connect(m_other, &QTableWidget::itemChanged, this, &OpenPrintTagTab::updateStatus);
     connect(addOther, &QPushButton::clicked, this, &OpenPrintTagTab::addOtherField);
     connect(removeOther, &QPushButton::clicked, this, [this] {
         m_other->removeRow(m_other->currentRow());
-        updatePreview();
+        updateStatus();
     });
     connect(m_write, &QPushButton::clicked, this, &OpenPrintTagTab::writeTag);
     connect(m_read, &QPushButton::clicked, this, &OpenPrintTagTab::readTag);
@@ -358,10 +349,10 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_db, &FilamentDb::refreshed, this, [this](bool ok) {
         if (ok)
             populateBrands();
-        updateDatabaseInfo();
+        m_dbInfo->setVisible(m_db->manufacturers().isEmpty());
     });
     populateBrands();
-    updateDatabaseInfo();
+    m_dbInfo->setVisible(m_db->manufacturers().isEmpty());
 }
 
 opt::Request OpenPrintTagTab::request(QStringList *errors) const
@@ -375,7 +366,7 @@ opt::Request OpenPrintTagTab::request(QStringList *errors) const
     r.main.insert(u"material_name"_s, text(m_name->currentText()));
     const QString hex = openspool::normalizeHex(m_hex->text());
     if (!m_hex->text().trimmed().isEmpty() && hex.isEmpty())
-        out << tr("primary_color: use RRGGBB or RRGGBBAA in hex.");
+        out << tr("Color code: 6 or 8 hex digits, e.g. FF8800.");
     r.main.insert(u"primary_color"_s, hex.isEmpty() ? QJsonValue(QJsonValue::Null)
                                                     : QJsonValue(u'#' + hex.toLower()));
     r.main.insert(u"material_class"_s, QJsonValue::fromVariant(m_class->currentData()));
@@ -423,7 +414,7 @@ opt::Request OpenPrintTagTab::request(QStringList *errors) const
         r.aux.remove(u"consumed_weight"_s);
     }
     r.protection = m_protection->mode();
-    out << opt::inputErrors(r);
+    out << opt::inputErrors(r, true);
     return r;
 }
 
@@ -484,7 +475,7 @@ void OpenPrintTagTab::setFields(const QJsonObject &main, const QJsonObject &aux)
         }
     }
     m_checks->accept();
-    updatePreview();
+    updateStatus();
 }
 
 void OpenPrintTagTab::setOther(const QString &name, const QJsonValue &value)
@@ -525,7 +516,7 @@ void OpenPrintTagTab::populateBrands()
         m_brand->addItem(m.name);
     m_brand->setCurrentIndex(-1);
     m_brand->setEditText(brand);
-    updatePreview();
+    updateStatus();
 }
 
 void OpenPrintTagTab::onBrandChanged()
@@ -581,7 +572,7 @@ void OpenPrintTagTab::onNameChanged()
             set(u"nominal_netto_full_weight"_s, e->weights.first());
     }
     fillEmptySpool();
-    updatePreview();
+    updateStatus();
 }
 
 void OpenPrintTagTab::fillEmptySpool()
@@ -601,7 +592,7 @@ void OpenPrintTagTab::setFromDb(const QString &field, double value)
     m_edits.value(field)->setText(text);
 }
 
-void OpenPrintTagTab::updatePreview()
+void OpenPrintTagTab::updateStatus()
 {
     QStringList errors;
     const opt::Request r = request(&errors);
@@ -614,8 +605,6 @@ void OpenPrintTagTab::updatePreview()
         if (!it->isNull())
             aux.insert(it.key(), *it);
     }
-    m_preview->setPlainText(QString::fromUtf8(
-        QJsonDocument(QJsonObject{{u"main"_s, main}, {u"aux"_s, aux}}).toJson(QJsonDocument::Indented)));
     const QJsonValue used = aux.value(u"consumed_weight"_s);
     const QJsonValue full = main.contains(u"actual_netto_full_weight"_s)
                                 ? main.value(u"actual_netto_full_weight"_s)
@@ -629,19 +618,6 @@ void OpenPrintTagTab::updatePreview()
         return;
     }
     m_status->setText(opt::sizeText(spec(), main));
-}
-
-void OpenPrintTagTab::updateDatabaseInfo()
-{
-    if (m_db->manufacturers().isEmpty()) {
-        m_dbInfo->setText(tr("Filament database: not loaded (the OpenSpool tab loads it from the web)."));
-        return;
-    }
-    //: %1 = number, %2 = date, %3 = source; %4, %5: same for the lists
-    m_dbInfo->setText(tr("Filament database: %1 manufacturers, as of %2 (%3). OpenPrintTag lists: %4, "
-                         "as of %5.")
-                          .arg(m_db->manufacturers().size())
-                          .arg(m_db->updated(), m_db->source(), spec().source(), spec().updated()));
 }
 
 void OpenPrintTagTab::readTag()
@@ -659,13 +635,11 @@ void OpenPrintTagTab::onReadFinished(bool ok)
     setFields(r.data.value(u"main"_s).toObject(), r.data.value(u"aux"_s).toObject());
     m_readUid = uid;
     m_keptRaw = r.invalid;
-    if (!r.unknown.isEmpty())
-        emit logMessage(tr("The tag holds fields unknown to OmniSpool; writing keeps them."));
     const QString protection = r.protection.toString();
     if (protection == u"password"_s)
-        emit logMessage(tr("Protection: password (ICODE SLIX2 page protection)."));
+        emit logMessage(tr("Protected with a password."));
     else if (protection == u"lock"_s)
-        emit logMessage(tr("Protection: locked for good; only the aux region can be written."));
+        emit logMessage(tr("Locked for good. The used amount can still be changed."));
     m_checks->checkRead();
 }
 

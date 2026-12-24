@@ -69,8 +69,12 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     // Tool lines name their tool: "esptool: ..."
     connect(m_flasher, &FirmwareFlasher::outputLine, this, [this](const QString &line) {
         const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(m_request.mcu);
-        emit logMessage((tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s : FirmwareFlasher::toolName(tool)) + u": "_s
-                        + line);
+        const QString text =
+            (tool == FirmwareFlasher::Tool::Uf2 ? u"UF2"_s : FirmwareFlasher::toolName(tool)) + u": "_s + line;
+        if (m_verbose)
+            emit logMessage(text);
+        else
+            m_toolLines << text;
     });
     connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
     connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
@@ -133,42 +137,24 @@ QString FirmwareUpdate::question(const Request &request)
     const FirmwareFlasher::Firmware &firmware = request.firmware;
     if (request.overWifi) {
         const QString file = firmware.fw > 0 ? tr("firmware v%1").arg(firmware.fw) : tr("firmware that tells no version");
-        const QString source = request.address.isEmpty() ? tr("latest OmniSpool release") : request.address;
-        //: %1 = firmware v42, %2 = board, %3 = release or address
-        return tr("Install %1 on the %2 over Wi-Fi?\n\nSource: %3\nThe reader loads the file and restarts. Tags are not touched.")
-            .arg(file, request.mcuName, source);
+        //: %1 = firmware v42, %2 = board
+        const QString text = tr("Install %1 on the %2?").arg(file, request.mcuName);
+        //: %1 = address of the file
+        return request.address.isEmpty() ? text : text + u"\n\n"_s + tr("Source: %1").arg(request.address);
     }
-    const QString what = firmware.fw > 0 ? tr("the OmniSpool firmware v%1 (protocol %2)")
-                                               .arg(firmware.fw)
-                                               .arg(firmware.proto)
+    const QString what = firmware.fw > 0 ? tr("the OmniSpool firmware v%1").arg(firmware.fw)
                                          : QDir::toNativeSeparators(firmware.path);
     const QString prepare = request.takesIt ? QString() : FirmwareFlasher::preparation(request.mcu);
     const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
     const QString port = NetworkReader::shownPort(request.port);
-    QString text =
-        uf2 && prepare.isEmpty() && !port.isEmpty()
-            ? tr("Write %1 to the %2 on %3?\n\nThe board restarts into its boot loader and "
-                 "the firmware is copied to its drive. If no drive appears, hold BOOTSEL "
-                 "while plugging the board in. Tags are not touched.")
-                  .arg(what, request.mcuName, port)
-        : uf2 && prepare.isEmpty()
-            ? tr("Write %1 to the %2?\n\nThe firmware is copied to the drive of its boot "
-                 "loader: hold BOOTSEL while plugging the board in. Tags are not touched.")
-                  .arg(what, request.mcuName)
-        : uf2 && !port.isEmpty()
-            ? tr("Write %1 to the %2 on %3?\n\nThe firmware is copied to the drive of the "
-                 "board's boot loader. Tags are not touched.")
-                  .arg(what, request.mcuName, port)
-        : uf2 ? tr("Write %1 to the %2?\n\nThe firmware is copied to the drive of the "
-                   "board's boot loader. Tags are not touched.")
-                    .arg(what, request.mcuName)
-        : port.isEmpty()
-            ? tr("Write %1 to the %2?\n\nThe firmware on the controller is replaced. "
-                 "Tags are not touched.")
-                  .arg(what, request.mcuName)
-            : tr("Write %1 to the %2 on %3?\n\nThe firmware on the controller is "
-                 "replaced. Tags are not touched.")
-                  .arg(what, request.mcuName, port);
+    QString text = port.isEmpty() ? tr("Write %1 to the %2?").arg(what, request.mcuName)
+                                  : tr("Write %1 to the %2 on %3?").arg(what, request.mcuName, port);
+    if (uf2 && prepare.isEmpty())
+        text += u"\n\n"_s
+                + (port.isEmpty() ? tr("Hold BOOTSEL while plugging the board in.")
+                                  : tr("If no drive appears, hold BOOTSEL while plugging the board in."));
+    else if (!uf2)
+        text += u"\n\n"_s + tr("The firmware on the controller is replaced.");
     if (uf2)
         text += u"\n\n"_s + driveNote(request.mcu);
     // Image of one board: warn
@@ -248,25 +234,26 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         return true;
     if (tool == FirmwareFlasher::Tool::Esptool) {
         m_result.code = u"no_esptool"_s;
-        say(tr("esptool not found. OmniSpool ships it when built with "
-               "OMNISPOOL_FETCH_ESPTOOL; otherwise install esptool 5 or newer."));
+        say(tr("esptool not found. Install esptool 5 or newer."));
     } else {
         m_result.code = u"no_flash_tool"_s;
         //: %1 = avrdude, dfu-util or bossac
-        say(tr("%1 not found. OmniSpool ships it when built with "
-               "OMNISPOOL_FETCH_ARDUINO_TOOLS; otherwise install %1.")
+        say(tr("%1 not found. Install %1.")
                 .arg(FirmwareFlasher::toolName(tool)));
     }
     return false;
 }
 
-QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName)
+QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName, bool files)
 {
-    //: %1 = board, %2 = files
-    return tr("This program has no firmware for the %1. Missing: %2. A build with "
-              "-DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the Arduino core of the "
-              "board are installed (README, Building).")
-        .arg(mcuName, FirmwareFlasher::missingFirmware(mcu).join(u", "_s));
+    //: %1 = board
+    const QString text = tr("This program has no firmware for the %1.").arg(mcuName);
+    //: %1 = files
+    return files ? text + u' '
+                       + tr("Missing: %1. A build with -DOMNISPOOL_BUILD_FIRMWARE=ON adds it if arduino-cli and the "
+                            "Arduino core of the board are installed.")
+                             .arg(FirmwareFlasher::missingFirmware(mcu).join(u", "_s))
+                 : text;
 }
 
 QStringList FirmwareUpdate::boards(const ReaderInfo &info, const QString &port)
@@ -366,7 +353,7 @@ bool FirmwareUpdate::start(const Request &request)
             return false;
         if (request.firmware.path.isEmpty()) {
             m_result.code = u"no_firmware"_s;
-            say(noFirmware(request.mcu, request.mcuName));
+            say(noFirmware(request.mcu, request.mcuName, m_verbose));
             return false;
         }
         m_request.takesIt = FirmwareSender::canSend(m_connection->readerInfo());
@@ -434,16 +421,13 @@ void FirmwareUpdate::run()
         return;
     }
     m_connection->close();
+    m_toolLines.clear();
     bool started = false;
     if (FirmwareFlasher::isUf2(m_request.mcu)) {
-        say(tr("Flashing %1 via the boot loader drive ...").arg(QDir::toNativeSeparators(path)));
         emit status(tr("Flashing ..."));
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
         started = m_flasher->startUf2(m_request.mcu, m_request.port, path);
     } else {
-        say(m_request.port.isEmpty()
-                ? tr("Flashing %1 ...").arg(QDir::toNativeSeparators(path))
-                : tr("Flashing %1 onto %2 ...").arg(QDir::toNativeSeparators(path), m_request.port));
         emit status(tr("Flashing ..."));
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
         started = m_flasher->startTool(m_request.mcu, m_request.port, path, m_program);
@@ -514,8 +498,10 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
 void FirmwareUpdate::flashFailed(const QString &error)
 {
     emit status(tr("Flashing failed."));
+    for (const QString &line : std::exchange(m_toolLines, {}))
+        emit logMessage(line);
     // Boot buttons, Programming Port
-    const QString prepare = FirmwareFlasher::preparation(m_request.mcu);
+    const QString prepare = FirmwareFlasher::preparation(m_request.mcu, true);
     const QString text = tr("Flashing failed: %1").arg(error);
     fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);
 }
@@ -554,7 +540,6 @@ void FirmwareUpdate::sendFirmware()
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
     m_taking = Taking::Sending;
     m_takingTimer.stop();
-    say(tr("The running firmware takes the update; no boot button needed."));
     emit status(tr("Flashing ..."));
     m_connection->processes()->setStep(m_process, tr("Write the firmware"));
     if (!m_sender->start(part))
@@ -737,8 +722,11 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
                            : tr("The reader restarted with firmware v%1.").arg(fw));
         return;
     }
-    if (m_request.firmware.fw <= 0)
-        return; // own file: nothing to compare
+    if (m_request.firmware.fw <= 0) { // own file: nothing to compare
+        if (fw >= 0)
+            say(tr("The reader restarted with firmware v%1.").arg(fw));
+        return;
+    }
     if (fw == m_request.firmware.fw) {
         say(tr("OK: the reader runs the new firmware v%1.").arg(fw));
         return;

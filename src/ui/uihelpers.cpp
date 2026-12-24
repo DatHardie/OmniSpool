@@ -23,14 +23,6 @@ QString plannedText(const QString &text)
     return QCoreApplication::translate("Planned", "%1 (planned)").arg(text);
 }
 
-QPushButton *plannedButton(const QString &text, QWidget *parent)
-{
-    auto *button = new QPushButton(plannedText(text), parent);
-    button->setEnabled(false);
-    button->setToolTip(QCoreApplication::translate("Planned", "Not implemented yet."));
-    return button;
-}
-
 void addComboItem(QComboBox *combo, const QString &text, const QVariant &data, bool enabled)
 {
     combo->addItem(enabled ? text : plannedText(text), data);
@@ -124,8 +116,7 @@ LogLink resetHint(const QString &uid)
     if (!uid.isEmpty())
         url.setQuery(QUrlQuery{{u"uid"_s, uid}});
     //: %1 = link to the reset
-    return linked(QCoreApplication::translate("Hints", "Hint: %1 shows what is on the tag and resets "
-                                                       "it where possible."),
+    return linked(QCoreApplication::translate("Hints", "Reset the tag if possible: %1"),
                   QCoreApplication::translate("Hints", "Diagnostics → Tools → Reset tag"), url);
 }
 
@@ -154,7 +145,7 @@ void needsReader(QWidget *widget, ReaderConnection *connection)
 LogLink analysisHint()
 {
     //: %1 = link to the analysis
-    return linked(QCoreApplication::translate("Hints", "Hint: %1 shows what is on the tag."),
+    return linked(QCoreApplication::translate("Hints", "What is on the tag: %1"),
                   QCoreApplication::translate("Hints", "Diagnostics → Tag analysis → Analyse tag"),
                   target(LinkAnalyse));
 }

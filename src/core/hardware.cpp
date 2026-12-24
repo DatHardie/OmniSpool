@@ -577,7 +577,7 @@ QString pinLabel(const QString &mcuId, int gpio)
     const bool arduino = findArduino(mcuId) != nullptr || findMaker(mcuId) != nullptr;
     for (const BoardPin &p : boardPins(mcuId)) {
         if (p.gpio == gpio && !p.label.isEmpty())
-            return arduino ? u"%1 (%2)"_s.arg(p.label).arg(gpio)
+            return arduino ? p.label
                            : u"%1 (GPIO%2)"_s.arg(p.label).arg(gpio);
     }
     return arduino ? QString::number(gpio) : u"GPIO%1"_s.arg(gpio);

@@ -749,12 +749,12 @@ void TestTagReset::ntagLockedOrReadOnly()
     FakeNtag locked(u"NTAG216"_s);
     locked.lock = h("0000010000");
     QVERIFY(analyze([&](const QJsonObject &c) { return locked.handle(c); }));
-    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"Lock bits 0000010000"_s));
+    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"locked for good"_s));
 
     FakeNtag readOnly(u"NTAG216"_s);
     readOnly.cc = h("E1106D0F");
     QVERIFY(analyze([&](const QJsonObject &c) { return readOnly.handle(c); }));
-    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"read-only for good"_s));
+    QVERIFY(tagreset::plan(m_analyzer->report()).blockers.join(u' ').contains(u"locked for good"_s));
 
     // CFGLCK without password: data only
     FakeNtag cfg(u"NTAG215"_s);
@@ -779,7 +779,7 @@ void TestTagReset::otherTag()
     QVERIFY(analyze(ultralight));
     QCOMPARE(m_analyzer->report().family, Family::Other);
     QCOMPARE(tagreset::plan(m_analyzer->report()).blockers,
-             QStringList{u"Resetting is implemented for MIFARE Classic and NTAG213/215/216."_s});
+             QStringList{u"This kind of tag cannot be reset."_s});
     QCOMPARE(tagreset::plan(Report()).blockers, QStringList{u"No tag identified."_s});
 }
 
@@ -869,7 +869,7 @@ void TestTagReset::writeCheckClassic()
     FakeClassic mini(20);
     QVERIFY(check(mini));
     QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
-             QStringList{u"OmniSpool writes NDEF only on MIFARE Classic 1K and 4K."_s});
+             QStringList{u"OpenSpool needs a MIFARE Classic tag with 1K or 4K."_s});
 
     QCOMPARE(writecheck::openSpool(Report(), message), QStringList{u"No tag identified."_s});
     QCOMPARE(writecheck::openSpoolUnprotect(Report()), QStringList{u"No tag identified."_s});
@@ -895,7 +895,7 @@ void TestTagReset::writeCheckNtag()
     protectedTag.access = 0x40;
     QVERIFY(analyze([&](const QJsonObject &c) { return protectedTag.handle(c); }));
     QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
-             QStringList{u"The configuration is locked for good (CFGLCK)."_s});
+             QStringList{u"The protection of this tag can never be changed again."_s});
 
     FakeNtag small(u"NTAG213"_s);
     QVERIFY(analyze([&](const QJsonObject &c) { return small.handle(c); }));
@@ -923,12 +923,12 @@ void TestTagReset::writeCheckNtag()
     for (TagProtection p : {TagProtection::Keep, TagProtection::None})
         QCOMPARE(writecheck::openSpool(m_analyzer->report(), message, p), QStringList());
     for (TagProtection p : {TagProtection::Password, TagProtection::Lock})
-        QVERIFY(writecheck::openSpool(m_analyzer->report(), message, p).join(u' ').contains(u"CFGLCK"_s));
+        QVERIFY(writecheck::openSpool(m_analyzer->report(), message, p).join(u' ').contains(u"can never be changed again"_s));
     QVERIFY(!writecheck::sectorScan(m_analyzer->report()).isEmpty());
     fixedConfig.auth0 = 4;
     QVERIFY(analyze([&](const QJsonObject &c) { return fixedConfig.handle(c); }));
     QVERIFY(writecheck::openSpool(m_analyzer->report(), message, TagProtection::None)
-                .join(u' ').contains(u"CFGLCK"_s)); // it has a password
+                .join(u' ').contains(u"can never be changed again"_s)); // it has a password
     QCOMPARE(writecheck::openSpool(m_analyzer->report(), message, TagProtection::Keep), QStringList());
 
     QVERIFY(!writecheck::sectorScan(Report()).isEmpty());
@@ -954,7 +954,7 @@ void TestTagReset::writeCheckBambuClone()
     };
     FakeClassic plain(64);
     QVERIFY(check(plain));
-    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"No writable magic card found"_s));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The UID of this tag cannot be changed."_s));
 
     FakeClassic cuid(64);
     cuid.block0Writable = true;
@@ -963,20 +963,18 @@ void TestTagReset::writeCheckBambuClone()
     cuid.setTrailer(6, h("123456789ABC"), h("FF0780"), 0x69, mfc::transportKey());
     QVERIFY(check(cuid));
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"Sector 6 is not in the blank state (blank: keys FFFFFFFFFFFF, access "
-                         "bits FF0780); a full clone needs a blank card."_s});
+             QStringList{u"The tag is not empty; a clone needs an empty tag."_s});
     for (int s : {7, 8, 12})
         cuid.setTrailer(s, mfc::transportKey(), h("7F0788"), 0x69, mfc::transportKey());
     QVERIFY(check(cuid));
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"Sectors 6–8, 12 are not in the blank state (blank: keys FFFFFFFFFFFF, "
-                         "access bits FF0780); a full clone needs a blank card."_s});
+             QStringList{u"The tag is not empty; a clone needs an empty tag."_s});
     // MAD key in sector 0 hides Gen 2
     FakeClassic openSpool(64);
     openSpool.block0Writable = true;
     writeOpenSpool(openSpool, mfc::Protection::None);
     QVERIFY(check(openSpool));
-    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"No writable magic card found"_s));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The UID of this tag cannot be changed."_s));
 
     // Backdoor cards need no keys
     FakeClassic gen4(64);
@@ -993,7 +991,7 @@ void TestTagReset::writeCheckBambuClone()
     FakeClassic gen1(64);
     gen1.gen1a = true;
     QVERIFY(check(gen1));
-    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"Gen 1 cards"_s));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The AMS rejects Gen 1 tags."_s));
     FakeClassic fourK(256);
     fourK.block0Writable = true;
     QVERIFY(check(fourK));

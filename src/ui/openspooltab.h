@@ -17,7 +17,6 @@ class ReaderConnection;
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
 class QToolButton;
@@ -46,7 +45,7 @@ private:
     void onMaterialChanged();
     void onColorChanged();
     void onTypeChanged();
-    void updatePreview();
+    void updateStatus();
     void updateDatabaseInfo();
     const ColorEntry *selectedEntry() const;
 
@@ -76,8 +75,8 @@ private:
     QComboBox *m_weight;
     QComboBox *m_diameter;
     QLineEdit *m_note;
-    QPlainTextEdit *m_preview;
     QLabel *m_size;
+    QString m_blank; // payload of the empty form
     NtagProtectionBox *m_protection;
     QPushButton *m_write;
     QPushButton *m_read;

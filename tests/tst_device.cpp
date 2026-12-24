@@ -576,7 +576,7 @@ void TestDevice::resetNtag()
     d.session.leave(d.now); // not while writing
     QCOMPARE(d.session.view().state, State::Write);
     QVERIFY(d.until(State::Done));
-    QCOMPARE(d.session.view().message.render(), "Tag " + a.uid.toStdString() + " reset.");
+    QCOMPARE(d.session.view().message.render(), "Tag reset.");
     QCOMPARE(a.data, delivered);
     QCOMPARE(d.releases, 1);
     d.session.leave(d.now);
@@ -1197,7 +1197,7 @@ void TestDevice::writeNewCc()
             QVERIFY(d.until(State::Ask));
             const osc::Question &q = d.session.view().question;
             QCOMPARE(q.id, protection == osc::TagProtection::None ? "ntag-cc" : "lock-permanent");
-            QVERIFY(q.text.render().find("one-time programmable") != std::string::npos);
+            QVERIFY(q.text.render().find("not formatted yet") != std::string::npos);
             QVERIFY(!q.checkText.isEmpty());
             d.session.answer(yes, d.now);
             QVERIFY(d.until(yes ? State::Done : State::None));
@@ -1771,7 +1771,7 @@ void TestDevice::passwordRemovedWithCc()
     const osc::Question &q = d.session.view().question;
     QCOMPARE(q.id, std::string("ntag-cc"));
     QVERIFY(q.text.render().find("“Box”") != std::string::npos);
-    QVERIFY(q.text.render().find("one-time programmable") != std::string::npos);
+    QVERIFY(q.text.render().find("not formatted yet") != std::string::npos);
     QVERIFY(!q.checkText.isEmpty());
     d.session.answer(true, d.now);
     QVERIFY(d.until(State::Done));
@@ -2390,7 +2390,7 @@ void TestDevice::bambuRead()
     QVERIFY(d.until(State::Check));
     QVERIFY(d.until([&] { return ended(d); }));
     QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
-    QCOMPARE(d.session.view().message.render(), "Dump saved: /OmniSpool/bambu_scans/3A1C6DAE.json");
+    QCOMPARE(d.session.view().message.render(), "Saved under \"Own scans\".");
     QCOMPARE(d.session.view().subject.text, "PLA Basic");
     QCOMPARE(d.session.view().subject.colorHex, "112233FF");
     QVERIFY(d.session.view().repeats);
@@ -2470,7 +2470,7 @@ void TestDevice::bambuReadStored()
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(int(d.session.view().state), state);
     if (d.session.view().state == State::Done)
-        QVERIFY(d.session.view().message.render().find("already stored") != std::string::npos);
+        QVERIFY(d.session.view().message.render().find("already saved") != std::string::npos);
     else
         QVERIFY(d.session.view().reasons.front().render().find("differs") != std::string::npos);
     QVERIFY(d.session.view().resetUid.empty()); // resetting is no help here
@@ -2869,7 +2869,8 @@ void TestDevice::cloneMagic()
     const osd::View &v = d.session.view();
     QVERIFY2(v.state == State::Done, v.message.render().c_str());
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
-    QVERIFY(v.message.render().find("11223344") != std::string::npos);
+    QVERIFY(v.message.render().find("Bambu clone written") == 0);
+    QCOMPARE(v.message.render().find("sealed") != std::string::npos, kind == Ufuid);
     QCOMPARE(!v.caution.isEmpty(), caution);
     QCOMPARE(v.caution.render().find("Do not put this tag into the AMS") != std::string::npos, caution);
     QVERIFY(!v.repeats && v.cloneUid.empty());
@@ -3618,7 +3619,7 @@ void TestDevice::openPrintTagRefused_data()
     QTest::newRow("password") << u"password"_s << false << u"A password protects the tag"_s;
     QTest::newRow("password, lock") << u"password"_s << true << u"A password protects the tag"_s;
     QTest::newRow("locked") << u"locked"_s << false << u"Block 0 is locked"_s;
-    QTest::newRow("ST25DV, lock") << u"st"_s << true << u"ICODE SLIX2 tags only"_s;
+    QTest::newRow("ST25DV, lock") << u"st"_s << true << u"Only ICODE SLIX2 tags can be protected."_s;
     QTest::newRow("too small") << u"small"_s << false << u"too small"_s;
     QTest::newRow("too many blocks") << u"large"_s << false << u"2048"_s;
 }
@@ -3776,7 +3777,7 @@ void TestDevice::openPrintTagLockResumed()
             QCOMPARE(tag->writes, before);
             QVERIFY(tag->blocks == blocks);
             QVERIFY(tag->locked.count(20));
-            QVERIFY(d.session.view().message.render().rfind("The data of tag ", 0) == 0);
+            QVERIFY(d.session.view().message.render().rfind("The data on the tag is now locked", 0) == 0);
         }
     }
 
@@ -3802,7 +3803,7 @@ void TestDevice::openPrintTagLockResumed()
     };
     run();
     QCOMPARE(d.session.view().state, State::Done);
-    QVERIFY(d.session.view().message.render().find("Lock AFI failed") != std::string::npos);
+    QCOMPARE(d.session.view().message.render(), "OpenPrintTag data written.");
     QVERIFY(!tag->afiLocked && !tag->dsfidLocked && !tag->easLocked);
     const int before = tag->writes;
     d.session.leave(d.now);
@@ -3810,7 +3811,7 @@ void TestDevice::openPrintTagLockResumed()
     tag->dsfidLocked = true; // not sent again
     run();
     QCOMPARE(d.session.view().state, State::Done);
-    QVERIFY(d.session.view().message.render().rfind("The data of tag ", 0) == 0);
+    QVERIFY(d.session.view().message.render().rfind("The data on the tag is now locked", 0) == 0);
     QVERIFY(d.session.view().message.render().find("failed") == std::string::npos);
     QVERIFY(tag->afiLocked && tag->dsfidLocked && tag->easLocked && !tag->eas);
     QCOMPARE(tag->writes, before);

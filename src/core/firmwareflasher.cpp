@@ -578,34 +578,30 @@ QString FirmwareFlasher::filePatterns(const QString &mcuId)
 }
 
 // Buttons and ports per board documentation
-QString FirmwareFlasher::preparation(const QString &mcuId)
+QString FirmwareFlasher::preparation(const QString &mcuId, bool failed)
 {
     if (findUf2Board(mcuId))
         return tr("If no drive appears, press the reset button twice quickly.");
     if (mcuId == "sam3x8e"_L1)
         return tr("Connect the Due's Programming Port (next to the power jack).");
     if (mcuId == "samd21_mkrwifi1010"_L1 || mcuId == "samd21_nano33iot"_L1)
-        return tr("If flashing fails, press the reset button twice quickly and flash again.");
+        return failed ? tr("Press the reset button twice quickly and flash again.") : QString();
     if (mcuId.endsWith("_blackpill"_L1))
-        return tr("Hold BOOT0, press and release NRST, then release BOOT0. The board then "
-                  "waits in its DFU boot loader.");
+        return tr("Hold BOOT0, press and release NRST, then release BOOT0.");
     // EBB36/42 V1.1: boot loader drives the heater pin
     if (hw::boardInfo(mcuId).flags & hw::HeaterInDfu)
-        return tr("Disconnect 24 V first: on V1.1 the boot loader switches the heater on. "
-                  "Hold BOOT, press and release RST, then release BOOT. The board then waits "
-                  "in its DFU boot loader.");
+        return tr("Disconnect 24 V first: on V1.1 the boot loader switches the heater on. Hold BOOT, press and "
+                  "release RST, then release BOOT.");
     if (tool(mcuId) == Tool::DfuUtil && mcuId.startsWith("stm32"_L1))
-        return tr("Hold BOOT (BOOT0), press and release RESET (RST), then release BOOT. The "
-                  "board then waits in its DFU boot loader.");
+        return tr("Hold BOOT (BOOT0), press and release RESET (RST), then release BOOT.");
     if (mcuId.startsWith("rp2040_"_L1))
         return tr("If no drive appears: hold BOOT while connecting USB, or hold BOOT and "
                   "press RESET.");
     // Boards without auto reset, or DTR/RTS not passed on
     if (tool(mcuId) == Tool::Esptool)
-        return tr("If the controller does not enter its boot loader by itself: hold BOOT "
-                  "(FLASH on NodeMCU boards), press and release EN or RST, release BOOT and "
-                  "flash again. After writing, press EN or RST once if the controller does "
-                  "not restart.");
+        return failed ? tr("Hold BOOT (FLASH on NodeMCU boards), press and release EN or RST, release BOOT "
+                           "and flash again.")
+                      : QString();
     return {};
 }
 

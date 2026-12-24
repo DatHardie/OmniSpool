@@ -118,6 +118,8 @@ bool apply(const Spec &spec, Region region, const Fields &fields, const Fields &
 std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fields);
 // Values against each other, like utils/opt_check.py
 std::vector<Text> relationErrors(const Fields &main);
+// Field names as a form calls them
+Text withLabels(const Text &text);
 std::vector<std::string> missingRecommended(const Spec &spec, const Fields &main);
 std::vector<Text> impliedTagWarnings(const Spec &spec, const Fields &main);
 

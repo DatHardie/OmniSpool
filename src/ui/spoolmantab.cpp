@@ -41,10 +41,8 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
         [this](std::function<void()> next) { withCredentials(std::move(next)); });
     auto *root = new QVBoxLayout(this);
 
-    auto *intro = new QLabel(tr("Spoolman identifies a tag only by its hardware UID and "
-                                "links it to a spool on the Spoolman server. Nothing is "
-                                "written onto the tag, so any tag the reader can detect "
-                                "works, including a tag that also carries OpenSpool data."),
+    auto *intro = new QLabel(tr("Links a tag to a spool in Spoolman. Nothing is written onto the tag, so any "
+                                "tag works."),
                              this);
     intro->setWordWrap(true);
     root->addWidget(intro);
@@ -67,8 +65,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     m_user = new QLineEdit(settings.value(UserKey).toString(), this);
     m_user->setObjectName(u"spoolmanUser"_s);
     m_user->setPlaceholderText(tr("only if the server asks for a login"));
-    m_user->setToolTip(tr("HTTP basic authentication, e.g. of a reverse proxy. Clearing the "
-                          "user name also deletes the saved password."));
+    m_user->setToolTip(tr("Clearing the user name also deletes the saved password."));
     m_password = new QLineEdit(this);
     m_password->setObjectName(u"spoolmanPassword"_s);
     m_password->setEchoMode(QLineEdit::Password);
@@ -205,7 +202,7 @@ void SpoolmanTab::savePassword()
         if (!ok) {
             emit self->logMessage(tr("Saving the Spoolman password failed: %1").arg(error));
         } else if (self->m_secrets->isPersistent()) {
-            emit self->logMessage(tr("Spoolman password saved in the system keychain."));
+            emit self->logMessage(tr("Spoolman password saved."));
         } else {
             emit self->logMessage(tr("The Spoolman password is kept only until OmniSpool "
                                      "closes (no system keychain)."));
@@ -347,7 +344,7 @@ void SpoolmanTab::readUid(const QString &actionId)
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
     if (m_connection->startAction(actionId, tr("Read tag UID"), cmd))
-        emit logMessage(tr("Reading the tag UID ... (place the tag on the reader)"));
+        emit logMessage(tr("Place the tag on the reader ..."));
 }
 
 void SpoolmanTab::onActionFinished(const QString &actionId, const QJsonObject &response)
@@ -365,7 +362,6 @@ void SpoolmanTab::onActionFinished(const QString &actionId, const QJsonObject &r
     }
     m_uid = uid;
     m_uidLabel->setText(uid);
-    emit logMessage(tr("Tag UID read: %1").arg(uid));
     if (actionId == ActionFind)
         findSpool(uid);
 }

@@ -59,7 +59,7 @@ public:
     // File dialog patterns, e.g. "*.uf2 *.bin *.hex"
     static QString filePatterns(const QString &mcuId);
     // What the user does before flashing; empty if nothing
-    static QString preparation(const QString &mcuId);
+    static QString preparation(const QString &mcuId, bool failed = false);
     static QString portLocation(const QString &portName);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
