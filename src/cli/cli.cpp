@@ -1598,13 +1598,14 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
         return declined(asker, r.code, r.message);
     Outcome o;
     o.lines << r.message;
-    if (request.unprotectOnly) {
-        o.result = {{u"tag"_s, tagreport::identityJson(r.identity)}};
-        return o;
-    }
     QStringList warnings = r.warnings;
     for (const QString &w : std::as_const(warnings))
         log(tr("Warning: %1").arg(w));
+    if (request.unprotectOnly) {
+        o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
+                    {u"warnings"_s, QJsonArray::fromStringList(warnings)}};
+        return o;
+    }
     const QString origin = tagid::originWarning(r.identity);
     if (!origin.isEmpty())
         warnings << origin;
@@ -1649,7 +1650,8 @@ Outcome Runner::tagReset()
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.report.identity)},
                 {u"steps"_s, QJsonArray::fromStringList(r.plan.steps)},
-                {u"keeps"_s, QJsonArray::fromStringList(r.plan.keeps)}};
+                {u"keeps"_s, QJsonArray::fromStringList(r.plan.keeps)},
+                {u"warnings"_s, QJsonArray::fromStringList(r.warnings)}};
     o.lines = analysis;
     o.lines << r.message;
     return o;

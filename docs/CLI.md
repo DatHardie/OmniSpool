@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 21. What is tested on hardware:
+This document describes interface level 22. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -98,7 +98,7 @@ shell history would see them.
 | `reader send <json\|->` | yes | `reply`: the reader's first reply, also an error reply. Sends the line as given, without any check of OmniSpool; `-` reads it from stdin |
 | `tag info` | yes | `tag`, `modes`: `mode`, `possible`, `note` |
 | `tag analyse` | yes | `tag`, `content`, `content_detail`, `type_mismatch`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`, and the details under the name of the family (see below) |
-| `tag reset` | yes | `tag`, `steps`, `keeps` |
+| `tag reset` | yes | `tag`, `steps`, `keeps`, `warnings` (e.g. an old password of an ICODE SLIX2 that could not be removed) |
 | `tag clone` | yes | `source`, `tag` (the target as found before writing), `method` (`memory`: the UID stays, `cuid`, `fuid`, `gen1`, `gen4`), `uid_cloned`, `written` (`false`: the target held the same content already), `verified`, `notes` (what the clone does not have, as text). Reads the source, then waits until it is taken away and the target is placed (see below) |
 | `classic scan` | yes | `tag`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `sectors_writable`. **Writes** the first block of each sector back unchanged to test writing; checked before like every write |
 | `type2 details` | yes | `tag` and the keys of `type2` (see below) |
@@ -109,7 +109,7 @@ shell history would see them.
 | `openspool unprotect` | yes | `tag` |
 | `openprinttag read` | yes | `tag`, `data` (`meta`, `main`, `aux`), `unknown_fields`, `uuids` (`brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`: from the tag or derived, else `null`), `uri` (first URI record or `null`), `regions` (`meta`, `main`, `aux`: `offset`, `size`, `used`), `protection` (`none`, `password`, `lock` or `null`) |
 | `openprinttag write` | yes | `tag`, `initialized` (`true`: the tag was set up anew), `blocks_written`, `protection`, `warnings`. Needs `--data` |
-| `openprinttag unprotect` | yes | `tag`. Removes the password protection of an ICODE SLIX2 |
+| `openprinttag unprotect` | yes | `tag`, `warnings` (e.g. privacy and destroy passwords that could not be changed). Removes the password protection of an ICODE SLIX2 |
 | `bambu read` | yes | `tag`, `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64); `stored` (`not_saved`, `saved`, `already_stored`, `differs`, `save_failed`); `file` (of a new scan) |
 | `bambu clone` | yes | `dump_uid`, `tag` (as found before writing), `method` (`unknown`, `cuid`, `fuid`, `ufuid`, `gen4`), `verified`, `ams` (`safe`, `writable`, `no_result`, `skipped`, `not_checked`) |
 | `bambu keys` | no | `uid`, `keys_a` (16) |

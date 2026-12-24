@@ -229,6 +229,7 @@ private slots:
     void type5OtherCommands_data();
     void type5OtherCommands();
     void type5Reset();
+    void type5OldPasswordStays();
     void openPrintTag();
     void openPrintTagInput_data();
     void openPrintTagInput();
@@ -1746,7 +1747,8 @@ void TestCli::openPrintTag()
     r = run({u"--json"_s, u"openprinttag"_s, u"unprotect"_s, u"--password-stdin"_s}, true,
             u"11223344\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
-    verifyKeys(r.json.value(u"result"_s).toObject(), {u"tag"_s});
+    verifyKeys(r.json.value(u"result"_s).toObject(), {u"tag"_s, u"warnings"_s});
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"warnings"_s).toArray(), QJsonArray());
     QCOMPARE(tag->conditions, 0);
     verifyError(run({u"--json"_s, u"openprinttag"_s, u"unprotect"_s}), cli::Refused,
                 u"not_protected"_s);
@@ -1943,7 +1945,8 @@ void TestCli::type5Reset()
     Run r = run(reset + QStringList{u"--confirm"_s, u"reset"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     const QJsonObject res = r.json.value(u"result"_s).toObject();
-    verifyKeys(res, {u"tag"_s, u"steps"_s, u"keeps"_s});
+    verifyKeys(res, {u"tag"_s, u"steps"_s, u"keeps"_s, u"warnings"_s});
+    QCOMPARE(res.value(u"warnings"_s).toArray(), QJsonArray());
     QCOMPARE(res.value(u"steps"_s).toArray(), QJsonArray{u"Erases all data on the tag."_s});
     QCOMPARE(tag->blocks[4], fake::Bytes(4, 0));
     QCOMPARE(tag->writes, 1); // only what is not empty
@@ -1954,6 +1957,61 @@ void TestCli::type5Reset()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"reset"_s).toObject().value(u"possible"_s), QJsonValue(false));
     verifyError(run(reset + QStringList{u"--confirm"_s, u"reset"_s}), cli::Refused, u"not_possible"_s);
     QCOMPARE(tag->writes, 1);
+}
+
+// Privacy and destroy password of another tool
+void TestCli::type5OldPasswordStays()
+{
+    const fake::Bytes known{0x11, 0x22, 0x33, 0x44}, other{1, 2, 3, 4};
+    const auto protectedTag = [&] {
+        auto tag = fake::slix2();
+        tag->blocks[4] = {1, 2, 3, 4};
+        tag->conditions = 0x02;
+        tag->pointer = 69;
+        tag->passwords[0x01] = tag->passwords[0x02] = known;
+        tag->passwords[0x04] = tag->passwords[0x08] = other;
+        useNfcV({tag});
+        return tag;
+    };
+    const auto warnings = [](const Run &r) {
+        return r.json.value(u"result"_s).toObject().value(u"warnings"_s).toArray();
+    };
+    auto tag = protectedTag();
+    Run r = run({u"--json"_s, u"openprinttag"_s, u"unprotect"_s, u"--password-stdin"_s}, true, u"11223344\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    const QString kept = u"The privacy and destroy passwords could not be changed."_s;
+    QCOMPARE(warnings(r), QJsonArray{kept});
+    QVERIFY2(r.err.contains(u"Warning: "_s + kept), qPrintable(r.err));
+    QCOMPARE(tag->conditions, 0);
+    QCOMPARE(tag->passwords[0x02], fake::Bytes(4, 0));
+    QCOMPARE(tag->passwords[0x04], other);
+    // Reset with the saved password
+    QHash<QString, QByteArray> secrets{{u"ntag-password/Shelf"_s, QByteArray::fromHex("11223344AABB")}};
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    const auto clean = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    const auto save = [] {
+        QSettings().setValue(u"ntag/passwordNames"_s, QStringList{u"Shelf"_s});
+        QSettings().setValue(u"ntag/uidPassword/E0040108662F6FBC"_s, u"Shelf"_s);
+    };
+    tag = protectedTag();
+    save();
+    r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(warnings(r), QJsonArray{u"The old password of the tag could not be removed."_s});
+    QCOMPARE(tag->conditions, 0);
+    QCOMPARE(tag->blocks[4], fake::Bytes(4, 0));
+    QCOMPARE(tag->passwords[0x04], other);
+    // All fit: no warning
+    tag = protectedTag();
+    tag->passwords[0x04] = tag->passwords[0x08] = known;
+    save();
+    r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(warnings(r), QJsonArray());
+    QCOMPARE(tag->passwords[0x04], fake::Bytes(4, 0x0F));
 }
 
 void TestCli::openSpoolReadClassic()
@@ -2531,7 +2589,7 @@ void TestCli::tagResetQuestions()
     QCOMPARE(tag.memory, before);
     r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    verifyKeys(r.json.value(u"result"_s).toObject(), {u"tag"_s, u"steps"_s, u"keeps"_s});
+    verifyKeys(r.json.value(u"result"_s).toObject(), {u"tag"_s, u"steps"_s, u"keeps"_s, u"warnings"_s});
     const QByteArray ff = mfc::transportKey();
     for (int s = 0; s < 16; ++s)
         QCOMPARE(tag.block(s * 4 + 3), mfc::trailer(ff, QByteArray::fromHex("FF0780"), 0x69, ff));

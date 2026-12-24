@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 43, protocol 22, command line level 21. The program needs reader firmware 32 or
+Reader firmware 43, protocol 22, command line level 22. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-24**
@@ -12,6 +12,7 @@ newer and offers the update after connecting.
   data and removes a saved password of an ICODE SLIX2
 - OpenPrintTag: the material type follows names such as PLA+, PLA-CF or PET-G; before, it stayed "not set"
 - LCDWIKI ES3C40P: the page of the tag shows its write protection
+- `tag reset` and `openprinttag unprotect` report in `warnings` when an old password stayed on an ICODE SLIX2
 - **Read tag** in the OpenSpool tab tells when an NTAG is protected or locked
 - The app tells which firmware runs after flashing your own file
 - OpenPrintTag: impossible values (a density below 0, a weight of 0, a lowest temperature above the highest) are

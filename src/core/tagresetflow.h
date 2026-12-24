@@ -29,6 +29,7 @@ public:
         tagreset::Plan plan;
         QString code;    // empty on success
         QString message; // final text, also on success
+        QStringList warnings; // on success, also sent as stepMessage()
     };
 
     // passwords may be null

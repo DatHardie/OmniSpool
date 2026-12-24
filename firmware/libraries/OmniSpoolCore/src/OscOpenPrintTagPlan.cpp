@@ -365,7 +365,7 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
                 p.protect = true;
             else if (p.initialize)
                 p.blockers.push_back(pointerOk ? locked : noAux);
-            else
+            else if (!request.unprotectOnly) // it goes
                 p.warnings.push_back(
                     OSC_TR("opt", "The page protection does not end where the aux region starts."));
         }

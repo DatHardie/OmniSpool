@@ -105,6 +105,8 @@ void TagResetFlow::proceed(const osc::FlowNext &next)
         return;
     }
     const bool ok = next.kind == Kind::Finished;
+    if (ok)
+        m_result.warnings = corebridge::toQStringList(next.log);
     m_result.code = corebridge::orNull(next.code);
     m_result.message = corebridge::toQString(next.message);
     m_running = false;
