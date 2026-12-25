@@ -14,7 +14,7 @@ NTAG215 or NTAG216; the tags after "Other Type 2 tags" are ❌ for it.
 |-----|----------|-----------|----------|-----------|
 | NTAG215, NTAG216 | ☑️ | ☑️ read, write, protect | ☑️ read, write | ❌ not MIFARE Classic |
 | NTAG213 | ☑️ | ☑️ if the data fits (144 bytes) | ☑️ read, write | ❌ |
-| NTAG21x of other vendors (e.g. Feiju) and clones⁶ | ✅ (clone) | ✅ read, write, password, with a warning (clones); ☑️ permanent lock | ✅ read, write (NTAG213) | ❌ |
+| NTAG21x of other vendors (e.g. Feiju) and clones⁶ | ✅ (clone) | ✅ read, write, password, with a warning (clones); ☑️ permanent lock | ✅ read, write (NTAG213, NTAG215) | ❌ |
 | Certified TigerTag+ of a manufacturer⁷ | ☑️ | ☑️ after a question | ✅ read (one tag); ☑️ write, after a question | ❌ |
 | MIFARE Ultralight, other Type 2 tags | ☑️ | ⏳ | ☑️ read; ❌ write | ❌ |
 

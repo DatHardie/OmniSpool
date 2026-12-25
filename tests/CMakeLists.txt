@@ -168,10 +168,14 @@ target_link_libraries(fake_reader PRIVATE omnispool_lib)
 target_include_directories(fake_reader PRIVATE ${_osr})
 if(Python3_Interpreter_FOUND)
     add_test(NAME tst_release COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_release.py
-             $<TARGET_FILE:omnispool-cli> $<TARGET_FILE:fake_reader>)
+             $<TARGET_FILE:omnispool-cli> $<TARGET_FILE:fake_reader> $<TARGET_FILE:tst_hardware>)
     # On macOS they are in the app's bundle
     set_tests_properties(tst_release PROPERTIES ENVIRONMENT
-        "OMNISPOOL_FIRMWARE_DIR=${PROJECT_SOURCE_DIR}/firmware/images;OMNISPOOL_BAMBU_DUMPS_DIR=${PROJECT_SOURCE_DIR}/data/bambu_dumps;OMNISPOOL_TIGERTAG_DATA=${PROJECT_SOURCE_DIR}/data/tigertag")
+        "${_test_env};OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans;OMNISPOOL_TIGERTAG_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tigertag;OMNISPOOL_FIRMWARE_DIR=${PROJECT_SOURCE_DIR}/firmware/images;OMNISPOOL_BAMBU_DUMPS_DIR=${PROJECT_SOURCE_DIR}/data/bambu_dumps;OMNISPOOL_TIGERTAG_DATA=${PROJECT_SOURCE_DIR}/data/tigertag")
+    if(WIN32)
+        set_tests_properties(tst_release PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
+    endif()
 endif()
 
 # Stand-in for esptool, never touches a port

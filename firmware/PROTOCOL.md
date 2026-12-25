@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 44). Parts marked
+This document describes **protocol 22** (firmware 45). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -137,7 +137,7 @@ on this front end: `crc` (whole bytes with CRC_A), `bits` (last byte with
 frames. Magic card probes, writes to UFUID cards and `mfcwprobe` need
 `bits` and `nocrc`
 ([readers-and-controllers.md](../docs/research/readers-and-controllers.md#what-this-means-for-the-reader-protocol)).
-Only the MFRC522 has them so far.
+Only the MFRC522 and the CLRC663 have them so far.
 
 The app decides what a reader can do from these lists, not from the
 `proto` number. Firmware before 32 (protocol 15 and lower) was never
@@ -419,7 +419,10 @@ no or another tag answers (also in `mfcwrite` and `mfcwprobe`).
 Writes the blocks in `data` (32 hex digits per block, 1–64 blocks) from
 `block` on, with the same authentication as `mfcread`. Per sector the
 data blocks are written first and read back, then the sector trailer, if
-it is in the range.
+it is in the range. If the tag's answer to a write gets lost, the firmware
+looks whether the block is stored, else writes it once more (firmware 45,
+not on 8-bit AVR boards). So a block that refuses the write but already
+holds the same data counts as written.
 
 - Block 0 is refused (`invalid_argument`) unless the request has
   `"block0":true`. `block0` must be `true` or `false`; with another `block`

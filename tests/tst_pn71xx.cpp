@@ -637,6 +637,18 @@ private slots:
     }
 
     // Crypto1 ends only with a new activation
+    void classicWriteAnswerLost_data()
+    {
+        QTest::addColumn<bool>("nci2");
+        QTest::newRow("PN7150") << false;
+        QTest::newRow("PN7160") << true;
+    }
+    void classicWriteAnswerLost()
+    {
+        useChip();
+        checks::lostWriteAnswer(*m_pn, m_bus.chip);
+    }
+
     void everyDriver_data()
     {
         QTest::addColumn<bool>("nci2");

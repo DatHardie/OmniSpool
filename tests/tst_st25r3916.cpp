@@ -614,6 +614,8 @@ private slots:
         QCOMPARE(Bytes(t.uid, t.uid + 4), b->uid());
     }
 
+    void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_rc, chip()); }
+
     void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_rc, chip()); }
 

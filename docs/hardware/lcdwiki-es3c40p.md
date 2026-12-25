@@ -62,7 +62,7 @@ example **Reset**.
 - **Read Bambu tag** saves the dump of an original tag on the card, as `OmniSpool/bambu_scans/<UID>.json`.
   The app uses it once you copy it into your [own dumps](../user-guide.md#where-your-data-is).
 - **Clone Bambu tag** writes a dump onto an empty [magic tag](../user-guide.md#bambu-lab) and needs an
-  RC522. Choose material and color from OmniSpool's collection, or one of your own scans. For the
+  RC522 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
   collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
   card. For each clone the board picks one of its dumps at random; a few colors have only one, so their
   clones share the UID.

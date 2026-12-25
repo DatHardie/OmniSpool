@@ -57,6 +57,39 @@ bool OsrReader::mfcWrite(uint8_t block, const uint8_t data[16]) {
   return ack(cmd, 2) == 1 && ack(data, 16) == 1;
 }
 
+#if !defined(__AVR__)
+// Many clones need the halt before another login
+bool OsrReader::mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) {
+  OsrTag now;
+  halt();
+  mfcStop();
+  return wakeup(now) && now.uidLen == tag.uidLen && memcmp(now.uid, tag.uid, tag.uidLen) == 0
+         && mfcAuth(block, key, keyB, now);
+}
+
+bool OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
+                          const OsrTag &tag) {
+  const bool trailer = block < 128 ? block % 4 == 3 : block % 16 == 15;
+  OsrTag t = tag;
+  if (block == 0) memcpy(t.uid, data, 4); // the tag has the new UID
+  uint8_t now[16];
+  if (!mfcOpen(block, trailer ? data : key, !trailer && keyB, t) || !read16(block, now))
+    return false;
+  if (!trailer) return memcmp(now, data, 16) == 0;
+  if (memcmp(now + 6, data + 6, 4) != 0) return false;
+  static const uint8_t hidden[6] = {}; // how a key B reads
+  if (memcmp(now + 10, hidden, 6) != 0) return memcmp(now + 10, data + 10, 6) == 0;
+  return mfcOpen(block, data + 10, true, t);
+}
+
+// A tag disturbs its own answer while it saves
+bool OsrReader::mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
+                              const OsrTag &tag) {
+  return mfcStored(block, data, key, keyB, tag)
+         || (mfcOpen(block, key, keyB, tag) && mfcWrite(block, data));
+}
+#endif
+
 bool OsrReader::ulWrite(uint8_t page, const uint8_t data[4]) {
   const uint8_t cmd[6] = { 0xA2, page, data[0], data[1], data[2], data[3] };
   return ack(cmd, 6) == 1;

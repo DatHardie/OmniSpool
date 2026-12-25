@@ -75,6 +75,147 @@ void classicSevenByteUid(Reader &rc, Chip &chip)
     QVERIFY(rc.mfcAuth(4, KeyA, false, t));
 }
 
+// Magic Gen 1a: 40h with 7 bits, then 43h, without select
+class BackdoorTag : public fake::Mfc1k
+{
+public:
+    using Mfc1k::Mfc1k;
+    fake::Reply handle(const Bytes &frame, uint8_t txBits, bool readerCrypto) override
+    {
+        const bool first = frame == Bytes{0x40} && txBits == 7;
+        const bool second = frame == Bytes{0x43} && !txBits && open;
+        if (state == Off || (!first && !second))
+            return Mfc1k::handle(frame, txBits, readerCrypto);
+        open = first;
+        return fake::ack();
+    }
+    bool open = false;
+};
+
+// The frames that find and open magic tags
+template<class Reader, class Chip>
+void magicFrames(Reader &rc, Chip &chip)
+{
+    QCOMPARE(rc.raw(), uint8_t(OSR_RAW_BITS | OSR_RAW_NOCRC));
+    const Bytes uid{0xDE, 0xAD, 0xBE, 0xEF};
+    for (const bool magic : {true, false}) {
+        chip.setTag(magic ? std::make_shared<BackdoorTag>(uid) : std::make_shared<fake::Mfc1k>(uid));
+        QVERIFY(rc.begin());
+        for (const std::pair<uint8_t, uint8_t> f : {std::pair<uint8_t, uint8_t>{0x40, 7}, {0x43, 0}}) {
+            uint8_t rx[4], n = sizeof(rx), bits = 0;
+            const OsrStatus st = rc.transceive(&f.first, 1, f.second, false, rx, &n, &bits, 30);
+            QCOMPARE(st, magic ? OSR_OK : OSR_TIMEOUT);
+            QVERIFY(!magic || (n == 1 && bits == 4 && (rx[0] & 0x0F) == 0x0A));
+        }
+    }
+}
+
+// Loses the n-th answer from now on, or refuses to write
+class LossyClassic : public fake::Mfc1k
+{
+public:
+    using Mfc1k::Mfc1k;
+    fake::Reply command(const Bytes &frame, bool authed) override
+    {
+        const bool write = frame.size() == 4 && frame[0] == 0xA0;
+        if (authed && write && refuse) {
+            toIdle();
+            return fake::nak(0x04);
+        }
+        writes += authed && write;
+        fake::Reply r = Mfc1k::command(frame, authed);
+        if (r && lose > 0 && --lose == 0)
+            return std::nullopt;
+        if (r && hideKeyB && frame[0] == 0x30 && frame[1] % 4 == 3) {
+            Bytes b(r->bytes.begin(), r->bytes.end() - 2);
+            std::fill(b.begin() + 10, b.end(), 0);
+            r->bytes = fake::withCrc(b);
+        }
+        return r;
+    }
+    int lose = 0;
+    int writes = 0;
+    bool refuse = false;
+    bool hideKeyB = false;
+};
+
+// A lost answer to WRITE is no refusal, and no success
+template<class Reader, class Chip>
+void lostWriteAnswer(Reader &rc, Chip &chip)
+{
+    const Bytes uid{0xDE, 0xAD, 0xBE, 0xEF};
+    Bytes data(16, 0x3C), newKeys(KeyB, KeyB + 6), block0(16, 0x11);
+    newKeys.insert(newKeys.end(), {0x78, 0x77, 0x88, 0x69, 1, 2, 3, 4, 5, 6});
+    const Bytes otherB{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x07, 0x80, 0x69, 1, 2, 3, 4, 5, 6};
+    Bytes zeroB = otherB;
+    std::fill(zeroB.begin() + 10, zeroB.end(), 0);
+    const Bytes otherBits{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x78, 0x77, 0x88, 0x69, 9, 8, 7, 6, 5, 4}; // key B of the tag
+    const Bytes newUid{0x01, 0x02, 0x03, 0x04, 0x04, 0x08};
+    std::copy(newUid.begin(), newUid.end(), block0.begin());
+    struct Case
+    {
+        const char *name;
+        uint8_t block;
+        Bytes data;
+        int lose; // 1: answer to the command, 2: to the data
+        bool refuse, hideKeyB, keyB, away, good;
+        int writes;
+    };
+    const Case cases[] = {
+        {"data, stored", 5, data, 2, false, false, false, false, true, 1},
+        {"data with key B, stored", 5, data, 2, false, false, true, false, true, 1},
+        {"data with key B, not stored", 5, data, 1, false, false, true, false, true, 2},
+        {"data, not stored", 5, data, 1, false, false, false, false, true, 2},
+        {"data, refused", 5, data, 0, true, false, false, false, false, 0},
+        {"trailer, stored", 7, newKeys, 2, false, false, false, false, true, 1},
+        {"trailer, stored, key B hidden", 7, newKeys, 2, false, true, false, false, true, 1},
+        {"trailer, not stored", 7, newKeys, 1, false, false, false, false, true, 2},
+        {"trailer with key B, stored", 7, newKeys, 2, false, true, true, false, true, 1},
+        {"trailer with key B, not stored", 7, newKeys, 1, false, true, true, false, true, 2},
+        {"only key B, stored", 7, otherB, 2, false, true, false, false, true, 1},
+        {"only key B, refused", 7, otherB, 0, true, false, false, false, false, 0},
+        {"only key B, hidden, refused", 7, otherB, 0, true, true, false, false, false, 0},
+        {"key B of zeros, hidden, stored", 7, zeroB, 2, false, true, false, false, true, 1},
+        {"key B of zeros, hidden, not stored", 7, zeroB, 1, false, true, true, false, true, 2},
+        {"key B of zeros, hidden, refused", 7, zeroB, 0, true, true, true, false, false, 0},
+        {"only access bits, stored", 7, otherBits, 2, false, false, false, false, true, 1},
+        {"only access bits, refused", 7, otherBits, 0, true, false, false, false, false, 0},
+        {"block 0, stored", 0, block0, 2, false, false, false, false, true, 1},
+        {"block 0, not stored", 0, block0, 1, false, false, false, false, true, 2},
+        {"another tag", 5, data, 1, false, false, false, true, false, 1},
+    };
+    for (const Case &c : cases) {
+        auto tag = std::make_shared<LossyClassic>(uid, true);
+        const uint8_t oldB[6] = {9, 8, 7, 6, 5, 4};
+        const uint8_t *const key = c.keyB ? oldB : KeyA;
+        tag->setKeyB(c.block / 4, Bytes(oldB, oldB + 6));
+        chip.setTag(tag);
+        QVERIFY2(rc.begin(), c.name);
+        OsrTag t{};
+        QVERIFY2(rc.wakeup(t), c.name);
+        QVERIFY2(rc.mfcAuth(c.block, key, c.keyB, t), c.name);
+        tag->lose = c.lose;
+        tag->refuse = c.refuse;
+        tag->hideKeyB = c.hideKeyB;
+        const Bytes before = tag->blocks;
+        QVERIFY2(!rc.mfcWrite(c.block, c.data.data()), c.name);
+        auto other = std::make_shared<LossyClassic>(Bytes{0xCA, 0xFE, 0x00, 0x01}, true);
+        if (c.away)
+            chip.setTag(other);
+        QVERIFY2(rc.mfcWriteAgain(c.block, c.data.data(), key, c.keyB, t) == c.good, c.name);
+        QCOMPARE(tag->writes, c.writes);
+        QCOMPARE(other->writes, 0);
+        Bytes want = before;
+        if (c.good)
+            std::copy(c.data.begin(), c.data.end(), want.begin() + c.block * 16);
+        QVERIFY2(tag->blocks == want, c.name);
+        if (c.good && c.block == 5) { // the next block needs no login
+            uint8_t out[16];
+            QVERIFY2(rc.read16(4, out), c.name);
+        }
+    }
+}
+
 // Wakeup without halt: the old session must end
 template<class Reader, class Chip>
 void wakeupInSession(Reader &rc, Chip &chip)

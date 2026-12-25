@@ -372,6 +372,8 @@ private slots:
         QCOMPARE(int(m_pn->ack(halfWrite, 2)), answer);
     }
 
+    void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_pn, m_bus.chip); }
+
     void everyDriver_data()
     {
         QTest::addColumn<int>("check");

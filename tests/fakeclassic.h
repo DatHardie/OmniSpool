@@ -202,6 +202,8 @@ public:
         }
         if (name == QStringLiteral("scan"))
             return scan(reply, cmd);
+        if (name.startsWith(QStringLiteral("ntag")))
+            return error(reply, "wrong_tag", -1);
         return error(reply, "unknown_command", -1);
     }
 

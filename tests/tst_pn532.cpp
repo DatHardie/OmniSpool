@@ -472,6 +472,8 @@ private slots:
         QVERIFY(!m_bus.chip.ready()); // abort cleared the output
     }
 
+    void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_pn, m_bus.chip); }
+
     void everyDriver_data()
     {
         QTest::addColumn<int>("check");

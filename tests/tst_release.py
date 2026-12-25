@@ -1,8 +1,10 @@
-"""The tests before a release, with simulated tags: tst_release.py omnispool-cli fake_reader."""
+"""The tests before a release, with simulated tags: tst_release.py omnispool-cli fake_reader tst_hardware."""
 import contextlib
 import http.server
 import io
 import json
+import os
+import re
 import socket
 import subprocess
 import sys
@@ -17,7 +19,7 @@ import release_round  # noqa: E402
 import release_tests  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-CLI, FAKE = sys.argv[1:3]
+CLI, FAKE, APP_TEST = sys.argv[1:4]
 FW = json.loads((ROOT / "firmware" / "images" / "OmniSpool-rp2040.json").read_text(encoding="utf-8"))["fw"]
 # Write commands that fail: each step, the password in sector 0 only (81), the clone, the passwords of the ICODE SLIX2
 FAILURES = (("ntag213", 1), ("ntag213", 3), ("ntag213", 5), ("ntag213", 14), ("classic", 4), ("classic", 81), ("classic", 120),
@@ -78,6 +80,21 @@ class Rounds(unittest.TestCase):
 
     def test_slix2(self):
         self.all_of("slix2", ["openprinttag"])
+
+    def test_app(self):
+        """The app's window writes and reads: a changed text shows here, not only with a real tag."""
+        sketch = (ROOT / "firmware" / "OmniSpool" / "OmniSpool.ino").read_text(encoding="utf-8")
+        fw = int(re.search(r"FW_VERSION = (\d+)", sketch)[1])
+        for kind, test in (("ntag213", "appWriteProtectReadUnprotect"), ("ntag215", "appWriteProtectReadUnprotect"),
+                           ("classic", "appMfcWriteProtectRead")):
+            with self.subTest(kind):
+                env = dict(os.environ, OMNISPOOL_TEST_PORT=self.reader(kind, fw=fw), OMNISPOOL_TEST_UID=UIDS[kind],
+                           OMNISPOOL_NO_KEYCHAIN="1", LC_ALL="C")
+                run = subprocess.run([APP_TEST, test], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                     env=env, timeout=300)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertRegex(run.stdout, rf"PASS +: TestHardware::{test}\(\)")
+                self.assertTrue(self.state()["open"])
 
     def test_wrong_tag(self):
         for kind in ("ntag213", "classic", "slix2"):
@@ -201,4 +218,4 @@ class Program(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(argv=sys.argv[:1] + sys.argv[3:])
+    unittest.main(argv=sys.argv[:1] + sys.argv[4:])

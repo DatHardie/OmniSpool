@@ -47,6 +47,7 @@ int main(int argc, char *argv[])
         return 2;
     QJsonObject identity = QJsonDocument::fromJson(FakeReaderV::identity()).object();
     identity.insert(u"fw"_s, args.at(2).toInt());
+    identity.insert(u"proto"_s, SP_PROTOCOL_VERSION);
     if (kind != "slix2"_L1) {
         identity.insert(u"readers"_s,
                         QJsonArray{QJsonObject{{u"chip"_s, u"MFRC522"_s}, {u"ver"_s, u"92"_s}, {u"rf"_s, QJsonArray{u"14a"_s}},

@@ -40,7 +40,7 @@ private:
     void antennaRegisters() const
     {
         const Bytes expected{0x8E, 0xD2, 0x31, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
-                             0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x8C, 0x12, 0x0A};
+                             0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0xCC, 0x12, 0x0A};
         for (int i = 0; i < 18; i++)
             QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
     }
@@ -62,7 +62,6 @@ private slots:
         QVERIFY(chipCrcOff());
         QVERIFY(m_bus.chip.regValue(0x02) & 0x80); // 255-byte FIFO
         QVERIFY(m_rc->fieldIsOn());
-        QCOMPARE(m_rc->raw(), uint8_t(0)); // raw frames not offered yet
         QCOMPARE(m_bus.chip.eepromWrites, 0);
     }
 
@@ -209,10 +208,8 @@ private slots:
         QVERIFY(m_rc->wakeup(t));
         const uint8_t page[4] = {0xCA, 0xFE, 0x00, 0x01};
         QVERIFY(m_rc->ulWrite(4, page));
-        QCOMPARE(m_bus.chip.threshold, uint8_t(0xCC)); // above the noise of the tag
         uint8_t out[16];
         QVERIFY(m_rc->read16(4, out));
-        QCOMPARE(m_bus.chip.threshold, uint8_t(0x8C));
         QCOMPARE(Bytes(out, out + 4), Bytes(page, page + 4));
         QVERIFY(!m_rc->ulWrite(0xF0, page)); // beyond the memory: NAK
         antennaRegisters();
@@ -418,6 +415,10 @@ private slots:
         const uint8_t halfWrite[2] = {0xA0, 0x00};
         QCOMPARE(int(m_rc->ack(halfWrite, 2)), answer);
     }
+
+    void magicFrames() { checks::magicFrames(*m_rc, m_bus.chip); }
+
+    void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_rc, m_bus.chip); }
 
     void everyDriver_data()
     {

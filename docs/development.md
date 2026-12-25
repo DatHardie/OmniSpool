@@ -99,7 +99,8 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
   other reader settings on a board with an RC522 over SPI, which drives the pins they name.
 
 A new test that needs no hardware is a required one. A new function that uses a reader or a server also gets a step in
-`tests/release_round.py` or `tests/release_tests.py`; `tst_release` runs the rounds with simulated tags.
+`tests/release_round.py` or `tests/release_tests.py`; `tst_release` runs the rounds and the app's part of
+`tst_hardware` with simulated tags.
 
 ### Before a release
 

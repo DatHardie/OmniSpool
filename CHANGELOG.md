@@ -2,8 +2,16 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 44, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 45, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
+
+**2026-12-25**
+- CLRC663, also on the LCDWIKI ES3C40P: resetting and writing MIFARE Classic tags broke off now and then with
+  "Writing failed", or a known key counted as unknown. Needs firmware 45, on the LCDWIKI ES3C40P 1033
+- Bambu Lab clones can be written with a CLRC663, on the command line, in the app and on the LCDWIKI ES3C40P; it finds
+  magic tags. Tried with a Gen 2/CUID tag. Needs firmware 45, on the LCDWIKI ES3C40P 1033
+- MIFARE Classic: when the answer to a write gets lost, the reader looks whether the tag has stored the data instead of
+  giving up. Needs firmware 45; not on 8-bit Arduinos
 
 **2026-12-24**
 - **TigerTag**: new tab in the app, `tigertag read` and `tigertag write` for TigerTag (own values) and TigerTag+ (a product of the

@@ -85,6 +85,9 @@ public:
   OSR_MIFARE_VIRTUAL bool ulWrite(uint8_t page, const uint8_t data[4]);
 
 #if !defined(__AVR__)
+  // After a failed mfcWrite(): the answer may be lost
+  bool mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
+                     const OsrTag &tag);
   // ISO/IEC 15693: 26 kbit/s, one subcarrier
   virtual bool i15() const { return false; }
   // Field on for ISO 15693; field(true) goes back
@@ -101,6 +104,11 @@ public:
 protected:
   // Answer of one tag, all bits; sets several_
   bool complete(OsrStatus st, uint8_t len, uint8_t bits, uint8_t want);
+#if !defined(__AVR__)
+  bool mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag);
+  bool mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
+                 const OsrTag &tag);
+#endif
 
   OsrSeveral several_ = OSR_ONE;
 };

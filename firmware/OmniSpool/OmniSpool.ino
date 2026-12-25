@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1032 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1033 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 44;
+static const int FW_VERSION = 45;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -2175,6 +2175,18 @@ static void handleMfcWProbe() {
   jEnd();
 }
 
+// A lost answer is no refusal
+static bool mfcWriteSure(const MfcRequest &r, int block, const byte *data) {
+  if (rdr->mfcWrite(block, data)) return true;
+#if defined(__AVR__)
+  (void)r;
+  return false; // no flash left
+#else
+  delay(OSR_FRAME_MS); // until the tag is done
+  return rdr->mfcWriteAgain(block, data, r.key, r.keyB, g_tag);
+#endif
+}
+
 // Per sector: data blocks, read-back, then trailer
 static void handleMfcWrite() {
   if (!need(RK_DATA)) return;
@@ -2229,7 +2241,7 @@ static void handleMfcWrite() {
     for (int j = i; j < end; j++) {
       int b = r.block + j;
       if (isTrailer(b)) { trailer = j; continue; }
-      if (!rdr->mfcWrite(b, data + j * 16)) {
+      if (!mfcWriteSure(r, b, data + j * 16)) {
         mfcFail(SP_ERR_WRITE_FAILED, F("Write failed"), b);
         return;
       }
@@ -2243,7 +2255,7 @@ static void handleMfcWrite() {
         return;
       }
     }
-    if (trailer >= 0 && !rdr->mfcWrite(r.block + trailer, data + trailer * 16)) {
+    if (trailer >= 0 && !mfcWriteSure(r, r.block + trailer, data + trailer * 16)) {
       mfcFail(SP_ERR_WRITE_FAILED, F("Writing the sector trailer failed"), r.block + trailer);
       return;
     }

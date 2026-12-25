@@ -22,10 +22,11 @@ enum : uint8_t {
 const uint8_t Proto14A = 0, Proto15693 = 10; // 106 kBd; 1 of 4, 26 kbit/s
 // 28h..39h for 14443-A, Table 278 with less noise (measured):
 // carrier 1000 mV below TVDD, CwMax off (9.8.2);
-// MinLevel above the noise (Table 164)
+// MinLevel (Table 164) above the noise of the reader
+// and of a tag that saves a block (measured)
 const uint8_t Antenna14A[18] = {
   0x8E, 0xD2, 0x31, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
-  0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0x8C, 0x12, 0x0A,
+  0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0xCC, 0x12, 0x0A,
 };
 // Table 288; chip CRC off, RxForceCrcWrite (Table 143).
 // Measured: 51 dB, MinLevel above the noise, CollLevel
@@ -34,7 +35,6 @@ const uint8_t Antenna15693[18] = {
   0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
   0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0xC4, 0x13, 0x02,
 };
-const uint8_t ThresholdWrite = 0xCC; // no noise from Ch, ACK up to Fh (measured)
 const uint8_t T0Ticks = 211; // 212 ticks of 211.875 kHz: 1 ms
 } // namespace
 
@@ -195,15 +195,10 @@ bool OsrClrc663::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const O
 
 bool OsrClrc663::ulWrite(uint8_t page, const uint8_t data[4]) {
   const uint8_t cmd[6] = { 0xA2, page, data[0], data[1], data[2], data[3] };
-  const uint8_t normal = reg(RxThreshold);
-  reg(RxThreshold, ThresholdWrite);
-  bool ok = ack(cmd, 6) == 1;
-  if (!ok) { // disturbed: once more, harmless with same data
-    bus_->sleep(OSR_FRAME_MS); // until the tag is done
-    ok = ack(cmd, 6) == 1;
-  }
-  reg(RxThreshold, normal);
-  return ok;
+  if (ack(cmd, 6) == 1) return true;
+  // Disturbed: once more, harmless with same data
+  bus_->sleep(OSR_FRAME_MS); // until the tag is done
+  return ack(cmd, 6) == 1;
 }
 
 void OsrClrc663::mfcStop() { reg(Status, reg(Status) & ~0x20); }

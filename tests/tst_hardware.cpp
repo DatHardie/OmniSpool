@@ -269,9 +269,13 @@ void TestHardware::appWriteProtectReadUnprotect()
     // Clear the form, read the tag
     window.findChild<QLineEdit *>(u"colorHex"_s)->clear();
     window.findChild<QLineEdit *>(u"noteEdit"_s)->clear();
+    window.findChild<QComboBox *>(u"brandCombo"_s)->clearEditText();
+    window.findChild<QComboBox *>(u"typeCombo"_s)->clearEditText();
     window.findChild<QPushButton *>(u"openSpoolRead"_s)->click();
-    QVERIFY2(waitLog(u"OpenSpool data read: OmniSpool Test PETG"_s), qPrintable(log->toPlainText()));
-    QVERIFY(log->toPlainText().contains(u"password for writing (from page 2)"_s));
+    QVERIFY2(waitLog(u"OpenSpool data read."_s), qPrintable(log->toPlainText()));
+    QVERIFY(log->toPlainText().contains(u"Protected with a password."_s));
+    QCOMPARE(window.findChild<QComboBox *>(u"brandCombo"_s)->currentText(), u"OmniSpool Test"_s);
+    QCOMPARE(window.findChild<QComboBox *>(u"typeCombo"_s)->currentText(), u"PETG"_s);
     QCOMPARE(window.findChild<QLineEdit *>(u"colorHex"_s)->text(), u"12AB34"_s);
     QCOMPARE(window.findChild<QLineEdit *>(u"noteEdit"_s)->text(), u"Hardware test"_s);
     QCOMPARE(window.findChild<QSpinBox *>(u"minTemp"_s)->value(), 220);
@@ -299,16 +303,18 @@ void TestHardware::appMfcWriteProtectRead()
     auto *hex = window.findChild<QLineEdit *>(u"colorHex"_s);
     auto *note = window.findChild<QLineEdit *>(u"noteEdit"_s);
     auto *read = window.findChild<QPushButton *>(u"openSpoolRead"_s);
-    window.findChild<QComboBox *>(u"brandCombo"_s)->setEditText(u"OmniSpool Test"_s);
-    window.findChild<QComboBox *>(u"typeCombo"_s)->setEditText(u"PETG"_s);
+    auto *brand = window.findChild<QComboBox *>(u"brandCombo"_s);
+    auto *type = window.findChild<QComboBox *>(u"typeCombo"_s);
+    brand->setEditText(u"OmniSpool Test"_s);
+    type->setEditText(u"PETG"_s);
     hex->setText(u"12AB34"_s);
     note->setText(u"Hardware test"_s);
     auto *box = window.findChild<NtagProtectionBox *>(u"protectionBox"_s);
     box->addSessionPassword({u"HW"_s, QByteArray::fromHex(TestPwd.data()),
                              QByteArray::fromHex(TestPack.data())});
-    const QString written = u"OpenSpool data written to the MIFARE Classic tag"_s;
-    const QString dataRead = u"OpenSpool data read: OmniSpool Test PETG"_s;
-    const QString none = u"Protection: none."_s;
+    const QString written = u"OpenSpool data written."_s;
+    const QString dataRead = u"OpenSpool data read."_s;
+    const QString locked = u"Protected with a password."_s;
 
     // Blank or NDEF tag, no protection
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
@@ -316,9 +322,13 @@ void TestHardware::appMfcWriteProtectRead()
     QVERIFY2(waitLog(written, 1), qPrintable(log->toPlainText()));
     hex->clear();
     note->clear();
+    brand->clearEditText();
+    type->clearEditText();
     read->click();
     QVERIFY2(waitLog(dataRead, 1), qPrintable(log->toPlainText()));
-    QCOMPARE(log->toPlainText().count(none), 1);
+    QCOMPARE(log->toPlainText().count(locked), 0);
+    QCOMPARE(brand->currentText(), u"OmniSpool Test"_s);
+    QCOMPARE(type->currentText(), u"PETG"_s);
     QCOMPARE(hex->text(), u"12AB34"_s);
     QCOMPARE(note->text(), u"Hardware test"_s);
     QCOMPARE(window.findChild<QSpinBox *>(u"minTemp"_s)->value(), 220);
@@ -330,7 +340,7 @@ void TestHardware::appMfcWriteProtectRead()
     QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s, 1), qPrintable(log->toPlainText()));
     read->click();
     QVERIFY2(waitLog(dataRead, 2), qPrintable(log->toPlainText()));
-    QCOMPARE(log->toPlainText().count(u"Protection: password (key B)."_s), 1);
+    QCOMPARE(log->toPlainText().count(locked), 1);
 
     // None again: key B back to FFFFFFFFFFFF
     window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
@@ -339,7 +349,7 @@ void TestHardware::appMfcWriteProtectRead()
     QVERIFY2(waitLog(written, 3), qPrintable(log->toPlainText()));
     read->click();
     QVERIFY2(waitLog(dataRead, 3), qPrintable(log->toPlainText()));
-    QCOMPARE(log->toPlainText().count(none), 2);
+    QCOMPARE(log->toPlainText().count(locked), 1);
     qInfo("%s", qPrintable(log->toPlainText()));
 }
 
