@@ -146,6 +146,17 @@ set(_fw_core_versions
     adafruit:samd 1.7.17 adafruit:nrf52 1.7.0 Seeeduino:samd 1.8.6 Seeeduino:nrf52 1.1.13)
 # Not redistributable here: Renesas FSP, ST SLA0044
 set(_fw_no_image "^(ra4m1|stm32)")
+# Display images and tst_deviceui need both
+if(OMNISPOOL_BUILD_FIRMWARE OR (BUILD_TESTING AND OMNISPOOL_FETCH_LIBRARIES))
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/download.cmake)
+    omnispool_fetch_library(_fw_lvgl lvgl-${_fw_lvgl_version}
+        https://github.com/lvgl/lvgl/archive/refs/tags/v${_fw_lvgl_version}.tar.gz
+        5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8)
+    if(_fw_lvgl)
+        _fw_font_library(${_fw_lvgl}/OmniSpoolFont _fw_font)
+        configure_file(${_fw_src}/libraries/OmniSpoolDevice/extras/lv_conf.h ${_fw_lvgl}/lv_conf.h COPYONLY)
+    endif()
+endif()
 set(_fw_stamps)
 set(_fw_skipped)
 set(_fw_ids)
@@ -195,21 +206,10 @@ foreach(_i RANGE 0 ${_fw_last} 2)
         list(APPEND _inputs ${_fw_esp_inputs})
     endif()
     if(_id IN_LIST _fw_display_ids)
-        if(NOT _fw_lvgl)
-            include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/download.cmake)
-            omnispool_fetch_library(_fw_lvgl lvgl-${_fw_lvgl_version}
-                https://github.com/lvgl/lvgl/archive/refs/tags/v${_fw_lvgl_version}.tar.gz
-                5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8)
-        endif()
-        if(_fw_lvgl AND NOT _fw_font)
-            _fw_font_library(${_fw_lvgl}/OmniSpoolFont _fw_font)
-        endif()
         if(NOT _fw_lvgl OR NOT _fw_font)
             list(APPEND _fw_skipped ${_id}) # shipped image instead
             continue()
         endif()
-        configure_file(${_fw_src}/libraries/OmniSpoolDevice/extras/lv_conf.h
-                       ${_fw_lvgl}/lv_conf.h COPYONLY)
         set(_extra -DEXTRA_LIBRARIES=${_fw_lvgl})
         list(APPEND _inputs ${_fw_display_inputs} ${_fw_font})
     endif()

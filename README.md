@@ -109,7 +109,8 @@ OmniSpool stands on the work of these projects. Thank you!
   [Spoolman](https://github.com/Donkie/Spoolman),
   [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) and
   [queengooborg's fork](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide) (Bambu Lab tags),
-  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards, NXP signature keys),
+  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards, NXP signature keys, MIFARE Classic keys),
+  [mfoc](https://github.com/nfc-tools/mfoc) (MIFARE Classic keys),
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag),
   [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), [ESPHome](https://github.com/esphome/esphome),
   [Snapmaker U1 extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware),
@@ -122,10 +123,7 @@ OmniSpool stands on the work of these projects. Thank you!
 - **App:** [Qt 6](https://www.qt.io/), [QtKeychain](https://github.com/frankosterfeld/qtkeychain),
   [libsodium](https://github.com/jedisct1/libsodium)
 - **Firmware:** Arduino cores for [ESP8266](https://github.com/esp8266/Arduino),
-  [ESP32](https://github.com/espressif/arduino-esp32) with
-  [ESP-IDF](https://github.com/espressif/esp-idf), [Pico](https://github.com/earlephilhower/arduino-pico)
-  with [Pico SDK](https://github.com/raspberrypi/pico-sdk), [TinyUSB](https://github.com/hathach/tinyusb) and
-  [littlefs](https://github.com/littlefs-project/littlefs),
+  [ESP32](https://github.com/espressif/arduino-esp32), [Pico](https://github.com/earlephilhower/arduino-pico),
   [STM32](https://github.com/stm32duino/Arduino_Core_STM32); Arduino
   [AVR](https://github.com/arduino/ArduinoCore-avr),
   [megaAVR](https://github.com/arduino/ArduinoCore-megaavr), [SAM](https://github.com/arduino/ArduinoCore-sam),
@@ -134,32 +132,12 @@ OmniSpool stands on the work of these projects. Thank you!
   [SAMD](https://github.com/adafruit/ArduinoCore-samd),
   [nRF52](https://github.com/adafruit/Adafruit_nRF52_Arduino); Seeed
   [SAMD](https://github.com/Seeed-Studio/ArduinoCore-samd),
-  [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino); [LVGL](https://github.com/lvgl/lvgl)
-  with [stb](https://github.com/nothings/stb), [bezier-easing](https://github.com/gre/bezier-easing),
-  [Montserrat](https://github.com/JulietaUla/Montserrat) and [Font Awesome 5](https://fontawesome.com), the font
-  [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic)
-  ([file](https://github.com/notofonts/notofonts.github.io)), [cJSON](https://github.com/DaveGamble/cJSON),
-  [FatFs](http://elm-chan.org/fsw/ff/), the SD/MMC driver of [OpenBSD](https://www.openbsd.org/), Espressif's
-  [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311)
-  and [http_parser](https://github.com/nodejs/http-parser) (LCDWIKI ES3C40P);
-  [TF-PSA-Crypto](https://github.com/Mbed-TLS/TF-PSA-Crypto), [wpa_supplicant](https://w1.fi/wpa_supplicant/),
-  [lwIP](https://savannah.nongnu.org/projects/lwip/), [TLSF](https://github.com/mattconte/tlsf), Xtensa code of Cadence,
-  Espressif's [esp32-wifi-lib](https://github.com/espressif/esp32-wifi-lib),
-  [esp-phy-lib](https://github.com/espressif/esp-phy-lib),
-  [esp-coex-lib](https://github.com/espressif/esp-coex-lib), [Mbed TLS](https://github.com/Mbed-TLS/mbedtls)
-  and the root certificates of Mozilla ([file](https://github.com/espressif/esp-idf/blob/v6.1.1/components/mbedtls/esp_crt_bundle/cacrt_all.pem)
-  [converted by curl](https://curl.se/docs/caextract.html)), [BearSSL](https://bearssl.org), [LEAmDNS](https://github.com/LaborEtArs/ESP8266mDNS),
-  [mdns](https://github.com/espressif/esp-protocols), [uzlib](https://github.com/pfalcon/uzlib),
-  [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu), [protobuf-c](https://github.com/protobuf-c/protobuf-c),
-  [NimBLE](https://github.com/espressif/esp-nimble), [TinyCrypt](https://github.com/intel/tinycrypt), [argtable3](https://github.com/argtable/argtable3),
-  [esp_cam_sensor_imx](https://github.com/mushBrainDave/esp32-p4-imx-camera) (ESP boards)
+  [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino); for the LCDWIKI ES3C40P
+  [LVGL](https://github.com/lvgl/lvgl), the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) and
+  Espressif's [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311).
+  What the cores and LVGL contain: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Flashing:** [esptool](https://github.com/espressif/esptool), [avrdude](https://github.com/avrdudes/avrdude),
-  [dfu-util](https://dfu-util.sourceforge.net/) ([Arduino build](https://github.com/arduino/dfu-util),
-  [libusb](https://github.com/libusb/libusb)), [BOSSA](https://github.com/shumatech/BOSSA)
-  ([Arduino fork](https://github.com/arduino/BOSSA))
-- **Testing:** [rp2040js](https://github.com/wokwi/rp2040js), [avr8js](https://github.com/wokwi/avr8js),
-  [Espressif's QEMU](https://github.com/espressif/qemu), the Python tools of
-  [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag)
+  [dfu-util](https://dfu-util.sourceforge.net/), [BOSSA](https://github.com/shumatech/BOSSA)
 
 ## License
 

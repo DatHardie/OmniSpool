@@ -129,7 +129,7 @@ After a change that users can see:
 
   | What changed | Where |
   |---|---|
-  | What OmniSpool can do, a new source or project we use | [README.md](README.md), under 1000 words |
+  | What OmniSpool can do, a new source or project we use | [README.md](README.md), under 1000 words; what an Arduino core, LVGL or a flashing tool contains only in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
   | How a tab or tool works | [docs/user-guide.md](docs/user-guide.md) |
   | Tags, boards, reader modules, wiring | [docs/supported-tags.md](docs/supported-tags.md), [docs/hardware/](docs/hardware/README.md) |
   | A test on real hardware | [docs/test-status.md](docs/test-status.md) |

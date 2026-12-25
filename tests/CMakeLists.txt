@@ -157,11 +157,9 @@ target_sources(tst_st25r3916 PRIVATE fakerc522.h fakecrypto1.h fakest25r3916.h $
 target_include_directories(tst_st25r3916 PRIVATE ${_osr})
 
 # Data parsers of tools/update_sources.py
-find_package(Python3 COMPONENTS Interpreter)
-set(_python_ok OFF)
-if(Python3_Interpreter_FOUND AND NOT Python3_VERSION VERSION_LESS 3.12)
-    set(_python_ok ON)
-endif()
+# An older one may come first in PATH
+find_package(Python3 3.12 COMPONENTS Interpreter)
+set(_python_ok ${Python3_Interpreter_FOUND})
 if(_python_ok)
     # PyYAML is often only in the system's Python
     foreach(_python ${Python3_EXECUTABLE} python3 python)
@@ -335,4 +333,6 @@ if(_fw_lvgl AND _fw_font)
         COMMENT "Rendering docs/screenshots/device-*.png"
         VERBATIM
     )
+else()
+    message(WARNING "OmniSpool: no LVGL or Noto Sans - tst_deviceui does not run")
 endif()

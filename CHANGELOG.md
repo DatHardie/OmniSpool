@@ -18,6 +18,10 @@ newer and offers the update after connecting.
   unplugged. Tried with the ESP32-S3. Needs firmware 51, on the LCDWIKI ES3C40P 1039
 - MIFARE Classic: writing and resetting ended now and then with "Writing failed" although the tag had stored the keys; the
   reader now looks a second time. Seen with a Gen 2 tag on the CLRC663. Needs firmware 52, on the LCDWIKI ES3C40P 1040
+- Sector scan: four keys of the built-in list were miscopied and fitted no tag; they are now the published ones (mfoc,
+  Proxmark3)
+- `tests/release_tests.py --endurance N`: every format a tag holds N times in random order (write, read back, reset)
+- `ctest` runs the tests of the display screens in every build; the build downloads LVGL and Noto Sans for them
 - OpenSpool: writing asks before it overwrites other data on the tag (another NDEF message, a TigerTag); question
   `openspool-overwrite`, command line level 25
 - App: **Check AMS safety** looks at the tag on the reader itself; nothing has to be read or chosen before

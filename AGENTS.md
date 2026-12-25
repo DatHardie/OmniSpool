@@ -155,7 +155,7 @@ ctest --test-dir build --output-on-failure -j 8        # all required tests
 python3 tests/release_tests.py                         # before a release, docs/development.md
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
-cmake --build build --target update_device_screenshots # after changes of the device screens; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and the ESP32 core
+cmake --build build --target update_device_screenshots # after changes of the device screens
 cmake --build build --target update_device_texts       # after translating texts of OmniSpoolCore or device screens
 cmake --build build --target update_device_filaments   # after data/filament_db.json changes
 cmake --build build --target update_device_openprinttag # after data/openprinttag.json changes

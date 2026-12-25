@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from release_round import WRITES, Cli, Failed, Round  # noqa: E402
+from release_round import FORMATS, WRITES, Cli, Failed, Round  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
@@ -74,20 +74,17 @@ def tests(options, folder):
 def firmware(options):
     """The firmware of every board whose Arduino core is installed."""
     if not shutil.which("arduino-cli"):
-        result("firmware", "not run", "no arduino-cli")
-        return result("screens", "not run", "no arduino-cli")
+        return result("firmware", "not run", "no arduino-cli")
     folder = OUT / "firmware"
     source = ROOT if options.build else OUT / "source"
     text = step("firmware-configure", "cmake", "-S", source, "-B", folder, "-DOMNISPOOL_BUILD_FIRMWARE=ON",
                 *[f"-D{d}" for d in options.define])
     if text is None:
-        result("firmware", "not run", "configuring failed")
-        return result("screens", "not run", "configuring failed")
+        return result("firmware", "not run", "configuring failed")
     if "reader firmware is built with" not in text:
-        result("firmware", "not run", "no Arduino core")
-        return result("screens", "not run", "no Arduino core")
+        return result("firmware", "not run", "no Arduino core")
     if step("firmware", "cmake", "--build", folder, "--target", "omnispool_firmware", "-j", min(options.jobs, 4)) is None:
-        return result("screens", "not run", "the firmware build failed")
+        return None
     # A firmware that does not compile is only a warning there
     tried = {p.name.removesuffix("-sketch") for p in (folder / "firmware-build").glob("*-sketch")}
     built = {p.stem for p in (folder / "firmware-build").glob("*.stamp")}
@@ -97,14 +94,6 @@ def firmware(options):
         result("firmware", "FAILED", f"{', '.join(sorted(tried - built))}, see {OUT / 'firmware.txt'}{left}")
     else:
         result("firmware", "ok", f"{len(built)} of {len(boards)} boards{left}")
-    # Its test needs LVGL, which only this build has
-    listed = folder / "tests" / "CTestTestfile.cmake"
-    if not listed.exists() or "tst_deviceui" not in listed.read_text(encoding="utf-8", errors="replace"):
-        return result("screens", "not run", "no ESP32 core")
-    if step("screens-build", "cmake", "--build", folder, "--target", "tst_deviceui", "-j", options.jobs) is None:
-        return None
-    if step("screens", "ctest", "--test-dir", folder, "--output-on-failure", "--no-tests=error", "-R", "^tst_deviceui$"):
-        result("screens", "ok", "screens of the display boards, tst_deviceui")
     return None
 
 
@@ -255,7 +244,7 @@ def readers(options, cli, folder, scratch):
             except (Failed, KeyError, TypeError) as error:
                 result(name, "FAILED", f"nothing written. {error if isinstance(error, Failed) else repr(error)}")
                 continue
-            count = sum(WRITES[p] for p in parts) + (options.endurance + 1 if options.endurance else 0)
+            count = sum(WRITES[p] for p in parts) + 2 * options.endurance * sum(p in FORMATS for p in parts)
             print(f"  {one.tag}: {', '.join(parts)}. This writes the tag about {count} times and leaves it empty.",
                   flush=True)
             if not options.yes and ask("  Type yes to start: ").strip().lower() != "yes":
@@ -291,7 +280,7 @@ def main():
     p.add_argument("--flash", action="store_true", help="flash the shipped firmware on these readers first")
     p.add_argument("--settings", action="store_true",
                    help="also try other reader settings; this drives the pins they name on the board")
-    p.add_argument("--endurance", metavar="N", type=count, default=0, help="also write and read each of these tags N times")
+    p.add_argument("--endurance", metavar="N", type=count, default=0, help="also every format a tag holds N times in random order: write, read back, reset")
     p.add_argument("--spoolman", metavar="URL", action="append", default=[], help="an EMPTY test server; repeatable")
     p.add_argument("--keychain", action="store_true", help="store, read and delete an entry in the system keychain")
     p.add_argument("--build", metavar="FOLDER", type=Path, help="use this build, no fresh clone")
@@ -332,7 +321,6 @@ def main():
             tests(options, folder)
         if "firmware" in options.skip:
             result("firmware", "not run", "skipped")
-            result("screens", "not run", "skipped")
         else:
             firmware(options)
         with tempfile.TemporaryDirectory(dir=OUT) as scratch:
@@ -343,7 +331,7 @@ def main():
         if options.keychain:
             keychain(folder)
     else:
-        for name in ("tests", "firmware", "screens", *(f"{p} with {u}" for p, u in options.reader),
+        for name in ("tests", "firmware", *(f"{p} with {u}" for p, u in options.reader),
                      *(f"Spoolman {url}" for url in options.spoolman), *(["keychain"] if options.keychain else [])):
             result(name, "not run", "no build")
     for name, given in (("readers", options.reader), ("settings", options.settings), ("endurance", options.endurance),

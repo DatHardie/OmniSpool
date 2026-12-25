@@ -64,9 +64,12 @@ class Rounds(unittest.TestCase):
         self.assertEqual(r.look(), parts)
         self.assertEqual(self.state()["writes"], 0)
         self.assertTrue(r.run(parts, self.dir, endurance=2), self.said)
-        self.assertEqual(r.passed, [*parts, "endurance (2 times)"])
-        # As announced; the endurance part: writes and a reset
-        self.assertEqual(r.written, sum(release_round.WRITES[p] for p in parts) + 3)
+        self.assertEqual(r.passed, [*parts, "endurance (2 times each)"])
+        # Every format twice, in any order
+        order = next(line for line in self.said if line.startswith("  order: ")).split()[1:]
+        self.assertEqual(sorted(order), sorted(parts * 2))
+        # As announced; the endurance part: a write and a reset each, block 0 back after clones
+        self.assertEqual(r.written, sum(release_round.WRITES[p] for p in parts) + 4 * len(parts) + ("bambu" in parts))
         self.assertEqual(r.empty()["tag"]["uid"], UIDS[kind])
         self.assertTrue(self.state()["open"])
 
@@ -210,7 +213,7 @@ class Program(unittest.TestCase):
     def test_not_run_is_told(self):
         code, text = self.run_main("--build", Path(CLI).parent, "--skip", "tests", "--skip", "firmware")
         self.assertEqual(code, 0, text)
-        for part in ("tests", "firmware", "screens", "readers", "settings", "endurance", "Spoolman", "keychain"):
+        for part in ("tests", "firmware", "readers", "settings", "endurance", "Spoolman", "keychain"):
             self.assertRegex(text, rf"(?m)^not run  {part}")
 
     def test_spoolman_with_data(self):

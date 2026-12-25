@@ -106,7 +106,7 @@ A new test that needs no hardware is a required one. A new function that uses a 
 
 `tests/release_tests.py` (Python 3.12 or newer) runs the required tests and all others. Without options it clones the
 last commit into `build-release/`, builds and tests it there, builds the firmware of every board whose Arduino core is
-installed, and runs `tst_deviceui`. The rest it runs for what you name:
+installed. The rest it runs for what you name:
 
 ```bash
 python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /dev/ttyACM0=3A1C6DAE \
@@ -117,7 +117,7 @@ python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /de
 |---|---|
 | `--reader PORT=UID` | **Writes this tag about 10 to 20 times** and leaves it empty: every format it can hold, with and without a password, with refused calls in between, through `omnispool-cli` and, over a serial port, the app's window (ICODE SLIX2: only `omnispool-cli`). The tag must be empty and open. Name each type of tag you have, also several for one reader: it asks for the next one. NTAG213/215/216, MIFARE Classic, with a Gen 2/CUID tag also a Bambu Lab clone, ICODE SLIX2; also `wifi:NAME` as the port |
 | `--flash` | Flash the shipped firmware on these readers first |
-| `--endurance N` | Also write and read each tag N times |
+| `--endurance N` | Also every format a tag holds N times in random order: write, read back, reset; e.g. 10 |
 | `--settings` | Also try other reader settings; this drives the pins they name |
 | `--spoolman URL` | Link, move, find and unlink on an **empty** Spoolman server; one with data is refused. For example `podman run --rm -p 127.0.0.1:7915:8000 ghcr.io/donkie/spoolman:0.27.1` |
 | `--keychain` | `tst_keychain` with the system keychain |
@@ -139,8 +139,7 @@ the screen of the LCDWIKI ES3C40P.
 ### Notes on single tests
 
 `tst_deviceui` draws the screens of the display boards with the firmware's LVGL and taps through
-them, with an emulated reader. It is built with `-DOMNISPOOL_BUILD_FIRMWARE=ON` if
-arduino-cli and the ESP32 core are installed.
+them, with an emulated reader.
 `OMNISPOOL_DEVICE_SCREENSHOT_DIR=<folder>` writes every screen as PNG.
 
 `tst_openprinttag` compares OmniSpool's OpenPrintTag data byte for byte with the test data of the
@@ -168,7 +167,7 @@ Environment variables, also honored by the programs:
 | `data/openprinttag.json` | `cmake --build build --target update_device_openprinttag` (`tst_deviceopenprinttag` fails while the tables are stale) |
 | `data/tigertag/` | `cmake --build build --target update_device_tigertag` (`tst_devicetigertag` fails while the names are stale) |
 | User interface | `cmake --build build --target update_screenshots` |
-| Device screens | `cmake --build build --target update_device_screenshots` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON`, arduino-cli and the ESP32 core) |
+| Device screens | `cmake --build build --target update_device_screenshots` |
 | `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and all Arduino cores) |
 | `FW_VERSION_<ID>` of a board image | `cmake --build build --target update_firmware_image_<id>` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core) |
 

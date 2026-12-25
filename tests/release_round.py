@@ -21,6 +21,8 @@ TIGERTAG = {"material": "PETG", "brand": "Prusament", "colors": ["#112233"], "we
             "max_temp": 250}
 # How often a round writes the tag, told before it starts
 WRITES = {"openspool": 7, "bambu": 4, "tigertag": 5, "openprinttag": 8, "app": 7, "protocol": 0}
+# The parts that are tag formats
+FORMATS = ("openspool", "bambu", "tigertag", "openprinttag")
 # Never confirmed here: they change a tag for good
 PERMANENT = {"lock-permanent", "ntag-cc", "magic-fuid", "magic-ufuid", "tigertag-signed"}
 
@@ -265,32 +267,57 @@ class Round:
         if self.settings and lines("SKIP +: TestHardware::firmwareReaderSetting"):
             self.left.append("settings (only with an RC522 over SPI)")
 
-    def endurance(self, count):
-        """Write and read again and again."""
+    def once(self, kind, color):
+        """Writes one format and reads it back. Returns what was wrong, or nothing."""
+        if kind == "bambu":
+            dump = random.choice(self.dumps)
+            self.dump, self.clones = dump, (*self.clones, dump)
+            write, read = ("bambu", "clone", "--dump", dump, "--confirm", "magic-cuid"), ("bambu", "read", "--no-save")
+            stdin, seen = "", lambda r: r["dump"]["uid"] == dump
+        elif kind == "tigertag":
+            write, read = ("tigertag", "write", "--data", "-"), ("tigertag", "read")
+            stdin = json.dumps(dict(TIGERTAG, colors=["#" + color]))
+            seen = lambda r: r["data"]["colors"][0].upper() == "#" + color
+        elif kind == "openprinttag":
+            main = dict(OPENPRINTTAG["main"], primary_color="#" + color)
+            self.data_file.write_text(json.dumps({"data": {"main": main}}), encoding="utf-8")
+            write, read, stdin = ("openprinttag", "write", "--data", self.data_file), ("openprinttag", "read"), ""
+            seen = lambda r: r["data"]["main"]["primary_color"][1:].upper() == color
+        else:
+            write = ("openspool", "write", "--type", "PLA", "--brand", "X", "--color-hex", color, "--min-temp", 200,
+                     "--max-temp", 220)
+            read, stdin, seen = ("openspool", "read"), "", lambda r: r["data"]["color_hex"].upper() == color
+        code, answer = self.on_reader(*write, stdin=stdin)
+        if code:
+            return answer
+        self.written += 1
+        if kind == "bambu":
+            self.now = dump
+        code, answer = self.on_reader(*read)
+        return None if code == 0 and seen(answer["result"]) else answer
+
+    def endurance(self, count, formats):
+        """Every format the tag holds, count times each, in random order: write, read back, reset."""
+        order = [kind for kind in formats for _ in range(count)]
+        random.shuffle(order)
+        self.say(f"  order: {' '.join(order)}")
         times = []
-        for i in range(count):
+        for i, kind in enumerate(order):
             start = time.monotonic()
-            color = f"{i % 0x1000000:06X}"
-            if self.family == "type5":
-                main = dict(OPENPRINTTAG["main"], primary_color="#" + color)
-                self.data_file.write_text(json.dumps({"data": {"main": main}}), encoding="utf-8")
-                write, read, key = ("openprinttag", "write", "--data", self.data_file), ("openprinttag", "read"), None
-            else:
-                write = ("openspool", "write", "--type", "PLA", "--brand", "X", "--color-hex", color, "--min-temp", 200,
-                         "--max-temp", 220)
-                read, key = ("openspool", "read"), "color_hex"
-            code, answer = self.on_reader(*write)
-            if code == 0:
+            wrong = self.once(kind, f"{random.randrange(1 << 24):06X}")
+            if not wrong:
+                code, answer = self.on_reader(*self.reset_command())
                 self.written += 1
-                code, answer = self.on_reader(*read)
-            data = answer.get("result", {}).get("data", {})
-            seen = data.get(key) if key else data.get("main", {}).get("primary_color", "")[1:]
-            if code or seen.upper() != color:
-                raise Failed(f"endurance, write {i + 1} of {count}: {str(answer)[:300]}")
+                wrong = answer if code else None
+            if wrong:
+                raise Failed(f"endurance, {kind}, round {i + 1} of {len(order)}: {str(wrong)[:300]}")
             times.append(time.monotonic() - start)
         times.sort()
-        self.check(f"{count} times written and read, {times[0]:.1f} to {times[-1]:.1f} s each", True)
-        self.reset()
+        self.check(f"{len(order)} times written, read and reset, {times[0]:.1f} to {times[-1]:.1f} s each", True)
+        if self.now != self.uid:
+            self.restore_block0()
+        else:
+            self.empty()
 
     # -- parts of them ----------------------------------------------------------
 
@@ -416,8 +443,9 @@ class Round:
     def run(self, parts, folder, endurance=0):
         self.data_file = folder / "data.json"
         steps = [(part, getattr(self, part)) for part in parts]
+        formats = [part for part in parts if part in FORMATS]
         if endurance:
-            steps.append((f"endurance ({endurance} times)", lambda: self.endurance(endurance)))
+            steps.append((f"endurance ({endurance} times each)", lambda: self.endurance(endurance, formats)))
         for i, (part, run) in enumerate(steps):
             self.say(f" {part}")
             try:

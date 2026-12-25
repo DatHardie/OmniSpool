@@ -396,6 +396,14 @@ The app and the screens of the LCDWIKI ES3C40P derive Bambu Lab tag keys with HK
 TF-PSA-Crypto. Only the publicly documented parameters (master key, info
 string) are used, no code was copied. That repository has no license.
 
+## MIFARE Classic keys
+
+The key list of the firmware command `scan` (`KEYS` in `firmware/OmniSpool/OmniSpool.ino`) holds the default keys of
+[mfoc](https://github.com/nfc-tools/mfoc) (`src/mfoc.c`, lines 97 to 109, commit a5a4c918; GPL-2.0-or-later) and four
+keys of the [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) dictionary
+(`client/dictionaries/mfc_default_keys.dic`, commit de2aaa48; GPL-3.0-or-later). Only these numbers are used, no code.
+For 29 further keys of the list no source is known.
+
 ## NXP NTAG213/215/216
 
 The NTAG memory layout, commands and lock/password configuration follow the
