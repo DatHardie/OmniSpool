@@ -145,11 +145,11 @@ normal export: choose a long export password and delete the file after the impor
 - **Read Bambu tag** reads an original tag, shows material and color and saves the
   dump.
 - **Write clone to magic card** writes a dump of the selected filament and color,
-  with its UID, onto a blank magic card:
+  with its UID, onto a magic card. A card in use is emptied first, after a question:
 
   | Card | Result |
   |------|--------|
-  | Gen 4 GTU | Clone, can be rewritten (asks first if the card is not empty). |
+  | Gen 4 GTU | Clone, can be rewritten. |
   | UFUID / USCUID | Clone, then sealed for good (asks first); the AMS ignores unsealed cards. |
   | FUID | Clone, the UID can be written only once (asks first). |
   | Gen 2 / CUID | Clone with a warning: the AMS can overwrite these cards and make them unusable ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)). |

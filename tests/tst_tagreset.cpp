@@ -982,17 +982,19 @@ void TestTagReset::writeCheckBambuClone()
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList());
     cuid.setTrailer(6, h("123456789ABC"), h("FF0780"), 0x69, mfc::transportKey());
     QVERIFY(check(cuid));
-    QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"The tag is not empty; a clone needs an empty tag."_s});
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList{u"Sector 6: no known key fits."_s});
+    cuid.setTrailer(6, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
     for (int s : {7, 8, 12})
         cuid.setTrailer(s, mfc::transportKey(), h("7F0788"), 0x69, mfc::transportKey());
     QVERIFY(check(cuid));
-    QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"The tag is not empty; a clone needs an empty tag."_s});
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList()); // a reset empties it
     // MAD key in sector 0 hides Gen 2
     FakeClassic openSpool(64);
     openSpool.block0Writable = true;
     writeOpenSpool(openSpool, mfc::Protection::None);
+    QVERIFY(check(openSpool));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList()); // block 0 takes the write
+    openSpool.block0Writable = false;
     QVERIFY(check(openSpool));
     QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The UID of this tag cannot be changed."_s));
 

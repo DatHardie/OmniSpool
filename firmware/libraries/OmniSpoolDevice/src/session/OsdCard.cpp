@@ -71,6 +71,8 @@ Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parse
         card.brand = "Bambu Lab";
         card.material = dump.filamentName().empty() ? dump.material() : dump.filamentName();
         card.colorHex = osc::openspool::normalizeHex(dump.colorRgba());
+        if (!card.canReset)
+            card.resetBlockers = {OSC_TR("OsdSession", "Protected by Bambu Lab.")};
         return card;
     }
     if (report.content == Content::OpenSpool) {

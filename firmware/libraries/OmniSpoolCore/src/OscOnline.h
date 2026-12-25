@@ -18,7 +18,8 @@ enum class Online : std::uint8_t {
     NoSuchNetwork,
     OtherProtection,
     NoAddress,
-    Refused, // reason of the driver
+    Full,
+    Refused,
     NotStarted,
     NotSaved,
     BadName,

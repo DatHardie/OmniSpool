@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 46). Parts marked
+This document describes **protocol 22** (firmware 47). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -74,7 +74,8 @@ Readers send upper case.
 
 - The reader accepts request lines up to `maxline` characters (without
   `\n`). A longer line is discarded up to the next `\n` and answered with
-  error `line_too_long`.
+  error `line_too_long`. ESP32 boards on their native USB port also answer
+  when nothing follows for 500 ms (firmware 47); the rest is a new line.
 - A reply carries at most `maxdata` bytes in `data`, in whole blocks or
   pages.
 - The app splits commands that do not fit: `mfcwrite` and `ntagwrite` into

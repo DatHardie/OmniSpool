@@ -5,7 +5,7 @@ on a tag, writes OpenSpool, OpenPrintTag and TigerTag tags, clones Bambu Lab tag
 resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
 
 **Not tested:** permanent lock of an OpenPrintTag tag, moving and unlinking tags on a real Spoolman server, WPA3,
-original Bambu Lab tags, magic tags other than Gen 2/CUID, an RC522 or an I²C reader on the board itself, and
+original Bambu Lab tags, magic tags other than Gen 2/CUID, a clone onto a tag in use, an RC522 or an I²C reader on the board itself, and
 whether a speaker can be heard
 ([test status](../test-status.md#lcdwiki-es3c40p)).
 
@@ -48,9 +48,9 @@ the audio codec. OmniSpool refuses it only when the board already runs its own f
 
 ## Use
 
-Lay a tag on the reader: the start screen shows chip and filament. Tap what you want to do. The board
-checks the tag first and says why if it cannot do it. With more than four tiles the names are shorter, for
-example **Reset**.
+Lay a tag on the reader: the start screen shows chip and filament, a tap on it the details. Tap what you want
+to do. The board checks the tag first and says why if it cannot do it. With more than four tiles the names are
+shorter, for example **Reset**.
 
 - **OpenSpool, OpenPrintTag**: choose manufacturer, material and color from the built-in SpoolmanDB list, or
   enter your own values. Write protection is none, a permanent lock or a [saved password](#tag-passwords).
@@ -59,13 +59,13 @@ example **Reset**.
   end of a list. TigerTag knows no write protection. The board has no clock, so the tag gets no date.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
   to write the spool's data as OpenSpool or OpenPrintTag.
-- **Read Bambu tag** saves the dump of an original tag on the card, as `OmniSpool/bambu_scans/<UID>.json`.
-  The app uses it once you copy it into your [own dumps](../user-guide.md#where-your-data-is).
-- **Clone Bambu tag** writes a dump onto an empty [magic tag](../user-guide.md#bambu-lab) and needs an
-  RC522 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
+- **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
+  in use, and needs an RC522 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
   collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
   card. For each clone the board picks one of its dumps at random; a few colors have only one, so their
-  clones share the UID.
+  clones share the UID. To save an original tag as your own scan, lay it on the reader, tap it on the start
+  screen and tap **Save a copy**: the card gets `OmniSpool/bambu_scans/<UID>.json`, which the app uses once you copy
+  it into your [own dumps](../user-guide.md#where-your-data-is).
 - **Reset tag** makes a used tag blank again. Do not reset original Bambu Lab tags: OmniSpool cannot
   restore them.
 

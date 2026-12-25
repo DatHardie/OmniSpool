@@ -29,9 +29,9 @@
 // Screens of the device, LVGL only
 namespace osd::ui {
 
-// Modes on offer; stored bits, keep them
+// Modes on offer; stored bits, keep them (8 is used up)
 namespace mode {
-inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Bambu = 8, Spoolman = 16,
+inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Spoolman = 16,
                                BambuClone = 32, TigerTag = 64;
 } // namespace mode
 
@@ -123,7 +123,7 @@ private:
     void fillStatusBar();
     void header(const std::string &title, Action back, const std::string &subtitle = {});
     lv_obj_t *actionButton(int index, int count, const std::string &text, std::uint32_t background, Action action);
-    void progress(int y, bool oneLine = false);
+    void progress(int y);
     static void styleBar(lv_obj_t *bar, int y);
     void row(lv_obj_t *list, int y, int height, const std::string &name, const std::string &value, bool more,
              Action action);
@@ -327,7 +327,6 @@ private:
     unsigned m_revision = 0;
     unsigned m_stepRevision = 0;
     // Updated in place while a step runs
-    lv_obj_t *m_step = nullptr;
     lv_obj_t *m_bar = nullptr;
     lv_obj_t *m_status = nullptr;
     lv_obj_t *m_subtitle = nullptr;
@@ -397,6 +396,7 @@ private:
     DumpIndex m_dumps;
     bool m_loading = false;   // reads the card after the next drawing
     osc::Text m_dumpsError;   // of the index
+    bool m_noScans = false; // none saved, no error
     osc::Text m_scansError;
     std::uint32_t m_dumpMaterial = 0, m_dumpType = 0, m_dumpColor = 0;
     struct Scan

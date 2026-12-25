@@ -26,8 +26,9 @@ BambuClone::BambuClone(ReaderConnection *connection, PasswordStore *passwords, A
     , m_gate(new WriteGate(connection, passwords, this))
     , m_sequence(new CommandSequence(connection, this))
     , m_action(new ReaderAction(connection, u"bambu-clone"_s, this))
+    , m_names(passwords)
     , m_flow({[this] { return m_connection->readerInfo().core(); }, [this] { return blocked(); },
-              corebridge::hmacSha256})
+              corebridge::hmacSha256}, passwords ? &m_names : nullptr)
 {
     m_gate->setTryLimited(false); // never writes NTAGs
     connect(m_gate, &WriteGate::logMessage, this, &BambuClone::logMessage);
@@ -114,7 +115,8 @@ void BambuClone::proceed(const osc::FlowNext &next)
     QPointer<BambuClone> self(this);
     switch (next.kind) {
     case Kind::Send:
-        if (m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command)))
+        if (m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command), 0,
+                            corebridge::toQStringList(next.quiet)))
             show(next.logStarted);
         else
             proceed(m_flow.notSent()); // the connection logged why

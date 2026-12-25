@@ -69,8 +69,7 @@ QByteArray row(const QString &name, qsizetype first, qsizetype count)
 
 } // namespace
 
-QByteArray generate(const QList<Manufacturer> &makers, const QString &source,
-                    const QString &updated, QString *error)
+QByteArray generate(const QList<Manufacturer> &makers, QString *error)
 {
     error->clear();
     QByteArray makerRows, materialRows, colorRows, valueRows;
@@ -129,8 +128,7 @@ QByteArray generate(const QList<Manufacturer> &makers, const QString &source,
            "const Material Materials[] = {\n" + materialRows + "};\n\n"
            "const Color Colors[] = {\n" + colorRows + "};\n\n"
            "const Values ValueSets[] = {\n" + valueRows + "};\n\n"
-           "const Table Shipped = {\n    " + devicetexts::literal(source.toUtf8()) + ",\n    "
-           + devicetexts::literal(updated.toUtf8()) + ",\n    Makers, Materials, Colors, ValueSets,\n    "
+           "const Table Shipped = {\n    Makers, Materials, Colors, ValueSets,\n    "
            + count(makers.size()) + ", " + count(materialCount) + ", " + count(colorCount) + ", "
            + count(values.size()) + "};\n\n"
            "} // namespace\n\n"

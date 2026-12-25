@@ -47,8 +47,7 @@ struct View
     osc::Text error;
     unsigned placed = 0; // tags laid down so far
     unsigned laid = 0;   // the same for the tones: also while a process waits, not after the PC
-    // Step under way; total 0: no progress
-    osc::Text step;
+    // Work under way; total 0: no progress known
     int done = 0;
     int total = 0;
 
@@ -158,8 +157,8 @@ private:
     void analysed(long long nowMs);
     void analysisFailed(const osc::Analyzer::Next &next, long long nowMs);
     void show(View::State state);
-    void step(const osc::Text &text, int done, int total);
-    void ownStep(const osc::Text &text, int done, int total);
+    void step(int done, int total);
+    void ownStep(int done, int total);
     // Of one command, unless the step counts itself
     void progress(int done, int total);
     void end(const osc::FlowNext &next);

@@ -377,6 +377,9 @@ std::vector<ModeFit> modes(const Identity &identity)
     Text reason;
     switch (clonePath(identity, &reason)) {
     case ClonePath::None:
+        if (identity.classicBlocks() == 64 && identity.uidBytes() == 4 && reason.meaning() != Text::Meaning::Stays)
+            reason = OSC_TR("tagid", "The UID of this tag cannot be changed. A used Gen 2 tag (CUID) is only recognized "
+                                     "when a clone is written.");
         out.push_back({Mode::BambuClone, false, reason});
         break;
     case ClonePath::Unknown:

@@ -40,7 +40,7 @@ const fil::Maker Makers[] = {{"Ünal", 0, 2}, {"Broken", 1, 9}, {"Lost", 7, 1}};
 const fil::Material Materials[] = {{"PLA", 0, 2}, {"PETG", 2, 5}};
 const fil::Color Colors[] = {{"Grün", 0x00FF00, 0, 6}, {"Klar", 0x3CD8100C, 0, 8}, {"Weiß™", 0, 3, 0}};
 const fil::Values ValueSets[] = {{190, 220, {1000}, {175}}};
-const fil::Table Small = {"source", "2026-01-01", Makers, Materials, Colors, ValueSets, 3, 2, 3, 1};
+const fil::Table Small = {Makers, Materials, Colors, ValueSets, 3, 2, 3, 1};
 
 ColorEntry color(const QString &hex, const QList<int> &weights = {1000},
                  const QList<double> &diameters = {1.75}, int minTemp = 190)
@@ -68,7 +68,7 @@ void TestDeviceFilaments::tableIsCurrent()
 {
     QString error;
     const QByteArray table =
-        devicefilaments::generate(m_db.manufacturers(), m_db.source(), m_db.updated(), &error);
+        devicefilaments::generate(m_db.manufacturers(), &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_DEVICE_FILAMENTS") == 1) {
         QFile out(TableFile);
@@ -85,8 +85,6 @@ void TestDeviceFilaments::tableIsCurrent()
 void TestDeviceFilaments::everyEntry()
 {
     const fil::Table &t = fil::shipped();
-    QCOMPARE(QString::fromUtf8(t.source), m_db.source());
-    QCOMPARE(QString::fromUtf8(t.updated), m_db.updated());
     QCOMPARE(qsizetype(t.makerCount), m_db.manufacturers().size());
     int seen = 0;
     for (const Manufacturer &m : m_db.manufacturers()) {
@@ -229,15 +227,15 @@ void TestDeviceFilaments::generatorRefuses()
     QFETCH(bool, ok);
     QString error;
     const Manufacturer m{u"Maker \"1\""_s, {u"PLA"_s}, {entry}};
-    const QByteArray table = devicefilaments::generate({m}, u"s"_s, u"d"_s, &error);
+    const QByteArray table = devicefilaments::generate({m}, &error);
     QCOMPARE(!table.isEmpty(), ok);
     QCOMPARE(error.isEmpty(), ok);
     QCOMPARE(table.contains("\"Maker \\\"1\\\"\""), ok);
 
     // Colors without a listed material, and nothing
-    QVERIFY(devicefilaments::generate({{u"M"_s, {u"ABS"_s}, {entry}}}, {}, {}, &error).isEmpty());
+    QVERIFY(devicefilaments::generate({{u"M"_s, {u"ABS"_s}, {entry}}}, &error).isEmpty());
     QVERIFY(!error.isEmpty());
-    QVERIFY(devicefilaments::generate({}, {}, {}, &error).isEmpty());
+    QVERIFY(devicefilaments::generate({}, &error).isEmpty());
     QVERIFY(!error.isEmpty());
 }
 

@@ -3,6 +3,7 @@
 
 #include "bambudumpstore.h"
 #include "frontend.h"
+#include "passwordnames.h"
 #include "tagidentity.h"
 
 #include <OscBambuFlow.h>
@@ -60,6 +61,7 @@ private:
     WriteGate *m_gate;
     CommandSequence *m_sequence;
     ReaderAction *m_action;
+    PasswordNames m_names;
     osc::bambu::CloneFlow m_flow;
     Result m_result;
     bool m_running = false;

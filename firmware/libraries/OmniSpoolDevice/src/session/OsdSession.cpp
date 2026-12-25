@@ -58,36 +58,33 @@ void Session::idle(View::Tag tag, long long nextMs)
         if (tag != View::Tag::Checking)
             m_view.uid.clear();
     }
-    step({}, 0, 0);
+    step(0, 0);
     if (m_view.tag != tag) {
         m_view.tag = tag;
         changed();
     }
 }
 
-void Session::step(const osc::Text &text, int done, int total)
+void Session::step(int done, int total)
 {
-    if (m_view.done != done || m_view.total != total || m_view.step.render() != text.render())
+    if (m_view.done != done || m_view.total != total)
         ++m_stepRevision;
-    m_view.step = text;
     m_view.done = done;
     m_view.total = total;
 }
 
 // Without a count the last one stays
-void Session::ownStep(const osc::Text &text, int done, int total)
+void Session::ownStep(int done, int total)
 {
     m_ownProgress = m_ownProgress || total > 0;
     if (total > 0 || !m_ownProgress)
-        step(text, done, total);
-    else
-        step(text, m_view.done, m_view.total);
+        step(done, total);
 }
 
 void Session::progress(int done, int total)
 {
     if (!m_ownProgress && m_doing != Doing::Ping && m_doing != Doing::Watch)
-        step(m_view.step, done, total);
+        step(done, total);
 }
 
 // ---- Tag on the reader
@@ -257,7 +254,7 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
                 }
                 show(View::State::Check);
             }
-            ownStep(next.step, next.done, next.total);
+            ownStep(next.done, next.total);
             // Else the reader waits 10 s
             if (osc::stringAt(next.command, SP_KEY_CMD) != SP_CMD_SELECT)
                 osc::jsonInsert(&next.command, SP_KEY_TIMEOUT, osc::jsonNumber(ReadMs));
@@ -396,7 +393,7 @@ void Session::show(View::State state)
     m_view.state = state;
     ++m_view.shown;
     m_searched = false;
-    step({}, 0, 0);
+    step(0, 0);
     changed();
 }
 
@@ -590,8 +587,8 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
         case Kind::Send: {
             if (m_view.state != View::State::Write)
                 show(View::State::Write);
-            step(next.description, 0, 0);
-            m_ownProgress = false;
+            step(next.done, next.total);
+            m_ownProgress = next.total > 0;
             m_doing = Doing::Flow;
             osc::Text error;
             if (m_reader.start(next.command, tagWait(), nowMs, &error))
@@ -636,7 +633,7 @@ void Session::runJob(osc::JobNext next, long long nowMs)
 {
     using Kind = osc::JobNext::Kind;
     while (next.kind == Kind::Send) {
-        ownStep(next.step, next.done, next.total);
+        ownStep(next.done, next.total);
         osc::Text error;
         if (m_reader.start(next.command, tagWait(), nowMs, &error))
             return;
@@ -658,7 +655,7 @@ void Session::end(const osc::FlowNext &next)
     if (next.readerError)
         m_view.message = osc::errorText({{SP_KEY_CODE, osc::jsonString(next.code)},
                                          {SP_KEY_ERROR, osc::jsonString(next.message.render())}});
-    else if (!next.message.isEmpty())
+    else if (!next.message.isEmpty() || next.kind == osc::FlowNext::Kind::Finished)
         m_view.message = next.message;
     else if (next.code == "no_answer")
         m_view.message = OSC_TR("OpenSpoolWrite", "The reader did not answer.");

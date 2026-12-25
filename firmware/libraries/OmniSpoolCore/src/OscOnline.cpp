@@ -15,8 +15,10 @@ Text onlineText(Online what)
         return OSC_TR("OsdWifi", "The network was found, but its protection does not match the entry.");
     case Online::NoAddress:
         return OSC_TR("OsdWifi", "The network gave no address (DHCP).");
+    case Online::Full:
+        return OSC_TR("OsdWifi", "The router accepts no more devices.");
     case Online::Refused:
-        return OSC_TR("OsdWifi", "The connection failed (code %1).");
+        return OSC_TR("OsdWifi", "The connection failed. Try again closer to the router.");
     case Online::NotStarted:
         return OSC_TR("OsdWifi", "Wi-Fi did not start.");
     case Online::NotSaved:
@@ -105,6 +107,14 @@ Online wifiIssue(int reason)
     case 201: // no access point found
     case 212: // too weak
         return Online::NoSuchNetwork;
+    case 5: // too many stations
+        return Online::Full;
+    case 18: // group cipher
+    case 19: // pairwise cipher
+    case 20: // key management
+    case 23: // company network (802.1X)
+    case 24: // cipher rejected
+    case 29: // cipher or key management
     case 210: // no compatible security
     case 211: // below the threshold of the request
         return Online::OtherProtection;

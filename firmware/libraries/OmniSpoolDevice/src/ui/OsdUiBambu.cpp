@@ -69,7 +69,7 @@ void Ui::collectionList(const std::string &title, const std::string &subtitle, A
 
 void Ui::cloneMaterialsScreen()
 {
-    const std::string title = render(OSC_TR("OsdUi", "Clone Bambu"));
+    const std::string title = "Bambu Lab";
     const Action back = [this] { open(Page::Start); };
     if (m_loading || !m_dumpsError.isEmpty()) {
         statusBar();
@@ -152,8 +152,9 @@ void Ui::openScans()
     std::vector<std::string> uids;
     const Storage::Read read = m_hooks.dumps->scans(&uids);
     m_scansError = cardError(m_hooks.dumps->state());
-    if (m_scansError.isEmpty() && (read == Storage::Read::Missing || (read == Storage::Read::Ok && uids.empty())))
-        m_scansError = OSC_TR("OsdUi", "No own scans yet. \"Read Bambu\" saves them on the microSD card.");
+    m_noScans = m_scansError.isEmpty() && (read == Storage::Read::Missing || (read == Storage::Read::Ok && uids.empty()));
+    if (m_noScans)
+        m_scansError = OSC_TR("OsdUi", "Place an original tag on the reader, tap it on the start screen and save a copy.");
     else if (m_scansError.isEmpty() && read == Storage::Read::Failed)
         m_scansError = OSC_TR("OsdUi", "The own scans on the microSD card cannot be read.");
     m_scans.reserve(uids.size());
@@ -190,7 +191,7 @@ void Ui::cloneScansScreen()
     if (m_scans.empty()) {
         statusBar();
         header(title, collection ? back : Action([this] { open(Page::Start); }));
-        emblem(88, Tone::Neutral, LV_SYMBOL_SD_CARD, title);
+        emblem(88, Tone::Neutral, LV_SYMBOL_SD_CARD, render(m_noScans ? OSC_TR("OsdUi", "None saved") : OSC_TR("OsdUi", "Not available")));
         lv_obj_t *l = label(m_screen, 16, 236, 288, render(m_scansError), Size::Small, color::Text);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
         return;
@@ -274,7 +275,7 @@ void Ui::cloneSourceScreen()
         open(m_dumps.materials()[m_dumpMaterial].count > 1 ? Page::CloneTypes : Page::CloneMaterials);
     };
     statusBar();
-    header(render(OSC_TR("OsdUi", "Clone Bambu")), back);
+    header("Bambu Lab", back);
     const osc::bambu::Dump &dump = m_source.dump;
     if (!m_source.error.isEmpty()) {
         emblem(88, Tone::Warning, LV_SYMBOL_WARNING, render(OSC_TR("OsdUi", "Not possible")));
@@ -310,9 +311,9 @@ void Ui::cloneSourceScreen()
         fact(area, &y, render(OSC_TR("OsdUi", "Produced")), dateText(dump.productionDate()), color::Text);
     }
     label(m_screen, 16, 332, 288,
-          render(OSC_TR("OsdUi", "Needs an empty magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID).")),
+          render(OSC_TR("OsdUi", "Needs a magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID).")),
           Size::Small, color::Muted);
-    actionButton(0, 1, render(OSC_TR("OsdUi", "Write clone")), color::Primary,
+    actionButton(0, 1, LV_SYMBOL_UPLOAD "  " + render(OSC_TR("OpenSpoolTab", "Write tag")), color::Primary,
                  [this, collection] {
                      // Another UID, if there is one
                      const bool once = collection && m_dumps.colors()[m_dumpColor].count > 1;

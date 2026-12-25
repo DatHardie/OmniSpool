@@ -132,6 +132,7 @@ private slots:
     void cloneQuestions_data();
     void cloneQuestions();
     void cloneOverwrites();
+    void cloneInUse();
     void cloneInvalid();
     void cloneRefused_data();
     void cloneRefused();
@@ -587,7 +588,7 @@ void TestDevice::resetNtag()
     d.session.leave(d.now); // not while writing
     QCOMPARE(d.session.view().state, State::Write);
     QVERIFY(d.until(State::Done));
-    QCOMPARE(d.session.view().message.render(), "Tag reset.");
+    QCOMPARE(d.session.view().message.render(), ""); // "Done" says it
     QCOMPARE(a.data, delivered);
     QCOMPARE(d.releases, 1);
     d.session.leave(d.now);
@@ -1081,8 +1082,7 @@ void TestDevice::writeTags()
     QVERIFY(d.until([&] { return d.session.view().state != State::Wait && d.session.view().state != State::Check
                                  && d.session.view().state != State::Write; }));
     QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
-    const std::string message = d.session.view().message.render();
-    QVERIFY2(message.rfind("OpenSpool data written", 0) == 0, message.c_str());
+    QCOMPARE(d.session.view().message.render(), ""); // "Done" says it
     QVERIFY(d.session.view().repeats);
     QCOMPARE(d.releases, 1);
     d.session.leave(d.now);
@@ -1188,8 +1188,8 @@ void TestDevice::writeLock()
     d.session.answer(true, d.now);
     QVERIFY(d.until(State::Done));
     const std::string message = d.session.view().message.render();
-    QVERIFY2(message.find("OpenSpool data written") != std::string::npos, message.c_str());
-    QVERIFY2(message.find("\nTag locked permanently.") != std::string::npos, message.c_str());
+    QCOMPARE(message.rfind("Tag locked permanently."), message.size() - 23);
+    QVERIFY2(message.find("written") == std::string::npos, message.c_str());
     // Refused from now on
     d.session.leave(d.now);
     d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
@@ -2353,7 +2353,7 @@ void TestDevice::pickColor()
     const fil::Material materials[] = {{"PLA+", 0, 2}, {"HTPLA+", 2, 1}};
     const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"Klar", 0x3CD8100C, 1, 8}, {"Red", 0xFF0000, 1, 6}};
     const fil::Values values[] = {{200, 215, {1000}, {175}}, {0, 0, {250, 1000}, {175, 285}}};
-    const fil::Table t = {"", "", makers, materials, colors, values, 1, 2, 3, 2};
+    const fil::Table t = {makers, materials, colors, values, 1, 2, 3, 2};
 
     osd::Filament f;
     f.data.note = "mine";
@@ -2430,7 +2430,7 @@ void TestDevice::pickSpool()
     const fil::Material materials[] = {{"PLA+", 0, 1}};
     const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}};
     const fil::Values values[] = {{200, 215, {1000}, {175}}};
-    const fil::Table t = {"", "", makers, materials, colors, values, 1, 1, 1, 1};
+    const fil::Table t = {makers, materials, colors, values, 1, 1, 1, 1};
     const QStringList in = spool.split(u'|');
     osc::spoolman::Spool s;
     s.vendor = in[0].toStdString();
@@ -2960,7 +2960,7 @@ Handler handler(FakeClassic *tag, int kind)
 std::shared_ptr<osd::Mode> cloneMode(Device *d, const osc::bambu::Dump &dump, bool once = false)
 {
     d->until([d] { return d->session.readerInfo().valid; }); // as the start screen
-    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); }, once);
+    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); }, d->passwords, once);
 }
 
 } // namespace
@@ -3001,8 +3001,9 @@ void TestDevice::cloneMagic()
     const osd::View &v = d.session.view();
     QVERIFY2(v.state == State::Done, v.message.render().c_str());
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
-    QVERIFY(v.message.render().find("Bambu clone written") == 0);
-    QCOMPARE(v.message.render().find("sealed") != std::string::npos, kind == Ufuid);
+    // Only what nobody knows yet
+    QCOMPARE(v.message.render(), std::string(caution ? "" : "The AMS cannot overwrite this tag."));
+    QVERIFY(v.message.render().find("written") == std::string::npos);
     QCOMPARE(!v.caution.isEmpty(), caution);
     QCOMPARE(v.caution.render().find("Do not put this tag into the AMS") != std::string::npos, caution);
     QVERIFY(!v.repeats && v.cloneUid.empty());
@@ -3049,7 +3050,7 @@ void TestDevice::cloneQuestions()
     const bool permanent = kind != Cuid;
     QVERIFY(q.kind == osc::Question::Kind::Warning);
     QCOMPARE(!q.checkText.isEmpty(), permanent);
-    QCOMPARE(!q.acceptText.isEmpty(), permanent);
+    QVERIFY(!q.acceptText.isEmpty()); // no mere "Yes"
     QCOMPARE(q.text.render().find("11223344") != std::string::npos, kind == Fuid);
     if (late)
         d.run(121000);
@@ -3089,6 +3090,48 @@ void TestDevice::cloneOverwrites()
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
 }
 
+// A tag with a saved password: emptied, then written
+void TestDevice::cloneInUse()
+{
+    const osc::bambu::Dump dump = dumpOf();
+    Device d;
+    Saved saved(&d);
+    const QByteArray key = corebridge::toQByteArray(saved.digits("Shelf"));
+    for (const bool known : {true, false}) {
+        FakeClassic tag = magicTag(Cuid);
+        tag.setTrailer(0, QByteArray::fromHex("A0A1A2A3A4A5"), QByteArray::fromHex("787788"), 0xC1, key);
+        for (int s = 1; s < 16; ++s)
+            tag.setTrailer(s, QByteArray::fromHex("D3F7D3F7D3F7"), QByteArray::fromHex("787788"), 0x40, key);
+        const QByteArray before = tag.memory;
+        saved.passwords.open();
+        saved.passwords.clearUid(tag.uid.toStdString());
+        if (known)
+            saved.passwords.setForUid(tag.uid.toStdString(), "Shelf");
+        saved.passwords.close();
+        d.place(&tag);
+        d.session.begin(cloneMode(&d, dump), d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        if (!known) {
+            QCOMPARE(d.session.view().state, State::Refused);
+            QVERIFY(!d.session.view().reasons.empty());
+            QCOMPARE(tag.memory, before);
+            QCOMPARE(d.claims, d.releases);
+            continue;
+        }
+        QCOMPARE(d.session.view().state, State::Ask);
+        QVERIFY(d.session.view().question.text.render().find(tag.uid.toStdString()) != std::string::npos);
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(d.session.view().state, State::Done);
+        QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+        QCOMPARE(saved.links("3A1C6DAE"), std::string()); // the tag is another one now
+        QCOMPARE(d.claims, d.releases);
+        d.session.leave(d.now);
+        d.noTag();
+        d.run(3000);
+    }
+}
+
 // Bad dumps never reach the reader
 void TestDevice::cloneInvalid()
 {
@@ -3100,7 +3143,7 @@ void TestDevice::cloneInvalid()
         if (!d.until(Tag::Present))
             return false;
         const qsizetype sent = d.commands.size();
-        d.session.begin(osd::bambuCloneMode(dump, hmac, [&d] { return d.session.readerInfo(); }), d.now);
+        d.session.begin(osd::bambuCloneMode(dump, hmac, [&d] { return d.session.readerInfo(); }, d.passwords), d.now);
         return d.session.view().state == State::Failed && d.commands.size() == sent && d.claims == d.releases
             && !d.session.view().message.isEmpty() && tag.writes == 0;
     };
@@ -3238,7 +3281,7 @@ void TestDevice::cloneBreaks()
 void TestDevice::cloneAgain_data()
 {
     QTest::addColumn<bool>("once"); // from the collection
-    QTest::addColumn<int>("stop"); // 0: no tag, 1: after block 0, 2: at block 0, 3: while sealing, 4: no magic at last
+    QTest::addColumn<int>("stop"); // 0: no tag, 1: after block 0, 2: at block 0, 3: while sealing, 4: no magic at last, 5: while emptying
     QTest::addColumn<bool>("other"); // another tag lies there now
     QTest::addColumn<int>("state");
     QTest::newRow("same tag, new UID") << true << 1 << false << int(State::Ask);
@@ -3249,6 +3292,7 @@ void TestDevice::cloneAgain_data()
     QTest::newRow("other tag, own dump") << false << 1 << true << int(State::Ask);
     QTest::newRow("other tag, nothing written") << true << 0 << true << int(State::Ask);
     QTest::newRow("other tag, refused before writing") << true << 4 << true << int(State::Ask);
+    QTest::newRow("other tag, stopped while emptying") << true << 5 << true << int(State::Ask);
 }
 
 void TestDevice::cloneAgain()
@@ -3261,6 +3305,8 @@ void TestDevice::cloneAgain()
     FakeClassic a = magicTag(kind), b = magicTag(Cuid);
     b.uid = u"5A2B3C4D"_s;
     b.memory.replace(0, 5, QByteArray::fromHex("5A2B3C4D00"));
+    if (stop == 5)
+        a.setTrailer(9, mfc::transportKey(), QByteArray::fromHex("7F0788"), 0x40, mfc::transportKey());
     Device d;
     bool asked = false, sealed = false, read = false;
     d.tag = [&, h = handler(&a, kind)](const QJsonObject &o) {
@@ -3272,7 +3318,7 @@ void TestDevice::cloneAgain()
             return error("no_tag");
         if (sealed && cmd == "select"_L1)
             return error("no_tag");
-        if (stop == 2 && write)
+        if ((stop == 2 || stop == 5) && write)
             return error("write_failed");
         QJsonObject r = h(o);
         if (stop == 4 && read && cmd == "select"_L1)
@@ -3621,7 +3667,7 @@ void TestDevice::tigerTagData()
     const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"Red", 0xFF0000, 1, 6}};
     const fil::Values values[] = {{230, 250, {750, 1000}, {175}, 60, 80, 11965, {0, 2192}},
                                   {0, 0, {1000}, {285}, 0, 0, 0, {}}};
-    const fil::Table t = {"", "", makers, materials, colors, values, 1, 2, 2, 2};
+    const fil::Table t = {makers, materials, colors, values, 1, 2, 2, 2};
     osd::Filament f;
     f.pickColor(t, 0, 0, 0);
     f.data.weight = "750";
@@ -3845,6 +3891,13 @@ void TestDevice::tigerTagPassword()
         tries += o.contains(u"pwd"_s);
         return counting.handle(o);
     };
+    // Never a clone: not one try
+    d.session.begin(cloneMode(&d, dumpOf()), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(tries, 0);
+    QCOMPARE(d.session.view().reasons.size(), size_t(1));
+    d.session.leave(d.now);
     d.session.begin(osd::tigerTagMode(tigerPla(), {}, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Refused);
@@ -3885,7 +3938,7 @@ void TestDevice::openPrintTagData()
     const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"Klar", 0x3CD8100C, 1, 8}, {"Red", 0xFF0000, 1, 6}};
     const fil::Values values[] = {{200, 215, {750, 1000}, {175}, 50, 60, 11965, {0, 2192}},
                                   {0, 0, {1000}, {285}, 0, 0, 0, {}}};
-    const fil::Table t = {"", "", makers, materials, colors, values, 1, 2, 3, 2};
+    const fil::Table t = {makers, materials, colors, values, 1, 2, 3, 2};
     const auto request = [&](const osd::Filament &f) {
         const osc::opt::Request r = osd::openPrintTagRequest(f, t, osc::TagProtection::None);
         const std::vector<osc::Text> errors = osc::opt::inputErrors(osd::openprinttag::shipped(), r);
@@ -4048,7 +4101,7 @@ void TestDevice::openPrintTagWrite()
         QCOMPARE(d.session.view().subject.colorHex, "FF00AA");
         QVERIFY(d.until([&] { return ended(d); }));
         QVERIFY2(d.session.view().state == State::Done, d.session.view().message.render().c_str());
-        QVERIFY(d.session.view().message.render().rfind("OpenPrintTag data written", 0) == 0);
+        QCOMPARE(d.session.view().message.render(), "");
         osc::opt::Fields main = mainOf(*tag);
         QCOMPARE(osc::opt::textAt(main, "material_type"), "PLA");
         QCOMPARE(osc::opt::textAt(main, "primary_color"), "#ff00aa");
@@ -4293,7 +4346,7 @@ void TestDevice::openPrintTagLockResumed()
     };
     run();
     QCOMPARE(d.session.view().state, State::Done);
-    QCOMPARE(d.session.view().message.render(), "OpenPrintTag data written.");
+    QCOMPARE(d.session.view().message.render(), "");
     QVERIFY(!tag->afiLocked && !tag->dsfidLocked && !tag->easLocked);
     const int before = tag->writes;
     d.session.leave(d.now);
@@ -4796,7 +4849,7 @@ void TestDevice::resetNfcV()
     QVERIFY(card->protection == TagProtection::None);
     reset(true);
     QCOMPARE(d.session.view().state, State::Done);
-    QCOMPARE(d.session.view().message.render(), "Tag reset.");
+    QCOMPARE(d.session.view().message.render(), ""); // "Done" says it
     QVERIFY(isBlank());
 
     // With a saved one

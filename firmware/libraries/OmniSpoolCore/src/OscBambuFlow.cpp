@@ -6,6 +6,7 @@
 #include "OscProtocol.h"
 #include "OscSplitter.h"
 #include "OscStrings.h"
+#include "OscTagReset.h"
 #include "OscWriteCheck.h"
 
 #include <cstdint>
@@ -15,6 +16,8 @@ namespace osc::bambu {
 using Kind = FlowNext::Kind;
 
 namespace {
+
+constexpr int EmptyMs = 300; // for the tag, per command
 
 // Part of the bytes, shorter if they end
 std::string hexAt(const Bytes &bytes, size_t at, size_t count)
@@ -83,7 +86,7 @@ FlowNext ReadFlow::fail(const std::string &code, const Text &error)
 
 bool CloneFlow::start(Dump dump, Text *error)
 {
-    *this = CloneFlow(std::move(m_hooks));
+    *this = CloneFlow(std::move(m_hooks), m_names);
     m_dump = std::move(dump);
     m_dump.addDerivedKeys(m_hooks.hmac);
     // Many Gen 2 cards answer from block 0
@@ -134,7 +137,7 @@ bool CloneFlow::start(Dump dump, Text *error)
 
 FlowNext CloneFlow::checkAms(Dump dump)
 {
-    *this = CloneFlow(std::move(m_hooks));
+    *this = CloneFlow(std::move(m_hooks), m_names);
     m_dump = std::move(dump);
     FlowNext out;
     if (!startAms(&out)) {
@@ -150,7 +153,13 @@ std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
         return {}; // not started
     m_checked = report.identity;
     m_isFilled = report.content != taganalysis::Content::Empty;
+    Text reason;
+    m_path = writecheck::clonePath(report, &reason);
+    m_isInUse = writecheck::cloneNeedsReset(report);
+    m_takesBlock0 = report.block0Writable == 1;
     const std::vector<Text> reasons = writecheck::bambuClone(report);
+    m_erase.wipeKeys();
+    m_erase = m_isInUse && reasons.empty() ? tagreset::plan(report).classic : mfcreset::Request();
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
@@ -158,6 +167,7 @@ std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
 FlowNext CloneFlow::refused(const std::string &code, const Text &message)
 {
     m_state = State::Idle;
+    m_erase.wipeKeys();
     FlowNext end;
     end.code = code;
     end.message = message;
@@ -230,6 +240,24 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
     switch (m_state) {
     case State::Select:
         return onSelected(reply, answer);
+    case State::Probe: {
+        if (!m_takesBlock0) { // sent a select
+            const tagid::Identity card = tagid::fromReply(tagid::selectReply(reply));
+            if (!reply.isOk())
+                return fail(answer ? reply.code() : "no_answer", {});
+            return equalNoCase(card.uid, m_checked.uid) && tagid::clonePath(card, nullptr) == m_path
+                       ? empty()
+                       : fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
+        }
+        const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
+        if (reply.isOk() && writable.kind == JsonValue::Kind::Bool && writable.text == "true")
+            return empty();
+        if (reply.isOk() || reply.code() == SP_ERR_AUTH_FAILED)
+            return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
+        return fail(answer ? reply.code() : "no_answer", {});
+    }
+    case State::Empty:
+        return emptied(answer ? m_reset.reply(reply) : m_reset.noAnswer());
     case State::Verify:
         return onVerified(reply);
     case State::SealCheck:
@@ -252,9 +280,12 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     Text reason, text;
     m_result.path = tagid::clonePath(card, &reason);
+    if (m_result.path == tagid::ClonePath::None && m_isInUse && tagid::clonePath(m_checked, nullptr) == m_result.path)
+        m_result.path = m_path; // found with a key of the tag
     const ReaderInfo reader = m_hooks.reader();
-    //: %1 = UID
-    const Text replaces = OSC_TR("OsdMode", "The clone replaces all data and the UID of tag %1.").arg(card.uid);
+    const auto withData = [this](const Text &text) {
+        return m_isFilled ? Text("", "%1\n\n%2").arg(replaces()).arg(text) : text;
+    };
     switch (m_result.path) {
     case tagid::ClonePath::None:
         return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason),
@@ -269,14 +300,14 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         return writeCuid();
     case tagid::ClonePath::Cuid:
         return ask({"magic-cuid", Question::Kind::Warning, OSC_TR("BambuClone", "Gen 2 tag (CUID)"),
-                    OSC_TR("BambuClone", "The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID "
-                                         "tags work.\n\nWrite the clone anyway?"),
+                    withData(OSC_TR("BambuClone", "The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID "
+                                                  "tags work.\n\nWrite the clone anyway?")),
                     {}, {}});
     case tagid::ClonePath::Fuid:
         return ask({"magic-fuid", Question::Kind::Question, OSC_TR("BambuClone", "FUID tag"),
-                    OSC_TR("BambuClone", "A FUID tag takes a UID only once. After this write it keeps UID %1 "
-                                         "for good.\n\nWrite the clone?")
-                        .arg(m_dump.uid),
+                    withData(OSC_TR("BambuClone", "A FUID tag takes a UID only once. After this write it keeps UID %1 "
+                                                  "for good.\n\nWrite the clone?")
+                                 .arg(m_dump.uid)),
                     {}, {}});
     case tagid::ClonePath::Ufuid:
         if (!reader.hasFullRaw())
@@ -285,13 +316,13 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         text = OSC_TR("BambuClone", "After writing, the tag is sealed: its content and UID can then never be "
                                     "changed again. The AMS ignores unsealed tags.\n\nWrite and seal?");
         return ask({"magic-ufuid", Question::Kind::Question, OSC_TR("BambuClone", "UFUID tag"),
-                    m_isFilled ? Text("", "%1\n\n%2").arg(replaces).arg(text) : text, {}, {}});
+                    withData(text), {}, {}});
     case tagid::ClonePath::Gen4Gtu:
         break;
     }
     if (!m_isFilled)
         return writeGtu();
-    return ask({"magic-overwrite", Question::Kind::Warning, OSC_TR("OsdMode", "Tag is not empty"), replaces,
+    return ask({"magic-overwrite", Question::Kind::Warning, OSC_TR("OsdMode", "Tag is not empty"), replaces(),
                 OSC_TR("OpenSpoolTab", "Write tag"), {}});
 }
 
@@ -307,8 +338,59 @@ FlowNext CloneFlow::answered(bool yes)
     case tagid::ClonePath::Gen4Gtu:
         return writeGtu();
     default:
+        return m_isInUse ? probeAgain() : writeCuid();
+    }
+}
+
+Text CloneFlow::replaces() const
+{
+    if (!m_isFilled)
+        return {};
+    //: %1 = UID
+    return OSC_TR("OsdMode", "The clone replaces all data and the UID of tag %1.").arg(m_checked.uid);
+}
+
+FlowNext CloneFlow::probeAgain()
+{
+    const Text same = OSC_TR("magicclone", "Check that the same tag is on the reader");
+    if (!m_takesBlock0) // its type tells it from the original
+        return send(State::Probe, same, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
+    return send(State::Probe, same,
+                {{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
+                 {SP_KEY_BLOCK, jsonNumber(0)},
+                 {SP_KEY_KEY, jsonString(toHex(m_erase.keysA.front().front()))},
+                 {SP_KEY_UID, jsonString(m_checked.uid)}});
+}
+
+FlowNext CloneFlow::empty()
+{
+    FlowNext out = emptied(m_reset.start(std::exchange(m_erase, {})));
+    out.logStarted = {gate::keepTagHint()};
+    return out;
+}
+
+FlowNext CloneFlow::emptied(const JobNext &job)
+{
+    if (job.kind == JobNext::Kind::Send) {
+        FlowNext out = send(State::Empty, job.step, job.command);
+        // Lifted: end before another tag lies there
+        jsonInsert(&out.command, SP_KEY_TIMEOUT, jsonNumber(EmptyMs));
+        out.quiet = job.quiet;
+        if (job.total > 0) {
+            m_sectorsDone = job.done;
+            m_sectors = job.total;
+        }
+        out.done = m_sectorsDone;
+        out.total = m_sectors;
+        return out;
+    }
+    m_reset.wipeKeys();
+    if (job.kind == JobNext::Kind::Finished) {
+        if (m_names)
+            m_names->clearUid(m_checked.uid);
         return writeCuid();
     }
+    return fail("write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(job.error), true);
 }
 
 FlowNext CloneFlow::writeUfuid()
@@ -330,7 +412,7 @@ FlowNext CloneFlow::writeCuid()
 {
     return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone"),
                magicclone::cuidWrite(m_dump.data, m_result.card.uid, m_hooks.reader().maxLine),
-               {gate::keepTagHint()});
+               m_isInUse ? std::vector<Text>() : std::vector<Text>{gate::keepTagHint()});
 }
 
 FlowNext CloneFlow::notSent()
@@ -338,12 +420,16 @@ FlowNext CloneFlow::notSent()
     // The clone is on the card already
     if (m_state == State::Verify || m_state == State::SealCheck || m_result.verified)
         return noAnswer();
+    if (m_state == State::Empty)
+        return emptied(m_reset.notSent());
     return m_state == State::Idle ? FlowNext() : fail("busy", {}); // the sender told why
 }
 
 FlowNext CloneFlow::notStarted()
 {
-    return m_state == State::Write || m_state == State::Seal ? fail("busy", {}) : FlowNext();
+    if (m_state != State::Write && m_state != State::Seal)
+        return {};
+    return fail(m_isInUse ? "write_failed" : "busy", {}, m_isInUse); // emptied already
 }
 
 FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, int failedStep)
@@ -361,7 +447,7 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
         // UFUID: the UID is compared only before writing
         const bool checked = failedStep == 0
                              || (m_result.path == tagid::ClonePath::Ufuid && code == SP_ERR_TAG_MISMATCH);
-        const bool nothing = checked && (notSentToTag(code) || code == SP_ERR_BUSY);
+        const bool nothing = !m_isInUse && checked && (notSentToTag(code) || code == SP_ERR_BUSY);
         return fail(nothing ? code : "write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error),
                     !nothing);
     }
@@ -474,6 +560,7 @@ FlowNext CloneFlow::fail(const std::string &code, const Text &text, bool resetHi
     if (!text.isEmpty())
         log(text);
     m_state = State::Idle;
+    m_erase.wipeKeys();
     FlowNext end = next(Kind::Failed);
     end.hint = resetHint ? FlowNext::Hint::Reset : FlowNext::Hint::None;
     end.code = code.empty() ? "failed" : code;

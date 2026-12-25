@@ -55,6 +55,16 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message)
     return out;
 }
 
+Text fixedUid()
+{
+    return OSC_TR("tagid", "The UID of this tag cannot be changed.").as(Text::Meaning::Stays);
+}
+
+Text notEmpty()
+{
+    return OSC_TR("writecheck", "The tag is not empty; a clone needs an empty tag.");
+}
+
 } // namespace
 
 std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagProtection protection)
@@ -180,32 +190,61 @@ Question removesPassword(const std::string &name)
             OSC_TR("OpenSpoolTab", "Write tag"), {}};
 }
 
+tagid::ClonePath clonePath(const Report &report, Text *reason)
+{
+    const tagid::ClonePath path = tagid::clonePath(report.identity, reason);
+    const bool fits = report.identity.classicBlocks() == 64 && report.identity.uidBytes() == 4;
+    if (path == tagid::ClonePath::None && fits && report.block0Writable == 1
+        && reason->meaning() != Text::Meaning::Stays)
+        return tagid::ClonePath::Cuid;
+    return path;
+}
+
+bool cloneNeedsReset(const Report &report)
+{
+    Text reason;
+    const tagid::ClonePath path = clonePath(report, &reason);
+    return (path == tagid::ClonePath::Cuid || path == tagid::ClonePath::Fuid)
+           && std::any_of(report.sectors.begin(), report.sectors.end(),
+                          [](const Sector &s) { return s.kind != SectorKind::Transport; });
+}
+
 std::vector<Text> bambuClone(const Report &report)
 {
     Text reason;
-    switch (tagid::clonePath(report.identity, &reason)) {
+    switch (clonePath(report, &reason)) {
     case tagid::ClonePath::None:
         if (report.sectors.empty() || report.sectors[0].kind != SectorKind::Transport)
             return {reason};
         // Open with the transport key: probed for good
         if (report.identity.classicBlocks() == 64 && report.identity.uidBytes() == 4
             && reason.meaning() != Text::Meaning::Stays)
-            reason = OSC_TR("tagid", "The UID of this tag cannot be changed.");
+            return {fixedUid()};
         return {std::move(reason).as(Text::Meaning::Stays)};
     case tagid::ClonePath::Ufuid:
     case tagid::ClonePath::Gen4Gtu:
         return {}; // backdoor writes need no keys
     case tagid::ClonePath::Unknown:
+        // Emptying it may be all that works
+        for (const Sector &s : report.sectors) {
+            if (s.kind != SectorKind::Transport)
+                return {notEmpty()};
+        }
+        return {};
     case tagid::ClonePath::Cuid:
     case tagid::ClonePath::Fuid:
         break;
     }
-    // Both clone paths need the transport key everywhere
-    for (const Sector &s : report.sectors) {
-        if (s.kind != SectorKind::Transport)
-            return {OSC_TR("writecheck", "The tag is not empty; a clone needs an empty tag.")};
-    }
-    return {};
+    if (!cloneNeedsReset(report))
+        return {};
+    // Open with the transport key, and still no
+    if (report.block0Writable == 0 && report.sectors[0].kind == SectorKind::Transport)
+        return {fixedUid()};
+    const tagreset::Plan plan = tagreset::plan(report);
+    // Backdoor tag: its reset is another one
+    if (plan.blockers.empty() && plan.classic.keysA.empty())
+        return {notEmpty()};
+    return plan.blockers;
 }
 
 std::vector<Text> reset(const Report &report, bool passwordSaved)

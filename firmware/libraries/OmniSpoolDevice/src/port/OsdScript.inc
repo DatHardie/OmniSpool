@@ -341,9 +341,9 @@ void scriptCard()
     } else if (strcmp(g_cardLine, "net state") == 0) { // no names, no address
         const WifiView &v = g_wifi->view();
         snprintf(g_cardAnswer, sizeof g_cardAnswer,
-                 "state=%d error=%d reason=%d stored=%d secret=%d ask=%d address=%d searching=%d waits=%d failed=%d "
+                 "state=%d error=%d stored=%d secret=%d ask=%d address=%d searching=%d waits=%d failed=%d "
                  "found=%u revision=%u",
-                 static_cast<int>(v.state), static_cast<int>(v.error), v.reason, v.stored, static_cast<int>(v.secret),
+                 static_cast<int>(v.state), static_cast<int>(v.error), v.stored, static_cast<int>(v.secret),
                  v.askKey, !v.address.empty(), v.searching, v.searchWaits, v.searchFailed,
                  static_cast<unsigned>(v.found.size()), g_wifi->revision());
     } else if (strcmp(g_cardLine, "net drop") == 0) {

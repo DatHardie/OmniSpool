@@ -11,8 +11,7 @@ struct Manufacturer;
 namespace devicefilaments {
 
 // C++ source of the table, empty on error
-QByteArray generate(const QList<Manufacturer> &makers, const QString &source,
-                    const QString &updated, QString *error);
+QByteArray generate(const QList<Manufacturer> &makers, QString *error);
 
 } // namespace devicefilaments
 

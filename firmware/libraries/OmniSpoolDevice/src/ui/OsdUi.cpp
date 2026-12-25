@@ -145,7 +145,7 @@ void Ui::rebuild()
     m_updateRevision = m_hooks.update ? m_hooks.update->revision() : 0;
     m_tigerRevision = m_hooks.tigerUpdate ? m_hooks.tigerUpdate->revision() : 0;
     m_loadBar = m_loadText = nullptr;
-    m_step = m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
+    m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
     if (m_form)
         m_formY = lv_obj_get_scroll_y(m_form);
@@ -328,8 +328,6 @@ void Ui::updateStep()
 {
     m_stepRevision = m_session.stepRevision();
     const View &view = m_session.view();
-    if (m_step)
-        lv_label_set_text(m_step, view.total > 0 ? "" : render(view.step).c_str()); // the bar tells enough
     if (!m_bar)
         return;
     lv_obj_set_hidden(m_bar, view.total <= 0);
@@ -417,13 +415,10 @@ void Ui::styleBar(lv_obj_t *bar, int y)
 }
 
 // Bar and step text, filled by updateStep()
-void Ui::progress(int y, bool oneLine)
+void Ui::progress(int y)
 {
     m_bar = lv_bar_create(m_screen);
     styleBar(m_bar, y);
-    m_step = oneLine ? line(m_screen, 24, y + 16, 272, "", Size::Small, color::Muted)
-                     : centered(m_screen, y + 16, "", Size::Small, color::Muted);
-    lv_obj_set_style_text_align(m_step, LV_TEXT_ALIGN_CENTER, 0);
 }
 
 void Ui::row(lv_obj_t *list, int y, int height, const std::string &name, const std::string &value, bool more,
@@ -476,11 +471,8 @@ void Ui::startScreen()
     if (isOffered(mode::OpenSpool))
         tiles.push_back(writeTile(OSC_TR("OsdUi", "Write OpenSpool"), "OpenSpool", Format::OpenSpool));
     if (isOffered(mode::Reset)) {
-        std::string status; // empty: not known yet
-        if (present)
-            status = card.canReset ? render(OSC_TR("OsdUi", "possible")) : render(OSC_TR("OsdUi", "not possible"));
-        tiles.push_back({LV_SYMBOL_REFRESH, render(OSC_TR("OsdUi", "Reset tag")), render(OSC_TR("OsdUi", "Reset")), status,
-                         present && card.canReset ? TileStatus::Good : TileStatus::Off, [this] {
+        tiles.push_back({LV_SYMBOL_REFRESH, render(OSC_TR("OsdUi", "Reset tag")), render(OSC_TR("OsdUi", "Reset")), {},
+                         present && card.canReset ? TileStatus::Neutral : TileStatus::Off, [this] {
                              const View &v = m_session.view();
                              // The card may be in by now
                              const bool tries = v.card.canReset || (m_hooks.passwords && v.card.needsPassword);
@@ -494,19 +486,9 @@ void Ui::startScreen()
         tiles.push_back(writeTile(OSC_TR("OsdUi", "Write OpenPrintTag"), "OpenPrintTag", Format::OpenPrintTag));
     if (m_hooks.tiger && isOffered(mode::TigerTag))
         tiles.push_back(writeTile(OSC_TR("OsdUi", "Write TigerTag"), "TigerTag", Format::TigerTag));
-    if (m_hooks.readBambu && isOffered(mode::Bambu)) {
-        const bool bambu = present && card.content == Content::Bambu;
-        const std::string text = !present ? std::string()
-            : bambu ? render(OSC_TR("OsdUi", "possible"))
-                    : render(OSC_TR("OsdUi", "no Bambu tag"));
-        tiles.push_back({LV_SYMBOL_DOWNLOAD, render(OSC_TR("BambuRead", "Read Bambu tag")),
-                         render(OSC_TR("OsdUi", "Read Bambu")), text,
-                         bambu ? TileStatus::Good : TileStatus::Neutral,
-                         [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); }});
-    }
     if (canClone())
-        tiles.push_back({LV_SYMBOL_COPY, render(OSC_TR("OsdUi", "Clone Bambu tag")), render(OSC_TR("OsdUi", "Clone Bambu")),
-                         {}, TileStatus::Neutral, [this] { openCollection(); }});
+        tiles.push_back({LV_SYMBOL_EDIT, render(OSC_TR("OsdUi", "Write Bambu Lab")), "Bambu Lab", {}, TileStatus::Neutral,
+                         [this] { openCollection(); }});
     if (m_hooks.spoolman && isOffered(mode::Spoolman)) {
         const SpoolmanView &spoolman = m_hooks.spoolman->view();
         const bool known = spoolman.stored || !spoolman.server.empty();
@@ -544,8 +526,8 @@ void Ui::tagCard()
         return;
     case View::Tag::Checking:
         message(render(OSC_TR("OsdUi", "Reading the tag")), {}, color::Text);
-        lv_obj_set_y(lv_obj_get_child(c, 0), 18);
-        progress(148, true);
+        lv_obj_set_y(lv_obj_get_child(c, 0), 26);
+        progress(158);
         return;
     case View::Tag::Failed:
         outline(c, 2, color::Warning);
@@ -570,7 +552,8 @@ void Ui::tagCard()
     line(c, 80, 8, 180, card.brand, Size::Medium, color::Muted);
     line(c, 80, 32, 206, big, Size::Large, color::Text);
     line(c, 80, 62, 206, small, Size::Small, color::Muted);
-    line(c, 80, 82, 206, render(card.chip), Size::Small, color::Muted);
+    line(c, 80, 82, 186, render(card.chip), Size::Small, color::Muted);
+    label(c, 272, 78, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
     if (!card.warning.isEmpty())
         label(c, 266, 8, 0, LV_SYMBOL_WARNING, Size::Medium, color::Warning);
 }
@@ -685,7 +668,9 @@ void Ui::tagScreen()
     const Card &card = m_session.view().card;
     statusBar();
     header(render(OSC_TR("OsdUi", "Tag")), [this] { open(Page::Start); });
-    lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 380);
+    // Kept for clones; the other formats need no copy
+    const bool saves = m_hooks.readBambu && card.content == Content::Bambu;
+    lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, saves ? 312 : 380);
     int y = 0;
     const auto field = [&](const std::string &name, const std::string &value, std::uint32_t text_color) {
         fact(area, &y, name, value, text_color);
@@ -701,7 +686,8 @@ void Ui::tagScreen()
               color::Text);
     field(render(OSC_TR("OsdUi", "Chip")), render(card.chip), color::Text);
     field("UID", card.uid, color::Text);
-    field(render(OSC_TR("OsdUi", "Content")), contentTitle(card.content), color::Text);
+    if (card.content != Content::Bambu) // told by the manufacturer
+        field(render(OSC_TR("OsdUi", "Content")), contentTitle(card.content), color::Text);
     field(render(OSC_TR("OsdUi", "Details")), render(card.detail), color::Text);
     field(render(OSC_TR("OsdUi", "Manufacturer")), card.brand, color::Text);
     field(render(OSC_TR("OsdUi", "Material")), card.material, color::Text);
@@ -712,6 +698,9 @@ void Ui::tagScreen()
     field(render(OSC_TR("OsdUi", "Diameter")), card.diameter.empty() ? "" : decimal(card.diameter) + " mm",
           color::Text);
     field(render(OSC_TR("OsdUi", "Weight")), card.weight.empty() ? "" : decimal(card.weight) + " g", color::Text);
+    if (saves)
+        actionButton(0, 1, render(OSC_TR("OsdUi", "Save a copy")), color::Primary,
+                     [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); });
 }
 
 // Name above its value, nothing if empty
@@ -771,13 +760,12 @@ void Ui::settingsScreen()
         texts::language() == texts::Language::German ? "Deutsch" : "English", true,
         [this] { open(Page::Language); });
     row(list, y + 56, 56, "Firmware", "v" + std::to_string(m_settings.firmware), true, [this] { open(Page::Firmware); });
-    row(list, y + 112, 56, render(OSC_TR("OsdUi", "Filament list")), m_table.updated, false, {});
 }
 
 std::uint32_t Ui::knownModes() const
 {
     return mode::OpenSpool | mode::Reset | (m_session.view().nfcV ? mode::OpenPrintTag : 0)
-        | (m_hooks.readBambu ? mode::Bambu : 0) | (m_hooks.spoolman ? mode::Spoolman : 0)
+        | (m_hooks.spoolman ? mode::Spoolman : 0)
         | (m_hooks.cloneBambu && m_session.view().fullRaw ? mode::BambuClone : 0) | (m_hooks.tiger ? mode::TigerTag : 0);
 }
 
@@ -790,8 +778,7 @@ void Ui::modesScreen()
                                                          {mode::Reset, OSC_TR("OsdUi", "Reset tag")},
                                                          {mode::OpenPrintTag, OSC_TR("OsdUi", "Write OpenPrintTag")},
                                                          {mode::TigerTag, OSC_TR("OsdUi", "Write TigerTag")},
-                                                         {mode::Bambu, OSC_TR("BambuRead", "Read Bambu tag")},
-                                                         {mode::BambuClone, OSC_TR("OsdUi", "Clone Bambu tag")},
+                                                         {mode::BambuClone, OSC_TR("OsdUi", "Write Bambu Lab")},
                                                          {mode::Spoolman, osc::Text("", "Spoolman")}};
     int index = 0;
     for (const auto &[bit, name] : modes) {
@@ -889,7 +876,8 @@ void Ui::result(int y, int height, const std::string &link, Action action)
     }
     if (!view.caution.isEmpty())
         add(render(view.caution), color::Warning);
-    add(text, color::Text);
+    if (!text.empty())
+        add(text, color::Text);
     if (link.empty())
         return;
     lv_obj_t *more = box(area, 0, next, 296, 44, color::Surface, 8);

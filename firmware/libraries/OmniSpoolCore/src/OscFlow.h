@@ -31,6 +31,8 @@ struct FlowNext
     Question question;
     std::string password; // name to fetch
     std::vector<std::string> quiet; // error codes the flow shows itself
+    int done = 0;                   // progress, unless total is 0
+    int total = 0;
     Hint hint = Hint::None;
     std::string code;
     Text message;             // empty: unknown error

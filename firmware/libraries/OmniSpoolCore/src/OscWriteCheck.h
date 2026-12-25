@@ -4,6 +4,7 @@
 #include "OscBytes.h"
 #include "OscQuestion.h"
 #include "OscTagAnalysis.h"
+#include "OscTagIdentity.h"
 #include "OscTagProtection.h"
 #include "OscText.h"
 
@@ -35,6 +36,10 @@ bool countsPasswords(const taganalysis::Report &report);
 // Protection None removes a password; name may be empty
 Question removesPassword(const std::string &name);
 std::vector<Text> bambuClone(const taganalysis::Report &report);
+// Also Gen 2 tags in use: the probe needs their keys
+tagid::ClonePath clonePath(const taganalysis::Report &report, Text *reason);
+// Written with the transport key: reset it first
+bool cloneNeedsReset(const taganalysis::Report &report);
 // passwordSaved: as for tagreset::plan
 std::vector<Text> reset(const taganalysis::Report &report, bool passwordSaved = false);
 // One block of an NFC-V tag

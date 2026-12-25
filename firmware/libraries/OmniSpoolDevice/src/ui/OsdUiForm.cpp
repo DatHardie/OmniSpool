@@ -177,21 +177,6 @@ void Ui::formScreen()
     if (own)
         value(render(OSC_TR("OsdUi", "Color name")), orNotSet(d.colorName, ""),
               [this] { openInput(Page::ColorName, m_filament.data.colorName, Keys::Layout::Letters); });
-    if (const filaments::Values *v = openPrintTag ? filaments::values(m_table, m_filament.color) : nullptr) {
-        const auto known = [&](const osc::Text &name, const std::string &text) {
-            if (!text.empty())
-                row(m_form, y, 48, render(name), text, false, {});
-            y += text.empty() ? 0 : 48;
-        };
-        const auto fixed = [this](const char *field, const char *unit) {
-            const osc::opt::Request r = request();
-            const osc::opt::Value &number = osc::opt::valueAt(r.main, field);
-            return number.isNumber() ? decimal(osc::numberText(number.toDouble())) + unit : std::string();
-        };
-        known(OSC_TR("OsdUi", "Bed temp."), temperatures(v->minBed, v->maxBed));
-        known(OSC_TR("OsdUi", "Density"), fixed("density", " g/cm³"));
-        known(OSC_TR("OsdUi", "Empty spool"), fixed("empty_container_weight", " g"));
-    }
     m_fit = label(m_form, 4, y + 10, 288, "", Size::Small, color::Muted);
     updateFit();
     lv_obj_update_layout(m_form);

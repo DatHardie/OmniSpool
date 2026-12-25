@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 46, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 47, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
@@ -20,6 +20,16 @@ newer and offers the update after connecting.
   power for a moment works again. Needs firmware 46, on the LCDWIKI ES3C40P 1034; not on 8-bit Arduinos
 - LCDWIKI ES3C40P: "Try again" after a stopped clone from the collection no longer gives a second tag the same UID.
   Needs firmware 1034
+- Bambu Lab clones go onto Gen 2/CUID tags in use, too, also over an older clone, and onto FUID tags whose UID is not
+  written yet: after the question OmniSpool empties the tag itself (tried with simulated tags only). On the LCDWIKI
+  ES3C40P from firmware 1035 on
+- LCDWIKI ES3C40P: running step names, values nobody can change and texts that repeat "Done" are gone. Needs
+  firmware 1035
+- A failed Wi-Fi connection tells what to do instead of a number. Needs firmware 47, on the LCDWIKI ES3C40P 1035
+- ESP32 boards on their native USB port, also the LCDWIKI ES3C40P: a command line that is too long gets its error
+  instead of no answer. Needs firmware 47, on the LCDWIKI ES3C40P 1035
+- LCDWIKI ES3C40P: one tile for Bambu Lab, as for every other format. An original tag is saved from the page of the
+  tag: tap it on the start screen. Needs firmware 1035
 - Flashing: when a board has no room to take the new firmware itself, the message says how to flash it
 - PN7150 and PN7160 over I²C on the ESP32-H2, FYSETC H36 V1.3, BTT EBB42 V1 and EBB SB2209/SB2240 CAN: the app
   proposes an IRQ pin that is not used for SPI

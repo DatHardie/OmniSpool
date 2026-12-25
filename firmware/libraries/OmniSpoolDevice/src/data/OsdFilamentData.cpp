@@ -7750,8 +7750,6 @@ const Values ValueSets[] = {
 };
 
 const Table Shipped = {
-    "SpoolmanDB (https://github.com/Donkie/SpoolmanDB, 8e391c1)",
-    "2026-11-18",
     Makers, Materials, Colors, ValueSets,
     87, 417, 6636, 591};
 

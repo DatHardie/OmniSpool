@@ -123,7 +123,7 @@ Result join(const std::string &ssid, const std::string &password, const Stop &st
         }
         if (g_losses == 0)
             return wifi(Online::NoAddress);
-        return {Kind::Wifi, what == Online::Refused ? osc::onlineText(what).arg(g_reason.load()) : osc::onlineText(what)};
+        return wifi(what);
     }
     return {};
 }

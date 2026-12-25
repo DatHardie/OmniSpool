@@ -40,11 +40,10 @@ struct Radio
 struct WifiView
 {
     enum class State { Off, Joining, Connected, Failed };
-    enum class Error { None, Password, NotFound, Protection, NoAddress, Refused, NoRadio, Secret };
+    enum class Error { None, Password, NotFound, Protection, NoAddress, Full, Refused, NoRadio, Secret };
 
     State state = State::Off;
     Error error = Error::None; // of Failed
-    int reason = 0;            // of Refused
     std::string ssid;          // empty: not known without the card
     std::string address;       // of Connected
     bool stored = false;       // the device has this network
@@ -87,7 +86,7 @@ private:
 
     void event(const Radio::Event &event, long long nowMs);
     void lost(int reason, long long nowMs);
-    void fail(Error error, int reason, long long nowMs);
+    void fail(Error error, long long nowMs);
     void leaveThen(Next next, long long nowMs);
     void run(Next next, long long nowMs);
     void joinStored(long long nowMs);

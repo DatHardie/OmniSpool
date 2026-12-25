@@ -21,6 +21,8 @@ WifiView::Error errorOf(int reason)
         return WifiView::Error::NotFound;
     case osc::Online::OtherProtection:
         return WifiView::Error::Protection;
+    case osc::Online::Full:
+        return WifiView::Error::Full;
     default:
         return WifiView::Error::Refused;
     }
@@ -65,7 +67,7 @@ void Wifi::joinStored(long long nowMs)
     if (m_view.secret == Secrets::State::Ok && !osc::wifiEntryError(m_view.ssid, {}).isEmpty())
         m_view.secret = Secrets::State::Damaged;
     if (m_view.secret != Secrets::State::Ok)
-        return fail(Error::Secret, 0, nowMs);
+        return fail(Error::Secret, nowMs);
     run(Next::Join, nowMs);
 }
 
@@ -112,7 +114,7 @@ void Wifi::run(Next next, long long nowMs)
         m_view.error = Error::None;
         changed();
         if (!m_radio.start())
-            return fail(Error::NoRadio, 0, nowMs);
+            return fail(Error::NoRadio, nowMs);
         m_known = m_radio.join(m_view.ssid, m_password);
         if (!m_entered && m_known)
             osc::wipe(&m_password); // the driver has it
@@ -139,12 +141,11 @@ void Wifi::attempt(bool started, long long nowMs)
         lost(0, nowMs);
 }
 
-void Wifi::fail(Error error, int reason, long long nowMs)
+void Wifi::fail(Error error, long long nowMs)
 {
-    if (m_view.state != State::Failed || m_view.error != error || m_view.reason != reason) {
+    if (m_view.state != State::Failed || m_view.error != error) {
         m_view.state = State::Failed;
         m_view.error = error;
-        m_view.reason = reason;
         m_view.address.clear();
         changed();
     }
@@ -160,7 +161,7 @@ void Wifi::lost(int reason, long long nowMs)
     m_joinEnd = 0;
     if (m_entered && !std::exchange(m_repeated, true))
         return run(again(), nowMs); // once more, quietly
-    fail(errorOf(reason), reason, nowMs);
+    fail(errorOf(reason), nowMs);
 }
 
 void Wifi::event(const Radio::Event &event, long long nowMs)
@@ -218,7 +219,7 @@ void Wifi::event(const Radio::Event &event, long long nowMs)
     case Radio::Event::Kind::AddressLost:
         if (m_view.state != State::Connected || m_leaving)
             return;
-        fail(Error::NoAddress, 0, nowMs);
+        fail(Error::NoAddress, nowMs);
         return leaveThen(Next::Nothing, nowMs);
     }
 }
@@ -239,7 +240,7 @@ void Wifi::tick(long long nowMs)
     }
     if (m_busy && !m_leaving && m_joinEnd && nowMs >= m_joinEnd) {
         m_joinEnd = 0;
-        fail(m_joined ? Error::NoAddress : Error::Refused, 0, nowMs);
+        fail(m_joined ? Error::NoAddress : Error::Refused, nowMs);
         leaveThen(Next::Nothing, nowMs);
     }
     if (canSearch() && !m_view.searching && m_view.searchWaits)
@@ -364,8 +365,10 @@ osc::Text wifiMessage(const WifiView &view)
         return osc::onlineText(osc::Online::OtherProtection);
     case WifiView::Error::NoAddress:
         return osc::onlineText(osc::Online::NoAddress);
+    case WifiView::Error::Full:
+        return osc::onlineText(osc::Online::Full);
     case WifiView::Error::Refused:
-        return osc::onlineText(osc::Online::Refused).arg(view.reason);
+        return osc::onlineText(osc::Online::Refused);
     case WifiView::Error::NoRadio:
         return osc::onlineText(osc::Online::NotStarted);
     case WifiView::Error::Secret:

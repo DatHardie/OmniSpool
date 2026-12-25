@@ -97,7 +97,8 @@ public:
                                                           [this](const osc::bambu::Dump &dump, bool once) {
                                                               return osd::bambuCloneMode(
                                                                   dump, corebridge::hmacSha256,
-                                                                  [this] { return device->session.readerInfo(); }, once);
+                                                                  [this] { return device->session.readerInfo(); }, passwords.get(),
+                                                                  once);
                                                           },
                                                           corebridge::parseJsonObject, passwords.get(),
                                                           passwordFiles.get(), transfer.get(), update.get(),
@@ -404,6 +405,7 @@ private slots:
     void protectionLater();
     void modesAnyChoice_data();
     void modesAnyChoice();
+    void formatsAlike();
     void modesOff();
     void tigerTagScreens_data();
     void tigerTagScreens();
@@ -547,6 +549,8 @@ void TestDeviceUi::screens()
         s.tap(237, 270);
         QCOMPARE(s.device->session.view().state, State::None);
         QVERIFY(!s.device->session.view().card.resetBlockers.empty());
+        if (language == Language::English)
+            QVERIFY(s.shows("Protected by Bambu Lab.") && !s.contains("key B"));
         shot("tag-bambu");
     }
     {
@@ -621,7 +625,7 @@ void TestDeviceUi::longTexts()
     QVERIFY(!s.device->session.view().card.warning.isEmpty());
     QVERIFY(s.contains("NTAG215 clone") && !s.contains(clone.uid.toLatin1().constData()));
     QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
-    // A step stays inside the card, and off a page with a bar
+    // Only a bar tells the progress, inside the card
     FakeClassic classic(64);
     classic.block0Writable = true;
     s.device->place(&classic);
@@ -634,11 +638,9 @@ void TestDeviceUi::longTexts()
         const lv_obj_t *screen = lv_screen_active();
         for (uint32_t i = 0; i < lv_obj_get_child_count(screen); ++i) {
             lv_obj_t *child = lv_obj_get_child(screen, int32_t(i));
-            if (!lv_obj_check_type(child, &lv_label_class) || lv_obj_get_y(child) < 150 || lv_obj_get_y(child) > 195)
-                continue;
-            if (s.device->session.view().total > 0 && ++bars)
-                QCOMPARE(lv_label_get_text(child), "");
-            QVERIFY(lv_obj_get_y(child) + lv_obj_get_height(child) <= 196);
+            if (lv_obj_check_type(child, &lv_bar_class) && !lv_obj_is_hidden(child) && ++bars)
+                QVERIFY(lv_obj_get_y(child) > 130 && lv_obj_get_y(child) + lv_obj_get_height(child) <= 196);
+            QVERIFY(!lv_obj_check_type(child, &lv_label_class) || lv_obj_get_y(child) < 92 || lv_obj_get_y(child) > 196);
         }
     }
     QVERIFY(bars > 0);
@@ -713,6 +715,12 @@ namespace {
 osc::Text plain(const char *text)
 {
     return osc::Text("", "%1").arg(text);
+}
+
+// On every form
+osc::Text writeButton()
+{
+    return osc::Text("", LV_SYMBOL_UPLOAD "  %1").arg(osd::texts::render(OSC_TR("OpenSpoolTab", "Write tag")));
 }
 
 // Bambu Lab, PLA, Jade White through the lists
@@ -875,7 +883,6 @@ void TestDeviceUi::bambuReadScreens()
     const bool english = language == Language::English;
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
     const auto shot = [&](const char *name) { check(u"bambu-"_s + QString::fromUtf8(name) + suffix); };
-    const osc::Text tile = OSC_TR("BambuRead", "Read Bambu tag");
     Screens s(language);
     const auto state = [&] { return s.device->session.view().state; };
     const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
@@ -884,12 +891,20 @@ void TestDeviceUi::bambuReadScreens()
     FakeNtag ntag(u"NTAG215"_s);
     s.device->place(&ntag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    if (english)
-        QVERIFY(s.shows("no Bambu tag"));
     shot("start-other");
+    // Nothing to save
+    s.tap(160, 144);
+    QCOMPARE(s.ui->page(), Page::Tag);
+    QVERIFY(!s.shows(english ? "Save a copy" : "Kopie speichern"));
+    s.tap(28, 56);
     // No card
+    FakeClassic a = bambuTag(), b = bambuTag("5A2B3C4D"), c = bambuTag("0A2B3C4D");
     s.card.state = Card::NoCard;
-    QVERIFY(s.tap(tile));
+    s.device->place(&a);
+    QVERIFY(s.until([&] { return s.device->session.view().card.content == osc::taganalysis::Content::Bambu; }));
+    s.tap(160, 144);
+    shot("tag");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
     QCOMPARE(state(), State::Failed);
     shot("no-card");
     s.card.state = Card::NoFileSystem;
@@ -898,13 +913,13 @@ void TestDeviceUi::bambuReadScreens()
     shot("no-file-system");
     s.card.state = Card::Ready;
     // Another tag
+    s.device->place(&ntag);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Refused);
     if (english)
         QVERIFY(s.shows("Not saved"));
     shot("refused");
-    FakeClassic a = bambuTag(), b = bambuTag("5A2B3C4D"), c = bambuTag("0A2B3C4D");
     s.device->place(&a);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Other tag")));
     QVERIFY(s.until([&] { return state() == State::Check; }));
@@ -953,23 +968,25 @@ void TestDeviceUi::bambuReadScreens()
     s.ui->open(Page::Start);
     QVERIFY(s.until([&] { return s.device->session.view().card.content == osc::taganalysis::Content::Bambu; }));
     shot("start-bambu");
-    QVERIFY(s.tap(tile));
+    s.tap(160, 144);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Done);
     shot("known");
     QCOMPARE(s.card.files.size(), size_t(1));
     QVERIFY(!s.device->commands.contains(u"mfcwrite"_s) && !s.device->commands.contains(u"ntagwrite"_s));
 
-    // Four tiles
-    Screens four(language, Pn5180);
-    four.device->place(&a);
-    QVERIFY(four.until([&] { return four.device->session.view().tag == Tag::Present; }));
+    // Also with a reader that writes no clones
+    Screens other(language, Pn5180);
+    other.device->place(&a);
+    QVERIFY(other.until([&] { return other.device->session.view().tag == Tag::Present; }));
     if (english)
-        QVERIFY(four.shows("Write OpenPrintTag") && four.shows("Read Bambu tag"));
-    shot("start-four");
-    four.tap(237, 400);
-    QVERIFY(four.until([&] { return four.device->session.view().state == State::Done; }));
-    QCOMPARE(four.card.files.size(), size_t(1));
+        QVERIFY(other.shows("Write OpenPrintTag") && !other.shows("Write Bambu Lab"));
+    shot("start-three");
+    other.tap(160, 144);
+    QVERIFY(other.tap(OSC_TR("OsdUi", "Save a copy")));
+    QVERIFY(other.until([&] { return other.device->session.view().state == State::Done; }));
+    QCOMPARE(other.card.files.size(), size_t(1));
 }
 
 namespace {
@@ -1033,7 +1050,7 @@ void TestDeviceUi::bambuCloneScreens()
     fillCollection(&s.card);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     shot("start");
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
     shot("loading");
     s.device->now += 100;
     s.show();
@@ -1061,7 +1078,7 @@ void TestDeviceUi::bambuCloneScreens()
     // CUID: the AMS warning is visible at once
     FakeClassic cuid(64);
     cuid.block0Writable = true;
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     shot("wait");
     s.device->place(&cuid);
     QVERIFY(s.until(ended));
@@ -1079,6 +1096,30 @@ void TestDeviceUi::bambuCloneScreens()
     lv_obj_get_coords(lv_obj_get_parent(caution), &area);
     QVERIFY(text.y1 >= area.y1 && text.y2 <= area.y2);
     s.tap(160, 440);
+    // The same tag again: its data goes, says the question
+    QVERIFY(s.tap(writeButton()));
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Ask);
+    QVERIFY(s.contains(cuid.uid.toLatin1().constData()));
+    shot("cuid-used");
+    s.tap(160, 368);
+    QVERIFY(s.until([&] { return state() == State::Write && s.device->session.view().total == 16
+                              && s.device->session.view().done == 8; }));
+    shot("emptying");
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Done);
+    s.tap(160, 440);
+    // A FUID tag in use
+    FakeClassic used(64);
+    used.block0Writable = true;
+    used.extraMagic << u"fuid"_s;
+    used.setTrailer(5, mfc::transportKey(), QByteArray::fromHex("7F0788"), 0x40, mfc::transportKey());
+    s.device->place(&used);
+    QVERIFY(s.tap(writeButton()));
+    QVERIFY(s.until(ended));
+    QCOMPARE(state(), State::Ask);
+    shot("fuid-used");
+    s.tap(160, 440);
     // FUID, UFUID and a filled Gen 4 tag
     FakeClassic fuid(64), ufuid = bambuTag(), gen4 = bambuTag("5A2B3C4D");
     fuid.block0Writable = true;
@@ -1089,7 +1130,7 @@ void TestDeviceUi::bambuCloneScreens()
     const std::pair<const char *, FakeClassic *> tags[] = {{"fuid", &fuid}, {"ufuid", &ufuid}, {"gen4", &gen4}};
     for (const auto &[name, tag] : tags) {
         s.device->place(tag);
-        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.tap(writeButton()));
         QVERIFY(s.until(ended));
         QCOMPARE(state(), State::Ask);
         shot(name);
@@ -1097,7 +1138,7 @@ void TestDeviceUi::bambuCloneScreens()
         QCOMPARE(state(), State::None);
     }
     // A clone without a warning
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until(ended));
     s.tap(160, 368);
     QVERIFY(s.until(ended));
@@ -1107,7 +1148,7 @@ void TestDeviceUi::bambuCloneScreens()
     // Not a magic tag
     FakeClassic other(64);
     s.device->place(&other);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until(ended));
     shot("refused");
     s.tap(80, 440);
@@ -1116,7 +1157,7 @@ void TestDeviceUi::bambuCloneScreens()
     cuid.block0Writable = true;
     cuid.sectorsLeft = 3;
     s.device->place(&cuid);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until(ended));
     s.tap(160, 368);
     QVERIFY(s.until(ended));
@@ -1133,6 +1174,14 @@ void TestDeviceUi::bambuCloneScreens()
     lvgl(1000);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
     shot("scans-none");
+    QVERIFY(s.shows(language == Language::English ? "None saved" : "Keine gespeichert"));
+    s.tap(28, 56);
+    s.drag(420, 120);
+    lvgl(1000);
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
+    QVERIFY(s.shows(language == Language::English ? "Not available" : "Nicht verfügbar"));
+    s.card.state = osd::Storage::State::Ready;
     s.tap(28, 56);
     QVERIFY(s.shows("ABS") && !s.contains("microSD"));
     s.card.files[Scans + "3A1C6DAE.json"] = dumpFile("3A1C6DAE");
@@ -1156,7 +1205,7 @@ void TestDeviceUi::bambuCloneScreens()
             s.card.files.erase(Collection + "index.json");
         s.ui->open(Page::Start);
         s.show();
-        QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
         s.device->now += 100;
         s.show();
         s.show();
@@ -1178,7 +1227,7 @@ void TestDeviceUi::bambuCloneByTouch()
     const auto state = [&] { return s.device->session.view().state; };
     const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu tag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
     s.device->now += 100;
     s.show();
     s.show();
@@ -1189,7 +1238,7 @@ void TestDeviceUi::bambuCloneByTouch()
         FakeClassic tag(64);
         tag.gen4 = true;
         s.device->place(&tag);
-        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.tap(writeButton()));
         QVERIFY(s.until(ended));
         QCOMPARE(state(), State::Done);
         QVERIFY(!s.shows("Next tag"));
@@ -1209,7 +1258,7 @@ void TestDeviceUi::bambuCloneByTouch()
     tag.gen4 = next.gen4 = true;
     next.uid = u"01020304"_s;
     s.device->place(&tag);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until(ended));
     s.device->noTag();
     s.device->run(2000);
@@ -1223,7 +1272,7 @@ void TestDeviceUi::bambuCloneByTouch()
     next.sectorsLeft = 0;
     FakeClassic plainTag(64);
     s.device->place(&plainTag);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Refused);
     s.device->place(&next);
@@ -1249,7 +1298,7 @@ void TestDeviceUi::bambuCloneByTouch()
         s.device->tag = [&](const QJsonObject &o) {
             return o.value(u"data"_s).toString().startsWith(u"CF00000000CD01"_s) ? error("no_tag") : first.handle(o);
         };
-        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.tap(writeButton()));
         QVERIFY(s.until(ended));
         QCOMPARE(state(), State::Failed);
         QVERIFY(first.uid.startsWith(u'0'));
@@ -1262,7 +1311,7 @@ void TestDeviceUi::bambuCloneByTouch()
         QCOMPARE(state(), State::None);
         if (single)
             break;
-        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.tap(writeButton()));
         QVERIFY(s.until(ended));
         QCOMPARE(state(), State::Done);
         QVERIFY(second.uid != first.uid);
@@ -1289,7 +1338,7 @@ void TestDeviceUi::bambuCloneCollection()
     const auto openIt = [&] {
         s.ui->open(Page::Start);
         s.show();
-        const bool tapped = s.tap(OSC_TR("OsdUi", "Clone Bambu tag"));
+        const bool tapped = s.tap(OSC_TR("OsdUi", "Write Bambu Lab"));
         s.device->now += 100;
         s.show();
         s.show();
@@ -1305,7 +1354,7 @@ void TestDeviceUi::bambuCloneCollection()
     for (int i = 0; i < 12; ++i) {
         QVERIFY(openIt());
         QVERIFY(s.tap(plain("ABS")));
-        const bool usable = s.shows("Write clone");
+        const bool usable = s.shows(LV_SYMBOL_UPLOAD "  Write tag");
         QVERIFY(s.shows("Not possible") != usable);
         found += usable;
     }
@@ -1318,8 +1367,8 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.tap(plain("Blue")));
     QVERIFY(s.contains("Dump 0B000001 is missing"));
     files[Collection + "0B000001.json"] = dumpFile("0B000001");
-    s.tapTwice(160, 440); // "Try again", then at this place "Write clone"
-    QVERIFY(s.shows("PLA Basic") && s.shows("Write clone"));
+    s.tapTwice(160, 440); // "Try again", then at this place "Write tag"
+    QVERIFY(s.shows("PLA Basic") && s.shows(LV_SYMBOL_UPLOAD "  Write tag"));
     QCOMPARE(s.device->session.view().state, State::None);
     // Card pulled out
     s.card.state = osd::Storage::State::NoCard;
@@ -1329,7 +1378,7 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.contains("No microSD card found"));
     s.card.state = osd::Storage::State::Ready;
     QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
-    QVERIFY(s.shows("Write clone"));
+    QVERIFY(s.shows(LV_SYMBOL_UPLOAD "  Write tag"));
     // The way back: colors, types, materials
     s.tap(28, 56);
     s.tap(28, 56);
@@ -1341,11 +1390,11 @@ void TestDeviceUi::bambuCloneCollection()
     // Another reader without magic tags
     Screens other(Language::English, Pn532);
     QVERIFY(other.until([&] { return other.device->session.view().tag == Tag::None; }));
-    QVERIFY(!other.contains("Clone Bambu"));
+    QVERIFY(!other.contains("Bambu"));
     // Everything off that this reader can do
     other.ui->open(Page::Modes);
     other.show();
-    for (const char *name : {"Write OpenSpool", "Reset tag", "Read Bambu tag", "Spoolman"})
+    for (const char *name : {"Write OpenSpool", "Reset tag", "Spoolman"})
         other.tap(plain(name));
     other.ui->open(Page::Start);
     other.show();
@@ -1363,7 +1412,7 @@ void TestDeviceUi::bambuCloneScans()
     int reads = 0;
     s.card.onRead = [&] { ++reads; };
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu tag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
     s.device->now += 100;
     s.show();
     s.show();
@@ -1383,12 +1432,12 @@ void TestDeviceUi::bambuCloneScans()
     QVERIFY(s.shows("Type 0"));
     QCOMPARE(reads, 40);
     QVERIFY(s.tap(plain("Type 0")));
-    QVERIFY(s.shows("0A000010") && s.shows("Write clone"));
+    QVERIFY(s.shows("0A000010") && s.shows(LV_SYMBOL_UPLOAD "  Write tag"));
     // The same dump again for a scan
     FakeClassic tag(64);
     tag.gen4 = true;
     s.device->place(&tag);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+    QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
     s.tap(160, 440);
     QVERIFY(s.shows("0A000010"));
@@ -1411,7 +1460,8 @@ void TestDeviceUi::bambuCloneAfterRead()
     const auto state = [&] { return s.device->session.view().state; };
     s.device->place(&original);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    QVERIFY(s.tap(OSC_TR("BambuRead", "Read Bambu tag")));
+    s.tap(160, 144);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
     QVERIFY(s.until([&] { return state() == State::Done; }));
     check(u"clone-after-read"_s);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Clone this tag")));
@@ -1425,20 +1475,21 @@ void TestDeviceUi::bambuCloneAfterRead()
     QCOMPARE(blank.uid, u"3A1C6DAE"_s);
     QCOMPARE(original.memory, before);
     s.tap(160, 440);
-    QVERIFY(s.shows("3A1C6DAE") && s.shows("Write clone"));
+    QVERIFY(s.shows("3A1C6DAE") && s.shows(LV_SYMBOL_UPLOAD "  Write tag"));
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::Start);
     // Not where clones are turned off
     s.ui->open(Page::Modes);
     s.show();
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Clone Bambu tag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
     s.ui->open(Page::Start);
     s.show();
     s.device->place(&original);
     s.device->run(2000);
     s.show();
-    QVERIFY(!s.contains("Clone Bambu"));
-    QVERIFY(s.tap(OSC_TR("BambuRead", "Read Bambu tag")));
+    QVERIFY(!s.contains("Write Bambu Lab"));
+    s.tap(160, 144);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
     QVERIFY(s.until([&] { return state() == State::Done; }));
     QVERIFY(!s.shows("Clone this tag"));
 }
@@ -1602,10 +1653,11 @@ void TestDeviceUi::openPrintTagTile()
     s.tap(83, 400);
     QVERIFY(s.shows("OpenPrintTag"));
     QVERIFY(s.shows("PLA · Jade White"));
-    QVERIFY(s.shows("Bed temp."));
+    // Only what can be changed here
+    for (const char *fixed : {"Bed temp.", "Density", "Empty spool"})
+        QVERIFY(!s.shows(fixed));
     s.tap(28, 56);
     s.tap(83, 270);
-    QVERIFY(!s.shows("Bed temp."));
 
     // The other form starts at the top
     s.drag(400, 190);
@@ -1659,7 +1711,6 @@ void TestDeviceUi::openPrintTagTile()
     QCOMPARE(s.ui->filament().materialType, "PETG");
     QVERIFY(s.ui->filament().data.minTemp > 0);
     QVERIFY(s.ui->filament().typicalTemps);
-    QVERIFY(!s.shows("Bed temp."));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
     s.tap(28, 56); // back takes nothing over
     QVERIFY(s.ui->filament().typicalTemps);
@@ -1689,7 +1740,7 @@ void TestDeviceUi::writeByTouch()
     s.tap(83, 270);
     QVERIFY(s.tap(plain(LV_SYMBOL_UPLOAD "  Write tag")));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
-    QVERIFY(s.contains("OpenSpool data written"));
+    QVERIFY(!s.contains("written"));
     const int once = a.writes;
     QVERIFY(s.tap(OSC_TR("OsdUi", "Next tag")));
     s.device->run(2000);
@@ -4065,13 +4116,13 @@ void TestDeviceUi::protectionLater()
     QCOMPARE(s.ui->page(), Page::Start);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     s.card.state = osd::Storage::State::Ready;
-    QVERIFY(s.shows("not possible"));
+    QVERIFY(!s.device->session.view().card.canReset);
     QVERIFY(s.tap(reset));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     s.tap(160, 440);
     QCOMPARE(s.ui->page(), Page::Start);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    QVERIFY(s.shows("possible"));
+    QVERIFY(s.device->session.view().card.canReset);
     // Deleted meanwhile, then imported again
     for (const bool stored : {false, true}) {
         s.passwords->eraseAll();
@@ -4085,7 +4136,7 @@ void TestDeviceUi::protectionLater()
         QCOMPARE(s.ui->page(), Page::Start);
         s.device->run(3000);
         s.show();
-        QVERIFY(s.shows(stored ? "possible" : "not possible"));
+        QCOMPARE(s.device->session.view().card.canReset, stored);
     }
 }
 
@@ -4178,8 +4229,8 @@ void TestDeviceUi::modesAnyChoice()
     QFETCH(Language, language);
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
     const osc::Text names[] = {OSC_TR("OsdUi", "Write OpenSpool"), OSC_TR("OsdUi", "Reset tag"),
-                               OSC_TR("OsdUi", "Write OpenPrintTag"), OSC_TR("BambuRead", "Read Bambu tag"),
-                               osc::Text("", "Spoolman"), OSC_TR("OsdUi", "Clone Bambu tag"),
+                               OSC_TR("OsdUi", "Write OpenPrintTag"), osc::Text(), // used up
+                               osc::Text("", "Spoolman"), OSC_TR("OsdUi", "Write Bambu Lab"),
                                OSC_TR("OsdUi", "Write TigerTag")};
     FakeNtag tag(u"NTAG215"_s);
     Screens s(language, EveryMode, false, true, osd::FirmwareNote::None, true);
@@ -4191,13 +4242,15 @@ void TestDeviceUi::modesAnyChoice()
             QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
         }
         for (std::uint32_t modes = 0; modes < 128; ++modes) {
+            if (modes & 8)
+                continue;
             s.ui->open(Page::Modes);
             s.show();
             for (int i = 0; i < 7; ++i) {
-                if ((modes >> i & 1) == (s.hidden >> i & 1))
+                if (i != 3 && (modes >> i & 1) == (s.hidden >> i & 1))
                     QVERIFY(s.tap(names[i]));
             }
-            QCOMPARE(s.hidden, ~modes & 127);
+            QCOMPARE(s.hidden, ~modes & 119);
             s.ui->open(Page::Start);
             s.show();
             check(u"modes-%1%2"_s.arg(modes, 3, 10, u'0').arg(present ? u"-tag"_s : QString()) + suffix);
@@ -4213,6 +4266,39 @@ void TestDeviceUi::modesAnyChoice()
     check(u"modes-settings"_s + suffix);
 }
 
+// Every format: one tile, its name, its way back
+void TestDeviceUi::formatsAlike()
+{
+    Screens s(Language::English, EveryMode, false, true, osd::FirmwareNote::None, true);
+    smallCollection(&s.card);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    s.ui->open(Page::Modes);
+    s.show();
+    for (const char *format : {"OpenSpool", "OpenPrintTag", "TigerTag", "Bambu Lab"}) {
+        int entries = 0;
+        for (lv_obj_t *label : s.labels())
+            entries += s.text(label).contains(QString::fromUtf8(format));
+        QCOMPARE(entries, 1);
+        QVERIFY(s.shows((QByteArray("Write ") + format).constData()));
+    }
+    for (const char *format : {"OpenSpool", "OpenPrintTag", "TigerTag", "Bambu Lab"}) {
+        s.ui->open(Page::Start);
+        s.show();
+        int tiles = 0;
+        for (lv_obj_t *label : s.labels())
+            tiles += s.text(label).contains(QString::fromUtf8(format));
+        QCOMPARE(tiles, 1);
+        QVERIFY(s.tap(plain(format)));
+        s.device->now += 100;
+        s.show();
+        s.show();
+        QVERIFY(s.ui->page() != Page::Start);
+        QVERIFY(s.shows(format)); // header
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::Start);
+    }
+}
+
 // Turned off: offered nowhere
 void TestDeviceUi::modesOff()
 {
@@ -4223,16 +4309,16 @@ void TestDeviceUi::modesOff()
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     s.ui->open(Page::Settings);
     s.show();
-    QVERIFY(s.shows("5 of 5")); // without OpenPrintTag
+    QVERIFY(s.shows("4 of 4")); // without OpenPrintTag
     QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
     QVERIFY(!s.shows("Write OpenPrintTag"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
     QCOMPARE(s.hidden, 3u);
     s.tap(28, 56);
-    QVERIFY(s.shows("3 of 5"));
+    QVERIFY(s.shows("2 of 4"));
     s.tap(28, 56);
-    QVERIFY(!s.shows("Write OpenSpool") && !s.shows("Reset tag") && s.shows("Read Bambu tag"));
+    QVERIFY(!s.shows("Write OpenSpool") && !s.shows("Reset tag") && s.shows("Write Bambu Lab"));
     QVERIFY(tapText(&s, "Spoolman"));
     s.net();
     QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
@@ -4330,7 +4416,7 @@ void TestDeviceUi::tigerTagScreens()
     FakeNtag tag(u"NTAG213"_s);
     s.device->place(&tag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    QVERIFY(s.tap(plain("TigerTag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write TigerTag")));
     shot("form-empty");
     QVERIFY(s.tap(OSC_TR("OsdUi", "not loaded")));
     shot("update-none");
@@ -4415,7 +4501,7 @@ void TestDeviceUi::tigerTagProducts()
     FakeNtag tag(u"NTAG213"_s);
     s.device->place(&tag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    QVERIFY(s.tap(plain("TigerTag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write TigerTag")));
     s.tap(160, 130);
     QCOMPARE(s.ui->page(), Page::TigerBrands);
     QVERIFY(s.shows("Acme 3D") && s.shows("Own values ..."));
@@ -4434,7 +4520,7 @@ void TestDeviceUi::tigerTagProducts()
     QCOMPARE(s.ui->page(), Page::Form);
     s.tap(28, 56);
     QVERIFY(s.shows("fits"));
-    QVERIFY(s.tap(plain("TigerTag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write TigerTag")));
     s.tap(160, 440);
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
     QVERIFY(tag.writes > 0);
@@ -4490,7 +4576,7 @@ void TestDeviceUi::tigerTagOwnValues()
     FakeNtag tag(u"NTAG213"_s);
     s.device->place(&tag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    QVERIFY(s.tap(plain("TigerTag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write TigerTag")));
     s.tap(160, 440); // nothing chosen, no button
     QCOMPARE(s.device->session.view().state, State::None);
     pickJadeWhite(&s);

@@ -398,8 +398,8 @@ the message names the missing `--confirm`).
 | `lock-permanent` | `openspool write --protect lock`, `openprinttag write --protect lock` | locking the tag for good | always |
 | `ntag-cc` | `openspool write` | giving an NTAG its NDEF format (capability container, one-time programmable) | always |
 | `protection-remove` | `openspool write --protect none`, `openprinttag write --protect none` | removing the password of the tag | |
-| `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it) | |
-| `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good) | always |
+| `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it); its data is erased first | |
+| `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good); `bambu clone` erases its data first | always |
 | `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
 | `magic-overwrite` | `bambu clone` | overwriting a Gen 4 tag that is not empty | |
 | `reset` | `tag reset` | resetting the tag | |

@@ -20,7 +20,7 @@ OPENPRINTTAG = {"main": {"material_class": "FFF", "material_type": "PLA", "brand
 TIGERTAG = {"material": "PETG", "brand": "Prusament", "colors": ["#112233"], "weight": 1000, "min_temp": 230,
             "max_temp": 250}
 # How often a round writes the tag, told before it starts
-WRITES = {"openspool": 7, "bambu": 3, "tigertag": 5, "openprinttag": 8, "app": 7, "protocol": 0}
+WRITES = {"openspool": 7, "bambu": 4, "tigertag": 5, "openprinttag": 8, "app": 7, "protocol": 0}
 # Never confirmed here: they change a tag for good
 PERMANENT = {"lock-permanent", "ntag-cc", "magic-fuid", "magic-ufuid", "tigertag-signed"}
 
@@ -59,6 +59,7 @@ class Round:
         self.cli, self.port, self.uid, self.dumps, self.say = cli, port, uid.upper(), dumps, say
         self.now = self.uid  # a Bambu Lab clone changes it
         self.dump = self.block0 = self.family = None
+        self.clones = ()
         self.build = self.app_log = None  # with them also tst_hardware
         self.settings = False
         self.written = 0
@@ -130,9 +131,9 @@ class Round:
         self.refused("unprotect an open tag", ("not_protected",), "openspool", "unprotect", *given, stdin=PASSWORD)
         self.open_spool_is("PETG", "none")
         if self.dumps:
-            # Gen 4 and UFUID tags could be written: asks first
+            # Magic tags could be written: asks first
             self.refused("clone onto OpenSpool data", ("refused", "wrong_tag", "declined"), "bambu", "clone", "--dump",
-                         self.dumps[0], "--confirm", "magic-cuid")
+                         self.dumps[0])
         self.open_spool_is("PETG", "none")
         self.reset()
 
@@ -140,7 +141,7 @@ class Round:
         read = {"cmd": "mfcread", "uid": self.now, "block": 0, "count": 1, "key": "F" * 12}
         self.block0 = self.raw("read block 0", read)["data"]
         dump, other = random.sample(self.dumps, 2)
-        self.dump = dump
+        self.dump, self.clones = dump, (dump, other)
         self.say(f"  dump {dump}, block 0 was {self.block0}")
         clone = ("bambu", "clone", "--dump", dump)
         self.refused("clone unconfirmed", ("declined",), *clone)
@@ -150,10 +151,13 @@ class Round:
         self.say(f"  AMS check: {r['ams']}")
         first = self.ok("read the clone", "bambu", "read", "--no-save")["dump"]
         self.check("it has the UID of the dump", first["uid"] == dump, first["uid"])
-        self.refused("clone over a clone", ("refused",), "bambu", "clone", "--dump", other, "--confirm", "magic-cuid")
+        self.refused("clone over a clone unconfirmed", ("declined",), "bambu", "clone", "--dump", other)
         self.open_spool_write("PLA", name="OpenSpool over a clone", refused=("refused", "not_possible"))
         again = self.ok("read the clone again", "bambu", "read", "--no-save")["dump"]
         self.check("all 64 blocks are the same", again["blocks"] == first["blocks"] and len(first["blocks"]) == 64)
+        r = self.ok("clone over a clone", "bambu", "clone", "--dump", other, "--confirm", "magic-cuid", writes=True)
+        self.now = self.dump = other
+        self.check("the second clone is verified", r["verified"], r)
         self.reset()
         self.restore_block0()
 
@@ -320,7 +324,7 @@ class Round:
         """The tag of this round, by its own UID or that of the clone."""
         for i in range(tries):
             found = self.on_reader("tag", "info", uid="")[1].get("result", {}).get("tag", {}).get("uid")
-            if found and found in (self.uid, self.dump):
+            if found and found in (self.uid, *self.clones):
                 self.now = found
                 return
             self.say("  Put the tag back on the reader.")
@@ -332,7 +336,7 @@ class Round:
         # First, in case it is stopped, too
         self.say(f"  cleaning up; the tests use the passwords {' and '.join(p.strip() for p in PASSWORDS)}")
         if self.dump:
-            self.say(f"  the tag {self.uid} becomes a clone of {self.dump}; its block 0 was {self.block0}")
+            self.say(f"  the tag {self.uid} becomes a clone of {' or '.join(self.clones)}; its block 0 was {self.block0}")
         try:
             self.find_again()
             for group in ("openspool", "openprinttag"):

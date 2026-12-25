@@ -4,6 +4,8 @@
 #include "OscBambu.h"
 #include "OscFlow.h"
 #include "OscHkdf.h"
+#include "OscMfcReset.h"
+#include "OscPasswordNames.h"
 #include "OscReaderInfo.h"
 #include "OscReply.h"
 #include "OscSequence.h"
@@ -67,7 +69,8 @@ public:
         Text amsWarning; // Writable: show it clearly
     };
 
-    explicit CloneFlow(Hooks hooks) : m_hooks(std::move(hooks)) {}
+    // names may be null; forgets an emptied tag
+    explicit CloneFlow(Hooks hooks, PasswordNames *names = nullptr) : m_hooks(std::move(hooks)), m_names(names) {}
 
     // false: invalid dump; then the write gate
     bool start(Dump dump, Text *error);
@@ -93,9 +96,11 @@ public:
     FlowNext ended(bool ok, const Text &error, const std::string &code, int failedStep);
 
     const Result &result() const { return m_result; }
+    // What a question has to name; empty for empty tags
+    Text replaces() const;
 
 private:
-    enum class State { Idle, Checking, Checked, Select, Asking, Write, Verify, Seal, SealCheck, AmsA, AmsB };
+    enum class State { Idle, Checking, Checked, Select, Asking, Probe, Empty, Write, Verify, Seal, SealCheck, AmsA, AmsB };
 
     void log(const Text &text);
     FlowNext next(FlowNext::Kind kind);
@@ -104,6 +109,11 @@ private:
     FlowNext run(State state, const Text &description, std::vector<Step> steps, std::vector<Text> logStarted);
     FlowNext handle(const Reply &reply, bool answer);
     FlowNext onSelected(const Reply &reply, bool answer);
+    // A tag in use: reset, then the clone
+    // The original has the UID of its clone
+    FlowNext probeAgain();
+    FlowNext empty();
+    FlowNext emptied(const JobNext &job);
     FlowNext writeCuid();
     FlowNext writeUfuid();
     FlowNext writeGtu();
@@ -119,11 +129,19 @@ private:
     FlowNext fail(const std::string &code, const Text &text, bool resetHint = false);
 
     Hooks m_hooks;
+    PasswordNames *m_names;
     Dump m_dump;
     Result m_result;
     State m_state = State::Idle;
     tagid::Identity m_checked; // the tag the gate saw
-    bool m_isFilled = false;   // or its content is unknown
+    tagid::ClonePath m_path = tagid::ClonePath::None; // of that tag
+    bool m_isFilled = false; // or its content is unknown
+    bool m_isInUse = false;  // needs m_reset first
+    bool m_takesBlock0 = false;
+    mfcreset::Request m_erase;
+    mfcreset::Job m_reset;
+    int m_sectorsDone = 0;
+    int m_sectors = 0;
     std::vector<Step> m_steps;
     std::string m_readerError; // text of the last error reply
     std::vector<Text> m_log;

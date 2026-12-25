@@ -44,7 +44,7 @@ More is planned, see the [roadmap](ROADMAP.md).
 | Tag | Spoolman | OpenSpool | OpenPrintTag | TigerTag | Bambu Lab clone |
 |---|---|---|---|---|---|
 | NTAG213 | ☑️ | ☑️ if the data fits | ❌ | ✅ tested with a clone | ❌ |
-| NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ✅ tested with an NTAG215 clone | ❌ |
+| NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ✅ tested with clones | ❌ |
 | MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ | ❌ |
 | Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ❌ | ✅ the AMS can damage it |
 | Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ❌ | ☑️ |

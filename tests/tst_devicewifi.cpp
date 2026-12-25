@@ -641,11 +641,12 @@ void TestDeviceWifi::joinFails_data()
     QTest::addColumn<int>("error");
     for (const int reason : {15, 202, 204})
         QTest::newRow(qPrintable(u"password %1"_s.arg(reason))) << reason << int(Error::Password);
-    for (const int reason : {210, 211})
+    for (const int reason : {18, 19, 20, 23, 24, 29, 210, 211})
         QTest::newRow(qPrintable(u"protection %1"_s.arg(reason))) << reason << int(Error::Protection);
     for (const int reason : {200, 201, 212})
         QTest::newRow(qPrintable(u"not found %1"_s.arg(reason))) << reason << int(Error::NotFound);
-    for (const int reason : {0, 1, 2, 203, 205, 255})
+    QTest::newRow("too many devices") << 5 << int(Error::Full);
+    for (const int reason : {0, 1, 2, 4, 6, 203, 205, 255})
         QTest::newRow(qPrintable(u"refused %1"_s.arg(reason))) << reason << int(Error::Refused);
 }
 
@@ -662,7 +663,7 @@ void TestDeviceWifi::joinFails()
     QCOMPARE(s.view().state, State::Failed);
     QCOMPARE(int(s.view().error), error);
     const QString text = QString::fromStdString(osd::wifiMessage(s.view()).render());
-    QCOMPARE(text.contains(QString::number(reason)), Error(error) == Error::Refused);
+    QVERIFY(!text.isEmpty() && !text.contains(u"code"_s)); // a number helps nobody
     QVERIFY(!text.contains(QString::fromStdString(Password)));
     // A wrong password is not tried for ever
     s.radio.calls();

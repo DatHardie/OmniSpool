@@ -179,16 +179,17 @@ public:
     osc::taganalysis::Report analyze()
     {
         using A = osc::Analyzer::Next::Kind;
-        osc::Analyzer a({hmac, corebridge::parseJsonObject, nullptr, nullptr, [] { return true; }});
+        osc::Analyzer a({hmac, corebridge::parseJsonObject, nullptr, [this](const std::string &) { return saved; },
+                         [] { return true; }});
         osc::Analyzer::Next n = a.start({});
         while (n.kind == A::Send || n.kind == A::Passwords) {
             if (n.kind == A::Send) {
                 n = a.reply(corebridge::toReply(m_tag(corebridge::toQJsonObject(n.command))));
                 continue;
             }
-            std::vector<osc::Bytes> saved;
-            const auto add = [&saved](const std::pair<osc::Bytes, osc::Bytes> &secret) {
-                saved.push_back(secret.first + secret.second);
+            std::vector<osc::Bytes> passwords;
+            const auto add = [&passwords](const std::pair<osc::Bytes, osc::Bytes> &secret) {
+                passwords.push_back(secret.first + secret.second);
             };
             if (!linkedOnly) {
                 for (const auto &s : names.secrets)
@@ -197,7 +198,7 @@ public:
                 for (const std::string &name : names.namesForTag(a.report().identity.uid, chosen))
                     add(names.secrets.at(name));
             }
-            n = a.passwords(saved, linkedOnly);
+            n = a.passwords(passwords, linkedOnly);
         }
         return a.report();
     }
@@ -282,9 +283,10 @@ public:
     }
 
     Names names;
+    osc::bambu::Dump saved; // dump of the tag on the reader
     osc::ReaderInfo reader = fullReader();
     osc::Text blocked;
-    osc::bambu::CloneFlow cloner{{[this] { return reader; }, [this] { return blocked; }, hmac}};
+    osc::bambu::CloneFlow cloner{{[this] { return reader; }, [this] { return blocked; }, hmac}, &names};
     osc::openspool::WriteFlow flow{&names}; // used again and again
     osc::opt::WriteFlow openPrintTag{&opt::Spec::shipped().core(), &names};
     osc::type5::WriteFlow block;
@@ -621,6 +623,11 @@ private slots:
     void cloneUfuidSealing_data();
     void cloneUfuidSealing();
     void cloneGen4();
+    void cloneInUse_data();
+    void cloneInUse();
+    void cloneInUseRefused();
+    void cloneInUseSwapped();
+    void cloneInUseStopped();
     void cloneUnknown();
     void cloneRefuses();
     void cloneFails_data();
@@ -2948,6 +2955,217 @@ void TestCoreFlow::cloneGen4()
     QJsonObject r = readBambu(&tag);
     r[u"status"_s] = u"error"_s;
     QCOMPARE(d.cloner.reply(corebridge::toReply(r)).code, std::string("verify_failed"));
+}
+
+void TestCoreFlow::cloneInUse_data()
+{
+    QTest::addColumn<int>("content");
+    QTest::addColumn<bool>("fuid");
+    QTest::newRow("OpenSpool") << 0 << false;
+    QTest::newRow("OpenSpool with password") << 1 << false;
+    QTest::newRow("clone") << 2 << false;
+    QTest::newRow("OpenSpool on FUID") << 0 << true;
+}
+
+// Asks, empties the tag, then writes
+void TestCoreFlow::cloneInUse()
+{
+    QFETCH(int, content);
+    QFETCH(bool, fuid);
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    if (fuid)
+        tag.extraMagic = QStringList{u"fuid"_s};
+    Device d = magicDevice(&tag);
+    if (content == 2) {
+        d.saved = original("55667788");
+        d.clone(d.saved);
+        QVERIFY(d.end.kind == Do::Finished);
+    } else {
+        QVERIFY(d.write({data(), content ? Protection::Password : Protection::None, content ? "one" : "", false}));
+        QVERIFY(d.end.kind == Do::Finished);
+    }
+    QCOMPARE(d.names.saved.size(), size_t(content == 1));
+    const std::string uid = corebridge::toStd(tag.uid);
+    const QByteArray before = tag.memory;
+    d.lines.clear();
+    d.yes = false;
+    d.clone(dump);
+    COMPARE_LINES(d.lines, {
+        "> select",
+        fuid ? "ask magic-fuid" : "ask magic-cuid",
+        "log: Cancelled.",
+        "failed declined: Cancelled.",
+    });
+    QCOMPARE(d.asked.text.render().find("The clone replaces all data and the UID of tag " + uid + ".\n\n"), size_t(0));
+    QCOMPARE(tag.memory, before);
+    d.lines.clear();
+    d.yes = true;
+    d.clone(dump);
+    QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    QVERIFY(d.cloner.result().verified);
+    QVERIFY(d.cloner.result().path == (fuid ? osc::tagid::ClonePath::Fuid : osc::tagid::ClonePath::Cuid));
+    QVERIFY(d.names.saved.empty()); // its password is gone
+    QCOMPARE(count(d.lines, "ask"), 1);
+    QCOMPARE(count(d.lines, KeepTag), 1);
+    // Block 0 is tested, then the hint, then the first write
+    const auto first = [&](const std::string &start) {
+        return std::find_if(d.lines.begin(), d.lines.end(),
+                            [&](const std::string &line) { return line.rfind(start, 0) == 0; });
+    };
+    QVERIFY(first("> mfcwprobe block 0 uid " + uid) < first("> mfcwrite"));
+    QVERIFY(first("> mfcwrite") < first(KeepTag));
+}
+
+void TestCoreFlow::cloneInUseRefused()
+{
+    // One sector with an unknown key
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    tag.setTrailer(5, QByteArray::fromHex("123456789ABC"), QByteArray::fromHex("FF0780"), 0x69,
+                   QByteArray::fromHex("123456789ABC"));
+    Device d = magicDevice(&tag);
+    d.clone(original("11223344"));
+    COMPARE_LINES(d.lines, {"failed refused: Sector 5: no known key fits."});
+    // An original with a saved dump: never emptied
+    FakeClassic real(64);
+    d = magicDevice(&real);
+    d.saved = original();
+    real.memory = corebridge::toQByteArray(d.saved.data);
+    d.clone(original("11223344"));
+    QCOMPARE(d.end.code, std::string("refused"));
+    QCOMPARE(d.end.message.render().find("The UID of this tag cannot be changed."), size_t(0));
+    QCOMPARE(tag.writes + real.writes, 0);
+}
+
+// The original has the UID and keys of its clone
+void TestCoreFlow::cloneInUseSwapped()
+{
+    const osc::bambu::Dump dump = original();
+    FakeClassic clone(64), real(64);
+    clone.memory = real.memory = corebridge::toQByteArray(dump.data);
+    clone.block0Writable = true;
+    // Its type is known, block 0 protected: asked for the type
+    clone.block0Writable = false;
+    clone.extraMagic << u"gen2"_s;
+    for (const char *when : {"never", "before the question", "at the question", "lifted"}) {
+        clone.memory = corebridge::toQByteArray(dump.data);
+        FakeClassic *tag = &clone;
+        Device d([&](const QJsonObject &o) {
+            return tag ? tag->handle(o)
+                       : QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"None"_s}};
+        });
+        d.saved = dump;
+        osc::Text error;
+        QVERIFY(d.cloner.start(original("11223344"), &error));
+        const auto report = d.analyze();
+        QVERIFY(report.block0Writable != 1);
+        QVERIFY(d.cloner.check(report).empty());
+        d.cloner.cleared();
+        if (when == std::string("before the question"))
+            tag = &real;
+        osc::FlowNext n = d.cloner.reply(corebridge::toReply(tag->handle({{u"cmd"_s, u"select"_s}})));
+        if (tag == &real) {
+            QVERIFY(n.kind == Do::Failed);
+            QCOMPARE(n.code, std::string("not_possible"));
+            continue;
+        }
+        QVERIFY(n.kind == Do::Ask);
+        if (when != std::string("never"))
+            tag = when == std::string("lifted") ? nullptr : &real;
+        n = d.cloner.answered(true);
+        QVERIFY(n.kind == Do::Send);
+        QCOMPARE(osc::stringAt(n.command, SP_KEY_CMD), std::string(SP_CMD_SELECT));
+        n = d.cloner.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        if (tag == &clone) {
+            QVERIFY(n.kind == Do::Send);
+            QCOMPARE(osc::stringAt(n.command, SP_KEY_CMD), std::string(SP_CMD_MFC_WRITE));
+            continue;
+        }
+        QVERIFY(n.kind == Do::Failed && !resetHint(n));
+        QCOMPARE(n.code, std::string(tag ? "tag_mismatch" : "no_tag"));
+    }
+    clone.block0Writable = true;
+    clone.extraMagic.clear();
+    for (const bool lifted : {false, true}) {
+        FakeClassic *tag = &clone;
+        Device d([&](const QJsonObject &o) {
+            if (tag == &real && lifted)
+                return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"None"_s}};
+            const QJsonObject r = tag->handle(o);
+            return r;
+        });
+        d.saved = dump;
+        osc::Text error;
+        QVERIFY(d.cloner.start(original("11223344"), &error));
+        QVERIFY(d.cloner.check(d.analyze()).empty());
+        d.cloner.cleared();
+        QVERIFY(d.cloner.reply(corebridge::toReply(clone.handle({{u"cmd"_s, u"select"_s}}))).kind == Do::Ask);
+        tag = &real; // while the question waits
+        osc::FlowNext n = d.cloner.answered(true);
+        QVERIFY(n.kind == Do::Send);
+        QCOMPARE(osc::stringAt(n.command, SP_KEY_CMD), std::string(SP_CMD_MFC_WPROBE));
+        n = d.cloner.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        QVERIFY(n.kind == Do::Failed && !resetHint(n));
+        QCOMPARE(n.code, std::string(lifted ? "no_tag" : "tag_mismatch"));
+    }
+    QCOMPARE(clone.writes + real.writes, 0);
+}
+
+// Lifted while it is emptied, or right after: the next try goes on
+void TestCoreFlow::cloneInUseStopped()
+{
+    for (const char *code : {"no_tag", "tag_mismatch", "busy"}) {
+        FakeClassic tag(64);
+        tag.block0Writable = true;
+        int probes = 0, commands = 0, waiting = 0;
+        Device d([&](const QJsonObject &o) {
+            const bool block0 = o.value(u"cmd"_s) == u"mfcwrite"_s && o.value(u"block"_s) == 0;
+            // A tag laid there meanwhile must not be the next
+            if (o.value(u"cmd"_s) == u"select"_s)
+                probes = 0;
+            else if (o.value(u"cmd"_s) == u"mfcwprobe"_s)
+                ++probes;
+            else if (probes > 0 && !block0 && ++commands)
+                waiting += o.value(u"timeout"_s).toInt(10000) > 300;
+            return block0
+                       ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, QLatin1String(code)}, {u"message"_s, u"Gone"_s}}
+                       : tag.handle(o);
+        });
+        QVERIFY(d.write({data(), Protection::None, {}, false}));
+        d.clone(original("11223344"));
+        QCOMPARE(d.end.code, std::string("write_failed")); // its data is gone
+        QVERIFY(resetHint(d.end));
+        QVERIFY(commands >= 16);
+        QCOMPARE(waiting, 0);
+    }
+    const osc::bambu::Dump dump = original("11223344");
+    for (const char *how : {"gone", "not sent", "silent"}) {
+        FakeClassic tag(64);
+        tag.block0Writable = true;
+        Device d = magicDevice(&tag);
+        QVERIFY(d.write({data(), Protection::None, {}, false}));
+        const bool gone = how == std::string("gone");
+        if (gone)
+            tag.sectorsLeft = 5;
+        else if (how == std::string("silent"))
+            d.silent = "mfcwrite";
+        else
+            d.cut = "> mfcwrite block 7 ";
+        d.clone(dump);
+        QCOMPARE(d.end.code, std::string("write_failed"));
+        QVERIFY(resetHint(d.end));
+        QCOMPARE(d.end.message.render().find("Writing the clone failed: "), size_t(0));
+        QCOMPARE(tag.uid, u"3A1C6DAE"_s);
+        tag.sectorsLeft = -1;
+        d.silent.clear();
+        d.cut.clear();
+        d.clone(dump);
+        QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
+        QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    }
 }
 
 void TestCoreFlow::cloneUnknown()

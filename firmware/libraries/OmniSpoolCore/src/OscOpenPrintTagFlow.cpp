@@ -795,10 +795,11 @@ FlowNext WriteFlow::succeed()
                    : m_steps.empty()
                        ? OSC_TR("OpenPrintTagWrite", "The tag already holds this data; nothing written.")
                        : OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written.");
+    log(message);
     if (p.unprotect && !m_request.unprotectOnly) {
+        log(removed);
         message = Text("", "%1\n%2").arg(message).arg(removed);
     }
-    log(message);
     m_state = State::Idle;
     FlowNext end = next(Kind::Finished);
     end.message = message;

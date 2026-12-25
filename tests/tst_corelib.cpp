@@ -2963,7 +2963,31 @@ void TestCoreLib::writeChecks()
     QVERIFY(w::openSpoolUnprotect(c).empty());
     c.identity.magicChecked = true;
     c.identity.magic = {"gen2"};
-    QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|")); // by kind
+    QVERIFY(w::cloneNeedsReset(c)); // by kind
+    QCOMPARE(texts(w::bambuClone(c)), texts(osc::tagreset::plan(c).blockers));
+    QVERIFY(!w::bambuClone(c).empty());
+    // Block 0 refuses although its access bits allow it
+    c.identity.magic = {"gen2"};
+    for (const int writable : {-1, 0}) {
+        c.block0Writable = writable;
+        QCOMPARE(texts(w::bambuClone(c)) == "The UID of this tag cannot be changed.|", writable == 0);
+    }
+    c.block0Writable = -1;
+    c.identity.magic = {"gen1a", "gen2"}; // its reset is another one
+    QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|"));
+    c.identity.magicChecked = false;
+    QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|"));
+    c.identity.magicChecked = true;
+    // In use, Gen 2 shows only in the test of block 0
+    c.identity.magic.clear();
+    osc::Text why;
+    for (const int writable : {-1, 0, 1}) {
+        c.block0Writable = writable;
+        QVERIFY(w::clonePath(c, &why) == (writable == 1 ? osc::tagid::ClonePath::Cuid : osc::tagid::ClonePath::None));
+    }
+    c.identity.magic = {"gen1a"};
+    QVERIFY(w::clonePath(c, &why) == osc::tagid::ClonePath::None);
+    c.block0Writable = -1;
     c.identity.magic = {"uscuid"};
     QVERIFY(w::bambuClone(c).empty());
     c.content = a::Content::Bambu;

@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1034 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1035 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 46;
+static const int FW_VERSION = 47;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -617,6 +617,9 @@ struct SerialIn {
   size_t len;
   bool overflow; // drop input until next newline
   size_t limit;  // longest line, more during fwupdate
+#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+  uint32_t last; // time of the last character
+#endif
 };
 static SerialIn g_inputs[] = {
   {&UART_PORT, g_lineBufs[0], 0, false, MAX_LINE},
@@ -649,6 +652,9 @@ static LineResult readLine() {
     while (in.port->available() > 0) {
 #endif
       char c = (char)in.port->read();
+#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+      in.last = millis();
+#endif
       if (c == '\n') {
         g_out = in.port;
         size_t end = in.len, start = 0;
@@ -668,6 +674,14 @@ static LineResult readLine() {
       if (in.len >= in.limit) { in.len = 0; in.overflow = true; continue; }
       in.buf[in.len++] = c;
     }
+#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+    // The core dropped the end of the line
+    if (in.overflow && in.port == &USB_PORT && millis() - in.last > 500) {
+      in.overflow = false;
+      g_out = in.port;
+      return LINE_TOO_LONG;
+    }
+#endif
   }
   return LINE_NONE;
 }

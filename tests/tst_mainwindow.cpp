@@ -2830,14 +2830,14 @@ void TestMainWindow::bambuCloneRefusesGen1()
     QVERIFY(logText().contains(u"4-byte UID"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
-    // Gen 2 card with data: not blank
+    // Gen 2 card that cannot be emptied
     FakeClassic used(64);
     used.block0Writable = true;
-    used.setTrailer(5, QByteArray::fromHex("D3F7D3F7D3F7"), QByteArray::fromHex("7F0788"), 0x40,
+    used.setTrailer(5, QByteArray::fromHex("123456789ABC"), QByteArray::fromHex("7F0788"), 0x40,
                     mfc::transportKey());
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(used);
-    QVERIFY(logText().contains(u"The tag is not empty; a clone needs an empty tag."_s));
+    QVERIFY(logText().contains(u"Bambu Lab: nothing written. Sector 5: no known key fits."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
     QCOMPARE(used.writes, 0);
 }
@@ -5820,7 +5820,7 @@ void TestMainWindow::bambuErrorsPointToReset()
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
-// Saved password: the check knows that a reset works
+// Saved password: the tag can be emptied
 void TestMainWindow::bambuCloneUsesSavedPassword()
 {
     writeHexDumps();
@@ -5840,8 +5840,13 @@ void TestMainWindow::bambuCloneUsesSavedPassword()
     store->setPasswordForUid(card.uid, u"Shelf"_s);
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    QCOMPARE(logLinks().last(), u"omnispool:reset?uid="_s + card.uid);
     QCOMPARE(card.writes, 0);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect(card.uid.toLatin1().constData(), "MIFARE_1K", "08", R"(["gen2"])");
+    answerNextMessageBox(QMessageBox::Ok); // AMS warning
+    QVERIFY(answerFake(card).isEmpty());
+    QVERIFY(logText().contains(u"Bambu clone written and checked."_s));
+    QCOMPARE(card.uid, clonedUid());
 
     // NTAG that counts wrong passwords: none is sent
     FakeNtag ntag = ntagFake("NTAG216", "E1106D00", 4, QByteArray(888, '\0'));

@@ -434,7 +434,7 @@ bool begin(int firmware, const char *board)
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
                                           storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump, bool once) {
                                               return bambuCloneMode(dump, hmacSha256,
-                                                                    [] { return g_session->readerInfo(); }, once);
+                                                                    [] { return g_session->readerInfo(); }, g_passwords, once);
                                           }, json::parseObject, g_passwords, g_passwordFiles,
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,

@@ -41,7 +41,6 @@ struct Maker
 
 struct Table
 {
-    const char *source, *updated;
     const Maker *makers;
     const Material *materials;
     const Color *colors;
