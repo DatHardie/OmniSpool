@@ -256,6 +256,7 @@ private slots:
     void bambuReadErrors();
     void openSpoolWriteClassic();
     void openSpoolWriteData();
+    void openSpoolWriteOverOtherData();
     void openSpoolWriteInvalid_data();
     void openSpoolWriteInvalid();
     void openSpoolWritePassword();
@@ -601,7 +602,7 @@ void TestCli::capabilities()
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
                           u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s,
                           u"openprinttag-replace"_s, u"magic-overwrite"_s, u"tigertag-overwrite"_s,
-                          u"tigertag-signed"_s}));
+                          u"tigertag-signed"_s, u"openspool-overwrite"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s,
@@ -1345,12 +1346,12 @@ void TestCli::tagScanKeysFallBack()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors_writable"_s).toInt(), 15);
     for (const QJsonValue &v : r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray())
         QCOMPARE(v.toObject().value(u"key"_s).toString(), u"FFFFFFFFFFFF"_s);
-    // 4K: keys for sectors 0-15 only
+    // 4K: no Bambu tag, no derived keys
     FakeClassic big(256);
     m_reader->tag = [&](const QJsonObject &cmd) { return big.handle(cmd); };
     r = run({u"--json"_s, u"classic"_s, u"scan"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(big.scanKeys.size(), 192);
+    QCOMPARE(big.scanKeys.size(), 0);
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray().size(), 39);
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors_writable"_s).toInt(), 39);
     // NTAG: refused before the scan is sent
@@ -2495,6 +2496,25 @@ void TestCli::openSpoolWriteClassic()
     QCOMPARE(data.value(u"color_hex"_s).toString(), u"A1B2C3"_s);
     QCOMPARE(data.value(u"min_temp"_s).toInt(), 230);
     QCOMPARE(data.value(u"weight"_s), QJsonValue(1000));
+}
+
+// Data of others goes only after a yes
+void TestCli::openSpoolWriteOverOtherData()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QStringList write{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s,
+                            u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"210"_s};
+    // A text record "hello world"
+    tag.data.replace(0, 21, QByteArray::fromHex("0312D1010E5402656E68656C6C6F20776F726C64FE"));
+    const QByteArray before = tag.data;
+    const Run refused = run(write);
+    verifyError(refused, cli::Refused, u"declined"_s);
+    QCOMPARE(tag.data, before);
+    QCOMPARE(run(write + QStringList{u"--confirm"_s, u"openspool-overwrite"_s}).exit, int(cli::Ok));
+    QVERIFY(tag.data != before);
+    // Its own data: no question
+    QCOMPARE(run(write).exit, int(cli::Ok));
 }
 
 void TestCli::openSpoolWriteData()

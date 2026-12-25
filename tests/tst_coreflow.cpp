@@ -264,7 +264,7 @@ public:
         if (late.kind != Do::Failed || !late.code.empty())
             lines.push_back("flow still runs");
     }
-    void checkAms(const osc::bambu::Dump &dump) { end = drive(&cloner, cloner.checkAms(dump)); }
+    void checkAms() { end = drive(&cloner, cloner.checkAms()); }
 
     bool write(osc::opt::Request request, const std::string &password = {})
     {
@@ -1626,12 +1626,47 @@ void TestCoreFlow::writeOverCertified()
     };
     const auto has = [](const osc::Question &q, const char *text) { return q.text.render().find(text) != std::string::npos; };
     const char *formatted = "E1103E00", *raw = "00000000", *one = "010203040506";
+    // Not certified: other data all the same
     for (const osc::tiger::Signature signature : {osc::tiger::Signature::None, osc::tiger::Signature::Invalid}) {
         report.tigerSignature = signature;
+        const osc::Question other = ask(Protection::Keep, formatted, "");
+        QCOMPARE(other.id, std::string("openspool-overwrite"));
+        QCOMPARE(other.text.render(), std::string("The tag holds other data (TigerTag). It will be lost."));
+        QVERIFY(other.checkText.isEmpty());
+    }
+    // One question names everything
+    osc::Question q = ask(Protection::None, formatted, one);
+    QCOMPARE(q.id, std::string("openspool-overwrite"));
+    QVERIFY(has(q, "other data (TigerTag)") && has(q, "The password “one” protects"));
+    q = ask(Protection::Keep, raw, "");
+    QCOMPARE(q.id, std::string("ntag-cc"));
+    QVERIFY(has(q, "other data (TigerTag)") && has(q, "not formatted yet"));
+    q = ask(Protection::Lock, formatted, "");
+    QCOMPARE(q.id, std::string("lock-permanent"));
+    QVERIFY(has(q, "other data (TigerTag)") && has(q, "never be changed"));
+    // Own data, empty tags and what a stopped write left: no question
+    for (const osc::taganalysis::Content own : {osc::taganalysis::Content::Empty, osc::taganalysis::Content::OpenSpool,
+                                                osc::taganalysis::Content::Unknown}) {
+        report.content = own;
         QVERIFY(ask(Protection::Keep, formatted, "").id.empty());
     }
+    // Other NDEF data: a record that is not ours
+    const auto holds = [&report](std::uint8_t tnf, const char *type, const char *payload) {
+        osc::Bytes data = osc::ndef::wrapTlv(osc::ndef::encodeMessage({{tnf, type, payload}}));
+        data.resize(504, '\0');
+        report.ntag.data = data;
+        report.ntag.cc = hex("E1103E00");
+    };
+    report.content = osc::taganalysis::Content::Ndef;
+    holds(0x01, "U", "\x04" "example.org"); // a URI record
+    QCOMPARE(ask(Protection::Keep, formatted, "").id, std::string("openspool-overwrite"));
+    // What a stopped write of ours left is none
+    holds(osc::ndef::TnfMimeMedia, "application/json", "{\"protocol\":\"openspool\",\"ty");
+    QVERIFY(ask(Protection::Keep, formatted, "").id.empty());
+    report.ntag.data = osc::Bytes(504, '\0');
+    report.content = osc::taganalysis::Content::TigerTag;
     report.tigerSignature = osc::tiger::Signature::Valid;
-    osc::Question q = ask(Protection::Keep, formatted, "");
+    q = ask(Protection::Keep, formatted, "");
     QCOMPARE(q.id, std::string("tigertag-signed"));
     QVERIFY(has(q, "certified TigerTag+") && !q.checkText.isEmpty());
     // One question names everything
@@ -3667,26 +3702,40 @@ void TestCoreFlow::cloneAmsAlone()
     const osc::bambu::Dump dump = original();
     FakeClassic tag(64);
     tag.memory = corebridge::toQByteArray(dump.data);
+    // A real tag: key B follows from the UID, too
+    tag.memory.replace(3 * 16 + 10, 6, corebridge::toQByteArray(osc::bambu::Dump::deriveKeysB(hex("3A1C6DAE"), hmac)[0]));
     Device d = magicDevice(&tag);
-    d.checkAms(dump);
+    d.checkAms();
     QVERIFY(d.end.kind == Do::Finished);
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
     QVERIFY(!d.cloner.result().verified);
+    // It reads the tag on the reader itself
+    QCOMPARE(d.lines.front(), std::string("> select"));
+    // Any other tag: the keys do not fit
+    FakeClassic blank(64);
+    Device e = magicDevice(&blank);
+    e.checkAms();
+    QVERIFY(e.end.kind == Do::Failed);
+    QCOMPARE(e.end.code, std::string("wrong_tag"));
+    QCOMPARE(e.end.message.render(), std::string("This is no Bambu Lab tag or clone."));
+    FakeNtag ntag(u"NTAG215"_s);
+    Device f(&ntag);
+    f.checkAms();
+    QCOMPARE(f.end.code, std::string("wrong_tag"));
+    QVERIFY(std::none_of(f.lines.begin(), f.lines.end(),
+                         [](const std::string &line) { return line.find("mfcwprobe") != std::string::npos; }));
     // Not possible now: no code
-    d.checkAms({});
-    QVERIFY(d.end.kind == Do::Failed && d.end.code.empty());
-    QCOMPARE(d.end.message.render(), std::string("Choose the material and color of the clone first."));
     d.reader.readers[0].raw.clear();
-    d.checkAms(dump);
+    d.checkAms();
     QVERIFY(d.end.kind == Do::Failed && d.end.code.empty());
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Skipped);
     d.blocked = raw("Busy");
-    d.checkAms(dump);
+    d.checkAms();
     QCOMPARE(d.lines.back(), std::string("failed : Busy"));
     QVERIFY(d.cloner.result().ams == osc::bambu::Ams::NotChecked); // nothing left of the last one
     // Not sent
     osc::bambu::CloneFlow flow({[] { return fullReader(); }, nullptr, hmac});
-    QVERIFY(flow.checkAms(dump).kind == Do::Send);
+    QVERIFY(flow.checkAms().kind == Do::Send);
     QCOMPARE(flow.notSent().code, std::string("busy"));
     QVERIFY(flow.notSent().code.empty());
 }

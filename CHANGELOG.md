@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 53, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 53, protocol 22, command line level 25. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
@@ -18,6 +18,13 @@ newer and offers the update after connecting.
   unplugged. Tried with the ESP32-S3. Needs firmware 51, on the LCDWIKI ES3C40P 1039
 - MIFARE Classic: writing and resetting ended now and then with "Writing failed" although the tag had stored the keys; the
   reader now looks a second time. Seen with a Gen 2 tag on the CLRC663. Needs firmware 52, on the LCDWIKI ES3C40P 1040
+- OpenSpool: writing asks before it overwrites other data on the tag (another NDEF message, a TigerTag); question
+  `openspool-overwrite`, command line level 25
+- App: **Check AMS safety** looks at the tag on the reader itself; nothing has to be read or chosen before
+- App: closing the window while a tag is written or firmware is flashed asks first
+- App: a new tag password is remembered in the system keychain unless you switch that off
+- The tag analysis reports `busy` instead of `no_answer` when the reader does not take a command, like all writes
+- Sector scan: the Bambu Lab keys are only tried on 1K tags
 - App: a long brand, material or color name that the program fills in shows its start, not its end
 - OpenSpool: a MIFARE Classic tag that is formatted but holds no message reads as "no OpenSpool data" instead of
   "damaged"; a diameter like "inf" is refused

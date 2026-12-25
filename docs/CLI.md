@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 24. What is tested on hardware:
+This document describes interface level 25. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -233,8 +233,8 @@ omnispool-cli --port wifi:omnispool-1a2b3c firmware flash --file OmniSpool.ino.m
 ## Results
 
 ```json
-{"cli":24,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":24,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":25,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":25,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -416,6 +416,7 @@ the message names the missing `--confirm`).
 | `openprinttag-replace` | `openprinttag write --clear` | replacing all OpenPrintTag data of the tag | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
 | `tigertag-overwrite` | `tigertag write` | overwriting a tag that holds other data | |
+| `openspool-overwrite` | `openspool write` | overwriting a tag that holds other data | |
 | `tigertag-signed` | `tigertag write`, `openspool write`, `tag clone` | overwriting a certified TigerTag+: its signature is lost for good | always |
 
 A write asks at most one question before `lock-permanent`. Its text can name a

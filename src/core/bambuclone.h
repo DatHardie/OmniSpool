@@ -43,7 +43,7 @@ public:
     // ownDump: by the UID of a stopped clone
     bool start(const BambuDump &dump, const std::function<BambuDump(const QString &uid)> &ownDump = {});
     // AMS check of block 0 alone
-    bool checkAms(const BambuDump &dump);
+    bool checkAms();
     bool isRunning() const { return m_running; }
     const Result &result() const { return m_result; }
 

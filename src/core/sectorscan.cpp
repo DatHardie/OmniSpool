@@ -51,8 +51,9 @@ void SectorScan::onCleared()
     const tagid::Identity identity = m_gate->report().identity;
     m_result.identity = identity;
     QString keys;
-    // Bambu keys A of sectors 0-15
-    for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(identity.uid.toLatin1())))
+    // Bambu keys A of sectors 0-15: 1K tags only
+    const QByteArray uid = identity.classicBlocks() == 64 ? QByteArray::fromHex(identity.uid.toLatin1()) : QByteArray();
+    for (const QByteArray &k : BambuDump::deriveKeysA(uid))
         keys += QString::fromLatin1(k.toHex().toUpper());
     if (!keys.isEmpty())
         emit logMessage(tr("Trying the Bambu keys derived from UID %1 first.").arg(identity.uid));

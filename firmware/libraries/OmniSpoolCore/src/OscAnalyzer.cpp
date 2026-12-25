@@ -160,7 +160,7 @@ Text Analyzer::stepText(State state) const
 
 Analyzer::Next Analyzer::notSent()
 {
-    return fail(OSC_TR("TagAnalyzer", "The reader did not accept the command."), "no_answer");
+    return fail(OSC_TR("TagAnalyzer", "The reader did not accept the command."), "busy"); // as the flows
 }
 
 Analyzer::Next Analyzer::noAnswer()

@@ -45,6 +45,8 @@ NewPasswordDialog::NewPasswordDialog(const QStringList &takenNames, bool storeAv
     m_remember = new QCheckBox(tr("Remember in the system password store"), this);
     m_remember->setObjectName(u"newPasswordRemember"_s);
     m_remember->setEnabled(storeAvailable);
+    // Forgotten digits cannot be brought back
+    m_remember->setChecked(storeAvailable);
     if (!storeAvailable)
         m_remember->setToolTip(tr("No system password store available in this build."));
     root->addWidget(m_remember);

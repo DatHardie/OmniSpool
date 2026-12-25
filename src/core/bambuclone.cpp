@@ -80,13 +80,12 @@ bool BambuClone::start(const BambuDump &dump, const std::function<BambuDump(cons
     return started;
 }
 
-bool BambuClone::checkAms(const BambuDump &dump)
+bool BambuClone::checkAms()
 {
     if (m_running)
         return false;
     m_result = Result();
-    m_result.dump = dump;
-    const osc::FlowNext first = m_flow.checkAms(toCore(dump));
+    const osc::FlowNext first = m_flow.checkAms();
     if (first.kind == osc::FlowNext::Kind::Failed) {
         m_result.ams = m_flow.result().ams;
         for (const osc::Text &text : first.log)

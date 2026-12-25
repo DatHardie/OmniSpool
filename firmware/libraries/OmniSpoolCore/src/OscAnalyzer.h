@@ -48,7 +48,7 @@ public:
         int done = 0;                   // progress, unless total is 0
         int total = 0;
         Text error;
-        std::string code; // the reader's, "no_answer" or "failed"
+        std::string code; // the reader's, "busy", "no_answer" or "failed"
     };
 
     explicit Analyzer(Hooks hooks) : m_hooks(std::move(hooks)) {}

@@ -51,7 +51,7 @@ Writes and reads filament data in the
    says so in the log: enter it yourself.
 2. Below the buttons you see what is missing or wrong, and which tags are too small for the data.
 3. Choose the [write protection](#write-protection-and-passwords) and click
-   **Write tag**.
+   **Write tag**. If the tag holds other data, OmniSpool asks before it overwrites them.
 
 **Read tag** fills the form from a tag.
 
@@ -122,9 +122,9 @@ since then; nothing is loaded without your click. There is no write protection f
 | Lock permanently | Nobody can ever write the tag again. OmniSpool asks first. | **no** |
 
 A password has 12 hex characters and is generated or typed; `FFFFFFFF`, with which tags are
-delivered, is not accepted. With **Remember** it
+delivered, is not accepted. **Remember** is set: the password
 goes into the system keychain and is used automatically the next time you write
-that tag. Without it, write all 12 characters down: they are gone when OmniSpool
+that tag. If you switch it off, write all 12 characters down: they are gone when OmniSpool
 closes, and the tag cannot be written without them.
 
 On OpenPrintTag tags only ICODE SLIX2 tags can be protected; the first 8 characters of the
@@ -156,7 +156,7 @@ normal export: choose a long export password and delete the file after the impor
   | Gen 1a/1b | Refused, the AMS rejects them. |
   | Gen 3, GDM | Not supported yet. |
 
-- **Check AMS safety** tests whether the AMS could overwrite the card, without
+- **Check AMS safety** tests whether the AMS could overwrite the tag on the reader, without
   writing. It also runs after every clone.
 
 The data on original tags is write-protected, and the AMS accepts only genuine data: your own

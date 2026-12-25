@@ -4604,7 +4604,7 @@ void TestCoreLib::analyzerFails()
     QVERIFY(a.reply(reply(R"({"status":"ok","uid":"04112233445566","sak":"20"})")).kind == Kind::Failed);
     // The reader itself
     a.start({});
-    QCOMPARE(a.notSent().code, std::string("no_answer"));
+    QCOMPARE(a.notSent().code, std::string("busy"));
     a.start({});
     const osc::Analyzer::Next silent = a.noAnswer();
     QVERIFY(silent.kind == Kind::Failed);

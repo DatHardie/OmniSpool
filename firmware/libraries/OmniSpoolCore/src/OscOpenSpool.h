@@ -54,6 +54,8 @@ Bytes toNdefMessage(const Data &data);
 Text sizeText(const Bytes &ndefMessage);
 bool fromJson(const JsonObject &json, Data *data, Text *error);
 bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *data, Text *error);
+// Records of others; damaged own data has none
+bool hasForeignRecords(const Bytes &message);
 
 } // namespace osc::openspool
 

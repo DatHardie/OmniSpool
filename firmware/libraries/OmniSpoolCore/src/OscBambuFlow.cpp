@@ -134,16 +134,32 @@ bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
     return true;
 }
 
-FlowNext CloneFlow::checkAms(Dump dump)
+FlowNext CloneFlow::checkAms()
 {
     *this = CloneFlow(std::move(m_hooks), m_names);
-    m_dump = std::move(dump);
-    FlowNext out;
-    if (!startAms(&out)) {
-        out = next(Kind::Failed);
+    if (!amsPossible()) {
+        FlowNext out = next(Kind::Failed);
         out.message = m_last;
+        return out;
     }
-    return out;
+    m_amsAlone = true;
+    return send(State::AmsSelect, OSC_TR("BambuClone", "Check AMS safety"), {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
+}
+
+// Its keys follow from the UID
+FlowNext CloneFlow::onAmsSelected(const Reply &reply, bool answer)
+{
+    if (!reply.isOk())
+        return fail(answer ? reply.code() : "no_answer", {});
+    const tagid::Identity tag = tagid::fromReply(tagid::selectReply(reply));
+    if (tag.classicBlocks() != 64 || tag.uidBytes() != 4)
+        return fail("wrong_tag", OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
+    Bytes uid;
+    fromHex(tag.uid, &uid);
+    m_amsUid = tag.uid;
+    m_amsKeys[0] = Dump::deriveKeysA(uid, m_hooks.hmac).front();
+    m_amsKeys[1] = Dump::deriveKeysB(uid, m_hooks.hmac).front();
+    return probeBlock0(false);
 }
 
 std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
@@ -288,6 +304,8 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
         return onVerified(reply);
     case State::SealCheck:
         return onSealChecked(reply);
+    case State::AmsSelect:
+        return onAmsSelected(reply, answer);
     case State::AmsA:
     case State::AmsB:
         return onAmsProbe(m_state == State::AmsB, reply);
@@ -523,13 +541,21 @@ FlowNext CloneFlow::finishWithAms()
 // Issue #41: the AMS overwrites writable block 0
 bool CloneFlow::startAms(FlowNext *next)
 {
+    if (!amsPossible())
+        return false;
+    // Keys of the clone in sector 0
+    m_amsUid = m_dump.uid;
+    m_amsKeys[0] = m_dump.data.substr(3 * Dump::BlockSize, 6);
+    m_amsKeys[1] = m_dump.data.substr(3 * Dump::BlockSize + 10, 6);
+    *next = probeBlock0(false);
+    return true;
+}
+
+bool CloneFlow::amsPossible()
+{
     const Text blocked = m_hooks.blocked ? m_hooks.blocked() : Text();
     if (!blocked.isEmpty()) {
         log(blocked);
-        return false;
-    }
-    if (!m_dump.isValid()) {
-        log(OSC_TR("BambuClone", "Choose the material and color of the clone first."));
         return false;
     }
     if (!m_hooks.reader().hasFullRaw()) {
@@ -537,18 +563,15 @@ bool CloneFlow::startAms(FlowNext *next)
         log(OSC_TR("BambuClone", "This reader cannot check for AMS safety."));
         return false;
     }
-    *next = probeBlock0(false);
     return true;
 }
 
-// Keys of the clone in sector 0
 FlowNext CloneFlow::probeBlock0(bool keyB)
 {
-    const Bytes key = m_dump.data.substr(3 * Dump::BlockSize + (keyB ? 10 : 0), 6);
     JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
                    {SP_KEY_BLOCK, jsonNumber(0)},
-                   {SP_KEY_KEY, jsonString(toHex(key))},
-                   {SP_KEY_UID, jsonString(m_dump.uid)}};
+                   {SP_KEY_KEY, jsonString(toHex(m_amsKeys[keyB ? 1 : 0]))},
+                   {SP_KEY_UID, jsonString(m_amsUid)}};
     if (keyB)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
     return send(keyB ? State::AmsB : State::AmsA, OSC_TR("BambuClone", "Check AMS safety"), std::move(cmd));
@@ -558,6 +581,9 @@ FlowNext CloneFlow::onAmsProbe(bool keyB, const Reply &reply)
 {
     if (!reply.isOk()) {
         m_result.ams = Ams::NoResult;
+        // Any other tag: the keys do not fit
+        if (m_amsAlone && !keyB && reply.code() == SP_ERR_AUTH_FAILED)
+            return fail("wrong_tag", OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
         log(OSC_TR("BambuClone", "AMS check without result."));
         return succeed();
     }

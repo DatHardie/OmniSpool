@@ -254,6 +254,7 @@ private slots:
     void openSpoolLockMagicNote();
     void openSpoolTooLargeForTag();
     void openSpoolReadFillsForm();
+    void closingAsksWhileWorking();
     void openSpoolReadRejectsOtherContent();
     void removeProtectionFromUnprotectedTag();
     void ntagDiagnostics();
@@ -3223,27 +3224,25 @@ void TestMainWindow::bambuAmsCheckButton()
     QVERIFY(!check->isEnabled()); // needs a reader
     connectLoopback();
     feedReader();
-    QTest::mouseClick(check, Qt::LeftButton);
-    QVERIFY(logText().contains(u"Choose the material and color of the clone first."_s));
-    QVERIFY(m_device->takeWritten().isEmpty());
 
-    // Read tag: key A derived, key B as read
-    QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    answerBambuRead(u"C0FFEE01"_s, blocks("PLA", "PLA Basic"));
+    // Nothing read or chosen before: it looks at the tag itself
+    const QString keyA = QString::fromLatin1(
+        BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0).toHex().toUpper());
     QTest::mouseClick(check, Qt::LeftButton);
+    answerSelect("C0FFEE01", "MIFARE_1K", "08", "[]");
     const QJsonObject probe = sent();
-    QCOMPARE(probe.value(u"key"_s).toString(),
-             QString::fromLatin1(BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0)
-                                     .toHex()
-                                     .toUpper()));
+    QCOMPARE(probe.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
+    QCOMPARE(probe.value(u"key"_s).toString(), keyA);
     QCOMPARE(probe.value(u"uid"_s).toString(), u"C0FFEE01"_s);
+    // Another tag: its keys do not fit
     reply(probe, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
                   {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
-    QVERIFY(logText().contains(u"AMS check without result."_s));
+    QVERIFY(logText().contains(u"This is no Bambu Lab tag or clone."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Key B without valid answer
     QTest::mouseClick(check, Qt::LeftButton);
+    answerSelect("C0FFEE01", "MIFARE_1K", "08", "[]");
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
     const QJsonObject probeB = sent();
     QVERIFY(probeB.value(u"keyb"_s).toBool());
@@ -3251,6 +3250,11 @@ void TestMainWindow::bambuAmsCheckButton()
                    {u"message"_s, u"No valid answer to the write probe"_s}, {u"block"_s, 0}});
     QVERIFY(logText().contains(u"AMS check without result."_s));
     QVERIFY(!logText().contains(u"refuses writes"_s));
+
+    // No MIFARE Classic 1K: no probe
+    QTest::mouseClick(check, Qt::LeftButton);
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    QVERIFY(m_device->takeWritten().isEmpty());
 
     // Chip without write probe: nothing is sent
     feedReaderSetting(R"([{"chip":"PN532","ver":"16","rf":["14a"],"raw":["crc"],"bus":"spi"}])");
@@ -4943,11 +4947,12 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QVERIFY(logText().contains(u"This tag is already saved."_s));
     QVERIFY(!logText().contains(u"Dump saved:"_s));
     QCOMPARE(fileBytes(), before);
-    // AMS check uses the stored key B
+    // AMS check: both keys follow from the UID
     QTest::mouseClick(child<QPushButton>(u"bambuAmsCheck"_s), Qt::LeftButton);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", "[]");
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
     const QJsonObject probeB = sent();
-    QCOMPARE(probeB.value(u"key"_s).toString(), u"0A0B0C0D0E0F"_s);
+    QVERIFY(probeB.value(u"keyb"_s).toBool() && probeB.value(u"key"_s).toString() != u"000000000000"_s);
     reply(probeB, {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
     QVERIFY(logText().contains(u"The AMS cannot overwrite this tag."_s));
 
@@ -6541,7 +6546,14 @@ void TestMainWindow::newPasswordDialog()
     name->setText(u"Shelf"_s);
     QVERIFY(ok->isEnabled());
     QCOMPARE(dialog.password().digits(), hex->text());
-    QVERIFY(dialog.findChild<QLabel *>(u"newPasswordHint"_s)->text().contains(u"write down all digits"_s));
+    // Remembered unless the user says no
+    auto *remember = dialog.findChild<QCheckBox *>(u"newPasswordRemember"_s);
+    auto *hint = dialog.findChild<QLabel *>(u"newPasswordHint"_s);
+    QVERIFY(dialog.remember() && hint->text().isEmpty());
+    remember->setChecked(false);
+    QVERIFY(hint->text().contains(u"write down all digits"_s));
+    NewPasswordDialog noStore({}, false);
+    QVERIFY(!noStore.remember() && !noStore.findChild<QCheckBox *>(u"newPasswordRemember"_s)->isEnabled());
     const QString before = hex->text();
     dialog.findChild<QPushButton *>(u"newPasswordRandom"_s)->click();
     QVERIFY(hex->text() != before);
@@ -7060,6 +7072,37 @@ void TestMainWindow::openSpoolReadFillsForm()
     QCOMPARE(child<QLineEdit>(u"noteEdit"_s)->text(), u"Regal 3"_s);
     QVERIFY(logText().contains(u"OpenSpool data read."_s));
     QVERIFY(!logText().contains(u"Protected"_s) && !logText().contains(u"Locked"_s));
+}
+
+void TestMainWindow::closingAsksWhileWorking()
+{
+    const auto close = [this](QMessageBox::StandardButton button) {
+        QString text;
+        QTimer::singleShot(0, [&text, button] {
+            if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                text = box->text();
+                box->button(button)->click();
+            }
+        });
+        m_window->close();
+        QCoreApplication::processEvents();
+        return text;
+    };
+    m_window->show();
+    // Nothing runs: it closes at once
+    QVERIFY(close(QMessageBox::No).isEmpty());
+    QVERIFY(!m_window->isVisible());
+    m_window->show();
+    connectLoopback();
+    feedReader();
+    fillOpenSpoolForm();
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    QVERIFY(m_window->connection()->processes()->isActive());
+    const QString asked = close(QMessageBox::No);
+    QVERIFY2(asked.contains(u"is still running"_s), qPrintable(asked));
+    QVERIFY(m_window->isVisible());
+    QVERIFY(!close(QMessageBox::Yes).isEmpty());
+    QVERIFY(!m_window->isVisible());
 }
 
 void TestMainWindow::openSpoolReadRejectsOtherContent()

@@ -151,6 +151,9 @@ private:
     bool m_newCc = false;       // the tag gets its NDEF format
     bool m_removes = false;     // the tag loses its password
     bool m_isCertified = false; // a TigerTag+ that would lose its signature
+    // Other data that writing replaces
+    taganalysis::Content m_other = taganalysis::Content::Empty;
+    Text m_otherDetail;
     Text m_reason; // the only one against writing
     bool m_resetHelps = false; // as the tag was checked
     bool m_resetNeedsName = false; // only with a saved password

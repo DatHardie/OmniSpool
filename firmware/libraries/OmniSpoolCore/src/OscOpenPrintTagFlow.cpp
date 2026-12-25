@@ -175,13 +175,7 @@ FlowNext WriteFlow::cleared()
                                                                    "password and try again."));
     Question first;
     if (p.overwrite) {
-        Text content = taganalysis::contentName(m_report.content);
-        if (!m_report.contentDetail.isEmpty())
-            content = Text("", "%1 (%2)").arg(content).arg(m_report.contentDetail);
-        //: %1 = content
-        const Text text = OSC_TR("OpenPrintTagWrite", "The tag holds other data (%1). It will be lost.");
-        first = {"openprinttag-overwrite", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
-                 Text(text).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}};
+        first = writecheck::overwrites("openprinttag-overwrite", m_report.content, m_report.contentDetail);
     } else if (p.replace) {
         const Text text = OSC_TR("OpenPrintTagWrite", "Writing replaces all OpenPrintTag data on the tag. What the new "
                                                       "data does not contain is lost.");

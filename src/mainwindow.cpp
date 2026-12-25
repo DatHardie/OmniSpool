@@ -6,6 +6,7 @@
 #include "core/networklink.h"
 #include "core/passwordstore.h"
 #include "core/passwordtransfer.h"
+#include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/tigertagdb.h"
@@ -21,6 +22,7 @@
 #include "ui/tigertagtab.h"
 
 #include <QActionGroup>
+#include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFileDialog>
@@ -245,6 +247,23 @@ void MainWindow::sendPasswords()
     appendLog(m_passwordTransfer->start(dialog.selected(), &error)
                   ? tr("Confirm on the screen of the device.")
                   : error);
+}
+
+// A stopped write or flash leaves damage
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    const ProcessTracker *running = m_connection->processes();
+    if (running->isActive()) {
+        //: %1 = what runs, e.g. Flash firmware
+        const QString text = tr("\"%1\" is still running. Stopped now, it can leave a tag half written or a board "
+                                "without firmware.\n\nClose anyway?").arg(running->name());
+        if (QMessageBox::warning(this, tr("Close OmniSpool"), text, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+            != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
+    }
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::appendLog(const QString &text)

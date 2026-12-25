@@ -305,6 +305,19 @@ bool fromJson(const JsonObject &json, Data *d, Text *error)
     return true;
 }
 
+bool hasForeignRecords(const Bytes &message)
+{
+    bool ok = false;
+    const std::vector<ndef::Record> records = ndef::decodeMessage(message, &ok);
+    if (!ok)
+        return false;
+    for (const ndef::Record &r : records) {
+        if (r.tnf != ndef::TnfMimeMedia || r.type != MimeJson)
+            return true;
+    }
+    return false;
+}
+
 bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *d, Text *error)
 {
     bool ok = false;

@@ -98,7 +98,7 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     connect(m_material, &QComboBox::currentIndexChanged, this, &BambuTab::refreshVariants);
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
-    connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(m_dump); });
+    connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(); });
     for (QPushButton *b : {m_read, m_clone, m_amsCheck})
         ui::needsReader(b, m_connection);
     m_cloner = new BambuClone(m_connection, passwords, &m_asker, this);

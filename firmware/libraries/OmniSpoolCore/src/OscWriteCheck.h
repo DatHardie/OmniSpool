@@ -35,6 +35,8 @@ bool directoryPasswordUnknown(const taganalysis::Report &report);
 bool countsPasswords(const taganalysis::Report &report);
 // Protection None removes a password; name may be empty
 Question removesPassword(const std::string &name);
+// Other data on the tag would be lost
+Question overwrites(const char *id, taganalysis::Content content, const Text &detail);
 std::vector<Text> bambuClone(const taganalysis::Report &report);
 // Also allows to finish a stopped clone
 std::vector<Text> bambuClone(const taganalysis::Report &report, const bambu::Dump &dump);

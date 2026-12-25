@@ -84,17 +84,10 @@ FlowNext WriteFlow::cleared()
         return write();
     FlowNext out;
     out.kind = FlowNext::Kind::Ask;
-    if (m_result.signatureLost) {
+    if (m_result.signatureLost)
         out.question = losesSignature();
-    } else {
-        Text content = taganalysis::contentName(m_report.content);
-        if (!m_report.contentDetail.isEmpty())
-            content = Text("", "%1 (%2)").arg(content).arg(m_report.contentDetail);
-        //: %1 = content
-        const Text text = OSC_TR("OpenPrintTagWrite", "The tag holds other data (%1). It will be lost.");
-        out.question = {"tigertag-overwrite", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"),
-                        Text(text).arg(content), OSC_TR("OpenPrintTagWrite", "Overwrite"), {}};
-    }
+    else
+        out.question = writecheck::overwrites("tigertag-overwrite", m_report.content, m_report.contentDetail);
     m_state = State::Asking;
     return out;
 }

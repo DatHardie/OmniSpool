@@ -214,7 +214,7 @@ const QStringList &questionIds()
                                  u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s,
                                  u"protection-remove"_s, u"openprinttag-replace"_s,
                                  u"magic-overwrite"_s, u"tigertag-overwrite"_s,
-                                 u"tigertag-signed"_s};
+                                 u"tigertag-signed"_s, u"openspool-overwrite"_s};
     return ids;
 }
 

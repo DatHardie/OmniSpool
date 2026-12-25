@@ -211,6 +211,13 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
                 && (isNtag ? m_isProtected : writecheck::openSpoolUnprotect(report).empty());
     m_block0Writable = report.block0Writable == 1;
     m_isCertified = report.tigerSignature == tiger::Signature::Valid;
+    // A stopped own write is no other data
+    bool found = false;
+    const Bytes old = taganalysis::ndefMessage(report, &found);
+    const bool other = report.content == taganalysis::Content::TigerTag
+                       || (report.content == taganalysis::Content::Ndef && found && hasForeignRecords(old));
+    m_other = other ? report.content : taganalysis::Content::Empty;
+    m_otherDetail = report.contentDetail;
     const tagreset::Plan reset = tagreset::plan(report);
     m_resetHelps = reset.possible();
     const bool getsPassword = !m_request.removeOnly && m_request.protection == TagProtection::Password;
@@ -276,6 +283,8 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
             text = both(text, cc);
         if (m_isCertified)
             text = both(tigertag::losesSignature().text, text);
+        else if (m_other != taganalysis::Content::Empty)
+            text = both(writecheck::overwrites("", m_other, m_otherDetail).text, text);
         return {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenSpoolWrite", "Lock tag permanently"), text,
                 {}, {}};
     }
@@ -284,10 +293,11 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
         const bool isSure = m_isKnown && names.size() == 1 && m_names->contains(names.front());
         q = writecheck::removesPassword(isSure ? names.front() : std::string());
     }
-    if (m_isCertified) {
+    if (m_isCertified || m_other != taganalysis::Content::Empty) {
         const Text password = q.text;
         const bool removes = !q.id.empty();
-        q = tigertag::losesSignature();
+        q = m_isCertified ? tigertag::losesSignature()
+                          : writecheck::overwrites("openspool-overwrite", m_other, m_otherDetail);
         if (removes)
             q.text = both(password, q.text);
     }

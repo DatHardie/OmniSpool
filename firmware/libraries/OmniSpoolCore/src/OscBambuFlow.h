@@ -78,8 +78,9 @@ public:
     // false: invalid dump; then the write gate
     // own may be null: a stopped clone keeps its dump
     bool start(Dump dump, Text *error, OwnDump own = {});
-    // AMS check alone; no code: not possible
-    FlowNext checkAms(Dump dump);
+    // AMS check of the tag on the reader
+    // No code: not possible
+    FlowNext checkAms();
     // Reasons against it, for the write gate
     std::vector<Text> check(const taganalysis::Report &report);
     // The gate refused, or the analysis failed
@@ -106,7 +107,9 @@ public:
     Text replaces() const;
 
 private:
-    enum class State { Idle, Checking, Checked, Select, Asking, Probe, Empty, Write, Verify, Seal, SealCheck, AmsA, AmsB };
+    enum class State {
+        Idle, Checking, Checked, Select, Asking, Probe, Empty, Write, Verify, Seal, SealCheck, AmsSelect, AmsA, AmsB
+    };
 
     std::vector<Text> judge(const taganalysis::Report &report);
     void log(const Text &text);
@@ -130,6 +133,9 @@ private:
     FlowNext finishWithAms();
     // Send, else the log holds the reason
     bool startAms(FlowNext *next);
+    // Why no AMS check can run; empty: it can
+    bool amsPossible();
+    FlowNext onAmsSelected(const Reply &reply, bool answer);
     FlowNext probeBlock0(bool keyB);
     FlowNext onAmsProbe(bool keyB, const Reply &reply);
     FlowNext succeed();
@@ -148,6 +154,10 @@ private:
     bool m_isInUse = false;  // needs m_reset first
     std::vector<bool> m_rest; // sectors a stopped clone lacks
     bool m_takesBlock0 = false;
+    // Tag of the AMS check: sector 0
+    std::string m_amsUid;
+    Bytes m_amsKeys[2];
+    bool m_amsAlone = false; // not after a clone
     mfcreset::Request m_erase;
     mfcreset::Job m_reset;
     int m_sectorsDone = 0;

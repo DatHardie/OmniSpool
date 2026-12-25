@@ -234,6 +234,17 @@ Question removesPassword(const std::string &name)
             OSC_TR("OpenSpoolTab", "Write tag"), {}};
 }
 
+Question overwrites(const char *id, taganalysis::Content content, const Text &detail)
+{
+    Text name = taganalysis::contentName(content);
+    if (!detail.isEmpty())
+        name = Text("", "%1 (%2)").arg(name).arg(detail);
+    //: %1 = content
+    const Text text = OSC_TR("OpenPrintTagWrite", "The tag holds other data (%1). It will be lost.");
+    return {id, Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Overwrite tag"), Text(text).arg(name),
+            OSC_TR("OpenPrintTagWrite", "Overwrite"), {}};
+}
+
 tagid::ClonePath clonePath(const Report &report, Text *reason)
 {
     const tagid::ClonePath path = tagid::clonePath(report.identity, reason);

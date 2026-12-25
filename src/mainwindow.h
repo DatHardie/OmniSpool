@@ -11,6 +11,7 @@ class LogView;
 class PasswordStore;
 class PasswordTransfer;
 class QAction;
+class QCloseEvent;
 class QTabWidget;
 class ReaderConnection;
 class ReaderPanel;
@@ -26,6 +27,9 @@ public:
 
     ReaderConnection *connection() const { return m_connection; }
     PasswordStore *passwordStore() const { return m_passwords; }
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void buildMenu();

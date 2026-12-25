@@ -180,7 +180,8 @@ class Round:
         self.check("they are the values", {k: written[k] for k in TIGERTAG} == TIGERTAG, written)
         is_data(written, "read them")
         self.check("it is the same", write(self.answer, "write the output of read") == written)
-        self.open_spool_write("PLA", name="OpenSpool over it")
+        self.open_spool_write("PLA", name="OpenSpool over TigerTag unconfirmed", refused=("declined",))
+        self.open_spool_write("PLA", "--confirm", "openspool-overwrite", name="OpenSpool over it")
         self.refused("TigerTag over OpenSpool unconfirmed", ("declined",), "tigertag", "write", "--data", "-",
                      stdin=json.dumps(TIGERTAG))
         self.open_spool_is("PLA", "none")
