@@ -53,6 +53,8 @@ private slots:
         m_rc = std::make_unique<OsrClrc663>(&m_bus);
     }
 
+    void nextSector() { checks::nextSector(*m_rc, m_bus.chip); }
+
     void beginFindsTheChip()
     {
         QVERIFY(m_rc->begin());

@@ -61,6 +61,8 @@ private slots:
         m_bus = fake::Pn71xxBus();
         m_pn = std::make_unique<OsrPn71xx>(&m_bus);
     }
+
+    void nextSector() { checks::nextSector(*m_pn, m_bus.chip); }
     // Transport and EEPROM rules, in every test
     void cleanup()
     {

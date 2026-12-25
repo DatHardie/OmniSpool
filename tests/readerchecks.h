@@ -141,6 +141,26 @@ public:
     bool hideKeyB = false;
 };
 
+// The next sector within the open session
+template<class Reader, class Chip>
+void nextSector(Reader &rc, Chip &chip)
+{
+    const uint8_t key[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const auto tag = std::make_shared<fake::Mfc1k>(Bytes{0xDE, 0xAD, 0xBE, 0xEF});
+    chip.setTag(tag);
+    QVERIFY(rc.begin());
+    OsrTag t{};
+    uint8_t out[16];
+    QVERIFY(rc.wakeup(t));
+    for (uint8_t block = 0; block < 64; block = uint8_t(block + 4)) {
+        QVERIFY2(rc.mfcAuth(block, key, false, t), qPrintable(QString::number(block)));
+        QVERIFY(rc.read16(block, out));
+    }
+    QCOMPARE(tag->authFails, 0);
+    chip.setTag(nullptr); // no answer is no login
+    QVERIFY(!rc.mfcAuth(4, key, false, t));
+}
+
 // A lost answer to WRITE is no refusal, and no success
 template<class Reader, class Chip>
 void lostWriteAnswer(Reader &rc, Chip &chip)

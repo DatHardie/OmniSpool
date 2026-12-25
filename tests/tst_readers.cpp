@@ -41,6 +41,8 @@ private slots:
         m_rc = std::make_unique<OsrMfrc522>(&m_bus);
     }
 
+    void nextSector() { checks::nextSector(*m_rc, m_bus.chip); }
+
     void crcA()
     {
         uint8_t c[2];

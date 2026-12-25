@@ -2,10 +2,12 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 49, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 50, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
+- MIFARE Classic tags are faster, most of all with a PN532 over I²C: writing an OpenSpool tag took 19 s, now 11 s,
+  resetting it 22 s, now 14 s. Needs firmware 50, on the LCDWIKI ES3C40P 1038
 - CLRC663: its field can garble the data lines to the board; a setting that arrived wrong stayed until the reader
   was searched again, and tags seemed lost. The firmware now checks the settings before every command and repairs
   them; the LCDWIKI ES3C40P also uses another clock. Needs firmware 49, on the LCDWIKI ES3C40P 1037

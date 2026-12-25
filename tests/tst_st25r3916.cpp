@@ -148,6 +148,8 @@ private slots:
         m_bus = fake::St25rBus();
         m_rc = std::make_unique<OsrSt25r3916>(&m_bus);
     }
+
+    void nextSector() { checks::nextSector(*m_rc, m_bus.chip); }
     // Rules of both data sheets, in every test
     void cleanup()
     {

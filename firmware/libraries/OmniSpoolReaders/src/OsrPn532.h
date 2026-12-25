@@ -48,7 +48,8 @@ public:
 private:
   int cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respMax, uint16_t timeoutMs);
   bool waitReady(uint16_t ms);
-  bool readReg(uint16_t addr, uint8_t *v);
+  bool readRegs(const uint16_t *addr, uint8_t count, uint8_t *v);
+  bool readReg(uint16_t addr, uint8_t *v) { return readRegs(&addr, 1, v); }
   bool writeRegs(const uint8_t *pairs, uint8_t count);
   void setTimeout(uint16_t ms);
   int list(uint8_t maxTags, bool restart, uint8_t *resp, uint8_t respMax);
@@ -57,6 +58,7 @@ private:
   OsrFrameBus *bus_;
   uint8_t ver_ = 0;
   uint8_t timeoutCode_ = 0; // RFConfiguration item 0x02, 0: unknown
+  bool login_ = true;       // the chip may be in a session
 };
 
 #endif // __AVR__

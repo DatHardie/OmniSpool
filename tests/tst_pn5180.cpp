@@ -51,6 +51,8 @@ private slots:
         m_pn = std::make_unique<OsrPn5180>(&m_bus);
     }
 
+    void nextSector() { checks::nextSector(*m_pn, m_bus.chip); }
+
     void beginFindsTheChip()
     {
         QVERIFY(m_pn->begin());

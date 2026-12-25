@@ -73,8 +73,9 @@ int OsrPn532::cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respM
     bus_->write(Ack, sizeof(Ack)); // abort, UM0701-02 6.2.1.3
     return -1;
   }
-  uint8_t r[FRAME_MAX];
-  bus_->read(r, sizeof(r));
+  // 9 bytes around the data, one more preamble
+  uint8_t r[FRAME_MAX] = {};
+  bus_->read(r, respMax < FRAME_MAX - 10 ? (uint8_t)(respMax + 10) : FRAME_MAX);
   // Preamble: up to two 0x00 before the start code 00 FF
   uint8_t i = 0;
   while (i < 2 && !(r[i] == 0x00 && r[i + 1] == 0xFF)) i++;
@@ -92,9 +93,15 @@ int OsrPn532::cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respM
   return got;
 }
 
-bool OsrPn532::readReg(uint16_t addr, uint8_t *v) {
-  const uint8_t c[3] = { CmdReadRegister, (uint8_t)(addr >> 8), (uint8_t)addr };
-  return cmd(c, 3, v, 1, AckMs) == 1;
+bool OsrPn532::readRegs(const uint16_t *addr, uint8_t count, uint8_t *v) {
+  uint8_t c[1 + 2 * 2];
+  if (count > 2) return false;
+  c[0] = CmdReadRegister;
+  for (uint8_t i = 0; i < count; i++) {
+    c[1 + 2 * i] = (uint8_t)(addr[i] >> 8);
+    c[2 + 2 * i] = (uint8_t)addr[i];
+  }
+  return cmd(c, (uint8_t)(1 + 2 * count), v, count, AckMs) == count;
 }
 
 // pairs: address high, low, value
@@ -125,6 +132,7 @@ bool OsrPn532::begin() {
   bus_->begin();
   ver_ = 0;
   timeoutCode_ = 0;
+  login_ = true;
   uint8_t r[8];
   // Leaves LowVbat; first command after power-up (UM0701-02 7.2.10)
   const uint8_t sam[2] = { CmdSamConfiguration, 0x01 };
@@ -231,16 +239,18 @@ bool OsrPn532::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const Osr
   d[1] = block;
   memcpy(d + 2, key, 6);
   memcpy(d + 8, tag.uid + tag.uidLen - 4, 4);
+  login_ = true;
   uint8_t r[1];
   return exchange(d, sizeof(d), r, sizeof(r)) == 1;
 }
 
 // No command for it: clear MFCrypto1On (PN532/C1 8.6.23.24)
 void OsrPn532::mfcStop() {
+  if (!login_) return;
   uint8_t v = 0;
   if (!readReg(RegStatus2, &v)) return;
   const uint8_t w[3] = { (uint8_t)(RegStatus2 >> 8), (uint8_t)RegStatus2, (uint8_t)(v & ~0x08) };
-  writeRegs(w, 1);
+  if (writeRegs(w, 1)) login_ = false;
 }
 
 bool OsrPn532::read16(uint8_t addr, uint8_t out[16]) {
@@ -278,8 +288,10 @@ OsrStatus OsrPn532::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits,
     osrCrcA(tx, txLen, c + n);
     n = (uint8_t)(n + 2);
   }
-  uint8_t txMode = 0, rxMode = 0;
-  if (!readReg(RegTxMode, &txMode) || !readReg(RegRxMode, &rxMode)) return OSR_ERROR;
+  static const uint16_t modes[2] = { RegTxMode, RegRxMode };
+  uint8_t mode[2] = {};
+  if (!readRegs(modes, 2, mode)) return OSR_ERROR;
+  const uint8_t txMode = mode[0], rxMode = mode[1];
   // TxCRCEn, RxCRCEn bit 7; TxLastBits 2..0 (PN532/C1 8.6.23)
   const uint8_t set[9] = {
     (uint8_t)(RegTxMode >> 8), (uint8_t)RegTxMode, (uint8_t)(txMode & ~0x80),
@@ -291,7 +303,7 @@ OsrStatus OsrPn532::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits,
   // The chip rounds up, the host waits longer
   const uint16_t chipMs = (uint16_t)((1UL << (timeoutCode_ ? timeoutCode_ - 1 : 0)) / 10 + 1);
   uint8_t r[FRAME_MAX];
-  const int got = cmd(c, n, r, sizeof(r),
+  const int got = cmd(c, n, r, room < FRAME_MAX ? (uint8_t)(room + 1) : FRAME_MAX,
                       (uint16_t)((chipMs > timeoutMs ? chipMs : timeoutMs) + AckMs));
   uint8_t control = 0;
   const bool bitsOk = got >= 1 && readReg(RegControl, &control);

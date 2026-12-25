@@ -245,7 +245,7 @@ private:
             return {0x27};
         const Bytes c(d.begin() + 1, d.end());
         if ((c[0] == 0x60 || c[0] == 0x61) && c.size() == 12) {
-            const bool ok = m_tag && fieldOn() && m_tag->auth(c);
+            const bool ok = m_tag && fieldOn() && crypto() == (m_tag->authSector >= 0) && m_tag->auth(c);
             crypto(ok);
             return {uint8_t(ok ? 0x00 : 0x14)};
         }

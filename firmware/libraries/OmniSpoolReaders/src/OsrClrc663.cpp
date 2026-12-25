@@ -205,15 +205,17 @@ bool OsrClrc663::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const O
   timeout(OSR_FRAME_MS);
   bus_->write(FIFOData, buf, sizeof(buf));
   reg(Command, CmdMFAuthent);
+  // Crypto1On stays set from an open session
+  bool ended = false;
   const uint32_t start = bus_->ms();
   while (bus_->ms() - start < (uint32_t)OSR_FRAME_MS + 11) {
-    if (reg(IRQ0) & 0x12) break;      // IdleIRQ, ErrIRQ
-    if (reg(IRQ1) & 0x02) break;      // Timer1IRQ: no answer
+    if (reg(IRQ0) & 0x12) { ended = true; break; } // IdleIRQ, ErrIRQ
+    if (reg(IRQ1) & 0x02) break;                   // Timer1IRQ: no answer
     bus_->sleep(0);
   }
   reg(Command, CmdIdle);
   reg(TControl, 0x03);
-  return !(reg(Error) & 0x02) && (reg(Status) & 0x20); // ProtErr, Crypto1On
+  return ended && !(reg(Error) & 0x02) && (reg(Status) & 0x20); // ProtErr, Crypto1On
 }
 
 void OsrClrc663::mfcStop() { reg(Status, reg(Status) & ~0x20); }

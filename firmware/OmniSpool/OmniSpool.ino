@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1037 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1038 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 49;
+static const int FW_VERSION = 50;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -2196,7 +2196,7 @@ static bool mfcAuth(const MfcRequest &r, int block) {
 }
 #else
 static const byte WPROBE_TRIES = 2; // 4 bits carry no checksum
-// Two tries; an older session spoils a third
+// Goes on in the open session, else two tries
 static bool mfcAuth(const MfcRequest &r, int block) {
   for (bool last = false;;) {
     const bool used = g_session;
@@ -2208,9 +2208,7 @@ static bool mfcAuth(const MfcRequest &r, int block) {
 #endif
 // A garbled answer is no refusal
 static bool mfcReadSure(const MfcRequest &r, int block, byte *buf) {
-  if (rdr->read16(block, buf)) return true;
-  resetAuth();
-  return mfcAuth(r, block) && rdr->read16(block, buf);
+  return rdr->read16(block, buf) || (mfcAuth(r, block) && rdr->read16(block, buf));
 }
 
 static int sectorsIn(int block, int count) {
@@ -2234,7 +2232,6 @@ static void handleMfcRead() {
     int b = r.block + i;
     if (i == 0 || sectorOf(b) != sectorOf(b - 1)) {
       if (i > 0) sendProgress(++done, total);
-      resetAuth();
       if (!mfcAuth(r, b)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); return; }
     }
     byte buf[16];
@@ -2341,7 +2338,6 @@ static void handleMfcWrite() {
     int first = r.block + i;
     int end = i;
     while (end < r.count && sectorOf(r.block + end) == sectorOf(first)) end++;
-    resetAuth();
     if (!mfcAuth(r, first)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), first); return; }
     int trailer = -1;
     for (int j = i; j < end; j++) {
@@ -2760,6 +2756,7 @@ static bool wireBegin() {
   (void)sda; (void)scl; // core pins only
   Wire.begin();
 #endif
+  g_wire->setClock(100000u);
   g_wireOn = true;
   return true;
 }
@@ -2809,6 +2806,14 @@ static bool findReader() {
     return rdr != nullptr;
   }
   if (g_cfg.chip == CHIP_PN532) {
+#if !defined(OMNI_SHARED_WIRE)
+    // Fast mode (UM0701-02 6.2.4), if the wires carry it
+    if (g_cfg.i2c) {
+      g_wire->setClock(400000u);
+      if (g_pn532.begin()) { rdr = &g_pn532; return true; }
+      g_wire->setClock(100000u);
+    }
+#endif
     if (g_pn532.begin()) rdr = &g_pn532;
     return rdr != nullptr;
   }
