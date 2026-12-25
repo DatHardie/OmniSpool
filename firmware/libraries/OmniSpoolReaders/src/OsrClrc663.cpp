@@ -10,7 +10,7 @@ enum : uint8_t {
   Command = 0x00, FIFOControl = 0x02, FIFOLength = 0x04, FIFOData = 0x05, IRQ0 = 0x06,
   IRQ1 = 0x07, IRQ1En = 0x09, Error = 0x0A, Status = 0x0B, RxBitCtrl = 0x0C,
   TControl = 0x0E, T0Control = 0x0F, T0ReloadHi = 0x10, T0ReloadLo = 0x11, T1Control = 0x14,
-  T1ReloadHi = 0x15, T1ReloadLo = 0x16, DrvMode = 0x28, TxDataNum = 0x2E, RxThreshold = 0x37,
+  T1ReloadHi = 0x15, T1ReloadLo = 0x16, DrvMode = 0x28, TxDataNum = 0x2E, RxSofD = 0x34, RxThreshold = 0x37,
   Version = 0x7F,
 };
 // Commands, Table 46
@@ -122,24 +122,30 @@ bool OsrClrc663::configured() {
   if (!antenna_) return false;
   for (const uint8_t *t : Timers)
     if (!holds(t[0], t[1])) return false;
-  for (uint8_t i = 0; i < 18; i++)
-    if (DrvMode + i != TxDataNum && !holds((uint8_t)(DrvMode + i), antenna_[i])) return false;
+  for (uint8_t i = 0; i < 18; i++) {
+    const uint8_t r = (uint8_t)(DrvMode + i);
+    if (r == TxDataNum || r == RxSofD) continue; // set per frame, by the chip
+    if (!holds(r, antenna_[i])) return false;
+  }
   return true;
 }
 
 void OsrClrc663::field(bool on) {
   if (on) configure(Proto14A, Antenna14A);
-  else reg(DrvMode, reg(DrvMode) & ~0x08);
+  else
+    for (uint8_t tries = 3; tries-- && (reg(DrvMode) & 0x08);) reg(DrvMode, reg(DrvMode) & ~0x08);
 }
 
 bool OsrClrc663::i15Field() {
   if (!i15()) return false;
   mfcStop();
-  return configure(Proto15693, Antenna15693) && fieldIsOn();
+  if (configure(Proto15693, Antenna15693) && fieldIsOn()) return true;
+  field(false); // else it passes for ISO 14443-A
+  return false;
 }
 
 // A wrong setting counts as off: field() repairs it
-bool OsrClrc663::fieldIsOn() { return configured() && !(reg(Command) & 0xC0); }
+bool OsrClrc663::fieldIsOn() { return configured() && holds(Command, CmdIdle); }
 
 // T1 counts 1 ms ticks of T0
 void OsrClrc663::timeout(uint16_t ms) {

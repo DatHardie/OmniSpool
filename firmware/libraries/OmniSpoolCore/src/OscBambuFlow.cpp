@@ -291,9 +291,9 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason),
                     reason.meaning() != Text::Meaning::Stays);
     case tagid::ClonePath::Unknown:
-        // PN532: frames for the probes not tested yet
+        // Frames for the probes not tested yet
         if (!reader.hasFullRaw()) {
-            //: %1 = reader chip, e.g. PN532
+            //: %1 = reader chip, e.g. PN5180
             text = OSC_TR("BambuClone", "The %1 cannot write clones yet.");
             return fail("not_supported", Text(text).arg(reader.hasChip() ? reader.readers.front().chip : "reader"));
         }

@@ -2,14 +2,16 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 48, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 49, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
 - CLRC663: its field can garble the data lines to the board; a setting that arrived wrong stayed until the reader
   was searched again, and tags seemed lost. The firmware now checks the settings before every command and repairs
-  them; the LCDWIKI ES3C40P also uses another clock. Needs firmware 48, on the LCDWIKI ES3C40P 1036
-- Magic tags and Bambu Lab clones with a PN532, tried with a Gen 2/CUID tag. Needs firmware 48
+  them; the LCDWIKI ES3C40P also uses another clock. Needs firmware 49, on the LCDWIKI ES3C40P 1037
+- One lost answer no longer ends a command: the reader selects the tag again and repeats the login or the read.
+  Needs firmware 49, on the LCDWIKI ES3C40P 1037; not on 8-bit Arduinos
+- Magic tags and Bambu Lab clones with a PN532, tried with a Gen 2/CUID tag. Needs firmware 49
 - CLRC663, also on the LCDWIKI ES3C40P: resetting and writing MIFARE Classic tags broke off now and then with
   "Writing failed", or a known key counted as unknown. Needs firmware 45, on the LCDWIKI ES3C40P 1033
 - Bambu Lab clones can be written with a CLRC663, on the command line, in the app and on the LCDWIKI ES3C40P; it finds
@@ -25,7 +27,8 @@ newer and offers the update after connecting.
 - LCDWIKI ES3C40P: "Try again" after a stopped clone from the collection no longer gives a second tag the same UID.
   Needs firmware 1034
 - Bambu Lab clones go onto Gen 2/CUID tags in use, too, also over an older clone, and onto FUID tags whose UID is not
-  written yet (FUID tried with simulated tags only): after the question OmniSpool empties the tag itself. On the
+  written yet (FUID tried with simulated tags only): after the question OmniSpool empties the tag itself. Some
+  Gen 2/CUID tags with an older clone need **Reset tag** first; the message says so. On the
   LCDWIKI ES3C40P from firmware 1035 on
 - LCDWIKI ES3C40P: running step names, values nobody can change and texts that repeat "Done" are gone. Needs
   firmware 1035

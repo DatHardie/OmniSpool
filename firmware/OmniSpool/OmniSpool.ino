@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1036 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1037 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 48;
+static const int FW_VERSION = 49;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -1458,10 +1458,23 @@ static bool tryKeys(byte blockAddr, const byte *first) {
 // Only the same UID counts
 static bool reselectCard() {
   const OsrTag before = g_tag;
+  g_authedSector = 0xFF;
+#if defined(__AVR__)
   rdr->halt();
   rdr->mfcStop();
-  g_authedSector = 0xFF;
   if (selectCard() && isTag(before)) return true;
+#else
+  // One garbled frame is no lost tag
+  for (byte tries = 3; tries--;) {
+    rdr->halt();
+    rdr->mfcStop();
+    if (selectCard()) {
+      if (isTag(before)) return true;
+      break;
+    }
+    fieldOn(); // repairs garbled settings
+  }
+#endif
   g_tag = before;
   g_lost = true;
   return false;
@@ -1635,11 +1648,21 @@ static bool ntagAuth(const byte pwd[4], byte pack[2]) {
   return ntagTransceive(cmd, sizeof(cmd), pack, 2);
 }
 
+static bool ntagRead16(byte page, byte *buf) {
+  if (rdr->read16(page, buf)) return true;
+#if defined(__AVR__)
+  return false;
+#else
+  // The answer was garbled, or the command
+  return rdr->read16(page, buf) || (reselectCard() && rdr->read16(page, buf));
+#endif
+}
+
 // READ always returns 4 pages
 static bool ntagReadPages(byte start, int count, byte *out) {
   for (int i = 0; i < count; i += 4) {
     byte buf[16];
-    if (!rdr->read16(start + i, buf)) return false;
+    if (!ntagRead16(start + i, buf)) return false;
     int n = (count - i < 4) ? (count - i) : 4;
     memcpy(out + i * 4, buf, n * 4);
   }
@@ -2165,9 +2188,29 @@ static bool mfcBegin(MfcRequest &r, int count, bool needUid = false, bool withEn
   return true;
 }
 
+#if defined(__AVR__)
+static const byte WPROBE_TRIES = 1; // no flash left
 static bool mfcAuth(const MfcRequest &r, int block) {
   if (authWithKey(block, r.key, r.keyB)) return true;
   return reselectCard() && authWithKey(block, r.key, r.keyB);
+}
+#else
+static const byte WPROBE_TRIES = 2; // 4 bits carry no checksum
+// Two tries; an older session spoils a third
+static bool mfcAuth(const MfcRequest &r, int block) {
+  for (bool last = false;;) {
+    const bool used = g_session;
+    if (authWithKey(block, r.key, r.keyB)) return true;
+    if (last || !reselectCard()) return false;
+    last = !used;
+  }
+}
+#endif
+// A garbled answer is no refusal
+static bool mfcReadSure(const MfcRequest &r, int block, byte *buf) {
+  if (rdr->read16(block, buf)) return true;
+  resetAuth();
+  return mfcAuth(r, block) && rdr->read16(block, buf);
 }
 
 static int sectorsIn(int block, int count) {
@@ -2195,12 +2238,9 @@ static void handleMfcRead() {
       if (!mfcAuth(r, b)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), b); return; }
     }
     byte buf[16];
-    if (!rdr->read16(b, buf)) {
-      resetAuth();
-      if (!mfcAuth(r, b) || !rdr->read16(b, buf)) {
-        mfcFail(SP_ERR_READ_FAILED, F("Read failed"), b);
-        return;
-      }
+    if (!mfcReadSure(r, b, buf)) {
+      mfcFail(SP_ERR_READ_FAILED, F("Read failed"), b);
+      return;
     }
     memcpy(out + i * 16, buf, 16);
   }
@@ -2220,12 +2260,15 @@ static void handleMfcWProbe() {
   if (!fullRaw()) { sendError(SP_ERR_NOT_SUPPORTED, F("Write probe not tested on this reader chip")); return; }
   MfcRequest r;
   if (!mfcBegin(r, 1)) return;
-  if (!mfcAuth(r, r.block)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); return; }
   byte cmd[2] = { 0xA0, (byte)r.block };
-  int8_t answer = rdr->ack(cmd, 2);
-  rdr->field(false); // no data part is ever sent
-  resetAuth();
-  fieldReset();
+  int8_t answer = 0;
+  for (byte tries = WPROBE_TRIES; tries-- && answer != 1;) {
+    if (!mfcAuth(r, r.block)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); return; }
+    answer = rdr->ack(cmd, 2);
+    rdr->field(false); // no data part is ever sent
+    resetAuth();
+    fieldReset();
+  }
   if (answer < 0) {
     sendErrorAt(SP_ERR_TAG_LOST, F("No valid answer to the write probe"), r.block);
     return;
@@ -2313,7 +2356,7 @@ static void handleMfcWrite() {
       int b = r.block + j;
       if (j == trailer) continue;
       byte buf[16];
-      if (!rdr->read16(b, buf) || memcmp(buf, data + j * 16, 16) != 0) {
+      if (!mfcReadSure(r, b, buf) || memcmp(buf, data + j * 16, 16) != 0) {
         mfcFail(SP_ERR_VERIFY_FAILED, F("Verification failed"), b);
         return;
       }

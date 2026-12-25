@@ -42,7 +42,8 @@ private:
         const Bytes expected{0x8E, 0xD2, 0x31, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
                              0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0xCC, 0x12, 0x0A};
         for (int i = 0; i < 18; i++)
-            QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
+            if (i != 12) // the chip notes answers there
+                QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
     }
 
 private slots:
@@ -444,17 +445,50 @@ private slots:
 
     void lostWriteLeavesNoWrongSetting()
     {
-        int good = 0;
-        for (int n = 0; n < 80; n++) {
+        int failed = 0;
+        for (int n = 0;; n++) {
             init();
             m_bus.lostWrite = n;
-            if (!m_rc->begin())
-                continue; // the firmware tries again
-            good++;
+            const bool good = m_rc->begin();
+            if (m_bus.lostWrite >= 0) { // nothing was lost
+                QVERIFY(good);
+                QCOMPARE(n, 35);
+                break;
+            }
+            if (!good) {
+                failed++; // the firmware tries again
+                continue;
+            }
             antennaRegisters();
-            QCOMPARE(m_bus.chip.timerMs() > 0, true);
+            QVERIFY(m_bus.chip.timerMs() > 0);
         }
-        QVERIFY2(good > 70, qPrintable(QString::number(good)));
+        QCOMPARE(failed, 2); // reading the product ID
+    }
+
+    // The chip notes every answer in a register
+    void answerKeepsTheField()
+    {
+        mfc();
+        QVERIFY(m_rc->begin());
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+        QVERIFY(m_bus.chip.regValue(0x34) != 0);
+        QVERIFY(m_rc->fieldIsOn());
+        m_bus.chip.setTag(nullptr);
+        m_bus.chip.addTag(fake::slix2());
+        QVERIFY(m_rc->i15Field());
+        OsrI15Tag found[2];
+        QCOMPARE(int(osrI15Inventory(*m_rc, found, 2)), 1);
+        QVERIFY(m_bus.chip.regValue(0x34) != 0);
+        QVERIFY(m_rc->fieldIsOn());
+    }
+
+    void lostFieldOff()
+    {
+        QVERIFY(m_rc->begin());
+        m_bus.lostWrite = 0;
+        m_rc->field(false);
+        QVERIFY(!m_bus.chip.antenna());
     }
 
     void wrongReadKeepsTheField()

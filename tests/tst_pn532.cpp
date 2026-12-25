@@ -398,7 +398,27 @@ private slots:
         QCOMPARE(m_pn->transceive(read, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_TIMEOUT);
     }
 
-    // Not offered before a magic tag was tried
+    // Half a WRITE within a session
+    void classicWriteProbe_data()
+    {
+        QTest::addColumn<bool>("gen2");
+        QTest::addColumn<int>("answer");
+        QTest::newRow("gen 2: ACK") << true << 1;
+        QTest::newRow("original: NAK") << false << 0;
+    }
+    void classicWriteProbe()
+    {
+        QFETCH(bool, gen2);
+        QFETCH(int, answer);
+        mfc(gen2);
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        QVERIFY(m_pn->mfcAuth(0, ffKey(), false, t));
+        const uint8_t halfWrite[2] = {0xA0, 0x00};
+        QCOMPARE(int(m_pn->ack(halfWrite, 2)), answer);
+    }
+
     void magicFrames() { checks::magicFrames(*m_pn, m_bus.chip); }
 
     // Write to a Gen 4 tag: 23 bytes and CRC

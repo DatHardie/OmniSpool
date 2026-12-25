@@ -145,7 +145,8 @@ normal export: choose a long export password and delete the file after the impor
 - **Read Bambu tag** reads an original tag, shows material and color and saves the
   dump.
 - **Write clone to magic card** writes a dump of the selected filament and color,
-  with its UID, onto a magic card. A card in use is emptied first, after a question:
+  with its UID, onto a magic card. A card in use is emptied first, after a question. Some Gen 2/CUID cards with an
+  older clone need [Reset tag](#reset-tag) first; the message says so.
 
   | Card | Result |
   |------|--------|

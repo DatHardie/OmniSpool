@@ -317,6 +317,7 @@ private:
         }
         m_regs[0x0A] |= nextError;
         nextError = 0;
+        m_regs[0x34] |= 0x12; // SOF seen (measured)
         m_regs[0x0C] = uint8_t((m_regs[0x0C] & 0xF8) | (r.lastBits & 0x07));
         if (errFirst && m_regs[0x0A]) {
             m_regs[6] |= 0x0A; // TxIRQ, ErrIRQ
@@ -354,6 +355,7 @@ private:
     {
         uint8_t error = nextError;
         nextError = 0;
+        m_regs[0x34] |= 0x12;
         // Measured with an ICODE SLIX2: weak half bits of one tag
         // are a CollDet too; without CollLevel the EOF is a ProtErr
         const bool noLevel = (m_regs[0x38] & 0x03) == 0x03;

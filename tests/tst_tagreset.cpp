@@ -505,7 +505,7 @@ void TestTagReset::wrongTypeRescue()
     QCOMPARE(m_analyzer->report().family, Family::Other);
 }
 
-// PN532: no magic probes, no block 0 repair
+// Reader without raw frames: no block 0 repair
 void TestTagReset::wrongTypeNeedsMagicCheck()
 {
     FakeClassic tag(64);

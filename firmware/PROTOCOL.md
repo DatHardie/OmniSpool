@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 48). Parts marked
+This document describes **protocol 22** (firmware 49). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -138,7 +138,7 @@ on this front end: `crc` (whole bytes with CRC_A), `bits` (last byte with
 frames. Magic card probes, writes to UFUID cards and `mfcwprobe` need
 `bits` and `nocrc`
 ([readers-and-controllers.md](../docs/research/readers-and-controllers.md#what-this-means-for-the-reader-protocol)).
-Only the MFRC522 and the CLRC663 have them so far.
+Only the MFRC522, the CLRC663 and (from firmware 49 on) the PN532 have them so far.
 
 The app decides what a reader can do from these lists, not from the
 `proto` number. Firmware before 32 (protocol 15 and lower) was never

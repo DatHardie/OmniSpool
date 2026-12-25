@@ -84,7 +84,7 @@
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="297"/>
         <source>The %1 cannot write clones yet.</source>
-        <extracomment>%1 = reader chip, e.g. PN532</extracomment>
+        <extracomment>%1 = reader chip, e.g. PN5180</extracomment>
         <translation>Der %1 kann noch keine Klone schreiben.</translation>
     </message>
     <message>
