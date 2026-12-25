@@ -22,7 +22,7 @@ with the app.
 | Lock permanently | Gen 2/CUID | firmware 20, 2026-12-12 | NTAG; the current version, which locks in another order |
 | Spoolman: link, move, unlink, find | Spoolman 0.27.1: linked, moved, found and unlinked, an unknown spool refused; NTAG213 clone, NTAG216 clone and Gen 2/CUID tag linked and found. 0.26.1 refused as too old | 2026-12-24 | reverse proxy, HTTPS, login |
 | Bambu Lab: read an original tag | one tag (PETG HF) | 2026-12-04 | the current version |
-| Bambu Lab: clone, AMS check | Gen 2/CUID, with the RC522 and the CLRC663; with the CLRC663 also a tag in use and over an older clone | RC522: firmware 44, CLRC663: v1035, 2026-12-25, command line and display | a tag in use with the RC522, Gen 4, UFUID, FUID |
+| Bambu Lab: clone, AMS check | Gen 2/CUID, with the RC522, the PN532 and the CLRC663; with the PN532 and the CLRC663 also a tag in use, with the CLRC663 over an older clone | RC522: firmware 44, PN532: test build of 48, CLRC663: v1035, 2026-12-25, command line and display | a tag in use with the RC522, Gen 4, UFUID, FUID |
 | Reset tag | Gen 2/CUID, also after an interrupted write and a Bambu Lab clone the AMS cannot overwrite; NTAG213/215/216 clones; ICODE SLIX2 without a password and with a saved one, also after an interrupted reset | Gen 2/CUID: v1035; NTAG215: firmware 47, NTAG216: v1035, NTAG213: 44, 2026-12-25; ICODE SLIX2: v1027, 2026-12-24, command line, app and display | NTAG from NXP, Gen 1a, Gen 4, UFUID |
 | Clone tag | one Gen 2/CUID tag as source and target | firmware 35, 2026-12-16 | two separate tags, NTAG, NFC-V |
 | Several tags on the reader | a Gen 2/CUID tag and an NTAG stacked on an RC522 compatible (chip version 82): every command that reads or writes a tag ends with "Several tags on the reader" | firmware 41, 2026-12-23; three of them again with 42, reading once more with 43 | other readers, tags side by side, swapping tags without a gap |
@@ -36,8 +36,8 @@ with the app.
 | Board | Reader | Last tested firmware | What worked |
 |---|---|---|---|
 | Raspberry Pi Pico | RC522 over SPI | 47, 2026-12-25 (Gen 2/CUID: read with 46, written with 45) | found again after the RC522 lost its settings or dropped out (caused by a test build, 46). Gen 2/CUID tag: OpenSpool written and read, password set and removed, from the window of the app; from the command line also writing without the password or with a wrong one refused, reset, cloned from a Bambu Lab dump (44); NTAG215 clone: the same without the clone, and TigerTag; two stacked tags refused (43); NTAG213 clone (firmware 38, 2026-12-22) |
-| LCDWIKI ES3C40P | CLRC663 over SPI | v1035, 2026-12-25 (reader part as firmware 47): NTAG216, Gen 2/CUID; NFC-V: v1027 | [below](#lcdwiki-es3c40p) |
-| ESP32 | PN532 over I²C | 45, 2026-12-25 | NTAG215 clone: OpenSpool written and read, password set and removed, from the window of the app. NTAG213 and NTAG215 clones (44): OpenSpool written, overwritten and read, password set and removed, writing without it or with a wrong one refused, reset; TigerTag written, read and reset; the OpenSpool part also with an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
+| LCDWIKI ES3C40P | CLRC663 over SPI | v1035, 2026-12-25 (reader part as firmware 47): NTAG216, Gen 2/CUID; v1036: MIFARE Classic 1K read; NFC-V: v1027 | [below](#lcdwiki-es3c40p) |
+| ESP32 | PN532 over I²C | 48, 2026-12-25 (magic tag: its test build; NTAG: 45) | Gen 2/CUID tag: found as magic, Bambu Lab clone on the empty tag and on an OpenSpool tag equal to the dump, reset. NTAG215 clone: OpenSpool written and read, password set and removed, from the window of the app. NTAG213 and NTAG215 clones (44): OpenSpool written, overwritten and read, password set and removed, writing without it or with a wrong one refused, reset; TigerTag written, read and reset; the OpenSpool part also with an NTAG216 clone and a Gen 2/CUID tag (firmware 38, 2026-12-22 and 23) |
 | NodeMCU Lolin V3 (ESP8266, CH340) | RC522 over SPI | 38, 2026-12-22 | Gen 2/CUID tag: OpenSpool with and without a password, Bambu Lab clone, reset, restarts while reading; NTAG213/215/216 clones (firmware 36, 2026-12-18) |
 | ESP32 (two boards), ESP32-C3 | none | 24, 2026-12-14 | the firmware starts and answers |
 
@@ -46,7 +46,7 @@ and the PN532 over I²C has been tried.
 
 ### LCDWIKI ES3C40P
 
-Firmware v1001 to v1035, 2026-12-19 to 2026-12-25, each part with the version that brought it; the later ones as
+Firmware v1001 to v1036, 2026-12-19 to 2026-12-25, each part with the version that brought it; the later ones as
 test builds that a script can tap. NTAG means clones. Until v1013, for NTAG213 and NTAG215 in
 every version and for Bambu Lab until v1032, the screens used the RC522 of another board through the PC.
 
@@ -54,7 +54,7 @@ every version and for Bambu Lab until v1032, the screens used the RC522 of anoth
 |---|---|---|
 | Display and touch | all characters in three sizes, both languages, off after 30 seconds, woken by a touch or a new tag, settings kept after a restart and an update | – |
 | Connected to a PC | flashed from the command line, over USB and over Wi-Fi, and from the app over USB (v1030), settings kept; the general ESP32-S3 firmware refused, wrong reader settings refused, `busy` while a process runs | – |
-| CLRC663 over SPI | Gen 2/CUID tag and NTAG216 from the command line and on the display: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; Gen 2/CUID tag written full and reset 18 times without an error (v1033); ICODE SLIX2 from the command line | I²C, distance, 3.3 V and GND from the IIC connector (ours came from another board) |
+| CLRC663 over SPI | Gen 2/CUID tag and NTAG216 from the command line and on the display: OpenSpool written, overwritten and read, password set, kept and removed, writing without it or with a wrong one refused, reset; Gen 2/CUID tag written full and reset 18 times without an error (v1033); MIFARE Classic 1K read 1445 times, 3 errors (v1036); ICODE SLIX2 from the command line | I²C, distance, 3.3 V and GND from the IIC connector (ours came from another board) |
 | OpenSpool | Gen 2/CUID tag, NTAG213, NTAG215, NTAG216; data too large for the tag refused | permanent lock |
 | OpenPrintTag | an ICODE SLIX2 written from the form with a filament from the list, own values and spools from Spoolman; question declined; password (sent and random) set and removed; restarted four times while writing, the tag could be written again each time | permanent lock (only up to the question) |
 | TigerTag | NTAG213 clone on the PN532 of another board: a product and own values written, tag reset; with the CLRC663: a product written on an NTAG216 clone, a certified TigerTag+ read | – |

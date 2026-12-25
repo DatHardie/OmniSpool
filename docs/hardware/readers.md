@@ -35,8 +35,8 @@ CLRC663 over SPI. The NTAGs were clones.
 
 ## What to expect
 
-- **Magic cards**: only the RC522, the RFID2 and the CLRC663 detect and clone them.
-  For the PN532, PN5180 and ST25R3916 this is switched off until it is tested; the
+- **Magic cards**: only the RC522, the RFID2, the PN532 and the CLRC663 detect and clone them.
+  For the PN5180 and ST25R3916 this is switched off until it is tested; the
   PN7150 and PN7160 cannot do it.
 - **NFC-V tags** (ISO 15693) need a PN5180, CLRC663, PN7150 or PN7160.
 - The PN7150 and PN7160 look for tags once per second, so finding one takes a moment.

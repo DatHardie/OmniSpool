@@ -35,7 +35,7 @@ with an STM32 chip. [Build it yourself](../building.md#boards-without-a-shipped-
 |---|---|---|---|---|---|---|---|
 | RC522 | SPI, I²C | RST | 3.3 V | ✅ | ✅ | ✅ | ❌ |
 | M5Stack RFID2 | I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
-| PN532 | SPI, I²C | – | 3.3–5 V | ✅ | ✅ | not yet | ❌ |
+| PN532 | SPI, I²C | – | 3.3–5 V | ✅ | ✅ | ✅ | ❌ |
 | CLRC663 | SPI, I²C | – | 3.3 V or 5 V, see the module | ✅ | ✅ | ✅ | ✅ |
 | MFRC630, MFRC631 | SPI, I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
 | PN5180 | SPI | BUSY, RST | 5 V and 3.3 V | ☑️ | ☑️ | not yet | ☑️ |

@@ -36,7 +36,7 @@ picked them in OmniSpool, and forgets that at every restart.
 | SCK (SCL) | IO14 |
 | MOSI | IO2 |
 | MISO | IO3 |
-| 3.3 V, GND | IIC connector: the connector with IO2 to IO21 carries only signals |
+| 3.3 V, GND | IIC connector: the connector with IO2 to IO21 carries only signals. Do not take them from another board: with ours the data lines were garbled now and then |
 
 - Connect RST of an RC522 to 3.3 V. Over SPI the PN5180 does not fit, and the PN7160 fits only over I²C.
 - The I²C bus also serves the touch controller and the audio codec, so the reader setting accepts no
@@ -60,7 +60,7 @@ shorter, for example **Reset**.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
   to write the spool's data as OpenSpool or OpenPrintTag.
 - **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
-  in use, and needs an RC522 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
+  in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
   collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
   card. For each clone the board picks one of its dumps at random; a few colors have only one, so their
   clones share the UID. To save an original tag as your own scan, lay it on the reader, tap it on the start

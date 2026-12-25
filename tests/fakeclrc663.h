@@ -399,7 +399,7 @@ public:
     void write(uint8_t reg, const uint8_t *data, uint8_t len) override
     {
         chip.now = now;
-        if (!absent)
+        if (!absent && lostWrite-- != 0)
             for (uint8_t i = 0; i < len; i++)
                 chip.write(reg, data[i]);
     }
@@ -409,6 +409,8 @@ public:
         const bool irq = reg == 0x06 || reg == 0x07;
         for (uint8_t i = 0; i < len; i++)
             data[i] = absent ? absentValue : (stuckIrq && irq) ? 0 : chip.read(reg);
+        if (badRead-- == 0)
+            data[0] ^= 0x10;
     }
     uint32_t ms() override { return now; }
     void sleep(uint16_t ms) override { now += ms ? ms : 1; }
@@ -419,6 +421,8 @@ public:
     bool absent = false;       // nothing on the bus
     uint8_t absentValue = 0xFF;
     bool stuckIrq = false;     // IRQ registers never set
+    int lostWrite = -1;        // this many writes later one is lost
+    int badRead = -1;          // this many reads later one is wrong
 };
 
 } // namespace fake

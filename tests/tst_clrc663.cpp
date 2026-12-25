@@ -419,6 +419,53 @@ private slots:
         antennaRegisters();
     }
 
+    // Garbled transfers leave wrong settings behind
+    void wrongSettingIsRepaired_data()
+    {
+        QTest::addColumn<int>("reg");
+        for (int r : {0x09, 0x0F, 0x10, 0x11, 0x14, 0x28, 0x29, 0x2A, 0x37, 0x39})
+            QTest::addRow("%02X", r) << r;
+    }
+    void wrongSettingIsRepaired()
+    {
+        QFETCH(int, reg);
+        mfc();
+        QVERIFY(m_rc->begin());
+        const uint8_t right = m_bus.chip.regValue(uint8_t(reg));
+        m_bus.chip.write(uint8_t(reg), right ^ 0x10);
+        QVERIFY(!m_rc->fieldIsOn());
+        m_rc->field(true);
+        QVERIFY(m_rc->fieldIsOn());
+        QCOMPARE(m_bus.chip.regValue(uint8_t(reg)), right);
+        antennaRegisters();
+        OsrTag t{};
+        QVERIFY(m_rc->wakeup(t));
+    }
+
+    void lostWriteLeavesNoWrongSetting()
+    {
+        int good = 0;
+        for (int n = 0; n < 80; n++) {
+            init();
+            m_bus.lostWrite = n;
+            if (!m_rc->begin())
+                continue; // the firmware tries again
+            good++;
+            antennaRegisters();
+            QCOMPARE(m_bus.chip.timerMs() > 0, true);
+        }
+        QVERIFY2(good > 70, qPrintable(QString::number(good)));
+    }
+
+    void wrongReadKeepsTheField()
+    {
+        QVERIFY(m_rc->begin());
+        for (int n = 0; n < 22; n++) {
+            m_bus.badRead = n;
+            QVERIFY(m_rc->fieldIsOn());
+        }
+    }
+
     // The chip's timer ends the wait
     void muteTagEndsWithTheTimer()
     {

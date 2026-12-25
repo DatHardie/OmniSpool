@@ -19,6 +19,7 @@ class OsrClrc663Spi : public OsrArduinoTime {
 public:
   OsrClrc663Spi(uint8_t ss, int8_t pdown) : ss_(ss), pdown_(pdown) {}
   void setPins(uint8_t ss, int8_t pdown) { ss_ = ss; pdown_ = pdown; }
+  uint32_t hz = 4000000u; // up to 10 MHz
 
   bool begin() override {
     pinMode(ss_, OUTPUT);
@@ -42,7 +43,7 @@ public:
 
 private:
   void open() {
-    SPI.beginTransaction(SPISettings(4000000u, MSBFIRST, SPI_MODE0));
+    SPI.beginTransaction(SPISettings(hz, MSBFIRST, SPI_MODE0));
     digitalWrite(ss_, LOW);
   }
   void close() {

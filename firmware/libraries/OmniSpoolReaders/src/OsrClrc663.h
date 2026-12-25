@@ -39,11 +39,14 @@ private:
   bool knownVersion();
   bool command(uint8_t cmd, const uint8_t *fifo, uint8_t len, uint16_t ms);
   bool configure(uint8_t protocol, const uint8_t antenna[18]);
+  bool configured();
+  bool holds(uint8_t r, uint8_t v) { return reg(r) == v || reg(r) == v; }
   void timeout(uint16_t ms);
   OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
 
   OsrRegBus *bus_;
+  const uint8_t *antenna_ = nullptr;
   uint8_t product_ = 0;
   uint8_t fatal_ = 0x6A; // Error bits that spoil an answer
 };

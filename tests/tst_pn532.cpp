@@ -399,7 +399,7 @@ private slots:
     }
 
     // Not offered before a magic tag was tried
-    void magicFrames() { checks::magicFrames(*m_pn, m_bus.chip, 0); }
+    void magicFrames() { checks::magicFrames(*m_pn, m_bus.chip); }
 
     // Write to a Gen 4 tag: 23 bytes and CRC
     void longFrame()

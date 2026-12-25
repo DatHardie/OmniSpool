@@ -27,8 +27,7 @@ public:
 
   bool begin() override;
   uint8_t version() override { return ver_; }
-  // Raw frames need CIU register writes; not tested on hardware
-  uint8_t raw() const override { return 0; }
+  uint8_t raw() const override { return OSR_RAW_BITS | OSR_RAW_NOCRC; }
   void field(bool on) override;
   bool fieldIsOn() override;
   bool wakeup(OsrTag &tag) override;

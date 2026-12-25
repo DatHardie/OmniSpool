@@ -35,7 +35,13 @@ const uint8_t Antenna15693[18] = {
   0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
   0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0xC4, 0x13, 0x02,
 };
-const uint8_t T0Ticks = 211; // 212 ticks of 211.875 kHz: 1 ms
+const uint8_t Timers[5][2] = {
+  { T0Control, 0x99 },  // StopRx, start after TX, auto restart, 211.875 kHz
+  { T0ReloadHi, 0x00 },
+  { T0ReloadLo, 211 },  // 212 ticks: 1 ms
+  { T1Control, 0x92 },  // StopRx, start after TX, counts T0 underflows
+  { IRQ1En, 0x02 },     // Timer1IRQ, pin off
+};
 } // namespace
 
 uint8_t OsrClrc663::reg(uint8_t r) {
@@ -89,12 +95,7 @@ bool OsrClrc663::begin() {
   if (!command(CmdReadE2, e2, sizeof(e2), 10) || reg(FIFOLength) != 1) return false;
   const uint8_t id = reg(FIFOData);
   if (id != 0x01 && id != 0x80 && id != 0xC0) return false; // SLRC610: no 14443-A
-  reg(T0Control, 0x99); // StopRx, start after TX, auto restart, 211.875 kHz
-  reg(T0ReloadHi, 0x00);
-  reg(T0ReloadLo, T0Ticks);
-  reg(T1Control, 0x92); // StopRx, start after TX, counts T0 underflows
-  reg(IRQ1En, 0x02);    // Timer1IRQ, pin off
-  if (!configure(Proto14A, Antenna14A) || reg(T0ReloadLo) != T0Ticks) return false;
+  if (!configure(Proto14A, Antenna14A)) return false;
   product_ = id;
   return true;
 }
@@ -104,10 +105,25 @@ uint8_t OsrClrc663::version() { return reg(Version); }
 // DrvMode comes last: TxEn, field on (Table 132)
 bool OsrClrc663::configure(uint8_t protocol, const uint8_t antenna[18]) {
   const uint8_t p[2] = { protocol, protocol };
-  if (!command(CmdLoadProtocol, p, sizeof(p), 10)) return false;
-  for (uint8_t i = 18; i--;) reg((uint8_t)(DrvMode + i), antenna[i]);
+  antenna_ = antenna;
   // Without CollLevel the ISO 15693 EOF is a ProtErr
   fatal_ = protocol == Proto15693 ? 0x68 : 0x6A;
+  for (uint8_t tries = 3; tries--;) {
+    if (!command(CmdLoadProtocol, p, sizeof(p), 10)) return false;
+    for (const uint8_t *t : Timers) reg(t[0], t[1]);
+    for (uint8_t i = 18; i--;) reg((uint8_t)(DrvMode + i), antenna[i]);
+    if (configured()) return true;
+  }
+  return false;
+}
+
+// The field can garble transfers on long wires (measured)
+bool OsrClrc663::configured() {
+  if (!antenna_) return false;
+  for (const uint8_t *t : Timers)
+    if (!holds(t[0], t[1])) return false;
+  for (uint8_t i = 0; i < 18; i++)
+    if (DrvMode + i != TxDataNum && !holds((uint8_t)(DrvMode + i), antenna_[i])) return false;
   return true;
 }
 
@@ -122,7 +138,8 @@ bool OsrClrc663::i15Field() {
   return configure(Proto15693, Antenna15693) && fieldIsOn();
 }
 
-bool OsrClrc663::fieldIsOn() { return (reg(DrvMode) & 0x08) && !(reg(Command) & 0xC0); }
+// A wrong setting counts as off: field() repairs it
+bool OsrClrc663::fieldIsOn() { return configured() && !(reg(Command) & 0xC0); }
 
 // T1 counts 1 ms ticks of T0
 void OsrClrc663::timeout(uint16_t ms) {
