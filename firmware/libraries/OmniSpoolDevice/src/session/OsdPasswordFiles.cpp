@@ -1,5 +1,7 @@
 #include "OsdPasswordFiles.h"
 
+#include "OsdAsk.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -103,8 +105,14 @@ void PasswordFiles::startKdf(const std::string &passphrase)
     end(State::Working, {});
 }
 
-void PasswordFiles::tick()
+void PasswordFiles::tick(long long nowMs)
 {
+    if (m_view.state != State::AskKey)
+        m_askEndMs = 0;
+    else if (!m_askEndMs)
+        m_askEndMs = nowMs + AskMs;
+    else if (nowMs >= m_askEndMs)
+        answerKey(false); // the read passwords go
     if (m_view.state != State::Working)
         return;
     Secret key;

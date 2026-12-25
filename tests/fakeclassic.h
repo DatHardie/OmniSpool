@@ -165,8 +165,9 @@ public:
             }
             int i = 0;
             while (i < count) {
+                // Gone within a command: as failAt() of the firmware
                 if (sectorsLeft == 0)
-                    return error(reply, "no_tag", -1);
+                    return error(reply, "tag_lost", first + i);
                 if (sectorsLeft > 0)
                     --sectorsLeft;
                 const int s = mfc::sectorOf(first + i);

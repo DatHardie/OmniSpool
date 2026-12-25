@@ -85,8 +85,9 @@ public:
         if (m_started)
             return worded(m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error, end.code,
                                        m_job.failedStep()));
-        osc::FlowNext next = m_flow.notStarted();
-        next.message = end.error;
+        osc::FlowNext next = m_flow.notStarted(end.error);
+        if (next.message.isEmpty())
+            next.message = end.error;
         return next;
     }
 

@@ -6,6 +6,11 @@ Reader firmware 53, protocol 22, command line level 25. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-25**
+- OpenSpool on MIFARE Classic: a permanent lock that stopped half way can be finished, write the same data with the
+  lock again (tried with simulated tags only). On the LCDWIKI ES3C40P from firmware 1041 on
+- NTAG: a permanent lock that stops after its first step ends with `lock_incomplete`; the tag is read-only by then
+- LCDWIKI ES3C40P: a Spoolman or password import question nobody answers ends after two minutes, so the screen goes
+  dark again; a quick second tap no longer answers the question that follows. Needs firmware 1041
 - LCDWIKI ES3C40P: lists scroll smoothly, 60 pictures per second instead of 10; the screen runs within the limits of its
   data sheet. Needs firmware 1039
 - **Reset tag**: after the question OmniSpool checks that the clone still lies there; an original Bambu Lab tag with the

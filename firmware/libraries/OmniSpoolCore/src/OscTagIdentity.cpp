@@ -383,8 +383,7 @@ std::vector<ModeFit> modes(const Identity &identity)
         out.push_back({Mode::BambuClone, false, reason});
         break;
     case ClonePath::Unknown:
-        out.push_back({Mode::BambuClone, true,
-                       OSC_TR("tagid", "not checked; writing fails safely if the UID cannot be changed")});
+        out.push_back({Mode::BambuClone, false, OSC_TR("tagid", "this reader cannot write clones yet")});
         break;
     case ClonePath::Cuid:
         out.push_back({Mode::BambuClone, true,

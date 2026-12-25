@@ -2816,12 +2816,13 @@ void TestMainWindow::bambuCloneCuidAsksFirst()
     reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}, {u"block"_s, 0}});
     QVERIFY(m_device->takeWritten().isEmpty());
 
-    // No "magic": unprobed, written as Gen 2
+    // No "magic": not probed, nothing is written
     card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
-    QCOMPARE(sent().value(u"cmd"_s).toString(), u"mfcwrite"_s);
+    QVERIFY(logText().contains(u"cannot write clones yet"_s));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 void TestMainWindow::bambuCloneNeedsMagicProbes()
@@ -5768,10 +5769,10 @@ void TestMainWindow::bambuErrorsPointToReset()
     FakeClassic card(64);
     card.uid = u"0E8976BB"_s;
     card.block0Writable = true;
-    card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
     const QJsonObject clone = sent();
     QCOMPARE(clone.value(u"cmd"_s).toString(), u"mfcwrite"_s);
     reply(clone, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
@@ -5797,7 +5798,8 @@ void TestMainWindow::bambuErrorsPointToReset()
     // Tag gone: no hint
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
     QCOMPARE(logText().count(hint), 1);
@@ -5805,7 +5807,8 @@ void TestMainWindow::bambuErrorsPointToReset()
     // Tag gone after block 0: half written, hint
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", nullptr);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"bytes"_s, 16}});
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});

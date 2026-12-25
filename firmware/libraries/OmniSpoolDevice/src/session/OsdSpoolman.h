@@ -94,7 +94,7 @@ public:
     bool isWriting() const;
 
     void begin(); // reads the record
-    void tick(bool online);
+    void tick(bool online, long long nowMs);
 
     // The known password fits this server and user
     bool keepsPassword(const std::string &server, const std::string &user) const;
@@ -143,6 +143,7 @@ private:
     std::string m_ca;       // CaPath, for one action
     bool m_entered = false;
     bool m_online = false;
+    long long m_askEndMs = 0; // 0: no question waits
     bool m_archived = false; // asked for
     std::vector<std::string> m_plain; // user agreed to http://
     std::string m_tag;    // on the reader

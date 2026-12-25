@@ -333,8 +333,8 @@ void uiTask(void *)
         g_wifi->tick(now());
         tellJoined();
         g_update->fromPc(g_pcDone, g_pcAll);
-        g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected);
-        g_passwordFiles->tick();
+        g_spoolman->tick(g_wifi->view().state == WifiView::State::Connected, now());
+        g_passwordFiles->tick(now());
         takeTransfer();
         g_update->tick(now());
         g_tigerUpdate->tick();

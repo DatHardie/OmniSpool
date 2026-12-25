@@ -42,6 +42,8 @@ struct Outcome
     std::vector<int> keptMad;
     // A permanent lock began, then stopped
     bool lockIncomplete = false;
+    // Data written, no lock command reached the tag
+    bool notLocked = false;
 };
 
 class Job
@@ -61,7 +63,9 @@ public:
     void wipeKeys();
 
 private:
-    enum class State { Idle, ReadMad, ReadMad2, CheckBlank, CheckFormatted, ReadNdef, CheckLock, FindKeyB, Write };
+    enum class State {
+        Idle, ReadMad, ReadMad2, CheckBlank, CheckFormatted, ReadNdef, CheckLock, ReadMadLock, FindKeyB, Write
+    };
     struct Key
     {
         Bytes key;
@@ -86,6 +90,11 @@ private:
     JobNext nextBlankRange();
     JobNext failNotBlank(int sector);
     JobNext checkWritable(const Bytes &trailer);
+    // A lock that stopped: only the missing trailers
+    JobNext resumeLock();
+    JobNext afterLockedData(bool found, const Bytes &message);
+    JobNext onMadTrailer(const Bytes &trailer);
+    void ndefRanges(const std::vector<int> &sectors);
     // Every key B before the first write
     JobNext findKeysB(std::vector<int> sectors);
     JobNext tryNextKeyB();
@@ -96,6 +105,8 @@ private:
     JobNext startLock();
     JobNext writeNext();
     JobNext onWriteAuthFailed(int block);
+    // The current write reached the tag
+    void sent();
     JobNext writeFailed(const Text &error);
     JobNext failSectorKey(int sector);
     // No code: the one of the reader
@@ -106,7 +117,10 @@ private:
     Outcome m_out;
     std::vector<Text> m_log;
     std::string m_replyCode; // last error of the reader
-    bool m_written = false;  // a write was sent
+    bool m_written = false;  // a write reached the tag
+    bool m_resume = false;   // finish a lock that stopped
+    std::vector<int> m_toLock; // resume: sectors without the lock
+    size_t m_madTrailer = 0;
     State m_state = State::Idle;
     mfc::Layout m_layout;
     Bytes m_mad1;
@@ -127,6 +141,7 @@ private:
     size_t m_tried = 0;           // keys refused by the current sector
     std::vector<int> m_formatted; // no MAD, but these are formatted
     bool m_locking = false;       // second pass: final trailers
+    bool m_lockSent = false;      // one of them reached the tag
 };
 
 } // namespace osc::mfcndef

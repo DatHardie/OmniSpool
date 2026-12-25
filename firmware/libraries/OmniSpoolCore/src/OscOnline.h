@@ -44,6 +44,7 @@ enum class Online : std::uint8_t {
     OtherBoard,
     TooLarge,
     NoRoom,
+    NeedsReset, // ESP8266 after a flash over USB
     WriteFailed,
     Damaged,
     NotUsable,

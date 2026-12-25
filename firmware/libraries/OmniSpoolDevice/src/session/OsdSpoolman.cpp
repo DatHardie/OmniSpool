@@ -1,6 +1,7 @@
 #include "OsdSpoolman.h"
 
 #include "../data/OsdFilaments.h"
+#include "OsdAsk.h"
 
 #include <algorithm>
 #include <utility>
@@ -350,6 +351,7 @@ void Spoolman::step(Flow::Next next)
         return;
     case Flow::Next::Kind::Ask:
         m_view.state = State::Ask;
+        m_askEndMs = 0;
         m_view.question = next.question;
         if (m_view.stored)
             dropPassword();
@@ -475,11 +477,17 @@ void Spoolman::moved(int spoolId)
     }
 }
 
-void Spoolman::tick(bool online)
+void Spoolman::tick(bool online, long long nowMs)
 {
     m_online = online;
     while (m_http.next(&m_reply))
         step(m_flow.answered(m_reply.response));
+    if (m_view.state != State::Ask)
+        m_askEndMs = 0;
+    else if (!m_askEndMs)
+        m_askEndMs = nowMs + AskMs;
+    else if (nowMs >= m_askEndMs)
+        answer(false); // else the screen never goes dark
     const bool idle = m_view.state != State::Working && m_view.state != State::Ask
         && !(m_view.state == State::Failed && m_view.action == Action::List); // still to be seen
     if (idle && m_view.listed && !m_tag.empty() && m_looked != m_tag)

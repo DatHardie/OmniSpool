@@ -24,6 +24,11 @@ Bytes accessOf(const Bytes &blocks, size_t at = 0)
     return blocks.size() > at + 6 ? blocks.substr(at + 6, 3) : Bytes();
 }
 
+Text lockedForGood()
+{
+    return OSC_TR("MfcNdefJob", "The tag is locked (read-only) for good.");
+}
+
 } // namespace
 
 JobNext Job::start(Request request)
@@ -98,6 +103,7 @@ Text Job::stepText(State state, const JsonObject &command) const
         //: %1 = "Sector 1" or "Sectors 1–15"
         return OSC_TR("MfcNdefJob", "%1: read the NDEF data").arg(sectors);
     case State::CheckLock:
+    case State::ReadMadLock:
         return OSC_TR("MfcNdefJob", "Read the access bits");
     case State::FindKeyB:
         //: %1 = key number, %2 = number of keys
@@ -127,7 +133,7 @@ JobNext Job::notSent()
     if (m_state == State::Idle)
         return {}; // no command is out
     const Text error = OSC_TR("MfcNdefJob", "The reader did not accept the command.");
-    return m_state == State::Write ? writeFailed(error) : fail(error, "busy");
+    return m_state == State::Write && (m_written || m_locking) ? writeFailed(error) : fail(error, "busy");
 }
 
 JobNext Job::noAnswer()
@@ -135,6 +141,8 @@ JobNext Job::noAnswer()
     if (m_state == State::Idle)
         return {}; // no command is out
     m_replyCode = "no_answer";
+    if (m_state == State::Write)
+        sent(); // it may have reached the tag
     return writeFailed(OSC_TR("MfcNdefJob", "The reader did not answer."));
 }
 
@@ -211,9 +219,14 @@ JobNext Job::reply(const Reply &reply)
             return fail(authFailed ? OSC_TR("MfcNdefJob", "OmniSpool cannot read this tag: it uses other keys.")
                                    : errorText(reply.message));
         return checkWritable(data);
+    case State::ReadMadLock:
+        return ok ? onMadTrailer(data) : fail(errorText(reply.message));
     case State::FindKeyB:
         return ok || authFailed ? onKeyB(ok, data) : fail(errorText(reply.message));
     case State::Write:
+        // Busy or no tag: nothing reached it
+        if (ok || !(notSentToTag(m_replyCode) || m_replyCode == SP_ERR_BUSY))
+            sent();
         if (ok) {
             ++m_write;
             m_key = 0;
@@ -229,22 +242,34 @@ JobNext Job::takeNdef(const Bytes &data)
 {
     const int first = m_ranges[m_range].block;
     // The strongest one counts, sectors may differ
-    if (m_range == 0)
+    if (m_range == 0 && !m_resume)
         m_out.protectionKnown = true;
     for (size_t i = 0; i + 16 <= data.size(); i += 16) {
         mfc::Protection p = mfc::Protection::None;
-        if (!mfc::isTrailer(first + int(i / 16)))
+        const int block = first + int(i / 16);
+        if (!mfc::isTrailer(block))
             continue;
-        if (mfc::protectionOf(accessOf(data, i), &p))
+        const bool known = mfc::protectionOf(accessOf(data, i), &p);
+        if (m_resume) {
+            // Another protection: nothing to finish
+            if (!known || p == mfc::Protection::Password)
+                return fail(lockedForGood(), "not_possible");
+            if (p == mfc::Protection::None)
+                m_toLock.push_back(mfc::sectorOf(block));
+        } else if (known) {
             m_out.protection = std::max(m_out.protection, p);
-        else
+        } else {
             m_out.protectionKnown = false;
+        }
     }
     m_area += mfc::dataArea(data, first);
     if (++m_range < m_ranges.size())
         return readNextRange();
     bool found = false;
-    m_out.message = ndef::findTlvMessage(m_area, &found);
+    const Bytes message = ndef::findTlvMessage(m_area, &found);
+    if (m_resume)
+        return afterLockedData(found, message);
+    m_out.message = message;
     return found ? succeed() : fail(OSC_TR("MfcNdefJob", "No NDEF message on the tag."), "no_data");
 }
 
@@ -254,15 +279,7 @@ JobNext Job::afterMad()
     if (!mad.ok)
         return fail(mad.error, m_request.kind == Kind::Read ? "invalid_data" : "not_possible");
     if (m_request.kind == Kind::Read) {
-        for (const int s : mad.ndefSectors) {
-            const int first = mfc::firstBlock(s);
-            const int count = mfc::blocksInSector(s);
-            if (!m_ranges.empty() && m_ranges.back().block + m_ranges.back().count == first
-                && m_ranges.back().count + count <= MaxBlocks)
-                m_ranges.back().count += count;
-            else
-                m_ranges.push_back({first, count});
-        }
+        ndefRanges(mad.ndefSectors);
         return readNextRange();
     }
     if (mad.otherApplications)
@@ -272,6 +289,21 @@ JobNext Job::afterMad()
         return fail(OSC_TR("MfcNdefJob", "The tag is formatted differently; OmniSpool cannot write it."),
                     "not_possible");
     return read(State::CheckLock, mfc::trailerBlock(m_layout.sectors.front()), 1, mfc::ndefKeyA());
+}
+
+void Job::ndefRanges(const std::vector<int> &sectors)
+{
+    m_ranges.clear();
+    m_range = 0;
+    for (const int s : sectors) {
+        const int first = mfc::firstBlock(s);
+        const int count = mfc::blocksInSector(s);
+        if (!m_ranges.empty() && m_ranges.back().block + m_ranges.back().count == first
+            && m_ranges.back().count + count <= MaxBlocks)
+            m_ranges.back().count += count;
+        else
+            m_ranges.push_back({first, count});
+    }
 }
 
 JobNext Job::readNextRange()
@@ -330,7 +362,7 @@ JobNext Job::checkFormatted(int sector, const Bytes &trailer)
     const Bytes access = accessOf(trailer);
     mfc::Protection current;
     if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock)
-        return fail(OSC_TR("MfcNdefJob", "The tag is locked (read-only) for good."), "not_possible");
+        return fail(lockedForGood(), "not_possible");
     if (!mfc::writableWithKeyB(access))
         return failNotBlank(sector);
     m_formatted.push_back(sector);
@@ -348,8 +380,11 @@ JobNext Job::checkWritable(const Bytes &trailer)
 {
     const Bytes access = accessOf(trailer);
     mfc::Protection current;
-    if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock)
-        return fail(OSC_TR("MfcNdefJob", "The tag is locked (read-only) for good."), "not_possible");
+    if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock) {
+        const bool locks = m_request.kind == Kind::Write && !m_request.keepProtection
+                           && m_request.protection == mfc::Protection::Lock;
+        return locks ? resumeLock() : fail(lockedForGood(), "not_possible");
+    }
     if (!mfc::writableWithKeyB(access))
         return fail(OSC_TR("MfcNdefJob", "This tag is write-protected and cannot be written."),
                     "not_possible");
@@ -358,6 +393,43 @@ JobNext Job::checkWritable(const Bytes &trailer)
     if (!m_mad2.empty())
         sectors.push_back(16);
     return findKeysB(std::move(sectors));
+}
+
+// The same data again finishes the lock
+JobNext Job::resumeLock()
+{
+    m_resume = true;
+    m_writes.clear();
+    m_area.clear();
+    ndefRanges(m_layout.sectors);
+    return readNextRange();
+}
+
+JobNext Job::afterLockedData(bool found, const Bytes &message)
+{
+    // Other data stays as it is
+    if (!found || message != m_request.message)
+        return fail(lockedForGood(), "not_possible");
+    return read(State::ReadMadLock, mfc::trailerBlock(0), 1, mfc::madKeyA());
+}
+
+JobNext Job::onMadTrailer(const Bytes &trailer)
+{
+    mfc::Protection p = mfc::Protection::None;
+    if (!mfc::protectionOf(accessOf(trailer), &p) || p != mfc::Protection::Lock)
+        m_toLock.push_back(m_madTrailer == 0 ? 0 : 16);
+    if (m_madTrailer++ == 0 && !m_mad2.empty())
+        return read(State::ReadMadLock, mfc::trailerBlock(16), 1, mfc::madKeyA());
+    if (m_toLock.empty())
+        return fail(lockedForGood(), "not_possible");
+    std::vector<int> mad;
+    for (const int s : m_toLock) {
+        if (s == 0 || s == 16)
+            mad.push_back(s);
+    }
+    if (mad.empty())
+        return startWrites({{mfc::transportKey(), true}});
+    return findKeysB(std::move(mad)); // their key B may differ
 }
 
 JobNext Job::findKeysB(std::vector<int> sectors)
@@ -473,7 +545,8 @@ JobNext Job::startLock()
     m_locking = true;
     m_writes.clear();
     for (mfc::Write &w : mfc::planTrailers(m_request.tagBlocks, mfc::Protection::Lock, {})) {
-        if (!contains(m_out.keptMad, mfc::sectorOf(w.block)))
+        const int sector = mfc::sectorOf(w.block);
+        if (!contains(m_out.keptMad, sector) && (!m_resume || contains(m_toLock, sector)))
             m_writes.push_back(std::move(w));
     }
     return startWrites({{mfc::transportKey(), true}});
@@ -497,19 +570,29 @@ JobNext Job::writeNext()
                    {SP_KEY_KEY, jsonString(toHex(m_keys[m_key].key))}};
     if (m_keys[m_key].b)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
-    m_written = true;
     return send(State::Write, std::move(cmd));
+}
+
+void Job::sent()
+{
+    m_written = true;
+    m_lockSent = m_locking;
 }
 
 JobNext Job::writeFailed(const Text &error)
 {
     if (!m_locking)
         return fail(error);
+    if (!m_lockSent) {
+        m_out.notLocked = true; // nothing is locked yet
+        return fail(error);
+    }
     m_out.lockIncomplete = true;
     //: %1 = sector number, %2 = reason
     const Text text = OSC_TR("MfcNdefJob", "The data is written completely, but locking stopped at sector %1: %2 "
                                            "Sectors locked before it stay locked for good, the others are still "
-                                           "writable. The tag stays readable.");
+                                           "writable. The tag stays readable. Write the same data with the "
+                                           "permanent lock again to finish it.");
     return fail(Text(text).arg(mfc::sectorOf(m_writes[m_write].block)).arg(error));
 }
 

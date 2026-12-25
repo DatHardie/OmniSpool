@@ -42,6 +42,7 @@ struct Setup
     FakeServer server;
     Spoolman spoolman{server.http(), Secrets(card.storage(), vault.hooks()), card.storage()};
     bool online = true;
+    long long nowMs = 0;
 
     Setup()
     {
@@ -54,7 +55,7 @@ struct Setup
     void run()
     {
         for (int i = 0; i < 20; ++i)
-            spoolman.tick(online);
+            spoolman.tick(online, nowMs);
     }
     const SpoolmanView &view() const { return spoolman.view(); }
     std::string text() const { return view().message.render(); }
@@ -369,8 +370,22 @@ void TestDeviceSpoolman::plainHttp()
     QVERIFY(!s.text().empty());
     s.run();
     QVERIFY(s.server.calls().empty());
+    // Nobody answers: a "no" after two minutes
+    s.spoolman.retry();
+    s.nowMs = 5000;
+    s.run();
+    s.nowMs += 119999;
+    s.run();
+    QCOMPARE(s.view().state, State::Ask);
+    s.nowMs += 1;
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().code, "declined");
+    QVERIFY(s.server.calls().empty());
     // Asked again, then never for this server
     s.spoolman.retry();
+    QCOMPARE(s.view().state, State::Ask);
+    s.run(); // the wait starts anew
     QCOMPARE(s.view().state, State::Ask);
     s.spoolman.answer(true);
     s.run();
@@ -382,7 +397,7 @@ void TestDeviceSpoolman::plainHttp()
     // After a restart once more
     Spoolman again(s.server.http(), s.secrets(), s.card.storage());
     again.begin();
-    again.tick(true);
+    again.tick(true, 0);
     again.load(false);
     QCOMPARE(again.view().state, State::Ask);
     // Without user name there is nothing to protect
@@ -408,10 +423,10 @@ void TestDeviceSpoolman::https()
     {
         Spoolman again(s.server.http(), s.secrets(), s.card.storage());
         again.begin();
-        again.tick(true);
+        again.tick(true, 0);
         again.load(false);
         for (int i = 0; i < 20; ++i)
-            again.tick(true);
+            again.tick(true, 0);
         QCOMPARE(again.view().state, State::Done);
         QCOMPARE(s.server.server, "https://spoolman.local");
         QCOMPARE(s.server.password, Password);
@@ -609,7 +624,7 @@ void TestDeviceSpoolman::cardGone()
     again.begin();
     QCOMPARE(again.view().code, "secret");
     QVERIFY(again.view().stored && again.view().server.empty());
-    again.tick(true);
+    again.tick(true, 0);
     again.load(false);
     QCOMPARE(again.view().code, "secret");
     s.card.state = osd::Storage::State::Ready;

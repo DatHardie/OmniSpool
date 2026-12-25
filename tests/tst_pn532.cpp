@@ -529,8 +529,9 @@ private slots:
     void everyDriver_data()
     {
         QTest::addColumn<int>("check");
-        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "slow tag"};
-        for (int i = 0; i < 4; i++)
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "slow tag",
+                                     "odd answers"};
+        for (int i = 0; i < 5; i++)
             QTest::newRow(names[i]) << i;
     }
     void everyDriver()
@@ -542,8 +543,10 @@ private slots:
             checks::classicSevenByteUid(*m_pn, m_bus.chip);
         else if (check == 2)
             checks::wakeupInSession(*m_pn, m_bus.chip);
-        else
+        else if (check == 3)
             checks::slowTag(*m_pn, m_bus.chip);
+        else
+            checks::oddAnswers(*m_pn, m_bus.chip);
     }
 
     void beginConfiguration()

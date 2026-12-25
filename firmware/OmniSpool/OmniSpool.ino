@@ -171,6 +171,7 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #if defined(ARDUINO_ARCH_ESP32) || defined(ESP8266)
 #define WITH_UPDATE 1 // boards that may need a boot button else
 #include <OmniSpoolUpdate.h>
+#include <OscOnline.h>
 #include <OsuStation.h>
 #if defined(OSU_STATION)
 #define WITH_WIFI 1 // joins the network, not the screens
@@ -458,7 +459,6 @@ static const byte KEYS[KEY_COUNT][6] PROGMEM = {
 
 static byte g_foundKey[6];
 static bool g_foundKeyIsB = false;
-static byte g_authedSector = 0xFF;
 static bool g_session = false; // authenticated since the last select
 static bool g_lost = false;    // no or another tag after a reselect
 static OsrSeveral g_several = OSR_ONE; // of the last selection
@@ -1009,7 +1009,6 @@ static void checkReader() {
   static uint32_t checked = 0 - READER_CHECK_MS;
   if (isAppGone() || millis() - checked < READER_CHECK_MS) return;
   checked = millis();
-  g_authedSector = 0xFF;
   g_i15 = false;
   if (!rdr->begin()) rdr = nullptr; // the next command searches
 }
@@ -1084,6 +1083,7 @@ static bool wrongUid() {
 }
 
 // Message "<a><n1><b><n2><c>"; parts may be missing
+// Unused n2, c: 240 bytes less on AVR
 static void sendErrorNum(const char *code, const __FlashStringHelper *a, long n1,
                          const __FlashStringHelper *b = nullptr, long n2 = 0,
                          const __FlashStringHelper *c = nullptr) {
@@ -1266,7 +1266,6 @@ static bool authWithKey(byte blockAddr, const byte *k, bool useKeyB = false) {
   if (!rdr->mfcAuth(blockAddr, k, useKeyB, g_tag)) { rdr->mfcStop(); return false; }
   memcpy(g_foundKey, k, 6);
   g_foundKeyIsB = useKeyB;
-  g_authedSector = sectorOf(blockAddr);
   g_session = true;
   return true;
 }
@@ -1305,7 +1304,6 @@ static bool tryKeys(byte blockAddr, const byte *first) {
 // Only the same UID counts
 static bool reselectCard() {
   const OsrTag before = g_tag;
-  g_authedSector = 0xFF;
 #if defined(__AVR__)
   rdr->halt();
   rdr->mfcStop();
@@ -1327,15 +1325,7 @@ static bool reselectCard() {
   return false;
 }
 
-static bool authBlock(byte blockAddr, const byte *first) {
-  byte sector = sectorOf(blockAddr);
-  if (g_authedSector == sector) return true;
-
-  return tryKeys(blockAddr, first);
-}
-
 static void resetAuth() {
-  g_authedSector = 0xFF;
   rdr->mfcStop();
 }
 
@@ -1358,16 +1348,14 @@ static void mfcFail(const char *code, const __FlashStringHelper *msg, int block)
 // ---------------------------------------------------------------------------
 // Scan: key, reading, writing per sector
 // ---------------------------------------------------------------------------
-static bool probeBlock(byte blockAddr, const byte *first, byte *content, bool *readOk,
-                       bool *writeOk) {
+static bool probeBlock(byte blockAddr, const byte *first, bool *readOk, bool *writeOk) {
   *readOk = false; *writeOk = false;
   for (int attempt = 0; attempt < 2; attempt++) {
-    if (!authBlock(blockAddr, first)) return false;
+    if (!tryKeys(blockAddr, first)) return false;
 
     byte b[16];
     if (rdr->read16(blockAddr, b)) {
       *readOk = true;
-      memcpy(content, b, 16);
       *writeOk = rdr->mfcWrite(blockAddr, b);
 #if !defined(__AVR__)
       if (!*writeOk) { // the answer may be lost only
@@ -1424,9 +1412,8 @@ static void handleScan() {
   byte n = 0;
   for (byte s = 1; s < sectorCount(); s++) {
     byte block = (s < 32) ? (s * 4) : (128 + (s - 32) * 16);
-    byte content[16];
     bool readOk = false, writeOk = false;
-    bool authOk = probeBlock(block, s < keyCount ? keys + 6 * s : nullptr, content, &readOk, &writeOk);
+    bool authOk = probeBlock(block, s < keyCount ? keys + 6 * s : nullptr, &readOk, &writeOk);
     if (g_lost) { mfcFail(nullptr, nullptr, block); return; }
     memcpy(res[n].key, g_foundKey, 6);
     res[n].flags = (authOk ? SCAN_AUTH : 0) | (g_foundKeyIsB ? SCAN_KEYB : 0)
@@ -2243,7 +2230,6 @@ static void handleRaw() {
   uint32_t waitMs = reqIsNull(RK_TIMEOUT) ? RAW_DEFAULT_MS : g_cardTimeoutMs;
   if (waitMs > RAW_MAX_MS) waitMs = RAW_MAX_MS;
   rdr->mfcStop();
-  g_authedSector = 0xFF;
   fieldOn();
   bool wupa = reqBool(RK_WUPA, false);
   if (wupa) {
@@ -3044,6 +3030,11 @@ static void handleWifiSet() {
   const std::string ssid = reqStr(RK_SSID);
   std::string password = reqStr(RK_PASSWORD);
   if (!reqIsNull(RK_PASSWORD)) memset(g_req[RK_PASSWORD].p, 0, g_req[RK_PASSWORD].n); // line buffer
+  if (!ssid.empty() && !osc::wifiEntryError(ssid, password).isEmpty()) {
+    osc::wipe(&password);
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid ssid or password"));
+    return;
+  }
   if (ssid.empty()) {
     osu::station::forget();
   } else {

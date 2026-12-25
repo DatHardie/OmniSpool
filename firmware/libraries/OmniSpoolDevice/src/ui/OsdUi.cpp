@@ -181,6 +181,11 @@ std::array<int, 4> Ui::shownNow() const
     std::array<int, 4> shown = {static_cast<int>(m_page), static_cast<int>(m_session.view().state), 0, 0};
     if (asksTransfer())
         return {-1, static_cast<int>(m_hooks.transfer->asks()), 0, 0};
+    // A question after a question is a new screen
+    if (m_session.view().state == View::State::Ask) {
+        shown[2] = static_cast<int>(m_session.view().shown);
+        return shown;
+    }
     if (m_page == Page::WifiNetwork && m_hooks.wifi) {
         const WifiView &view = m_hooks.wifi->view();
         shown[2] = static_cast<int>(view.state);

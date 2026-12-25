@@ -435,6 +435,15 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         break;
     case State::Unprotect:
     case State::Lock:
+        // ntaglock past page 3: read-only already
+        if (!ok && m_state == State::Lock && !notSent
+            && (code == SP_ERR_VERIFY_FAILED || intAt(reply.message, SP_KEY_PAGE, 3) != 3)) {
+            //: %1 = reason
+            const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but locking stopped half way: %1 The "
+                                                       "tag is read-only from now on and OmniSpool cannot change "
+                                                       "it any more; its lock is not complete.");
+            return fail("lock_incomplete", Text(text).arg(error));
+        }
         if (!ok && !m_request.removeOnly) // maybe locked for good
             return failProtection(error, !notSent && m_state == State::Unprotect);
         if (!ok && code == SP_ERR_AUTH_FAILED)
@@ -586,6 +595,8 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         // A reset cannot undo locked sectors
         if (outcome.lockIncomplete)
             return fail("lock_incomplete", outcome.error);
+        if (outcome.notLocked)
+            return failProtection(outcome.error, false);
         // Once a write was sent: write_failed
         const std::string &code = outcome.code;
         const bool unchanged = code == "no_answer" || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST

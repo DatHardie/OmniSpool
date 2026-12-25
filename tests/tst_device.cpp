@@ -198,7 +198,7 @@ void TestDevice::startsWithPing()
     QCOMPARE(d.session.view().tag, Tag::Starting);
     QVERIFY(d.until(Tag::None));
     QCOMPARE(d.commands, QStringList{u"ping"_s});
-    QCOMPARE(d.session.view().chip, "MFRC522");
+    QCOMPARE(d.session.readerInfo().readers.front().chip, "MFRC522");
     // Nothing changes without a tag
     d.run(1000);
     const unsigned revision = d.session.revision();
@@ -211,14 +211,13 @@ void TestDevice::readerPluggedInLater()
 {
     Device d("{}");
     QVERIFY(d.until(Tag::NoReader));
-    QVERIFY(d.session.view().chip.empty());
     d.run(10000);
     QCOMPARE(d.session.view().tag, Tag::NoReader);
     // Not faster than every three seconds
     QVERIFY2(d.commands.size() <= 6, qPrintable(d.commands.join(u' ')));
     d.chip = Pn532;
     QVERIFY(d.until(Tag::None));
-    QCOMPARE(d.session.view().chip, "PN532");
+    QCOMPARE(d.session.readerInfo().readers.front().chip, "PN532");
 }
 
 void TestDevice::readerUnplugged()
@@ -541,7 +540,7 @@ void TestDevice::pcUsesReader()
     d.chip = Pn532;
     d.pc = false;
     QVERIFY(d.until(Tag::Present));
-    QCOMPARE(d.session.view().chip, "PN532");
+    QCOMPARE(d.session.readerInfo().readers.front().chip, "PN532");
     QCOMPARE(d.session.view().card.content, Content::OpenSpool);
 }
 
@@ -857,7 +856,7 @@ void TestDevice::readerChangedAtResult()
     QVERIFY(d.until([&] { return !d.commands.isEmpty(); }));
     QCOMPARE(d.commands.first(), u"ping"_s);
     d.run(1000);
-    QCOMPARE(d.session.view().chip, "PN532");
+    QCOMPARE(d.session.readerInfo().readers.front().chip, "PN532");
     d.session.leave(d.now);
     // Later: the result screen asked
     d.session.begin(osd::resetMode({}, d.passwords), d.now);
@@ -868,7 +867,7 @@ void TestDevice::readerChangedAtResult()
     d.pc = false;
     d.run(1000);
     QCOMPARE(d.session.view().state, State::Refused);
-    QCOMPARE(d.session.view().chip, "MFRC522");
+    QCOMPARE(d.session.readerInfo().readers.front().chip, "MFRC522");
     // No answer to "ping" in a process
     d.pc = true;
     d.run(1000);
@@ -3551,8 +3550,8 @@ void TestDevice::dumpIndexShipped()
         QCOMPARE(materialsOf(index), expected);
     }
     size_t sum = 0;
-    for (const auto &m : index.materials())
-        sum += index.uidsOfMaterial(m);
+    for (const auto &color : index.colors())
+        sum += color.count;
     QCOMPARE(sum, index.uidCount());
     // Stops where the metadata begins
     FakeCard card;
@@ -3573,8 +3572,10 @@ void TestDevice::dumpIndexPieces()
     QCOMPARE(index.materials().size(), size_t(2));
     QCOMPARE(index.types().size(), size_t(3));
     QCOMPARE(index.colors().size(), size_t(4));
-    QCOMPARE(index.uidsOfType(index.types()[0]), size_t(3));
-    QCOMPARE(index.uidsOfMaterial(index.materials()[0]), size_t(4));
+    QCOMPARE(int(index.materials()[0].count), 2);
+    QCOMPARE(int(index.types()[0].count), 2);
+    QCOMPARE(int(index.colors()[0].count), 2);
+    QCOMPARE(index.uidCount(), size_t(5));
     QCOMPARE(index.uid(4), "4330941C");
 }
 

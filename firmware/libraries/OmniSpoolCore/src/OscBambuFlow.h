@@ -96,7 +96,7 @@ public:
     // Run: a Sequence with these steps
     const std::vector<Step> &steps() const { return m_steps; }
     // The sequence did not start
-    FlowNext notStarted();
+    FlowNext notStarted(const Text &error = {});
     // code, failedStep: from the sequence
     FlowNext ended(bool ok, const Text &error, const std::string &code, int failedStep);
 

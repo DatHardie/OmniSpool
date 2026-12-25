@@ -373,7 +373,7 @@ The same situation has the same code in every command. Failed (1):
 - after the first write command, so the tag may be partly written:
   `write_failed`, `verify_failed`, `protect_failed` (data written, password or
   lock not), `lock_incomplete` (data written, permanent lock stopped half
-  way), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
+  way; on MIFARE Classic and NFC-V tags the same command again finishes it), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
 - Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
   `database update` also `save_failed`; `no_database`: the TigerTag data is missing;

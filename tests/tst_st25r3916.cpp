@@ -619,6 +619,7 @@ private slots:
     void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_rc, chip()); }
     void uidStartsWith88() { checks::uidStartsWith88(*m_rc, chip()); }
     void pageAnswerLost() { checks::lostPageAnswer(*m_rc, chip()); }
+    void oddAnswers() { checks::oddAnswers(*m_rc, chip()); }
 
     void severalTags_data() { checks::severalTags_data(); }
     void severalTags() { checks::severalTags(*m_rc, chip()); }

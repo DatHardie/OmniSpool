@@ -91,6 +91,7 @@ struct FileSetup : Setup
 #endif
     }
     FakeKdf kdf;
+    long long nowMs = 0;
     Secrets::Hooks hooks = vault.hooks();
     const Content *contentRead = nullptr; // instead of that of the file
     PasswordFiles &files()
@@ -113,13 +114,13 @@ struct FileSetup : Setup
     void exported()
     {
         files().exportAll(Pass);
-        files().tick();
+        files().tick(nowMs);
         QCOMPARE(view().state, Files::Done);
     }
     void import(const std::string &name, const std::string &pass = Pass)
     {
         files().importFile(name, pass);
-        files().tick();
+        files().tick(nowMs);
     }
     // File of another device
     void given(const Content &content = twoPasswords(), const std::string &name = "a.json")
@@ -754,13 +755,13 @@ void TestDevicePasswords::exportsAndImports()
     QVERIFY(s.view().exporting);
     QVERIFY(s.files().revision() != revision);
     revision = s.files().revision();
-    s.files().tick();
+    s.files().tick(s.nowMs);
     QCOMPARE(s.view().state, Files::Working);
     QCOMPARE(s.files().revision(), revision);
     s.files().finish(); // not now
     QCOMPARE(s.view().state, Files::Working);
     s.kdf.slow = false;
-    s.files().tick();
+    s.files().tick(s.nowMs);
     QCOMPARE(s.view().state, Files::Done);
     QCOMPARE(s.view().file, std::string("omnispool-passwords-001.json"));
     QVERIFY(!s.passwords.isOpen());
@@ -847,7 +848,7 @@ void TestDevicePasswords::exportFails()
         s.card.state = osd::Storage::State::NoCard;
     if (fault == 7)
         s.card.onRead = [&s] { s.card.readFaults = 1; }; // after the key file
-    s.files().tick();
+    s.files().tick(s.nowMs);
     QCOMPARE(s.view().state, Files::Failed);
     QVERIFY(s.view().exporting);
     QVERIFY(!s.message().empty());
@@ -889,6 +890,17 @@ void TestDevicePasswords::importAsksForKey()
     QVERIFY(s.card.files.count(Key));
     QCOMPARE(s.again(), State::Ok);
     QCOMPARE(names(s.passwords), std::string("Shelf+, Box+"));
+    // Nobody answers: a "no" after two minutes
+    FileSetup t;
+    t.given();
+    t.import("a.json");
+    QCOMPARE(t.view().state, Files::AskKey);
+    t.files().tick(1000);
+    t.files().tick(120999);
+    QCOMPARE(t.view().state, Files::AskKey);
+    t.files().tick(121000);
+    QCOMPARE(t.view().state, Files::Idle);
+    QVERIFY(t.vault.records.empty() && !t.card.files.count(Key));
 }
 
 // Too much: neither a question nor a key file
@@ -996,7 +1008,7 @@ void TestDevicePasswords::importWithoutCard()
     s.card.state = osd::Storage::State::Ready;
     s.files().importFile("a.json", Pass);
     s.card.state = osd::Storage::State::NoCard;
-    s.files().tick();
+    s.files().tick(s.nowMs);
     QCOMPARE(s.view().state, Files::Failed);
     QVERIFY(s.vault.records.empty());
 }
@@ -1043,7 +1055,7 @@ void TestDevicePasswords::busy()
     QVERIFY(!s.view().exporting);
     QCOMPARE(s.view().file, std::string("a.json"));
     s.kdf.slow = false;
-    s.files().tick();
+    s.files().tick(s.nowMs);
     QCOMPARE(s.view().state, Files::AskKey);
     s.kdf.busy = true; // of someone else
     s.import("a.json");

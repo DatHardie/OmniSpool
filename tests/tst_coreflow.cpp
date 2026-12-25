@@ -1166,9 +1166,10 @@ void TestCoreFlow::ndefReaderErrors_data()
     QTest::newRow("directory, silent") << 0 << false << 2 << u"no_answer"_s << silent;
     QTest::newRow("blank check") << 1 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("blank check, busy") << 1 << false << 3 << u"busy"_s << busy;
-    QTest::newRow("write") << 2 << false << 0 << u"write_failed"_s << u"No tag on the reader."_s;
+    // The first write: only what reached the tag counts
+    QTest::newRow("write") << 2 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("write, silent") << 2 << false << 2 << u"write_failed"_s << silent;
-    QTest::newRow("write, busy") << 2 << false << 3 << u"write_failed"_s << busy;
+    QTest::newRow("write, busy") << 2 << false << 3 << u"busy"_s << busy;
     QTest::newRow("access bits") << 1 << true << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("access bits, key") << 1 << true << 4 << u"auth_failed"_s << u"OmniSpool cannot read this "
                                                                                 "tag: it uses other keys."_s;
@@ -2174,6 +2175,17 @@ void TestCoreFlow::writeNtagFails_data()
                                    << u"The data is written, but the protection could not be changed: The reader is in use on its own screen or by another program."_s << false;
     QTest::newRow("lock") << u"ntaglock"_s << error("no_tag") << lock << u"protect_failed"_s
                           << u"The data is written, but the protection could not be changed: No tag on the reader."_s << false;
+    // The first step failed: nothing is locked
+    QTest::newRow("lock, first page")
+        << u"ntaglock"_s << R"({"status":"error","code":"write_failed","error":"Locking failed","page":3})"_ba << lock
+        << u"protect_failed"_s << u"The data is written, but the protection could not be changed: Writing failed."_s << false;
+    const QString half = u"The data is written, but locking stopped half way: %1 The tag is read-only from now on "
+                         "and OmniSpool cannot change it any more; its lock is not complete."_s;
+    QTest::newRow("lock, later page")
+        << u"ntaglock"_s << R"({"status":"error","code":"tag_lost","error":"Tag lost","page":130})"_ba << lock
+        << u"lock_incomplete"_s << half.arg(u"The tag was lost during the command."_s) << false;
+    QTest::newRow("lock, not verified") << u"ntaglock"_s << error("verify_failed", "No lock bits") << lock
+                                        << u"lock_incomplete"_s << half.arg(u"Reading back after writing failed."_s) << false;
 }
 
 void TestCoreFlow::writeNtagFails()
@@ -2465,6 +2477,23 @@ void TestCoreFlow::writeClassicLock()
     QVERIFY(f.write({data(), Protection::Lock, {}, false}));
     QCOMPARE(f.end.code, std::string("lock_incomplete"));
     QVERIFY(!resetHint(f.end));
+    third.sectorsLeft = -1;
+    f.afterCheck = nullptr;
+    // Other data or no lock: refused before any write
+    const QByteArray before = third.memory;
+    f.lines.clear();
+    f.write({data("ABS"), Protection::Lock, {}, false});
+    f.write({data(), Protection::None, {}, false});
+    const std::string locked = "failed refused: Sectors 1\xE2\x80\x93" "3: locked for good (access bits 078F0F).";
+    COMPARE_LINES(f.lines, {locked, locked});
+    QCOMPARE(third.memory, before);
+    // The same data again finishes the lock
+    f.lines.clear();
+    QVERIFY(f.write({data(), Protection::Lock, {}, false}));
+    QCOMPARE(f.lines.back(), std::string("finished: Tag locked permanently."));
+    QVERIFY(!contains(f.lines, "step: Sector 1: write"));
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(third.access(s), QByteArray::fromHex("078F0F"));
 }
 
 void TestCoreFlow::writeClassicFails()
@@ -3077,6 +3106,10 @@ void TestCoreFlow::cloneUfuidSealing_data()
     QTest::newRow("not sent") << 6 << u"seal_unconfirmed"_s << other << false;
     QTest::newRow("last answer lost, not sealed") << 7 << u"seal_unconfirmed"_s << still << false;
     QTest::newRow("last answer lost, sealed") << 8 << QString() << u"The AMS cannot overwrite this tag."_s << false;
+    // Written and checked, sealing never began
+    QTest::newRow("not started") << 9 << u"seal_failed"_s << u"Sealing failed: Busy."_s << true;
+    QTest::newRow("not started, no reason")
+        << 10 << u"seal_failed"_s << u"Sealing failed: The reader did not accept the command."_s << true;
 }
 
 void TestCoreFlow::cloneUfuidSealing()
@@ -3094,7 +3127,7 @@ void TestCoreFlow::cloneUfuidSealing()
         const QString cmd = o.value(u"cmd"_s).toString();
         if (cmd == u"bamburead"_s)
             return readBambu(&tag);
-        if (how >= 7) { // the last frame has no clear answer
+        if (how == 7 || how == 8) { // the last frame has no clear answer
             const bool last = o.value(u"data"_s).toString().startsWith(u"85"_s);
             if (last && how == 8)
                 sealing(o);
@@ -3113,7 +3146,7 @@ void TestCoreFlow::cloneUfuidSealing()
             r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
         return r;
     });
-    if (how != 0 && how < 7) {
+    if ((how != 0 && how < 7) || how >= 9) {
         // Sealing itself goes through
         osc::Text error;
         QVERIFY(d.cloner.start(original("11223344"), &error));
@@ -3131,18 +3164,22 @@ void TestCoreFlow::cloneUfuidSealing()
         QCOMPARE(d.cloner.steps().size(), size_t(9));
         QCOMPARE(d.cloner.steps()[0].uids, std::vector<std::string>{"11223344"});
         QVERIFY(!d.cloner.result().verified);
-        n = d.cloner.ended(true, {}, {}, -1);
-        QVERIFY(n.kind == Do::Send);
-        QCOMPARE(n.description.render(), std::string("Check sealing"));
-        QJsonObject r = tag.handle({{u"cmd"_s, u"select"_s}});
-        r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
-        if (how == 5) {
-            r[u"uid"_s] = u"55667788"_s;
-            r[u"magic"_s] = QJsonArray();
+        if (how >= 9) {
+            d.end = how == 9 ? d.cloner.notStarted(raw("Busy.")) : d.cloner.notStarted();
+        } else {
+            n = d.cloner.ended(true, {}, {}, -1);
+            QVERIFY(n.kind == Do::Send);
+            QCOMPARE(n.description.render(), std::string("Check sealing"));
+            QJsonObject r = tag.handle({{u"cmd"_s, u"select"_s}});
+            r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
+            if (how == 5) {
+                r[u"uid"_s] = u"55667788"_s;
+                r[u"magic"_s] = QJsonArray();
+            }
+            d.end = how == 4   ? d.cloner.noAnswer()
+                    : how == 6 ? d.cloner.notSent()
+                               : d.cloner.reply(corebridge::toReply(r));
         }
-        d.end = how == 4   ? d.cloner.noAnswer()
-                : how == 6 ? d.cloner.notSent()
-                           : d.cloner.reply(corebridge::toReply(r));
     } else {
         d.clone(original("11223344"));
     }
@@ -3424,8 +3461,10 @@ void TestCoreFlow::cloneUnknown()
     d.clone(dump);
     QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot write clones yet."));
     QCOMPARE(tag.writes, 0);
+    // Probed: short lines mean more commands
+    tag.probesMagic = true;
     d.reader = fullReader();
-    d.reader.maxLine = 300; // more, shorter commands
+    d.reader.maxLine = 300;
     d.lines.clear();
     d.clone(dump);
     QVERIFY(d.cloner.result().verified);

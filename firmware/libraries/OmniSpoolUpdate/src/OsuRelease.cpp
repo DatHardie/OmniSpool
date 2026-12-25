@@ -307,6 +307,7 @@ Answer install(const Firmware &firmware)
     Sha256 hash;
     std::uint32_t all = firmware.offer.size, loaded = 0, skip = 0;
     bool fits = true, roomy = true;
+    Begun began = Begun::Yes;
     Download d;
     d.url = firmware.address;
     d.stop = firmware.stop;
@@ -316,7 +317,8 @@ Answer install(const Firmware &firmware)
             all = d.size ? d.size : all;
             skip = isApp(data, size) ? 0 : AppStart;
             fits = all > skip && (firmware.offer.size == 0 || firmware.offer.size == all);
-            roomy = fits && begin(all - skip) == Begun::Yes;
+            began = fits ? begin(all - skip) : Begun::NoRoom;
+            roomy = began == Begun::Yes;
         }
         fits = fits && size <= all - loaded;
         if (!fits || !roomy)
@@ -337,7 +339,7 @@ Answer install(const Firmware &firmware)
     } else if (written == Written::Failed) {
         answer.error = osc::onlineText(osc::Online::WriteFailed);
     } else if (fits && !roomy) {
-        answer.error = osc::onlineText(osc::Online::NoRoom);
+        answer.error = osc::onlineText(began == Begun::NeedsReset ? osc::Online::NeedsReset : osc::Online::NoRoom);
     } else if (answer.network.isEmpty() && answer.status == 200 && !(firmware.stop && firmware.stop())) {
         const osc::Bytes &wanted = firmware.offer.sha256;
         const bool complete = fits && loaded > skip && loaded == all && (wanted.empty() || hash.result() == wanted);

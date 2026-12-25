@@ -2404,6 +2404,13 @@ void TestCoreLib::tagIdentityModes()
     QCOMPARE(c.classicBlocks(), 64);
     QCOMPARE(c.chipName().render(), std::string("MIFARE Classic 1K"));
     QVERIFY(t::clonePath(c, nullptr) == t::ClonePath::Unknown);
+    // Not probed: as the clone itself answers
+    for (const t::ModeFit &fit : t::modes(c)) {
+        if (fit.mode == t::Mode::BambuClone) {
+            QVERIFY(!fit.possible);
+            QCOMPARE(fit.note.render(), std::string("this reader cannot write clones yet"));
+        }
+    }
     c.magicChecked = true;
     osc::Text why;
     QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);

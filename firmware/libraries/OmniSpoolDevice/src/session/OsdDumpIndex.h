@@ -36,8 +36,6 @@ public:
     const char *name(const Node &node) const { return m_names.c_str() + node.name; }
     std::string uid(std::size_t index) const;
     std::size_t uidCount() const { return m_uids.size(); }
-    std::size_t uidsOfType(const Node &type) const;
-    std::size_t uidsOfMaterial(const Node &material) const;
 
 private:
     enum class State { Value, FirstValue, Key, FirstKey, Colon, Next, Done, Bad };

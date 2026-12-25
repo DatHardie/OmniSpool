@@ -38,7 +38,6 @@ struct View
         Failed,
     };
 
-    std::string chip; // of the reader
     bool nfcV = false; // the reader reads ISO 15693
     bool fullRaw = false; // the reader finds and writes magic tags
     Tag tag = Tag::Starting;
@@ -163,7 +162,6 @@ private:
     void progress(int done, int total);
     void end(const osc::FlowNext &next);
     void noAnswer(long long nowMs);
-    osc::tagkeys::Keys keys() const { return {}; }
 
     Hooks m_hooks;
     Reader m_reader;

@@ -194,13 +194,13 @@ public:
     void net(bool online = true)
     {
         for (int i = 0; i < 20; ++i)
-            spoolman->tick(online);
+            spoolman->tick(online, 0);
         show();
     }
     // The key derivation ends
     void derived()
     {
-        passwordFiles->tick();
+        passwordFiles->tick(0);
         show();
     }
     void refuse(int reason)
@@ -1833,8 +1833,14 @@ void TestDeviceUi::openPrintTagScreens()
     shot("write-replace-others");
     QVERIFY(s.tap(OSC_TR("OsdMode", "Replace")));
     QVERIFY(s.until([&] { return s.device->session.view().question.id == "lock-permanent"; }));
+    // A quick second tap does not answer the next question
+    s.device->now -= 300;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QCOMPARE(s.device->session.view().question.id, "lock-permanent");
+    QVERIFY(s.device->session.view().state == State::Ask);
     shot("write-lock-others");
     QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QVERIFY(s.device->session.view().state != State::Ask);
 
     // With a saved password
     storePasswords(&s, false);
@@ -2991,7 +2997,7 @@ void TestDeviceUi::spoolmanScreens()
         s.tap(292, 56); // refresh
         s.net();
         shot("timeout");
-        s.spoolman->tick(false);
+        s.spoolman->tick(false, 0);
         QVERIFY(s.tap(again));
         shot("offline");
     }
@@ -3433,7 +3439,7 @@ void addExport(Screens *s, const std::string &name = ExportFile)
     passwords.open();
     passwords.merge(somePasswords(), true, &merged);
     files.exportAll("correct horse");
-    files.tick();
+    files.tick(0);
     s->card.files[ExportDir + name] = card.files[ExportDir + ExportFile];
 }
 
@@ -3665,7 +3671,7 @@ void TestDeviceUi::passwordExport()
     QVERIFY(s.shows("Tags: 1"));
     // Opens with the suggested one
     s.passwordFiles->importFile(ExportFile, suggested.toStdString());
-    s.passwordFiles->tick();
+    s.passwordFiles->tick(0);
     QCOMPARE(s.passwordFiles->view().state, osd::PasswordFilesView::State::Done);
 }
 

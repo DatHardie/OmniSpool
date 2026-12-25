@@ -745,20 +745,53 @@ void TestMfc::jobLockStopsAnywhere()
     for (int s = 0; s < sectors; ++s)
         locked += tag.access(s) == h("078F0F") ? 1 : 0;
     QCOMPARE(locked, qMax(0, stopAfter - sectors));
-    QCOMPARE(m_job->lockIncomplete(), stopAfter >= sectors);
+    // Not begun: nothing is locked
+    QCOMPARE(m_job->lockIncomplete(), stopAfter > sectors);
+    QCOMPARE(m_job->outcome().notLocked, stopAfter == sectors);
     if (stopAfter >= sectors) {
         // Readable with all data, honest message
-        QVERIFY2(result.at(1).toString().contains(u"written completely"_s), qPrintable(result.at(1).toString()));
+        if (stopAfter > sectors)
+            QVERIFY2(result.at(1).toString().contains(u"written completely"_s), qPrintable(result.at(1).toString()));
         result = start(request(MfcNdefJob::Kind::Read, tag), tag);
         QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
         QCOMPARE(result.at(2).toByteArray(), w.message);
-        return;
     }
-    // Nothing is final: writing again completes it
-    result = start(w, tag);
-    QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    if (stopAfter > sectors) {
+        // Other data or no lock: refused, nothing written
+        const QByteArray before = tag.memory;
+        MfcNdefJob::Request other = w;
+        other.message = QByteArray(600, 'n');
+        QVERIFY(!start(other, tag).at(0).toBool());
+        QCOMPARE(m_job->errorCode(), u"not_possible"_s);
+        other = w;
+        other.protection = mfc::Protection::None;
+        QVERIFY(!start(other, tag).at(0).toBool());
+        QCOMPARE(m_job->errorCode(), u"not_possible"_s);
+        QCOMPARE(tag.memory, before);
+        // Stops again after one more sector
+        const bool last = stopAfter + 1 == 2 * sectors;
+        tag.sectorsLeft = 1;
+        QCOMPARE(start(w, tag).at(0).toBool(), last);
+        tag.sectorsLeft = -1;
+        QCOMPARE(m_job->lockIncomplete(), !last);
+        ++stopAfter;
+    }
+    // The same data again completes it
+    const int writes = tag.writes;
+    if (stopAfter < 2 * sectors) {
+        result = start(w, tag);
+        QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    }
     for (int s = 0; s < sectors; ++s)
         QCOMPARE(tag.access(s), h("078F0F"));
+    // Only the missing trailers
+    if (stopAfter > sectors)
+        QCOMPARE(tag.writes - writes, 2 * sectors - stopAfter);
+    result = start(request(MfcNdefJob::Kind::Read, tag), tag);
+    QCOMPARE(result.at(2).toByteArray(), w.message);
+    // Complete: nothing left to finish
+    QVERIFY(!start(w, tag).at(0).toBool());
+    QCOMPARE(m_job->errorCode(), u"not_possible"_s);
 }
 
 void TestMfc::jobLockWithForeignMadKey()

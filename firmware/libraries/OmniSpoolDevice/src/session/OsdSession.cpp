@@ -1,6 +1,7 @@
 #include "OsdSession.h"
 
 #include "../data/OsdOpenPrintTag.h"
+#include "OsdAsk.h"
 
 #include <OscProtocol.h>
 #include <OscWriteCheck.h>
@@ -25,7 +26,6 @@ constexpr int LightFails = 3;
 constexpr size_t Type5UidDigits = 16;
 constexpr int Type5Blocks = 2048; // more would fill the RAM
 constexpr int WaitMs = 60000; // for the tag of a process
-constexpr int AskMs = 120000; // for an answer, then "no"
 
 osc::JsonObject command(const char *name)
 {
@@ -237,7 +237,7 @@ void Session::analyse(long long nowMs)
     m_outdated = false;
     m_passwordProblem = {};
     m_hasPasswords = false;
-    proceed(m_analyzer.start(keys()), nowMs);
+    proceed(m_analyzer.start({}), nowMs);
 }
 
 void Session::proceed(osc::Analyzer::Next next, long long nowMs)
@@ -696,7 +696,6 @@ void Session::received(const Incoming &message, long long nowMs)
         break;
     case Doing::Ping:
         m_reader.setInfo(message.info);
-        m_view.chip = message.info.readers.empty() ? std::string() : message.info.readers.front().chip;
         m_view.nfcV = message.info.hasRf(SP_RF_15693);
         m_view.fullRaw = message.info.hasFullRaw();
         changed();

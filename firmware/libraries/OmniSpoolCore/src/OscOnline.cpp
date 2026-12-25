@@ -64,6 +64,8 @@ Text onlineText(Online what)
         return OSC_TR("OsdUpdate", "The update is too large for this device.");
     case Online::NoRoom:
         return OSC_TR("OsdUpdate", "The flash memory does not accept the update.");
+    case Online::NeedsReset:
+        return OSC_TR("OsdUpdate", "Press RST or unplug the board once, then try again.");
     case Online::WriteFailed:
         return OSC_TR("OsdUpdate", "Writing the update failed. The firmware did not change.");
     case Online::Damaged:

@@ -662,9 +662,9 @@ private slots:
     {
         QTest::addColumn<bool>("nci2");
         QTest::addColumn<int>("check");
-        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session"};
-        for (int i = 0; i < 6; i++)
-            QTest::addRow("%s, %s", i / 3 ? "PN7160" : "PN7150", names[i % 3]) << (i / 3 == 1) << i % 3;
+        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "odd answers"};
+        for (int i = 0; i < 8; i++)
+            QTest::addRow("%s, %s", i / 4 ? "PN7160" : "PN7150", names[i % 4]) << (i / 4 == 1) << i % 4;
     }
     void everyDriver()
     {
@@ -674,8 +674,10 @@ private slots:
             checks::classicKeys(*m_pn, m_bus.chip);
         else if (check == 1)
             checks::classicSevenByteUid(*m_pn, m_bus.chip);
-        else
+        else if (check == 2)
             checks::wakeupInSession(*m_pn, m_bus.chip);
+        else
+            checks::oddAnswers(*m_pn, m_bus.chip);
     }
 
     // CORE_RESET_NTF without a command: watchdog, temperature

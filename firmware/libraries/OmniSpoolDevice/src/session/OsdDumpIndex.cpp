@@ -208,18 +208,4 @@ std::string DumpIndex::uid(std::size_t index) const
     return osc::toHex(bytes);
 }
 
-std::size_t DumpIndex::uidsOfType(const Node &type) const
-{
-    const Node &last = m_colors[type.first + type.count - 1];
-    return last.first + last.count - m_colors[type.first].first;
-}
-
-std::size_t DumpIndex::uidsOfMaterial(const Node &material) const
-{
-    std::size_t sum = 0;
-    for (std::size_t i = 0; i < material.count; ++i)
-        sum += uidsOfType(m_types[material.first + i]);
-    return sum;
-}
-
 } // namespace osd

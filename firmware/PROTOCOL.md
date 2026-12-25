@@ -167,7 +167,7 @@ released; the app only recognizes it and offers the update.
 | `line_too_long` | Line longer than `maxline` |
 | `unknown_command` | `cmd` missing or not known |
 | `invalid_argument` | A key has a wrong type, range or format; checked before the wait for a tag where possible |
-| `missing_argument` | A required key is missing or `null` |
+| `missing_argument` | A required key is missing or `null` (a `uid` that is `null`: `invalid_argument`) |
 | `not_supported` | Known command or option, but not on this reader, front end or tag |
 | `no_tag` | No tag found within the timeout |
 | `several_tags` | Several ISO 14443-A tags answer; none was used. Only one may lie on the reader. An NFC-V tag beside them can hide it: its noise looks the same, so the answer may be `no_tag` |

@@ -521,9 +521,12 @@ private:
                 body = *plain;
             else
                 status = tagCmd ? 0xB0 : 0x02;
-        } else {
+        } else if (body.size() == 1 && r->lastBits == 4) {
+            // Only 4 bits are ACK or NAK (NCI 8.2.1.2)
             body = {uint8_t(body[0] & 0x0F)};
             status = ackStatus;
+        } else {
+            status = tagCmd ? 0xB0 : 0x02;
         }
         if (status != 0x00 && status != ackStatus)
             body.clear();

@@ -56,7 +56,7 @@ public:
 
     const View &view() const { return m_view; }
     unsigned revision() const { return m_revision; } // changes with the view
-    void tick();
+    void tick(long long nowMs);
 
     // Names, last saved first; not Ok: the reason
     osc::Text list(std::vector<std::string> *names) const;
@@ -86,6 +86,7 @@ private:
     Hooks m_hooks;
     Passwords *m_passwords;
     View m_view;
+    long long m_askEndMs = 0; // 0: no question waits
     unsigned m_revision = 0;
     osc::pwexport::File m_file;
     osc::pwexport::Content m_content; // until merged

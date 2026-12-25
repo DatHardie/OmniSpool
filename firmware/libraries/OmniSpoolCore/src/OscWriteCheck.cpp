@@ -41,13 +41,35 @@ Text partlyFormatted(const Report &report)
     return OSC_TR("writecheck", "The tag is only partly formatted.");
 }
 
-std::vector<Text> classicNdef(const Report &report, const Bytes &message)
+// A permanent lock stopped; the same data finishes it
+bool lockStopped(const Report &report, const Bytes &message)
+{
+    bool found = false;
+    if (taganalysis::ndefMessage(report, &found) != message || !found)
+        return false;
+    bool locked = false;
+    bool open = false;
+    for (const Sector &s : report.sectors) {
+        mfc::Protection p = mfc::Protection::None;
+        if (s.kind == SectorKind::Mad) {
+            open = open || (mfc::writableWithKeyB(s.access) && !s.keyB.isEmpty());
+        } else if (s.kind == SectorKind::Ndef) {
+            if (!mfc::protectionOf(s.access, &p) || p == mfc::Protection::Password)
+                return false;
+            (p == mfc::Protection::Lock ? locked : open) = true;
+        }
+    }
+    return locked && open;
+}
+
+std::vector<Text> classicNdef(const Report &report, const Bytes &message, TagProtection protection)
 {
     const int blocks = report.identity.classicBlocks();
     if (blocks != 64 && blocks != 256)
         return {OSC_TR("writecheck", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")};
     if (report.content == Content::Bambu)
         return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
+    const bool resumes = protection == TagProtection::Lock && lockStopped(report, message);
     taganalysis::SectorReasons reasons;
     for (const Sector &s : report.sectors) {
         mfc::Conditions c;
@@ -55,7 +77,8 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message)
             reasons.add(s.index, OSC_TR("writecheck", "no known key fits."));
         } else if (s.kind != SectorKind::Transport && s.kind != SectorKind::Mad && s.kind != SectorKind::Ndef) {
             reasons.add(s.index, OSC_TR("writecheck", "neither blank nor NDEF formatted."));
-        } else if (s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c) && !mfc::dataWritable(c[0], true)) {
+        } else if (!resumes && s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c)
+                   && !mfc::dataWritable(c[0], true)) {
             reasons.add(s.index, OSC_TR("writecheck", "locked for good (access bits %1).").arg(toHex(s.access)));
         }
     }
@@ -126,7 +149,7 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
         return {};
     }
     case Family::Classic:
-        return classicNdef(report, ndefMessage);
+        return classicNdef(report, ndefMessage, protection);
     case Family::None:
     case Family::Type5:
     case Family::Other:

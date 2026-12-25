@@ -336,13 +336,10 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason),
                     reason.meaning() != Text::Meaning::Stays);
     case tagid::ClonePath::Unknown:
-        // Frames for the probes not tested yet
-        if (!reader.hasFullRaw()) {
-            //: %1 = reader chip, e.g. PN5180
-            text = OSC_TR("BambuClone", "The %1 cannot write clones yet.");
-            return fail("not_supported", Text(text).arg(reader.hasChip() ? reader.readers.front().chip : "reader"));
-        }
-        return writeCuid();
+        // No probes: the reader lacks their frames
+        //: %1 = reader chip, e.g. PN5180
+        text = OSC_TR("BambuClone", "The %1 cannot write clones yet.");
+        return fail("not_supported", Text(text).arg(reader.hasChip() ? reader.readers.front().chip : "reader"));
     case tagid::ClonePath::Cuid:
         return ask({"magic-cuid", Question::Kind::Warning, OSC_TR("BambuClone", "Gen 2 tag (CUID)"),
                     withData(OSC_TR("BambuClone", "The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID "
@@ -466,9 +463,14 @@ FlowNext CloneFlow::notSent()
     return m_state == State::Idle ? FlowNext() : fail("busy", {}); // the sender told why
 }
 
-FlowNext CloneFlow::notStarted()
+FlowNext CloneFlow::notStarted(const Text &error)
 {
-    if (m_state != State::Write && m_state != State::Seal)
+    // The clone is written, only not sealed
+    if (m_state == State::Seal) {
+        const Text why = error.isEmpty() ? OSC_TR("BambuClone", "The reader did not accept the command.") : error;
+        return fail("seal_failed", OSC_TR("BambuClone", "Sealing failed: %1").arg(why), true);
+    }
+    if (m_state != State::Write)
         return {};
     return fail(m_isInUse ? "write_failed" : "busy", {}, m_isInUse); // emptied already
 }
