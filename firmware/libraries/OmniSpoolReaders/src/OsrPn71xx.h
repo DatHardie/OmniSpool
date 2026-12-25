@@ -46,6 +46,7 @@ private:
   bool command(const uint8_t *cmd, uint8_t len, uint8_t *rsp);
   bool ok(const uint8_t *cmd, uint8_t len);
   bool discover();
+  void forget();
   void restart();
   void lost();
   bool select();

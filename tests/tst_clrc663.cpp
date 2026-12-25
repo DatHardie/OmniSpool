@@ -391,6 +391,7 @@ private slots:
     void magicFrames() { checks::magicFrames(*m_rc, m_bus.chip); }
 
     void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_rc, m_bus.chip); }
+    void uidStartsWith88() { checks::uidStartsWith88(*m_rc, m_bus.chip); }
     void pageAnswerLost() { checks::lostPageAnswer(*m_rc, m_bus.chip); }
 
     void everyDriver_data()

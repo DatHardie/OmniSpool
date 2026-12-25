@@ -839,6 +839,16 @@ void TestDeviceUi::longTexts()
 void TestDeviceUi::settingsByTouch()
 {
     Screens s;
+    // A finger that slid off picks nothing
+    g_finger = {292, 56};
+    g_down = true;
+    lvgl(20);
+    g_finger = {292, 200};
+    lvgl(20);
+    g_down = false;
+    lvgl(40);
+    s.show();
+    QVERIFY(!s.shows("Display off after"));
     s.tap(292, 56);
     QVERIFY(s.shows("Display off after"));
     QVERIFY(s.shows("30 s"));
@@ -2595,6 +2605,17 @@ void TestDeviceUi::wifiBackAfterFailure()
 
 void TestDeviceUi::wifiDoubleTap()
 {
+    // The second tap on a network types no letter
+    Screens u;
+    openList(&u);
+    QVERIFY(tapText(&u, "Heimnetz"));
+    u.device->now -= 300;
+    QVERIFY(u.key(u"x"_s));
+    QVERIFY(u.type(u"abcdefgh"_s));
+    QVERIFY(u.key(u"OK"_s));
+    u.radio.address();
+    u.air();
+    QCOMPARE(u.radio.lastPassword, std::string("abcdefgh"));
     // "Yes" twice: the network stays
     Screens s;
     openList(&s);
@@ -4652,6 +4673,10 @@ void TestDeviceUi::tigerTagScreens()
     s.show();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Finish")));
     shot("finishes");
+    // Stopping the rolling list picks nothing
+    s.drag(440, 150, 40);
+    s.tap(160, 300);
+    QVERIFY(s.ui->page() == Page::TigerFinishes);
     s.ui->open(Page::Diameter);
     s.show();
     shot("diameter");

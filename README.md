@@ -30,7 +30,8 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
-- **Reader included**: firmware for 48 boards, flashed from the app
+- **Reader included**: firmware for 48 boards, flashed from the app; 14 of them need a
+  [build of their firmware](docs/building.md#boards-without-a-shipped-image) first
 - **USB or Wi-Fi**: readers with an ESP32 or ESP8266 also work [without a cable](docs/getting-started.md#5-use-the-reader-over-wi-fi), firmware updates included
 - **Without a PC**: the [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with its touch display
   writes, clones and resets tags and lists your spools from Spoolman
@@ -123,7 +124,8 @@ OmniSpool stands on the work of these projects. Thank you!
 - **Firmware:** Arduino cores for [ESP8266](https://github.com/esp8266/Arduino),
   [ESP32](https://github.com/espressif/arduino-esp32) with
   [ESP-IDF](https://github.com/espressif/esp-idf), [Pico](https://github.com/earlephilhower/arduino-pico)
-  with [Pico SDK](https://github.com/raspberrypi/pico-sdk) and [TinyUSB](https://github.com/hathach/tinyusb),
+  with [Pico SDK](https://github.com/raspberrypi/pico-sdk), [TinyUSB](https://github.com/hathach/tinyusb) and
+  [littlefs](https://github.com/littlefs-project/littlefs),
   [STM32](https://github.com/stm32duino/Arduino_Core_STM32); Arduino
   [AVR](https://github.com/arduino/ArduinoCore-avr),
   [megaAVR](https://github.com/arduino/ArduinoCore-megaavr), [SAM](https://github.com/arduino/ArduinoCore-sam),

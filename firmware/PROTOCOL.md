@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 52). Parts marked
+This document describes **protocol 22** (firmware 53). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -499,7 +499,7 @@ on and the tag keeps its state for the next command, so the app can send
 sequences (e.g. magic card backdoor writes).
 
 - `data`: 1–62 bytes, on a PN532 up to 25 with the CRC_A (before firmware 46:
-  20), else `read_failed`. `bits`: valid bits in the last byte, 1–7, or 0 for
+  20), on a PN7150 or PN7160 up to 28 and on an ST25R3916 up to 40 (both only with `crc`), else `read_failed`. `bits`: valid bits in the last byte, 1–7, or 0 for
   8 (default). `crc`: `true` appends CRC_A (default `false`); it needs
   `bits` 0, otherwise `invalid_argument`.
 - `wupa`: `true` first sends HLTA, WUPA, anticollision and select; the
@@ -852,7 +852,7 @@ release.
 | 19 | `ready`, `ping`: `board` (firmware 38) |
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 | 21 | error `several_tags` (firmware 41) |
-| 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP (firmware 42) |
+| 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP; `bootloader` (firmware 42) |
 
 ### Compatibility rule
 

@@ -168,7 +168,7 @@ OsrStatus OsrSt25r3916::xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, u
     uint32_t last = bus_->ms();
     for (;;) {
       irq |= status();
-      if (!got || (irq & Rxe)) break;
+      if (!got || (irq & Rxe) || bus_->ms() - start >= limit + NoRxe) break;
       bus_->sleep(0);
       const uint16_t now = fifoCount(&flags);
       if (now != got) {
@@ -292,7 +292,7 @@ bool OsrSt25r3916::wakeup(OsrTag &tag) {
   uint8_t buf[9];
   for (uint8_t level = 0; level < 3; level++) {
     if (!selectLevel(level, buf)) return false;
-    const bool ct = buf[2] == 0x88; // cascade tag
+    const bool ct = buf[6] & 0x04; // cascade tag before the UID
     memcpy(tag.uid + 3 * level, buf + (ct ? 3 : 2), ct ? 3 : 4);
     if (!(buf[6] & 0x04)) { // UID complete
       tag.sak = buf[6];

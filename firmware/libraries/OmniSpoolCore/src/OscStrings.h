@@ -27,8 +27,6 @@ bool toDouble(const std::string &text, double *out);
 std::string numberText(double value);
 // As in QJsonDocument: as many digits as needed
 std::string exactNumberText(double value);
-// QString::toDouble(&ok) succeeds and is above 0
-bool isPositiveNumber(const std::string &text);
 
 } // namespace osc
 

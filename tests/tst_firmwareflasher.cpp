@@ -1200,6 +1200,7 @@ void TestFirmwareFlasher::repositoryImages()
         QVERIFY2(image.proto == SP_PROTOCOL_VERSION, qPrintable(id));
         const QByteArray content = imageContent(image.path);
         QVERIFY2(content.size() > 20000, qPrintable(id));
+        QVERIFY2(FirmwareFlasher::isWholeImage(id, image.path), qPrintable(id));
         // The board checks a download against them
         QFile raw(image.path), description(dir.filePath(u"OmniSpool-"_s + id + u".json"_s));
         QVERIFY(raw.open(QIODevice::ReadOnly) && description.open(QIODevice::ReadOnly));
@@ -3035,6 +3036,14 @@ void TestFirmwareFlasher::updateBoards()
     QVERIFY(offer(g0, u"stm32g0b1_btt_sb2209"_s).unsure);
     QVERIFY(offer(g0, u"esp8266_d1mini"_s).board.isEmpty());
     QVERIFY(offer(g0).board.isEmpty());
+    // The USB ID counts for a device file, too
+    FirmwareFlasher::setPortSource(
+        [] { return QList<FirmwareFlasher::Port>{{u"ttyACM9"_s, u"/dev/ttyACM9"_s, 0x2341, 0x1002, {}}}; });
+    const ReaderInfo r4 = info(R"(,"mcu":"RA4M1")");
+    QCOMPARE(FirmwareUpdate::boards(r4, u"ttyACM9"_s), QStringList{u"ra4m1_wifi"_s});
+    QCOMPARE(FirmwareUpdate::boards(r4, u"/dev/ttyACM9"_s), QStringList{u"ra4m1_wifi"_s});
+    QCOMPARE(FirmwareUpdate::boards(r4, u"/dev/ttyACM8"_s), QStringList{u"ra4m1"_s});
+    FirmwareFlasher::setPortSource({});
     // Not told: the preferred one; told wrong: none
     for (const QByteArray &fields : {QByteArray(), QByteArray(R"(,"mcu":5)")}) {
         QCOMPARE(offer(fields, u"esp8266_d1mini"_s).board, u"esp8266_d1mini"_s);
@@ -3078,12 +3087,22 @@ void TestFirmwareFlasher::versionAfterFlash()
     connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
     QSignalSpy finished(&update, &FirmwareUpdate::finished);
     QSignalSpy ready(&connection, &ReaderConnection::readerReady);
+    // An own file has to be the whole flash memory
+    QFile whole(m_dir.filePath(u"fw.bin"_s)), program(m_dir.filePath(u"app.bin"_s));
+    QVERIFY(whole.open(QIODevice::WriteOnly) && program.open(QIODevice::WriteOnly));
+    whole.write(QByteArray(0x8000, '\xFF') + QByteArray::fromHex("AA50"));
+    program.write(QByteArray(0x9000, '\xE9'));
+    whole.close();
+    program.close();
+    update.start({u"esp32"_s, u"ESP32"_s, pty, {program.fileName(), 0, 10}, true});
+    QTRY_COMPARE(update.result().code, u"invalid_argument"_s);
+    QVERIFY(log.join(u'\n').contains(u"app.bin holds only the program"_s));
     const auto flash = [&](int shipped, const QByteArray &fw) {
         connection.close();
         log.clear();
         finished.clear();
         ready.clear();
-        if (!update.start({u"esp32"_s, u"ESP32"_s, pty, {u"fw.bin"_s, shipped, 10}, true})
+        if (!update.start({u"esp32"_s, u"ESP32"_s, pty, {whole.fileName(), shipped, 10}, true})
             || !QTest::qWaitFor([&] { return finished.count() == 1; }))
             return false;
         const QByteArray line = "{\"status\":\"ready\",\"device\":\"OmniSpool-ESP32\",\"proto\":10" + fw + "}\n";

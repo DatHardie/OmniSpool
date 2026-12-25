@@ -27,7 +27,6 @@ enum Code : std::uint8_t {
     LockAfi = 0x28,
     WriteDsfid = 0x29,
     LockDsfid = 0x2A,
-    BlockSecurityStatus = 0x2C,
 };
 
 // NXP custom commands, SL2S2602 9.5.3
@@ -69,7 +68,6 @@ struct NxpInfo
     int pointer = 0;            // first block of page H
     std::uint8_t conditions = 0; // Table 72
     std::uint8_t locks = 0;      // Table 73
-    std::uint32_t features = 0;  // Table 74, LSB first (not tested)
 
     bool readProtectedL() const { return conditions & 0x01; }
     bool readProtectedH() const { return conditions & 0x10; }

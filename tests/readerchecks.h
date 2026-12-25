@@ -140,6 +140,8 @@ public:
             isLost = true;
             return std::nullopt;
         }
+        if (r && frame[0] == 0x30 && loseRead > 0 && --loseRead == 0)
+            return std::nullopt;
         if (r && hideKeyB && frame[0] == 0x30 && frame[1] % 4 == 3) {
             Bytes b(r->bytes.begin(), r->bytes.end() - 2);
             std::fill(b.begin() + 10, b.end(), 0);
@@ -148,6 +150,7 @@ public:
         return r;
     }
     int lose = 0;
+    int loseRead = 0; // the same for a READ
     int deaf = 0;
     int writes = 0;
     bool isLost = false;
@@ -252,6 +255,30 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
             QVERIFY2(rc.read16(4, out), c.name);
         }
     }
+    // The look at the block may be garbled once
+    auto tag = std::make_shared<LossyClassic>(uid, true);
+    chip.setTag(tag);
+    QVERIFY(rc.begin());
+    OsrTag t{};
+    QVERIFY(rc.wakeup(t));
+    QVERIFY(rc.mfcAuth(5, KeyA, false, t));
+    tag->lose = 2;
+    tag->loseRead = 1;
+    QVERIFY(!rc.mfcWrite(5, data.data()));
+    QVERIFY(rc.mfcWriteAgain(5, data.data(), KeyA, false, t));
+    QCOMPARE(tag->writes, 1);
+}
+
+// A 4-byte UID may start like a cascade tag
+template<class Reader, class Chip>
+void uidStartsWith88(Reader &rc, Chip &chip)
+{
+    chip.setTag(std::make_shared<fake::Mfc1k>(Bytes{0x88, 0x11, 0x22, 0x33}));
+    QVERIFY(rc.begin());
+    OsrTag t{};
+    QVERIFY(rc.wakeup(t));
+    QCOMPARE(int(t.uidLen), 4);
+    QCOMPARE(QByteArray(reinterpret_cast<const char *>(t.uid), 4).toHex(), QByteArray("88112233"));
 }
 
 // Loses its next answer to a page write

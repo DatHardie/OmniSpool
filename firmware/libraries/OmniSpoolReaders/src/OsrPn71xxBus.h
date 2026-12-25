@@ -13,7 +13,7 @@ inline bool osrPn71xxReset(int8_t irq, int8_t ven) {
   digitalWrite(ven, LOW);
   delay(1);
   digitalWrite(ven, HIGH);
-  delay(3);
+  delay(4); // may end 1 ms early
   return true;
 }
 

@@ -62,7 +62,7 @@ FlowNext ReadFlow::reply(const Reply &reply)
         m_log.push_back(OSC_TR("OpenPrintTagTab", "Protected with a password."));
     bool found = false;
     const Bytes message = ndef::findTlvMessage(tag.data, &found);
-    if (!found || message.empty())
+    if (!found)
         return fail("no_data", OSC_TR("OpenSpoolRead", "The tag holds no OpenSpool data."));
     return decode(message);
 }
@@ -131,6 +131,9 @@ FlowNext ReadFlow::ended(const mfcndef::Outcome &outcome)
 
 FlowNext ReadFlow::decode(const Bytes &message)
 {
+    // Formatted for NDEF, nothing in it
+    if (message.empty())
+        return fail("no_data", OSC_TR("OpenSpoolRead", "The tag holds no OpenSpool data."));
     Data data;
     Text error;
     if (!fromNdefMessage(message, m_parse, &data, &error))

@@ -16,27 +16,6 @@
  *   3V3       -> 3.3V   (NEVER connect to 5V!)
  *   GND       -> GND
  *
- * Protocol (JSON lines, details in ../PROTOCOL.md):
- *   {"cmd":"ping"}                       -> {"status":"ok","device":...,"fw":35,"proto":17,...}
- *   {"cmd":"subscribe","events":["progress"]} -> progress events
- *   {"cmd":"select"}                     -> UID, ATQA, SAK, GET_VERSION, ATS, magic probes
- *   {"cmd":"mfcread"|"mfcwrite",...}     -> MIFARE Classic blocks with a key from the app
- *   {"cmd":"raw",...}, {"cmd":"field",...} -> raw ISO 14443-A frames, RF field
- *   {"cmd":"scan","uid":"..."}           -> tests reading and writing per sector
- *     optional "keys": 12 hex digits per sector,
- *     from sector 0, tried first
- *   {"cmd":"ntagread","page":4,"count":32} -> reads NTAG213/215/216: content and configuration
- *   {"cmd":"ntagwrite","uid":"...","page":4,"data":"hex"} -> writes and verifies NTAG pages
- *   {"cmd":"ntagprotect"|"ntagunprotect"|"ntaglock",...} -> password protection, lock
- *   {"cmd":"i15inv"}, {"cmd":"i15xfer",...} -> ISO 15693 tags (PN5180, CLRC663, PN71xx)
- *   {"cmd":"fwupdate",...}               -> new firmware over the serial line (ESP32, ESP8266)
- *   {"cmd":"wifiget"|"wifiset",...}      -> network of the board (ESP32, ESP8266)
- *   {"cmd":"fwcheck"}, {"cmd":"fwload"}  -> firmware from the web over Wi-Fi
- *
- * Commands that write to a tag need its "uid".
- * Bambu Lab tags: the app derives the keys from the UID and
- * uses mfcread and mfcwrite.
- *
  * RAM: one line buffer per port holds the request and, after
  * parsing, the tag data of the reply. Requests are parsed in
  * place, replies are written directly to the port.
@@ -219,7 +198,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1040 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1041 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -363,7 +342,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 52;
+static const int FW_VERSION = 53;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -916,11 +895,12 @@ static void jClose(char c) { g_jDepth--; g_out->write(c); }
 static void jQuoteAny(const char *s, bool flash) {
   g_out->write('"');
   for (char c; (c = flash ? (char)pgm_read_byte(s) : *s) != '\0'; s++) {
-    const char *esc = strchr("\"\\\b\f\n\r\t", c);
+    static const char ESCAPED[] = "\"\\\b\f\n\r\t";
+    const char *esc = strchr(ESCAPED, c);
     if (c != '\0' && esc) {
       static const char LETTERS[] = "\"\\bfnrt";
       g_out->write('\\');
-      g_out->write(LETTERS[esc - "\"\\\b\f\n\r\t"]);
+      g_out->write(LETTERS[esc - ESCAPED]);
     } else if ((unsigned char)c < 0x20) {
       g_out->print(F("\\u00"));
       g_out->write(pgm_read_byte(&HEX_DIGITS[(c >> 4) & 0x0F]));
@@ -3556,7 +3536,7 @@ static void handleRequest() {
     return;
   }
 #if WITH_CFG
-  if (!general && strncmp_P(cmd, PSTR("i15"), 3) != 0) i15Off();
+  if (!general && knownCmd(cmd) && strncmp_P(cmd, PSTR("i15"), 3) != 0) i15Off();
 #endif
 
   if (strcmp_P(cmd, SP_CMD_PING) == 0) {

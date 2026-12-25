@@ -142,7 +142,8 @@ bool inRange(const Field &f, double value, Text *error)
 bool parseUuid(const std::string &text, Bytes *out)
 {
     Bytes bytes;
-    std::size_t pos = !text.empty() && text[0] == '{' ? 1 : 0;
+    const bool braced = !text.empty() && text[0] == '{';
+    std::size_t pos = braced ? 1 : 0;
     for (const std::size_t digits : {8, 4, 4, 4, 12}) {
         Bytes part;
         if (pos + digits > text.size() || !fromHex(std::string_view(text).substr(pos, digits), &part))
@@ -152,6 +153,9 @@ bool parseUuid(const std::string &text, Bytes *out)
         if (digits != 12 && (pos >= text.size() || text[pos++] != '-'))
             return false;
     }
+    // Nothing may follow but the closing brace
+    if (text.compare(pos, std::string::npos, braced ? "}" : "") != 0)
+        return false;
     if (bytes.find_first_not_of('\0') == Bytes::npos)
         return false; // the null UUID
     *out = bytes;
@@ -426,7 +430,8 @@ void addIfGreater(const Fields &fields, const char *low, const char *high, std::
     const Value b = valueAt(fields, high);
     //: %1, %3 = fields, %2, %4 = values
     const Text text = OSC_TR("opt", "%1 (%2) is greater than %3 (%4).");
-    if (a.isNumber() && b.isNumber() && a.toDouble() > b.toDouble())
+    double lower = 0, upper = 0;
+    if (toNumber(a, &lower) && toNumber(b, &upper) && lower > upper)
         out->push_back(Text(text).arg(low).arg(valueText(a)).arg(high).arg(valueText(b)));
 }
 
@@ -686,13 +691,14 @@ std::vector<Text> valueErrors(const Spec &spec, Region region, const Fields &fie
     std::vector<Text> out;
     for (const auto &[name, value] : fields) {
         const Field *f = spec.field(region, name);
-        if (!f || (f->type != Type::Int && f->type != Type::Number) || !value.isNumber())
+        double number = 0;
+        if (!f || (f->type != Type::Int && f->type != Type::Number) || !toNumber(value, &number))
             continue;
         const bool above = std::find(std::begin(positive), std::end(positive), name) != std::end(positive);
         //: %1 = field
         const Text zero = OSC_TR("opt", "%1 must be greater than 0.");
         const Text negative = OSC_TR("opt", "%1 must not be negative.");
-        if (value.toDouble() < 0 || (above && value.toDouble() == 0))
+        if (number < 0 || (above && number == 0))
             out.push_back(Text(above ? zero : negative).arg(name));
     }
     for (Text &error : rangeErrors(fields, fields))
@@ -708,7 +714,8 @@ std::vector<Text> rangeErrors(const Fields &main, const Fields &given)
         {"min_chamber_temperature", "max_chamber_temperature"}};
     std::vector<Text> out;
     for (const auto &[low, high] : ranges) {
-        if (valueAt(given, low).isNumber() || valueAt(given, high).isNumber())
+        double number = 0;
+        if (toNumber(valueAt(given, low), &number) || toNumber(valueAt(given, high), &number))
             addIfGreater(main, low, high, &out);
     }
     return out;

@@ -258,8 +258,9 @@ QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName, b
 
 QStringList FirmwareUpdate::boards(const ReaderInfo &info, const QString &port)
 {
-    const QSerialPortInfo usb(port);
-    return hw::mcuCandidates(info.mcu(), usb.productIdentifier(), usb.vendorIdentifier(), info.board());
+    // --port may be a device file or link
+    const FirmwareFlasher::Port usb = FirmwareFlasher::usbPort(port);
+    return hw::mcuCandidates(info.mcu(), usb.pid, usb.vid, info.board());
 }
 
 FirmwareUpdate::Offer FirmwareUpdate::check(const ReaderInfo &info, const QStringList &boards,
@@ -418,6 +419,15 @@ void FirmwareUpdate::run()
     }
     if (m_program.isEmpty() && !FirmwareFlasher::isUf2(m_request.mcu)) {
         sendFirmware(); // no tool, the reader is open
+        return;
+    }
+    // An own file: shipped images are whole
+    if (m_request.firmware.fw <= 0 && !FirmwareFlasher::isWholeImage(m_request.mcu, path)) {
+        //: %1 = file name
+        const QString text = tr("%1 holds only the program, not the whole flash memory. Take the file ending in "
+                                ".merged.bin.").arg(QFileInfo(path).fileName());
+        emit status(text);
+        fail(u"invalid_argument"_s, text);
         return;
     }
     m_connection->close();

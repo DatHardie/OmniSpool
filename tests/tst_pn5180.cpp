@@ -409,6 +409,7 @@ private slots:
     }
 
     void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_pn, m_bus.chip); }
+    void uidStartsWith88() { checks::uidStartsWith88(*m_pn, m_bus.chip); }
     void pageAnswerLost() { checks::lostPageAnswer(*m_pn, m_bus.chip); }
 
     void everyDriver_data()

@@ -78,8 +78,11 @@ bool OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t k
   OsrTag t = tag;
   if (block == 0) memcpy(t.uid, data, 4); // the tag has the new UID
   uint8_t now[16];
-  if (!mfcOpen(block, trailer ? data : key, !trailer && keyB, t) || !read16(block, now))
-    return false;
+  const uint8_t *with = trailer ? data : key;
+  const bool b = !trailer && keyB;
+  if (!mfcOpen(block, with, b, t)) return false;
+  // One garbled answer is no refusal
+  if (!read16(block, now) && !(mfcOpen(block, with, b, t) && read16(block, now))) return false;
   if (!trailer) return memcmp(now, data, 16) == 0;
   if (memcmp(now + 6, data + 6, 4) != 0) return false;
   static const uint8_t hidden[6] = {}; // how a key B reads

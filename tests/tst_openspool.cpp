@@ -47,7 +47,6 @@ private slots:
     void readsSpecExampleAndNumbers();
     void fromNdefRejects_data();
     void fromNdefRejects();
-    void requiredFieldsFitNtag213();
 
 private:
     static QJsonObject response(const QString &type, const QByteArray &cc, const QByteArray &lock,
@@ -634,17 +633,6 @@ void TestOpenSpool::fromNdefRejects()
     QString error;
     QVERIFY(!openspool::fromNdefMessage(message, &d, &error));
     QVERIFY2(error.contains(errorPart), qPrintable(error));
-}
-
-void TestOpenSpool::requiredFieldsFitNtag213()
-{
-    // Measures the space of the required fields
-    const QByteArray tlv = ndef::wrapTlv(openspool::toNdefMessage(sample()));
-    qInfo("Pflichtfelder als TLV: %lld Bytes (NTAG213: 144)", qlonglong(tlv.size()));
-    const ntag::TagInfo t = ntag::fromResponse(
-        response(u"NTAG213"_s, QByteArray::fromHex("E1101200"), QByteArray(5, '\0'), 255, 144));
-    QCOMPARE(ntag::planWrite(t, openspool::toNdefMessage(sample())).error.isEmpty(),
-             tlv.size() <= 144);
 }
 
 QTEST_GUILESS_MAIN(TestOpenSpool)

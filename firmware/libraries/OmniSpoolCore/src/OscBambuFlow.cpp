@@ -481,8 +481,14 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
 
 FlowNext CloneFlow::onVerified(const Reply &reply)
 {
+    if (!reply.isOk()) {
+        // Not read: the clone may be right
+        //: %1 = reason
+        const Text text = OSC_TR("BambuClone", "The clone is written, but could not be checked: %1");
+        return fail("verify_failed", Text(text).arg(errorText(reply.message)), false);
+    }
     const Dump read = Dump::fromHexBlocks(stringAt(reply.message, SP_KEY_UID), reply.blocks);
-    if (!reply.isOk() || !read.isValid() || !Dump::sameClone(read, m_dump))
+    if (!read.isValid() || !Dump::sameClone(read, m_dump))
         return fail("verify_failed",
                     OSC_TR("BambuClone", "The clone was not written correctly."), true);
     if (m_result.path == tagid::ClonePath::Ufuid)

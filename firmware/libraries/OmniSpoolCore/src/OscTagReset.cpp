@@ -153,8 +153,7 @@ void planNtag(const Report &report, Plan *p)
         return;
     }
     // NXP data sheet Rev. 3.2, 8.5.2-8.5.4
-    if (std::count(tag.lock.begin(), tag.lock.end(), '\0') != static_cast<std::ptrdiff_t>(tag.lock.size())
-        || (tag.cc.size() == 4 && tag.cc[3] != 0))
+    if (tag.isReadOnly())
         p->blockers.push_back(OSC_TR("tagreset", "The tag is locked for good."));
     const bool protectedTag = tag.isPasswordProtected();
     if (protectedTag && report.ntagPassword.empty())

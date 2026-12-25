@@ -1353,6 +1353,14 @@ void TestCoreFlow::readTags()
         QCOMPARE(flow.result().data.type, std::string("PETG"));
         QVERIFY(flow.result().ntag.uid.empty()); // nothing left of the last read
     }
+    // NDEF formatted, no message in it
+    FakeClassic blank(64);
+    Device e(&blank);
+    QVERIFY(e.write({data("PETG"), Protection::None, {}, false}));
+    blank.memory.replace(4 * 16, 3, QByteArray::fromHex("0300FE"));
+    n = e.read(&flow);
+    QVERIFY(n.kind == Do::Failed);
+    QCOMPARE(n.code, std::string("no_data"));
 }
 
 void TestCoreFlow::readFails_data()
@@ -3454,7 +3462,8 @@ void TestCoreFlow::cloneFails_data()
     QTest::newRow("odd error") << u"select"_s << 1 << error("tag_error", "Odd") << u"write_failed"_s
                                << u"Writing the clone failed: "_s << true;
     QTest::newRow("later") << u"raw"_s << 2 << error("no_tag") << u"write_failed"_s << u"Writing the clone failed: "_s << true;
-    QTest::newRow("read back") << u"bamburead"_s << 0 << error("no_data", "None") << u"verify_failed"_s << verify << true;
+    QTest::newRow("read back") << u"bamburead"_s << 0 << error("no_data", "None") << u"verify_failed"_s
+                               << u"The clone is written, but could not be checked: None"_s << false;
     QTest::newRow("read back, no blocks") << u"bamburead"_s << 0 << R"({"status":"ok"})"_ba << u"verify_failed"_s << verify << true;
 }
 
@@ -4499,6 +4508,14 @@ void TestCoreFlow::openPrintTagPlans()
     QVERIFY(contains(errors("min_print_temperature", 999, "max_print_temperature", 255),
                      "min_print_temperature (999) is greater than max_print_temperature (255)."));
     QVERIFY(errors("min_print_temperature", 255, "max_print_temperature", 255).empty());
+    // Numbers given as text count the same
+    osc::opt::Request text;
+    text.main = {{"material_class", osc::opt::textValue("FFF")}, {"density", osc::opt::textValue("-1")},
+                 {"min_print_temperature", osc::opt::textValue("250")},
+                 {"max_print_temperature", osc::opt::textValue("230")}};
+    const Lines told = texts(osc::opt::inputErrors(spec, text));
+    QVERIFY(contains(told, "density must be greater than 0."));
+    QVERIFY(contains(told, "min_print_temperature (250) is greater than max_print_temperature (230)."));
     // Less than nominal is a real spool
     QVERIFY(errors("actual_netto_full_weight", 987, "nominal_netto_full_weight", 1000).empty());
     // Asks only before data goes

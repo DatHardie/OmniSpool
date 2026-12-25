@@ -270,8 +270,6 @@ private slots:
     void stringsTrimmed();
     void stringsToInt_data();
     void stringsToInt();
-    void stringsPositiveNumber_data();
-    void stringsPositiveNumber();
     void jsonWriteAndLookup();
     void openSpoolTypes();
     void bambuKeep();
@@ -1798,6 +1796,9 @@ void TestCoreLib::openPrintTagRefuses_data()
     QTest::newRow("Lab too red") << u"color_lab"_s << listValue({integerValue(50), integerValue(151), integerValue(0)});
     QTest::newRow("null uuid") << u"instance_uuid"_s << textValue("00000000-0000-0000-0000-000000000000");
     QTest::newRow("short uuid") << u"instance_uuid"_s << textValue("00112233-4455-6677-8899-aabbccddee");
+    QTest::newRow("text after the uuid") << u"instance_uuid"_s << textValue("00112233-4455-6677-8899-aabbccddeeff00");
+    QTest::newRow("brace not closed") << u"instance_uuid"_s << textValue("{00112233-4455-6677-8899-aabbccddeeff");
+    QTest::newRow("brace only closed") << u"instance_uuid"_s << textValue("00112233-4455-6677-8899-aabbccddeeff}");
     QTest::newRow("no bool") << u"opened"_s << textValue("yes");
 }
 
@@ -1956,53 +1957,6 @@ void TestCoreLib::stringsToInt()
     bool qtOk = false;
     QCOMPARE(QString::fromUtf8(text).toInt(&qtOk), value);
     QCOMPARE(qtOk, ok);
-}
-
-void TestCoreLib::stringsPositiveNumber_data()
-{
-    // QString::toDouble(&ok) && value > 0, measured with Qt 6.12
-    QTest::addColumn<QByteArray>("text");
-    QTest::addColumn<bool>("positive");
-    QTest::newRow("1.75") << "1.75"_ba << true;
-    QTest::newRow("unicode blanks") << "\xC2\xA0" "1.5\xE2\x80\x83"_ba << true;
-    QTest::newRow(".5") << ".5"_ba << true;
-    QTest::newRow("5.") << "5."_ba << true;
-    QTest::newRow("exponent") << "1.e5"_ba << true;
-    QTest::newRow("+inf") << "+INF"_ba << true;
-    QTest::newRow("smallest subnormal") << "2.4703282292062328e-324"_ba << true;
-    QTest::newRow("largest") << "1.7976931348623158e308"_ba << true;
-    QTest::newRow("zero") << "0"_ba << false;
-    QTest::newRow("zero exponent") << "0e999"_ba << false;
-    QTest::newRow("negative") << "-0.05"_ba << false;
-    QTest::newRow("-inf") << "-inf"_ba << false;
-    QTest::newRow("nan") << "nAn"_ba << false;
-    QTest::newRow("+nan") << "+nan"_ba << false;
-    QTest::newRow("comma") << "1,75"_ba << false;
-    QTest::newRow("Infinity") << "Infinity"_ba << false;
-    QTest::newRow("hex") << "0x1p3"_ba << false;
-    QTest::newRow("dot") << "."_ba << false;
-    QTest::newRow("no exponent digits") << "1e+"_ba << false;
-    QTest::newRow("trailing text") << "1.5e3x"_ba << false;
-    QTest::newRow("overflow") << "1.797693134862315808e308"_ba << false;
-    QTest::newRow("underflow") << "2.4703282292062327e-324"_ba << false;
-    QTest::newRow("far underflow") << "1e-400"_ba << false;
-    // Exact rounding midpoints fail, just inside passes
-    QTest::newRow("overflow midpoint") << QByteArray("1.79769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792e308") << false;
-    QTest::newRow("below overflow midpoint") << QByteArray("1.7976931348623158079372897140530341507e308") << true;
-    QTest::newRow("underflow midpoint") << QByteArray("2.4703282292062327208828439643411068618252990130716238221279284125033775363510437593264991818081799618989828234772285886546332835517796989819938739800539093906315035659515570226392290858392449105184435931802849936536152500319370457678249219365623669863658480757001585769269903706311928279558551332927834338409351978015531246597263579574622766465272827220056374006485499977096599470454020828166226237857393450736339007967761930577506740176324673600968951340535537458516661134223766678604162159680461914467291840300530057530849048765391711386591646239524912623653881879636239373280423891018672348497668235089863388587925628302755995657524455507255189313690836254779186948667994968324049705821028513185451396213837722826145437693412532098591327667236328125e-324") << false;
-    QTest::newRow("above underflow midpoint") << QByteArray("2.4703282292062327208828439643411068619e-324") << true;
-    QTest::newRow("nul") << "1.75\0abc"_ba << false;
-    QTest::newRow("empty") << ""_ba << false;
-}
-
-void TestCoreLib::stringsPositiveNumber()
-{
-    QFETCH(QByteArray, text);
-    QFETCH(bool, positive);
-    QCOMPARE(osc::isPositiveNumber(text.toStdString()), positive);
-    bool ok = false;
-    const double v = QString::fromUtf8(text).toDouble(&ok);
-    QCOMPARE(ok && v > 0, positive);
 }
 
 void TestCoreLib::jsonWriteAndLookup()
@@ -2252,8 +2206,16 @@ void TestCoreLib::openSpoolJson()
     QCOMPARE(errors.size(), size_t(6));
     QCOMPARE(errors[3].render(), std::string("Nozzle temperatures must satisfy 0 < min <= max <= 500 \xC2\xB0" "C."));
     bad.weight = " 1000 ";
-    bad.diameter = "inf";
-    QCOMPARE(s::validate(bad).size(), size_t(4));
+    // A diameter is a positive, finite number
+    for (const char *diameter : {"inf", "+INF", "nan", "0", "0e999", "-0.05", "1,75", "0x1p3", ".", "1e+", "1.5e3x",
+                                 "1e999", "1e-400"}) {
+        bad.diameter = diameter;
+        QVERIFY2(s::validate(bad).size() == size_t(5), diameter);
+    }
+    for (const char *diameter : {"1.75", " 2.85 ", ".5", "5.", "1.e5", ""}) {
+        bad.diameter = diameter;
+        QVERIFY2(s::validate(bad).size() == size_t(4), diameter);
+    }
 }
 
 void TestCoreLib::openSpoolRead()
@@ -4158,6 +4120,14 @@ void TestCoreLib::analyzerNtag()
     QVERIFY(a.reply(read(4, 0)).kind == Kind::Finished);
     QCOMPARE(osc::toHex(a.report().ntagPassword), std::string("AABBCCDDEEFF"));
     QCOMPARE(a.report().ntagRefused, std::vector<osc::Bytes>{hex("010203040506")});
+    // The tag goes while passwords are tried
+    a.start({});
+    a.reply(reply(select));
+    a.passwords({hex("010203040506"), hex("AABBCCDDEEFF")});
+    a.reply(read(4, 0));
+    n = a.reply(reply(R"({"status":"error","code":"no_tag","message":"gone"})"));
+    QVERIFY(n.kind == Kind::Failed);
+    QCOMPARE(n.code, std::string("no_tag"));
     // Password fits; the first answer counts
     for (const bool readable : {true, false}) {
         a.start({});

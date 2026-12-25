@@ -234,7 +234,7 @@ bool NxpInfo::writeProtected(int block) const
     return valid && (block < pointer ? writeProtectedL() : writeProtectedH());
 }
 
-// SL2S2602 Table 71: pointer, conditions, locks, features
+// SL2S2602 Table 71: pointer, conditions, locks
 NxpInfo parseNxpInfo(const Bytes &data)
 {
     NxpInfo info;
@@ -244,8 +244,6 @@ NxpInfo parseNxpInfo(const Bytes &data)
     info.pointer = std::uint8_t(data[0]);
     info.conditions = std::uint8_t(data[1]);
     info.locks = std::uint8_t(data[2]);
-    for (int i = 0; i < 4; ++i)
-        info.features |= std::uint32_t(std::uint8_t(data[size_t(3 + i)])) << (8 * i);
     return info;
 }
 

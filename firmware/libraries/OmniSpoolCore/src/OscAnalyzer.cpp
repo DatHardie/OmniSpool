@@ -447,6 +447,9 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     if (reply.code() == SP_ERR_WRONG_TAG && ++m_readTries < SigTries)
         return readNtag();
     m_readTries = 0;
+    // Taken away: no password is wrong
+    if (isLost(reply.code()))
+        return fail(errorText(reply.message), reply.code());
     if (ok && m_password >= 0) {
         // PWD_AUTH passed: password fits
         m_report.ntagPassword = m_keys.ntagPasswords[size_t(m_password)];

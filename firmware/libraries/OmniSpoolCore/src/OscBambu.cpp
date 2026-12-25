@@ -27,7 +27,7 @@ std::string printable(const Bytes &bytes)
 // Block start, or npos when past the data
 std::size_t blockStart(const Bytes &data, int block)
 {
-    if (block < 0 || std::size_t(block) > data.size() / Dump::BlockSize)
+    if (block < 0 || (std::size_t(block) + 1) * Dump::BlockSize > data.size())
         return std::string::npos;
     return std::size_t(block) * Dump::BlockSize;
 }

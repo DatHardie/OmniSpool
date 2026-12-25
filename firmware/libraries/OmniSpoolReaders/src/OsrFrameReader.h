@@ -94,7 +94,7 @@ bool OsrFrameReader<Chip>::activate(OsrTag &tag) {
   uint8_t buf[9];
   for (uint8_t level = 0; level < 3; level++) {
     if (!selectLevel(level, buf)) return false;
-    const bool ct = buf[2] == 0x88; // cascade tag
+    const bool ct = buf[6] & 0x04; // cascade tag before the UID
     memcpy(tag.uid + 3 * level, buf + (ct ? 3 : 2), ct ? 3 : 4);
     if (!(buf[6] & 0x04)) { // UID complete
       tag.sak = buf[6];

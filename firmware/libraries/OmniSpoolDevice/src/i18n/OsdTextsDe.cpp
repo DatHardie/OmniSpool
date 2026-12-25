@@ -29,6 +29,7 @@ const Entry German[] = {
     {"BambuClone", "The %1 cannot write clones yet.", "Der %1 kann noch keine Klone schreiben."},
     {"BambuClone", "The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID tags work.\n\nWrite the clone anyway?", "Das AMS kann Gen-2-Tags (CUID) unbrauchbar machen. Gen-4-, FUID- und UFUID-Tags funktionieren.\n\nKlon trotzdem schreiben?"},
     {"BambuClone", "The AMS cannot overwrite this tag.", "Das AMS kann dieses Tag nicht \303\274berschreiben."},
+    {"BambuClone", "The clone is written, but could not be checked: %1", "Der Klon ist geschrieben, lie\303\237 sich aber nicht pr\303\274fen: %1"},
     {"BambuClone", "The clone was not written correctly.", "Der Klon wurde nicht richtig geschrieben."},
     {"BambuClone", "The tag holds a stopped clone with the UID %1, which is now completed.", "Auf dem Tag liegt ein abgebrochener Klon mit der UID %1; er wird jetzt fertiggestellt."},
     {"BambuClone", "The tag may not be sealed.", "Das Tag ist vielleicht nicht versiegelt."},

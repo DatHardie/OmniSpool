@@ -222,7 +222,8 @@ std::vector<Text> validate(const Data &d)
         errors.push_back(OSC_TR("openspool", "Nozzle temperatures must satisfy 0 < min <= max <= %1 °C.").arg(MaxTemp));
     if (!trimmed(d.weight).empty() && !positiveWholeNumber(d.weight))
         errors.push_back(OSC_TR("openspool", "Weight must be a positive whole number (grams)."));
-    if (!trimmed(d.diameter).empty() && !isPositiveNumber(d.diameter))
+    double diameter = 0;
+    if (!trimmed(d.diameter).empty() && !(toDouble(d.diameter, &diameter) && diameter > 0))
         errors.push_back(OSC_TR("openspool", "Diameter must be a positive number (mm)."));
     return errors;
 }

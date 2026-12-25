@@ -148,16 +148,19 @@ OsrStatus OsrPn5180::xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint
   // SEND_DATA needs WaitTransmit (Table 103)
   if (readReg(RfStatus, &v) && ((v >> 24) & 0x07) == 1 && send(f, (uint8_t)(txLen + 2), CmdMs)) {
     uint32_t irq = 0;
+    bool mute = false; // the chip, not the tag
     const uint32_t start = bus_->ms();
     while (bus_->ms() - start < (uint32_t)timeoutMs + airMs) {
-      if (!readReg(IrqStatus, &irq)) break;
+      if (!readReg(IrqStatus, &irq)) { mute = true; break; }
       if (irq & ((1UL << 0) | (1UL << 12) | (1UL << 17))) break; // RX, TIMER1, GENERAL_ERROR
       bus_->sleep(0);
     }
-    res = OSR_TIMEOUT;
+    res = mute ? OSR_ERROR : OSR_TIMEOUT;
     if (irq & (1UL << 17)) {
       res = OSR_ERROR;
-    } else if ((irq & 0x01) && readReg(RxStatus, &v)) {
+    } else if ((irq & 0x01) && !readReg(RxStatus, &v)) {
+      res = OSR_ERROR;
+    } else if (irq & 0x01) {
       const uint16_t n = v & 0x1FF;
       const bool coll = v & (1UL << 18);
       if ((v & (1UL << 17)) || ((v & (1UL << 16)) && !coll) || n > max) { // protocol, parity/CRC

@@ -85,9 +85,31 @@ lv_obj_t *symbol(lv_obj_t *parent, const char *symbol, bool large, std::uint32_t
     return l;
 }
 
+// As in OsdList: LVGL ends the scrolling first
+static constexpr std::uint32_t StillMs = 100;
+static std::uint32_t g_scrolledAt = 0;
+static bool g_hasScrolled = false;
+static bool g_stopsScroll = false; // this press only stops a list
+
+// A finger that slid off picks nothing
+static void onlyOnTarget(lv_event_t *e)
+{
+    lv_indev_t *finger = lv_indev_active();
+    if (!finger)
+        return;
+    lv_point_t at;
+    lv_indev_get_point(finger, &at);
+    if (g_stopsScroll || !lv_obj_hit_test(lv_event_get_target_obj(e), &at))
+        lv_event_stop_processing(e);
+}
+
 void onClick(lv_obj_t *object, lv_event_cb_t clicked, void *user)
 {
     lv_obj_set_clickable(object, true);
+    lv_obj_add_event_cb(
+        object, [](lv_event_t *) { g_stopsScroll = g_hasScrolled && lv_tick_elaps(g_scrolledAt) < StillMs; },
+        LV_EVENT_PRESSED, nullptr);
+    lv_obj_add_event_cb(object, onlyOnTarget, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(object, clicked, LV_EVENT_CLICKED, user);
     // Shown at once under the finger
     lv_obj_set_style_bg_color(object, lv_color_hex(color::Line), LV_STATE_PRESSED);
@@ -113,6 +135,13 @@ lv_obj_t *scrollArea(lv_obj_t *parent, int x, int y, int w, int h)
     lv_obj_set_style_bg_color(o, lv_color_hex(color::Muted), LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_SCROLLBAR);
     lv_obj_set_style_radius(o, 2, LV_PART_SCROLLBAR);
+    lv_obj_add_event_cb(
+        o,
+        [](lv_event_t *) {
+            g_scrolledAt = lv_tick_get();
+            g_hasScrolled = true;
+        },
+        LV_EVENT_SCROLL, nullptr);
     scroll::watch(o);
     return o;
 }

@@ -61,6 +61,10 @@ public:
     // What the user does before flashing; empty if nothing
     static QString preparation(const QString &mcuId, bool failed = false);
     static QString portLocation(const QString &portName);
+    // ESP32: esptool writes the file from 0
+    static bool isWholeImage(const QString &mcu, const QString &path);
+    // By name, device file or link; empty: none
+    static Port usbPort(const QString &port);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
     // Display boards: writes around the settings, parts in dir; empty if impossible

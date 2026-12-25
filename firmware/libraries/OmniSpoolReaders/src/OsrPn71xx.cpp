@@ -142,8 +142,7 @@ void OsrPn71xx::async(const uint8_t *p) {
       st_ = Select; // tag sleeps, stays selectable
     } else if (p[3] == 0x03) {
       st_ = Disc;
-      proto_ = 0;
-      tStart_ = bus_->ms();
+      forget();
     } else {
       st_ = Idle;
     }
@@ -156,6 +155,7 @@ bool OsrPn71xx::command(const uint8_t *cmd, uint8_t len, uint8_t *rsp) {
   // Resend whole packet (UM10936 3.3, UM11495 4.3.3)
   if (!bus_->write(cmd, len)) {
     bus_->sleep(5);
+    pump(); // the chip held a packet
     if (!bus_->write(cmd, len)) return false;
   }
   const uint32_t start = bus_->ms();
@@ -180,10 +180,15 @@ bool OsrPn71xx::discover() {
   const uint8_t cmd[] = { 0x21, 0x03, 0x03, 0x01, i15_ ? PollV : PollA, 0x01 };
   if (!ok(cmd, sizeof(cmd))) return false;
   st_ = Disc;
+  forget();
+  return true;
+}
+
+// A new search knows no tag yet
+void OsrPn71xx::forget() {
   proto_ = nListed_ = tag_.uidLen = 0;
   failed_ = others_ = false;
   tStart_ = bus_->ms();
-  return true;
 }
 
 // Back to a new discovery
@@ -383,7 +388,9 @@ OsrStatus OsrPn71xx::exchange(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uin
   used_ = true;
   if (!bus_->write(p, (uint8_t)(txLen + 3))) {
     bus_->sleep(5);
-    if (!bus_->write(p, (uint8_t)(txLen + 3))) return OSR_ERROR;
+    pump(); // the chip held a packet
+    credit_ = false;
+    if (st_ != Active || !bus_->write(p, (uint8_t)(txLen + 3))) return OSR_ERROR;
   }
   // No answer: chip stays mute (NCI 8.2.3.4)
   const uint32_t limit = (uint32_t)timeoutMs + NciMs;

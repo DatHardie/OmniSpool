@@ -605,6 +605,20 @@ QString FirmwareFlasher::preparation(const QString &mcuId, bool failed)
     return {};
 }
 
+bool FirmwareFlasher::isWholeImage(const QString &mcu, const QString &path)
+{
+    if (tool(mcu) != Tool::Esptool || mcu.startsWith(u"esp8266"_s))
+        return true;
+    QFile file(path);
+    // Partition table of the core's merged image
+    return file.open(QIODevice::ReadOnly) && file.seek(0x8000) && file.read(2) == QByteArray::fromHex("AA50");
+}
+
+FirmwareFlasher::Port FirmwareFlasher::usbPort(const QString &port)
+{
+    return findPort(port);
+}
+
 QString FirmwareFlasher::portLocation(const QString &portName)
 {
     const QString location = QSerialPortInfo(portName).systemLocation();

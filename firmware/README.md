@@ -15,6 +15,8 @@ firmware/
 │   └── src/
 ├── libraries/OmniSpoolDevice/           display, touch and screens (ESP32, LVGL)
 │   └── src/
+├── libraries/OmniSpoolUpdate/           firmware updates and Wi-Fi (ESP32, ESP8266)
+│   └── src/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
                                          SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4,

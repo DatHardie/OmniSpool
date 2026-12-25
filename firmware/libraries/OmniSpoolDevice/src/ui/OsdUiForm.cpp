@@ -730,14 +730,20 @@ void Ui::keys(size_t maxLetters, std::function<bool()> valid, Action done)
 {
     m_valid = std::move(valid);
     Keys::Events events;
-    events.typed = [this, maxLetters](const std::string &text) {
+    // The tap that opened the page types nothing
+    const auto early = [this] { return m_hooks.now() - m_shownAt < GuardMs; };
+    events.typed = [this, maxLetters, early](const std::string &text) {
+        if (early())
+            return;
         m_keys->setShift(false);
         if (letters(m_text) >= maxLetters)
             return;
         m_text += text;
         m_changed = true;
     };
-    events.erase = [this] {
+    events.erase = [this, early] {
+        if (early())
+            return;
         eraseLetter(&m_text);
         m_changed = true;
     };

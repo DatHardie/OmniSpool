@@ -5,9 +5,8 @@ Pick the reader in the sidebar; for readers with SPI and I²C also the bus. The
 sidebar then shows every wire.
 
 All readers use 3.3 V signals. On 5 V boards (Uno, Nano, Mega, Leonardo, Nano
-Every, Uno R4) put a level shifter in between. Tested on hardware with
-MIFARE Classic and NTAG tags: the RC522 over SPI, the PN532 over I²C and the
-CLRC663 over SPI. The NTAGs were clones.
+Every, Uno R4) put a level shifter in between. What is tested on hardware:
+[test status](../test-status.md#boards-and-readers).
 
 | Reader | SPI wires | I²C address | Settings on the module |
 |---|---|---|---|

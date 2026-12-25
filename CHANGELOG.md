@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 52, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 53, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
@@ -19,6 +19,20 @@ newer and offers the update after connecting.
 - MIFARE Classic: writing and resetting ended now and then with "Writing failed" although the tag had stored the keys; the
   reader now looks a second time. Seen with a Gen 2 tag on the CLRC663. Needs firmware 52, on the LCDWIKI ES3C40P 1040
 - App: a long brand, material or color name that the program fills in shows its start, not its end
+- OpenSpool: a MIFARE Classic tag that is formatted but holds no message reads as "no OpenSpool data" instead of
+  "damaged"; a diameter like "inf" is refused
+- OpenPrintTag: numbers given as text are checked like numbers; a UUID with text behind it is refused
+- Bambu Lab clone: if the check after writing gets no answer, the message says so instead of "not written correctly"
+- `omnispool-cli`: with a device file or link as `--port` the board is found by its USB ID again; before, a toolhead
+  board with an RP2040 was offered the Pico firmware
+- Flashing an own file to an ESP32 with esptool: a file with the program alone is refused, it would overwrite the boot
+  loader
+- LCDWIKI ES3C40P: a finger that slides off a button, a second quick tap on a Wi-Fi network and a tap that stops a
+  rolling list no longer trigger anything. Needs firmware 1041
+- Reader firmware: an unknown command no longer switches off the field for NFC-V tags; a tag whose 4-byte UID starts
+  with 88 is read right; a garbled read after a lost write answer is repeated. Needs firmware 53
+- PN5180, PN7150, PN7160, ST25R3916: a reader chip that stops answering is reported as such, further small fixes (tried
+  with simulated chips only). Needs firmware 53
 - Flashing a Pico: the drive of another board that was mounted meanwhile is no longer written
 - Flashing a Pico on Linux: OmniSpool mounts the boot loader drive itself with udisks2 when the desktop does not, e.g.
   while the screen is locked
