@@ -7,7 +7,7 @@ components and data.
 | Component | Used in | License |
 |---|---|---|
 | [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`) | GPL-3.0 |
-| [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`); reader firmware binary (LCDWIKI ES3C40P), filament list of the screens | MIT |
+| [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | `data/filament_db.json` (compiled by `tools/parsers/spoolmandb.py`, updated by the program from https://donkie.github.io/SpoolmanDB); reader firmware binary (LCDWIKI ES3C40P), filament list of the screens | MIT |
 | [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) | `data/openprinttag.json` (field tables and lists, compiled by `tools/parsers/openprinttag.py`, built into the program); reader firmware binary (LCDWIKI ES3C40P); `tests/openprinttag/` (test vectors) | MIT |
 | [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) | `data/tigertag/` (products, brands and materials, compiled by `tools/parsers/tigertag.py`), updated by the program from `database/` there; reader firmware binary (LCDWIKI ES3C40P), names of the screens | CC0-1.0 (`database/`) |
 | [ndeflib](https://github.com/nfcpy/ndeflib) | list of NDEF URI prefixes in `firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | ISC |
@@ -17,7 +17,7 @@ components and data.
 | [libsodium](https://github.com/jedisct1/libsodium) | Qt app, optional; dynamically linked if installed or on Windows, else 1.0.22 linked statically; reader firmware binary (LCDWIKI ES3C40P), 1.0.22 from the Arduino core for ESP32, saved passwords | ISC |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | filament type list and default nozzle temperatures in `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P) | AGPL-3.0 |
 | [ESP8266 Arduino core](https://github.com/esp8266/Arduino) 3.1.2 | reader firmware binary (ESP8266) | LGPL-2.1; its boot loader eboot BSD-3-Clause, © 2015-2016 Ivan Grokhotkov |
-| [uzlib](https://github.com/pfalcon/uzlib) (in the boot loader of the ESP8266 core) | reader firmware binary (ESP8266) | Zlib; parts MIT |
+| [uzlib](https://github.com/pfalcon/uzlib) (in the boot loader of the ESP8266 core and in the update stage of arduino-pico) | reader firmware binary (ESP8266, RP2040, RP2350) | Zlib; parts MIT |
 | [LEAmDNS](https://github.com/LaborEtArs/ESP8266mDNS) (library ESP8266mDNS of the ESP8266 core) | reader firmware binary (ESP8266): found in the network | MIT, © 2018 LaborEtArs; `ESP8266mDNS.h` LGPL-2.1 |
 | [BearSSL](https://bearssl.org/) (in the ESP8266 core) | reader firmware binary (ESP8266): SHA-256 and HTTPS | MIT, © 2016 Thomas Pornin |
 | [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) 4.0.0 | reader firmware binary (ESP32 family) | LGPL-2.1 |
@@ -27,6 +27,7 @@ components and data.
 | [arduino-pico](https://github.com/earlephilhower/arduino-pico) 6.5.0 | reader firmware binary (RP2040, RP2350) | LGPL-2.1 |
 | [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.3.1 (in arduino-pico) | reader firmware binary (RP2040, RP2350) | BSD-3-Clause |
 | [TinyUSB](https://github.com/hathach/tinyusb) 0.18.0 (in the Pico SDK) | reader firmware binary (RP2040, RP2350), USB port | MIT |
+| [littlefs](https://github.com/littlefs-project/littlefs) 2.11 (in the update stage of arduino-pico) | reader firmware binary (RP2040, RP2350) | BSD-3-Clause, © 2022 The littlefs authors, © 2017 Arm Limited |
 | Arduino cores for [AVR](https://github.com/arduino/ArduinoCore-avr) 1.8.8, [megaAVR](https://github.com/arduino/ArduinoCore-megaavr) 1.8.8, [SAM](https://github.com/arduino/ArduinoCore-sam) 1.6.12, [SAMD](https://github.com/arduino/ArduinoCore-samd) 1.8.14 | reader firmware binary (Arduino boards) | LGPL-2.1; parts see below |
 | Adafruit cores for [SAMD](https://github.com/adafruit/ArduinoCore-samd) 1.7.17 and [nRF52](https://github.com/adafruit/Adafruit_nRF52_Arduino) 1.7.0, Seeed cores for [SAMD](https://github.com/Seeed-Studio/ArduinoCore-samd) 1.8.6 and [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino) 1.1.13 | reader firmware binary (maker boards) | LGPL-2.1; parts see below |
 | [esptool](https://github.com/espressif/esptool) 5.7.0 | release binary shipped next to the app for "Flash firmware" (separate program) | GPL-2.0-or-later |
@@ -59,7 +60,7 @@ Source: https://github.com/queengooborg/Bambu-Lab-RFID-Library
 ## SpoolmanDB
 
 `data/filament_db.json` is compiled from the SpoolmanDB manufacturer files
-(`filaments/*.json`). The pinned commits of both sources are listed in
+(`filaments/*.json`). The pinned commits of all data sources are listed in
 `data/sources.json`. `firmware/libraries/OmniSpoolDevice/src/data/OsdFilamentData.cpp`
 is generated from this file.
 
@@ -216,16 +217,17 @@ license texts of the parts:
 |---|---|---|
 | all | Arduino cores and their libraries | `LGPL-2.1.txt` |
 | all except AVR and megaAVR | C library newlib or picolibc | `newlib.txt`, `picolibc.txt` |
-| all except AVR and megaAVR | MIFARE Classic cipher adapted from M5Unit-NFC and M5Utility | in the section below |
+| all | runtime libraries of GCC (GPL-3.0-or-later with the GCC Runtime Library Exception): libgcc, in `esp8266_*` and `esp32*` also libstdc++ | `GCC-runtime-exception.txt` |
+| all except AVR and megaAVR | MIFARE Classic cipher adapted from M5Unit-NFC and M5Utility | `M5Stack.txt` |
 | `esp8266_*` | Espressif SDK, lwIP, umm_malloc, BearSSL, LEAmDNS, boot loader eboot with uzlib | `ESP8266-SDK.txt`, `lwIP.txt`, `umm_malloc.txt`, `BearSSL.txt`, `LEAmDNS.txt`, `eboot.txt`, `uzlib.txt` |
-| `esp32*` | ESP-IDF, FreeRTOS, TF-PSA-Crypto, memory allocator TLSF; `esp32`, `esp32s2` and `esp32s3*` also Xtensa code of Cadence | `Apache-2.0.txt`, `FreeRTOS.txt`, `TLSF.txt`, `Xtensa.txt`; more in the section below |
+| `esp32*` | ESP-IDF, FreeRTOS, TF-PSA-Crypto, memory allocator TLSF; `esp32`, `esp32s2`, `esp32s3` and `esp32s3_lcdwiki_es3c40p` also Xtensa code of Cadence | `Apache-2.0.txt`, `FreeRTOS.txt`, `TLSF.txt`, `Xtensa.txt`; more in the section below |
 | `esp32*` except `esp32h2` | Wi-Fi libraries, mdns, wpa_supplicant, lwIP, Mbed TLS, root certificates of Mozilla | `Apache-2.0.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `MPL-2.0.txt` |
 | `esp32p4` | ESP-Hosted, protobuf-c, NimBLE, TinyCrypt, SD/MMC driver, argtable3 | `Apache-2.0.txt`, `protobuf-c.txt`, `NimBLE.txt`, `TinyCrypt.txt`, `sdmmc.txt`, `argtable3.txt` |
-| `rp2040*`, `rp2350` | Raspberry Pi Pico SDK, TinyUSB | in the section below |
+| `rp2040*`, `rp2350` | Raspberry Pi Pico SDK, TinyUSB, update stage of arduino-pico with littlefs and uzlib | `Pico-SDK.txt`, `TinyUSB.txt`, `LittleFS.txt`, `uzlib.txt` |
 | `avr`, `atmega*` | avr-libc, USB code of the core (`atmega32u4`) | `avr-libc.txt`, `USBCore.txt` |
 | `samd*` | CMSIS, device files, USB code of the core, Adafruit_ZeroDMA | `CMSIS.txt`, `Apache-2.0.txt`, `Atmel-ASF.txt`, `USBCore.txt`, `Adafruit_ZeroDMA.txt` |
 | `sam3x8e` | CMSIS, libsam, USB code of the core | `CMSIS.txt`, `Atmel-SAM.txt`, `USBCore.txt` |
-| `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`; TinyUSB in the section below |
+| `nrf52840_*` | nrfx, SoftDevice API headers, FreeRTOS, CMSIS, TinyUSB | `nrfx.txt`, `Nordic-SoftDevice-API.txt`, `FreeRTOS.txt`, `Apache-2.0.txt`, `TinyUSB.txt` |
 | `esp32s3_lcdwiki_es3c40p` | LVGL 9.6.1 with bezier-easing, TinyTTF (stb_truetype, stb_rect_pack), fonts Montserrat, Font Awesome 5 and Noto Sans, Preferences library of the core, cJSON, filament data of SpoolmanDB, field tables of OpenPrintTag, URI prefixes of ndeflib, FatFs, SD/MMC driver, Wi-Fi libraries, wpa_supplicant, lwIP, libsodium, http_parser, Mbed TLS, root certificates of Mozilla, register values of es8311 | `LVGL.txt`, `bezier-easing.txt`, `stb.txt`, `Montserrat-OFL.txt`, `FontAwesome5.txt`, `NotoSans-OFL.txt`, `cJSON.txt`, `Apache-2.0.txt`, `SpoolmanDB.txt`, `OpenPrintTag.txt`, `ndeflib.txt`, `FatFs.txt`, `sdmmc.txt`, `wpa_supplicant.txt`, `lwIP.txt`, `libsodium.txt`, `http_parser.txt`, `MPL-2.0.txt` |
 
 No images for:
@@ -257,9 +259,11 @@ https://github.com/espressif/esp-idf
 
 The reader firmware for the RP2040 and RP2350 is built with arduino-pico,
 licensed under the GNU Lesser General Public License v2.1. It contains the
-Raspberry Pi Pico SDK and TinyUSB, which arduino-pico bundles.
+Raspberry Pi Pico SDK and TinyUSB, which arduino-pico bundles, and its update
+stage with littlefs and uzlib (`firmware/images/licenses/LittleFS.txt`, `uzlib.txt`).
 Sources: https://github.com/earlephilhower/arduino-pico,
-https://github.com/raspberrypi/pico-sdk, https://github.com/hathach/tinyusb
+https://github.com/raspberrypi/pico-sdk, https://github.com/hathach/tinyusb,
+https://github.com/littlefs-project/littlefs
 
 Raspberry Pi Pico SDK:
 
@@ -379,6 +383,9 @@ recorded authentications from the self-test of
 [Proxmark3](https://github.com/RfidResearchGroup/proxmark3)
 (`tools/pm3_tests.sh`, lines 329 to 332, commit a40cdad; GPL-3.0-or-later).
 Only these numbers are used, no code.
+
+The search for magic cards in the reader firmware follows the frames and answers that Proxmark3 documents
+(`armsrc/mifarecmd.c` and `doc/magic_cards_notes.md`, commit b1dbc19a). Only these facts are used, no code.
 
 ## Bambu key derivation
 

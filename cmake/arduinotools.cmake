@@ -1,4 +1,4 @@
-# avrdude, dfu-util and bossac release binaries for "Flash firmware"
+# avrdude, dfu-util, bossac binaries for "Flash firmware"
 include(${CMAKE_CURRENT_LIST_DIR}/download.cmake)
 string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _at_cpu)
 if(APPLE)
@@ -24,8 +24,9 @@ elseif(WIN32 AND _at_cpu MATCHES "^(arm64|aarch64)$")
     set(_at_platform windows-arm64)
 endif()
 
-# Downloads one tool, checks SHA-256, keeps FILES and the licenses
-# ASSETS: platform asset sha ...; LICENSES: url sha name ...
+# Downloads one tool; keeps FILES and licenses
+# ASSETS: platform asset sha ...
+# LICENSES: url sha name ...
 function(omnispool_fetch_tool)
     cmake_parse_arguments(T "" "NAME;VERSION;URL" "ASSETS;FILES;LICENSES" ${ARGN})
     set(_asset "")
@@ -78,7 +79,7 @@ function(omnispool_fetch_tool)
         return()
     endif()
     file(COPY ${_files} DESTINATION ${_out})
-    # The archives carry no license; fetched from the source
+    # Archives carry no license: fetched from source
     list(LENGTH T_LICENSES _ln)
     math(EXPR _llast "${_ln} - 1")
     foreach(_i RANGE 0 ${_llast} 3)
@@ -146,8 +147,13 @@ omnispool_fetch_tool(NAME bossac VERSION 1.9.1-arduino7
         https://raw.githubusercontent.com/arduino/BOSSA/1.9.1-arduino7/LICENSE
         f442f8564a2e424673470c4e10c204161eccdc872404d3c7cb348c7701ab3c0f LICENSE)
 
+set(_copies)
 foreach(_d ${OMNISPOOL_TOOL_DIRS})
     get_filename_component(_n ${_d} NAME)
-    add_custom_command(TARGET OmniSpool POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR} ${_d} $<TARGET_FILE_DIR:OmniSpool>/${_n})
+    list(APPEND _copies COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR} ${_d} $<TARGET_FILE_DIR:OmniSpool>/${_n})
 endforeach()
+if(_copies)
+    # Every build, not only on relink
+    add_custom_target(omnispool_tools_copy ALL ${_copies} VERBATIM)
+    add_dependencies(omnispool_tools_copy OmniSpool)
+endif()

@@ -6,6 +6,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFontDatabase>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStandardItemModel>
@@ -31,6 +32,16 @@ void addComboItem(QComboBox *combo, const QString &text, const QVariant &data, b
     auto *model = qobject_cast<QStandardItemModel *>(combo->model());
     if (model)
         model->item(combo->count() - 1)->setEnabled(false);
+}
+
+void showStart(QComboBox *editable)
+{
+    QLineEdit *edit = editable->lineEdit();
+    // Typing leaves the cursor alone
+    QObject::connect(edit, &QLineEdit::textChanged, edit, [edit] {
+        if (!edit->isModified())
+            edit->setCursorPosition(0);
+    });
 }
 
 QPlainTextEdit *outputView(QWidget *parent)

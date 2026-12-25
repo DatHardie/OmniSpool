@@ -12,7 +12,7 @@ file(REMOVE ${OUT_DIR}/${_name}.bin ${OUT_DIR}/${_name}.uf2 ${OUT_DIR}/${_name}.
             ${WORK_DIR}/${FW_ID}.stamp)
 file(MAKE_DIRECTORY ${OUT_DIR} ${WORK_DIR})
 
-# Build a copy: the ESP32 core writes into <sketch>/build
+# A copy: the ESP32 core writes <sketch>/build
 set(_sketch ${WORK_DIR}/${FW_ID}-sketch/OmniSpool)
 file(REMOVE_RECURSE ${WORK_DIR}/${FW_ID}-sketch)
 file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
@@ -59,7 +59,7 @@ if(FQBN MATCHES "^[^:]+:nrf52:")
          --build-property "recipe.objcopy.zip.pattern=\"${CMAKE_COMMAND}\" -E true"
          --build-property "recipe.objcopy.uf2.pattern=\"${CMAKE_COMMAND}\" -E true")
 endif()
-# Two app slots of 6.25 MB, not in the ESP32-S3 board menu
+# Two 6.25 MB app slots; no menu entry
 if(FQBN MATCHES "^esp32:.*FlashSize=16M")
     list(APPEND _cli --build-property build.partitions=default_16MB
                      --build-property upload.maximum_size=6553600)
@@ -69,7 +69,7 @@ execute_process(
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
-# Of our files only, not of cores and LVGL
+# Only our files, not cores and LVGL
 string(REPLACE ";" "," _lines "${_out}\n${_err}")
 string(REGEX MATCHALL "[^\n]+" _lines "${_lines}")
 foreach(_line ${_lines})
@@ -79,21 +79,23 @@ foreach(_line ${_lines})
         message("OmniSpool: ${FW_ID}: ${_line}")
     endif()
 endforeach()
-# AVR: avrdude writes the .hex; nRF52: the app makes the UF2
+# AVR: avrdude writes the .hex
+# nRF52: the app makes the UF2
 set(_ext bin)
 if(FQBN MATCHES "^arduino:(avr|megaavr):" OR FQBN MATCHES "^[^:]+:nrf52:")
     set(_ext hex)
 endif()
 if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.${_ext})
     message(WARNING "OmniSpool: reader firmware ${FW_ID} not built (arduino-cli: ${_rc}). "
-                    "Flashing then asks for a file; -DOMNISPOOL_BUILD_FIRMWARE=OFF skips this step.\n${_err}")
+                    "The app then offers the image of firmware/images, if there is one; "
+                    "-DOMNISPOOL_BUILD_FIRMWARE=OFF skips this step.\n${_err}")
     return()
 endif()
 
 # ESP32: the core's merge step, without padding
 set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.${_ext})
 if(FQBN MATCHES "^rp2040:")
-    # RP2040/RP2350: the core's UF2 for the boot loader drive
+    # RP2040/RP2350: the core's UF2, for the drive
     set(_image ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.uf2)
     set(_ext uf2)
     if(NOT EXISTS ${_image})
@@ -123,7 +125,7 @@ elseif(FQBN MATCHES "^esp32:")
     endif()
 endif()
 
-# Versions for the check after flashing; hash for downloads
+# Versions: check after flashing; hash: downloads
 file(STRINGS ${SOURCE_DIR}/OmniSpool/OmniSpool.ino _fw REGEX "FW_VERSION = [0-9]+")
 string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw "${_fw}")
 # Board images count on their own

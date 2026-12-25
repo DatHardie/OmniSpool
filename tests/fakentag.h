@@ -93,17 +93,21 @@ public:
                 if (end < page + int(in.size()) / 4 - 1 || (end - 3) * 4 > data.size())
                     return error(reply, "invalid_argument");
             }
+            QByteArray newCc;
             if (page == 3 && in.size() >= 4 && !locked) {
-                // CC bits are one-time programmable
-                for (int i = 0; i < 4; ++i)
-                    cc[i] = char(cc.at(i) | in.at(i));
+                newCc = in.left(4);
                 in = in.mid(4);
                 page = 4;
             }
             if (page < 4 || (page - 4) * 4 + in.size() > data.size())
                 return error(reply, "invalid_argument");
-            if (locked || (auth0 <= page && !authed))
+            // Page 3 alone lies before page 4
+            const int guarded = !newCc.isEmpty() && in.isEmpty() ? 3 : page;
+            if (locked || (auth0 <= guarded && !authed))
                 return error(reply, "write_failed");
+            // CC bits are one-time programmable
+            for (int i = 0; i < newCc.size(); ++i)
+                cc[i] = char(cc.at(i) | newCc.at(i));
             data.replace((page - 4) * 4, in.size(), in);
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             reply.insert(QStringLiteral("bytes"),

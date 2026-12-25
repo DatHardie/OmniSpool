@@ -66,6 +66,7 @@ class Round:
         self.passed = []
         self.left = []  # not run, and why
         self.reader = self.tag = ""
+        self.magic = []
 
     # -- calls ----------------------------------------------------------
 
@@ -120,7 +121,9 @@ class Round:
         write("PLA", "--protect", "keep", *given, name="wrong password", stdin=WRONG, refused=("password_needed",))
         write("PLA", "--protect", "none", name="remove it without the password", refused=("password_needed",))
         write("PLA", "--protect", "none", *given, name="remove it unconfirmed", stdin=PASSWORD, refused=("declined",))
-        self.refused("reset a protected tag", ("password_needed", "not_possible", "declined"), "tag", "reset")
+        # Only a back door leaves a way: the question
+        asks = ("declined",) if {"gen1a", "uscuid", "gen4gtu"} & set(self.magic) else ()
+        self.refused("reset a protected tag", ("password_needed", "not_possible", *asks), "tag", "reset")
         self.open_spool_is("PETG", "password")
         write("ABS", "--protect", "keep", *given, name="overwrite, keep the password", stdin=PASSWORD)
         self.open_spool_is("ABS", "password")
@@ -365,11 +368,12 @@ class Round:
         chips = ", ".join(f"{x['chip']} over {x['bus']}" for x in info["readers"])
         self.reader = f"{r['board'] or info['board'] or info['mcu']}, {chips}, firmware {info['firmware']}"
         self.check("this build has firmware for the board", r["shipped_firmware"], "use -DOMNISPOOL_BUILD_FIRMWARE=ON")
-        self.check("the reader has the shipped firmware", not r["update_available"],
+        self.check("the reader has the shipped firmware", info["firmware"] == r["shipped_firmware"],
                    f"firmware {info['firmware']}, shipped {r['shipped_firmware']}: flash it (--flash)")
         nfc_v = any("15693" in x["rf"] for x in info["readers"])
         r = self.analysis()
         self.family = r["tag"]["family"]
+        self.magic = r["tag"].get("magic") or []
         self.tag = r["tag"]["chip"]
         self.check("the tag is empty", r["content"] == "empty", f"holds {r['content']}: reset it first (tag reset)")
         details = r.get(self.family) or {}
@@ -391,17 +395,22 @@ class Round:
             parts.append("protocol" if self.family == "type5" else "app")
         else:
             self.left.append("app (needs a serial port)")
+            if self.settings:
+                self.left.append("settings (needs a serial port)")
         n = sum(self.on_reader("tag", "info")[0] == 0 for _ in range(10))
         self.check("found 10 times out of 10", n == 10, n)
-        self.refused("another UID", ("tag_mismatch",), "openspool", "write", "--type", "PLA", "--brand", "X", "--color-hex",
-                     "112233", "--min-temp", 200, "--max-temp", 220, uid=NOBODY)
-        self.refused("a password every tag comes with", ("invalid_argument",), "openspool", "write", "--type", "PLA",
-                     "--protect", "password", "--password-stdin", stdin="FFFFFFFF\n")
         if self.family != "type5":
             self.refused("OpenPrintTag", ("wrong_tag",) if nfc_v else ("not_supported",), "openprinttag", "read")
         else:
             self.refused("OpenSpool", ("wrong_tag",), "openspool", "read")
         return parts
+
+    def refusals(self):
+        """Write commands that must end before anything is written."""
+        self.refused("another UID", ("tag_mismatch",), "openspool", "write", "--type", "PLA", "--brand", "X", "--color-hex",
+                     "112233", "--min-temp", 200, "--max-temp", 220, uid=NOBODY)
+        self.open_spool_write("PLA", "--protect", "password", "--password-stdin", name="a password every tag comes with",
+                              stdin="FFFFFFFF\n", refused=("invalid_argument",))
 
     def run(self, parts, folder, endurance=0):
         self.data_file = folder / "data.json"
@@ -411,6 +420,8 @@ class Round:
         for i, (part, run) in enumerate(steps):
             self.say(f" {part}")
             try:
+                if i == 0:
+                    self.refusals()  # only after the yes
                 run()
             except (Failed, subprocess.TimeoutExpired, KeyError, TypeError, OSError) as error:
                 self.say(f"  FAILED  {error if isinstance(error, Failed) else repr(error)}")

@@ -20,6 +20,7 @@ import datetime
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import tarfile
@@ -55,7 +56,7 @@ def fetch(name, src):
     target.mkdir(parents=True)
     url = f"https://codeload.github.com/{src['repo']}/tar.gz/{src['commit']}"
     extensions = tuple(src.get("extensions", [".json"]))
-    print(f"[{name}] lade {url}")
+    print(f"[{name}] loading {url}")
     with http_get(url) as r, tarfile.open(fileobj=r, mode="r|gz") as tar:
         for member in tar:
             if not member.isfile() or not member.name.endswith(extensions):
@@ -79,20 +80,22 @@ def load_parser(name):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--bump", action="store_true", help="auf neuesten Commit von 'ref' heben")
-    ap.add_argument("--only", action="append", help="nur diese Quelle(n)")
-    ap.add_argument("--source-dir", action="append", default=[], metavar="NAME=PFAD",
-                    help="lokale Kopie statt Download")
+    ap.add_argument("--bump", action="store_true", help="move to the newest commit of 'ref'")
+    ap.add_argument("--only", action="append", help="only this source")
+    ap.add_argument("--source-dir", action="append", default=[], metavar="NAME=PATH",
+                    help="local copy instead of the download")
     args = ap.parse_args(argv)
+    if sys.version_info < (3, 12):
+        ap.error("needs Python 3.12 or newer")
 
     sources = json.loads(SOURCES.read_text(encoding="utf-8"))
     if any("=" not in s for s in args.source_dir):
-        ap.error("--source-dir erwartet NAME=PFAD")
+        ap.error("--source-dir needs NAME=PATH")
     local = dict(s.split("=", 1) for s in args.source_dir)
     names = args.only or list(sources)
     unknown = [n for n in names + list(local) if n not in sources]
     if unknown:
-        ap.error(f"unbekannte Quelle(n): {', '.join(unknown)}")
+        ap.error(f"unknown source: {', '.join(unknown)}")
 
     for name in names:
         src = sources[name]
@@ -101,13 +104,18 @@ def main(argv=None):
             if sha != src["commit"]:
                 print(f"[{name}] {src['commit'][:7]} -> {sha[:7]} ({date})")
             src["commit"], src["date"] = sha, date
+        # It names the cache folder
+        if name not in local and not re.fullmatch(r"[0-9a-f]{40}", str(src.get("commit"))):
+            ap.error(f"{name}: commit is no SHA-1 in data/sources.json")
         src_dir = Path(local[name]) if name in local else fetch(name, src)
         # Local copy: commit unknown, date of today
         used = src | {"commit": "", "date": datetime.date.today().isoformat()} if name in local else src
         stats = load_parser(src["parser"]).parse(src_dir, ROOT / src["output"], used)
-        print(f"[{name}] {used['commit'][:7] or 'lokal'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
+        print(f"[{name}] {used['commit'][:7] or 'local'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
         if args.bump:  # after each source, to match data/
-            SOURCES.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
+            part = SOURCES.with_name(SOURCES.name + ".tmp")
+            part.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
+            os.replace(part, SOURCES)
     return 0
 
 

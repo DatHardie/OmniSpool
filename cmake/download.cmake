@@ -1,7 +1,7 @@
 # Downloads FILE; ERROR is empty on success
 # EXPECTED_HASH would stop the configure run
 function(omnispool_download URL FILE SHA ERROR)
-    file(DOWNLOAD ${URL} ${FILE} STATUS _st TLS_VERIFY ON)
+    file(DOWNLOAD ${URL} ${FILE} STATUS _st TLS_VERIFY ON INACTIVITY_TIMEOUT 30)
     list(GET _st 0 _code)
     if(_code EQUAL 0)
         file(SHA256 ${FILE} _sum)

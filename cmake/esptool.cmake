@@ -58,7 +58,7 @@ if(NOT _esptool_have)
         message(STATUS "OmniSpool: downloading ${_esptool_name}")
         file(DOWNLOAD
             https://github.com/espressif/esptool/releases/download/v${OMNISPOOL_ESPTOOL_VERSION}/${_esptool_name}
-            ${_esptool_archive} STATUS _esptool_status TLS_VERIFY ON)
+            ${_esptool_archive} STATUS _esptool_status TLS_VERIFY ON INACTIVITY_TIMEOUT 30)
         list(GET _esptool_status 0 _esptool_code)
         if(NOT _esptool_code EQUAL 0)
             file(REMOVE ${_esptool_archive})
@@ -92,7 +92,10 @@ if(NOT _esptool_have)
 endif()
 
 message(STATUS "OmniSpool: esptool ${OMNISPOOL_ESPTOOL_VERSION} (${_esptool_asset}) is shipped for flashing")
-add_custom_command(TARGET OmniSpool POST_BUILD
+# Every build, not only on relink
+add_custom_target(omnispool_esptool_copy ALL
     COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
             ${OMNISPOOL_ESPTOOL_DIR} $<TARGET_FILE_DIR:OmniSpool>/esptool
+    VERBATIM
 )
+add_dependencies(omnispool_esptool_copy OmniSpool)

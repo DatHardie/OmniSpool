@@ -3,11 +3,10 @@
 Source: <material>/<filament name>/<color>/[<UID folder>/]*-dump.json
 Output: <UID>.json = {"uid": "...", "blocks": ["hex32" x64]}
         index.json = {"materials": {MAT: {"NAME / COLOR": [UID, ...]}},
-                      "meta": {UID: {"material", "name", "color"[, "source"]}}}
+                      "meta": {UID: {"material", "name", "color"}}}
 
 Duplicate UIDs: the first in sorted order counts.
-The app's own scans (meta.source == "scan") stay,
-other dumps missing in the source are removed.
+Dumps missing in the source are removed.
 """
 import json
 import os
@@ -50,9 +49,8 @@ def parse(src_dir, out_dir, source):
     src_dir, out_dir = Path(src_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     index_path = out_dir / "index.json"
-    old_meta = json.loads(index_path.read_text(encoding="utf-8")).get("meta", {}) if index_path.exists() else {}
 
-    materials, meta = {}, {}
+    materials, meta, unreadable = {}, {}, set()
     ok = skipped = dup = written = 0
     for root, dirs, files in os.walk(src_dir):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -65,6 +63,9 @@ def parse(src_dir, out_dir, source):
             res = read_dump(Path(root) / fn)
             if res is None:
                 skipped += 1
+                named = re.fullmatch(r"hf-mf-([0-9A-Fa-f]{8,20})-dump\.json", fn)
+                if named:
+                    unreadable.add(named[1].upper())
                 continue
             uid, blocks = res
             if uid in meta:
@@ -78,16 +79,11 @@ def parse(src_dir, out_dir, source):
             ok += 1
 
     if not ok:  # wrong path or new layout: delete nothing
-        raise ValueError(f"keine gueltigen Dumps in {src_dir} ({skipped} uebersprungen)")
-
-    scans = 0
-    for uid, m in old_meta.items():
-        if m.get("source") != "scan" or uid in meta or not (out_dir / f"{uid}.json").exists():
-            continue
-        key = f"{m.get('name') or '(unknown)'} / {m.get('color', '')}"
-        materials.setdefault(m.get("material", ""), {}).setdefault(key, []).append(uid)
-        meta[uid] = m
-        scans += 1
+        raise ValueError(f"no valid dumps in {src_dir} ({skipped} skipped)")
+    # Still in the source, only unreadable now
+    lost = sorted(uid for uid in unreadable - set(meta) if (out_dir / f"{uid}.json").exists())
+    if lost:
+        raise ValueError(f"unreadable in the source, would be removed here: {', '.join(lost)}")
 
     removed = 0
     for f in out_dir.glob("*.json"):
@@ -97,11 +93,10 @@ def parse(src_dir, out_dir, source):
 
     write_if_changed(index_path, json.dumps({"materials": materials, "meta": meta}, separators=(",", ":")))
     return {
-        "Dumps": ok,
-        "neu/geaendert": written,
-        "uebersprungen": skipped,
-        "doppelt": dup,
-        "eigene Scans": scans,
-        "entfernt": removed,
-        "Sorte/Farbe-Kombis": sum(len(c) for c in materials.values()),
+        "dumps": ok,
+        "new or changed": written,
+        "skipped": skipped,
+        "duplicate": dup,
+        "removed": removed,
+        "filaments and colors": sum(len(c) for c in materials.values()),
     }

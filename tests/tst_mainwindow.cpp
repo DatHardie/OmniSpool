@@ -7046,6 +7046,8 @@ void TestMainWindow::openSpoolReadFillsForm()
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, data));
     QCOMPARE(child<QComboBox>(u"brandCombo"_s)->currentText(), u"Prusament"_s);
+    // A long name shows its start
+    QCOMPARE(child<QComboBox>(u"brandCombo"_s)->lineEdit()->cursorPosition(), 0);
     QCOMPARE(child<QComboBox>(u"typeCombo"_s)->currentText(), u"PETG"_s);
     QCOMPARE(child<QLineEdit>(u"colorHex"_s)->text(), u"AABBCC"_s);
     QCOMPARE(child<QSpinBox>(u"minTemp"_s)->value(), 230);

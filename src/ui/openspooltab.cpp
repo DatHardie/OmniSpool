@@ -33,6 +33,7 @@ QComboBox *editableCombo(QWidget *parent, const QString &objectName)
     combo->setObjectName(objectName);
     combo->setEditable(true);
     combo->setInsertPolicy(QComboBox::NoInsert);
+    ui::showStart(combo);
     return combo;
 }
 

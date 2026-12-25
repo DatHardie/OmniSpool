@@ -99,16 +99,16 @@ def label(source):
 def parse(src_dir, out_path, source):
     files = sorted((src_dir / "filaments").glob("*.json"))
     if not files:
-        raise ValueError(f"keine Herstellerdateien in {src_dir / 'filaments'}")
+        raise ValueError(f"no manufacturer files in {src_dir / 'filaments'}")
 
     makers = {}
     for path in files:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except ValueError as e:
-            raise ValueError(f"{path.name}: ungueltiges JSON ({e})") from None
+            raise ValueError(f"{path.name}: invalid JSON ({e})") from None
         if not isinstance(data, dict) or not isinstance(data.get("filaments"), list):
-            raise ValueError(f"{path.name}: keine Liste 'filaments'")
+            raise ValueError(f"{path.name}: no list 'filaments'")
         maker = (data.get("manufacturer") or "Unknown").strip()
         for fil in data["filaments"]:
             material = (fil.get("material") or "Unknown").strip()
@@ -127,7 +127,7 @@ def parse(src_dir, out_path, source):
                 _merge(entry, extras)
 
     if not makers:
-        raise ValueError(f"keine Farben in {src_dir / 'filaments'}")
+        raise ValueError(f"no colors in {src_dir / 'filaments'}")
 
     out = {
         "source": label(source),
@@ -145,7 +145,7 @@ def parse(src_dir, out_path, source):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return {
-        "Dateien": len(files),
-        "Hersteller": len(out["manufacturers"]),
-        "Farbeintraege": sum(len(m["colors"]) for m in out["manufacturers"]),
+        "files": len(files),
+        "manufacturers": len(out["manufacturers"]),
+        "colors": sum(len(m["colors"]) for m in out["manufacturers"]),
     }

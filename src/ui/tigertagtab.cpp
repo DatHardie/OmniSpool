@@ -5,6 +5,7 @@
 #include "core/tigertagdb.h"
 #include "core/tigertagread.h"
 #include "core/tigertagwrite.h"
+#include "uihelpers.h"
 
 #include <OscTigerTagFlow.h>
 
@@ -41,6 +42,7 @@ QComboBox *searchCombo(QWidget *parent, const QString &objectName)
     combo->setObjectName(objectName);
     combo->setEditable(true);
     combo->setInsertPolicy(QComboBox::NoInsert);
+    ui::showStart(combo);
     combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     combo->setMinimumContentsLength(20);
     combo->completer()->setFilterMode(Qt::MatchContains);

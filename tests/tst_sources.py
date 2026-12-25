@@ -27,8 +27,9 @@ class Base(unittest.TestCase):
 
 
 class Bambu(Base):
-    def dump(self, uid, folder="PLA/PLA Basic/Black", blocks=64):
-        path = self.dir / "src" / folder / f"{uid}-dump.json"
+    def dump(self, name, folder="PLA/PLA Basic/Black", blocks=64):
+        uid = name.removeprefix("hf-mf-")
+        path = self.dir / "src" / folder / f"{name}-dump.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"Card": {"UID": uid}, "blocks": {str(i): "0" * 32 for i in range(blocks)}}))
 
@@ -41,10 +42,35 @@ class Bambu(Base):
     def test_removed_upstream(self):
         self.dump("11111111")
         self.dump("22222222")
-        self.assertEqual(self.parse()["Dumps"], 2)
+        self.assertEqual(self.parse()["dumps"], 2)
         next((self.dir / "src").rglob("22222222-dump.json")).unlink()
-        self.assertEqual(self.parse()["entfernt"], 1)
+        self.assertEqual(self.parse()["removed"], 1)
         self.assertEqual(set(self.files()), {"11111111.json", "index.json"})
+
+    def test_unreadable_upstream_keeps_collection(self):
+        self.dump("hf-mf-11111111")
+        self.dump("22222222")
+        self.parse()
+        before = self.files()
+        self.assertIn("11111111.json", before)
+        path = next((self.dir / "src").rglob("hf-mf-11111111-dump.json"))
+        path.write_text("{")
+        with self.assertRaises(ValueError):
+            self.parse()
+        self.assertEqual(self.files(), before)
+        # Never there: only skipped
+        path.rename(path.with_name("hf-mf-33333333-dump.json"))
+        self.assertEqual(self.parse()["skipped"], 1)
+
+    def test_duplicates_case_and_hidden_folders(self):
+        self.dump("aabbccdd")
+        self.dump("AABBCCDD", "PLA/PLA Matte/Red")
+        self.dump("55555555", ".git/PLA/Black")
+        stats = self.parse()
+        self.assertEqual((stats["dumps"], stats["duplicate"]), (1, 1))
+        self.assertEqual(set(self.files()), {"AABBCCDD.json", "index.json"})
+        index = json.loads(self.files()["index.json"])
+        self.assertEqual(index["meta"]["AABBCCDD"]["name"], "PLA Basic")  # first in sorted order
 
     def test_nothing_found_keeps_collection(self):
         self.dump("11111111")
@@ -72,7 +98,7 @@ class SpoolmanDb(Base):
         fil = {"name": "{color_name}", "material": "PLA", "weights": [{"weight": 1000}], "diameters": [1.75],
                "colors": [{"name": "Red", "hex": "FF0000"}]}
         self.write({"manufacturer": "Acme", "filaments": [fil]})
-        self.assertEqual(self.parse()["Farbeintraege"], 1)
+        self.assertEqual(self.parse()["colors"], 1)
         before = (self.dir / "db.json").read_text()
         renamed = {k: v for k, v in fil.items() if k != "colors"} | {"colours": fil["colors"]}
         for bad in ({"manufacturer": "Acme", "filament": [fil]}, {"manufacturer": "Acme", "filaments": []},
@@ -163,7 +189,7 @@ class TigerTag(Base):
         return {p.name: p.read_bytes() for p in (self.dir / "out").iterdir()}
 
     def test_valid(self):
-        self.assertEqual(self.parse(), {"Marken": 2, "Produkte": 11, "Stand": "2026-01-02"})
+        self.assertEqual(self.parse(), {"brands": 2, "products": 11, "as of": "2026-01-02"})
         self.assertEqual(self.written(), {p.name: p.read_bytes() for p in (self.VECTORS / "expected").iterdir()})
         # A brand the source dropped goes away
         (self.dir / "out" / "9.tsv").write_text("old")
@@ -186,6 +212,50 @@ class TigerTag(Base):
             path.write_text(good, encoding="utf-8", newline="\n")
 
 
+    def change(self, name, old, new):
+        """Edits a file and its checksum in the list that names it."""
+        import hashlib
+        base = self.dir / "src" / "database"
+        path = base / name
+        was = path.read_bytes()
+        now = was.replace(old.encode(), new.encode())
+        self.assertNotEqual(was, now)
+        path.write_bytes(now)
+        lists = base / ("brands/index.json" if name.startswith("brands/") else "manifest.json")
+        text = lists.read_text(encoding="utf-8")
+        lists.write_text(text.replace(hashlib.sha256(was).hexdigest(), hashlib.sha256(now).hexdigest()),
+                         encoding="utf-8", newline="\n")
+
+    def test_rows_the_program_leaves_out(self):
+        self.parse()
+        good = self.written()["index.tsv"].decode()
+        self.change("id_aspect.json", '"color_count": 3', '"color_count": 6')
+        self.change("id_brand.json", '"name": "Beta"', '"name": " "')
+        self.change("id_material.json", '"product_type_id": 142', '"product_type_id": 256')
+        self.parse()
+        now = self.written()["index.tsv"].decode().splitlines()
+        kept = {tuple(line.split("\t")[:2]) for line in now}
+        self.assertNotIn(("aspect", "24"), kept)
+        self.assertNotIn(("brand", "2"), kept)
+        self.assertIn(("brand", "1"), kept)
+        self.assertNotIn("256", [line.split("\t")[2] for line in now if line.startswith("material\t")])
+        self.assertLess(len(now), len(good.splitlines()) - 2)
+
+    def test_brand_without_readable_products(self):
+        self.parse()
+        before = self.written()
+        self.assertTrue(before["1.tsv"])
+        self.change("brands/id_acme.json", '"id_material"', '"id_matter"')
+        with self.assertRaises(ValueError):
+            self.parse()
+        self.assertEqual(self.written(), before)
+
+
+def has_yaml():
+    return importlib.util.find_spec("yaml") is not None
+
+
+@unittest.skipUnless(has_yaml(), "needs PyYAML")
 class OpenPrintTag(Base):
     """Field tables of the specification, laid out as in prusa3d/OpenPrintTag."""
 
@@ -215,10 +285,9 @@ class OpenPrintTag(Base):
 
     def test_valid(self):
         self.valid()
-        self.assertEqual(self.parse(), {"Felder": 5, "Listen": 2})
+        self.assertEqual(self.parse(), {"fields": 5, "lists": 2})
         out = json.loads((self.dir / "opt.json").read_text())
-        self.assertEqual(out["mime_type"], "application/vnd.openprinttag")
-        self.assertEqual(out["reserved"]["main"], [12])
+        self.assertEqual([f["key"] for f in out["regions"]["main"]], [8, 28, 30])  # 12 is deprecated
         self.assertEqual(out["regions"]["main"][0],
                          {"key": 8, "name": "material_class", "type": "enum", "required": True,
                           "enum": "material_class"})
@@ -282,6 +351,20 @@ class UpdateSources(Base):
         self.assertIn("local copy", label)
         self.assertIn("0000000", load("spoolmandb").label(SOURCE))
 
+    def test_wrong_calls(self):
+        import contextlib
+        import io
+        for args in (["--only", "three"], ["--source-dir", "one"], ["--source-dir", "three=x"]):
+            with self.subTest(args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.us.main(args)
+        # The commit names a folder that is deleted
+        pinned = json.loads(self.us.SOURCES.read_text())
+        pinned["one"]["commit"] = "../../x"
+        self.us.SOURCES.write_text(json.dumps(pinned))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.us.main(["--only", "one"])
+        self.assertEqual(self.seen, [])
+
     def test_fetch_extensions(self):
         import contextlib
         import io
@@ -302,6 +385,22 @@ class UpdateSources(Base):
         self.assertEqual(files(self.us.fetch("plain", src)), [".complete", "a.json"])
         self.assertEqual(files(self.us.fetch("yaml", src | {"extensions": [".yaml"]})),
                          [".complete", "data/b.yaml"])
+        # Loaded once
+        self.us.http_get = None
+        self.assertEqual(files(self.us.fetch("plain", src)), [".complete", "a.json"])
+
+
+class Shipped(unittest.TestCase):
+    """data/ comes from the commits data/sources.json names."""
+
+    def test_labels_name_the_pinned_commit(self):
+        data = PARSERS.parent.parent / "data"
+        pinned = json.loads((data / "sources.json").read_text(encoding="utf-8"))
+        for name, file in (("spoolmandb", "filament_db.json"), ("openprinttag", "openprinttag.json")):
+            made = json.loads((data / file).read_text(encoding="utf-8"))
+            with self.subTest(name):
+                self.assertIn(pinned[name]["commit"][:7], made["source"])
+                self.assertEqual(made["updated"], pinned[name]["date"])
 
 
 if __name__ == "__main__":

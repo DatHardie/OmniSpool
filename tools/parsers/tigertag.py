@@ -20,7 +20,7 @@ def _load(path, sha256=None):
     try:
         raw = path.read_bytes()
         if sha256 is not None and hashlib.sha256(raw).hexdigest() != sha256:
-            raise ValueError("falsche SHA-256")
+            raise ValueError("wrong SHA-256")
         return json.loads(raw)
     except (OSError, ValueError) as e:
         raise ValueError(f"{path.name}: {e}") from None
@@ -71,9 +71,16 @@ def _product(row):
                  "%02X%02X%02X" % (v["color_r"], v["color_g"], v["color_b"]), v["color_a"], more(2), more(3))
 
 
+def _unreadable(row):
+    """Not clearly a product of another type"""
+    data = row.get("RFID_Data") if isinstance(row, dict) else None
+    kind = _number(data, "id_type", 0xFF) if isinstance(data, dict) else None
+    return kind is None or kind == FILAMENT
+
+
 def _rows(rows, name, key="id"):
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) and type(r.get(key)) is int for r in rows):
-        raise ValueError(f"{name}: keine Liste")
+        raise ValueError(f"{name}: no list")
     return sorted(rows, key=lambda r: r[key])
 
 
@@ -85,7 +92,7 @@ def parse(src_dir, out_path, source):
         hashes = {name: entry["sha256"] for name, entry in manifest["files"].items()}
         date = manifest["generatedAt"]
         if not isinstance(date, str) or index["sourceSha256"] != hashes["id_catalog.json"]:
-            raise ValueError("manifest.json und brands/index.json passen nicht zusammen")
+            raise ValueError("manifest.json and brands/index.json do not match")
         tables = {name: _rows(_load(src / f"id_{name}.json", hashes[f"id_{name}.json"]), name)
                   for name in ("material", "aspect", "brand")}
         files = _rows(index["brands"], "brands/index.json", "id_brand")
@@ -93,27 +100,40 @@ def parse(src_dir, out_path, source):
         raise ValueError(f"manifest.json: {e!r}") from None
 
     lines, out = [_line("tigertag", 1, date)], {}
+    # Rows the program would leave out are left out
     for m in tables["material"]:
         best = m.get("recommended") if isinstance(m.get("recommended"), dict) else {}
         keys = (("nozzleTempMin", 0xFFFF), ("nozzleTempMax", 0xFFFF), ("dryTemp", 0xFF), ("dryTime", 0xFF),
                 ("bedTempMin", 0xFF), ("bedTempMax", 0xFF))
-        lines.append(_line("material", m["id"], m["product_type_id"], _text(m["label"]), _text(m["material_type"]),
+        kind = _number(m, "product_type_id", 0xFF)
+        if m["id"] > 0xFFFF or kind is None or not _text(m.get("label")):
+            continue
+        lines.append(_line("material", m["id"], kind, _text(m.get("label")), _text(m.get("material_type")),
                            *(_number(best, key, largest) or 0 for key, largest in keys)))
     for a in tables["aspect"]:
-        lines.append(_line("aspect", a["id"], a["color_count"], _text(a["label"])))
+        colors = _number(a, "color_count", 5)
+        if a["id"] > 0xFF or colors is None or not _text(a.get("label")):
+            continue
+        lines.append(_line("aspect", a["id"], colors, _text(a.get("label"))))
     for b in tables["brand"]:
-        lines.append(_line("brand", b["id"], int(FILAMENT in (b.get("type_ids") or [])), _text(b["name"])))
+        if b["id"] > 0xFFFF or not _text(b.get("name")):
+            continue
+        lines.append(_line("brand", b["id"], int(FILAMENT in (b.get("type_ids") or [])), _text(b.get("name"))))
     products = 0
     for f in files:
         if not re.fullmatch(r"[a-z0-9_-]+\.json", f["file"]):
-            raise ValueError(f"brands/index.json: ungueltiger Name {f['file']!r}")
+            raise ValueError(f"brands/index.json: invalid name {f['file']!r}")
         rows = _load(src / "brands" / f["file"], f["sha256"])
         text = [line for line in map(_product, rows) if line]
+        # Other fields than today: keep the products
+        old = out_path / f"{f['id_brand']}.tsv"
+        if not text and any(_unreadable(row) for row in rows) and old.is_file() and old.stat().st_size:
+            raise ValueError(f"{f['file']}: no product can be read any more")
         out[f"{f['id_brand']}.tsv"] = "".join(text)
         products += len(text)
         lines.append(_line("file", f["id_brand"], len(text), f["bytes"], f["sha256"], f["file"]))
     if not products:
-        raise ValueError("brands: keine Produkte, nichts geschrieben")
+        raise ValueError("brands: no products, nothing written")
     out["index.tsv"] = "".join(lines)
 
     out_path.mkdir(parents=True, exist_ok=True)
@@ -122,4 +142,4 @@ def parse(src_dir, out_path, source):
             old.unlink()
     for name, text in out.items():
         (out_path / name).write_text(text, encoding="utf-8", newline="\n")
-    return {"Marken": len(files), "Produkte": products, "Stand": date[:10]}
+    return {"brands": len(files), "products": products, "as of": date[:10]}

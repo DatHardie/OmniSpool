@@ -18,6 +18,7 @@ newer and offers the update after connecting.
   unplugged. Tried with the ESP32-S3. Needs firmware 51, on the LCDWIKI ES3C40P 1039
 - MIFARE Classic: writing and resetting ended now and then with "Writing failed" although the tag had stored the keys; the
   reader now looks a second time. Seen with a Gen 2 tag on the CLRC663. Needs firmware 52, on the LCDWIKI ES3C40P 1040
+- App: a long brand, material or color name that the program fills in shows its start, not its end
 - Flashing a Pico: the drive of another board that was mounted meanwhile is no longer written
 - Flashing a Pico on Linux: OmniSpool mounts the boot loader drive itself with udisks2 when the desktop does not, e.g.
   while the screen is locked

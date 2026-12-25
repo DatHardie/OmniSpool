@@ -1,7 +1,7 @@
-# Textdateien im Repo einheitlich mit LF
+# Text files with LF in the repository
 * text=auto
 
-# Binaerdateien nie umwandeln
+# Never convert binary files
 *.exe binary
 *.dll binary
 *.bin binary

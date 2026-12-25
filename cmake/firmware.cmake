@@ -2,19 +2,20 @@
 set(_fw_src ${CMAKE_CURRENT_SOURCE_DIR}/firmware)
 set(_fw_images ${_fw_src}/images)
 set(_fw_dir ${CMAKE_BINARY_DIR}/firmware-build/ship)
-file(GLOB _fw_inputs
+file(GLOB _fw_inputs CONFIGURE_DEPENDS
     ${_fw_src}/OmniSpool/*
     ${_fw_src}/libraries/OmniSpoolProtocol/src/*
     ${_fw_src}/libraries/OmniSpoolReaders/src/*)
-file(GLOB _fw_esp_inputs
+file(GLOB _fw_esp_inputs CONFIGURE_DEPENDS
     ${_fw_src}/libraries/OmniSpoolUpdate/src/*
     ${_fw_src}/libraries/OmniSpoolCore/src/*)
 # Display boards: LVGL beside its lv_conf.h, Noto Sans
 set(_fw_display_ids esp32s3_lcdwiki_es3c40p)
-file(GLOB_RECURSE _fw_display_inputs
+file(GLOB_RECURSE _fw_display_inputs CONFIGURE_DEPENDS
     ${_fw_src}/libraries/OmniSpoolDevice/src/*
     ${_fw_src}/libraries/OmniSpoolDevice/extras/*)
 set(_fw_lvgl)
+set(_fw_lvgl_version 9.6.1)
 set(_fw_font)
 # Noto Sans 2.015 of notofonts/latin-greek-cyrillic, unhinted
 set(_fw_font_url https://raw.githubusercontent.com/notofonts/notofonts.github.io/28b15b4b43b7bed62b5cf6e6b0b5ff5846270535/fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf)
@@ -82,10 +83,11 @@ const size_t osd_noto_sans_size = sizeof osd_noto_sans;
     endif()
     set(${OUT} ${_c} PARENT_SCOPE)
 endfunction()
-# id (chip or board), FQBN; ESP32: UART0 plus USB-Serial/JTAG
-# RP2040/RP2350: one build per chip, also for the W boards
+# id (chip or board), FQBN
+# ESP32: UART0 plus USB-Serial/JTAG
+# RP2040/RP2350: one build per chip, with W
 # avr: Uno and Nano share one image
-# Maker boards: one image per board; Due: Programming Port
+# Maker boards: one image each; Due: Programming Port
 set(_fw_targets
     esp8266_d1mini esp8266:esp8266:d1_mini
     esp32 esp32:esp32:esp32:PartitionScheme=min_spiffs
@@ -137,12 +139,18 @@ set(_fw_targets
     rp2040_ldo_nitehawk_sb_v1 rp2040:rp2040:generic+OMNISPOOL_BOARD_NITEHAWK_SB_V1
     rp2040_btt_sb2209_usb rp2040:rp2040:generic+OMNISPOOL_BOARD_SB2209_USB
     rp2040_mks_thr rp2040:rp2040:generic+OMNISPOOL_BOARD_MKS_THR)
+# Cores of firmware/images, as in THIRD_PARTY_NOTICES.md
+set(_fw_core_versions
+    esp8266:esp8266 3.1.2 esp32:esp32 4.0.0 rp2040:rp2040 6.5.0
+    arduino:avr 1.8.8 arduino:megaavr 1.8.8 arduino:sam 1.6.12 arduino:samd 1.8.14
+    adafruit:samd 1.7.17 adafruit:nrf52 1.7.0 Seeeduino:samd 1.8.6 Seeeduino:nrf52 1.1.13)
 # Not redistributable here: Renesas FSP, ST SLA0044
 set(_fw_no_image "^(ra4m1|stm32)")
 set(_fw_stamps)
 set(_fw_skipped)
 set(_fw_ids)
 set(_fw_missing)
+set(_fw_core_told)
 if(OMNISPOOL_BUILD_FIRMWARE)
     find_program(OMNISPOOL_ARDUINO_CLI arduino-cli)
     if(OMNISPOOL_ARDUINO_CLI)
@@ -166,9 +174,20 @@ foreach(_i RANGE 0 ${_fw_last} 2)
         list(APPEND _fw_ids ${_id})
     endif()
     string(REGEX MATCH "^[^:]+:[^:]+" _core "${_fqbn}")
-    if(NOT "\n${_fw_cores}" MATCHES "\n${_core} ")
+    if(NOT "\n${_fw_cores}" MATCHES "\n${_core} +([^ ]+)")
         list(APPEND _fw_skipped ${_id})
         continue()
+    endif()
+    set(_has ${CMAKE_MATCH_1})
+    list(FIND _fw_core_versions ${_core} _at)
+    if(_at GREATER -1 AND NOT _core IN_LIST _fw_core_told)
+        math(EXPR _at "${_at} + 1")
+        list(GET _fw_core_versions ${_at} _named)
+        if(NOT _has STREQUAL _named)
+            list(APPEND _fw_core_told ${_core})
+            message(WARNING "OmniSpool: core ${_core} is ${_has}, firmware/images was built with ${_named}: "
+                            "after update_firmware_images adapt THIRD_PARTY_NOTICES.md and this list")
+        endif()
     endif()
     set(_extra)
     set(_inputs ${_fw_inputs})
@@ -178,8 +197,8 @@ foreach(_i RANGE 0 ${_fw_last} 2)
     if(_id IN_LIST _fw_display_ids)
         if(NOT _fw_lvgl)
             include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/download.cmake)
-            omnispool_fetch_library(_fw_lvgl lvgl-9.6.1
-                https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
+            omnispool_fetch_library(_fw_lvgl lvgl-${_fw_lvgl_version}
+                https://github.com/lvgl/lvgl/archive/refs/tags/v${_fw_lvgl_version}.tar.gz
                 5ceff62b9d773b9c7b6e4f5ff062433c38283a5cc902ebff31dcc8ff19d9d7b8)
         endif()
         if(_fw_lvgl AND NOT _fw_font)
@@ -227,6 +246,11 @@ endforeach()
 # Images older than the sources?
 set(_fw_old)
 foreach(_id ${_fw_skipped})
+    if(_fw_stamps)
+        # No image of an earlier build
+        file(GLOB _stale ${_fw_dir}/OmniSpool-${_id}.*)
+        file(REMOVE ${_stale} ${CMAKE_BINARY_DIR}/firmware-build/${_id}.stamp)
+    endif()
     if(_id MATCHES "${_fw_no_image}")
         list(APPEND _fw_missing ${_id})
         continue()
@@ -254,7 +278,6 @@ endif()
 set(_fw_built)
 if(_fw_stamps)
     add_custom_target(omnispool_firmware ALL DEPENDS ${_fw_stamps})
-    add_dependencies(OmniSpool omnispool_firmware)
     set(_fw_built COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_dir} $<TARGET_FILE_DIR:OmniSpool>/firmware)
     string(REPLACE ";" "," _fw_ids "${_fw_ids}")
     add_custom_target(update_firmware_images
@@ -265,6 +288,9 @@ if(_fw_stamps)
         VERBATIM
     )
     message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}")
+elseif(OMNISPOOL_BUILD_FIRMWARE)
+    message(WARNING "OmniSpool: OMNISPOOL_BUILD_FIRMWARE is on, but no firmware is built: "
+                    "arduino-cli or the Arduino cores are missing")
 endif()
 if(_fw_skipped)
     message(STATUS "OmniSpool: reader firmware v${_fw_version} from firmware/images "
@@ -274,7 +300,7 @@ if(_fw_missing)
     message(STATUS "OmniSpool: not in firmware/images, built only with -DOMNISPOOL_BUILD_FIRMWARE=ON "
                    "and the Arduino core: ${_fw_missing}")
 endif()
-# Every build, not only on relink; no stale firmware
+# Every build, not only relinks: no stale firmware
 add_custom_target(omnispool_firmware_copy ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_fw_dir}
     COMMAND ${CMAKE_COMMAND} -E remove_directory $<TARGET_FILE_DIR:OmniSpool>/firmware
@@ -283,3 +309,6 @@ add_custom_target(omnispool_firmware_copy ALL
     VERBATIM
 )
 add_dependencies(omnispool_firmware_copy OmniSpool)
+if(_fw_stamps)
+    add_dependencies(omnispool_firmware_copy omnispool_firmware)
+endif()

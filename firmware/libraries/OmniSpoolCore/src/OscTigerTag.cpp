@@ -14,6 +14,7 @@ constexpr std::uint32_t IdPlus = 0xBC0FCB97;
 constexpr std::uint32_t IdInit = 0x6C41A2E1;
 constexpr std::uint8_t UnitMilligram = 10;
 
+// Same file: one key for all three
 const char *const PublicKey = "C2D5FC25160CA005D36E453B117258297EE0E0C7F4677594BAE1B395FCA21224"
                               "B952C7974FA975B7565B320CEC8392150344C1EFEFF0E9EC939609F3FC75CE37";
 

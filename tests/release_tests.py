@@ -81,12 +81,13 @@ def firmware(options):
     text = step("firmware-configure", "cmake", "-S", source, "-B", folder, "-DOMNISPOOL_BUILD_FIRMWARE=ON",
                 *[f"-D{d}" for d in options.define])
     if text is None:
-        return None
+        result("firmware", "not run", "configuring failed")
+        return result("screens", "not run", "configuring failed")
     if "reader firmware is built with" not in text:
         result("firmware", "not run", "no Arduino core")
         return result("screens", "not run", "no Arduino core")
     if step("firmware", "cmake", "--build", folder, "--target", "omnispool_firmware", "-j", min(options.jobs, 4)) is None:
-        return None
+        return result("screens", "not run", "the firmware build failed")
     # A firmware that does not compile is only a warning there
     tried = {p.name.removesuffix("-sketch") for p in (folder / "firmware-build").glob("*-sketch")}
     built = {p.stem for p in (folder / "firmware-build").glob("*.stamp")}
@@ -237,27 +238,35 @@ def readers(options, cli, folder, scratch):
         one.build = None if port.startswith("wifi") else folder
         one.app_log = OUT / f"app-{uid}.txt"
         one.settings = options.settings
-        while not options.yes:
-            answer = cli("--port", port, "--uid", uid, "tag", "info")[1]
-            if answer.get("code") not in ("no_tag", "tag_mismatch"):
-                break
-            print(f"  {answer.get('message')}", flush=True)
-            if ask(f"  Place the tag {uid} on this reader, then press Enter; q leaves it out. ").strip().lower() == "q":
-                break
         try:
-            parts = one.look()
-        except (Failed, KeyError, TypeError) as error:
-            result(name, "FAILED", f"nothing written. {error if isinstance(error, Failed) else repr(error)}")
-            continue
-        count = sum(WRITES[p] for p in parts) + (options.endurance + 1 if options.endurance else 0)
-        print(f"  {one.tag}: {', '.join(parts)}. This writes the tag about {count} times and leaves it empty.", flush=True)
-        if not options.yes and ask("  Type yes to start: ").strip().lower() != "yes":
-            result(name, "not run", "declined")
-            continue
-        done = one.run(parts, scratch, options.endurance)
-        result(name, "ok" if done else "FAILED", one.summary())
-        if done:
-            good[port] = uid
+            left_out = False
+            while not options.yes and not left_out:
+                answer = cli("--port", port, "--uid", uid, "tag", "info")[1]
+                if answer.get("code") not in ("no_tag", "tag_mismatch"):
+                    break
+                print(f"  {answer.get('message')}", flush=True)
+                text = f"  Place the tag {uid} on this reader, then press Enter; q leaves it out. "
+                left_out = ask(text).strip().lower() == "q"
+            if left_out:
+                result(name, "not run", "left out")
+                continue
+            try:
+                parts = one.look()
+            except (Failed, KeyError, TypeError) as error:
+                result(name, "FAILED", f"nothing written. {error if isinstance(error, Failed) else repr(error)}")
+                continue
+            count = sum(WRITES[p] for p in parts) + (options.endurance + 1 if options.endurance else 0)
+            print(f"  {one.tag}: {', '.join(parts)}. This writes the tag about {count} times and leaves it empty.",
+                  flush=True)
+            if not options.yes and ask("  Type yes to start: ").strip().lower() != "yes":
+                result(name, "not run", "declined")
+                continue
+            done = one.run(parts, scratch, options.endurance)
+            result(name, "ok" if done else "FAILED", one.summary())
+            if done:
+                good[port] = uid
+        except (subprocess.TimeoutExpired, OSError, ValueError) as error:
+            result(name, "FAILED", repr(error))
     return list(good.items())
 
 
@@ -303,6 +312,8 @@ def main():
 
     global OUT
     OUT = options.output.resolve()
+    if options.build and OUT in (options.build.resolve(), *options.build.resolve().parents):
+        p.error(f"--build lies in {OUT}, which is emptied first")
     if OUT.exists() and any(OUT.iterdir()):
         if not (OUT / MARK).exists():
             p.error(f"{OUT} is not from an earlier run")

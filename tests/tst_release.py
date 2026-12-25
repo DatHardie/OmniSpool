@@ -56,7 +56,8 @@ class Rounds(unittest.TestCase):
         port = self.reader(kind, **more)
         index = json.loads((ROOT / "data" / "bambu_dumps" / "index.json").read_text(encoding="utf-8"))
         dumps = index["materials"]["PLA"]
-        return release_round.Round(self.cli, port, uid or UIDS[kind], next(iter(dumps.values())), self.said.append)
+        several = next(uids for uids in dumps.values() if len(uids) >= 2)
+        return release_round.Round(self.cli, port, uid or UIDS[kind], several, self.said.append)
 
     def all_of(self, kind, parts):
         r = self.round(kind)
@@ -116,9 +117,10 @@ class Rounds(unittest.TestCase):
             r.look()
         self.assertEqual(self.state()["writes"], before)
 
-    def test_old_firmware(self):
-        with self.assertRaisesRegex(release_round.Failed, "shipped firmware"):
-            self.round("ntag213", fw=FW - 1).look()
+    def test_other_firmware(self):
+        for fw in (FW - 1, FW + 1):
+            with self.subTest(fw), self.assertRaisesRegex(release_round.Failed, "shipped firmware"):
+                self.round("ntag213", fw=fw).look()
 
     def test_failure_cleans_up(self):
         """A write fails somewhere: reported, no data and no password left."""

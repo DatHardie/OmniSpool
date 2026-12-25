@@ -105,6 +105,8 @@ private:
         const QByteArray want = QByteArray::fromHex(cmd.value(QStringLiteral("uid")).toString().toLatin1());
         if (!readOnly && want.isEmpty())
             return error("missing_argument");
+        if (!want.isEmpty() && want.size() != 8)
+            return error("invalid_argument");
         uint8_t uid[8];
         for (int i = 0; i < want.size() && i < 8; i++)
             uid[i] = uint8_t(want.at(7 - i));

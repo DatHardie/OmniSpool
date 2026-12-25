@@ -27,7 +27,7 @@ endfunction()
 set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
 
 omnispool_add_test(tst_corelib)
-# Tag tables and checks of the sketch, for comparison
+# The sketch's tag tables and checks, to compare
 set(_ino ${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_ino})
 file(READ ${_ino} _ino_text)
@@ -158,10 +158,14 @@ target_include_directories(tst_st25r3916 PRIVATE ${_osr})
 
 # Data parsers of tools/update_sources.py
 find_package(Python3 COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
+set(_python_ok OFF)
+if(Python3_Interpreter_FOUND AND NOT Python3_VERSION VERSION_LESS 3.12)
+    set(_python_ok ON)
+endif()
+if(_python_ok)
     # PyYAML is often only in the system's Python
     foreach(_python ${Python3_EXECUTABLE} python3 python)
-        execute_process(COMMAND ${_python} -c "import pathlib, sys, yaml; print(pathlib.Path(sys.executable).as_posix())"
+        execute_process(COMMAND ${_python} -c "import pathlib, sys, yaml; assert sys.version_info >= (3, 12); print(pathlib.Path(sys.executable).as_posix())"
             RESULT_VARIABLE _no_yaml OUTPUT_VARIABLE _yaml_python OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         if(_no_yaml EQUAL 0)
             break()
@@ -170,18 +174,18 @@ if(Python3_Interpreter_FOUND)
     if(_no_yaml EQUAL 0)
         add_test(NAME tst_sources COMMAND ${_yaml_python} ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
     else()
-        message(WARNING "OmniSpool: no Python with PyYAML - tst_sources does not run")
-        # ctest lists it as not run
+        message(WARNING "OmniSpool: no Python with PyYAML - tst_sources skips the OpenPrintTag parser")
         add_test(NAME tst_sources COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
-        set_tests_properties(tst_sources PROPERTIES DISABLED TRUE)
     endif()
+else()
+    message(WARNING "OmniSpool: no Python 3.12 or newer - tst_sources and tst_release do not run")
 endif()
 
-# Reader with a simulated tag, for the tests before a release
+# Reader with a simulated tag, for tst_release
 qt_add_executable(fake_reader fake_reader.cpp fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_link_libraries(fake_reader PRIVATE omnispool_lib)
 target_include_directories(fake_reader PRIVATE ${_osr})
-if(Python3_Interpreter_FOUND)
+if(_python_ok)
     add_test(NAME tst_release COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_release.py
              $<TARGET_FILE:omnispool-cli> $<TARGET_FILE:fake_reader> $<TARGET_FILE:tst_hardware>)
     # On macOS they are in the app's bundle
@@ -210,6 +214,7 @@ target_compile_definitions(tst_cli PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_espt
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 add_dependencies(tst_cli fake_esptool)
 add_dependencies(tst_translations release_translations)
+add_dependencies(tst_mainwindow release_translations)
 target_compile_definitions(tst_translations PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
 # README screenshots: needs data/ next to the program
@@ -240,7 +245,7 @@ add_custom_target(update_device_texts
     VERBATIM
 )
 
-# Filament list of the display boards: table from data/filament_db.json
+# Display boards: filament table from data/filament_db.json
 set(_osdd ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/data)
 omnispool_add_test(tst_devicefilaments)
 target_sources(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicefilaments.cpp
@@ -290,12 +295,12 @@ add_custom_target(update_device_tigertag
     VERBATIM
 )
 
-# Screens of the display boards, with the firmware's LVGL
+# Display screens, with the firmware's LVGL
 if(_fw_lvgl AND _fw_font)
     enable_language(C)
-    file(GLOB_RECURSE _lvgl_sources ${_fw_lvgl}/lvgl-9.6.1/src/*.c)
+    file(GLOB_RECURSE _lvgl_sources ${_fw_lvgl}/lvgl-${_fw_lvgl_version}/src/*.c)
     add_library(omnispool_lvgl STATIC EXCLUDE_FROM_ALL ${_lvgl_sources} ${_fw_font})
-    target_include_directories(omnispool_lvgl SYSTEM PUBLIC ${_fw_lvgl} ${_fw_lvgl}/lvgl-9.6.1
+    target_include_directories(omnispool_lvgl SYSTEM PUBLIC ${_fw_lvgl} ${_fw_lvgl}/lvgl-${_fw_lvgl_version}
         ${_fw_lvgl}/OmniSpoolFont/src)
     target_compile_definitions(omnispool_lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
     set(_osdu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/ui)

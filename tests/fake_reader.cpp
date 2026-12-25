@@ -54,9 +54,21 @@ int main(int argc, char *argv[])
     if (kind != "slix2"_L1) {
         identity.insert(u"readers"_s,
                         QJsonArray{QJsonObject{{u"chip"_s, u"MFRC522"_s}, {u"ver"_s, u"92"_s}, {u"rf"_s, QJsonArray{u"14a"_s}},
-                                               {u"raw"_s, QJsonArray{u"crc"_s, u"bits"_s, u"nocrc"_s}}, {u"bus"_s, u"spi"_s}}});
+                                               {u"raw"_s, unprobed ? QJsonArray{u"crc"_s}
+                                                                   : QJsonArray{u"crc"_s, u"bits"_s, u"nocrc"_s}},
+                                               {u"bus"_s, u"spi"_s}}});
     }
 
+    // No password, no lock: blank or NDEF
+    const auto classicOpen = [&classic] {
+        const QList<QByteArray> writable{QByteArray::fromHex("FF0780"), QByteArray::fromHex("787788"),
+                                         QByteArray::fromHex("7F0788")};
+        for (int s = 0; s < 16; ++s) {
+            if (classic.keyB(s) != mfc::transportKey() || !writable.contains(classic.access(s)))
+                return false;
+        }
+        return true;
+    };
     int writes = 0;
     const auto answer = [&](const QJsonObject &cmd) {
         const QString name = cmd.value(u"cmd"_s).toString();
@@ -70,9 +82,8 @@ int main(int argc, char *argv[])
         } else if (name == "fakestate"_L1) {
             const bool open = kind == "slix2"_L1 ? !slix->conditions && slix->locked.empty()
                                                        && slix->passwords == fake::slix2()->passwords
-                                                 : kind == "classic"_L1 || ntag.auth0 == 0xFF;
-            reply = {{u"status"_s, u"ok"_s}, {u"writes"_s, writes}, {u"open"_s, open},
-                     {u"uid"_s, kind == "classic"_L1 ? classic.uid : ntag.uid}};
+                                                 : kind == "classic"_L1 ? classicOpen() : ntag.auth0 == 0xFF;
+            reply = {{u"status"_s, u"ok"_s}, {u"writes"_s, writes}, {u"open"_s, open}};
         } else if ((name.startsWith("ntag"_L1) && name != "ntagread"_L1) || name == "mfcwrite"_L1
                    || (name == "i15xfer"_L1 && QStringList({u"21"_s, u"B4"_s, u"B6"_s}).contains(data.left(2)))) {
             if (++writes >= failAt && writes < failAt + failures && failAt > 0)

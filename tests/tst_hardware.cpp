@@ -799,7 +799,8 @@ void TestHardware::firmwareTagAccess()
     QVERIFY2(status(r) == "ok"_L1, qPrintable(compact(r)));
     const tagid::Identity id = tagid::fromResponse(r);
     QVERIFY(id.isValid());
-    QCOMPARE(id.magicChecked, info.hasFullRaw()); // the probes need incomplete frames
+    // The probes need incomplete frames, and ISO 14443-A
+    QCOMPARE(id.magicChecked, !id.isNfcV() && info.hasFullRaw());
     qInfo("select: %s", qPrintable(tagid::describe(id)));
     for (const QString &line : tagid::magicDescriptions(id))
         qInfo("  %s", qPrintable(line));

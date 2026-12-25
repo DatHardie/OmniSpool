@@ -5,6 +5,7 @@
 #include "core/hardware.h"
 #include "loopbackdevice.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -1199,6 +1200,14 @@ void TestFirmwareFlasher::repositoryImages()
         QVERIFY2(image.proto == SP_PROTOCOL_VERSION, qPrintable(id));
         const QByteArray content = imageContent(image.path);
         QVERIFY2(content.size() > 20000, qPrintable(id));
+        // The board checks a download against them
+        QFile raw(image.path), description(dir.filePath(u"OmniSpool-"_s + id + u".json"_s));
+        QVERIFY(raw.open(QIODevice::ReadOnly) && description.open(QIODevice::ReadOnly));
+        const QByteArray bytes = raw.readAll();
+        const QJsonObject told = QJsonDocument::fromJson(description.readAll()).object();
+        QVERIFY2(told.value(u"size"_s).toInteger() == bytes.size(), qPrintable(id));
+        QVERIFY2(told.value(u"sha256"_s).toString().toLatin1()
+                     == QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex(), qPrintable(id));
         const QRegularExpressionMatch m = local.match(QString::fromLatin1(content));
         QVERIFY2(!m.hasMatch(), qPrintable(id + u": "_s + m.captured()));
         expected << QFileInfo(image.path).fileName() << u"OmniSpool-"_s + id + u".json"_s;
@@ -1207,6 +1216,22 @@ void TestFirmwareFlasher::repositoryImages()
     QStringList files = dir.entryList(QDir::Files);
     files.sort();
     QCOMPARE(files, expected);
+
+    // Every license text is named, every named one is there
+    QFile notices(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/../../THIRD_PARTY_NOTICES.md"));
+    QVERIFY(notices.open(QIODevice::ReadOnly));
+    QString table = QString::fromUtf8(notices.readAll());
+    table = table.mid(table.indexOf(u"| Images | Parts | License texts |"_s));
+    table.truncate(table.indexOf(u"\n\n"_s));
+    static const QRegularExpression text(u"`([A-Za-z0-9_.-]+\\.txt)`"_s);
+    QStringList named;
+    for (const QRegularExpressionMatch &m : text.globalMatch(table))
+        named << m.captured(1);
+    named.removeDuplicates();
+    named.sort();
+    QStringList texts = QDir(dir.filePath(u"licenses"_s)).entryList(QDir::Files);
+    texts.sort();
+    QCOMPARE(named, texts);
 }
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()

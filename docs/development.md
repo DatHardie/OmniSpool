@@ -124,15 +124,17 @@ python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /de
 | `--build build` | Use this build instead of a fresh clone |
 | `-DNAME=VALUE` | For CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards without a shipped image (Uno R4, STM32) |
 
-It asks before it writes a tag, except with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,
+On Windows and macOS the round uses your OmniSpool settings, on Linux its own. It asks before it writes a tag, except
+with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,
 no FUID or UFUID tag. The only question of that kind it answers is `reset-unrecoverable`, for the Bambu Lab clone it wrote
 itself. After a failure it removes the password, resets the tag and goes on with the next tag. If that is not possible, it
 says `NOT CLEAN` and names what is needed by hand: the passwords, always the two in `release_round.py`, and block 0 of a
 cloned tag. The summary, also in `build-release/summary.txt`, names what failed and what did not run. The exit code is 1 if
 something failed. Enter the results in the [test status](test-status.md); hardware you do not have is no obstacle.
 
-By hand: cloning between two tags, two tags side by side, a tag lifted while it is written, and the screen of the
-LCDWIKI ES3C40P.
+By hand: cloning between two tags, two tags side by side, a tag lifted while it is written, the sector scan, Wi-Fi
+(joining, access password), updates by the running firmware over USB and Wi-Fi, sending passwords to a display board, and
+the screen of the LCDWIKI ES3C40P.
 
 ### Notes on single tests
 
@@ -179,7 +181,8 @@ Environment variables, also honored by the programs:
 [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (CC0-1.0, `database/`); never edit
 it by hand, except the source list `data/sources.json`. Python 3.12
 or newer, with [PyYAML](https://pyyaml.org/) for the OpenPrintTag source and `tst_sources`. The
-OpenPrintTag tables are built into the program; rebuild after an update.
+OpenPrintTag tables are built into the program; rebuild after an update. After a new OpenPrintTag commit compare the
+vectors in `tests/openprinttag/` with `tests/encode_decode` of the source by hand.
 
 `data/tigertag/` has an `index.tsv` with the names, the date and the checksums of the source files, and one file per
 brand. `osc::tigerdb` reads them; its `Update` makes the same files from the source on the PC and on the display

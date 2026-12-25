@@ -7,6 +7,7 @@
 #include "core/readerconnection.h"
 #include "filamentchecks.h"
 #include "ntagprotectionbox.h"
+#include "uihelpers.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -170,8 +171,10 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
         c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         c->setMinimumContentsLength(8);
         c->setEditable(editable);
-        if (editable)
+        if (editable) {
             c->setInsertPolicy(QComboBox::NoInsert);
+            ui::showStart(c);
+        }
         return c;
     };
     const auto edit = [this, dataBox](const QString &field, const QString &placeholder = {}) {
