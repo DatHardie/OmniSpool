@@ -71,7 +71,7 @@ yourself, see [Building](building.md#build-the-firmware-with-arduino-cli).
 
 ## 4. Connect
 
-Pick the serial port and click **Connect**. About 1.5 s later OmniSpool
+Pick the serial port and click **Connect**. A moment later OmniSpool
 logs *Reader ready*, and the sidebar shows the firmware version and the chip
 the reader reports.
 

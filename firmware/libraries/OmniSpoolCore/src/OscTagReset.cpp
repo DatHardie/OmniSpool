@@ -91,6 +91,7 @@ void planClassic(const Report &report, Plan *p)
     mfcreset::Request &r = p->classic;
     r.uid = report.identity.uid;
     r.tagBlocks = report.identity.classicBlocks();
+    r.isClone = report.block0Writable == 1;
     taganalysis::SectorReasons refused;
     for (const Sector &s : report.sectors) {
         if (!s.opened()) {
@@ -139,7 +140,7 @@ void planClassic(const Report &report, Plan *p)
     if (report.content == taganalysis::Content::Bambu && report.block0Writable != 1) {
         p->strongConfirm = true;
         p->steps.push_back(OSC_TR("tagreset", "If this is an original Bambu Lab tag or a clone on a FUID or UFUID tag, "
-                                              "OmniSpool cannot turn it back into a Bambu tag."));
+                                              "only its own dump can turn it back into a Bambu tag."));
     }
 }
 

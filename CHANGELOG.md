@@ -2,10 +2,33 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 50, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 51, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
+- LCDWIKI ES3C40P: lists scroll smoothly, 60 pictures per second instead of 10; the screen runs within the limits of its
+  data sheet. Needs firmware 1039
+- **Reset tag**: after the question OmniSpool checks that the clone still lies there; an original Bambu Lab tag with the
+  same UID that was swapped in is not erased. On the LCDWIKI ES3C40P from firmware 1039 on
+- Bambu Lab clones on FUID tags: a clone that stopped halfway can be finished, write the same filament and color again
+  (tried with simulated tags only). On the LCDWIKI ES3C40P from firmware 1039 on
+- Connecting over USB: OmniSpool asks the reader at once instead of after 1.5 s, so every call of `omnispool-cli` with
+  a reader is that much shorter. It still waits for a board that restarts when its port opens
+- ESP32-S3, C3, C5, C6, H2, P4 and S31: a command that arrived while the board started blocked its USB port until it was
+  unplugged. Tried with the ESP32-S3. Needs firmware 51, on the LCDWIKI ES3C40P 1039
+- Flashing a Pico: the drive of another board that was mounted meanwhile is no longer written
+- Flashing a Pico on Linux: OmniSpool mounts the boot loader drive itself with udisks2 when the desktop does not, e.g.
+  while the screen is locked
+- Cancelling a flash on Linux really ends esptool; a part of it went on, kept the port busy and left temporary files. On
+  Windows and macOS not tested
+- LCDWIKI ES3C40P: while a process waits for a lifted tag, the PC gets `busy` within about a second instead of no answer
+  for up to 10 seconds. Needs firmware 1039
+- OpenSpool: a MIFARE Classic tag that is only partly formatted is refused before writing, with the way to
+  **Reset tag**, instead of ending with "Reading failed"
+- PN5180: a field that does not switch on is reported as a missing reader instead of "No tag" (tried with a simulated
+  chip only). Needs firmware 51
+- Arduino Leonardo, Uno R4 Minima and the Native USB port of the Due: the program now sets DTR, without which they send
+  nothing; meant for Windows, not tested
 - MIFARE Classic tags are faster, most of all with a PN532 over I²C: writing an OpenSpool tag took 19 s, now 11 s,
   resetting it 22 s, now 14 s. Needs firmware 50, on the LCDWIKI ES3C40P 1038
 - CLRC663: its field can garble the data lines to the board; a setting that arrived wrong stayed until the reader

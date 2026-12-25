@@ -39,6 +39,8 @@ public:
         Refused, // too long, see error
     };
 
+    static constexpr int TagWaitMs = 10000; // default of "timeout", PROTOCOL.md
+
     explicit Splitter(HmacSha256 hmac) : m_hmac(std::move(hmac)) {}
 
     // tagWaitMs: how long "select" waits, 0: default

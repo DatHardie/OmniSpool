@@ -12,6 +12,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStorageInfo>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -21,6 +22,9 @@
 #include <algorithm>
 #include <cerrno>
 
+#ifdef Q_OS_UNIX
+#include <signal.h>
+#endif
 #ifdef Q_OS_LINUX
 #include <fcntl.h>
 #include <poll.h>
@@ -100,6 +104,8 @@ private slots:
     void flashUf2WriteFails();
     void flashUf2LastBlockBoardBack();
     void cancelFlash();
+    void cancelEndsBothProcesses();
+    void cancelStubbornTool();
     void startUf2RejectsInvalid();
     void makerBoardTools();
     void argumentsForMakerBoards();
@@ -124,6 +130,7 @@ private slots:
     void flashUf2OnlyOwnDrive();
     void flashUf2LeavesOtherPort();
     void flashUf2SeveralDrives();
+    void flashUf2MountsDrive();
     void dfuReconnectsToNewPort();
     void leonardoBootLoaderPort();
     void updateIgnoresForeignPort();
@@ -1609,6 +1616,53 @@ void TestFirmwareFlasher::cancelFlash()
     QCOMPARE(running.last().at(0).toBool(), false);
 }
 
+// The second one would keep port and chip busy
+void TestFirmwareFlasher::cancelEndsBothProcesses()
+{
+#ifdef Q_OS_UNIX
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    const QString path = m_dir.filePath(u"child.txt"_s);
+    const auto restore = qScopeGuard([] { qunsetenv("FAKE_ESPTOOL_CHILD"); });
+    qputenv("FAKE_ESPTOOL_CHILD", QFile::encodeName(path));
+    qputenv("FAKE_ESPTOOL_MODE", "two");
+    // It ends with a code, as after taskkill on Windows
+    QVERIFY(flasher.start(QString::fromUtf8(FAKE_ESPTOOL), {u"write-flash"_s}, {u"again"_s}));
+    const auto child = [&path] {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll().toInt() : 0;
+    };
+    QTRY_VERIFY(child() > 0);
+    const pid_t pid = child();
+    QCOMPARE(::kill(pid, 0), 0);
+    flasher.cancel();
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 1500);
+    QTRY_VERIFY(::kill(pid, 0) != 0);
+    QCOMPARE(finished.at(0).at(1).toString(), u"Cancelled."_s);
+    QTest::qWait(200); // no second try
+    QVERIFY(!flasher.isRunning());
+    QVERIFY(flasher.wasCancelled());
+#endif
+}
+
+void TestFirmwareFlasher::cancelStubbornTool()
+{
+#ifdef Q_OS_UNIX
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    qputenv("FAKE_ESPTOOL_MODE", "stubborn");
+    QVERIFY(flasher.start(QString::fromUtf8(FAKE_ESPTOOL), {u"write-flash"_s}));
+    QTRY_VERIFY(QFile::exists(m_dir.filePath(u"args.txt"_s)));
+    QTest::qWait(100); // it ignores the signal by now
+    flasher.cancel();
+    flasher.cancel(); // impatient
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QVERIFY(flasher.wasCancelled());
+    QTest::qWait(100);
+    QCOMPARE(finished.count(), 1);
+#endif
+}
+
 void TestFirmwareFlasher::startUf2RejectsInvalid()
 {
     FirmwareFlasher flasher;
@@ -2233,6 +2287,13 @@ void TestFirmwareFlasher::needsDtr()
     QVERIFY(hw::needsDtr(0x239a, 0x801b));
     QVERIFY(hw::needsDtr(0x2886, 0x8044));
     QVERIFY(hw::needsDtr(0x2341, 0x8057));
+    // Leonardo, Uno R4 Minima, Due Native port
+    for (int pid : {0x8036, 0x0069, 0x003e})
+        QVERIFY2(hw::needsDtr(0x2341, quint16(pid)), qPrintable(QString::number(pid, 16)));
+    // Their boot loaders and boards with a bridge
+    for (int pid : {0x0036, 0x0369, 0x1002, 0x0058})
+        QVERIFY2(!hw::needsDtr(0x2341, quint16(pid)), qPrintable(QString::number(pid, 16)));
+    QVERIFY(!hw::needsDtr(0x1a86, 0x8036));
     // Due Programming Port: 16U2 resets on DTR
     QVERIFY(!hw::needsDtr(0x2341, 0x003d));
     // Boot loaders, bridges, other boards
@@ -2503,6 +2564,82 @@ void TestFirmwareFlasher::flashUf2SeveralDrives()
     QVERIFY(error.contains(QDir::toNativeSeparators(a)) && error.contains(QDir::toNativeSeparators(b)));
     for (const QString &d : {a, b})
         QVERIFY(!QFile::exists(QDir(d).filePath(u"OmniSpool.uf2"_s)));
+}
+
+// Nobody mounts the reader's drive: udisks does
+void TestFirmwareFlasher::flashUf2MountsDrive()
+{
+#ifdef Q_OS_LINUX
+    const QDir bin(m_dir.filePath(u"bin"_s));
+    QVERIFY(bin.mkpath(u"."_s));
+    const auto restore = qScopeGuard([path = qgetenv("PATH")] { qputenv("PATH", path); });
+    qputenv("PATH", QFile::encodeName(bin.path()));
+    const auto program = [&bin](const QString &name, const QByteArray &script) {
+        QFile f(bin.filePath(name));
+        return f.open(QIODevice::WriteOnly) && f.write("#!/bin/sh\n" + script) > 0
+               && f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    };
+    // Without lsblk, then with its raw output
+    QVERIFY(FirmwareFlasher::unmountedUf2Drives(u"rp2040"_s).isEmpty());
+    QVERIFY(program(u"lsblk"_s, "printf '/dev/sda  \\n/dev/sda1 RP2350 \\n/dev/sdb1 RPI-RP2 /mnt/a\\n"
+                                "/dev/sdc1 DATA \\n/dev/sdd1 RPI-RP2 \\n/dev/sde1  /mnt/b\\n'\n"));
+    QCOMPARE(FirmwareFlasher::unmountedUf2Drives(u"rp2040"_s), QStringList{u"/dev/sdd1"_s});
+    QCOMPARE(FirmwareFlasher::unmountedUf2Drives(u"rp2040_mks_thr"_s), QStringList{u"/dev/sdd1"_s});
+    QCOMPARE(FirmwareFlasher::unmountedUf2Drives(u"rp2350"_s), QStringList{u"/dev/sda1"_s});
+    for (const QString &id : {u"samd21_xiao"_s, u"esp32"_s, QString()})
+        QVERIFY(FirmwareFlasher::unmountedUf2Drives(id).isEmpty());
+
+    const FakePort reader;
+    QVERIFY(!reader.name.isEmpty());
+    FirmwareFlasher::setPortSource([name = reader.name] {
+        return QList<FirmwareFlasher::Port>{{name, name, 0x2e8a, 0x000a, u"E6"_s}};
+    });
+    const QString drive = makeDrive(u"own"_s, {}); // empty until mounted
+    qputenv("OMNISPOOL_UF2_DRIVES", drive.toUtf8());
+    const QString calls = m_dir.filePath(u"calls.txt"_s);
+    const auto mounts = [&calls] {
+        QFile f(calls);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QByteArray log = "echo \"$@\" >> '" + QFile::encodeName(calls) + "'\n";
+    const QByteArray call = "mount -b /dev/sdy1 --no-user-interaction\n";
+    FirmwareFlasher flasher;
+    QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
+    QSignalSpy lines(&flasher, &FirmwareFlasher::outputLine);
+    // Another board was there before the reset
+    QVERIFY(program(u"udisksctl"_s, log + "exit 1\n"));
+    QVERIFY(program(u"lsblk"_s, "printf '/dev/sdx1 RPI-RP2 \\n'\n"));
+    QVERIFY(flasher.startUf2(u"rp2040"_s, reader.name, writeImage(uf2Block(0xe48bff56u))));
+    QTRY_VERIFY(!lines.isEmpty());
+    QVERIFY(lines.at(0).at(0).toString().contains(u"/dev/sdx1 belongs to another board"_s));
+    // Two new drives: the reader's is unknown
+    QVERIFY(program(u"lsblk"_s, "printf '/dev/sdx1 RPI-RP2 \\n/dev/sdy1 RPI-RP2 \\n/dev/sdz1 RPI-RP2 \\n'\n"));
+    QTest::qWait(2500);
+    QCOMPARE(mounts(), QByteArray());
+    // One new drive: refused once, then mounted
+    QVERIFY(program(u"lsblk"_s, "printf '/dev/sdx1 RPI-RP2 \\n/dev/sdy1 RPI-RP2 \\n'\n"));
+    QTRY_COMPARE_WITH_TIMEOUT(mounts(), call, 5000);
+    QVERIFY(program(u"udisksctl"_s, log + "printf 'Board-ID: RPI-RP2\\r\\n' > '" + QFile::encodeName(drive)
+                                        + "/INFO_UF2.TXT'\n"));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+    QVERIFY2(finished.at(0).at(0).toBool(), qPrintable(finished.at(0).at(1).toString()));
+    QCOMPARE(mounts(), call + call);
+    const QString written = QDir(drive).filePath(u"OmniSpool.uf2"_s);
+    QVERIFY(QFile::exists(written));
+    // The desktop mounts the other board's drive meanwhile
+    QVERIFY(QFile::remove(written));
+    QVERIFY(QFile::rename(QDir(drive).filePath(u"INFO_UF2.TXT"_s), m_dir.filePath(u"info.txt"_s)));
+    QVERIFY(program(u"lsblk"_s, "printf '" + QStorageInfo(drive).device() + " RPI-RP2 \\n'\n"));
+    lines.clear();
+    flasher.setUf2Timeout(1000);
+    QVERIFY(flasher.startUf2(u"rp2040"_s, reader.name, writeImage(uf2Block(0xe48bff56u))));
+    QTRY_VERIFY(!lines.isEmpty());
+    QVERIFY(lines.at(0).at(0).toString().contains(u"belongs to another board"_s));
+    QVERIFY(QFile::copy(m_dir.filePath(u"info.txt"_s), QDir(drive).filePath(u"INFO_UF2.TXT"_s)));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
+    QVERIFY(!finished.at(1).at(0).toBool());
+    QVERIFY(!QFile::exists(written));
+#endif
 }
 
 // Same board already connected: not the flashed one

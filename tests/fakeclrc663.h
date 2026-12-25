@@ -8,6 +8,9 @@
 
 #include <OsrClrc663.h>
 
+#include <array>
+#include <map>
+
 namespace fake {
 
 class Clrc663
@@ -134,6 +137,20 @@ public:
         }
     }
 
+    // Tables 259, 260, 263, 267, 269, 270
+    void loadProtocol(int rx, int tx)
+    {
+        static const std::map<int, std::array<uint8_t, 4>> values = {
+            {0, {0x04, 0x50, 0x08, 0x80}},  {1, {0x05, 0x50, 0x0D, 0x80}},  {4, {0x04, 0x08, 0x0D, 0x80}},
+            {8, {0x05, 0x01, 0x19, 0x20}},  {10, {0x83, 0x04, 0x24, 0x60}}, {11, {0x83, 0x04, 0x24, 0x40}}};
+        rxProto = rx;
+        txProto = tx;
+        m_regs[0x4A] = values.at(tx)[0];
+        m_regs[0x4B] = values.at(tx)[1];
+        m_regs[0x5D] = values.at(rx)[2];
+        m_regs[0x5E] = values.at(rx)[3];
+    }
+
     uint8_t version = 0x1A;  // CLRC66303
     uint8_t product = 0x01;  // EEPROM 0001h
     int writes = 0;          // register writes
@@ -159,7 +176,7 @@ private:
             {0x00, 0x40}, {0x02, 0x80}, {0x03, 0x05}, {0x08, 0x10}, {0x11, 0x80}, {0x16, 0x80},
             {0x28, 0x86}, {0x29, 0x15}, {0x2A, 0x11}, {0x2B, 0x06}, {0x2C, 0x18}, {0x2D, 0x18},
             {0x2E, 0x08}, {0x33, 0xCF}, {0x35, 0x04}, {0x36, 0x90}, {0x37, 0x3F}, {0x38, 0x12},
-            {0x39, 0x0A}};
+            {0x39, 0x0A}, {0x4A, 0x04}, {0x4B, 0x50}, {0x5D, 0x08}, {0x5E, 0x08}};
         for (const auto &d : defaults)
             m_regs[d.first] = d.second;
         m_fifo.clear();
@@ -235,10 +252,8 @@ private:
             const Bytes p = takeFifo();
             if (stuckLoad)
                 return;
-            if (p.size() == 2) {
-                rxProto = p[0];
-                txProto = p[1];
-            }
+            if (p.size() == 2)
+                loadProtocol(p[0], p[1]);
             return done(0x10);
         }
         case 0x1F:

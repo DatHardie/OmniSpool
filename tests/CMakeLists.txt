@@ -159,7 +159,22 @@ target_include_directories(tst_st25r3916 PRIVATE ${_osr})
 # Data parsers of tools/update_sources.py
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-    add_test(NAME tst_sources COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
+    # PyYAML is often only in the system's Python
+    foreach(_python ${Python3_EXECUTABLE} python3 python)
+        execute_process(COMMAND ${_python} -c "import pathlib, sys, yaml; print(pathlib.Path(sys.executable).as_posix())"
+            RESULT_VARIABLE _no_yaml OUTPUT_VARIABLE _yaml_python OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_no_yaml EQUAL 0)
+            break()
+        endif()
+    endforeach()
+    if(_no_yaml EQUAL 0)
+        add_test(NAME tst_sources COMMAND ${_yaml_python} ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
+    else()
+        message(WARNING "OmniSpool: no Python with PyYAML - tst_sources does not run")
+        # ctest lists it as not run
+        add_test(NAME tst_sources COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
+        set_tests_properties(tst_sources PROPERTIES DISABLED TRUE)
+    endif()
 endif()
 
 # Reader with a simulated tag, for the tests before a release
@@ -292,7 +307,7 @@ if(_fw_lvgl AND _fw_font)
         ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTiger.cpp
         ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp ${_osdd}/OsdTigerTagData.cpp
-        ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp
+        ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp ${_osdu}/OsdScroll.cpp ${_osdu}/OsdSent.cpp
         ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiBambu.cpp ${_osdu}/OsdUiForm.cpp
         ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSounds.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiTiger.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
         ${_osdu}/OsdWidgets.cpp

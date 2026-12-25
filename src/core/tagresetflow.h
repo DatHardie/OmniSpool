@@ -56,13 +56,13 @@ private:
     PasswordNames m_names;
     WriteGate *m_gate;
     TagResetJob *m_job;
-    ReaderAction *m_action; // NFC-V: commands of the flow
+    ReaderAction *m_action; // commands of the flow
     Asker *m_asker;
     osc::tagreset::Flow m_flow;
     QString m_gateText; // last line of the gate
     Result m_result;
     bool m_running = false;
-    int m_task = 0; // status bar token, NFC-V
+    int m_task = 0; // status bar token of m_action
 };
 
 #endif // TAGRESETFLOW_H

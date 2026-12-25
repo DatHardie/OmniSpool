@@ -66,8 +66,8 @@ shorter, for example **Reset**.
   clones share the UID. To save an original tag as your own scan, lay it on the reader, tap it on the start
   screen and tap **Save a copy**: the card gets `OmniSpool/bambu_scans/<UID>.json`, which the app uses once you copy
   it into your [own dumps](../user-guide.md#where-your-data-is).
-- **Reset tag** makes a used tag blank again. Do not reset original Bambu Lab tags: OmniSpool cannot
-  restore them.
+- **Reset tag** makes a used tag blank again. Do not reset original Bambu Lab tags: without
+  their own dump OmniSpool cannot restore them.
 
 If a question comes up, you may lift the tag to answer; put it back within 10 seconds.
 

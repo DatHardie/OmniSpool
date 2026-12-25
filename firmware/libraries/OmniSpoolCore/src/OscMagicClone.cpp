@@ -70,7 +70,8 @@ std::vector<Step> ufuidSeal()
     return steps;
 }
 
-std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, int maxLine)
+std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, int maxLine,
+                            const std::vector<bool> &rest)
 {
     const int count = int(blocks.size() / 16);
     if (count < 2)
@@ -94,11 +95,19 @@ std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, i
     jsonInsert(&first, SP_KEY_BLOCK0, jsonBool(true));
     //: %1 = UID
     const Text firstText = OSC_TR("magicclone", "Block 0: write UID %1").arg(cloneUid);
-    std::vector<Step> steps{{first, {}, 0, firstText, {}}};
+    std::vector<Step> steps;
+    if (rest.empty())
+        steps.push_back({first, {}, 0, firstText, {}});
+    const auto lacks = [&rest](int block) { return rest.empty() || rest[size_t(block / 4)]; };
     constexpr int MaxBlocks = 64; // per mfcwrite, PROTOCOL.md
     for (int block = 1; block < count;) {
         int end = std::min(count, (block / 4 + 1) * 4); // whole sectors
-        while (end + 4 <= count && end + 4 - block <= MaxBlocks && fits(write(block, end + 4 - block, cloneUid)))
+        if (!lacks(block)) {
+            block = end;
+            continue;
+        }
+        while (end + 4 <= count && lacks(end) && end + 4 - block <= MaxBlocks
+               && fits(write(block, end + 4 - block, cloneUid)))
             end += 4;
         //: %1 = first block, %2 = last block
         const Text text = OSC_TR("magicclone", "Blocks %1 to %2: write and read back").arg(block).arg(end - 1);

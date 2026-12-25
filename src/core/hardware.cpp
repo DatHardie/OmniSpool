@@ -739,6 +739,10 @@ BoardInfo boardInfo(const QString &mcuId)
 
 bool needsDtr(quint16 usbVendorId, quint16 usbProductId)
 {
+    // Leonardo, Uno R4 Minima, Due Native port (boards.txt)
+    if (usbVendorId == 0x2341
+        && (usbProductId == 0x8036 || usbProductId == 0x0069 || usbProductId == 0x003e))
+        return true;
     for (const MakerBoard &m : makerBoards()) {
         if (m.nativeUsb && m.vid == usbVendorId && m.pids.contains(usbProductId))
             return true;

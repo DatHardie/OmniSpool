@@ -273,10 +273,12 @@ private slots:
     void passwordNamedStdin();
     void tagResetQuestions();
     void tagResetOriginal();
+    void tagResetCloneSwapped();
     void tagClone();
     void tagCloneStops_data();
     void tagCloneStops();
     void bambuCloneCuid();
+    void bambuCloneFinishes();
     void bambuCloneStops_data();
     void bambuCloneStops();
     void bambuCloneArguments();
@@ -2915,6 +2917,13 @@ void TestCli::openSpoolTooLarge()
     }
     m_reader->tag = [&](const QJsonObject &cmd) { return bambu.handle(cmd); };
     isRefused(u"neither blank nor NDEF formatted"_s, true);
+    FakeClassic partly(64); // a directory beside a blank sector
+    m_reader->tag = [&](const QJsonObject &cmd) { return partly.handle(cmd); };
+    QCOMPARE(run(write).exit, int(cli::Ok));
+    partly.setTrailer(5, mfc::transportKey(), QByteArray::fromHex("FF0780"), 0x69, mfc::transportKey());
+    const int writes = partly.writes;
+    isRefused(u"only partly formatted"_s, true);
+    QCOMPARE(partly.writes, writes);
     // Nothing to remove: no reset either
     FakeNtag open(u"NTAG215"_s);
     m_reader->tag = [&](const QJsonObject &cmd) { return open.handle(cmd); };
@@ -3014,6 +3023,33 @@ void TestCli::tagResetOriginal()
     r = run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset-unrecoverable"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(tag.block(7).left(6), mfc::transportKey());
+}
+
+// Swapped during the question: the original stays
+void TestCli::tagResetCloneSwapped()
+{
+    FakeClassic clone = bambuCard(), real = bambuCard();
+    clone.block0Writable = true;
+    storeBambuDump(clone);
+    bool swaps = true;
+    FakeClassic *tag = &clone;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const QJsonObject reply = tag->handle(cmd);
+        // The probe ends the analysis
+        if (swaps && cmd.value(u"cmd"_s).toString() == u"mfcwprobe"_s)
+            tag = &real;
+        return reply;
+    };
+    const QStringList reset{u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s};
+    const QByteArray before = real.memory;
+    verifyError(run(reset), cli::Refused, u"tag_mismatch"_s);
+    QCOMPARE(real.memory, before);
+    QCOMPARE(clone.writes + real.writes, 0);
+    // The clone itself
+    swaps = false;
+    tag = &clone;
+    QCOMPARE(run(reset).exit, int(cli::Ok));
+    QCOMPARE(clone.block(7).left(6), mfc::transportKey());
 }
 
 // Source, empty reader, target
@@ -3188,6 +3224,55 @@ void TestCli::bambuCloneCuid()
     verifyTag(res.value(u"tag"_s), u"11223344"_s, u"classic"_s, u"MIFARE_1K"_s);
     QCOMPARE(card.uid, u"C0FFEE01"_s);
     QCOMPARE(card.block(1), dumpTag.block(1));
+}
+
+// The random dump is another one: a stopped clone keeps its own
+void TestCli::bambuCloneFinishes()
+{
+    const auto store = [this](const QByteArray &uid) {
+        FakeClassic tag = bambuCard();
+        const QByteArray id = QByteArray::fromHex(uid);
+        tag.uid = QString::fromLatin1(uid);
+        tag.memory.replace(0, 5, id + char(id[0] ^ id[1] ^ id[2] ^ id[3]));
+        tag.memory.replace(16, 80, QByteArray(80, '\0'));
+        tag.memory.replace(16, 6, "A00-K0");
+        tag.memory.replace(32, 3, "PLA");
+        tag.memory.replace(64, 9, "PLA Basic");
+        tag.memory.replace(80, 4, QByteArray::fromHex("000000FF"));
+        const QList<QByteArray> a = BambuDump::deriveKeysA(id);
+        for (int s = 0; s < 16; ++s) // key B unread, it comes from the UID
+            tag.setTrailer(s, a.at(s), QByteArray::fromHex("878787"), 0x69, QByteArray(6, '\0'));
+        BambuDump dump{tag.uid, tag.memory};
+        dump.addDerivedKeys();
+        tag.memory = dump.data;
+        storeBambuDump(tag);
+        const QString name = u'/' + tag.uid + u".json"_s; // own scans need no index file
+        QDir().mkpath(m_dir.filePath(u"scans"_s));
+        QFile::rename(m_dir.filePath(u"dumps"_s) + name, m_dir.filePath(u"scans"_s) + name);
+        return tag;
+    };
+    for (int i = 0; i < 8; ++i)
+        store("5566778" + QByteArray::number(i));
+    const FakeClassic mine = store("11223344");
+    FakeClassic card(64);
+    card.uid = mine.uid;
+    card.memory.replace(0, 64, mine.memory.left(64)); // stopped after sector 0
+    m_reader->tag = [&](const QJsonObject &cmd) { return card.handle(cmd); };
+    BambuDumpStore dumps;
+    dumps.load();
+    const QString material = dumps.materials().value(0);
+    QCOMPARE(dumps.uids(material, dumps.variants(material).value(0)).size(), 9);
+    const QStringList color{u"--material"_s, material, u"--variant"_s, dumps.variants(material).value(0)};
+    const Run r = run(QStringList{u"--json"_s, u"bambu"_s, u"clone"_s} + color);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"dump_uid"_s).toString(), u"11223344"_s);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"method"_s).toString(), u"fuid"_s);
+    QCOMPARE(card.memory, mine.memory);
+    // Chosen by UID: only this one
+    card.memory.replace(64, 1024 - 64, FakeClassic(64).memory.mid(64));
+    const QByteArray half = card.memory;
+    verifyError(run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"55667781"_s}), cli::Refused, u"refused"_s);
+    QCOMPARE(card.memory, half);
 }
 
 void TestCli::bambuCloneStops_data()

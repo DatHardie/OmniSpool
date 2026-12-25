@@ -10,6 +10,8 @@ namespace osc::mfcreset {
 
 namespace {
 
+constexpr int CloneMs = 300; // for the tag, per command
+
 bool validKeys(const std::vector<std::vector<Bytes>> &keys, int sectors, bool allowEmpty)
 {
     if (keys.size() != size_t(sectors))
@@ -48,6 +50,9 @@ JobNext Job::send(State state, JsonObject command)
     next.kind = JobNext::Kind::Send;
     next.command = std::move(command);
     jsonInsert(&next.command, SP_KEY_UID, jsonString(m_request.uid));
+    // Lifted: end before the original lies there
+    if (m_request.isClone)
+        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(CloneMs));
     // Refused keys are tried in turn
     next.quiet = {SP_ERR_AUTH_FAILED, SP_ERR_WRITE_FAILED};
     next.step = stepText(state);

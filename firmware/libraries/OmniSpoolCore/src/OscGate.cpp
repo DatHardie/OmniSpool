@@ -1,5 +1,6 @@
 #include "OscGate.h"
 
+#include "OscProtocol.h"
 #include "OscTagIdentity.h"
 
 #include <algorithm>
@@ -74,6 +75,23 @@ bool isCheckedTag(const tagid::Identity &checked, const std::string &uid)
 Text tagChanged()
 {
     return OSC_TR("WriteGate", "The tag changed after the check; nothing written.");
+}
+
+// Half a write: nothing changes
+JsonObject block0Probe(const mfcreset::Request &clone)
+{
+    return {{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
+            {SP_KEY_BLOCK, jsonNumber(0)},
+            {SP_KEY_KEY, jsonString(toHex(clone.keysA.front().front()))},
+            {SP_KEY_UID, jsonString(clone.uid)}};
+}
+
+Block0 block0Answer(const Reply &reply)
+{
+    const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
+    if (reply.isOk() && writable.kind == JsonValue::Kind::Bool && writable.text == "true")
+        return Block0::Writable;
+    return reply.isOk() || reply.code() == SP_ERR_AUTH_FAILED ? Block0::Fixed : Block0::Unknown;
 }
 
 Text keepTagHint(bool sectors)

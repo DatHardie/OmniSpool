@@ -67,8 +67,8 @@ work:
 | `--password <name>`, `--all` | `passwords send` | One saved password, or all of them |
 | `--password-stdin` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only. OpenPrintTag uses the first 8. With `--protect password`, `FFFFFFFF` is an `invalid_argument`: tags are delivered with it |
 | `--no-save` | `bambu read` | Do not save the dump |
-| `--dump <uid>` | `bambu clone` | This dump |
-| `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app |
+| `--dump <uid>` | `bambu clone` | This dump. A FUID tag whose clone stopped halfway takes only the dump of its UID |
+| `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app. A FUID tag whose clone stopped halfway gets the dump of its UID |
 | `--source-uid <hex>` | `tag clone` | Read only this tag as the source; `--uid` names the target |
 | `--block <n>` | `type5 write` | The block |
 | `--hex <bytes>` | `type5 write` | Its new content, exactly one block; spaces, colons and dashes are fine |

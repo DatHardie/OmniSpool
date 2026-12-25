@@ -310,8 +310,8 @@ ClonePath clonePath(const Identity &identity, Text *reason)
         return fail(OSC_TR("tagid", "OmniSpool cannot write Gen 3 tags.").as(Text::Meaning::Stays));
     if (identity.hasMagic(SP_MAGIC_GDM))
         return fail(OSC_TR("tagid", "OmniSpool cannot write GDM tags.").as(Text::Meaning::Stays));
-    return fail(OSC_TR("tagid", "The UID of this tag cannot be changed. Used Gen 2 tags are only recognized "
-                                "after a reset."));
+    return fail(OSC_TR("tagid", "The UID of this tag cannot be changed at the moment. If it is a Gen 2 tag (CUID), "
+                                "reset it first."));
 }
 
 std::vector<ModeFit> modes(const Identity &identity)
@@ -378,8 +378,8 @@ std::vector<ModeFit> modes(const Identity &identity)
     switch (clonePath(identity, &reason)) {
     case ClonePath::None:
         if (identity.classicBlocks() == 64 && identity.uidBytes() == 4 && reason.meaning() != Text::Meaning::Stays)
-            reason = OSC_TR("tagid", "The UID of this tag cannot be changed. A used Gen 2 tag (CUID) is only recognized "
-                                     "when a clone is written.");
+            reason = OSC_TR("tagid", "No magic tag found. A used Gen 2 tag (CUID) is only recognized when a clone is "
+                                     "written.");
         out.push_back({Mode::BambuClone, false, reason});
         break;
     case ClonePath::Unknown:

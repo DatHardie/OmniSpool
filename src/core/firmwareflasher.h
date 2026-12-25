@@ -77,6 +77,8 @@ public:
     static QByteArray toUf2(const QString &mcuId, const QByteArray &file, QString *error = nullptr);
     static QStringList uf2Drives();
     static QStringList findUf2Drives(const QString &mcuId);
+    // Device files of Pico drives nobody mounted (Linux)
+    static QStringList unmountedUf2Drives(const QString &mcuId);
 
     bool isRunning() const;
     // Ends the tool or the wait; finished(false)
@@ -106,6 +108,8 @@ private:
 
     void readOutput();
     void uf2Tick();
+    void mountUf2Drive();
+    void endProcess();
     void finishUf2(bool ok, const QString &error);
     void portTick();
     void finishPort(bool ok, const QString &error);
@@ -132,6 +136,7 @@ private:
     QByteArray m_uf2Image;
     qsizetype m_uf2Written = 0;
     QStringList m_uf2OtherDrives; // there before the reset
+    int m_uf2Unmounted = 0;       // ticks with an unmounted drive
     QStringList m_portsInBootLoader;
     QElapsedTimer m_uf2Clock;
     int m_uf2Timeout = 30000;

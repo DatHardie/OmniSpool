@@ -11,7 +11,7 @@ enum : uint8_t {
   IRQ1 = 0x07, IRQ1En = 0x09, Error = 0x0A, Status = 0x0B, RxBitCtrl = 0x0C,
   TControl = 0x0E, T0Control = 0x0F, T0ReloadHi = 0x10, T0ReloadLo = 0x11, T1Control = 0x14,
   T1ReloadHi = 0x15, T1ReloadLo = 0x16, DrvMode = 0x28, TxDataNum = 0x2E, RxSofD = 0x34, RxThreshold = 0x37,
-  Version = 0x7F,
+  TxDataCon = 0x4A, TxDataMod = 0x4B, RxMod = 0x5D, RxCorr = 0x5E, Version = 0x7F,
 };
 // Commands, Table 46
 enum : uint8_t {
@@ -41,6 +41,13 @@ const uint8_t Timers[5][2] = {
   { T0ReloadLo, 211 },  // 212 ticks: 1 ms
   { T1Control, 0x92 },  // StopRx, start after TX, counts T0 underflows
   { IRQ1En, 0x02 },     // Timer1IRQ, pin off
+};
+// What LoadProtocol sets, Tables 259 and 269
+const uint8_t Loaded[4][3] = {  // 14443-A, 15693
+  { TxDataCon, 0x04, 0x83 },
+  { TxDataMod, 0x50, 0x04 },
+  { RxMod, 0x08, 0x24 },
+  { RxCorr, 0x80, 0x60 },
 };
 } // namespace
 
@@ -122,6 +129,9 @@ bool OsrClrc663::configured() {
   if (!antenna_) return false;
   for (const uint8_t *t : Timers)
     if (!holds(t[0], t[1])) return false;
+  // A lost LoadProtocol leaves the one before
+  for (const uint8_t *l : Loaded)
+    if (!holds(l[0], l[antenna_ == Antenna15693 ? 2 : 1])) return false;
   for (uint8_t i = 0; i < 18; i++) {
     const uint8_t r = (uint8_t)(DrvMode + i);
     if (r == TxDataNum || r == RxSofD) continue; // set per frame, by the chip

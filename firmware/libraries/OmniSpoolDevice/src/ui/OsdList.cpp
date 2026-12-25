@@ -70,6 +70,7 @@ void List::setCount(int count, int scrollY)
     const int bottom = std::max(count * RowHeight - static_cast<int>(lv_obj_get_height(m_area)), 0);
     lv_obj_scroll_to_y(m_area, std::clamp(scrollY, 0, bottom), LV_ANIM_OFF);
     refresh();
+    lv_obj_invalidate(m_area); // other rows, not only moved ones
     m_movedAt = lv_tick_get() - StillMs;
 }
 

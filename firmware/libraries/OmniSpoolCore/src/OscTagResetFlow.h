@@ -38,7 +38,7 @@ private:
     Sequence m_sequence;
 };
 
-// Write gate, question, reset, in this order
+// Write gate, question, probe, reset, in this order
 class Flow
 {
 public:
@@ -59,7 +59,7 @@ public:
     // Run: the Job did not start
     FlowNext notStarted(const Text &error);
     FlowNext ended(bool ok, const Text &error);
-    // NFC-V tags: commands and passwords, no Job
+    // The probe; NFC-V tags: all without a Job
     FlowNext reply(const Reply &reply);
     FlowNext notSent();
     FlowNext noAnswer();
@@ -72,9 +72,10 @@ public:
     void wipePasswords();
 
 private:
-    enum class State { Idle, Checking, Checked, Asking, Running };
+    enum class State { Idle, Checking, Checked, Asking, Probing, Running };
 
     Question question() const;
+    FlowNext run();
     FlowNext forwarded(FlowNext next);
     FlowNext fail(const std::string &code, const Text &message);
 

@@ -28,6 +28,9 @@ struct Incoming
 class Reader
 {
 public:
+    // One search for a tag: the PC waits
+    static constexpr int SearchMs = 1000;
+
     Reader(osc::HmacSha256 hmac, Render render) : m_splitter(std::move(hmac)), m_render(std::move(render)) {}
 
     // Limits and abilities from "ping"
@@ -59,6 +62,8 @@ private:
     Render m_render;
     osc::ReaderInfo m_info;
     std::string m_line;
+    std::string m_sent;        // again, until the tag is back
+    long long m_searchEnd = 0; // 0: one search only
     int m_id = 0; // of the request under way
     int m_lastId = 0;
     int m_tagWaitMs = 0;

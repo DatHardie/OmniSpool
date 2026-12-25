@@ -220,7 +220,8 @@ QList<Field> summary(const Report &report)
                      {report.block0Writable == 1
                           ? tr("writable (magic card)")
                       : report.block0Writable == 0
-                          ? tr("not writable (original chip, sealed or write-once card)")
+                          ? tr("not writable (original chip, sealed or write-once card; a used Gen 2 tag "
+                               "only after a reset)")
                           : tr("not checked (needs a reader chip that can test it and a "
                                "known key A of sector 0)")}};
     } else if (report.family == Family::Ntag) {

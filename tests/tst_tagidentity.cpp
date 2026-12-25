@@ -396,6 +396,7 @@ void TestTagIdentity::modes()
     // The select sees no Gen 2 tag in use
     QVERIFY(!fit(classic("[]"), Mode::BambuClone).possible);
     QVERIFY(fit(classic("[]"), Mode::BambuClone).note.contains(u"only recognized when a clone is written"_s));
+    QVERIFY(!fit(classic("[]"), Mode::BambuClone).note.contains(u"cannot be changed"_s)); // not known here
     QCOMPARE(fit(classic(R"(["gen3"])"), Mode::BambuClone).note, u"OmniSpool cannot write Gen 3 tags."_s);
 
     const tagid::Identity k1u7 = classic("[]", "04AABBCCDDEEFF");

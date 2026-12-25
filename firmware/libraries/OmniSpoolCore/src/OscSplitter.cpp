@@ -16,7 +16,6 @@ constexpr int NtagSmallestUserPages = 36; // NTAG213, pages 4-39
 constexpr int MfcMaxBlocks = 64;          // per mfcread/mfcwrite, PROTOCOL.md
 constexpr int NtagMaxBytes = 892;         // ntagwrite: CC and 888 user bytes
 constexpr int NtagMaxPages = 256;         // page numbers have one byte
-constexpr int TagWaitMs = 10000;          // default of "timeout", PROTOCOL.md
 constexpr int MinTagWaitMs = 100;
 // Search in turns: ISO 14443-A, then ISO 15693
 constexpr int SelectTurnMs = 500;
@@ -375,6 +374,7 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
         break;
     case Kind::None:
     case Kind::Find:
+    case Kind::Repeat: // answered above
         break;
     }
     ++m_s.done;

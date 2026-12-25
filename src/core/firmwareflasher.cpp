@@ -859,6 +859,27 @@ QStringList FirmwareFlasher::findUf2Drives(const QString &mcuId)
     return found;
 }
 
+QStringList FirmwareFlasher::unmountedUf2Drives(const QString &mcuId)
+{
+    QStringList devices;
+    if (!isPico(mcuId))
+        return devices;
+#ifdef Q_OS_LINUX // elsewhere the system mounts every drive
+    QProcess lsblk;
+    lsblk.start(u"lsblk"_s, {u"-nrpo"_s, u"NAME,LABEL,MOUNTPOINT"_s});
+    if (!lsblk.waitForFinished(1000))
+        return devices;
+    const QStringList lines = QString::fromUtf8(lsblk.readAllStandardOutput()).split(u'\n');
+    for (const QString &line : lines) {
+        const QStringList columns = line.split(u' ');
+        // The boot ROMs use the Board-ID as label
+        if (boardIds(mcuId).contains(columns.value(1)) && columns.value(2).isEmpty())
+            devices << columns.at(0);
+    }
+#endif
+    return devices;
+}
+
 bool FirmwareFlasher::isRunning() const
 {
     return m_process != nullptr || m_uf2 != Uf2Step::Idle || m_portStep != PortStep::Idle;
@@ -890,6 +911,7 @@ bool FirmwareFlasher::startUf2(const QString &mcuId, const QString &port, const 
     m_uf2File = file;
     m_uf2Serial = findPort(m_uf2Port).serial;
     m_uf2OtherDrives.clear();
+    m_uf2Unmounted = 0;
     m_reconnectPort.clear();
     m_uf2Image.clear();
     m_uf2Written = 0;
@@ -924,7 +946,7 @@ void FirmwareFlasher::uf2Tick()
         }
         // Board on the port still runs: foreign drives
         if (!m_uf2Port.isEmpty())
-            m_uf2OtherDrives = findUf2Drives(m_uf2Mcu);
+            m_uf2OtherDrives = findUf2Drives(m_uf2Mcu) + unmountedUf2Drives(m_uf2Mcu);
         for (const QString &other : std::as_const(m_uf2OtherDrives))
             //: %1 = drive, %2 = serial port
             emit outputLine(tr("Boot loader drive %1 belongs to another board than the one on "
@@ -947,7 +969,11 @@ void FirmwareFlasher::uf2Tick()
     }
     case Uf2Step::WaitDrive: {
         QStringList drives = findUf2Drives(m_uf2Mcu);
-        drives.removeIf([this](const QString &d) { return m_uf2OtherDrives.contains(d); });
+        drives.removeIf([this](const QString &d) {
+            // Seen before it was mounted: by its device file
+            return m_uf2OtherDrives.contains(d)
+                   || m_uf2OtherDrives.contains(QString::fromLocal8Bit(QStorageInfo(d).device()));
+        });
         if (drives.size() > 1) {
             //: %1 = drives
             finishUf2(false, tr("Several boot loader drives fit: %1. Leave only the board to be "
@@ -957,8 +983,10 @@ void FirmwareFlasher::uf2Tick()
         }
         const QString drive = drives.value(0);
         if (drive.isEmpty()) {
-            if (m_uf2Clock.elapsed() <= m_uf2Timeout)
+            if (m_uf2Clock.elapsed() <= m_uf2Timeout) {
+                mountUf2Drive();
                 return;
+            }
             if (findUf2Board(m_uf2Mcu))
                 finishUf2(false, tr("No boot loader drive of the %1 found. Press the reset "
                                     "button twice quickly, wait until its drive appears (on "
@@ -1058,6 +1086,24 @@ void FirmwareFlasher::uf2Tick()
         return;
     }
     }
+}
+
+// E.g. a locked desktop mounts nothing
+void FirmwareFlasher::mountUf2Drive()
+{
+    QStringList devices = unmountedUf2Drives(m_uf2Mcu);
+    devices.removeIf([this](const QString &d) { return m_uf2OtherDrives.contains(d); });
+    // Every 2 s, so the desktop comes first
+    m_uf2Unmounted = devices.size() == 1 ? m_uf2Unmounted + 1 : 0;
+    if (m_uf2Unmounted == 0 || m_uf2Unmounted % 10 != 0)
+        return;
+    QProcess udisks;
+    udisks.setProgram(u"udisksctl"_s);
+    udisks.setArguments({u"mount"_s, u"-b"_s, devices.at(0), u"--no-user-interaction"_s});
+    // Not into the output of omnispool-cli
+    udisks.setStandardOutputFile(QProcess::nullDevice());
+    udisks.setStandardErrorFile(QProcess::nullDevice());
+    udisks.startDetached(); // the next ticks look for the drive
 }
 
 void FirmwareFlasher::finishUf2(bool ok, const QString &error)
@@ -1189,13 +1235,24 @@ void FirmwareFlasher::portTick()
     }
 }
 
+// esptool is two processes; killed, the second goes on
+void FirmwareFlasher::endProcess()
+{
+#ifdef Q_OS_WIN
+    QProcess::startDetached(u"taskkill"_s, {u"/T"_s, u"/F"_s, u"/PID"_s, QString::number(m_process->processId())});
+#else
+    m_process->terminate();
+#endif
+    QTimer::singleShot(2000, m_process, &QProcess::kill);
+}
+
 void FirmwareFlasher::cancel()
 {
     if (!isRunning())
         return;
     m_cancelled = true;
     if (m_process)
-        m_process->kill(); // its finished() reports
+        endProcess(); // its finished() reports
     else if (m_uf2 != Uf2Step::Idle)
         finishUf2(false, tr("Cancelled."));
     else if (m_portStep != PortStep::Idle)
@@ -1269,7 +1326,7 @@ bool FirmwareFlasher::start(const QString &program, const QStringList &arguments
         m_process->deleteLater();
         m_process = nullptr;
         // Second try, e.g. Nano with the old boot loader
-        if (!ok && status == QProcess::NormalExit && !m_fallback.isEmpty()) {
+        if (!ok && !m_cancelled && status == QProcess::NormalExit && !m_fallback.isEmpty()) {
             emit outputLine(tr("%1 failed (%2); trying the older boot loader settings.")
                                 .arg(name, error));
             emit runningChanged(false);

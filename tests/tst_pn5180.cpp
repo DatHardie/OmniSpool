@@ -107,6 +107,40 @@ private slots:
         QVERIFY(m_bus.now >= 50);
     }
 
+    // Without a field: no reader, not "no tag"
+    void beginNeedsTheField()
+    {
+        ntag215();
+        m_bus.chip.fieldBlocked = true;
+        QVERIFY(!m_pn->begin());
+        QCOMPARE(m_pn->version(), uint8_t(0));
+        QVERIFY(m_bus.now < 100);
+        m_bus.chip.fieldBlocked = false; // the next command searches
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+    }
+
+    void fieldComesLate_data()
+    {
+        QTest::addColumn<int>("ms");
+        QTest::addColumn<bool>("found");
+        QTest::newRow("1 ms") << 1 << true;
+        QTest::newRow("40 ms") << 40 << true;
+        QTest::newRow("too late") << 200 << false;
+    }
+    void fieldComesLate()
+    {
+        QFETCH(int, ms);
+        QFETCH(bool, found);
+        m_bus.chip.fieldMs = ms;
+        QCOMPARE(m_pn->begin(), found);
+        m_pn->field(false);
+        QCOMPARE(m_pn->i15Field(), found);
+        m_pn->field(false);
+        QVERIFY(!m_pn->fieldIsOn());
+    }
+
     void slowBusy()
     {
         ntag215();

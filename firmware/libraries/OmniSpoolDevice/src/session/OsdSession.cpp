@@ -14,7 +14,7 @@ namespace {
 // Own choice: quick, but idle for the PC
 constexpr int WatchMs = 300;        // one search for a tag
 constexpr int ReadMs = 1000;        // for a tag while it is read
-constexpr int ReturnMs = 10000;     // after a question, as the reader without a timeout
+constexpr int ReturnMs = osc::Splitter::TagWaitMs; // after a question
 constexpr int PauseMs = 200;        // between two searches
 constexpr int PresentPauseMs = 700; // while a tag lies there
 constexpr int NoReaderPauseMs = 3000;

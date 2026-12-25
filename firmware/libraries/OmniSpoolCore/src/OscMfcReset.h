@@ -27,6 +27,7 @@ struct Request
     std::vector<std::vector<Bytes>> keysA; // per sector, tried in order
     std::vector<std::vector<Bytes>> keysB; // per sector, may be empty
     std::vector<TrailerWrite> trailers;    // per sector; empty: all KeyA
+    bool isClone = false; // its original has the same UID
 
     void wipeKeys();
 };

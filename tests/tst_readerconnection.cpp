@@ -6,10 +6,17 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
 #include <algorithm>
+#ifdef Q_OS_LINUX
+#include <fcntl.h>
+#include <poll.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
@@ -47,7 +54,9 @@ private slots:
     void greetingSkippedWhileBusy();
     void replyWithoutId();
     void greetingStopsOnClose();
-    void greetingRetriesAfterCutLine();
+    void greetingRetriesAfterCutLine();    void readyEndsGreeting();
+    void openAsksAtOnce_data();
+    void openAsksAtOnce();
     void errorTexts();
     void unknownLineHasNoControlCharacters();
     void bootFailureIsToldOnce();
@@ -503,6 +512,90 @@ void TestReaderConnection::greetingRetriesAfterCutLine()
     QVERIFY(m_device->takeWritten().isEmpty());
     QCOMPARE(ready.count(), 1);
 }
+// The board restarted after the ping
+void TestReaderConnection::readyEndsGreeting()
+{
+    m_conn->attachDevice(m_device);
+    m_conn->scheduleGreeting(0);
+    QTRY_VERIFY(m_conn->isBusy());
+    m_device->takeWritten();
+    m_device->feed(R"({"status":"ready","device":"X","fw":32,"proto":16,)"
+                   R"("cmds":["subscribe"],"events":["progress"]})" "\n");
+    QCOMPARE(m_conn->readerInfo().firmware(), 32);
+    // At once, not after the timeout of the ping
+    QCOMPARE(m_device->takeWritten(),
+             QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":2})" "\n"));
+    // Late answer to the ping: ignored
+    m_device->feed(R"({"status":"ok","cmd":"ping","id":1,"device":"X","fw":31,"proto":16})" "\n");
+    QVERIFY(m_conn->isBusy());
+    QCOMPARE(m_conn->readerInfo().firmware(), 32);
+    m_device->feed(R"({"status":"ok","cmd":"subscribe","id":2})" "\n");
+    QVERIFY(!m_conn->isBusy());
+    QVERIFY(m_log->isEmpty());
+}
+
+void TestReaderConnection::openAsksAtOnce_data()
+{
+    QTest::addColumn<QByteArray>("answer"); // to the first ping
+    QTest::addColumn<int>("secondPingMs");  // latest time; 0: none needed
+    const QByteArray identity = R"("device":"X","fw":32,"proto":16})" "\n";
+    const QByteArray boot = "ets Jun  8 2016 00:22:57\r\n";
+    QTest::newRow("keeps running") << QByteArray(R"({"status":"ok","cmd":"ping","id":1,)" + identity) << 0;
+    QTest::newRow("restarts") << QByteArray(boot + R"({"status":"ready",)" + identity) << 0;
+    // Below the 1.5 s of the greeting
+    QTest::newRow("cut-off line before the ping")
+        << QByteArray(R"({"status":"error","code":"invalid_json","message":"Invalid JSON command"})" "\n") << 1000;
+    QTest::newRow("silent") << QByteArray() << 3000;
+    QTest::newRow("boot output only") << boot << 3000;
+    QTest::newRow("reply to an older command")
+        << QByteArray(R"({"status":"ok","cmd":"scan","id":1,"sectors":[]})" "\n") << 3000;
+    QTest::newRow("older command without id")
+        << QByteArray(R"({"status":"ok","cmd":"scan","sectors":[]})" "\n") << 3000;
+}
+
+// Pseudo terminal as the board's port
+void TestReaderConnection::openAsksAtOnce()
+{
+#ifdef Q_OS_LINUX
+    QFETCH(QByteArray, answer);
+    QFETCH(int, secondPingMs);
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    QVERIFY(master >= 0);
+    const auto closeMaster = qScopeGuard([master] { ::close(master); });
+    QVERIFY(::grantpt(master) == 0 && ::unlockpt(master) == 0);
+    QByteArray sent;
+    const auto written = [master, &sent](int waitMs) {
+        pollfd p{master, POLLIN, 0};
+        char data[256];
+        if (::poll(&p, 1, waitMs) > 0) {
+            if (const ssize_t n = ::read(master, data, sizeof data); n > 0)
+                sent.append(data, n);
+        }
+        return sent;
+    };
+    const auto feed = [master](const QByteArray &line) {
+        return ::write(master, line.constData(), size_t(line.size())) == ssize_t(line.size());
+    };
+    QVERIFY(m_conn->open(QString::fromLocal8Bit(::ptsname(master))));
+    QVERIFY(m_conn->isGreetingDue());
+    // Sent before the event loop runs
+    QCOMPARE(written(1000), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
+    sent.clear();
+    QVERIFY(feed(answer));
+    if (secondPingMs > 0) {
+        QTRY_COMPARE_WITH_TIMEOUT(written(0), QByteArray(R"({"cmd":"ping","id":2})" "\n"), secondPingMs);
+        QVERIFY(!m_conn->readerInfo().isValid());
+        QVERIFY(feed(R"({"status":"ok","cmd":"ping","id":2,"device":"X","fw":32,"proto":16})" "\n"));
+    }
+    QTRY_COMPARE(m_conn->readerInfo().firmware(), 32);
+    QVERIFY(!m_conn->isGreetingDue()); // no ping follows
+    QVERIFY(!m_conn->isBusy());
+    QVERIFY(m_log->isEmpty());
+    m_conn->close();
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
 
 void TestReaderConnection::errorTexts()
 {
@@ -532,6 +625,12 @@ void TestReaderConnection::errorTexts()
     QCOMPARE(shown("tag_lost", "Tag lost"), u"The tag was lost during the command."_s);
     for (const char *message : {"Read failed (tag password-protected for reading?)", "Other tag: 04A1 instead of 04B2"})
         QCOMPARE(shown("read_failed", message), QString::fromLatin1(message));
+    // Firmware up to 50 guesses a lock
+    for (const char *message : {"Write failed", "Write failed (write-protected or locked?)"})
+        QCOMPARE(shown("write_failed", message), u"Writing failed."_s);
+    for (const char *message : {"Writing the sector trailer failed", "Press RST or unplug the board once, then try again"})
+        QCOMPARE(shown("write_failed", message), QString::fromLatin1(message));
+    QCOMPARE(shown("verify_failed", "Write failed"), u"Write failed"_s); // other code
     QCOMPARE(ReaderConnection::shownError({}), QString());
 }
 

@@ -1,8 +1,10 @@
 #include "OscWriteCheck.h"
 
+#include "OscBambu.h"
 #include "OscMfc.h"
 #include "OscNtag.h"
 #include "OscOpenPrintTagPlan.h"
+#include "OscStrings.h"
 #include "OscTagReset.h"
 
 #include <algorithm>
@@ -29,6 +31,16 @@ Text unchangeable()
     return OSC_TR("writecheck", "The protection of this tag can never be changed again.").as(Text::Meaning::Stays);
 }
 
+// Directory beside blank sectors: formatting writes it last
+Text partlyFormatted(const Report &report)
+{
+    const std::vector<Sector> &all = report.sectors;
+    if (all.empty() || all[0].kind != SectorKind::Mad
+        || std::none_of(all.begin(), all.end(), [](const Sector &s) { return s.kind == SectorKind::Transport; }))
+        return {};
+    return OSC_TR("writecheck", "The tag is only partly formatted.");
+}
+
 std::vector<Text> classicNdef(const Report &report, const Bytes &message)
 {
     const int blocks = report.identity.classicBlocks();
@@ -48,6 +60,8 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message)
         }
     }
     std::vector<Text> out = reasons.list();
+    if (const Text partly = partlyFormatted(report); !partly.isEmpty())
+        out.push_back(partly);
     Text error;
     mfc::planNdef(blocks, message, mfc::Protection::None, {}, &error);
     if (!error.isEmpty())
@@ -60,9 +74,37 @@ Text fixedUid()
     return OSC_TR("tagid", "The UID of this tag cannot be changed.").as(Text::Meaning::Stays);
 }
 
+// The probe of block 0 got no answer
+Text uidUntold()
+{
+    return OSC_TR("writecheck", "OmniSpool could not check whether the UID of this tag can be changed. Place the tag on "
+                                "the reader again and repeat.")
+        .as(Text::Meaning::Stays);
+}
+
 Text notEmpty()
 {
     return OSC_TR("writecheck", "The tag is not empty; a clone needs an empty tag.");
+}
+
+// A FUID tag takes block 0 only once
+bool keepsUidOf(const Report &report, const bambu::Dump &dump)
+{
+    Text reason;
+    return clonePath(report, &reason) == tagid::ClonePath::None && reason.meaning() != Text::Meaning::Stays
+           && dump.isValid() && equalNoCase(report.identity.uid, dump.uid) && report.sectors.size() == 16
+           && slice(report.sectors[0].blocks, 0, 16) == slice(dump.data, 0, 16);
+}
+
+// Blank, or written before the clone stopped
+bool takesDump(const Sector &s, const Bytes &want)
+{
+    for (size_t at = s.index == 0 ? 16 : 0; at < 48; at += 16) {
+        const Bytes block = slice(s.blocks, at, 16);
+        if (block != Bytes(16, '\0') && block != slice(want, at, 16))
+            return false;
+    }
+    return s.kind == SectorKind::Transport;
 }
 
 } // namespace
@@ -176,6 +218,8 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
                     .as(Text::Meaning::PasswordUnknown)};
     if (protection != TagProtection::Password)
         return {noPassword()};
+    if (const Text partly = partlyFormatted(report); !partly.isEmpty())
+        return {partly};
     return {};
 }
 
@@ -219,7 +263,7 @@ std::vector<Text> bambuClone(const Report &report)
         // Open with the transport key: probed for good
         if (report.identity.classicBlocks() == 64 && report.identity.uidBytes() == 4
             && reason.meaning() != Text::Meaning::Stays)
-            return {fixedUid()};
+            return {report.block0Writable == 0 ? fixedUid() : uidUntold()};
         return {std::move(reason).as(Text::Meaning::Stays)};
     case tagid::ClonePath::Ufuid:
     case tagid::ClonePath::Gen4Gtu:
@@ -245,6 +289,39 @@ std::vector<Text> bambuClone(const Report &report)
     if (plan.blockers.empty() && plan.classic.keysA.empty())
         return {notEmpty()};
     return plan.blockers;
+}
+
+std::vector<Text> bambuClone(const Report &report, const bambu::Dump &dump)
+{
+    if (!cloneRest(report, dump).empty())
+        return {};
+    // Emptied, it takes the rest
+    if (keepsUidOf(report, dump) && tagreset::plan(report).blockers.empty()
+        && std::any_of(report.sectors.begin(), report.sectors.end(), [&dump](const Sector &s) {
+               return s.kind == SectorKind::Transport && !takesDump(s, slice(dump.data, size_t(s.index) * 64, 64));
+           }))
+        return {notEmpty()};
+    return bambuClone(report);
+}
+
+std::vector<bool> cloneRest(const Report &report, const bambu::Dump &dump)
+{
+    if (!keepsUidOf(report, dump))
+        return {};
+    std::vector<bool> rest;
+    for (const Sector &s : report.sectors) {
+        const Bytes want = slice(dump.data, rest.size() * 64, 64);
+        if (s.blocks.size() != want.size())
+            return {};
+        // Keys never read back
+        const bool written = s.keyA.key == slice(want, 48, 6) && slice(s.blocks, 0, 48) == slice(want, 0, 48)
+                             && slice(s.blocks, 54, 4) == slice(want, 54, 4);
+        if (!written && !takesDump(s, want))
+            return {};
+        rest.push_back(!written);
+    }
+    const bool isDone = std::find(rest.begin(), rest.end(), true) == rest.end();
+    return isDone ? std::vector<bool>() : rest;
 }
 
 std::vector<Text> reset(const Report &report, bool passwordSaved)

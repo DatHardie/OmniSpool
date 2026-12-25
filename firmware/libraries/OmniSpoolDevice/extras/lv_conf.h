@@ -11,6 +11,9 @@
 #define LV_USE_STDLIB_STRING LV_STDLIB_CLIB
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
 
+/* As fast as the panel */
+#define LV_DEF_REFR_PERIOD 16 /* ms */
+
 /* ST7796S panel through the generic MIPI driver */
 #define LV_USE_GENERIC_MIPI 1
 #define LV_USE_ST7796 1

@@ -106,6 +106,8 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     connect(m_cloner, &BambuClone::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_cloner, &BambuClone::amsWarning, this,
             [this](const QString &text) { QMessageBox::warning(this, tr("AMS check"), text); });
+    // A stopped clone keeps its own dump
+    connect(m_cloner, &BambuClone::finished, this, [this] { m_dump = m_cloner->result().dump; });
     m_reader = new BambuRead(m_connection, &m_store, this);
     connect(m_reader, &BambuRead::logMessage, this, &BambuTab::logMessage);
     connect(m_reader, &BambuRead::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
@@ -219,5 +221,8 @@ void BambuTab::writeClone()
     }
     if (!pickRandomDump())
         return;
-    m_cloner->start(m_dump);
+    const QStringList uids = m_store.uids(m_material->currentText(), m_variant->currentText());
+    m_cloner->start(m_dump, [this, uids](const QString &uid) {
+        return uids.contains(uid) ? m_store.readDump(uid) : BambuDump();
+    });
 }

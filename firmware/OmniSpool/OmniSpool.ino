@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1038 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1039 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -234,6 +234,7 @@ static SPIClass g_spi3(HSPI);
 #define OMNI_I2C_TAKEN { 0x18, 0x38 } // ES8311 codec, FT6336U touch
 #define OMNI_DISPLAY               // OmniSpoolDevice: screen and touch
 #define UART_PORT Serial0          // P2 header, TXD0/RXD0
+#include <hal/usb_serial_jtag_ll.h>
 #define USB_PORT HWCDCSerial       // Type-C, USB-Serial/JTAG
 #if !ARDUINO_USB_CDC_ON_BOOT
 HWCDC HWCDCSerial;                 // core defines it only with CDC on boot
@@ -251,6 +252,7 @@ HWCDC HWCDCSerial;                 // core defines it only with CDC on boot
 #endif
 #define UART_PORT Serial0
 #if ARDUINO_USB_MODE
+#include <hal/usb_serial_jtag_ll.h>
 #define USB_PORT HWCDCSerial // USB-Serial/JTAG next to UART0
 #if !ARDUINO_USB_CDC_ON_BOOT
 HWCDC HWCDCSerial;           // core defines it only with CDC on boot
@@ -361,7 +363,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 50;
+static const int FW_VERSION = 51;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -618,7 +620,7 @@ struct SerialIn {
   bool overflow; // drop input until next newline
   size_t limit;  // longest line, more during fwupdate
 #if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
-  uint32_t last; // time of the last character
+  uint32_t last = 0; // time of the last character
 #endif
 };
 static SerialIn g_inputs[] = {
@@ -1161,7 +1163,7 @@ static bool waitForCard(unsigned long timeoutMs) {
     tagWait(true);
     delay(30);
   }
-  tagWait(false);
+  // No tagWait(false): the screens search on
 #if WITH_CFG
   if (!g_several) checkReader();
 #endif
@@ -1847,7 +1849,7 @@ static void handleNtagWrite() {
   }
   for (int i = 0; i < pages; i++) {
     if (!ntagWritePage(page + i, data + i * 4)) {
-      ntagFailAt(SP_ERR_WRITE_FAILED, F("Write failed (write-protected or locked?)"), page + i);
+      ntagFailAt(SP_ERR_WRITE_FAILED, F("Write failed"), page + i);
       return;
     }
   }
@@ -2455,7 +2457,6 @@ static void jI15Uid(const uint8_t uid[8]) {
 }
 
 static void i15NoTag() {
-  tagWait(false);
   g_several = OSR_ONE;
   checkReader();
   sendNoTag();
@@ -3354,6 +3355,15 @@ static bool ownReader() {
 }
 #endif
 
+#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+// HWCDC::begin() forgets a packet that came before it.
+// Unread, it blocks all others until power off.
+static void usbDrain() {
+  uint8_t early[64];
+  if (usb_serial_jtag_ll_rxfifo_data_available()) usb_serial_jtag_ll_read_rxfifo(early, sizeof(early));
+}
+#endif
+
 // ---------------------------------------------------------------------------
 void setup() {
 #if defined(OMNI_LOW)
@@ -3378,6 +3388,7 @@ void setup() {
 #if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
   USB_PORT.setRxBufferSize(LINE_BUF + 2); // core drops bytes when full
   USB_PORT.begin();
+  usbDrain();
 #elif defined(USB_PORT)
   USB_PORT.begin(115200);
 #endif
@@ -3442,7 +3453,8 @@ static void handleSubscribe() {
   g_jp = g_req[RK_EVENTS].p + 1;
   g_je = g_req[RK_EVENTS].p + g_req[RK_EVENTS].n - 1;
   for (;;) {
-    JVal ev = {};
+    JVal ev;
+    memset(&ev, 0, sizeof(ev));
     if (!jsonValue(&ev, 1)) break;
     if (ev.t == JT_STR && strcmp_P(ev.p, SP_EV_PROGRESS) == 0) progress = true;
     jsonSkipSpace();
@@ -3467,6 +3479,9 @@ static bool applyOptions() {
     if (t < 100 || t > 60000) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid timeout (100-60000 ms)")); return false; }
     g_cardTimeoutMs = (uint32_t)t;
   }
+#if defined(OMNI_DISPLAY)
+  g_cardTimeoutMs = osd::searchMs(g_out, g_cardTimeoutMs);
+#endif
   return true;
 }
 

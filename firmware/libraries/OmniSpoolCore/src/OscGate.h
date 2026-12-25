@@ -1,6 +1,7 @@
 #ifndef OSC_GATE_H
 #define OSC_GATE_H
 
+#include "OscReply.h"
 #include "OscTagAnalysis.h"
 #include "OscTagReset.h"
 #include "OscText.h"
@@ -32,6 +33,10 @@ Verdict decide(const std::string &mode, const taganalysis::Report &report, const
 // uid: tag about to be written
 bool isCheckedTag(const tagid::Identity &checked, const std::string &uid);
 Text tagChanged();
+// Block 0 of an original takes no write
+enum class Block0 { Writable, Fixed, Unknown };
+JsonObject block0Probe(const mfcreset::Request &clone);
+Block0 block0Answer(const Reply &reply);
 // Shown when writing starts
 Text keepTagHint(bool sectors = true); // MIFARE Classic: a break can ruin one
 

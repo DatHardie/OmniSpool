@@ -426,7 +426,7 @@ private slots:
     void wrongSettingIsRepaired_data()
     {
         QTest::addColumn<int>("reg");
-        for (int r : {0x09, 0x0F, 0x10, 0x11, 0x14, 0x28, 0x29, 0x2A, 0x37, 0x39})
+        for (int r : {0x09, 0x0F, 0x10, 0x11, 0x14, 0x28, 0x29, 0x2A, 0x37, 0x39, 0x4A, 0x4B, 0x5D, 0x5E})
             QTest::addRow("%02X", r) << r;
     }
     void wrongSettingIsRepaired()
@@ -462,9 +462,57 @@ private slots:
                 continue;
             }
             antennaRegisters();
+            QCOMPARE(m_bus.chip.rxProto, 0);
+            QCOMPARE(m_bus.chip.txProto, 0);
             QVERIFY(m_bus.chip.timerMs() > 0);
         }
         QCOMPARE(failed, 2); // reading the product ID
+    }
+
+    void lostWriteLeavesNoWrongProtocol()
+    {
+        for (int n = 0;; n++) {
+            init();
+            QVERIFY(m_rc->begin());
+            m_rc->field(false);
+            m_bus.lostWrite = n;
+            QVERIFY(m_rc->i15Field());
+            QCOMPARE(m_bus.chip.rxProto, 10);
+            QCOMPARE(m_bus.chip.txProto, 10);
+            if (m_bus.lostWrite >= 0) // nothing was lost
+                break;
+        }
+    }
+
+    // LoadProtocol with a garbled number
+    void wrongProtocolIsRepaired_data()
+    {
+        QTest::addColumn<int>("right");
+        QTest::addColumn<int>("rx");
+        QTest::addColumn<int>("tx");
+        const int wrong[][3] = {{0, 10, 10}, {0, 10, 0}, {0, 0, 10},  {0, 1, 0},    {0, 0, 1},   {0, 4, 0}, {0, 0, 4},
+                                {10, 0, 0},  {10, 0, 10}, {10, 10, 0}, {10, 11, 10}, {10, 8, 10}, {10, 10, 8}};
+        for (const auto &w : wrong)
+            QTest::addRow("%d: RX %d, TX %d", w[0], w[1], w[2]) << w[0] << w[1] << w[2];
+    }
+    void wrongProtocolIsRepaired()
+    {
+        QFETCH(int, right);
+        QFETCH(int, rx);
+        QFETCH(int, tx);
+        const auto start = [&] {
+            if (right == 10)
+                return m_rc->i15Field();
+            m_rc->field(true);
+            return m_rc->fieldIsOn();
+        };
+        QVERIFY(m_rc->begin());
+        QVERIFY(start());
+        m_bus.chip.loadProtocol(rx, tx);
+        QVERIFY(!m_rc->fieldIsOn());
+        QVERIFY(start());
+        QCOMPARE(m_bus.chip.rxProto, right);
+        QCOMPARE(m_bus.chip.txProto, right);
     }
 
     // The chip notes every answer in a register
@@ -496,7 +544,7 @@ private slots:
     void wrongReadKeepsTheField()
     {
         QVERIFY(m_rc->begin());
-        for (int n = 0; n < 22; n++) {
+        for (int n = 0; n < 26; n++) {
             m_bus.badRead = n;
             QVERIFY(m_rc->fieldIsOn());
         }

@@ -1,5 +1,7 @@
 #include "OsdWidgets.h"
 
+#include "OsdScroll.h"
+
 #include <cstdlib>
 
 namespace osd::ui {
@@ -111,6 +113,7 @@ lv_obj_t *scrollArea(lv_obj_t *parent, int x, int y, int w, int h)
     lv_obj_set_style_bg_color(o, lv_color_hex(color::Muted), LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, LV_PART_SCROLLBAR);
     lv_obj_set_style_radius(o, 2, LV_PART_SCROLLBAR);
+    scroll::watch(o);
     return o;
 }
 

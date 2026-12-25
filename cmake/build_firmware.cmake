@@ -17,7 +17,7 @@ set(_sketch ${WORK_DIR}/${FW_ID}-sketch/OmniSpool)
 file(REMOVE_RECURSE ${WORK_DIR}/${FW_ID}-sketch)
 file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
 
-set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN}
+set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN} --warnings all
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
 if(EXTRA_LIBRARIES)
@@ -69,6 +69,16 @@ execute_process(
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)
+# Of our files only, not of cores and LVGL
+string(REPLACE ";" "," _lines "${_out}\n${_err}")
+string(REGEX MATCHALL "[^\n]+" _lines "${_lines}")
+foreach(_line ${_lines})
+    string(FIND "${_line}" "${SOURCE_DIR}/libraries/" _library)
+    string(FIND "${_line}" "${_sketch}/" _own)
+    if(_line MATCHES " warning: " AND (_library EQUAL 0 OR _own EQUAL 0))
+        message("OmniSpool: ${FW_ID}: ${_line}")
+    endif()
+endforeach()
 # AVR: avrdude writes the .hex; nRF52: the app makes the UF2
 set(_ext bin)
 if(FQBN MATCHES "^arduino:(avr|megaavr):" OR FQBN MATCHES "^[^:]+:nrf52:")

@@ -203,6 +203,7 @@ private slots:
     void bambuAmsCheckAfterClone();
     void bambuCloneMfcwrite();
     void bambuCloneMfcwriteShortLines();
+    void bambuCloneFuidGoesOn();
     void bambuReadSplit();
     void openSpoolNtagShortLines();
     void openSpoolMfcShortLines();
@@ -3040,6 +3041,42 @@ void TestMainWindow::bambuCloneMfcwriteShortLines()
     QCOMPARE(lines, 4);
     QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s); // read back
     QCOMPARE(card.memory, hexDump(card.uid));
+}
+
+// Another dump is picked, the tag keeps its own
+void TestMainWindow::bambuCloneFuidGoesOn()
+{
+    writeHexDumps();
+    selectBambuVariant();
+    connectLoopback();
+    feedReader();
+    FakeClassic card(64);
+    card.extraMagic = {u"fuid"_s};
+    card.block0Writable = true;
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["fuid"])");
+    m_device->feed(QJsonDocument(card.handle(sent())).toJson(QJsonDocument::Compact) + '\n');
+    const QString uid = card.uid;
+    QCOMPARE(clonedUid(), uid);
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected"_s}});
+    QVERIFY(m_device->takeWritten().isEmpty());
+    // From now on it looks like any tag
+    card.extraMagic.clear();
+    card.block0Writable = false;
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    QVERIFY(clonedUid() != uid);
+    answerCheck(card);
+    QCOMPARE(clonedUid(), uid);
+    answerSelect(uid.toLatin1().constData(), "MIFARE_1K", "08", "[]");
+    const QJsonObject rest = sent();
+    QCOMPARE(rest.value(u"cmd"_s).toString(), u"mfcwrite"_s);
+    QCOMPARE(rest.value(u"block"_s).toInt(-1), 1);
+    QCOMPARE(rest.value(u"uid"_s).toString(), uid);
+    QVERIFY(!rest.contains(u"block0"_s));
+    m_device->feed(QJsonDocument(card.handle(rest)).toJson(QJsonDocument::Compact) + '\n');
+    QCOMPARE(card.memory, hexDump(uid));
 }
 
 void TestMainWindow::bambuReadSplit()

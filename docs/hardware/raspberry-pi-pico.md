@@ -13,5 +13,5 @@ A Pico that already runs OmniSpool firmware restarts into its boot loader by its
 A new one needs a button once:
 
 1. Hold BOOTSEL while you plug the board in. A drive `RPI-RP2` or `RP2350` appears;
-   on Linux it must be mounted.
+   if your Linux does not mount it, OmniSpool does with udisks2, or you mount it by hand.
 2. Connect only one board in this mode and click **Flash firmware**. OmniSpool copies the firmware to the drive and connects.

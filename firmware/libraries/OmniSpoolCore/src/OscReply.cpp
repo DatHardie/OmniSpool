@@ -72,6 +72,9 @@ Text shownError(const JsonObject &message)
         || code == SP_ERR_WIFI_FAILED || code == SP_ERR_DOWNLOAD_FAILED || code == SP_ERR_UPDATE_REFUSED)
         return errorText(message);
     const std::string text = stringAt(message, SP_KEY_ERROR);
+    // Firmware up to 50 guesses a lock
+    if (code == SP_ERR_WRITE_FAILED && text.rfind("Write failed", 0) == 0)
+        return errorText(message);
     return text.empty() ? Text() : Text("", "%1").arg(text);
 }
 

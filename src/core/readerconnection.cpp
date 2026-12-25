@@ -101,8 +101,10 @@ bool ReaderConnection::openSerial(const QString &portName, QString *errorText)
     m_serial = serial;
     connect(m_serial, &QSerialPort::errorOccurred, this, &ReaderConnection::onSerialError);
     attachDevice(m_serial);
-    // Opening resets the ESP only on some systems
+    // Opening restarts some boards; those miss this ping
     scheduleGreeting();
+    sendGreeting();
+    serial->flush(); // before an Arduino boot loader listens
     return true;
 }
 
@@ -291,6 +293,8 @@ void ReaderConnection::sendGreeting()
 {
     if (!isOpen())
         return;
+    if (m_actionId == GreetingAction)
+        finishAction(); // the board restarted and missed it
     if (isBusy()) {
         m_identifyPending = true; // after the running action
         return;
@@ -448,10 +452,9 @@ void ReaderConnection::processLine(const QByteArray &line)
         return;
     }
     if (status == proto::str(SP_ST_READY)) {
-        m_greetingTimer.stop();
         m_identifyPending = false;
-        // Known reader says "ready" again: it restarted
-        if (isBusy() && m_info.isValid())
+        // It restarted; no reply to the greeting either
+        if (isBusy() && (m_info.isValid() || m_actionId == GreetingAction))
             onRestart();
         onReaderIdentified(message);
     }
@@ -507,6 +510,7 @@ void ReaderConnection::checkBootFailure(const QByteArray &line)
 
 void ReaderConnection::onReaderIdentified(const QJsonObject &message)
 {
+    m_greetingTimer.stop();
     m_info = ReaderInfo::fromMessage(message);
     rememberNetwork(message);
     if (!m_socket && m_info.supports(proto::str(SP_CMD_WIFI_GET)) && !message.contains(proto::str(SP_KEY_ADDRESS)))
@@ -552,6 +556,10 @@ void ReaderConnection::startSubscription()
 
 bool ReaderConnection::isReplyToAction(const QJsonObject &message) const
 {
+    // Left over from a program before
+    const QString command = cmdOf(message);
+    if (m_actionId == GreetingAction && !command.isEmpty() && command != proto::str(SP_CMD_PING))
+        return false;
     // Readers echo "id"
     const QJsonValue id = message.value(proto::str(SP_KEY_ID));
     if (!id.isUndefined())

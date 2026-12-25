@@ -13,14 +13,14 @@ namespace {
 // 0: not set, or out of any range
 int degrees(const osc::opt::Fields &main, const char *field)
 {
-    const osc::opt::Value &v = osc::opt::valueAt(main, field);
+    const osc::opt::Value v = osc::opt::valueAt(main, field);
     const double value = v.isNumber() ? v.toDouble() : 0;
     return value > 0 && value < 1000 ? static_cast<int>(std::lround(value)) : 0;
 }
 
 std::string positive(const osc::opt::Fields &main, const char *field)
 {
-    const osc::opt::Value &v = osc::opt::valueAt(main, field);
+    const osc::opt::Value v = osc::opt::valueAt(main, field);
     return v.isNumber() && v.toDouble() > 0 ? osc::numberText(v.toDouble()) : std::string();
 }
 

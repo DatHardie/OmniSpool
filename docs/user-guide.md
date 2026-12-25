@@ -152,7 +152,7 @@ normal export: choose a long export password and delete the file after the impor
   |------|--------|
   | Gen 4 GTU | Clone, can be rewritten. |
   | UFUID / USCUID | Clone, then sealed for good (asks first); the AMS ignores unsealed cards. |
-  | FUID | Clone, the UID can be written only once (asks first). |
+  | FUID | Clone, the UID can be written only once (asks first). If writing stops, write the same filament and color again. |
   | Gen 2 / CUID | Clone with a warning: the AMS can overwrite these cards and make them unusable ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)). |
   | Gen 1a/1b | Refused, the AMS rejects them. |
   | Gen 3, GDM | Not supported yet. |
@@ -187,8 +187,8 @@ interrupted reset continues when you start it again.
 
 Not possible: permanently locked tags and tags with unknown keys or passwords.
 
-Do not reset original Bambu Lab tags: OmniSpool cannot restore them. It asks an extra
-question before.
+Do not reset original Bambu Lab tags: without their own dump OmniSpool cannot restore them. It
+asks an extra question before.
 
 ### Clone tag
 

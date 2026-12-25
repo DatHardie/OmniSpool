@@ -38,6 +38,7 @@ private:
   bool reg(uint8_t op, uint8_t addr, uint32_t value);
   bool readReg(uint8_t addr, uint32_t *value);
   bool configure(uint8_t txConf, uint8_t rxConf);
+  bool rfOn();
   OsrStatus xfer(const uint8_t *tx, uint8_t txLen, uint8_t txBits, uint8_t *rx,
                  uint8_t *rxLen, uint8_t *rxBits, uint16_t timeoutMs, uint16_t airMs = 11);
 

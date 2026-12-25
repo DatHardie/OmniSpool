@@ -45,7 +45,11 @@ void Reader::send(osc::JsonObject command, long long nowMs)
     m_lastId = m_lastId == INT_MAX ? 1 : m_lastId + 1;
     m_id = m_lastId;
     osc::jsonInsert(&command, SP_KEY_ID, osc::jsonNumber(m_id));
-    m_line = osc::compactJson(command);
+    m_line = m_sent = osc::compactJson(command);
+    // "raw" waits for the answer, not a tag
+    const bool searches = osc::stringAt(command, SP_KEY_CMD) != SP_CMD_RAW;
+    const int searchMs = searches ? osc::intAt(command, SP_KEY_TIMEOUT, osc::Splitter::TagWaitMs) : 0;
+    m_searchEnd = searchMs > SearchMs ? nowMs + searchMs : 0;
     m_deadline = nowMs + AnswerMs + std::max(0, m_tagWaitMs);
 }
 
@@ -61,6 +65,11 @@ std::optional<osc::Reply> Reader::received(const Incoming &message, long long no
     if (m_id == 0 || message.id != m_id
         || (message.kind != Incoming::Kind::Reply && message.kind != Incoming::Kind::Identity))
         return {};
+    // Only one part of the wait is over
+    if (nowMs < m_searchEnd && message.reply.code() == SP_ERR_NO_TAG) {
+        m_line = m_sent;
+        return {};
+    }
     if (!m_splitter.isActive()) {
         m_id = 0;
         return message.reply;
@@ -90,6 +99,7 @@ void Reader::abandon()
 {
     m_splitter.reset();
     m_line.clear();
+    m_sent.clear();
     m_id = 0;
     m_done = 0;
     m_total = 0;

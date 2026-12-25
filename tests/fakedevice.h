@@ -31,7 +31,8 @@ using Handler = std::function<QJsonObject(const QJsonObject &)>;
 
 inline constexpr char Rc522[] = R"({"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"})";
 inline constexpr char Pn5180[] = R"({"chip":"PN5180","ver":"41","rf":["14a","15693"],"raw":["crc"],"bus":"spi"})";
-inline constexpr char Pn532[] = R"({"chip":"PN532","ver":"32010607","rf":["14a"],"raw":[],"bus":"i2c"})";
+inline constexpr char Pn532[] = R"({"chip":"PN532","ver":"32010607","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"i2c"})";
+inline constexpr char St25r3916[] = R"({"chip":"ST25R3916","ver":"2A","rf":["14a"],"raw":["crc"],"bus":"spi"})";
 
 inline QJsonObject error(const char *code)
 {

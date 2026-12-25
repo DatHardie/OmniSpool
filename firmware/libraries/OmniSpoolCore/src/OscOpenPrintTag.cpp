@@ -422,8 +422,8 @@ void setUpRegions(Record *r, const Bytes &payload)
 
 void addIfGreater(const Fields &fields, const char *low, const char *high, std::vector<Text> *out)
 {
-    const Value &a = valueAt(fields, low);
-    const Value &b = valueAt(fields, high);
+    const Value a = valueAt(fields, low);
+    const Value b = valueAt(fields, high);
     //: %1, %3 = fields, %2, %4 = values
     const Text text = OSC_TR("opt", "%1 (%2) is greater than %3 (%4).");
     if (a.isNumber() && b.isNumber() && a.toDouble() > b.toDouble())

@@ -53,6 +53,7 @@ private slots:
     void resetNtag();
     void resetClassic();
     void resetBambuClone();
+    void resetCloneSwapped();
     void resetDeclined();
     void resetRefused();
     void resetOtherTag();
@@ -141,6 +142,7 @@ private slots:
     void cloneBreaks();
     void cloneAgain_data();
     void cloneAgain();
+    void cloneFuidOwnDump();
     void cloneSealUnconfirmed();
     void cloneAfterRead();
     void dumpFileNames();
@@ -173,6 +175,7 @@ private slots:
     void tones();
     void placedOnce();
     void returnsAfterQuestion();
+    void waitsInParts();
     void arbiter();
 
 private:
@@ -243,7 +246,7 @@ void TestDevice::openSpoolCards()
         QCOMPARE(card.diameter, "1.75");
         QVERIFY(card.canReset);
     };
-    for (const char *reader : {Rc522, Pn532}) {
+    for (const char *reader : {Rc522, Pn532, St25r3916}) {
         Device d(reader);
         FakeNtag ntag(u"NTAG215"_s);
         writeOpenSpool(&ntag);
@@ -646,6 +649,33 @@ void TestDevice::resetBambuClone()
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Refused);
     QCOMPARE(b.writes, 0);
+}
+
+// The original lies there when the user says yes
+void TestDevice::resetCloneSwapped()
+{
+    Device d;
+    FakeClassic clone = bambuTag();
+    const std::vector<osc::Bytes> keysB =
+        osc::bambu::Dump::deriveKeysB(corebridge::toBytes(QByteArray::fromHex("3A1C6DAE")), corebridge::hmacSha256);
+    for (int s = 0; s < 16; ++s)
+        clone.setTrailer(s, clone.keyA(s), QByteArray::fromHex("878787"), 0x69,
+                         corebridge::toQByteArray(keysB[size_t(s)]));
+    FakeClassic real = clone;
+    clone.block0Writable = true;
+    const QByteArray before = real.memory;
+    d.place(&clone);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    QCOMPARE(d.session.view().question.id, "reset");
+    d.place(&real);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(d.session.view().code, SP_ERR_TAG_MISMATCH);
+    QCOMPARE(real.memory, before);
+    QCOMPARE(clone.writes + real.writes, 0);
+    QCOMPARE(d.claims, d.releases);
 }
 
 void TestDevice::resetDeclined()
@@ -2957,10 +2987,12 @@ Handler handler(FakeClassic *tag, int kind)
     };
 }
 
-std::shared_ptr<osd::Mode> cloneMode(Device *d, const osc::bambu::Dump &dump, bool once = false)
+std::shared_ptr<osd::Mode> cloneMode(Device *d, const osc::bambu::Dump &dump, bool once = false,
+                                     osc::bambu::CloneFlow::OwnDump own = {})
 {
     d->until([d] { return d->session.readerInfo().valid; }); // as the start screen
-    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); }, d->passwords, once);
+    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); }, d->passwords, once,
+                               std::move(own));
 }
 
 } // namespace
@@ -3358,6 +3390,28 @@ void TestDevice::cloneAgain()
     d.session.answer(true, d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Done);
+}
+
+// Another dump of the color is drawn: the FUID tag keeps its own
+void TestDevice::cloneFuidOwnDump()
+{
+    const osc::bambu::Dump mine = dumpOf(), drawn = dumpOf("55667788");
+    const auto own = [&mine](const std::string &uid) { return uid == mine.uid ? mine : osc::bambu::Dump(); };
+    FakeClassic tag(64);
+    tag.uid = u"11223344"_s;
+    tag.memory.replace(0, 64, corebridge::toQByteArray(mine.data.substr(0, 64)));
+    const QByteArray half = tag.memory;
+    Device d;
+    d.tag = [&](const QJsonObject &o) { return tag.handle(o); };
+    d.session.begin(cloneMode(&d, drawn, true), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(tag.memory, half);
+    d.session.leave(d.now);
+    d.session.begin(cloneMode(&d, drawn, true, own), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    QCOMPARE(corebridge::toBytes(tag.memory), mine.data);
 }
 
 void TestDevice::cloneSealUnconfirmed()
@@ -5000,6 +5054,7 @@ void TestDevice::nfcVReader()
         Device d(chip);
         QVERIFY(d.until(Tag::None));
         QCOMPARE(d.session.view().nfcV, chip == Pn5180);
+        QCOMPARE(d.session.view().fullRaw, chip != Pn5180);
         bool present = true;
         d.session.openPrintTagReasons(pinkRequest(), &present);
         QVERIFY(!present);
@@ -5135,6 +5190,41 @@ void TestDevice::returnsAfterQuestion()
     d.session.answer(true, d.now);
     QVERIFY(d.until(State::Failed));
     QCOMPARE(d.session.view().code, "tag_mismatch");
+}
+
+// The PC gets an answer between two searches
+void TestDevice::waitsInParts()
+{
+    for (const bool writing : {false, true}) {
+        for (const int awayMs : {9000, 11000}) {
+            Device d;
+            FakeClassic a(64);
+            writeOpenSpool(&a);
+            d.place(&a);
+            d.session.begin(osd::resetMode({}, d.passwords), d.now);
+            QVERIFY(d.until(State::Ask));
+            long long back = 0;
+            int searches = 0;
+            d.tag = [&](const QJsonObject &o) {
+                // Lifted at the question, or after three writes
+                const bool lifts = !writing || (o.value(u"cmd"_s) == "mfcwrite"_L1 && a.writes == 3);
+                if (!back && lifts)
+                    back = d.now + awayMs;
+                if (d.now >= back)
+                    return a.handle(o);
+                ++searches;
+                d.now += std::min(o.value(u"timeout"_s).toInt(osc::Splitter::TagWaitMs), osd::Reader::SearchMs);
+                return error("no_tag");
+            };
+            d.session.answer(true, d.now);
+            QVERIFY(d.until([&] { return ended(d); }));
+            const bool inTime = awayMs < osc::Splitter::TagWaitMs;
+            QCOMPARE(d.session.view().state, inTime ? State::Done : State::Failed);
+            QVERIFY(searches >= 9);
+            QCOMPARE(a.writes > 0, writing || inTime);
+            QCOMPARE(d.claims, d.releases);
+        }
+    }
 }
 
 void TestDevice::arbiter()

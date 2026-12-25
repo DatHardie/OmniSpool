@@ -10,6 +10,8 @@
 
 #include <QObject>
 
+#include <functional>
+
 class CommandSequence;
 class PasswordStore;
 class ReaderAction;
@@ -38,7 +40,8 @@ public:
     // passwords may be null
     BambuClone(ReaderConnection *connection, PasswordStore *passwords, Asker *asker, QObject *parent = nullptr);
     // false: not started, reason in the log
-    bool start(const BambuDump &dump);
+    // ownDump: by the UID of a stopped clone
+    bool start(const BambuDump &dump, const std::function<BambuDump(const QString &uid)> &ownDump = {});
     // AMS check of block 0 alone
     bool checkAms(const BambuDump &dump);
     bool isRunning() const { return m_running; }

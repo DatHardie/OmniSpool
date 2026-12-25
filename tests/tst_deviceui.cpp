@@ -6,6 +6,9 @@
 #include "fakewifi.h"
 
 #include <OsdFonts.h>
+#include <OsdList.h>
+#include <OsdScroll.h>
+#include <OsdSent.h>
 #include <OsdTigerTag.h>
 #include <OsdUi.h>
 #include <OsdWidgets.h>
@@ -33,12 +36,70 @@ std::uint32_t g_ms = 0;
 lv_point_t g_finger = {};
 bool g_down = false;
 
-void flush(lv_display_t *display, const lv_area_t *area, std::uint8_t *pixels)
+// Panel memory; the picture shows it shifted (VSCRDEF, VSCSAD)
+QImage g_memory(Width, Height, QImage::Format_RGB16);
+osd::ui::scroll::Shift g_shift;
+QImage g_whole(Width, Height, QImage::Format_RGB16); // if everything was sent
+QImage g_copy(Width, Height, QImage::Format_RGB16);
+osd::ui::Sent g_differs(reinterpret_cast<std::uint16_t *>(g_copy.bits()), Width, Height);
+int g_sent = 0; // pixels
+
+void show()
 {
-    const int bytes = lv_area_get_width(area) * 2;
-    for (int y = area->y1; y <= area->y2; ++y, pixels += bytes)
-        memcpy(g_panel.scanLine(y) + area->x1 * 2, pixels, size_t(bytes));
+    for (int y = 0; y < Height; ++y) {
+        const int in = y - g_shift.top;
+        const bool shifted = in >= 0 && in < g_shift.height;
+        const int row = shifted ? g_shift.top + (in + g_shift.offset) % g_shift.height : y;
+        memcpy(g_panel.scanLine(y), g_memory.constScanLine(row), size_t(g_panel.bytesPerLine()));
+    }
+}
+
+void sendRows(int x1, int x2, int from, int count, std::uint16_t *pixels)
+{
+    const int width = x2 - x1 + 1;
+    for (int row = from; row < from + count; row += osd::ui::Sent::MaxRows, pixels += width * osd::ui::Sent::MaxRows) {
+        const int rows = std::min(from + count - row, osd::ui::Sent::MaxRows);
+        for (int k = 0; k < rows; ++k)
+            memcpy(g_whole.scanLine(row + k) + x1 * 2, pixels + k * width, size_t(width * 2));
+        osd::ui::Sent::Window w;
+        if (!g_differs.changed(x1, x2, row, rows, pixels, &w))
+            continue;
+        const int across = w.x2 - w.x1 + 1;
+        for (int k = 0; k < w.rows; ++k)
+            memcpy(g_memory.scanLine(w.row + k) + w.x1 * 2, w.pixels + k * across, size_t(across * 2));
+        g_sent += across * w.rows;
+    }
+}
+
+void flush(lv_display_t *display, const lv_area_t *area, std::uint8_t *bytes)
+{
+    auto *pixels = reinterpret_cast<std::uint16_t *>(bytes);
+    osd::ui::scroll::Part parts[osd::ui::scroll::MaxParts];
+    const int n = osd::ui::scroll::split(area->y1, area->y2, parts);
+    for (int i = 0; i < n; ++i) {
+        const int rows = parts[i].y2 - parts[i].y1 + 1;
+        sendRows(area->x1, area->x2, parts[i].row, rows, pixels);
+        pixels += rows * lv_area_get_width(area);
+    }
     lv_display_flush_ready(display);
+}
+
+void blank(const osd::ui::scroll::Shift &rows, lv_color_t color)
+{
+    std::vector<std::uint16_t> pixels(size_t(Width * rows.height), lv_color_to_u16(color));
+    sendRows(0, Width - 1, rows.top, rows.height, pixels.data());
+}
+
+bool g_flashed = false; // rows were seen in a wrong place
+
+void shift(const osd::ui::scroll::Shift &now)
+{
+    // No step of a list: all rows must look the same
+    if (now.top != g_shift.top || now.height != g_shift.height) {
+        for (int i = 1; i < g_shift.height && g_shift.offset != 0; ++i)
+            g_flashed |= memcmp(g_memory.constScanLine(g_shift.top), g_memory.constScanLine(g_shift.top + i), Width * 2) != 0;
+    }
+    g_shift = now;
 }
 
 void lvgl(int ms = 100)
@@ -94,11 +155,11 @@ public:
                                                           },
                                                           wifi.get(), withSpoolman ? spoolman.get() : nullptr,
                                                           [this](std::uint32_t modes) { hidden = modes; }, card.dumps(),
-                                                          [this](const osc::bambu::Dump &dump, bool once) {
+                                                          [this](const osc::bambu::Dump &dump, bool once, osc::bambu::CloneFlow::OwnDump own) {
                                                               return osd::bambuCloneMode(
                                                                   dump, corebridge::hmacSha256,
                                                                   [this] { return device->session.readerInfo(); }, passwords.get(),
-                                                                  once);
+                                                                  once, std::move(own));
                                                           },
                                                           corebridge::parseJsonObject, passwords.get(),
                                                           passwordFiles.get(), transfer.get(), update.get(),
@@ -341,6 +402,7 @@ private slots:
     void bambuCloneScreens_data();
     void bambuCloneScreens();
     void bambuCloneByTouch();
+    void bambuCloneFinishes();
     void bambuCloneCollection();
     void bambuCloneScans();
     void bambuCloneAfterRead();
@@ -392,6 +454,8 @@ private slots:
     void transferPagesBelow();
     void updateScreens_data();
     void updateScreens();
+    void scrolledByPanel_data();
+    void scrolledByPanel();
     void updateTried();
     void updateFromPc_data();
     void updateFromPc();
@@ -429,6 +493,12 @@ void TestDeviceUi::initTestCase()
     lv_display_set_color_format(display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(display, buffer.data(), nullptr, std::uint32_t(buffer.size()), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, flush);
+    osd::ui::scroll::begin(display, {shift, blank});
+    lv_display_add_event_cb(display, [](lv_event_t *) {
+        show();
+        QCOMPARE(g_memory, g_whole);
+        QVERIFY(!g_flashed);
+    }, LV_EVENT_REFR_READY, nullptr);
     lv_indev_t *touch = lv_indev_create();
     lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(touch, [](lv_indev_t *, lv_indev_data_t *data) {
@@ -436,6 +506,119 @@ void TestDeviceUi::initTestCase()
         data->state = g_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
     });
     QVERIFY(osd::fonts::begin());
+}
+
+void TestDeviceUi::scrolledByPanel_data()
+{
+    QTest::addColumn<int>("y");
+    QTest::addColumn<int>("height");
+    QTest::addColumn<int>("change"); // 0: only scrolled
+    QTest::newRow("whole page") << 92 << 388 << 0;
+    QTest::newRow("part of the page") << 148 << 200 << 0;
+    QTest::newRow("a row changes") << 92 << 388 << 1;
+    QTest::newRow("something above the rows") << 92 << 388 << 2;
+    QTest::newRow("jump") << 92 << 388 << 3;
+    QTest::newRow("other rows") << 92 << 388 << 4;
+}
+
+// Same picture as drawn whole, with less to send
+void TestDeviceUi::scrolledByPanel()
+{
+    QFETCH(int, y);
+    QFETCH(int, height);
+    QFETCH(int, change);
+    lv_obj_t *old = lv_screen_active(), *screen = lv_obj_create(nullptr);
+    lv_obj_remove_style_all(screen);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(osd::ui::color::Background), 0);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    lv_screen_load(screen);
+    osd::ui::label(screen, 12, 20, 0, "Title", osd::ui::Size::Medium, osd::ui::color::Text);
+    int fills = 0, search = 0;
+    {
+        osd::ui::List list(screen, y, height, [&](int i, osd::ui::List::Row *row) {
+            row->name = "Row " + std::to_string(i + search * 1000) + (++fills % 2 && change == 1 ? "+" : "");
+            row->detail = std::to_string(i * 7919);
+            row->dot = (i + search) % 3 == 0;
+            row->colorHex = (i + search) % 2 ? "FF0000" : "00FF00";
+            row->selected = i % 5 == search % 5;
+        }, [](int) {});
+        list.setCount(200, 0);
+        lvgl();
+        if (change == 2)
+            osd::ui::box(screen, 100, y + 50, 60, 40, osd::ui::color::Primary);
+        lvgl();
+        g_sent = 0;
+        int drawn = 0;
+        for (int step = 0; step < 60; ++step) {
+            const int by = change == 3 ? (step % 2 ? 4000 : -3900) : (step % 7 - 2) * 9;
+            g_ms += 40;
+            lv_obj_scroll_by(lv_obj_get_child(screen, 1), 0, -by, LV_ANIM_OFF);
+            if (step % 3 == 0) // twice before the next picture
+                lv_obj_scroll_by(lv_obj_get_child(screen, 1), 0, -5, LV_ANIM_OFF);
+            if (change == 1)
+                list.renew();
+            if (change == 4) { // as typing in a search
+                search = step;
+                list.setCount(step % 3 ? 200 : 2, step % 4 ? list.scrollY() - 100 : 0);
+            }
+            lv_refr_now(nullptr);
+            drawn += g_sent;
+            const QImage seen = g_panel.copy();
+            lv_obj_invalidate(screen);
+            lv_refr_now(nullptr);
+            QVERIFY2(seen == g_panel, qPrintable(QString::number(step)));
+            g_sent = 0;
+        }
+        const int whole = 60 * 304 * height;
+        if (change == 0)
+            QVERIFY2(drawn < whole / 6, qPrintable(QString::number(drawn) + u'/' + QString::number(whole)));
+        lv_obj_clean(screen);
+    }
+    // The next page, drawn over shifted rows
+    const int offset = g_shift.offset;
+    QVERIFY(offset != 0 || change > 1);
+    const auto sameAsWhole = [&] {
+        lv_refr_now(nullptr);
+        const QImage seen = g_panel.copy();
+        lv_obj_invalidate(screen);
+        lv_refr_now(nullptr);
+        return seen == g_panel;
+    };
+    osd::ui::label(screen, 12, 200, 0, "Other page", osd::ui::Size::Medium, osd::ui::color::Text);
+    QVERIFY(sameAsWhole());
+    QCOMPARE(g_shift.offset, offset); // nothing scrolls there
+    const auto page = [&](int top, int size) {
+        lv_obj_clean(screen);
+        lv_obj_t *area = osd::ui::scrollArea(screen, 12, top, 304, size);
+        for (int i = 0; i < 30; ++i)
+            osd::ui::label(area, 12, i * 30, 0, "Line " + std::to_string(i), osd::ui::Size::Medium, osd::ui::color::Text);
+        return area;
+    };
+    lv_obj_t *area = page(y, height);
+    QVERIFY(sameAsWhole());
+    QCOMPARE(g_shift.offset, offset); // same rows
+    for (int i = 0; i < 5; ++i) {
+        lv_obj_scroll_by(area, 0, -7, LV_ANIM_OFF);
+        QVERIFY(sameAsWhole());
+    }
+    area = page(y + 20, height - 40);
+    QVERIFY(sameAsWhole());
+    QCOMPARE(g_shift.offset, 0);
+    lv_obj_scroll_by(area, 0, -9, LV_ANIM_OFF);
+    QVERIFY(sameAsWhole());
+    QCOMPARE(g_shift.offset, 9);
+    // Two areas on one page
+    lv_obj_t *other = osd::ui::scrollArea(screen, 12, y - 40, 304, 30);
+    osd::ui::label(other, 0, 0, 0, "1\n2\n3\n4", osd::ui::Size::Medium, osd::ui::color::Text);
+    QVERIFY(sameAsWhole());
+    lv_obj_scroll_by(other, 0, -5, LV_ANIM_OFF);
+    QVERIFY(sameAsWhole());
+    QCOMPARE(g_shift.offset, 0);
+    lv_obj_scroll_by(other, 0, -5, LV_ANIM_OFF);
+    lv_obj_scroll_by(area, 0, -5, LV_ANIM_OFF);
+    QVERIFY(sameAsWhole());
+    lv_screen_load(old);
+    lv_obj_delete(screen);
 }
 
 void TestDeviceUi::check(const QString &name, bool mayShorten)
@@ -1330,6 +1513,40 @@ void TestDeviceUi::bambuCloneByTouch()
 }
 
 // Dumps that cannot be used, and the way back
+// Whichever dump is drawn, a stopped FUID clone gets its own
+void TestDeviceUi::bambuCloneFinishes()
+{
+    Screens s;
+    smallCollection(&s.card);
+    const auto state = [&] { return s.device->session.view().state; };
+    const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
+    s.device->now += 100;
+    s.show();
+    s.show();
+    QVERIFY(s.tap(plain("ABS")));
+    for (const char *uid : {"0A000001", "0A000002", "0A000003", "0A000004", "0B000001"}) {
+        osc::bambu::Dump dump;
+        QVERIFY(s.card.dumps()->find(uid, &dump) == osd::Dumps::Found::Dump);
+        const QByteArray data = corebridge::toQByteArray(dump.data);
+        FakeClassic tag(64);
+        tag.uid = QString::fromLatin1(uid);
+        tag.memory.replace(0, 64, data.left(64)); // stopped after sector 0
+        const QByteArray half = tag.memory;
+        s.device->place(&tag);
+        QVERIFY(s.tap(writeButton()));
+        QVERIFY(s.until(ended));
+        const bool isAbs = uid[1] == 'A';
+        QCOMPARE(state(), isAbs ? State::Done : State::Refused);
+        QCOMPARE(tag.memory, isAbs ? data : half);
+        s.tap(160, 440);
+        s.device->noTag();
+        s.device->run(1000);
+        s.show();
+    }
+}
+
 void TestDeviceUi::bambuCloneCollection()
 {
     Screens s;
@@ -1388,7 +1605,7 @@ void TestDeviceUi::bambuCloneCollection()
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::CloneTypes);
     // Another reader without magic tags
-    Screens other(Language::English, Pn532);
+    Screens other(Language::English, St25r3916);
     QVERIFY(other.until([&] { return other.device->session.view().tag == Tag::None; }));
     QVERIFY(!other.contains("Bambu"));
     // Everything off that this reader can do

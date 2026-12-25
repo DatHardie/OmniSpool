@@ -432,9 +432,9 @@ bool begin(int firmware, const char *board)
     const bool speaker = audio::begin();
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
-                                          storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump, bool once) {
+                                          storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump, bool once, osc::bambu::CloneFlow::OwnDump own) {
                                               return bambuCloneMode(dump, hmacSha256,
-                                                                    [] { return g_session->readerInfo(); }, g_passwords, once);
+                                                                    [] { return g_session->readerInfo(); }, g_passwords, once, std::move(own));
                                           }, json::parseObject, g_passwords, g_passwordFiles,
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,
@@ -501,6 +501,11 @@ void done(const Stream *port)
 {
     if (port != &screenLink())
         arbiter([](Arbiter &a) { a.pcDone(now()); return true; });
+}
+
+std::uint32_t searchMs(const Stream *port, std::uint32_t waitMs)
+{
+    return port == &screenLink() ? std::min<std::uint32_t>(waitMs, Reader::SearchMs) : waitMs;
 }
 
 void waitsForTag(bool waits)

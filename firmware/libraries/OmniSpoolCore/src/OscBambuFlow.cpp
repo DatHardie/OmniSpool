@@ -17,8 +17,6 @@ using Kind = FlowNext::Kind;
 
 namespace {
 
-constexpr int EmptyMs = 300; // for the tag, per command
-
 // Part of the bytes, shorter if they end
 std::string hexAt(const Bytes &bytes, size_t at, size_t count)
 {
@@ -84,9 +82,10 @@ FlowNext ReadFlow::fail(const std::string &code, const Text &error)
     return next;
 }
 
-bool CloneFlow::start(Dump dump, Text *error)
+bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
 {
     *this = CloneFlow(std::move(m_hooks), m_names);
+    m_own = std::move(own);
     m_dump = std::move(dump);
     m_dump.addDerivedKeys(m_hooks.hmac);
     // Many Gen 2 cards answer from block 0
@@ -151,15 +150,42 @@ std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
 {
     if (m_state != State::Checking && m_state != State::Checked)
         return {}; // not started
+    m_log.clear();
+    if (m_chosen.isValid()) // another tag now
+        m_dump = std::exchange(m_chosen, Dump());
+    std::vector<Text> reasons = judge(report);
+    if (reasons.empty() || !m_own)
+        return reasons;
+    CloneFlow own(m_hooks, m_names);
+    Text error;
+    if (!own.start(m_own(report.identity.uid), &error))
+        return reasons;
+    reasons = own.judge(report);
+    if (reasons.empty()) {
+        own.m_chosen = std::move(m_dump);
+        own.m_own = std::move(m_own);
+        *this = std::move(own);
+        //: %1 = UID
+        log(OSC_TR("BambuClone", "The tag holds a stopped clone with the UID %1, which is now completed.").arg(m_dump.uid));
+    }
+    return reasons;
+}
+
+std::vector<Text> CloneFlow::judge(const taganalysis::Report &report)
+{
     m_checked = report.identity;
     m_isFilled = report.content != taganalysis::Content::Empty;
     Text reason;
     m_path = writecheck::clonePath(report, &reason);
+    m_rest = writecheck::cloneRest(report, m_dump);
+    if (!m_rest.empty())
+        m_path = tagid::ClonePath::Fuid; // it has its UID already
     m_isInUse = writecheck::cloneNeedsReset(report);
     m_takesBlock0 = report.block0Writable == 1;
-    const std::vector<Text> reasons = writecheck::bambuClone(report);
+    const std::vector<Text> reasons = writecheck::bambuClone(report, m_dump);
     m_erase.wipeKeys();
     m_erase = m_isInUse && reasons.empty() ? tagreset::plan(report).classic : mfcreset::Request();
+    m_erase.isClone = true; // or may be one
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
@@ -249,10 +275,10 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
                        ? empty()
                        : fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
         }
-        const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
-        if (reply.isOk() && writable.kind == JsonValue::Kind::Bool && writable.text == "true")
+        const gate::Block0 block0 = gate::block0Answer(reply);
+        if (block0 == gate::Block0::Writable)
             return empty();
-        if (reply.isOk() || reply.code() == SP_ERR_AUTH_FAILED)
+        if (block0 == gate::Block0::Fixed)
             return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
         return fail(answer ? reply.code() : "no_answer", {});
     }
@@ -280,8 +306,9 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     Text reason, text;
     m_result.path = tagid::clonePath(card, &reason);
-    if (m_result.path == tagid::ClonePath::None && m_isInUse && tagid::clonePath(m_checked, nullptr) == m_result.path)
-        m_result.path = m_path; // found with a key of the tag
+    if (m_result.path == tagid::ClonePath::None && (m_isInUse || !m_rest.empty())
+        && tagid::clonePath(m_checked, nullptr) == m_result.path)
+        m_result.path = m_path; // only the check sees it
     const ReaderInfo reader = m_hooks.reader();
     const auto withData = [this](const Text &text) {
         return m_isFilled ? Text("", "%1\n\n%2").arg(replaces()).arg(text) : text;
@@ -304,6 +331,8 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
                                                   "tags work.\n\nWrite the clone anyway?")),
                     {}, {}});
     case tagid::ClonePath::Fuid:
+        if (!m_rest.empty()) // nothing gets lost
+            return writeCuid();
         return ask({"magic-fuid", Question::Kind::Question, OSC_TR("BambuClone", "FUID tag"),
                     withData(OSC_TR("BambuClone", "A FUID tag takes a UID only once. After this write it keeps UID %1 "
                                                   "for good.\n\nWrite the clone?")
@@ -355,11 +384,7 @@ FlowNext CloneFlow::probeAgain()
     const Text same = OSC_TR("magicclone", "Check that the same tag is on the reader");
     if (!m_takesBlock0) // its type tells it from the original
         return send(State::Probe, same, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
-    return send(State::Probe, same,
-                {{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
-                 {SP_KEY_BLOCK, jsonNumber(0)},
-                 {SP_KEY_KEY, jsonString(toHex(m_erase.keysA.front().front()))},
-                 {SP_KEY_UID, jsonString(m_checked.uid)}});
+    return send(State::Probe, same, gate::block0Probe(m_erase));
 }
 
 FlowNext CloneFlow::empty()
@@ -373,8 +398,6 @@ FlowNext CloneFlow::emptied(const JobNext &job)
 {
     if (job.kind == JobNext::Kind::Send) {
         FlowNext out = send(State::Empty, job.step, job.command);
-        // Lifted: end before another tag lies there
-        jsonInsert(&out.command, SP_KEY_TIMEOUT, jsonNumber(EmptyMs));
         out.quiet = job.quiet;
         if (job.total > 0) {
             m_sectorsDone = job.done;
@@ -411,7 +434,7 @@ FlowNext CloneFlow::writeGtu()
 FlowNext CloneFlow::writeCuid()
 {
     return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone"),
-               magicclone::cuidWrite(m_dump.data, m_result.card.uid, m_hooks.reader().maxLine),
+               magicclone::cuidWrite(m_dump.data, m_result.card.uid, m_hooks.reader().maxLine, m_rest),
                m_isInUse ? std::vector<Text>() : std::vector<Text>{gate::keepTagHint()});
 }
 
@@ -447,7 +470,7 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
         // UFUID: the UID is compared only before writing
         const bool checked = failedStep == 0
                              || (m_result.path == tagid::ClonePath::Ufuid && code == SP_ERR_TAG_MISMATCH);
-        const bool nothing = !m_isInUse && checked && (notSentToTag(code) || code == SP_ERR_BUSY);
+        const bool nothing = !m_isInUse && m_rest.empty() && checked && (notSentToTag(code) || code == SP_ERR_BUSY);
         return fail(nothing ? code : "write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error),
                     !nothing);
     }

@@ -1,6 +1,7 @@
 #include "OscTagResetFlow.h"
 
 #include "OscGate.h"
+#include "OscProtocol.h"
 #include "OscStrings.h"
 #include "OscWriteCheck.h"
 
@@ -129,6 +130,20 @@ FlowNext Flow::answered(bool yes)
         return {};
     if (!yes)
         return fail("declined", OSC_TR("TagResetFlow", "Reset cancelled; the tag was not changed."));
+    if (!m_plan.classic.isClone)
+        return run();
+    // Its original may lie there now
+    m_state = State::Probing;
+    FlowNext next;
+    next.kind = FlowNext::Kind::Send;
+    next.description = OSC_TR("magicclone", "Check that the same tag is on the reader");
+    next.command = gate::block0Probe(m_plan.classic);
+    next.quiet = tagErrors(); // shown as the result
+    return next;
+}
+
+FlowNext Flow::run()
+{
     m_state = State::Running;
     const bool type5 = m_plan.strategy == Strategy::Type5;
     FlowNext next;
@@ -141,16 +156,27 @@ FlowNext Flow::answered(bool yes)
 
 FlowNext Flow::reply(const Reply &reply)
 {
-    return forwarded(m_type5.reply(reply));
+    if (m_state != State::Probing)
+        return forwarded(m_type5.reply(reply));
+    const gate::Block0 block0 = gate::block0Answer(reply);
+    if (block0 == gate::Block0::Writable)
+        return run();
+    if (block0 == gate::Block0::Fixed)
+        return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
+    return fail(reply.code().empty() ? "failed" : reply.code(), errorText(reply.message));
 }
 
 FlowNext Flow::notSent()
 {
+    if (m_state == State::Probing)
+        return notStarted(OSC_TR("CommandSequence", "The reader did not accept the command."));
     return forwarded(m_type5.notSent());
 }
 
 FlowNext Flow::noAnswer()
 {
+    if (m_state == State::Probing)
+        return fail("no_answer", OSC_TR("MfcResetJob", "The reader did not answer."));
     return forwarded(m_type5.noAnswer());
 }
 

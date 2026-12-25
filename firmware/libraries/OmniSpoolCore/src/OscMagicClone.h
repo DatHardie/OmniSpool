@@ -17,7 +17,9 @@ std::vector<Step> ufuidWrite(const Bytes &blocks, int firstBlock = 0);
 // Seal UFUID for good (RFID Tag Guide WriteTags.md)
 std::vector<Step> ufuidSeal();
 // Gen 2/FUID: block 0, then the rest
-std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, int maxLine);
+// rest: only these sectors, without block 0
+std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, int maxLine,
+                            const std::vector<bool> &rest = {});
 // Gen 4 GTU write with password
 std::vector<Step> gtuWrite(const Bytes &blocks, const Bytes &password = Bytes(4, '\0'), int firstBlock = 0);
 // Same tag as checked: select, block 0, wupa

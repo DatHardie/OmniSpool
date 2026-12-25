@@ -61,7 +61,7 @@ public:
     QString currentAction() const;
     // Also between two commands of a task
     bool isTaskRunning() const;
-    // Opened, identification not asked yet
+    // Not identified, another ping follows
     bool isGreetingDue() const;
     QString runningTask() const;
     // Long tasks of all tabs, for the status bar

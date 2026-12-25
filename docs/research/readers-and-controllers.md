@@ -670,7 +670,8 @@ v2.3.0.
   `ready` arrives, so the app pings after connecting (measured twice,
   see [firmware/PROTOCOL.md](../../firmware/PROTOCOL.md)).
 - Several native-USB cores send nothing until the host asserts DTR:
-  arduino-pico, TinyUSB (Nano ESP32), ATmega32U4, nRF52.
+  arduino-pico, TinyUSB (Nano ESP32), ATmega32U4, nRF52, Uno R4 Minima
+  (`SerialUSB.cpp:27`, 1.6.0), Due Native port (`USB/CDC.cpp:273`, 1.6.12).
 - RTS=1 with DTR=0 resets ESP chips with USB-Serial/JTAG (checked only in
   the ESP32-C3 TRM; C6/H2 and probably S3 use the same block).
 - The Uno resets on every port open; the boot loader needs about 0.5 s.

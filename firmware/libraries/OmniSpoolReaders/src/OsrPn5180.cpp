@@ -21,6 +21,7 @@ enum : uint8_t {
 const uint32_t Timer1Cfg = 0x00100825;
 const uint32_t TicksPerMs = 424;
 const uint16_t CmdMs = 10; // own choice; BUSY times not documented
+const uint16_t FieldMs = 50; // own choice, not documented either
 // LOAD_RF_CONFIG pairs, Table 32
 const uint8_t Tx14A = 0x00, Rx14A = 0x80;   // 106 kBd
 const uint8_t Tx15693 = 0x0D, Rx15693 = 0x8D; // ASK100, 26 kbit/s
@@ -89,8 +90,9 @@ bool OsrPn5180::begin() {
   }
   if (zero || ones || (v[3] != 0x03 && v[3] != 0x04)) return false; // firmware 3.x, 4.x
   if (!reg(WriteReg, IrqEnable, 0) || !configure(Tx14A, Rx14A)) return false;
-  ver_ = (uint8_t)((v[3] << 4) | (v[2] & 0x0F));
   field(true);
+  if (!fieldIsOn()) return false; // e.g. another reader beside it
+  ver_ = (uint8_t)((v[3] << 4) | (v[2] & 0x0F));
   return true;
 }
 
@@ -100,15 +102,20 @@ void OsrPn5180::field(bool on) {
     send(off, sizeof(off), CmdMs);
     return;
   }
-  if (!configure(Tx14A, Rx14A)) return;
-  const uint8_t rfOn[2] = { RfOn, 0x00 }; // collision avoidance (Table 37)
-  send(rfOn, sizeof(rfOn), CmdMs);
+  if (configure(Tx14A, Rx14A)) rfOn();
 }
 
-bool OsrPn5180::i15Field() {
-  if (!configure(Tx15693, Rx15693)) return false;
-  const uint8_t rfOn[2] = { RfOn, 0x00 };
-  return send(rfOn, sizeof(rfOn), CmdMs) && fieldIsOn();
+bool OsrPn5180::i15Field() { return configure(Tx15693, Rx15693) && rfOn(); }
+
+bool OsrPn5180::rfOn() {
+  const uint8_t on[2] = { RfOn, 0x00 }; // collision avoidance (Table 37)
+  if (!send(on, sizeof(on), CmdMs)) return false;
+  const uint32_t start = bus_->ms();
+  while (!fieldIsOn()) {
+    if (bus_->ms() - start >= FieldMs) return false;
+    bus_->sleep(0);
+  }
+  return true;
 }
 
 // RF_STATUS TX_RF_STATUS (Table 103)

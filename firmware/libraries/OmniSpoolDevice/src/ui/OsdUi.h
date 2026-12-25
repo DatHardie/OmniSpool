@@ -62,7 +62,7 @@ struct Hooks
     std::function<void(std::uint32_t)> setHiddenModes; // stores them
     // Both null: no clones
     std::shared_ptr<const Dumps> dumps;
-    std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &, bool once)> cloneBambu;
+    std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &, bool once, osc::bambu::CloneFlow::OwnDump)> cloneBambu;
     osc::JsonParser parseJson; // for the index of the dumps
     // Both null: no tag passwords
     Passwords *passwords = nullptr; // closed outside of a process
@@ -253,6 +253,8 @@ private:
     void cloneScansScreen();
     bool loadSource(const std::string &uid);
     void drawSource();
+    // Invalid: not of the chosen color
+    osc::bambu::Dump dumpOfColor(const std::string &uid) const;
     void cloneRead(const std::string &uid);
     void cloneSourceScreen();
     // Tag passwords (OsdUiPasswords.cpp)

@@ -891,6 +891,29 @@ void TestTagReset::writeCheckClassic()
     QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
              QStringList{u"OpenSpool needs a MIFARE Classic tag with 1K or 4K."_s});
 
+    // Blank sector beside the directory: only a reset helps
+    const QStringList partly{u"The tag is only partly formatted."_s};
+    for (const int blocks : {64, 256}) {
+        FakeClassic tag(blocks);
+        writeOpenSpool(tag, mfc::Protection::None);
+        const int blankSector = blocks == 64 ? 5 : 20;
+        tag.setTrailer(blankSector, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
+        QVERIFY(check(tag));
+        QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), partly);
+        QVERIFY(tagreset::plan(m_analyzer->report()).possible());
+        QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
+                 QStringList{u"The tag has no password protection."_s});
+        // Without a directory, formatting goes on
+        tag.setTrailer(0, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
+        QVERIFY(check(tag));
+        QCOMPARE(writecheck::openSpool(m_analyzer->report(), message), QStringList());
+    }
+    FakeClassic half(64);
+    writeOpenSpool(half, mfc::Protection::Password);
+    half.setTrailer(5, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
+    QVERIFY(check(half));
+    QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()), partly);
+
     QCOMPARE(writecheck::openSpool(Report(), message), QStringList{u"No tag identified."_s});
     QCOMPARE(writecheck::openSpoolUnprotect(Report()), QStringList{u"No tag identified."_s});
 }
@@ -975,6 +998,15 @@ void TestTagReset::writeCheckBambuClone()
     FakeClassic plain(64);
     QVERIFY(check(plain));
     QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The UID of this tag cannot be changed."_s));
+    // The probe of block 0 got no answer
+    QVERIFY(analyze([&](const QJsonObject &c) {
+        return c.value(u"cmd"_s).toString() == u"mfcwprobe"_s
+                   ? QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}}
+                   : plain.handle(c);
+    }));
+    QCOMPARE(m_analyzer->report().block0Writable, -1);
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"OmniSpool could not check"_s));
+    QCOMPARE(plain.writes, 0);
 
     FakeClassic cuid(64);
     cuid.block0Writable = true;
@@ -996,7 +1028,7 @@ void TestTagReset::writeCheckBambuClone()
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList()); // block 0 takes the write
     openSpool.block0Writable = false;
     QVERIFY(check(openSpool));
-    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The UID of this tag cannot be changed."_s));
+    QVERIFY(writecheck::bambuClone(m_analyzer->report()).first().startsWith(u"The UID of this tag cannot be changed at the moment."_s));
 
     // Backdoor cards need no keys
     FakeClassic gen4(64);
@@ -1020,6 +1052,26 @@ void TestTagReset::writeCheckBambuClone()
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
              QStringList{u"A Bambu Lab clone needs a MIFARE Classic 1K card."_s});
     QVERIFY(!writecheck::bambuClone(Report()).isEmpty());
+
+    // An older clone protects block 0 until a reset
+    FakeClassic cloned(64);
+    cloned.block0Writable = true;
+    cloned.block0Obeys = true;
+    makeBambuClone(cloned);
+    QVERIFY(check(cloned));
+    QCOMPARE(m_analyzer->report().block0Writable, 0);
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
+             QStringList{u"The UID of this tag cannot be changed at the moment. If it is a Gen 2 tag (CUID), reset it "
+                         "first."_s});
+    const QString text = describe(m_analyzer->report()).join(u'\n');
+    QVERIFY2(text.contains(u"a used Gen 2 tag only after a reset"_s), qPrintable(text));
+    // Keys as after the reset
+    for (int s = 0; s < 16; ++s)
+        cloned.setTrailer(s, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
+    QVERIFY(check(cloned));
+    QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList());
+    QVERIFY(describe(m_analyzer->report()).join(u'\n').contains(u"writable (magic card)"_s));
+    QCOMPARE(cloned.writes, 0);
 }
 
 QTEST_MAIN(TestTagReset)

@@ -36,6 +36,10 @@ bool countsPasswords(const taganalysis::Report &report);
 // Protection None removes a password; name may be empty
 Question removesPassword(const std::string &name);
 std::vector<Text> bambuClone(const taganalysis::Report &report);
+// Also allows to finish a stopped clone
+std::vector<Text> bambuClone(const taganalysis::Report &report, const bambu::Dump &dump);
+// Sectors such a clone lacks, else empty
+std::vector<bool> cloneRest(const taganalysis::Report &report, const bambu::Dump &dump);
 // Also Gen 2 tags in use: the probe needs their keys
 tagid::ClonePath clonePath(const taganalysis::Report &report, Text *reason);
 // Written with the transport key: reset it first

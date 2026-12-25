@@ -107,9 +107,10 @@ std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const 
 // Writes the dump onto a magic tag
 // passwords: may be null
 // once: a stopped clone goes on with its tag only
+// own: may be null, see CloneFlow::start
 std::shared_ptr<Mode> bambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac,
                                      std::function<osc::ReaderInfo()> reader, Passwords *passwords,
-                                     bool once = false);
+                                     bool once = false, osc::bambu::CloneFlow::OwnDump own = {});
 
 } // namespace osd
 

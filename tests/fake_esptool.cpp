@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
-#ifdef __unix__
+#if defined(__unix__) || defined(__APPLE__)
 #include <csignal>
 #include <unistd.h>
 #endif
@@ -20,7 +20,29 @@ int main(int argc, char **argv)
     const char *mode = std::getenv("FAKE_ESPTOOL_MODE");
     if (mode && std::strcmp(mode, "quiet") == 0)
         return 3;
-    if (mode && std::strcmp(mode, "hang") == 0) { // a stuck tool
+#if defined(__unix__) || defined(__APPLE__)
+    if (mode && std::strcmp(mode, "stubborn") == 0)
+        std::signal(SIGTERM, SIG_IGN);
+    // As esptool: the parent passes the end on
+    if (mode && std::strcmp(mode, "two") == 0) {
+        static pid_t child = fork();
+        if (child == 0) {
+            sleep(60);
+            return 0;
+        }
+        std::signal(SIGTERM, [](int) {
+            kill(child, SIGTERM);
+            _exit(1);
+        });
+        if (FILE *f = std::fopen(std::getenv("FAKE_ESPTOOL_CHILD"), "wb")) {
+            std::fprintf(f, "%d", int(child));
+            std::fclose(f);
+        }
+        sleep(60);
+        return 0;
+    }
+#endif
+    if (mode && (std::strcmp(mode, "hang") == 0 || std::strcmp(mode, "stubborn") == 0)) { // a stuck tool
         std::this_thread::sleep_for(std::chrono::seconds(60));
         return 0;
     }
@@ -44,7 +66,7 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "\nERROR: A fatal error occurred: Serial data stream stopped\n");
         return 2;
     }
-#ifdef __unix__
+#if defined(__unix__) || defined(__APPLE__)
     if (mode && std::strcmp(mode, "ctrl-c") == 0) { // as in a terminal: both get it
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
         kill(getppid(), SIGINT);

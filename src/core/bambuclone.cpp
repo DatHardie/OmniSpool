@@ -51,23 +51,28 @@ BambuClone::BambuClone(ReaderConnection *connection, PasswordStore *passwords, A
             [this](const QString &text) { m_result.message = text; });
 }
 
-bool BambuClone::start(const BambuDump &dump)
+bool BambuClone::start(const BambuDump &dump, const std::function<BambuDump(const QString &uid)> &ownDump)
 {
     if (m_running)
         return false;
     m_result = Result();
     m_result.dump = dump;
     osc::Text error;
-    if (!m_flow.start(toCore(dump), &error)) {
+    osc::bambu::CloneFlow::OwnDump own;
+    if (ownDump)
+        own = [ownDump](const std::string &uid) { return toCore(ownDump(QString::fromStdString(uid))); };
+    if (!m_flow.start(toCore(dump), &error, std::move(own))) {
         m_result.code = u"invalid_argument"_s;
         emit logMessage(corebridge::toQString(error));
         return false;
     }
     m_running = true;
-    const auto check = [this](const taganalysis::Report &report) {
-        return m_flow.check(taganalysis::toCore(report));
-    };
-    const bool started = m_gate->start(u"Bambu Lab"_s, check, [this] { proceed(m_flow.cleared()); });
+    const auto check = [this](const taganalysis::Report &report) { return m_flow.check(taganalysis::toCore(report)); };
+    const bool started = m_gate->start(u"Bambu Lab"_s, check, [this] {
+        const osc::bambu::Dump &used = m_flow.dump();
+        m_result.dump = {QString::fromStdString(used.uid), corebridge::toQByteArray(used.data)};
+        proceed(m_flow.cleared());
+    });
     if (!started) {
         m_result.code = u"busy"_s; // the gate logged why
         m_running = false;

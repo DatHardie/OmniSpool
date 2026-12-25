@@ -395,6 +395,7 @@ void TestHardware::firmwareNtagCommands()
     // Split writes send the last part first
     QVERIFY2(code(r) == "write_failed"_L1 && failed >= 4 && failed < 4 + int(image.size()) / 4,
              qPrintable(compact(r)));
+    QCOMPARE(error(r), u"Write failed"_s); // no guess at the reason
     t = ntag::fromResponse(call(conn, {{u"cmd"_s, u"ntagread"_s}}));
     QCOMPARE(t.data.left(image.size()), image);
     // Zeros to page 3 (CC): harmless, still refused

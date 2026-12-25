@@ -82,6 +82,10 @@ public:
                     m_timerAt = -1;
                 }
             }
+            if (m_fieldAt >= 0 && now >= m_fieldAt) {
+                setField(true);
+                m_fieldAt = -1;
+            }
             return put32(reg(f[1]));
         case 0x07: {
             if (f.size() != 3)
@@ -110,11 +114,16 @@ public:
             m_regs[0x28] |= 1;
             return;
         case 0x16:
-            if ((m_loaded || m_loadedV) && !fieldBlocked)
-                setField(true);
+            if ((m_loaded || m_loadedV) && !fieldBlocked) {
+                if (fieldMs > 0)
+                    m_fieldAt = double(now) + fieldMs;
+                else
+                    setField(true);
+            }
             return;
         case 0x17:
             setField(false);
+            m_fieldAt = -1;
             m_loaded = m_loadedV = false; // RF off resets the AGC (11.8.9.2)
             return;
         default:
@@ -152,6 +161,7 @@ public:
     int earlySends = 0;       // SEND_DATA outside WaitTransmit
     int airMs = 0;            // length of an answer
     bool fieldBlocked = false; // external field: RF_ON fails
+    int fieldMs = 0;           // from RF_ON to the field
     bool collisionBit = true; // ISO 15693: RX_COLLISION_DETECTED (assumed)
     uint32_t now = 0;
 
@@ -351,7 +361,7 @@ private:
     bool m_loaded = false;
     bool m_loadedV = false;
     int m_busy = 0;
-    double m_rxAt = -1, m_timerAt = -1;
+    double m_rxAt = -1, m_timerAt = -1, m_fieldAt = -1;
 };
 
 class Pn5180Bus : public OsrFrameBus

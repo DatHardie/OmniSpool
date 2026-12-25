@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 50). Parts marked
+This document describes **protocol 22** (firmware 51). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -152,7 +152,8 @@ released; the app only recognizes it and offers the update.
 ```
 
 - `message`: human-readable English text, shown in the protocol log; for
-  `no_tag`, `several_tags` and `tag_lost` the app shows its own translated text.
+  `no_tag`, `several_tags`, `tag_lost` and a `write_failed` without details the
+  app shows its own translated text.
 - `code`: stable, machine-readable. Codes are never renamed or redefined;
   new codes may be added. The app treats an unknown code like a generic
   error and shows `message`.
@@ -321,8 +322,9 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 After boot the reader sends `ready` with the identification fields,
 regardless of commands. Opening the serial port resets the board only on
 some systems (not on Linux with the NodeMCU's CH340, measured). The app
-therefore sends a `ping` 1.5 s after connecting unless `ready` arrived,
-and treats the `ok` answer like `ready`.
+therefore sends a `ping` at once and another one 1.5 s after connecting
+unless the answer or `ready` arrived, and treats the `ok` answer like
+`ready`.
 
 ## Tag identification and raw access
 

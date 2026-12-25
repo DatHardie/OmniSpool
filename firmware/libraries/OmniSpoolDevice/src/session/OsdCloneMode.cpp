@@ -16,8 +16,8 @@ class BambuCloneMode : public Mode
 {
 public:
     BambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac, std::function<osc::ReaderInfo()> reader,
-                   Passwords *passwords, bool once)
-        : m_dump(std::move(dump)), m_passwords(passwords),
+                   Passwords *passwords, bool once, osc::bambu::CloneFlow::OwnDump own)
+        : m_dump(std::move(dump)), m_own(std::move(own)), m_passwords(passwords),
           m_flow({std::move(reader), {}, std::move(hmac)}, m_passwords.names()), m_once(once)
     {
     }
@@ -36,7 +36,7 @@ public:
     {
         m_passwords.start();
         m_started = false;
-        return m_flow.start(m_dump, error);
+        return m_flow.start(m_dump, error, m_own);
     }
     std::vector<osc::Bytes> passwords(const std::string &uid) override
     {
@@ -50,7 +50,7 @@ public:
         // Else two tags with one UID
         const std::string &uid = report.identity.uid;
         if (reasons.empty() && !m_stoppedUid.empty() && !osc::equalNoCase(uid, m_stoppedUid)
-            && !osc::equalNoCase(uid, m_dump.uid))
+            && !osc::equalNoCase(uid, m_flow.dump().uid))
             reasons.push_back(OSC_TR("OsdMode", "The tag of the stopped clone may already have this UID. Go back and write "
                                                 "again: this tag then gets another one.")
                                   .as(osc::Text::Meaning::Stays));
@@ -101,8 +101,8 @@ private:
         if (next.kind == osc::FlowNext::Kind::Ask && m_flow.result().path == ClonePath::Fuid) {
             q.kind = osc::Question::Kind::Warning;
             //: %1 = UID
-            q.text = OSC_TR("OsdMode", "A FUID tag takes the UID only once: it keeps UID %1 for good. If writing stops "
-                                       "halfway, the clone can never be finished.\n\nDo not swap the tag now.")
+            q.text = OSC_TR("OsdMode", "A FUID tag takes the UID only once: it keeps UID %1 for good.\n\n"
+                                       "Do not swap the tag now.")
                          .arg(m_dump.uid);
             if (!m_flow.replaces().isEmpty())
                 q.text = osc::Text("", "%1\n\n%2").arg(m_flow.replaces()).arg(q.text);
@@ -121,6 +121,7 @@ private:
     }
 
     osc::bambu::Dump m_dump;
+    osc::bambu::CloneFlow::OwnDump m_own;
     OpenPasswords m_passwords;
     osc::bambu::CloneFlow m_flow;
     osc::Sequence m_job;
@@ -132,9 +133,11 @@ private:
 } // namespace
 
 std::shared_ptr<Mode> bambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac,
-                                     std::function<osc::ReaderInfo()> reader, Passwords *passwords, bool once)
+                                     std::function<osc::ReaderInfo()> reader, Passwords *passwords, bool once,
+                                     osc::bambu::CloneFlow::OwnDump own)
 {
-    return std::make_shared<BambuCloneMode>(std::move(dump), std::move(hmac), std::move(reader), passwords, once);
+    return std::make_shared<BambuCloneMode>(std::move(dump), std::move(hmac), std::move(reader), passwords, once,
+                                            std::move(own));
 }
 
 } // namespace osd

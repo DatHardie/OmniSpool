@@ -2445,7 +2445,7 @@ void TestCoreLib::tagIdentityModes()
     c.magicChecked = true;
     osc::Text why;
     QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
-    QVERIFY(why.render().find("The UID of this tag cannot be changed.") == 0);
+    QVERIFY(why.render().find("The UID of this tag cannot be changed at the moment.") == 0);
     c.magic = {"gen1a"};
     QVERIFY(t::clonePath(c, &why) == t::ClonePath::None);
     c.magic = {"gen2", "gen4gtu"};
@@ -2746,6 +2746,15 @@ void TestCoreLib::magicCloneSteps()
     QCOMPARE(m::cuidWrite(big, "01020304", limit - 1)[1].text.render(), std::string("Blocks 1 to 3: write and read back"));
     QVERIFY(m::cuidWrite(osc::Bytes(16, '\0'), "01", 300).empty()); // one block only
     QCOMPARE(m::cuidWrite(big, "01020304", 0).size(), size_t(1 + 16)); // nothing fits: per sector
+    // Only the missing sectors, never block 0
+    std::vector<bool> rest(16, false);
+    rest[0] = rest[2] = rest[3] = true;
+    std::vector<osc::Step> part = m::cuidWrite(big, "01020304", 2000, rest);
+    QCOMPARE(part.size(), size_t(2));
+    QCOMPARE(part[0].text.render(), std::string("Blocks 1 to 3: write and read back"));
+    QCOMPARE(part[1].text.render(), std::string("Blocks 8 to 15: write and read back"));
+    QCOMPARE(osc::jsonValue(part[0].command, "uid").text, std::string("22222222"));
+    QVERIFY(osc::jsonValue(part[0].command, "block0").kind == osc::JsonValue::Kind::Missing);
     // GTU: CF frame, wupa and timeout
     std::vector<osc::Step> g = m::gtuWrite(osc::Bytes(32, '\x33'), osc::Bytes(4, '\0'), 5);
     QCOMPARE(g.size(), size_t(3));
@@ -5074,7 +5083,7 @@ void TestCoreLib::tagResetFlow()
     n = f.cleared();
     QCOMPARE(n.question.id, std::string("reset-unrecoverable"));
     QCOMPARE(n.question.checkText.render(), std::string("I know what I am doing and want to erase this tag."));
-    QVERIFY(n.question.text.render().find("OmniSpool cannot turn it back into a Bambu tag.") != std::string::npos);
+    QVERIFY(n.question.text.render().find("only its own dump can turn it back into a Bambu tag.") != std::string::npos);
     // Not known whether original or clone, also without a probe
     for (const int writable : {-1, 0}) {
         bambu.block0Writable = writable;
@@ -5178,6 +5187,11 @@ void TestCoreLib::reasonsThatStay()
     r.identity.magic.clear();
     QVERIFY(isSo(w::bambuClone(r), Meaning::Stays));
     QCOMPARE(w::bambuClone(r)[0].render(), std::string("The UID of this tag cannot be changed."));
+    // The probe of block 0 got no answer
+    r.block0Writable = -1;
+    QVERIFY(isSo(w::bambuClone(r), Meaning::Stays)); // empty: no reset helps
+    QCOMPARE(w::bambuClone(r)[0].render().find("OmniSpool could not check"), size_t(0));
+    r.block0Writable = 0;
     r.identity.uid = "04A1B2C3D4E5F6"; // this reason is told as it is
     QVERIFY(isSo(w::bambuClone(r), Meaning::Stays));
     QCOMPARE(w::bambuClone(r)[0].render(), std::string("A Bambu Lab clone needs a card with a 4-byte UID."));

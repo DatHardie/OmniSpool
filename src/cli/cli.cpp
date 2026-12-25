@@ -2031,6 +2031,7 @@ Outcome Runner::bambuClone()
     BambuDumpStore store;
     store.load();
     BambuDump dump;
+    QStringList uids; // of the same filament and color
     if (m_values.contains(u"dump"_s)) {
         const QString uid = tagid::typedUid(m_values.value(u"dump"_s));
         if (uid.isEmpty())
@@ -2044,6 +2045,7 @@ Outcome Runner::bambuClone()
         if (!pick.code.isEmpty())
             return failure(Failed, pick.code, pick.message);
         dump = pick.dump;
+        uids = store.uids(m_values.value(u"material"_s), m_values.value(u"variant"_s));
         log(pick.message);
     } else {
         return failure(Usage, u"missing_argument"_s,
@@ -2063,7 +2065,7 @@ Outcome Runner::bambuClone()
         ok = success;
         done = true;
     });
-    if (!flow.start(dump))
+    if (!flow.start(dump, [&](const QString &uid) { return uids.contains(uid) ? store.readDump(uid) : BambuDump(); }))
         return failure(exitFor(flow.result().code), flow.result().code, flow.result().message, true);
     waitUntil([&] { return done; }, FlowLimitMs);
     const BambuClone::Result &r = flow.result();
@@ -2074,7 +2076,7 @@ Outcome Runner::bambuClone()
     static const QStringList ams{u"not_checked"_s, u"safe"_s, u"writable"_s, u"no_result"_s,
                                  u"skipped"_s};
     Outcome o;
-    o.result = {{u"dump_uid"_s, dump.uid},
+    o.result = {{u"dump_uid"_s, r.dump.uid},
                 {u"tag"_s, tagreport::identityJson(r.card)},
                 {u"method"_s, methods.value(int(r.path))},
                 {u"verified"_s, r.verified},

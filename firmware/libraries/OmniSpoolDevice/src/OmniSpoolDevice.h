@@ -18,6 +18,8 @@ Stream &link();
 bool admit(const Stream *port);
 // After every request from port
 void done(const Stream *port);
+// The screens search in parts, others at once
+std::uint32_t searchMs(const Stream *port, std::uint32_t waitMs);
 
 // The network the screens have joined; from loop()
 struct Joined
