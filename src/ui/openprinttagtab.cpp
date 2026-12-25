@@ -503,8 +503,13 @@ void OpenPrintTagTab::addOtherField()
     const QString name = m_otherField->currentText();
     if (name.isEmpty())
         return;
-    setOther(name, QJsonValue::Null);
-    m_other->setCurrentCell(m_other->rowCount() - 1, 1);
+    // A field in the table keeps its value
+    int row = 0;
+    while (row < m_other->rowCount() && m_other->item(row, 0)->text() != name)
+        ++row;
+    if (row == m_other->rowCount())
+        setOther(name, QJsonValue::Null);
+    m_other->setCurrentCell(row, 1);
     m_other->editItem(m_other->currentItem());
 }
 

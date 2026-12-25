@@ -1520,8 +1520,9 @@ bool Runner::readJson(QJsonObject *in, QString *error)
         bytes = f.readAll();
     }
     QJsonParseError parseError{};
-    *in = QJsonDocument::fromJson(bytes, &parseError).object();
-    if (parseError.error != QJsonParseError::NoError || in->isEmpty()) {
+    const QJsonDocument document = QJsonDocument::fromJson(bytes, &parseError);
+    *in = document.object();
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         *error = tr("--data is not a JSON object.");
         return false;
     }
@@ -1538,7 +1539,8 @@ bool Runner::readOptData(opt::Request *request, QString *error)
         in = in.value(u"result"_s).toObject();
     static const QStringList known{u"data"_s, u"unknown_fields"_s, u"remove"_s};
     for (auto it = in.begin(); it != in.end(); ++it) {
-        if (!known.contains(it.key()) && !in.contains(u"cli"_s) && !in.contains(u"tag"_s)) {
+        // The whole result of "openprinttag read" names the tag
+        if (!known.contains(it.key()) && !in.contains(u"tag"_s)) {
             //: %1 = key
             *error = tr("--data: unknown key %1 (expected data, unknown_fields, remove).").arg(it.key());
             return false;

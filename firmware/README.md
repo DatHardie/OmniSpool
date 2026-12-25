@@ -200,7 +200,7 @@ To check on real modules:
   shows (`no_tag`, `several_tags` and `tag_lost` translated), and a `code` from `SP_ERR_*`.
 - Replies echo `cmd` and `id` of the request; events only after
   `subscribe`.
-- One action at a time: if an action is already running, ignore further
-  requests (the app only ever sends one at a time anyway).
+- One action at a time, and every request gets a reply: `busy` while an action
+  runs, as in `PROTOCOL.md`.
 - For new protocol features always update `PROTOCOL.md` + header first,
   then firmware, then `OmniSpoolCore`, then app and screens.

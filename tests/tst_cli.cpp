@@ -1900,6 +1900,9 @@ void TestCli::openPrintTagInput_data()
     QTest::newRow("no object") << "[1]"_ba << u"JSON object"_s;
     QTest::newRow("not JSON") << "{"_ba << u"JSON object"_s;
     QTest::newRow("unknown key") << R"({"main":{"material_class":"FFF"}})"_ba << u"unknown key main"_s;
+    QTest::newRow("output of a failed read")
+        << R"({"cli":24,"command":"openprinttag read","status":"error","code":"no_tag","message":"x"})"_ba
+        << u"unknown key"_s;
     QTest::newRow("unknown field") << R"({"data":{"main":{"colour":"red"}}})"_ba << u"main.colour"_s;
     QTest::newRow("wrong type") << R"({"data":{"main":{"brand_name":5}}})"_ba << u"brand_name"_s;
     QTest::newRow("out of range") << R"({"data":{"main":{"filament_diameter":1750}}})"_ba

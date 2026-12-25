@@ -27,7 +27,7 @@ the tag.
 
 1. Enter the server address, e.g. `http://spoolman.local:7912`, with the base path
    if Spoolman runs behind a reverse proxy. **User name** and **password** are
-   only needed if your proxy asks for them.
+   only needed if your proxy asks for them. Click **Test connection**: the list then shows your spools.
 2. Pick a spool and click **Read tag UID**, then **Link tag to selected spool**.
    If the tag already belongs to another spool, OmniSpool asks before moving it.
 3. **Find spool by tag** shows which spool or filament a tag belongs to,
@@ -94,7 +94,6 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
 - **Used in g** goes into the aux region, which printers update. It stays writable on protected
   tags.
 - Below the buttons you see what is wrong, or that the data does not fit on an ICODE SLIX2.
-- Set up by OmniSpool, an ICODE SLIX2 has room for 230 bytes of main data, an ICODE SLIX for 51.
 
 ## TigerTag
 
@@ -129,7 +128,7 @@ that tag. Without it, write all 12 characters down: they are gone when OmniSpool
 closes, and the tag cannot be written without them.
 
 On OpenPrintTag tags only ICODE SLIX2 tags can be protected; the first 8 characters of the
-password are used. The protection leaves the aux region writable, and the password also keeps
+password are used. The used amount stays writable, and the password also keeps
 others from switching the tag off for good. **Lock permanently** also locks AFI, DSFID and EAS.
 
 The **Passwords** menu exports the remembered passwords to an encrypted file and
@@ -177,7 +176,7 @@ filament values do not work in this format.
 | **Tools → Clone tag** | See [below](#clone-tag) |
 | **Tools → NFC-V tags** | Reads the memory and writes single blocks; only with a [reader](hardware/readers.md) for ISO 15693 |
 | **Device** | Checks the reader, derives Bambu keys from a UID (works without a reader) |
-| **Raw console** | Sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool; asks before the first one of a connection. Tag passwords are shown as `***`, except inside `raw` frames |
+| **Raw console** | Sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool; asks before the first one of a connection. Tag passwords are shown as `***`, except inside `raw` frames. Some commands lock or ruin a tag for good |
 
 ### Reset tag
 

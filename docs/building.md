@@ -94,7 +94,8 @@ python3 -m http.server 8000 --directory build-esp32
 build/omnispool-cli --port /dev/ttyUSB0 firmware flash --url http://192.168.1.5:8000/OmniSpool.ino.bin
 ```
 
-The app and the LCDWIKI ES3C40P take `OmniSpool-<board>.bin` from the latest GitHub release: attach the `.bin`
+ESP readers, asked by the app or `omnispool-cli`, and the LCDWIKI ES3C40P load `OmniSpool-<board>.bin` from the latest
+GitHub release: attach the `.bin`
 and `.json` files of `firmware/images` to a release. The `.json` tells the version and lets the board refuse a
 file for another board and a damaged download.
 

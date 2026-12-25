@@ -46,6 +46,9 @@ Connector pin and chip pin:
 
 ## Before you start
 
+- Flashing replaces the firmware the board has, on STM32 boards also its boot loader. Make sure you can put them
+  back.
+- **SB2209 USB**: a level shifter on the board puts 5 V signals on the I²C connector.
 - **EBB36 and EBB42 V1.1**: disconnect 24 V before flashing. The chip's boot loader
   switches the heater output on.
 - **EBB PRO R1**: schematic and pinout image number the FPC pins in opposite order. Find

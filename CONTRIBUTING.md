@@ -183,7 +183,8 @@ new.
 
 ## 7. Platforms
 
-OmniSpool supports Windows, Linux and macOS, including ARM. Platform-specific
+OmniSpool is written for Windows, Linux and macOS, including ARM
+([what is tested](docs/test-status.md#computers)). Platform-specific
 code needs an equivalent or a clean fallback on the other platforms. Say in
 the pull request on which platforms you built and tested; the rest is
 **not tested**.

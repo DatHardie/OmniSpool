@@ -14,7 +14,7 @@ for, given for that specific action:
   anywhere else;
 - send write commands to a real reader: the firmware commands `ntagwrite`,
   `ntagprotect`, `ntagunprotect`, `ntaglock`, `mfcwrite`, `scan` (writes
-  blocks back), `raw`, and `i15xfer` with any code but 20h, 23h, 2Bh, 2Ch,
+  blocks back), `raw`, `fwupdate`, `fwload`, `bootloader` (they replace or leave the firmware), and `i15xfer` with any code but 20h, 23h, 2Bh, 2Ch,
   30h, 33h, 3Bh and 3Ch ([PROTOCOL.md](firmware/PROTOCOL.md#i15xfer)); or
   `omnispool-cli openspool write`, `openspool unprotect`,
   `openprinttag write`, `openprinttag unprotect`, `tigertag write`, `type5 write`,
@@ -35,7 +35,8 @@ for, given for that specific action:
   on a display board), `wifi join`, `wifi forget`, `wifi protect`, `wifi
   unprotect` and the firmware commands `wifiset`, `wifipwd` (Wi-Fi network and
   access password stored on a board),
-  `bambu read` without `--no-save` (their scan collection), or run
+  `bambu read` without `--no-save` (their scan collection), `database update` (their product data),
+  `--reader-password-stdin` (the access key goes into the system keychain), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1` or
   `tests/release_tests.py` with `--keychain` or `--spoolman`;
 - install software, change system settings or use root rights;
@@ -47,7 +48,7 @@ are one-time programmable), the MIFARE Classic read-only protection,
 `--protect lock` of `openspool write` and `openprinttag write`; through
 `i15xfer` the lock commands 22h, 28h, 2Ah, 32h and the NXP commands A4h,
 A6h, B5h, B7h, B9h (DESTROY) and BBh; the steps behind the questions
-`lock-permanent`, `ntag-cc`, `magic-fuid`, `magic-ufuid` and `reset-unrecoverable`
+`lock-permanent`, `ntag-cc`, `magic-fuid`, `magic-ufuid`, `tigertag-signed` and `reset-unrecoverable`
 ([CLI.md](docs/CLI.md#questions)), such as writing a FUID card, sealing a
 UFUID card or resetting a Bambu Lab tag whose block 0 cannot be written.
 A failed Bambu clone can ruin a magic card; a wrong ICODE SLIX2 password

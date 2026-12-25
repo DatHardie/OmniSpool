@@ -364,7 +364,7 @@ const QList<Reader> &readers()
         // MFRC522 I2C address with EA LOW: 0101xxx (Rev. 3.9 8.1.4.4)
         {u"rc522"_s, u"RC522 (MFRC522)"_s, true, false, BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F}},
-        {u"rfid2"_s, u"M5Stack RFID2 (WS1850S, I\u00B2C)"_s, true, false, BusI2c, {0x28}},
+        {u"rfid2"_s, u"M5Stack RFID2 (WS1850S, I\u00B2C)"_s, true, false, BusI2c, {0x28}, true},
         // PN532 I2C address fixed (UM0701-02 6.2.4)
         {u"pn532"_s, u"PN532"_s, true, false, BusSpi | BusI2c, {0x24}, true},
         // 01010xx (CLRC663 Rev. 5.4 8.4.4.6); Elechouse: 0x2B

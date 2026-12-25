@@ -33,6 +33,11 @@ newer and offers the update after connecting.
   with 88 is read right; a garbled read after a lost write answer is repeated. Needs firmware 53
 - PN5180, PN7150, PN7160, ST25R3916: a reader chip that stops answering is reported as such, further small fixes (tried
   with simulated chips only). Needs firmware 53
+- `openprinttag write`: the output of a failed read given as `--data` is refused instead of counting as empty data; an
+  empty object `{}` is taken as "no fields"
+- OpenPrintTag tab: **Add field** for a field already in the table keeps its value
+- **Tag info**: no empty brackets behind a mode without a note
+- A flash that cannot start ends with `flash_failed` instead of `busy`
 - Flashing a Pico: the drive of another board that was mounted meanwhile is no longer written
 - Flashing a Pico on Linux: OmniSpool mounts the boot loader drive itself with udisks2 when the desktop does not, e.g.
   while the screen is locked

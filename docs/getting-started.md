@@ -6,19 +6,12 @@ steps are the same for all of them: OmniSpool shows the wiring for your choice.
 
 ## 1. Build the program
 
-There are no prebuilt binaries yet. With CMake, a compiler and Qt 6.7 or
-newer installed:
-
-```bash
-cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
-cmake --build build
-```
-
-Options, packages and Windows notes: [Building](building.md).
+There are no prebuilt binaries yet: [build OmniSpool](building.md), then start `build/OmniSpool`.
 
 ## 2. Wire the reader
 
-Start OmniSpool and pick **Microcontroller** and **RFID reader** in the sidebar. The
+Start OmniSpool and pick **Manufacturer**, **Microcontroller** and **RFID reader** in the sidebar, or type the
+name of the board into **Search**. The
 box **Reader wiring** then shows the board pin for every signal of the reader and
 what to watch out for with this board and module, e.g. switch positions. Here for an
 ESP32 with an RC522:
@@ -32,7 +25,7 @@ ESP32 with an RC522:
    ([table](hardware/readers.md)). An RC522 takes 3.3 V, **never 5 V**.
 
 To use another pin for a signal with a list, choose it there; the reader gets it when
-OmniSpool connects. Signals marked *fixed* always use the pin shown. On the Arduino Uno,
+OmniSpool connects. Signals without a list always use the pin shown. On the Arduino Uno,
 Nano, Mega 2560, Leonardo and Nano Every all pins are fixed.
 
 The pins of all boards are also on the [hardware pages](hardware/README.md#boards),
@@ -40,14 +33,15 @@ with everything special about a board, e.g. level shifters for 5 V boards.
 
 ## 3. Flash the firmware
 
+On Linux your user needs access to the serial port first: [Serial port on Linux](#serial-port-on-linux).
+
 Plug the board in, click **Refresh**, pick its serial port in the sidebar and click
 **Flash firmware**. OmniSpool closes the connection, writes the firmware, connects
 again and checks that the reader reports the new version.
 
 - **Update firmware**: after every connection OmniSpool compares the reader's
   firmware with the one it ships for that board. If the shipped one is newer, the sidebar shows the update; if the
-  reader's protocol is too old for this program, a dialog offers it right
-  away. OmniSpool needs reader firmware 32 (protocol 16) or newer.
+  reader's firmware is too old for this program, a dialog offers it right away.
 - **Other file...** writes your own file instead, e.g. from arduino-cli; its
   version is not checked.
 - If no firmware for the board is shipped, the log and a message name the

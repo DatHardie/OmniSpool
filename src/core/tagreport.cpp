@@ -171,10 +171,11 @@ QStringList tagInfoLines(const tagid::Identity &identity)
         lines << u"  "_s + line;
     lines << tr("Modes:");
     for (const tagid::ModeFit &fit : tagid::modes(identity)) {
+        const QString fits = fit.possible ? tr("possible") : tr("not possible");
+        // Without a note no empty brackets
         //: %1 = mode, %2 = possible or not, %3 = note
-        lines << tr("  %1: %2 (%3)")
-                     .arg(tagid::modeName(fit.mode),
-                          fit.possible ? tr("possible") : tr("not possible"), fit.note);
+        lines << (fit.note.isEmpty() ? u"  %1: %2"_s.arg(tagid::modeName(fit.mode), fits)
+                                     : tr("  %1: %2 (%3)").arg(tagid::modeName(fit.mode), fits, fit.note));
     }
     return lines;
 }

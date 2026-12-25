@@ -1304,6 +1304,7 @@ void TestMainWindow::plannedEntriesDisabled()
     // PN532: driver only partly tested on hardware
     QVERIFY(enabled(reader, u"pn532"_s));
     QCOMPARE(reader->itemText(reader->findData(u"pn532"_s)), u"PN532 (experimental)"_s);
+    QVERIFY(reader->itemText(reader->findData(u"rfid2"_s)).contains(u"experimental"_s));
     QVERIFY(reader->itemData(reader->findData(u"pn532"_s), Qt::ToolTipRole)
                 .toString()
                 .contains(u"not or only partly tested on hardware"_s));
@@ -5388,6 +5389,10 @@ void TestMainWindow::openPrintTagTab()
     field->setCurrentIndex(field->findText(u"country_of_origin"_s));
     tab->findChild<QPushButton *>(u"optOtherAdd"_s)->click();
     other->item(0, 1)->setText(u"CZ"_s);
+    // Added again: the value stays
+    tab->findChild<QPushButton *>(u"optOtherAdd"_s)->click();
+    QCOMPARE(other->rowCount(), 1);
+    QCOMPARE(other->item(0, 1)->text(), u"CZ"_s);
     write->click();
     answer();
     tab->setFields({}, {});

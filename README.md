@@ -1,7 +1,7 @@
 # OmniSpool
 
 OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools: a desktop program
-for Windows, Linux and macOS, plus firmware for a small USB reader you build from a
+for Windows, Linux and macOS ([tested](docs/test-status.md#computers) on Linux, partly on Windows), plus firmware for a small USB reader you build from a
 microcontroller board and an RFID module, or for one with a touch display that works without a PC.
 
 ![OmniSpool main window](docs/screenshots/main-window.png)
@@ -44,7 +44,7 @@ More is planned, see the [roadmap](ROADMAP.md).
 
 | Tag | Spoolman | OpenSpool | OpenPrintTag | TigerTag | Bambu Lab clone |
 |---|---|---|---|---|---|
-| NTAG213 | ☑️ | ☑️ if the data fits | ❌ | ✅ tested with a clone | ❌ |
+| NTAG213 | ✅ tested with a clone | ✅ tested with a clone, if the data fits | ❌ | ✅ tested with a clone | ❌ |
 | NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ✅ tested with clones | ❌ |
 | MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ | ❌ |
 | Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ❌ | ✅ the AMS can damage it |
@@ -62,7 +62,7 @@ with a PN532, LCDWIKI ES3C40P with a CLRC663 ([test status](docs/test-status.md#
 
 1. Build OmniSpool as [below](#building) and start it.
 2. Pick your board and reader module in the sidebar and [wire](docs/getting-started.md#2-wire-the-reader) them as it shows. An RC522 takes 3.3 V, never 5 V.
-3. Pick the port, click **Flash firmware**, then **Connect**.
+3. Pick the port and click **Flash firmware**; OmniSpool connects afterwards.
 4. Lay a tag on the reader and open **Diagnostics → Tag info**.
 
 Step by step: [Getting started](docs/getting-started.md).

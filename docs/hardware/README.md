@@ -47,4 +47,4 @@ with an STM32 chip. [Build it yourself](../building.md#boards-without-a-shipped-
 Wiring and switch positions: [Reader modules](readers.md). The Uno, Nano, Mega,
 Leonardo and Nano Every work only with the RC522 over SPI.
 
-Planned: ACR122U, Proxmark3 Easy and Chameleon Ultra, directly on the computer.
+Planned: [roadmap](../../ROADMAP.md#more-hardware).

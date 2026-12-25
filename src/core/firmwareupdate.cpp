@@ -444,8 +444,9 @@ void FirmwareUpdate::run()
     }
     if (!started) {
         m_connection->processes()->end(m_process);
-        fail(u"busy"_s, m_flasher->isRunning() ? tr("The firmware is already being written.")
-                                               : tr("Flashing could not be started."));
+        const bool busy = m_flasher->isRunning();
+        fail(busy ? u"busy"_s : u"flash_failed"_s,
+             busy ? tr("The firmware is already being written.") : tr("Flashing could not be started."));
     }
 }
 
